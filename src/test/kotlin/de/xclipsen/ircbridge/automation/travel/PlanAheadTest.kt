@@ -37,9 +37,9 @@ class PlanAheadTest {
 
 	private class Tick(val x: Double, val y: Double, val z: Double, val yaw: Float, val keys: List<Any>)
 
-	/** The feet from the start of [path] on; in tick [swapAt] they go on along the way [swap] makes of theirs. */
-	private fun walk(path: WalkPath, ticks: Int, swapAt: Int = -1, swap: ((WalkFollower) -> WalkFollower)? = null): List<Tick> {
-		val body = WalkBody(grid, 0.5, 100.0, 0.5, 0.35)
+	/** The feet from the start of [path] on, moving at [speed] along x; in tick [swapAt] they go on along the way [swap] makes of theirs. */
+	private fun walk(path: WalkPath, ticks: Int, swapAt: Int = -1, grid: WalkGrid = this.grid, speed: Double = 0.0, swap: ((WalkFollower) -> WalkFollower)? = null): List<Tick> {
+		val body = WalkBody(grid, 0.5, 100.0, 0.5, 0.35).also { it.vx = speed }
 		val steering = WalkSteering(grid, java.util.Random(1L))
 		val input = WalkSteering.Body()
 		var follower = WalkFollower(grid, path)
@@ -109,6 +109,19 @@ class PlanAheadTest {
 		assertTrue(turn in joined.waypoints.toList(), "waypoints ${joined.waypoints.toList()}")
 		assertEquals(turn.toDouble(), joined.cellArc(turn), 1e-9)
 		assertFalse(turn in WalkPath.joined(open, leg, turn, back).waypoints.toList(), "with no feet on it the line is pulled taut")
+	}
+
+	@Test
+	fun `feet on a way that turns back over itself follow it back`() {
+		// In the tunnel the look ahead ([WalkPace]) has walls to run into.
+		val tunnel = WalkGrid.floor().box(-20, 100, 1, 40, 102, 1).box(-20, 100, -1, 40, 102, -1)
+		for (open in listOf(WalkGrid.floor(), tunnel)) for (out in 1..6) for (speed in listOf(0.0, 0.3, 0.6)) {
+			val leg = WalkPath.smooth(open, raw(open, start, cell(30, 100, 0)))
+			val back = WalkPath.smooth(open, raw(open, leg.cells[out], cell(-20, 100, 0)))
+			val ticks = walk(WalkPath.joined(open, leg, out, back, out), 200, grid = open, speed = speed)
+			val there = ticks.indexOfFirst { it.x < -18.0 }
+			assertTrue(there in 0..70, "$out blocks out at $speed: there in tick $there, at last at ${ticks.last().x}")
+		}
 	}
 
 	@Test
@@ -239,7 +252,7 @@ class PlanAheadTest {
 		assertTrue(next.isReady, "no need to look again")
 		assertSame(found, next.best(0.0, pace, gear))
 		assertNull(next.best(0.0, pace, WarpGear(0, 57.0)), "no mana for a transmission any more")
-		assertNull(scan.goOn(joined, found.hop.pathIndex - 1).best(0.0, pace, gear) { it === found })
+		assertNull(scan.goOn(joined, found.hop.pathIndex - 1).best(0.0, pace, gear) { if (it === found) 0.0 else null })
 	}
 
 	private fun <T : Any> await(job: TravelPlanner.Job<T>): TravelPlanner.Job<T> {
@@ -274,8 +287,8 @@ class PlanAheadTest {
 		)
 		assertNotNull(job.result)
 		assertTrue(await(TravelPlanner.submit<WalkSearch> { throw IllegalStateException("always") }).failed)
-		// One that would never end.
-		val endless = TravelPlanner.submit<WalkSearch> { search(WalkSearch({ x, y, z -> grid.info(x, y, z).also { Thread.sleep(1) } }, start, goal)) }
+		// One over an endless floor.
+		val endless = TravelPlanner.submit<WalkSearch> { search(WalkSearch({ _, y, _ -> grid.info(0, y, 0) }, start, cell(0, 200, 0), maxNodes = Int.MAX_VALUE)) }
 		endless.cancel()
 		assertTrue(await(TravelPlanner.submit<WalkSearch> { search(WalkSearch(grid, start, goal)) }).isDone, "the next one gets its turn")
 		assertNull(endless.result)

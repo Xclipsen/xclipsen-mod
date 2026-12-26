@@ -9,6 +9,7 @@ import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.block.state.properties.BlockStateProperties
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf
 import kotlin.math.abs
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -55,6 +56,12 @@ class LiquidCellsTest {
 		assertEquals(LiquidCells.FLOAT, pool(2, tall, tall.setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.UPPER)).kind(99))
 		assertEquals(LiquidCells.WADE, pool(1, wet(Blocks.STONE_SLAB.defaultBlockState())).kind(100))
 		assertEquals(LiquidCells.DRY, pool(1, wet(Blocks.STONE_STAIRS.defaultBlockState())).kind(100))
+	}
+
+	@Test
+	fun `a body on mud under water stands in the water over it`() {
+		val cells = pool(1).box(0, 98, -3, 5, 98, 3, Blocks.MUD.defaultBlockState()).cells
+		for (y in listOf(98.875, 98.95, 99.0, 99.4, 99.9, 100.1)) assertEquals(BlockPos.asLong(2, 99, 0), LiquidCells.standingCell(cells, 2.5, y, 0.5), "at $y")
 	}
 
 	@Test
@@ -157,11 +164,12 @@ class LiquidCellsTest {
 	@Test
 	fun `a long stretch is priced as a swim, a current twice`() {
 		val physics = LiquidPhysics(0.4)
-		assertEquals(10.2, physics.ticks(LiquidCells.WADE, 30.0), 0.05)
-		assertEquals(8.6, physics.ticks(LiquidCells.FLOAT, 10.0), 0.1)
+		assertEquals(10.2, physics.ticks(LiquidCells.WADE, 1.0, before = 30.0), 0.05)
+		assertEquals(8.6, physics.ticks(LiquidCells.FLOAT, 1.0), 0.1)
 		assertFalse(physics.swims(10.0))
 		assertTrue(physics.swims(12.0))
-		assertEquals(5.1 + 36.0 / 40, physics.ticks(LiquidCells.FLOAT, 40.0), 0.05)
+		assertEquals(5.1 * 40 + 36.0, physics.ticks(LiquidCells.FLOAT, 40.0), 0.5)
+		assertEquals(5.1, physics.ticks(LiquidCells.FLOAT, 1.0, before = 20.0), 0.05)
 		// Depth Strider III floats fast enough for all but the longest way.
 		assertFalse(LiquidPhysics(0.4, waterEfficiency = 1.0).swims(30.0))
 		assertEquals(20.4, physics.ticks(LiquidCells.WADE, 1.0, flowing = true), 0.1)
@@ -187,5 +195,34 @@ class LiquidCellsTest {
 		assertEquals(0, ring(-1) { box(0, 65, -9, 9, 99, 9, Blocks.AIR.defaultBlockState()).box(0, 60, -9, 9, 64, 9, lava) })
 		// It flows down over the edge beside.
 		assertEquals(1, ring(-1) { box(0, 101, -9, 0, 101, 9, lava) })
+	}
+
+	@Test
+	fun `what it remembers of a column is right at every height`() {
+		val random = Random(7)
+		val kinds = listOf(stone, lava, water, Blocks.STONE_SLAB.defaultBlockState())
+		val world = BlockWorld()
+		repeat(300) { world.set(random.nextInt(-6, 7), random.nextInt(60, 101), random.nextInt(-6, 7), kinds.random(random)) }
+		val edges = LavaEdges(world.cells)
+		repeat(20_000) {
+			val x = random.nextInt(-5, 6)
+			val y = random.nextInt(58, 103)
+			val z = random.nextInt(-5, 6)
+			assertEquals(LavaEdges(world.cells).ring(x, y, z), edges.ring(x, y, z), "$x $y $z")
+		}
+	}
+
+	@Test
+	fun `a way keeps off the lava where there is room`() {
+		val shore = BlockWorld().box(-9, 90, -9, 40, 99, 9, stone).box(0, 99, -9, 30, 99, 0, lava)
+		for (speed in listOf(0.1, 0.25, 0.4)) {
+			fun way(world: BlockWorld, x: Int): List<Long> =
+				WalkSearch(world.cells, BlockPos.asLong(-1, 100, 1), BlockPos.asLong(x, 100, 1), physics = WalkPhysics(speed = speed)).also { it.runAll() }.partialPath()!!.cells.toList()
+			// Along the lake it walks two columns of floor away, on a rim that is all there is it goes on.
+			val away = way(shore, 31).count { LavaEdges(shore.cells).ring(it) == 0 }
+			assertTrue(away >= 25, "Speed ${(speed * 1000).toInt()}: $away of 33")
+			val rim = BlockWorld().box(-9, 90, -9, 40, 99, 9, lava).box(-9, 99, 1, 40, 99, 1, stone)
+			assertEquals(33, way(rim, 31).size)
+		}
 	}
 }

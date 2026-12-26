@@ -8,6 +8,7 @@ import net.minecraft.client.Options
 import net.minecraft.client.gui.Gui
 import net.minecraft.client.multiplayer.ClientChunkCache
 import net.minecraft.client.multiplayer.ClientLevel
+import net.minecraft.client.multiplayer.ClientPacketListener
 import net.minecraft.client.player.AbstractClientPlayer
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
@@ -15,8 +16,12 @@ import net.minecraft.core.component.DataComponentMap
 import net.minecraft.core.component.DataComponents
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.network.chat.Component
+import net.minecraft.tags.FluidTags
+import net.minecraft.tags.TagKey
+import net.minecraft.world.effect.MobEffect
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EntityEquipment
+import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.ai.attributes.AttributeMap
 import net.minecraft.world.entity.ai.attributes.Attributes
@@ -37,11 +42,13 @@ import net.minecraft.world.level.chunk.LevelChunkSection
 import net.minecraft.world.level.chunk.PalettedContainerFactory
 import net.minecraft.world.level.chunk.status.ChunkStatus
 import net.minecraft.world.level.entity.EntityInLevelCallback
+import net.minecraft.world.level.material.Fluid
 import net.minecraft.world.level.material.FluidState
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import net.minecraft.world.phys.shapes.CollisionContext
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
+import java.util.function.Predicate
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
@@ -132,6 +139,7 @@ internal class CrossChunk private constructor() : LevelChunk(none<Level>(), none
 	override fun getBlockState(pos: BlockPos): BlockState = terrain.state(pos.x, pos.y, pos.z)
 	override fun getFluidState(pos: BlockPos): FluidState = getBlockState(pos).fluidState
 	override fun getSection(index: Int): LevelChunkSection = parts[index]
+	override fun getSections(): Array<LevelChunkSection> = Array(parts.size) { parts[it] }
 
 	companion object {
 		fun create(terrain: CrossTerrain, chunkX: Int, chunkZ: Int, level: CrossLevel): CrossChunk = blank<CrossChunk>().also {
@@ -147,7 +155,18 @@ internal class CrossSection private constructor() : LevelChunkSection(none<Palet
 	private var y = 0
 	private var z = 0
 
+	/** The section's palette, looked up once. */
+	private var kinds: Set<BlockState>? = null
+
 	override fun getBlockState(x: Int, y: Int, z: Int): BlockState = terrain.state(this.x + x, this.y + y, this.z + z)
+
+	override fun maybeHas(wanted: Predicate<BlockState>): Boolean {
+		val kinds = kinds ?: HashSet<BlockState>().also { all ->
+			for (y in 0..15) for (z in 0..15) for (x in 0..15) all.add(getBlockState(x, y, z))
+			kinds = all
+		}
+		return kinds.any(wanted::test)
+	}
 
 	companion object {
 		fun create(terrain: CrossTerrain, x: Int, y: Int, z: Int): CrossSection = blank<CrossSection>().also {
@@ -198,9 +217,12 @@ internal class CrossChunks private constructor() : ClientChunkCache(none(), 0) {
 internal class CrossPlayer private constructor() : LocalPlayer(none(), none(), none(), none(), none(), none(), false, none(), none()) {
 	private var runs = false
 	private var sneaks = false
+	private var wet = false
+	private var water = 0.0
+	private var lava = 0.0
+	private var eyesUnder = false
 	private var swims = false
 	private var burning = 0
-	private var inLava = false
 	private var boost = 0
 	private var sent: Input? = null
 	private var under: BlockPos? = null
@@ -210,14 +232,19 @@ internal class CrossPlayer private constructor() : LocalPlayer(none(), none(), n
 	override fun isSprinting(): Boolean = runs
 	override fun isShiftKeyDown(): Boolean = sneaks
 	override fun isCrouching(): Boolean = sneaks
-	override fun isInWater(): Boolean = swims
-	override fun isInLava(): Boolean = inLava
+	override fun isInWater(): Boolean = wet
+	override fun getFluidHeight(type: TagKey<Fluid>): Double = if (type == FluidTags.WATER) water else if (type == FluidTags.LAVA) lava else 0.0
+	override fun isEyeInFluid(type: TagKey<Fluid>): Boolean = type == FluidTags.WATER && eyesUnder
+	override fun isSwimming(): Boolean = swims
+	override fun hasEffect(effect: net.minecraft.core.Holder<MobEffect>): Boolean = false
+	override fun isInLava(): Boolean = lava > 0.0
 	override fun isOnFire(): Boolean = burning > 0
 	override fun isFallFlying(): Boolean = false
 	override fun getHealth(): Float = 20.0f
 	override fun getJumpBoostPower(): Float = 0.1f * boost
 	override fun maxUpStep(): Float = getAttributeValue(Attributes.STEP_HEIGHT).toFloat()
 	override fun getMainHandItem(): ItemStack = inventory.selectedItem
+	override fun getItemBySlot(slot: EquipmentSlot): ItemStack = ItemStack.EMPTY
 	override fun getLastSentInput(): Input = sent!!
 	override fun getBlockPosBelowThatAffectsMyMovement(): BlockPos = under!!
 
@@ -229,8 +256,11 @@ internal class CrossPlayer private constructor() : LocalPlayer(none(), none(), n
 		sent = Input.EMPTY
 		runs = false
 		sneaks = false
+		wet = false
+		water = 0.0
+		eyesUnder = false
 		swims = false
-		inLava = false
+		lava = 0.0
 		burning = 0
 		inventory.selectedSlot = 0
 	}
@@ -248,10 +278,13 @@ internal class CrossPlayer private constructor() : LocalPlayer(none(), none(), n
 		horizontalCollision = body.pushes
 		runs = body.sprinting
 		sneaks = keys.shift()
-		swims = body.wet
+		wet = body.wet
+		water = body.waterHeight
+		eyesUnder = body.eyesInWater
+		swims = body.swimming
 		sent = keys
-		inLava = body.lavaHeight > 0.0
-		burning = if (body.hurt && (inLava || body.touched?.block is net.minecraft.world.level.block.BaseFireBlock)) BURN_TICKS else if (body.wet) 0 else max(0, burning - 1)
+		lava = body.lavaHeight
+		burning = if (body.hurt && (isInLava || body.touched?.block is net.minecraft.world.level.block.BaseFireBlock)) BURN_TICKS else if (body.wet) 0 else max(0, burning - 1)
 		base(Attributes.MOVEMENT_SPEED, speed * if (body.sprinting) SPRINT else 1.0)
 		base(Attributes.STEP_HEIGHT, body.stepHeight)
 		under = supporting(body)
@@ -281,6 +314,8 @@ internal class CrossPlayer private constructor() : LocalPlayer(none(), none(), n
 			put(it, Entity::class.java, "deltaMovement", Vec3.ZERO)
 			put(it, LivingEntity::class.java, "attributes", AttributeMap(createAttributes().build()))
 			put(it, Player::class.java, "inventory", Inventory(it, EntityEquipment()))
+			// A warp from standing feet asks whether the server has the camera ([HumanRotation.rotationSent]).
+			put(it, LocalPlayer::class.java, "connection", blank<ClientPacketListener>().also { loaded -> put(loaded, ClientPacketListener::class.java, "clientLoaded", true) })
 			it.inventory.setItem(AOTV_SLOT, aspectOfTheVoid())
 		}
 

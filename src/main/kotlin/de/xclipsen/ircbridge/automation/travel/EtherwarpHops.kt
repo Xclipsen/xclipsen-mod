@@ -46,7 +46,8 @@ internal object EtherwarpHops {
 	 * The hop furthest along [path] from the path cell [fromIndex] (the one the feet stand at or head for) that saves at
 	 * least [minSaved] blocks of walking, seen from the sneaking eye ([eyeX], [eyeY], [eyeZ]) within [range]; null when
 	 * none does. Cells whose top middle the eye sees get a full aim (a few hundred short rays), of the hidden ones only the
-	 * [maxChecks] furthest; [skip] leaves targets out (ones the server turned down before).
+	 * [maxChecks] furthest; [skip] leaves targets out (ones the server turned down before). What the way costs beyond its
+	 * length from each cell on ([extra], [WaterWay.extra]) counts as saved too.
 	 */
 	fun find(
 		cells: WarpCells,
@@ -58,19 +59,21 @@ internal object EtherwarpHops {
 		range: Double,
 		minSaved: Double,
 		maxChecks: Int = MAX_CHECKS,
+		extra: DoubleArray? = null,
 		skip: ((Long) -> Boolean)? = null,
 	): Hop? {
 		val size = path.cells.size
 		if (fromIndex !in 0 until size - 1) return null
 		val remaining = remainingLengths(path)
 		val left = remaining[fromIndex]
-		if (left < minSaved) return null
+		val most = extra?.get(fromIndex) ?: 0.0
+		if (left + most < minSaved) return null
 		val out = FloatArray(2)
 		val look = DoubleArray(3)
 		var checks = 0
 		for (index in size - 1 downTo fromIndex + 1) {
 			val saved = left - remaining[index]
-			if (saved < minSaved) return null
+			if (saved + most - (extra?.get(index) ?: 0.0) < minSaved) return null
 			val cell = path.cells[index]
 			val target = floorTarget(cells, cell)
 			if (target == EtherwarpRays.NONE || skip?.invoke(target) == true) continue
@@ -82,19 +85,24 @@ internal object EtherwarpHops {
 			// Cells whose middle is in plain sight always get their full aim; of the others only the first few.
 			val inPlainSight = EtherwarpRays.sees(cells, eyeX, eyeY, eyeZ, tx, BlockPos.getY(target) + TOP_MIDDLE - eyeY, tz, target, range)
 			if (!inPlainSight && ++checks > maxChecks) continue
-			if (!EtherwarpRays.aimAtInto(cells, eyeX, eyeY, eyeZ, target, range, 0L, out, look)) continue
-			if (!EtherwarpRays.hitsRobustly(cells, eyeX, eyeY, eyeZ, out[0], out[1], target, range)) continue
+			if (!shows(cells, eyeX, eyeY, eyeZ, target, range, out, look)) continue
 			return Hop(target, EtherwarpRays.etherwarpLanding(cells, target), index, out[0], out[1], saved, distance)
 		}
 		return null
 	}
+
+	/** The eye has a robust aim on the block [target] ([out]: its yaw and pitch). */
+	fun shows(
+		cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, target: Long, range: Double, out: FloatArray = FloatArray(2), look: DoubleArray = DoubleArray(3),
+	): Boolean = EtherwarpRays.aimAtInto(cells, eyeX, eyeY, eyeZ, target, range, 0L, out, look) &&
+		EtherwarpRays.hitsRobustly(cells, eyeX, eyeY, eyeZ, out[0], out[1], target, range)
 
 	/**
 	 * The transmission hop furthest along [path] from path cell [fromIndex] that saves at least [minSaved] blocks of
 	 * walking, from the feet ([feetX], [feetY], [feetZ]) standing (not sneaking) with transmission [range]; null when none
 	 * does. A path cell counts when it stands on a full block, lies within the range and a rotation towards it (or a
 	 * little above or below its middle) lands on it under both close-floor outcomes: at the end of the range, or in
-	 * front of the wall a straight stretch runs into. Checks at most [maxChecks] cells; [skip] leaves cells out.
+	 * front of the wall a straight stretch runs into. Checks at most [maxChecks] cells; [skip] leaves cells out, [extra] as in [find].
 	 */
 	fun findTransmission(
 		cells: WarpCells,
@@ -106,19 +114,21 @@ internal object EtherwarpHops {
 		range: Double,
 		minSaved: Double,
 		maxChecks: Int = MAX_TRANSMISSION_CHECKS,
+		extra: DoubleArray? = null,
 		skip: ((Long) -> Boolean)? = null,
 	): Hop? {
 		val size = path.cells.size
 		if (fromIndex !in 0 until size - 1) return null
 		val remaining = remainingLengths(path)
 		val left = remaining[fromIndex]
-		if (left < minSaved) return null
+		val most = extra?.get(fromIndex) ?: 0.0
+		if (left + most < minSaved) return null
 		val eyeY = feetY + EtherwarpRays.STAND_EYE_HEIGHT
 		val rotation = FloatArray(2)
 		var checks = 0
 		for (index in size - 1 downTo fromIndex + 1) {
 			val saved = left - remaining[index]
-			if (saved < minSaved) return null
+			if (saved + most - (extra?.get(index) ?: 0.0) < minSaved) return null
 			val cell = path.cells[index]
 			if (skip?.invoke(cell) == true) continue
 			val x = BlockPos.getX(cell)
@@ -132,6 +142,7 @@ internal object EtherwarpHops {
 			val dz = aimZ - feetZ
 			val distance = sqrt(dx * dx + dy * dy + dz * dz)
 			if (distance > range + 1.0) continue
+			if (LiquidCells.wet(cells, x, y, z)) continue
 			val floor = cells.info(x, y - 1, z)
 			if (floor.aotv and TransmissionFlags.PASSABLE != 0 || floor.aotv and TransmissionFlags.FULL_CUBE == 0) continue
 			if (++checks > maxChecks) return null
@@ -145,7 +156,7 @@ internal object EtherwarpHops {
 	 * The floor block an etherwarp onto walk cell [cell] targets: the block under an open feet cell when the warp lands
 	 * exactly on [cell] (not a fence or wall, which lands a block higher, nor a block a click would interact with), or the
 	 * thin cover (one or two snow layers, a carpet) in the feet cell itself: the warp lands on top of it and the feet drop
-	 * into [cell]. [EtherwarpRays.NONE] otherwise (a floor too high to stand in, an unknown cell, blocks in the way).
+	 * into [cell]. [EtherwarpRays.NONE] otherwise (a floor too high to stand in, an unknown cell, blocks in the way, water).
 	 */
 	fun floorTarget(cells: WarpCells, cell: Long): Long {
 		val x = BlockPos.getX(cell)
@@ -157,7 +168,7 @@ internal object EtherwarpHops {
 		}
 		val feet = cells.flags(x, y, z)
 		val head = cells.flags(x, y + 1, z)
-		if (feet and WarpBlocks.ETHER_PASS == 0 || (feet or head) and (WarpBlocks.CLEARANCE_BLOCK or WarpBlocks.UNKNOWN) != 0) return EtherwarpRays.NONE
+		if (LiquidCells.wet(cells, x, y, z) || feet and WarpBlocks.ETHER_PASS == 0 || (feet or head) and (WarpBlocks.CLEARANCE_BLOCK or WarpBlocks.UNKNOWN) != 0) return EtherwarpRays.NONE
 		val floor = cells.flags(x, y - 1, z)
 		if (floor and (WarpBlocks.ETHER_PASS or WarpBlocks.NO_TARGET or WarpBlocks.UNKNOWN or WarpBlocks.TALL) != 0) return EtherwarpRays.NONE
 		return BlockPos.asLong(x, y - 1, z)

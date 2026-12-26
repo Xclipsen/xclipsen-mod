@@ -18,7 +18,7 @@ internal class CrossTraveler(foot: Boolean, event: (String, String) -> Unit, log
 		it.options = TravelOptions(warps = !foot)
 	}
 
-	override fun goTo(client: Minecraft, goal: BlockPos) = traveler.goTo(TravelGoal.Near(goal.x + 0.5, goal.y.toDouble(), goal.z + 0.5, GOAL_REACHED), "the goal")
+	override fun goTo(client: Minecraft, goal: BlockPos) = traveler.goTo(near(goal), "the goal")
 
 	override fun tick(client: Minecraft) {
 		traveler.tick(client)
@@ -43,8 +43,10 @@ internal class CrossTraveler(foot: Boolean, event: (String, String) -> Unit, log
 	override val path: WalkPath? get() = traveler.trip?.path
 	override val clickTick: Long get() = traveler.lastWarpClickTick
 
-	private companion object {
+	companion object {
 		/** As in the simulation: a listed goal may lie a block or two off a cell the feet can stand on. */
-		const val GOAL_REACHED = 3.0
+		private const val GOAL_REACHED = 3.0
+
+		fun near(goal: BlockPos): TravelGoal = TravelGoal.Near(goal.x + 0.5, goal.y.toDouble(), goal.z + 0.5, GOAL_REACHED)
 	}
 }

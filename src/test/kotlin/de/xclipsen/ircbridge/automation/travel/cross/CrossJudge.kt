@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.automation.travel.cross
 
 import de.xclipsen.ircbridge.automation.travel.BlockWorld
+import de.xclipsen.ircbridge.automation.travel.Traveler
 import de.xclipsen.ircbridge.automation.travel.WalkCells
 import net.minecraft.core.BlockPos
 import net.minecraft.util.Mth
@@ -295,7 +296,7 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 				rises && jumped -> "jumps"
 				rises -> if (at.off > 0.45) "steps up beside the way" else "steps up"
 				at.phase == "REPLANNING" || event(i, 12, "REPLAN") != null -> "goes back for a new plan"
-				at.phase == "BACKING_OFF" -> "backs off"
+				at.phase == Traveler.Phase.RESCUING.name -> "backs off"
 				else -> "goes back"
 			}
 			add("down, but up or back", cause, i, if (rises) at.y - before.y else at.speed)
@@ -337,12 +338,18 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 				val planned = way != null && way.range(before.along - 1.0, before.along + maxOf(4.0, (i - from) * run + 2.0)).any { cell ->
 					abs(way.feet[cell] - ticks[i].y) < 1.3 && hypot(BlockPos.getX(way.cells[cell]) + 0.5 - ticks[i].x, BlockPos.getZ(way.cells[cell]) + 0.5 - ticks[i].z) < 2.5
 				}
-				if (!planned) {
+				// Down a planned drop, but a ledge beside its column ends it part way.
+				val caught = way != null && way.range(before.along - 1.0, before.along + maxOf(4.0, (i - from) * run + 2.0)).any { cell ->
+					way.kinds[cell].toInt() == WalkCells.DROP && way.feet[cell] < ticks[i].y && hypot(BlockPos.getX(way.cells[cell]) + 0.5 - ticks[i].x, BlockPos.getZ(way.cells[cell]) + 0.5 - ticks[i].z) < LEDGE
+				}
+				if (!planned && caught) {
+					add("ledge", "a ledge part way down a planned drop", from, depth)
+				} else if (!planned) {
 					val sneaks = (maxOf(begin, from - 4)..from).any { ticks[it].keys.shift() }
 					val cause = when {
 						afterWarp(from, 10) -> "runs off an edge after a warp"
 						before.phase == "REPLANNING" || before.phase == "SEARCHING" -> "slides off while it plans"
-						before.phase == "BACKING_OFF" -> "backs off over an edge"
+						before.phase == Traveler.Phase.RESCUING.name -> "backs off over an edge"
 						before.phase == "WARPING" -> "runs off while a warp is prepared"
 						sneaks -> "slips off although it sneaks"
 						way != null && way.bend(before.along - 2.0, before.along + 2.0) > 35.0 -> "carried off in a corner"
@@ -376,7 +383,7 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 					start -> if ((i until to).count { ticks[it].phase != "WALKING" } * 2 > length) "plans before the first step" else "turns before the first step"
 					phases == "REPLANNING" || phases == "SEARCHING" -> "plans (${plan?.let { if (it.kind == "LEG") "next leg" else reason(it.detail) } ?: "?"})"
 					phases == "WARPING" -> if (ticks[i].keys.shift()) "sneaks for a warp" else "waits for a warp"
-					phases == "BACKING_OFF" -> "backs off"
+					phases == Traveler.Phase.RESCUING.name -> "backs off"
 					ticks[(i + to) / 2].keys.shift() -> "sneaks at an edge and gets nowhere"
 					ticks[(i + to) / 2].pushes -> "pushes against something"
 					ticks[(i + to) / 2].keys == Input.EMPTY -> "keys up"
@@ -471,7 +478,7 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 					leg != null && from - leg.from < 12 -> "at the start, before it has turned"
 					afterWarp(from, 8) -> "after a warp"
 					(from until i).any { warping(it) } -> "while it aims a warp"
-					ticks[from].phase == "BACKING_OFF" -> "backs off"
+					ticks[from].phase == Traveler.Phase.RESCUING.name -> "backs off"
 					plan != null -> "after a new plan or leg, before it has turned"
 					ticks[from].way != null && ticks[from].way!!.bend(ticks[from].along - 2.0, ticks[from].along + 3.0) > 50.0 -> "in a corner"
 					ticks[from].way != null && ticks[from].way!!.length - ticks[from].along < 3.0 -> "at the end"
@@ -514,6 +521,7 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 		private const val SWING_TICKS = 20
 		/** The body is on the next step of the way this much before its cell and after it. */
 		private const val ROOM = 2.5
+		private const val LEDGE = 2.5
 		private const val TURN_SPAN = 7
 		private const val TURN_BLOCKS = 0.5
 		private const val TURN_ROUND = 125.0

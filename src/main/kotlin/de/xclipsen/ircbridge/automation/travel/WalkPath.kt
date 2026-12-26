@@ -31,13 +31,18 @@ internal class WalkPath private constructor(
 	/** A search result before smoothing, planned with [stepHeight]. */
 	class Raw(val cells: LongArray, val kinds: ByteArray, val cost: Double, val stepHeight: Double) {
 		/**
-		 * This way up to its last cell away from anything harmful ([WalkCells.nearHarm]). Null when only its start is: better
-		 * stay there. All of it when no cell is: better go on than stay.
+		 * This way up to its last cell away from anything harmful and from lava to fall into ([LavaEdges.harms]), or where the
+		 * whole way leads along that, at least away from what is harmful ([WalkCells.nearHarm]). Null when only its start is:
+		 * better stay there. All of it when no cell is: better go on than stay.
 		 */
-		fun endAwayFromHarm(world: WarpCells): Raw? = when (val end = cells.indices.lastOrNull { !WalkCells.nearHarm(world, cells[it]) }) {
-			null, cells.size - 1 -> this
-			0 -> null
-			else -> Raw(cells.copyOf(end + 1), kinds.copyOf(end + 1), cost, stepHeight)
+		fun endAwayFromHarm(world: WarpCells): Raw? {
+			val lava = LavaEdges(world)
+			val safe = cells.indices.lastOrNull { !lava.harms(cells[it]) } ?: 0
+			return when (val end = if (safe > 0) safe else cells.indices.lastOrNull { !WalkCells.nearHarm(world, cells[it]) }) {
+				null, cells.size - 1 -> this
+				0 -> null
+				else -> Raw(cells.copyOf(end + 1), kinds.copyOf(end + 1), cost, stepHeight)
+			}
 		}
 	}
 
@@ -115,6 +120,15 @@ internal class WalkPath private constructor(
 
 	/** The lowest ground of segment [index] (>= 1). */
 	fun lowestGround(index: Int): Double = ground[index]?.min() ?: minOf(pointFeet(index - 1), pointFeet(index))
+
+	/** The deepest drop from segment [index] on, in cells. */
+	fun deepestDrop(index: Int): Int =
+		(maxOf(index, 1) until waypoints.size).filter { segmentKind(it) == WalkCells.DROP }
+			.maxOfOrNull { BlockPos.getY(cells[waypoints[it - 1]]) - BlockPos.getY(cells[waypoints[it]]) } ?: 0
+
+	/** From cell [from] on the last one before a drop the feet could not step back up, or the end of the way. */
+	fun returnsUntil(from: Int): Int =
+		(from + 1 until cells.size).firstOrNull { oneWay(kinds[it].toInt(), cells[it - 1], cells[it]) }?.let { it - 1 } ?: (cells.size - 1)
 
 	/** The highest ground between arc lengths [from] and [to]. */
 	fun highestGround(from: Double, to: Double): Double = (0..((to - from) / WalkCells.LINE_STEP).toInt() + 1).maxOf { groundAt(minOf(to, from + it * WalkCells.LINE_STEP)) }
@@ -203,11 +217,14 @@ internal class WalkPath private constructor(
 		/** Carpets and a snow layer are no climb. */
 		const val LEVEL = 0.2
 
+		/** A move of [kind] between two cells that the feet cannot step back. */
+		fun oneWay(kind: Int, from: Long, to: Long): Boolean = kind == WalkCells.DROP && BlockPos.getY(from) - BlockPos.getY(to) > 1
+
 		/** The rises of [heights] up to index [end], added up. */
 		private fun rise(heights: DoubleArray, end: Int): Double = (1..end).sumOf { maxOf(0.0, heights[it] - heights[it - 1]) }
 
 		fun smooth(cells: WarpCells, raw: Raw): WalkPath =
-			pulled(cells, raw, DoubleArray(raw.cells.size) { WalkCells.feetY(cells, raw.cells[it]) }, arrayListOf(0), arrayListOf(null))
+			pulled(cells, raw, DoubleArray(raw.cells.size) { LiquidCells.feetY(cells, raw.cells[it]) }, arrayListOf(0), arrayListOf(null))
 
 		/**
 		 * The way of [raw] with [feet] heights whose waypoints and their ground begin with [points] and [grounds]. Each waypoint
@@ -232,13 +249,16 @@ internal class WalkPath private constructor(
 				}
 				var next = at + 1
 				var ground: DoubleArray? = null
-				// A jump or a drop out of the current point is its own segment.
+				// A jump or a drop out of the current point is its own segment, and its start cell a waypoint.
+				val furthest = minOf(if (at < ahead) maxOf(shift, next) else path.size - 1, at + MAX_SEGMENT)
 				if (kinds[next].toInt() == WalkCells.WALK) {
-					// Only up to the first jump or drop: its start cell must stay a waypoint.
-					val furthest = minOf(if (at < ahead) maxOf(shift, next) else path.size - 1, at + MAX_SEGMENT)
 					while (next < furthest && kinds[next + 1].toInt() == WalkCells.WALK) next++
 					ground = walkedGround(cells, raw, feet, at, next)
 					while (ground == null && next > at + 1) ground = walkedGround(cells, raw, feet, at, --next)
+				} else if (kinds[next].toInt() == LiquidCells.SWIM && LiquidCells.wet(cells, path[at])) {
+					// Straight through the water; the way into it and out of it is a segment of its own.
+					while (next < furthest && LiquidCells.wet(cells, path[next + 1]) && level(path[next + 1], path[at])) next++
+					while (next > at + 1 && !swims(cells, path[at], path[next])) next--
 				}
 				points += next
 				grounds += ground
@@ -260,6 +280,11 @@ internal class WalkPath private constructor(
 			)
 			return if (walked) ground.toDoubleArray() else null
 		}
+
+		private fun level(a: Long, b: Long): Boolean = BlockPos.getY(a) == BlockPos.getY(b)
+
+		private fun swims(cells: WarpCells, from: Long, to: Long): Boolean = level(from, to) &&
+			LiquidCells.lineSwims(cells, BlockPos.getX(from) + 0.5, BlockPos.getZ(from) + 0.5, BlockPos.getX(to) + 0.5, BlockPos.getZ(to) + 0.5, BlockPos.getY(from))
 
 		fun horizontal(a: Long, b: Long): Double {
 			val dx = (BlockPos.getX(b) - BlockPos.getX(a)).toDouble()

@@ -330,7 +330,7 @@ internal object HumanRotation {
 			val seconds = (durationMs.first + (durationMs.last - durationMs.first) * lean) / 1000.0
 			(STIFFNESS_TIMES_SECONDS / seconds.coerceAtLeast(0.01)).coerceAtMost(MAX_DURATION_STIFFNESS)
 		} else {
-			sqrt(STIFFNESS_BUDGET / distance.coerceAtLeast(1.0)).coerceIn(MIN_STIFFNESS, MAX_STIFFNESS) *
+			stiffnessFor(distance) *
 				(0.85 + random.nextDouble() * 0.3) * (if (track) 1.1 else 1.0)
 		}
 		stiffness = (baseStiffness * (if (snappy) 1.2 else 1.0) / pace.coerceAtLeast(0.1f)).coerceIn(4.0, MAX_DURATION_STIFFNESS) * speedFactor * tempo(now)
@@ -390,6 +390,9 @@ internal object HumanRotation {
 		setTarget(player, yaw, pitch, track = true, slack = slack, box = box)
 	}
 
+	/** About the ticks a precise aim [degrees] away takes from rest at [pace] until it is settled. */
+	fun ticksFor(degrees: Double, pace: Float): Double = settleSeconds(degrees, stiffnessFor(degrees) / pace) * 1.0E9 / TICK_NS
+
 	/** Nanoseconds until a precise aim is expected to be settled (an estimate while the pursuit runs); 0 when settled or inactive. */
 	fun remainingNanos(): Long = remainingNanos(System.nanoTime())
 
@@ -397,9 +400,12 @@ internal object HumanRotation {
 		if (!active || settled) return 0L
 		if (settling) return (settleStartNs + (settleSeconds * 1.0E9).toLong() - now).coerceAtLeast(0L)
 		val error = distanceToTarget() + hypot(miss[YAW], miss[PITCH])
-		val x = 1.8 + 1.45 * ln(1.0 + error / SETTLE_ANGLE)
-		return ((x / stiffness + 0.07 / speedFactor) * 1.0E9).toLong()
+		return (settleSeconds(error, stiffness) * 1.0E9).toLong()
 	}
+
+	private fun stiffnessFor(distance: Double): Double = sqrt(STIFFNESS_BUDGET / distance.coerceAtLeast(1.0)).coerceIn(MIN_STIFFNESS, MAX_STIFFNESS)
+
+	private fun settleSeconds(error: Double, stiffness: Double): Double = (1.8 + 1.45 * ln(1.0 + error / SETTLE_ANGLE)) / stiffness + 0.07 / speedFactor
 
 	/**
 	 * Moves the target of a running precise aim to [yaw]/[pitch] (a moving aim followed while the camera turns), keeping

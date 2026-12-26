@@ -25,6 +25,8 @@ internal open class WalkMotion(private val cells: WarpCells) {
 	var vy = 0.0
 	var vz = 0.0
 	var onGround = true
+	/** How far the feet came down since the last ground (vanilla's fallDistance). */
+	var fallen = 0.0
 	/** Friction of the ground under the feet: the player's own at first, then read from the blocks after every tick on them. */
 	var friction = WalkFollower.NORMAL_FRICTION
 	/** The movement-speed attribute without the sprint. */
@@ -47,6 +49,10 @@ internal open class WalkMotion(private val cells: WarpCells) {
 	private var fromZ = 0.0
 	/** How far it is across from where it was [place]d. */
 	val gone: Double get() = hypot(x - fromX, z - fromZ)
+	/** Ticks since then until it was in the air for the first time. */
+	var stood = 0
+		private set
+	private var flew = false
 
 	private var boxes = DoubleArray(6 * 32)
 	private var boxCount = 0
@@ -63,6 +69,8 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		turnZ = z
 		fromX = x
 		fromZ = z
+		stood = 0
+		flew = false
 	}
 
 	/** One tick with the movement input ([inputX], [inputZ]) (length [TravelKeys.keyInputScale]); a sprinting [jump] also leaps along [yaw]. */
@@ -90,7 +98,7 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		val keep = if (onGround) friction * AIR_KEEP else AIR_KEEP
 		var dx = vx
 		var dz = vz
-		if (sneak && onGround && vy <= 0.0) {
+		if (sneak && vy <= 0.0 && (onGround || (fallen < stepHeight && held(0.0, 0.0, stepHeight - fallen)))) {
 			while (dx != 0.0 && !held(dx, 0.0)) dx = shorter(dx)
 			while (dz != 0.0 && !held(0.0, dz)) dz = shorter(dz)
 			while (dx != 0.0 && dz != 0.0 && !held(dx, dz)) {
@@ -112,7 +120,9 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		if (hitZ) vz = 0.0
 		val hitY = moved[1] != vy
 		onGround = hitY && vy < 0.0
+		if (!onGround) flew = true else if (!flew) stood++
 		if (hitY) vy = 0.0
+		fallen = if (onGround) 0.0 else fallen + max(0.0, -moved[1])
 		vx *= keep
 		vz *= keep
 		vy = (vy - gravity) * FALL_KEEP
@@ -143,13 +153,13 @@ internal open class WalkMotion(private val cells: WarpCells) {
 
 	private fun shorter(value: Double): Double = if (abs(value) <= SNEAK_STEP) 0.0 else value - SNEAK_STEP * sign(value)
 
-	/** Something within the step height below the feet holds the body moved by ([dx], [dz]) (Player.canFallAtLeast). */
-	private fun held(dx: Double, dz: Double): Boolean {
+	/** Something within [depth] below the feet holds the body moved by ([dx], [dz]) (Player.canFallAtLeast). */
+	private fun held(dx: Double, dz: Double, depth: Double = stepHeight): Boolean {
 		val half = HALF_WIDTH - TOUCH
-		gather(x + dx - half, y - stepHeight - TOUCH, z + dz - half, x + dx + half, y, z + dz + half)
+		gather(x + dx - half, y - depth - TOUCH, z + dz - half, x + dx + half, y, z + dz + half)
 		for (at in 0 until boxCount * 6 step 6) {
 			if (boxes[at] < x + dx + half && boxes[at + 3] > x + dx - half && boxes[at + 2] < z + dz + half && boxes[at + 5] > z + dz - half &&
-				boxes[at + 1] < y && boxes[at + 4] > y - stepHeight - TOUCH
+				boxes[at + 1] < y && boxes[at + 4] > y - depth - TOUCH
 			) {
 				return true
 			}
@@ -259,11 +269,11 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		private const val HEIGHT = 1.8
 
 		/** Vanilla in the air: the run keeps this share per tick (times the friction on the ground), the keys push this much, the fall keeps this share. */
-		private const val AIR_KEEP = 0.91
+		const val AIR_KEEP = 0.91
 		private const val GROUND_ACCELERATION = 0.21600002
 		private const val AIR_PUSH = 0.02
 		private const val SPRINT_AIR_PUSH = 0.026
-		private const val FALL_KEEP = 0.98
+		const val FALL_KEEP = 0.98
 		private const val SPRINT_LEAP = 0.2
 		private const val SNEAK_STEP = 0.05
 		private const val FRICTION_DEPTH = 0.500001

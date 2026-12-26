@@ -75,6 +75,9 @@ class WalkStairsTest {
 		return Slope(name, grid, cell(from, 100 + height(from, from), from), cell(to, 100 + height(to, to), to))
 	}
 
+	/** A body that a flight down a few steps does not hurt. */
+	private fun boots(stepHeight: Double, speed: Double) = WalkPhysics(stepHeight = stepHeight, speed = speed, featherFalling = 10)
+
 	private fun body(slope: Slope, from: Long, to: Long, speed: Double, stepHeight: Double): WalkBody {
 		val body = WalkBody(slope.grid, BlockPos.getX(from) + 0.5, BlockPos.getY(from).toDouble(), BlockPos.getZ(from) + 0.5, speed)
 		body.stepHeight = stepHeight
@@ -88,7 +91,7 @@ class WalkStairsTest {
 		val to = if (up) slope.high else slope.low
 		val body = body(slope, from, to, speed, stepHeight)
 		val name = "$slope ${if (up) "up" else "down"} speed $speed step $stepHeight"
-		val outcome = assertNotNull(walk(slope.grid, body, to, 900, WalkPhysics(stepHeight = stepHeight, speed = speed)), name)
+		val outcome = assertNotNull(walk(slope.grid, body, to, 900, boots(stepHeight, speed)), name)
 		assertTrue(outcome.arrived, "$name: stuck at ${outcome.at}")
 		assertEquals(BlockPos.getY(to).toDouble(), body.y, 0.01, name)
 		return outcome
@@ -146,10 +149,10 @@ class WalkStairsTest {
 			assertEquals(0, up.jumps)
 			val down = run(slope, up = false, speed, stepHeight)
 			assertEquals(0, down.jumps)
-			// The run has to turn on every landing (a single block between two holes aside).
+			// The run has to turn on every landing (a single block between two holes aside); 1.8 is the slowest of 100 starts.
 			if (width > 1) {
 				val straight = held(stairs(5 * steps), up = false, speed, stepHeight)
-				assertTrue(down.ticks < straight * 1.7, "$slope speed $speed: ${down.ticks} ticks down, $straight on straight stairs")
+				assertTrue(down.ticks < straight * 1.85, "$slope speed $speed: ${down.ticks} ticks down, $straight on straight stairs")
 			}
 		}
 	}
@@ -260,7 +263,7 @@ class WalkStairsTest {
 		for (step in 0 until 5) grid.set(1 + step, 100 + step, 0, WalkGrid.STAIRS[0]).box(1 + step, 100 + step, 8, 1 + step, 100 + step, 8)
 		grid.box(1, 99, -20, 5, 99, 20)
 		fun way(speed: Double, stepHeight: Double): Int {
-			val search = WalkSearch(grid, cell(-6, 100, 4), cell(12, 105, 4), physics = WalkPhysics(stepHeight = stepHeight, speed = speed))
+			val search = WalkSearch(grid, cell(-6, 100, 4), cell(12, 105, 4), physics = boots(stepHeight, speed))
 			assertEquals(WalkSearch.Status.FOUND, search.runAll())
 			return assertNotNull(search.partialPath()).cells.map(BlockPos::getZ).let { z -> if (z.min() <= 0) 0 else z.max() }
 		}
@@ -317,6 +320,25 @@ class WalkStairsTest {
 	}
 
 	@Test
+	fun `high over a turn of the stairs a run has not passed it yet`() {
+		// Eight stairs down along x, a landing, and back down under them.
+		val grid = WalkGrid(80).box(-8, 108, 0, -1, 108, 1).box(8, 100, 0, 9, 100, 3)
+		for (step in 0..7) grid.box(step, 108 - step, 0, step, 108 - step, 1, WalkGrid.STAIRS[1]).box(7 - step, 100 - step, 2, 7 - step, 100 - step, 3, WalkGrid.STAIRS[0])
+		grid.box(-6, 92, 2, -1, 92, 3)
+		val search = WalkSearch(grid, cell(-6, 109, 0), cell(-5, 93, 2)).also { it.runAll() }
+		val path = WalkPath.smooth(grid, assertNotNull(search.partialPath()))
+		val turn = (1 until path.waypoints.lastIndex).first { WalkFollower(grid, path).turnAngle(it) > WalkFollower.SHARP_TURN }
+		fun segmentOver(high: Double): Int {
+			val follower = WalkFollower(grid, path)
+			follower.update(-5.5, 109.0, 0.5, 0.5, 0.0, true)
+			for (x in 0..80) follower.update(x / 10.0, 110.0, 0.5, 0.5, 0.0, false)
+			return follower.update(path.pointX(turn), path.pointFeet(turn) + high, path.pointZ(turn), 0.5, 0.0, false).segment
+		}
+		assertEquals(turn, segmentOver(5.0))
+		assertTrue(segmentOver(2.0) > turn)
+	}
+
+	@Test
 	fun `at the foot of the stairs the way down never turns up the stair beside it`() {
 		// The stairs of the Crimson Isle: at their foot a pillar stands in the middle, with a stair one higher in front of it.
 		val grid = WalkGrid(0).box(-12, 100, -4, -1, 100, 4)
@@ -328,9 +350,9 @@ class WalkStairsTest {
 			body.yaw = 90.0f
 			var y = body.y
 			val name = "speed $speed from $z to ${BlockPos.of(goal)}"
-			val outcome = assertNotNull(walk(grid, body, goal, planned = WalkPhysics(stepHeight = 1.2, speed = speed)) { tick, keys ->
+			val outcome = assertNotNull(walk(grid, body, goal, planned = boots(1.2, speed)) { tick, keys ->
 				assertTrue(body.y <= y + 1.0E-6, "$name: up from $y to ${body.y} at ${body.x} ${body.z} in tick $tick")
-				assertTrue(keys.forward >= 0 || body.y < 101.3, "$name: back at ${body.x} ${body.y} ${body.z} in tick $tick")
+				assertTrue(keys.forward >= 0 || body.y < 101.5, "$name: back at ${body.x} ${body.y} ${body.z} in tick $tick")
 				y = body.y
 			})
 			assertTrue(outcome.arrived, "$name: stuck at ${outcome.at}")

@@ -126,7 +126,7 @@ class LiquidSteeringTest {
 	fun `a crossing takes what it is priced at`() {
 		for (speed in listOf(0.1, 0.4)) for (depth in listOf(1, 3)) for (width in listOf(4, 8, 11, 16, 30)) {
 			val kind = if (depth == 1) LiquidCells.WADE else LiquidCells.FLOAT
-			val planned = width * LiquidPhysics(speed).ticks(kind, width.toDouble()) + LiquidPhysics.OUT_TICKS
+			val planned = LiquidPhysics(speed).ticks(kind, width.toDouble()) + LiquidPhysics.OUT_TICKS
 			val ticks = cross(Player(speed, 1.2, 0), width, depth, 0.0, y = 99.5).ticks
 			assertTrue(ticks / planned in 0.8..1.1, "Speed ${(speed * 1000).toInt()}, $depth deep, $width wide: planned $planned, took $ticks")
 		}

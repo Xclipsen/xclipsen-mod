@@ -1,5 +1,7 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.WarpBlockInfo
+import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
@@ -54,12 +56,12 @@ class WalkPlannerTest {
 	}
 
 	@Test
-	fun `drops land up to three blocks down and never in lava or deeper`() {
+	fun `drops land up to five blocks down and never in lava or deeper`() {
 		// From x 1 on the floor lies 2 lower (top at 98).
 		val grid = WalkGrid().box(-5, 99, -5, 0, 99, 5).box(1, 97, -5, 10, 97, 5)
 		assertEquals(WalkCells.DROP to cell(1, 98, 0), move(grid, 0, 100, 0, 1, 0))
-		// Four down: no move.
-		val deep = WalkGrid().box(-5, 99, -5, 0, 99, 5).box(1, 95, -5, 10, 95, 5)
+		// Six down: no move for a body without boots.
+		val deep = WalkGrid().box(-5, 99, -5, 0, 99, 5).box(1, 93, -5, 10, 93, 5)
 		assertEquals(WalkCells.NONE, move(deep, 0, 100, 0, 1, 0).first)
 		// Lava on the landing: no move.
 		grid.set(1, 98, 0, WalkGrid.LAVA)
@@ -145,7 +147,8 @@ class WalkPlannerTest {
 	@Test
 	fun `a leg ends away from anything harmful`() {
 		// The way to the closed room ends beside its wall at x 13; fire burns beside the last two cells.
-		val grid = WalkGrid.floor().box(14, 100, -3, 20, 102, 3).carve(15, 100, -2, 19, 101, 2).set(13, 100, 1, WalkGrid.LAVA)
+		val fire = WarpBlockInfo(WarpBlocks.AIR or WarpBlocks.HARMFUL, WalkGrid.LAVA.aotv, DoubleArray(0), "fire")
+		val grid = WalkGrid.floor().box(14, 100, -3, 20, 102, 3).carve(15, 100, -2, 19, 101, 2).set(13, 100, 1, fire)
 		val raw = assertNotNull(WalkSearch(grid, cell(0, 100, 0), cell(17, 100, 0), maxNodes = 5_000).also { it.runAll() }.partialPath())
 		assertTrue(WalkCells.nearHarm(grid, raw.cells.last()))
 		val leg = assertNotNull(raw.endAwayFromHarm(grid))

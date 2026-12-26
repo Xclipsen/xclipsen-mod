@@ -65,12 +65,79 @@ class WalkLedgeTest {
 	}
 
 	@Test
+	fun `a slide that is to stay on the ground stays there`() {
+		// Around the edge of a floor, slow enough that the last hundredth of a block decides.
+		val grid = WalkGrid(60).box(-4, 99, -4, 0, 99, 0)
+		val random = Random(5)
+		var stays = 0
+		repeat(20_000) {
+			val body = WalkBody(grid, 1.3 - random.nextDouble() * 0.06, 100.0, 1.3 - random.nextDouble() * 0.06, 0.4)
+			body.vx = (random.nextDouble() - 0.5) * 0.05
+			body.vz = (random.nextDouble() - 0.5) * 0.05
+			val ahead = WalkMotion(grid).also {
+				it.place(body.x, body.y, body.z)
+				it.vx = body.vx
+				it.vz = body.vz
+				it.speed = body.speed
+			}
+			if (WalkEdges.slide(grid, ahead, body.y, null) != WalkEdges.Rest.STAYS) return@repeat
+			stays++
+			val at = "%.4f,%.4f".format(body.x, body.z)
+			repeat(20) { body.tick(0, 0, jump = false, sprint = false, sneak = false) }
+			assertTrue(body.y > 99.9, "slid off from $at")
+		}
+		assertTrue(stays > 5_000, "only $stays stay")
+	}
+
+	@Test
+	fun `feet that hang on by a hair are held until they stand still`() {
+		// A one wide ledge, the slide out of a warp's landing: sneak stops the body right at the edge.
+		val grid = WalkGrid(60).box(-12, 92, -12, 12, 92, 12).box(-3, 99, 0, 3, 99, 0)
+		val random = Random(3)
+		repeat(2_000) { index ->
+			val body = WalkBody(grid, 0.5, 100.0, 1.1 + random.nextDouble() * 0.1, 0.4)
+			body.vx = (random.nextDouble() - 0.5) * 0.3
+			body.vz = 0.1 + random.nextDouble() * 0.2
+			// Walking the feet press onto the ground, a warp sets them down at rest: that tick they are not on it for the game.
+			body.vy = if (index % 2 == 0) -0.0784 else 0.0
+			val steering = WalkSteering(grid)
+			val input = WalkSteering.Body()
+			val stand = WalkFollower.Steer().also { steer -> steer.targetX = 0.5 }
+			repeat(40) {
+				body.read(input, Float.NaN, WalkPhysics.VANILLA)
+				steering.update(stand, input, release = true)
+				body.tick(0, 0, jump = false, sprint = false, sneak = steering.sneak)
+			}
+			assertTrue(body.y > 99.9, "off the ledge at ${body.x},${body.z}")
+		}
+	}
+
+	@Test
+	fun `sneak holds a body a warp set down half a block over a slab`() {
+		BlockWorld.boot()
+		val world = BlockWorld().set(0, 99, 0, net.minecraft.world.level.block.Blocks.STONE_SLAB.defaultBlockState())
+		for (sneak in listOf(true, false)) {
+			val real = BlockBody(world, 0.5, 100.0, 0.5, 0.4)
+			val ahead = WalkMotion(world.cells).also { it.place(0.5, 100.0, 0.5) }
+			ahead.speed = 0.4
+			repeat(12) { tick ->
+				val push = TravelKeys.keyPush(0.0f, 1, 0, TravelKeys.keyInputScale(1, 0, sneak && tick > 0, 0.3))
+				real.tick(1, 0, false, false, sneak)
+				ahead.tick(push[0], push[1], false, 0.0f, sneak)
+				assertEquals(real.z, ahead.z, 1.0E-3, "sneak $sneak tick $tick")
+			}
+			assertEquals(sneak, real.y > 99.4, "sneak $sneak at ${real.y}")
+		}
+	}
+
+	@Test
 	fun `a winding ledge through lava is never the end of the walk`() {
 		// Every full tap of a key slides on past the edge here, so in front of lava the body has to creep, not go to and fro.
 		for (speed in listOf(0.1, 0.25, 0.4, 0.5)) {
 			val random = Random(11)
 			var runs = 0
 			var ticks = 0
+			var stalls = 0
 			repeat(60) {
 				val grid = ledge(random)
 				for (x in -14..14) for (z in -14..14) if (grid.info(x, 99, z) === WalkGrid.AIR) grid.set(x, 99, z, WalkGrid.LAVA)
@@ -85,12 +152,15 @@ class WalkLedgeTest {
 					val outcome = walk(grid, body, BlockPos.asLong(gx, 100, gz)) ?: return@trial
 					runs++
 					ticks += outcome.ticks
+					stalls += outcome.stalls
 					assertTrue(outcome.deepest < 0.1, "into the lava from $cx,$cz to $gx,$gz at speed $speed")
 					assertTrue(outcome.arrived, "stands for ever at ${outcome.at}, from $cx,$cz to $gx,$gz at speed $speed")
 				}
 			}
 			assertTrue(runs > 200, "only $runs walks")
 			assertTrue(ticks < runs * 25, "$ticks ticks for $runs walks at speed $speed")
+			// Feet that wait at an edge before they creep on are no stall ([WalkRescue]), also at Speed 100.
+			assertTrue(stalls <= runs / 100, "$stalls stalls on $runs walks at speed $speed")
 		}
 	}
 
@@ -207,12 +277,18 @@ class WalkLedgeTest {
 	}
 
 	@Test
-	fun `only a very deep, harmful or second fall stops the run`() {
-		assertNull(WalkFalls.stopReason(4.8, harmful = false, sinceLast = -1))
-		assertNull(WalkFalls.stopReason(8.0, harmful = false, sinceLast = WalkFalls.AGAIN_TICKS))
-		assertNotNull(WalkFalls.stopReason(12.0, harmful = false, sinceLast = -1))
-		assertNotNull(WalkFalls.stopReason(4.8, harmful = true, sinceLast = -1))
-		assertNotNull(WalkFalls.stopReason(4.8, harmful = false, sinceLast = 200))
+	fun `only a fall that hurts badly, a harmful one or a second one with damage stops the run`() {
+		fun reason(blocks: Double, physics: WalkPhysics = WalkPhysics.VANILLA, harmful: Boolean = false, sinceLast: Long = -1L) =
+			WalkFalls.stopReason(blocks, physics.fallDamage(blocks), harmful, sinceLast)
+		assertNull(reason(4.8))
+		assertNull(reason(8.0, sinceLast = WalkFalls.AGAIN_TICKS))
+		assertNotNull(reason(12.0))
+		assertNotNull(reason(4.8, harmful = true))
+		assertNotNull(reason(4.8, sinceLast = 200))
+		// With the boots neither the depth nor a second one matters, only what is under the feet.
+		val boots = WalkPhysics(featherFalling = 10)
+		assertNull(reason(30.0, boots, sinceLast = 200))
+		assertNotNull(reason(30.0, boots, harmful = true))
 	}
 
 	@Test
@@ -221,14 +297,15 @@ class WalkLedgeTest {
 		fun fallAndLand(tick: Long): String? {
 			falls.reset()
 			falls.update(0.0, 100.0, 0.0, true, 4.5)
-			assertNull(falls.stopReason(falls.update(1.0, 97.0, 0.0, false, 4.5), harmful = false, maxDrop = 2, tick - 1))
-			return falls.stopReason(falls.update(2.0, 95.0, 0.0, true, 4.5), harmful = false, maxDrop = 2, tick)
+			assertNull(falls.stopReason(falls.update(1.0, 97.0, 0.0, false, 4.5), harmful = false, WalkPhysics.VANILLA, tick - 1))
+			return falls.stopReason(falls.update(2.0, 95.0, 0.0, true, 4.5), harmful = false, WalkPhysics.VANILLA, tick)
 		}
 		assertNull(fallAndLand(1_000))
 		assertNotNull(fallAndLand(1_000 + WalkFalls.AGAIN_TICKS - 1))
 		assertNull(fallAndLand(1_000 + 3 * WalkFalls.AGAIN_TICKS))
-		// Over something harmful it stops still in the air, once deeper than any planned drop.
+		// Over something harmful it stops still in the air, once deeper than a step down a slope.
 		falls.update(0.0, 100.0, 0.0, true, 4.5)
-		assertNotNull(falls.stopReason(falls.update(1.0, 97.0, 0.0, false, 4.5), harmful = true, maxDrop = 2, 9_000))
+		assertNull(falls.stopReason(falls.update(1.0, 98.0, 0.0, false, 4.5), harmful = true, WalkPhysics.VANILLA, 9_000))
+		assertNotNull(falls.stopReason(falls.update(1.0, 96.0, 0.0, false, 4.5), harmful = true, WalkPhysics.VANILLA, 9_001))
 	}
 }
