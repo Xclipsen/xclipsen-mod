@@ -48,12 +48,18 @@ internal object WalkEdges {
 	 * Where [body] comes to rest with the keys up, [from] the height of the last ground it stood on: it [Rest.STAYS] on the
 	 * ground (steps down within [WalkCells.STEP_HEIGHT] included), [Rest.LANDS] after a fall of at most [MAX_HOP] blocks
 	 * where [way] goes on ([WalkFollower.onWay]: over the steps of a slope, off a planned drop), or [Rest.FALLS] elsewhere
-	 * or deeper. [Rest.HARMS]: something harmful or unloaded touches it on the way.
+	 * or deeper. [Rest.HARMS]: something harmful or unloaded touches it on the way. [lifted] is called where it slides up onto
+	 * something higher than [way] ([WalkFollower.above]).
 	 */
-	fun slide(cells: WarpCells, body: WalkMotion, from: Double, way: WalkFollower?): Rest {
+	fun slide(cells: WarpCells, body: WalkMotion, from: Double, way: WalkFollower?, lifted: (() -> Unit)? = null): Rest {
 		var ground = from
 		var fell = false
+		val startX = body.x
+		val startZ = body.z
+		var y = body.y
 		repeat(MAX_TICKS) {
+			if (lifted != null && body.y > y + RISE && way?.above(body.y, hypot(body.x - startX, body.z - startZ)) == true) lifted()
+			y = body.y
 			val fall = ground - body.y
 			if (harmful(cells, body, fell || !body.onGround)) return Rest.HARMS
 			if (fall > MAX_HOP) return Rest.FALLS
@@ -90,6 +96,8 @@ internal object WalkEdges {
 	private const val EPSILON = 1.0E-3
 	private const val SAMPLE = 0.25
 	private const val MAX_TICKS = 60
+	/** Up by more than this in a tick is a step. */
+	const val RISE = 0.05
 	/** A slide this short is over. */
 	private const val AT_REST = 0.02
 }

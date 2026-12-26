@@ -79,10 +79,11 @@ internal class WalkSteering(private val cells: WarpCells) {
 	private val ahead = WalkMotion(cells)
 
 	/**
-	 * With the keys of the last [rest] the body steps up onto something higher than the way goes: a tick moves it along one axis
-	 * after the other, so it catches a stair or block beside a corner that a straight line there misses.
+	 * With the keys of the last [rest] or in the coast after them the body steps up onto something higher than the way goes: a tick
+	 * moves it along one axis after the other, so it catches a stair or block beside a corner that a straight line there misses.
 	 */
 	private var climbs = false
+	private val lifted = { climbs = true }
 	/** How far the target is away after them. */
 	private var away = 0.0
 
@@ -176,16 +177,18 @@ internal class WalkSteering(private val cells: WarpCells) {
 		ahead.gravity = body.physics.gravity
 		ahead.jumpStrength = body.physics.jumpStrength
 		ahead.speed = body.physics.speed
+		// Up in a jump is none of it.
+		val steps = yaw != null && !jump && body.vy <= 0.0
 		if (yaw != null) {
 			val input = TravelKeys.keyPush(yaw, forward, left, TravelKeys.keyInputScale(forward, left, sneaking = false, 1.0))
 			// Vanilla keeps sprinting as long as the forward key is down.
 			ahead.sprinting = forward > 0 && (sprint || body.sprinting)
 			ahead.tick(input[0], input[1], jump, yaw)
 			away = hypot(steer.targetX - ahead.x, steer.targetZ - ahead.z)
-			climbs = !jump && body.vy <= 0.0 && ahead.y > maxOf(body.y, steer.highest) + STEP_UP
+			climbs = steps && ahead.y > body.y + WalkEdges.RISE && steer.way?.above(ahead.y, hypot(ahead.x - body.x, ahead.z - body.z)) == true
 		}
 		ahead.sprinting = false
-		return WalkEdges.slide(cells, ahead, if (body.onGround) body.y else body.y + body.fallen, steer.way)
+		return WalkEdges.slide(cells, ahead, if (body.onGround) body.y else body.y + body.fallen, steer.way, if (steps) lifted else null)
 	}
 
 	companion object {
@@ -194,9 +197,8 @@ internal class WalkSteering(private val cells: WarpCells) {
 		private const val ICE_LEAD_TICKS = 3.0
 		/** Slower than this the feet stand or creep: a step too risky from here is taken sneaking. */
 		private const val CREEP_SPEED = 0.15
-		/** The other directions of the keys (degrees) where one steps up beside the way, and a rise that is one. */
+		/** The other directions of the keys (degrees) where one steps up beside the way. */
 		private val ASIDE = floatArrayOf(45.0f, -45.0f, 90.0f, -90.0f)
-		private const val STEP_UP = 0.1
 		/** Keys that take a falling body this much deeper (blocks) than none miss the ground it is to land on. */
 		private const val PAST_LEDGE = 2.5
 	}

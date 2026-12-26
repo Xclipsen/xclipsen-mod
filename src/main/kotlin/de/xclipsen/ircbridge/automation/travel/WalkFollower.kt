@@ -42,8 +42,6 @@ internal class WalkFollower(
 		var lookY = 0.0
 		var lookDistance = 0.0
 		var groundY = 0.0
-		/** The highest ground of the way over the next [CLIMB_LOOK] blocks. */
-		var highest = 0.0
 		var jump = false
 		var sprint = false
 		var brake = false
@@ -169,7 +167,6 @@ internal class WalkFollower(
 			}
 		}
 		look(result, result.progress + ahead)
-		result.highest = path.highestGround(result.progress, result.progress + CLIMB_LOOK)
 		return result
 	}
 
@@ -181,7 +178,9 @@ internal class WalkFollower(
 		var candidate = minOf(most, reach + REACH_GROWTH)
 		while (candidate > MIN_REACH || candidate == most) {
 			path.pointAt(result.progress + candidate, point)
-			if (flying || walkable(x, y, z, point[0], point[2])) {
+			// Up only as much as the way itself: a straight line over a step beside it is none.
+			val climb = maxOf(path.climb(result.progress, result.progress + candidate), point[1] - y) + WalkPath.LEVEL
+			if (flying || walkable(x, y, z, point[0], point[2], climb)) {
 				reach = candidate
 				fillTarget(result, point[0], point[2])
 				return true
@@ -195,9 +194,9 @@ internal class WalkFollower(
 	}
 
 	/** Feet at ([x], [y], [z]) under way walk straight to ([toX], [toZ]), over stairs and slopes too. */
-	private fun walkable(x: Double, y: Double, z: Double, toX: Double, toZ: Double): Boolean =
+	private fun walkable(x: Double, y: Double, z: Double, toX: Double, toZ: Double, climb: Double = Double.MAX_VALUE): Boolean =
 		WalkCells.lineWalkable(
-			cells, x, z, toX, toZ, floor(y + FEET_EPSILON).toInt(), y, stepUp = physics.stepHeight, moving = true, stepDown = WalkCells.SLOPE_STEP,
+			cells, x, z, toX, toZ, floor(y + FEET_EPSILON).toInt(), y, stepUp = physics.stepHeight, moving = true, stepDown = WalkCells.SLOPE_STEP, climb = climb,
 		)
 
 	/**
@@ -224,6 +223,12 @@ internal class WalkFollower(
 		if (nearest > if (nearestArc < path.length) WAY_RADIUS else DROP_END_RADIUS) return false
 		path.pointAt(nearestArc, point)
 		return walkable(x, y, z, point[0], point[2])
+	}
+
+	/** Feet at height [y], [blocks] further along than now, stand on something higher than the way around there. */
+	fun above(y: Double, blocks: Double): Boolean {
+		val at = steer.progress + blocks
+		return y > path.highestGround((at - CLIMB_LOOK).coerceIn(0.0, path.length), minOf(path.length, at + CLIMB_LOOK)) + WalkPath.LEVEL
 	}
 
 	/** Clear ground (blocks, up to [ICE_LOOK]) a run coasts over in the direction it moves now. */
@@ -491,8 +496,8 @@ internal class WalkFollower(
 		/** A coast that ends this close to the end needs no more keys (within [END_STANDING_RADIUS] it has arrived). */
 		private const val COAST_RADIUS = 0.5
 
-		/** What the feet may step up onto lies this close ahead on the way. */
-		private const val CLIMB_LOOK = 2.0
+		/** What the feet may step up onto lies this close on the way ([above]). */
+		private const val CLIMB_LOOK = 1.0
 
 		/** Forward is released when the coast reaches within this of the end. */
 		const val BRAKE_MARGIN = 0.15
