@@ -232,13 +232,16 @@ internal class WalkSearch(
 		if (nx shr 4 == x shr 4 && nz shr 4 == z shr 4) return
 		// Well above the feet too: a player in the way reads as unknown as well.
 		if (cells.flags(nx, y, nz) and WarpBlocks.UNKNOWN == 0 || cells.flags(nx, y + BEYOND_CHECK, nz) and WarpBlocks.UNKNOWN == 0) return
-		var whole = cost[node] + nearestGoal(cellOf[node]) * BEYOND_COST + if (seen.contains(ChunkPos.pack(nx shr 4, nz shr 4))) SEEN_COST else 0.0
+		var whole = cost[node] + beyondCost(cellOf[node], ChunkPos.pack(nx shr 4, nz shr 4))
 		if (whole >= borderCost) return
 		if (oneWayCost > 0.0 && aboveDrops(node) != node) whole += oneWayCost
 		if (whole >= borderCost) return
 		borderCost = whole
 		borderNode = node
 	}
+
+	/** What the way costs from [cell] at the border of the loaded world on through [chunk], wherever it came from. */
+	private fun beyondCost(cell: Long, chunk: Long): Double = nearestGoal(cell) * BEYOND_COST + if (seen.contains(chunk)) SEEN_COST else 0.0
 
 	/**
 	 * A move over [length] blocks from [feet] height onto standing cell [target]: the body stops for a tick at every rise (two
