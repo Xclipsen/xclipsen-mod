@@ -36,7 +36,8 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
 - A module that picks its goal by the way there: `survey(maxBlocks) { costs -> … }` settles the cells around the feet, the
   module picks one (`costs.costOf`, `forEachSettled`) and hands the survey on with `goTo(goal, label, costs)`, so nothing is
   searched twice. Standing, the feet are held meanwhile (`hold()`); on a way they go on, the costs count from a little ahead of
-  them, and `goTo` turns off there. `costs` is null when the search failed on the run; the trip goes on then.
+  them, and `goTo` turns off there. `costs` is null when the search failed on the run; the trip goes on then. A long look at
+  the costs belongs in `look = { costs, cells -> … }`: it runs on the planner's thread, before the block with the costs.
   `autominer/walk/OreTrips` works like this, on far trips every 40 ticks on the run.
 - `listener` gets every trip and incident as an `Event(kind, trip, detail)`: `TRIP` (start, end, here), `LEG`, `LEG_END`,
   `REPLAN`, `STALL`, `PLAYER`, `FALL`, `WARP` (etherwarp), `AOTV` (transmission). A module may `hold()` a trip to look around;

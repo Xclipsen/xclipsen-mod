@@ -254,7 +254,7 @@ internal class Traveler(
 		val settled: Int,
 	)
 
-	private class Survey(val maxBlocks: Double, val maxNodes: Int, val done: (WalkSearch?) -> Unit) {
+	private class Survey(val maxBlocks: Double, val maxNodes: Int, val look: (WalkSearch, WarpCells) -> Unit, val done: (WalkSearch?) -> Unit) {
 		var job: TravelPlanner.Job<WalkSearch>? = null
 	}
 
@@ -305,15 +305,18 @@ internal class Traveler(
 	 * Asks for the walking costs from the feet to every cell within [maxBlocks] of way (at most [maxNodes] cells); [done]
 	 * gets them in a later [tick] and usually calls [goTo] with the cell it picked. Feet on a way go on along it, and the costs
 	 * count from a little ahead of them; else they are held meanwhile ([hold]). A search that failed ends the goal of held feet;
-	 * on a trip [done] gets null and the trip goes on.
+	 * on a trip [done] gets null and the trip goes on. What takes longer to work out from the costs, [look] does with them and
+	 * the world they were searched in, on the planner's thread before [done].
 	 */
-	fun survey(maxBlocks: Double, maxNodes: Int = WalkSearch.DEFAULT_MAX_NODES, done: (WalkSearch?) -> Unit) {
+	fun survey(
+		maxBlocks: Double, maxNodes: Int = WalkSearch.DEFAULT_MAX_NODES, look: (WalkSearch, WarpCells) -> Unit = { _, _ -> }, done: (WalkSearch?) -> Unit,
+	) {
 		if (!onWay) {
 			hold()
 			state.phase = Phase.SURVEYING
 		}
 		survey?.job?.cancel()
-		survey = Survey(maxBlocks, maxNodes, done)
+		survey = Survey(maxBlocks, maxNodes, look, done)
 		groundWaits = 0
 	}
 
@@ -513,8 +516,8 @@ internal class Traveler(
 		if (job == null) {
 			val way = follower?.path?.takeIf { onWay }
 			val start = if (way != null) way.cells[cellAhead(AHEAD_TICKS)] else standingCell(player) ?: return waitForGround()
-			val make = search(player, level, start, survey.maxNodes, survey.maxBlocks)
-			survey.job = TravelPlanner.submit { search(make.first()) }
+			val (make, cells) = search(player, level, start, survey.maxNodes, survey.maxBlocks)
+			survey.job = TravelPlanner.submit { search(make()).also { survey.look(it, cells) } }
 			return
 		}
 		if (!job.isDone) return
