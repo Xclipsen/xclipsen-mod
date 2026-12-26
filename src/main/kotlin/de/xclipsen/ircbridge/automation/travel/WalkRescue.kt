@@ -67,8 +67,9 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 	/** The steps on the feet are tried a second time, with the other side: there is no `/warp` here. */
 	private var again = false
 	private var warped = false
-	/** The steps that were begun or left out at this place. */
+	/** The steps that were begun or left out at this place, and the stalls here so far. */
 	private val passed = EnumSet.noneOf(Step::class.java)
+	private var stallsHere = 0
 	/** Stalls since the way to go last got [GAIN] blocks shorter, and how long it was then. */
 	private var stalls = 0
 	private var shortest = Double.MAX_VALUE
@@ -107,6 +108,9 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 
 	private val bans = ArrayList<LongArray>()
 	private val dear = LongOpenHashSet()
+	/** The way the feet stalled on last and the cell of it behind what they stalled on ([behindStall]). */
+	private var stalledOn: WalkPath? = null
+	private var behind = 0
 
 	// ── Noticing ────────────────────────────────────────────────────────
 
@@ -149,12 +153,15 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 
 	/**
 	 * Once per tick on the way: the feet got no further for [STALL_TICKS], [progress] blocks along it, also when they go to and
-	 * fro on the spot; feet that stand with the [keys] up for no reason count double. A way that is only slow is no stall: a body
-	 * pushed back ([PUSHED]) that walks up again counts as getting on, ticks do not count while it rises or falls, stands for a
-	 * camera that [turns] or [waits] (a warp being aimed); in a cobweb ([held]) it takes longer. [SLOW_TICKS] without getting
-	 * further than ever before are a stall in any case, also up and down on the spot: only a real fall, deeper all the time, is none.
+	 * fro on the spot; feet that stand with the [keys] up for no reason count double, not those that [sneaks] holds at an edge
+	 * before they creep on. A way that is only slow is no stall: a body pushed back ([PUSHED]) that walks up again counts as
+	 * getting on, ticks do not count while it rises or falls, stands for a camera that [turns] or [waits] (a warp being aimed);
+	 * in a cobweb ([held]) it takes longer. [SLOW_TICKS] without getting further than ever before are a stall in any case, also
+	 * up and down on the spot: only a real fall, deeper all the time, is none.
 	 */
-	fun stands(progress: Double, y: Double, held: Boolean = false, waits: Boolean = false, keys: Boolean = true, turns: Boolean = false): Boolean {
+	fun stands(
+		progress: Double, y: Double, held: Boolean = false, waits: Boolean = false, keys: Boolean = true, turns: Boolean = false, sneaks: Boolean = false,
+	): Boolean {
 		val risen = if (lastY.isNaN()) 0.0 else y - lastY
 		val falls = risen < -AIR_STEP && y < lowest
 		lastY = y
@@ -180,7 +187,7 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 			stillTicks = 0
 		} else {
 			if (!cameUp) mark = minOf(mark, progress)
-			if (keys) stillTicks++ else if (!turns) stillTicks += 2
+			if (keys) stillTicks++ else if (!turns) stillTicks += if (sneaks) 1 else 2
 		}
 		return stillTicks >= (if (held) HELD_STALL_TICKS else STALL_TICKS) || slowTicks >= SLOW_TICKS
 	}
@@ -225,6 +232,7 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		val ux = dx / length
 		val uz = dz / length
 		stalls++
+		stallsHere++
 		// Enough of a trip that stalls here and there without getting nearer: hops, and when they do not do it the warp.
 		val feet = !onlyWarps && stalls <= MAX_STALLS
 		val hops = stalls <= MAX_STALLS + MAX_HOPS
@@ -257,6 +265,7 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 	private fun elsewhere() {
 		last = null
 		again = false
+		stallsHere = 0
 		passed.clear()
 		missed.clear()
 	}
@@ -271,24 +280,30 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		return true
 	}
 
-	/** A body that hangs in a cobweb moves less than a hundredth of a block a tick: the shortest way out of it, on until it is free. */
+	/**
+	 * A body that hangs in a cobweb moves less than a hundredth of a block a tick: the shortest way out of it, through as many
+	 * webs as it takes, on until it is free. Not where it would come down in fire or in nothing.
+	 */
 	private fun outOfWeb(cells: WarpCells, x: Double, y: Double, z: Double, ux: Double, uz: Double): Boolean {
 		var least = Double.MAX_VALUE
+		var ticks = 0
 		for (direction in 0 until 8) {
 			val length = hypot(WalkCells.DIRECTIONS_X[direction].toDouble(), WalkCells.DIRECTIONS_Z[direction].toDouble())
 			val wx = WalkCells.DIRECTIONS_X[direction] / length
 			val wz = WalkCells.DIRECTIONS_Z[direction] / length
 			val steps = (1..WEB_STEPS).firstOrNull { !held(cells, x + wx * it * WEB_STEP, y, z + wz * it * WEB_STEP) } ?: continue
-			if ((1..steps).any { !Transmission.noCollision(cells, x + wx * it * WEB_STEP, y, z + wz * it * WEB_STEP) || harms(cells, x + wx * it * WEB_STEP, y, z + wz * it * WEB_STEP, x, y, z) }) continue
-			// Of two ways about as long the one that leads on.
-			val far = steps * WEB_STEP - (wx * ux + wz * uz) * WEB_STEP
+			if ((1..steps).any { !Transmission.noCollision(cells, x + wx * it * WEB_STEP, y, z + wz * it * WEB_STEP) || harms(cells, x + wx * it * WEB_STEP, y, z + wz * it * WEB_STEP, x, y, z, webs = true) }) continue
+			val ground = groundUnder(cells, x + wx * steps * WEB_STEP, y, z + wz * steps * WEB_STEP, WEB_DEPTH, webs = true) ?: continue
+			// Of two ways about as long the one that leads on, and rather through one more web than down.
+			val far = steps * WEB_STEP - (wx * ux + wz * uz) * WEB_STEP + abs(y - ground) * 0.5
 			if (far >= least) continue
 			least = far
+			ticks = steps * WEB_STEP_TICKS
 			toX = wx
 			toZ = wz
 		}
 		if (least == Double.MAX_VALUE) return false
-		move(REACTION + draw(), WEB_TICKS)
+		move(REACTION + draw(), WEB_TICKS + ticks)
 		reach = Double.MAX_VALUE
 		untilFree = true
 		return true
@@ -430,6 +445,8 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		moveTick++
 		val goesOn = safe(cells, body) || creeps(cells, body)
 		crouched = sneak
+		// Held in front of what harms or at an edge: not there again.
+		if (!goesOn && cell != NO_CELL) missed.add(cell)
 		return goesOn
 	}
 
@@ -525,7 +542,7 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		val push = TravelKeys.keyPush(body.yaw, forward, left, TravelKeys.keyInputScale(forward, left, crouched, 0.3))
 		ahead.tick(push[0], push[1], jump, body.yaw, sneak)
 		repeat(SAFE_TICKS) {
-			if (harms(cells, ahead.x, ahead.y, ahead.z) || body.y - ahead.y > deepest) return false
+			if (harms(cells, ahead.x, ahead.y, ahead.z, webs = untilFree) || body.y - ahead.y > deepest) return false
 			if (ahead.onGround && hypot(ahead.vx, ahead.vz) < SLID) return true
 			ahead.tick(0.0, 0.0, sneak = sneak)
 		}
@@ -548,13 +565,15 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 	/**
 	 * What the feet at ([x], [z]) in cell [feet] (null: none) stalled on, the step of [path] in segment [segment] they are at,
 	 * gets dear the first time and is banned when they stall here again, or [at] once; the cells behind it only get dear. Returns
-	 * the cell of the path it leads to.
+	 * the cell of the path it leads to, kept as [behindStall].
 	 */
 	fun ban(path: WalkPath, segment: Int, x: Double, z: Double, feet: Long?, at: Boolean = false): Int {
 		val nearest = EtherwarpHops.nearestIndex(path, x, z, path.waypoints[(segment - 1).coerceAtLeast(0)], path.waypoints[segment.coerceAtMost(path.waypoints.size - 1)])
 		val next = nearest + 1
 		if (next >= path.cells.size) return nearest
-		if (!at && last == Step.BACK_OFF && !again) {
+		stalledOn = path
+		behind = next
+		if (!at && stallsHere <= 1) {
 			dear.add(path.cells[next])
 			return next
 		}
@@ -563,6 +582,9 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		if (!at) for (index in next until (next + (last?.ordinal ?: 0).coerceAtMost(2)).coerceAtMost(path.cells.size - 1)) dear.add(path.cells[index])
 		return next
 	}
+
+	/** The first cell of [path] behind what the feet stalled on last, 0 when that was on another way: back onto it only from there on. */
+	fun behindStall(path: WalkPath): Int = if (path === stalledOn) behind else 0
 
 	private fun ban(from: Long, to: Long) {
 		val edge = WalkSearch.edgeKey(from, to)
@@ -591,6 +613,7 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		for ((edge, _) in bans) banned.remove(edge)
 		bans.clear()
 		dear.clear()
+		stalledOn = null
 	}
 
 	companion object {
@@ -632,10 +655,12 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		private const val GLIDE = 1.2
 		private const val AT_REST = 0.05
 		private const val TAP = 0.4
-		/** Out of a cobweb: how far is looked, how finely, and how long the keys stay down at most. */
-		private const val WEB_STEPS = 15
+		/** Out of a cobweb: how far is looked (from the middle of five by five), how finely, how long the keys stay down at most, in all and for each step of a body that hangs in it, and how deep it may come down then. */
+		private const val WEB_STEPS = 30
 		private const val WEB_STEP = 0.1
-		private const val WEB_TICKS = 240
+		private const val WEB_TICKS = 20
+		private const val WEB_STEP_TICKS = 24
+		private const val WEB_DEPTH = 8
 		private const val JUMP_TICKS = 10
 		private const val JUMP_KEY_TICKS = 3
 		private const val TO_CELL_TICKS = 30
@@ -730,12 +755,18 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		private fun harmless(cells: WarpCells, x: Double, y: Double, z: Double, ux: Double, uz: Double): Boolean =
 			(1..(EDGE_LOOK / HARM_STEP).toInt()).none { harms(cells, x + ux * it * HARM_STEP, y, z + uz * it * HARM_STEP, x, y, z) }
 
-		/** The body at ([x], [y], [z]) is in something harmful, or stands on it with the middle; not counted where it already is at ([fromX], [fromY], [fromZ]). */
-		private fun harms(cells: WarpCells, x: Double, y: Double, z: Double, fromX: Double = Double.NaN, fromY: Double = Double.NaN, fromZ: Double = Double.NaN): Boolean {
+		/**
+		 * The body at ([x], [y], [z]) is in something harmful, or stands on it with the middle; not counted where it already is at
+		 * ([fromX], [fromY], [fromZ]), and what only holds it (a cobweb) not for a body that goes out through [webs].
+		 */
+		private fun harms(
+			cells: WarpCells, x: Double, y: Double, z: Double, fromX: Double = Double.NaN, fromY: Double = Double.NaN, fromZ: Double = Double.NaN, webs: Boolean = false,
+		): Boolean {
 			val half = WalkCells.BODY_HALF_WIDTH - TOUCH
 			for (cx in floor(x - half).toInt()..floor(x + half).toInt()) for (cz in floor(z - half).toInt()..floor(z + half).toInt()) {
 				for (cy in floor(y + EPSILON).toInt()..floor(y + 1.0).toInt()) {
-					if (cells.flags(cx, cy, cz) and WarpBlocks.HARMFUL == 0) continue
+					val flags = cells.flags(cx, cy, cz)
+					if (flags and WarpBlocks.HARMFUL == 0 || webs && flags and WarpBlocks.STICKY != 0) continue
 					if (!covers(fromX, half, cx) || !covers(fromZ, half, cz) || fromY.isNaN() || cy !in floor(fromY).toInt()..floor(fromY + 1.0).toInt()) return true
 				}
 			}
@@ -745,8 +776,8 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 
 		private fun covers(middle: Double, half: Double, cell: Int): Boolean = !middle.isNaN() && cell in floor(middle - half).toInt()..floor(middle + half).toInt()
 
-		/** Height of the highest thing under the whole body at ([x], [y], [z]) that carries it, at most [deep] blocks down; null over nothing, water or something harmful. */
-		private fun groundUnder(cells: WarpCells, x: Double, y: Double, z: Double, deep: Int): Double? {
+		/** Height of the highest thing under the whole body at ([x], [y], [z]) that carries it, at most [deep] blocks down (through [webs]); null over nothing, water or something harmful. */
+		private fun groundUnder(cells: WarpCells, x: Double, y: Double, z: Double, deep: Int, webs: Boolean = false): Double? {
 			val half = WalkCells.BODY_HALF_WIDTH - EPSILON
 			// Shapes taller than a block (a fence) reach up from the cell below.
 			for (cy in floor(y + EPSILON).toInt() downTo floor(y - deep).toInt() - 1) {
@@ -754,7 +785,7 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 				var bad = false
 				for (cx in floor(x - half).toInt()..floor(x + half).toInt()) for (cz in floor(z - half).toInt()..floor(z + half).toInt()) {
 					val info = cells.info(cx, cy, cz)
-					if (info.flags and (WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN or WarpBlocks.WATER) != 0) bad = true
+					if (info.flags and (WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN or WarpBlocks.WATER) != 0 && !(webs && info.flags and WarpBlocks.STICKY != 0)) bad = true
 					val boxes = info.boxes
 					for (at in 0 until boxes.size - 5 step 6) {
 						if (cx + boxes[at] >= x + half || cx + boxes[at + 3] <= x - half || cz + boxes[at + 2] >= z + half || cz + boxes[at + 5] <= z - half) continue

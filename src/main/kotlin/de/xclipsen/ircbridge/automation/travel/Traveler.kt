@@ -992,7 +992,7 @@ internal class Traveler(
 		}
 		val held = WalkRescue.held(liveCells, player.x, player.y, player.z)
 		val turns = !aimYaw.isNaN() && abs(Mth.wrapDegrees(aimYaw - player.yRot)) > TURNING || steering.waits
-		val stands = rescue.stands(steer.progress, player.y, held, standsForHop || falls.depth > physics.maxDrop, WalkKeys.anyMovement, turns)
+		val stands = rescue.stands(steer.progress, player.y, held, standsForHop || falls.depth > physics.maxDrop, WalkKeys.anyMovement, turns, steering.sneak)
 		val hurt = player.health < lastHealth && rescue.hurts(tick) && rescue.standing > BUMP_JUMP_TICKS
 		lastHealth = player.health
 		if (stands || hurt) {
@@ -1642,7 +1642,8 @@ internal class Traveler(
 		val way = way
 		val start = if (from == From.AHEAD && way != null) way.cells[cellAhead(AHEAD_TICKS)] else standingCell(player)
 		if (start == null) return offTheMap(player, reason)
-		var onto = way?.let { it.cellAt(progress) + 1 }
+		// Never back over what the feet stalled on: from half over a cut corner the next cell of the way may still lie before it.
+		var onto = way?.let { maxOf(it.cellAt(progress) + 1, rescue.behindStall(it)) }
 		if (leg) {
 			state.leg(reason)
 		} else {
@@ -1845,7 +1846,7 @@ internal class Traveler(
 		private const val MAX_WALK_PITCH = 50.0f
 		private const val MIN_LOOK_DISTANCE = 1.2
 		/** With more than this (degrees) left to turn the feet may stand for the camera. */
-		private const val TURNING = 20.0f
+		const val TURNING = 20.0f
 
 		private val UNKNOWN_CELLS = WarpCells { _, _, _ -> WarpBlocks.UNKNOWN_INFO }
 

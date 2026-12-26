@@ -119,6 +119,7 @@ class WalkLedgeTest {
 			val random = Random(11)
 			var runs = 0
 			var ticks = 0
+			var stalls = 0
 			repeat(60) {
 				val grid = ledge(random)
 				for (x in -14..14) for (z in -14..14) if (grid.info(x, 99, z) === WalkGrid.AIR) grid.set(x, 99, z, WalkGrid.LAVA)
@@ -133,12 +134,15 @@ class WalkLedgeTest {
 					val outcome = walk(grid, body, BlockPos.asLong(gx, 100, gz)) ?: return@trial
 					runs++
 					ticks += outcome.ticks
+					stalls += outcome.stalls
 					assertTrue(outcome.deepest < 0.1, "into the lava from $cx,$cz to $gx,$gz at speed $speed")
 					assertTrue(outcome.arrived, "stands for ever at ${outcome.at}, from $cx,$cz to $gx,$gz at speed $speed")
 				}
 			}
 			assertTrue(runs > 200, "only $runs walks")
 			assertTrue(ticks < runs * 25, "$ticks ticks for $runs walks at speed $speed")
+			// Feet that wait at an edge before they creep on are no stall ([WalkRescue]), also at Speed 100.
+			assertTrue(stalls <= runs / 100, "$stalls stalls on $runs walks at speed $speed")
 		}
 	}
 
