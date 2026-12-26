@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.TransmissionFlags
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import kotlin.math.floor
@@ -49,12 +50,20 @@ internal object WalkEdges {
 	 * ground (steps down within [WalkCells.STEP_HEIGHT] included), [Rest.LANDS] after a fall of at most [MAX_HOP] blocks
 	 * where [way] goes on ([WalkFollower.onWay]: over the steps of a slope, off a planned drop), or [Rest.FALLS] elsewhere
 	 * or deeper. [Rest.HARMS]: something harmful or unloaded touches it on the way, or water it falls into where [way] does not
-	 * lead through it ([WalkFollower.throughWater]).
+	 * lead through it ([WalkFollower.throughWater]). [grazes] is called where it slides up onto something higher than [way]
+	 * ([WalkFollower.above], from where [body] was placed) or touches something harmful on the turn of a move ([turnHarms]).
 	 */
-	fun slide(cells: WarpCells, body: WalkMotion, from: Double, way: WalkFollower?): Rest {
+	fun slide(cells: WarpCells, body: WalkMotion, from: Double, way: WalkFollower?, grazes: ((harms: Boolean) -> Unit)? = null): Rest {
 		var ground = from
 		var fell = false
+		var y = body.y
 		repeat(MAX_TICKS) {
+			// Nothing falls on a turn: harm below the feet counts only where a move ends.
+			if (grazes != null) {
+				val harms = turnHarms(cells, body)
+				if (harms || body.y > y + RISE && way?.above(body.y, body.gone) == true) grazes(harms)
+			}
+			y = body.y
 			val fall = ground - body.y
 			val touched = touched(cells, body)
 			if (touched and (WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN) != 0) return Rest.HARMS
@@ -82,6 +91,15 @@ internal object WalkEdges {
 		return flags
 	}
 
+	/** The last move of [body] touched something harmful on its turn ([WalkMotion.turnX]). A full block (magma) hurts from above only. */
+	private fun turnHarms(cells: WarpCells, body: WalkMotion): Boolean =
+		overColumns(body.turnX, body.turnZ, WalkCells.BODY_HALF_WIDTH + TURN_MARGIN) { cx, cz ->
+			(floor(body.y + EPSILON).toInt()..floor(body.y + 1.0).toInt()).any {
+				val info = cells.info(cx, it, cz)
+				info.flags and WarpBlocks.HARMFUL != 0 && info.aotv and TransmissionFlags.FULL_CUBE == 0
+			}
+		}
+
 	/** Whether [test] holds for a column under a body of [half] width around ([x], [z]). */
 	private inline fun overColumns(x: Double, z: Double, half: Double, test: (Int, Int) -> Boolean): Boolean {
 		for (cx in floor(x - half).toInt()..floor(x + half).toInt()) for (cz in floor(z - half).toInt()..floor(z + half).toInt()) {
@@ -93,8 +111,12 @@ internal object WalkEdges {
 	/** Deepest fall of a hop down a slope: short of where a fall stops the run. */
 	private const val MAX_HOP = WalkFalls.STOP_BLOCKS - 0.5
 	private const val EPSILON = 1.0E-3
+	/** The camera is not quite where the keys were looked at for: a turn keeps this far (blocks) from harm. */
+	private const val TURN_MARGIN = 0.05
 	private const val SAMPLE = 0.25
 	private const val MAX_TICKS = 60
+	/** Up by more than this in a tick is a step (into one while falling, less than its height). */
+	const val RISE = 0.05
 	/** A slide this short is over. */
 	private const val AT_REST = 0.02
 }
