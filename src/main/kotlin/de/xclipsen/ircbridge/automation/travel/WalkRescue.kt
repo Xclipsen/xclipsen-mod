@@ -364,7 +364,8 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		if (far && !jumps) return false
 		if (moveTick >= pause) {
 			jump = jumps && moveTick < pause + JUMP_KEY_TICKS
-			press(yaw, toX, toZ)
+			// A jump goes only as far as the floor was looked at ([hasFloor]), also at Speed 400.
+			if (!jumps || hypot(x - fromX, z - fromZ) < JUMP_FAR) press(yaw, toX, toZ)
 		} else if (jumps && !far) {
 			press(yaw, backX, backZ)
 		}
@@ -482,6 +483,8 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		/** So far in front of the middle of the body it touches what holds it up. */
 		private const val LIP_AHEAD = 0.2
 		private const val JUMP_REACH = 2
+		/** With the keys up from here on it lands about there. */
+		private const val JUMP_FAR = 1.2
 		/** A step goes at most this far, also at Speed 500: with an edge nearer than that it is taken sneaking. */
 		private const val EDGE_LOOK = 1.2
 
