@@ -40,7 +40,7 @@ class PlanAheadTest {
 	/** The feet from the start of [path] on; in tick [swapAt] they go on along the way [swap] makes of theirs. */
 	private fun walk(path: WalkPath, ticks: Int, swapAt: Int = -1, swap: ((WalkFollower) -> WalkFollower)? = null): List<Tick> {
 		val body = WalkBody(grid, 0.5, 100.0, 0.5, 0.35)
-		val steering = WalkSteering(grid)
+		val steering = WalkSteering(grid, java.util.Random(1L))
 		val input = WalkSteering.Body()
 		var follower = WalkFollower(grid, path)
 		return (0 until ticks).map { tick ->
