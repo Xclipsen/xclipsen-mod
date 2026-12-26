@@ -178,7 +178,7 @@ internal object EtherwarpHops {
 	fun remainingLengths(path: WalkPath): DoubleArray {
 		val size = path.cells.size
 		val remaining = DoubleArray(size)
-		for (index in size - 2 downTo 0) remaining[index] = remaining[index + 1] + WalkPath.horizontal(path.cells[index], path.cells[index + 1])
+		for (index in size - 2 downTo 0) remaining[index] = remaining[index + 1] + path.stepLength(index + 1)
 		return remaining
 	}
 
