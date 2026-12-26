@@ -80,6 +80,9 @@ internal class WalkSearch(
 	/** A way this dear, or none, is worth looking for leaps: on foot it goes a long way round. */
 	private var leapsFrom = 0.0
 
+	/** What a leap has to save at least: looking for one costs far more than taking a few steps more. */
+	private var leapGain = 0.0
+
 	private val scratch = LongArray(1)
 	private val penalties = Long2IntOpenHashMap().apply { defaultReturnValue(-1) }
 
@@ -125,6 +128,7 @@ internal class WalkSearch(
 			val node = add(start, -1, WalkCells.NONE, 0.0, 0.0)
 			push(node, heuristic(start))
 			leapsFrom = heuristic(start) * LEAP_DETOUR
+			leapGain = heuristic(start) * LEAP_GAIN
 		}
 	}
 
@@ -197,7 +201,7 @@ internal class WalkSearch(
 		var edges = 0
 		for (direction in 0 until 8) {
 			val moveKind = WalkCells.move(cells, x, y, z, direction, scratch, physics)
-			if (moveKind == WalkCells.NONE || BlockPos.getY(scratch[0]) < y) edges = edges or (1 shl direction)
+			if (moveKind == WalkCells.NONE || BlockPos.getY(scratch[0]) < y - 1) edges = edges or (1 shl direction)
 			if (moveKind == WalkCells.NONE) {
 				if (hasGoal) lookBeyond(node, x, y, z, direction)
 				continue
@@ -210,7 +214,7 @@ internal class WalkSearch(
 		climbs?.from(x, y, z) { climb, price ->
 			if (bannedEdges?.contains(edgeKey(cell, climb.to)) != true) offer(node, climb.to, WalkClimb.CLIMB, price, price)
 		}
-		if (leaps != null && edges != 0) defer(Later(node, null, 0.0, edges), max(cost[node] + heuristic(cell) + leaps.leastPrice, leapsFrom))
+		if (leaps != null && edges != 0) defer(Later(node, null, 0.0, edges), max(cost[node] + heuristic(cell) + leaps.leastPrice + leapGain, leapsFrom))
 	}
 
 	private fun defer(what: Later, key: Double) {
@@ -229,7 +233,7 @@ internal class WalkSearch(
 		if (leap == null) {
 			for (direction in 0 until 8) {
 				if (what.edges and (1 shl direction) == 0) continue
-				leaps.over(BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell), direction) { found, price ->
+				leaps.over(BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell), direction, ::isClosed) { found, price ->
 					// The run-up begins behind the edge: only where the way leads already.
 					val start = index.get(found.from)
 					if (start >= 0 && closed[start] && improves(start, found, price) && bannedEdges?.contains(edgeKey(found.from, found.to)) != true) {
@@ -243,6 +247,8 @@ internal class WalkSearch(
 		if (leaps.flies(leap)) offer(what.node, leap.to, WalkLeap.LEAP, straight(cell, leap.to), what.price)
 		return LEAP_FLIGHT_WORK
 	}
+
+	private fun isClosed(cell: Long): Boolean = index.get(cell).let { it >= 0 && closed[it] }
 
 	private fun improves(node: Int, leap: WalkLeap.Leap, price: Double): Boolean {
 		val existing = index.get(leap.to)
@@ -473,7 +479,9 @@ internal class WalkSearch(
 		private const val LEAP_SCAN_WORK = 4
 		private const val LEAP_FLIGHT_WORK = 20
 		/** Ways up to this many times the straight line are walked without a leap: they are planned at once, and people run on rather than hop. */
-		private const val LEAP_DETOUR = 1.3
+		private const val LEAP_DETOUR = 1.5
+		/** A leap saves at least this part of the straight line. */
+		private const val LEAP_GAIN = 0.15
 
 		/** Cost of a block of straight distance through the world that is not loaded: a real way there winds. */
 		const val BEYOND_COST = 1.3

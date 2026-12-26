@@ -41,15 +41,13 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 	private val flight = LeapFlight(cells, physics)
 	private val columns = LeapColumns(cells)
 	private val out = LongArray(1)
-	/** Floors under a leap from which the feet get on, and those they do not get far from, with all they get to there. */
-	private val leading = LongOpenHashSet()
-	private val pits = Long2ObjectOpenHashMap<LongOpenHashSet>()
+	private val grounds = Long2ObjectOpenHashMap<Ground>()
 
 	/**
 	 * Every leap that may jump off at standing cell ([x], [y], [z]) towards [direction], where the feet do not
-	 * walk on: with its price, the blocks of a flat run in its time, as in [WalkSearch].
+	 * walk on: with its price, the blocks of a flat run in its time, as in [WalkSearch]. Not onto cells [done] already.
 	 */
-	fun over(x: Int, y: Int, z: Int, direction: Int, visit: (Leap, Double) -> Unit) {
+	fun over(x: Int, y: Int, z: Int, direction: Int, done: (Long) -> Boolean = { false }, visit: (Leap, Double) -> Unit) {
 		val feet = WalkCells.feetY(cells, x, y, z)
 		val dx = WalkCells.DIRECTIONS_X[direction]
 		val dz = WalkCells.DIRECTIONS_Z[direction]
@@ -71,6 +69,10 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 				val top = 63 - floors.countLeadingZeroBits()
 				floors = floors xor (1L shl top)
 				val cy = low + top
+				if (done(BlockPos.asLong(cx, cy + 1, cz))) {
+					if (ahead > 1 && cy + 1 >= y) last = minOf(last, ahead + BEYOND)
+					continue
+				}
 				if (!WalkCells.standable(cells, cx, cy + 1, cz)) continue
 				val rise = WalkCells.feetY(cells, cx, cy + 1, cz) - feet
 				// What the feet reach by a step or a fall is no leap.
@@ -152,28 +154,58 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 		return if (columns.bad and columns.rows shr top != 0L) null else lowest - 1 + top
 	}
 
-	/** The feet get from [cell] to one of the leap's ends or over [WIDE] cells: a miss there is no pit. */
+	/** The feet get from [cell] to one of the leap's ends or onto wide ground: a miss there is no pit. */
 	private fun leadsOn(cell: Long, leap: Leap): Boolean {
-		if (leading.contains(cell)) return true
-		pits.get(cell)?.let { return it.contains(leap.to) || it.contains(leap.from) }
-		val seen = LongOpenHashSet()
+		val first = ground(cell)
+		if (first.isWide) return true
+		val from = ground(leap.from)
+		val to = ground(leap.to)
+		val open = arrayListOf(first)
+		var next = 0
+		while (next < open.size) {
+			val at = open[next++]
+			if (at.isWide || at === from || at === to) return true
+			for (exit in at.exits.iterator()) ground(exit).let { if (it !in open) open += it }
+		}
+		return false
+	}
+
+	/** The ground around standing [cell]: every cell is looked at once for all leaps. */
+	private fun ground(cell: Long): Ground {
+		grounds.get(cell)?.let { return it }
+		val ground = Ground()
 		val open = LongArrayList()
-		seen.add(cell)
+		grounds.put(cell, ground)
 		open.add(cell)
 		var next = 0
 		while (next < open.size) {
 			val at = open.getLong(next++)
-			if (at == leap.to) return true
-			if (at == leap.from || next > WIDE || leading.contains(at)) {
-				leading.add(cell)
-				return true
-			}
 			for (direction in 0 until 8) {
-				if (WalkCells.move(cells, BlockPos.getX(at), BlockPos.getY(at), BlockPos.getZ(at), direction, out, physics) != WalkCells.NONE && seen.add(out[0])) open.add(out[0])
+				if (WalkCells.move(cells, BlockPos.getX(at), BlockPos.getY(at), BlockPos.getZ(at), direction, out, physics) == WalkCells.NONE) continue
+				val to = out[0]
+				val known = grounds.get(to)
+				when {
+					known === ground -> Unit
+					kotlin.math.abs(BlockPos.getY(to) - BlockPos.getY(at)) > 1 -> ground.exits.add(to)
+					known == null -> {
+						grounds.put(to, ground)
+						open.add(to)
+					}
+					known.isWide -> ground.isWide = true
+					else -> ground.exits.add(to)
+				}
 			}
+			if (next > WIDE) ground.isWide = true
+			if (ground.isWide) break
 		}
-		for (at in open.iterator()) pits.put(at, seen)
-		return false
+		return ground
+	}
+
+	/** Cells the feet get to from each other, a block up or down at a time; [exits] are those they only fall to. */
+	private class Ground {
+		/** Too large for a pit. */
+		var isWide = false
+		val exits = LongOpenHashSet()
 	}
 
 	companion object {
