@@ -14,7 +14,7 @@ internal object WarpChoice {
 	const val WARP_TICKS = 50.0
 	/** What a warp has to save, of both. */
 	const val MIN_SAVED_TICKS = 100.0
-	const val MIN_SAVED_SHARE = 0.4
+	const val MIN_SAVED_SHARE = 0.25
 	/** In a way without a map a block of height takes as long as this many across: stairs and slopes wind, drops brake. */
 	const val HEIGHT_BLOCKS = 3.0
 	/** The unseen way from a landing is guessed this much longer, against wrong warps: three of four are shorter. */

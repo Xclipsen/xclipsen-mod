@@ -41,13 +41,13 @@ class WarpChoiceTest {
 	}
 
 	@Test
-	fun `a warp saves at least 100 ticks and two fifths of a way of at least 150`() {
+	fun `a warp saves at least 100 ticks and a quarter of a way of at least 150`() {
 		assertNull(choose(way = 149, warp = 10))
 		assertNotNull(choose(way = 150, warp = 50))
 		assertNull(choose(way = 200, warp = 101))
 		assertNotNull(choose(way = 200, warp = 100))
-		assertNotNull(choose(way = 400, warp = 240))
-		assertNull(choose(way = 400, warp = 241))
+		assertNotNull(choose(way = 400, warp = 300))
+		assertNull(choose(way = 416, warp = 316))
 	}
 
 	@Test
