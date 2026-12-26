@@ -273,6 +273,41 @@ class WalkClimbTest {
 	}
 
 	@Test
+	fun `off to the side it turns there on the ladder and walks off, without S, a hop or a stop`() {
+		// The Wizard Tower: the floor lies behind the feet of whoever climbs to it, and beside them.
+		val worlds = listOf(
+			wall(ladder).box(-3, FLOOR + 4, 1, 0, FLOOR + 4, 3, stone),
+			shaft(ladder).box(-3, FLOOR + 5, 0, -1, FLOOR + 6, 0, air),
+			shaft(ladder(Direction.NORTH)).box(-3, FLOOR + 5, 0, -1, FLOOR + 6, 0, air),
+			// The last rung lies a block below the floor.
+			BlockWorld().box(1, FLOOR, -3, 6, FLOOR + 20, 3, stone).box(-8, FLOOR - 1, -3, 6, FLOOR - 1, 3, stone)
+				.box(0, FLOOR, 0, 0, FLOOR + 3, 0, ladder).box(-8, FLOOR + 3, -3, -1, FLOOR + 3, 3, stone),
+		)
+		for ((index, world) in worlds.withIndex()) for (speed in SPEEDS) for (start in listOf(foot, top)) {
+			for (climb in climbs(world, start, speed).values) {
+				if (climb.to == top || climb.to == foot || BlockPos.getX(climb.to) == climb.x && BlockPos.getZ(climb.to) == climb.z || climb.toY == FLOOR) continue
+				for (seed in 0L until 6) {
+					var held = 0
+					var highest = 0.0
+					val body = bodyAt(world, start, speed, AUTOSTEP, 0.1, 0.05)
+					body.yaw = EAST
+					val what = "world $index at $speed, ${Traveler.short(climb.from)} to ${Traveler.short(climb.to)}, seed $seed"
+					val run = drive(world, climb, body, seed, turn = 18.0f) { b, drive ->
+						if (drive.phase != ClimbDrive.Phase.EXIT) return@drive
+						assertTrue(drive.forward >= 0, "backwards, $what")
+						assertTrue(!drive.jump || drive.forward == 0, "jumps off, $what")
+						if (drive.sneak) held++
+						if (climb.isUp) highest = maxOf(highest, b.y - BlockPos.getY(climb.to))
+					}
+					assertThere(world, climb, run, what)
+					assertTrue(held <= 3, "$held ticks of sneak, $what")
+					assertTrue(highest < 0.3, "$highest over the floor, $what")
+				}
+			}
+		}
+	}
+
+	@Test
 	fun `a restless camera does not leave the column`() {
 		val world = wall(ladder, 23)
 		for (speed in SPEEDS) for (seed in 0L until 10) {
