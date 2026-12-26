@@ -202,7 +202,9 @@ no current that pushes) is a place to stand and stay, as for fishing in a hotspo
 
 - **Down.** There `Dive` breathes in if need be, lets the body sink with the sneak key and stands it within 0.25 blocks of the
   middle of the cell (`Phase.DIVING`, `RUNNING`), then `ARRIVED`. In water one deep, head out, it just stands there. The
-  module goes on calling `tick` while it is there, and leaves camera and keys alone while the status is `RUNNING`.
+  module goes on calling `tick` while it is there, and leaves camera and keys alone while the status is `RUNNING`. Carried
+  under a lid beside the cell it comes up over the cell, not at the nearest other water. On a lily pad or a rim beside it one
+  tick of a key may take a fast body over all of the cell, so there it presses only towards the middle and lets the slide run out.
 - **Air** is read from the player every tick, by how it really falls (`AirGauge`): Respiration, Water Breathing, a Conduit or
   whatever Hypixel does count without being known. While `ARRIVED`, `airLeft` says how many ticks are left on the ground,
   `null` = no hurry. The event `AIR` comes 3 s before it goes up; then it does so by itself, `RUNNING` until it stands on the
