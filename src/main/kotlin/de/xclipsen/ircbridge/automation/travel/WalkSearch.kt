@@ -20,8 +20,8 @@ import kotlin.math.sqrt
  * way is quick and in the middle of the tunnel.
  *
  * With a [goal] (or several [goals]) it is A* (octile heuristic, admissible: every step costs at least its length);
- * without one ([NO_GOAL]) it is Dijkstra over everything within [maxCost], which a module's choice of its spot reads: every settled
- * cell has its exact cheapest cost ([costOf]) and path ([pathTo]). [maxNodes] caps the settled cells either way; an A*
+ * without one ([NO_GOAL]) it is Dijkstra over everything within [maxBlocks] of way, which a module's choice of its spot reads: every
+ * settled cell has its exact cheapest cost ([costOf]) and path ([pathTo]). [maxNodes] caps the settled cells either way; an A*
  * that hits the cap returns the path to the settled cell nearest the goal ([partialPath]). [bannedEdges] holds edges
  * ([edgeKey]) that stalled the walker. Pure apart from reading [cells]; one instance per search, single thread.
  */
@@ -30,7 +30,8 @@ internal class WalkSearch(
 	val start: Long,
 	goal: Long = NO_GOAL,
 	private val maxNodes: Int = DEFAULT_MAX_NODES,
-	private val maxCost: Double = Double.MAX_VALUE,
+	/** Longest way in blocks, [penalty] included but not what rises, jumps and falls cost: as far at every speed. */
+	private val maxBlocks: Double = Double.MAX_VALUE,
 	private val bannedEdges: LongOpenHashSet? = null,
 	/** Extra cost of standing in a cell beyond [WalkCells.penalty] (the walker's: slippery floors), cached per cell. */
 	private val floorCost: ((x: Int, y: Int, z: Int) -> Double)? = null,
@@ -44,6 +45,8 @@ internal class WalkSearch(
 	private val index = Long2IntOpenHashMap().apply { defaultReturnValue(-1) }
 	private var cellOf = LongArray(INITIAL)
 	private var cost = DoubleArray(INITIAL)
+	/** Blocks of way to each node, for [maxBlocks]. */
+	private var way = DoubleArray(INITIAL)
 	private var parent = IntArray(INITIAL)
 	private var kind = ByteArray(INITIAL)
 	private var closed = BooleanArray(INITIAL)
@@ -87,7 +90,7 @@ internal class WalkSearch(
 		if (!WalkCells.standable(cells, start)) {
 			status = Status.EXHAUSTED
 		} else {
-			val node = add(start, -1, WalkCells.NONE, 0.0)
+			val node = add(start, -1, WalkCells.NONE, 0.0, 0.0)
 			push(node, heuristic(start))
 		}
 	}
@@ -146,17 +149,21 @@ internal class WalkSearch(
 			if (moveKind == WalkCells.NONE) continue
 			val target = scratch[0]
 			if (bannedEdges != null && bannedEdges.contains(edgeKey(cell, target))) continue
-			val total = base + stepCost(if (direction >= 4) SQRT2 else 1.0, moveKind, feet, target) + penalty(target)
-			if (total > maxCost) continue
+			val length = if (direction >= 4) SQRT2 else 1.0
+			val penalty = penalty(target)
+			val blocks = way[node] + length + penalty
+			if (blocks > maxBlocks) continue
+			val total = base + stepCost(length, moveKind, feet, target) + penalty
 			val existing = index.get(target)
 			if (existing >= 0) {
 				if (closed[existing] || cost[existing] <= total) continue
 				cost[existing] = total
+				way[existing] = blocks
 				parent[existing] = node
 				kind[existing] = moveKind.toByte()
 				push(existing, total + heuristic(target))
 			} else {
-				val added = add(target, node, moveKind, total)
+				val added = add(target, node, moveKind, total, blocks)
 				push(added, total + heuristic(target))
 			}
 		}
@@ -266,11 +273,12 @@ internal class WalkSearch(
 		return WalkPath.Raw(path, kinds, cost[end], physics.stepHeight)
 	}
 
-	private fun add(cell: Long, from: Int, moveKind: Int, total: Double): Int {
+	private fun add(cell: Long, from: Int, moveKind: Int, total: Double, blocks: Double): Int {
 		if (nodes == cellOf.size) grow()
 		val node = nodes++
 		cellOf[node] = cell
 		cost[node] = total
+		way[node] = blocks
 		parent[node] = from
 		kind[node] = moveKind.toByte()
 		closed[node] = false
@@ -282,6 +290,7 @@ internal class WalkSearch(
 		val size = cellOf.size * 2
 		cellOf = cellOf.copyOf(size)
 		cost = cost.copyOf(size)
+		way = way.copyOf(size)
 		parent = parent.copyOf(size)
 		kind = kind.copyOf(size)
 		closed = closed.copyOf(size)

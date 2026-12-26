@@ -41,6 +41,7 @@ internal class WalkGrid(private val bottom: Int = 90) : WarpCells {
 		val STONE = WarpBlockInfo(
 			WarpBlocks.SUPPORT or WarpBlocks.CLEARANCE_BLOCK, TransmissionFlags.FULL_CUBE, doubleArrayOf(0.0, 0.0, 0.0, 1.0, 1.0, 1.0), "stone",
 		)
+		val ICE = WarpBlockInfo(STONE.flags, STONE.aotv, STONE.boxes, "packed_ice", 0.98)
 		val SLAB = WarpBlockInfo(
 			WarpBlocks.SUPPORT or WarpBlocks.CLEARANCE_BLOCK, TransmissionFlags.BOTTOM_SLAB, doubleArrayOf(0.0, 0.0, 0.0, 1.0, 0.5, 1.0), "slab",
 		)

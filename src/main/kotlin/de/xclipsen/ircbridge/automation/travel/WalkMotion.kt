@@ -22,7 +22,7 @@ internal open class WalkMotion(private val cells: WarpCells) {
 	var vy = 0.0
 	var vz = 0.0
 	var onGround = true
-	/** Friction of the block under the feet. */
+	/** Friction of the ground under the feet: the player's own at first, then read from the blocks after every tick on them. */
 	var friction = WalkFollower.NORMAL_FRICTION
 	/** The movement-speed attribute without the sprint. */
 	var speed = 0.1
@@ -89,6 +89,29 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		vx *= keep
 		vz *= keep
 		vy = (vy - gravity) * FALL_KEEP
+		if (onGround) friction = groundFriction()
+	}
+
+	/** Friction of the block half a block below the feet, in the column nearest to them of those that carry the body (vanilla). */
+	private fun groundFriction(): Double {
+		gather(x - HALF_WIDTH, y, z - HALF_WIDTH, x + HALF_WIDTH, y, z + HALF_WIDTH)
+		var nearest = Double.MAX_VALUE
+		var found = WalkFollower.NORMAL_FRICTION
+		for (at in 0 until boxCount * 6 step 6) {
+			if (abs(boxes[at + 4] - y) > SAME || boxes[at] >= x + HALF_WIDTH || boxes[at + 3] <= x - HALF_WIDTH ||
+				boxes[at + 2] >= z + HALF_WIDTH || boxes[at + 5] <= z - HALF_WIDTH
+			) {
+				continue
+			}
+			val cx = floor((boxes[at] + boxes[at + 3]) / 2.0)
+			val cz = floor((boxes[at + 2] + boxes[at + 5]) / 2.0)
+			val distance = hypot(cx + 0.5 - x, cz + 0.5 - z)
+			if (distance < nearest) {
+				nearest = distance
+				found = cells.info(cx.toInt(), floor(y - FRICTION_DEPTH).toInt(), cz.toInt()).friction
+			}
+		}
+		return found
 	}
 
 	private fun shorter(value: Double): Double = if (abs(value) <= SNEAK_STEP) 0.0 else value - SNEAK_STEP * sign(value)
@@ -216,6 +239,7 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		private const val FALL_KEEP = 0.98
 		private const val SPRINT_LEAP = 0.2
 		private const val SNEAK_STEP = 0.05
+		private const val FRICTION_DEPTH = 0.500001
 		/** Slower than this vanilla stops the motion. */
 		private const val STILL = 0.003
 		private const val TOUCH = 1.0E-7

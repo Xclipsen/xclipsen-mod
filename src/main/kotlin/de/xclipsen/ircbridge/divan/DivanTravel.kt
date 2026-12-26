@@ -135,10 +135,9 @@ internal class DivanTravel(private val log: (String) -> Unit) {
 		cells = EtherwarpRays.levelCells(level)
 		if (player.onGround()) groundY = player.y
 		autostep.sample(player.maxUpStep().toDouble(), player.lastSentInput.shift())
-		val planned = physics
 		physics = WalkPhysics.read(player, autostep.planned(player.maxUpStep().toDouble()))
 		if (phase != Phase.WARP && arrived(player)) return arrive("arrived")
-		if (phase == Phase.WALK && physics.movesDiffer(planned)) return replan("attributes changed", setback = false)
+		if (phase == Phase.WALK && follower?.physics?.movesDiffer(physics) == true) return replan("attributes changed", setback = false)
 		return when (phase) {
 			Phase.IDLE -> Status.FAILED
 			Phase.SEARCH -> tickSearch(player, slot, range)

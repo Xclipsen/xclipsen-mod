@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import net.minecraft.resources.Identifier
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.ai.attributes.Attributes
 import java.util.Locale
@@ -70,6 +71,8 @@ internal class WalkPhysics(
 
 		/** Vertical speed of a jump per level of Jump Boost (vanilla), which also makes falls safe one block deeper. */
 		private const val JUMP_BOOST_PER_LEVEL = 0.1
+		/** The modifier of [Attributes.SAFE_FALL_DISTANCE] vanilla's Jump Boost brings (MobEffects). */
+		private val JUMP_BOOST_MODIFIER = Identifier.withDefaultNamespace("effect.jump_boost")
 
 		/** A jump is planned only onto a rise this far below its apex: the body lands on the edge, not on its corner. */
 		const val JUMP_MARGIN = 0.05
@@ -95,17 +98,21 @@ internal class WalkPhysics(
 		 */
 		fun read(player: LivingEntity, stepHeight: Double = player.maxUpStep().toDouble()): WalkPhysics {
 			val boost = player.jumpBoostPower.toDouble()
+			val safeFall = player.getAttribute(Attributes.SAFE_FALL_DISTANCE)
 			val sprint = if (player.isSprinting) WalkSteering.SPRINT_FACTOR else 1.0
 			return WalkPhysics(
 				stepHeight = stepHeight,
 				gravity = player.getAttributeValue(Attributes.GRAVITY),
 				jumpStrength = player.getAttributeValue(Attributes.JUMP_STRENGTH) + boost,
-				// Vanilla's server adds Jump Boost to the attribute, another one may not.
-				safeFallDistance = maxOf(player.getAttributeValue(Attributes.SAFE_FALL_DISTANCE), VANILLA_SAFE_FALL_DISTANCE + Math.round(boost / JUMP_BOOST_PER_LEVEL)),
+				safeFallDistance = safeFall(safeFall?.value ?: VANILLA_SAFE_FALL_DISTANCE, boost, safeFall?.hasModifier(JUMP_BOOST_MODIFIER) == true),
 				fallDamageMultiplier = player.getAttributeValue(Attributes.FALL_DAMAGE_MULTIPLIER),
 				speed = Math.round(player.getAttributeValue(Attributes.MOVEMENT_SPEED) / sprint * SPEED_STEPS) / SPEED_STEPS,
 			)
 		}
+
+		/** The safe fall distance [attribute] with a [boost] of the jump: vanilla's server has it [included] in the attribute, another one may not. */
+		fun safeFall(attribute: Double, boost: Double, included: Boolean): Double =
+			if (included) attribute else attribute + Math.round(boost / JUMP_BOOST_PER_LEVEL)
 
 		/**
 		 * Highest the feet rise in a standing jump: vanilla moves by the vertical speed, then takes [gravity] off it and

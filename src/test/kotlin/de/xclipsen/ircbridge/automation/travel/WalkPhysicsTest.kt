@@ -70,6 +70,14 @@ class WalkPhysicsTest {
 	}
 
 	@Test
+	fun `Jump Boost adds to the safe fall distance only where the attribute has it not yet`() {
+		assertEquals(2.0, WalkPhysics.safeFall(2.0, boost = 0.0, included = false), "a synced distance below vanilla's counts")
+		assertEquals(7.0, WalkPhysics.safeFall(7.0, boost = 0.4, included = true))
+		assertEquals(7.0, WalkPhysics.safeFall(3.0, boost = 0.4, included = false), 1e-9)
+		assertEquals(5.0, WalkPhysics.safeFall(1.0, boost = 0.4, included = false), 1e-9)
+	}
+
+	@Test
 	fun `a step the talisman takes is never jumped, one planned without it is`() {
 		val grid = WalkGrid.floor().box(5, 100, -20, 40, 100, 20)
 		val walked = plan(grid, cell(0, 100, 0), cell(10, 101, 0), autostep)

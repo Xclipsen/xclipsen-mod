@@ -244,7 +244,7 @@ internal object WarpBlocks {
 			if (boxes[index] > 1.0) aotv = aotv or TransmissionFlags.TALL
 			index += 6
 		}
-		return WarpBlockInfo(flags, aotv, boxes, BuiltInRegistries.BLOCK.getKey(block).path)
+		return WarpBlockInfo(flags, aotv, boxes, BuiltInRegistries.BLOCK.getKey(block).path, block.friction.toDouble())
 	}
 
 	/**
@@ -317,9 +317,9 @@ internal object WarpBlocks {
 
 /**
  * Classification of one block state: movement/etherwarp [flags], transmission [aotv] flags, real collision boxes
- * (empty collision context), their highest [top] and the block id [name] for debug output.
+ * (empty collision context), their highest [top], the block id [name] for debug output and the [friction] of a floor of it.
  */
-internal class WarpBlockInfo(val flags: Int, val aotv: Int, val boxes: DoubleArray, val name: String = "?") {
+internal class WarpBlockInfo(val flags: Int, val aotv: Int, val boxes: DoubleArray, val name: String = "?", val friction: Double = 0.6) {
 	/** Highest collision box top (0 without collision): where feet rest on this block, relative to its cell. */
 	val top: Double = run {
 		var max = 0.0

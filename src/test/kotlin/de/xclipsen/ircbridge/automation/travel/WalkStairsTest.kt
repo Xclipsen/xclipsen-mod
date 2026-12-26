@@ -2,8 +2,10 @@ package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
+import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
 import net.minecraft.core.BlockPos
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.test.Test
@@ -266,5 +268,89 @@ class WalkStairsTest {
 		assertEquals(0, way(speed = 0.4, stepHeight = 0.6))
 		assertEquals(8, way(speed = 0.4, stepHeight = 1.2))
 		assertEquals(0, way(speed = 0.1, stepHeight = 0.6))
+	}
+
+	@Test
+	fun `a run from stairs onto ice stops before the hole behind it`() {
+		for (speed in speeds) for (length in 4..12) {
+			val grid = WalkGrid(80).box(-20, 104, -3, 0, 104, 3)
+			for (step in 1..4) grid.box(step, 105 - step, -3, step, 105 - step, 3, WalkGrid.STAIRS[1])
+			grid.box(5, 100, -3, 4 + length, 100, 3, WalkGrid.ICE)
+			val body = WalkBody(grid, -7.5, 105.0, 0.5, speed)
+			body.yaw = -90.0f
+			val goal = 3 + length
+			val outcome = assertNotNull(walk(grid, body, cell(goal, 101, 0)), "speed $speed, ice $length")
+			assertTrue(outcome.arrived, "speed $speed, ice $length: ${outcome.at}")
+			assertEquals(101.0, body.y, 0.01, "speed $speed, ice $length: slid off at ${body.x}")
+		}
+	}
+
+	@Test
+	fun `the look-ahead slides on over the ground it meets`() {
+		fun rest(floor: WarpBlockInfo): WalkEdges.Rest {
+			val grid = WalkGrid(80).box(-5, 99, -2, 1, 99, 2).box(2, 99, -2, 3, 99, 2, floor)
+			val body = WalkBody(grid, 0.5, 100.0, 0.5, 0.4)
+			body.vx = 1.0
+			return WalkEdges.slide(grid, body, 100.0, null)
+		}
+		assertEquals(WalkEdges.Rest.STAYS, rest(WalkGrid.STONE))
+		assertEquals(WalkEdges.Rest.FALLS, rest(WalkGrid.ICE))
+	}
+
+	@Test
+	fun `an end on level ground behind the stairs is reached exactly, one at their foot or right after the landing from near it`() {
+		val grid = WalkGrid(80).box(-20, 104, -1, 0, 104, 1)
+		for (step in 1..4) grid.box(step, 105 - step, -1, step, 105 - step, 1, WalkGrid.STAIRS[1])
+		grid.box(5, 100, -1, 30, 100, 1)
+		fun arrives(goal: Int, before: Double, from: Double): Boolean {
+			val search = WalkSearch(grid, cell(-7, 105, 0), cell(goal, 101, 0)).also { it.runAll() }
+			val follower = WalkFollower(grid, WalkPath.smooth(grid, assertNotNull(search.partialPath())))
+			follower.update(0.5, 105.0, 0.5, 0.3, 0.0, true)
+			val x = goal + 0.5 - before
+			follower.update(x - 0.3, from, 0.5, 0.3, 0.0, true)
+			return follower.update(x, 101.0, 0.5, 0.3, 0.0, true).arrived
+		}
+		assertEquals(false, arrives(goal = 8, before = 1.2, from = 101.0), "short of it on the level")
+		assertEquals(true, arrives(goal = 8, before = 0.2, from = 101.0))
+		assertEquals(true, arrives(goal = 8, before = 1.2, from = 102.0), "just landed")
+		assertEquals(true, arrives(goal = 5, before = 1.2, from = 101.5), "the stairs end there")
+	}
+
+	@Test
+	fun `at the foot of the stairs the way down never turns up the stair beside it`() {
+		// The stairs of the Crimson Isle: at their foot a pillar stands in the middle, with a stair one higher in front of it.
+		val grid = WalkGrid(0).box(-12, 100, -4, -1, 100, 4)
+		for (x in 0..17) grid.box(x, 100 + x, -4, x, 100 + x, 4, WalkGrid.STAIRS[0])
+		grid.box(1, 100, 0, 1, 103, 0).set(0, 101, 0, WalkGrid.STAIRS[0])
+		for (speed in speeds) for (z in listOf(-1.5, -0.5, 0.5, 1.5)) for (goal in listOf(cell(0, 101, 2), cell(-3, 101, 0), cell(-6, 101, -2))) {
+			val body = WalkBody(grid, 17.5, 118.0, z, speed)
+			body.stepHeight = 1.2
+			body.yaw = 90.0f
+			var y = body.y
+			val name = "speed $speed from $z to ${BlockPos.of(goal)}"
+			val outcome = assertNotNull(walk(grid, body, goal, planned = WalkPhysics(stepHeight = 1.2, speed = speed)) { tick, keys ->
+				assertTrue(body.y <= y + 1.0E-6, "$name: up from $y to ${body.y} at ${body.x} ${body.z} in tick $tick")
+				assertTrue(keys.forward >= 0 || body.y == 101.0, "$name: back at ${body.x} ${body.y} ${body.z} in tick $tick")
+				y = body.y
+			})
+			assertTrue(outcome.arrived, "$name: stuck at ${outcome.at}")
+			assertEquals(0, outcome.sneaked, name)
+		}
+	}
+
+	@Test
+	fun `harm beside the way is never crept into`() {
+		// A ledge one wide between lava, entered crosswise.
+		val grid = WalkGrid().box(-6, 99, -6, 0, 99, 6).box(1, 99, -6, 12, 99, 6, WalkGrid.LAVA).box(1, 99, 0, 12, 99, 0).box(13, 99, -6, 18, 99, 6)
+		for (speed in speeds) for (z in listOf(-4.5, 0.5, 4.5)) for (yaw in listOf(-90.0f, 0.0f, 90.0f, 180.0f)) {
+			val body = WalkBody(grid, -0.5, 100.0, z, speed)
+			body.yaw = yaw
+			val name = "speed $speed from $z yaw $yaw"
+			val outcome = assertNotNull(walk(grid, body, cell(15, 100, 0)) { tick, _ ->
+				val on = grid.flags(floor(body.x).toInt(), floor(body.y - 0.01).toInt(), floor(body.z).toInt())
+				assertEquals(0, on and WarpBlocks.HARMFUL, "$name: in the lava at ${body.x} ${body.y} ${body.z} in tick $tick")
+			})
+			assertTrue(outcome.arrived, "$name: stuck at ${outcome.at}")
+		}
 	}
 }

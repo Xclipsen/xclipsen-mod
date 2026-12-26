@@ -97,7 +97,8 @@ internal class WalkPath private constructor(
 	fun groundAt(arc: Double): Double {
 		val index = segmentAt(arc)
 		val t = share(index, arc)
-		val heights = ground[index] ?: return pointFeet((index - 1).coerceAtLeast(0)).let { it + (pointFeet(index) - it) * t }
+		// The edge of a jump or drop lies half way between its two cells.
+		val heights = ground[index] ?: return pointFeet(if (t < 0.5) (index - 1).coerceAtLeast(0) else index)
 		val at = t * (heights.size - 1)
 		val low = at.toInt().coerceAtMost(heights.size - 2)
 		return heights[low] + (heights[low + 1] - heights[low]) * (at - low)
@@ -108,6 +109,9 @@ internal class WalkPath private constructor(
 
 	/** The lowest ground of segment [index] (>= 1). */
 	fun lowestGround(index: Int): Double = ground[index]?.min() ?: minOf(pointFeet(index - 1), pointFeet(index))
+
+	/** The highest ground between arc lengths [from] and [to]. */
+	fun highestGround(from: Double, to: Double): Double = (0..((to - from) / WalkCells.LINE_STEP).toInt() + 1).maxOf { groundAt(minOf(to, from + it * WalkCells.LINE_STEP)) }
 
 	/** The walk climbs a step higher than vanilla's (one of the Autostep talisman's) within [blocks] after arc length [arc]. */
 	fun highStepWithin(arc: Double, blocks: Double): Boolean =
@@ -150,6 +154,8 @@ internal class WalkPath private constructor(
 		private const val SLOPE_SAMPLES = 3
 		/** One step rises within this many blocks; the two halves of a stair do not. */
 		private const val STEP_SPAN = 0.4
+		/** Carpets and a snow layer are no climb. */
+		private const val LEVEL = 0.2
 
 		fun smooth(cells: WarpCells, raw: Raw): WalkPath {
 			val path = raw.cells
@@ -186,7 +192,10 @@ internal class WalkPath private constructor(
 				cells, BlockPos.getX(start) + 0.5, BlockPos.getZ(start) + 0.5, BlockPos.getX(end) + 0.5, BlockPos.getZ(end) + 0.5,
 				BlockPos.getY(start), feet[from], BlockPos.getY(end), stepUp = raw.stepHeight, stepDown = WalkCells.SLOPE_STEP, ground = ground,
 			)
-			return if (walked) ground.toDoubleArray() else null
+			// Straight over a step beside the way that its cells go around is no way.
+			val climb = (1 until ground.size).sumOf { maxOf(0.0, ground.getDouble(it) - ground.getDouble(it - 1)) }
+			val planned = (from + 1..to).sumOf { maxOf(0.0, feet[it] - feet[it - 1]) }
+			return if (walked && climb <= planned + LEVEL) ground.toDoubleArray() else null
 		}
 
 		fun horizontal(a: Long, b: Long): Double {

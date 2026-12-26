@@ -148,7 +148,7 @@ class WalkTravelTest {
 		assertEquals(WalkEdges.Rest.LANDS, slide(open, cell(12, 99, 0), 1.4))
 		assertEquals(WalkEdges.Rest.FALLS, slide(open, cell(-4, 100, 0), 1.4))
 		open.box(2, 99, -5, 30, 99, 5, WalkGrid.LAVA)
-		assertEquals(WalkEdges.Rest.FALLS, slide(open, cell(1, 99, 0), 0.8))
+		assertEquals(WalkEdges.Rest.HARMS, slide(open, cell(1, 99, 0), 0.8))
 	}
 
 	/** A run at [speed] along x off the edge at x 1, keys released, on the way to [goal]. */
@@ -167,7 +167,7 @@ class WalkTravelTest {
 		val grid = WalkGrid.floor()
 		val path = plan(grid, cell(0, 100, 0), cell(15, 100, 0))
 		assertFalse(WalkFollower(grid, path).update(3.5, 100.0, 0.5, 0.35, 0.0, true, friction = 0.98).brake, "eleven clear blocks ahead")
-		val onto = WalkFollower(grid, path, slippery = { BlockPos.getX(it) >= 6 })
+		val onto = WalkFollower(grid.box(6, 99, -20, 40, 99, 20, WalkGrid.ICE), path)
 		assertTrue(onto.update(4.5, 100.0, 0.5, 0.9, 0.0, true).brake)
 		assertFalse(onto.update(4.5, 100.0, 0.5, 0.3, 0.0, true).brake)
 	}

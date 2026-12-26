@@ -42,20 +42,21 @@ internal object WalkEdges {
 	}
 
 	/** What a body does with the keys up ([slide]). */
-	enum class Rest { STAYS, LANDS, FALLS }
+	enum class Rest { STAYS, LANDS, FALLS, HARMS }
 
 	/**
 	 * Where [body] comes to rest with the keys up, [from] the height of the last ground it stood on: it [Rest.STAYS] on the
 	 * ground (steps down within [WalkCells.STEP_HEIGHT] included), [Rest.LANDS] after a fall of at most [MAX_HOP] blocks
-	 * where [way] goes on ([WalkFollower.onWay]: over the steps of a slope, off a planned drop), or [Rest.FALLS] elsewhere,
-	 * deeper or into something harmful.
+	 * where [way] goes on ([WalkFollower.onWay]: over the steps of a slope, off a planned drop), or [Rest.FALLS] elsewhere
+	 * or deeper. [Rest.HARMS]: something harmful or unloaded touches it on the way.
 	 */
 	fun slide(cells: WarpCells, body: WalkMotion, from: Double, way: WalkFollower?): Rest {
 		var ground = from
 		var fell = false
 		repeat(MAX_TICKS) {
 			val fall = ground - body.y
-			if (fall > MAX_HOP || harmful(cells, body, fell || !body.onGround)) return Rest.FALLS
+			if (harmful(cells, body, fell || !body.onGround)) return Rest.HARMS
+			if (fall > MAX_HOP) return Rest.FALLS
 			if (body.onGround) {
 				if (fall > WalkCells.STEP_HEIGHT + EPSILON) fell = true
 				ground = body.y

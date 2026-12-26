@@ -155,7 +155,7 @@ internal class Traveler(
 
 	/** The survey asked for: its search once it runs, its bounds, and who gets it. */
 	private var survey: WalkSearch? = null
-	private var surveyCost = 0.0
+	private var surveyBlocks = 0.0
 	private var surveyNodes = 0
 	private var onSurvey: ((WalkSearch) -> Unit)? = null
 	/** A finished survey the next trip's way comes from ([goTo]). */
@@ -248,12 +248,12 @@ internal class Traveler(
 	}
 
 	/**
-	 * Asks for the walking costs from the feet to every cell within [maxCost] blocks of way (at most [maxNodes] cells); [done]
+	 * Asks for the walking costs from the feet to every cell within [maxBlocks] of way (at most [maxNodes] cells); [done]
 	 * gets them in a later [tick] and usually calls [goTo] with the cell it picked. The feet are held meanwhile ([hold]).
 	 */
-	fun survey(maxCost: Double, maxNodes: Int = WalkSearch.DEFAULT_MAX_NODES, done: (WalkSearch) -> Unit) {
+	fun survey(maxBlocks: Double, maxNodes: Int = WalkSearch.DEFAULT_MAX_NODES, done: (WalkSearch) -> Unit) {
 		hold()
-		surveyCost = maxCost
+		surveyBlocks = maxBlocks
 		surveyNodes = maxNodes
 		onSurvey = done
 		groundWaits = 0
@@ -440,7 +440,7 @@ internal class Traveler(
 	private fun tickSurvey(player: LocalPlayer, level: ClientLevel) {
 		val search = survey ?: run {
 			val start = standingCell(player) ?: return waitForGround()
-			WalkSearch(liveCells, start, maxNodes = surveyNodes, maxCost = surveyCost, bannedEdges = state.banned, floorCost = floorCost(level), physics = physics)
+			WalkSearch(liveCells, start, maxNodes = surveyNodes, maxBlocks = surveyBlocks, bannedEdges = state.banned, floorCost = floorCost(level), physics = physics)
 				.also { survey = it }
 		}
 		if (search.run(SEARCH_SLICE) == WalkSearch.Status.RUNNING) return
@@ -511,7 +511,7 @@ internal class Traveler(
 	private fun beginWalk(path: WalkPath) {
 		lookAhead = WalkFollower.MIN_AHEAD + random.nextDouble() * (WalkFollower.MAX_AHEAD - WalkFollower.MIN_AHEAD)
 		lookHeight = LOOK_POINT_MIN_HEIGHT + random.nextDouble() * LOOK_POINT_HEIGHTS
-		follower = WalkFollower(planCells, path, lookAhead, ::slipperyFloor, physics)
+		follower = WalkFollower(planCells, path, lookAhead, physics)
 		remaining = path.length
 		bestProgress = 0.0
 		stallTicks = 0
@@ -1068,12 +1068,6 @@ internal class Traveler(
 	private fun arrive(reason: String) {
 		rest()
 		log("ARRIVED ($reason)")
-	}
-
-	/** The floor under standing cell [cell] is ice (or as slippery). */
-	private fun slipperyFloor(cell: Long): Boolean {
-		val level = Minecraft.getInstance().level ?: return false
-		return level.getBlockState(BlockPos.of(cell).below()).block.friction > WalkFollower.NORMAL_FRICTION + 0.01
 	}
 
 	/** Friction of the block vanilla takes the ground friction from (0.6 for most blocks, 0.98 for ice). */
