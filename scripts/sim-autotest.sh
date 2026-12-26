@@ -247,6 +247,7 @@ gradle_args=(
 	"-PtestmodAutoRunDir=$run_dir"
 	"-PtestmodAutoXmx=${XCLIPSEN_CLIENT_XMX:-$([[ "$scenario" == travel ]] && echo 1200m || echo 2G)}"
 	"-PtestmodAutoGraphicsBackend=${XCLIPSEN_GRAPHICS_BACKEND:-OPENGL}"
+	"-PtestmodAutoWindow=$window_size"
 )
 [[ -n "${XCLIPSEN_SIM_VARIATION:-}" ]] && gradle_args+=("-PautotestVariation=$XCLIPSEN_SIM_VARIATION")
 if [[ "$scenario" == mining ]]; then
