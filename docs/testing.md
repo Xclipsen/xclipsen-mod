@@ -317,6 +317,8 @@ python3 -I scripts/sim-travel-report.py [--compare <logs>] <client.log> ...
   `noWarpRadius`, `lagBackBlocks` with `lagBackAfter`, `lagBackTimes` and `lagBackEvery`, `pushSpeed`, `serverTps`; for
   the player `jumpBoost`, `autostepReturnDelay`, `safeFall`, `maxMana`. A trip line can set them, and
   `XCLIPSEN_TRIP_SET=key=value,...` sets them for every trip.
+- **View:** column `aside` counts the ticks a trip moves more than 45 degrees off the view, `start` the ticks to its first step;
+  the line below the table adds how many of them come right after a first step and the longest stretch in one go.
 - **Game time** (`SimClock`): the clock of both Minecraft's timers and the mod's own code goes on by one frame (60 per second)
   whenever the client has done one, and client and server tick in turn: every packet has arrived before the other side ticks.
   Ticks, keys and camera are those of 20 ticks per second, however fast or busy the machine is. The mod's clocks come from

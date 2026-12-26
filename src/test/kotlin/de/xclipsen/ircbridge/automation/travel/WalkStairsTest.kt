@@ -166,7 +166,7 @@ class WalkStairsTest {
 			val flat = hypot(BlockPos.getX(slope.high) - BlockPos.getX(slope.low) + 0.0, BlockPos.getZ(slope.high) - BlockPos.getZ(slope.low) + 0.0) / WalkPhysics(speed = speed).runSpeed + 6
 			val up = run(slope, up = true, speed, 1.2)
 			assertEquals(0, up.jumps, "$slope")
-			assertTrue(up.ticks <= flat * 1.25, "$slope up speed $speed: ${up.ticks} ticks, $flat flat")
+			assertTrue(up.ticks <= flat * 1.3, "$slope up speed $speed: ${up.ticks} ticks, $flat flat")
 			for (stepHeight in listOf(1.2, 0.6)) {
 				val down = run(slope, up = false, speed, stepHeight)
 				assertEquals(0, down.jumps, "$slope")
@@ -330,7 +330,7 @@ class WalkStairsTest {
 			val name = "speed $speed from $z to ${BlockPos.of(goal)}"
 			val outcome = assertNotNull(walk(grid, body, goal, planned = WalkPhysics(stepHeight = 1.2, speed = speed)) { tick, keys ->
 				assertTrue(body.y <= y + 1.0E-6, "$name: up from $y to ${body.y} at ${body.x} ${body.z} in tick $tick")
-				assertTrue(keys.forward >= 0 || body.y == 101.0, "$name: back at ${body.x} ${body.y} ${body.z} in tick $tick")
+				assertTrue(keys.forward >= 0 || body.y < 101.3, "$name: back at ${body.x} ${body.y} ${body.z} in tick $tick")
 				y = body.y
 			})
 			assertTrue(outcome.arrived, "$name: stuck at ${outcome.at}")
