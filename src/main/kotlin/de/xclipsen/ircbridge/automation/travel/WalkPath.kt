@@ -11,7 +11,7 @@ import kotlin.math.sqrt
  * body walks by itself ([WalkCells.lineWalkable], the whole body plus a margin; stairs, slopes, slabs and snow up and down
  * are that ground), and keeps both ends of every jump and drop, so a staircase of grid steps becomes one straight line and
  * the walker never zig-zags. Positions along the polyline are arc lengths ([arcs], [pointAt], [cellArc]). A climb
- * ([WalkClimb.CLIMB]) is a segment too, as long as what is run in its time; the feet walk [toClimb]. Pure.
+ * ([WalkClimb.CLIMB]) or leap ([WalkLeap.LEAP]) is a segment too, as long as what is run in its time; the feet walk [walked]. Pure.
  */
 internal class WalkPath private constructor(
 	/** The search's cells, start first, and the kind of the move into each ([WalkCells.WALK], [WalkCells.JUMP], ...). */
@@ -46,23 +46,28 @@ internal class WalkPath private constructor(
 
 	/** Arc length (horizontal blocks along the polyline) at every waypoint. */
 	val arcs = DoubleArray(waypoints.size).also {
-		for (i in 1 until it.size) it[i] = it[i - 1] + if (isClimb(waypoints[i])) stepLength(waypoints[i]) else horizontal(cells[waypoints[i - 1]], cells[waypoints[i]])
+		for (i in 1 until it.size) it[i] = it[i - 1] + if (isOwn(waypoints[i])) stepLength(waypoints[i]) else horizontal(cells[waypoints[i - 1]], cells[waypoints[i]])
 	}
 
-	/** Index of the first cell a climb leads to; past the last one when there is none. */
-	val climbAt: Int = (1 until cells.size).firstOrNull(::isClimb) ?: cells.size
+	/** Index of the first cell a climb or leap leads to; past the last one when there is none. */
+	val ownAt: Int = (1 until cells.size).firstOrNull(::isOwn) ?: cells.size
 
-	private fun isClimb(index: Int): Boolean = kinds[index].toInt() == WalkClimb.CLIMB
+	/** The move into cell [index] is no walk: [ClimbDrive] or [LeapDrive] has the keys over it. */
+	private fun isOwn(index: Int): Boolean = kinds[index].toInt() == WalkClimb.CLIMB || kinds[index].toInt() == WalkLeap.LEAP
 
 	/** Length (blocks) of the move into cell [index]. */
 	fun stepLength(index: Int): Double =
-		if (isClimb(index)) WalkClimb.length(BlockPos.getY(cells[index - 1]), BlockPos.getY(cells[index])) else horizontal(cells[index - 1], cells[index])
+		when (kinds[index].toInt()) {
+			WalkClimb.CLIMB -> WalkClimb.length(BlockPos.getY(cells[index - 1]), BlockPos.getY(cells[index]))
+			WalkLeap.LEAP -> WalkLeap.length(cells[index - 1], cells[index])
+			else -> horizontal(cells[index - 1], cells[index])
+		}
 
-	/** The way up to where its first climb begins, with the same waypoints and arc lengths. */
-	fun toClimb(): WalkPath {
-		if (climbAt == cells.size) return this
-		val points = waypoints.filter { it < climbAt }.toIntArray()
-		return WalkPath(cells.copyOf(climbAt), kinds.copyOf(climbAt), feet.copyOf(climbAt), points, ground.copyOf(points.size), cost * climbAt / cells.size, stepHeight)
+	/** The way up to where its first climb or leap begins, with the same waypoints and arc lengths. */
+	fun walked(): WalkPath {
+		if (ownAt == cells.size) return this
+		val points = waypoints.filter { it < ownAt }.toIntArray()
+		return WalkPath(cells.copyOf(ownAt), kinds.copyOf(ownAt), feet.copyOf(ownAt), points, ground.copyOf(points.size), cost * ownAt / cells.size, stepHeight)
 	}
 
 	/** Horizontal length of the polyline (blocks). */
@@ -79,6 +84,9 @@ internal class WalkPath private constructor(
 	val drops: Int get() = kinds.count { it.toInt() == WalkCells.DROP }
 
 	/** The kind of the polyline's segment ending at waypoint [index] (>= 1): a jump or drop segment is one cell long. */
+	/** The kind of the move into cell [index]. */
+	fun kindAt(index: Int): Int = kinds[index].toInt()
+
 	fun segmentKind(index: Int): Int = kinds[waypoints[index]].toInt()
 
 	fun segmentLength(index: Int): Double = arcs[index] - arcs[index - 1]

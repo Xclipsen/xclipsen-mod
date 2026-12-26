@@ -41,7 +41,12 @@ internal class WalkSearch(
 	private val goals: LongSet = if (goal == NO_GOAL) LongSets.EMPTY_SET else LongSets.singleton(goal),
 	/** Ladders and vines as moves of the way, null for a way on the ground only. */
 	private val climbs: WalkClimb? = null,
+	/** Jumps over gaps and up onto ledges as well. */
+	private val leaps: WalkLeap? = null,
 ) {
+	/** What the search does later, when nothing cheaper is left: looks for leaps from [node] (no [leap] yet), or takes that one. */
+	private class Later(val node: Int, val leap: WalkLeap.Leap?, val price: Double)
+
 	enum class Status { RUNNING, FOUND, EXHAUSTED }
 
 	private val index = Long2IntOpenHashMap().apply { defaultReturnValue(-1) }
@@ -57,6 +62,9 @@ internal class WalkSearch(
 	private var heapNode = IntArray(INITIAL)
 	private var heapKey = DoubleArray(INITIAL)
 	private var heapSize = 0
+
+	/** Entry -1 - index of the heap. */
+	private val later = ArrayList<Later>()
 
 	private val scratch = LongArray(1)
 	private val penalties = Long2IntOpenHashMap().apply { defaultReturnValue(-1) }
@@ -106,6 +114,10 @@ internal class WalkSearch(
 				break
 			}
 			val node = pop()
+			if (node < 0) {
+				left -= leapWork(later[-1 - node])
+				continue
+			}
 			if (closed[node]) continue
 			closed[node] = true
 			settled++
@@ -156,6 +168,38 @@ internal class WalkSearch(
 		climbs?.from(x, y, z) { climb, price ->
 			if (bannedEdges?.contains(edgeKey(cell, climb.to)) != true) offer(node, climb.to, WalkClimb.CLIMB, price, price)
 		}
+		if (leaps != null) defer(Later(node, null, 0.0), cost[node] + heuristic(cell) + leaps.leastPrice)
+	}
+
+	private fun defer(what: Later, key: Double) {
+		later += what
+		push(-later.size, key)
+	}
+
+	/**
+	 * Most places a leap leads to are reached cheaper on foot. So its cell is only searched for leaps when nothing cheaper than one
+	 * is left, and one only flown when it would be taken next. Returns what that is worth in cells.
+	 */
+	private fun leapWork(what: Later): Int {
+		val leaps = leaps ?: return 0
+		val cell = cellOf[what.node]
+		val leap = what.leap
+		if (leap == null) {
+			leaps.from(BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell)) { found, price ->
+				if (improves(what.node, found, price) && bannedEdges?.contains(edgeKey(cell, found.to)) != true) {
+					defer(Later(what.node, found, price), cost[what.node] + price + penalty(found.to) + heuristic(found.to))
+				}
+			}
+			return LEAP_SCAN_WORK
+		}
+		if (!improves(what.node, leap, what.price)) return 0
+		if (leaps.flies(leap)) offer(what.node, leap.to, WalkLeap.LEAP, straight(cell, leap.to), what.price)
+		return LEAP_FLIGHT_WORK
+	}
+
+	private fun improves(node: Int, leap: WalkLeap.Leap, price: Double): Boolean {
+		val existing = index.get(leap.to)
+		return existing < 0 || !closed[existing] && cost[existing] > cost[node] + price + penalty(leap.to)
 	}
 
 	/** From [node] to [target], [length] blocks of way for [price], the target's own [penalty] not yet counted. */
@@ -353,6 +397,10 @@ internal class WalkSearch(
 		private const val STAIR_TICKS = 2.0
 		/** Floors this close (carpets, a snow layer) are level. */
 		private const val LEVEL = 0.2
+
+		/** What looking for the leaps of a cell, and flying one, takes in expanded cells. */
+		private const val LEAP_SCAN_WORK = 1
+		private const val LEAP_FLIGHT_WORK = 20
 
 		private const val SQRT2 = 1.4142135623730951
 		private const val INITIAL = 1024

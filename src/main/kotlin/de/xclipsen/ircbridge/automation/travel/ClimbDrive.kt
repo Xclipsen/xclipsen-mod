@@ -22,27 +22,28 @@ import kotlin.math.floor
  * No sprint, and no sneak over the upper edge. A body that is pushed out of the column, or gets no higher after letting go
  * once, is [Phase.FAILED]: the caller plans again, without this climb.
  */
-internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkClimb.Climb, private val random: Random = Random()) {
+internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkClimb.Climb, private val random: Random = Random()) : MoveDrive {
 	enum class Phase { TURN, ENTER, CLIMB, EXIT, DONE, FAILED }
 
 	var phase = Phase.TURN
 		private set
 
-	/** Forward (+1) / back (-1), left (+1) / right (-1), as [WalkSteering] has them. */
-	var forward = 0
+	override var forward = 0
 		private set
-	var left = 0
+	override var left = 0
 		private set
-	var jump = false
+	/** Never: a run flies past the column. */
+	override val sprint = false
+	override var jump = false
 		private set
-	var sneak = false
+	override var sneak = false
 		private set
-
-	/** Where the camera is to look. */
-	var yaw = 0.0f
+	override var yaw = 0.0f
 		private set
-	var pitch = 0.0f
+	override var pitch = 0.0f
 		private set
+	override val isDone get() = phase == Phase.DONE
+	override val hasFailed get() = phase == Phase.FAILED
 
 	/** From the first cell into the column, 0 when the climb is over that cell itself. */
 	private val intoX = Integer.signum(climb.x - BlockPos.getX(climb.from))
@@ -98,9 +99,12 @@ internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkC
 		pitch = if (climb.isUp) -(MIN_UP + random.nextFloat() * (MAX_UP - MIN_UP)) else MIN_DOWN + random.nextFloat() * (MAX_DOWN - MIN_DOWN)
 	}
 
-	/** Why it [Phase.FAILED]. */
-	var failure = ""
+	override var failure = ""
 		private set
+
+	override fun press(x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, bodyYaw: Float, onGround: Boolean, friction: Double) {
+		tick(x, y, z, vx, vz, bodyYaw, onGround)
+	}
 
 	/**
 	 * The keys for the next tick, for a body at ([x], [y], [z]) that moves ([vx], [vz]) a tick with the camera at [bodyYaw].

@@ -36,8 +36,8 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 	private var nextArc = 0.0
 	private var tried = 0
 	private var ended = false
-	/** Where a climb begins the launches end, not the warps: those lead past it. */
-	private val lastArc = path.toClimb().length
+	/** Where a climb or leap begins the launches end, not the warps: those lead past it. */
+	private val lastArc = path.walked().length
 
 	/** Enough launch points tried to choose one (or none left). */
 	val isReady: Boolean get() = tried >= MIN_TRIED || ended

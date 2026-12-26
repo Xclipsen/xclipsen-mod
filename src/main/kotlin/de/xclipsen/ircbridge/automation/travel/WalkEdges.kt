@@ -70,7 +70,7 @@ internal object WalkEdges {
 	}
 
 	/** The body is in or on something harmful or unloaded, or [falling] into water. */
-	private fun harmful(cells: WarpCells, body: WalkMotion, falling: Boolean): Boolean {
+	fun harmful(cells: WarpCells, body: WalkMotion, falling: Boolean): Boolean {
 		val bad = WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN or if (falling) WarpBlocks.WATER else 0
 		return overColumns(body.x, body.z, WalkCells.BODY_HALF_WIDTH - EPSILON) { cx, cz ->
 			(floor(body.y - EPSILON).toInt()..floor(body.y + 1.0).toInt()).any { cells.flags(cx, it, cz) and bad != 0 }

@@ -125,7 +125,7 @@ internal object WarpBlocks {
 	private val FULL_BOX = doubleArrayOf(0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
 
 	val UNKNOWN_INFO = WarpBlockInfo(UNKNOWN or CLEARANCE_BLOCK, 0, FULL_BOX, "unknown")
-	private val AIR_INFO = WarpBlockInfo(AIR, TransmissionFlags.PASSABLE, DoubleArray(0), "air")
+	val AIR_INFO = WarpBlockInfo(AIR, TransmissionFlags.PASSABLE, DoubleArray(0), "air")
 	private val SOLID_INFO = WarpBlockInfo(SUPPORT or CLEARANCE_BLOCK, TransmissionFlags.FULL_CUBE, FULL_BOX, "solid")
 	private val ids = IdentityHashMap<BlockState, Int>()
 

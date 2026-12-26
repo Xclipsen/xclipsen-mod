@@ -47,9 +47,10 @@ import kotlin.math.sqrt
  *   rest of the path is the way; turned down (blocks in the way, no mana, no teleport), the walk goes on and leaves that
  *   target alone for the trip; a warp that lands elsewhere along its own ray plans on from there; a foreign teleport ends
  *   the trip ([Failure.FOREIGN_TELEPORT]).
- * - CLIMBING: a ladder or vines on the way ([WalkClimb]) are walked up to like the end of a way. From there an etherwarp to
- *   beyond them is tried first (most are taken on the run before, as the climb counts as a long way); without one
- *   [ClimbDrive] has the keys and the camera until the feet stand at its other end. One that fails is left out of the next plan.
+ * - MOVING: a part of the way that is no walk; a [MoveDrive] has the keys and the camera until the feet stand at its other
+ *   end. A ladder or vines ([WalkClimb], [ClimbDrive]) are walked up to like the end of a way, and an etherwarp to beyond them
+ *   is tried first (most are taken on the run before, as the climb counts as a long way). A jump up or over a gap ([WalkLeap],
+ *   [LeapDrive]) is taken from the run when the feet come along its line. One that fails is left out of the next plan.
  * - Trouble: no progress along the path is a stall ([WalkRescue.stands]). Within [CLOSE_ENOUGH] of the end it is an
  *   arrival. Otherwise [WalkRescue] says what comes next: a step back, one aside, a warp, a jump, and then the goal is given
  *   up ([Failure.STUCK]). Leaving the path (pushed, fell, slid) replans once the feet stand on a walkable cell; a trip far
@@ -79,8 +80,8 @@ internal class Traveler(
 		/** Freeing itself from a stall ([WalkRescue]): back, aside, a jump, or onto the next walkable cell. */
 		RESCUING(Status.RUNNING),
 		WARPING(Status.RUNNING),
-		/** On a ladder or vines ([ClimbDrive]). */
-		CLIMBING(Status.RUNNING),
+		/** Over a part of the way that is no walk: a ladder, vines, a jump ([MoveDrive]). */
+		MOVING(Status.RUNNING),
 		ARRIVED(Status.ARRIVED),
 		FAILED(Status.FAILED),
 	}
@@ -186,7 +187,9 @@ internal class Traveler(
 		private set
 
 	/** The keys over the ladder or vines the feet are on. */
-	private var climb: ClimbDrive? = null
+	private var drive: MoveDrive? = null
+	/** The leap at the end of the walk, looked at while the feet still run up to it. */
+	private var leapAhead: LeapDrive? = null
 	/** The way out of a stall, and its last step but the alarm. */
 	private val rescue = WalkRescue(state.banned)
 	/** The step on the feet out of a stall is over; the body coasts out for this many ticks. */
@@ -307,7 +310,8 @@ internal class Traveler(
 	private fun letGo(travelling: Boolean = isTravelling) {
 		if (travelling) HumanRotation.clear()
 		dropHop()
-		climb = null
+		drive = null
+		leapAhead = null
 		holdEdge(false)
 		WalkKeys.deactivate()
 		survey = null
@@ -323,7 +327,7 @@ internal class Traveler(
 		lastX = Double.NaN
 	}
 
-	val isWalking: Boolean get() = phase == Phase.WALKING || phase == Phase.RESCUING || phase == Phase.REPLANNING || phase == Phase.CLIMBING
+	val isWalking: Boolean get() = phase == Phase.WALKING || phase == Phase.RESCUING || phase == Phase.REPLANNING || phase == Phase.MOVING
 
 	/** On the way: walking or in a warp (prepared on the run, or in flight). */
 	private val isTravelling: Boolean get() = isWalking || phase == Phase.WARPING
@@ -370,7 +374,7 @@ internal class Traveler(
 			}
 			Phase.WALKING, Phase.WARPING -> tickTravel(client, player)
 			Phase.RESCUING -> tickRescue(player)
-			Phase.CLIMBING -> tickClimb(player)
+			Phase.MOVING -> tickMove(client, player)
 			Phase.REPLANNING -> {
 				coast(player)
 				tickReplan(player, level)
@@ -451,7 +455,7 @@ internal class Traveler(
 			Phase.SURVEYING -> survey = null
 			Phase.WALKING -> replan(player, "attributes changed")
 			Phase.REPLANNING -> if (replanner != null) replan(player, "attributes changed")
-			Phase.WARPING, Phase.CLIMBING -> movesChanged = true
+			Phase.WARPING, Phase.MOVING -> movesChanged = true
 			else -> Unit
 		}
 	}
@@ -461,7 +465,7 @@ internal class Traveler(
 	private fun tickSurvey(player: LocalPlayer, level: ClientLevel) {
 		val search = survey ?: run {
 			val start = standingCell(player) ?: return waitForGround()
-			WalkSearch(liveCells, start, maxNodes = surveyNodes, maxBlocks = surveyBlocks, bannedEdges = state.banned, floorCost = floorCost(level), physics = physics, climbs = climbs(liveCells))
+			WalkSearch(liveCells, start, maxNodes = surveyNodes, maxBlocks = surveyBlocks, bannedEdges = state.banned, floorCost = floorCost(level), physics = physics, climbs = climbs(liveCells), leaps = leaps(liveCells))
 				.also { survey = it }
 		}
 		if (search.run(SEARCH_SLICE) == WalkSearch.Status.RUNNING) return
@@ -533,7 +537,7 @@ internal class Traveler(
 	private fun beginWalk(path: WalkPath) {
 		lookAhead = WalkFollower.MIN_AHEAD + random.nextDouble() * (WalkFollower.MAX_AHEAD - WalkFollower.MIN_AHEAD)
 		lookHeight = LOOK_POINT_MIN_HEIGHT + random.nextDouble() * LOOK_POINT_HEIGHTS
-		follower = WalkFollower(planCells, path.toClimb(), lookAhead, physics)
+		follower = WalkFollower(planCells, path.walked(), lookAhead, physics)
 		remaining = path.length
 		rescue.begin()
 		aimYaw = Float.NaN
@@ -573,11 +577,12 @@ internal class Traveler(
 	/** Arrival, falls, leaving the path, stalls and overtime; false when the walk ended or plans again (a prepared warp is dropped). */
 	private fun onTheWay(player: LocalPlayer, trip: Trip, follower: WalkFollower, steer: WalkFollower.Steer, friction: Double): Boolean {
 		if (steer.arrived) {
-			if (trip.path.climbAt < trip.path.cells.size) return atClimb(player, trip, steer)
+			if (trip.path.ownAt < trip.path.cells.size) return atMove(player, trip, steer)
 			cancelHop("arrived")
 			endOfWay(player, "arrived")
 			return false
 		}
+		if (joinLeap(player, trip, follower, steer, friction)) return false
 		val expectedFeet = follower.path.lowestGround(follower.segment)
 		if (tick >= replanWaitUntil) {
 			if (player.onGround() && player.y < expectedFeet - FALL_DEPTH) {
@@ -615,58 +620,99 @@ internal class Traveler(
 		return true
 	}
 
-	// ── Climb ───────────────────────────────────────────────────────────
+	// ── Climbs and leaps ────────────────────────────────────────────────
 
 	private fun climbs(cells: WarpCells): WalkClimb? = if (options.climbs) WalkClimb(cells, physics) else null
 
+	private fun leaps(cells: WarpCells): WalkLeap? = if (options.leaps) WalkLeap(cells, physics) else null
+
 	private fun onRung(player: LocalPlayer): Boolean = WalkClimb.climbs(liveCells, Mth.floor(player.x), Mth.floor(player.y), Mth.floor(player.z))
 
-	/** The feet stand where a climb begins: false once they are on it (or plan again), true while a warp past it is tried. */
-	private fun atClimb(player: LocalPlayer, trip: Trip, steer: WalkFollower.Steer): Boolean {
-		if (launch != null || (tick >= nextHopCheck && hopPast(player, steer.progress, "past a climb"))) return true
-		val to = trip.path.climbAt
-		val climb = climbs(liveCells)?.between(trip.path.cells[to - 1], trip.path.cells[to]) ?: run {
-			state.banned.add(WalkSearch.edgeKey(trip.path.cells[to - 1], trip.path.cells[to]))
-			replan(player, "the ladder or vines at ${short(trip.path.cells[to - 1])} are not as planned")
-			return false
-		}
-		this.climb = ClimbDrive(liveCells, climb, random)
-		holdEdge(false)
-		WalkKeys.release()
-		state.phase = Phase.CLIMBING
-		log("CLIMB ${short(climb.from)} -> ${short(climb.to)}, about ${climb.ticks.toInt()}t")
-		listener?.invoke(Event("CLIMB", trip, "start ${short(climb.to)}"))
+	/** The feet stand where a climb or leap begins: false once they are on it (or plan again), true while a warp past a climb is tried. */
+	private fun atMove(player: LocalPlayer, trip: Trip, steer: WalkFollower.Steer): Boolean {
+		val leap = isLeap(trip)
+		if (launch != null || (!leap && tick >= nextHopCheck && hopPast(player, steer.progress, "past a climb"))) return true
+		beginMove(player, trip, if (leap) leapDrive(trip) else climbDrive(trip))
 		return false
 	}
 
-	private fun tickClimb(player: LocalPlayer) {
-		val trip = trip ?: return
-		val climb = climb ?: return
+	private fun isLeap(trip: Trip): Boolean = trip.path.kindAt(trip.path.ownAt) == WalkLeap.LEAP
+
+	private fun climbDrive(trip: Trip): ClimbDrive? {
+		val to = trip.path.ownAt
+		return climbs(liveCells)?.between(trip.path.cells[to - 1], trip.path.cells[to])?.let { ClimbDrive(liveCells, it, random) }
+	}
+
+	private fun leapDrive(trip: Trip): LeapDrive? {
+		val to = trip.path.ownAt
+		val leaps = leaps(liveCells) ?: return null
+		return leaps.between(trip.path.cells[to - 1], trip.path.cells[to])?.takeIf(leaps::flies)?.let { LeapDrive(liveCells, it, physics, random) }
+	}
+
+	/** Near the end of the walk to a leap the feet go over into it as they run ([LeapDrive.joins]). */
+	private fun joinLeap(player: LocalPlayer, trip: Trip, follower: WalkFollower, steer: WalkFollower.Steer, friction: Double): Boolean {
+		if (launch != null || trip.path.ownAt == trip.path.cells.size || !isLeap(trip)) return false
+		if (follower.path.length - steer.progress > LEAP_AHEAD || !player.onGround()) return false
+		val leap = leapAhead ?: leapDrive(trip)?.also { leapAhead = it } ?: return false
 		val motion = player.deltaMovement
-		val phase = climb.tick(player.x, player.y, player.z, motion.x, motion.z, player.yRot, player.onGround())
-		WalkKeys.forward = climb.forward > 0
-		WalkKeys.back = climb.forward < 0
-		WalkKeys.left = climb.left > 0
-		WalkKeys.right = climb.left < 0
-		WalkKeys.sprint = false
-		WalkKeys.jump = climb.jump
-		holdEdge(climb.sneak)
-		HumanRotation.setTarget(player, climb.yaw, climb.pitch, pace = WALK_PACE)
-		if (phase != ClimbDrive.Phase.DONE && phase != ClimbDrive.Phase.FAILED) return
-		this.climb = null
-		val to = trip.path.climbAt
-		if (phase == ClimbDrive.Phase.DONE) {
-			listener?.invoke(Event("CLIMB", trip, "done"))
+		if (!leap.joins(player.x, player.y, player.z, motion.x, motion.y, motion.z, player.yRot, true, friction)) return false
+		beginMove(player, trip, leap)
+		return true
+	}
+
+	/** From this tick on [next] has the keys; null: the blocks are not as planned. */
+	private fun beginMove(player: LocalPlayer, trip: Trip, next: MoveDrive?) {
+		val to = trip.path.ownAt
+		val name = moveName(trip)
+		if (next == null) {
+			state.banned.add(WalkSearch.edgeKey(trip.path.cells[to - 1], trip.path.cells[to]))
+			return replan(player, "the $name at ${short(trip.path.cells[to - 1])} is not as planned")
+		}
+		drive = next
+		leapAhead = null
+		state.phase = Phase.MOVING
+		log("${name.uppercase()} ${short(trip.path.cells[to - 1])} -> ${short(trip.path.cells[to])}")
+		listener?.invoke(Event(name.uppercase(), trip, "start ${short(trip.path.cells[to])}"))
+		pressMove(player, next)
+	}
+
+	private fun moveName(trip: Trip): String = if (isLeap(trip)) "leap" else "climb"
+
+	private fun pressMove(player: LocalPlayer, drive: MoveDrive) {
+		val motion = player.deltaMovement
+		drive.press(player.x, player.y, player.z, motion.x, motion.y, motion.z, player.yRot, player.onGround(), frictionUnder(player))
+		WalkKeys.forward = drive.forward > 0
+		WalkKeys.back = drive.forward < 0
+		WalkKeys.left = drive.left > 0
+		WalkKeys.right = drive.left < 0
+		WalkKeys.sprint = drive.sprint
+		WalkKeys.jump = drive.jump
+		holdEdge(drive.sneak)
+		HumanRotation.setTarget(player, drive.yaw, drive.pitch, pace = WALK_PACE)
+	}
+
+	private fun tickMove(client: Minecraft, player: LocalPlayer) {
+		val trip = trip ?: return
+		val current = drive ?: return
+		pressMove(player, current)
+		if (!current.isDone && !current.hasFailed) return
+		drive = null
+		val to = trip.path.ownAt
+		val name = moveName(trip)
+		if (current.isDone) {
+			listener?.invoke(Event(name.uppercase(), trip, "done"))
 			trip.path = trip.path.tail(liveCells, to)
-			if (trip.path.cells.size == 1) endOfWay(player, "climbed onto the spot") else beginWalk(trip.path)
-			return
+			if (trip.path.cells.size == 1) return endOfWay(player, "a $name onto the spot")
+			beginWalk(trip.path)
+			// The run goes on with this tick.
+			return tickTravel(client, player)
 		}
 		trip.stalls++
-		listener?.invoke(Event("CLIMB", trip, "failed ${climb.failure}"))
+		listener?.invoke(Event(name.uppercase(), trip, "failed ${current.failure}"))
 		state.banned.add(WalkSearch.edgeKey(trip.path.cells[to - 1], trip.path.cells[to]))
 		// Off the rungs it may take a while until the feet stand and the plan can start.
 		state.phase = Phase.REPLANNING
-		replan(player, "the climb failed: ${climb.failure}")
+		replan(player, "the $name failed: ${current.failure}")
 	}
 
 	// ── Warp ────────────────────────────────────────────────────────────
@@ -1017,9 +1063,9 @@ internal class Traveler(
 			val dx = path.pointX(steer.segment) - player.x
 			val dz = path.pointZ(steer.segment) - player.z
 			if (sqrt(dx * dx + dz * dz) < CLOSE_ENOUGH && abs(player.y - path.pointFeet(steer.segment)) < 0.6 && player.onGround()) {
-				if (trip.path.climbAt == trip.path.cells.size) return endOfWay(player, "close enough, ${fmt(sqrt(dx * dx + dz * dz))} from the spot")
+				if (trip.path.ownAt == trip.path.cells.size) return endOfWay(player, "close enough, ${fmt(sqrt(dx * dx + dz * dz))} from the spot")
 				if (standingCell(player) == path.end) {
-					atClimb(player, trip, steer)
+					atMove(player, trip, steer)
 					return
 				}
 			}
@@ -1151,7 +1197,7 @@ internal class Traveler(
 
 	private fun planner(start: Long, player: LocalPlayer, level: ClientLevel): WalkSearch = WalkSearch(
 		planCells, start, maxNodes = REPLAN_NODES, bannedEdges = state.banned, floorCost = floorCost(level), physics = physics, goals = state.goal?.cells ?: LongSets.EMPTY_SET,
-		climbs = climbs(planCells),
+		climbs = climbs(planCells), leaps = leaps(planCells),
 	)
 
 	private fun tickReplan(player: LocalPlayer, level: ClientLevel) {
@@ -1269,6 +1315,8 @@ internal class Traveler(
 		private const val RESCUE_COAST_TICKS = 12
 		/** A warp out of a stall is worth it from this many blocks of way on. */
 		private const val HOP_OUT_BLOCKS = 4.0
+		/** The run may go over into a leap this many blocks before its start. */
+		private const val LEAP_AHEAD = 6.0
 		/** Where the way goes from a stall: its point this far on. */
 		private const val STALL_LOOK = 1.5
 		const val OFF_PATH = 1.6
