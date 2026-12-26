@@ -52,6 +52,10 @@ internal object StandCache {
 	@Volatile
 	private var restsUntil = Long.MIN_VALUE
 
+	/** What was looked up stays known here until the next [clear], wherever the player goes. */
+	@Volatile
+	private var island = IslandMap()
+
 	/** Chunks read, and looked through for climbs and leaps, so far. */
 	val reads = AtomicInteger()
 	val finds = AtomicInteger()
@@ -77,7 +81,10 @@ internal object StandCache {
 		reads.incrementAndGet()
 		val stands = world.stands(index, near)
 		val old = entries[key]
-		return Entry(checkNotNull(world.chunk(index)), if (old?.stands?.sameAs(stands) == true) old.stands else stands, old?.moves).also { entries[key] = it }
+		return Entry(checkNotNull(world.chunk(index)), if (old?.stands?.sameAs(stands) == true) old.stands else stands, old?.moves).also {
+			entries[key] = it
+			island.put(it.stands, cameNew = old == null)
+		}
 	}
 
 	/** The chunks of [world] as they are kept, for a body with [physics]. One thread. */
@@ -121,6 +128,7 @@ internal object StandCache {
 			val entry = checkNotNull(kept[index])
 			if (!isUnfound(index)) return checkNotNull(entry.moves).found
 			finds.incrementAndGet()
+			island.put(world.chunkX(index), world.chunkZ(index), map.laddersFrom(index))
 			return make().also { entry.moves = Moves(it, physics, around(index)) }
 		}
 
@@ -214,7 +222,7 @@ internal object StandCache {
 	fun source(world: ChunkCells, physics: WalkPhysics): StandSource {
 		isIdle = false
 		var view: View? = null
-		return StandSource({ isLooking }, { View(world, physics).also { view = it }.work() }) {
+		return StandSource(island, { isLooking }, { View(world, physics).also { view = it }.work() }) {
 			(view ?: View(world, physics)).run {
 				for (index in stands.indices) if (isUnread(index)) read(index)
 				map
@@ -251,6 +259,11 @@ internal object StandCache {
 		ready = null
 	}
 
+	/** This is known of the island from before. */
+	fun remember(map: IslandMap) {
+		island = map
+	}
+
 	/** Another world, or none: nothing here is of use there. */
 	fun clear() {
 		isIdle = true
@@ -259,6 +272,7 @@ internal object StandCache {
 		ready = null
 		restsUntil = Long.MIN_VALUE
 		entries.clear()
+		island = IslandMap()
 		changed.clear()
 	}
 

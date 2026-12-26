@@ -8,6 +8,8 @@ import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.travel.BlockBody
 import de.xclipsen.ircbridge.automation.travel.EtherwarpStep
+import de.xclipsen.ircbridge.automation.travel.IslandMap
+import de.xclipsen.ircbridge.automation.travel.StandCache
 import de.xclipsen.ircbridge.automation.travel.Transmission
 import de.xclipsen.ircbridge.automation.travel.WalkCells
 import de.xclipsen.ircbridge.automation.travel.WalkKeys
@@ -99,6 +101,7 @@ internal class CrossWalk(private val terrain: CrossTerrain, dimension: String, p
 		CrossClock.restart(seed)
 		CrossClock.minecraft = client
 		CrossMemory.forget()
+		if (KNOWS) StandCache.remember(IslandMap(CrossIsland.known(terrain)))
 		body = settle(start) ?: return false
 		player.place(level, speed, profile.jumpBoost, SAFE_FALL)
 		// People do not stand with their back to where they came from; the first turn may be any.
@@ -309,6 +312,8 @@ internal class CrossWalk(private val terrain: CrossTerrain, dimension: String, p
 		const val VIEW = 10
 		/** So many ticks the module is on already before it has somewhere to go (`-Dcross.idle=100`). */
 		private val IDLE = Integer.getInteger("cross.idle", 0)
+		/** The mod remembers the whole island from before (`-Dcross.memory=1`). */
+		private val KNOWS = Integer.getInteger("cross.memory", 0) > 0
 		private const val SAFE_FALL = 53.0
 		private const val VANILLA_STEP = 0.6
 		private const val FRAMES = 3

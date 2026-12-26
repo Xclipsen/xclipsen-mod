@@ -135,8 +135,17 @@ internal class WalkSearch(
 	private var borderNode = -1
 	private var borderCost = Double.MAX_VALUE
 
-	/** What the whole way costs by what is known when it [leadsOn]. */
-	val promise: Double get() = borderCost
+	private var borderChunk = 0L
+
+	/** What the whole way costs by what is known when it [leadsOn]; null when it is remembered to lead to the goal. */
+	val promise: Double?
+		get() = when {
+			!leadsOn -> null
+			// What a memory has against a way does not count: only what was seen on this trip may end it.
+			known(cellOf[borderNode], borderChunk) == Double.POSITIVE_INFINITY -> borderCost - if (seen.contains(borderChunk)) 0.0 else leastLikely(borderChunk)
+			memory?.isSure == true -> null
+			else -> borderCost
+		}
 
 	/** Settled node that does best [instead] of a goal, and what its way costs with that. */
 	private var insteadNode = -1
@@ -356,15 +365,31 @@ internal class WalkSearch(
 	/** What the way to the goals, to a cell that does [instead] or to the border of the known world costs at least from everywhere. */
 	private fun field(map: StandMap, moveCost: Double, leaping: Boolean): GoalField {
 		val field = GoalField(map, physics, water?.least(physics.runSpeed), moveCost, climbs != null, leaping, towards = start)
-		for (goal in goalCells) {
-			field.begin(goal, 0.0)
-			if (instead != null) map.forEachNear(goal, insteadWithin) { cell -> instead.invoke(cell).let { if (it < Double.MAX_VALUE) field.begin(cell, it) } }
-		}
+		beginAtGoals(field, map)
 		map.forEachBorder { cell, chunk -> field.begin(cell, beyondCost(cell, chunk)) }
 		// Leaps are looked for from there on ([remaining]), and with them the rest is no longer: that field says it then.
 		field.runTo(start, if (leaps != null && !leaping) leapsFrom else Double.MAX_VALUE)
 		guided += field.settled
 		return field
+	}
+
+	private fun beginAtGoals(field: GoalField, map: StandMap) {
+		for (goal in goalCells) {
+			field.begin(goal, 0.0)
+			if (instead != null) map.forEachNear(goal, insteadWithin) { cell -> instead.invoke(cell).let { if (it < Double.MAX_VALUE) field.begin(cell, it) } }
+		}
+	}
+
+	/** What is remembered of the ways to the goals beyond the loaded world. */
+	private val memory: IslandMap.Way? by lazy(LazyThreadSafetyMode.NONE) {
+		val island = stands?.island?.takeIf { hasGoal }
+		val before = island?.looked ?: 0
+		island?.way(goalCells, start, physics, water?.least(physics.runSpeed), beyondPrice) { map, isSure ->
+			GoalField(map, physics, water?.least(physics.runSpeed), 1.0, climbs != null, false, towards = start).also { field ->
+				beginAtGoals(field, map)
+				if (!isSure) map.forEachBorder { cell, _ -> field.begin(cell, nearestGoal(cell) * beyondPrice) }
+			}
+		}.also { guided += (island?.looked ?: 0) - before }
 	}
 
 	/** [leap] from its start, which is settled. */
@@ -448,14 +473,27 @@ internal class WalkSearch(
 		val nz = z + WalkCells.DIRECTIONS_Z[direction]
 		if (nx shr 4 == x shr 4 && nz shr 4 == z shr 4) return
 		if (!isUnknown(cells, nx, y, nz)) return
-		val whole = cost[node] - dearer[node] + beyondCost(cellOf[node], ChunkPos.pack(nx shr 4, nz shr 4))
+		val chunk = ChunkPos.pack(nx shr 4, nz shr 4)
+		val whole = cost[node] - dearer[node] + beyondCost(cellOf[node], chunk)
 		if (whole >= borderCost) return
 		borderCost = whole
 		borderNode = node
+		borderChunk = chunk
 	}
 
-	/** What the way from [cell] on to a goal is taken to cost through [chunk] (`ChunkPos.pack`), which is not loaded. */
-	private fun beyondCost(cell: Long, chunk: Long): Double = nearestGoal(cell) * beyondPrice + if (seen.contains(chunk)) SEEN_COST else 0.0
+	/** What the way from [cell] on through [chunk] (`ChunkPos.pack`), which is not loaded, to the goal costs: as it is remembered, or else as it is taken to be. */
+	private fun beyondCost(cell: Long, chunk: Long): Double {
+		val known = known(cell, chunk)
+		if (known < Double.POSITIVE_INFINITY) return known
+		return nearestGoal(cell) * beyondPrice + leastLikely(chunk)
+	}
+
+	/** What the way on from [cell] through [chunk] costs as it is remembered; infinite when none is. */
+	private fun known(cell: Long, chunk: Long): Double =
+		memory?.field?.beyond(cell, ChunkPos.getX(chunk) - (BlockPos.getX(cell) shr 4), ChunkPos.getZ(chunk) - (BlockPos.getZ(cell) shr 4)) ?: Double.POSITIVE_INFINITY
+
+	/** Nothing leads on there by what is remembered, or by what was [seen]: only for want of another way. */
+	private fun leastLikely(chunk: Long): Double = if (seen.contains(chunk) || memory != null && stands?.island?.known(chunk) != null) SEEN_COST else 0.0
 
 	private fun penalty(cell: Long, swims: Boolean): Double {
 		val cached = penalties.get(cell)

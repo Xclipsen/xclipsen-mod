@@ -188,7 +188,7 @@ internal class WalkClimb(
 		private const val PLATE = 0.7
 		private const val NARROW = 0.3
 
-		private fun ticks(fromY: Int, toY: Int): Double =
+		fun ticks(fromY: Int, toY: Int): Double =
 			if (toY > fromY) UP_TICKS + UP_TICKS_PER_BLOCK * (toY - fromY) else DOWN_TICKS + DOWN_TICKS_PER_BLOCK * (fromY - toY)
 
 		/** Blocks of way a climb counts as in a [WalkPath]: a block a tick, as run at Speed 400. No warp past it saves less than it costs. */
