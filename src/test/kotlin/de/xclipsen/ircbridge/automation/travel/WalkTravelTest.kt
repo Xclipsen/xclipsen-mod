@@ -217,6 +217,8 @@ class WalkTravelTest {
 			assertEquals(listOf(1.5, 0.5), listOf(steer.targetX, steer.targetZ), "held $held at $z")
 			steer.held = false
 		}
+		// A new way that goes on from here goes on with that too.
+		assertEquals(0.5, back.goOn(grid, back.path, back.physics, shared = true).update(1.6, 100.0, -0.1, 0.2, 0.1, true).targetZ)
 		assertTrue(back.update(1.6, 100.0, 0.1, 0.2, 0.1, true).targetZ > 0.6)
 		val along = follower()
 		repeat(8) {

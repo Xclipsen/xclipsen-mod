@@ -35,19 +35,46 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
   mana itself (`gearNote` says what it may use and why not more).
 - A module that picks its goal by the way there: `survey(maxBlocks) { costs -> … }` settles the cells around the feet, the
   module picks one (`costs.costOf`, `forEachSettled`) and hands the survey on with `goTo(goal, label, costs)`, so nothing is
-  searched twice. While it still decides, `hold()` lets the run slide out safely. `autominer/walk/OreTrips` works like this.
+  searched twice. Standing, the feet are held meanwhile (`hold()`); on a way they go on, the costs count from a little ahead of
+  them, and `goTo` turns off there. `costs` is null when the search failed on the run; the trip goes on then. A long look at
+  the costs belongs in `look = { costs, cells -> … }`: it runs on the planner's thread, before the block with the costs.
+  `autominer/walk/OreTrips` works like this, on far trips every 40 ticks on the run.
 - `listener` gets every trip and incident as an `Event(kind, trip, detail)`: `TRIP` (start, end, here), `LEG`, `LEG_END`,
-  `REPLAN`, `STALL`, `PLAYER`, `FALL`, `WARP` (etherwarp), `AOTV` (transmission). On `LEG_END` a module may `hold()` the trip
-  and look around; the same goal again goes on.
+  `REPLAN`, `STALL`, `PLAYER`, `FALL`, `WARP` (etherwarp), `AOTV` (transmission). A module may `hold()` a trip to look around;
+  the same goal again goes on.
 - With an engine that steps `HumanRotation` every tick itself: `Traveler(stepsRotation = false)`.
 
 ## How a trip works
 
-1. The way is searched on foot (`WalkSearch`, 3000 nodes per tick, the keys up meanwhile). A goal outside the loaded world,
-   or one no way leads to exactly, is walked in legs: as near as the search came, then again from there. A leg never ends in
-   or beside something harmful (fire, lava), because the feet stand there until the next one is planned; when only the start
-   is safe, they stay there and the leg got nowhere. Two legs in a row that bring it less than 4 blocks closer, or 24 legs,
-   give the goal up.
+1. The way is searched on foot (`WalkSearch`, up to 150,000 cells) on a thread of its own (`TravelPlanner`), so it is there within a
+   few ticks and costs the client nothing. Only a trip that begins at rest waits for it. The planner reads the loaded chunks
+   as they are (`ChunkCells`, nothing is copied); a block that changes meanwhile does no harm, as the feet check every step
+   against the live world.
+   - **Legs.** The search also counts ways through the world that is not loaded: from a cell at its border on to the goal, with 1.3
+     blocks of way for each block of distance, where a block of height counts as 2.5. It ends at the border cell where the whole way is
+     shortest (`WalkSearch.leadsOn`), not at the cell nearest to the goal, which may be a dead end or lie on the wrong level. A
+     chunk missing within 3 chunks of the feet is the end of the world and no border (it would have been loaded). With
+     140 blocks of a leg left the way beyond it is searched from a cell at least 30 blocks ahead of the feet, again every 10
+     ticks, and taken when it leads somewhere else than the old one. So the way grows with the world and the feet never see its end.
+     A leg that ends further from the goal than the one before it turned back: the trip remembers the chunks known there
+     (`TravelState.seen`), and a way into them counts only when nothing else leads on. Without that it runs to and fro between two
+     dead ends, because each is forgotten as soon as it is unloaded.
+     A trip on a known way (from a survey) goes on in legs once a new plan ends at the border.
+     A cell within the goal's radius will do when the exact one costs a long detour or cannot be reached (`TravelGoal.detour`).
+   - **On the run.** A new piece begins on a cell ahead of the feet and takes over at the first cell both ways pass
+     (`WalkPath.meeting`, `joined`): that one, one before it when the new way leads back, or one behind it when a warp was quicker
+     than the search. The waypoints before it stay the same, the follower and the look ahead for warps go on
+     (`goOn`), so neither keys nor view change. When the new way leads back, the segment under the feet still goes on to where it
+     turns off (`joined(ahead)`). A new goal, changed attributes and a trip over its time go the same way. A goal named while a
+     warp flies waits for the landing. When nothing leads on from that cell, the feet go on to the end of their leg and look again.
+   - **Back onto the way.** Off the path, after a fall, a stall or a warp off its cell the old way still holds: a search of at most
+     24 blocks from under the feet leads back onto it, ahead of where it was left, and is there in a tick. Only without one the
+     whole way is searched again. So a long way to the goal, once found, is not lost when the goal is unloaded by now.
+   - **Waiting.** After 4 ticks without the way it needs the run slows down, and off the path it stops. The last 16 blocks of a leg nothing follows yet are
+     walked, and no warp lands there. The feet stand only at the end of a leg, after a fall, a stall, or a warp that landed more than 3 blocks off the way.
+     A leg never ends in or beside something harmful (fire, lava). When nothing leads on from under the feet they look again every
+     second as more of the world may load, and give the goal up after three times; so does a trip that goes round in circles (more
+     than 1000 blocks, and more than 4 times the distance left, without coming 4 blocks closer or finding a way to the goal).
 2. The feet follow the smoothed way with the nearest of the eight WASD directions, and the camera looks 4 to 6 blocks ahead
    on it. The camera comes first: from standing the keys wait until the view is within about 35 degrees of the way, W alone
    goes down, and sprint joins within about 18 (both drawn for every start). Before a corner the view goes on around it, up
@@ -64,6 +91,7 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 | Piece | API | What it does |
 |---|---|---|
 | `Traveler` | above; `phase`, `trip`, `physics`, `ticksPerBlock()`, `keepsAotv`, `statusLine()` | The driver: keys, camera, warps and recovery of one trip after the other. |
+| `TravelPlanner`, `ChunkCells` | `submit { WalkSearch(…) }` → `Job.result`; `around(level, x, z)` | The planner's thread: one search after the other, asked for every tick, cancelled when nobody wants it; and the loaded chunks as it reads them. |
 | `TravelState` | `goTo`, `begin`, `endOfWay`, `replan`, `stalled`, `fail`, `hold`, `pause`, `stop` | The goal, the phase and the trip without the game, and how often a trip may plan again, stall or get no closer. |
 | `WalkCells` | `move(cells, x, y, z, dir, out, physics)` → `NONE`/`WALK`/`JUMP`/`DROP` with the target feet; `standable`, `passable`, `penalty`, `lineWalkable`, `standingCell` | Walkable cells over the shared `WarpCells` view (`EtherwarpRays.levelCells`): 2 blocks of room, a solid floor (slabs, stairs and snow layers by their collision top), rises walked where every single one on the way is within the step height (a stair from its low side is two of half a block, from any other side one of a whole block), else jumped up to the jump apex less 0.05; up to a block down is the next step of a slope and walked (`SLOPE_STEP`), deeper a drop of up to 2 blocks (by the safe fall distance), all from `WalkPhysics` (vanilla: step 0.6, jump 1.2); lava, fire, magma, powder snow, cobwebs, cactus and water in the body are never entered. Penalties: next to a wall 0.12, at an edge 0.5, next to harm 3.0. `lineWalkable` is the straight line of a body (floor under it all along, up and down stairs and slopes, head room, all rises together at most `climb`) and gives the ground below it. `standingCell` hanging over an edge is the block that carries the body, not a lower floor beside it. |
 | `WalkPhysics` | `WalkPhysics(stepHeight, gravity, jumpStrength, safeFallDistance, fallDamageMultiplier, speed)`; `read(player, stepHeight)`, `jumpHeight`, `jumpReach`, `maxDrop`, `maxFall`, `runSpeed`, `movesDiffer` | The player's movement attributes and Jump Boost (+0.1 jump strength per level, and a block of safe fall where the attribute has it not yet), read live instead of vanilla's constants: the Autostep talisman's step height (1.2, kept through a sneak by `Autostep.Tracker.planned`) walks up a full block, the Gravity Talisman's gravity lowers the jump apex (`jumpApex`: 1.25 at 0.08, 0.93 at 0.12, so no full-block jump). |
@@ -87,8 +115,11 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
   body's cells count as walls (`PlayerCells`) until the next leg or goal, straight on when there is no way around. It is no
   stall of the three above; a bot stops when a player stays in the way (`PlayerInWay`, `docs/bot-safety.md`).
 - Off the path by more than 1.6 (2.6 on ice, 4 with a clear line onto the path ahead: a cut corner), a fall more than 1.5
-  below the path, or a trip far over its planned time replans from where the feet stand (A* in slices, 40000 nodes);
-  without a walkable cell under the feet it waits up to 8 × 10 ticks. More than 6 replans give the goal up.
+  below the path, or a trip far over its planned time replans, back onto the way when it is near ([above](#how-a-trip-works)). Off the path a second time within 16
+  blocks they stand for it, and from the third time on the step they missed is banned (a drop into a hole one block wide, run
+  over again and again);
+  without a walkable cell under the feet it waits up to 8 × 10 ticks. More than 6 replans, or a third stall, within 16 blocks
+  give the goal up; further on the count starts over.
 - Attributes: step height, gravity, jump strength, safe fall distance and fall damage multiplier are read every tick
   (`WalkPhysics`); the Autostep talisman's full step counts for planning through sneaks (`Autostep.Tracker`: Hypixel drops
   it while sneaking, so every etherwarp would otherwise switch it off). Right after a sneak the feet walk against such a
