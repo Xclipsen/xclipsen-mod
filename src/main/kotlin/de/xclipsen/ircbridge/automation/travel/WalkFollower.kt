@@ -71,7 +71,7 @@ internal class WalkFollower(
 		/** The direction (x or z, 1 or -1) of that step. */
 		var crossX = 0
 		var crossZ = 0
-		/** The way ends close by, down from the ground under the feet: [WalkSteering] looks for the step that comes down there. */
+		/** The way ends close by on dry ground, down from the ground under the feet: [WalkSteering] looks for the step that comes down there. */
 		var endsBelow = false
 		/** The walk this steers along; null for keys without one. */
 		var way: WalkFollower? = null
@@ -183,6 +183,8 @@ internal class WalkFollower(
 		if (onGround) {
 			skipAhead(x, y, z)
 			takeoff = segment
+		} else if (segment < last && (wet(segment - 1) || wet(segment))) {
+			swimAhead(x, y, z)
 		}
 		if (segment > last) {
 			result.arrived = true
@@ -201,7 +203,7 @@ internal class WalkFollower(
 		result.progress = path.arcs[segment - 1] + t * path.segmentLength(segment)
 		result.remaining = path.length - result.progress
 		result.segment = segment
-		result.endsBelow = segment == last && onGround && isAbove(y) && horizontal(x, z, bx, bz) < END_NEAR
+		result.endsBelow = segment == last && onGround && isAbove(y) && horizontal(x, z, bx, bz) < END_NEAR && !wet(last)
 		val kind = path.segmentKind(segment)
 		if (!walks(segment)) returns = false
 		var step = segment
@@ -523,6 +525,13 @@ internal class WalkFollower(
 			bestDistance = distance
 		}
 		segment = best
+	}
+
+	/** The body swam past or under what the way goes over (a lily pad), or fell in past where the way does: on from the water cell of the way it is in. Water carries it like ground. */
+	private fun swimAhead(x: Double, y: Double, z: Double) {
+		val cell = LiquidCells.standingCell(cells, x, y, z)?.takeIf { LiquidCells.wet(cells, it) } ?: return
+		segment = (segment + 1..minOf(last, segment + SKIP_SEGMENTS)).lastOrNull { path.cells[path.waypoints[it]] == cell } ?: segment
+		takeoff = segment
 	}
 
 	/** The ground at share [t] of segment [index] is the one feet at height [y] stand on. */
