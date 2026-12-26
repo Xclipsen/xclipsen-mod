@@ -68,7 +68,18 @@ class KeyMemoryTest {
 	fun `out of the water the keys of the swim count, not those from before it`() {
 		val steering = WalkSteering(grid)
 		assertEquals(1 to -1, steering.keys(27.0))
-		steering.takeOver(run = true, sprints = false)
+		steering.takeOver(forward = 1)
 		assertEquals(1 to 0, steering.keys(25.0))
+	}
+
+	@Test
+	fun `out of a stall the walk goes on from the keys of the step or from none`() {
+		val steering = WalkSteering(grid)
+		assertEquals(1 to -1, steering.keys(27.0))
+		// A step aside ends with the side key down, which leads 25 degrees past the way.
+		steering.takeOver(forward = 1, left = -1)
+		assertEquals(1 to -1, steering.keys(20.0))
+		steering.takeOver(0)
+		assertEquals(1 to 0, steering.keys(20.0))
 	}
 }
