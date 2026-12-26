@@ -128,6 +128,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	 */
 	private var grazes = false
 	private var touchesHarm = false
+	/** The keys go down without the sprint: its step is too long here. */
+	private var walks = false
 	private val graze = { harmful: Boolean ->
 		grazes = true
 		touchesHarm = touchesHarm || harmful
@@ -158,6 +160,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	fun update(steer: WalkFollower.Steer, body: Body, release: Boolean = false, aims: Boolean = false) {
 		remember()
 		sneak = false
+		walks = false
 		lost = false
 		if (asideTicks > 0) asideTicks--
 		jump = steer.jump && !release
@@ -184,16 +187,21 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		// A bend taken wider is no reason to stop, to let go of W, to step up beside the way or to touch harm.
 		if (moves && bend != 0.0f && (forward <= 0 || grazes || !holds(ending))) ending = set(steer, body, keyYaw, dx, dz, 0.0f)
 		if (moves && !(jump && slow) && (grazes || ending == WalkEdges.Rest.HARMS)) {
-			// Up beside the way, around harm or into it: of the directions beside (out of harm sideways too) that are neither the one that gets nearest.
-			val others = if (ending == WalkEdges.Rest.HARMS || touchesHarm) ASIDE.size else 2
+			// Up beside the way, around harm or into it: of the directions beside (out of harm sideways too) that are neither the one that
+			// gets nearest. Between harm on both sides a step of a sprint may be too long and one without it fits.
+			val harm = ending == WalkEdges.Rest.HARMS || touchesHarm
 			var best = 0.0f
 			var nearest = Double.MAX_VALUE
-			for (index in 0 until others) {
+			var slower = false
+			for (walk in 0..if (harm && !body.sprinting) 1 else 0) for (index in 0 until if (harm) ASIDE.size else 2) {
+				walks = walk == 1
 				val turn = ASIDE[index]
 				if (!holds(press(steer, body, keyYaw, dx, dz, turn)) || grazes || away >= nearest) continue
 				best = turn
 				nearest = away
+				slower = walks
 			}
+			walks = slower
 			val harms = ending == WalkEdges.Rest.HARMS
 			ending = press(steer, body, keyYaw, dx, dz, best)
 			if (harms && body.onGround && goesToAndFro(keyYaw)) {
@@ -256,9 +264,10 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 			!holds(coasting) || (pressed && slow && coasting == WalkEdges.Rest.STAYS) -> {
 				sneak = true
 				jump = false
-				// It holds at an edge, but not in front of a cactus: there only as far as a sneaking step stays clear, and only when the
-				// camera's turn does not make a full one possible first. Feet that touch harm already must go on.
-				if (ending != WalkEdges.Rest.HARMS || (slow && (coasting == WalkEdges.Rest.HARMS || (heldTicks > HELD_TICKS && creep(steer, body, keyYaw, dx, dz))))) {
+				// It holds at an edge, but not in front of a cactus: there only as far as a sneaking step stays clear, and only when no
+				// turn of the camera makes a full one possible first. The body crouches a tick after the key: until then a step is a full
+				// one. Feet that touch harm already must go on.
+				if (ending != WalkEdges.Rest.HARMS || (slow && (coasting == WalkEdges.Rest.HARMS || (lastSneak && (heldTicks > HELD_TICKS || !turns(body)) && creep(steer, body, keyYaw, dx, dz))))) {
 					sprint = false
 					return
 				}
@@ -298,7 +307,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	private fun looksFirst(steer: WalkFollower.Steer, body: Body, speed: Double, slippery: Boolean, aims: Boolean): Boolean {
 		// A warp sets the feet down from a hair above the ground; on the way up a jump needs its keys, stopped by a block's side or not.
 		val free = steer.way != null && (body.onGround || (speed < STANDS && body.fallen < HOVER && body.vy <= 0.0))
-		val turns = free && !body.targetYaw.isNaN() && abs(Mth.wrapDegrees(body.targetYaw - body.yaw)) > TURN_LEFT
+		val turns = free && turns(body)
 		val stands = speed < STANDS && !aims
 		if (turns && stands && aside > startAngle) starts = true
 		if (starts && (!turns || aims || aside <= sprintAngle)) {
@@ -308,6 +317,9 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		if (!free || !(turns || aims) || aside <= (if (stands) startAngle else if (aims) AIMS_BESIDE else BESIDE) || (slippery && speed >= STANDS)) return false
 		return rest(steer, body, null) != WalkEdges.Rest.HARMS
 	}
+
+	/** The camera still has some way to turn. */
+	private fun turns(body: Body): Boolean = !body.targetYaw.isNaN() && abs(Mth.wrapDegrees(body.targetYaw - body.yaw)) > TURN_LEFT
 
 	private fun drawStart() {
 		startAngle = START_ANGLE + (random.nextDouble() * 2.0 - 1.0) * START_SPREAD
@@ -416,7 +428,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	}
 
 	/** The sprint key stays down until the forward key goes up: vanilla runs on until then, so letting go of it earlier only flickers. */
-	private fun sprints(steer: WalkFollower.Steer): Boolean = forward > 0 && (lastSprint || (steer.sprint && !starts))
+	private fun sprints(steer: WalkFollower.Steer): Boolean = forward > 0 && !walks && (lastSprint || (steer.sprint && !starts))
 
 	/** Takes the keys towards ([dx], [dz]), [turn] degrees aside, and looks where one tick of them ends ([rest]). */
 	private fun press(steer: WalkFollower.Steer, body: Body, yaw: Float, dx: Double, dz: Double, turn: Float = 0.0f): WalkEdges.Rest {
@@ -620,8 +632,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		 * At 30 the slow feet of Speed 100 drift into the edges beside a narrow way.
 		 */
 		private const val KEEP_ANGLE = 26.0f
-		/** The other directions of the keys (degrees) where one steps up beside the way. */
-		private val ASIDE = floatArrayOf(45.0f, -45.0f, 90.0f, -90.0f)
+		/** The other directions of the keys (degrees) where one steps up beside the way: only the first two there, around harm all of them. */
+		private val ASIDE = floatArrayOf(45.0f, -45.0f, 90.0f, -90.0f, 0.0f)
 		/** Feet less than this above the ground stand on it. */
 		private const val HOVER = 0.1
 		/** Feet slower than this step down onto the end of the way ([settles]). */

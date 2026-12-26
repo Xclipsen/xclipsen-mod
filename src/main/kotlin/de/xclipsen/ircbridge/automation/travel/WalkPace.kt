@@ -124,10 +124,12 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		var edge = 0
 		var drops = false
 		var leapt = false
-		for (tick in 0 until LOOK + FLIGHT) {
+		// Without the keys it only gets there later, so it looks as far along the way as with them.
+		val until = if (turn.isNaN()) LOOK + count else LOOK
+		for (tick in 0 until until + FLIGHT) {
 			// Off a planned drop the walk steers to its landing itself ([WalkSteering]).
 			if (path.segmentKind(steer.segment) == WalkCells.DROP) drops = true else if (sim.onGround) drops = false
-			if (steer.arrived || (tick >= LOOK && (sim.onGround || drops))) break
+			if (steer.arrived || (tick >= until && (sim.onGround || drops))) break
 			if (path.segmentKind(steer.segment) == WalkCells.JUMP || steer.water > 0.0) leaves = true
 			val aim = EtherwarpRays.yawOf(steer.lookX - sim.x, steer.lookZ - sim.z)
 			body.x = sim.x
@@ -145,7 +147,7 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 			body.targetYaw = aim
 			val turned = tick >= delay && tick < delay + count
 			keys.head(steer, body, if (turned) turn else 0.0f)
-			val held = tick < LOOK && sim.onGround && !drops && !steer.jump && tick != leap && !keys.holds(steer, body)
+			val held = tick < until && sim.onGround && !drops && !steer.jump && tick != leap && !keys.holds(steer, body)
 			look(aim)
 			val fast = hypot(sim.vx, sim.vz) / KEEP
 			val x = sim.x
@@ -178,7 +180,7 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 			if (wet) leaves = true
 			val price = when {
 				// From there on only the landing counts.
-				tick >= LOOK -> 0.0
+				tick >= until -> 0.0
 				falls && !wet -> DROP
 				(sim.onGround || !leapt && sim.y > y + RISE) && sim.y > path.highestGround(back, on) + RISE -> LIFT
 				sim.collided && sim.y < y + RISE && fast > MIN_SPEED * pace && minOf(moved, hypot(sim.vx, sim.vz) / KEEP) < SLOWED * fast -> BUMP
