@@ -250,7 +250,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 			!holds(coasting) && ((!body.onGround && body.vy > 0.0) || !WalkEdges.supported(cells, body.x, body.y + body.fallen, body.z)) -> {
 				lost = true
 				// Where it comes down on ground by itself the keys go up all the same: they lead it off that ground, or no higher.
-				if (!pressed || !rests || coasting == WalkEdges.Rest.HARMS || restY < pressedY - WalkEdges.RISE) {
+				// Not over a gap, where only they can still get it to the other side.
+				if (!pressed || !rests || steer.crosses || coasting == WalkEdges.Rest.HARMS || restY < pressedY - WalkEdges.RISE) {
 					if (moves) lost = !holdsAside(steer, body, keyYaw, dx, dz)
 					return
 				}
