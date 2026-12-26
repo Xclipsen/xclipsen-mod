@@ -140,6 +140,9 @@ internal object StandCache {
 	/** Client thread: there may be something for [warm] to do around chunk [column], [row]. */
 	fun isBehind(column: Int, row: Int, physics: WalkPhysics): Boolean = ready?.let { it.column != column || it.row != row || !it.body.sameAs(physics) } ?: true
 
+	/** For `/xclipsen dev path status`: how many chunks are looked up, and whether that is all of them. */
+	fun statusText(): String = if (isIdle) "none" else "${entries.size}${if (ready == null) " (more to look up)" else ""}"
+
 	/** Once, when the client starts. */
 	fun registerEvents() {
 		// A column that is sent again refills the same chunk without changing single blocks; and the borders of those around it were judged without this one.

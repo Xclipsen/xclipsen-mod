@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.ServerTickTracker
 import de.xclipsen.ircbridge.automation.AotvItems
 import de.xclipsen.ircbridge.automation.AotvMana
+import de.xclipsen.ircbridge.automation.travel.StandCache
 import de.xclipsen.ircbridge.automation.travel.WalkPhysics
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
@@ -51,6 +52,7 @@ internal object PathStatus {
 			// Hypixel puts a fixed 1 ms into the player list, which is no ping.
 			"ping" to (player.connection.getPlayerInfo(player.uuid)?.latency?.takeIf { it > 1 }?.let { "${it}ms" } ?: "?"),
 			"tps" to (ServerTickTracker.tps()?.let { number(it, 1) } ?: "?"),
+			"chunksLookedUp" to StandCache.statusText(),
 			"island" to LocationTracker.currentIsland,
 			"area" to LocationTracker.currentArea.ifEmpty { "?" },
 			"zone" to (zone ?: "?"),

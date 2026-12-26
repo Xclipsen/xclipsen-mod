@@ -116,7 +116,7 @@ internal class WalkSearch(
 
 	/** What the rest of the way costs at least, once that is known better than by the straight line. */
 	private var guide: GoalGuide? = null
-	private var asksAt = if (stands == null) Int.MAX_VALUE else guideFrom
+	private var asksAt = if (stands == null) Int.MAX_VALUE else if (stands.isMade) 0 else guideFrom
 
 	/** Cells settled (popped with their final cost) so far. */
 	var settled = 0
@@ -301,7 +301,7 @@ internal class WalkSearch(
 			asksAt = work
 			return
 		}
-		val map = stands.map()
+		val map = stands.map
 		val guide = GoalGuide(moveCost, leaps != null) { times, leaping -> field(map, times, leaping) }
 		isHopeless = guide.onFoot(start) == Double.POSITIVE_INFINITY && guide.leaping(start) == Double.POSITIVE_INFINITY
 		if (isHopeless) return

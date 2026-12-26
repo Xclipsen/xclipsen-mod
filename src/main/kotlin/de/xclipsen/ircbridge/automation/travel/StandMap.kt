@@ -9,8 +9,16 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 
-/** Where a [WalkSearch] has its [StandMap] from: [work] is what is still to be looked up for it, in cells a search gets through meanwhile. */
-internal class StandSource(val work: () -> Int = { 0 }, val map: () -> StandMap)
+/** Where the searches of one plan have their [StandMap] from: [work] is what is still to be looked up for it, in cells a search gets through meanwhile. */
+internal class StandSource(private val work: () -> Int = { 0 }, make: () -> StandMap) {
+	private val made = lazy(LazyThreadSafetyMode.NONE, make)
+	val map: StandMap by made
+
+	/** An earlier search of the plan needed it: the next one will as well. */
+	val isMade: Boolean get() = made.isInitialized()
+
+	fun work(): Int = if (isMade) 0 else work.invoke()
+}
 
 /**
  * The [ChunkStands] of a part of the world [cells], by chunk, with the climbs and leaps of a body between them: all a [GoalField] is
