@@ -1,0 +1,145 @@
+package de.xclipsen.ircbridge.automation.travel
+
+import de.xclipsen.ircbridge.automation.EtherwarpRays
+import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
+import net.minecraft.core.BlockPos
+import kotlin.math.hypot
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+/** A run takes bends and the rise behind a drop as a player does: no bump, and no time lost for it. */
+class WalkPaceTest {
+	@Test
+	fun `a run bumps into nothing in a bend`() {
+		for (width in 1..3) for (speed in SPEEDS) {
+			val walls = bends("walls", width) { x, z -> box(x, 99, z, x, 102, z) }
+			val ledge = bends("a ledge over nothing", width) { x, z -> clear(x, 98, z) }
+			for ((course, slower) in listOf(walls to 15.0, ledge to 33.0)) check(course, speed, AUTOSTEP, 0, slower)
+		}
+	}
+
+	@Test
+	fun `a run does not hit the far side of a trench`() {
+		for (gap in 2..5) for (speed in SPEEDS) check(trenches(gap), speed, AUTOSTEP, if (gap == 3) 1 else 0, 32.0)
+	}
+
+	@Test
+	fun `without Autostep a run gets around bends and through trenches as well`() {
+		val courses = (1..3).map { width -> bends("walls", width) { x, z -> box(x, 99, z, x, 102, z) } } + (2..5).map(::trenches)
+		for (course in courses) for (speed in SPEEDS) assertNotNull(run(course, speed, VANILLA_STEP), "${course.name}, speed $speed")
+	}
+
+	@Test
+	fun `keys are turned in front of a rise but never on a free way`() {
+		val grid = trenches(2).grid
+		assertTrue(turns(grid, speed = 0.4, stepHeight = AUTOSTEP, from = 4.0, to = 10.0) > 0)
+		val plain = WalkGrid(80).box(-5, 99, -1, 80, 99, 1).box(-5, 100, 2, 80, 102, 2)
+		for (speed in SPEEDS) assertEquals(0, turns(plain, speed, AUTOSTEP, from = 0.0, to = 40.0), "speed $speed")
+	}
+
+	@Test
+	fun `the run up to a jump is left as it is`() {
+		assertEquals(0, turns(trenches(2).grid, speed = 0.4, stepHeight = VANILLA_STEP, from = 6.0, to = 10.0))
+	}
+
+	/** Of the bodies at full speed towards +x between [from] and [to] on [grid], how many get their keys turned or let go. */
+	private fun turns(grid: WalkGrid, speed: Double, stepHeight: Double, from: Double, to: Double): Int {
+		val physics = WalkPhysics(stepHeight = stepHeight, speed = speed)
+		val search = WalkSearch(grid, cell(-3, 100, 0), cell(67, 100, 0), physics = physics)
+		assertEquals(WalkSearch.Status.FOUND, search.runAll())
+		val path = WalkPath.smooth(grid, assertNotNull(search.partialPath()))
+		var turned = 0
+		var x = from
+		while (x < to) {
+			val y = if (WalkEdges.supported(grid, x, 100.0, 0.5)) 100.0 else 99.0
+			val follower = WalkFollower(grid, path, physics = physics)
+			val body = WalkSteering.Body()
+			body.x = x
+			body.y = y
+			body.z = 0.5
+			body.vx = physics.runSpeed * WalkFollower.NORMAL_FRICTION * 0.91
+			body.sprinting = true
+			body.stepHeight = stepHeight
+			body.physics = physics
+			body.yaw = EtherwarpRays.yawOf(1.0, 0.0)
+			body.targetYaw = body.yaw
+			// Once for each waypoint on the way here.
+			repeat(path.waypoints.size) { follower.update(x, y, 0.5, body.vx, 0.0, onGround = true) }
+			if (WalkPace(grid, follower).turn(body) != 0.0f) turned++
+			x += 0.1
+		}
+		return turned
+	}
+
+	private fun check(course: Course, speed: Double, stepHeight: Double, bumps: Int, slower: Double) {
+		val name = "${course.name}, speed $speed"
+		val run = assertNotNull(run(course, speed, stepHeight), name)
+		assertTrue(run.bumps <= bumps, "$name: ${run.bumps} bumps")
+		val free = course.length / WalkPhysics(speed = speed).runSpeed
+		assertTrue(run.ticks <= free + slower, "$name: ${run.ticks} ticks, $free without bends")
+	}
+
+	/** What one walk did: its ticks, those it bumped and lost most of its speed in, those below the ground of the way, and its key changes. */
+	internal class Run(val ticks: Int, val bumps: Int, val below: Int, val keys: Int)
+
+	internal class Course(val name: String, val grid: WalkGrid, val from: Long, val to: Long, val length: Double)
+
+	/** The body of [speed] (movement attribute) and [stepHeight] on [course]; null when it does not arrive. */
+	internal fun run(course: Course, speed: Double, stepHeight: Double, seed: Long = 1L): Run? {
+		val body = WalkBody(course.grid, BlockPos.getX(course.from) + 0.5, BlockPos.getY(course.from).toDouble(), BlockPos.getZ(course.from) + 0.5, speed)
+		body.stepHeight = stepHeight
+		body.yaw = EtherwarpRays.yawOf(1.0, 0.0)
+		val physics = WalkPhysics(stepHeight = stepHeight, speed = speed)
+		var bumps = 0
+		var below = 0
+		var keys = 0
+		var fast = 0.0
+		var last = 0 to 0
+		var x = body.x
+		var y = body.y
+		var z = body.z
+		val outcome = walk(course.grid, body, course.to, 900, physics, random = java.util.Random(seed)) { _, steering ->
+			val moved = hypot(body.x - x, body.z - z)
+			if (body.collided && body.y <= y + 0.05 && fast > 0.5 * physics.runSpeed && moved < 0.5 * fast) bumps++
+			if (body.y < 99.4) below++
+			if (steering.forward to steering.left != last) keys++
+			last = steering.forward to steering.left
+			fast = moved
+			x = body.x
+			y = body.y
+			z = body.z
+		} ?: return null
+		return if (outcome.arrived) Run(outcome.ticks, bumps, below, keys) else null
+	}
+
+	/** Five legs of 14 blocks, [width] wide, with a bend of 90 degrees after each, left and right by turns; [beside] sets what is next to it. */
+	internal fun bends(name: String, width: Int, beside: WalkGrid.(Int, Int) -> Unit): Course {
+		val cells = LinkedHashSet<Pair<Int, Int>>()
+		var x = 0
+		var z = 0
+		var end = 0 to 0
+		for (leg in 0 until 5) repeat(14) {
+			for (a in 0 until width) for (b in 0 until width) cells += x + a to z + b
+			end = x to z
+			if (leg % 2 == 0) x++ else z++
+		}
+		val grid = WalkGrid(80)
+		for (at in -8..50) for (bt in -8..50) if (at to bt in cells) grid.set(at, 99, bt) else grid.beside(at, bt)
+		return Course("$name, $width wide", grid, cell(0, 100, 0), cell(end.first, 100, end.second), 70.0)
+	}
+
+	/** A trench across the way every 12 blocks, one block deep and [gap] long: down one and up one again. */
+	internal fun trenches(gap: Int): Course {
+		val grid = WalkGrid(80).box(-5, 98, -1, 80, 98, 1)
+		for (x in -5..80) if (x < 8 || (x - 8) % 12 >= gap) grid.box(x, 99, -1, x, 99, 1)
+		return Course("trenches of $gap", grid, cell(-3, 100, 0), cell(67, 100, 0), 70.0)
+	}
+
+	private companion object {
+		val SPEEDS = listOf(0.1, 0.2, 0.3, 0.4, 0.5)
+		const val AUTOSTEP = 1.2
+		const val VANILLA_STEP = 0.6
+	}
+}

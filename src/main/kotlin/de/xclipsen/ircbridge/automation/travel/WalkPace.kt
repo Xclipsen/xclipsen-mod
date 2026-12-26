@@ -1,0 +1,195 @@
+package de.xclipsen.ircbridge.automation.travel
+
+import de.xclipsen.ircbridge.automation.EtherwarpRays
+import de.xclipsen.ircbridge.automation.WarpBlockInfo
+import de.xclipsen.ircbridge.automation.WarpCells
+import net.minecraft.core.BlockPos
+import net.minecraft.util.Mth
+import kotlin.math.hypot
+
+/**
+ * How a run takes a bend or a step behind a drop (pure, unit-tested): before the keys go down it runs the next [LOOK] ticks
+ * ahead, with the body itself ([WalkMotion]), the steering of the walk (a second [WalkFollower] and the nearest of the eight
+ * key directions) and a camera that turns after the way. Where that run bumps into something, is lifted onto something
+ * beside the way or drops off it, a player lets go of W for a moment or takes the bend wider; so does this: no keys for up to
+ * [MOST_FREE] ticks, or one key direction to a side for up to [MOST_ASIDE]. What gets furthest along the way counts, bumps
+ * and drops taken off, when it is worth [GAIN] and the next tick would be too late for it. Never backwards and never a stop.
+ */
+internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
+	private val seen = Seen(cells)
+	private val ghost = way.copy(seen)
+	private val keys = WalkSteering(seen)
+	private val sim = WalkMotion(seen)
+	private val body = WalkSteering.Body()
+	private var yaw = 0.0
+	private var yawSpeed = 0.0
+	/** How far the last [run] got, bumps and drops taken off, and the tick of its first one ([LOOK]: none). */
+	private var worth = 0.0
+	private var trouble = LOOK
+	/** The way jumps within the last [run]: its take-off needs the speed and the line it has. */
+	private var jumps = false
+
+	/** The side to turn the keys to for this tick (degrees, 0: straight on), [LET_GO] for none of them. */
+	fun turn(from: WalkSteering.Body): Float {
+		val pace = from.physics.runSpeed
+		if (!from.onGround || hypot(from.vx, from.vz) < MIN_SPEED * pace * KEEP) return 0.0f
+		seen.forget()
+		run(from, 0.0f, 0, 0)
+		if (trouble > NEAR || jumps) return 0.0f
+		var best = 0.0f
+		var most = worth + GAIN * pace
+		var ticks = 0
+		for (count in 1..MOST_FREE) {
+			run(from, LET_GO, count, 0)
+			if (worth - FREE * pace <= most) continue
+			best = LET_GO
+			most = worth - FREE * pace
+			ticks = count
+		}
+		for (count in 1..MOST_ASIDE) for (side in SIDES) {
+			run(from, side, count, 0)
+			if (worth <= most) continue
+			best = side
+			most = worth
+			ticks = count
+		}
+		if (ticks == 0) return 0.0f
+		run(from, best, ticks, 1)
+		val later = if (best.isNaN()) worth - FREE * pace else worth
+		return if (later >= most - LATER * pace) 0.0f else best
+	}
+
+	/** Runs ahead from [from] with the keys turned by [turn] for [count] ticks after [delay] of them, and along the way before and after. */
+	private fun run(from: WalkSteering.Body, turn: Float, count: Int, delay: Int) {
+		ghost.resume(way)
+		sim.place(from.x, from.y, from.z)
+		sim.vx = from.vx
+		sim.vy = from.vy
+		sim.vz = from.vz
+		sim.onGround = from.onGround
+		sim.friction = from.friction
+		sim.stepHeight = from.stepHeight
+		sim.gravity = from.physics.gravity
+		sim.jumpStrength = from.physics.jumpStrength
+		sim.speed = from.physics.speed
+		sim.sprinting = from.sprinting
+		body.stepHeight = from.stepHeight
+		body.physics = from.physics
+		yaw = from.yaw.toDouble()
+		yawSpeed = from.yawSpeed
+		trouble = LOOK
+		jumps = false
+		val pace = from.physics.runSpeed
+		val path = way.path
+		var lost = 0.0
+		var steer = ghost.update(sim.x, sim.y, sim.z, sim.vx, sim.vz, sim.onGround, sim.friction)
+		val start = steer.progress
+		// Only the last tick's keys are known to have missed the way.
+		steer.held = false
+		for (tick in 0 until LOOK) {
+			if (steer.arrived) break
+			if (path.segmentKind(steer.segment) == WalkCells.JUMP) jumps = true
+			val aim = EtherwarpRays.yawOf(steer.lookX - sim.x, steer.lookZ - sim.z)
+			body.x = sim.x
+			body.z = sim.z
+			body.vx = sim.vx
+			body.vz = sim.vz
+			body.friction = sim.friction
+			body.yaw = yaw.toFloat()
+			body.yawSpeed = yawSpeed
+			body.targetYaw = aim
+			keys.head(steer, body, if (tick >= delay && tick < delay + count) turn else 0.0f)
+			look(aim)
+			val fast = hypot(sim.vx, sim.vz) / KEEP
+			val x = sim.x
+			val y = sim.y
+			val z = sim.z
+			val push = TravelKeys.keyPush(yaw.toFloat(), keys.forward, keys.left, TravelKeys.keyInputScale(keys.forward, keys.left, sneaking = false, 1.0))
+			sim.sprinting = keys.forward > 0 && (keys.sprint || sim.sprinting)
+			sim.tick(push[0], push[1], steer.jump, yaw.toFloat())
+			val moved = hypot(sim.x - x, sim.z - z)
+			val back = (steer.progress - BESIDE).coerceAtLeast(0.0)
+			val on = minOf(path.length, steer.progress + moved + BESIDE)
+			val price = when {
+				sim.y < path.lowestGround(back, on) - WalkCells.STEP_HEIGHT -> DROP
+				(sim.onGround || sim.y > y + RISE) && sim.y > path.highestGround(back, on) + RISE -> LIFT
+				sim.collided && sim.y < y + RISE && fast > MIN_SPEED * pace && moved < SLOWED * fast -> BUMP
+				else -> 0.0
+			}
+			if (price > 0.0) {
+				lost += price * pace
+				if (trouble == LOOK) trouble = tick
+			}
+			steer = ghost.update(sim.x, sim.y, sim.z, sim.vx, sim.vz, sim.onGround, sim.friction)
+			if (price == DROP) break
+		}
+		worth = steer.progress - start - steer.offPath * OFF + hypot(sim.vx, sim.vz) * SLIDE - lost
+	}
+
+	/** One tick of the camera towards [aim]. */
+	private fun look(aim: Float) {
+		repeat(TURNS) {
+			yawSpeed += (STIFFNESS * STIFFNESS * Mth.wrapDegrees(aim - yaw) - 2.0 * STIFFNESS * yawSpeed) * TURN_SECONDS
+			yaw += yawSpeed * TURN_SECONDS
+		}
+	}
+
+	/** The blocks around the body, each one read once for all runs of a tick. */
+	private class Seen(private val cells: WarpCells) : WarpCells {
+		private val keys = LongArray(SIZE * SIZE * SIZE)
+		private val infos = arrayOfNulls<WarpBlockInfo>(keys.size)
+
+		fun forget() = keys.fill(NOTHING)
+
+		override fun info(x: Int, y: Int, z: Int): WarpBlockInfo {
+			val key = BlockPos.asLong(x, y, z)
+			val at = ((x and SIZE - 1) * SIZE + (y and SIZE - 1)) * SIZE + (z and SIZE - 1)
+			if (keys[at] == key) infos[at]?.let { return it }
+			return cells.info(x, y, z).also {
+				keys[at] = key
+				infos[at] = it
+			}
+		}
+
+		private companion object {
+			const val SIZE = 16
+			const val NOTHING = Long.MIN_VALUE
+		}
+	}
+
+	companion object {
+		val LET_GO = Float.NaN
+		private val SIDES = floatArrayOf(45.0f, -45.0f)
+
+		/** Ticks looked ahead, and up to which of them the first trouble has to come. */
+		private const val LOOK = 8
+		private const val NEAR = 6
+		private const val MOST_FREE = 3
+		private const val MOST_ASIDE = 2
+		/** Slower than this (share of the run speed) nothing is worth a detour. */
+		private const val MIN_SPEED = 0.3
+		/** The share of a tick's way kept as motion on normal ground, and how much further that slides (blocks per block/tick). */
+		private const val KEEP = 0.546
+		private const val SLIDE = 2.2
+
+		/** What it costs in ticks of the run: a bump that leaves less than [SLOWED] of the speed, a step up beside the way, a drop off it. */
+		private const val BUMP = 1.0
+		private const val LIFT = 1.0
+		private const val DROP = 4.0
+		private const val SLOWED = 0.92
+		/** What a turn has to bring, letting go more than that, and what may be lost by waiting for the next tick (ticks of the run). */
+		private const val GAIN = 0.3
+		private const val FREE = 0.5
+		private const val LATER = 0.2
+		/** Share of the distance from the way that counts against a run. */
+		private const val OFF = 0.3
+		/** Blocks before and after the body whose ground counts as the way under it, and what is no step. */
+		private const val BESIDE = 1.0
+		private const val RISE = 0.1
+
+		/** A spring about as quick as the camera's (1/s), and its steps within a tick. */
+		private const val STIFFNESS = 12.0
+		private const val TURNS = 4
+		private const val TURN_SECONDS = 0.05 / TURNS
+	}
+}
