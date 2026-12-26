@@ -385,8 +385,18 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 
 	private fun holds(rest: WalkEdges.Rest): Boolean = rest == WalkEdges.Rest.STAYS || rest == WalkEdges.Rest.LANDS
 
-	/** Where the body comes to rest with one more tick of the keys read at [yaw] (null: without it) and none after it. */
+	/**
+	 * Where the body comes to rest with one more tick of the keys read at [yaw] (null: without it) and none after it. Over a gap
+	 * of the way ([WalkFollower.Steer.crosses]) they may stay down until it is behind the feet.
+	 */
 	private fun rest(steer: WalkFollower.Steer, body: Body, yaw: Float?, creeps: Boolean = false): WalkEdges.Rest {
+		val ending = rest(steer, body, yaw, creeps, 1)
+		if (ending != WalkEdges.Rest.FALLS || yaw == null || creeps || !steer.crosses) return ending
+		return (2..CROSS_TICKS).firstNotNullOfOrNull { ticks -> rest(steer, body, yaw, false, ticks).takeIf(::holds) } ?: ending
+	}
+
+	/** Where it does after [ticks] of the keys. */
+	private fun rest(steer: WalkFollower.Steer, body: Body, yaw: Float?, creeps: Boolean, ticks: Int): WalkEdges.Rest {
 		ahead.place(body.x, body.y, body.z)
 		ahead.vx = body.vx
 		ahead.vy = body.vy
@@ -409,6 +419,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 			blocked = ahead.collided
 			away = hypot(steer.targetX - ahead.x, steer.targetZ - ahead.z)
 			grazes = steps && ahead.y > body.y + WalkEdges.RISE && steer.way?.above(ahead.y, ahead.gone) == true
+			repeat(ticks - 1) { ahead.tick(input[0], input[1], false, yaw, false) }
 		}
 		ahead.sprinting = false
 		return WalkEdges.slide(cells, ahead, if (body.onGround) body.y else body.y + body.fallen, steer.way, if (steps) graze else null)
@@ -450,5 +461,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		private const val HELD_TICKS = 6
 		/** Keys that take a falling body this much deeper (blocks) than none miss the ground it is to land on. */
 		private const val PAST_LEDGE = 2.5
+		/** So long (ticks) keys may have to stay down for a gap: a start from standing right before it included. */
+		private const val CROSS_TICKS = 6
 	}
 }

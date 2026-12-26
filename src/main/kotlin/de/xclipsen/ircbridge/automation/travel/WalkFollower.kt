@@ -63,6 +63,8 @@ internal class WalkFollower(
 		/** From the body to the side of the block it climbs out onto there, or to the end of a way that ends in the water; and that block's top. */
 		var bank = 0.0
 		var bankTop = 0.0
+		/** The way goes over a gap or a corner here or right ahead: held keys take the feet over it, let go half way they fall. */
+		var crosses = false
 		/** The walk this steers along; null for keys without one. */
 		var way: WalkFollower? = null
 	}
@@ -137,6 +139,7 @@ internal class WalkFollower(
 		result.arrived = false
 		result.clear = false
 		result.water = 0.0
+		result.crosses = false
 		corrects = false
 		landed = onGround && groundY - y > WalkCells.STEP_HEIGHT
 		if (onGround) groundY = y
@@ -166,6 +169,8 @@ internal class WalkFollower(
 		result.segment = segment
 		val kind = path.segmentKind(segment)
 		if (kind != WalkCells.WALK) returns = false
+		val stops = stopIndex(segment)
+		result.crosses = kind == WalkCells.CORNER || stops in segment until last && path.segmentKind(stops + 1) == WalkCells.CORNER && path.arcs[stops] - result.progress < CROSS_LOOK
 		if (kind == LiquidCells.SWIM) {
 			swim(result, x, z)
 		} else if (kind != WalkCells.WALK) {
@@ -578,6 +583,8 @@ internal class WalkFollower(
 		private const val BESIDE_PATH = 0.3
 		/** Feet this close to the path over its lower ground take off along it, not over an edge beside it. */
 		private const val OVER_WAY = 0.5
+		/** A gap or corner this close along the way (blocks): a tick of a run and its coast reach it. */
+		private const val CROSS_LOOK = 3.0
 		/** How far over its landing (in lengths of the drop) the run heads off a drop. */
 		private const val FLY_OVER = 3.0
 

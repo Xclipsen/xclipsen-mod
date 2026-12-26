@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
+import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.CocoaBlock
@@ -17,6 +18,8 @@ class WalkNarrowFloorTest {
 	init {
 		BlockWorld.boot()
 	}
+
+	private fun player(speed: Double) = WalkPhysics(stepHeight = 1.2, jumpStrength = 0.82, safeFallDistance = 57.0, speed = speed)
 
 	private fun pod(side: Direction): WarpBlockInfo =
 		BlockWorld.info(Blocks.COCOA.defaultBlockState().setValue(CocoaBlock.AGE, 2).setValue(HorizontalDirectionalBlock.FACING, side))
@@ -38,12 +41,16 @@ class WalkNarrowFloorTest {
 		for (info in listOf(WalkGrid.STONE, WalkGrid.SLAB, WalkGrid.SNOW_4, WalkGrid.STAIRS[0], WalkGrid.AIR)) assertFalse(info.narrow, info.name)
 		val grid = plot()
 		val out = LongArray(1)
-		// Along the pods and from the log onto them, but not over to the next row's.
+		// Along the pods and from the log onto them; over to the next row's only straight, and where a slip is no harm (five blocks deep).
 		assertEquals(WalkCells.WALK, WalkCells.move(grid, 1, 100, 5, 2, out))
 		assertEquals(WalkCells.WALK, WalkCells.move(grid, 0, 100, 5, 0, out))
 		assertEquals(WalkCells.WALK, WalkCells.move(grid, 0, 100, 5, 4, out))
 		assertEquals(WalkCells.NONE, WalkCells.move(grid, 1, 100, 5, 0, out))
-		assertEquals(WalkCells.NONE, WalkCells.move(grid, 1, 100, 5, 4, out))
+		assertEquals(WalkCells.CORNER, WalkCells.move(grid, 1, 100, 5, 0, out, player(0.4)))
+		assertEquals(cell(2, 100, 5), out[0])
+		assertEquals(WalkCells.CORNER, WalkCells.move(grid, 2, 100, 5, 1, out, player(0.1)))
+		assertEquals(WalkCells.NONE, WalkCells.move(grid, 1, 100, 5, 0, out, player(0.09)))
+		assertEquals(WalkCells.NONE, WalkCells.move(grid, 1, 100, 5, 4, out, player(0.4)))
 		assertFalse(WalkCells.lineWalkable(grid, 0.5, 5.5, 3.5, 5.5, 100, 100.0))
 		assertFalse(WalkCells.lineWalkable(grid, 0.5, 2.5, 3.5, 20.5, 100, 100.0))
 		assertTrue(WalkCells.lineWalkable(grid, 0.5, 2.5, 1.5, 20.5, 100, 100.0))
@@ -52,15 +59,15 @@ class WalkNarrowFloorTest {
 	}
 
 	@Test
-	fun `the way to another row leads over the border and nobody falls`() {
-		val grid = plot()
-		for (speed in listOf(0.1, 0.2, 0.3, 0.4, 0.5)) for (off in listOf(-0.25, 0.0, 0.25)) for (goal in listOf(cell(6, 100, 3), cell(12, 100, 20), cell(3, 100, 12))) {
-			val physics = WalkPhysics(stepHeight = 1.2, jumpStrength = 0.82, safeFallDistance = 57.0, speed = speed)
-			val walker = WalkBody(grid, 0.5 + off, 100.0, 8.5, speed)
+	fun `the way to another row crosses the gaps straight and nobody falls`() {
+		for (length in listOf(8, 40)) for (speed in listOf(0.1, 0.2, 0.3, 0.4, 0.5)) for (off in listOf(-0.25, 0.0, 0.25)) for (goal in listOf(cell(6, 100, 3), cell(12, 100, length / 2 + 6), cell(3, 100, length / 2))) {
+			val grid = plot(length)
+			val physics = player(speed)
+			val walker = WalkBody(grid, 0.5 + off, 100.0, length / 2 + 0.5, speed)
 			walker.yaw = 0.0f
 			walker.stepHeight = physics.stepHeight
 			walker.jumpStrength = physics.jumpStrength
-			val what = "speed $speed, $off off the middle"
+			val what = "rows of $length, speed $speed, $off off the middle, to ${BlockPos.of(goal)}"
 			val outcome = assertNotNull(walk(grid, walker, goal, planned = physics), what)
 			assertTrue(outcome.arrived, "stands at ${outcome.at}: $what")
 			assertTrue(outcome.deepest < 0.5, "fell ${outcome.deepest}: $what")

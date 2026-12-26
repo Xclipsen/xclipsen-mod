@@ -197,7 +197,11 @@ internal class WalkSearch(
 			val penalty = penalty(target, swims)
 			val blocks = way[node] + length + penalty
 			if (blocks > maxBlocks) continue
-			var step = stepCost(length, moveKind, feet, target) + if (moveKind == WalkCells.CORNER || direction >= 4 && moveKind == WalkCells.JUMP) CORNER_COST else 0.0
+			var step = stepCost(length, moveKind, feet, target) + when {
+				direction >= 4 && (moveKind == WalkCells.CORNER || moveKind == WalkCells.JUMP) -> CORNER_COST
+				moveKind == WalkCells.CORNER -> GAP_COST
+				else -> 0.0
+			}
 			if (water != null && (inWater || swims)) {
 				step = max(length, step + water.ticks(cells, inWater, wet[node], target, targetKind, length, 1.0 / physics.runSpeed) * physics.runSpeed)
 			}
@@ -421,6 +425,8 @@ internal class WalkSearch(
 		private const val STAIR_TICKS = 2.0
 		/** What a step over a corner costs more than a diagonal one (blocks): the feet have to hit it, a short way around is as quick. */
 		private const val CORNER_COST = 1.5
+		/** And a step over a gap in the floor: into it the body falls. */
+		private const val GAP_COST = 3.0
 		/** Floors this close (carpets, a snow layer) are level. */
 		private const val LEVEL = 0.2
 

@@ -28,7 +28,8 @@ import kotlin.math.max
  *   head height down;
  * - diagonal steps only on level ground (within vanilla's step) with both cells they cut past standable at the same
  *   height, so the body never clips a corner or drifts over a hole there;
- * - [CORNER], where none of these leads there ([corner]): over the corner at which two floors touch, holes beside it.
+ * - [CORNER], where none of these leads there ([corner]): over the corner at which two floors touch, holes beside it,
+ *   and straight over the [gap] between two narrow floors ([crosses]).
  *
  * The player's attributes come in as [WalkPhysics] (read live by the walker); tests and the body moves use vanilla's.
  */
@@ -121,18 +122,43 @@ internal object WalkCells {
 		cells.info(x, y - 1, z).topUnder(px - BODY_HALF_WIDTH - x, pz - BODY_HALF_WIDTH - z, px + BODY_HALF_WIDTH - x, pz + BODY_HALF_WIDTH - z) > 0.0
 
 	/**
-	 * A body that walks straight from the middle of standing cell (x, [y], z) to the middle of the one at (x + [dx], [ty], z + [dz])
-	 * has nothing under it on the way: both floors are narrow ([WarpBlockInfo.narrow]) and end too far from each other, as two
-	 * cocoa pods that face each other do.
+	 * How far (blocks) the middle of a body has nothing under it on the straight way from standing cell (x, [y], z) to the one at
+	 * (x + [dx], [y], z + [dz]) beside it: more than 0 where both floors are narrow ([WarpBlockInfo.narrow]) and end more than the
+	 * body's width from each other, as two cocoa pods that face each other do.
 	 */
-	private fun gap(cells: WarpCells, x: Int, y: Int, z: Int, dx: Int, dz: Int, ty: Int): Boolean {
-		if (!cells.info(x, y - 1, z).narrow || !cells.info(x + dx, ty - 1, z + dz).narrow) return false
-		return (1 until GAP_SAMPLES).any { sample ->
-			val px = x + 0.5 + dx * sample.toDouble() / GAP_SAMPLES
-			val pz = z + 0.5 + dz * sample.toDouble() / GAP_SAMPLES
-			!carries(cells, x, y, z, px, pz) && !carries(cells, x + dx, ty, z + dz, px, pz)
-		}
+	private fun gap(cells: WarpCells, x: Int, y: Int, z: Int, dx: Int, dz: Int): Double {
+		val from = cells.info(x, y - 1, z)
+		if (!from.narrow) return 0.0
+		val to = cells.info(x + dx, y - 1, z + dz)
+		return if (to.narrow) 1.0 - reach(from, dx, dz) - reach(to, -dx, -dz) - 2.0 * BODY_HALF_WIDTH else 0.0
 	}
+
+	/** How far (blocks) a narrow floor goes from the middle of its cell towards ([dx], [dz]), as wide as the body on it. */
+	private fun reach(info: WarpBlockInfo, dx: Int, dz: Int): Double {
+		var reach = -0.5
+		val boxes = info.boxes
+		for (at in boxes.indices step 6) {
+			val across = if (dx != 0) 2 else 0
+			if (boxes[at + across] >= 0.5 + BODY_HALF_WIDTH || boxes[at + across + 3] <= 0.5 - BODY_HALF_WIDTH) continue
+			reach = max(
+				reach,
+				when {
+					dx > 0 -> boxes[at + 3] - 0.5
+					dx < 0 -> 0.5 - boxes[at]
+					dz > 0 -> boxes[at + 5] - 0.5
+					else -> 0.5 - boxes[at + 2]
+				},
+			)
+		}
+		return reach
+	}
+
+	/**
+	 * A step over a [gap] between two narrow floors: the body falls for one tick at most and steps up onto the next one where a
+	 * tick of its run is as long as the gap ([WalkSteering] sees that it is), and a slip into it does no harm.
+	 */
+	private fun crosses(cells: WarpCells, x: Int, y: Int, z: Int, dx: Int, dz: Int, gap: Double, physics: WalkPhysics): Boolean =
+		gap <= physics.runSpeed && harmlessBelow(cells, x, y, z, physics) && harmlessBelow(cells, x + dx, y, z + dz, physics)
 
 	/**
 	 * The highest single rise of a body that walks straight from the middle of standing cell (x, [y], z) to the middle of the
@@ -180,16 +206,17 @@ internal object WalkCells {
 		if (dx != 0 && dz != 0) {
 			if (!standable(cells, tx, y, tz) || !standable(cells, tx, y, z) || !standable(cells, x, y, tz)) return NONE
 			if (!level(feet, feetY(cells, tx, y, tz)) || !level(feet, feetY(cells, tx, y, z)) || !level(feet, feetY(cells, x, y, tz))) return NONE
-			if (gap(cells, x, y, z, dx, 0, y) || gap(cells, x, y, z, 0, dz, y) || gap(cells, tx, y, z, 0, dz, y) || gap(cells, x, y, tz, dx, 0, y)) return NONE
+			if (gap(cells, x, y, z, dx, 0) > 0.0 || gap(cells, x, y, z, 0, dz) > 0.0 || gap(cells, tx, y, z, 0, dz) > 0.0 || gap(cells, x, y, tz, dx, 0) > 0.0) return NONE
 			out[0] = BlockPos.asLong(tx, y, tz)
 			return WALK
 		}
 		if (standable(cells, tx, y, tz)) {
 			val rise = feetY(cells, tx, y, tz) - feet
+			val gap = gap(cells, x, y, z, dx, dz)
 			val kind = when {
 				rise > STEP_HEIGHT + EPSILON -> stepUp(cells, x, y, z, dx, dz, y, rise, physics)
 				rise < -SLOPE_STEP - EPSILON -> DROP
-				gap(cells, x, y, z, dx, dz, y) -> NONE
+				gap > 0.0 -> if (crosses(cells, x, y, z, dx, dz, gap, physics)) CORNER else NONE
 				else -> WALK
 			}
 			if (kind != NONE) out[0] = BlockPos.asLong(tx, y, tz)
@@ -251,11 +278,15 @@ internal object WalkCells {
 	/** Column ([x], [z]) beside a [corner] between feet cells at heights [a] and [b] leaves the body room, and a slip into it does no harm. */
 	private fun besideCorner(cells: WarpCells, x: Int, z: Int, a: Int, b: Int, physics: WalkPhysics): Boolean {
 		val high = maxOf(a, b)
-		if (!passable(cells.flags(x, high, z)) || !passable(cells.flags(x, high + 1, z))) return false
-		val deepest = high - physics.safeFallDistance.toInt().coerceAtLeast(1)
-		var at = high
-		while (at > deepest && passable(cells.flags(x, at - 1, z))) at--
-		return (at..high + 1).none { cells.flags(x, it, z) and (WarpBlocks.HARMFUL or WarpBlocks.WATER) != 0 } && holds(cells, x, at - 1, z)
+		return passable(cells.flags(x, high, z)) && passable(cells.flags(x, high + 1, z)) && harmlessBelow(cells, x, high, z, physics)
+	}
+
+	/** A body that slips off its floor beside or past the narrow blocks of column ([x], [z]) lands dry and unharmed, no deeper than a safe fall from [y]. */
+	private fun harmlessBelow(cells: WarpCells, x: Int, y: Int, z: Int, physics: WalkPhysics): Boolean {
+		val deepest = y - physics.safeFallDistance.toInt().coerceAtLeast(1)
+		var at = y
+		while (at > deepest && cells.info(x, at - 1, z).let { passable(it.flags) || it.narrow }) at--
+		return (at..y + 1).none { cells.flags(x, it, z) and (WarpBlocks.HARMFUL or WarpBlocks.WATER) != 0 } && holds(cells, x, at - 1, z)
 	}
 
 	private fun level(a: Double, b: Double): Boolean = kotlin.math.abs(a - b) <= STEP_HEIGHT
@@ -281,7 +312,7 @@ internal object WalkCells {
 				penalty += WALL_PENALTY
 				continue
 			}
-			if (narrow && gap(cells, x, y, z, DIRECTIONS_X[direction], DIRECTIONS_Z[direction], y)) penalty += EDGE_PENALTY
+			if (narrow && gap(cells, x, y, z, DIRECTIONS_X[direction], DIRECTIONS_Z[direction]) > 0.0) penalty += EDGE_PENALTY
 			if (swims || !passable(cells.flags(nx, y - 1, nz))) continue
 			// Open above and below: ground within one more block, else an edge.
 			if (passable(cells.flags(nx, y - 2, nz))) penalty += EDGE_PENALTY
@@ -467,7 +498,6 @@ internal object WalkCells {
 	/** Blocks along a line on which a floor deeper than a step may lie under the body beside the one that holds it. */
 	private const val EDGE_CROSSING = 1.2
 	private const val RISER_SAMPLES = 20
-	private const val GAP_SAMPLES = 10
 	private const val EPSILON = 1.0E-6
 	/** A body beside a stair counts as standing over this much of it. */
 	private const val TOUCH = 0.01
