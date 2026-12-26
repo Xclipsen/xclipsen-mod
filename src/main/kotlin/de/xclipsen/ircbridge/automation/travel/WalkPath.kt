@@ -207,7 +207,7 @@ internal class WalkPath private constructor(
 		private fun rise(heights: DoubleArray, end: Int): Double = (1..end).sumOf { maxOf(0.0, heights[it] - heights[it - 1]) }
 
 		fun smooth(cells: WarpCells, raw: Raw): WalkPath =
-			pulled(cells, raw, DoubleArray(raw.cells.size) { WalkCells.feetY(cells, raw.cells[it]) }, arrayListOf(0), arrayListOf(null))
+			pulled(cells, raw, DoubleArray(raw.cells.size) { LiquidCells.feetY(cells, raw.cells[it]) }, arrayListOf(0), arrayListOf(null))
 
 		/**
 		 * The way of [raw] with [feet] heights whose waypoints and their ground begin with [points] and [grounds]. Each waypoint
@@ -232,13 +232,16 @@ internal class WalkPath private constructor(
 				}
 				var next = at + 1
 				var ground: DoubleArray? = null
-				// A jump or a drop out of the current point is its own segment.
+				// A jump or a drop out of the current point is its own segment, and its start cell a waypoint.
+				val furthest = minOf(if (at < ahead) maxOf(shift, next) else path.size - 1, at + MAX_SEGMENT)
 				if (kinds[next].toInt() == WalkCells.WALK) {
-					// Only up to the first jump or drop: its start cell must stay a waypoint.
-					val furthest = minOf(if (at < ahead) maxOf(shift, next) else path.size - 1, at + MAX_SEGMENT)
 					while (next < furthest && kinds[next + 1].toInt() == WalkCells.WALK) next++
 					ground = walkedGround(cells, raw, feet, at, next)
 					while (ground == null && next > at + 1) ground = walkedGround(cells, raw, feet, at, --next)
+				} else if (kinds[next].toInt() == LiquidCells.SWIM && LiquidCells.wet(cells, path[at])) {
+					// Straight through the water; the way into it and out of it is a segment of its own.
+					while (next < furthest && LiquidCells.wet(cells, path[next + 1]) && level(path[next + 1], path[at])) next++
+					while (next > at + 1 && !swims(cells, path[at], path[next])) next--
 				}
 				points += next
 				grounds += ground
@@ -260,6 +263,11 @@ internal class WalkPath private constructor(
 			)
 			return if (walked) ground.toDoubleArray() else null
 		}
+
+		private fun level(a: Long, b: Long): Boolean = BlockPos.getY(a) == BlockPos.getY(b)
+
+		private fun swims(cells: WarpCells, from: Long, to: Long): Boolean = level(from, to) &&
+			LiquidCells.lineSwims(cells, BlockPos.getX(from) + 0.5, BlockPos.getZ(from) + 0.5, BlockPos.getX(to) + 0.5, BlockPos.getZ(to) + 0.5, BlockPos.getY(from))
 
 		fun horizontal(a: Long, b: Long): Double {
 			val dx = (BlockPos.getX(b) - BlockPos.getX(a)).toDouble()
