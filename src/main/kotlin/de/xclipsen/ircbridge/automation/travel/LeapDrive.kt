@@ -79,7 +79,7 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 		when (phase) {
 			Phase.TURN -> turn(x, y, z, vx, vy, vz, bodyYaw, onGround, friction)
 			Phase.RUN -> run(x, y, z, vx, vy, vz, bodyYaw, onGround, friction)
-			Phase.AIR -> air(x, y, z, vx, vy, vz, bodyYaw, onGround)
+			Phase.AIR -> air(x, y, z, vx, vy, vz, bodyYaw, onGround, friction)
 			else -> Unit
 		}
 		if (sneak && !crouched) {
@@ -204,10 +204,15 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 		sneak = !WalkEdges.staysOn(cells, x, y, z, vx * COAST, vz * COAST)
 	}
 
-	private fun air(x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, bodyYaw: Float, onGround: Boolean) {
+	private fun air(x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, bodyYaw: Float, onGround: Boolean, friction: Double) {
 		airTicks++
+		if (airTicks > LeapFlight.MAX_TICKS) {
+			fail("it hangs at ${Traveler.fmt(y)}")
+			return
+		}
 		if (onGround && airTicks > 1) {
-			if (abs(y - endFeet) < WalkCells.STEP_HEIGHT && hypot(leap.toX - x, leap.toZ - z) < LANDED) {
+			flight.begin(x, y, z, vx, vy, vz, friction)
+			if (abs(y - endFeet) < WalkCells.STEP_HEIGHT && hypot(leap.toX - x, leap.toZ - z) < LANDED && flight.getsTo(leap)) {
 				phase = Phase.DONE
 			} else {
 				fail("came down at ${Traveler.fmt(x)},${Traveler.fmt(y)},${Traveler.fmt(z)}")

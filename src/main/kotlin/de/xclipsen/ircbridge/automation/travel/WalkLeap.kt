@@ -407,7 +407,7 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 		return true
 	}
 
-	/** It jumps now with the camera at [yaw] and comes to rest on the leap's last cell, or right beside it at its height. */
+	/** It jumps now with the camera at [yaw] and comes to rest on the leap's last cell, or right beside it at its height with nothing between. */
 	fun lands(leap: WalkLeap.Leap, yaw: Float, sprint: Boolean): Boolean {
 		attributes(sprint)
 		val feet = WalkCells.feetY(cells, leap.to)
@@ -417,6 +417,8 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 		while (!body.onGround) {
 			if (++ticks > MAX_TICKS || body.y < lowest) return false
 			if (WalkEdges.harmful(cells, body, falling = true)) return false
+			// Vines and ladders catch it: there it hangs.
+			if (WalkClimb.climbs(cells, floor(body.x).toInt(), floor(body.y).toInt(), floor(body.z).toInt())) return false
 			keys.towards(body.x, body.y, body.z, body.vx, body.vy, body.vz, physics.gravity, leap.toX, feet, leap.toZ, yaw)
 			push(yaw, keys.forward, keys.left, sprint, jump = false)
 		}
@@ -424,7 +426,18 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 		if (abs(body.y - feet) >= WalkCells.STEP_HEIGHT) return false
 		miss = hypot(leap.toX - body.x, leap.toZ - body.z)
 		if (miss > MAX_MISS) return false
-		return WalkEdges.slide(cells, body, body.y, null) == WalkEdges.Rest.STAYS
+		return WalkEdges.slide(cells, body, body.y, null) == WalkEdges.Rest.STAYS && getsTo(leap)
+	}
+
+	/** From where the body stands it runs straight onto the leap's last cell. */
+	fun getsTo(leap: WalkLeap.Leap): Boolean {
+		attributes(sprint = false)
+		val feet = WalkCells.feetY(cells, leap.to)
+		repeat(LAND_TICKS) {
+			if (floor(body.x).toInt() == BlockPos.getX(leap.to) && floor(body.z).toInt() == BlockPos.getZ(leap.to)) return abs(body.y - feet) < WalkCells.STEP_HEIGHT
+			push(EtherwarpRays.yawOf(leap.toX - body.x, leap.toZ - body.z), 1, 0, sprint = false, jump = false)
+		}
+		return false
 	}
 
 	private fun attributes(sprint: Boolean) {
@@ -446,7 +459,9 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 		val SPRINT = booleanArrayOf(true)
 		/** Ticks of a run-up looked at. */
 		const val MAX_WAIT = 12
-		private const val MAX_TICKS = 60
+		const val MAX_TICKS = 60
+		/** Ticks from a landing beside the last cell until the feet are on it. */
+		private const val LAND_TICKS = 20
 		/** A landing further than this from the middle of the cell is on another one. */
 		const val MAX_MISS = 1.3
 	}
