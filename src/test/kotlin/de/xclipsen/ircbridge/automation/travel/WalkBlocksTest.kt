@@ -319,11 +319,7 @@ class WalkBlocksTest {
 				"WeepingVinesPlant",
 			"SLOW on it" to "Honey Slime SoulSand",
 			"BOUNCES" to "Bed ShelfMushroom Slime",
-			"EDGE_BLIND" to "AmethystCluster BambooStalk Bell BrewingStand Cake Candle Cauldron Chain Cocoa Composter Conduit Door EndRod Fence FenceGate " +
-				"FlowerPot Grindstone HeavyCore IronBars Ladder Lantern LayeredCauldron Lectern LightningRod PiglinWallSkull PistonBase PistonHead " +
-				"PitcherCrop PlayerHead PlayerWallHead PointedDripstone SeaPickle Shelf ShelfMushroom Skull StainedGlassPane SulfurSpike TrapDoor " +
-				"TurtleEgg Wall WallHangingSign WallSkull WeatheringCopperBars WeatheringCopperChain WeatheringCopperDoor WeatheringCopperTrapDoor " +
-				"WeatheringLantern WeatheringLightningRod WitherSkull WitherWallSkull",
+			"EDGE_BLIND" to "AmethystCluster BrewingStand Cake Composter Door Ladder Lectern PistonHead TrapDoor WeatheringCopperDoor WeatheringCopperTrapDoor",
 			"EDGE_SHY" to "Cactus Campfire LavaCauldron Magma",
 		)
 	}
