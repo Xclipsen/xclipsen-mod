@@ -533,7 +533,7 @@ internal class Traveler(
 		if (onRung(player)) falls.reset()
 		// Off a planned drop, and over the steps of a slope and onto it again, is no fall.
 		val landed = falls.update(player.x, player.y, player.z, player.onGround() || wet, WalkPhysics.MAX_FALL) && !wet &&
-			follower?.onWay(player.x, player.y, player.z, falls.fromY) != true && (drive as? LeapDrive)?.isThere(player.x, player.y, player.z) != true
+			follower?.onWay(player.x, player.y, player.z, falls.fromY) != true
 		// Into water, planned or not, hurts nobody; onto its rim it does.
 		if (falls.depth > WalkFalls.DEEP && (wet || !player.onGround() && LiquidCells.below(liveCells, player.x, player.y, player.z))) return false
 		val harmful = (landed || falls.depth > WalkFalls.DEEP) && inHarm(player)

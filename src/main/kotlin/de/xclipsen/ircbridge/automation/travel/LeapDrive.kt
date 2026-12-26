@@ -90,8 +90,8 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 		return phase
 	}
 
-	/** The feet stand on the leap's last cell, or right beside it at its height: that deep below the top of the jump is no fall. */
-	fun isThere(x: Double, y: Double, z: Double): Boolean = abs(y - endFeet) < WalkCells.STEP_HEIGHT && hypot(leap.toX - x, leap.toZ - z) < LANDED
+	/** The feet stand on the leap's last cell, or right beside it at its height. */
+	private fun isThere(x: Double, y: Double, z: Double): Boolean = abs(y - endFeet) < WalkCells.STEP_HEIGHT && hypot(leap.toX - x, leap.toZ - z) < LANDED
 
 	/** The line from the feet to the landing, and that place itself from the eyes: a little over the floor. */
 	private fun look(x: Double, y: Double, z: Double) {

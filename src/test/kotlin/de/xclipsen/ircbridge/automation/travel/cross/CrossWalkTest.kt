@@ -135,7 +135,7 @@ class CrossWalkTest {
 
 	@Test
 	fun `a leap that lands two blocks below its edge is no fall`() {
-		// From the top of a jump with Jump Boost IV that is over six blocks down.
+		// From the top of a jump with Jump Boost IV that is over six blocks down; a fall counts from the ground it left.
 		island { x, y, z -> if (y < if (x < 40) FLOOR + 6 else if (x in 40..45) FLOOR + 1 + (z - 55).coerceIn(0, 3) else FLOOR + 4) 2 else 1 }
 		val (status, reason, off, events) = scene("leap down")
 		assertEquals("ARRIVED", status, "$reason $events")

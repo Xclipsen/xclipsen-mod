@@ -157,12 +157,19 @@ class WalkLeapTest {
 	fun `no leap up a ledge from under it`() {
 		// Wizard Tower, 47,97,95 to 48,101,94: only from under the floating ledge and beyond it, back onto it with S.
 		val physics = physics(boost = 4)
-		val world = BlockWorld().box(-12, FLOOR - 1, -12, 12, FLOOR - 1, 12, stone).box(1, FLOOR + 3, 1, 2, FLOOR + 3, 2, stone)
-		for (direction in 0 until 8) for (leap in leaps(world, physics, direction).values) for (seed in 1L..5L) {
-			assertNotNull(drive(world, leap, physics, 4, seed) { body ->
-				if (body.y < FLOOR + 3) assertTrue(body.x < 0.75 || body.z < 0.75 || body.x > 3.25 || body.z > 3.25, "under it at ${body.x} ${body.y} ${body.z}")
-			}, "$direction ${Traveler.short(leap.to)} seed $seed")
+		var up = 0
+		for (near in 1..3) {
+			val world = BlockWorld().box(-12, FLOOR - 1, -12, 12, FLOOR - 1, 12, stone).box(near, FLOOR + 3, near, near + 1, FLOOR + 3, near + 1, stone)
+			val under = near - 0.25..near + 2.25
+			for (direction in 0 until 8) for (leap in leaps(world, physics, direction).values) {
+				if (BlockPos.getY(leap.to) == FLOOR) continue
+				up++
+				for (seed in 1L..5L) assertNotNull(drive(world, leap, physics, 4, seed) { body ->
+					if (body.y < FLOOR + 3) assertTrue(body.x !in under || body.z !in under, "under it at ${body.x} ${body.y} ${body.z}")
+				}, "${Traveler.short(leap.to)} seed $seed")
+			}
 		}
+		assertTrue(up > 0)
 	}
 
 	@Test

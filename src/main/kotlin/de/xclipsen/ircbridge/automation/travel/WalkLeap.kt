@@ -455,30 +455,35 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 
 	/**
 	 * The body runs on with the camera at [yaw] ([first] for the first tick) for [ticks]; false when it leaves the ground on the way,
-	 * runs into something or gets under the ledge it is to jump onto: nobody jumps up behind one and back.
+	 * runs into something or gets [under] the ledge it is to jump onto.
 	 */
 	fun runs(leap: WalkLeap.Leap, first: Float, yaw: Float, ticks: Int, sprint: Boolean): Boolean {
 		attributes(sprint)
-		val rises = WalkCells.feetY(cells, leap.to) > body.y + WalkCells.STEP_HEIGHT
+		val feet = WalkCells.feetY(cells, leap.to)
+		val rises = feet > body.y + WalkCells.STEP_HEIGHT
 		repeat(ticks) {
 			push(if (it == 0) first else yaw, 1, 0, sprint, jump = false)
 			if (!body.onGround || body.collided) return false
-			if (rises && abs(leap.toX - body.x) < UNDER && abs(leap.toZ - body.z) < UNDER) return false
+			if (rises && abs(leap.toX - body.x) < UNDER && abs(leap.toZ - body.z) < UNDER && under(feet)) return false
 		}
 		return true
 	}
+
+	/** The body is right under a ledge with its floor at [feet]: from there it only gets up behind it and back, and nobody jumps so. */
+	private fun under(feet: Double): Boolean = !Transmission.noCollision(cells, body.x, feet - UNDER_FLOOR, body.z)
 
 	/** It jumps now with the camera at [yaw] and comes to rest on the leap's last cell, or right beside it at its height with nothing between. */
 	fun lands(leap: WalkLeap.Leap, yaw: Float, sprint: Boolean): Boolean {
 		attributes(sprint)
 		val feet = WalkCells.feetY(cells, leap.to)
 		val lowest = minOf(body.y, feet) - WalkCells.STEP_HEIGHT
+		val rises = feet > body.y + WalkCells.STEP_HEIGHT
 		var before = body.y
 		push(yaw, 1, 0, sprint, jump = true)
 		ticks = 1
 		while (!body.onGround) {
 			if (++ticks > MAX_TICKS || body.y < lowest) return false
-			if (WalkEdges.harmful(cells, body, before, falling = true)) return false
+			if (WalkEdges.harmful(cells, body, before, falling = true) || rises && body.y < feet - UNDER_FLOOR && under(feet)) return false
 			// Vines and ladders catch it: there it hangs.
 			if (WalkClimb.climbs(cells, floor(body.x).toInt(), floor(body.y).toInt(), floor(body.z).toInt())) return false
 			before = body.y
@@ -524,8 +529,9 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 		const val MAX_TICKS = 60
 		/** A body that waits at the start stands up to this far beside the middle of the cell. */
 		private const val STANDS = 0.2
-		/** Nearer than this to the middle of a cell the body is under it, a hair less than what a wall holds it off at. */
-		private const val UNDER = 0.79
+		/** On the run only the ledge it is to land on counts, and nearer than this to its middle, both ways, the body may be [under] it. */
+		private const val UNDER = 0.8
+		private const val UNDER_FLOOR = 0.01
 		/** Ticks from a landing beside the last cell until the feet are on it. */
 		private const val LAND_TICKS = 20
 		/** A landing further than this from the middle of the cell is on another one. */
