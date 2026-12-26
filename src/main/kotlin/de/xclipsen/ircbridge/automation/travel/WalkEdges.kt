@@ -48,14 +48,17 @@ internal object WalkEdges {
 	 * Where [body] comes to rest with the keys up, [from] the height of the last ground it stood on: it [Rest.STAYS] on the
 	 * ground (steps down within [WalkCells.STEP_HEIGHT] included), [Rest.LANDS] after a fall of at most [MAX_HOP] blocks
 	 * where [way] goes on ([WalkFollower.onWay]: over the steps of a slope, off a planned drop), or [Rest.FALLS] elsewhere
-	 * or deeper. [Rest.HARMS]: something harmful or unloaded touches it on the way.
+	 * or deeper. [Rest.HARMS]: something harmful or unloaded touches it on the way, or water it falls into where [way] does not
+	 * lead through it ([WalkFollower.throughWater]).
 	 */
 	fun slide(cells: WarpCells, body: WalkMotion, from: Double, way: WalkFollower?): Rest {
 		var ground = from
 		var fell = false
 		repeat(MAX_TICKS) {
 			val fall = ground - body.y
-			if (harmful(cells, body, fell || !body.onGround)) return Rest.HARMS
+			val touched = touched(cells, body)
+			if (touched and (WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN) != 0) return Rest.HARMS
+			if (touched and WarpBlocks.WATER != 0 && (fell || !body.onGround)) return if (way?.throughWater(body.x, body.y, body.z) == true) Rest.LANDS else Rest.HARMS
 			if (fall > MAX_HOP) return Rest.FALLS
 			if (body.onGround) {
 				if (fall > WalkCells.STEP_HEIGHT + EPSILON) fell = true
@@ -69,12 +72,14 @@ internal object WalkEdges {
 		return if (fell || !body.onGround) Rest.FALLS else Rest.STAYS
 	}
 
-	/** The body is in or on something harmful or unloaded, or [falling] into water. */
-	private fun harmful(cells: WarpCells, body: WalkMotion, falling: Boolean): Boolean {
-		val bad = WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN or if (falling) WarpBlocks.WATER else 0
-		return overColumns(body.x, body.z, WalkCells.BODY_HALF_WIDTH - EPSILON) { cx, cz ->
-			(floor(body.y - EPSILON).toInt()..floor(body.y + 1.0).toInt()).any { cells.flags(cx, it, cz) and bad != 0 }
+	/** The flags of all blocks the body is in or on. */
+	private fun touched(cells: WarpCells, body: WalkMotion): Int {
+		var flags = 0
+		overColumns(body.x, body.z, WalkCells.BODY_HALF_WIDTH - EPSILON) { cx, cz ->
+			for (cy in floor(body.y - EPSILON).toInt()..floor(body.y + 1.0).toInt()) flags = flags or cells.flags(cx, cy, cz)
+			false
 		}
+		return flags
 	}
 
 	/** Whether [test] holds for a column under a body of [half] width around ([x], [z]). */

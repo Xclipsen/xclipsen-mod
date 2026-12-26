@@ -137,7 +137,7 @@ internal object LiquidCells {
 	}
 
 	/** Water with its surface in cell (x, y, z). */
-	private fun swims(cells: WarpCells, x: Int, y: Int, z: Int): Boolean = kind(cells, x, y, z).let { it == WADE || it == FLOAT }
+	fun swims(cells: WarpCells, x: Int, y: Int, z: Int): Boolean = kind(cells, x, y, z).let { it == WADE || it == FLOAT }
 
 	/** A body gets from ([ax], [az]) to ([bx], [bz]) in a straight line through water with its surface in cells of height [y], touching nothing else. */
 	fun lineSwims(cells: WarpCells, ax: Double, az: Double, bx: Double, bz: Double, y: Int): Boolean =
