@@ -218,8 +218,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		if (moves) heldTicks++
 		when {
 			past -> Unit
-			// Over the edge already no sneak holds it any more.
-			!holds(coasting) && (!body.onGround || !WalkEdges.supported(cells, body.x, body.y, body.z)) -> {
+			// Over the edge already no sneak holds it any more, right above the ground (a warp set it down) it does.
+			!holds(coasting) && ((!body.onGround && body.vy > 0.0) || !WalkEdges.supported(cells, body.x, body.y + body.fallen, body.z)) -> {
 				lost = true
 				return
 			}
@@ -310,11 +310,11 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		sprint = other.lastSprint
 	}
 
-	/** The keys of a tick others steered ([WaterSteering]): the walk goes on from them. */
-	fun takeOver(run: Boolean, sprints: Boolean) {
-		forward = if (run) 1 else 0
-		left = 0
-		sprint = sprints
+	/** The keys of a tick others steered ([WaterSteering], [WalkRescue]) or let go of: the walk goes on from them. */
+	fun takeOver(forward: Int, left: Int = 0, sprint: Boolean = false) {
+		this.forward = forward
+		this.left = left
+		this.sprint = sprint
 	}
 
 	/** A new tick: the keys are those of the one before, and none so far. */
@@ -402,6 +402,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		ahead.vy = body.vy
 		ahead.vz = body.vz
 		ahead.onGround = body.onGround
+		ahead.fallen = body.fallen
 		ahead.friction = body.friction
 		ahead.stepHeight = body.stepHeight
 		ahead.gravity = body.physics.gravity
