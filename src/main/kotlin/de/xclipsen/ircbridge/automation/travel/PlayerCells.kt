@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
@@ -25,8 +26,11 @@ internal class PlayerCells {
 	/** As it is now, for the planner's thread. */
 	fun copy(): PlayerCells = PlayerCells().also { it.cells.addAll(cells) }
 
-	fun over(cells: WarpCells): WarpCells = WarpCells { x, y, z ->
-		if (this.cells.contains(BlockPos.asLong(x, y, z))) WarpBlocks.UNKNOWN_INFO else cells.info(x, y, z)
+	fun over(world: WarpCells): WarpCells = object : WarpCells {
+		override fun info(x: Int, y: Int, z: Int): WarpBlockInfo =
+			if (cells.contains(BlockPos.asLong(x, y, z))) WarpBlocks.UNKNOWN_INFO else world.info(x, y, z)
+
+		override fun mayHaveLava(chunkX: Int, chunkZ: Int): Boolean = world.mayHaveLava(chunkX, chunkZ)
 	}
 
 	private inline fun forEach(box: AABB, action: (Long) -> Unit) {
