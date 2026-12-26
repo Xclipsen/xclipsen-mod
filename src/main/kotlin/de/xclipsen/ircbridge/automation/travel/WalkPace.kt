@@ -14,7 +14,8 @@ import kotlin.math.hypot
  * way. Where that run bumps into something, is lifted onto something beside the way, drops off it or lands beside it, a player
  * lets go of W for a moment or takes the bend wider; so does this: no keys for up to [MOST_FREE] ticks, or one key direction to
  * a side for up to [MOST_ASIDE]. What gets furthest along the way counts, bumps, drops and landings beside it taken off, when it
- * is worth [GAIN] and the next tick would be too late for it. Never backwards and never a stop.
+ * is worth [GAIN] and the next tick would be too late for it. Never backwards and never a stop. In the same way it finds the
+ * tick to take off in for a jump of the way ([leap]).
  */
 internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 	private val seen = Seen(cells)
@@ -88,7 +89,7 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		return best
 	}
 
-	/** Runs ahead from [from] with the keys turned by [turn] for [count] ticks after [delay] of them, and along the way before and after; it jumps in tick [leap]. */
+	/** Runs ahead from [from] with the keys turned by [turn] for [count] ticks after [delay] of them, and along the way before and after; in tick [leap] it jumps. */
 	private fun run(from: WalkSteering.Body, turn: Float, count: Int, delay: Int, leap: Int = -1) {
 		ghost.resume(way)
 		sim.place(from.x, from.y, from.z)
