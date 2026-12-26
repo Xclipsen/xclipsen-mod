@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Commission Macro, Auto Miner and Divan Treasure Macro take bends like a player: they look a few ticks ahead and take a bend a little wider, or let go of W for a moment, where the run would hit a wall, catch a step beside the way, run off the edge or fly against the next step after a drop. They hit steps and walls about half as often and are no slower for it.
 - Commission Macro, Auto Miner and Divan Treasure Macro: fixed a crash when the mana for an Etherwarp ran out (or the AOTV left the hotbar) just before a warp that had already been picked. It now takes one that still works or walks on.
 - Commission Macro and Auto Miner get through water: standing in a lake they swim to the bank instead of giving up, a way may lead through a pond when that is quicker than around it, and with an Aspect of the Void they warp over it. In water they hold the jump key and look where they swim; mining spots in water are still left out.
 - Commission Macro, Auto Miner and Divan Treasure Macro no longer stop on long ways to plan the next piece: the way is searched on a thread of its own and grows while the feet go on. A piece ends where the whole way looks shortest, not at the block nearest to the goal, and a way that turned out to be a dead end is not tried again, so more far spots are reached without running to and fro. Pushed or slid off the way, the feet go straight back onto it. No piece of the way and no warp ends in or beside fire and lava. The Commission Macro looks for ore on the way to a far spot without stopping.
