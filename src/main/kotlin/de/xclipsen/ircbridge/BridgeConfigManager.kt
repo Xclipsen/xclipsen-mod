@@ -10,6 +10,7 @@ import de.xclipsen.ircbridge.autominer.CommissionMacroOptions
 import de.xclipsen.ircbridge.divan.DivanEndMode
 import de.xclipsen.ircbridge.divan.DivanTools
 import de.xclipsen.ircbridge.effects.EffectLevels
+import de.xclipsen.ircbridge.effects.EffectSets
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTargets
 import de.xclipsen.ircbridge.minigame.client.MinigameProgress
@@ -47,7 +48,7 @@ class BridgeConfigManager(
 		configDir.resolve("xclipsen-irc-bridge.json"),
 	)
 	private var activeProfileId: UUID? = null
-	/** Migration backups that failed at load ([HIDEONLEAF_MACRO_BACKUP], [COMMISSION_MACRO_BACKUP], [AUTO_MINER_VEIN_BACKUP]): the first save tries them once more before it writes the files. */
+	/** Migration backups that failed at load ([HIDEONLEAF_MACRO_BACKUP], [COMMISSION_MACRO_BACKUP], [AUTO_MINER_VEIN_BACKUP], [CAMPFIRE_SMOKE_BACKUP]): the first save tries them once more before it writes the files. */
 	private val pendingMigrationBackups = ArrayList<String>()
 
 	@Synchronized
@@ -81,19 +82,21 @@ class BridgeConfigManager(
 				val migratedDevBackend = migrateDevBackendDefault(settingsJson, merged)
 				val migratedCommissionMacro = migrateCommissionMacro(settingsJson, merged)
 				val migratedAutoMinerVein = migrateAutoMinerVein(settingsJson, merged)
+				val migratedCampfireSmoke = migrateCampfireSmoke(settingsJson, merged)
 				val normalized = normalized(merged)
-				// The macro migrations rewrite both files, so their previous state is kept first. Without that copy the files
+				// The macro and smoke migrations rewrite both files, so their previous state is kept first. Without that copy the files
 				// stay as they are for now and the migrated value only applies in memory; the first save tries the copy once
 				// more and then writes anyway, so a disk that keeps failing never blocks saving.
 				val backups = listOfNotNull(
 					HIDEONLEAF_MACRO_BACKUP.takeIf { migratedHideonleafMacro },
 					COMMISSION_MACRO_BACKUP.takeIf { migratedCommissionMacro },
 					AUTO_MINER_VEIN_BACKUP.takeIf { migratedAutoMinerVein },
+					CAMPFIRE_SMOKE_BACKUP.takeIf { migratedCampfireSmoke },
 				)
 				backups.filterNotTo(pendingMigrationBackups) { backupBeforeMigration(it, profileId) }
 				val backupKept = pendingMigrationBackups.isEmpty()
 				val migrated = migratedLegacyPestEsp || migratedHideonleafMacro || migratedDevBackend || migratedCommissionMacro ||
-					migratedAutoMinerVein
+					migratedAutoMinerVein || migratedCampfireSmoke
 				if (backupKept && (resetDraftWaypoints || migrated || Files.notExists(playerPath))) {
 					writePlayerConfig(profileId, normalized)
 					writeSharedConfig(normalized)
@@ -103,6 +106,7 @@ class BridgeConfigManager(
 					if (migratedDevBackend) logger.info("Moved the developer mode backend from the old local default to {}", DEFAULT_DEV_BACKEND_BASE_URL)
 					if (migratedCommissionMacro) logger.info("Moved the Auto Miner's Commissions settings to the Commission Macro")
 					if (migratedAutoMinerVein) logger.info("Dropped the Auto Miner's Preset, Targets and Custom Blocks (it works one vein now)")
+					if (migratedCampfireSmoke) logger.info("Moved Hide Campfire Smoke from Foraging Cleanup to the Particle Manager")
 				}
 				backupDaily()
 				normalized
@@ -198,6 +202,7 @@ class BridgeConfigManager(
 		migrateDevBackendDefault(source, migratedConfig)
 		migrateCommissionMacro(source, migratedConfig)
 		migrateAutoMinerVein(source, migratedConfig)
+		migrateCampfireSmoke(source, migratedConfig)
 		val normalizedConfig = normalized(migratedConfig)
 		// Commit the shared schema last so an interrupted migration is retried safely.
 		writePlayerConfig(profileId, normalizedConfig)
@@ -345,6 +350,9 @@ class BridgeConfigManager(
 
 	/** Drops the Auto Miner's Preset, Targets and Custom Blocks ([autoMinerVeinFromLegacy]); true when [source] had them. */
 	private fun migrateAutoMinerVein(source: JsonObject, config: BridgeConfig): Boolean = autoMinerVeinFromLegacy(source, config)
+
+	/** Moves Foraging Cleanup's Hide Campfire Smoke to the Particle Manager ([campfireSmokeFromLegacy]); true when [source] had it. */
+	private fun migrateCampfireSmoke(source: JsonObject, config: BridgeConfig): Boolean = campfireSmokeFromLegacy(source, config)
 
 	private fun JsonObject.booleanOrDefault(field: String, fallback: Boolean): Boolean =
 		runCatching { get(field)?.asBoolean }.getOrNull() ?: fallback
@@ -523,7 +531,9 @@ class BridgeConfigManager(
 		value.mobModelVariant = normalizeMobModelVariant(value.mobModelVariant)
 		value.mobModelScale = value.mobModelScale.coerceIn(0.25f, 4.0f)
 		value.soundManagerModuleEnabled = normalizedBoolean(value.soundManagerModuleEnabled)
+		value.particleManagerModuleEnabled = normalizedBoolean(value.particleManagerModuleEnabled)
 		value.effectLevels = EffectLevels.normalized(value.effectLevels)
+		value.effectSets = EffectSets.normalized(value.effectSets)
 		value.itemUpdateFixModuleEnabled = normalizedBoolean(value.itemUpdateFixModuleEnabled)
 		value.guiScannerModuleEnabled = normalizedBoolean(value.guiScannerModuleEnabled)
 		value.profilesModuleEnabled = normalizedBoolean(value.profilesModuleEnabled)
@@ -794,6 +804,8 @@ class BridgeConfigManager(
 		internal const val COMMISSION_MACRO_BACKUP = "pre-commission-macro"
 		/** Backup folder of the files as they were before the Auto Miner's Preset, Targets and Custom Blocks went. */
 		internal const val AUTO_MINER_VEIN_BACKUP = "pre-auto-miner-vein"
+		/** Backup folder of the files as they were before Hide Campfire Smoke went to the Particle Manager. */
+		internal const val CAMPFIRE_SMOKE_BACKUP = "pre-particle-manager"
 		const val WAYPOINT_FORMAT_VERSION = 1
 		const val ETHERWARP_LOOK_MIN_MS = 40
 		const val ETHERWARP_CLICK_DELAY_MAX_TICKS = 5
@@ -906,6 +918,23 @@ internal fun autoMinerVeinFromLegacy(settings: JsonObject, config: BridgeConfig)
 	if (preset == AutoMinerOptions.LEGACY_PRESET_MINESHAFT) config.autoMinerMineshaftHunting = true
 	return true
 }
+
+/**
+ * Hide Campfire Smoke of Foraging Cleanup is the Particle Manager's level of both campfire smokes (la 2026-12-25). Where
+ * it hid the smoke, with the module and the switch on, both start at 0 %. True when [settings] had the switch (the files
+ * are written again without it).
+ */
+internal fun campfireSmokeFromLegacy(settings: JsonObject, config: BridgeConfig): Boolean {
+	if (!settings.has(LEGACY_HIDE_CAMPFIRE_SMOKE)) return false
+	val hidden = listOf("foragingCleanupModuleEnabled", LEGACY_HIDE_CAMPFIRE_SMOKE).all { field ->
+		runCatching { settings.get(field)?.asBoolean }.getOrNull() == true
+	}
+	if (hidden) CAMPFIRE_SMOKES.forEach { config.effectLevels.particles.entries.putIfAbsent(it, 0) }
+	return true
+}
+
+private const val LEGACY_HIDE_CAMPFIRE_SMOKE = "foragingHideCampfireSmoke"
+private val CAMPFIRE_SMOKES = listOf("minecraft:campfire_cosy_smoke", "minecraft:campfire_signal_smoke")
 
 private val LEGACY_AUTO_MINER_FIELDS = listOf("autoMinerPreset", "autoMinerTargets", "autoMinerBlockIds")
 

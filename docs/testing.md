@@ -10,7 +10,8 @@ and the best time of the travel trips).
 fall may become one that costs a detour.
 `WalkRescueTest` runs the way out of a stall (back, aside, jump, hop, `/warp`, alarm) on that body.
 `BlockClimbTest` holds the speeds and key rules for ladders, vines and scaffolding.
-`BlockLiquidTest` does the same for water and lava: speeds, banks, falls and the edge of a lava lake.
+`BlockLiquidTest` does the same for water and lava: speeds, banks, falls and the edge of a lava lake; `LiquidCellsTest` and
+`LiquidSteeringTest` check the planned prices, ways out and keys against that body for every speed, step height and Jump Boost.
 
 ## Headless client screenshots
 
@@ -290,7 +291,8 @@ the Glacite part; other Dwarven Mines zones are empty.
 ## Travel simulation (fixed trips per island)
 
 `scripts/sim-travel.sh [islands] [trips]` sends the mod's walker over fixed trips on SkyBlock's islands and judges how it got
-there. One client start per island runs all its trips; nothing is drawn, so a trip takes its real time plus about 5 s.
+there. One client start per island runs all its trips, nothing is drawn, and the trips run on game time, about 9 times as fast
+as on the wall clock ("Game time" below).
 
 ```bash
 scripts/sim-travel.sh                                       # every island and trip, as la plays (profile P1)
@@ -313,9 +315,20 @@ python3 -I scripts/sim-travel-report.py [--compare <logs>] <client.log> ...
   mana for five etherwarps, P12 5 % silent refusals and a lag back every 20 s. P0 is how the trips ran before the profiles
   (Speed 350, endless mana), to compare with older logs.
 - **Disturbances** (`SimSettings`, category Travel, off by default, random parts from `travelSeed`): `positionDelay`,
-  `warpRefuseChance`, `warpRefuseSpots`, `warpRefuseNext`, `noWarpRadius`, `lagBackBlocks` with `lagBackAfter`,
-  `lagBackTimes` and `lagBackEvery`, `pushSpeed`, `serverTps`; for the player `jumpBoost`, `autostepReturnDelay`, `safeFall`,
-  `maxMana`. A trip line can set them, and `XCLIPSEN_TRIP_SET=key=value,...` sets them for every trip.
+  `warpRefuseChance`, `warpRefuseSpots`, `warpRefuseNext`, `warpEdgeMiss` (etherwarps along a block edge, measured 0.6),
+  `noWarpRadius`, `lagBackBlocks` with `lagBackAfter`, `lagBackTimes` and `lagBackEvery`, `pushSpeed`, `serverTps`; for
+  the player `jumpBoost`, `autostepReturnDelay`, `safeFall`, `maxMana`. A trip line can set them, and
+  `XCLIPSEN_TRIP_SET=key=value,...` sets them for every trip.
+- **Game time** (`SimClock`): the clock of both Minecraft's timers and the mod's own code goes on by one frame (60 per second)
+  whenever the client has done one, and client and server tick in turn: every packet has arrived before the other side ticks.
+  Ticks, keys and camera are those of 20 ticks per second, however fast or busy the machine is. The mod's clocks come from
+  `SimClockMixin`; a class of the walker or the camera that reads `System.nanoTime` or `currentTimeMillis` must be one of its
+  targets (`SimClockTargetsTest` finds the missing ones). Two things still take their real time: chunks, a server tick waits
+  for them, at most the 50 ms it would last, and searches on the walker's planner thread, where a frame lasts 1/60 s meanwhile.
+  `[Trips] CLOCK` in the log says how fast it went; `XCLIPSEN_TRIP_REALTIME=1` runs the trips on the wall clock.
+- **Two clients at once:** with `XCLIPSEN_SECOND_LOCK=<flock file of the machine's second heavy job>` a run takes whichever of
+  the two locks is free, if two clients leave 4 GB, and `sim-travel.sh` starts two islands at a time (`XCLIPSEN_TRIP_JOBS`).
+  Both have their own run directory (`run`, `run-2`) and display. One client takes about 2.4 GB (heap 1200 MB).
 - **Best time:** `TripReference` searches the terrain on its own (no code shared with the walker) for about the fewest ticks
   a body needs on foot with this Speed, step and jump height. A trip with warps is compared with the same warps: the best
   time of every walked part plus the ticks the warps took to answer.
@@ -334,9 +347,44 @@ The run prints a checksum of the terrain, so two runs on different maps are not 
 
 **What it cannot show.** Hypixel's own movement checks and real lag backs, mobs and players that walk about, blocks only
 one side sees, other players' warps, the +50 Speed for 3 s after each AOTV use, whether Feather Falling is in the
-attribute, and how the way looks to a person. A refused warp is silent here everywhere, also in areas without warps. The
+attribute, how long planning on the client's own thread takes (time stands still meanwhile, a real player loses frames),
+and how the way looks to a person. A refused warp is silent here everywhere, also in areas without warps. The
 best time knows no corners and lands a fall within 4 blocks of its edge, so it is a yardstick, not a record. A portal block
 takes the player to Minecraft's own Nether or End instead of another island.
+
+## Crossings without the game (whole islands, thousands of walks)
+
+`scripts/cross-walks.sh` sends the shared `Traveler` over whole crossings of every stored island without a client: about 6,000
+walks (1,500 km of way) take five minutes on six cores. It is the quick first look before and after every change of the
+walker; the travel simulation above and the game stay the proof.
+
+```bash
+scripts/cross-walks.sh                              # every island and player, 60 drawn ways an island on top of the lists
+scripts/cross-walks.sh hub,crimson                  # two islands
+scripts/cross-walks.sh hub 40,60 p1,p1w             # trips and players: p1, p1b, p2, p4 to p8 as above, on foot; w = with warps
+scripts/cross-walks.sh trace hub 40a p1             # every tick of one walk, with the walker's own log lines
+XCLIPSEN_CROSS_COMPARE="before=<out folder>" scripts/cross-walks.sh     # both side by side
+```
+
+- **What walks:** the real `Traveler` with its search, path, follower, steering, camera and warps. `CrossGame` stands in for the
+  client: objects of the game's classes that were never constructed, with the few methods the walker reads. The keys move
+  `BlockBody` on the island's real block shapes; only the chunks within 10 chunks of the player are loaded. `CrossLoader`
+  loads the mod once per thread and gives it a clock and random seeds of its own, so a walk is the same every time.
+  When the walker reads something new from the game, the walks fail with a `NullPointerException` in the game's method: override
+  that one in `CrossGame`.
+- **The server's part** (`CrossWalk`): a warp lands 4 to 5 ticks after its click where the mod's own rays say, 1,362 mana with 38 a
+  second, the Autostep talisman is off from 2 ticks after a sneak begins until 3 to 4 after it ends.
+- **Lists:** `data/research/pathfinding/islands/cross/<island>.txt` in the format of the travel simulation's trip lists, so both can
+  use them (`XCLIPSEN_TRIP_DIR` there). Trips named `Tour n` belong together: goals in a row without a new start.
+  `places/<island>.tsv` beside them holds the places between which more ways are drawn.
+- **What it judges** (`CrossJudge`): stutter up and down that the planned way does not ask for, to and fro, speed dips, going up or
+  back on the way down, jumps with Autostep, standing, stalls, late and frequent plans, unplanned falls, harm, key changes, view
+  against movement, time and length against the simulation's yardstick on dry feet. Findings close together are one incident,
+  named after its first one. `slower` is what vanilla's body does at that speed (a step down at Speed 400 costs half the speed
+  while the body is in the air) and counts as fine.
+- **Results** in `build/cross-walks/out`: `report.md` (causes with sample places), `walks.tsv`, `incidents.tsv`, `findings.tsv`.
+- **How true it is:** the eleven Crimson trips of the simulation took the same ticks here within the spread of repeats, on foot and
+  with warps. Not in here: other players and mobs, lag backs, Hypixel's movement checks, refused warps, launch pads that throw.
 
 ## Path recording (how a player really moves)
 

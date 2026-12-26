@@ -46,6 +46,8 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 	private var lastY = Double.NaN
 	/** Where the way is measured from again after the feet were pushed back, the ticks they get no further from there, and all ticks without a new best. */
 	private var mark = 0.0
+	/** They came up from there once since the last best: back again they go to and fro. */
+	private var cameUp = false
 	private var stillTicks = 0
 	private var slowTicks = 0
 	/** Ticks for which standing still means nothing (a teleport just came). */
@@ -81,6 +83,8 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 	/** +1: to the left of the way, -1: to the right; kept, so the next time it is the other one. */
 	private var side = 0
 	private var cell = NO_CELL
+	/** That very cell, not just any the walker knows. */
+	private var exactly = false
 
 	private val bans = ArrayList<LongArray>()
 	private val dear = LongOpenHashSet()
@@ -91,6 +95,7 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 	fun begin() {
 		progress = 0.0
 		mark = 0.0
+		cameUp = false
 		stillTicks = 0
 		slowTicks = 0
 		lastY = Double.NaN
@@ -124,18 +129,19 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 	}
 
 	/**
-	 * Once per tick on the way: with the [keys] down the feet got no further for [STALL_TICKS], [progress] blocks along it, also
-	 * when they go to and fro on the spot. A way that is only slow is no stall: a body pushed back ([PUSHED]) that walks up
-	 * again counts as getting on, ticks do not count while it rises or falls, nor while the caller lets go of the keys (a turn, a
-	 * brake) or [waits] (a warp being aimed); in a cobweb ([held]) it takes longer. [SLOW_TICKS] without getting further than
-	 * ever before are a stall in any case.
+	 * Once per tick on the way: the feet got no further for [STALL_TICKS], [progress] blocks along it, also when they go to and
+	 * fro on the spot; feet that stand with the [keys] up for no reason count double. A way that is only slow is no stall: a body
+	 * pushed back ([PUSHED]) that walks up again counts as getting on, ticks do not count while it rises or falls, stands for a
+	 * camera that [turns] or [waits] (a warp being aimed); in a cobweb ([held]) it takes longer. [SLOW_TICKS] without getting
+	 * further than ever before are a stall in any case.
 	 */
-	fun stands(progress: Double, y: Double, held: Boolean = false, waits: Boolean = false, keys: Boolean = true): Boolean {
+	fun stands(progress: Double, y: Double, held: Boolean = false, waits: Boolean = false, keys: Boolean = true, turns: Boolean = false): Boolean {
 		val risen = if (lastY.isNaN()) 0.0 else abs(y - lastY)
 		lastY = y
 		if (progress > this.progress + PROGRESS_STEP || waits) {
 			this.progress = maxOf(this.progress, progress)
 			mark = progress
+			cameUp = false
 			stillTicks = 0
 			slowTicks = 0
 			return false
@@ -148,10 +154,11 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		slowTicks++
 		if (progress > mark + PROGRESS_STEP && progress < this.progress - PUSHED) {
 			mark = progress
+			cameUp = true
 			stillTicks = 0
 		} else {
-			mark = minOf(mark, progress)
-			if (keys) stillTicks++
+			if (!cameUp) mark = minOf(mark, progress)
+			if (keys) stillTicks++ else if (!turns) stillTicks += 2
 		}
 		return stillTicks >= (if (held) HELD_STALL_TICKS else STALL_TICKS) || slowTicks >= SLOW_TICKS
 	}
@@ -291,8 +298,27 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		return true
 	}
 
+	/**
+	 * No way begins at [standing], where the feet at ([x], [y], [z]) came to rest out of a stall (a ledge beside it): straight
+	 * back to the last cell of [path] they came through on their first [progress] blocks. False when that is too far or high.
+	 */
+	fun toWay(cells: WarpCells, path: WalkPath, progress: Double, standing: Long, x: Double, y: Double, z: Double): Boolean {
+		val at = path.cellAt(progress)
+		for (index in at downTo (at - WAY_BACK).coerceAtLeast(0)) {
+			val cell = path.cells[index]
+			val cx = BlockPos.getX(cell)
+			val cz = BlockPos.getZ(cell)
+			if (cell == standing || WalkCells.feetY(cells, cx, BlockPos.getY(cell), cz) - y > MAX_RISE || hypot(cx + 0.5 - x, cz + 0.5 - z) > SAME_PLACE) continue
+			move(0, TO_CELL_TICKS, cell)
+			exactly = true
+			return true
+		}
+		return false
+	}
+
 	private fun move(pause: Int, ticks: Int, cell: Long = NO_CELL) {
 		moveTick = 0
+		exactly = false
 		this.pause = pause
 		length = pause + ticks
 		this.cell = cell
@@ -310,11 +336,17 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		jump = false
 		sneak = false
 		if (cell != NO_CELL) {
-			if (onGround && WalkCells.standingCell(cells, x, y, z) != null || moveTick >= length) return false
+			val feet = if (onGround) WalkCells.standingCell(cells, x, y, z) else null
+			val there = !exactly || feet == cell && y - WalkCells.feetY(cells, BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell)) < WalkCells.STEP_HEIGHT
+			if (feet != null && there || moveTick >= length) return false
 			toX = BlockPos.getX(cell) + 0.5 - x
 			toZ = BlockPos.getZ(cell) + 0.5 - z
+			val slides = if (moveTick == 0) 0.0 else hypot(x - lastX, z - lastZ) * GLIDE
+			lastX = x
+			lastZ = z
 			jump = moveTick in CELL_JUMP && !sinks(cells, x, y, z)
-			press(yaw, toX, toZ)
+			// The slide goes the rest: on a narrow way the run must not end behind the cell.
+			if (slides < AT_REST || hypot(toX, toZ) > slides + TAP) press(yaw, toX, toZ)
 			moveTick++
 			return true
 		}
@@ -430,6 +462,8 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		private const val MIN_STEP = 0.55
 		private const val MAX_STEP = 0.85
 		private const val GLIDE = 1.2
+		private const val AT_REST = 0.05
+		private const val TAP = 0.4
 		private const val JUMP_TICKS = 10
 		private const val JUMP_KEY_TICKS = 3
 		private const val TO_CELL_TICKS = 30
@@ -451,6 +485,7 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		/** A step goes at most this far, also at Speed 500: with an edge nearer than that it is taken sneaking. */
 		private const val EDGE_LOOK = 1.2
 
+		private const val WAY_BACK = 4
 		private const val CELL_REACH = 2
 		private const val CELL_DEPTH = 3
 		private const val MAX_RISE = 1.2

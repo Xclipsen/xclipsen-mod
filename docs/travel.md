@@ -70,7 +70,7 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 | `WalkFollower` | `WalkFollower(cells, path, ahead, physics)`; `update(x, y, z, vx, vz, onGround, friction)` → `Steer(targetX/Z, lookX/Y/Z, groundY, sprint, jump, brake, clear, arrived, progress, offPath, segment, way)`; `onWay(x, y, z)` | Pure pursuit: the feet head for the furthest point up to 4 to 6 blocks ahead on the path (drawn per walk) that a straight walkable line reaches, over stairs and slopes too, so corners come out round; in the air simply that far ahead; without a clear line back onto the path. The look point moves along the path the same way, its height along the slope. Jump only at a planned jump (what the body does not step up), on its axis; brake in time to coast into the end or on slow ice (coast = v / (1 − 0.91·friction): 2.2 blocks of glide per block/tick on stone, 9.2 on packed ice), arrival within 0.3 (0.6 when standing) once the coast stays on the ground. `onWay`: feet that land there are on the path further on or a straight walk beside it. |
 | `WalkSteering`, `WalkEdges` | `update(steer, body, release)` → `forward/left/sprint/jump/sneak/lost`; `slide(cells, body, from, way)` → `STAYS`/`LANDS`/`FALLS`/`HARMS`, `supported`, `centred`, `staysOn` | The keys for the next tick. They go down only while one more tick of them, for the camera now and where it turns to, and none after it still ends on the ground or, after a fall of up to 11.5 blocks, on the way (`WalkMotion`, `WalkFollower.onWay`): stairs, slopes and drops are run down at full speed over several steps at once, and the run slows down just in time at a hole, lava, ice before an edge or a tight turn behind them. Keys that would take the body up a step higher than the way goes (it moves along one axis after the other and catches the stair beside a corner) turn by 45°, keys into something harmful by up to 90°. Otherwise the keys go up, and sneak goes down where even that would leave the ground; vanilla then stops at the edge by itself. |
 | `WalkFalls` | `update(…)`, `depth`, `stopReason(blocks, harmful, sinceLast)` | An unplanned fall: depth from the last ground, and whether it ends the run (below). |
-| `WalkRescue` | `stands(…)`, `next(…)` → `Step`, `tick(…)` → `forward/left/jump/sneak`, `toKnownCell`, `ban`, `giveIn`, `price` | The way out of a stall (below). |
+| `WalkRescue` | `stands(…)`, `next(…)` → `Step`, `tick(…)` → `forward/left/jump/sneak`, `toKnownCell`, `toWay`, `ban`, `giveIn`, `price` | The way out of a stall (below). |
 | `HopScan` | `HopScan(cells, path)`; `step(…)`, `best(progress, pace, usable)`, `prepareTicks` | Looks ahead along the path (20 blocks, a launch point every 2.5) for the warp that covers the most path per tick, a few tries per tick. |
 | `EtherwarpHops`, `EtherwarpStep` | `find`, `findTransmission`; `beginRunning`, `tick` → `Landed`/`Failed` | Which path cell a warp reaches from a point; one warp from the hotbar key to the landing. |
 | `TravelRays`, `Transmission`, `Autostep`, `TravelKeys`, `PlayerCells` | | Where feet stand, where a transmission lands, the talisman's full-block step, which keys push the feet a way, other players as walls. |
@@ -78,10 +78,11 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 
 ### Recovery ("never stuck")
 
-- With the keys down and no progress along the path (0.15 blocks) for 16 ticks it is a stall, 60 in a cobweb. Going to and
-  fro on the spot is one too. A way that is only slow is none: a body pushed back by 0.6 blocks that walks up again counts as
-  getting on, and ticks do not count in which the body rises or falls, the keys are up (a turn, a brake), a warp is being
-  aimed standing or a teleport just came. 60 ticks without getting further than ever before are a stall in any case. Within
+- No progress along the path (0.15 blocks) for 16 ticks is a stall, 60 in a cobweb, and after 8 already for feet that stand
+  with the keys up and nothing to wait for. Going to and fro on the spot is one too. A way that is only slow is none: a body
+  pushed back by 0.6 blocks that walks up again counts as getting on (once, the second time it goes to and fro), and ticks do
+  not count in which the body rises or falls, the feet stand for a turn of the camera (more than 20 degrees left), a warp is
+  being aimed standing or a teleport just came. 60 ticks without getting further than ever before are a stall in any case. Within
   1.3 blocks of the end on the last walk segment it counts as arrived. Otherwise `WalkRescue` says what is tried, one after
   the other while the stalls are less than 3 blocks and 10 s apart, each followed by a new plan:
 
@@ -100,10 +101,13 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 - The step the feet stalled on costs 60 ticks more in the next plan, so a near way around it is taken and a far one is not; when
   they stall there again it is banned for the trip. When no way leads around it, or only one that gets no nearer, it is allowed
   again at that price. After 12 stalls without the way getting 8 blocks shorter only a warp is tried.
+- When such a step ends beside the way on a spot where no way begins (a ledge), the feet go straight back to the last cell
+  they came through and plan from there.
 - Losing health twice within a second while standing skips the steps on the feet.
 - A stall with another player's hitbox within 0.8 blocks ahead (event `PLAYER`) plans the way around them instead: their
   body's cells count as walls (`PlayerCells`) until the next leg or goal, straight on when there is no way around. Held up
-  again within a block of there it is a stall like any other: a step back or aside, then around them. A bot stops when a player stays in the way (`PlayerInWay`, `docs/bot-safety.md`).
+  again within a block of there it is a stall like any other: a step back or aside, then around them. A bot stops when a player stays in
+  the way (`PlayerInWay`, `docs/bot-safety.md`).
 - Off the path by more than 1.6 (2.6 on ice, 4 with a clear line onto the path ahead: a cut corner), a fall more than 1.5
   below the path, or a trip far over its planned time replans from where the feet stand (A* in slices, 40000 nodes);
   without a walkable cell under the feet (a fence, a head, inside a cauldron) they go straight to the nearest one within 2

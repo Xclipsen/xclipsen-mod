@@ -113,10 +113,12 @@ internal object WarpBlocks {
 	const val LAVA = 2048
 	/** Holds a body in it but does not hurt it (cobweb); always [HARMFUL] as well. */
 	const val STICKY = 4096
+	/** A bubble column: water that throws a body up or pulls it down. */
+	const val BUBBLES = 8192
 	/** A ladder or vines: a body in it climbs. Scaffolding, which goes by other keys, is left out. */
-	const val CLIMB = 8192
+	const val CLIMB = 16384
 	/** An open trapdoor: over a ladder on the same wall it climbs on. */
-	const val HATCH = 16384
+	const val HATCH = 32768
 	const val AIR = PASSABLE or ETHER_PASS
 	private const val MAX_IDS = 32_000
 	private const val SOLID_FALLBACK_ID = 1
@@ -240,6 +242,7 @@ internal object WarpBlocks {
 		if (isInteractable(block)) flags = flags or NO_TARGET
 		if (flags and PASSABLE != 0 && isSnag(block)) flags = flags or SNAG
 		if (state.`is`(Blocks.LILY_PAD)) flags = flags or SWIM_LID
+		if (block is BubbleColumnBlock) flags = flags or BUBBLES
 
 		var aotv = 0
 		// Transmission cell rules of the sim: carpets count as shapeless, ladders and snow layers as passable.

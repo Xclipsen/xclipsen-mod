@@ -117,13 +117,16 @@ object TravelTrips {
 		index = 0
 		profile = ""
 		announce = { name -> LOGGER.info("[Trips] START island={} profile={} seed={} repeats={} trips={}", island.name, name, seed, repeats, trips.joinToString(",") { it.id }) }
-		if (runs.isEmpty()) finish() else setStep(Step.SETUP)
+		if (runs.isEmpty()) return finish()
+		setStep(Step.SETUP)
+		SimClock.begin()
 	}
 
 	/** Instead of each frame ([de.xclipsen.testmod.mixin.MinecraftRenderFrameMixin]): the smooth camera at about 60 fps. */
 	fun onFrame() {
-		Thread.sleep(FRAME_MS)
-		if (step == Step.TRAVEL) Minecraft.getInstance().player?.let(walker::onFrame)
+		val client = Minecraft.getInstance()
+		if (SimClock.running) SimClock.frame(client) else Thread.sleep(FRAME_MS)
+		if (step == Step.TRAVEL) client.player?.let(walker::onFrame)
 	}
 
 	/** From the packet mixin: the server moved the player (a landing, a lag back). */
@@ -412,6 +415,7 @@ object TravelTrips {
 	}
 
 	private fun finish() {
+		SimClock.end()
 		setStep(Step.DONE)
 		finished = true
 		LOGGER.info("[Trips] FINISHED")

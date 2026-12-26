@@ -41,7 +41,8 @@ internal object TravelRays {
 
 	/**
 	 * Debug self-check: the etherwarp outcome of a click from the eye with the given rotation, worded like the sim's
-	 * log ("hit x,y,z <block> d=… landing …", or the sim-like failure reason), followed by the inputs.
+	 * log ("hit x,y,z <block> d=… landing … clear=…", the last being [EtherwarpRays.clearance], or the sim-like failure
+	 * reason), followed by the inputs.
 	 */
 	fun describeEtherwarp(cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, yaw: Float, pitch: Float, range: Double): String {
 		val direction = EtherwarpRays.look(yaw, pitch)
@@ -52,7 +53,8 @@ internal object TravelRays {
 			val distance = fmt(distance(eyeX, eyeY, eyeZ, x + 0.5, y + 0.5, z + 0.5), 2)
 			val feetY = y + if (info.flags and TALL != 0) 2 else 1
 			when (status) {
-				EtherwarpRays.RAY_TARGET -> "hit $x,$y,$z ${info.name} d=$distance landing ${vec(x + 0.5, feetY.toDouble(), z + 0.5)}"
+				EtherwarpRays.RAY_TARGET -> "hit $x,$y,$z ${info.name} d=$distance landing ${vec(x + 0.5, feetY.toDouble(), z + 0.5)} clear=" +
+					fmt(EtherwarpRays.clearanceAt(cells, eyeX, eyeY, eyeZ, yaw, pitch, range, BlockPos.asLong(x, y, z)), 4)
 				EtherwarpRays.RAY_BLOCKED -> "Blocked: hit $x,$y,$z ${info.name} d=$distance, feet ${cells.info(x, feetY, z).name} " +
 					"head ${cells.info(x, feetY + 1, z).name}"
 				EtherwarpRays.RAY_INTERACTABLE -> if (info.flags and ETHER_PASS != 0) {

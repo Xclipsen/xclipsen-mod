@@ -214,6 +214,17 @@ loom {
 	}
 }
 
+// `-PtestmodAutoLaunchFile=<file>` writes the client's command line there, NUL-separated, instead of starting it.
+tasks.named<JavaExec>("runTestmodAuto") {
+	val launchFile = providers.gradleProperty("testmodAutoLaunchFile").orNull ?: return@named
+	doFirst {
+		val command = listOf(javaLauncher.get().executablePath.toString()) + allJvmArgs + mainClass.get() +
+			args.orEmpty() + argumentProviders.flatMap { it.asArguments() }
+		File(launchFile).writeText(command.joinToString("\u0000"))
+		throw StopExecutionException()
+	}
+}
+
 tasks.processResources {
 	inputs.property("version", project.version)
 	inputs.property("minecraft_version", project.property("minecraft_version"))

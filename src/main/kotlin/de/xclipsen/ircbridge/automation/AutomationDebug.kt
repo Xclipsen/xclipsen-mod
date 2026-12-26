@@ -30,6 +30,8 @@ internal object AutomationDebug {
 
 	fun d2(value: Double): String = String.format(Locale.ROOT, "%.2f", value)
 
+	fun d3(value: Double): String = String.format(Locale.ROOT, "%.3f", value)
+
 	fun a1(value: Float): String = String.format(Locale.ROOT, "%.1f", value)
 
 	fun xyz(x: Double, y: Double, z: Double): String = "(${d2(x)},${d2(y)},${d2(z)})"
