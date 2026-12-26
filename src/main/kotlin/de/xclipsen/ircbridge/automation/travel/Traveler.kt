@@ -740,7 +740,7 @@ internal class Traveler(
 				cells, start, maxNodes = maxNodes, maxBlocks = maxBlocks, bannedEdges = banned, floorCost = floorCost, physics = physics,
 				goals = goals, instead = goal?.let { it::detour }, seen = seen, water = water,
 				climbs = if (options.climbs) WalkClimb(cells, physics) else null, leaps = if (options.leaps) WalkLeap(cells, physics) else null,
-				moveCost = if (water.warping) (System.getProperty("xcl.moves") ?: "3").toDouble() else 1.0,
+				moveCost = if (water.warping) WARPED_MOVES else 1.0,
 			)
 		}
 		return make to cells
@@ -1957,6 +1957,11 @@ internal class Traveler(
 		private const val RESCUE_COAST_TICKS = 12
 		/** A warp out of a stall is worth it from this many blocks of way on. */
 		private const val HOP_OUT_BLOCKS = 4.0
+		/**
+		 * With warps a climb or a leap costs so many times its time: they go past most of a way round it (at 1 some walks took four
+		 * times as long as round it, at 6 as long as at 3).
+		 */
+		private const val WARPED_MOVES = 3.0
 		/** The run may go over into a leap this many blocks before its start. */
 		private const val LEAP_AHEAD = 6.0
 		/** Where the way goes from a stall: its point this far on. */
