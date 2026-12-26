@@ -272,8 +272,8 @@ internal class WalkSearch(
 		val pockets = LongOpenHashSet()
 		var end = node
 		var budget = POCKET_CELLS
-		while (end >= 0) {
-			budget -= pocket(end, budget, pockets) ?: return end
+		while (end >= 0 && budget > 0) {
+			budget -= maxOf(pocket(end, budget, pockets) ?: return end, POCKET_LOOK)
 			end = -1
 			var nearest = Double.MAX_VALUE
 			for (other in 0 until nodes) {
@@ -418,8 +418,9 @@ internal class WalkSearch(
 
 		private const val SQRT2 = 1.4142135623730951
 		private const val INITIAL = 1024
-		/** Ground this large below a drop is no pocket. */
+		/** Ground this large below a drop is no pocket; every one looked at counts as [POCKET_LOOK] cells of it at least. */
 		private const val POCKET_CELLS = 3_000
+		private const val POCKET_LOOK = 100
 		/** A leg that ends below a drop gives up the ways on from above it; that is worth this much of the way to the goal (blocks). */
 		private const val ONE_WAY = 24.0
 		private const val PENALTY_SCALE = 1000.0

@@ -96,9 +96,12 @@ internal class WalkPhysics(
 	fun dropTicks(depth: Double): Double =
 		maxOf(drops[ceil(depth * 2.0 - 1.0E-6).toInt().coerceIn(0, drops.size - 1)], minOf(depth, SHORT_DROP.toDouble()) * STEP_DOWN_TICKS) + fallDamage(depth) * DAMAGE_TICKS
 
-	/** The search's moves differ from [other]'s: a path planned with one may need a jump, a step or a drop the other lacks. */
-	fun movesDiffer(other: WalkPhysics): Boolean =
-		stepHeight != other.stepHeight || jumpReach != other.jumpReach || maxDrop != other.maxDrop
+	/**
+	 * A way planned with the body [planned] is to be planned again: other steps and jumps, or a drop on it ([deepest]) this body
+	 * does not take. That it could take a deeper one now is no reason.
+	 */
+	fun movesDiffer(planned: WalkPhysics, deepest: Int = planned.maxDrop): Boolean =
+		stepHeight != planned.stepHeight || jumpReach != planned.jumpReach || maxDrop < deepest
 
 	fun sameAs(other: WalkPhysics): Boolean =
 		stepHeight == other.stepHeight && gravity == other.gravity && jumpStrength == other.jumpStrength &&

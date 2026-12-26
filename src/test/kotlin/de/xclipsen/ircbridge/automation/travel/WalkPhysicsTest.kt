@@ -36,6 +36,11 @@ class WalkPhysicsTest {
 		assertEquals(2.0, vanilla.fallDamage(5.0), 1e-9)
 		assertEquals(9.0, vanilla.fallDamage(12.0), 1e-9)
 		assertFalse(vanilla.movesDiffer(WalkPhysics()))
+		// Less health: a new way only where the old one has a drop that is too deep now. More of it is no reason.
+		assertTrue(WalkPhysics(weak = true).movesDiffer(vanilla))
+		assertTrue(WalkPhysics(weak = true).movesDiffer(vanilla, deepest = 4))
+		assertFalse(WalkPhysics(weak = true).movesDiffer(vanilla, deepest = 3))
+		assertFalse(vanilla.movesDiffer(WalkPhysics(weak = true)))
 	}
 
 	@Test

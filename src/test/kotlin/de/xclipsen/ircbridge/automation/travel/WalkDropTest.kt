@@ -32,6 +32,8 @@ class WalkDropTest {
 	@Test
 	fun `at every speed the feet run off the edge and land where the path goes on`() {
 		for (speed in SPEEDS) for (depth in listOf(3, 6, 12, 25, 53)) for (runUp in listOf(1, 4, 12)) {
+			val path = WalkPath.smooth(cliff(depth), assertNotNull(plan(cliff(depth), cell(-runUp, 100, 0), cell(30, 100 - depth, 0), boots(speed)).partialPath()))
+			assertEquals(depth, path.deepestDrop(1))
 			val body = WalkBody(cliff(depth), 0.5 - runUp, 100.0, 0.5, speed)
 			body.yaw = -90.0f
 			val outcome = assertNotNull(walk(cliff(depth), body, cell(30, 100 - depth, 0), planned = boots(speed)))

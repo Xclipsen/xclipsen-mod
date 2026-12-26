@@ -416,7 +416,7 @@ internal class Traveler(
 			"yaw ${leftYaw.toInt()} turning to ${if (leftAim.isNaN()) "nothing" else leftAim.toInt().toString()}, phase $phase"
 	}
 
-	/** Reads the attributes into [physics]; true when the moves they allow changed ([WalkPhysics.movesDiffer]). */
+	/** Reads the attributes into [physics]; true when the plan or the way ahead needs others ([WalkPhysics.movesDiffer]). */
 	private fun refreshPhysics(player: LocalPlayer): Boolean {
 		val stepNow = player.maxUpStep().toDouble()
 		autostep.sample(stepNow, player.lastSentInput.shift())
@@ -425,7 +425,8 @@ internal class Traveler(
 		if (now.sameAs(old)) return false
 		physics = now
 		log("ATTRIBUTES ${physics.statusText()} autostep=${autostep.available}")
-		return physics.movesDiffer(old)
+		val follower = follower.takeIf { phase == Phase.WALKING || phase == Phase.WARPING }
+		return if (follower == null) physics.movesDiffer(old) else physics.movesDiffer(old, follower.path.deepestDrop(follower.segment))
 	}
 
 	/** The attributes allow other moves than the way was planned with: survey or plan it again with them. */

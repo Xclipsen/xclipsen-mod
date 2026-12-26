@@ -110,6 +110,11 @@ internal class WalkPath private constructor(
 	/** The lowest ground of segment [index] (>= 1). */
 	fun lowestGround(index: Int): Double = ground[index]?.min() ?: minOf(pointFeet(index - 1), pointFeet(index))
 
+	/** The deepest drop from segment [index] on, in cells. */
+	fun deepestDrop(index: Int): Int =
+		(maxOf(index, 1) until waypoints.size).filter { segmentKind(it) == WalkCells.DROP }
+			.maxOfOrNull { BlockPos.getY(cells[waypoints[it - 1]]) - BlockPos.getY(cells[waypoints[it]]) } ?: 0
+
 	/** The highest ground between arc lengths [from] and [to]. */
 	fun highestGround(from: Double, to: Double): Double = (0..((to - from) / WalkCells.LINE_STEP).toInt() + 1).maxOf { groundAt(minOf(to, from + it * WalkCells.LINE_STEP)) }
 

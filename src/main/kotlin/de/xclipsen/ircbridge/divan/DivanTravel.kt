@@ -137,7 +137,7 @@ internal class DivanTravel(private val log: (String) -> Unit) {
 		autostep.sample(player.maxUpStep().toDouble(), player.lastSentInput.shift())
 		physics = WalkPhysics.read(player, autostep.planned(player.maxUpStep().toDouble())).withDrops(WalkPhysics.SHORT_DROP)
 		if (phase != Phase.WARP && arrived(player)) return arrive("arrived")
-		if (phase == Phase.WALK && follower?.physics?.movesDiffer(physics) == true) return replan("attributes changed", setback = false)
+		if (phase == Phase.WALK && follower?.physics?.let(physics::movesDiffer) == true) return replan("attributes changed", setback = false)
 		return when (phase) {
 			Phase.IDLE -> Status.FAILED
 			Phase.SEARCH -> tickSearch(player, slot, range)
