@@ -166,6 +166,11 @@ internal class WalkFollower(
 			return result
 		}
 		while (segment <= last && reached(segment, x, y, z, speed, onGround) && (segment < last || rests(x, y, z, vx, vz, friction))) segment++
+		// Beside the foot of a drop and lower already: the way goes on down the next one.
+		if (segment < last && path.segmentKind(segment) == WalkCells.DROP && y < path.pointFeet(segment) - WalkCells.STEP_HEIGHT) {
+			(segment + 1..last).takeWhile { path.arcs[it - 1] - path.arcs[segment] < DROP_AHEAD }
+				.firstOrNull { path.segmentKind(it) == WalkCells.DROP && path.pointFeet(it) < y + WalkCells.STEP_HEIGHT }?.let { segment = it }
+		}
 		if (onGround) {
 			skipAhead(x, y, z)
 			takeoff = segment
@@ -215,8 +220,10 @@ internal class WalkFollower(
 			val room = path.arcs[stop] - result.progress
 			result.leaps = onGround && stop < last && path.segmentKind(stop + 1) == WalkCells.JUMP && room < LEAP_LOOK
 			val over = onGround && !WalkEdges.centred(cells, x, y, z)
+			// Vines lift a body whose keys push it against their wall: from there it goes on as from the ground under it.
+			val hangs = !onGround && cells.flags(floor(x).toInt(), floor(y - VINES_UNDER).toInt(), floor(z).toInt()) and WarpBlocks.CLIMB != 0
 			// Over the way itself, further down: the run takes off over the steps of a slope.
-			val flying = !onGround || (over && result.offPath < OVER_WAY && path.groundAt(result.progress) < y - WalkCells.STEP_HEIGHT)
+			val flying = !onGround && !hangs || (over && result.offPath < OVER_WAY && path.groundAt(result.progress) < y - WalkCells.STEP_HEIGHT)
 			// Hanging over an edge at rest, or where the keys miss the way: back onto its ground first.
 			returns = over && !flying && (returns || result.held || speed < standing)
 			val clear = if (returns) {
@@ -226,7 +233,7 @@ internal class WalkFollower(
 				fillTarget(result, BlockPos.getX(cell) + 0.5, BlockPos.getZ(cell) + 0.5)
 				false
 			} else {
-				pursue(result, x, y, z, minOf(ahead, room), flying, over)
+				pursue(result, x, if (hangs && groundY < y) groundY else y, z, minOf(ahead, room), flying, over)
 			}
 			result.clear = clear
 			result.sprint = !ice && speed > SPRINT_MIN_SPEED && clear && (reach >= SPRINT_REACH || straightAhead(segment, result.progress) > SPRINT_STRAIGHT)
@@ -728,6 +735,9 @@ internal class WalkFollower(
 		private const val SLOPE_TOLERANCE = WalkCells.SLOPE_STEP + 0.05
 		/** Up to this high over a turn a run comes down at it; higher up it still is over the next flight of the same stairs. */
 		private const val TURN_TOLERANCE = 4.0
+
+		/** At the top of its vines a body bobs up and down by less than this. */
+		private const val VINES_UNDER = 0.1
 
 		/** So far (blocks) before the cell in front of a jump a run may take off for it. */
 		private const val LEAP_LOOK = 4.0

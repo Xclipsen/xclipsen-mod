@@ -51,6 +51,8 @@ internal class WalkSearch(
 	private val instead: ((cell: Long) -> Double)? = null,
 	/** Chunks (`ChunkPos.pack`) that were loaded when the trip turned back from them: no border of the world but for want of another ([SEEN_COST]). */
 	private val seen: LongSet = LongSets.EMPTY_SET,
+	/** What a border of the loaded world costs more behind a drop the feet could not step back up. */
+	private val oneWayCost: Double = 0.0,
 	/** Ways through water as well, at its prices; null keeps to dry ground. */
 	private val water: WaterWay? = null,
 ) {
@@ -227,7 +229,9 @@ internal class WalkSearch(
 		if (nx shr 4 == x shr 4 && nz shr 4 == z shr 4) return
 		// Well above the feet too: a player in the way reads as unknown as well.
 		if (cells.flags(nx, y, nz) and WarpBlocks.UNKNOWN == 0 || cells.flags(nx, y + BEYOND_CHECK, nz) and WarpBlocks.UNKNOWN == 0) return
-		val whole = cost[node] + nearestGoal(cellOf[node]) * BEYOND_COST + if (seen.contains(ChunkPos.pack(nx shr 4, nz shr 4))) SEEN_COST else 0.0
+		var whole = cost[node] + nearestGoal(cellOf[node]) * BEYOND_COST + if (seen.contains(ChunkPos.pack(nx shr 4, nz shr 4))) SEEN_COST else 0.0
+		if (whole >= borderCost) return
+		if (oneWayCost > 0.0 && aboveDrops(node) != node) whole += oneWayCost
 		if (whole >= borderCost) return
 		borderCost = whole
 		borderNode = node
@@ -322,8 +326,15 @@ internal class WalkSearch(
 	/** No goal found, but [partialPath] ends at the border of the loaded world, where the way may go on. */
 	val leadsOn: Boolean get() = goalNode < 0 && borderNode >= 0 && borderCost <= closestCost
 
-	/** Every cell the feet get to is known, no goal is among them and no way leads out. */
-	private val nowhere: Boolean get() = status == Status.EXHAUSTED && settled < maxNodes && !leadsOn && goalNode < 0
+	/** The way on into the unknown goes down a drop the feet could not step back up: the cell above the first one and the way's end. */
+	val oneWay: Pair<Long, Long>?
+		get() = if (!leadsOn) null else aboveDrops(borderNode).takeIf { it != borderNode }?.let { cellOf[it] to cellOf[borderNode] }
+
+	/** Every cell the feet get to is known, and no goal is among them. */
+	val closedOff: Boolean get() = status == Status.EXHAUSTED && settled in 1 until maxNodes && goalNode < 0
+
+	/** Nor does a way lead out of them. */
+	private val nowhere: Boolean get() = closedOff && !leadsOn
 
 	/** What the way over the settled cell nearest to a goal would cost if it went straight on from there. */
 	private val closestCost: Double
@@ -337,8 +348,7 @@ internal class WalkSearch(
 	}
 
 	/**
-	 * [node], or where its way comes to the first [WalkCells.DROP] that the feet could not step back up: nothing leads to a goal
-	 * from down there either.
+	 * [node], or where its way comes to the first [WalkCells.DROP] that the feet could not step back up.
 	 */
 	private fun aboveDrops(node: Int): Int {
 		var end = node

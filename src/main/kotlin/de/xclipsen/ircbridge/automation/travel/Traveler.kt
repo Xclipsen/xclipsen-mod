@@ -502,6 +502,8 @@ internal class Traveler(
 	 */
 	private fun trackFall(player: LocalPlayer): Boolean {
 		val wet = player.isInWater
+		// A ledge the feet slide off again on their way down is touched, not landed on.
+		val touches = onWay && falls.fromY - player.y > WalkPhysics.MAX_FALL && steering.landsAt < player.y - WalkCells.STEP_HEIGHT
 		if (player.onGround() || wet) {
 			leftSegment = follower?.segment ?: 0
 			leftYaw = player.yRot
@@ -509,7 +511,7 @@ internal class Traveler(
 			leftSpeed = player.deltaMovement.horizontalDistance()
 		}
 		// Off a planned drop, and over the steps of a slope and onto it again, is no fall.
-		val landed = falls.update(player.x, player.y, player.z, player.onGround() || wet, WalkPhysics.MAX_FALL) && !wet &&
+		val landed = falls.update(player.x, player.y, player.z, player.onGround() && !touches || wet, WalkPhysics.MAX_FALL) && !wet &&
 			follower?.onWay(player.x, player.y, player.z, falls.fromY) != true
 		// Into water, planned or not, hurts nobody; onto its rim it does.
 		if (falls.depth > WalkFalls.DEEP && (wet || !player.onGround() && LiquidCells.below(liveCells, player.x, player.y, player.z))) return false
@@ -589,7 +591,7 @@ internal class Traveler(
 			val start = if (way != null) way.cells[cellAhead(AHEAD_TICKS)] else standingCell(player) ?: return waitForGround(player)
 			val (make, cells) = search(player, level, start, survey.maxNodes, survey.maxBlocks, physics = physics.withDrops(WalkPhysics.SHORT_DROP))
 			val water = water
-			survey.job = TravelPlanner.submit { search(make(WaterWay(water))).also { survey.look(it, cells) } }
+			survey.job = TravelPlanner.submit { search(make(WaterWay(water), 0.0)).also { survey.look(it, cells) } }
 			return
 		}
 		if (!job.isDone) return
@@ -711,21 +713,21 @@ internal class Traveler(
 
 	/**
 	 * A search from [start] and the world it reads, with everything it needs from the client as it is now; made on the planner's
-	 * thread with the prices of water ([waterWay]).
+	 * thread with the prices of water ([waterWay]) and of a border behind a drop without a way back.
 	 */
 	private fun search(
 		player: LocalPlayer, level: ClientLevel, start: Long, maxNodes: Int, maxBlocks: Double, goals: LongSet = LongSets.EMPTY_SET, goal: TravelGoal? = null,
 		physics: WalkPhysics = this.physics,
-	): Pair<(WaterWay) -> WalkSearch, WarpCells> {
+	): Pair<(WaterWay, Double) -> WalkSearch, WarpCells> {
 		val world = ChunkCells.around(level, player.blockX, player.blockZ)
 		val cells = if (planCells === cellsAroundPlayers) playerCells.copy().over(world) else world
 		val banned = LongOpenHashSet(state.banned)
 		val seen = LongOpenHashSet(state.seen)
 		val floorCost = floorCost(world)
-		val make = { water: WaterWay ->
+		val make = { water: WaterWay, oneWayCost: Double ->
 			WalkSearch(
 				cells, start, maxNodes = maxNodes, maxBlocks = maxBlocks, bannedEdges = banned, floorCost = floorCost, physics = physics,
-				goals = goals, instead = goal?.let { it::detour }, seen = seen, water = water,
+				goals = goals, instead = goal?.let { it::detour }, seen = seen, oneWayCost = oneWayCost, water = water,
 			)
 		}
 		return make to cells
@@ -735,6 +737,7 @@ internal class Traveler(
 	private fun searchWay(player: LocalPlayer, start: Long, reason: String, ahead: Boolean, required: Boolean, back: Int? = null) {
 		val level = Minecraft.getInstance().level ?: return
 		val goal = state.goal ?: return
+		val body = physics
 		dropPlan()
 		val (make, cells) = search(player, level, start, PLAN_NODES, Double.MAX_VALUE, goal.cells, goal)
 		val old = follower?.path
@@ -748,7 +751,7 @@ internal class Traveler(
 		val pace = pace()
 		val refused = LongOpenHashSet(badWarpTargets)
 		val job = TravelPlanner.submit {
-			val short = near?.let { search(it(WaterWay(water))) }?.takeIf { it.found }
+			val short = near?.let { search(it(WaterWay(water), 0.0)) }?.takeIf { it.found }
 			if (short != null && old != null) {
 				val way = WalkPath.smooth(cells, checkNotNull(short.partialPath()))
 				val found = goal.contains(old.cells.last())
@@ -756,8 +759,15 @@ internal class Traveler(
 			}
 			val lava = LavaEdges(cells)
 			val prices = WaterWay(water, gear?.let { WaterWay.Warps(it, pace) { cell -> refused.contains(cell) || landsAtHarm(cells, lava, cell) } })
+			var oneWayCost = 0.0
 			while (true) {
-				val search = search(make(prices))
+				val search = search(make(prices, oneWayCost))
+				// Down into a part of the world that no known way leads out of again only when the way around it is much longer.
+				val down = if (oneWayCost == 0.0) search.oneWay else null
+				if (down != null && search(WalkSearch(cells, down.second, down.first, maxNodes = PLAN_NODES, physics = body, water = prices)).closedOff) {
+					oneWayCost = ONE_WAY_COST
+					continue
+				}
 				val raw = search.partialPath()?.takeIf { search.found || it.cells.size > 1 }
 				// The feet stand and coast at the end of a leg if the next one is late: not in or beside fire or lava.
 				val end = if (search.found) raw else raw?.endAwayFromHarm(cells)
@@ -789,18 +799,19 @@ internal class Traveler(
 	private fun turnOff(way: WalkPath): Int? = follower?.path?.let { WalkPath.meeting(it, cellAhead(1.0), way) }
 
 	/**
-	 * On a leg: the way beyond its end is searched while there is still a good stretch of it left, from a cell well ahead, but
-	 * none behind a drop without a way back up: with more of the world loaded the way may not go down there any more. As the
-	 * world loads the way grows on like this and the feet never see its end.
+	 * On a leg: the way beyond its end is searched while there is still a good stretch of it left, from a cell well ahead. As the
+	 * world loads the way grows on like this and the feet never see its end. A drop without a way back up counts as such an end:
+	 * with more of the world loaded the way may not go down there any more.
 	 */
 	private fun planNextLeg(player: LocalPlayer) {
-		if (plan != null || newGoal || tick < nextLegCheck || remaining > NEXT_LEG_BLOCKS || !endsShort) return
+		if (plan != null || newGoal || tick < nextLegCheck || !endsShort) return
 		val path = follower?.path ?: return
+		val end = path.returnsUntil(cellAhead(AHEAD_TICKS))
+		if (path.cellArc(end) - progress > NEXT_LEG_BLOCKS) return
 		nextLegCheck = tick + NEXT_LEG_TICKS
 		// Players that were in the way are behind.
 		planCells = liveCells
-		val start = minOf(cellAhead(AHEAD_TICKS, NEXT_LEG_LEAD), path.returnsUntil(cellAhead(AHEAD_TICKS)))
-		searchWay(player, path.cells[start], "next leg", ahead = true, required = false)
+		searchWay(player, path.cells[minOf(cellAhead(AHEAD_TICKS, NEXT_LEG_LEAD), end)], "next leg", ahead = true, required = false)
 	}
 
 	/** The way under the feet does not lead to the goal yet. */
@@ -935,7 +946,7 @@ internal class Traveler(
 		if (escapes || step.isLanding && step.flightTicks <= LavaEscape.ANSWER_TICKS) return false
 		return player.isInLava || !player.onGround() && falls.depth > WalkCells.SLOPE_STEP &&
 			LiquidCells.overLava(liveCells, player.blockX, player.blockY, player.blockZ) &&
-			follower?.let { steering.landsBelow || it.onWay(player.x, player.y, player.z, falls.fromY) } != true
+			follower?.let { !steering.landsAt.isNaN() || it.onWay(player.x, player.y, player.z, falls.fromY) } != true
 	}
 
 	/** Everything else is dropped. The AOTV gets the body out of here also where the way is on foot ([TravelOptions.warps]). */
@@ -1849,6 +1860,7 @@ internal class Traveler(
 		const val PLAN_NODES = 150_000
 		/** Feet that left the way go back onto it when that takes no more than this. */
 		private const val BACK_BLOCKS = 24.0
+		private val ONE_WAY_COST = System.getProperty("x.pocket", "1000").toDouble()
 
 		/** A new piece of the way begins this far ahead of the running feet (ticks): the search is done by then. */
 		private const val AHEAD_TICKS = 5.0
