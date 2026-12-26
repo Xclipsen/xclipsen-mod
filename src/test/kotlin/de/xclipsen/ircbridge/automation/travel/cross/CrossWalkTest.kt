@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.automation.travel.cross
 
 import de.xclipsen.ircbridge.IslandType
+import de.xclipsen.ircbridge.automation.travel.BlockWorld
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.util.function.Function
@@ -74,6 +75,15 @@ class CrossWalkTest {
 		assertEquals(ticks, walked.size)
 		val (x, _, z) = walked.last().substringAfter("TICK 1a#1 ").split(' ').take(3).map(String::toDouble)
 		assertTrue(x in 99.0..102.0 && z in 39.0..42.0, walked.last())
+	}
+
+	@Test
+	fun `a chunk section knows whether it is empty`() {
+		BlockWorld.boot()
+		stairs()
+		val terrain = CrossTerrain(folder, "test")
+		fun empty(y: Int) = CrossSection.create(terrain, 0, y, 0).hasOnlyAir()
+		assertTrue(!empty(48) && empty(64) && empty(112))
 	}
 
 	@Test

@@ -164,6 +164,7 @@ internal class CrossSection private constructor() : LevelChunkSection(none<Palet
 	private var z = 0
 
 	override fun getBlockState(x: Int, y: Int, z: Int): BlockState = terrain.state(this.x + x, this.y + y, this.z + z)
+	/** Vanilla counts the blocks in the constructor, which never ran here: every section would be empty. */
 	override fun hasOnlyAir(): Boolean = terrain.palette(x, y, z).all { it.isAir }
 	override fun maybeHas(predicate: Predicate<BlockState>): Boolean = terrain.palette(x, y, z).any(predicate::test)
 
