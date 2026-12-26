@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge
 
 import com.mojang.blaze3d.platform.InputConstants
+import de.xclipsen.ircbridge.effects.EffectSets
 import de.xclipsen.ircbridge.settings.KeybindSetting
 import de.xclipsen.ircbridge.settings.SettingsForm
 import de.xclipsen.ircbridge.settings.TextSetting
@@ -26,6 +27,8 @@ class ProfilesScreen(
 	parent: Screen?,
 	mod: XclipsenIrcBridgeClient,
 ) : XclipsenNebulaSubScreen(parent, mod, ConfigSection.PROFILES, "Profiles") {
+	/** The ids of the sound and particle sets, Default (blank) first, and their names. */
+	private val effectSets: Map<String, String> = linkedMapOf("" to EffectSets.DEFAULT_NAME) + mod.config().effectSets.associate { it.id to it.name }
 	private val profiles = mod.config().activityProfiles.map(ActivityProfile::copy).toMutableList()
 	private var activeId = mod.config().activeActivityProfileId.takeIf { id -> profiles.any { it.id == id } }.orEmpty()
 	private var savedSnapshot = snapshot()
@@ -148,6 +151,14 @@ class ProfilesScreen(
 				)
 				note({ nameIssues[profile] }, { true })
 				toggle("Active", { profile.id == activeId }, { _, on -> setActive(profile, on) }, description = ACTIVE_DESCRIPTION)
+				dropdown(
+					"Sounds and particles",
+					effectSets.keys.toList(),
+					{ id -> effectSets[id] ?: EffectSets.DEFAULT_NAME },
+					{ profile.effectSetId },
+					{ _, id -> profile.effectSetId = id },
+					description = "The set of levels while this profile is active. Make sets in the Sound Manager or the Particle Manager.",
+				)
 			}
 			group("Commands") {
 				note({ commandsSummary })
@@ -589,12 +600,13 @@ class ProfilesScreen(
 		saved.loadoutBindings = profile.loadoutBindings.map(ProfileLoadoutBinding::copy).toMutableList()
 		saved.actionBindings = profile.actionBindings.map(ProfileActionBinding::copy).toMutableList()
 		saved.autoIslands = profile.autoIslands.toMutableList()
+		saved.effectSetId = profile.effectSetId
 	}
 
 	private fun snapshot(): String = buildString {
 		append(activeId.takeIf { id -> profiles.any { it.id == id } }.orEmpty()).append('\n')
 		for (profile in profiles) {
-			append(profile.id).append(SEPARATOR).append(profile.name).append(SEPARATOR)
+			append(profile.id).append(SEPARATOR).append(profile.name).append(SEPARATOR).append(profile.effectSetId).append(SEPARATOR)
 			for (binding in profile.commandBindings) {
 				if (isEmptyBinding(binding)) continue
 				append(binding.key).append('=').append(ProfilesFeature.normalizeCommand(binding.command) ?: binding.command.trim()).append(SEPARATOR)

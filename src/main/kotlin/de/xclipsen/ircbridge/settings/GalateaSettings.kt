@@ -155,7 +155,6 @@ internal object GalateaSettings {
 
 	private val foragingCleanup = moduleSettings(ConfigSection.FORAGING_CLEANUP) {
 		group {
-			toggle("Hide Campfire Smoke", { it.foragingHideCampfireSmoke }, { config, value -> config.foragingHideCampfireSmoke = value })
 			toggle("Hide Floating Tree Blocks", { it.foragingHideTreeBlocks }, { config, value -> config.foragingHideTreeBlocks = value })
 		}
 	}
