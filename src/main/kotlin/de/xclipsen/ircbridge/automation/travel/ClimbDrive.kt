@@ -64,6 +64,8 @@ internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkC
 		!(climb.ladder && climb.highest > climb.fromY && intoX == wallX && intoZ == wallZ)
 
 	/** The column has a wall across from the ladder where the feet enter it. */
+	/** And so has the cell in front: the body slides along it into the column. */
+	private val hall = climb.ladder && intoX * wallX + intoZ * wallZ == 0 && !WalkCells.passable(cells.flags(BlockPos.getX(climb.from) - wallX, climb.fromY, BlockPos.getZ(climb.from) - wallZ))
 	private val shaft = climb.ladder && !WalkCells.passable(cells.flags(climb.x - wallX, if (overHole) climb.fromY - 1 else climb.fromY, climb.z - wallZ))
 	/** What carries the feet in the column at the height they leave it at. */
 	private val floorThere = WalkCells.holds(cells, climb.x, climb.toY - 1, climb.z)
@@ -163,8 +165,8 @@ internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkC
 			}
 			return press(intoX.toDouble(), intoZ.toDouble())
 		}
-		val toX = back(offX, wallX, SNEAK_STEP)
-		val toZ = back(offZ, wallZ, SNEAK_STEP)
+		val toX = align(offX, wallX)
+		val toZ = align(offZ, wallZ)
 		if (inColumn && toX == 0.0 && toZ == 0.0) return begin(Phase.CLIMB)
 		sneak = true
 		press(toX, toZ)
@@ -175,8 +177,8 @@ internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkC
 		// Along the way in from the column's near side, and to the side of its middle.
 		val far = (x - middleX) * intoX + (z - middleZ) * intoZ + 0.5
 		val run = vx * intoX + vz * intoZ
-		val backX = if (intoX == 0) back(x - middleX + vx * COAST, wallX, SNEAK_STEP) else 0.0
-		val backZ = if (intoZ == 0) back(z - middleZ + vz * COAST, wallZ, SNEAK_STEP) else 0.0
+		val backX = if (intoX == 0) align(x - middleX + vx * COAST, wallX) else 0.0
+		val backZ = if (intoZ == 0) align(z - middleZ + vz * COAST, wallZ) else 0.0
 		val held = !Transmission.noCollision(cells, x, y - EDGE_DEPTH, z)
 		if (!held && !onGround || y < climb.fromY - 1.0) {
 			begin(Phase.CLIMB)
@@ -188,7 +190,7 @@ internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkC
 		if (!aligned) still = 0
 		if (still < STILL_TICKS) {
 			sneak = far + run * COAST > -1.0
-			val stays = sneak && abs(x - lastX) + abs(z - lastZ) < 0.01
+			val stays = sneak && abs((x - lastX) * intoX + (z - lastZ) * intoZ) < 0.01
 			still = if (stays && aligned) still + 1 else 0
 			val ahead = when {
 				// Straight in: beside the hole the floor goes on, and a fast body steps up onto a ladder's plate.
@@ -256,31 +258,31 @@ internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkC
 		}
 		if (y < climb.fromY - 0.5 && offColumn(y, x, z, onGround)) return
 		if (phaseTicks > climb.ticks + SLACK_TICKS) return fail("no lower than ${Traveler.fmt(y)}")
-		keepInColumn(x, z, vx, vz)
-	}
-
-	/** Correct only when the body would leave the room it has: clear of the floors around, and before a ladder's plate. */
-	private fun keepInColumn(x: Double, z: Double, vx: Double, vz: Double) {
-		press(back(x - middleX + vx * SLIDE, wallX, ROOM), back(z - middleZ + vz * SLIDE, wallZ, ROOM))
+		// Clear of a ledge that begins further down: held above it until the body is over the column alone.
+		val caught = y > endFeet + 1.0 && !Transmission.noCollision(cells, x, y - LEDGE_AHEAD, z)
+		sneak = caught && !onGround
+		press(
+			back(x - middleX + vx * SLIDE, wallX, ROOM, if (caught) 0.0 else WALL_ROOM),
+			back(z - middleZ + vz * SLIDE, wallZ, ROOM, if (caught) 0.0 else WALL_ROOM),
+		)
 	}
 
 	/**
 	 * Which way (-1, 0, 1) back into the room the body has along an axis when it comes to stand [ahead] of the column's middle:
-	 * [room] to both sides, but on the side of a ladder's plate none, and more on the other one.
+	 * [room] to both sides, but on the side of a ladder's plate none, and [opposite] on the other one.
 	 */
-	private fun back(ahead: Double, wall: Int, room: Double): Double {
-		return if (ahead > most(wall, room)) -1.0 else if (ahead < least(wall, room)) 1.0 else 0.0
+	private fun back(ahead: Double, wall: Int, room: Double, opposite: Double): Double {
+		if (!climb.ladder || wall == 0) return if (abs(ahead) > room) -Math.signum(ahead) else 0.0
+		return if (ahead * wall > PLATE_ROOM) -wall.toDouble() else if (ahead * wall < -opposite) wall.toDouble() else 0.0
 	}
 
-	/** As [back], but clear of the plate: a body that touches it is lifted. */
+	/** As [back], on the floor in front of the column: a wall there holds the body in its room. */
+	private fun align(ahead: Double, wall: Int): Double =
+		if (hall && ahead * wall < 0.0) 0.0 else back(ahead, wall, SNEAK_STEP, if (shaft) WALL_ROOM else 2 * SNEAK_STEP)
+
+	/** Off the column without touching the plate, which lifts the body, nor what is beside the way out. */
 	private fun offPlate(ahead: Double, wall: Int): Double =
 		if (climb.ladder && wall != 0 && ahead * wall > -OFF_PLATE) -wall.toDouble() else if (abs(ahead) > ROOM) -Math.signum(ahead) else 0.0
-
-	private fun most(wall: Int, room: Double): Double = if (!climb.ladder || wall == 0) room else if (wall > 0) PLATE_ROOM else opposite(room)
-
-	private fun least(wall: Int, room: Double): Double = if (!climb.ladder || wall == 0) -room else if (wall < 0) -PLATE_ROOM else -opposite(room)
-
-	private fun opposite(room: Double): Double = if (shaft) minOf(WALL_ROOM, 2 * room) else 2 * room
 
 	/** The feet are neither on a rung nor on anything else while they should climb: pushed out of the column, or a block is gone. */
 	private fun offColumn(y: Double, x: Double, z: Double, onGround: Boolean): Boolean {
@@ -298,7 +300,7 @@ internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkC
 	private fun exit(x: Double, y: Double, z: Double, vx: Double, vz: Double, onGround: Boolean, inColumn: Boolean) {
 		// A fast body may land a little beyond it.
 		val near = abs(x - BlockPos.getX(climb.to) - 0.5) < NEAR && abs(z - BlockPos.getZ(climb.to) - 0.5) < NEAR
-		if (near && !inColumn && onGround && abs(y - endFeet) < FEET) return done()
+		if (near && !inColumn && onGround && y > endFeet - FEET && y < endFeet + BESIDE_FLOOR) return done()
 		if (phaseTicks > EXIT_TICKS) return fail("not off to the side")
 		if (y < endFeet - 1.5) return fail("fell past the floor beside it")
 		if (!onGround && inColumn && !floorThere) {
@@ -306,9 +308,10 @@ internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkC
 			sneak = rungThere && !jump
 		}
 		if (!inColumn && !onGround) return
+		val drift = if (onGround) COAST else DRIFT
 		press(
-			outX + if (outX == 0) offPlate(x - middleX + vx * DRIFT, wallX) else 0.0,
-			outZ + if (outZ == 0) offPlate(z - middleZ + vz * DRIFT, wallZ) else 0.0,
+			outX + if (outX == 0) offPlate(x - middleX + vx * drift, wallX) else 0.0,
+			outZ + if (outZ == 0) offPlate(z - middleZ + vz * drift, wallZ) else 0.0,
 		)
 	}
 
@@ -381,6 +384,8 @@ internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkC
 		const val INSIDE = 0.2
 		private const val FEET = 0.1
 		private const val HOLD_HEIGHT = 0.2
+		/** What is this far under the feet stops them within a tick. */
+		private const val LEDGE_AHEAD = 0.2
 		private const val OVER_LAST_RUNG = 0.15
 
 		private const val GAIN = 0.5
@@ -390,6 +395,8 @@ internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkC
 		private const val OFF_TICKS = 2
 		private const val EXIT_TICKS = 50
 		private const val NEAR = 1.2
+		/** On a block beside the way the feet stand this much over the floor they leave onto. */
+		private const val BESIDE_FLOOR = 0.6
 		private const val SLACK_TICKS = 80
 	}
 }

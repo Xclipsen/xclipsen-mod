@@ -57,7 +57,8 @@ internal class WalkClimb(
 			if (climbs(cx, y, cz)) {
 				// The plate of a ladder on this side is in the way.
 				if (wallOf(cx, y, cz) == direction xor 1) continue
-				up(x, y, z, cx, cz, y, visit)
+				// Whoever comes over a hole sinks a little before they hold on: past a rung with nothing under it.
+				if (climbs(cx, y - 1, cz) || WalkCells.holds(cells, cx, y - 1, cz)) up(x, y, z, cx, cz, y, visit)
 				// The plate behind it stops the feet, unless they step up onto it; a plate beside it does not.
 				val wall = wallOf(cx, y, cz)
 				val stops = wall == direction && (physics.stepHeight < 1.0 || climbs(cx, y + 1, cz))
