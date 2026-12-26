@@ -31,6 +31,9 @@ internal class CrossTerrain(dir: File, val key: String) : BlockWorld() {
 
 	val lowest: Int get() = y0
 
+	/** Corner and size: x, y, z, x, y, z. */
+	fun box(): IntArray = intArrayOf(x0, y0, z0, sizeX, sizeY, sizeZ)
+
 	/** The block, air over and under the stored heights, bedrock where nobody ever saw a chunk. */
 	override fun state(x: Int, y: Int, z: Int): BlockState {
 		val b = z - z0

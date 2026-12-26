@@ -62,6 +62,8 @@ internal class WalkSearch(
 	 * between known ways: against the world that is not loaded and an end [instead] of a goal they count with their plain time.
 	 */
 	private val moveCost: Double = 1.0,
+	/** What the rest of the way costs at least, where that is known better than by the straight line. */
+	private val guide: GoalField? = null,
 ) {
 	/** What the search does later, when nothing cheaper is left: looks for leaps off [node] towards [edges] (bits; no [leap] yet), or takes that one. */
 	private class Later(val node: Int, val leap: WalkLeap.Leap?, val price: Double, val edges: Int, val dearer: Double)
@@ -140,8 +142,8 @@ internal class WalkSearch(
 		} else {
 			val node = add(start, -1, WalkCells.NONE, 0.0, 0.0)
 			push(node, heuristic(start))
-			leapsFrom = heuristic(start) * LEAP_DETOUR
-			leapGain = heuristic(start) * LEAP_GAIN
+			leapsFrom = straightOn(start) * LEAP_DETOUR
+			leapGain = straightOn(start) * LEAP_GAIN
 		}
 	}
 
@@ -323,8 +325,7 @@ internal class WalkSearch(
 		val nx = x + WalkCells.DIRECTIONS_X[direction]
 		val nz = z + WalkCells.DIRECTIONS_Z[direction]
 		if (nx shr 4 == x shr 4 && nz shr 4 == z shr 4) return
-		// Well above the feet too: a player in the way reads as unknown as well.
-		if (cells.flags(nx, y, nz) and WarpBlocks.UNKNOWN == 0 || cells.flags(nx, y + BEYOND_CHECK, nz) and WarpBlocks.UNKNOWN == 0) return
+		if (!isUnknown(cells, nx, y, nz)) return
 		val whole = cost[node] - dearer[node] + nearestGoal(cellOf[node]) * BEYOND_COST + if (seen.contains(ChunkPos.pack(nx shr 4, nz shr 4))) SEEN_COST else 0.0
 		if (whole >= borderCost) return
 		borderCost = whole
@@ -362,6 +363,13 @@ internal class WalkSearch(
 	}
 
 	private fun heuristic(cell: Long): Double {
+		val straight = straightOn(cell)
+		val least = guide?.least(cell) ?: return straight
+		return if (least > straight) least else straight
+	}
+
+	/** The way to the goals if nothing were in it. */
+	private fun straightOn(cell: Long): Double {
 		if (!hasGoal) return 0.0
 		val x = BlockPos.getX(cell)
 		val z = BlockPos.getZ(cell)
@@ -495,6 +503,7 @@ internal class WalkSearch(
 	}
 
 	private fun push(node: Int, key: Double) {
+		if (key == Double.POSITIVE_INFINITY) return
 		if (heapSize == heapNode.size) {
 			heapNode = heapNode.copyOf(heapSize * 2)
 			heapKey = heapKey.copyOf(heapSize * 2)
@@ -535,10 +544,10 @@ internal class WalkSearch(
 		const val DEFAULT_MAX_NODES = 20_000
 
 		/** Ticks a jump takes longer than running on. */
-		private const val JUMP_TICKS = 8.0
+		const val JUMP_TICKS = 8.0
 		/** Ticks up a full block or slab, and up a stair, at least. */
-		private const val STEP_TICKS = 1.0
-		private const val STAIR_TICKS = 2.0
+		const val STEP_TICKS = 1.0
+		const val STAIR_TICKS = 2.0
 		/** What a step over a corner costs more than a diagonal one (blocks): the feet have to hit it, a short way around is as quick. */
 		private const val CORNER_COST = 1.5
 		/**
@@ -571,6 +580,10 @@ internal class WalkSearch(
 		private const val SQRT2 = 1.4142135623730951
 		private const val INITIAL = 1024
 		private const val PENALTY_SCALE = 1000.0
+
+		/** The world at ([x], [y], [z]) is not known. Well above too: a player in the way reads as unknown as well. */
+		fun isUnknown(cells: WarpCells, x: Int, y: Int, z: Int): Boolean =
+			cells.flags(x, y, z) and WarpBlocks.UNKNOWN != 0 && cells.flags(x, y + BEYOND_CHECK, z) and WarpBlocks.UNKNOWN != 0
 
 		/** Key of the move [from] -> [to], for banned edges. */
 		fun edgeKey(from: Long, to: Long): Long = HashCommon.mix(from) * 31L + HashCommon.mix(to)
