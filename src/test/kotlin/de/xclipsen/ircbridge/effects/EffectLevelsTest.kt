@@ -38,6 +38,14 @@ class EffectLevelsTest {
 	}
 
 	@Test
+	fun `a set's group level is kept even when Default's group has the same`() {
+		val default = LevelMap().also { it.entries[teleport] = 0 }
+		val set = LevelMap()
+		LevelRules.setGroup(listOf(set, default), enderman, 100)
+		assertEquals(100, LevelRules.entry(listOf(set, default), teleport, enderman))
+	}
+
+	@Test
 	fun `a broken file is repaired`() {
 		val json = """{"sounds":{"entries":{"a":900,"b":-5,"":10,"c":null},"groups":null},
 			"soundPitches":[null,{"sound":"","percent":10},{"sound":"minecraft:block.note_block.pling","from":1.8,"to":1.2,"percent":500}]}"""

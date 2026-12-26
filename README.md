@@ -32,6 +32,8 @@ Aktuelle Version: `1.4.5`
 - `HUD Editor`: HUD-Elemente verschieben, skalieren und zuruecksetzen ueber `/xclipsen hud` oder `/irc hud`.
 - `Time Changer`: clientseitige Zeit-Presets wie Day, Noon, Sunset, Night, Midnight, Sunrise und Real Time.
 - `Sound Manager`: Jeden Sound des Spiels von 0 bis 200 % einstellen, einzeln, als Gruppe (alle Enderman-Sounds) oder nur bei einer bestimmten Tonhoehe. `/xclipsen sounds` oeffnet die Liste mit den zuletzt gehoerten Sounds; gilt ueberall und auch fuer die Alarme der Mod.
+- `Particle Manager`: Von jedem Partikel 0 bis 200 % anzeigen, einzeln oder als Gruppe (Feuer und Rauch, Kampf, Magie), dazu zwei Eintraege fuer Blocksplitter beim Schlagen und beim Abbauen. `/xclipsen particles` oeffnet die Liste mit den zuletzt gesehenen Partikeln; der Lagerfeuerrauch aus Foraging Cleanup ist jetzt hier.
+- Sound- und Partikel-Sets: Mit dem Knopf `Set` in beiden Managern lassen sich benannte Sets anlegen (z. B. fuer Dungeons). Ein Set speichert nur, was von `Default` abweicht, und gilt, solange ein Profil aktiv ist, das es unter `Sounds and particles` ausgewaehlt hat.
 - `Minigames`: Minigame Hub unter `/xclipsen game` mit neun Versus-Spielen (Tic-Tac-Toe, Connect Four, Ultimate Tic-Tac-Toe, Reversi, Checkers, Battleship, Dots and Boxes, Rock Paper Scissors, Memory) gegen den Computer (Easy, Normal, Hard) oder online per Einladung oder Lobby-Code ueber Servergrenzen hinweg, dazu drei Solo-Spiele (Minesweeper, 2048, Snake) mit Bestwerten pro Account. Online-Matches laufen autoritativ ueber das Mod-Backend (`/api/minigames/v2`) mit Statistiken und Elo; es werden keine Pakete an den Minecraft-Server gesendet. HUD-Zeile `minigame_match` fuer ein laufendes Online-Match.
 
 ## Commands
@@ -39,6 +41,7 @@ Aktuelle Version: `1.4.5`
 - `/xclipsen` - Settings oeffnen.
 - `/xclipsen hud` - HUD-Editor oeffnen.
 - `/xclipsen sounds` - Sound Manager mit den zuletzt gehoerten Sounds oeffnen.
+- `/xclipsen particles` - Particle Manager mit den zuletzt gesehenen Partikeln oeffnen.
 - `/xclipsen macros` - Macro Launcher oeffnen (wie die Taste `B`).
 - `/xclipsen mineshaftautowarp warp` - Mineshaft AutoWarp trotzdem warpen lassen, wenn ein Partymitglied gerade einen eigenen Mineshaft hat (wie der Klick auf `[Warp anyway]`).
 - `/xclipsen dev macros status` - Zustand des Macro Launchers und aller Makros anzeigen (Dev-Modus erforderlich).
