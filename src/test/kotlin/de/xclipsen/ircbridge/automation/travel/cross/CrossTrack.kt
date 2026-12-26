@@ -10,6 +10,7 @@ import net.minecraft.world.level.block.LeavesBlock
 import net.minecraft.world.level.block.SlabBlock
 import net.minecraft.world.level.block.StairBlock
 import net.minecraft.world.level.block.state.BlockState
+import java.util.Arrays
 import kotlin.math.abs
 import kotlin.math.acos
 import kotlin.math.floor
@@ -83,7 +84,7 @@ internal class CrossTrack(val run: Double) {
 	) {
 		val before = ticks.lastOrNull()
 		val way = path?.let { ways.getOrPut(it) { CrossWay(it) } }
-		if (way != null && (way !== before?.way || landed)) along = Double.NaN
+		if (way != null && (landed || (way !== before?.way && before?.way?.goesOn(way, along) != true))) along = Double.NaN
 		if (way != null) along = way.nearest(x, y, z, along)
 		ticks += CrossTick(
 			x, y, z, yaw, pitch, keys, sprinting, ground, if (step >= fullStep) fullStep else step, phase, way, if (way == null) Double.NaN else along, way?.distance ?: Double.NaN,
@@ -137,8 +138,25 @@ internal class CrossWay(path: WalkPath) {
 		}
 	}
 
-	/** Where along the line the body at ([x], [y], [z]) is, looking around [near] (NaN: everywhere). */
+	/** Whether [other] is this way up to [arc] and shortly beyond: planned on from further ahead, the body is where it was on it. */
+	fun goesOn(other: CrossWay, arc: Double): Boolean {
+		if (arc.isNaN()) return false
+		val shared = cellAt(arc) + 1
+		return shared <= cells.size && shared <= other.cells.size && Arrays.equals(cells, 0, shared, other.cells, 0, shared) && abs(other.cellArcs[shared - 1] - cellArcs[shared - 1]) < 1.0
+	}
+
+	/** Where along the line the body at ([x], [y], [z]) is, looking around [near], and everywhere (NaN) once it is nowhere near there. */
 	fun nearest(x: Double, y: Double, z: Double, near: Double): Double {
+		val found = search(x, y, z, near)
+		val away = distance
+		if (near.isNaN() || away <= LOST) return found
+		val anywhere = search(x, y, z, Double.NaN)
+		if (distance < away / 2) return anywhere
+		distance = away
+		return found
+	}
+
+	private fun search(x: Double, y: Double, z: Double, near: Double): Double {
 		if (this.x.size < 2) {
 			distance = hypot(x - this.x[0], z - this.z[0])
 			return 0.0
@@ -153,16 +171,16 @@ internal class CrossWay(path: WalkPath) {
 			val t = if (square < 1.0E-9) 0.0 else (((x - this.x[i - 1]) * dx + (z - this.z[i - 1]) * dz) / square).coerceIn(0.0, 1.0)
 			val at = arcs[i - 1] + (arcs[i] - arcs[i - 1]) * t
 			val away = hypot(this.x[i - 1] + dx * t - x, this.z[i - 1] + dz * t - z)
-			// Ways cross under and over themselves: the height decides between two that are equally near.
-			val rated = away + abs(ground(at) - y).coerceAtMost(4.0) * 0.4 + (if (near.isNaN()) at * 1.0E-3 else abs(at - near) * 0.02)
+			// Ways cross under and over themselves: the height decides between two that are equally near. On one that turns round
+			// and comes back over the same cells the body goes on, not back.
+			val rated = away + abs(ground(at) - y).coerceAtMost(4.0) * 0.4 + (if (near.isNaN()) at * 1.0E-3 else if (at < near) (near - at) * BACK else (at - near) * 0.02)
 			if (rated < best) {
 				best = rated
 				found = at
 				distance = away
 			}
 		}
-		// The way ran back beside itself, and the feet were on the other strand.
-		return if (distance > LOST && !near.isNaN()) nearest(x, y, z, Double.NaN) else found
+		return found
 	}
 
 	private fun cellAt(arc: Double): Int {
@@ -301,7 +319,9 @@ internal class CrossWay(path: WalkPath) {
 	private companion object {
 		const val BEHIND = 3.0
 		const val AHEAD = 16.0
-		const val LOST = 4.0
+		/** What a block back along the way counts, and from how far off the way the body is looked for all along it. */
+		const val BACK = 0.3
+		const val LOST = 3.0
 		const val LINE_STEP = 0.25
 		/** Half a body and the margin the walker checks its lines with. */
 		const val HALF = 0.38
