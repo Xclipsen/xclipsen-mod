@@ -63,7 +63,7 @@ internal object WalkEdges {
 				if (fall > WalkCells.STEP_HEIGHT + EPSILON) fell = true
 				ground = body.y
 				if (hypot(body.vx, body.vz) * WalkFollower.coastFactor(body.friction) < AT_REST) {
-					return if (!fell) Rest.STAYS else if (way?.onWay(body.x, body.y, body.z) == true) Rest.LANDS else Rest.FALLS
+					return if (!fell) Rest.STAYS else if (way?.onWay(body.x, body.y, body.z, from) == true) Rest.LANDS else Rest.FALLS
 				}
 			}
 			val keys = if (landing != null && !body.onGround) fallKeys(body.x, body.y, body.z, body.vx, body.vy, body.vz, body.gravity, landing, yaw) else null

@@ -182,14 +182,16 @@ internal object WalkCells {
 		for (drop in 1..physics.maxDrop + 1) {
 			val ty = y - drop
 			val flags = cells.flags(tx, ty, tz)
-			if (passable(flags)) continue
+			if (passable(flags) && flags and WarpBlocks.WATER == 0) continue
 			// The first non-passable block below stops the fall: land on it, or nothing (water, harm, a fence, unknown).
 			if (drop == 1) return NONE
 			val landing = ty + 1
 			if (!standable(cells, tx, landing, tz)) return NONE
-			if (y - landing > WalkPhysics.SHORT_DROP && !(wholeFloor(cells, tx, ty, tz) && missHarmless(cells, tx, y, tz, dx, dz, physics.maxDrop))) return NONE
+			val falls = feet - feetY(cells, tx, landing, tz) > SLOPE_STEP + EPSILON
+			if (falls && !wholeFloor(cells, tx, ty, tz)) return NONE
+			if (y - landing > WalkPhysics.SHORT_DROP && !missHarmless(cells, tx, y, tz, dx, dz, physics.maxDrop)) return NONE
 			out[0] = BlockPos.asLong(tx, landing, tz)
-			return if (feet - feetY(cells, tx, landing, tz) > SLOPE_STEP + EPSILON) DROP else WALK
+			return if (falls) DROP else WALK
 		}
 		return NONE
 	}

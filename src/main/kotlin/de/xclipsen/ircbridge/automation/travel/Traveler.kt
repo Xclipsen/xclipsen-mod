@@ -378,7 +378,7 @@ internal class Traveler(
 			leftSpeed = player.deltaMovement.horizontalDistance()
 		}
 		// Off a planned drop, and over the steps of a slope and onto it again, is no fall.
-		val landed = falls.update(player.x, player.y, player.z, player.onGround(), WalkPhysics.MAX_FALL) && follower?.onWay(player.x, player.y, player.z) != true
+		val landed = falls.update(player.x, player.y, player.z, player.onGround(), WalkPhysics.MAX_FALL) && follower?.onWay(player.x, player.y, player.z, falls.fromY) != true
 		val harmful = (landed || falls.depth > WalkFalls.DEEP) && inHarm(player)
 		val reason = falls.stopReason(landed, harmful, physics, HotbarSwapGuard.currentTick())
 		if (landed) fellBeside = true

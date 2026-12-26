@@ -53,6 +53,7 @@ internal class WalkSearch(
 	private var parent = IntArray(INITIAL)
 	private var kind = ByteArray(INITIAL)
 	private var closed = BooleanArray(INITIAL)
+	/** The way to the (settled) node came down a drop the feet cannot step back up. */
 	private var below = BooleanArray(INITIAL)
 	private var nodes = 0
 
@@ -113,11 +114,11 @@ internal class WalkSearch(
 			settled++
 			val cell = cellOf[node]
 			if (hasGoal) {
+				val up = parent[node]
+				below[node] = up >= 0 && (below[up] || (kind[node].toInt() == WalkCells.DROP && BlockPos.getY(cellOf[up]) - BlockPos.getY(cell) > 1))
 				// The heuristic never exceeds the distance: only a cell it calls nearer can be nearer.
-				if (true) {
-					val up = parent[node]
-					below[node] = up >= 0 && (below[up] || kind[node].toInt() == WalkCells.DROP && BlockPos.getY(cellOf[up]) - BlockPos.getY(cell) > 1)
-					val distance = nearestGoal(cell) + if (below[node]) X.oneWay else 0
+				if (heuristic(cell) < closestDistance) {
+					val distance = endDistance(node)
 					if (distance < closestDistance) {
 						closestDistance = distance
 						closestNode = node
@@ -211,6 +212,9 @@ internal class WalkSearch(
 		return octile(dx, dz)
 	}
 
+	/** How near a way that ends at [node] gets to a goal: below a drop it cannot climb back up it must be nearer by [ONE_WAY] to be worth it. */
+	private fun endDistance(node: Int): Double = nearestGoal(cellOf[node]) + if (below[node]) ONE_WAY else 0.0
+
 	/** Distance to the nearest goal cell. With several of them the [heuristic] is 0 everywhere in the box around them. */
 	private fun nearestGoal(cell: Long): Double {
 		var nearest = Double.MAX_VALUE
@@ -267,14 +271,14 @@ internal class WalkSearch(
 	private fun outOfPocket(node: Int): Int {
 		val pockets = LongOpenHashSet()
 		var end = node
-		var budget = X.pocket
+		var budget = POCKET_CELLS
 		while (end >= 0) {
 			budget -= pocket(end, budget, pockets) ?: return end
 			end = -1
 			var nearest = Double.MAX_VALUE
 			for (other in 0 until nodes) {
 				if (!closed[other] || pockets.contains(cellOf[other])) continue
-				val distance = nearestGoal(cellOf[other]) + if (below[other]) X.oneWay else 0
+				val distance = endDistance(other)
 				if (distance >= nearest) continue
 				nearest = distance
 				end = other
@@ -416,6 +420,8 @@ internal class WalkSearch(
 		private const val INITIAL = 1024
 		/** Ground this large below a drop is no pocket. */
 		private const val POCKET_CELLS = 3_000
+		/** A leg that ends below a drop gives up the ways on from above it; that is worth this much of the way to the goal (blocks). */
+		private const val ONE_WAY = 24.0
 		private const val PENALTY_SCALE = 1000.0
 
 		/** Key of the move [from] -> [to], for banned edges. */

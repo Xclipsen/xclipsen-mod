@@ -71,6 +71,33 @@ class WalkDropTest {
 		}
 	}
 
+	@Test
+	fun `down a hole in the floor the run does not carry on over it`() {
+		// One and two wide, the floor goes on behind it, level or a step higher.
+		for (speed in SPEEDS) for (width in 1..2) for (rise in 0..1) for (runUp in listOf(1, 4, 12)) {
+			val grid = WalkGrid(30).box(-20, 99, -6, 0, 99, 6).box(1, 99, -6, 30, 99 + rise, 6).carve(1, 90, 0, width, 101, 0)
+			grid.box(-20, 90, -6, 30, 90, 6)
+			val body = WalkBody(grid, 0.5 - runUp, 100.0, 0.5, speed)
+			body.yaw = -90.0f
+			val outcome = assertNotNull(walk(grid, body, cell(12, 91, 0), planned = boots(speed)))
+			val where = "speed $speed, a hole $width wide, ground $rise higher behind it, after $runUp blocks"
+			assertTrue(outcome.arrived, "stuck at ${outcome.at}, $where")
+			assertEquals(9.0, outcome.deepest, 0.01, where)
+		}
+	}
+
+	@Test
+	fun `a landing on a step beside the foot of the drop goes on down to the way`() {
+		// Two down at the edge, a ledge half way behind it that a run lands on.
+		for (speed in SPEEDS) for (runUp in listOf(1, 4, 12)) {
+			val grid = WalkGrid(30).box(-20, 99, -6, 0, 99, 6).box(1, 97, -6, 1, 97, 12).box(2, 98, -6, 3, 98, 12).box(4, 98, -6, 4, 102, 12)
+			val body = WalkBody(grid, 0.5 - runUp, 100.0, 0.5, speed)
+			body.yaw = -90.0f
+			val outcome = assertNotNull(walk(grid, body, cell(1, 98, 11), planned = boots(speed)))
+			assertTrue(outcome.arrived, "stuck at ${outcome.at}, speed $speed after $runUp blocks")
+		}
+	}
+
 	// ── The plan ────────────────────────────────────────────────────────
 
 	@Test
@@ -88,6 +115,10 @@ class WalkDropTest {
 		// The void, and a hole deeper than the body falls.
 		assertEquals(WalkCells.NONE, east(cliff(8).carve(3, 91, -12, 40, 91, 12)))
 		assertEquals(WalkCells.NONE, east(cliff(4).carve(3, 95, -12, 40, 95, 12).box(3, 40, -12, 40, 40, 12)))
+		// Not through water, nor onto what holds the feet only at the side of the cell.
+		assertEquals(WalkCells.NONE, east(cliff(8).set(1, 95, 0, WalkGrid.WATER)))
+		val plate = WarpBlockInfo(WalkGrid.STONE.flags, WalkGrid.STONE.aotv, doubleArrayOf(0.0, 0.0, 0.0, 0.1875, 1.0, 1.0), "open trapdoor")
+		for (depth in listOf(2, 8)) assertEquals(WalkCells.NONE, east(cliff(depth + 1).set(1, 99 - depth, 0, plate)))
 		// Water around it is harmless.
 		assertEquals(WalkCells.DROP, east(cliff(8).box(2, 91, -3, 6, 91, 3, WalkGrid.WATER).box(2, 90, -3, 6, 90, 3)))
 	}
@@ -128,6 +159,16 @@ class WalkDropTest {
 		for (step in 1..8) out.box(12 + step, 91 + step, -6, 12 + step, 91 + step, 6)
 		out.box(21, 99, -6, 40, 99, 6)
 		assertEquals(WalkSearch.Status.FOUND, plan(out, cell(-6, 100, 0), cell(30, 100, 0)).status)
+	}
+
+	@Test
+	fun `a leg ends above a drop rather than a little nearer below it`() {
+		// Without a goal in reach: the ground below leads on for 40 blocks or for 10, the plateau for 6.
+		for ((far, below) in listOf(40 to true, 10 to false)) {
+			val grid = WalkGrid(30).box(-20, 99, -6, 0, 99, 6).box(1, 91, -40, far, 91, 40).box(1, 99, -6, 6, 99, -6)
+			val path = assertNotNull(plan(grid, cell(-6, 100, 0), cell(80, 100, 0)).partialPath()).cells
+			assertEquals(below, BlockPos.getY(path.last()) == 92, "ground below up to $far")
+		}
 	}
 
 	@Test
