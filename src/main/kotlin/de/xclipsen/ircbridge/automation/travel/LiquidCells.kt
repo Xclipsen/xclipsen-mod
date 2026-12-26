@@ -13,7 +13,7 @@ import kotlin.math.floor
 /**
  * Water as ground for a walk and lava as its edge (pure, any thread), on top of [WalkCells], which knows dry floor only:
  * [kind] says how a body is in a cell, [move] how it gets from there to the next one, [climbs] where it gets out of a liquid,
- * [wayUp] how it comes out from under a lid, [LavaEdges] how near lava is. Only the surface counts: nobody walks under water.
+ * [wayUp] how it comes out from under a lid, [LavaEdges] where a slip ends in lava. Only the surface counts: nobody walks under water.
  */
 internal object LiquidCells {
 	/** A move into, through or out of water, beside those of [WalkCells]. A fall of more than a step into it is a [WalkCells.DROP]. */
@@ -265,7 +265,7 @@ internal object LiquidCells {
 	private const val BODY_HEIGHT = 1.799
 }
 
-/** How near the lava is that a push or a slip ends in; remembers the columns, so one of these goes with one search. */
+/** Whether a slip ends in lava; remembers the columns, so one of these goes with one search. */
 internal class LavaEdges(private val cells: WarpCells) {
 	/** Per chunk, what the last look down each column found. */
 	private val chunks = Long2ObjectOpenHashMap<Columns>()
@@ -278,42 +278,22 @@ internal class LavaEdges(private val cells: WarpCells) {
 		val end = IntArray(256)
 	}
 
-	/** 1 or 2: a body standing in (x, y, z) falls into lava that many columns beside it, with nothing in between; 0: neither. */
-	fun ring(x: Int, y: Int, z: Int): Int {
-		if (!mayBeNear(x, z)) return 0
-		if (beside(x, y, z)) return 1
-		for (dx in -2..2) for (dz in -2..2) if (maxOf(abs(dx), abs(dz)) == 2 && endsInLava(x + dx, y, z + dz) && reaches(x, y, z, dx, dz)) return 2
-		return 0
-	}
-
-	fun ring(cell: Long): Int = ring(BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell))
-
-	private fun mayBeNear(x: Int, z: Int): Boolean {
-		for (chunkX in (x - 2 shr 4)..(x + 2 shr 4)) for (chunkZ in (z - 2 shr 4)..(z + 2 shr 4)) if (cells.mayHaveLava(chunkX, chunkZ)) return true
-		return false
-	}
-
-	private fun beside(x: Int, y: Int, z: Int): Boolean {
+	/** A body standing in (x, y, z) falls into lava in a column right beside it. */
+	fun beside(x: Int, y: Int, z: Int): Boolean {
+		if (!mayBeNear(x, z)) return false
 		for (dx in -1..1) for (dz in -1..1) if ((dx != 0 || dz != 0) && endsInLava(x + dx, y, z + dz)) return true
 		return false
 	}
 
-	/** Nowhere to stop or to land by a warp: feet in [cell] have something harmful beside them ([WalkCells.nearHarm]) or lava to fall into. */
-	fun harms(cell: Long): Boolean {
-		val x = BlockPos.getX(cell)
-		val z = BlockPos.getZ(cell)
-		return WalkCells.nearHarm(cells, cell) || mayBeNear(x, z) && beside(x, BlockPos.getY(cell), z)
-	}
+	fun beside(cell: Long): Boolean = beside(BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell))
 
-	/** A body gets to the column two away through one of those between. */
-	private fun reaches(x: Int, y: Int, z: Int, dx: Int, dz: Int): Boolean {
-		for (mx in -1..1) for (mz in -1..1) {
-			if ((mx != 0 || mz != 0) && abs(dx - mx) <= 1 && abs(dz - mz) <= 1 && free(x + mx, y, z + mz)) return true
-		}
+	private fun mayBeNear(x: Int, z: Int): Boolean {
+		for (chunkX in (x - 1 shr 4)..(x + 1 shr 4)) for (chunkZ in (z - 1 shr 4)..(z + 1 shr 4)) if (cells.mayHaveLava(chunkX, chunkZ)) return true
 		return false
 	}
 
-	private fun free(x: Int, y: Int, z: Int): Boolean = WalkCells.passable(cells.flags(x, y, z)) && WalkCells.passable(cells.flags(x, y + 1, z))
+	/** Nowhere to stop or to land by a warp: feet in [cell] have something harmful beside them ([WalkCells.nearHarm]) or lava to fall into. */
+	fun harms(cell: Long): Boolean = WalkCells.nearHarm(cells, cell) || beside(cell)
 
 	private fun endsInLava(x: Int, y: Int, z: Int): Boolean {
 		val key = ChunkPos.pack(x shr 4, z shr 4)

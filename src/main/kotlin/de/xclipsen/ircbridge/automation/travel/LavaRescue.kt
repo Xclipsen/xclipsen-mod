@@ -83,7 +83,7 @@ internal class LavaRescue(
 	private fun consider(x: Double, y: Double, z: Double, look: Look): Boolean {
 		val landing = landing(x, y, z, look)
 		if (landing == EtherwarpRays.NONE || refused.contains(landing)) return false
-		val ticks = look.ticks + (if (edges.ring(landing) == 1) EDGE_TICKS else 0.0) + if (leadsOn(landing)) 0.0 else ROCK_TICKS
+		val ticks = look.ticks + (if (edges.beside(landing)) EDGE_TICKS else 0.0) + if (leadsOn(landing)) 0.0 else ROCK_TICKS
 		val target = if (look.sneak) etherwarpTarget(x, y, z, look.yaw, look.pitch) else landing
 		return aims.add(Found(look, Aim(look.yaw, look.pitch, landing, look.sneak, ticks, target = target)))
 	}

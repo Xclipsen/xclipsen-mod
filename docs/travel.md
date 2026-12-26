@@ -109,7 +109,7 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 | `LiquidPhysics` | `read(player, speed)`; `ticks(kind, length, before, flowing)`, `swims(stretch)` | How fast the player gets through water now (Depth Strider, Dolphin's Grace; Speed does nothing in it). |
 | `WaterWay` | `ticks(…)`, `extra(cells, path, …)`, `again(cells, path)` | What water costs one plan, on foot or with a warp over it. |
 | `WaterSteering`, `LiquidSteering` | `look(body)`, `update(steer, body, physics)` → `forward/jump/sprint/pitch`, `afloat`, `waits` | The keys in the water instead of those of `WalkSteering`. |
-| `LavaEdges` | `ring(cell)` → 1, 2 or 0; `harms(cell)` | How many columns away a body falls into lava, with nothing in between. Remembers the columns, so there is one per search or scan. |
+| `LavaEdges` | `beside(cell)`, `harms(cell)` | Whether a body falls into lava in a column right beside it. Remembers the columns, so there is one per scan. |
 | `LavaRescue`, `LavaGuard` | `aim(x, y, z, yaw, pitch)`, `shore(…)`, `refuse`; `inLava(tick)`, `stands(tick, health)` | The quickest click of the AOTV out of the lava, the swim to its bank, and whether the trip goes on afterwards. No game in them. |
 | `LavaEscape` | `begin(player, gear)`, `tick(…)` → `IN`/`OUT`/`LOST`/`ELSEWHERE` | Does what `LavaRescue` says, with the walk's `EtherwarpStep` and `WalkKeys`. |
 | `WalkPace` | `WalkPace(cells, way)`; `turn(body, walk)` → degrees, 0 or `LET_GO`; `leap(body, walk)` → the same, null for no jump now | Bends, steps behind a drop and corners of stairs down. Before the keys go down it runs the next 8 ticks ahead: the body (`WalkMotion`), a second `WalkFollower`, the keys (`WalkSteering.head`, those of the tick before kept as on the walk) and a camera turning after the way; a flight it is in then is followed down to its landing. Its keys go up where those of the walk do (`WalkSteering.holds`: before an edge or lava they would lead over), so the run slows down before the bend instead of at the rim; not at a planned drop, for which the steering brakes itself. Where it bumps into something, is lifted onto something beside the way, drops off it or has to let go of its keys within 6 ticks, or leaves the ground for a flight that lands more than 1.3 blocks beside the way (stairs down before a corner), it tries no keys for 1 to 3 ticks and the keys 45° to a side for 1 or 2, and takes what gets furthest, bumps, drops and such landings taken off: a player lets go of W for a moment or takes the bend wider. Never backwards, never a stop. It waits as long as the next tick is early enough, and leaves the run up to a planned jump or into water alone. Before a planned jump (`Steer.leaps`: within 4 blocks; with the Autostep talisman there is none up a single block) `leap` tries to take off now, with the keys or without: when that gets further than running up to the block, the flight lands within 0.45 of the way and the next tick would be too late, the run jumps from where it is and goes on over the next blocks as far as the jump carries. It takes off with exactly the keys that were tried: where those miss the way or touch harm, there is no jump in that tick. All prices are in ticks of the run, so it holds for every Speed. In full it runs only while something is ahead (about 1 tick in 8). |
@@ -147,13 +147,13 @@ over the surface of still water. So a pool with higher walls all around is no wa
 
 ### Lava
 
-No way leads into lava, and none is planned over it. A body falls into it all the same: a mob or a player pushes, a ledge is
-missed. What counts is where a fall ends: a column beside the feet that is open down to lava, at most 30 blocks deep
+No way leads into lava, and none is planned over it. A body falls into it all the same when a ledge is
+missed (on Hypixel neither mobs nor players push it). What counts is where a fall ends: a column beside the feet that is open down to lava, at most 30 blocks deep
 (`LavaEdges`), a lake at the feet's height as much as one under a bridge.
 
-- **Distance.** A cell right beside such a column costs a block of way more, one that is two away 0.4 (`WalkSearch`), so a way
-  keeps to the other side of a path along the lava, and a rim that is all there is still is a way. No warp lands right
-  beside it, and no leg ends there.
+- **Distance.** A cell with lava or fire right beside it costs 1.5 blocks of way more (`WalkCells.penalty`), so a way keeps to the
+  other side of a path along the lava, and a rim that is all there is, or much shorter, still is a way: the walk holds its line
+  there (`WalkEdges.RIM`). Lava further down costs as much as any other edge. No warp lands right beside either, and no leg ends there.
 - **In it** (phase `LAVA`), or falling past every step with only lava below: everything else stops. An AOTV in the hotbar with
   mana for it gets the body out, **also when the options say no warps**: those are about travelling, this is an emergency.
   `LavaRescue.aim` looks for the click with the least turning (an etherwarp or a transmission onto dry ground, or straight up to
