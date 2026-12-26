@@ -42,8 +42,12 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 	 */
 	val banned = LongOpenHashSet()
 
+	/** Chunks that were loaded where this trip turned back ([Traveler]): what was seen of the world is forgotten once it is unloaded. */
+	val seen = LongOpenHashSet()
+
 	/** Replans, stalls and waits since the trip last got on by [TROUBLE_PROGRESS] blocks ([gotOn]), and how far the goal was then. */
-	private var replans = 0
+	var replansHere = 0
+		private set
 	private var stalls = 0
 	private var waits = 0
 	private var troubleAt = 0.0
@@ -95,7 +99,8 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 		val trip = Trip(++tripCount, tick, start, spot, label, inLegs, path)
 		this.trip = trip
 		banned.clear()
-		replans = 0
+		seen.clear()
+		replansHere = 0
 		stalls = 0
 		waits = 0
 		troubleAt = distance
@@ -137,12 +142,13 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 
 	/**
 	 * A way was found with [distance] blocks to the goal and [way] blocks behind the trip. True when it only goes round in
-	 * circles: what was seen of the world is forgotten once it is unloaded, so a trip may head for the same dead end again.
+	 * circles: what was seen of the world is forgotten once it is unloaded, so a trip may head for the same dead end again. One
+	 * that leads [toGoal] may go round as far as it wants.
 	 */
-	fun isLost(distance: Double, way: Double): Boolean {
+	fun isLost(distance: Double, way: Double, toGoal: Boolean): Boolean {
 		emptyLegs = 0
-		if (distance < closest - LEG_PROGRESS) {
-			closest = distance
+		if (toGoal || distance < closest - LEG_PROGRESS) {
+			closest = minOf(closest, distance)
 			wayAtClosest = way
 		}
 		return way - wayAtClosest > maxOf(LOST_BLOCKS, LOST_FACTOR * closest)
@@ -159,7 +165,7 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 	private fun gotOn(distance: Double) {
 		if (distance > troubleAt - TROUBLE_PROGRESS) return
 		troubleAt = distance
-		replans = 0
+		replansHere = 0
 		stalls = 0
 		waits = 0
 	}
@@ -169,9 +175,9 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 		val trip = trip ?: return false
 		gotOn(distance)
 		trip.replans++
-		replans++
+		replansHere++
 		emit(Event("REPLAN", trip, reason))
-		if (replans > MAX_REPLANS) {
+		if (replansHere > MAX_REPLANS) {
 			fail(Failure.STUCK, "too many replans ($reason)", tick)
 			return false
 		}
@@ -213,6 +219,7 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 	fun stop(tick: Long) {
 		finishTrip("stopped", tick)
 		banned.clear()
+		seen.clear()
 		goal = null
 		failure = null
 		phase = Phase.IDLE

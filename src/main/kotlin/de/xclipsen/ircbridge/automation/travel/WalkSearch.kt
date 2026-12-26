@@ -8,6 +8,7 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import it.unimi.dsi.fastutil.longs.LongSet
 import it.unimi.dsi.fastutil.longs.LongSets
 import net.minecraft.core.BlockPos
+import net.minecraft.world.level.ChunkPos
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -47,6 +48,8 @@ internal class WalkSearch(
 	private val goals: LongSet = if (goal == NO_GOAL) LongSets.EMPTY_SET else LongSets.singleton(goal),
 	/** What it costs to end on a cell that is no goal instead ([TravelGoal.detour]), infinite where that will not do. */
 	private val instead: ((cell: Long) -> Double)? = null,
+	/** Chunks (`ChunkPos.pack`) that were loaded when the trip turned back from them: no border of the world but for want of another ([SEEN_COST]). */
+	private val seen: LongSet = LongSets.EMPTY_SET,
 ) {
 	enum class Status { RUNNING, FOUND, EXHAUSTED }
 
@@ -208,7 +211,7 @@ internal class WalkSearch(
 		if (nx shr 4 == x shr 4 && nz shr 4 == z shr 4) return
 		// Well above the feet too: a player in the way reads as unknown as well.
 		if (cells.flags(nx, y, nz) and WarpBlocks.UNKNOWN == 0 || cells.flags(nx, y + BEYOND_CHECK, nz) and WarpBlocks.UNKNOWN == 0) return
-		val whole = cost[node] + nearestGoal(cellOf[node]) * BEYOND_COST
+		val whole = cost[node] + nearestGoal(cellOf[node]) * BEYOND_COST + if (seen.contains(ChunkPos.pack(nx shr 4, nz shr 4))) SEEN_COST else 0.0
 		if (whole >= borderCost) return
 		borderCost = whole
 		borderNode = node
@@ -406,6 +409,8 @@ internal class WalkSearch(
 		/** Blocks of way for each block up or down: stairs and slopes seldom lead towards the goal themselves (2.0 lost trips). */
 		private const val HEIGHT_COST = 2.5
 		private const val BEYOND_CHECK = 8
+		/** Way (blocks) worth going instead of back to where the trip turned round. */
+		private const val SEEN_COST = 1000.0
 
 		private const val SQRT2 = 1.4142135623730951
 		private const val INITIAL = 1024

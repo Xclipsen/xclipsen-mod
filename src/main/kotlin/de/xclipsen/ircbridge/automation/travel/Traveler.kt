@@ -563,7 +563,7 @@ internal class Traveler(
 		val way = raw?.let { WalkPath.smooth(planCells, it) }
 		val turn = way?.let(::turnOff)
 		if (way != null && turn != null) {
-			val path = WalkPath.joined(planCells, old, turn, way)
+			val path = WalkPath.joined(planCells, old, turn, way, cellAhead(1.0))
 			if (!beginTrip(player, goal, here, path, inLegs = false)) goOn(path, turn)
 			return
 		}
@@ -622,11 +622,12 @@ internal class Traveler(
 		val world = ChunkCells.around(level, player.blockX, player.blockZ)
 		val cells = if (planCells === cellsAroundPlayers) playerCells.copy().over(world) else world
 		val banned = LongOpenHashSet(state.banned)
+		val seen = LongOpenHashSet(state.seen)
 		val physics = physics
 		val make = {
 			WalkSearch(
 				cells, start, maxNodes = maxNodes, maxBlocks = maxBlocks, bannedEdges = banned, floorCost = floorCost(world), physics = physics,
-				goals = goal?.cells ?: LongSets.EMPTY_SET, instead = goal?.let { it::detour },
+				goals = goal?.cells ?: LongSets.EMPTY_SET, instead = goal?.let { it::detour }, seen = seen,
 			)
 		}
 		return make to cells
@@ -709,7 +710,8 @@ internal class Traveler(
 			if (found.stays) log("PLAN (${plan.reason}): fire or lava all along the way, staying")
 			return nowhereToGo(player)
 		}
-		if (isLost(player)) return
+		if (isLost(player, found)) return
+		noteTurn(player, way, plan.goal)
 		if (onWay) return goOn(way, seam = null)
 		trip?.path = way
 		legStartTick = tick
@@ -724,9 +726,9 @@ internal class Traveler(
 	}
 
 	/** The trip only goes round in circles ([TravelState.isLost]) and is given up. */
-	private fun isLost(player: LocalPlayer): Boolean {
+	private fun isLost(player: LocalPlayer, found: Way): Boolean {
 		val trip = trip ?: return false
-		if (!trip.inLegs || !state.isLost(goalDistance(player), trip.walked + trip.warpSaved)) return false
+		if (!trip.inLegs || !state.isLost(goalDistance(player), trip.walked + trip.warpSaved, found.found)) return false
 		fail(Failure.NO_WAY, "went round in circles, ${state.label} stays ${fmt(goalDistance(player))} blocks away")
 		return true
 	}
@@ -752,10 +754,22 @@ internal class Traveler(
 				found.leadsOn -> way.cells.last() != old.cells.last()
 				else -> cellDistance(plan.goal, way.cells.last()) < cellDistance(plan.goal, old.cells.last()) - TravelState.LEG_PROGRESS
 			}
-			if (!better || isLost(player)) return
+			if (!better || isLost(player, found)) return
+			noteTurn(player, way, plan.goal)
 			state.leg("on the way")
 		}
-		goOn(WalkPath.joined(planCells, old, turn, way), turn)
+		goOn(WalkPath.joined(planCells, old, turn, way, cellAhead(1.0)), turn)
+	}
+
+	/**
+	 * A leg that ends further from the goal than the one before it turns back: nothing led on there. The trip remembers the
+	 * world it saw then ([TravelState.seen]), else it would head for the same dead end again once that is unloaded.
+	 */
+	private fun noteTurn(player: LocalPlayer, way: WalkPath, goal: TravelGoal) {
+		val old = trip?.path?.takeIf { it.cells.size > 1 } ?: return
+		if (cellDistance(goal, way.cells.last()) <= cellDistance(goal, old.cells.last())) return
+		val level = Minecraft.getInstance().level ?: return
+		ChunkCells.around(level, player.blockX, player.blockZ).addKnown(state.seen)
 	}
 
 	private fun cellDistance(goal: TravelGoal, cell: Long): Double =
@@ -866,7 +880,9 @@ internal class Traveler(
 			}
 			if (steer.offPath > offLimit && player.onGround()) {
 				trip.offPaths++
-				replan(player, "off the path by ${fmt(steer.offPath)}", From.RUN)
+				// Again around here: from a stand, and then not over the step that threw the feet off.
+				val times = state.replansHere
+				replan(player, "off the path by ${fmt(steer.offPath)}", if (times > 0) From.FEET else From.RUN, banEdge = times > 1)
 				return onWay
 			}
 		}
@@ -1410,7 +1426,7 @@ internal class Traveler(
 		const val REPLAN_WAIT_TICKS = 10L
 		const val FALL_DEPTH = 1.5
 		const val TRIP_SLACK_TICKS = 100.0
-		const val PLAN_NODES = 100_000
+		const val PLAN_NODES = 150_000
 
 		/** A new piece of the way begins this far ahead of the running feet (ticks): the search is done by then. */
 		private const val AHEAD_TICKS = 5.0

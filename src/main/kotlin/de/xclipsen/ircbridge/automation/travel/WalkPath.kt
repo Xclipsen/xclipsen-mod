@@ -157,9 +157,10 @@ internal class WalkPath private constructor(
 
 		/**
 		 * [way] up to its cell [index] and then [other] from that cell on, which it passes too ([meeting]). The waypoints and arc
-		 * lengths of [way] stay up to shortly before the seam; only around it the line is pulled taut again.
+		 * lengths of [way] stay up to shortly before the seam; only around it the line is pulled taut again. The feet are short of
+		 * cell [ahead]: the segment they are on still leads there and not straight to where [other] comes back past them.
 		 */
-		fun joined(cells: WarpCells, way: WalkPath, index: Int, other: WalkPath): WalkPath {
+		fun joined(cells: WarpCells, way: WalkPath, index: Int, other: WalkPath, ahead: Int = 0): WalkPath {
 			val rest = other.tail(cells, other.cells.lastIndexOf(way.cells[index]))
 			val kinds = way.kinds.copyOf(index + 1) + rest.kinds.copyOfRange(1, rest.kinds.size)
 			val feet = way.feet.copyOf(index + 1) + rest.feet.copyOfRange(1, rest.feet.size)
@@ -167,7 +168,8 @@ internal class WalkPath private constructor(
 			val raw = Raw(way.cells.copyOf(index + 1) + rest.cells.copyOfRange(1, rest.cells.size), kinds, cost, rest.stepHeight)
 			// A segment that could not have reached beyond the seam is what it was.
 			val kept = (1 until way.waypoints.size).count { way.waypoints[it - 1] + MAX_SEGMENT <= index }
-			return pulled(cells, raw, feet, way.waypoints.take(kept + 1).toCollection(ArrayList()), way.ground.take(kept + 1).toCollection(ArrayList()), rest, index)
+			val points = way.waypoints.take(kept + 1).toCollection(ArrayList())
+			return pulled(cells, raw, feet, points, way.ground.take(kept + 1).toCollection(ArrayList()), rest, index, ahead)
 		}
 
 		/** Longest straight segment kept: the walker re-checks its line at every waypoint. */
@@ -186,10 +188,11 @@ internal class WalkPath private constructor(
 		/**
 		 * The way of [raw] with [feet] heights whose waypoints and their ground begin with [points] and [grounds]. Each waypoint
 		 * follows from the one before it alone, so once one falls on a waypoint of the smooth way [known] (whose cells are [shift]
-		 * further on here) the rest of those are taken.
+		 * further on here) the rest of those are taken. None that begins before cell [ahead] goes beyond [shift].
 		 */
 		private fun pulled(
 			cells: WarpCells, raw: Raw, feet: DoubleArray, points: ArrayList<Int>, grounds: ArrayList<DoubleArray?>, known: WalkPath? = null, shift: Int = 0,
+			ahead: Int = 0,
 		): WalkPath {
 			val path = raw.cells
 			val kinds = raw.kinds
@@ -208,7 +211,8 @@ internal class WalkPath private constructor(
 				// A jump or a drop out of the current point is its own segment.
 				if (kinds[next].toInt() == WalkCells.WALK) {
 					// Only up to the first jump or drop: its start cell must stay a waypoint.
-					while (next < minOf(path.size - 1, at + MAX_SEGMENT) && kinds[next + 1].toInt() == WalkCells.WALK) next++
+					val furthest = minOf(if (at < ahead) maxOf(shift, next) else path.size - 1, at + MAX_SEGMENT)
+					while (next < furthest && kinds[next + 1].toInt() == WalkCells.WALK) next++
 					ground = walkedGround(cells, raw, feet, at, next)
 					while (ground == null && next > at + 1) ground = walkedGround(cells, raw, feet, at, --next)
 				}

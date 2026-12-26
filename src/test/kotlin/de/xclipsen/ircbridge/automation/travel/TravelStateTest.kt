@@ -103,17 +103,21 @@ class TravelStateTest {
 		walk(5)
 		state.endOfWay(10, 395.0)
 		assertEquals(Phase.REPLANNING, state.phase)
-		assertFalse(state.isLost(395.0, 5.0))
+		assertFalse(state.isLost(395.0, 5.0, false))
 		// Away from the goal for a while, as a way round something needs it.
-		assertFalse(state.isLost(600.0, 900.0))
-		assertFalse(state.isLost(390.0, 1_500.0))
+		assertFalse(state.isLost(600.0, 900.0, false))
+		assertFalse(state.isLost(390.0, 1_500.0, false))
 		// Four times the way that is left, and still no nearer.
-		assertFalse(state.isLost(391.0, 3_000.0))
-		assertTrue(state.isLost(400.0, 3_100.0))
+		assertFalse(state.isLost(391.0, 3_000.0, false))
+		assertTrue(state.isLost(400.0, 3_100.0, false))
+		// A way that is known to lead there may be as long as it likes, and what lies behind the trip counts no more.
+		assertFalse(state.isLost(400.0, 3_100.0, true))
+		assertFalse(state.isLost(400.0, 4_500.0, false))
+		assertTrue(state.isLost(400.0, 4_700.0, false))
 		// Close to the goal the least detour counts.
-		assertFalse(state.isLost(20.0, 3_200.0))
-		assertFalse(state.isLost(25.0, 3_690.0))
-		assertTrue(state.isLost(25.0, 3_710.0))
+		assertFalse(state.isLost(20.0, 4_800.0, false))
+		assertFalse(state.isLost(25.0, 5_290.0, false))
+		assertTrue(state.isLost(25.0, 5_310.0, false))
 	}
 
 	@Test
@@ -123,7 +127,7 @@ class TravelStateTest {
 		assertTrue(state.nowhereToGo(5, 40.0))
 		assertTrue(state.nowhereToGo(25, 40.0))
 		// The world has loaded and a way was found: it starts over.
-		assertFalse(state.isLost(40.0, 0.0))
+		assertFalse(state.isLost(40.0, 0.0, false))
 		assertTrue(state.nowhereToGo(100, 40.0))
 		assertTrue(state.nowhereToGo(120, 40.0))
 		assertFalse(state.nowhereToGo(140, 40.0))

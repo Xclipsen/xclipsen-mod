@@ -4,7 +4,9 @@ import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
+import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.phys.AABB
 import kotlin.math.hypot
 import kotlin.test.Test
@@ -96,6 +98,20 @@ class PlanAheadTest {
 	}
 
 	@Test
+	fun `a way that leads back past the feet still turns off ahead of them`() {
+		val open = WalkGrid.floor()
+		val leg = WalkPath.smooth(open, raw(open, start, cell(30, 100, 0)))
+		val back = WalkPath.smooth(open, raw(open, cell(12, 100, 0), cell(1, 100, 4)))
+		val ahead = 7
+		val turn = assertNotNull(WalkPath.meeting(leg, ahead, back))
+		// The feet get there before they turn, and are not suddenly blocks off a line that never goes there.
+		val joined = WalkPath.joined(open, leg, turn, back, ahead)
+		assertTrue(turn in joined.waypoints.toList(), "waypoints ${joined.waypoints.toList()}")
+		assertEquals(turn.toDouble(), joined.cellArc(turn), 1e-9)
+		assertFalse(turn in WalkPath.joined(open, leg, turn, back).waypoints.toList(), "with no feet on it the line is pulled taut")
+	}
+
+	@Test
 	fun `the rest of a way is the same as smoothed anew`() {
 		val path = way(start, goal)
 		for (from in 0 until path.cells.size) {
@@ -121,6 +137,16 @@ class PlanAheadTest {
 		val leg = assertNotNull(search.partialPath())
 		assertEquals(31, BlockPos.getX(leg.cells.last()), "ends at the border")
 		assertTrue(BlockPos.getZ(leg.cells.last()) <= -4, "outside the pocket")
+		// The trip turned back from there before: the next best border, and the same one again when there is no other.
+		val chunk = BlockPos.getZ(leg.cells.last()) shr 4
+		fun turnedBack(vararg chunks: Int): Long {
+			val seen = LongOpenHashSet(LongArray(chunks.size) { ChunkPos.pack(2, chunks[it]) })
+			val again = WalkSearch(knownUpTo(pocket, 32), cell(0, 100, 0), far, seen = seen).also { it.runAll() }
+			assertTrue(again.leadsOn)
+			return assertNotNull(again.partialPath()).cells.last()
+		}
+		assertTrue(BlockPos.getZ(turnedBack(chunk, chunk + 1)) <= chunk shl 4)
+		assertEquals(leg.cells.last(), turnedBack(-2, -1, 0, 1))
 		// Nothing leads on from a closed room: as near to the goal as it goes.
 		val room = WalkGrid.floor().box(-4, 100, -4, 20, 102, 4).carve(-3, 100, -3, 19, 102, 3)
 		val shut = WalkSearch(knownUpTo(room, 32), cell(0, 100, 0), far).also { it.runAll() }

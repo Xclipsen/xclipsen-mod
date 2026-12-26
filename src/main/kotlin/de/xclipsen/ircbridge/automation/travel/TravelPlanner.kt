@@ -4,7 +4,9 @@ import de.xclipsen.ircbridge.automation.LoadedChunks
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
+import it.unimi.dsi.fastutil.longs.LongSet
 import net.minecraft.client.multiplayer.ClientLevel
+import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.chunk.LevelChunk
 import org.slf4j.LoggerFactory
@@ -124,11 +126,21 @@ internal class ChunkCells private constructor(
 			val chunk = if (column in 0 until SIZE && row in 0 until SIZE) chunks[row * SIZE + column] else null
 			when {
 				chunk != null -> classOf(chunk.getSection((y - minY) shr 4).getBlockState(x and 15, y and 15, z and 15))
-				maxOf(abs(column - RADIUS), abs(row - RADIUS)) <= NO_WORLD_CHUNKS -> WarpBlocks.info(0)
+				missing(column, row) -> WarpBlocks.info(0)
 				else -> WarpBlocks.UNKNOWN_INFO
 			}
 		}
 	}
+
+	/** Adds the chunks that are known, loaded or not there at all, to [seen] (`ChunkPos.pack`). */
+	fun addKnown(seen: LongSet) {
+		for (index in chunks.indices) {
+			if (chunks[index] != null || missing(index % SIZE, index / SIZE)) seen.add(ChunkPos.pack(fromX + index % SIZE, fromZ + index / SIZE))
+		}
+	}
+
+	/** The chunk is not loaded, but so close that it would be if there were one. */
+	private fun missing(column: Int, row: Int): Boolean = maxOf(abs(column - RADIUS), abs(row - RADIUS)) <= NO_WORLD_CHUNKS
 
 	companion object {
 		/** Chunks in every direction: more than Hypixel sends. */
