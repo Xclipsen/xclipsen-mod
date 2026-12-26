@@ -759,7 +759,7 @@ internal class Traveler(
 				cells, start, maxNodes = maxNodes, maxBlocks = maxBlocks, bannedEdges = banned, floorCost = floorCost, physics = physics,
 				goals = goals, instead = goal?.let { it::detour }, seen = seen, water = water,
 				climbs = if (options.climbs) WalkClimb(cells, physics, climbGear) else null, leaps = if (options.leaps) WalkLeap(cells, physics, missed) else null,
-				moveCost = if (water.warping) WARPED_MOVES else 1.0,
+				moveCost = if (water.warping) WARPED_MOVES else 1.0, climbCost = if (!water.warping) 1.0 else if (climbGear != null) WARPED_CLIMBS else WARPED_MOVES,
 			)
 		}
 		return make to cells
@@ -1501,7 +1501,7 @@ internal class Traveler(
 	private fun aimPoint(hop: EtherwarpHops.Hop, path: WalkPath, arc: Double): DoubleArray? = hop.aimPoint ?: run {
 		path.pointAt(arc, point)
 		EtherwarpRays.bestAimPoint(
-			liveCells, point[0], point[1] + EtherwarpRays.SNEAK_EYE_HEIGHT, point[2], hop.target, gear?.range ?: 0.0, random.nextLong() or 1L,
+			LadderRays.of(liveCells), point[0], point[1] + EtherwarpRays.SNEAK_EYE_HEIGHT, point[2], hop.target, gear?.range ?: 0.0, random.nextLong() or 1L,
 		)
 	}
 
@@ -2147,6 +2147,7 @@ internal class Traveler(
 		 * times as long as round it, at 6 as long as at 3).
 		 */
 		private const val WARPED_MOVES = 3.0
+		private val WARPED_CLIMBS = System.getProperty("cc", "3").toDouble()
 		/** The run may go over into a leap this many blocks before its start. */
 		private const val LEAP_AHEAD = 6.0
 		/** Where the way goes from a stall: its point this far on. */

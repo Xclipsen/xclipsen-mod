@@ -56,7 +56,9 @@ internal class CrossWalk(private val terrain: CrossTerrain, dimension: String, p
 	val track = CrossTrack(speed * 1.3 * 2.16)
 
 	private var tick = 0
-	private var mana = MAX_MANA
+	var mana = MAX_MANA
+	/** Ticks the server answers a warp later than usual. */
+	var late = 0
 	/** What the server sends and when it is there: teleports, the talisman's step height, chat. */
 	private class Packet(val due: Int, val apply: () -> Unit)
 	private val packets = ArrayList<Packet>()
@@ -216,7 +218,7 @@ internal class CrossWalk(private val terrain: CrossTerrain, dimension: String, p
 		val z = player.z
 		val etherwarp = player.lastSentInput.shift()
 		val cost = if (etherwarp) ETHERWARP_MANA else TRANSMISSION_MANA
-		val delay = 3 + random.nextInt(2)
+		val delay = 3 + random.nextInt(2) + late
 		if (mana < cost) return send(2) { walker.onMessage("You do not have enough mana to do this!") }
 		var tx = 0
 		var ty = 0

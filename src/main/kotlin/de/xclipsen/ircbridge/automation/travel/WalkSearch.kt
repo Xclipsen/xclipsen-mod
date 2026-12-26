@@ -62,6 +62,8 @@ internal class WalkSearch(
 	 * between known ways: against the world that is not loaded and an end [instead] of a goal they count with their plain time.
 	 */
 	private val moveCost: Double = 1.0,
+	/** The same for climbs alone, which warps shorten as well. */
+	private val climbCost: Double = moveCost,
 ) {
 	/** What the search does later, when nothing cheaper is left: looks for leaps off [node] towards [edges] (bits; no [leap] yet), or takes that one. */
 	private class Later(val node: Int, val leap: WalkLeap.Leap?, val price: Double, val edges: Int, val dearer: Double)
@@ -160,7 +162,7 @@ internal class WalkSearch(
 			val most = min(borderCost, insteadCost)
 			if (key >= most) {
 				// What is only this dear for [moveCost] is still to be looked at: the rest of the heap is gone through for it.
-				if (moveCost > 1.0) {
+				if (moveCost > 1.0 || climbCost > 1.0) {
 					if (key - (if (node >= 0) dearer[node] else later[-1 - node].dearer) >= most) continue
 				} else {
 					if (insteadCost <= borderCost) goalNode = insteadNode
@@ -237,7 +239,7 @@ internal class WalkSearch(
 		// Out of the water neither a climb nor a leap begins.
 		if (inWater) return
 		climbs?.from(x, y, z) { climb, price ->
-			if (bannedEdges?.contains(edgeKey(cell, climb.to)) != true) offer(node, false, climb.to, WalkClimb.CLIMB, price, price, moveCost)
+			if (bannedEdges?.contains(edgeKey(cell, climb.to)) != true) offer(node, false, climb.to, WalkClimb.CLIMB, price, price, climbCost)
 		}
 		if (leaps == null || edges == 0) return
 		val least = leaps.leastPrice + leapGain

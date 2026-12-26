@@ -25,14 +25,15 @@ internal class ClimbWarps(private val cells: WarpCells, private val climb: WalkC
 
 	/** The transmission from the feet at ([x], [y], [z]) that gets furthest along the column with the camera at [yaw], or null when none is worth it. */
 	fun find(x: Double, y: Double, z: Double, yaw: Float, range: Double): EtherwarpHops.Hop? {
-		if (gain(last, y) < LEAST_BLOCKS) return null
+		val worth = if (climb.isUp) LEAST_UP else LEAST_DOWN
+		if (gain(last, y) < worth) return null
 		var best = 0.0
 		val heights = IntArray(TURNS.size) { index ->
 			val cell = Transmission.landingCell(cells, x, y, z, yaw, pitch(index), range)
 			if (cell == EtherwarpRays.NONE || !lands(cell)) return@IntArray NOWHERE
 			BlockPos.getY(cell).also { best = maxOf(best, gain(it, y)) }
 		}
-		if (best < LEAST_BLOCKS) return null
+		if (best < worth) return null
 		// The middle of the turns that get there: neither to the last degree upright nor nearly against the wall.
 		val good = TURNS.indices.filter { heights[it] != NOWHERE && gain(heights[it], y) == best }
 		val at = good[good.size / 2]
@@ -74,7 +75,8 @@ internal class ClimbWarps(private val cells: WarpCells, private val climb: WalkC
 
 	companion object {
 		/** Fewer blocks than this go as quick by hand. */
-		const val LEAST_BLOCKS = 3.0
+		private const val LEAST_UP = 1.9
+		private const val LEAST_DOWN = 3.0
 		private const val NOWHERE = Int.MIN_VALUE
 		private const val SHARE = 0.6
 		/** Blocks from the middle of the column to feet that stand at its edge. */

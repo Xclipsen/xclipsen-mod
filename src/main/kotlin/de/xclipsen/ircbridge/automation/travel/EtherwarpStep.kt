@@ -11,6 +11,7 @@ import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import net.minecraft.client.Minecraft
+import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
 import net.minecraft.util.Mth
@@ -366,7 +367,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		val held = AutomationInput.selectHotbar(player, slot)
 		if (!held && phaseTicks > SELECT_TIMEOUT_TICKS) return fail("could not take the Aspect of the Void")
 		val level = client.level ?: return Result.Running
-		val cells = EtherwarpRays.levelCells(level)
+		val cells = cells(level)
 		// The camera follows the moving aim a little late: it aims from where the feet are by the time it is there.
 		val lead = if (lastX.isNaN()) 0.0 else AIM_LEAD_TICKS
 		val stepX = (player.x - lastX).orZero()
@@ -503,7 +504,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	 */
 	private fun runningHit(player: LocalPlayer): Boolean {
 		val level = Minecraft.getInstance().level ?: return false
-		val cells = EtherwarpRays.levelCells(level)
+		val cells = cells(level)
 		HumanRotation.lastSent(player, sent)
 		if (transmission) {
 			if (!acceptedLanding(cells, player, sent[0], sent[1])) return false
@@ -574,10 +575,13 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		return Result.Running
 	}
 
+	/** The world as this warp goes through it. */
+	private fun cells(level: ClientLevel): WarpCells = EtherwarpRays.levelCells(level).let { if (transmission) it else LadderRays.of(it) }
+
 	/** Aims at the middle of the target's visible part from the crouched eye; false when no ray reaches it. */
 	private fun startAim(player: LocalPlayer): Boolean {
 		val level = Minecraft.getInstance().level ?: return false
-		val cells = EtherwarpRays.levelCells(level)
+		val cells = cells(level)
 		aimPoint?.let { point ->
 			val rotation = FloatArray(2)
 			if (!Transmission.aimOnto(cells, player.x, player.y, player.z, point[0], point[1], point[2], range, landing, rotation)) return false
@@ -600,10 +604,10 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	private fun hits(player: LocalPlayer): Boolean {
 		val level = Minecraft.getInstance().level ?: return false
 		if (transmission) {
-			return Transmission.landsOn(EtherwarpRays.levelCells(level), player.x, player.y, player.z, player.yRot, player.xRot, range, landing)
+			return Transmission.landsOn(cells(level), player.x, player.y, player.z, player.yRot, player.xRot, range, landing)
 		}
 		return EtherwarpRays.hitsClearly(
-			EtherwarpRays.levelCells(level), player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z, player.yRot, player.xRot, target, range,
+			cells(level), player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z, player.yRot, player.xRot, target, range,
 		)
 	}
 
@@ -611,7 +615,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	private fun clearance(player: LocalPlayer): String {
 		val level = Minecraft.getInstance().level ?: return "-"
 		val eyeY = player.y + EtherwarpRays.SNEAK_EYE_HEIGHT
-		return AutomationDebug.d3(EtherwarpRays.clearanceAt(EtherwarpRays.levelCells(level), player.x, eyeY, player.z, player.yRot, player.xRot, range, target))
+		return AutomationDebug.d3(EtherwarpRays.clearanceAt(cells(level), player.x, eyeY, player.z, player.yRot, player.xRot, range, target))
 	}
 
 	/** The feet stand on a block the click's etherwarp ray touched: another one than planned, but this click's warp. */

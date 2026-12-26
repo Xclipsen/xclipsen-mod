@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.travel.WalkClimb.Climb
@@ -64,8 +65,77 @@ class WalkClimbTest {
 		return found
 	}
 
+	/** Where the transmissions along [climb] land the feet, one after the other from its start, with the camera at [yaw]. */
+	private fun warpsAlong(world: BlockWorld, climb: Climb, yaw: Float, range: Double = 12.0): List<Int> {
+		val warps = ClimbWarps(world.cells, climb)
+		val landings = ArrayList<Int>()
+		var hop = warps.first(yaw, range)
+		while (hop != null) {
+			assertEquals(cell(climb.x, BlockPos.getY(hop.landing), climb.z), hop.landing)
+			assertTrue(warps.takes(hop.landing))
+			assertTrue(90.0 - abs(hop.pitch) > 0.5, "right over the head: ${hop.pitch}")
+			val y = BlockPos.getY(hop.landing)
+			assertTrue(y == climb.toY || WalkClimb.climbs(world.cells, climb.x, y, climb.z), "nothing holds the feet at $y")
+			assertTrue(landings.isEmpty() || climb.isUp == y > landings.last())
+			landings += y
+			hop = warps.find(climb.x + 0.5, y.toDouble(), climb.z + 0.5, yaw, range)
+		}
+		return landings
+	}
+
 	private val foot = cell(-1, FLOOR)
 	private val top = cell(1, TOP)
+
+	// ── By transmission ─────────────────────────────────────────────────
+
+	@Test
+	fun `transmissions along a ladder land on its rungs and never past its end`() {
+		val high = 30
+		val world = wall(ladder, high)
+		val up = checkNotNull(climbs(world, foot)[cell(1, FLOOR + high)])
+		val landings = warpsAlong(world, up, -90.0f)
+		assertEquals(3, landings.size, "$landings")
+		assertTrue(landings.last() in FLOOR + high - 3 until FLOOR + high, "$landings")
+		val down = checkNotNull(climbs(world, cell(1, FLOOR + high))[foot])
+		assertTrue(warpsAlong(world, down, 90.0f).let { it.size == 3 && it.last() in FLOOR..FLOOR + 3 }, "${warpsAlong(world, down, 90.0f)}")
+	}
+
+	@Test
+	fun `down a ladder that ends over the floor they stay on the rungs or go to the floor`() {
+		val world = wall(ladder, 20, from = 2)
+		val down = climbs(world, cell(1, FLOOR + 20)).values.single { BlockPos.getX(it.to) == 0 }
+		assertTrue(warpsAlong(world, down, 90.0f).isNotEmpty())
+	}
+
+	@Test
+	fun `a transmission makes a climb cheaper and a narrow shaft possible for fast feet`() {
+		val world = wall(ladder, 20)
+		fun price(world: BlockWorld, from: Long, to: Long, warps: ClimbWarps.Gear?, speed: Double = 0.4): Double? {
+			var found: Double? = null
+			val physics = physics(speed = speed)
+			WalkClimb(world.cells, physics, warps).from(BlockPos.getX(from), BlockPos.getY(from), BlockPos.getZ(from)) { climb, price -> if (climb.to == to) found = price / physics.runSpeed }
+			return found
+		}
+		val gear = ClimbWarps.Gear(12.0, 9.0, 60)
+		val top = cell(1, FLOOR + 20)
+		assertEquals(180.0, price(world, foot, top, null)!!, 1.0E-6)
+		assertTrue(price(world, foot, top, gear)!! < 50.0)
+		assertEquals(180.0, price(world, foot, top, ClimbWarps.Gear(12.0, 9.0, 0))!!, 1.0E-6)
+		assertTrue(price(world, top, foot, gear)!! < 50.0)
+		val shaft = shaft(ladder)
+		assertNull(price(shaft, cell(-1, TOP), foot, null))
+		assertNotNull(price(shaft, cell(-1, TOP), foot, gear))
+	}
+
+	@Test
+	fun `no etherwarp needs a ray past a ladder`() {
+		val lane = BlockWorld().box(0, FLOOR - 1, 0, 14, FLOOR - 1, 0, stone).box(0, FLOOR, -1, 14, FLOOR + 3, -1, stone).box(0, FLOOR, 1, 14, FLOOR + 3, 1, stone)
+		val eye = FLOOR + EtherwarpRays.SNEAK_EYE_HEIGHT
+		val target = cell(9, FLOOR - 1)
+		assertTrue(EtherwarpHops.shows(lane.cells, 0.5, eye, 0.5, target, 57.0))
+		lane.box(4, FLOOR, 0, 4, FLOOR + 3, 0, ladder(Direction.SOUTH))
+		assertFalse(EtherwarpHops.shows(lane.cells, 0.5, eye, 0.5, target, 57.0))
+	}
 
 	// ── The plan ────────────────────────────────────────────────────────
 

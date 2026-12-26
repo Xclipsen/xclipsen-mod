@@ -165,15 +165,15 @@ internal class WalkClimb(
 		return true
 	}
 
-	/** Ticks of a climb by hand or, where that is quicker, with transmissions for all of it but its last block. */
+	/** Ticks of a climb by hand or, where that is quicker, with transmissions for all of it but its last blocks. */
 	private fun price(climb: Climb): Double {
 		val warps = warps ?: return climb.ticks
-		val a = if (climb.isUp) UP_TICKS_PER_BLOCK else DOWN_TICKS_PER_BLOCK
+		val aBlock = if (climb.isUp) UP_TICKS_PER_BLOCK else DOWN_TICKS_PER_BLOCK
 		val height = abs(climb.toY - climb.fromY)
 		var best = climb.ticks
 		for (count in 1..warps.most) {
-			val left = maxOf(1.0, height - count * floor(warps.range))
-			best = minOf(best, (if (climb.isUp) UP_TICKS else DOWN_TICKS) + count * warps.ticks + left * a)
+			val left = maxOf(1.0, height - count * (floor(warps.range) - SHORT_OF))
+			best = minOf(best, WARP_TICKS + (if (climb.endsBeside) WARP_BESIDE_TICKS else 0.0) + count * warps.ticks + left * aBlock)
 			if (left == 1.0) break
 		}
 		return best
@@ -209,6 +209,11 @@ internal class WalkClimb(
 		const val UP_TICKS_PER_BLOCK = 8.5
 		const val DOWN_TICKS = 25.0
 		const val DOWN_TICKS_PER_BLOCK = 6.7
+		/** With transmissions, beside them: getting on and off, and the turn from upright to a floor at the side. */
+		private const val WARP_TICKS = 9.0
+		private const val WARP_BESIDE_TICKS = 10.0
+		/** Along a column one goes this much less than its range. */
+		private const val SHORT_OF = 2.0
 
 		/** Lower steps and falls are the walk's own. */
 		private const val MIN_HEIGHT = 2
