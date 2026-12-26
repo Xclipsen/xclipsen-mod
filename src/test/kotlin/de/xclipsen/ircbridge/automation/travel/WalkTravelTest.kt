@@ -152,11 +152,11 @@ class WalkTravelTest {
 	}
 
 	@Test
-	fun `over lava beside its block a body hangs unharmed until its middle is over it`() {
+	fun `over lava beside its block a body hangs unharmed until its middle comes near it`() {
 		val rim = WalkGrid(60).box(-5, 98, -5, 30, 98, 5).box(-5, 99, -5, 30, 99, 5, WalkGrid.LAVA).box(-5, 99, 0, 30, 99, 0)
 		fun rest(z: Double): WalkEdges.Rest = WalkEdges.slide(rim, WalkBody(rim, 0.5, 100.0, z, 0.4).also { it.vx = 0.6 }, 100.0, null)
-		for (z in listOf(0.05, 0.5, 0.95)) assertEquals(WalkEdges.Rest.STAYS, rest(z), "at $z")
-		for (z in listOf(-0.05, 1.05)) assertEquals(WalkEdges.Rest.HARMS, rest(z), "at $z")
+		for (z in listOf(0.2, 0.5, 0.8)) assertEquals(WalkEdges.Rest.STAYS, rest(z), "at $z")
+		for (z in listOf(0.1, 0.9)) assertEquals(WalkEdges.Rest.HARMS, rest(z), "at $z")
 		// At the height of the feet it burns as soon as the body touches it.
 		rim.box(-5, 100, 1, 30, 100, 1, WalkGrid.LAVA)
 		assertEquals(WalkEdges.Rest.STAYS, rest(0.65))

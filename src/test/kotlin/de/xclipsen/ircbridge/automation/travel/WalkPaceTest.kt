@@ -20,7 +20,7 @@ class WalkPaceTest {
 			val walls = bends("walls", width) { x, z -> box(x, 99, z, x, 102, z) }
 			val ledge = bends("a ledge over nothing", width) { x, z -> clear(x, 98, z) }
 			val lava = bends("a rim in lava", width) { x, z -> set(x, 98, z).set(x, 99, z, WalkGrid.LAVA) }
-			for ((course, slower) in listOf(walls to 15.0, ledge to 24.0, lava to 40.0)) check(course, speed, AUTOSTEP, 0, slower)
+			for ((course, slower) in listOf(walls to 15.0, ledge to 24.0, lava to 50.0)) check(course, speed, AUTOSTEP, 0, slower)
 		}
 	}
 
