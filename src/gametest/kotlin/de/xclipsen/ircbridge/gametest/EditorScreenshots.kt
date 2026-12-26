@@ -1,7 +1,9 @@
 package de.xclipsen.ircbridge.gametest
 
 import com.mojang.blaze3d.platform.InputConstants
+import de.xclipsen.ircbridge.ActivityProfile
 import de.xclipsen.ircbridge.PestTimerHudElement
+import de.xclipsen.ircbridge.ProfilesScreen
 import de.xclipsen.ircbridge.CustomEspScreen
 import de.xclipsen.ircbridge.DailiesCatalog
 import de.xclipsen.ircbridge.DailiesFeature
@@ -18,6 +20,7 @@ import de.xclipsen.ircbridge.XclipsenNebulaScreen
 import de.xclipsen.ircbridge.XclipsenNebulaSubScreen
 import de.xclipsen.ircbridge.effects.EffectLevels
 import de.xclipsen.ircbridge.effects.ParticleManagerScreen
+import de.xclipsen.ircbridge.effects.SoundManagerFeature
 import de.xclipsen.ircbridge.effects.SoundManagerScreen
 import it.unimi.dsi.fastutil.ints.IntList
 import net.minecraft.client.Minecraft
@@ -46,6 +49,7 @@ import kotlin.math.abs
  */
 object EditorScreenshots : ScreenshotProvider {
 	private const val SETTLE_TICKS = 3
+	private const val ENDERMAN = "minecraft:entity.enderman"
 	private const val LAYER_TICKS = 8
 	/** The rows of the seeded ESP list: the Uncategorized group, two rules, Mining with two rules, Garden with one. */
 	private const val GOBLINS_ROW = 4
@@ -107,6 +111,25 @@ object EditorScreenshots : ScreenshotProvider {
 			needsWorld = true,
 			script = { particlesTour() },
 		) { client -> openParticles(client) }
+
+		screens.register(
+			name = "effect-sets",
+			description = "A named set made in the Sound Manager and chosen in a profile: the Sets view, a sound muted in the set only, the " +
+				"profile's choice; checks which level applies with and without the profile, and after the set is deleted",
+			needsWorld = true,
+			script = { effectSetsTour() },
+		) { client -> openEffectSets(client) }
+
+		screens.register(
+			name = "effect-sets-compact",
+			description = "The Sets view in the compact layout (run at GUI scale 3 at 1280x720): its footer, then a set's detail layer",
+			needsWorld = true,
+			script = {
+				clickFooter("Set: Default")
+				parkAndCapture("list")
+				compactDetail(0)
+			},
+		) { client -> openEffectSets(client) }
 
 		screens.register(
 			name = "hud-editor",
@@ -214,7 +237,82 @@ object EditorScreenshots : ScreenshotProvider {
 		return ParticleManagerScreen(null, mod, recentFirst = true)
 	}
 
+	/** The Sound Manager with every Enderman sound at half volume in Default, no set yet and one active profile. */
+	private fun openEffectSets(client: Minecraft): Screen {
+		val mod = mod()
+		val config = mod.config().copy()
+		config.soundManagerModuleEnabled = true
+		config.profilesModuleEnabled = true
+		config.effectLevels = EffectLevels().also { it.sounds.groups[ENDERMAN] = 50 }
+		config.effectSets = mutableListOf()
+		config.activityProfiles = mutableListOf(ActivityProfile().also {
+			it.id = "00000000-0000-4000-8000-000000000001"
+			it.name = "Dungeons"
+		})
+		config.activeActivityProfileId = config.activityProfiles.single().id
+		mod.saveAndApplyConfig(config)
+		return SoundManagerScreen(null, mod)
+	}
+
 	// ── Scripts ─────────────────────────────────────────────────────────────
+
+	private fun ScreenshotDriver.effectSetsTour() {
+		clickFooter("Set: Default")
+		if (view() != "SETS") throw AssertionError("The set button did not show the sets")
+		val create = sub { it.panel().rowBox("New set") }
+		click(create.centerX, create.centerY)
+		waitTicks(SETTLE_TICKS)
+		parkAndCapture("set")
+
+		// In the set only: every Enderman sound off, over Default's 50%.
+		clickFooter("Set: Set 1")
+		if (view() != "ALL") throw AssertionError("The set button did not go back to every sound")
+		sub { (Reflect.get(it.screen, "list") as XclipsenNebulaList).searchField!!.value = "enderman teleport" }
+		waitTicks(SETTLE_TICKS)
+		clickRow(1)
+		parkAndCapture("from-default")
+		val slider = sub { it.panel().rowBox("All Enderman sounds") }
+		click(slider.left + 8.0, slider.centerY)
+		waitTicks(SETTLE_TICKS)
+		parkAndCapture("muted-in-set")
+		// Escape would only clear the search first.
+		sub { (Reflect.get(it.screen, "list") as XclipsenNebulaList).searchField!!.value = "" }
+		waitTicks(1)
+		escapeToClickGui("SOUND_MANAGER")
+		expectEndermanLevel("a set no profile uses", 50)
+
+		// The profile's screen, then the choice as its dropdown stores it.
+		onClient { client ->
+			val config = mod().config().copy()
+			config.activityProfiles.single().effectSetId = config.effectSets.single().id
+			mod().saveAndApplyConfig(config)
+			client.gui.setScreen(ProfilesScreen(null, mod()))
+		}
+		waitTicks(SETTLE_TICKS)
+		parkAndCapture("profile")
+		expectEndermanLevel("the active profile's set", 0)
+		escapeToClickGui("PROFILES")
+
+		onClient {
+			val config = mod().config().copy()
+			config.activeActivityProfileId = ""
+			mod().saveAndApplyConfig(config)
+		}
+		expectEndermanLevel("no active profile", 50)
+		onClient {
+			val config = mod().config().copy()
+			config.activeActivityProfileId = config.activityProfiles.single().id
+			config.effectSets.clear()
+			mod().saveAndApplyConfig(config)
+			if (mod().config().activityProfiles.single().effectSetId.isNotEmpty()) throw AssertionError("The profile kept its deleted set")
+		}
+		expectEndermanLevel("a deleted set", 50)
+	}
+
+	private fun ScreenshotDriver.expectEndermanLevel(what: String, expected: Int) {
+		val percent = onClient { SoundManagerFeature.percent("$ENDERMAN.teleport", 1.0f) }
+		if (percent != expected) throw AssertionError("With $what an Enderman teleports at $percent% instead of $expected%")
+	}
 
 	private fun ScreenshotDriver.particlesTour() {
 		if (view() != "RECENT") throw AssertionError("The particles just seen did not open first")

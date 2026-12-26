@@ -26,7 +26,7 @@ class SoundManagerScreen(
 		start(recentFirst)
 	}
 
-	override fun map(): LevelMap = levels.sounds
+	override fun mapOf(levels: EffectLevels): LevelMap = levels.sounds
 
 	override fun recent(): List<Pair<String, String>> {
 		val now = System.currentTimeMillis()
@@ -85,17 +85,20 @@ class SoundManagerScreen(
 			button(
 				"Own volume for pitch ${pitchText(pitch)}",
 				description = "Adds a range around this pitch with a volume of its own.",
-				visibleWhen = { rangeOf(id, pitch) == null },
-			) { edit { levels.soundPitches += SoundPitchLevel.around(id, pitch, entryPercent(id)) } }
+				visibleWhen = { ownRangeOf(id, pitch) == null },
+			) { edit { levels.soundPitches += SoundPitchLevel.around(id, pitch, rangeOf(id, pitch)?.percent ?: entryPercent(id)) } }
 		}
 	}
 
 	override fun refreshEntryTexts(id: String?) {
-		pitchNote = when {
-			id == null -> null
+		if (id == null) return
+		val heard = when {
 			heardPitches(id).isEmpty() -> "Once you hear this sound, its pitches appear here."
 			else -> "Last heard at pitch ${heardPitches(id).joinToString(transform = ::pitchText)}."
 		}
+		// SoundLevels: Default's ranges still count for a sound the set has no level for.
+		val fromDefault = followsDefault(id) && defaults.soundPitches.any { it.sound == id }
+		pitchNote = if (fromDefault) "$heard Default's pitch ranges apply here too." else heard
 	}
 
 	override fun activateEntry(id: String) = play(id)
@@ -109,7 +112,13 @@ class SoundManagerScreen(
 
 	private fun heardPitches(id: String): List<Float> = heard[id]?.pitches().orEmpty()
 
-	private fun rangeOf(id: String, pitch: Float): SoundPitchLevel? = levels.soundPitches.firstOrNull { it.sound == id && pitch in it }
+	private fun followsDefault(id: String): Boolean = editsSet && !hasLevel(id)
+
+	private fun ownRangeOf(id: String, pitch: Float): SoundPitchLevel? = levels.soundPitches.firstOrNull { it.sound == id && pitch in it }
+
+	/** The range that applies to [pitch], also one of Default. */
+	private fun rangeOf(id: String, pitch: Float): SoundPitchLevel? =
+		ownRangeOf(id, pitch) ?: if (followsDefault(id)) defaults.soundPitches.firstOrNull { it.sound == id && pitch in it } else null
 
 	/** Plays the sound's own level at the last pitch that has no range of its own. */
 	private fun play(id: String) =
