@@ -2,6 +2,9 @@
 
 island | galatea | GALATEA | -548,109,-23 | overworld
 
+pad | exit | -730,98,89 | -727,98,90 | TORRHUS_CANYON
+pad | exit | -539,106,-31 | -538,107,-28 | THE_PARK
+
 galatea | 2 | Landing to the trees | -548,109,-23 | -566,81,-6 | corners and height | foot | corner>=50 wall<=3
 galatea | 4a | Stairs up | -568,81,-6 | -568,89,-18 | real cost of stairs | foot | time<=1.15
 galatea | 4b | Stairs down | -568,89,-18 | -568,81,-6 | real cost of stairs | foot | time<=1.15
@@ -15,3 +18,17 @@ galatea | 13c | Mixed way | -618,88,-5 | -548,109,-23 | mix and style | - | walk
 galatea | 15a | Pond in the way | -753,119,-9 | -753,119,1 | avoids water or gets out | foot | water<=40
 galatea | 15b | Lake in the way | -618,88,-5 | -617,88,21 | avoids water or gets out | foot | water<=40
 galatea | 15c | Out of the lake | -623,83,-4 | -617,88,21 | avoids water or gets out | foot | water<=40
+galatea | 30a | Spawn to the Fusion House | -548,109,-23 | -604,116,-13 | a daily way ending at a door | - | still<=10
+galatea | 30b | Murkwater Loch to Agatha | -645,90,2 | -648,89,-6 | a short daily way beside water | foot | stalls=0 water<=0
+galatea | 30c | Murkwater Loch to the forge | -645,90,2 | -692,122,78 | a daily way from the loch up to the plateau | - | still<=10
+galatea | 31a | Shore to shore, across the loch | -643,91,7 | -636,90,37 | a dry stand at the water as the goal | - | water<=20 stop<=0.5
+galatea | 31b | Shore to shore, along the marsh | -647,95,-51 | -665,89,-19 | a dry stand at the water as the goal | - | water<=20 stop<=0.5
+galatea | 31c | Water to lava | -700,95,44 | -692,121,80 | a dry stand at lava as the goal | - | water<=20 lava>=1 stop<=0.5
+galatea | 32 | Through Wyrmgrove Tomb | -598,89,-5 | -588,94,-32 | a cave with low passages | foot | stalls=0
+galatea | 33 | Up to Tangleburg | -601,81,-28 | -609,114,-26 | a mountain up, water beside it | foot | way<=1.3 water<=0
+galatea | 34 | Down from Rosemary's house | -699,149,8 | -669,106,34 | a mountain down over leaves, planned falls | foot | falls=0
+galatea | 36 | Azalea leaves | -725,131,-6 | -753,125,-28 | leaves as floor with dense plants | foot | stalls=0
+galatea | 37a | Lily pads and mud | -712,94,66 | -701,95,46 | mud and lily pads as floor | foot | stalls=0 water<=0
+galatea | 37b | Basalt between lava | -678,78,-41 | -658,78,-42 | lava on both sides under water level | foot | lava>=1
+galatea | 38 | Past the Torrhus launch pad | -736,100,81 | -722,99,85 | keeps off a launch pad | foot | wall<=3
+galatea | 39 | Planks over the marsh | -587,91,9 | -580,92,41 | a bridge between two drops | foot | falls=0

@@ -1,0 +1,31 @@
+# Trips of the travel simulation. The columns: README.md in this folder.
+
+island | the_end | THE_END | -503,101,-275 | overworld
+
+pad | exit | -496,100,-277 | -495,100,-274 | SPIDER_DEN
+pad | portal | -617,5,-284 | -617,11,-279 | -620 86 -204
+pad | portal | -617,5,-273 | -617,11,-268 | -620 86 -204
+pad | portal | -620,85,-207 | -620,92,-201 | -617 6 -271
+pad | teleport | -564,7,-316 | -562,8,-314 | no_area
+pad | teleport | -569,7,-321 | -567,8,-319 | Void Sepulture
+pad | teleport | -697,20,-306 | -695,21,-304 | Dragon's View
+pad | teleport | -718,41,-320 | -716,42,-318 | Endertower
+pad | teleport | -688,18,-235 | -686,19,-233 | End Spire
+pad | teleport | -724,56,-228 | -722,57,-226 | Obsidian Rock
+pad | teleport | -672,32,-207 | -670,33,-205 | Bedrock Point
+pad | teleport | -657,26,-244 | -655,27,-242 | The Peak
+
+the_end | 2 | Spawn to the zealots | -504,101,-275 | -515,68,-286 | rounded corners down a spiral | foot | corner>=50 wall<=3
+the_end | 4a | Stairs up | -647,7,-255 | -655,26,-240 | real cost of stairs | foot | time<=1.15
+the_end | 4b | Stairs down | -690,20,-237 | -679,5,-255 | real cost of stairs | foot | time<=1.15
+the_end | 5 | Slope of full blocks | -571,39,-215 | -542,57,-220 | Autostep steps, jumps without it | foot | autostepjumps=0
+the_end | 8 | Drops | -582,208,-274 | -515,100,-286 | planned falls, 108 blocks of height | foot | falls=0
+the_end | 11 | Spawn to the Dragon's Nest | -504,101,-275 | -607,22,-276 | a long way down through caves | - | still<=10
+the_end | 12 | Pillar tops | -544,132,-257 | -517,101,-268 | glass and obsidian as warp targets | - | elsewhere=0
+the_end | 30a | Nest to the hideout portal | -607,22,-276 | -613,7,-264 | a daily way down that ends beside a portal | - | still<=10
+the_end | 30b | Through the Bruiser Hideout | -621,86,-205 | -515,38,-280 | a daily way between mobs, only reached through the portal | - | still<=10
+the_end | 30c | Void Sepulture, landing to the top | -570,7,-318 | -553,50,-339 | a daily way in the lowest part | - | still<=10
+the_end | 32 | Cave of the endermen | -538,73,-270 | -554,78,-299 | a cave with several exits | foot | stalls=0
+the_end | 33 | Up through the caves | -577,7,-229 | -539,66,-242 | 60 blocks up inside caves | foot | way<=1.3
+the_end | 35 | Obsidian rim over the void | -510,105,-199 | -497,105,-182 | an edge with nothing below | foot | falls=0
+the_end | 37 | Glass floor | -530,123,-250 | -554,123,-243 | stained glass as floor | foot | falls=0 stalls=0

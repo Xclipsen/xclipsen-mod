@@ -1,0 +1,27 @@
+# Trips of the travel simulation. The columns: README.md in this folder.
+
+island | farming_islands | THE_FARMING_ISLANDS | 113,71,-208 | overworld
+
+pad | pad | 141,91,-313 | 143,91,-311 | 150 75 -360 (Desert)
+pad | pad | 149,75,-361 | 151,75,-359 | 142 91 -312 (Barn)
+pad | exit | 110,69,-205 | 113,69,-202 | HUB
+
+farming_islands | 2 | Barn landing to the farmhand | 113,71,-208 | 141,73,-240 | rounded corners at speed | foot | corner>=50 wall<=3
+farming_islands | 4a | Stairs up | 337,89,-505 | 324,102,-475 | real cost of stairs | foot | time<=1.15
+farming_islands | 4b | Stairs down | 210,91,-423 | 204,77,-405 | real cost of stairs | foot | time<=1.15
+farming_islands | 5 | Slope of full blocks | 298,104,-467 | 274,126,-445 | Autostep steps, jumps without it | foot | autostepjumps=0
+farming_islands | 7 | Low ceiling | 217,41,-550 | 212,42,-523 | passage two blocks high | foot | jumps=0
+farming_islands | 11 | Desert landing to the deep gorge | 159,77,-370 | 322,47,-531 | a long way with height | - | still<=10
+farming_islands | 15 | Oasis in the way | 117,65,-468 | 137,66,-441 | avoids water or gets out | foot | water<=40
+farming_islands | 30a | Desert landing to the trapper | 159,77,-370 | 281,104,-546 | a daily way with height | - | still<=10
+farming_islands | 30b | Trapper to the Glowing Mushroom Cave | 281,104,-548 | 205,43,-500 | a daily way from the top into a cave | - | still<=10
+farming_islands | 30c | Desert landing to Mason | 159,77,-370 | 176,77,-357 | a short daily way | foot | stalls=0
+farming_islands | 30d | Barn landing to the windmill | 113,71,-208 | 107,82,-284 | a daily way across the fields | - | still<=10
+farming_islands | 32 | Through the Overgrown Mushroom Cave | 321,53,-443 | 284,52,-424 | a cave with several exits | foot | stalls=0
+farming_islands | 33 | Up the Desert Mountain | 185,78,-437 | 258,125,-453 | a mountain up | foot | way<=1.3
+farming_islands | 34 | Down from the observatory | 254,182,-565 | 222,76,-494 | a mountain down, planned falls | foot | falls=0
+farming_islands | 35 | Rim of the desert | 295,74,-568 | 301,73,-560 | an edge with nothing below | foot | falls=0
+farming_islands | 36a | Through the Barn's fields | 111,88,-228 | 142,73,-230 | farmland under dense crops: no jump may trample it | foot | jumps=0
+farming_islands | 36b | Through the windmill's fields | 135,84,-286 | 171,79,-263 | farmland under dense crops: no jump may trample it | foot | jumps=0
+farming_islands | 38 | Past the Hub launch pad | 104,72,-211 | 117,73,-202 | keeps off a launch pad | foot | wall<=3
+farming_islands | 39 | Planks on the mountain | 230,135,-427 | 257,144,-446 | a bridge between two drops | foot | falls=0

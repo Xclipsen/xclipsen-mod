@@ -2,14 +2,32 @@
 
 island | crimson | CRIMSON_ISLE | -360,80,-430 | the_nether
 
+pad | exit | -363,79,-421 | -359,79,-420 | SPIDER_DEN
+pad | exit | -373,114,-1041 | -371,115,-1039 | KUUDRA_ARENA
+
 crimson | 1 | Straight 40 blocks | -360,86,-584 | -360,86,-544 | full speed and stopping | foot | stop<=0.5 turnback=0
 crimson | 2 | Spawn to the bridge | -360,80,-430 | -376,87,-530 | rounded corners at speed | foot | corner>=50 wall<=3
-crimson | 4a | Stairs up | -408,101,-527 | -390,119,-530 | real cost of stairs | foot | time<=1.15
-crimson | 4b | Stairs down | -390,119,-530 | -408,101,-527 | real cost of stairs | foot | time<=1.15
+crimson | 4a | Stairs up | -408,101,-527 | -390,118,-530 | real cost of stairs | foot | time<=1.15
+crimson | 4b | Stairs down | -390,118,-530 | -408,101,-527 | real cost of stairs | foot | time<=1.15
 crimson | 5 | Slope of full blocks | -447,53,-711 | -438,59,-707 | Autostep steps, jumps without it | foot | autostepjumps=0
+crimson | 6 | Broken way over the lava | -408,113,-456 | -448,113,-455 | a gap over lava is never jumped at the edge of the reach | foot | lava>=1 falls=0
 crimson | 11 | Spawn to the far side | -360,80,-430 | -431,83,-847 | chunks loading on the way, a long search | - | still<=10
 crimson | 13a | Mixed way | -399,71,-746 | -431,83,-847 | mix and style | - | walk>=60
 crimson | 13b | Mixed way | -376,87,-530 | -360,80,-430 | mix and style | - | walk>=60
 crimson | 13c | Mixed way | -431,83,-847 | -418,61,-927 | mix and style | - | walk>=60
 crimson | 18a | Path through the lava lake | -429,74,-574 | -379,74,-583 | distance to danger | foot | lava>=1
 crimson | 18b | Rim above the lava | -321,113,-467 | -269,113,-472 | distance to danger | foot | lava>=1
+crimson | 18c | Along the shore of the lava sea | -467,113,-451 | -422,113,-450 | distance to danger | foot | lava>=1
+crimson | 18d | Magma Chamber floor | -409,65,-762 | -343,67,-854 | distance to danger in a cave | foot | lava>=1
+crimson | 30a | Spawn to the Scarleton bank | -361,80,-431 | -83,108,-776 | a daily way across the island | - | still<=10
+crimson | 30b | Spawn to the Dragontail bank | -361,80,-431 | -612,100,-785 | a daily way across the island | - | still<=10
+crimson | 30c | Spawn to the Inferno Demonlords | -361,80,-431 | -300,134,-520 | a daily way up the Stronghold | - | still<=10
+crimson | 30d | Quest board to the Mages' throne | -122,92,-749 | -119,104,-752 | stairs inside a building | foot | stalls=0
+crimson | 31a | Lava shore to shore, small pools | -359,74,-584 | -373,83,-605 | a dry stand beside lava as the goal | foot | lava>=1 stop<=0.5
+crimson | 31b | Lava shore to shore, near the spawn | -476,113,-457 | -318,113,-478 | a dry stand beside lava as the goal | - | lava>=1 stop<=0.5
+crimson | 31c | Lava shore to shore, Stronghold roof | -300,182,-510 | -412,178,-478 | a dry stand beside lava as the goal | - | lava>=1 stop<=0.5
+crimson | 33 | Up the Stronghold | -360,86,-536 | -322,147,-547 | 60 blocks up on stairs | foot | time<=1.25
+crimson | 34 | Down the volcano | -362,227,-804 | -372,178,-833 | a steep slope down beside lava | foot | falls=0 lava>=1
+crimson | 35 | Along the void, Ruins of Ashfang | -542,126,-993 | -563,122,-1012 | an edge with nothing below | foot | falls=0
+crimson | 37 | Beside the wart beds | -436,89,-506 | -434,89,-488 | soul sand slows: walks beside it, not through it | foot | stalls=0
+crimson | 39 | Bridge, Ruins of Ashfang | -510,133,-988 | -551,124,-994 | a bridge between two drops | foot | falls=0

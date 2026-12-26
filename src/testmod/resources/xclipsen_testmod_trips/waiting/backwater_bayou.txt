@@ -1,0 +1,14 @@
+# Trips of the travel simulation. The columns: README.md in this folder.
+# The island is not recorded yet, so none of these places is checked in the terrain.
+
+island | backwater_bayou | BACKWATER_BAYOU | -13,74,-11 | overworld
+
+backwater_bayou | 2 | Landing to Junker Joel | -13,74,-11 | 5,72,4 | rounded corners at speed | foot | corner>=50 wall<=3
+backwater_bayou | 11 | Landing to the far pipes | -13,74,-11 | 61,88,11 | a long way across the island | - | still<=10
+backwater_bayou | 30a | Landing to Hattie | -13,74,-11 | 16,71,14 | a daily way | - | still<=10
+backwater_bayou | 30b | Landing to Roddy | -13,74,-11 | 22,78,-25 | a daily way with height | - | still<=10
+backwater_bayou | 31a | Shore to shore, Hattie to Carly | 13,71,15 | 38,71,7 | a dry stand at the water as the goal | - | water<=20 stop<=0.5
+backwater_bayou | 31b | Shore to shore, middle to south | 39,71,9 | 27,71,23 | a dry stand at the water as the goal | - | water<=20 stop<=0.5
+backwater_bayou | 31c | Shore to shore, to the north pools | 27,71,23 | 37,76,-26 | a dry stand at the water as the goal | - | water<=20 stop<=0.5
+backwater_bayou | 31d | Shore to shore, up to the high pool | 40,71,-10 | 59,86,0 | a dry stand at the water as the goal, 15 blocks higher | - | water<=20 stop<=0.5
+backwater_bayou | 32 | Tunnel to Researcher Gilbert | 15,59,-7 | 27,59,-27 | a cave under the island | foot | stalls=0
