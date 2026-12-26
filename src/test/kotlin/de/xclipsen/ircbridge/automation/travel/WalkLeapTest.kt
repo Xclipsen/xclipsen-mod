@@ -110,6 +110,14 @@ class WalkLeapTest {
 	}
 
 	@Test
+	fun `no leap to a floor under the one the feet are on`() {
+		// Two storeys, the upper one with a hole two blocks beside: the leap there would come down on the upper floor.
+		val world = BlockWorld().box(-12, FLOOR - 1, -6, 12, FLOOR - 1, 6, stone).box(-12, FLOOR - 4, -6, 12, FLOOR - 4, 6, stone)
+		for (z in 1..2) world.set(1, FLOOR - 1, z, Blocks.AIR.defaultBlockState())
+		assertTrue(leaps(world, physics(boost = 4)).keys.none { BlockPos.getY(it) < FLOOR }, "a leap through the floor")
+	}
+
+	@Test
 	fun `a way leaps only where that is quicker, and never over a step`() {
 		val physics = physics(boost = 4)
 		// Round the wall of the ledge there is no way, so up it goes.

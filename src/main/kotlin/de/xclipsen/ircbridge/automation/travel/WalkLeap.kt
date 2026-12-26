@@ -8,6 +8,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
 import it.unimi.dsi.fastutil.longs.LongArrayList
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
@@ -134,7 +135,7 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 		val x = BlockPos.getX(leap.from) + leap.dx * leap.run
 		val y = max(BlockPos.getY(leap.from), BlockPos.getY(leap.to))
 		val z = BlockPos.getZ(leap.from) + leap.dz * leap.run
-		val length = max(kotlin.math.abs(BlockPos.getX(leap.to) - x), kotlin.math.abs(BlockPos.getZ(leap.to) - z))
+		val length = max(abs(BlockPos.getX(leap.to) - x), abs(BlockPos.getZ(leap.to) - z))
 		val lowest = BlockPos.getY(leap.from) - minOf(MISS_DEPTH, floor(physics.safeFallDistance).toInt())
 		for (ahead in 1..length + if (length > 1) 1 else 0) for (side in -1..1) {
 			val cx = x + leap.dx * ahead + if (leap.dx == 0 || leap.dz != 0) side else 0
@@ -186,7 +187,7 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 				val known = grounds.get(to)
 				when {
 					known === ground -> Unit
-					kotlin.math.abs(BlockPos.getY(to) - BlockPos.getY(at)) > 1 -> ground.exits.add(to)
+					abs(BlockPos.getY(to) - BlockPos.getY(at)) > 1 -> ground.exits.add(to)
 					known == null -> {
 						grounds.put(to, ground)
 						open.add(to)
@@ -416,7 +417,8 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 			keys.towards(body.x, body.y, body.z, body.vx, body.vy, body.vz, physics.gravity, leap.toX, feet, leap.toZ, yaw)
 			push(yaw, keys.forward, keys.left, sprint, jump = false)
 		}
-		if (body.y < feet - WalkCells.STEP_HEIGHT) return false
+		// Not on the floor above it either.
+		if (abs(body.y - feet) >= WalkCells.STEP_HEIGHT) return false
 		miss = hypot(leap.toX - body.x, leap.toZ - body.z)
 		if (miss > MAX_MISS) return false
 		return WalkEdges.slide(cells, body, body.y, null) == WalkEdges.Rest.STAYS
