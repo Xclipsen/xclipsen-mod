@@ -12,9 +12,9 @@ class CrossWalkTest {
 	@TempDir
 	lateinit var folder: File
 
-	/** Writes an island of [width] by [DEPTH] blocks; [block]: 1 air, 2 stone, 3 stairs, 4 water, 5 lava, 6 a ladder on a wall to the east. */
+	/** Writes an island of [width] by [DEPTH] blocks; [block]: 1 air, 2 stone, 3 stairs, 4 water, 5 lava, 6 a ladder on a wall to the east, 7 slime. */
 	private fun island(width: Int = WIDTH, block: (x: Int, y: Int, z: Int) -> Int) {
-		val names = listOf("void", "air", "stone", "oak_stairs[facing=east]", "water", "lava", "ladder[facing=west]")
+		val names = listOf("void", "air", "stone", "oak_stairs[facing=east]", "water", "lava", "ladder[facing=west]", "slime_block")
 		val states = ByteArray(HEIGHT * DEPTH * width * 2)
 		for (y in 0 until HEIGHT) for (z in 0 until DEPTH) for (x in 0 until width) states[((y * DEPTH + z) * width + x) * 2] = block(x, y, z).toByte()
 		File(folder, "test.bin").writeBytes(states)
@@ -69,6 +69,18 @@ class CrossWalkTest {
 		assertEquals(ticks, walked.size)
 		val (x, _, z) = walked.last().substringAfter("TICK 1a#1 ").split(' ').take(3).map(String::toDouble)
 		assertTrue(x in 99.0..102.0 && z in 39.0..42.0, walked.last())
+	}
+
+	@Test
+	fun `goes around a slime block nobody listed`() {
+		island { x, y, z -> if (y >= FLOOR) 1 else if (y == FLOOR - 1 && x in 48..50 && z in 19..21) 7 else 2 }
+		val lines = play("mode=show\tprofile=p1\tseed=1\tplaces=8,${60 + FLOOR},20;100,${60 + FLOOR},20\tlimits=600\treach=1.0")
+		assertTrue(lines.any { " end arrived " in it }, lines.takeLast(3).joinToString("\n"))
+		val on = lines.filter { "TICK 1a#1 " in it }.filter {
+			val (x, _, z) = it.substringAfter("TICK 1a#1 ").split(' ').take(3).map(String::toDouble)
+			x in 48.0..51.0 && z in 19.0..22.0
+		}
+		assertEquals(emptyList(), on)
 	}
 
 	@Test
