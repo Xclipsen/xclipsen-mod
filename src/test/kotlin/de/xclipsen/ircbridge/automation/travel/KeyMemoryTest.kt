@@ -29,9 +29,9 @@ class KeyMemoryTest {
 		assertEquals(1 to 0, WalkSteering(grid).keys(20.0))
 		assertEquals(1 to -1, WalkSteering(grid).keys(25.0), "from no keys the nearest direction")
 		val steering = WalkSteering(grid)
-		for (off in listOf(0.0, 25.0, 20.0, 28.0)) assertEquals(1 to 0, steering.keys(off), "$off off")
-		assertEquals(1 to -1, steering.keys(32.0), "too far aside")
-		for (off in listOf(20.0, 25.0, 17.0)) assertEquals(1 to -1, steering.keys(off), "$off off, with the side key down")
+		for (off in listOf(0.0, 25.0, 20.0, 25.5)) assertEquals(1 to 0, steering.keys(off), "$off off")
+		assertEquals(1 to -1, steering.keys(27.0), "too far aside")
+		for (off in listOf(20.0, 25.0, 19.5)) assertEquals(1 to -1, steering.keys(off), "$off off, with the side key down")
 		assertEquals(1 to 0, steering.keys(10.0))
 	}
 

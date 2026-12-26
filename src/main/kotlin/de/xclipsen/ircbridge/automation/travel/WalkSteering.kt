@@ -298,8 +298,11 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		private const val TURN_LEFT = 20.0
 		/** A way further off the camera than this (degrees) takes the side or back keys alone. */
 		const val BESIDE = 67.5
-		/** Keys that lead less than this (degrees) past the way stay down; the nearest of the eight is never more than 22.5 off. */
-		private const val KEEP_ANGLE = 30.0f
+		/**
+		 * Keys that lead less than this (degrees) past the way stay down; the nearest of the eight is never more than 22.5 off.
+		 * At 30 the slow feet of Speed 100 drift into the edges beside a narrow way.
+		 */
+		private const val KEEP_ANGLE = 26.0f
 		/** The other directions of the keys (degrees) where one steps up beside the way, and a rise that is one. */
 		private val ASIDE = floatArrayOf(45.0f, -45.0f, 90.0f, -90.0f)
 		private const val STEP_UP = 0.1
