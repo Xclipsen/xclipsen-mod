@@ -151,6 +151,30 @@ class WalkLookTest {
 		}
 	}
 
+	@Test
+	fun `the view rests between two corners and turns once at each`() {
+		// East, south and east again through corridors three blocks wide.
+		val grid = WalkGrid.floor(x1 = 60, z1 = 40).box(-20, 100, -20, 60, 102, 40).carve(0, 100, 0, 22, 102, 2).carve(20, 100, 0, 22, 102, 24).carve(20, 100, 22, 46, 102, 24)
+		for (speed in listOf(0.1, 0.2, 0.4)) for (seed in 1L..5L) {
+			val body = WalkBody(grid, 0.5, 100.0, 1.5, speed)
+			body.yaw = -90.0f
+			var before = body.yaw
+			var turned = 0.0
+			var rested = 0
+			val outcome = assertNotNull(
+				walk(grid, body, cell(45, 100, 23), random = java.util.Random(seed)) { _, _ ->
+					val turn = abs(body.yaw - before)
+					before = body.yaw
+					turned += turn
+					if (turn < 0.5f) rested++
+				},
+			)
+			assertTrue(outcome.arrived, "speed $speed: ${outcome.at}")
+			assertTrue(turned < 220.0, "speed $speed: turned $turned degrees for two right angles")
+			assertTrue(rested > outcome.ticks * 0.5, "speed $speed: rested $rested of ${outcome.ticks} ticks")
+		}
+	}
+
 	private fun path(grid: WalkGrid, from: Long, to: Long): WalkPath? {
 		val search = WalkSearch(grid, from, to)
 		search.runAll()
