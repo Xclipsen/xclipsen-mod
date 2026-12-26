@@ -3,17 +3,23 @@
   "package": "de.xclipsen.testmod.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "ConnectionChannelAccessor",
+    "DistanceManagerTravelMixin",
+    "MinecraftServerTickTimeAccessor",
     "PlayerInfoUpdatePacketAccessor",
     "ServerCommonPacketListenerImplMixin",
     "ServerPlayerGameModeAccessor",
     "ServerPlayerGameModeMixin"
   ],
   "client": [
+    "ClientLevelSkipAnimationMixin",
+    "ClientLevelSkipLightMixin",
     "ClientPacketListenerPositionMixin",
     "GameRendererSkipLevelMixin",
     "MinecraftRenderFrameMixin",
     "MinecraftSkipPresentMixin",
-    "MouseHandlerGrabMixin"
+    "MouseHandlerGrabMixin",
+    "SimClockMixin"
   ],
   "injectors": {
     "defaultRequire": 1

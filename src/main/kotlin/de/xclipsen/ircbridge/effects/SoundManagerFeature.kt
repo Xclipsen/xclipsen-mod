@@ -26,6 +26,7 @@ object SoundManagerFeature {
 	@Volatile
 	private var enabled = false
 	private var started = false
+	private var setName: String? = null
 	private var playing: Preview? = null
 
 	private val listener = SoundEventListener { instance, _, _ ->
@@ -43,7 +44,8 @@ object SoundManagerFeature {
 
 	fun onConfigChanged(config: BridgeConfig) {
 		enabled = config.soundManagerModuleEnabled
-		levels = if (enabled) SoundLevels(listOf(config.effectLevels)) else SoundLevels.NONE
+		setName = EffectSets.active(config)?.name
+		levels = if (enabled) SoundLevels(EffectSets.layers(config)) else SoundLevels.NONE
 		// Sounds that are playing (music, a minecart) take the new level at once.
 		if (started) Minecraft.getInstance().soundManager.refreshCategoryVolume(SoundSource.MASTER)
 	}
@@ -83,7 +85,7 @@ object SoundManagerFeature {
 	/** The pitch the sound was asked for, without the random share of its sound file. */
 	private fun pitchOf(instance: SoundInstance): Float = (instance as? AbstractSoundInstanceAccessor)?.xclipsenRequestedPitch() ?: instance.pitch
 
-	fun statusLine(): String = "enabled=$enabled, changed=${!levels.isEmpty}, recentSounds=${recent.size()}"
+	fun statusLine(): String = "enabled=$enabled, set=${setName ?: EffectSets.DEFAULT_NAME}, changed=${!levels.isEmpty}, recentSounds=${recent.size()}"
 
 	private class Preview(id: Identifier, val percent: Int, pitch: Float, volume: Float, source: SoundSource) : SimpleSoundInstance(
 		id, source, volume, pitch, SoundInstance.createUnseededRandom(), false, 0, SoundInstance.Attenuation.NONE, 0.0, 0.0, 0.0, true,
