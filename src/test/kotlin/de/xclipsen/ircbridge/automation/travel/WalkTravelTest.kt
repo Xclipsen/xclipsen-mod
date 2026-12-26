@@ -332,9 +332,10 @@ class WalkTravelTest {
 
 	@Test
 	fun `a launch lasts as long as its target stays in sight`() {
-		// Along a wall and back behind it; a gap over a pit shows the end of the way for three blocks.
-		val grid = WalkGrid().box(-5, 99, -3, 25, 99, 45).box(-5, 100, 2, 20, 102, 8).carve(3, 99, 2, 5, 102, 8)
-		val scan = HopScan(grid, plan(grid, cell(0, 100, 0), cell(4, 100, 18)))
+		// On a terrace along a wall, down some steps and back behind it; a gap over a pit shows the end of the way for three blocks.
+		val grid = WalkGrid().box(-5, 99, -3, 25, 99, 30).box(-5, 100, -3, 14, 103, 1).box(-5, 100, 2, 20, 107, 8).carve(3, 99, 2, 5, 107, 8)
+		for (step in 0..2) grid.box(15 + step, 100, -3, 15 + step, 102 - step, 1)
+		val scan = HopScan(grid, plan(grid, cell(0, 104, 0), cell(4, 100, 20)))
 		repeat(4) { scan.step(0.0, 0.0, WarpGear(0, 57.0), pace) { false } }
 		val launches = ArrayList<HopScan.Launch>()
 		scan.best(0.0, pace, WarpGear(0, 57.0)) {
