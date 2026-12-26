@@ -158,7 +158,7 @@ internal class Traveler(
 	 * landed at most [TravelState.OWN_TELEPORT_GRACE_TICKS] ago. Any other jump stays the caller's failsafe's business.
 	 */
 	fun ownTeleport(tick: Long): Boolean =
-		((phase == Phase.WARPING || phase == Phase.LAVA) && step.isLanding) || tick - lastWarpLandTick <= TravelState.OWN_TELEPORT_GRACE_TICKS ||
+		((phase == Phase.WARPING || phase == Phase.LAVA || phase == Phase.MOVING) && step.isLanding) || tick - lastWarpLandTick <= TravelState.OWN_TELEPORT_GRACE_TICKS ||
 			(step.teleportsSinceClick <= 1 && TravelState.lateWarp(tick, step.clickTick, landedClickTick))
 
 	private fun warpLanded(tick: Long) {
@@ -198,6 +198,8 @@ internal class Traveler(
 
 	/** The keys over the ladder or vines the feet are on. */
 	private var drive: MoveDrive? = null
+	/** The transmissions along that, by the yaw the feet push with. */
+	private var climbWarps: ClimbWarps? = null
 	/** The leap at the end of the walk, looked at while the feet still run up to it. */
 	private var leapAhead: LeapDrive? = null
 	/** The way out of a stall, and its last step but the alarm. */
@@ -439,12 +441,12 @@ internal class Traveler(
 
 	/** The AOTV stays in hand: a warp is under way, or the way is long enough for another one soon. */
 	val keepsAotv: Boolean
-		get() = phase == Phase.WARPING || phase == Phase.LAVA || (phase == Phase.WALKING && gear != null && tick >= nextHopCheck && remaining > KEEP_AOTV_BLOCKS)
+		get() = phase == Phase.WARPING || phase == Phase.LAVA || phase == Phase.MOVING && step.isActive || (phase == Phase.WALKING && gear != null && tick >= nextHopCheck && remaining > KEEP_AOTV_BLOCKS)
 	private var remaining = 0.0
 
 	/** A chat or action-bar line: Hypixel's refusal of the warp ends its wait early ([EtherwarpStep.onMessage]). */
 	fun onMessage(text: String) {
-		if (phase == Phase.WARPING || phase == Phase.LAVA) step.onMessage(text)
+		if (phase == Phase.WARPING || phase == Phase.LAVA || phase == Phase.MOVING) step.onMessage(text)
 	}
 
 	/** Per rendered frame (smooth camera); without it [tick] steps the camera at tick rate. */
@@ -742,7 +744,7 @@ internal class Traveler(
 	 */
 	private fun search(
 		player: LocalPlayer, level: ClientLevel, start: Long, maxNodes: Int, maxBlocks: Double, goals: LongSet = LongSets.EMPTY_SET, goal: TravelGoal? = null,
-		physics: WalkPhysics = this.physics,
+		physics: WalkPhysics = this.physics, gear: WarpGear? = null,
 	): Pair<(WaterWay) -> WalkSearch, WarpCells> {
 		val world = ChunkCells.around(level, player.blockX, player.blockZ)
 		val cells = if (planCells === cellsAroundPlayers) playerCells.copy().over(world) else world
@@ -751,11 +753,12 @@ internal class Traveler(
 		val missed = state.missed.copy()
 		val options = options
 		val floorCost = floorCost(world)
+		val climbGear = gear?.let(::climbGear)
 		val make = { water: WaterWay ->
 			WalkSearch(
 				cells, start, maxNodes = maxNodes, maxBlocks = maxBlocks, bannedEdges = banned, floorCost = floorCost, physics = physics,
 				goals = goals, instead = goal?.let { it::detour }, seen = seen, water = water,
-				climbs = if (options.climbs) WalkClimb(cells, physics) else null, leaps = if (options.leaps) WalkLeap(cells, physics, missed) else null,
+				climbs = if (options.climbs) WalkClimb(cells, physics, climbGear) else null, leaps = if (options.leaps) WalkLeap(cells, physics, missed) else null,
 				moveCost = if (water.warping) WARPED_MOVES else 1.0,
 			)
 		}
@@ -767,15 +770,15 @@ internal class Traveler(
 		val level = Minecraft.getInstance().level ?: return
 		val goal = state.goal ?: return
 		dropPlan()
-		val (make, cells) = search(player, level, start, PLAN_NODES, Double.MAX_VALUE, goal.cells, goal)
+		// After a refused warp none is tried for a while; the few ticks after any other are over when the way is there.
+		val gear = if (nextHopCheck - tick > HOP_FAILED_PAUSE_TICKS) null else currentGear()
+		val (make, cells) = search(player, level, start, PLAN_NODES, Double.MAX_VALUE, goal.cells, goal, gear = gear)
 		val old = way
 		val near = if (back == null || old == null) null else {
 			val rest = LongOpenHashSet(old.cells, back, old.cells.size - back)
 			search(player, level, start, PLAN_NODES, BACK_BLOCKS, rest).first
 		}
 		val water = water
-		// After a refused warp none is tried for a while; the few ticks after any other are over when the way is there.
-		val gear = if (nextHopCheck - tick > HOP_FAILED_PAUSE_TICKS) null else currentGear()
 		val pace = pace()
 		val refused = LongOpenHashSet(badWarpTargets)
 		val job = TravelPlanner.submit {
@@ -1170,7 +1173,7 @@ internal class Traveler(
 
 	// ── Climbs and leaps ────────────────────────────────────────────────
 
-	private fun climbs(cells: WarpCells): WalkClimb? = if (options.climbs) WalkClimb(cells, physics) else null
+	private fun climbs(cells: WarpCells): WalkClimb? = if (options.climbs) WalkClimb(cells, physics, if (tick < nextHopCheck) null else currentGear()?.let(::climbGear)) else null
 
 	private fun onRung(player: LocalPlayer): Boolean = WalkClimb.climbs(liveCells, Mth.floor(player.x), Mth.floor(player.y), Mth.floor(player.z))
 
@@ -1189,6 +1192,72 @@ internal class Traveler(
 	private fun climbDrive(trip: Trip): ClimbDrive? {
 		val to = trip.path.ownAt
 		return climbs(liveCells)?.between(trip.path.cells[to - 1], trip.path.cells[to])?.let { ClimbDrive(liveCells, it, random) }
+	}
+
+	private fun climbGear(gear: WarpGear): ClimbWarps.Gear? {
+		if (gear.transmissionSlot < 0) return null
+		val mana = AotvMana.currentMana()
+		val cost = Minecraft.getInstance().player?.let(AotvItems::findAotv)?.transmissionManaCost ?: return null
+		return ClimbWarps.Gear(gear.transmissionRange, flightTicks + CLIMB_WARP_TICKS, if (mana < 0) UNKNOWN_MANA_WARPS else mana / cost.coerceAtLeast(1))
+	}
+
+	/** On from rung to rung by transmission while [drive] keeps its keys down; true while the camera is theirs. */
+	private fun warpAlong(client: Minecraft, player: LocalPlayer, trip: Trip, drive: ClimbDrive): Boolean {
+		if (step.isActive) {
+			// By hand it got to where it leaves the column.
+			if (!step.isLanding && !drive.onColumn && !drive.isBefore && !drive.isOver) step.finish(keepCamera = true) else when (val result = step.tick(client)) {
+				EtherwarpStep.Result.Running -> return true
+				is EtherwarpStep.Result.Landed -> {
+					warpLanded(HotbarSwapGuard.currentTick())
+					falls.reset()
+					drive.warped()
+					trip.warps++
+					trip.transmissions++
+					step.finish(keepCamera = true)
+					listener?.invoke(Event("AOTV", trip, "landed ${result.ticks}t on the climb at ${fmt(player.y)}"))
+				}
+				is EtherwarpStep.Result.Failed -> {
+					trip.warpFails++
+					if (result.noMana) landedClickTick = step.clickTick
+					if (result.elsewhere) {
+						warpLanded(HotbarSwapGuard.currentTick())
+						falls.reset()
+						drive.warped()
+					}
+					listener?.invoke(Event("AOTV", trip, "${if (result.refused) "refused" else "failed"} on the climb: ${result.reason}"))
+					nextHopCheck = tick + if (result.refused) HOP_REFUSED_PAUSE_TICKS else HOP_FAILED_PAUSE_TICKS
+					if (result.surprise) fail(Failure.FOREIGN_TELEPORT, result.reason, "teleported")
+					return false
+				}
+			}
+		}
+		val gear = currentGear()?.takeIf { it.transmissionSlot >= 0 && tick >= nextHopCheck }
+		if (gear == null) {
+			drive.upright = Float.NaN
+			return false
+		}
+		val range = gear.transmissionRange
+		val yaw = drive.yaw
+		val warps = climbWarps ?: ClimbWarps(liveCells, drive.climb).also {
+			climbWarps = it
+			drive.upright = it.first(yaw, range)?.pitch ?: Float.NaN
+		}
+		if (!drive.onColumn && !drive.isOver && !(drive.isBefore && player.onGround())) return false
+		val find: (Double, Double, Double) -> EtherwarpHops.Hop? =
+			if (drive.isBefore) { x, y, z -> warps.findFrom(x, y, z, range) } else { x, y, z -> warps.find(x, y, z, yaw, range) }
+		val hop = find(player.x, player.y, player.z)
+		val aim = hop?.aimPoint
+		if (aim == null) {
+			if (!drive.isBefore) drive.upright = Float.NaN
+			return false
+		}
+		step.beginRunning(
+			gear.transmissionSlot, hop.target, hop.landing, range, aim, true, TURN_PACE_MIN + random.nextFloat() * TURN_PACE_SPREAD,
+			find, floatArrayOf(hop.yaw, hop.pitch), warps::takes,
+		)
+		step.atLaunch = true
+		listener?.invoke(Event("AOTV", trip, "start ${short(hop.landing)} on the climb"))
+		return step.tick(client) == EtherwarpStep.Result.Running
 	}
 
 	private fun leapDrive(trip: Trip): LeapDrive? {
@@ -1235,6 +1304,7 @@ internal class Traveler(
 		if (next == null) return notAsPlanned(player, trip, From.FEET)
 		drive = next
 		leapAhead = null
+		climbWarps = null
 		state.phase = Phase.MOVING
 		log("${name.uppercase()} ${short(trip.path.cells[to - 1])} -> ${short(trip.path.cells[to])}")
 		listener?.invoke(Event(name.uppercase(), trip, "start ${short(trip.path.cells[to])}"))
@@ -1243,7 +1313,7 @@ internal class Traveler(
 
 	private fun moveName(trip: Trip): String = if (isLeap(trip)) "leap" else "climb"
 
-	private fun pressMove(player: LocalPlayer, drive: MoveDrive) {
+	private fun pressMove(player: LocalPlayer, drive: MoveDrive, looks: Boolean = true) {
 		val motion = player.deltaMovement
 		drive.press(player.x, player.y, player.z, motion.x, motion.y, motion.z, player.yRot, player.onGround(), frictionUnder(player))
 		WalkKeys.forward = drive.forward > 0
@@ -1254,14 +1324,22 @@ internal class Traveler(
 		WalkKeys.jump = drive.jump
 		steering.takeOver(drive.forward, drive.left, drive.sprint)
 		holdEdge(drive.sneak)
-		HumanRotation.setTarget(player, drive.yaw, drive.pitch, pace = WALK_PACE)
+		if (looks) HumanRotation.setTarget(player, drive.yaw, drive.pitch, pace = WALK_PACE)
 	}
 
 	private fun tickMove(client: Minecraft, player: LocalPlayer) {
 		val trip = trip ?: return
 		val current = drive ?: return
-		pressMove(player, current)
+		val warps = current is ClimbDrive && warpAlong(client, player, trip, current)
+		if (phase != Phase.MOVING) return
+		// In front of the column and at its edge the feet wait for it.
+		if (warps && (current as ClimbDrive).let { it.isBefore || it.isOver }) {
+			holdEdge(false)
+			return releaseKeys()
+		}
+		pressMove(player, current, looks = !warps)
 		if (!current.isDone && !current.hasFailed) return
+		if (step.isActive) step.finish(keepCamera = true)
 		drive = null
 		val to = trip.path.ownAt
 		val name = moveName(trip)
@@ -2106,6 +2184,9 @@ internal class Traveler(
 		/** What a warp costs beside its flight: slowing down to a sneak and running up again, the click's delay. */
 		private const val ETHERWARP_OVERHEAD_TICKS = 6.0
 		private const val TRANSMISSION_OVERHEAD_TICKS = 1.5
+		/** Beside its flight a transmission along a ladder takes this long. */
+		private const val CLIMB_WARP_TICKS = 5.0
+		private const val UNKNOWN_MANA_WARPS = 3
 		private const val MAX_LANDING_DROP = 2
 		/** A warp that landed off its cell goes on along the way when that is so close. */
 		private const val ELSEWHERE_REACH = 3

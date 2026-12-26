@@ -25,7 +25,7 @@ import kotlin.math.floor
  * No sprint, no sneak over the upper edge, and no hop. A body that is pushed out of the column, or gets no higher after letting go
  * once, is [Phase.FAILED]: the caller plans again, without this climb.
  */
-internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkClimb.Climb, private val random: Random = Random()) : MoveDrive {
+internal class ClimbDrive(private val cells: WarpCells, val climb: WalkClimb.Climb, private val random: Random = Random()) : MoveDrive {
 	enum class Phase { TURN, ENTER, CLIMB, EXIT, DONE, FAILED }
 
 	var phase = Phase.TURN
@@ -44,9 +44,24 @@ internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkC
 	override var yaw = 0.0f
 		private set
 	override var pitch = 0.0f
+		get() = if (upright.isNaN()) field else upright
 		private set
 	override val isDone get() = phase == Phase.DONE
 	override val hasFailed get() = phase == Phase.FAILED
+	/** The feet are in the column and stay there: a transmission may take them along it. */
+	val onColumn get() = phase == Phase.CLIMB
+	/** The pitch of the transmission that is to come once the feet are in the column: the camera goes there in one turn. NaN: all by hand. */
+	var upright = Float.NaN
+	/** They still stand in front of it, with nothing pressed yet. */
+	val isBefore get() = phase == Phase.TURN && climb.isUp
+	/** They stand at the edge over it, without sneak, for a transmission down it ([upright]). */
+	var isOver = false
+		private set
+
+	/** A transmission took the feet onto a rung. */
+	fun warped() {
+		if (phase == Phase.TURN || phase == Phase.ENTER) begin(Phase.CLIMB)
+	}
 
 	/** From the first cell into the column, 0 when the climb is over that cell itself. */
 	private val intoX = Integer.signum(climb.x - BlockPos.getX(climb.from))
@@ -219,15 +234,19 @@ internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkC
 		}
 		if (!held) return
 		val aligned = backX == 0.0 && backZ == 0.0
+		// With the middle of the body over the column a click straight down goes along it: there the feet stand still.
+		val over = !upright.isNaN() && aligned && far + run * COAST > OVER
+		isOver = over && far > OVER && run < STANDS
+		if (isOver) return
 		// The camera is a little aside: W along the edge drifts.
 		if (!aligned) still = 0
-		if (still < STILL_TICKS) {
+		if (over || still < STILL_TICKS) {
 			sneak = far + run * COAST > -1.0
 			val stays = sneak && abs((x - lastX) * intoX + (z - lastZ) * intoZ) < 0.01
 			still = if (stays && aligned) still + 1 else 0
 			val ahead = when {
 				// Straight in: beside the hole the floor goes on, and a fast body steps up onto a ladder's plate.
-				!aligned && far > ALIGN_AT -> 0
+				!aligned && far > ALIGN_AT || over -> 0
 				// Taps near the edge: a longer stride reaches the floor beyond a narrow hole.
 				run > (if (far > NEAR_EDGE) TAPPED else RUNNING) -> 0
 				else -> 1
@@ -444,6 +463,9 @@ internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkC
 
 		private const val EDGE_DEPTH = 0.05
 		private const val STILL_TICKS = 2
+		/** Blocks beyond the edge from which the body looks straight down the column: at three tenths it falls. */
+		private const val OVER = 0.05
+		private const val STANDS = 0.02
 		private const val MAX_SNEAK_TICKS = 3
 		private const val RUNNING = 0.15
 		private const val ALIGN_AT = -1.0

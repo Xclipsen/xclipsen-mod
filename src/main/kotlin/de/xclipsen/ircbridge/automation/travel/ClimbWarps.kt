@@ -1,0 +1,85 @@
+package de.xclipsen.ircbridge.automation.travel
+
+import de.xclipsen.ircbridge.automation.EtherwarpRays
+import de.xclipsen.ircbridge.automation.WarpCells
+import net.minecraft.core.BlockPos
+import kotlin.math.abs
+import kotlin.math.floor
+
+/**
+ * Transmissions along the column of one [WalkClimb.Climb] (pure): the body lands in the column and a rung holds it there, so
+ * from the landing it goes on with the next one or by hand. The camera keeps the yaw the climb has and only goes up or down
+ * the column, against the wall just over the end of the climb where the whole range would lead beyond that.
+ *
+ * Only landings in the column count, with a rung for the feet, or on the floor it ends on: never over a drop.
+ */
+internal class ClimbWarps(private val cells: WarpCells, private val climb: WalkClimb.Climb) {
+	/** What a plan knows of them: how far one goes, what it takes, and for how many there is mana. */
+	class Gear(val range: Double, val ticks: Double, val most: Int)
+
+	/** The furthest height one of them may land at; at the end by hand onto the floor beside it, so not up to that. */
+	private val last = if (climb.isUp) climb.toY - 1 else if (climb.endsBeside && !WalkCells.holds(cells, climb.x, climb.toY - 1, climb.z)) climb.toY + 1 else climb.toY
+
+	/** The height the last one found has to get to at least: before the camera is there it would go less far. */
+	private var least = last
+
+	/** The transmission from the feet at ([x], [y], [z]) that gets furthest along the column with the camera at [yaw], or null when none is worth it. */
+	fun find(x: Double, y: Double, z: Double, yaw: Float, range: Double): EtherwarpHops.Hop? {
+		if (gain(last, y) < LEAST_BLOCKS) return null
+		var best = 0.0
+		val heights = IntArray(TURNS.size) { index ->
+			val cell = Transmission.landingCell(cells, x, y, z, yaw, pitch(index), range)
+			if (cell == EtherwarpRays.NONE || !lands(cell)) return@IntArray NOWHERE
+			BlockPos.getY(cell).also { best = maxOf(best, gain(it, y)) }
+		}
+		if (best < LEAST_BLOCKS) return null
+		// The middle of the turns that get there: neither to the last degree upright nor nearly against the wall.
+		val good = TURNS.indices.filter { heights[it] != NOWHERE && gain(heights[it], y) == best }
+		val at = good[good.size / 2]
+		least = if (climb.isUp) heights[at] - 1 else heights[at] + 1
+		val look = EtherwarpRays.look(yaw, pitch(at))
+		val eyeY = y + EtherwarpRays.STAND_EYE_HEIGHT
+		val landing = BlockPos.asLong(climb.x, heights[at], climb.z)
+		return EtherwarpHops.Hop(
+			landing, landing, 0, yaw, pitch(at), gain(heights[at], y), gain(heights[at], y),
+			doubleArrayOf(x + look[0] * range, eyeY + look[1] * range, z + look[2] * range),
+		)
+	}
+
+	/** A click now may land on [cell]: about as far as the one found last. */
+	fun takes(cell: Long): Boolean = lands(cell) && gain(BlockPos.getY(cell), least.toDouble()) >= 0.0
+
+	private fun lands(cell: Long): Boolean {
+		val y = BlockPos.getY(cell)
+		if (BlockPos.getX(cell) != climb.x || BlockPos.getZ(cell) != climb.z || gain(last, y.toDouble()) < 0.0) return false
+		return WalkClimb.climbs(cells, climb.x, y, climb.z) || y == climb.toY
+	}
+
+	/** From in front of the column, before the feet go into it: only when it gets about as far up as one from there would. */
+	fun findFrom(x: Double, y: Double, z: Double, range: Double): EtherwarpHops.Hop? =
+		find(x, y, z, EtherwarpRays.yawOf(climb.x + 0.5 - x, climb.z + 0.5 - z), range)?.takeIf { it.saved >= minOf(gain(last, y), range * SHARE) }
+
+	/** The first one once the feet are in the column, or stand at the edge over it, with the camera at [yaw]. */
+	fun first(yaw: Float, range: Double): EtherwarpHops.Hop? {
+		val back = if (climb.isUp) 0.0 else EDGE
+		val x = climb.x + 0.5 + Integer.signum(BlockPos.getX(climb.from) - climb.x) * back
+		val z = climb.z + 0.5 + Integer.signum(BlockPos.getZ(climb.from) - climb.z) * back
+		return find(x, WalkCells.feetY(cells, climb.from), z, yaw, range)
+	}
+
+	/** Blocks along the climb from the height [from] to [to]. */
+	private fun gain(to: Int, from: Double): Double = if (climb.isUp) to - from else from - to
+
+	private fun pitch(index: Int): Float = if (climb.isUp) TURNS[index] - 90.0f else 90.0f - TURNS[index]
+
+	companion object {
+		/** Fewer blocks than this go as quick by hand. */
+		const val LEAST_BLOCKS = 3.0
+		private const val NOWHERE = Int.MIN_VALUE
+		private const val SHARE = 0.6
+		/** Blocks from the middle of the column to feet that stand at its edge. */
+		private const val EDGE = 0.4
+		/** Degrees beside the upright. */
+		private val TURNS = floatArrayOf(0.6f, 1.0f, 1.4f, 1.8f, 2.2f, 2.6f, 3.0f, 3.5f, 4.0f, 4.6f, 5.3f, 6.0f, 7.0f, 8.0f, 9.5f, 11.0f, 13.0f, 15.0f, 17.0f, 19.0f, 21.0f, 24.0f, 27.0f, 31.0f, 36.0f)
+	}
+}

@@ -86,6 +86,8 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	private var running = false
 	private var accepts: (Long) -> Boolean = { false }
 	private var instead: (Double, Double, Double) -> EtherwarpHops.Hop? = NOTHING
+	/** Yaw and pitch of a running transmission that has no point to look at ([beginRunning]). */
+	private var upright: FloatArray? = null
 	private var pace = 1.0f
 	/** Ticks left until the click once the aim hits, -1 before it does; ticks the sneak is down without a hit. */
 	private var clickWait = -1
@@ -181,6 +183,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		this.range = range
 		this.aimPoint = aimPoint
 		transmission = aimPoint != null
+		upright = null
 		running = false
 		clickTick = -1L
 		reset()
@@ -193,11 +196,13 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	 * Starts a warp from a run (see the class doc): an etherwarp onto the block [target] or, with [transmission], one
 	 * towards [aimPoint], a point on the target the camera turns to at [pace] (> 1 is slower). [accepts] says whether a
 	 * transmission may land on a feet cell, [instead] what to warp to when the target is not to be had from the feet it gets.
+	 * [upright]: the camera goes to this yaw and pitch instead, for a transmission along a ladder: right over the head every
+	 * step of the feet would turn it all the way around to look at a point.
 	 * A sneak held since the last warp stays down for an etherwarp.
 	 */
 	fun beginRunning(
 		slot: Int, target: Long, landing: Long, range: Double, aimPoint: DoubleArray, transmission: Boolean, pace: Float,
-		instead: (Double, Double, Double) -> EtherwarpHops.Hop? = NOTHING, accepts: (Long) -> Boolean,
+		instead: (Double, Double, Double) -> EtherwarpHops.Hop? = NOTHING, upright: FloatArray? = null, accepts: (Long) -> Boolean,
 	) {
 		this.slot = slot
 		this.target = target
@@ -208,6 +213,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		this.pace = pace
 		this.accepts = accepts
 		this.instead = instead
+		this.upright = upright
 		running = true
 		gap = clickGap(random.nextDouble())
 		lastX = Double.NaN
@@ -381,7 +387,10 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		}
 		if (gone != null && !turnOn(cells, feetX, feetY, feetZ)) return fail(gone)
 		val point = aimPoint ?: return fail("no aim point")
-		if (!transmission || !atLaunch || !Transmission.aimOnto(cells, feetX, feetY, feetZ, point[0], point[1], point[2], range, landing, aim)) {
+		val fixed = upright
+		if (fixed != null) {
+			fixed.copyInto(aim)
+		} else if (!transmission || !atLaunch || !Transmission.aimOnto(cells, feetX, feetY, feetZ, point[0], point[1], point[2], range, landing, aim)) {
 			EtherwarpRays.rotationTo(feetX, eyeY, feetZ, point[0], point[1], point[2]).copyInto(aim)
 		}
 		val off = if (along.isNaN()) 0.0f else Mth.wrapDegrees(aim[0] - along)
@@ -447,6 +456,15 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 
 	/** From the launch point on the transmission still brings the feet onto the way: onto its cell, or onto the one they reach by now. */
 	private fun keepLanding(cells: WarpCells, x: Double, y: Double, z: Double): Boolean {
+		val fixed = upright
+		if (fixed != null) {
+			val cell = Transmission.landingCell(cells, x, y, z, fixed[0], fixed[1], range)
+			if (cell != EtherwarpRays.NONE && accepts(cell) || turnOn(cells, x, y, z)) {
+				hiddenTicks = 0
+				return true
+			}
+			return !canClick() || ++hiddenTicks <= MAX_BESIDE_TICKS
+		}
 		val point = aimPoint ?: return false
 		val away = hypot(BlockPos.getX(landing) + 0.5 - x, BlockPos.getZ(landing) + 0.5 - z)
 		if (reach.isNaN() && atLaunch) reach = away
@@ -470,6 +488,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		target = hop.target
 		landing = hop.landing
 		aimPoint = hop.aimPoint
+		if (upright != null) upright = floatArrayOf(hop.yaw, hop.pitch)
 		if (!transmission) aimPoint = shown(cells, x, y + EtherwarpRays.SNEAK_EYE_HEIGHT, z) ?: return false
 		hiddenTicks = 0
 		misses = 0
