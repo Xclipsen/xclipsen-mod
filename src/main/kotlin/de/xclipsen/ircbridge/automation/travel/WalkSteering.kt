@@ -112,10 +112,16 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	private var heldTicks = 0
 
 	/**
-	 * With the keys of the last [rest] the body steps up onto something higher than the way goes: a tick moves it along one axis
-	 * after the other, so it catches a stair or block beside a corner that a straight line there misses.
+	 * With the keys of the last [rest] or in the coast after them the body steps up onto something higher than the way goes or
+	 * touches something harmful: a tick moves it along one axis after the other, so it catches a stair, a block or a fire beside
+	 * a corner that a straight line there misses.
 	 */
-	private var climbs = false
+	private var grazes = false
+	private var touchesHarm = false
+	private val graze = { harmful: Boolean ->
+		grazes = true
+		touchesHarm = touchesHarm || harmful
+	}
 	/** How far the target is away after them. */
 	private var away = 0.0
 
@@ -146,14 +152,14 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		if (waits) jump = false
 		val moves = wanted && !waits
 		var ending = if (moves) set(steer, body, keyYaw, dx, dz) else if (jump) rest(steer, body, keyYaw) else WalkEdges.Rest.STAYS
-		if (moves && !(jump && slow) && (climbs || ending == WalkEdges.Rest.HARMS)) {
-			// Up beside the way or into harm: of the directions beside (out of harm sideways too) that are neither the one that gets nearest.
-			val others = if (ending == WalkEdges.Rest.HARMS) ASIDE.size else 2
+		if (moves && !(jump && slow) && (grazes || ending == WalkEdges.Rest.HARMS)) {
+			// Up beside the way, around harm or into it: of the directions beside (out of harm sideways too) that are neither the one that gets nearest.
+			val others = if (ending == WalkEdges.Rest.HARMS || touchesHarm) ASIDE.size else 2
 			var best = 0.0f
 			var nearest = Double.MAX_VALUE
 			for (index in 0 until others) {
 				val turn = ASIDE[index]
-				if (!holds(press(steer, body, keyYaw, dx, dz, turn)) || climbs || away >= nearest) continue
+				if (!holds(press(steer, body, keyYaw, dx, dz, turn)) || grazes || away >= nearest) continue
 				best = turn
 				nearest = away
 			}
@@ -170,6 +176,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 			turnsBack = 0
 		}
 		val pressed = jump || forward != 0 || left != 0
+		steer.held = pressed && !holds(ending)
 		if (jump && slow) return
 		// The camera turns on until the keys are read: both the direction it has now and the one expected then count.
 		if (pressed && holds(ending) && keyYaw != body.yaw) ending = rest(steer, body, body.yaw)
@@ -214,7 +221,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	 */
 	private fun looksFirst(steer: WalkFollower.Steer, body: Body, speed: Double, slippery: Boolean, aims: Boolean): Boolean {
 		// A warp sets the feet down from a hair above the ground; on the way up a jump needs its keys, stopped by a block's side or not.
-		val free = steer.way != null && (body.onGround || (speed < STANDS && body.fallen < STEP_UP && body.vy <= 0.0))
+		val free = steer.way != null && (body.onGround || (speed < STANDS && body.fallen < HOVER && body.vy <= 0.0))
 		val turns = free && !body.targetYaw.isNaN() && abs(Mth.wrapDegrees(body.targetYaw - body.yaw)) > TURN_LEFT
 		val stands = speed < STANDS && !aims
 		if (turns && stands && aside > startAngle) starts = true
@@ -238,7 +245,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 			left = 0
 			sprint = false
 			val ending = rest(steer, body, yaw)
-			if (holds(ending) && !climbs) return ending
+			if (holds(ending) && !grazes) return ending
 		}
 		return press(steer, body, yaw, dx, dz)
 	}
@@ -293,9 +300,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 
 	/** Where the body comes to rest with one more tick of the keys read at [yaw] (null: without it) and none after it. */
 	private fun rest(steer: WalkFollower.Steer, body: Body, yaw: Float?, creeps: Boolean = false): WalkEdges.Rest {
-		ahead.x = body.x
-		ahead.y = body.y
-		ahead.z = body.z
+		ahead.place(body.x, body.y, body.z)
 		ahead.vx = body.vx
 		ahead.vy = body.vy
 		ahead.vz = body.vz
@@ -306,16 +311,19 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		ahead.gravity = body.physics.gravity
 		ahead.jumpStrength = body.physics.jumpStrength
 		ahead.speed = body.physics.speed
+		// Up in a jump is none of it.
+		val steps = yaw != null && !jump && body.vy <= 0.0
 		if (yaw != null) {
+			touchesHarm = false
 			val input = TravelKeys.keyPush(yaw, forward, left, TravelKeys.keyInputScale(forward, left, creeps, 0.3))
 			// Vanilla keeps sprinting as long as the forward key is down.
 			ahead.sprinting = !creeps && forward > 0 && (sprint || body.sprinting)
 			ahead.tick(input[0], input[1], jump, yaw, creeps)
 			away = hypot(steer.targetX - ahead.x, steer.targetZ - ahead.z)
-			climbs = !jump && body.vy <= 0.0 && ahead.y > maxOf(body.y, steer.highest) + STEP_UP
+			grazes = steps && ahead.y > body.y + WalkEdges.RISE && steer.way?.above(ahead.y, ahead.gone) == true
 		}
 		ahead.sprinting = false
-		return WalkEdges.slide(cells, ahead, if (body.onGround) body.y else body.y + body.fallen, steer.way)
+		return WalkEdges.slide(cells, ahead, if (body.onGround) body.y else body.y + body.fallen, steer.way, if (steps) graze else null)
 	}
 
 	companion object {
@@ -335,10 +343,11 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		private const val TURN_LEFT = 20.0
 		/** A way further off the camera than this (degrees) takes the side or back keys alone. */
 		const val BESIDE = 67.5
-		/** The other directions of the keys (degrees) where one steps up beside the way, and a rise that is one. */
+		/** The other directions of the keys (degrees) where one steps up beside the way. */
 		private val ASIDE = floatArrayOf(45.0f, -45.0f, 90.0f, -90.0f)
+		/** Feet less than this above the ground stand on it. */
+		private const val HOVER = 0.1
 		private val CREEPS = floatArrayOf(0.0f, 45.0f, -45.0f, 90.0f, -90.0f)
-		private const val STEP_UP = 0.1
 		/** A sneaking step that gets less far than this towards the target (blocks) pushes against something or goes away from it. */
 		private const val CREEP_GAIN = 0.005
 		/** So long a push aside out of harm counts as the last one. */
