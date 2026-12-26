@@ -84,6 +84,21 @@ class PlanAheadTest {
 	}
 
 	@Test
+	fun `a new way that leads back turns off where it meets the old one`() {
+		// A wall beside the line: the way to the goal behind it leaves the line at x 12 or before, the leg went on to x 30.
+		val walled = WalkGrid.floor().box(13, 100, 2, 40, 103, 2)
+		val leg = WalkPath.smooth(walled, raw(walled, start, cell(30, 100, 0)))
+		val back = WalkPath.smooth(walled, raw(walled, leg.cells.last(), cell(20, 100, 6)))
+		val seam = leg.cells.lastIndex
+		val joined = WalkPath.joined(walled, leg, seam, back, first = 6)
+		assertEquals(cell(20, 100, 6), joined.cells.last())
+		assertContentEquals(leg.cells.copyOf(7), joined.cells.copyOf(7))
+		assertEquals(joined.cells.size, joined.cells.distinct().size, "no cell twice")
+		assertTrue(joined.length < 30.0, "${joined.length} blocks")
+		assertTrue(WalkPath.joined(walled, leg, seam, back).length > 50.0)
+	}
+
+	@Test
 	fun `the rest of a way is the same as smoothed anew`() {
 		val path = way(start, goal)
 		for (from in 0 until path.cells.size) {

@@ -119,9 +119,14 @@ internal class WalkPath private constructor(
 	companion object {
 		/**
 		 * [way] up to its cell [index] and then [rest], which begins on that cell. The waypoints and arc lengths of [way] stay up
-		 * to shortly before the seam; only around it the line is pulled taut again.
+		 * to shortly before the seam; only around it the line is pulled taut again. When [rest] leads back along [way] it turns off
+		 * where the two meet first, from cell [first] on, instead of running up to the seam and back.
 		 */
-		fun joined(cells: WarpCells, way: WalkPath, index: Int, rest: WalkPath): WalkPath {
+		fun joined(cells: WarpCells, way: WalkPath, index: Int, rest: WalkPath, first: Int = index): WalkPath {
+			for (i in first until index) {
+				val back = rest.cells.lastIndexOf(way.cells[i])
+				if (back >= 0) return joined(cells, way, i, rest.tail(cells, back))
+			}
 			val path = way.cells.copyOf(index + 1) + rest.cells.copyOfRange(1, rest.cells.size)
 			val kinds = way.kinds.copyOf(index + 1) + rest.kinds.copyOfRange(1, rest.kinds.size)
 			val feet = way.feet.copyOf(index + 1) + rest.feet.copyOfRange(1, rest.feet.size)

@@ -764,7 +764,8 @@ internal class Traveler(
 			if (!better || isLost(player)) return
 			state.leg("on the way")
 		}
-		goOn(WalkPath.joined(planCells, old, seam, way), seam)
+		val turn = minOf(cellAhead(AHEAD_TICKS), seam)
+		goOn(WalkPath.joined(planCells, old, seam, way, first = turn), turn)
 	}
 
 	private fun cellDistance(goal: TravelGoal, cell: Long): Double =
