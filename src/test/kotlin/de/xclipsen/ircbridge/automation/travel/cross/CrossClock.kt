@@ -9,7 +9,9 @@ import java.util.SplittableRandom
 object CrossClock {
 	private const val START = 1_000_000_000_000L
 	private var nanos = START
-	private var random = SplittableRandom(1)
+	private var seed = 1L
+	/** One for each class that draws: another class with luck of its own does not change what the others get. */
+	private val random = HashMap<String, SplittableRandom>()
 	internal var minecraft: Minecraft? = null
 
 	internal fun forward(nanos: Long) {
@@ -19,7 +21,8 @@ object CrossClock {
 	/** The next walk begins at the same time as every other one, and all its random draws follow from [seed]. */
 	internal fun restart(seed: Long) {
 		nanos = START
-		random = SplittableRandom(seed)
+		this.seed = seed
+		random.clear()
 	}
 
 	@JvmStatic
@@ -28,9 +31,9 @@ object CrossClock {
 	@JvmStatic
 	fun millis(): Long = nanos / 1_000_000L
 
-	/** Seed of the mod's next `java.util.Random()`. */
+	/** Seed of the next `java.util.Random()` the class [owner] makes. */
 	@JvmStatic
-	fun seed(): Long = random.nextLong()
+	fun seed(owner: String): Long = random.getOrPut(owner) { SplittableRandom(seed * 31 + owner.hashCode()) }.nextLong()
 
 	@JvmStatic
 	fun client(): Minecraft = minecraft!!
