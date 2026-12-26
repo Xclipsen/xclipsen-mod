@@ -204,7 +204,7 @@ class SideMap(WayMap):
     def __init__(self, terrain, trip, cut):
         self.width, height = SIDE, MAP[3]
         a, points = cut["inside"], [row["at"] for row in trip.rows]
-        low, high = min(p[1] for p in points) - 4, max(p[1] for p in points) + 6
+        low, high = min(p[1] for p in points) - 4, max(p[1] for p in [*points, trip.goal]) + 6
         self.scale = (height - TOP) / (high - low)
         self.x0, self.top, middle = 0.0, high, (a[0] + a[3]) / 2
         self.x0 = middle - self.width / 2 / self.scale
