@@ -83,8 +83,8 @@ internal class OreTrips(
 	/** The spot travelled to, from the moment it is chosen: the traveler has no trip to it before the feet stand on a walkable cell. */
 	private var spot: Long? = null
 
-	/** Why the run must stop: a bad fall, or a teleport after the traveler's own warp that went somewhere else. */
-	val failure: Traveler.Failure? get() = traveler.failure?.takeIf { it == Traveler.Failure.FALL || it == Traveler.Failure.FOREIGN_TELEPORT }
+	/** Why the run must stop: a bad fall, lava, or a teleport after the traveler's own warp that went somewhere else. */
+	val failure: Traveler.Failure? get() = traveler.failure?.takeIf { it.isFailsafe }
 
 	private var tick = 0L
 	private var wanted: Set<Int> = emptySet()

@@ -12,9 +12,9 @@ class CrossWalkTest {
 	@TempDir
 	lateinit var folder: File
 
-	/** Writes an island of [width] by [DEPTH] blocks; [block]: 1 air, 2 stone, 3 stairs, 4 water. */
+	/** Writes an island of [width] by [DEPTH] blocks; [block]: 1 air, 2 stone, 3 stairs, 4 water, 5 lava. */
 	private fun island(width: Int = WIDTH, block: (x: Int, y: Int, z: Int) -> Int) {
-		val names = listOf("void", "air", "stone", "oak_stairs[facing=east]", "water")
+		val names = listOf("void", "air", "stone", "oak_stairs[facing=east]", "water", "lava")
 		val states = ByteArray(HEIGHT * DEPTH * width * 2)
 		for (y in 0 until HEIGHT) for (z in 0 until DEPTH) for (x in 0 until width) states[((y * DEPTH + z) * width + x) * 2] = block(x, y, z).toByte()
 		File(folder, "test.bin").writeBytes(states)
@@ -109,6 +109,34 @@ class CrossWalkTest {
 		val legs = lines.filter { it.startsWith("W\t") }.map { it.split('\t') }
 		assertEquals(listOf("arrived", "arrived"), legs.map { it[6] }, lines.joinToString("\n"))
 		assertTrue(legs.all { it[7].toInt() < 400 }, "through ten blocks of water: ${legs.map { it[7] }}")
+	}
+
+	/** A path of three blocks between two lakes of lava. */
+	private fun causeway() = island { _, y, z -> if (y >= FLOOR) 1 else if (y == 0 || z in 29..31) 2 else 5 }
+
+	@Test
+	fun `pushed into lava it warps out, on a way on foot too, and goes on`() {
+		causeway()
+		val (status, reason, _, events) = scene("lava")
+		assertEquals("ARRIVED", status, "$reason $events")
+		val ticks = Regex("LAVA_OUT \\S+ after (\\d+)t").find(events)?.groupValues?.get(1)?.toInt()
+		assertTrue("LAVA_IN" in events && ticks != null && ticks <= 25, events)
+	}
+
+	@Test
+	fun `pushed into lava twice it stops`() {
+		causeway()
+		val (status, reason, _, events) = scene("lava again")
+		assertEquals("LAVA", status, "$reason $events")
+		assertTrue("twice within 2 minutes" in reason, reason)
+	}
+
+	@Test
+	fun `without an AOTV it swims out of the lava`() {
+		causeway()
+		val (status, reason, _, events) = scene("lava without wand")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue("LAVA_OUT" in events, events)
 	}
 
 	@Test
