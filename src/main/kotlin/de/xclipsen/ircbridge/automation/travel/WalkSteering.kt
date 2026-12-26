@@ -523,35 +523,39 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	 * Where the body comes to rest with one more tick of the keys read at [yaw] (null: without it) and none after it: a crouched
 	 * one ([creeps]), [held] at edges by the sneak key or not, and [later] after a tick without. Over a gap of the way
 	 * ([WalkFollower.Steer.crosses]) they may stay down until it is behind the feet, as long as those go across it more than
-	 * along it: a run that still turns there ends in it.
+	 * along it: a run that still turns there ends in it. From the ground they also have to get over from [CROSS_SPARE] further
+	 * back: the camera turns on until they are read, and a body that is short by a hair hangs in front of the next floor and falls.
 	 */
 	private fun rest(
 		steer: WalkFollower.Steer, body: Body, yaw: Float?, creeps: Boolean = false, held: Boolean = creeps, later: Boolean = false,
 	): WalkEdges.Rest {
-		val ending = rest(steer, body, yaw, creeps, held, later, 1)
-		if (ending != WalkEdges.Rest.FALLS || yaw == null || creeps || !steer.crosses) return ending
-		for (ticks in 2..CROSS_TICKS) {
+		if (yaw == null || creeps || !steer.crosses) return rest(steer, body, yaw, creeps, held, later, 1)
+		for (ticks in 1..CROSS_TICKS) {
+			if (body.onGround && !holds(rest(steer, body, yaw, false, held, later, ticks, CROSS_SPARE))) continue
 			val over = rest(steer, body, yaw, false, held, later, ticks)
-			if (holds(over) && (straight || ticks == 2)) return over
+			if (over == WalkEdges.Rest.HARMS || holds(over) && (straight || ticks <= 2)) return over
 		}
-		return ending
+		val ending = rest(steer, body, yaw, false, held, later, 1)
+		return if (holds(ending)) WalkEdges.Rest.FALLS else ending
 	}
 
 	/**
-	 * The same with [ticks] more of these keys. Off a planned drop also with the keys that steer its fall, but no key in the air
+	 * The same with [ticks] more of these keys, for a body [back] blocks further away from the gap. Off a planned drop also with the keys that steer its fall, but no key in the air
 	 * that only such ones make good again. A run that would carry it over the drop onto ground behind it counts as one that ends
 	 * beside the way.
 	 */
-	private fun rest(steer: WalkFollower.Steer, body: Body, yaw: Float?, creeps: Boolean, held: Boolean, later: Boolean, ticks: Int): WalkEdges.Rest {
+	private fun rest(
+		steer: WalkFollower.Steer, body: Body, yaw: Float?, creeps: Boolean, held: Boolean, later: Boolean, ticks: Int, back: Double = 0.0,
+	): WalkEdges.Rest {
 		val from = if (body.onGround) body.y else body.y + body.fallen
 		steered = false
 		// Up in a jump is none of it.
 		val watch = if (yaw != null && !jump && body.vy <= 0.0) graze else null
-		move(steer, body, yaw, creeps, held, later, ticks)
+		move(steer, body, yaw, creeps, held, later, ticks, back)
 		val free = WalkEdges.slide(cells, ahead, from, steer.way, grazes = watch)
 		if (!drops || (yaw != null && !body.onGround)) return free
 		if (holds(free)) return if (free == WalkEdges.Rest.STAYS && body.onGround && steer.way?.overruns(ahead, body) == true) WalkEdges.Rest.FALLS else free
-		move(steer, body, yaw, creeps, held, later, ticks)
+		move(steer, body, yaw, creeps, held, later, ticks, back)
 		// Off the edge only with some of the way the keys could still take the body to spare.
 		steered = holds(WalkEdges.slide(cells, ahead, from, steer.way, landing, yaw ?: body.yaw, watch)) &&
 			(!body.onGround || hypot(ahead.x - landing[0], ahead.z - landing[2]) < STEERED_NEAR)
@@ -559,8 +563,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	}
 
 	/** [ahead] is the body after [ticks] more of the keys read at [yaw] as in [rest], or as it is now (null). */
-	private fun move(steer: WalkFollower.Steer, body: Body, yaw: Float?, creeps: Boolean, held: Boolean, later: Boolean, ticks: Int) {
-		ahead.place(body.x, body.y, body.z)
+	private fun move(steer: WalkFollower.Steer, body: Body, yaw: Float?, creeps: Boolean, held: Boolean, later: Boolean, ticks: Int, back: Double) {
+		ahead.place(body.x - steer.crossX * back, body.y, body.z - steer.crossZ * back)
 		ahead.vx = body.vx
 		ahead.vy = body.vy
 		ahead.vz = body.vz
@@ -632,6 +636,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		private const val PAST_LEDGE = 2.5
 		/** So long (ticks) keys may have to stay down for a gap: a start from standing right before it included. */
 		private const val CROSS_TICKS = 6
+		/** And so many blocks more than the gap they have to be good for. */
+		private const val CROSS_SPARE = 0.05
 		/** Steered falls are started only when they end this close (blocks) to their landing. */
 		private const val STEERED_NEAR = 1.0
 	}
