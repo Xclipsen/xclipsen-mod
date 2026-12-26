@@ -172,6 +172,11 @@ class PadGuardTest {
 		assertNull(path(guard.plan(grid, cell(24, 100, 0), cell(11, 100, 0)), cell(24, 100, 0), cell(11, 100, 0)), "a goal on it")
 		// The patch is one pad although every block came alone.
 		assertNotNull(path(guard.plan(grid, cell(9, 100, 0)), cell(9, 100, 0), cell(24, 100, 0)))
+		// A floor over it, as over a square in the Rift.
+		val covered = field().box(-20, 100, -20, 40, 100, 20)
+		val under = PadGuard(emptyList(), blocksOf(covered))
+		assertNotNull(path(under.plan(covered, cell(11, 101, 0)), cell(11, 101, 0), cell(24, 101, 0)), "over it")
+		assertNull(path(under.plan(covered, cell(24, 101, 0), cell(11, 101, 0)), cell(24, 101, 0), cell(11, 101, 0)), "a goal over it")
 	}
 
 	@Test

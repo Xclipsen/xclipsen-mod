@@ -202,7 +202,7 @@ internal class PadGuard(listed: List<TravelPad>?, private val blocks: PadBlocks 
 	 * - only its own pad gives way, the one nearest to it; to every other pad the full [MARGIN] stays;
 	 * - of that pad the cells at least as far away as the stand, so the way leads along it or off it, never closer;
 	 * - the pad's own columns only when the stand is on it already, no lower than the stand, and never an exit's. Slime in no
-	 *   list counts as an exit, unless feet stand on it now and nothing happened;
+	 *   list counts as an exit, unless feet are on it now, or on a floor over it, and nothing happened;
 	 * - the cell the feet are in, whatever is under it.
 	 */
 	private inner class Stand(cell: Long, private val feet: Boolean) {
@@ -221,7 +221,7 @@ internal class PadGuard(listed: List<TravelPad>?, private val blocks: PadBlocks 
 				}
 			}
 			val pad = own
-			val on = feet && (y - 1..y + 1).any { pads.get(BlockPos.asLong(x, it, z)) != null }
+			val on = feet && (y - ABOVE..y + BELOW).any { pads.get(BlockPos.asLong(x, it, z)) != null }
 			onto = gap == 0 && pad != null && if (pad.listed) !pad.leaves else on
 		}
 

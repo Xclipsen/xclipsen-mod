@@ -56,8 +56,8 @@ of them within 4 blocks of a pad.
   goals as stands, and one pad gives way around each of them, the nearest; to all others the 2 blocks stay. Of that pad the cells at
   least as far away as the stand are open, so the first steps lead along the pad or away from it, never closer. The pad's own columns
   open only for a stand that is on it already, no lower than the stand (from a ledge above a pad no way leads down onto it), and
-  never for an exit: a goal on one has no way. Unlisted slime opens only under feet that stand on it now. The cell the feet are in is
-  always open.
+  never for an exit: a goal on one has no way. Unlisted slime opens only under feet that are on it now, or on a floor over it (a
+  square in the Rift). The cell the feet are in is always open.
 - **No slide onto a pad.** `keys` lets the body slide on in the live world, with the wanted keys for one tick and none after it
   (vanilla's friction, gravity, walls and steps). Would that touch a pad, also one at the foot of the ledge it slides off, a jump's
   or a fall's landing, it returns other keys: of the nine directions the one whose slide ends best. First with the sneak the walk
