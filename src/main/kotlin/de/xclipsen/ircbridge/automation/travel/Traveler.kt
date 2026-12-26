@@ -302,7 +302,7 @@ internal class Traveler(
 	 */
 	fun goTo(goal: TravelGoal, label: String, survey: WalkSearch? = null) {
 		val known = survey?.takeIf { goal.wayIn(it) != null }
-		val travelling = isTravelling
+		val travelling = turnsCamera
 		val moving = onWay
 		if (!state.goTo(goal, label, tick, newWay = known != null, moving)) return
 		if (moving) {
@@ -366,7 +366,7 @@ internal class Traveler(
 	}
 
 	/** Keys, edge sneak, camera and a warp not yet clicked are let go. */
-	private fun letGo(travelling: Boolean = isTravelling) {
+	private fun letGo(travelling: Boolean = turnsCamera) {
 		if (travelling) HumanRotation.clear()
 		dropHop()
 		holdEdge(false)
@@ -390,6 +390,7 @@ internal class Traveler(
 	/** No trip runs on: what was measured from tick to tick starts over with the next one. */
 	private fun rest() {
 		dropSearches()
+		riseTicks = 0
 		follower = null
 		falls.reset()
 		lastX = Double.NaN
@@ -404,6 +405,9 @@ internal class Traveler(
 	/** On the way: walking or in a warp (prepared on the run, or in flight). */
 	private val isTravelling: Boolean get() = isWalking || phase == Phase.WARPING || phase == Phase.LAVA
 
+	/** The camera is the traveler's: on the way, or on the one up from under water. */
+	private val turnsCamera: Boolean get() = isTravelling || riseTicks > 0
+
 	/** The AOTV stays in hand: a warp is under way, or the way is long enough for another one soon. */
 	val keepsAotv: Boolean
 		get() = phase == Phase.WARPING || phase == Phase.LAVA || (phase == Phase.WALKING && gear != null && tick >= nextHopCheck && remaining > KEEP_AOTV_BLOCKS)
@@ -416,7 +420,7 @@ internal class Traveler(
 
 	/** Per rendered frame (smooth camera); without it [tick] steps the camera at tick rate. */
 	fun onFrame(player: LocalPlayer) {
-		if (isTravelling) HumanRotation.onFrame(player)
+		if (turnsCamera) HumanRotation.onFrame(player)
 	}
 
 	// ── Tick ────────────────────────────────────────────────────────────
@@ -431,7 +435,7 @@ internal class Traveler(
 		if (meetsLava(player)) beginEscape(player)
 		if (!escapes && trackFall(player)) return status
 		if (refreshPhysics(player)) onMovesChanged(player)
-		if (isTravelling && stepsRotation) HumanRotation.onTick(player)
+		if (turnsCamera && stepsRotation) HumanRotation.onTick(player)
 		if (!lastX.isNaN() && isTravelling && !step.isLanding) {
 			val moved = sqrt((player.x - lastX) * (player.x - lastX) + (player.z - lastZ) * (player.z - lastZ))
 			if (moved < TELEPORT_STEP) trip?.let { it.walked += moved }
@@ -442,10 +446,12 @@ internal class Traveler(
 			tickEscape(client, player)
 			return status
 		}
+		// Nothing is planned on the way up from under something in the water: no way begins there.
+		if (rises(player)) return status
 		takeSurvey(player, level)
 		takePlan(player)
 		if (needsPlan) plan(player)
-		if (!rises(player)) when (phase) {
+		when (phase) {
 			Phase.HOLDING, Phase.SURVEYING, Phase.REPLANNING -> coast(player)
 			Phase.WALKING, Phase.WARPING -> tickTravel(client, player)
 			Phase.BACKING_OFF -> tickBackOff(player)
@@ -486,8 +492,8 @@ internal class Traveler(
 		}
 		// Over the steps of a slope and onto it again is no fall.
 		val landed = falls.update(player.x, player.y, player.z, player.onGround() || wet, physics.maxFall) && !wet && follower?.onWay(player.x, player.y, player.z) != true
-		// Into water, planned or not, hurts nobody.
-		if (falls.depth > physics.maxDrop && (wet || LiquidCells.below(liveCells, player.x, player.y, player.z))) return false
+		// Into water, planned or not, hurts nobody; onto its rim it does.
+		if (falls.depth > physics.maxDrop && (wet || !player.onGround() && LiquidCells.below(liveCells, player.x, player.y, player.z))) return false
 		val harmful = (landed || falls.depth > physics.maxDrop) && inHarm(player)
 		val reason = falls.stopReason(landed, harmful, physics.maxDrop, HotbarSwapGuard.currentTick())
 		if (landed || reason != null) {
@@ -575,7 +581,7 @@ internal class Traveler(
 
 	/** Nothing starts without a walkable cell under the feet (sliding, in the air, an odd block). */
 	private fun waitForGround() {
-		if (++groundWaits > if (body.eyesUnder) RISE_TICKS else GROUND_WAIT_TICKS) fail(Failure.NO_WAY, "not standing on a walkable cell")
+		if (++groundWaits > GROUND_WAIT_TICKS) fail(Failure.NO_WAY, "not standing on a walkable cell")
 	}
 
 	/** A goal without a way: a new one (in flight it waits for the landing, which goes on along the old way), or the next leg of a trip. */
@@ -706,6 +712,7 @@ internal class Traveler(
 		val water = water
 		// After a refused warp none is tried for a while; the few ticks after any other are over when the way is there.
 		val gear = if (nextHopCheck - tick > HOP_FAILED_PAUSE_TICKS) null else currentGear()
+		val pace = pace()
 		val refused = LongOpenHashSet(badWarpTargets)
 		val job = TravelPlanner.submit {
 			val short = near?.let { search(it(WaterWay(water))) }?.takeIf { it.found }
@@ -714,14 +721,14 @@ internal class Traveler(
 				val found = goal.contains(old.cells.last())
 				return@submit Way(WalkPath.joined(cells, way, way.cells.size - 1, old), found, leadsOn = !found, stays = false, short.settled)
 			}
-			val prices = WaterWay(water, gear) { refused.contains(it) || landsAtHarm(cells, it) }
+			val prices = WaterWay(water, gear?.let { WaterWay.Warps(it, pace) { cell -> refused.contains(cell) || landsAtHarm(cells, cell) } })
 			while (true) {
 				val search = search(make(prices))
 				val raw = search.partialPath()?.takeIf { search.found || it.cells.size > 1 }
 				// The feet stand and coast at the end of a leg if the next one is late: not in or beside fire or lava.
 				val end = if (search.found) raw else raw?.endAwayFromHarm(cells)
 				val way = end?.let { WalkPath.smooth(cells, it) }
-				if (way != null && prices.again(cells, way)) continue
+				if (way != null && prices.again(cells, way, endsShort = !search.found)) continue
 				return@submit Way(way, search.found, search.leadsOn, stays = raw != null && way == null, search.settled)
 			}
 			error("unreachable")
@@ -1005,7 +1012,7 @@ internal class Traveler(
 			return coast(player)
 		}
 		// A way that is not known to go on is not run or warped to its end.
-		val ends = endsShort && remaining < LEG_END_BLOCKS
+		val ends = endsShort && remaining < HopScan.LEG_END_BLOCKS
 		if (ends || late) steer.sprint = false
 		if (launch == null && !waits && !ends) planHop(player, steer)
 		if (launch != null) prepareHop(client, player, trip, steer) else steerCamera(player, steer)
@@ -1123,7 +1130,7 @@ internal class Traveler(
 		val speed = player.deltaMovement.horizontalDistance()
 		scan.step(steer.progress, 1.0 + speed * SCAN_LEAD_TICKS, gear, pace, ::noWarpTarget)
 		if (!scan.isReady) return
-		val best = scan.best(steer.progress, pace, gear) { leadsOn(path, it) && inTime(it, path, player, gear, steer.progress, speed) } ?: return
+		val best = scan.best(steer.progress, pace, gear) { scan.leadsOn(it, endsShort) && inTime(it, path, player, gear, steer.progress, speed) } ?: return
 		path.pointAt(best.arc, point)
 		val aim = aimPoint(best.hop, path, best.arc) ?: run {
 			badWarpTargets.add(best.hop.target)
@@ -1136,9 +1143,6 @@ internal class Traveler(
 		if (best.arc - steer.progress > prepare * maxOf(speed, MIN_PREPARE_SPEED)) return
 		startHop(best, aim, gear, "speed ${fmt(speed)}")
 	}
-
-	/** Beyond the landing of [launch] there is some way left: it does not end a leg nothing follows yet. */
-	private fun leadsOn(path: WalkPath, launch: HopScan.Launch): Boolean = !endsShort || path.length - launch.landingArc >= LEG_END_BLOCKS
 
 	/**
 	 * The camera gets onto the target of [launch] about when the feet pass its launch point: a transmission goes a fixed
@@ -1177,13 +1181,13 @@ internal class Traveler(
 		launch = found
 		val range = if (hop.isTransmission) gear.transmissionRange else gear.range
 		step.beginRunning(gear.slotFor(hop), hop.target, hop.landing, range, aim, hop.isTransmission, TURN_PACE_MIN + random.nextFloat() * TURN_PACE_SPREAD) { cell ->
-			!LavaEdges(liveCells).harms(cell) && landingIndex(path, cell)?.let { path.cellArc(it) - bestProgress >= MIN_LANDING_GAIN } == true
+			!LavaEdges(liveCells).harms(cell) && landingIndex(path, cell)?.let { path.cellArc(it) - bestProgress >= HopScan.MIN_LANDING_GAIN } == true
 		}
 		state.phase = Phase.WARPING
 		val kind = if (hop.isTransmission) "TRANSMISSION" else "HOP"
 		log(
-			"$kind onto ${short(hop.target)} landing ${short(hop.landing)} (path cell ${hop.pathIndex}/${path.cells.size - 1}) saves ${fmt(hop.saved)} blocks, " +
-				"${fmt(hop.distance)} away, from ${fmt(found.arc)} at ${fmt(bestProgress)}, $note",
+			"$kind onto ${short(hop.target)} landing ${short(hop.landing)} (path cell ${hop.pathIndex}/${path.cells.size - 1}) saves ${fmt(hop.saved)} blocks" +
+				"${if (found.extra > 0.0) " and water worth ${fmt(found.extra)}" else ""}, ${fmt(hop.distance)} away, from ${fmt(found.arc)} at ${fmt(bestProgress)}, $note",
 		)
 		listener?.invoke(Event(warpEvent(hop), trip, "start ${short(hop.landing)} saves ${fmt(hop.saved)}"))
 	}
@@ -1290,7 +1294,7 @@ internal class Traveler(
 			val pace = pace()
 			// Two looks per tick: the camera is to turn on well before the landing.
 			repeat(2) { next.scan.step(0.0, 0.0, gear, pace, ::noWarpTarget) }
-			val best = if (next.scan.isReady) next.scan.best(0.0, pace, gear) { leadsOn(rest, it) } else null
+			val best = if (next.scan.isReady) next.scan.best(0.0, pace, gear) { next.scan.leadsOn(it, endsShort) } else null
 			if (best != null && best.arc <= CHAIN_ARC) {
 				next.aim = aimPoint(best.hop, rest, best.arc)
 				if (next.aim != null) next.launch = best else badWarpTargets.add(best.hop.target)
@@ -1461,6 +1465,7 @@ internal class Traveler(
 	 */
 	private fun rises(player: LocalPlayer): Boolean {
 		if (!body.eyesUnder || step.isLanding || standingCell(player) != null) {
+			if (riseTicks > 0 && !isTravelling) HumanRotation.clear()
 			riseTicks = 0
 			return false
 		}
@@ -1643,7 +1648,7 @@ internal class Traveler(
 
 		/** Waited this long for a walkable cell under the feet before a survey or a trip begins. */
 		const val GROUND_WAIT_TICKS = 70
-		/** The same under water, and for the way up: as long as the air lasts. */
+		/** The way up from under water: as long as the air lasts. */
 		private const val RISE_TICKS = 280
 
 		const val STALL_TICKS = 25
@@ -1673,8 +1678,6 @@ internal class Traveler(
 		private const val NEXT_LEG_LEAD = 30.0
 		/** At the end of a leg that got nowhere the next search waits this long for chunks. */
 		private const val LOAD_WAIT_TICKS = 20L
-		/** The last blocks of a leg nothing follows yet are walked, not run or warped. */
-		private const val LEG_END_BLOCKS = 16.0
 		/** Waiting longer than this for a way it needs, the run slows down. */
 		private const val SLOW_AFTER_TICKS = 4L
 		/** Standing feet slide on at most this far while something is searched from under them. */
@@ -1686,8 +1689,6 @@ internal class Traveler(
 		/** What a warp costs beside its flight: slowing down to a sneak and running up again, the click's delay. */
 		private const val ETHERWARP_OVERHEAD_TICKS = 6.0
 		private const val TRANSMISSION_OVERHEAD_TICKS = 1.5
-		/** A transmission is clicked while its landing still brings the walk this many blocks further. */
-		private const val MIN_LANDING_GAIN = 5.0
 		private const val MAX_LANDING_DROP = 2
 		/** A warp that landed off its cell goes on along the way when that is so close. */
 		private const val ELSEWHERE_REACH = 3

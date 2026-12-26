@@ -245,15 +245,20 @@ internal class CrossWalk(private val terrain: CrossTerrain, dimension: String, p
 		mana -= cost
 		track.warp(if (etherwarp) "etherwarp" else "transmission")
 		send(delay) {
-			val step = body.stepHeight
-			body = newBody(tx + 0.5, ty.toDouble(), tz + 0.5)
-			body.stepHeight = step
-			body.yaw = player.yRot
-			player.follow(body, speed, player.lastSentInput)
-			level.look(body.x, body.z)
+			place(tx + 0.5, ty.toDouble(), tz + 0.5)
 			EtherwarpStep.onServerTeleport()
 			HumanRotation.onRotationSent(player.yRot, player.xRot)
 		}
+	}
+
+	/** The body is at ([x], [y], [z]) from one tick to the next, at rest: a warp, or whatever a scene does to it. */
+	fun place(x: Double, y: Double, z: Double) {
+		val step = body.stepHeight
+		body = newBody(x, y, z)
+		body.stepHeight = step
+		body.yaw = player.yRot
+		player.follow(body, speed, player.lastSentInput)
+		level.look(x, z)
 	}
 
 	private fun showMana() = AotvMana.onActionBar(Component.literal("40/40❤     %,d/%,d✎ Mana".format(java.util.Locale.ROOT, mana, MAX_MANA)))

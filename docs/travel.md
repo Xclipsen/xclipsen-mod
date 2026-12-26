@@ -124,13 +124,15 @@ over the surface of still water. So a pool with higher walls all around is no wa
 - **Price.** In water Speed counts for nothing: a block takes about 9 ticks floating, 10 wading and 5 sprint swimming (from 10
   blocks on, as the body has to get under water first), and the bank 10 more. At Speed 400 a detour of up to 60 blocks on land is
   therefore quicker than a pond of 5. With an AOTV and mana water counts as land plus 8 ticks for the warp; the way
-  found then has to have that warp over it (`WaterWay.again`), otherwise that water gets its real price and the search runs again,
+  found then has to have that warp over it, one the walk would make (`WaterWay.again` asks `HopScan` from the bank: as far as a warp
+  has to get, and none onto the last 16 blocks of a leg), otherwise that water gets its real price and the search runs again,
   at most three times. What the body would spend in water a warp saves (`Hop`, `extra`), so warps go over water first. They
-  start on the bank or in the water, and land on dry ground.
+  start on the bank or in the water, what is swum up to there counted, and land on dry ground.
 - **Keys.** Forward goes where the camera looks and waits for it; the jump key is held to float, on a long stretch the body dives
   and sprint swims. `afloat` counts as standing for everything that waits for the ground. A body under a lid (a ledge, lily
-  pads) first goes to the way up beside it (`LiquidCells.wayUp`). Hypixel's own ways to push or hurt in water are not known.
-- **By accident.** Falling into water ends no trip and no fall counts, however deep; on the way down the keys are up as in every
+  pads) first goes to the way up beside it (`LiquidCells.wayUp`), and nothing is planned until it is there.
+  Hypixel's own ways to push or hurt in water are not known.
+- **By accident.** Falling into water ends no trip and no fall counts, however deep (onto the rim beside it, it does); on the way down the keys are up as in every
   fall. The way is planned again from the water, at
   most every 10 ticks.
 - A goal out of reach is approached on dry ground only, and `OreSpots` mines from no water. A leg may end in the water: the body

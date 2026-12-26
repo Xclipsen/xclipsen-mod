@@ -89,7 +89,7 @@ class WaterWayTest {
 
 	/** The way of the planner's rounds: search, look for the warps, search again. */
 	private fun plan(grid: WalkGrid, from: Long, to: Long, gear: WarpGear): Pair<WalkPath, Int> {
-		val water = WaterWay(LiquidPhysics(0.4), gear)
+		val water = WaterWay(LiquidPhysics(0.4), WaterWay.Warps(gear, pace))
 		var rounds = 1
 		while (true) {
 			val path = search(grid, from, to, water)!!
@@ -98,6 +98,7 @@ class WaterWayTest {
 		}
 	}
 
+	private val pace = HopScan.Pace(Traveler.WALK_SLACK_FACTOR / WalkPhysics(speed = 0.4).runSpeed, 12.0, 7.5, LiquidPhysics(0.4))
 	private val ether = WarpGear(slot = 0, range = 57.0)
 	private val transmission = WarpGear(slot = -1, range = 0.0, transmissionSlot = 0, transmissionRange = 12.0)
 
@@ -119,6 +120,36 @@ class WaterWayTest {
 		val (swum, tries) = plan(hidden, cell(-3, 100, 6), cell(12, 100, 0), WarpGear(slot = 0, range = 4.0))
 		assertTrue(wet(hidden, swum) >= 8)
 		assertTrue(tries in 2..4, "$tries searches")
+	}
+
+	@Test
+	fun `only a warp the walk makes counts`() {
+		fun swims(width: Int, to: Int, endsShort: Boolean = false): Boolean {
+			val grid = river(width)
+			val water = WaterWay(LiquidPhysics(0.4), WaterWay.Warps(ether, pace))
+			return water.again(grid, search(grid, cell(-1, 100, 0), cell(to, 100, 0), water)!!, endsShort)
+		}
+		// No warp for less than five blocks, nor onto the last blocks of a leg.
+		assertTrue(swims(3, to = 3))
+		assertFalse(swims(3, to = 9))
+		assertTrue(swims(8, to = 20, endsShort = true))
+		assertFalse(swims(8, to = 20))
+	}
+
+	@Test
+	fun `a warp from the bank goes before one from the water behind it`() {
+		// A river, a terrace down behind it and a wider river there.
+		val grid = WalkGrid(bottom = 80).box(-20, 85, -20, 60, 95, 20).box(-20, 96, -20, 6, 99, 20).box(7, 96, -20, 9, 97, 20)
+			.box(0, 97, -20, 5, 99, 20, WalkGrid.WATER).box(13, 93, -20, 22, 95, 20, WalkGrid.WATER)
+		val scan = HopScan(grid, search(grid, cell(-3, 100, 0), cell(40, 96, 0))!!)
+		// The last cell of the bank has a warp over the first river, one far out in it over both.
+		val far = WarpGear(slot = 0, range = 30.0)
+		scan.step(2.0, 0.0, WarpGear(slot = 0, range = 12.0), pace) { false }
+		repeat(4) { scan.step(2.0, 0.0, WarpGear(slot = -1, range = 0.0), pace) { false } }
+		scan.step(2.0, 0.0, far, pace) { false }
+		assertEquals(2.0, scan.best(2.0, pace, far)?.arc)
+		val later = assertNotNull(scan.best(2.0, pace, far) { it.arc > 2.0 })
+		assertTrue(later.arc == 7.0 && later.landingArc > 25.0, "from ${later.arc} to ${later.landingArc}")
 	}
 
 	@Test
