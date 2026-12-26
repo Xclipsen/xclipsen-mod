@@ -56,6 +56,7 @@ object TravelSimulation {
 	private var warpRandom = Random(1)
 	private var lagBackRandom = Random(2)
 	private var delayRandom = Random(3)
+	private var edgeRandom = Random(4)
 
 	/** 0 until [bound]: the random part of a delay. */
 	fun jitter(bound: Int): Int = delayRandom.nextInt(bound)
@@ -67,6 +68,7 @@ object TravelSimulation {
 		warpRandom = Random(seed)
 		lagBackRandom = Random(seed + 1)
 		delayRandom = Random(seed + 2)
+		edgeRandom = Random(seed + 4)
 		InputLatency.reset(seed + 3)
 		AotvSimulation.setMana(player, SimSettings.MAX_MANA.value)
 		player.health = player.maxHealth
@@ -110,6 +112,14 @@ object TravelSimulation {
 		}
 		if (reason != null) note("REFUSED $reason")
 		return reason
+	}
+
+	/** Whether this etherwarp, whose line touches a block edge, goes into the block there ([SimSettings.WARP_EDGE_MISS]). */
+	fun missesAtEdge(): Boolean {
+		val miss = edgeRandom.nextDouble() < SimSettings.WARP_EDGE_MISS.value
+		note(if (miss) "EDGE missed" else "EDGE passed")
+		TestWorld.LOGGER.info("[HideonleafSim] etherwarp line along a block edge: {}", if (miss) "into the block" else "past it")
+		return miss
 	}
 
 	/** The player is being teleported by their warp. */
@@ -172,7 +182,7 @@ object TravelSimulation {
 		}
 		if (inTrip) server.playerList.players.firstOrNull()?.let { disturb(it, now) }
 		releasePositions(now)
-		slowDown()
+		slowDown(server)
 	}
 
 	/** Never lets the player die in a trip: the driver ends it ("DIED"). */
@@ -240,13 +250,14 @@ object TravelSimulation {
 	}
 
 	/** The server's next tick starts late; the client keeps its 20 per second, as with a slow Hypixel server. */
-	private fun slowDown() {
-		val tps = SimSettings.SERVER_TPS.value
-		if (tps < 20 && lastTickNanos != 0L) {
-			val wait = lastTickNanos + 1_000_000_000L / tps - System.nanoTime()
+	private fun slowDown(server: MinecraftServer) {
+		val length = 1_000_000_000L / SimSettings.SERVER_TPS.value
+		if (!SimClock.running && SimSettings.SERVER_TPS.value < 20 && lastTickNanos != 0L) {
+			val wait = lastTickNanos + length - System.nanoTime()
 			if (wait > 0) Thread.sleep(wait / 1_000_000L, (wait % 1_000_000L).toInt())
 		}
 		lastTickNanos = System.nanoTime()
+		SimClock.onServerTickEnd(server, length)
 	}
 
 	private fun text(at: Vec3): String = "%.1f,%.1f,%.1f".format(java.util.Locale.ROOT, at.x, at.y, at.z)

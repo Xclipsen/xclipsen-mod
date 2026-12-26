@@ -4,6 +4,7 @@ import de.xclipsen.ircbridge.automation.travel.LearnedWarp
 import de.xclipsen.ircbridge.autominer.AutoMinerOptions
 import de.xclipsen.ircbridge.autominer.AutoMinerTargets
 import de.xclipsen.ircbridge.effects.EffectLevels
+import de.xclipsen.ircbridge.effects.EffectSet
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.minigame.client.MinigameProgress
 import de.xclipsen.ircbridge.spotify.SpotifyLyricsOptions
@@ -132,7 +133,6 @@ class BridgeConfig {
 	@JvmField var hideonleafSpawnPoints: MutableList<String> = mutableListOf()
 	@JvmField var shardTrackerEnabled: Boolean = true
 	@JvmField var foragingCleanupModuleEnabled: Boolean = false
-	@JvmField var foragingHideCampfireSmoke: Boolean = true
 	@JvmField var foragingHideTreeBlocks: Boolean = true
 	@JvmField var svenSolverModuleEnabled: Boolean = false
 	@JvmField var svenSolverHighlightEnabled: Boolean = true
@@ -299,8 +299,12 @@ class BridgeConfig {
 	@JvmField var spotifyLyricsShowCover: Boolean = true
 	/** Sound Manager (Visuals): on by default, because levels nobody changed change nothing. */
 	@JvmField var soundManagerModuleEnabled: Boolean = true
-	/** The player's sound levels. */
+	/** Particle Manager (Visuals): on by default like the Sound Manager. */
+	@JvmField var particleManagerModuleEnabled: Boolean = true
+	/** The player's sound and particle levels ("Default"). */
 	@JvmField var effectLevels: EffectLevels = EffectLevels()
+	/** Named levels a profile can choose; they apply before [effectLevels]. */
+	@JvmField var effectSets: MutableList<EffectSet> = mutableListOf()
 	@JvmField var itemUpdateFixModuleEnabled: Boolean = false
 	@JvmField var guiScannerModuleEnabled: Boolean = false
 	@JvmField var profilesModuleEnabled: Boolean = false
@@ -553,7 +557,6 @@ class BridgeConfig {
 		it.hideonleafSpawnPoints = hideonleafSpawnPoints.toMutableList()
 		it.shardTrackerEnabled = shardTrackerEnabled
 		it.foragingCleanupModuleEnabled = foragingCleanupModuleEnabled
-		it.foragingHideCampfireSmoke = foragingHideCampfireSmoke
 		it.foragingHideTreeBlocks = foragingHideTreeBlocks
 		it.svenSolverModuleEnabled = svenSolverModuleEnabled
 		it.svenSolverHighlightEnabled = svenSolverHighlightEnabled
@@ -699,7 +702,9 @@ class BridgeConfig {
 		it.spotifyLyricsVisibleLines = spotifyLyricsVisibleLines
 		it.spotifyLyricsShowCover = spotifyLyricsShowCover
 		it.soundManagerModuleEnabled = soundManagerModuleEnabled
+		it.particleManagerModuleEnabled = particleManagerModuleEnabled
 		it.effectLevels = effectLevels.copy()
+		it.effectSets = effectSets.map(EffectSet::copy).toMutableList()
 		it.itemUpdateFixModuleEnabled = itemUpdateFixModuleEnabled
 		it.guiScannerModuleEnabled = guiScannerModuleEnabled
 		it.profilesModuleEnabled = profilesModuleEnabled

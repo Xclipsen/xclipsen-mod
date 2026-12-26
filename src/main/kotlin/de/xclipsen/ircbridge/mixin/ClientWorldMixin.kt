@@ -1,11 +1,14 @@
 package de.xclipsen.ircbridge.mixin
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation
 import de.xclipsen.ircbridge.FireFreezeFeature
-import de.xclipsen.ircbridge.ForagingCleanupFeature
 import de.xclipsen.ircbridge.MiningDiagnostics
 import de.xclipsen.ircbridge.SilentDisconnectFeature
+import de.xclipsen.ircbridge.effects.ParticleManagerFeature
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
 import net.minecraft.world.entity.Entity
 import net.minecraft.core.particles.ParticleOptions
 import net.minecraft.core.Holder
@@ -15,6 +18,7 @@ import net.minecraft.sounds.SoundEvent
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.Vec3
 import org.spongepowered.asm.mixin.Mixin
+import org.spongepowered.asm.mixin.Shadow
 import org.spongepowered.asm.mixin.injection.At
 import org.spongepowered.asm.mixin.injection.Inject
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo
@@ -103,6 +107,12 @@ abstract class ClientWorldMixin {
 		}
 	}
 
+	@Shadow
+	protected abstract fun doAddParticle(
+		particle: ParticleOptions, overrideLimiter: Boolean, alwaysShowParticles: Boolean,
+		x: Double, y: Double, z: Double, xd: Double, yd: Double, zd: Double,
+	)
+
 	// Every client particle path, including always-visible ones such as campfire smoke, ends here.
 	@Inject(
 		method = ["doAddParticle(Lnet/minecraft/core/particles/ParticleOptions;ZZDDDDDD)V"],
@@ -121,6 +131,24 @@ abstract class ClientWorldMixin {
 		velocityZ: Double,
 		ci: CallbackInfo,
 	) {
-		if (ForagingCleanupFeature.shouldHideParticle(parameters)) ci.cancel()
+		when (ParticleManagerFeature.copies(parameters.type)) {
+			0 -> ci.cancel()
+			2 -> ParticleManagerFeature.addCopy {
+				doAddParticle(
+					parameters, alwaysSpawn, alwaysShowOnMinimal,
+					x + ParticleManagerFeature.jitter(), y + ParticleManagerFeature.jitter(), z + ParticleManagerFeature.jitter(),
+					velocityX, velocityY, velocityZ,
+				)
+			}
+		}
 	}
+
+	// Block splinters go straight into the particle engine.
+	@WrapMethod(method = ["addDestroyBlockEffect"])
+	private fun xclipsenBreakSplinters(pos: BlockPos, blockState: BlockState, original: Operation<Void>) =
+		ParticleManagerFeature.blockEffect(broken = true) { original.call(pos, blockState) }
+
+	@WrapMethod(method = ["addBreakingParticles"])
+	private fun xclipsenHitSplinters(pos: BlockPos, direction: Direction, blockState: BlockState, original: Operation<Void>) =
+		ParticleManagerFeature.blockEffect(broken = false) { original.call(pos, direction, blockState) }
 }
