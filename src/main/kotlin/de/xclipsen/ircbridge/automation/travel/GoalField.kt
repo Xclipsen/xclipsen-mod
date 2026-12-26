@@ -51,8 +51,8 @@ internal class GoalField(private val map: StandMap, private val physics: WalkPhy
 	private val deepest = physics.maxDrop + 1
 	private val corner = DIAGONAL + units(WalkSearch.CORNER_COST)
 	private val jump = units(WalkSearch.JUMP_TICKS * run)
-	private val stepUp = max(BLOCK, units(WalkSearch.STEP_TICKS * run))
-	private val stairUp = max(BLOCK, units(WalkSearch.STAIR_TICKS * run))
+	private val stepUp = units(WalkSearch.STEP_TICKS * run)
+	private val stairUp = units(WalkSearch.STAIR_TICKS * run)
 	/** By half blocks: what a drop costs besides its length. */
 	private val drops = IntArray(2 * deepest + 4) { units(physics.dropTicks(it / 2.0) * run) }
 
@@ -155,14 +155,14 @@ internal class GoalField(private val map: StandMap, private val physics: WalkPhy
 					if (fy > y + 1 || fy < y - 1) continue
 					if (wet != leaves) continue
 					// On level ground, or else over the corner between two gaps.
-					if (fy == y && isPlace(fx, y, z, wet) && isPlace(x, y, fz, wet)) visit(from, other, at, if (wet) max(DIAGONAL, wetDiagonal) else DIAGONAL)
+					if (fy == y && isPlace(fx, y, z, wet) && isPlace(x, y, fz, wet)) visit(from, other, at, if (wet) wetDiagonal else max(DIAGONAL + down(rise), up(rise, stair)))
 					else if (!wet && rise >= -SLOPE && isOpen(fx, high, z) && isOpen(x, high, fz)) visit(from, other, at, corner + if (rise > step) jump else down(rise))
 					continue
 				}
 				val price = when {
 					wet || leaves -> max(BLOCK, (if (wet) wetBlock else BLOCK) + if (leaves == wet) 0 else if (wet) into else out)
 					rise > step && !stairs -> BLOCK + jump
-					rise > LEVEL -> if (stair) stairUp else stepUp
+					rise > LEVEL -> max(BLOCK, up(rise, stair))
 					rise < -SLOPE -> BLOCK + drops[min(drops.size - 1, -rise / 8)]
 					else -> BLOCK + down(rise)
 				}
@@ -186,6 +186,9 @@ internal class GoalField(private val map: StandMap, private val physics: WalkPhy
 		}
 		return if (least == NONE) Double.POSITIVE_INFINITY else (least + map.chunk(index)!!.penalty(stand)) / BLOCK.toDouble()
 	}
+
+	/** What a step up costs at least, onto a [stair] or not. */
+	private fun up(rise: Int, stair: Boolean): Int = if (rise <= LEVEL) 0 else if (stair) stairUp else stepUp
 
 	/** What a step of a slope down costs more than its length. */
 	private fun down(rise: Int): Int = if (rise < -LEVEL) units(-rise / 16.0 * WalkPhysics.STEP_DOWN_TICKS * run) else 0
@@ -234,8 +237,8 @@ internal class GoalField(private val map: StandMap, private val physics: WalkPhy
 		/** Floors this close are level, and deeper than this lies no slope (sixteenths). */
 		private const val LEVEL = 3
 		private const val SLOPE = 16
-		/** The highest bank over feet in the water. */
-		private const val LIFT = 22
+		/** The highest bank over feet in the water: those that stand in it are lifted from its bottom. */
+		private const val LIFT = 29
 		/** [blocks] of way as costs are counted here. */
 		fun units(blocks: Double): Int = (blocks * BLOCK).toInt()
 	}

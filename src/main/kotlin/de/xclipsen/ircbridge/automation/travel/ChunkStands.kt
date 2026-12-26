@@ -43,6 +43,11 @@ internal class ChunkStands private constructor(
 
 	fun has(stand: Int, trait: Int): Boolean = traits[stand].toInt() and trait != 0
 
+	/** Nothing in here differs from [other], of the same chunk. */
+	fun sameAs(other: ChunkStands): Boolean =
+		first.contentEquals(other.first) && cellY.contentEquals(other.cellY) && feet16.contentEquals(other.feet16) && gap.contentEquals(other.gap) && traits.contentEquals(other.traits) &&
+			penalties.contentEquals(other.penalties) && firstGap.contentEquals(other.firstGap) && lows.contentEquals(other.lows) && highs.contentEquals(other.highs) && harms.contentEquals(other.harms)
+
 	/** What it costs to stand there beyond the way ([GoalField.units]). */
 	fun penalty(stand: Int): Int = penalties[stand].toInt()
 

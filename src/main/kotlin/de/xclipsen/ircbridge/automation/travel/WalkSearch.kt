@@ -4,6 +4,7 @@ import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import it.unimi.dsi.fastutil.HashCommon
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import it.unimi.dsi.fastutil.longs.LongSet
 import it.unimi.dsi.fastutil.longs.LongSets
@@ -69,7 +70,7 @@ internal class WalkSearch(
 	private val guideFrom: Int = GUIDE_FROM,
 ) {
 	/** What the search does later, when nothing cheaper is left: looks for leaps off [node] towards [edges] (bits; no [leap] yet), or takes that one. */
-	private class Later(val node: Int, val leap: WalkLeap.Leap?, val price: Double, val edges: Int, var dearer: Double)
+	private class Later(var node: Int, val leap: WalkLeap.Leap?, val price: Double, val edges: Int, var dearer: Double)
 
 	enum class Status { RUNNING, FOUND, EXHAUSTED }
 
@@ -93,6 +94,9 @@ internal class WalkSearch(
 
 	/** Entry -1 - index of the heap. */
 	private val later = ArrayList<Later>()
+
+	/** Leaps found before the cell their run-up begins on was settled, by that cell. */
+	private val runUps = Long2ObjectOpenHashMap<ArrayList<Later>>()
 
 	/** A way this dear, or none, is worth looking for leaps: on foot it goes a long way round. */
 	private var leapsFrom = 0.0
@@ -224,6 +228,10 @@ internal class WalkSearch(
 	}
 
 	private fun expand(node: Int, cell: Long) {
+		if (!runUps.isEmpty()) runUps.remove(cell)?.forEach {
+			it.node = node
+			defer(it)
+		}
 		val x = BlockPos.getX(cell)
 		val y = BlockPos.getY(cell)
 		val z = BlockPos.getZ(cell)
@@ -306,6 +314,13 @@ internal class WalkSearch(
 		return field
 	}
 
+	/** [leap] from its start, which is settled. */
+	private fun defer(leap: Later) {
+		if (!improves(leap.node, checkNotNull(leap.leap), leap.price)) return
+		leap.dearer = dearer[leap.node] + leap.price * (moveCost - 1.0)
+		defer(leap, leapKey(leap))
+	}
+
 	private fun defer(what: Later, key: Double) {
 		later += what
 		push(-later.size, key)
@@ -323,12 +338,10 @@ internal class WalkSearch(
 			for (direction in 0 until 8) {
 				if (what.edges and (1 shl direction) == 0) continue
 				leaps.over(BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell), direction, ::isClosed) { found, price ->
-					// The run-up begins behind the edge: only where the way leads already.
-					val start = index.get(found.from)
-					if (start >= 0 && closed[start] && improves(start, found, price) && bannedEdges?.contains(edgeKey(found.from, found.to)) != true) {
-						val leap = Later(start, found, price, 0, dearer[start] + price * (moveCost - 1.0))
-						defer(leap, leapKey(leap))
-					}
+					if (bannedEdges?.contains(edgeKey(found.from, found.to)) == true) return@over
+					// The run-up begins behind the edge, where the way may only lead later.
+					val leap = Later(index.get(found.from), found, price, 0, 0.0)
+					if (leap.node >= 0 && closed[leap.node]) defer(leap) else runUps.computeIfAbsent(found.from) { ArrayList() }.add(leap)
 				}
 			}
 			return LEAP_SCAN_WORK
