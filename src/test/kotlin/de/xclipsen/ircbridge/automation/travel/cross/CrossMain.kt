@@ -107,8 +107,16 @@ object CrossMain {
 		} }
 		val answers = arrayOfNulls<String>(jobs.size)
 		val pool = Pool(minOf(threads, jobs.size))
-		pool.run(jobs) { index, answer -> answers[index] = answer }
-		answers.forEach { screen.print(it ?: "") }
+		var printed = 0
+		pool.run(jobs) { index, answer ->
+			// In their order, each as soon as it can be: whoever draws them need not wait for the last one.
+			synchronized(answers) {
+				answers[index] = answer
+				while (printed < answers.size && answers[printed] != null) screen.print(answers[printed++])
+				screen.flush()
+			}
+		}
+		answers.drop(printed).forEach { screen.print(it ?: "") }
 		pool.errors.forEach { screen.println("ERROR $it") }
 		screen.flush()
 		exitProcess(if (pool.errors.isEmpty()) 0 else 1)

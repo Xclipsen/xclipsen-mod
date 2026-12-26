@@ -1,29 +1,25 @@
-"""Joins the drawn pictures to the video: compose.py <video.json> <shots.txt> <out.mp4>
-Both views on top, below them a map of the whole way and what the player presses. German labels: the video is for la."""
-import json
+"""Lays out the pictures of the video: the trip from outside, through his eyes, on the map, its height, the keys and what happened.
+German labels: the video is for la."""
 import math
 import os
 import re
 import subprocess
-import sys
 
 import numpy
 from PIL import Image, ImageDraw, ImageFont
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from shots import inside, pictures, span_of
-from terrain import Terrain
-from trips import JUMP, TICKS, Trip
+from shots import BIG, FPS, SMALL_EVERY, name
+from trips import JUMP, TICKS
 
-W, H = 1920, 1080
-VIEW = (960, 540)
-MAP = (0, 544, 1180, 536)
-TOP = 60  # of the map: its legend
-SIDE = 520  # width of the building seen from the side, beside the map
-PANEL = 1184
-MEGABYTES = 23.5
-BEFORE, AFTER = 1.1, 0.9  # seconds each trip stands still at its start and at its end
-FADE = 0.15
+W, H = 1600, 900
+GAP = 4
+RIGHT = BIG[0] + GAP
+SMALL = (W - RIGHT, 268)
+MAP = (RIGHT, SMALL[1] + GAP, W - RIGHT, BIG[1] - SMALL[1] - GAP)
+PANEL = (0, BIG[1] + GAP, BIG[0], H - BIG[1] - GAP)
+HEIGHTS = (RIGHT, PANEL[1], W - RIGHT, PANEL[3])
+MEGABYTES = 21.0  # the pieces go over it a little
+STANDS = FPS  # pictures the video stands still at its start and at its end
 MARK_TICKS = 16
 BURNS = 160  # ticks after the last touch of fire
 BACK, CARD, EDGE = (13, 13, 18), (23, 24, 32), (52, 54, 68)
@@ -36,8 +32,7 @@ def font(size, bold=False):
     return ImageFont.truetype(FONTS + ("-Bold" if bold else "") + ".ttf", size)
 
 
-F = {name: font(size, bold) for name, size, bold in (
-    ("title", 44, True), ("big", 50, True), ("mid", 27, True), ("text", 25, False), ("small", 21, False), ("key", 25, True), ("pill", 27, True), ("intro", 58, True))}
+F = {key: font(size, bold) for key, size, bold in (("title", 30, True), ("big", 40, True), ("mid", 22, True), ("text", 20, False), ("small", 17, False), ("key", 21, True), ("pill", 24, True), ("intro", 44, True))}
 
 
 def number(value, digits=1):
@@ -81,16 +76,11 @@ def marks(trip, terrain):
             found.append((tick, "will springen", BLUE))
         elif kind == "EVENT" and text.startswith("LEAP failed"):
             found.append((tick, "springt doch nicht", RED))
+        elif kind == "FELL" and "planned=0" in text:
+            found.append((tick, f"stürzt {number(float(text.split()[1]))} Blöcke", RED))
         elif kind == "SETBACK":
             found.append((tick, "Server setzt ihn zurück", RED))
-    still = 0
-    for i, row in enumerate(rows[:trip.length] + [None]):
-        if row and row["ground"] and trip.step[i] < 0.03:
-            still += 1
-            continue
-        if still >= 6:
-            found.append((i - still, f"steht still, {number(still / TICKS)} s", RED))
-        still = 0
+    found += [(tick, f"steht still, {number(ticks / TICKS)} s", RED) for tick, ticks in trip.stops()]
     lit = -BURNS
     for i, (a, b) in enumerate(zip(rows, rows[1:])):
         place = burning(terrain, b["at"])
@@ -119,49 +109,92 @@ def marks(trip, terrain):
 class WayMap:
     """The whole way from the top, turned in quarter turns so that it runs along the long side."""
 
-    def __init__(self, terrain, trip, width=MAP[2]):
-        self.width = width
+    def __init__(self, terrain, trip):
+        width, height = MAP[2:]
         points = [row["at"] for row in trip.rows]
         ground = Image.fromarray(terrain.map(points))
-        xs, zs = [p[0] - terrain.x0 for p in points], [p[2] - terrain.z0 for p in points]
-        height = MAP[3]
-        pad = 6
-        low, high = (min(xs) - pad, min(zs) - pad), (max(xs) + pad, max(zs) + pad)
+        xs, zs = [p[0] - terrain.x0 for p in (*points, trip.goal)], [p[2] - terrain.z0 for p in (*points, trip.goal)]
+        low, high = (min(xs) - 6, min(zs) - 6), (max(xs) + 6, max(zs) + 6)
         self.turned = high[1] - low[1] > high[0] - low[0]
         across, down = (high[1] - low[1], high[0] - low[0]) if self.turned else (high[0] - low[0], high[1] - low[1])
-        self.middle = (width / 2, (height + TOP) / 2)  # free of the legend
-        self.scale = min(24.0, (width - 40) / across, (height - TOP) / down)
+        self.middle = (width / 2, height / 2)
+        self.scale = min(14.0, (width - 30) / across, (height - 70) / down)
         center = ((low[0] + high[0]) / 2, (low[1] + high[1]) / 2)
         # Start left: north to the left or to the right, west to the left or to the right.
-        self.sign = 1.0
         ends = (points[0], points[-1])
-        if (ends[1][2] < ends[0][2]) if self.turned else (ends[1][0] < ends[0][0]):
-            self.sign = -1.0
+        self.sign = -1.0 if ((ends[1][2] < ends[0][2]) if self.turned else (ends[1][0] < ends[0][0])) else 1.0
         self.center, self.origin = center, (terrain.x0, terrain.z0)
         inverse = 1.0 / (self.scale * self.sign)
         if self.turned:  # u runs along z, v against x (a quarter turn, no mirror)
             matrix = (0, -inverse, center[0] + self.middle[1] * inverse, inverse, 0, center[1] - self.middle[0] * inverse)
         else:
             matrix = (inverse, 0, center[0] - self.middle[0] * inverse, 0, inverse, center[1] - self.middle[1] * inverse)
-        self.ground = ground.transform((width, height), Image.Transform.AFFINE, matrix, Image.Resampling.NEAREST, fillcolor=(14, 14, 20))
-        self.points = [self.spot(p) for p in points]
-        self.trip = trip
-        self.jumps = [step > JUMP for step in trip.step]
-        self.done = 0
-        self.walked = self.ground.copy()
-        draw = ImageDraw.Draw(self.walked)
-        for i in range(1, len(points)):
-            if not self.jumps[i]:
-                draw.line((*self.points[i - 1], *self.points[i]), fill=(236, 236, 240), width=2)
-            else:
-                self.dashes(draw, self.points[i - 1], self.points[i], (190, 170, 205))
-        self.flag(draw, self.points[0], "Start", GREEN, self.points[-1])
-        self.flag(draw, self.spot(trip.goal), "Ziel", ORANGE, self.points[0])
+        ground = ground.transform((width, height), Image.Transform.AFFINE, matrix, Image.Resampling.NEAREST, fillcolor=(14, 14, 20))
+        self.walk = Walk(ground, [self.spot(p) for p in points], trip)
+        draw = ImageDraw.Draw(self.walk.empty)
+        flag(draw, self.walk.points[0], "Start", GREEN, self.walk.points[-1])
+        flag(draw, self.spot(trip.goal), "Ziel", ORANGE, self.walk.points[0])
+        pill(draw, 8, 8, "Karte", GRAY, size="small")
 
     def spot(self, point):
         x, z = point[0] - self.origin[0] - self.center[0], point[2] - self.origin[1] - self.center[1]
         u, v = (z, -x) if self.turned else (x, z)
         return self.middle[0] + u * self.scale * self.sign, self.middle[1] + v * self.scale * self.sign
+
+    def picture(self, moment):
+        at = self.spot(moment["at"])
+        page = self.walk.picture(moment["i"], at)
+        yaw = math.radians(moment["yaw"])
+        ahead = self.spot((moment["at"][0] - math.sin(yaw), 0, moment["at"][2] + math.cos(yaw)))
+        angle = math.atan2(ahead[1] - at[1], ahead[0] - at[0])
+        shape = [(at[0] + r * math.cos(angle + a), at[1] + r * math.sin(angle + a)) for r, a in ((16, 0.0), (12, 2.5), (5, math.pi), (12, -2.5))]
+        ImageDraw.Draw(page).polygon(shape, fill=WHITE, outline=BACK, width=2)
+        return page
+
+
+class HeightLine:
+    """How high he is, over the time."""
+
+    def __init__(self, trip):
+        width, height = HEIGHTS[2:]
+        ys = [row["at"][1] for row in trip.rows]
+        self.low, high = min(*ys, trip.goal[1]) - 1, max(*ys, trip.goal[1]) + 1
+        self.wide, self.high = (width - 28) / max(1, len(ys) - 1), (height - 76) / max(12.0, high - self.low)
+        page = Image.new("RGB", (width, height), CARD)
+        draw = ImageDraw.Draw(page)
+        goal = self.y(trip.goal[1])
+        for left in range(14, width - 14, 14):
+            draw.line((left, goal, left + 6, goal), fill=ORANGE, width=1)
+        self.walk = Walk(page, [(self.x(tick), self.y(y)) for tick, y in enumerate(ys)], trip)
+        draw = ImageDraw.Draw(self.walk.empty)
+        pill(draw, 8, 8, f"Höhe, Ziel auf {trip.goal[1]:.0f}", GRAY, size="small")
+
+    def x(self, tick):
+        return 14 + tick * self.wide
+
+    def y(self, height):
+        return HEIGHTS[3] - 22 - (height - self.low) * self.high
+
+    def picture(self, moment, tick):
+        at = self.x(tick), self.y(moment["at"][1])
+        page = self.walk.picture(moment["i"], at)
+        ImageDraw.Draw(page).ellipse((at[0] - 6, at[1] - 6, at[0] + 6, at[1] + 6), fill=WHITE, outline=BACK, width=2)
+        return page
+
+
+class Walk:
+    """A line that is still ahead of him (white) and turns yellow behind him, violet where he warped."""
+
+    def __init__(self, ground, points, trip):
+        self.points, self.jumps = points, [step > JUMP for step in trip.step]
+        self.empty = ground
+        draw = ImageDraw.Draw(self.empty)
+        for i in range(1, len(points)):
+            if self.jumps[i]:
+                self.dashes(draw, points[i - 1], points[i], (190, 170, 205))
+            else:
+                draw.line((*points[i - 1], *points[i]), fill=(236, 236, 240), width=2)
+        self.walked, self.done = None, 0
 
     @staticmethod
     def dashes(draw, a, b, color):
@@ -170,220 +203,134 @@ class WayMap:
             p, q = (min(1.0, (n * 14 + d) / max(1.0, length)) for d in (0, 6))
             draw.line((a[0] + (b[0] - a[0]) * p, a[1] + (b[1] - a[1]) * p, a[0] + (b[0] - a[0]) * q, a[1] + (b[1] - a[1]) * q), fill=color, width=2)
 
-    def flag(self, draw, at, text, color, other):
-        draw.ellipse((at[0] - 8, at[1] - 8, at[0] + 8, at[1] + 8), fill=color, outline=BACK, width=2)
-        width = draw.textlength(text, font=F["mid"])
-        x = max(8, min(self.width - width - 8, at[0] - width / 2))
-        above = at[1] <= other[1] and at[1] > TOP + 50 or at[1] > MAP[3] - 60
-        draw.text((x, at[1] + (-46 if above else 14)), text, font=F["mid"], fill=color, stroke_width=4, stroke_fill=BACK)
-
-    def picture(self, moment, tick):
+    def picture(self, i, at):
+        if self.walked is None or i < self.done:
+            self.walked, self.done = self.empty.copy(), 0
         draw = ImageDraw.Draw(self.walked)
-        while self.done < moment["i"]:
+        while self.done < i:
             self.done += 1
-            draw.line((*self.points[self.done - 1], *self.points[self.done]), fill=VIOLET if self.jumps[self.done] else YELLOW, width=5)
+            draw.line((*self.points[self.done - 1], *self.points[self.done]), fill=VIOLET if self.jumps[self.done] else YELLOW, width=4)
         page = self.walked.copy()
-        draw = ImageDraw.Draw(page)
-        at = self.spot(moment["at"])
         if not self.jumps[min(len(self.points) - 1, self.done + 1)]:
-            draw.line((*self.points[self.done], *at), fill=YELLOW, width=5)
-        if isinstance(self, SideMap):
-            draw.ellipse((at[0] - 9, at[1] - 9, at[0] + 9, at[1] + 9), fill=WHITE, outline=BACK, width=2)
-            return page
-        yaw = math.radians(moment["yaw"])
-        ahead = self.spot((moment["at"][0] - math.sin(yaw), 0, moment["at"][2] + math.cos(yaw)))
-        angle = math.atan2(ahead[1] - at[1], ahead[0] - at[0])
-        shape = [(at[0] + r * math.cos(angle + a), at[1] + r * math.sin(angle + a)) for r, a in ((20, 0.0), (15, 2.5), (6, math.pi), (15, -2.5))]
-        draw.polygon(shape, fill=WHITE, outline=BACK, width=2)
+            ImageDraw.Draw(page).line((*self.points[self.done], *at), fill=YELLOW, width=4)
         return page
 
 
-class SideMap(WayMap):
-    """The building from the south, cut open where the box of the video begins, with the way inside: east is to the right."""
-
-    def __init__(self, terrain, trip, cut):
-        self.width, height = SIDE, MAP[3]
-        a, points = cut["inside"], [row["at"] for row in trip.rows]
-        low, high = min(p[1] for p in points) - 4, max(p[1] for p in [*points, trip.goal]) + 6
-        self.scale = (height - TOP) / (high - low)
-        self.x0, self.top, middle = 0.0, high, (a[0] + a[3]) / 2
-        self.x0 = middle - self.width / 2 / self.scale
-        xs = numpy.arange(math.floor(self.x0), math.ceil(self.x0 + self.width / self.scale) + 1)
-        ys = numpy.arange(math.floor(low), math.ceil(high) + 1)[::-1]
-        front = cut["box"][2] - terrain.z0
-        depth = 26
-        slab = terrain.blocks[ys[:, None, None], numpy.arange(front - 1, front - 1 - depth, -1)[None, :, None], (xs - terrain.x0)[None, None, :]]
-        solid = ~terrain.thin[slab] | numpy.array(["ladder" in name for name in terrain.names])[slab]
-        first = solid.argmax(1)
-        ids = numpy.take_along_axis(slab, first[:, None, :], 1)[:, 0]
-        palette = terrain.palette.copy()
-        palette[[n for n, name in enumerate(terrain.names) if "ladder" in name]] = (255, 214, 120)
-        color = palette[ids] * numpy.clip(0.95 - first * 0.045, 0.2, 1.0)[..., None]
-        color[~solid.any(1)] = (14, 14, 20)
-        ground = Image.fromarray(color.clip(0, 255).astype(numpy.uint8))
-        inverse = 1.0 / self.scale
-        self.ground = ground.transform((self.width, height), Image.Transform.AFFINE, (inverse, 0, self.x0 - xs[0], 0, inverse, (ys[0] + 1 - high) - TOP * inverse), Image.Resampling.NEAREST, fillcolor=(14, 14, 20))
-        self.points = [self.spot(p) for p in points]
-        self.trip, self.done = trip, 0
-        self.jumps = [step > JUMP for step in trip.step]
-        self.walked = self.ground.copy()
-        draw = ImageDraw.Draw(self.walked)
-        for i in range(1, len(points)):
-            if self.jumps[i]:
-                self.dashes(draw, self.points[i - 1], self.points[i], (190, 170, 205))
-            else:
-                draw.line((*self.points[i - 1], *self.points[i]), fill=(236, 236, 240), width=2)
-        self.flag(draw, self.points[0], "Start", GREEN, self.points[-1])
-        self.flag(draw, self.spot(trip.goal), "Ziel", ORANGE, self.points[0])
-
-    def spot(self, point):
-        return (point[0] - self.x0) * self.scale, TOP + (self.top - point[1]) * self.scale
+def flag(draw, at, text, color, other):
+    draw.ellipse((at[0] - 6, at[1] - 6, at[0] + 6, at[1] + 6), fill=color, outline=BACK, width=2)
+    width = draw.textlength(text, font=F["mid"])
+    x = max(8, min(MAP[2] - width - 8, at[0] - width / 2))
+    above = at[1] <= other[1] and at[1] > 76 or at[1] > MAP[3] - 46
+    draw.text((x, at[1] + (-36 if above else 10)), text, font=F["mid"], fill=color, stroke_width=4, stroke_fill=BACK)
 
 
 def pill(draw, x, y, text, color, right=False, size="pill"):
     width = draw.textlength(text, font=F[size])
     if right:
-        x -= width + 28
-    draw.rounded_rectangle((x, y, x + width + 28, y + F[size].size + 18), 10, fill=(12, 12, 18, 205))
-    draw.text((x + 14, y + 6), text, font=F[size], fill=color)
-
-
-KEYS = [("W", "W", 1, 0, 1.0), ("A", "A", 0, 1, 1.0), ("S", "S", 1, 1, 1.0), ("D", "D", 2, 1, 1.0)]
+        x -= width + 20
+    draw.rounded_rectangle((x, y, x + width + 20, y + F[size].size + 13), 8, fill=(12, 12, 18, 205))
+    draw.text((x + 10, y + 5), text, font=F[size], fill=color)
 
 
 def keys(draw, x, y, pressed):
-    side, gap = 62, 7
+    side, gap = 50, 6
 
     def key(left, top, width, text, on):
-        draw.rounded_rectangle((left, top, left + width, top + side), 9, fill=YELLOW if on else CARD, outline=YELLOW if on else EDGE, width=2)
+        draw.rounded_rectangle((left, top, left + width, top + side), 8, fill=YELLOW if on else CARD, outline=YELLOW if on else EDGE, width=2)
         draw.text((left + width / 2, top + side / 2), text, font=F["key"], fill=BACK if on else GRAY, anchor="mm")
 
-    for text, name, column, row, _ in KEYS:
-        key(x + column * (side + gap), y + row * (side + gap), side, text, name in pressed)
-    wide = x + 3 * (side + gap) + 26
-    key(wide, y, 178, "Sprung", "J" in pressed)
-    key(wide, y + side + gap, 178, "Schleichen", "C" in pressed)
+    for text, column, row in (("W", 1, 0), ("A", 0, 1), ("S", 1, 1), ("D", 2, 1)):
+        key(x + column * (side + gap), y + row * (side + gap), side, text, text in pressed)
+    key(x + 3 * (side + gap) + 14, y, 146, "Sprung", "J" in pressed)
+    key(x + 3 * (side + gap) + 14, y + side + gap, 146, "Schleichen", "C" in pressed)
 
 
-def panel(draw, clip, trip, tick, moment, happened, count):
-    x = PANEL + 34
-    draw.rectangle((PANEL, 544, W, H), fill=BACK)
-    draw.text((x, 560), f"Weg {clip['way']} von {count}", font=F["mid"], fill=GRAY)
-    draw.text((x, 594), clip["title"], font=F["title"], fill=WHITE)
-    done = tick >= trip.length
-    now, best = min(tick, trip.length) / TICKS, trip.best / TICKS if trip.best and trip.best > 0 else None
-    for left, name, value, color in ((0, "Zeit", number(now) + " s", GREEN if done else WHITE), (212, "beste Zeit" if best else "Höhe", number(best) + " s" if best else f"{moment['at'][1]:.0f}", GRAY),
-                                     (440, "Blöcke pro s", number(moment["speed"]), WHITE)):
-        draw.text((x + left, 664), name, font=F["small"], fill=GRAY)
-        draw.text((x + left, 688), value, font=F["big"], fill=color)
-    keys(draw, x, 772, moment["keys"] if not done else "")
-    y = 932
-    if done and not best:
-        draw.text((x, y), f"{'angekommen' if trip.outcome == 'arrived' else 'gibt auf'} nach {number(now)} s", font=F["mid"], fill=GREEN if trip.outcome == "arrived" else RED)
-        y += 40
-    elif done:
-        factor = trip.length / trip.best
-        text = f"{number(now)} s statt {number(best)} s: {number(factor)}-mal so lang" if factor >= 1.1 else "fast so schnell wie möglich"
-        draw.text((x, y), text, font=F["mid"], fill=RED if factor >= 1.5 else ORANGE if factor >= 1.25 else GREEN)
-        y += 40
-    for age, (at, text, color, _) in enumerate(happened[::-1][:4 - (1 if done else 0)]):
-        draw.text((x, y), f"{number(at / TICKS)} s", font=F["text"], fill=DIM)
-        draw.text((x + 96, y), text, font=F["text"], fill=color if age == 0 else tuple(int(c * (0.75 - 0.12 * age)) for c in color))
-        y += 35
+ENDS = {"arrived": ("angekommen", GREEN), "gave_up": ("gibt auf", RED)}
 
 
-def compose(clip, trip, way, side, spans, views, tick, count, all_marks, intro):
-    page = Image.new("RGB", (W, H), BACK)
-    for n, view in enumerate(views):
-        page.paste(view, (n * VIEW[0] + (2 if n else 0), 0))
-    moment = trip.moment(tick)
-    page.paste(way.picture(moment, tick), MAP[:2])
-    if side:
-        page.paste(side.picture(moment, tick), (MAP[2] - SIDE, MAP[1]))
-    draw = ImageDraw.Draw(page, "RGBA")
-    draw.rectangle((VIEW[0] - 2, 0, VIEW[0] + 1, VIEW[1]), fill=BACK)
-    pill(draw, 16, 14, "Sicht des Spielers", GRAY, size="small")
-    pill(draw, VIEW[0] + 18, 14, "Turm aufgeschnitten, von Süden" if span_of(spans, tick) else "von hinten oben", GRAY, size="small")
-    pill(draw, 12, MAP[1] + 10, "Karte von oben", GRAY, size="small")
-    legend = 224
-    for text, color in (("gelaufen", YELLOW), ("Warp", VIOLET), ("noch vor ihm", WHITE))[:2 if side else 3]:
-        width = draw.textlength(text, font=F["small"]) + 58
-        draw.rounded_rectangle((legend, MAP[1] + 10, legend + width, MAP[1] + 49), 8, fill=(12, 12, 18, 205))
-        draw.line((legend + 12, MAP[1] + 30, legend + 36, MAP[1] + 30), fill=color, width=5)
-        draw.text((legend + 46, MAP[1] + 16), text, font=F["small"], fill=GRAY)
-        legend += width + 8
-    if side:
-        draw.rectangle((MAP[2] - SIDE - 2, MAP[1], MAP[2] - SIDE + 1, H), fill=BACK)
-        pill(draw, MAP[2] - SIDE + 12, MAP[1] + 10, "Turm von der Seite", GRAY, size="small")
-    happened = [mark for mark in all_marks if mark[0] <= tick]
-    panel(draw, clip, trip, tick, moment, happened, count)
-    # The newest marks also in the picture, where one looks.
-    y = 62
-    for _, text, color, _ in [mark for mark in happened if tick - mark[0] < mark[3]][-2:]:
-        pill(draw, 16, y, text, color)
-        y += 52
-    if intro:
-        text = f"Weg {clip['way']} von {count}: {clip['title']}"
-        width = draw.textlength(text, font=F["intro"])
-        draw.rounded_rectangle((W / 2 - width / 2 - 40, 216, W / 2 + width / 2 + 40, 324), 16, fill=(12, 12, 18, 225))
-        draw.text((W / 2, 270), text, font=F["intro"], fill=WHITE, anchor="mm")
-    return page
+class Page:
+    """Every picture of the video of one trip. `title` and `source` stand in it: what way it is, and what drove him there."""
 
+    def __init__(self, trip, terrain, camera, title, source):
+        self.trip, self.title, self.source = trip, title, source
+        self.cuts = [(cut.first, cut.last + 1, "aufgeschnitten, ohne Decke" if cut.yaw is None else "aufgeschnitten, von außen") for cut in camera.cuts]
+        self.map, self.heights = WayMap(terrain, trip), HeightLine(trip)
+        self.marks = marks(trip, terrain)
 
-def main():
-    video, shots, out = json.load(open(sys.argv[1], encoding="utf-8")), sys.argv[2], sys.argv[3]
-    only = {int(value) for value in sys.argv[4].split(",")} if len(sys.argv) > 4 else None  # single pictures of the video as PNG
-    fps, clips = video["fps"], video["clips"]
-    count = video.get("ways") or max(clip["way"] for clip in clips)  # "ways" and "seconds" of the whole video, if this is a part of it
-    trips = [Trip(clip["log"], clip["trip"], clip.get("profile", "p1")) for clip in clips]
-    seconds = video.get("seconds") or sum(BEFORE + AFTER + len(pictures(trip, fps)) / fps for trip in trips)
-    rate = int(min(9000, MEGABYTES * 8000 / seconds))
-    raw = out + ".tmp.mkv"
-    encoder = None
-    if only is None:
-        encoder = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(fps), "-i", "-", "-c:v", "libx264",
-                                    "-preset", "veryfast", "-crf", "12", raw], stdin=subprocess.PIPE)
-    frame, first, index = 0, 0, []
-    for number_, (clip, trip) in enumerate(zip(clips, trips)):
-        ticks = pictures(trip, fps)
-        terrain = Terrain(video["terrain"], [row["at"] for row in trip.rows])
-        cut = video.get("cut")
-        trip.best = None if cut else trip.best  # the height says more there
-        way = WayMap(terrain, trip, MAP[2] - SIDE if cut else MAP[2])
-        side, spans = SideMap(terrain, trip, cut) if cut else None, inside(cut, trip)
-        found = marks(trip, terrain)
-        index.append((frame / fps, clip, trip, found))
-        order = [0] * int(BEFORE * fps) + list(range(len(ticks))) + [len(ticks) - 1] * int(AFTER * fps)
-        for place, n in enumerate(order):
-            if only is None or frame in only:
-                views = [Image.open(f"{shots}.frames/{first + view * len(ticks) + n:05d}.png").convert("RGB") for view in (0, 1)]
-                views = [view if view.size == VIEW else view.resize(VIEW, Image.Resampling.LANCZOS) for view in views]
-                page = compose(clip, trip, way, side, spans, views, ticks[n], count, found, place < BEFORE * fps)
-                edge = min(1.0, (place + 1) / (FADE * fps), (len(order) - place) / (FADE * fps))
-                if edge < 1.0:
-                    page = Image.blend(Image.new("RGB", page.size, BACK), page, edge)
-                if encoder:
-                    encoder.stdin.write(page.tobytes())
-                else:
-                    page.save(f"{out}.{frame:05d}.png")
-            frame += 1
-        first += 2 * len(ticks)
-    for start, clip, trip, found in index:
-        print(f"{int(start // 60)}:{start % 60:04.1f}  Weg {clip['way']} {clip['title']} ({clip['trip']}): {trip.length / TICKS:.1f} s, best {(trip.best or -20) / TICKS:.1f} s, starts moving at {start + BEFORE:.1f} s")
-        for tick, text, _, _ in found:
-            print(f"        tick {tick:3d}  {text}")
-    if encoder:
+    def picture(self, tick, big, small, intro=False):
+        trip, moment = self.trip, self.trip.moment(tick)
+        page = Image.new("RGB", (W, H), BACK)
+        page.paste(big, (0, 0))
+        page.paste(small, (RIGHT, 0))
+        page.paste(self.map.picture(moment), MAP[:2])
+        page.paste(self.heights.picture(moment, tick), HEIGHTS[:2])
+        draw = ImageDraw.Draw(page, "RGBA")
+        pill(draw, 12, 10, next((text for first, last, text in self.cuts if first <= tick < last), "von hinten oben"), GRAY, size="small")
+        pill(draw, RIGHT + 8, 8, "seine Sicht", GRAY, size="small")
+        happened = [mark for mark in self.marks if mark[0] <= tick]
+        # The newest marks also in the picture, where one looks.
+        y = 48
+        for _, text, color, _ in [mark for mark in happened if tick - mark[0] < mark[3]][-2:]:
+            pill(draw, 12, y, text, color)
+            y += 44
+        self.panel(draw, tick, moment, happened)
+        if intro:
+            width = draw.textlength(self.title, font=F["intro"])
+            draw.rounded_rectangle((BIG[0] / 2 - width / 2 - 30, 260, BIG[0] / 2 + width / 2 + 30, 350), 14, fill=(12, 12, 18, 225))
+            draw.text((BIG[0] / 2, 305), self.title, font=F["intro"], fill=WHITE, anchor="mm")
+        return page
+
+    def panel(self, draw, tick, moment, happened):
+        trip, top = self.trip, PANEL[1]
+        draw.text((24, top + 14), self.title, font=F["title"], fill=WHITE)
+        draw.text((24, top + 54), self.source, font=F["small"], fill=GRAY)
+        done = tick >= trip.length
+        for left, label, value, color in ((24, "Zeit", number(min(tick, trip.length) / TICKS) + " s", ENDS.get(trip.outcome, ("", ORANGE))[1] if done else WHITE), (190, "Höhe", f"{moment['at'][1]:.0f}", WHITE),
+                                          (310, "Blöcke pro s", number(moment["speed"]), WHITE)):
+            draw.text((left, top + 106), label, font=F["small"], fill=GRAY)
+            draw.text((left, top + 128), value, font=F["big"], fill=color)
+        if done:
+            text, color = ENDS.get(trip.outcome, (f"zu Ende: {trip.outcome}", ORANGE))
+            draw.text((24, top + 200), f"{text} nach {number(trip.length / TICKS)} s", font=F["mid"], fill=color)
+        keys(draw, 460, top + 112, "" if done else moment["keys"])
+        for age, (at, text, color, _) in enumerate(happened[::-1][:6]):
+            y = top + 96 + age * 27
+            draw.text((826, y), f"{number(at / TICKS)} s", font=F["text"], fill=DIM)
+            draw.text((900, y), text, font=F["text"], fill=color if age == 0 else tuple(int(c * (0.75 - 0.09 * age)) for c in color))
+
+    def part(self, folder, out, pictures, first, last, megabytes):
+        """A piece of the video from the pictures (number, tick) in `folder`."""
+        rate = int(min(9000, megabytes * 8000))
+        encoder = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                                    "-maxrate", f"{rate}k", "-bufsize", f"{2 * rate}k", "-pix_fmt", "yuv420p", "-threads", "2", out], stdin=subprocess.PIPE)
+        small = None
+        for place, (n, tick) in enumerate(pictures):
+            big = Image.open(os.path.join(folder, name(n)))
+            if small is None or n % SMALL_EVERY == 0:
+                small = Image.open(os.path.join(folder, name(n - n % SMALL_EVERY, True))).resize(SMALL)
+            if first and place == 0:
+                encoder.stdin.write(self.picture(tick, big, small, intro=True).tobytes() * STANDS)
+            shown = self.picture(tick, big, small).tobytes()
+            encoder.stdin.write(shown * (1 + STANDS * (last and place == len(pictures) - 1)))
         encoder.stdin.close()
         if encoder.wait():
             raise SystemExit("ffmpeg failed")
-        for run in (1, 2):
-            target = ["-f", "null", os.devnull] if run == 1 else ["-movflags", "+faststart", out]
-            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", raw, "-c:v", "libx264", "-preset", "slow", "-pix_fmt", "yuv420p", "-b:v", f"{rate}k", "-pass", str(run),
-                            "-passlogfile", out + ".pass", "-an", *target], check=True)
-        for name in (raw, out + ".pass-0.log", out + ".pass-0.log.mbtree"):
-            os.path.exists(name) and os.remove(name)
-        print(f"{frame / fps:.1f} s, {os.path.getsize(out) / 1e6:.1f} MB, {rate} kbit/s")
+        return out
 
 
-if __name__ == "__main__":
-    main()
+def join(parts, out):
+    with open(out + ".txt", "w", encoding="utf-8") as handle:
+        handle.write("".join(f"file '{os.path.abspath(part)}'\n" for part in parts))
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", out + ".txt", "-c", "copy", "-movflags", "+faststart", out], check=True)
+    os.remove(out + ".txt")
+
+
+def sheet(folder, pictures, out, columns=4):
+    """The first look: a few moments of the trip on one picture."""
+    width, height = 480, 270
+    result = Image.new("RGB", (columns * width, math.ceil(len(pictures) / columns) * height), BACK)
+    for place, (n, tick) in enumerate(pictures):
+        view = Image.open(os.path.join(folder, name(n))).resize((width, height))
+        pill(ImageDraw.Draw(view, "RGBA"), 6, 6, f"{number(tick / TICKS)} s", WHITE, size="small")
+        result.paste(view, (place % columns * width, place // columns * height))
+    result.save(out)

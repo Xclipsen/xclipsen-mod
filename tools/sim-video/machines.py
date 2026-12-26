@@ -1,0 +1,113 @@
+"""The machines that draw: each has one warm drawing client (draw.sh) and takes the next piece of the video whenever it has room."""
+import os
+import queue
+import shlex
+import subprocess
+import tarfile
+import threading
+import time
+
+OPENS_WITHIN = 240  # seconds
+AHEAD = 2  # pieces at a machine at the same time: one is drawn, one waits
+SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ControlMaster=auto", "-o", "ControlPath=/tmp/xclipsen-show-%C", "-o", "ControlPersist=60"]
+
+
+class Lost(Exception):
+    pass
+
+
+class Machine:
+    def __init__(self, name, host, data, say):
+        self.name, self.host, self.data, self.say = name, host, data, say
+        self.jobs = os.path.join(data, "show-trip/client/jobs")
+        self.opened, self.failed, self.drawn = threading.Event(), False, 0
+
+    def run(self, script, **options):
+        return subprocess.run([*SSH, self.host, "bash -c " + shlex.quote(script)] if self.host else ["bash", "-c", script], capture_output=True, **options)
+
+    def open(self, installation, island):
+        """Starts the client, or finds it still open; the pieces wait for it."""
+        try:
+            self.start(installation, island)
+        except (Lost, OSError, subprocess.SubprocessError) as error:
+            self.failed = True
+            self.say(f"{self.name} does not draw: {error}")
+        self.opened.set()
+
+    def start(self, installation, island):
+        if self.host:
+            regions = os.path.join(self.data, "islands", island)
+            needed = [os.path.join(self.data, "show-trip/install", installation), regions, os.path.realpath(regions), os.path.join(self.data, "research/pathfinding/islands/cross", island + ".txt")]
+            sent = subprocess.run(["rsync", "-aR", "-e", shlex.join(SSH), *needed, f"{self.host}:/"], capture_output=True, text=True)
+            if sent.returncode:
+                raise Lost(sent.stderr.strip().splitlines()[-1])
+        began, told = time.monotonic(), None
+        while time.monotonic() - began < OPENS_WITHIN:
+            answer = self.run(f"bash {self.data}/show-trip/install/{installation}/draw.sh {self.data} {installation} {island}", text=True)
+            state = answer.stdout.strip()
+            if answer.returncode or not state:
+                raise Lost(answer.stderr.strip() or "draw.sh failed")
+            if state == "started":
+                began = time.monotonic()
+            if state != told and state != "warm":
+                self.say(f"{self.name}: drawing client {state}")
+            told = state
+            if state in ("started", "warm") and self.run(f"for i in $(seq 100); do [ -e {self.jobs}/ready ] && exit 0; sleep 0.2; done; exit 1").returncode == 0:
+                self.say(f"{self.name}: drawing client open")
+                return
+            time.sleep(0 if state == "warm" else 3)
+        raise Lost("the client does not open")
+
+    def draw(self, name, job, folder):
+        """The pictures of one piece, unpacked into `folder`."""
+        sent = self.run(f"cat > {self.jobs}/{name}.tmp && mv {self.jobs}/{name}.tmp {self.jobs}/{name}.job", input=job.encode())
+        if sent.returncode:
+            raise Lost("the client is gone")
+        done = self.run(f"cd {self.jobs} && while [ ! -e {name}.done ]; do kill -0 $(cat ../pid) || exit 1; sleep 0.1; done && tar -cf - -C {name}.frames . && rm -rf {name}.*")
+        if done.returncode:
+            raise Lost("the client is gone")
+        packed = os.path.join(folder, name + ".tar")
+        with open(packed, "wb") as handle:
+            handle.write(done.stdout)
+        with tarfile.open(packed) as archive:
+            archive.extractall(folder, filter="data")
+        os.remove(packed)
+        self.drawn += job.count("\nshot ")
+
+
+class Drawing:
+    """Pieces in their order of need, drawn by all machines together."""
+
+    def __init__(self, machines, say):
+        self.machines, self.say, self.waiting, self.count = machines, say, queue.PriorityQueue(), 0
+        for machine in machines:
+            for _ in range(AHEAD):
+                threading.Thread(target=self.work, args=(machine,), daemon=True).start()
+
+    def add(self, urgency, name, job, folder, done):
+        """Calls `done` with None once the pictures are in the folder, or with what went wrong."""
+        self.count += 1
+        self.waiting.put((urgency, self.count, name, job, folder, done))
+        if all(machine.failed for machine in self.machines):
+            self.give_up()
+
+    def work(self, machine):
+        machine.opened.wait()
+        while not machine.failed:
+            piece = self.waiting.get()
+            urgency, count, name, job, folder, done = piece
+            try:
+                if not machine.failed:
+                    machine.draw(f"{urgency}-{count:04d}-{name}", job, folder)
+                    done(None)
+                    continue
+            except (Lost, OSError, tarfile.TarError) as error:
+                machine.failed = True
+                self.say(f"{machine.name} stopped drawing: {error}")
+            self.waiting.put(piece)
+        if all(other.failed for other in self.machines):
+            self.give_up()
+
+    def give_up(self):
+        while not self.waiting.empty():
+            self.waiting.get()[-1]("no machine is left to draw")
