@@ -75,6 +75,15 @@ internal class ChunkStands private constructor(
 		return true
 	}
 
+	/** From place [y] of [column] up to [high] nothing does harm, whatever lies between. */
+	fun isClear(column: Int, y: Int, high: Int): Boolean {
+		for (gap in firstGap[column] until firstGap[column + 1]) {
+			if (harms[gap] <= high) return false
+			if (lows[gap] <= y) return true
+		}
+		return true
+	}
+
 	/** Somewhere from height [y] on, no higher than [high], [column] is open for a body. */
 	fun hasRoom(column: Int, y: Int, high: Int): Boolean {
 		for (gap in firstGap[column] until firstGap[column + 1]) if (lows[gap] <= high + 1 && highs[gap] > maxOf(lows[gap].toInt(), y)) return true
@@ -138,8 +147,7 @@ internal class ChunkStands private constructor(
 						var trait = if (wet) WET else if (WalkCells.stair(cells, cell)) STAIR else 0
 						if (!wet && mayClimb(cells, x, at, z)) trait = trait or CLIMB
 						traits.add(trait)
-						val harm = if (wet) 0.0 else LAVA[lava.ring(x, at, z)]
-						penalties.add(GoalField.units(WalkCells.penalty(cells, x, at, z, wet) + harm).coerceAtMost(Short.MAX_VALUE.toInt()))
+						penalties.add(GoalField.units(WalkSearch.standCost(cells, lava, x, at, z, wet)).coerceAtMost(Short.MAX_VALUE.toInt()))
 					}
 				}
 				// The highest gap first: most looks are from above.
@@ -172,6 +180,5 @@ internal class ChunkStands private constructor(
 		private const val BAD = WarpBlocks.UNKNOWN or WarpBlocks.HARMFUL or WarpBlocks.WATER
 		/** Open up to the sky. */
 		private const val OPEN = 32_000
-		private val LAVA = doubleArrayOf(0.0, 1.0, 0.4)
 	}
 }

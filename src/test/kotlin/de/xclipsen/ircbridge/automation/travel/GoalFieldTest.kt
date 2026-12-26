@@ -101,10 +101,43 @@ class GoalFieldTest {
 	}
 
 	@Test
+	fun `no leap costs less than the field takes it for`() {
+		val random = SplittableRandom(4)
+		var flown = 0
+		repeat(12) { round ->
+			val cells = known(heap(random))
+			val physics = bodies[round % bodies.size]
+			val field = GoalField(map(cells, physics), physics, null, 1.0, climbs = false, leaps = true)
+			val leaps = WalkLeap(cells, physics)
+			val lava = LavaEdges(cells)
+			val out = LongArray(1)
+			for (edge in cells(cells, swims = false)) for (direction in 0 until 8) {
+				val x = BlockPos.getX(edge)
+				val y = BlockPos.getY(edge)
+				val z = BlockPos.getZ(edge)
+				var kind = WalkCells.move(cells, x, y, z, direction, out, physics)
+				if (kind == WalkCells.NONE && direction >= 4) kind = WalkCells.corner(cells, x, y, z, direction, out, physics)
+				// Where a step leads on the search looks for none.
+				if (kind != WalkCells.NONE && BlockPos.getY(out[0]) >= y - 1) continue
+				leaps.over(x, y, z, direction) { leap, price ->
+					val whole = price + WalkSearch.standCost(cells, lava, BlockPos.getX(leap.to), BlockPos.getY(leap.to), BlockPos.getZ(leap.to), swims = false)
+					flown++
+					if (field.price(leap.from, leap.to) <= whole + 0.01 || !leaps.flies(leap)) return@over
+					throw AssertionError("round $round: ${describe(cells, leap.from)} -> ${describe(cells, leap.to)} after ${leap.run} costs $whole, for the field ${field.price(leap.from, leap.to)}")
+				}
+			}
+		}
+		assertTrue(flown > 1000, "$flown leaps")
+	}
+
+	@Test
 	fun `a search that is led finds the way that it finds alone, and looks at less`() {
 		val random = SplittableRandom(3)
 		var ways = 0
 		var none = 0
+		var others = 0
+		var more = 0
+		var fewer = 0
 		var alone = 0
 		var led = 0
 		repeat(120) { round ->
@@ -119,15 +152,25 @@ class GoalFieldTest {
 				val moveCost = if (random.nextInt(2) == 0) 1.0 else 3.0
 				fun search(stands: StandMap?) = WalkSearch(
 					cells, start, goal, physics = physics, water = water, climbs = WalkClimb(cells, physics), leaps = if (round % 3 > 0) WalkLeap(cells, physics) else null,
-					moveCost = moveCost, stands = stands?.let { { it } }, guideFrom = 1,
+					moveCost = moveCost, stands = stands?.let { StandSource { it } }, guideFrom = 1,
 				).also { it.runAll() }
 				val plain = search(null)
 				val guided = search(map)
 				val name = "round $round, $moveCost: ${BlockPos.of(start)} -> ${BlockPos.of(goal)}"
+				// A leap is only looked for where it saves this much, by what else is known then: with leaps one of them may know a better way.
+				val gain = if (round % 3 == 0) 0.05 else moveCost * (WalkLeap(cells, physics).leastPrice + WalkSearch.LEAP_GAIN * WalkSearch.straight(start, goal) * 1.1)
+				if (round % 3 > 0 && plain.found != guided.found) {
+					more += if (guided.found) 1 else 0
+					fewer += if (plain.found) 1 else 0
+					assertTrue(guided.found || guided.leadsOn, name)
+					return@repeat
+				}
 				assertEquals(plain.found, guided.found, name)
 				if (!plain.found) {
 					none++
-					assertEquals(plain.partialPath()?.cells?.last(), guided.partialPath()?.cells?.last(), name)
+					assertTrue(guided.isHopeless || guided.leadsOn, name)
+					// The way as near as it goes ends before a drop without a way back, and of two ways as good only one may have one.
+					if (plain.partialPath()?.cells?.last() != guided.partialPath()?.cells?.last()) others++
 					return@repeat
 				}
 				ways++
@@ -135,14 +178,13 @@ class GoalFieldTest {
 				led += guided.settled
 				val cost = assertNotNull(plain.partialPath()).cost
 				val other = assertNotNull(guided.partialPath()).cost
-				// Neither looks for every leap there is, and they come to them in another order.
-				val leaps = listOf(plain, guided).any { search -> search.partialPath()!!.kinds.any { it.toInt() == WalkLeap.LEAP } }
-				if (abs(cost - other) > 0.05) println("$name: $cost, led $other, leaps $leaps")
-				assertTrue(if (leaps) other < cost + 12.0 else abs(cost - other) < 0.05, "$name: $cost, led $other")
+				if (abs(cost - other) > 0.05) println("$name: $cost, led $other")
+				assertTrue(other < cost + gain, "$name: $cost, led $other")
 			}
 		}
-		println("$ways ways, $none without one, $alone cells alone, $led led")
+		println("$ways ways, $none without one ($others end elsewhere), $more only led, $fewer only alone, $alone cells alone, $led led")
 		assertTrue(ways > 100 && none > 20, "$ways ways, $none without one")
+		assertTrue(others * 20 < none, "$others of $none end elsewhere")
 		assertTrue(led * 3 < alone, "$led cells instead of $alone")
 	}
 }

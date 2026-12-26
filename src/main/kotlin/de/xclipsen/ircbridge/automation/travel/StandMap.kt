@@ -7,8 +7,10 @@ import net.minecraft.core.BlockPos
 import net.minecraft.world.level.ChunkPos
 import kotlin.math.abs
 import kotlin.math.ceil
-import kotlin.math.floor
 import kotlin.math.max
+
+/** Where a [WalkSearch] has its [StandMap] from: [work] is what is still to be looked up for it, in cells a search gets through meanwhile. */
+internal class StandSource(val work: () -> Int = { 0 }, val map: () -> StandMap)
 
 /**
  * The [ChunkStands] of a part of the world [cells], by chunk, with the climbs and leaps of a body between them: all a [GoalField] is
@@ -70,7 +72,7 @@ internal class StandMap(
 	 */
 	val leaps: Links by lazy(LazyThreadSafetyMode.NONE) { links(ChunkMoves::leaps) }
 
-	private val moves: Array<ChunkMoves?> by lazy(LazyThreadSafetyMode.NONE) { Array(size) { index -> chunks[index]?.let { keep(index) { movesFrom(index, it) } } } }
+	private val step = LongArray(1)
 	private val climbing by lazy(LazyThreadSafetyMode.NONE) { WalkClimb(cells, physics) }
 	private val straight by lazy(LazyThreadSafetyMode.NONE) { LeapTable(physics, 1.0) }
 	private val diagonal by lazy(LazyThreadSafetyMode.NONE) { LeapTable(physics, SQRT2) }
@@ -98,6 +100,11 @@ internal class StandMap(
 	}
 
 	private fun feet(place: Int): Int = chunks[chunkOf(place)]!!.feet(standOf(place))
+
+	/** Looks through the chunk at [index] for climbs and leaps now, not when a field needs them. */
+	fun find(index: Int) {
+		moves(index)
+	}
 
 	/** Every place within [reach] blocks of [cell] in each direction. */
 	inline fun forEachNear(cell: Long, reach: Int, visit: (cell: Long) -> Unit) {
@@ -132,12 +139,16 @@ internal class StandMap(
 
 	private inline fun links(which: (ChunkMoves) -> LongArray): Links {
 		val links = Links(size)
-		for (index in chunks.indices) for (move in which(moves[index] ?: continue)) {
+		for (index in chunks.indices) for (move in which(moves(index) ?: continue)) {
 			val to = index + beside((move ushr 22).toInt() and 31)
 			links.add(place(index + beside((move ushr 43).toInt() and 31), (move ushr 48).toInt()), place(to, (move ushr 27).toInt() and 0xFFFF), chunks[to]!!.size, move.toInt() and MOST_PRICE)
 		}
 		return links
 	}
+
+	private val found = arrayOfNulls<ChunkMoves>(chunks.size)
+
+	private fun moves(index: Int): ChunkMoves? = chunks[index]?.let { chunk -> found[index] ?: keep(index) { movesFrom(index, chunk) }.also { found[index] = it } }
 
 	/** How much further the chunk is that [pack] calls [number]. */
 	private fun beside(number: Int): Int = number % 5 - 2 + (number / 5 - 2) * width
@@ -188,8 +199,8 @@ internal class StandMap(
 				if (rise > table.highest * 16 || ahead == 1 && rise < LEAST_RISE || landings.has(at, ChunkStands.WET)) continue
 				val leap = table.at(ahead, rise)
 				if (leap < 0) continue
-				// Beyond a floor as high as the edge the way goes on from there.
-				if (rise > -16) last = minOf(last, ahead + 1)
+				// Beyond a floor as high as the edge the way goes on from there, unless [WalkLeap] does not count that one.
+				if (ty >= y && landings.isClear(col, ty, y + table.highest + 1)) last = minOf(last, ahead + 1)
 				var start = place(index, stand)
 				for (back in 1..(leap and 3)) if (start >= 0) start = find(x - dx * back, y, z - dz * back)
 				if (start < 0 || !isSafe(x, y, z, dx, dz, ahead, ty, table.depth)) continue
@@ -199,16 +210,17 @@ internal class StandMap(
 		}
 	}
 
-	/** The feet at height [edge] in ([x], [y], [z]) walk on in [direction], across a corner in two steps: no leap begins there but one that does so as well a block on. */
+	/** From the edge ([x], [y], [z]) with its feet at height [edge] a step leads on in [direction], no deeper than a block: there [WalkSearch] looks for no leap. */
 	private fun walksOn(x: Int, y: Int, z: Int, edge: Int, direction: Int): Boolean {
-		val dx = WalkCells.DIRECTIONS_X[direction]
-		val dz = WalkCells.DIRECTIONS_Z[direction]
-		if (direction < 4) return isLevel(x + dx, y, z + dz, edge) || isLevel(x + dx, y - 1, z + dz, edge)
-		return isNear(x + dx, y, z + dz) && (isNear(x + dx, y, z) || isNear(x, y, z + dz))
+		val tx = x + WalkCells.DIRECTIONS_X[direction]
+		val tz = z + WalkCells.DIRECTIONS_Z[direction]
+		// Mostly it is level, and that is quickly told. What has no floor there leads nowhere.
+		if (if (direction < 4) isLevel(tx, y, tz, edge) else isLevel(tx, y, tz, edge) && isLevel(tx, y, z, edge) && isLevel(x, y, tz, edge)) return true
+		if (find(tx, y, tz) < 0 && find(tx, y - 1, tz) < 0 && find(tx, y + 1, tz) < 0) return false
+		var kind = WalkCells.move(cells, x, y, z, direction, step, physics)
+		if (kind == WalkCells.NONE && direction >= 4) kind = WalkCells.corner(cells, x, y, z, direction, step, physics)
+		return kind != WalkCells.NONE && BlockPos.getY(step[0]) >= y - 1
 	}
-
-	/** A dry place in cell ([x], [y], [z]) or a block over or under it. */
-	private fun isNear(x: Int, y: Int, z: Int): Boolean = find(x, y, z) >= 0 || find(x, y - 1, z) >= 0 || find(x, y + 1, z) >= 0
 
 	/** A dry place in cell ([x], [y], [z]) with its floor within half a block of [edge]. */
 	private fun isLevel(x: Int, y: Int, z: Int, edge: Int): Boolean = find(x, y, z).let { it >= 0 && feet(it) - edge in -8..8 }
@@ -249,7 +261,7 @@ internal class StandMap(
 		/** No leap goes further than two chunks: [pack] knows no others. */
 		private const val MOST_AHEAD = 32
 		private const val SQRT2 = 1.4142135623730951
-		private val LEAST_RISE = floor(WalkLeap.MIN_RISE * 16.0).toInt()
+		private val LEAST_RISE = ceil(WalkLeap.MIN_RISE * 16.0).toInt()
 
 		fun column(x: Int, z: Int): Int = (z and 15 shl 4) or (x and 15)
 

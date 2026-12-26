@@ -172,6 +172,8 @@ internal class Traveler(
 
 	/** The way and the survey being searched ([TravelPlanner]). */
 	private var plan: Plan? = null
+	/** The chunks that are looked up ahead of the next plan ([lookAround]). */
+	private var looks: TravelPlanner.Job<Unit>? = null
 	private var survey: Survey? = null
 	/** [goTo] named a goal nothing is planned to yet, and the finished survey its way comes from. */
 	private var newGoal = false
@@ -458,6 +460,7 @@ internal class Traveler(
 		val player = client.player ?: return status
 		val level = client.level ?: return status
 		tick++
+		if (tick % LOOK_TICKS == 0L) lookAround(player, level)
 		if (status != Status.RUNNING) return status
 		cells = EtherwarpRays.levelCells(level)
 		trackWater(player)
@@ -499,6 +502,15 @@ internal class Traveler(
 		// The end of a leg: the next way is planned from here on.
 		if (needsPlan) plan(player)
 		return status
+	}
+
+	/** While nothing is planned the chunks around are looked up for the next plan, a few at a time ([StandCache]): it is there sooner then. */
+	private fun lookAround(player: LocalPlayer, level: ClientLevel) {
+		if (plan != null || survey != null || looks?.isDone == false) return
+		val body = if (status == Status.RUNNING) physics else WalkPhysics.read(player, autostep.planned(player.maxUpStep().toDouble()))
+		if (!StandCache.isBehind(player.blockX shr 4, player.blockZ shr 4, body)) return
+		val world = ChunkCells.around(level, player.blockX, player.blockZ)
+		looks = TravelPlanner.submit { StandCache.warm(world, body) }
 	}
 
 	/** Whether the water carries the body now ([WaterSteering.afloat]); the caller's log has each time it got in and out. */
@@ -754,7 +766,7 @@ internal class Traveler(
 		val make = { water: WaterWay ->
 			WalkSearch(
 				cells, start, maxNodes = maxNodes, maxBlocks = maxBlocks, bannedEdges = banned, floorCost = floorCost, physics = physics,
-				goals = goals, instead = goal?.let { it::detour }, insteadWithin = goal?.reach ?: 0, seen = seen, water = water, stands = { StandCache.map(world, physics) },
+				goals = goals, instead = goal?.let { it::detour }, insteadWithin = goal?.reach ?: 0, seen = seen, water = water, stands = goal?.let { StandCache.source(world, physics) },
 				climbs = if (options.climbs) WalkClimb(cells, physics) else null, leaps = if (options.leaps) WalkLeap(cells, physics, missed) else null,
 				moveCost = if (water.warping) WARPED_MOVES else 1.0,
 			)
@@ -2084,6 +2096,8 @@ internal class Traveler(
 		const val FALL_DEPTH = 1.5
 		const val TRIP_SLACK_TICKS = 100.0
 		const val PLAN_NODES = 150_000
+		/** Every so many ticks the chunks around are looked up a little further ([lookAround]). */
+		private const val LOOK_TICKS = 2
 		/** Feet that left the way go back onto it when that takes no more than this. */
 		private const val BACK_BLOCKS = 24.0
 

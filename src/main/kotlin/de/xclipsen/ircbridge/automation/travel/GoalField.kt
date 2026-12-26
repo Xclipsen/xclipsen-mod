@@ -49,12 +49,11 @@ internal class GoalField(private val map: StandMap, private val physics: WalkPhy
 	private val reach = max(step, ceil(physics.jumpReach * 16.0).toInt())
 	private val stairReach = max(reach, step + 8)
 	private val deepest = physics.maxDrop + 1
-	private val corner = DIAGONAL + units(WalkSearch.CORNER_COST)
-	private val jump = units(WalkSearch.JUMP_TICKS * run)
-	private val stepUp = units(WalkSearch.STEP_TICKS * run)
-	private val stairUp = units(WalkSearch.STAIR_TICKS * run)
-	/** By half blocks: what a drop costs besides its length. */
-	private val drops = IntArray(2 * deepest + 4) { units(physics.dropTicks(it / 2.0) * run) }
+	/** The search's own prices ([WalkSearch.stepCost]) by [stairs] and rise. */
+	private val lowest = -16 * (deepest + 2)
+	private val straight = Array(4) { stairs -> prices(1.0, stairs, 0.0) }
+	private val diagonal = Array(4) { stairs -> prices(SQRT2, stairs, 0.0) }
+	private val corner = Array(4) { stairs -> prices(SQRT2, stairs, WalkSearch.CORNER_COST) }
 
 	private val costs = arrayOfNulls<IntArray>(map.size)
 	/** Places by what they cost, a block apart: no move is shorter, so what lies in one row is final once it is its turn. */
@@ -67,6 +66,18 @@ internal class GoalField(private val map: StandMap, private val physics: WalkPhy
 	/** Places looked at. */
 	var settled = 0
 		private set
+
+	/** What a step over [length] blocks costs, and [more], by its rise from [lowest] on; where one of its floors is a stair it may be walked or jumped. */
+	private fun prices(length: Double, stairs: Int, more: Double): IntArray = IntArray(stairReach - lowest + 1) {
+		val rise = lowest + it
+		fun price(kind: Int) = units(WalkSearch.stepCost(length, kind, rise / 16.0, stairs and TO_STAIR != 0, physics) + more)
+		when {
+			rise < -SLOPE -> price(WalkCells.DROP)
+			rise <= step -> price(WalkCells.WALK)
+			stairs == 0 -> price(WalkCells.JUMP)
+			else -> min(price(WalkCells.WALK), price(WalkCells.JUMP))
+		}
+	}
 
 	/** The way goes on from [cell] at [cost] (blocks): the goal itself, one that will do instead, or one that leads on into the unknown. */
 	fun begin(cell: Long, cost: Double) {
@@ -133,7 +144,7 @@ internal class GoalField(private val map: StandMap, private val physics: WalkPhy
 		val feet = chunk.feet(stand)
 		val top = chunk.top(stand)
 		val wet = chunk.has(stand, ChunkStands.WET)
-		val stair = chunk.has(stand, ChunkStands.STAIR)
+		val stair = if (chunk.has(stand, ChunkStands.STAIR)) TO_STAIR else 0
 		for (direction in 0 until 8) {
 			val fx = x - WalkCells.DIRECTIONS_X[direction]
 			val fz = z - WalkCells.DIRECTIONS_Z[direction]
@@ -147,26 +158,19 @@ internal class GoalField(private val map: StandMap, private val physics: WalkPhy
 				val high = max(y, fy)
 				if (top <= high || other.top(at) <= high) continue
 				val leaves = other.has(at, ChunkStands.WET)
-				val stairs = stair || other.has(at, ChunkStands.STAIR)
+				val stairs = if (other.has(at, ChunkStands.STAIR)) stair or FROM_STAIR else stair
 				val rise = feet - other.feet(at)
-				if (rise > if (leaves) max(reach, LIFT) else if (stairs) stairReach else reach) continue
+				if (rise > if (leaves) max(reach, LIFT) else if (stairs != 0) stairReach else reach) continue
 				if ((wet || leaves) && dry) continue
 				if (direction >= 4) {
 					if (fy > y + 1 || fy < y - 1) continue
 					if (wet != leaves) continue
 					// On level ground, or else over the corner between two gaps.
-					if (fy == y && isPlace(fx, y, z, wet) && isPlace(x, y, fz, wet)) visit(from, other, at, if (wet) wetDiagonal else max(DIAGONAL + down(rise), up(rise, stair)))
-					else if (!wet && rise >= -SLOPE && isOpen(fx, high, z) && isOpen(x, high, fz)) visit(from, other, at, corner + if (rise > step) jump else down(rise))
+					if (fy == y && isPlace(fx, y, z, wet) && isPlace(x, y, fz, wet)) visit(from, other, at, if (wet) wetDiagonal else diagonal[stairs][rise - lowest])
+					else if (!wet && rise >= -SLOPE && isOpen(fx, high, z) && isOpen(x, high, fz)) visit(from, other, at, corner[stairs][rise - lowest])
 					continue
 				}
-				val price = when {
-					wet || leaves -> max(BLOCK, (if (wet) wetBlock else BLOCK) + if (leaves == wet) 0 else if (wet) into else out)
-					rise > step && !stairs -> BLOCK + jump
-					rise > LEVEL -> max(BLOCK, up(rise, stair))
-					rise < -SLOPE -> BLOCK + drops[min(drops.size - 1, -rise / 8)]
-					else -> BLOCK + down(rise)
-				}
-				visit(from, other, at, price)
+				visit(from, other, at, if (wet || leaves) max(BLOCK, (if (wet) wetBlock else BLOCK) + if (leaves == wet) 0 else if (wet) into else out) else straight[stairs][rise - lowest])
 			}
 		}
 		for (links in links) links.into(index, stand) { from, price ->
@@ -186,12 +190,6 @@ internal class GoalField(private val map: StandMap, private val physics: WalkPhy
 		}
 		return if (least == NONE) Double.POSITIVE_INFINITY else (least + map.chunk(index)!!.penalty(stand)) / BLOCK.toDouble()
 	}
-
-	/** What a step up costs at least, onto a [stair] or not. */
-	private fun up(rise: Int, stair: Boolean): Int = if (rise <= LEVEL) 0 else if (stair) stairUp else stepUp
-
-	/** What a step of a slope down costs more than its length. */
-	private fun down(rise: Int): Int = if (rise < -LEVEL) units(-rise / 16.0 * WalkPhysics.STEP_DOWN_TICKS * run) else 0
 
 	/** There is a place in cell ([x], [y], [z]), in water or not. */
 	private fun isPlace(x: Int, y: Int, z: Int, wet: Boolean): Boolean {
@@ -231,11 +229,12 @@ internal class GoalField(private val map: StandMap, private val physics: WalkPhy
 		/** Costs are counted in these parts of a block. */
 		private const val UNIT_BITS = 8
 		private const val BLOCK = 1 shl UNIT_BITS
-		private const val DIAGONAL = 362
+		/** Which end of a step is a stair. */
+		private const val TO_STAIR = 1
+		private const val FROM_STAIR = 2
 		/** So many times as far as to the start: beyond it the search seldom looks. */
 		private const val BEYOND_START = 1.1
-		/** Floors this close are level, and deeper than this lies no slope (sixteenths). */
-		private const val LEVEL = 3
+		/** Deeper than this lies no slope (sixteenths). */
 		private const val SLOPE = 16
 		/** The highest bank over feet in the water: those that stand in it are lifted from its bottom. */
 		private const val LIFT = 29
