@@ -1114,14 +1114,14 @@ internal class Traveler(
 		val speed = player.deltaMovement.horizontalDistance()
 		scan.step(steer.progress, 1.0 + speed * SCAN_LEAD_TICKS, gear, pace, ::noWarpTarget)
 		if (!scan.isReady) return
-		val best = scan.best(steer.progress, pace) { leadsOn(path, it) && inTime(it, path, player, gear, steer.progress, speed) } ?: return
+		val best = scan.best(steer.progress, pace, gear) { leadsOn(path, it) && inTime(it, path, player, gear, steer.progress, speed) } ?: return
 		path.pointAt(best.arc, point)
 		val aim = aimPoint(best.hop, path, best.arc) ?: run {
 			badWarpTargets.add(best.hop.target)
 			return
 		}
 		val rotation = EtherwarpRays.rotationTo(point[0], point[1] + EtherwarpRays.STAND_EYE_HEIGHT, point[2], aim[0], aim[1], aim[2])
-		val held = player.inventory.selectedSlot == (if (best.hop.isTransmission) gear.transmissionSlot else gear.slot)
+		val held = player.inventory.selectedSlot == gear.slotFor(best.hop)
 		// With a target beside or behind the way the feet run up to its launch point and slide to a stop there while the view turns.
 		val prepare = if (aside(path, best.arc, rotation[0])) SLIDE_TICKS else HopScan.prepareTicks(held, HopScan.turn(player.yRot, player.xRot, rotation[0], rotation[1]), !best.hop.isTransmission)
 		if (best.arc - steer.progress > prepare * maxOf(speed, MIN_PREPARE_SPEED)) return
@@ -1166,9 +1166,8 @@ internal class Traveler(
 		val hop = found.hop
 		val path = follower?.path ?: return
 		launch = found
-		val slot = if (hop.isTransmission) gear.transmissionSlot else gear.slot
 		val range = if (hop.isTransmission) gear.transmissionRange else gear.range
-		step.beginRunning(slot, hop.target, hop.landing, range, aim, hop.isTransmission, TURN_PACE_MIN + random.nextFloat() * TURN_PACE_SPREAD) { cell ->
+		step.beginRunning(gear.slotFor(hop), hop.target, hop.landing, range, aim, hop.isTransmission, TURN_PACE_MIN + random.nextFloat() * TURN_PACE_SPREAD) { cell ->
 			!WalkCells.nearHarm(liveCells, cell) && landingIndex(path, cell)?.let { path.cellArc(it) - bestProgress >= MIN_LANDING_GAIN } == true
 		}
 		state.phase = Phase.WARPING
@@ -1282,7 +1281,7 @@ internal class Traveler(
 			val pace = pace()
 			// Two looks per tick: the camera is to turn on well before the landing.
 			repeat(2) { next.scan.step(0.0, 0.0, gear, pace, ::noWarpTarget) }
-			val best = if (next.scan.isReady) next.scan.best(0.0, pace) { leadsOn(rest, it) } else null
+			val best = if (next.scan.isReady) next.scan.best(0.0, pace, gear) { leadsOn(rest, it) } else null
 			if (best != null && best.arc <= CHAIN_ARC) {
 				next.aim = aimPoint(best.hop, rest, best.arc)
 				if (next.aim != null) next.launch = best else badWarpTargets.add(best.hop.target)
@@ -1321,7 +1320,7 @@ internal class Traveler(
 		launch = null
 		next = null
 		// The mana or the item may be gone since the next warp was planned: then it is on foot, without its sneak.
-		val gear = gear?.takeIf { follow != null && (if (follow.hop.isTransmission) it.transmissionSlot else it.slot) >= 0 }
+		val gear = gear?.takeIf { follow != null && it.slotFor(follow.hop) >= 0 }
 		val chained = follow != null && aim != null && gear != null && rest.cells.size > 1
 		step.finish(keepCamera = true, keepSneak = chained && !follow.hop.isTransmission)
 		if (rest.cells.size == 1) {
