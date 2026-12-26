@@ -53,13 +53,14 @@ class TripWarpTest {
 	private var step = Step.WALK
 
 	@Test
-	fun `walks on until the teleport, stands, then plans from there`() {
+	fun `walks on until the warp is sure, stands, then plans from there`() {
 		begin()
 		runToSend()
 		assertEquals(listOf("warp forge"), world.commands)
 		assertTrue(trip.isSent)
+		assertEquals(Step.WALK, run(5))
 		say("§7Warping...")
-		assertEquals(Step.WALK, run(20))
+		assertEquals(Step.STAND, run(20))
 		world.put(forge)
 		assertTrue(trip.ownTeleport(world.x, world.y, world.z))
 		// 3 ticks on the ground and 4 to 10 of looking around.
@@ -208,17 +209,10 @@ class TripWarpTest {
 	}
 
 	@Test
-	fun `keys go up before the teleport when it lands beside a pad`() {
-		world.island = IslandType.HUB
-		val wizard = assertNotNull(Warps.byName("wizard")?.landing)
-		world.put(WarpPlace(0.5, 77.0, -160.0))
-		trip.begin(near(wizard), TICKS_PER_BLOCK, 800.0, world.now)
+	fun `a warp that never comes lets the walk go on`() {
+		begin()
 		runToSend()
-		assertEquals("warp wizard", world.commands.last())
-		assertEquals(Step.WALK, tick())
 		say("Warping...")
-		assertEquals(Step.STAND, tick())
-		// It never comes: on with the walk.
 		assertTrue(standing() in 190..205)
 		assertEquals(Step.WALK, step)
 	}

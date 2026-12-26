@@ -5,7 +5,7 @@ player could type. Nothing else is sent, never more often than the limits below,
 
 | Piece | What it does |
 |---|---|
-| `Warps` (`assets/xclipsen/data/warps.json`) | the destinations: id, other names, island, landing, radius, what they need, `usable` (false: `crystals`, `garden`, `home`, `carnival`); `Warp.pads`: the pads and portals of `TravelPads` (`docs/travel-pads.md`) within 10 blocks of the landing, nearest first |
+| `Warps` (`assets/xclipsen/data/warps.json`) | the destinations: id, other names, island, landing, radius, what they need, `usable` (false: `crystals`, `garden`, `home`, `carnival`) |
 | `WarpChoice` | pure: whether and which one shortens a way |
 | `WarpLimits` | pure, one for the client: when one may be sent |
 | `WarpReply` | pure: Hypixel's answer in a chat line; another player's line never counts |
@@ -25,18 +25,18 @@ It never moves the player; it says when to.
 - **A trip begins** (`Traveler.beginScroll`, once per trip): `begin(goal, ticksPerBlock, wayTicks)` as soon as the feet are on their
   first way, so choosing costs no time. `wayTicks` is that way's time when it leads to the goal, null when it ends at the border of
   the loaded world; then it is guessed.
-- **Every tick** before the feet move (`tickScroll`): `WALK` changes nothing. `STAND` lets go of the keys, drops a warp in
-  preparation and plans nothing. `LANDED` forgets the way, what was seen and all trouble (`TravelState.warped`, event `SCROLL`) and
+- **Every tick** before the feet move (`tickScroll`): `WALK` changes nothing, the walk goes on under the choice and the command.
+  `STAND` comes as soon as Hypixel says "Warping...": it lets go of the keys, drops a warp in preparation and plans nothing. `LANDED` forgets the way, what was seen and all trouble (`TravelState.warped`, event `SCROLL`) and
   plans from the feet for the same trip. `FAILED` ends the trip as `STUCK`.
 - No etherwarp or transmission starts while a warp `isSent`.
 - **Nothing works any more** (`giveUp`: no way, stuck): `stuck(within)` may take a warp out of it before the trip is given up. After
   no way on, only one that lands nearer to the goal than the feet are now counts.
 - Chat lines go to `onMessage`, the check for foreign teleports asks `ownTeleport`, and a pause or a stop calls `cancel`.
 
-**Pads.** Many warps land beside a pad or portal that leaves the island: `void` 0.7 blocks, `wizard` 1.5, `rift` 2.1, `barn` 2.5,
-`park` 3.5, `golem` 3.8, `spider` 4.3, `torrhus` 4.5. At Speed 500 one more tick of running and the slide after it are 1.4 blocks, so for the
-four within 3 blocks (`Warp.landsBesidePad`) `STAND` comes as soon as Hypixel says "Warping...", before the teleport. The way from a
-landing keeps off them with `PadGuard` (`docs/travel-pads.md`). If the pad list does not load, no warp is usable.
+**Landing at rest.** At Speed 500 one more tick of running and the slide after it are 1.4 blocks, and many warps land beside
+something: `void` 0.7 blocks from a pad that leaves the island, `wizard` 1.5, `rift` 2.1, `barn` 2.5, `glowing` one block from a
+ladder no way leads out of. So the keys are up before the teleport. The way from a landing keeps off the pads with `PadGuard`
+(`docs/travel-pads.md`). If the pad list does not load, no warp is usable.
 
 A module whose failsafe stops on a teleport or a server change opens its window while `Traveler.isScrolling` (`allowTeleports`) and
 calls `adoptLocation` after the event `SCROLL`, as `PathGoto` does. In the Crystal Hollows it stops when the server changed, as what it
@@ -104,7 +104,7 @@ choice with its numbers and its end. It needs developer mode and sends nothing.
 
 ## Not verified in game
 
-No trip has used a warp on Hypixel yet, only in the offline crossings (players `p1s`, `p1ws`: `docs/testing.md`). Open: how far the body slides after a landing (the last choice says it), the 50 ticks a
-warp takes, the wording of a refusal in a fight (the line is logged), whether a warp on the same island ever changes the server,
+No trip has used a warp on Hypixel yet, only in the offline crossings (players `p1s`, `p1ws`: `docs/testing.md`). Open: whether the body
+still moves after a landing (the last choice says it), the 50 ticks a warp takes, the wording of a refusal in a fight (the line is logged), whether a warp on the same island ever changes the server,
 and whether the list's landings are right where only one source gave them.
 The Commission Macro's `/warp camp` runs through the same `WarpCommand` as before.

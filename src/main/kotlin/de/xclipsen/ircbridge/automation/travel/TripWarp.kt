@@ -122,8 +122,8 @@ internal class TripWarp(
 				WarpFlight.State.LOST -> return fail("the warp led to another island")
 				WarpFlight.State.WAITING -> Unit
 			}
-			// Beside a pad nobody may arrive running, so the keys go up as soon as the teleport is sure to come.
-			if (flying.changingServer || (flying.accepted && flying.warp.landsBesidePad)) return Step.STAND
+			// Whoever arrives running slides on, onto a pad or into a corner; steps before the teleport lead nowhere anyway.
+			if (flying.isSure) return Step.STAND
 		}
 		val target = chosen ?: return if (isStuck) Step.STAND else Step.WALK
 		if (!command.isSent) {

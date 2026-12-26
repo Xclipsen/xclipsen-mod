@@ -20,7 +20,7 @@ most round pads), `to` (the island behind an exit) or `lands` (the standing cell
 pad is only closed), `sure`.
 
 **If the list does not load, nothing travels**: `on` gives null, the guard closes every cell, no `/warp` is usable
-(`Warp.usable`) and every one counts as `landsBesidePad`, `noAbilities` always has a reason. The names of the warps stay known, so
+(`Warp.usable`), `noAbilities` always has a reason. The names of the warps stay known, so
 `WarpMemory` loses nothing.
 
 | Kind | Pads | What it does |

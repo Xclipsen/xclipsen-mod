@@ -41,17 +41,13 @@ class WarpsTest {
 	}
 
 	@Test
-	fun `pads beside a landing are known, and nobody lands on one`() {
+	fun `nobody lands on a pad`() {
 		for (warp in warps) {
 			val at = warp.landing ?: continue
-			for (pad in assertNotNull(warp.pads)) {
-				assertTrue(pad.distance(at.x, at.z) in 0.5..10.0, "${warp.id} ${pad.distance(at.x, at.z)}")
-				assertTrue(pad.minY <= at.y + 4 && pad.maxY >= at.y - 5, warp.id)
+			for (pad in assertNotNull(TravelPads.on(warp.island)).filter { it.minY <= at.y + 4 && it.maxY >= at.y - 5 }) {
+				assertTrue(pad.distance(at.x, at.z) >= 0.5, "${warp.id} ${pad.distance(at.x, at.z)}")
 			}
 		}
-		assertEquals(setOf("wizard", "void", "barn", "rift"), warps.filter { it.landsBesidePad }.map { it.id }.toSet())
-		assertTrue(warps.filter { it.id in listOf("park", "golem", "spider", "torrhus") }.all { !it.pads.isNullOrEmpty() })
-		assertEquals(2, warps.single { it.id == "void" }.pads?.size)
 	}
 
 	@Test
@@ -59,7 +55,6 @@ class WarpsTest {
 		val blind = Warps.parse(Warps.resource()) { null }.warps
 		assertEquals(warps.map { it.id }, blind.map { it.id }, "the names stay, so nothing learned about them is lost")
 		assertTrue(blind.none { it.usable })
-		assertTrue(blind.all { it.landsBesidePad })
 	}
 
 	@Test
