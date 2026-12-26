@@ -1,0 +1,157 @@
+package de.xclipsen.ircbridge.automation.travel
+
+import de.xclipsen.ircbridge.automation.WarpBlocks
+import de.xclipsen.ircbridge.automation.WarpBlockInfo
+import de.xclipsen.ircbridge.automation.TransmissionFlags
+import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
+import net.minecraft.core.BlockPos
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** Planned drops as deep as the body takes them: where they are planned, what they cost, and that the feet land where the path goes on. */
+class WalkDropTest {
+	private val out = LongArray(1)
+
+	/** Feather Falling X at this [speed]. */
+	private fun boots(speed: Double = 0.4) = WalkPhysics(speed = speed, featherFalling = 10)
+
+	/** A plateau west of x 1 at y 100 and ground [depth] lower east of it. */
+	private fun cliff(depth: Int, far: Int = 40): WalkGrid =
+		WalkGrid(30).box(-20, 99, -6, 0, 99, 6).box(1, 99 - depth, -12, far, 99 - depth, 12)
+
+	private fun east(grid: WalkGrid, physics: WalkPhysics = boots()): Int = WalkCells.move(grid, 0, 100, 0, 0, out, physics)
+
+	private fun plan(grid: WalkGrid, from: Long, to: Long, physics: WalkPhysics = boots()): WalkSearch =
+		WalkSearch(grid, from, to, physics = physics).also { it.runAll() }
+
+	// ── The walk ────────────────────────────────────────────────────────
+
+	@Test
+	fun `at every speed the feet run off the edge and land where the path goes on`() {
+		for (speed in SPEEDS) for (depth in listOf(3, 6, 12, 25, 53)) for (runUp in listOf(1, 4, 12)) {
+			val body = WalkBody(cliff(depth), 0.5 - runUp, 100.0, 0.5, speed)
+			body.yaw = -90.0f
+			val outcome = assertNotNull(walk(cliff(depth), body, cell(30, 100 - depth, 0), planned = boots(speed)))
+			val where = "speed $speed, $depth deep after $runUp blocks"
+			assertTrue(outcome.arrived, "stuck at ${outcome.at}, $where")
+			assertEquals(depth.toDouble(), outcome.deepest, 0.01, where)
+			assertEquals(0, outcome.sneaked, where)
+		}
+	}
+
+	@Test
+	fun `onto a small landing the run is held back, at every speed and height`() {
+		// Three by three under the edge, twelve deeper around it: harmless, but not where the path goes on.
+		for (speed in SPEEDS) for (depth in listOf(3, 6, 12, 25)) for (runUp in listOf(1, 4, 12)) {
+			val grid = WalkGrid(30).box(-20, 99, -6, 0, 99, 6).box(1, 87 - depth, -12, 40, 87 - depth, 12).box(1, 99 - depth, -1, 3, 99 - depth, 1)
+			// The way on: a one wide ledge to the side.
+			grid.box(2, 99 - depth, 2, 2, 99 - depth, 10)
+			val body = WalkBody(grid, 0.5 - runUp, 100.0, 0.5, speed)
+			body.yaw = -90.0f
+			val outcome = assertNotNull(walk(grid, body, cell(2, 100 - depth, 9), planned = boots(speed)))
+			val where = "speed $speed, $depth deep after $runUp blocks"
+			assertEquals(depth.toDouble(), outcome.deepest, 0.6, where)
+			assertTrue(outcome.arrived, "stuck at ${outcome.at}, $where")
+		}
+	}
+
+	@Test
+	fun `a one wide ledge right under the edge is reached too`() {
+		for (speed in SPEEDS) for (depth in listOf(1, 2, 4, 8)) {
+			val grid = WalkGrid(30).box(-20, 99, -6, 0, 99, 6).box(1, 80 - depth, -12, 40, 80 - depth, 12).box(1, 99 - depth, -9, 1, 99 - depth, 9)
+			val body = WalkBody(grid, -7.5, 100.0, 0.5, speed)
+			body.yaw = -90.0f
+			val outcome = assertNotNull(walk(grid, body, cell(1, 100 - depth, 8), planned = boots(speed)))
+			val where = "speed $speed, $depth deep"
+			assertEquals(depth.toDouble(), outcome.deepest, 0.6, where)
+			assertTrue(outcome.arrived, "stuck at ${outcome.at}, $where")
+		}
+	}
+
+	// ── The plan ────────────────────────────────────────────────────────
+
+	@Test
+	fun `no deep drop beside anything a miss would hurt in`() {
+		assertEquals(WalkCells.DROP, east(cliff(8)))
+		val harms = mapOf("lava" to WalkGrid.LAVA, "cactus" to harm("cactus"), "fire" to harm("fire"), "web" to harm("cobweb"))
+		for ((name, block) in harms) for ((x, z) in listOf(1 to 1, 2 to 0, 3 to -1)) {
+			assertEquals(WalkCells.NONE, east(cliff(8).set(x, 92, z, block)), "$name on the ground at $x,$z")
+			assertEquals(WalkCells.NONE, east(cliff(8).set(x, 96, z, block)), "$name on the way down at $x,$z")
+			assertEquals(WalkCells.DROP, east(cliff(2).set(x, 98, z, block)).let { if (x == 1) WalkCells.DROP else it }, "$name beside a short drop at $x,$z")
+		}
+		// Out of reach, or behind a wall as high as the feet.
+		assertEquals(WalkCells.DROP, east(cliff(8).set(5, 92, 0, WalkGrid.LAVA)))
+		assertEquals(WalkCells.DROP, east(cliff(8).set(3, 92, 0, WalkGrid.LAVA).box(2, 92, -6, 2, 100, 6)))
+		// The void, and a hole deeper than the body falls.
+		assertEquals(WalkCells.NONE, east(cliff(8).carve(3, 91, -12, 40, 91, 12)))
+		assertEquals(WalkCells.NONE, east(cliff(4).carve(3, 95, -12, 40, 95, 12).box(3, 40, -12, 40, 40, 12)))
+		// Water around it is harmless.
+		assertEquals(WalkCells.DROP, east(cliff(8).box(2, 91, -3, 6, 91, 3, WalkGrid.WATER).box(2, 90, -3, 6, 90, 3)))
+	}
+
+	@Test
+	fun `stairs beside a small drop are taken where they are faster`() {
+		// Six down either at the edge or over stairs one block a step beside it, both on the way.
+		val grid = cliff(6)
+		val straight = plan(grid, cell(-6, 100, 0), cell(20, 94, 0))
+		assertEquals(WalkSearch.Status.FOUND, straight.status)
+		assertEquals(94, BlockPos.getY(assertNotNull(straight.partialPath()).first { BlockPos.getX(it) == 1 }), "off the edge")
+		// With vanilla's body the drop of six is none and the way round over the stairs is.
+		assertEquals(WalkSearch.Status.NO_PATH, plan(grid, cell(-6, 100, 0), cell(20, 94, 0), WalkPhysics.VANILLA).status)
+		for (step in 1..5) grid.box(step, 99 - step, 4, step, 99 - step, 6)
+		val round = plan(grid, cell(-6, 100, 0), cell(20, 94, 0), WalkPhysics.VANILLA)
+		assertEquals(WalkSearch.Status.FOUND, round.status)
+		assertTrue(assertNotNull(round.partialPath()).any { BlockPos.getZ(it) >= 4 })
+		// A drop of 4 for one heart is left alone where stairs start beside it.
+		val low = cliff(5)
+		for (step in 1..4) low.box(step, 99 - step, 1, step, 99 - step, 3)
+		val stairs = assertNotNull(plan(low, cell(-6, 100, 0), cell(20, 95, 0), WalkPhysics.VANILLA).partialPath())
+		assertTrue(stairs.zipWithNext().all { (a, b) -> BlockPos.getY(a) - BlockPos.getY(b) <= 2 }, "damage instead of the stairs")
+	}
+
+	@Test
+	fun `nobody drops into a pocket on the way to somewhere else`() {
+		// A pit eight deep without a way out, nearer to the goal than anything on the plateau.
+		val grid = WalkGrid(30).box(-20, 99, -6, 0, 99, 6).box(1, 91, -6, 12, 91, 6)
+		grid.box(1, 91, -7, 13, 110, -7).box(1, 91, 7, 13, 110, 7).box(13, 91, -7, 13, 110, 7)
+		val beyond = plan(grid, cell(-6, 100, 0), cell(30, 100, 0))
+		assertEquals(WalkSearch.Status.NO_PATH, beyond.status)
+		assertTrue((beyond.partialPath() ?: longArrayOf()).all { BlockPos.getY(it) == 100 }, "into the pit")
+		// The goal in it is one.
+		val inside = plan(grid, cell(-6, 100, 0), cell(8, 92, 0))
+		assertEquals(WalkSearch.Status.FOUND, inside.status)
+		// A way out of it, over stairs, makes it a way.
+		val out = WalkGrid(30).box(-20, 99, -6, 0, 99, 6).box(1, 91, -6, 12, 91, 6)
+		for (step in 1..8) out.box(12 + step, 91 + step, -6, 12 + step, 91 + step, 6)
+		out.box(21, 99, -6, 40, 99, 6)
+		assertEquals(WalkSearch.Status.FOUND, plan(out, cell(-6, 100, 0), cell(30, 100, 0)).status)
+	}
+
+	@Test
+	fun `the deepest drop is what the body takes`() {
+		assertEquals(WalkSearch.Status.FOUND, plan(cliff(53), cell(-3, 100, 0), cell(8, 47, 0)).status)
+		assertEquals(WalkSearch.Status.NO_PATH, plan(cliff(54), cell(-3, 100, 0), cell(8, 46, 0)).status)
+		// Without boots, as in the Rift: five for one heart, three with little health left.
+		val rift = WalkPhysics(speed = 0.2)
+		assertEquals(WalkSearch.Status.FOUND, plan(cliff(5), cell(-3, 100, 0), cell(8, 95, 0), rift).status)
+		assertEquals(WalkSearch.Status.NO_PATH, plan(cliff(6), cell(-3, 100, 0), cell(8, 94, 0), rift).status)
+		assertEquals(WalkSearch.Status.NO_PATH, plan(cliff(4), cell(-3, 100, 0), cell(8, 96, 0), WalkPhysics(speed = 0.2, weak = true)).status)
+	}
+
+	@Test
+	fun `a planned drop is no fall for the run`() {
+		val falls = WalkFalls()
+		falls.update(0.0, 100.0, 0.0, true, WalkPhysics.MAX_FALL)
+		for (y in 99 downTo 60) assertNull(falls.stopReason(falls.update(1.0, y.toDouble(), 0.0, false, WalkPhysics.MAX_FALL), harmful = false, boots(), 10L))
+		assertNull(falls.stopReason(falls.update(1.0, 60.0, 0.0, true, WalkPhysics.MAX_FALL), harmful = false, boots(), 11L))
+	}
+
+	private fun harm(name: String) = WarpBlockInfo(WarpBlocks.HARMFUL, TransmissionFlags.PASSABLE, DoubleArray(0), name)
+
+	private companion object {
+		val SPEEDS = listOf(0.1, 0.2, 0.3, 0.4, 0.5)
+	}
+}

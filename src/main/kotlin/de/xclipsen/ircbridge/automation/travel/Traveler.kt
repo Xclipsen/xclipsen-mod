@@ -49,7 +49,7 @@ import kotlin.math.sqrt
  * - Trouble: no progress along the path for [STALL_TICKS] is a stall. Within [CLOSE_ENOUGH] of the end it is an arrival.
  *   Otherwise the first backs off and replans, the second replans with the stalled step banned, the third gives the goal
  *   up ([Failure.STUCK]). Leaving the path (pushed, fell, slid) replans once the feet stand on a walkable cell; a trip far
- *   over its planned time replans too. A fall deeper than any planned drop ([falls]) goes to [listener] as FALL with a full
+ *   over its planned time replans too. A fall that no drop of the way planned ([falls]) goes to [listener] as FALL with a full
  *   report and the walk goes on from its landing, unless it is a bad one ([Failure.FALL], [WalkFalls.stopReason]).
  * - Other players count only when they are in the way: a stall against one plans the way around them ([PlayerCells]; event
  *   PLAYER), straight on when there is no way around.
@@ -364,8 +364,8 @@ internal class Traveler(
 	}
 
 	/**
-	 * A fall deeper than any planned drop goes to the listener once it landed. True when it ends the trip: a very deep one
-	 * (still in the air), one into something harmful, or a second one soon after ([WalkFalls.stopReason]).
+	 * A fall that no drop of the way planned goes to the listener once it landed. True when it ends the trip: one that hurts
+	 * badly (still in the air), one into something harmful, or a second one with damage soon after ([WalkFalls.stopReason]).
 	 */
 	private fun trackFall(player: LocalPlayer): Boolean {
 		if (player.onGround()) {
@@ -374,10 +374,10 @@ internal class Traveler(
 			leftAim = aimYaw
 			leftSpeed = player.deltaMovement.horizontalDistance()
 		}
-		// Over the steps of a slope and onto it again is no fall.
-		val landed = falls.update(player.x, player.y, player.z, player.onGround(), physics.maxFall) && follower?.onWay(player.x, player.y, player.z) != true
-		val harmful = (landed || falls.depth > physics.maxDrop) && inHarm(player)
-		val reason = falls.stopReason(landed, harmful, physics.maxDrop, HotbarSwapGuard.currentTick())
+		// Off a planned drop, and over the steps of a slope and onto it again, is no fall.
+		val landed = falls.update(player.x, player.y, player.z, player.onGround(), WalkPhysics.MAX_FALL) && follower?.onWay(player.x, player.y, player.z) != true
+		val harmful = (landed || falls.depth > WalkFalls.DEEP) && inHarm(player)
+		val reason = falls.stopReason(landed, harmful, physics, HotbarSwapGuard.currentTick())
 		if (landed || reason != null) {
 			val report = fallReport(player)
 			log("FALL $report")
@@ -440,7 +440,7 @@ internal class Traveler(
 	private fun tickSurvey(player: LocalPlayer, level: ClientLevel) {
 		val search = survey ?: run {
 			val start = standingCell(player) ?: return waitForGround()
-			WalkSearch(liveCells, start, maxNodes = surveyNodes, maxBlocks = surveyBlocks, bannedEdges = state.banned, floorCost = floorCost(level), physics = physics)
+			WalkSearch(liveCells, start, maxNodes = surveyNodes, maxBlocks = surveyBlocks, bannedEdges = state.banned, floorCost = floorCost(level), physics = physics.withDrops(WalkPhysics.SHORT_DROP))
 				.also { survey = it }
 		}
 		if (search.run(SEARCH_SLICE) == WalkSearch.Status.RUNNING) return
@@ -538,7 +538,7 @@ internal class Traveler(
 			return replan(player, "attributes changed", banEdge = false)
 		}
 		if (!onTheWay(player, trip, follower, steer, friction)) return
-		if (falls.depth > physics.maxDrop && steering.lost) {
+		if (falls.depth > WalkFalls.DEEP && steering.lost) {
 			// Falling where the path does not: keys up until the feet land (then [onTheWay] plans again).
 			cancelHop("falling")
 			WalkKeys.release()
@@ -574,7 +574,7 @@ internal class Traveler(
 				return false
 			}
 		}
-		if (steer.progress > bestProgress + PROGRESS_STEP || step.wantsStand || falls.depth > physics.maxDrop) {
+		if (steer.progress > bestProgress + PROGRESS_STEP || step.wantsStand || falls.depth > WalkCells.SLOPE_STEP) {
 			bestProgress = maxOf(bestProgress, steer.progress)
 			stallTicks = 0
 		} else if (++stallTicks > STALL_TICKS) {

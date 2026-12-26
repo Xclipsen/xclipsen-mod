@@ -46,17 +46,19 @@ internal object WalkEdges {
 
 	/**
 	 * Where [body] comes to rest with the keys up, [from] the height of the last ground it stood on: it [Rest.STAYS] on the
-	 * ground (steps down within [WalkCells.STEP_HEIGHT] included), [Rest.LANDS] after a fall of at most [MAX_HOP] blocks
-	 * where [way] goes on ([WalkFollower.onWay]: over the steps of a slope, off a planned drop), or [Rest.FALLS] elsewhere
-	 * or deeper. [Rest.HARMS]: something harmful or unloaded touches it on the way.
+	 * ground (steps down within [WalkCells.STEP_HEIGHT] included), [Rest.LANDS] after a fall no deeper than a planned drop
+	 * ([WalkPhysics.maxDrop]) where [way] goes on ([WalkFollower.onWay]: over the steps of a slope, off a drop), or [Rest.FALLS]
+	 * elsewhere or deeper. [Rest.HARMS]: something harmful or unloaded touches it on the way. With a [landing] the keys push
+	 * it there through the fall ([fallKeys], camera at [yaw]).
 	 */
-	fun slide(cells: WarpCells, body: WalkMotion, from: Double, way: WalkFollower?): Rest {
+	fun slide(cells: WarpCells, body: WalkMotion, from: Double, way: WalkFollower?, landing: DoubleArray? = null, yaw: Float = 0.0f): Rest {
 		var ground = from
 		var fell = false
+		val deepest = (way?.physics?.maxDrop ?: 0) + DEEPER
 		repeat(MAX_TICKS) {
 			val fall = ground - body.y
 			if (harmful(cells, body, fell || !body.onGround)) return Rest.HARMS
-			if (fall > MAX_HOP) return Rest.FALLS
+			if (fall > deepest) return Rest.FALLS
 			if (body.onGround) {
 				if (fall > WalkCells.STEP_HEIGHT + EPSILON) fell = true
 				ground = body.y
@@ -64,9 +66,47 @@ internal object WalkEdges {
 					return if (!fell) Rest.STAYS else if (way?.onWay(body.x, body.y, body.z) == true) Rest.LANDS else Rest.FALLS
 				}
 			}
-			body.tick(0.0, 0.0)
+			val keys = if (landing != null && !body.onGround) fallKeys(body.x, body.y, body.z, body.vx, body.vy, body.vz, body.gravity, landing, yaw) else null
+			if (keys == null) {
+				body.tick(0.0, 0.0)
+			} else {
+				val push = TravelKeys.keyPush(yaw, keys[0], keys[1], TravelKeys.keyInputScale(keys[0], keys[1], sneaking = false, 1.0))
+				body.tick(push[0], push[1])
+			}
 		}
 		return if (fell || !body.onGround) Rest.FALLS else Rest.STAYS
+	}
+
+	/**
+	 * How far a body in the air slides on across per block/tick of its motion until it rests on ground at height [to], keys up:
+	 * the fall from [y] at vertical speed [vy] ([grounded]: off an edge in the next tick), then the slide on normal ground.
+	 */
+	fun fallReach(y: Double, vy: Double, gravity: Double, to: Double, grounded: Boolean = false): Double {
+		var height = y
+		var fall = vy
+		var keep = if (grounded) WalkFollower.NORMAL_FRICTION else 1.0
+		// The tick that leaves the ground moves the whole speed and keeps the ground's friction.
+		var reach = if (grounded) 1.0 - keep else 0.0
+		var ticks = 0
+		while (height > to + EPSILON && ticks++ < MAX_TICKS) {
+			reach += keep
+			keep *= WalkMotion.AIR_KEEP
+			height += fall
+			fall = (fall - gravity) * WalkMotion.FALL_KEEP
+		}
+		return reach + keep * WalkFollower.coastFactor(WalkFollower.NORMAL_FRICTION)
+	}
+
+	/**
+	 * The keys (forward and left for a camera at [yaw]) that bring a falling body to rest nearest to the [landing] (x, height, z);
+	 * null while it gets there by itself.
+	 */
+	fun fallKeys(x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, gravity: Double, landing: DoubleArray, yaw: Float): IntArray? {
+		val reach = fallReach(y, vy, gravity, landing[1])
+		val dx = landing[0] - x - vx * reach
+		val dz = landing[2] - z - vz * reach
+		val distance = hypot(dx, dz)
+		return if (distance < LANDING_NEAR) null else TravelKeys.keyAxes(yaw, dx, dz, distance * TravelKeys.KEY_DEADZONE)
 	}
 
 	/** The body is in or on something harmful or unloaded, or [falling] into water. */
@@ -85,11 +125,13 @@ internal object WalkEdges {
 		return false
 	}
 
-	/** Deepest fall of a hop down a slope: short of where a fall stops the run. */
-	private const val MAX_HOP = WalkFalls.STOP_BLOCKS - 0.5
+	/** A planned drop counts whole cells: the floors in them may lie this much further apart. */
+	private const val DEEPER = 0.6
+	/** A fall that comes to rest this close to its landing needs no keys. */
+	private const val LANDING_NEAR = 0.25
 	private const val EPSILON = 1.0E-3
 	private const val SAMPLE = 0.25
-	private const val MAX_TICKS = 60
+	private const val MAX_TICKS = 70
 	/** A slide this short is over. */
 	private const val AT_REST = 0.02
 }

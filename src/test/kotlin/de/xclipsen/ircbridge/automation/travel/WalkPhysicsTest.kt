@@ -29,8 +29,12 @@ class WalkPhysicsTest {
 		val vanilla = WalkPhysics.VANILLA
 		assertEquals(1.2522, vanilla.jumpHeight, 1e-4)
 		assertEquals(1.2, vanilla.jumpReach, 0.01)
-		assertEquals(3, vanilla.maxDrop)
-		assertEquals(4.5, vanilla.maxFall, 1e-9)
+		// Three blocks without damage; five cost one heart.
+		assertEquals(3, WalkPhysics(weak = true).maxDrop)
+		assertEquals(5, vanilla.maxDrop)
+		assertEquals(0.0, vanilla.fallDamage(3.9), 1e-9)
+		assertEquals(2.0, vanilla.fallDamage(5.0), 1e-9)
+		assertEquals(9.0, vanilla.fallDamage(12.0), 1e-9)
 		assertFalse(vanilla.movesDiffer(WalkPhysics()))
 	}
 
@@ -60,13 +64,35 @@ class WalkPhysicsTest {
 
 	@Test
 	fun `drops follow the safe fall distance`() {
-		// The floor two blocks lower east of x 0: a fall of two blocks.
-		val grid = WalkGrid().box(-5, 99, -5, 0, 99, 5).box(1, 97, -5, 10, 97, 5)
-		assertEquals(WalkCells.DROP, east(grid, WalkPhysics.VANILLA).first)
-		assertEquals(WalkCells.NONE, east(grid, WalkPhysics(safeFallDistance = 2.0)).first)
-		assertEquals(2.0 + WalkPhysics.UNPLANNED_FALL_MARGIN, WalkPhysics(safeFallDistance = 2.0).maxFall, 1e-9)
-		// No fall damage at all: the usual cap still holds.
+		fun drop(depth: Int, physics: WalkPhysics) = east(WalkGrid(20).box(-5, 99, -5, 0, 99, 5).box(1, 99 - depth, -5, 10, 99 - depth, 5), physics)
+		assertEquals(WalkCells.DROP to cell(1, 95, 0), drop(5, WalkPhysics.VANILLA))
+		assertEquals(WalkCells.NONE, drop(6, WalkPhysics.VANILLA).first)
+		assertEquals(WalkCells.NONE, drop(4, WalkPhysics(weak = true)).first)
+		assertEquals(WalkCells.NONE, drop(5, WalkPhysics(safeFallDistance = 2.0)).first)
+		// Feather Falling X: about 53 blocks, one more is not taken, nor with an attribute that has the boots and Jump Boost in it.
+		for (boots in listOf(WalkPhysics(featherFalling = 10), WalkPhysics(featherFalling = 10, weak = true), WalkPhysics(safeFallDistance = 57.0))) {
+			assertEquals(WalkCells.DROP to cell(1, 47, 0), drop(53, boots))
+			assertEquals(WalkCells.NONE, drop(54, boots).first)
+			assertEquals(0.0, boots.fallDamage(53.0), 1e-9)
+		}
+		// No fall damage at all: the cap still holds.
 		assertEquals(WalkPhysics.MAX_DROP_CAP, WalkPhysics(fallDamageMultiplier = 0.0, safeFallDistance = 0.0).maxDrop)
+		// A plan may ask for short ones only, and never gets deeper ones than the body allows.
+		assertEquals(2, WalkPhysics(featherFalling = 10).withDrops(2).maxDrop)
+		assertEquals(5, WalkPhysics.VANILLA.withDrops(20).maxDrop)
+	}
+
+	@Test
+	fun `a drop is priced by its flight`() {
+		val vanilla = WalkPhysics.VANILLA
+		// A body that runs on under it: the ticks the ground would have been faster, and the damage.
+		assertTrue(vanilla.dropTicks(1.0) in 1.0..3.0, "${vanilla.dropTicks(1.0)}")
+		assertTrue(vanilla.dropTicks(5.0) > vanilla.dropTicks(3.0) + 30, "${vanilla.dropTicks(5.0)}")
+		val fast = WalkPhysics(speed = 0.4, featherFalling = 10)
+		assertTrue(fast.dropTicks(3.0) in 5.0..8.0, "${fast.dropTicks(3.0)}")
+		assertTrue(fast.dropTicks(50.0) in 25.0..36.0, "${fast.dropTicks(50.0)}")
+		var last = 0.0
+		for (depth in 1..53) fast.dropTicks(depth.toDouble()).let { assertTrue(it >= last, "$depth: $it after $last"); last = it }
 	}
 
 	@Test

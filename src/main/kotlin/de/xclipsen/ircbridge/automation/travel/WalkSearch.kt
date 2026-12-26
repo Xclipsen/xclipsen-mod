@@ -1,8 +1,10 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import it.unimi.dsi.fastutil.HashCommon
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap
+import it.unimi.dsi.fastutil.longs.LongArrayList
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import it.unimi.dsi.fastutil.longs.LongSet
 import it.unimi.dsi.fastutil.longs.LongSets
@@ -22,8 +24,9 @@ import kotlin.math.sqrt
  * With a [goal] (or several [goals]) it is A* (octile heuristic, admissible: every step costs at least its length);
  * without one ([NO_GOAL]) it is Dijkstra over everything within [maxBlocks] of way, which a module's choice of its spot reads: every
  * settled cell has its exact cheapest cost ([costOf]) and path ([pathTo]). [maxNodes] caps the settled cells either way; an A*
- * that hits the cap returns the path to the settled cell nearest the goal ([partialPath]). [bannedEdges] holds edges
- * ([edgeKey]) that stalled the walker. Pure apart from reading [cells]; one instance per search, single thread.
+ * that hits the cap returns the path to the settled cell nearest the goal that is in no pocket below a drop ([partialPath]).
+ * [bannedEdges] holds edges ([edgeKey]) that stalled the walker. Pure apart from reading [cells]; one instance per search,
+ * single thread.
  */
 internal class WalkSearch(
 	private val cells: WarpCells,
@@ -171,13 +174,14 @@ internal class WalkSearch(
 
 	/**
 	 * A move over [length] blocks from [feet] height onto standing cell [target]: the body stops for a tick at every rise (two
-	 * of them on a stair), breaks its stride for a jump, and down it waits for the fall. Never less than the length, which
-	 * keeps the [heuristic] admissible.
+	 * of them on a stair), breaks its stride for a jump, and down it waits for the fall ([WalkPhysics.dropTicks] off an edge).
+	 * Never less than the length, which keeps the [heuristic] admissible.
 	 */
 	private fun stepCost(length: Double, moveKind: Int, feet: Double, target: Long): Double {
 		val rise = WalkCells.feetY(cells, target) - feet
 		return when {
 			moveKind == WalkCells.JUMP -> length + JUMP_TICKS * physics.runSpeed
+			moveKind == WalkCells.DROP -> length + physics.dropTicks(-rise) * physics.runSpeed
 			rise > LEVEL -> max(length, (if (WalkCells.stair(cells, target)) STAIR_TICKS else STEP_TICKS) * physics.runSpeed)
 			rise < -LEVEL -> length - rise * FALL_TICKS * physics.runSpeed
 			else -> length
@@ -247,10 +251,70 @@ internal class WalkSearch(
 		return backtrack(node)
 	}
 
-	/** The path to the goal, or (cap hit) to the settled cell nearest it; null before anything settled. */
+	/** The path to the goal, or (cap hit) to the settled cell nearest it ([outOfPocket]); null before anything settled. */
 	fun partialPath(): WalkPath.Raw? {
-		val node = if (goalNode >= 0) goalNode else closestNode
+		val node = if (goalNode >= 0) goalNode else outOfPocket(closestNode)
 		return if (node < 0) null else backtrack(node)
+	}
+
+	/**
+	 * [node], or the settled one next nearest to a goal when a drop leads to it from which no way goes on ([pocket]): the feet
+	 * would stand there for good.
+	 */
+	private fun outOfPocket(node: Int): Int {
+		val pockets = LongOpenHashSet()
+		var end = node
+		var budget = POCKET_CELLS
+		while (end >= 0) {
+			budget -= pocket(end, budget, pockets) ?: return end
+			end = -1
+			var nearest = Double.MAX_VALUE
+			for (other in 0 until nodes) {
+				if (!closed[other] || pockets.contains(cellOf[other])) continue
+				val distance = nearestGoal(cellOf[other])
+				if (distance >= nearest) continue
+				nearest = distance
+				end = other
+			}
+		}
+		return end
+	}
+
+	/**
+	 * Adds the cells the feet get to from [node] to [pockets] and returns how many they are, when its way comes down a [WalkCells.DROP]
+	 * and none of them leads back up to where it did, out of the loaded world or to more than [most] others; else null.
+	 */
+	private fun pocket(node: Int, most: Int, pockets: LongOpenHashSet): Int? {
+		var edge = node
+		while (edge >= 0 && kind[edge].toInt() != WalkCells.DROP) edge = parent[edge]
+		if (edge < 0) return null
+		val above = LongOpenHashSet()
+		while (parent[edge] >= 0) {
+			edge = parent[edge]
+			above.add(cellOf[edge])
+		}
+		val found = LongArrayList()
+		found.add(cellOf[node])
+		val seen = LongOpenHashSet(found)
+		var next = 0
+		while (next < found.size) {
+			val cell = found.getLong(next++)
+			val x = BlockPos.getX(cell)
+			val y = BlockPos.getY(cell)
+			val z = BlockPos.getZ(cell)
+			for (direction in 0 until 8) {
+				if (WalkCells.move(cells, x, y, z, direction, scratch, physics) == WalkCells.NONE) {
+					if (cells.flags(x + WalkCells.DIRECTIONS_X[direction], y, z + WalkCells.DIRECTIONS_Z[direction]) and WarpBlocks.UNKNOWN != 0) return null
+					continue
+				}
+				val target = scratch[0]
+				if (bannedEdges?.contains(edgeKey(cell, target)) == true || !seen.add(target)) continue
+				if (above.contains(target) || found.size >= most) return null
+				found.add(target)
+			}
+		}
+		pockets.addAll(seen)
+		return found.size
 	}
 
 	private fun backtrack(end: Int): WalkPath.Raw {
@@ -347,6 +411,8 @@ internal class WalkSearch(
 
 		private const val SQRT2 = 1.4142135623730951
 		private const val INITIAL = 1024
+		/** Ground this large below a drop is no pocket. */
+		private const val POCKET_CELLS = 3_000
 		private const val PENALTY_SCALE = 1000.0
 
 		/** Key of the move [from] -> [to], for banned edges. */

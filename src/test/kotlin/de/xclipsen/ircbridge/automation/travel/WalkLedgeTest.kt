@@ -177,12 +177,18 @@ class WalkLedgeTest {
 	}
 
 	@Test
-	fun `only a very deep, harmful or second fall stops the run`() {
-		assertNull(WalkFalls.stopReason(4.8, harmful = false, sinceLast = -1))
-		assertNull(WalkFalls.stopReason(8.0, harmful = false, sinceLast = WalkFalls.AGAIN_TICKS))
-		assertNotNull(WalkFalls.stopReason(12.0, harmful = false, sinceLast = -1))
-		assertNotNull(WalkFalls.stopReason(4.8, harmful = true, sinceLast = -1))
-		assertNotNull(WalkFalls.stopReason(4.8, harmful = false, sinceLast = 200))
+	fun `only a fall that hurts badly, a harmful one or a second one with damage stops the run`() {
+		fun reason(blocks: Double, physics: WalkPhysics = WalkPhysics.VANILLA, harmful: Boolean = false, sinceLast: Long = -1L) =
+			WalkFalls.stopReason(blocks, physics.fallDamage(blocks), harmful, sinceLast)
+		assertNull(reason(4.8))
+		assertNull(reason(8.0, sinceLast = WalkFalls.AGAIN_TICKS))
+		assertNotNull(reason(12.0))
+		assertNotNull(reason(4.8, harmful = true))
+		assertNotNull(reason(4.8, sinceLast = 200))
+		// With the boots neither the depth nor a second one matters, only what is under the feet.
+		val boots = WalkPhysics(featherFalling = 10)
+		assertNull(reason(30.0, boots, sinceLast = 200))
+		assertNotNull(reason(30.0, boots, harmful = true))
 	}
 
 	@Test
@@ -191,14 +197,15 @@ class WalkLedgeTest {
 		fun fallAndLand(tick: Long): String? {
 			falls.reset()
 			falls.update(0.0, 100.0, 0.0, true, 4.5)
-			assertNull(falls.stopReason(falls.update(1.0, 97.0, 0.0, false, 4.5), harmful = false, maxDrop = 2, tick - 1))
-			return falls.stopReason(falls.update(2.0, 95.0, 0.0, true, 4.5), harmful = false, maxDrop = 2, tick)
+			assertNull(falls.stopReason(falls.update(1.0, 97.0, 0.0, false, 4.5), harmful = false, WalkPhysics.VANILLA, tick - 1))
+			return falls.stopReason(falls.update(2.0, 95.0, 0.0, true, 4.5), harmful = false, WalkPhysics.VANILLA, tick)
 		}
 		assertNull(fallAndLand(1_000))
 		assertNotNull(fallAndLand(1_000 + WalkFalls.AGAIN_TICKS - 1))
 		assertNull(fallAndLand(1_000 + 3 * WalkFalls.AGAIN_TICKS))
-		// Over something harmful it stops still in the air, once deeper than any planned drop.
+		// Over something harmful it stops still in the air, once deeper than a step down a slope.
 		falls.update(0.0, 100.0, 0.0, true, 4.5)
-		assertNotNull(falls.stopReason(falls.update(1.0, 97.0, 0.0, false, 4.5), harmful = true, maxDrop = 2, 9_000))
+		assertNull(falls.stopReason(falls.update(1.0, 98.0, 0.0, false, 4.5), harmful = true, WalkPhysics.VANILLA, 9_000))
+		assertNotNull(falls.stopReason(falls.update(1.0, 96.0, 0.0, false, 4.5), harmful = true, WalkPhysics.VANILLA, 9_001))
 	}
 }

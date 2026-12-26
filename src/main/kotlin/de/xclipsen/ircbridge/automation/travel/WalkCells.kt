@@ -24,8 +24,8 @@ import kotlin.math.max
  * - [JUMP]: a rise the body does not step up, at most [WalkPhysics.jumpReach] (one block with vanilla gravity, none with
  *   the Gravity Talisman's), orthogonal only, with room above the head before the jump;
  * - [DROP]: off an edge onto the first floor below in the next column, deeper than a slope's step and at most
- *   [WalkPhysics.maxDrop] - 1 blocks lower (2 with vanilla's safe fall distance), orthogonal only, the column free from the
- *   head height down;
+ *   [WalkPhysics.maxDrop] blocks lower, orthogonal only, the column free from the head height down. Deeper than
+ *   [WalkPhysics.SHORT_DROP] only where a miss does no harm either ([missHarmless]);
  * - diagonal steps only on level ground (within vanilla's step) with both cells they cut past standable at the same
  *   height, so the body never clips a corner or drifts over a hole there.
  *
@@ -179,7 +179,7 @@ internal object WalkCells {
 		}
 		// Down: the column in front is free at feet and head height and the fall stops on the first support below.
 		if (!passable(cells.flags(tx, y, tz)) || !passable(cells.flags(tx, y + 1, tz))) return NONE
-		for (drop in 1..physics.maxDrop) {
+		for (drop in 1..physics.maxDrop + 1) {
 			val ty = y - drop
 			val flags = cells.flags(tx, ty, tz)
 			if (passable(flags)) continue
@@ -187,10 +187,30 @@ internal object WalkCells {
 			if (drop == 1) return NONE
 			val landing = ty + 1
 			if (!standable(cells, tx, landing, tz)) return NONE
+			if (y - landing > WalkPhysics.SHORT_DROP && !missHarmless(cells, tx, y, tz, dx, dz, physics.maxDrop)) return NONE
 			out[0] = BlockPos.asLong(tx, landing, tz)
 			return if (feet - feetY(cells, tx, landing, tz) > SLOPE_STEP + EPSILON) DROP else WALK
 		}
 		return NONE
+	}
+
+	/**
+	 * A fall off an edge at height [y] towards ([dx], [dz]) that comes down up to [MISS_AHEAD] blocks further than column
+	 * ([x], [z]), or one beside it, ends on ground too: no lava, fire, cobweb, cactus or unloaded block on the way down
+	 * or under it, and nothing deeper than [maxDrop]. What a wall as high as the feet hides is out of reach.
+	 */
+	private fun missHarmless(cells: WarpCells, x: Int, y: Int, z: Int, dx: Int, dz: Int, maxDrop: Int): Boolean {
+		for (side in -1..1) for (ahead in 0..MISS_AHEAD) {
+			if (side == 0 && ahead == 0) continue
+			val cx = x + dx * ahead + dz * side
+			val cz = z + dz * ahead + dx * side
+			var at = y
+			// Water breaks the fall: wet feet, no harm.
+			while (at >= y - maxDrop - 1 && cells.flags(cx, at, cz).let { passable(it) && it and WarpBlocks.WATER == 0 }) at--
+			if (at < y - maxDrop - 1 || cells.flags(cx, at, cz) and (WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN) != 0) return false
+			if (at >= y) break
+		}
+		return true
 	}
 
 	private fun level(a: Double, b: Double): Boolean = kotlin.math.abs(a - b) <= STEP_HEIGHT
@@ -386,6 +406,7 @@ internal object WalkCells {
 	/** Blocks along a line on which a floor deeper than a step may lie under the body beside the one that holds it. */
 	private const val EDGE_CROSSING = 1.2
 	private const val RISER_SAMPLES = 20
+	private const val MISS_AHEAD = 2
 	private const val EPSILON = 1.0E-6
 	/** A body beside a stair counts as standing over this much of it. */
 	private const val TOUCH = 0.01

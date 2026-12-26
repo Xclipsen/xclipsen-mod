@@ -70,6 +70,8 @@ internal class WalkFollower(
 	private val point = DoubleArray(3)
 	/** The way comes down right to its end: the run carries on past it, over the last steps or off a drop. */
 	private val endsLower = path.groundAt(path.length - DROP_END_RADIUS) > path.pointFeet(last) + WalkCells.STEP_HEIGHT
+	/** The segment the feet were on when they last stood on the ground. */
+	private var takeoff = 1
 	/** Height of the last ground under the feet, and whether they landed on it just now from more than a step higher. */
 	private var groundY = Double.NaN
 	private var landed = false
@@ -95,7 +97,10 @@ internal class WalkFollower(
 			return result
 		}
 		while (segment <= last && reached(segment, x, y, z, speed, onGround) && (segment < last || rests(x, y, z, vx, vz, friction))) segment++
-		if (onGround) skipAhead(x, y, z)
+		if (onGround) {
+			skipAhead(x, y, z)
+			takeoff = segment
+		}
 		if (segment > last) {
 			result.arrived = true
 			segment = last
@@ -224,6 +229,37 @@ internal class WalkFollower(
 		if (nearest > if (nearestArc < path.length) WAY_RADIUS else DROP_END_RADIUS) return false
 		path.pointAt(nearestArc, point)
 		return walkable(x, y, z, point[0], point[2])
+	}
+
+	/**
+	 * Where on the way [body] is to land from the planned drop right ahead of its feet or below them: x, height and z into
+	 * [out], the point of the way behind the drop on the landing's height that is nearest to where it would come down by itself.
+	 * False without such a drop.
+	 */
+	fun landing(body: WalkSteering.Body, out: DoubleArray): Boolean {
+		val drop = (takeoff..minOf(last, maxOf(segment, takeoff) + SKIP_SEGMENTS)).firstOrNull {
+			path.segmentKind(it) == WalkCells.DROP && path.pointFeet(it) < body.y - WalkCells.STEP_HEIGHT
+		} ?: return false
+		if (body.onGround && path.arcs[drop - 1] - steer.progress > DROP_AHEAD) return false
+		val floor = path.pointFeet(drop)
+		val reach = WalkEdges.fallReach(body.y, body.vy, body.physics.gravity, floor, body.onGround)
+		val x = body.x + body.vx * reach
+		val z = body.z + body.vz * reach
+		var nearest = Double.MAX_VALUE
+		var arc = path.arcs[drop]
+		val furthest = minOf(path.length, arc + LANDING_ROOM)
+		while (true) {
+			path.pointAt(arc, point)
+			if (abs(point[1] - floor) > LEVEL_TOLERANCE) break
+			val distance = horizontal(x, z, point[0], point[2])
+			if (distance < nearest) {
+				nearest = distance
+				point.copyInto(out)
+			}
+			if (arc >= furthest) break
+			arc = minOf(furthest, arc + REACH_STEP)
+		}
+		return nearest < Double.MAX_VALUE
 	}
 
 	/** Clear ground (blocks, up to [ICE_LOOK]) a run coasts over in the direction it moves now. */
@@ -422,6 +458,10 @@ internal class WalkFollower(
 		private const val OVER_WAY = 0.5
 		/** How far over its landing (in lengths of the drop) the run heads off a drop. */
 		private const val FLY_OVER = 3.0
+
+		/** A drop this far ahead of the feet is one they are about to run off; its landing may lie this far along the way behind it. */
+		private const val DROP_AHEAD = 3.0
+		private const val LANDING_ROOM = 6.0
 
 		/** [skipAhead] looks at this many segments ahead, and from a jump or drop at ones this close to the feet. */
 		private const val SKIP_SEGMENTS = 6
