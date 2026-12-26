@@ -125,8 +125,8 @@ the feet land. Events: `CLIMB`, `LEAP` (start, done, failed).
   or walk down is never jumped.
   - Only where a miss does no harm: under the flight and a block beside it lies a floor at most 10 blocks (and no deeper than the safe
     fall distance) below, without lava, fire, water or anything unloaded, from which the feet get on.
-  - The search looks for leaps off a cell only when nothing cheaper is left and the way on foot is over 1.3 times the
-    straight distance, and a leap has to save 20 ticks. Before one is taken the body flies it (`WalkMotion` with the keys the drive will press).
+  - The search looks for leaps off a cell only when nothing cheaper is left and the way on foot is over 1.5 times the
+    straight distance, and a leap has to save 15 % of that distance and 20 ticks. Before one is taken the body flies it (`WalkMotion` with the keys the drive will press).
   - `LeapDrive` takes over on the run (`joins`), flies every tick of the run-up ahead, jumps at the one that comes down nearest to the
     middle of the landing and corrects in the air with the keys. When no tick is good it stops at the edge, held by sneak, goes back
     and jumps from a stand; when that does not work either it gives up.
@@ -174,8 +174,8 @@ the feet land. Events: `CLIMB`, `LEAP` (start, done, failed).
   blocks they stand for it, and from the third time on the step they missed is banned (a drop into a hole one block wide, run
   over again and again). Without a walkable cell under the feet (a fence, a head, inside a cauldron) they go straight to the
   nearest one within 2 blocks, in the air it waits 10 ticks; after 8 such tries only a warp is tried. A trip or a survey that
-  begins on such a block (in an open trapdoor, at the foot of a ladder) starts the same way, from the cell they come to; in a
-  cobweb there is none in reach, and it fails with `NO_WAY`. More than 6 replans within 16 blocks, those after a stall not
+  begins on such a block (in an open trapdoor, at the foot of a ladder) starts the same way, from the cell they come to, and in a
+  cobweb from beside it. More than 6 replans within 16 blocks, those after a stall not
   counted, give the goal up; further on the count starts over.
 - Attributes: step height, gravity, jump strength, safe fall distance and fall damage multiplier are read every tick
   (`WalkPhysics`); the Autostep talisman's full step counts for planning through sneaks (`Autostep.Tracker`: Hypixel drops

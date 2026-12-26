@@ -566,8 +566,9 @@ internal class Traveler(
 	 */
 	private fun waitForGround(player: LocalPlayer) {
 		if (++groundWaits > GROUND_WAIT_TICKS) return fail(Failure.NO_WAY, "not standing on a walkable cell")
-		if (groundWaits % ODD_BLOCK_WAITS != 0 || !player.onGround() || !rescue.toKnownCell(liveCells, player.x, player.y, player.z, physics.maxDrop)) return
-		log("PLAN: not on a walkable cell, to the nearest one")
+		val rests = player.onGround() || WalkRescue.held(liveCells, player.x, player.y, player.z)
+		if (groundWaits % ODD_BLOCK_WAITS != 0 || !rests || !rescue.toKnownCell(liveCells, player.x, player.y, player.z, physics.maxDrop)) return
+		log("PLAN: not on a walkable cell, off it first")
 		beganFrom = phase
 		WalkKeys.activate()
 		rescueCoast = 0

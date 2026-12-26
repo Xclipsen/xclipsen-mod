@@ -237,6 +237,22 @@ class WalkRescueTest {
 	}
 
 	@Test
+	fun `a trip that begins in a cobweb goes out of it first`() {
+		// On the floor in the edge of a web three blocks wide, and hung up in it with nothing under the feet.
+		for (feet in listOf(100.0, 102.4)) {
+			val world = BlockWorld().box(-12, 99, -12, 12, 99, 12, Blocks.STONE.defaultBlockState())
+			for (x in -1..1) for (y in 100..104) for (z in -1..1) world.with(Blocks.COBWEB, x, y, z)
+			val body = BlockBody(world, 1.2, feet, 0.5, 0.4, 1.2).also { it.yaw = EAST }
+			val rescue = WalkRescue()
+			assertTrue(rescue.toKnownCell(world.cells, body.x, body.y, body.z, DROP), "from $feet")
+			drive(rescue, world, body)
+			assertFalse(WalkRescue.held(world.cells, body.x, body.y, body.z), "still in the web at ${body.x},${body.y},${body.z}")
+			repeat(20) { body.tick(0, 0, false, false, false) }
+			assertNotNull(WalkCells.standingCell(world.cells, body.x, body.y, body.z), "no cell at ${body.x},${body.y},${body.z}")
+		}
+	}
+
+	@Test
 	fun `no jump in a cobweb, powder snow or water, under a low ceiling or towards a hole`() {
 		fun third(world: BlockWorld): Step {
 			val rescue = WalkRescue()
