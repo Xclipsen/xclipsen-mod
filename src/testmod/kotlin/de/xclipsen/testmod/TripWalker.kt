@@ -58,9 +58,9 @@ internal class TripWalker(private val log: (String) -> Unit) {
 	val outcome: String?
 		get() = when (walker.status) {
 			Traveler.Status.ARRIVED -> "arrived"
-			Traveler.Status.FAILED -> when (walker.failure) {
-				Traveler.Failure.FALL, Traveler.Failure.FOREIGN_TELEPORT -> "failsafe: ${walker.failureText}"
-				Traveler.Failure.STUCK -> "stuck"
+			Traveler.Status.FAILED -> when {
+				walker.failure?.isFailsafe == true -> "failsafe: ${walker.failureText}"
+				walker.failure == Traveler.Failure.STUCK -> "stuck"
 				else -> "gave up"
 			}
 			else -> null
