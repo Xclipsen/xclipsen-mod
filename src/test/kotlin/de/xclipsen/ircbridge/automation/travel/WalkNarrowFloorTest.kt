@@ -59,27 +59,21 @@ class WalkNarrowFloorTest {
 	}
 
 	@Test
-	fun `the way to another row crosses the gaps straight and nobody falls`() {
-		val bad = ArrayList<String>()
-		var runs = 0
-		val times = java.util.TreeMap<Double, ArrayList<Int>>()
-		for (length in listOf(8, 40)) for (speed in listOf(0.1, 0.2, 0.3, 0.4, 0.5)) for (off in listOf(-0.25, 0.0, 0.25)) for (goal in listOf(cell(6, 100, 3), cell(12, 100, length / 2 + 6), cell(3, 100, length / 2), cell(12, 100, 1), cell(9, 100, length))) {
-			val grid = plot(length)
-			val physics = player(speed)
-			val walker = WalkBody(grid, 0.5 + off, 100.0, length / 2 + 0.5, speed)
-			walker.yaw = 0.0f
-			walker.stepHeight = physics.stepHeight
-			walker.jumpStrength = physics.jumpStrength
-			val what = "rows of $length, speed $speed, $off off the middle, to ${BlockPos.of(goal)}"
-			val log = ArrayList<String>()
-			val outcome = assertNotNull(walk(grid, walker, goal, planned = physics) { tick, keys ->
-				if (walker.y > 99.0) log += "%d %.3f %.2f %.3f v %.2f %.2f yaw %.0f keys %d %d %s%s".format(tick, walker.x, walker.y, walker.z, walker.vx, walker.vz, walker.yaw, keys.forward, keys.left, if (keys.sprint) "S" else "", if (keys.sneak) "C" else "")
-			}, what)
-			runs++
-			times.getOrPut(speed) { ArrayList() } += outcome.ticks
-			if (!outcome.arrived || outcome.deepest >= 0.5) bad += "$what: ${outcome.at} fell ${outcome.deepest}\n   DBG " + outcome.path.waypoints.map { BlockPos.of(outcome.path.cells[it]).toShortString() } + "\n   DBG " + log.takeLast(14).joinToString("\n   DBG ")
+	fun `the way to another row crosses the gaps and nobody falls`() {
+		for (length in listOf(8, 40)) for (speed in listOf(0.1, 0.2, 0.3, 0.4, 0.5)) for (off in listOf(-0.25, 0.0, 0.25)) {
+			for (goal in listOf(cell(3, 100, length / 2), cell(6, 100, 3), cell(9, 100, length), cell(12, 100, 1), cell(12, 100, length / 2 + 6))) {
+				val grid = plot(length)
+				val physics = player(speed)
+				val walker = WalkBody(grid, 0.5 + off, 100.0, length / 2 + 0.5, speed)
+				walker.yaw = 0.0f
+				walker.stepHeight = physics.stepHeight
+				walker.jumpStrength = physics.jumpStrength
+				val what = "rows of $length, speed $speed, $off off the middle, to ${BlockPos.of(goal)}"
+				val outcome = assertNotNull(walk(grid, walker, goal, planned = physics), what)
+				assertTrue(outcome.arrived, "stands at ${outcome.at}: $what")
+				assertTrue(outcome.deepest < 0.5, "fell ${outcome.deepest}: $what")
+				assertTrue(outcome.ticks < outcome.path.length / physics.runSpeed * 1.5 + 25, "${outcome.ticks} ticks: $what")
+			}
 		}
-		java.io.File("/tmp/narrow.txt").writeText("$runs runs, ${bad.size} bad\n${times.mapValues { it.value.sum() }} $times\n" + bad.joinToString("\n"))
-		assertEquals(0, bad.size)
 	}
 }
