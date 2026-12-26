@@ -54,8 +54,9 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 	/** The closest the trip ever was to the goal (straight distance), and how much way it had behind it then ([isLost]). */
 	private var closest = 0.0
 	private var wayAtClosest = 0.0
-	/** Searches in a row from the same place that led nowhere. */
+	/** Searches around the same place that led nowhere, and the way behind the trip at the last one. */
 	private var emptyLegs = 0
+	private var wayAtEmpty = 0.0
 	/** Since when the open trip waits ([hold]), -1 while it does not. */
 	private var heldSince = -1L
 
@@ -105,6 +106,7 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 		closest = distance
 		wayAtClosest = 0.0
 		emptyLegs = 0
+		wayAtEmpty = 0.0
 		val here = if (inLegs) goal?.contains(start) == true else path.cells.size == 1
 		if (here) {
 			trip.endTick = tick
@@ -131,8 +133,15 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 		emit(Event("LEG_END", trip, "${trip.legs} done, ${Traveler.fmt(distance)} blocks to go"))
 	}
 
-	/** No way leads on from here to the goal. False: the last time; the world beyond may still have been loading. */
-	fun nowhereToGo(): Boolean = ++emptyLegs < MAX_EMPTY_LEGS
+	/**
+	 * No way leads on from here to the goal, with [way] blocks behind the trip. False: the last time; the world beyond may
+	 * still have been loading. A step or two between such searches, to a cell a little nearer to the goal, starts nothing over.
+	 */
+	fun nowhereToGo(way: Double): Boolean {
+		if (way > wayAtEmpty + LEG_PROGRESS) emptyLegs = 0
+		wayAtEmpty = way
+		return ++emptyLegs < MAX_EMPTY_LEGS
+	}
 
 	/**
 	 * A `/warp` brought the trip to a place [distance] blocks from the goal, from where the next leg is planned. What went wrong
@@ -161,7 +170,6 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 	 * that leads [toGoal] may go round as far as it wants.
 	 */
 	fun isLost(distance: Double, way: Double, toGoal: Boolean): Boolean {
-		emptyLegs = 0
 		if (toGoal || distance < closest - LEG_PROGRESS) {
 			closest = minOf(closest, distance)
 			wayAtClosest = way

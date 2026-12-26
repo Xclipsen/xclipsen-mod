@@ -856,16 +856,17 @@ internal class Traveler(
 	private fun nowhereToGo(player: LocalPlayer) {
 		letGo()
 		state.phase = Phase.REPLANNING
-		if (state.nowhereToGo()) replanWaitUntil = tick + LOAD_WAIT_TICKS else noWay(player, "no way leads closer than ${fmt(goalDistance(player))} blocks to ${state.label}")
+		if (state.nowhereToGo(wayBehind())) replanWaitUntil = tick + LOAD_WAIT_TICKS else noWay(player, "no way leads closer than ${fmt(goalDistance(player))} blocks to ${state.label}")
 	}
+
+	private fun wayBehind(): Double = trip?.let { it.walked + it.warpSaved } ?: 0.0
 
 	/** No way leads to the goal from this part of the island; one may from a place nearer to it. */
 	private fun noWay(player: LocalPlayer, text: String) = giveUp(Failure.NO_WAY, text, within = goalDistance(player))
 
 	/** The trip only goes round in circles ([TravelState.isLost]) and is given up. */
 	private fun isLost(player: LocalPlayer, found: Way): Boolean {
-		val trip = trip ?: return false
-		if (!trip.inLegs || newGoal || !state.isLost(goalDistance(player), trip.walked + trip.warpSaved, found.found)) return false
+		if (trip?.inLegs != true || newGoal || !state.isLost(goalDistance(player), wayBehind(), found.found)) return false
 		noWay(player, "went round in circles, ${state.label} stays ${fmt(goalDistance(player))} blocks away")
 		return true
 	}

@@ -83,6 +83,7 @@ class WarpsTest {
 	fun `landings in a part of the island no way leads out of are known`() {
 		fun pocket(id: String): String? = assertNotNull(Warps.byName(id)?.let { warp -> warp.landing?.let { it to warp.island } }).let { (at, island) -> Warps.pocket(island, at.x, at.y, at.z)?.name }
 		assertEquals(listOf("Glacite Tunnels", null, null), listOf("camp", "forge", "dwarves").map(::pocket))
+		assertEquals(listOf("Wizard Tower", null, "Wizard Tower"), listOf("wizard", "hub", "rift").map(::pocket))
 		assertEquals(listOf("The Barn", null, null, null), listOf("barn", "desert", "trapper", "glowing").map(::pocket))
 		assertEquals(listOf("Void Sepulture", null, null), listOf("void", "end", "drag").map(::pocket))
 		val park = listOf("park", "jungle", "howl", "spirit", "soul").map(::pocket)

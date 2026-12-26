@@ -1,6 +1,8 @@
 {
 	"format": 1,
 	"pockets": [
+		{"island": "HUB", "name": "Wizard Tower", "boxes": [[38, 119, 92, 49, 122, 102]]},
+		{"island": "THE_RIFT", "name": "Wizard Tower", "boxes": [[-54, 122, 66, -41, 126, 79]]},
 		{"island": "DWARVEN_MINES", "name": "Glacite Tunnels", "boxes": [[-126, 114, 191, 123, 161, 476]]},
 		{"island": "THE_FARMING_ISLANDS", "name": "The Barn", "boxes": [[88, 40, -323, 215, 114, -196]]},
 		{"island": "THE_END", "name": "Void Sepulture", "boxes": [[-619, 10, -368, -539, 54, -299], [-573, 21, -338, -529, 43, -294], [-594, 7, -323, -569, 12, -289], [-601, 7, -372, -565, 55, -318]]},

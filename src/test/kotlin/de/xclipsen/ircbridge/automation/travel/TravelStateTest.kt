@@ -124,13 +124,14 @@ class TravelStateTest {
 	fun `with nothing leading on it looks again a few times and gives up`() {
 		state.goTo(near(40), "far", 0)
 		beginInLegs(distance = 40.0)
-		assertTrue(state.nowhereToGo())
-		assertTrue(state.nowhereToGo())
+		assertTrue(state.nowhereToGo(0.0))
+		assertTrue(state.nowhereToGo(0.0))
 		// The world has loaded and a way was found: it starts over.
-		assertFalse(state.isLost(40.0, 0.0, false))
-		assertTrue(state.nowhereToGo())
-		assertTrue(state.nowhereToGo())
-		assertFalse(state.nowhereToGo())
+		assertTrue(state.nowhereToGo(12.0))
+		// To and fro between two cells is none.
+		assertFalse(state.isLost(40.0, 12.0, false))
+		assertTrue(state.nowhereToGo(13.0))
+		assertFalse(state.nowhereToGo(14.0))
 	}
 
 	@Test
@@ -142,7 +143,7 @@ class TravelStateTest {
 			repeat(TravelState.MAX_REPLANS) { state.replan("pushed", 400.0) }
 			assertFalse(state.replan("pushed", 400.0))
 			state.stalled("here", 400.0)
-			state.nowhereToGo()
+			state.nowhereToGo(5.0)
 			state.banned.add(WalkSearch.edgeKey(start, cell(1, 100, 0)))
 			state.seen.add(1L)
 			state.warped(300.0, otherServer)
@@ -151,7 +152,7 @@ class TravelStateTest {
 			assertEquals(otherServer, state.seen.isEmpty())
 			assertTrue(state.replan("pushed", 300.0))
 			assertEquals(1, state.stalled("there", 300.0))
-			assertTrue(state.nowhereToGo())
+			assertTrue(state.nowhereToGo(5.0))
 		}
 		assertTrue(state.hasOpenTrip)
 		assertEquals(2, state.trip?.scrolls)

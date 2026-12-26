@@ -81,21 +81,23 @@ From the feet or a landing to a goal nobody has a map for: (blocks across + 3 ×
 that. The time per block is the straight run plus 0.3 ticks for bends, and 0.57 of it with the AOTV. The numbers are fitted to 7,700 offline
 crossings (`scripts/cross-walks.sh`) at Speed 100 to 500. Two things no formula knows are in `warps.json`:
 
-- `pockets`: 11 parts of an island no way on foot leads out of or into, as boxes (the Glacite Tunnels, The Barn, the Void Sepulture, the parts of
+- `pockets`: 13 parts of an island no way on foot leads out of or into, as boxes (the Glacite Tunnels, The Barn, the top of the Wizard Tower, the Void Sepulture, the parts of
   The Park, …). To the other side of one the way is infinite: any warp that lands on the goal's side is worth it, and none that
   does not is taken. After a warp that led nowhere the boxes are not believed any more. They are fitted to a flood of the
   island maps from every landing; the boxes miss 9 % of the Restless Cave and at most 1 % of every other part.
 - `around` of a warp: places close to its landing that only a long way around leads to, counted as 300 blocks more. The peaks beside
   the village of the Dwarven Mines (`dwarves`) and the upper floor beside the base camp (`camp`).
 
-Checked with 1,456 crossings on 13 islands and the real walks from every landing to 36 goals each (Speed 400, way guessed):
+Checked with 2,097 crossings on 17 islands and the real walks from every landing to 36 goals each (Speed 400, way guessed):
 
 | | Trips | Warps | Saved | Longer | No way from the landing | Not taken, though it had saved 100 ticks |
 |---|---|---|---|---|---|---|
-| on foot | 706 | 161 | 378 ticks each | 1 (159 ticks) | 4 | 133 |
-| with the AOTV | 750 | 83 | 265 ticks each | 0 | 0 | 96 |
+| on foot | 1,046 | 159 | 378 ticks each | 1 (159 ticks) | 2 | 133 |
+| on foot, rule before | 1,046 | 153 | 321 ticks each | 7 (881 ticks) | 22 | 154 |
+| with the AOTV | 1,051 | 83 | 265 ticks each | 0 | 0 | 96 |
+| with the AOTV, rule before | 1,051 | 35 | 255 ticks each | 2 (66 ticks) | 2 | 137 |
 
-With the rule before (straight line × 1.25, from a landing × 1.6, no boxes) it was 150 warps on foot, 18 longer, 19 without a way.
+The rule before guessed the straight line × 1.25, from a landing × 1.6, and knew no boxes.
 
 `/xclipsen dev path warps` lists every destination with these values, what holds a warp back right now, and the last trip's
 choice with its numbers and its end. It needs developer mode and sends nothing.
