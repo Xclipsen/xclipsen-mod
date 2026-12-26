@@ -9,7 +9,8 @@ import org.objectweb.asm.Opcodes
 /**
  * Loads the mod (and the walks) once more for itself, so that several walks run at the same time although the mod keeps its
  * camera, keys and clicks in singletons. In the mod's code the wall clock, `Random()` without a seed and
- * `Minecraft.getInstance()` lead to [CrossClock]: a walk runs as fast as the machine does and comes out the same every time.
+ * `Minecraft.getInstance()` lead to [CrossClock], and so does the planner's thread: a walk runs as fast as the machine does
+ * and comes out the same every time.
  * The game itself is shared, as it is.
  */
 internal class CrossLoader(parent: ClassLoader) : ClassLoader(parent) {
@@ -42,6 +43,9 @@ internal class CrossLoader(parent: ClassLoader) : ClassLoader(parent) {
 				"net/minecraft/client/Minecraft.getInstance()Lnet/minecraft/client/Minecraft;" -> clock("client", descriptor)
 				"net/fabricmc/fabric/api/client/keymapping/v1/KeyMappingHelper.getBoundKeyOf(Lnet/minecraft/client/KeyMapping;)Lcom/mojang/blaze3d/platform/InputConstants\$Key;" ->
 					clock("boundKey", descriptor)
+				"java/util/concurrent/ThreadPoolExecutor.execute(Ljava/lang/Runnable;)V" -> clock("execute", "(Ljava/util/concurrent/Executor;Ljava/lang/Runnable;)V")
+				"$TRAVEL/TravelPlanner\$Job.isDone()Z" -> clock("isDone", "(L$TRAVEL/TravelPlanner\$Job;)Z")
+				"$TRAVEL/WalkSearch.run(I)L$TRAVEL/WalkSearch\$Status;" -> clock("search", "(L$TRAVEL/WalkSearch;I)L$TRAVEL/WalkSearch\$Status;")
 				"java/util/Random.<init>()V" -> {
 					clock("seed", "()J")
 					super.visitMethodInsn(opcode, owner, name, "(J)V", isInterface)
@@ -61,7 +65,8 @@ internal class CrossLoader(parent: ClassLoader) : ClassLoader(parent) {
 
 	private companion object {
 		const val MOD = "de.xclipsen."
-		const val CLOCK = "de/xclipsen/ircbridge/automation/travel/cross/CrossClock"
+		const val TRAVEL = "de/xclipsen/ircbridge/automation/travel"
+		const val CLOCK = "$TRAVEL/cross/CrossClock"
 
 		init {
 			registerAsParallelCapable()
