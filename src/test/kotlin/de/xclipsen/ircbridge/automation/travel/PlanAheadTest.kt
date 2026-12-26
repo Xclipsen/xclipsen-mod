@@ -31,31 +31,22 @@ class PlanAheadTest {
 	private fun way(from: Long, to: Long): WalkPath = WalkPath.smooth(grid, raw(grid, from, to))
 
 	/** The first [size] cells of [raw], as a leg knows them. */
-	private fun leg(grid: WalkGrid, raw: WalkPath.Raw, size: Int): WalkPath = WalkPath.smooth(grid, WalkPath.Raw(raw.cells.copyOf(size), raw.kinds.copyOf(size), raw.cost))
+	private fun leg(grid: WalkGrid, raw: WalkPath.Raw, size: Int): WalkPath = WalkPath.smooth(grid, WalkPath.Raw(raw.cells.copyOf(size), raw.kinds.copyOf(size), raw.cost, raw.stepHeight))
 
 	private class Tick(val x: Double, val y: Double, val z: Double, val yaw: Float, val keys: List<Any>)
 
 	/** The feet from the start of [path] on; in tick [swapAt] they go on along the way [swap] makes of theirs. */
 	private fun walk(path: WalkPath, ticks: Int, swapAt: Int = -1, swap: ((WalkFollower) -> WalkFollower)? = null): List<Tick> {
 		val body = WalkBody(grid, 0.5, 100.0, 0.5, 0.35)
-		val steering = WalkSteering()
+		val steering = WalkSteering(grid)
 		val input = WalkSteering.Body()
 		var follower = WalkFollower(grid, path)
 		return (0 until ticks).map { tick ->
 			if (tick == swapAt && swap != null) follower = swap(follower)
 			val steer = follower.update(body.x, body.y, body.z, body.vx, body.vz, body.onGround, body.friction)
 			val aim = EtherwarpRays.yawOf(steer.lookX - body.x, steer.lookZ - body.z)
-			input.x = body.x
-			input.y = body.y
-			input.z = body.z
-			input.vx = body.vx
-			input.vz = body.vz
-			input.onGround = body.onGround
-			input.speed = body.speed / if (body.sprinting) WalkSteering.SPRINT_FACTOR else 1.0
-			input.yaw = body.yaw
-			input.yawSpeed = body.yawSpeed
-			input.targetYaw = aim
-			steering.update(grid, steer, input)
+			body.read(input, aim, WalkPhysics.VANILLA)
+			steering.update(steer, input)
 			body.turn(aim, 12.0)
 			body.tick(steering.forward, steering.left, steering.jump, steering.sprint, steering.sneak)
 			Tick(body.x, body.y, body.z, body.yaw, listOf(steering.forward, steering.left, steering.jump, steering.sprint, steering.sneak, steer.progress))
@@ -76,7 +67,7 @@ class PlanAheadTest {
 		assertContentEquals(leg.waypoints.copyOf(kept), joined.waypoints.copyOf(kept))
 		for (i in 0 until kept) assertEquals(leg.arcs[i], joined.arcs[i], 1e-9)
 		// Only around the seam it is smoothed again, with the same result as all of it.
-		val whole = WalkPath.smooth(grid, WalkPath.Raw(joined.cells, joined.kinds, joined.cost))
+		val whole = WalkPath.smooth(grid, WalkPath.Raw(joined.cells, joined.kinds, joined.cost, WalkPhysics.VANILLA.stepHeight))
 		assertContentEquals(whole.waypoints, joined.waypoints)
 		assertContentEquals(whole.feet, joined.feet)
 		// Nothing more to add: the goal lay on the old way.
@@ -110,7 +101,7 @@ class PlanAheadTest {
 		for (from in 0 until path.cells.size) {
 			val rest = path.cells.copyOfRange(from, path.cells.size)
 			val kinds = path.kinds.copyOfRange(from, path.cells.size).also { it[0] = WalkCells.WALK.toByte() }
-			assertContentEquals(WalkPath.smooth(grid, WalkPath.Raw(rest, kinds, 0.0)).waypoints, path.tail(grid, from).waypoints, "from cell $from")
+			assertContentEquals(WalkPath.smooth(grid, WalkPath.Raw(rest, kinds, 0.0, WalkPhysics.VANILLA.stepHeight)).waypoints, path.tail(grid, from).waypoints, "from cell $from")
 		}
 	}
 

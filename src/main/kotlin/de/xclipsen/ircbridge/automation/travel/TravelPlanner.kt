@@ -120,10 +120,6 @@ internal class ChunkCells private constructor(
 		else -> state(x, y, z)?.let(::classOf) ?: WarpBlocks.UNKNOWN_INFO
 	}
 
-	/** Friction of the block at ([x], [y], [z]); that of normal ground where nothing is known. */
-	fun friction(x: Int, y: Int, z: Int): Float =
-		(if (y in minY..maxY) state(x, y, z)?.block?.friction else null) ?: WalkFollower.NORMAL_FRICTION.toFloat()
-
 	private fun state(x: Int, y: Int, z: Int): BlockState? {
 		val column = (x shr 4) - fromX
 		val row = (z shr 4) - fromZ

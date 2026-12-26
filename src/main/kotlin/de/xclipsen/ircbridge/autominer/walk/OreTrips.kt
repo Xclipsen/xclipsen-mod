@@ -22,7 +22,7 @@ import net.minecraft.world.level.block.state.BlockState
  * the player moves themselves or ore came into reach ([resume] searches again), [retarget] takes a new goal, [stop]
  * releases everything.
  *
- * - SEARCHING: the [OreIndex] fills around the player, then the traveler surveys the cells within [Settings.searchCost] and
+ * - SEARCHING: the [OreIndex] fills around the player, then the traveler surveys the cells within [Settings.searchBlocks] and
  *   [OreSpots] picks the best spot by goal rate (walk cost, not straight distance). Nothing there: once more with the wide
  *   survey; then, with [Settings.farSpots], a trip to the best listed spot of the goal ([GlaciteSpots]); else
  *   [Phase.NO_SPOT] (retried after [NO_SPOT_RETRY_TICKS]). Spots near another player and excluded spots are skipped, and
@@ -51,9 +51,9 @@ internal class OreTrips(
 		/** Spots this close (blocks) to another player are skipped. */
 		val playerRadius: Double = 8.0,
 		val searchNodes: Int = 12_000,
-		val searchCost: Double = 90.0,
+		val searchBlocks: Double = 90.0,
 		val wideSearchNodes: Int = 60_000,
-		val wideSearchCost: Double = 400.0,
+		val wideSearchBlocks: Double = 400.0,
 		/**
 		 * Spots (standing cells, also the listed far ones) that may be chosen; null allows all. The Commission Macro
 		 * keeps to the Glacite Tunnels, the Auto Miner to its area around the start.
@@ -214,7 +214,7 @@ internal class OreTrips(
 	private fun survey(client: Minecraft) {
 		val settings = settings ?: return
 		surveying = true
-		traveler.survey(if (wide) settings.wideSearchCost else settings.searchCost, if (wide) settings.wideSearchNodes else settings.searchNodes) { surveyed(client, it) }
+		traveler.survey(if (wide) settings.wideSearchBlocks else settings.searchBlocks, if (wide) settings.wideSearchNodes else settings.searchNodes) { surveyed(client, it) }
 	}
 
 	private fun surveyed(client: Minecraft, survey: WalkSearch) {
@@ -235,7 +235,7 @@ internal class OreTrips(
 		if (phase == Phase.TRAVELLING) return
 		if (!wide) {
 			wide = true
-			log("SEARCH nothing within ${settings.searchCost} blocks (${survey.settled} cells), widening")
+			log("SEARCH nothing within ${settings.searchBlocks} blocks (${survey.settled} cells), widening")
 			return
 		}
 		if (settings.farSpots && startFarTrip(player, settings)) return

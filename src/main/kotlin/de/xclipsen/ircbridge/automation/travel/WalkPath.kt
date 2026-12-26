@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.WarpCells
+import it.unimi.dsi.fastutil.doubles.DoubleArrayList
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
 import kotlin.math.sqrt
@@ -8,9 +9,9 @@ import kotlin.math.sqrt
 /**
  * A walk to follow: the search's cell path ([Raw]) and the smoothed polyline the walker steers along. Smoothing
  * ([smooth]) keeps a cell as a waypoint only where the straight line from the previous waypoint would leave the ground a
- * body walks by itself ([WalkCells.lineWalkable], the whole body plus a margin, slabs and snow up and down included), and
- * keeps both ends of every jump and real drop, so a staircase of grid steps becomes one straight line and the walker never
- * zig-zags. Positions along the polyline are arc lengths ([arcs], [pointAt], [cellArc]). Pure.
+ * body walks by itself ([WalkCells.lineWalkable], the whole body plus a margin; stairs, slopes, slabs and snow up and down
+ * are that ground), and keeps both ends of every jump and drop, so a staircase of grid steps becomes one straight line and
+ * the walker never zig-zags. Positions along the polyline are arc lengths ([arcs], [pointAt], [cellArc]). Pure.
  */
 internal class WalkPath private constructor(
 	/** The search's cells, start first, and the kind of the move into each ([WalkCells.WALK], [WalkCells.JUMP], ...). */
@@ -20,11 +21,15 @@ internal class WalkPath private constructor(
 	val feet: DoubleArray,
 	/** Indices into [cells] of the polyline's points, first and last included. */
 	val waypoints: IntArray,
+	/** Feet height at even distances along every walked segment ([segmentKind]), by its end waypoint; null for the others. */
+	private val ground: Array<DoubleArray?>,
 	/** Search cost (blocks with penalties). */
 	val cost: Double,
+	/** The step height the way was planned with. */
+	private val stepHeight: Double,
 ) {
-	/** A search result before smoothing. */
-	class Raw(val cells: LongArray, val kinds: ByteArray, val cost: Double) {
+	/** A search result before smoothing, planned with [stepHeight]. */
+	class Raw(val cells: LongArray, val kinds: ByteArray, val cost: Double, val stepHeight: Double) {
 		/**
 		 * This way up to its last cell away from anything harmful ([WalkCells.nearHarm]). Null when only its start is: better
 		 * stay there. All of it when no cell is: better go on than stay.
@@ -32,7 +37,7 @@ internal class WalkPath private constructor(
 		fun endAwayFromHarm(world: WarpCells): Raw? = when (val end = cells.indices.lastOrNull { !WalkCells.nearHarm(world, cells[it]) }) {
 			null, cells.size - 1 -> this
 			0 -> null
-			else -> Raw(cells.copyOf(end + 1), kinds.copyOf(end + 1), cost)
+			else -> Raw(cells.copyOf(end + 1), kinds.copyOf(end + 1), cost, stepHeight)
 		}
 	}
 
@@ -60,6 +65,8 @@ internal class WalkPath private constructor(
 	/** The kind of the polyline's segment ending at waypoint [index] (>= 1): a jump or drop segment is one cell long. */
 	fun segmentKind(index: Int): Int = kinds[waypoints[index]].toInt()
 
+	fun segmentLength(index: Int): Double = arcs[index] - arcs[index - 1]
+
 	fun pointX(index: Int): Double = BlockPos.getX(cells[waypoints[index]]) + 0.5
 	fun pointZ(index: Int): Double = BlockPos.getZ(cells[waypoints[index]]) + 0.5
 	fun pointFeet(index: Int): Double = feet[waypoints[index]]
@@ -71,21 +78,48 @@ internal class WalkPath private constructor(
 		return index
 	}
 
-	/** The point at arc length [arc] (kept within the path) as x, feet height and z into [out]. */
+	/** The point at arc length [arc] (kept within the path) as x, height of the ground and z into [out]. */
 	fun pointAt(arc: Double, out: DoubleArray) {
 		val index = segmentAt(arc)
-		if (index == 0) {
-			out[0] = pointX(0)
-			out[1] = pointFeet(0)
-			out[2] = pointZ(0)
-			return
-		}
-		val length = arcs[index] - arcs[index - 1]
-		val t = if (length < 1.0E-9) 1.0 else ((arc - arcs[index - 1]) / length).coerceIn(0.0, 1.0)
-		out[0] = pointX(index - 1) + (pointX(index) - pointX(index - 1)) * t
-		out[1] = pointFeet(index - 1) + (pointFeet(index) - pointFeet(index - 1)) * t
-		out[2] = pointZ(index - 1) + (pointZ(index) - pointZ(index - 1)) * t
+		val t = share(index, arc)
+		val from = (index - 1).coerceAtLeast(0)
+		out[0] = pointX(from) + (pointX(index) - pointX(from)) * t
+		out[1] = groundAt(arc)
+		out[2] = pointZ(from) + (pointZ(index) - pointZ(from)) * t
 	}
+
+	/** Share (0..1) of segment [index] before arc length [arc]. */
+	private fun share(index: Int, arc: Double): Double {
+		if (index == 0 || segmentLength(index) < 1.0E-9) return 1.0
+		return ((arc - arcs[index - 1]) / segmentLength(index)).coerceIn(0.0, 1.0)
+	}
+
+	/** Height of the ground at arc length [arc]. */
+	fun groundAt(arc: Double): Double {
+		val index = segmentAt(arc)
+		val t = share(index, arc)
+		// The edge of a jump or drop lies half way between its two cells.
+		val heights = ground[index] ?: return pointFeet(if (t < 0.5) (index - 1).coerceAtLeast(0) else index)
+		val at = t * (heights.size - 1)
+		val low = at.toInt().coerceAtMost(heights.size - 2)
+		return heights[low] + (heights[low + 1] - heights[low]) * (at - low)
+	}
+
+	/** Mean height of the ground over the [SLOPE_SPAN] blocks around arc length [arc]: how a slope runs, without its steps. */
+	fun slopeAt(arc: Double): Double = (-SLOPE_SAMPLES..SLOPE_SAMPLES).sumOf { groundAt(arc + SLOPE_SPAN / 2 * it / SLOPE_SAMPLES) } / (2 * SLOPE_SAMPLES + 1)
+
+	/** The lowest ground of segment [index] (>= 1). */
+	fun lowestGround(index: Int): Double = ground[index]?.min() ?: minOf(pointFeet(index - 1), pointFeet(index))
+
+	/** The highest ground between arc lengths [from] and [to]. */
+	fun highestGround(from: Double, to: Double): Double = (0..((to - from) / WalkCells.LINE_STEP).toInt() + 1).maxOf { groundAt(minOf(to, from + it * WalkCells.LINE_STEP)) }
+
+	/** The walk climbs a step higher than vanilla's (one of the Autostep talisman's) within [blocks] after arc length [arc]. */
+	fun highStepWithin(arc: Double, blocks: Double): Boolean =
+		(0..(blocks / WalkCells.LINE_STEP).toInt()).any {
+			val at = arc + it * WalkCells.LINE_STEP
+			groundAt(at + STEP_SPAN) - groundAt(at) > WalkCells.STEP_HEIGHT
+		}
 
 	/** Arc length of cell [index]: its place on the polyline, by the share of its segment's cells before it. */
 	fun cellArc(index: Int): Double {
@@ -101,9 +135,7 @@ internal class WalkPath private constructor(
 	fun cellAt(arc: Double): Int {
 		val segment = segmentAt(arc)
 		if (segment == 0) return 0
-		val length = arcs[segment] - arcs[segment - 1]
-		val t = if (length < 1.0E-9) 1.0 else ((arc - arcs[segment - 1]) / length).coerceIn(0.0, 1.0)
-		return Math.round(waypoints[segment - 1] + (waypoints[segment] - waypoints[segment - 1]) * t).toInt()
+		return Math.round(waypoints[segment - 1] + (waypoints[segment] - waypoints[segment - 1]) * share(segment, arc)).toInt()
 	}
 
 	/** The rest of this path from cell [from] on, e.g. after an etherwarp onto that cell. */
@@ -112,9 +144,8 @@ internal class WalkPath private constructor(
 		val kinds = kinds.copyOfRange(index, this.cells.size)
 		kinds[0] = WalkCells.WALK.toByte()
 		val share = if (this.cells.size > 1) (this.cells.size - index).toDouble() / this.cells.size else 1.0
-		val path = this.cells.copyOfRange(index, this.cells.size)
-		val feet = feet.copyOfRange(index, this.cells.size)
-		return WalkPath(path, kinds, feet, waypoints(cells, path, kinds, feet, arrayListOf(0), this, -index), cost * share)
+		val rest = Raw(this.cells.copyOfRange(index, this.cells.size), kinds, cost * share, stepHeight)
+		return pulled(cells, rest, feet.copyOfRange(index, this.cells.size), arrayListOf(0), arrayListOf(null), this, -index)
 	}
 
 	companion object {
@@ -130,74 +161,78 @@ internal class WalkPath private constructor(
 		 */
 		fun joined(cells: WarpCells, way: WalkPath, index: Int, other: WalkPath): WalkPath {
 			val rest = other.tail(cells, other.cells.lastIndexOf(way.cells[index]))
-			val path = way.cells.copyOf(index + 1) + rest.cells.copyOfRange(1, rest.cells.size)
 			val kinds = way.kinds.copyOf(index + 1) + rest.kinds.copyOfRange(1, rest.kinds.size)
 			val feet = way.feet.copyOf(index + 1) + rest.feet.copyOfRange(1, rest.feet.size)
+			val cost = way.cost * (index + 1) / way.cells.size + rest.cost
+			val raw = Raw(way.cells.copyOf(index + 1) + rest.cells.copyOfRange(1, rest.cells.size), kinds, cost, rest.stepHeight)
 			// A segment that could not have reached beyond the seam is what it was.
-			val kept = arrayListOf(0)
-			for (i in 1 until way.waypoints.size) if (way.waypoints[i - 1] + MAX_SEGMENT <= index) kept += way.waypoints[i]
-			return WalkPath(path, kinds, feet, waypoints(cells, path, kinds, feet, kept, rest, index), way.cost * (index + 1) / way.cells.size + rest.cost)
+			val kept = (1 until way.waypoints.size).count { way.waypoints[it - 1] + MAX_SEGMENT <= index }
+			return pulled(cells, raw, feet, way.waypoints.take(kept + 1).toCollection(ArrayList()), way.ground.take(kept + 1).toCollection(ArrayList()), rest, index)
 		}
 
 		/** Longest straight segment kept: the walker re-checks its line at every waypoint. */
 		const val MAX_SEGMENT = 16
 
-		fun smooth(cells: WarpCells, raw: Raw): WalkPath {
-			val path = raw.cells
-			val feet = DoubleArray(path.size) { WalkCells.feetY(cells, path[it]) }
-			// Off a low floor such as four snow layers the search drops to the next cell; the feet just step down.
-			val kinds = raw.kinds.copyOf()
-			for (i in 1 until path.size) {
-				if (kinds[i].toInt() == WalkCells.DROP && feet[i - 1] - feet[i] <= WalkCells.STEP_HEIGHT) kinds[i] = WalkCells.WALK.toByte()
-			}
-			return WalkPath(path, kinds, feet, waypoints(cells, path, kinds, feet, arrayListOf(0)), raw.cost)
-		}
+		private const val SLOPE_SPAN = 3.0
+		private const val SLOPE_SAMPLES = 3
+		/** One step rises within this many blocks; the two halves of a stair do not. */
+		private const val STEP_SPAN = 0.4
+		/** Carpets and a snow layer are no climb. */
+		private const val LEVEL = 0.2
+
+		fun smooth(cells: WarpCells, raw: Raw): WalkPath =
+			pulled(cells, raw, DoubleArray(raw.cells.size) { WalkCells.feetY(cells, raw.cells[it]) }, arrayListOf(0), arrayListOf(null))
 
 		/**
-		 * Goes on from the last of [points] to the end of [path]. Each waypoint follows from the one before it alone, so once one
-		 * falls on a waypoint of the smooth way [known] (whose cells are [shift] further on here) the rest of those are taken.
+		 * The way of [raw] with [feet] heights whose waypoints and their ground begin with [points] and [grounds]. Each waypoint
+		 * follows from the one before it alone, so once one falls on a waypoint of the smooth way [known] (whose cells are [shift]
+		 * further on here) the rest of those are taken.
 		 */
-		private fun waypoints(
-			cells: WarpCells, path: LongArray, kinds: ByteArray, feet: DoubleArray, points: ArrayList<Int>, known: WalkPath? = null, shift: Int = 0,
-		): IntArray {
+		private fun pulled(
+			cells: WarpCells, raw: Raw, feet: DoubleArray, points: ArrayList<Int>, grounds: ArrayList<DoubleArray?>, known: WalkPath? = null, shift: Int = 0,
+		): WalkPath {
+			val path = raw.cells
+			val kinds = raw.kinds
 			var at = points.last()
 			while (at < path.size - 1) {
 				val same = known?.waypoints?.binarySearch(at - shift) ?: -1
 				if (known != null && same >= 0) {
-					for (i in same + 1 until known.waypoints.size) points += known.waypoints[i] + shift
+					for (i in same + 1 until known.waypoints.size) {
+						points += known.waypoints[i] + shift
+						grounds += known.ground[i]
+					}
 					break
 				}
 				var next = at + 1
+				var ground: DoubleArray? = null
 				// A jump or a drop out of the current point is its own segment.
 				if (kinds[next].toInt() == WalkCells.WALK) {
-					var candidate = minOf(path.size - 1, at + MAX_SEGMENT)
 					// Only up to the first jump or drop: its start cell must stay a waypoint.
-					for (i in at + 1..candidate) {
-						if (kinds[i].toInt() != WalkCells.WALK) {
-							candidate = i - 1
-							break
-						}
-					}
-					while (candidate > at + 1) {
-						if (clear(cells, path, feet, at, candidate)) break
-						candidate--
-					}
-					next = candidate
+					while (next < minOf(path.size - 1, at + MAX_SEGMENT) && kinds[next + 1].toInt() == WalkCells.WALK) next++
+					ground = walkedGround(cells, raw, feet, at, next)
+					while (ground == null && next > at + 1) ground = walkedGround(cells, raw, feet, at, --next)
 				}
 				points += next
+				grounds += ground
 				at = next
 			}
-			return points.toIntArray()
+			return WalkPath(path, kinds, feet, points.toIntArray(), grounds.toTypedArray(), raw.cost, raw.stepHeight)
 		}
 
-		/** The straight body line between the cells [from] and [to] stays on ground the feet walk by themselves. */
-		private fun clear(cells: WarpCells, path: LongArray, feet: DoubleArray, from: Int, to: Int): Boolean =
-			WalkCells.lineWalkable(
-				cells,
-				BlockPos.getX(path[from]) + 0.5, BlockPos.getZ(path[from]) + 0.5,
-				BlockPos.getX(path[to]) + 0.5, BlockPos.getZ(path[to]) + 0.5,
-				BlockPos.getY(path[from]), feet[from], BlockPos.getY(path[to]),
+		/** The ground under the straight body line between the cells [from] and [to]; null where the feet would not walk it by themselves. */
+		private fun walkedGround(cells: WarpCells, raw: Raw, feet: DoubleArray, from: Int, to: Int): DoubleArray? {
+			val start = raw.cells[from]
+			val end = raw.cells[to]
+			val ground = DoubleArrayList()
+			val walked = WalkCells.lineWalkable(
+				cells, BlockPos.getX(start) + 0.5, BlockPos.getZ(start) + 0.5, BlockPos.getX(end) + 0.5, BlockPos.getZ(end) + 0.5,
+				BlockPos.getY(start), feet[from], BlockPos.getY(end), stepUp = raw.stepHeight, stepDown = WalkCells.SLOPE_STEP, ground = ground,
 			)
+			// Straight over a step beside the way that its cells go around is no way.
+			val climb = (1 until ground.size).sumOf { maxOf(0.0, ground.getDouble(it) - ground.getDouble(it - 1)) }
+			val planned = (from + 1..to).sumOf { maxOf(0.0, feet[it] - feet[it - 1]) }
+			return if (walked && climb <= planned + LEVEL) ground.toDoubleArray() else null
+		}
 
 		fun horizontal(a: Long, b: Long): Double {
 			val dx = (BlockPos.getX(b) - BlockPos.getX(a)).toDouble()

@@ -236,6 +236,7 @@ class WalkBlocksTest {
 			WalkGrid.AIR to Blocks.AIR.defaultBlockState(), WalkGrid.STONE to stone, WalkGrid.SLAB to Blocks.STONE_SLAB.defaultBlockState(),
 			WalkGrid.SNOW_4 to Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, 4),
 			WalkGrid.LAVA to Blocks.LAVA.defaultBlockState(), WalkGrid.WATER to Blocks.WATER.defaultBlockState(),
+			WalkGrid.ICE to Blocks.PACKED_ICE.defaultBlockState(),
 		)
 		for ((ours, state) in blocks) {
 			val real = BlockWorld.info(state)
@@ -243,6 +244,7 @@ class WalkBlocksTest {
 			assertEquals(real.aotv, ours.aotv, "transmission flags of $state")
 			assertEquals(real.boxes.toList(), ours.boxes.toList(), "boxes of $state")
 			assertEquals(real.fluidHeight, ours.fluidHeight, "liquid in $state")
+			assertEquals(real.friction, ours.friction, 1.0E-6, "friction of $state")
 		}
 	}
 
@@ -300,7 +302,7 @@ class WalkBlocksTest {
 				"WeatheringCopperTrapDoor WoolCarpet",
 			"HEIGHT at the feet, step 1.2" to "AmethystCluster Door Ladder Scaffolding TrapDoor WeatheringCopperDoor WeatheringCopperTrapDoor",
 			"HEIGHT at the head, step 1.2" to "AmethystCluster Carpet Comparator LilyPad MossyCarpet PitcherCrop Repeater SnowLayer TrapDoor WeatheringCopperTrapDoor WoolCarpet",
-			"JUMPS at the feet, step 0.6" to "Bell CandleCake Lantern Stair WeatheringCopperStair WeatheringLantern",
+			"JUMPS at the feet, step 0.6" to "Bell CandleCake Lantern WeatheringLantern",
 			"AVOIDS at the feet, step 0.6" to "Campfire SweetBerryBush Web",
 			"AVOIDS at the feet, step 1.2" to "Campfire PistonHead SweetBerryBush Web",
 			"AVOIDS at the head, step 0.6" to "AmethystCluster Door Ladder Scaffolding SweetBerryBush TrapDoor WallHangingSign WeatheringCopperDoor WeatheringCopperTrapDoor Web",

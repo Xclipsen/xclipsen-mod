@@ -56,7 +56,7 @@ class TravelGoalTest {
 
 	@Test
 	fun `a survey gives the cheapest way to the goal, and none to what it did not reach`() {
-		val survey = WalkSearch(grid, cell(0, 100, 0), maxCost = 40.0).also { it.runAll() }
+		val survey = WalkSearch(grid, cell(0, 100, 0), maxBlocks = 40.0).also { it.runAll() }
 		assertEquals(alongTheWall, assertNotNull(either.wayIn(survey)).cells.last())
 		assertEquals(behindTheWall, assertNotNull(TravelGoal.AnyOf(behindTheWall).wayIn(survey)).cells.last())
 		assertNull(TravelGoal.Near(39.5, 100.0, 0.5, 1.0).wayIn(survey))
