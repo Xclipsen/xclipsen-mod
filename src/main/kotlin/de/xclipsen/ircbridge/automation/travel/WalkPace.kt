@@ -62,16 +62,7 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 	/** Runs ahead from [from] with the keys turned by [turn] for [count] ticks after [delay] of them, and along the way before and after. */
 	private fun run(from: WalkSteering.Body, turn: Float, count: Int, delay: Int) {
 		ghost.resume(way)
-		sim.place(from.x, from.y, from.z)
-		sim.vx = from.vx
-		sim.vy = from.vy
-		sim.vz = from.vz
-		sim.onGround = from.onGround
-		sim.friction = from.friction
-		sim.stepHeight = from.stepHeight
-		sim.gravity = from.physics.gravity
-		sim.jumpStrength = from.physics.jumpStrength
-		sim.speed = from.physics.speed
+		sim.place(from)
 		sim.sprinting = from.sprinting
 		body.stepHeight = from.stepHeight
 		body.physics = from.physics
