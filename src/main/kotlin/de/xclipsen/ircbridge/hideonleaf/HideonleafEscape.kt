@@ -56,6 +56,8 @@ internal class HideonleafEscapeAim(
 	val band: HideonleafEscapeBand,
 	/** Cells (BlockPos longs, feet cells) to walk through after landing, the fight spot last ([HideonleafEscape.WALK], [HideonleafEscape.EXIT] and flawed landings). */
 	val walkPath: LongArray? = null,
+	/** An etherwarp line along a block edge, a coin toss: only taken when no other escape was found ([EtherwarpRays.aimAt]). */
+	val touching: Boolean = false,
 )
 
 /** Outcome of one [HideonleafEscape.find]: the aim (or null), a debug summary and whether a time budget cut it short. */
@@ -98,8 +100,9 @@ internal class HideonleafEscapeCheck(val aim: HideonleafEscapeAim, val score: Do
  *    platform with nothing in reach at its own height;
  * 6. [CLOSE]: 2–3.3 blocks, line of sight (kept for remembered escapes);
  * 7. [EXIT]: out of a walled-in shell (a 1×1 shaft whose only opening is a corridor at the shell top, [-596,112,-39]):
- *    a short transmission into a neighbouring column (from [EXIT_MIN_DISTANCE]), then the walk on to a stand. Only when
- *    nothing at all qualifies is there no escape.
+ *    a short transmission into a neighbouring column (from [EXIT_MIN_DISTANCE]), then the walk on to a stand;
+ * 8. an etherwarp whose line runs along a block edge ([HideonleafEscapeAim.touching]), which Hypixel carries out about
+ *    every other time. Only when nothing at all qualifies is there no escape.
  *
  * The instant-transmission grid (32 yaws × 14 pitches, the yaws next to the current look first) is predicted once per
  * search and scored per band: a good stand by its distance to [IDEAL_DISTANCE], a walked one by its walk, a flawed one
@@ -240,15 +243,16 @@ internal object HideonleafEscape {
 			"aotv-close" to { search.extend(walkDeadline).aotv(CLOSE) },
 			"ether-close" to { if (allowEther) search.extend(walkDeadline).ether(CLOSE, etherRange) else null },
 			EXIT_STEP to { if (inShell) search.extend(walkDeadline).aotv(EXIT) else null },
+			TOUCHING_STEP to { if (allowEther) search.extend(walkDeadline).touchingEther(etherRange) else null },
 		)
 		var aim: HideonleafEscapeAim? = null
 		for ((name, step) in steps) {
 			// A step that already ran to the end without a result from this very spot is skipped, so repeated searches
 			// under a tight budget get further down the list each time.
 			if (name in search.doneSteps) continue
-			// The exit is the last resort: only once every other step ran to its end from this spot without a landing,
-			// never in place of a band the budget cut short (a later search gets there).
-			if (name == EXIT_STEP && steps.any { it.first != EXIT_STEP && it.first !in search.doneSteps }) break
+			// The exit and then an etherwarp along an edge are the last resorts: only once every step before them ran to its
+			// end from this spot without a landing, never in place of a band the budget cut short (a later search gets there).
+			if ((name == EXIT_STEP || name == TOUCHING_STEP) && steps.takeWhile { it.first != name }.any { it.first !in search.doneSteps }) break
 			aim = step()
 			if (aim != null) break
 			val aotvStep = name.startsWith("aotv")
@@ -858,10 +862,13 @@ internal object HideonleafEscape {
 			if (!HideonleafStands.isStandable(cached, x, y, z)) return null
 			val score = landingScore(cached, x + 0.5, y.toDouble(), z + 0.5, shulkerX, shulkerY, shulkerZ, band, blocked, notes)
 			if (score.isNaN()) return null
-			val rotation = EtherwarpRays.aimAt(cached, feetX, feetY + EtherwarpRays.SNEAK_EYE_HEIGHT, feetZ, aim.target, etherRange) ?: return null
+			val eyeY = feetY + EtherwarpRays.SNEAK_EYE_HEIGHT
+			// Only the last resort of a search may run along an edge, and only until a clear line shows.
+			val rotation = EtherwarpRays.aimAt(cached, feetX, eyeY, feetZ, aim.target, etherRange, touching = aim.touching) ?: return null
+			val touching = aim.touching && !EtherwarpRays.hitsClearly(cached, feetX, eyeY, feetZ, rotation[0], rotation[1], aim.target, etherRange)
 			val walk = bandWalk(cached, doubleArrayOf(x + 0.5, y.toDouble(), z + 0.5), shulkerX, shulkerY, shulkerZ, band, blocked)
 			return HideonleafEscapeCheck(
-				HideonleafEscapeAim(HideonleafStepKind.ETHER, rotation[0], rotation[1], x + 0.5, y.toDouble(), z + 0.5, aim.target, band, walk),
+				HideonleafEscapeAim(HideonleafStepKind.ETHER, rotation[0], rotation[1], x + 0.5, y.toDouble(), z + 0.5, aim.target, band, walk, touching),
 				score, NEIGHBOURS, false, 0.0f,
 			)
 		}
@@ -926,8 +933,11 @@ internal object HideonleafEscape {
 		return doubleArrayOf(landing[0], TravelRays.feetY(cells, bx, standY, bz), landing[2])
 	}
 
-	/** Etherwarp target of the fall guard: the block, the aim from the given eye and the predicted feet cell. */
-	class Rescue(val target: Long, val yaw: Float, val pitch: Float, val landing: Long, val candidates: Int)
+	/**
+	 * Etherwarp target of the fall guard: the block, the aim from the given eye and the predicted feet cell. [touching]: the
+	 * line runs along a block edge, no clear one was found in time.
+	 */
+	class Rescue(val target: Long, val yaw: Float, val pitch: Float, val landing: Long, val candidates: Int, val touching: Boolean)
 
 	/** A cell the fall guard may etherwarp onto: standable, dry, not in a shulker and not beside a void gap. */
 	fun rescueLandingOk(cells: WarpCells, landing: Long, blocked: LongOpenHashSet): Boolean {
@@ -944,7 +954,7 @@ internal object HideonleafEscape {
 	 * rules), preferring landings near ([preferX], [preferY], [preferZ]) (the current target; NaN for none) and a small
 	 * turn from the current look. Candidates are scored cheaply, then the best are verified with
 	 * [EtherwarpRays.aimAt] from the eye ([eyeX], [eyeY], [eyeZ]: one tick ahead) until one hits, all under
-	 * [RESCUE_BUDGET_NANOS].
+	 * [budgetNanos]. When none does, the first one a line along a block edge reaches ([Rescue.touching]).
 	 */
 	fun rescue(
 		cells: WarpCells,
@@ -958,6 +968,7 @@ internal object HideonleafEscape {
 		blocked: LongOpenHashSet,
 		lookYaw: Float,
 		lookPitch: Float,
+		budgetNanos: Long = RESCUE_BUDGET_NANOS,
 	): Rescue? {
 		val started = System.nanoTime()
 		val cached = CachedCells(cells)
@@ -996,15 +1007,23 @@ internal object HideonleafEscape {
 					landings += landing
 				}
 			}
-			if (System.nanoTime() - started > RESCUE_BUDGET_NANOS) break
+			if (System.nanoTime() - started > budgetNanos) break
 		}
 		val order = scores.indices.sortedBy { scores[it] }
 		for ((checked, index) in order.withIndex()) {
-			if (checked >= MAX_RESCUE_AIMS || System.nanoTime() - started > RESCUE_BUDGET_NANOS) break
+			if (checked >= MAX_RESCUE_AIMS || System.nanoTime() - started > budgetNanos) break
 			val landing = landings[index]
 			val target = BlockPos.offset(landing, 0, -1, 0)
 			val aim = EtherwarpRays.aimAt(cached, eyeX, eyeY, eyeZ, target, etherRange) ?: continue
-			return Rescue(target, aim[0], aim[1], landing, order.size)
+			return Rescue(target, aim[0], aim[1], landing, order.size, touching = false)
+		}
+		// No clear line in time: in a fall one along an edge, a coin toss, is still better than none.
+		for (index in order.take(MAX_RESCUE_AIMS)) {
+			val landing = landings[index]
+			val target = BlockPos.offset(landing, 0, -1, 0)
+			val aim = EtherwarpRays.aimAt(cached, eyeX, eyeY, eyeZ, target, etherRange, touching = true) ?: continue
+			val clear = EtherwarpRays.hitsClearly(cached, eyeX, eyeY, eyeZ, aim[0], aim[1], target, etherRange)
+			return Rescue(target, aim[0], aim[1], landing, order.size, touching = !clear)
 		}
 		return null
 	}
@@ -1180,7 +1199,11 @@ internal object HideonleafEscape {
 			return best?.let { aim(it, band) }
 		}
 
-		fun ether(band: HideonleafEscapeBand, etherRange: Double): HideonleafEscapeAim? {
+		/** The first landing of any etherwarp band that only a line along a block edge reaches. */
+		fun touchingEther(etherRange: Double): HideonleafEscapeAim? =
+			ETHER_BANDS.firstNotNullOfOrNull { ether(it, etherRange, touching = true) }
+
+		fun ether(band: HideonleafEscapeBand, etherRange: Double, touching: Boolean = false): HideonleafEscapeAim? {
 			val eyeX = feetX
 			val eyeY = feetY + EtherwarpRays.SNEAK_EYE_HEIGHT
 			val eyeZ = feetZ
@@ -1212,13 +1235,13 @@ internal object HideonleafEscape {
 				if (expired()) break
 				val landing = candidate.landing
 				val target = BlockPos.asLong(floor(landing[0]).toInt(), landing[1].toInt() - 1, floor(landing[2]).toInt())
-				val aim = EtherwarpRays.aimAt(cells, eyeX, eyeY, eyeZ, target, etherRange)
+				val aim = EtherwarpRays.aimAt(cells, eyeX, eyeY, eyeZ, target, etherRange, touching = touching)
 				if (aim == null) {
 					notes.rejects[R_ETHER_NO_AIM]++
 					continue
 				}
 				return HideonleafEscapeAim(
-					HideonleafStepKind.ETHER, aim[0], aim[1], landing[0], landing[1], landing[2], target, band, walkPathFor(landing, band),
+					HideonleafStepKind.ETHER, aim[0], aim[1], landing[0], landing[1], landing[2], target, band, walkPathFor(landing, band), touching,
 				)
 			}
 			return null
@@ -1316,6 +1339,9 @@ internal object HideonleafEscape {
 	/** An [EXIT] landing ranks behind every other band's landing (they are tried first anyway). */
 	private const val EXIT_BASE_COST = 10.0
 	private const val EXIT_STEP = "aotv-exit"
+	private const val TOUCHING_STEP = "ether-touching"
+	/** The etherwarp bands in the order [find] tries them. */
+	private val ETHER_BANDS = listOf(STRICT, ETHER_WIDE, ANY, WALK, LOW, CLOSE)
 	private const val MAX_ETHER_AIMS = 12
 	private const val NO_SIGHT_COST = 3.0
 	private const val FALL_COST = 0.25

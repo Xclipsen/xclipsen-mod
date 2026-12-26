@@ -923,8 +923,8 @@ internal class HideonleafRouteSearch(
 			(above or aboveTwo) and CLEARANCE_BLOCK == 0 && (above or aboveTwo) and WATER == 0
 
 	/**
-	 * Casts one ray at the top-face centre (aimAt's first point) at the block's real collision top, so a slab is aimed
-	 * at its surface rather than the air above it; whatever it really hits becomes the edge.
+	 * Casts one ray at the top-face centre at the block's real collision top, so a slab is aimed at its surface rather than
+	 * the air above it; whatever it really hits becomes the edge, whose real aim ([verify]) looks beside the centre.
 	 */
 	private fun directedRay(node: Int, originX: Double, eyeY: Double, originZ: Double, x: Int, y: Int, z: Int) {
 		val top = cells.info(x, y, z).top

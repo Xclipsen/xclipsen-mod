@@ -313,9 +313,10 @@ python3 -I scripts/sim-travel-report.py [--compare <logs>] <client.log> ...
   mana for five etherwarps, P12 5 % silent refusals and a lag back every 20 s. P0 is how the trips ran before the profiles
   (Speed 350, endless mana), to compare with older logs.
 - **Disturbances** (`SimSettings`, category Travel, off by default, random parts from `travelSeed`): `positionDelay`,
-  `warpRefuseChance`, `warpRefuseSpots`, `warpRefuseNext`, `noWarpRadius`, `lagBackBlocks` with `lagBackAfter`,
-  `lagBackTimes` and `lagBackEvery`, `pushSpeed`, `serverTps`; for the player `jumpBoost`, `autostepReturnDelay`, `safeFall`,
-  `maxMana`. A trip line can set them, and `XCLIPSEN_TRIP_SET=key=value,...` sets them for every trip.
+  `warpRefuseChance`, `warpRefuseSpots`, `warpRefuseNext`, `warpEdgeMiss` (etherwarps along a block edge, measured 0.6),
+  `noWarpRadius`, `lagBackBlocks` with `lagBackAfter`, `lagBackTimes` and `lagBackEvery`, `pushSpeed`, `serverTps`; for
+  the player `jumpBoost`, `autostepReturnDelay`, `safeFall`, `maxMana`. A trip line can set them, and
+  `XCLIPSEN_TRIP_SET=key=value,...` sets them for every trip.
 - **Best time:** `TripReference` searches the terrain on its own (no code shared with the walker) for about the fewest ticks
   a body needs on foot with this Speed, step and jump height. A trip with warps is compared with the same warps: the best
   time of every walked part plus the ticks the warps took to answer.

@@ -19,6 +19,8 @@ import de.xclipsen.ircbridge.debug.PathGoto
 import de.xclipsen.ircbridge.debug.PathMeasure
 import de.xclipsen.ircbridge.divan.DivanTreasureFeature
 import de.xclipsen.ircbridge.divan.DivanTreasureMacro
+import de.xclipsen.ircbridge.effects.ParticleManagerFeature
+import de.xclipsen.ircbridge.effects.ParticleManagerScreen
 import de.xclipsen.ircbridge.effects.SoundManagerFeature
 import de.xclipsen.ircbridge.effects.SoundManagerScreen
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
@@ -118,6 +120,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	private var pendingHudEditorOpen = false
 	private var pendingDailiesScreenOpen = false
 	private var pendingSoundManagerOpen = false
+	private var pendingParticleManagerOpen = false
 	private var ircChatModeExpiresAt = 0L
 	private var lastHideonleafLostFightAlertAt = 0L
 	private val recentCoopRelays: ArrayDeque<CoopRelayDedupEntry> = ArrayDeque()
@@ -168,7 +171,10 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		// Register HUD click handler via Fabric ScreenEvents
 		ScreenMouseClickHandler.register()
 
-		ClientLifecycleEvents.CLIENT_STARTED.register { client -> SoundManagerFeature.onClientStarted(client, config) }
+		ClientLifecycleEvents.CLIENT_STARTED.register { client ->
+			SoundManagerFeature.onClientStarted(client, config)
+			ParticleManagerFeature.onClientStarted(config)
+		}
 		ClientLifecycleEvents.CLIENT_STOPPING.register {
 			ClientSessionLifecycle.invalidate()
 			MousematFeature.onDisconnect()
@@ -327,6 +333,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 					.then(ClientCommandManager.literal("profiles").executes(::openProfilesScreen))
 					.then(ClientCommandManager.literal("dailies").executes(::openDailiesScreen))
 					.then(ClientCommandManager.literal("sounds").executes(::openSoundManager))
+					.then(ClientCommandManager.literal("particles").executes(::openParticleManager))
 					.then(ClientCommandManager.literal("macros").executes(::openMacroLauncher))
 					.then(
 						ClientCommandManager.literal("mineshaftautowarp").then(
@@ -618,6 +625,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("foragingcleanup", ForagingCleanupFeature::statusLine))
 							.then(devStatusCommand("spotify", SpotifyLyricsFeature::statusLine))
 							.then(devStatusCommand("sounds", SoundManagerFeature::statusLine))
+							.then(devStatusCommand("particles", ParticleManagerFeature::statusLine))
 							.then(devStatusCommand("esp", CustomEspFeature::statusLine)),
 					)
 			)
@@ -923,6 +931,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		DailiesFeature.onConfigChanged()
 		SpotifyLyricsFeature.onConfigChanged(config)
 		SoundManagerFeature.onConfigChanged(config)
+		ParticleManagerFeature.onConfigChanged(config)
 		applyHideonleafMacroConfig()
 		applyAutoMinerConfig()
 	}
@@ -986,6 +995,11 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 	private fun openSoundManager(context: CommandContext<FabricClientCommandSource>): Int {
 		pendingSoundManagerOpen = true
+		return 1
+	}
+
+	private fun openParticleManager(context: CommandContext<FabricClientCommandSource>): Int {
+		pendingParticleManagerOpen = true
 		return 1
 	}
 
@@ -1606,6 +1620,11 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			openSoundManagerScreen(client.gui.screen(), recent = true)
 		}
 
+		if (pendingParticleManagerOpen) {
+			pendingParticleManagerOpen = false
+			openParticleManagerScreen(client.gui.screen(), recent = true)
+		}
+
 		tickModBackendLogin(client)
 		minigameController.tick(client)
 
@@ -1753,6 +1772,12 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	fun openSoundManagerScreen(parent: Screen?, recent: Boolean = false) {
 		val client = Minecraft.getInstance()
 		client.execute { client.gui.setScreen(SoundManagerScreen(parent, this, recent)) }
+	}
+
+	/** [recent] starts with the particles just seen, as the command does. */
+	fun openParticleManagerScreen(parent: Screen?, recent: Boolean = false) {
+		val client = Minecraft.getInstance()
+		client.execute { client.gui.setScreen(ParticleManagerScreen(parent, this, recent)) }
 	}
 
 	fun openDailiesScreen(parent: Screen?) {

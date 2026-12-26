@@ -10,13 +10,15 @@ class EffectLevels {
 	@JvmField var sounds: LevelMap = LevelMap()
 	/** Own levels of a pitch range of one sound; the first matching range wins. */
 	@JvmField var soundPitches: MutableList<SoundPitchLevel> = mutableListOf()
+	@JvmField var particles: LevelMap = LevelMap()
 
 	fun copy(): EffectLevels = EffectLevels().also {
 		it.sounds = sounds.copy()
 		it.soundPitches = soundPitches.map(SoundPitchLevel::copy).toMutableList()
+		it.particles = particles.copy()
 	}
 
-	fun isEmpty(): Boolean = sounds.isEmpty() && soundPitches.isEmpty()
+	fun isEmpty(): Boolean = sounds.isEmpty() && soundPitches.isEmpty() && particles.isEmpty()
 
 	companion object {
 		const val NORMAL = 100
@@ -34,6 +36,7 @@ class EffectLevels {
 				.take(MAX_PITCHES)
 				.onEach(SoundPitchLevel::normalize)
 				.toMutableList()
+			value.particles = LevelMap.normalized(value.particles)
 			return value
 		}
 	}
