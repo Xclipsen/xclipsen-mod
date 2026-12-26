@@ -26,7 +26,7 @@ import kotlin.math.sqrt
  * to [goTo], so nothing is searched twice; until it decided, [hold] keeps the feet safe. What the module needs to know
  * beyond the status comes as an [Event] to [listener]; the rules of a trip are in [TravelState].
  *
- * - Planning: a grid search ([WalkSearch]) on a thread of its own ([TravelPlanner]), there within a tick or two. Only a trip
+ * - Planning: a grid search ([WalkSearch]) on a thread of its own ([TravelPlanner]), there within a few ticks. Only a trip
  *   that begins at rest waits for it. A goal outside the loaded world, or one no way leads to exactly, is walked leg by leg,
  *   as near to it as the search came; well before the end of a leg the way beyond it is searched from a cell ahead of the
  *   feet ([planNextLeg]) and joined to the old one there, so neither feet nor view notice ([goOn]). A new goal and a new
@@ -1312,7 +1312,7 @@ internal class Traveler(
 
 	/**
 	 * Plans the way to the goal again ([banEdge] bans the step the walk stalled on first), or the next [leg] towards it: [from]
-	 * says where it begins and whether the feet go on meanwhile. The search takes a tick or two ([takePlan]).
+	 * says where it begins and whether the feet go on meanwhile. The search takes a few ticks ([takePlan]).
 	 */
 	private fun replan(player: LocalPlayer, reason: String, from: From, banEdge: Boolean = false, leg: Boolean = false) {
 		cancelHop(reason)
