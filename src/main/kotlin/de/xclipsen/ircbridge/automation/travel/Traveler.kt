@@ -1162,7 +1162,7 @@ internal class Traveler(
 			val offLimit = when {
 				steer.clear -> OFF_PATH_CLEAR
 				friction > WalkFollower.NORMAL_FRICTION + 0.01 -> OFF_PATH_SLIPPERY
-				else -> OFF_PATH
+				else -> WalkFollower.OFF_PATH
 			}
 			if (steer.offPath > offLimit && carried(player)) {
 				trip.offPaths++
@@ -1914,7 +1914,6 @@ internal class Traveler(
 		private const val HOP_OUT_BLOCKS = 4.0
 		/** Where the way goes from a stall: its point this far on. */
 		private const val STALL_LOOK = 1.5
-		const val OFF_PATH = 1.6
 		const val OFF_PATH_SLIPPERY = 2.6
 		/** With a straight walkable line onto the path ahead (a cut corner, a landing beside it). */
 		const val OFF_PATH_CLEAR = 4.0
