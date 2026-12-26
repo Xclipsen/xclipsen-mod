@@ -248,7 +248,7 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 		private const val RUNNING = 0.15
 		private const val STRAIGHT = 0.95
 		/** Nearer than this the line to the landing no longer says where to look. */
-		private const val MIN_LOOK = 1.0
+		private const val MIN_LOOK = 0.5
 		private const val AIR_LOOK = 3.0
 		/** It looks this high over the landing's floor. */
 		private const val LOOK_HEIGHT = 0.3

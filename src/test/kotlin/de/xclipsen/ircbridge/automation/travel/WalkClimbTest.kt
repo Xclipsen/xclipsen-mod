@@ -289,19 +289,32 @@ class WalkClimbTest {
 				for (seed in 0L until 6) {
 					var held = 0
 					var highest = 0.0
+					var grounded = true
+					var peak = 0.0
+					var sinks = 0.0
+					var jumps = 0
+					var jumped = false
 					val body = bodyAt(world, start, speed, AUTOSTEP, 0.1, 0.05)
 					body.yaw = EAST
 					val what = "world $index at $speed, ${Traveler.short(climb.from)} to ${Traveler.short(climb.to)}, seed $seed"
 					val run = drive(world, climb, body, seed, turn = 18.0f) { b, drive ->
+						val wasGrounded = grounded
+						grounded = b.onGround
 						if (drive.phase != ClimbDrive.Phase.EXIT) return@drive
 						assertTrue(drive.forward >= 0, "backwards, $what")
-						assertTrue(!drive.jump || drive.forward == 0, "jumps off, $what")
+						assertTrue(!drive.jump || !wasGrounded, "jumps off, $what")
+						if (drive.jump && !jumped) jumps++
+						jumped = drive.jump
+						peak = maxOf(peak, b.y)
+						if (climb.isUp) sinks = maxOf(sinks, peak - b.y)
 						if (drive.sneak) held++
 						if (climb.isUp) highest = maxOf(highest, b.y - BlockPos.getY(climb.to))
 					}
 					assertThere(world, climb, run, what)
 					assertTrue(held <= 3, "$held ticks of sneak, $what")
 					assertTrue(highest < 0.3, "$highest over the floor, $what")
+					assertTrue(sinks < 0.35, "sinks $sinks, $what")
+					assertTrue(jumps <= 3, "the jump key $jumps times, $what")
 				}
 			}
 		}
