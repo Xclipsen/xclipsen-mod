@@ -133,8 +133,8 @@ internal object LiquidCells {
 		val cx = floor(x).toInt()
 		val cz = floor(z).toInt()
 		var cy = floor(y).toInt()
-		// A floating body comes out of the water again and again.
-		if (cells.flags(cx, cy, cz) and WarpBlocks.WATER == 0) cy--
+		// The feet stand on mud under the water, lower than a block, or a floating body came out of it as it does again and again.
+		if (cells.flags(cx, cy, cz) and WarpBlocks.WATER == 0) cy += if (cells.flags(cx, cy + 1, cz) and WarpBlocks.WATER != 0) 1 else -1
 		if (cells.flags(cx, cy, cz) and WarpBlocks.WATER == 0) return dry
 		while (cells.flags(cx, cy + 1, cz) and WarpBlocks.WATER != 0) cy++
 		return if (kind(cells, cx, cy, cz) != NONE) BlockPos.asLong(cx, cy, cz) else if (kind(cells, cx, cy + 1, cz) == WADE) BlockPos.asLong(cx, cy + 1, cz) else dry

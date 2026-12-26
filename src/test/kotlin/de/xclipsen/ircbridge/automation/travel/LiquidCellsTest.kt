@@ -58,6 +58,12 @@ class LiquidCellsTest {
 	}
 
 	@Test
+	fun `a body on mud under water stands in the water over it`() {
+		val cells = pool(1).box(0, 98, -3, 5, 98, 3, Blocks.MUD.defaultBlockState()).cells
+		for (y in listOf(98.875, 98.95, 99.0, 99.4, 99.9, 100.1)) assertEquals(BlockPos.asLong(2, 99, 0), LiquidCells.standingCell(cells, 2.5, y, 0.5), "at $y")
+	}
+
+	@Test
 	fun `a stair under water is as good as dry`() {
 		fun climb(stair: BlockState, speed: Double): Int {
 			val world = BlockWorld().box(-9, 90, -3, 20, 99, 3, stone)
