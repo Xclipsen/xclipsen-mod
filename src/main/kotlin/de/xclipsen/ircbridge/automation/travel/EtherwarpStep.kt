@@ -148,14 +148,12 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 
 	/**
 	 * Set by the caller of a running warp whose launch point is still ahead: the view stays within [VIEW_ASIDE] of this yaw, the
-	 * feet's way. Once it is not (NaN), or the feet sneak for the click, the view goes to the target and does not come back.
+	 * feet's way. Not once the feet sneak for the click: they hardly get on any more.
 	 */
 	var along = Float.NaN
 		set(yaw) {
-			leavesWay = leavesWay || yaw.isNaN()
-			field = if (leavesWay) Float.NaN else yaw
+			field = if (holdsSneak) Float.NaN else yaw
 		}
-	private var leavesWay = false
 
 	/** Set by the caller of a running warp after its click: another etherwarp follows, sneak stays down. */
 	var staySneaking = false
@@ -196,7 +194,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	 */
 	fun beginRunning(
 		slot: Int, target: Long, landing: Long, range: Double, aimPoint: DoubleArray, transmission: Boolean, pace: Float,
-		instead: (Double, Double, Double) -> EtherwarpHops.Hop?, accepts: (Long) -> Boolean,
+		instead: (Double, Double, Double) -> EtherwarpHops.Hop? = NOTHING, accepts: (Long) -> Boolean,
 	) {
 		this.slot = slot
 		this.target = target
@@ -235,7 +233,6 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		atLaunch = false
 		atLast = false
 		along = Float.NaN
-		leavesWay = false
 	}
 
 	/**
@@ -389,7 +386,6 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 			if (!holdsSneak && held && (atLaunch || HumanRotation.remainingNanos() < SNEAK_LEAD_NANOS)) {
 				if (EtherwarpRays.hitsRobustly(cells, feetX, eyeY, feetZ, aim[0], aim[1], target, range)) {
 					sneak(true)
-					leavesWay = true
 				} else if (ready) {
 					// Not even the aim itself hits from here.
 					misses = missed(misses, still, player.yRot - aim[0], player.xRot - aim[1])

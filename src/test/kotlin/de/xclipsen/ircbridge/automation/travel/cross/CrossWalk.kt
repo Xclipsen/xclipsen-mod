@@ -68,6 +68,13 @@ internal class CrossWalk(private val terrain: CrossTerrain, dimension: String, p
 	/** Called before every tick of the walker on its way. */
 	var onTick: (() -> Unit)? = null
 
+	/** A hit or another body pushes the player. */
+	fun push(vx: Double, vy: Double, vz: Double) {
+		body.vx += vx
+		body.vy += vy
+		body.vz += vz
+	}
+
 	private fun send(delay: Int, apply: () -> Unit) {
 		packets += Packet(tick + delay, apply)
 	}

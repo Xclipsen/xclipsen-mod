@@ -171,7 +171,7 @@ internal class MinerWalk(
 		walker.tick(client)
 	}
 
-	/** A bad fall, or a teleport that was not the walk's own warp, ends the run; true when it did. */
+	/** A bad fall, lava, or a teleport that was not the walk's own warp, ends the run; true when it did. */
 	private fun stopOnFailure(): Boolean {
 		val failure = walker.failure ?: return false
 		val reason = walker.traveler.failureText
