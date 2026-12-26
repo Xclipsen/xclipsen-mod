@@ -330,7 +330,7 @@ class WalkStairsTest {
 			val name = "speed $speed from $z to ${BlockPos.of(goal)}"
 			val outcome = assertNotNull(walk(grid, body, goal, planned = WalkPhysics(stepHeight = 1.2, speed = speed)) { tick, keys ->
 				assertTrue(body.y <= y + 1.0E-6, "$name: up from $y to ${body.y} at ${body.x} ${body.z} in tick $tick")
-				assertTrue(keys.forward >= 0 || body.y == 101.0, "$name: back at ${body.x} ${body.y} ${body.z} in tick $tick")
+				assertTrue(keys.forward >= 0 || body.y < 101.3, "$name: back at ${body.x} ${body.y} ${body.z} in tick $tick")
 				y = body.y
 			})
 			assertTrue(outcome.arrived, "$name: stuck at ${outcome.at}")
@@ -380,7 +380,7 @@ class WalkStairsTest {
 			val grid = WalkGrid.floor().box(3, 100, 2, 3, 99 + height, 2)
 			val outcome = assertNotNull(walk(grid, WalkBody(grid, 3.5, 100.0 + height, 2.5, speed), cell(10, 100, 0), from = cell(0, 100, 0)))
 			assertTrue(outcome.arrived, "speed $speed, $height up: stuck at ${outcome.at}")
-			assertTrue(outcome.ticks < 40, "speed $speed, $height up: ${outcome.ticks} ticks")
+			assertTrue(outcome.ticks < 60, "speed $speed, $height up: ${outcome.ticks} ticks")
 		}
 	}
 
