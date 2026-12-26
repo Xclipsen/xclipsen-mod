@@ -464,9 +464,9 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	/** So long after the last warp's click that this one's may follow. */
 	private fun canClick(): Boolean = AutomationInput.canClickThisTick() && (clickTick < 0 || HotbarSwapGuard.currentTick() - clickTick >= gap)
 
-	/** Goes on with what the caller warps to [instead] from the feet at ([x], [y], [z]); false without it. */
+	/** Goes on with what the caller warps to [instead] from the feet at ([x], [y], [z]); false without it, also when it is the same again. */
 	private fun turnOn(cells: WarpCells, x: Double, y: Double, z: Double): Boolean {
-		val hop = instead(x, y, z) ?: return false
+		val hop = instead(x, y, z)?.takeIf { it.target != target } ?: return false
 		target = hop.target
 		landing = hop.landing
 		aimPoint = hop.aimPoint

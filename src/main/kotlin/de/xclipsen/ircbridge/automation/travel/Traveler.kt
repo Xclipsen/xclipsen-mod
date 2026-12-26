@@ -1279,7 +1279,6 @@ internal class Traveler(
 
 	private fun startHop(found: HopScan.Launch, aim: DoubleArray, gear: WarpGear, note: String) {
 		val hop = found.hop
-		val path = follower?.path ?: return
 		launch = found
 		val range = if (hop.isTransmission) gear.transmissionRange else gear.range
 		val lava = LavaEdges(liveCells)
@@ -1287,7 +1286,9 @@ internal class Traveler(
 			gear.slotFor(hop), hop.target, hop.landing, range, aim, hop.isTransmission, TURN_PACE_MIN + random.nextFloat() * TURN_PACE_SPREAD,
 			{ x, y, z -> insteadOfHop(x, y, z, lava) },
 		) { cell ->
-			!lava.harms(cell) && landingIndex(path, cell)?.let { path.cellArc(it) - rescue.progress >= HopScan.MIN_LANDING_GAIN } == true
+			// The way as it is by then: a new piece may have taken over since.
+			val path = follower?.path
+			path != null && !lava.harms(cell) && landingIndex(path, cell)?.let { path.cellArc(it) - rescue.progress >= HopScan.MIN_LANDING_GAIN } == true
 		}
 		beganHop(found, note)
 	}
