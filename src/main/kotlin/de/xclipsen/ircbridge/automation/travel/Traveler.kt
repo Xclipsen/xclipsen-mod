@@ -668,8 +668,7 @@ internal class Traveler(
 	private fun leapDrive(trip: Trip): LeapDrive? {
 		val to = trip.path.ownAt
 		val leaps = leaps(liveCells) ?: return null
-		val leap = leaps.between(trip.path.cells[to - 1], trip.path.cells[to]) ?: return null
-		return if (leaps.flies(leap) { it in trip.path.cells }) LeapDrive(liveCells, leap, physics, random) else null
+		return leaps.between(trip.path.cells[to - 1], trip.path.cells[to])?.takeIf(leaps::flies)?.let { LeapDrive(liveCells, it, physics, random) }
 	}
 
 	/** Near the end of the walk to a leap the feet go over into it as they run ([LeapDrive.joins]). */

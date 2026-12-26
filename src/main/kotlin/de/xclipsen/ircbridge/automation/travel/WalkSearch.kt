@@ -200,7 +200,7 @@ internal class WalkSearch(
 			return LEAP_SCAN_WORK
 		}
 		if (!improves(what.node, leap, what.price)) return 0
-		if (leaps.flies(leap) { index.get(it) >= 0 }) offer(what.node, leap.to, WalkLeap.LEAP, straight(cell, leap.to), what.price)
+		if (leaps.flies(leap)) offer(what.node, leap.to, WalkLeap.LEAP, straight(cell, leap.to), what.price)
 		return LEAP_FLIGHT_WORK
 	}
 
