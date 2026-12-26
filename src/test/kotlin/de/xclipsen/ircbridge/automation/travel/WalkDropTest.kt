@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.TransmissionFlags
 import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
 import net.minecraft.core.BlockPos
+import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -178,22 +179,22 @@ class WalkDropTest {
 	}
 
 	@Test
-	fun `over the last steps before a drop the run does not stop, wherever the way goes on below`() {
-		// Two steps down, a shaft one wide behind them, and at its foot the way leads back under the steps, to the side or on.
-		for (speed in SPEEDS) for (runUp in listOf(2, 5, 12)) for (goal in listOf(cell(-9, 78, 0), cell(3, 78, 9), cell(12, 78, 0))) {
-			val grid = WalkGrid(30).box(-20, 77, -12, 20, 77, 12).box(-20, 99, -6, 0, 99, 6).box(1, 98, -6, 1, 98, 6).box(2, 97, -6, 2, 97, 6)
-			grid.box(3, 90, -6, 3, 104, -1).box(3, 90, 1, 3, 104, 6).box(4, 90, -6, 4, 104, 6)
-			val body = WalkBody(grid, 0.5 - runUp, 100.0, 0.5, speed)
+	fun `over the last steps before a drop the run does not stop`() {
+		// Two steps down, and behind them a shaft one wide; at its foot the way goes on straight ahead.
+		val grid = WalkGrid(30).box(-20, 77, -12, 20, 77, 12).box(-20, 99, -6, 0, 99, 6).box(1, 98, -6, 1, 98, 6).box(2, 97, -6, 2, 97, 6)
+		grid.box(3, 90, -6, 3, 104, -1).box(3, 90, 1, 3, 104, 6).box(4, 90, -6, 4, 104, 6)
+		for (runUp in listOf(5, 12)) {
+			val body = WalkBody(grid, 0.5 - runUp, 100.0, 0.5, 0.4)
 			body.yaw = -90.0f
 			var ran = false
-			var slow = 0
-			val outcome = assertNotNull(walk(grid, body, goal, planned = boots(speed)) { _, _ ->
-				val pace = kotlin.math.hypot(body.vx, body.vz)
+			var stood = 0
+			val outcome = assertNotNull(walk(grid, body, cell(12, 78, 0), planned = boots(0.4)) { _, _ ->
+				val pace = hypot(body.vx, body.vz)
 				if (pace > 0.12) ran = true
-				if (ran && body.y > 97.0 && pace < 0.06) slow++
+				if (ran && body.y > 97.0 && pace < 0.06) stood++
 			})
-			val where = "speed $speed after $runUp blocks to ${BlockPos.getX(goal)},${BlockPos.getZ(goal)}"
-			println("SLOW $where: $slow ticks, deepest ${outcome.deepest}, ${outcome.ticks} ticks, arrived ${outcome.arrived}")
+			assertTrue(outcome.arrived, "after $runUp blocks: $outcome")
+			assertTrue(stood <= 2, "after $runUp blocks it stands $stood ticks before the drop")
 		}
 	}
 
