@@ -8,6 +8,8 @@ class ActivityProfile() {
 	@JvmField var actionBindings: MutableList<ProfileActionBinding> = mutableListOf()
 	/** [IslandType] names; entering one of these islands makes this profile the active one. */
 	@JvmField var autoIslands: MutableList<String> = mutableListOf()
+	/** The [de.xclipsen.ircbridge.effects.EffectSet] that applies while this profile is active; blank for Default. */
+	@JvmField var effectSetId: String = ""
 
 	fun copy(): ActivityProfile = ActivityProfile().also {
 		it.id = id
@@ -16,6 +18,7 @@ class ActivityProfile() {
 		it.loadoutBindings = loadoutBindings.map(ProfileLoadoutBinding::copy).toMutableList()
 		it.actionBindings = actionBindings.map(ProfileActionBinding::copy).toMutableList()
 		it.autoIslands = autoIslands.toMutableList()
+		it.effectSetId = effectSetId
 	}
 }
 

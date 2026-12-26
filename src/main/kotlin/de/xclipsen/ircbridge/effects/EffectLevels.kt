@@ -10,13 +10,15 @@ class EffectLevels {
 	@JvmField var sounds: LevelMap = LevelMap()
 	/** Own levels of a pitch range of one sound; the first matching range wins. */
 	@JvmField var soundPitches: MutableList<SoundPitchLevel> = mutableListOf()
+	@JvmField var particles: LevelMap = LevelMap()
 
 	fun copy(): EffectLevels = EffectLevels().also {
 		it.sounds = sounds.copy()
 		it.soundPitches = soundPitches.map(SoundPitchLevel::copy).toMutableList()
+		it.particles = particles.copy()
 	}
 
-	fun isEmpty(): Boolean = sounds.isEmpty() && soundPitches.isEmpty()
+	fun isEmpty(): Boolean = sounds.isEmpty() && soundPitches.isEmpty() && particles.isEmpty()
 
 	companion object {
 		const val NORMAL = 100
@@ -34,6 +36,7 @@ class EffectLevels {
 				.take(MAX_PITCHES)
 				.onEach(SoundPitchLevel::normalize)
 				.toMutableList()
+			value.particles = LevelMap.normalized(value.particles)
 			return value
 		}
 	}
@@ -135,16 +138,18 @@ internal object LevelRules {
 	fun inheritedEntry(layers: List<LevelMap>, id: String, group: String): Int =
 		layers.first().groups[group] ?: entry(layers.drop(1), id, group)
 
-	fun inheritedGroup(layers: List<LevelMap>, group: String): Int = group(layers.drop(1), group)
-
 	/** Sets the entry's own level in the first layer; the inherited one is not stored, so the entry follows again. */
 	fun setEntry(layers: List<LevelMap>, id: String, group: String, percent: Int) =
 		store(layers.first().entries, id, percent, inheritedEntry(layers, id, group))
 
+	/**
+	 * Sets the group's level in the first layer. Over another layer it is always stored, because it also beats the levels
+	 * that layer has for single entries of the group.
+	 */
 	fun setGroup(layers: List<LevelMap>, group: String, percent: Int) =
-		store(layers.first().groups, group, percent, inheritedGroup(layers, group))
+		store(layers.first().groups, group, percent, inherited = if (layers.size == 1) EffectLevels.NORMAL else null)
 
-	private fun store(target: MutableMap<String, Int>, key: String, percent: Int, inherited: Int) {
+	private fun store(target: MutableMap<String, Int>, key: String, percent: Int, inherited: Int?) {
 		if (percent == inherited) target.remove(key) else target[key] = percent.coerceIn(0, EffectLevels.MAX)
 	}
 }

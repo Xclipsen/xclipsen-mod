@@ -238,6 +238,14 @@ internal object VisualsSettings {
 		}
 	}
 
+	private val particleManager = moduleSettings(ConfigSection.PARTICLE_MANAGER) {
+		group {
+			button("Open editor", description = "Every particle of the game with its amount, the ones you just saw and the ones you changed.") { context ->
+				context.saveAndOpen { parent -> context.mod.openParticleManagerScreen(parent) }
+			}
+		}
+	}
+
 	private val crosshair = moduleSettings(ConfigSection.CROSSHAIR) {
 		group {
 			toggle("Custom Crosshair", { it.customCrosshairShowInFirstPerson }, { config, value -> config.customCrosshairShowInFirstPerson = value })
@@ -349,5 +357,5 @@ internal object VisualsSettings {
 		}
 	}
 
-	val modules: List<ModuleSettings> = listOf(timeChanger, waypoints, customEsp, mobModel, crosshair, inventoryPreview, spotifyLyrics, soundManager)
+	val modules: List<ModuleSettings> = listOf(timeChanger, waypoints, customEsp, mobModel, crosshair, inventoryPreview, spotifyLyrics, soundManager, particleManager)
 }
