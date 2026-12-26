@@ -516,6 +516,7 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		ahead.vy = body.vy
 		ahead.vz = body.vz
 		ahead.onGround = body.onGround
+		ahead.fallen = body.fallen
 		ahead.friction = body.friction
 		ahead.stepHeight = body.stepHeight
 		ahead.gravity = body.physics.gravity
