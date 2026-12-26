@@ -349,7 +349,8 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		val point = aimPoint ?: return fail("no aim point")
 		val aim = EtherwarpRays.rotationTo(eyeX, eyeY, eyeZ, point[0], point[1], point[2])
 		HumanRotation.setTarget(player, aim[0], aim[1], track = phaseTicks > 1, pace = pace)
-		val ready = held && client.gui.screen() == null && AutomationInput.canClickThisTick() && (clickTick < 0 || HotbarSwapGuard.currentTick() - clickTick >= gap)
+		// In the pose of a swim the eye is somewhere else.
+		val ready = held && !player.isSwimming && client.gui.screen() == null && AutomationInput.canClickThisTick() && (clickTick < 0 || HotbarSwapGuard.currentTick() - clickTick >= gap)
 		val still = stepX * stepX + stepZ * stepZ < STILL_SPEED_SQ
 		if (!transmission) {
 			if (!holdsSneak && held && (atLaunch || HumanRotation.remainingNanos() < SNEAK_LEAD_NANOS)) {

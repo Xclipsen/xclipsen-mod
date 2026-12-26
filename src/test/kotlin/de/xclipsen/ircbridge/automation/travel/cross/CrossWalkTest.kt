@@ -12,9 +12,9 @@ class CrossWalkTest {
 	@TempDir
 	lateinit var folder: File
 
-	/** Writes an island of [width] by [DEPTH] blocks; [block]: 1 air, 2 stone, 3 stairs. */
+	/** Writes an island of [width] by [DEPTH] blocks; [block]: 1 air, 2 stone, 3 stairs, 4 water. */
 	private fun island(width: Int = WIDTH, block: (x: Int, y: Int, z: Int) -> Int) {
-		val names = listOf("void", "air", "stone", "oak_stairs[facing=east]")
+		val names = listOf("void", "air", "stone", "oak_stairs[facing=east]", "water")
 		val states = ByteArray(HEIGHT * DEPTH * width * 2)
 		for (y in 0 until HEIGHT) for (z in 0 until DEPTH) for (x in 0 until width) states[((y * DEPTH + z) * width + x) * 2] = block(x, y, z).toByte()
 		File(folder, "test.bin").writeBytes(states)
@@ -38,12 +38,12 @@ class CrossWalkTest {
 		return scenes.apply("$name\t$folder").split('\t')
 	}
 
-	private fun walk(profile: String): List<String> {
+	private fun walk(profile: String, from: String = "8,${60 + FLOOR},20"): List<String> {
 		@Suppress("UNCHECKED_CAST")
 		val worker = CrossLoader(javaClass.classLoader).loadClass(CrossWorker::class.java.name).getConstructor().newInstance() as Function<String, String>
 		val up = 60 + FLOOR + STEPS
 		val job = "folder=$folder\tterrain=test\tisland=test\tdimension=overworld\tpads=$folder/pads.csv\tid=1a\tprofile=$profile\tseed=1\t" +
-			"places=8,${60 + FLOOR},20;100,$up,40;10,${60 + FLOOR},50\tlimits=600;600"
+			"places=$from;100,$up,40;10,${60 + FLOOR},50\tlimits=600;600"
 		return worker.apply(job).lines()
 	}
 
@@ -96,6 +96,38 @@ class CrossWalkTest {
 		assertEquals("NO_WAY", status)
 		assertTrue("no way leads closer" in reason, reason)
 		assertTrue(off.toDouble() < 41.5, "$off blocks from the goal, the wall is 41 away")
+	}
+
+	@Test
+	fun `comes up from under a pier and swims through a canal`() {
+		// Ten wide and three deep from one side of the island to the other, the pier low enough over it to hold a body down.
+		island { x, y, z ->
+			val top = FLOOR + (x - STAIRS).coerceIn(0, STEPS)
+			if (x in 20..29 && y in 1 until FLOOR) 4 else if (y < top || y == top && x in 20..29 && z in 16..22) 2 else if (y == top && x in STAIRS until STAIRS + STEPS) 3 else 1
+		}
+		val lines = walk("p1", from = "25,61,19")
+		val legs = lines.filter { it.startsWith("W\t") }.map { it.split('\t') }
+		assertEquals(listOf("arrived", "arrived"), legs.map { it[6] }, lines.joinToString("\n"))
+		assertTrue(legs.all { it[7].toInt() < 400 }, "through ten blocks of water: ${legs.map { it[7] }}")
+	}
+
+	@Test
+	fun `a deep fall onto the rim of a pool is a fall`() {
+		island { x, y, _ -> if (y >= FLOOR) 1 else if (x in 21..30 && y > 0) 4 else 2 }
+		val (status, reason, _, events) = scene("rim")
+		assertEquals("FALL", status, "$reason $events")
+		assertTrue("fell 13.5 blocks" in reason, reason)
+	}
+
+	@Test
+	fun `nothing is planned on the way up from under a pier`() {
+		// Eight blocks back to its only open side: that takes longer than a trip waits for ground.
+		island { x, y, z -> if (z < 50 && x in 10..26 && y in 1 until FLOOR) 4 else if (y < FLOOR || y == FLOOR && z < 50 && x in 19..27) 2 else 1 }
+		for (name in listOf("lid", "diver")) {
+			val (status, reason, off, events) = scene(name)
+			assertEquals("ARRIVED", status, "$name: $reason $events")
+			assertTrue(off.toDouble() < 3.5, "$off blocks from the goal")
+		}
 	}
 
 	private companion object {
