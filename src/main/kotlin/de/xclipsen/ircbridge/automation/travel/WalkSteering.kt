@@ -388,39 +388,41 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 
 	/**
 	 * Right above the end of the way, a single block down at the water's edge say, a full step of a fast body goes past it and
-	 * the feet would dance around it: takes the keys, if any, that come to rest down there, a sneaking step where no full one
-	 * does. False without any.
+	 * the feet would dance around it: takes the keys, if any, that take the body over the edge now and to rest down there. Where
+	 * no full step does, a slow one: the body crouches a tick after the key went down and rises a tick after it went up, so in the
+	 * tick that lets go of sneak a step is still slow and nothing holds it at the edge. False without any.
 	 */
 	private fun settles(steer: WalkFollower.Steer, body: Body, yaw: Float): Boolean {
-		jump = false
-		if (comesDown(steer, rest(steer, body, null))) return true
 		val way = steer.way ?: return false
 		val dx = way.endX - body.x
 		val dz = way.endZ - body.z
-		// The body crouches and rises a tick after the key.
-		var turn = stepDown(steer, way, body, yaw, dx, dz, lastSneak, later = false)
+		val crouched = lastSneak
+		jump = false
+		if (comesDown(way, rest(steer, body, null))) return true
+		val turn = stepDown(steer, way, body, yaw, dx, dz, crouched, later = false)
 		if (!turn.isNaN()) {
 			turnKeys(yaw + turn, dx, dz)
-			sneak = lastSneak
 			return true
 		}
-		turn = if (lastSneak) Float.NaN else stepDown(steer, way, body, yaw, dx, dz, creeps = true, later = true)
-		forward = 0
-		left = 0
-		sneak = !turn.isNaN()
+		// Crouched already the feet creep nearer until one does.
+		sneak = if (crouched) creep(steer, body, yaw, dx, dz) else !stepDown(steer, way, body, yaw, dx, dz, slowly = true, later = true).isNaN()
+		if (!sneak || !crouched) {
+			forward = 0
+			left = 0
+		}
 		return sneak
 	}
 
 	/** The turn of the keys off ([dx], [dz]) whose step comes to rest nearest to the end of the way, NaN when none gets down there. */
 	private fun stepDown(
-		steer: WalkFollower.Steer, way: WalkFollower, body: Body, yaw: Float, dx: Double, dz: Double, creeps: Boolean, later: Boolean,
+		steer: WalkFollower.Steer, way: WalkFollower, body: Body, yaw: Float, dx: Double, dz: Double, slowly: Boolean, later: Boolean,
 	): Float {
 		var best = Float.NaN
 		var nearest = Double.MAX_VALUE
 		for (turn in SETTLES) {
 			turnKeys(yaw + turn, dx, dz)
-			if (yaw != body.yaw && !comesDown(steer, rest(steer, body, body.yaw, creeps, later))) continue
-			if (!comesDown(steer, rest(steer, body, yaw, creeps, later))) continue
+			if (yaw != body.yaw && !comesDown(way, rest(steer, body, body.yaw, slowly, held = false, later))) continue
+			if (!comesDown(way, rest(steer, body, yaw, slowly, held = false, later))) continue
 			val off = hypot(ahead.x - way.endX, ahead.z - way.endZ)
 			if (off >= nearest) continue
 			nearest = off
@@ -429,12 +431,18 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		return best
 	}
 
-	private fun comesDown(steer: WalkFollower.Steer, rest: WalkEdges.Rest): Boolean = holds(rest) && steer.way?.isDown(ahead.x, ahead.y, ahead.z) == true
+	/** The body of the last [rest] went over the edge at once and lies at the end of the way. */
+	private fun comesDown(way: WalkFollower, rest: WalkEdges.Rest): Boolean = holds(rest) && ahead.stood <= OVER_TICKS && way.isDown(ahead.x, ahead.y, ahead.z)
 
 	private fun holds(rest: WalkEdges.Rest): Boolean = rest == WalkEdges.Rest.STAYS || rest == WalkEdges.Rest.LANDS
 
-	/** Where the body comes to rest with one more tick of the keys read at [yaw] (null: without it) and none after it, [later]: after one without. */
-	private fun rest(steer: WalkFollower.Steer, body: Body, yaw: Float?, creeps: Boolean = false, later: Boolean = false): WalkEdges.Rest {
+	/**
+	 * Where the body comes to rest with one more tick of the keys read at [yaw] (null: without it) and none after it: a crouched
+	 * one ([creeps]), [held] at edges by the sneak key or not, and [later] after a tick without.
+	 */
+	private fun rest(
+		steer: WalkFollower.Steer, body: Body, yaw: Float?, creeps: Boolean = false, held: Boolean = creeps, later: Boolean = false,
+	): WalkEdges.Rest {
 		ahead.place(body.x, body.y, body.z)
 		ahead.vx = body.vx
 		ahead.vy = body.vy
@@ -454,7 +462,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 			val input = TravelKeys.keyPush(yaw, forward, left, TravelKeys.keyInputScale(forward, left, creeps, 0.3))
 			// Vanilla keeps sprinting as long as the forward key is down.
 			ahead.sprinting = !creeps && forward > 0 && (sprint || body.sprinting)
-			ahead.tick(input[0], input[1], jump, yaw, creeps)
+			ahead.tick(input[0], input[1], jump, yaw, held)
 			blocked = ahead.collided
 			away = hypot(steer.targetX - ahead.x, steer.targetZ - ahead.z)
 			grazes = steps && ahead.y > body.y + WalkEdges.RISE && steer.way?.above(ahead.y, ahead.gone) == true
@@ -491,6 +499,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		private const val HOVER = 0.1
 		/** Feet slower than this step down onto the end of the way ([settles]). */
 		private const val SETTLE_SPEED = 0.3
+		/** A step down there leaves the ground within this many ticks: slower the feet only slide towards the edge. */
+		private const val OVER_TICKS = 3
 		private val SETTLES = floatArrayOf(0.0f, 45.0f, -45.0f, 90.0f, -90.0f, 135.0f, -135.0f, 180.0f)
 		private val CREEPS = floatArrayOf(0.0f, 45.0f, -45.0f, 90.0f, -90.0f)
 		/** A sneaking step that gets less far than this towards the target (blocks) pushes against something or goes away from it. */
