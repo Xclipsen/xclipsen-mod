@@ -352,5 +352,10 @@ class WalkStairsTest {
 			})
 			assertTrue(outcome.arrived, "$name: stuck at ${outcome.at}")
 		}
+		// Feet that hang over it already walk on.
+		for (speed in speeds) {
+			val outcome = assertNotNull(walk(grid, WalkBody(grid, 4.5, 100.0, 0.1, speed), cell(15, 100, 0)))
+			assertTrue(outcome.arrived, "speed $speed over the lava: stuck at ${outcome.at}")
+		}
 	}
 }

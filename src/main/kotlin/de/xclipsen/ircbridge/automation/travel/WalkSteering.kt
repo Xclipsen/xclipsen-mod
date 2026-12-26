@@ -138,8 +138,8 @@ internal class WalkSteering(private val cells: WarpCells) {
 			!holds(coasting) || (pressed && slow && coasting == WalkEdges.Rest.STAYS) -> {
 				sneak = true
 				jump = false
-				// It holds at an edge, but not in front of a cactus.
-				if (ending != WalkEdges.Rest.HARMS) {
+				// It holds at an edge, but not in front of a cactus. Feet that touch harm already must go on.
+				if (ending != WalkEdges.Rest.HARMS || (slow && coasting == WalkEdges.Rest.HARMS)) {
 					sprint = false
 					return
 				}
