@@ -334,9 +334,9 @@ def main():
     video, shots, out = json.load(open(sys.argv[1], encoding="utf-8")), sys.argv[2], sys.argv[3]
     only = {int(value) for value in sys.argv[4].split(",")} if len(sys.argv) > 4 else None  # single pictures of the video as PNG
     fps, clips = video["fps"], video["clips"]
-    count = max(clip["way"] for clip in clips)
+    count = video.get("ways") or max(clip["way"] for clip in clips)  # "ways" and "seconds" of the whole video, if this is a part of it
     trips = [Trip(clip["log"], clip["trip"], clip.get("profile", "p1")) for clip in clips]
-    seconds = sum(BEFORE + AFTER + len(pictures(trip, fps)) / fps for trip in trips)
+    seconds = video.get("seconds") or sum(BEFORE + AFTER + len(pictures(trip, fps)) / fps for trip in trips)
     rate = int(min(9000, MEGABYTES * 8000 / seconds))
     raw = out + ".tmp.mkv"
     encoder = None
