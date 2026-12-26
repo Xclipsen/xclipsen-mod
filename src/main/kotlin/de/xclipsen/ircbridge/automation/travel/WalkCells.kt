@@ -275,7 +275,7 @@ internal object WalkCells {
 	fun lineWalkable(
 		cells: WarpCells, ax: Double, az: Double, bx: Double, bz: Double, y: Int, feet: Double,
 		endY: Int = Int.MIN_VALUE, stepUp: Double = STEP_HEIGHT, moving: Boolean = false, stepDown: Double = STEP_HEIGHT,
-		ground: DoubleArrayList? = null,
+		ground: DoubleArrayList? = null, climb: Double = Double.MAX_VALUE,
 	): Boolean {
 		val dx = bx - ax
 		val dz = bz - az
@@ -288,6 +288,7 @@ internal object WalkCells {
 		var stairs = false
 		var edge = false
 		var beside = 0.0
+		var climbed = 0.0
 		for (sample in 0..samples) {
 			val t = sample.toDouble() / samples
 			val px = ax + dx * t
@@ -323,6 +324,8 @@ internal object WalkCells {
 				for (x in minX..maxX) for (z in minZ..maxZ) for (y in topY + 1..head) if (!passable(cells.flags(x, y, z))) return false
 				if (low >= top - STEP_HEIGHT || top < level - STEP_HEIGHT) beside = 0.0
 				edge = low < top - STEP_HEIGHT
+				if (top > level) climbed += top - level
+				if (climbed > climb) return false
 				level = top
 				cellY = topY
 			}

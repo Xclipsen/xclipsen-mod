@@ -510,9 +510,7 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		val ahead = ahead ?: return true
 		// In the air (over the edge, in a cobweb) it comes down there in any case.
 		val deepest = if (cell == NO_CELL && last != Step.JUMP && body.onGround) STEP_DOWN else body.physics.maxDrop.toDouble()
-		ahead.x = body.x
-		ahead.y = body.y
-		ahead.z = body.z
+		ahead.place(body.x, body.y, body.z)
 		ahead.vx = body.vx
 		ahead.vy = body.vy
 		ahead.vz = body.vz

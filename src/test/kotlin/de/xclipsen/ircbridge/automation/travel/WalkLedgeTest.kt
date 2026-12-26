@@ -75,9 +75,7 @@ class WalkLedgeTest {
 			body.vx = (random.nextDouble() - 0.5) * 0.05
 			body.vz = (random.nextDouble() - 0.5) * 0.05
 			val ahead = WalkMotion(grid).also {
-				it.x = body.x
-				it.y = body.y
-				it.z = body.z
+				it.place(body.x, body.y, body.z)
 				it.vx = body.vx
 				it.vz = body.vz
 				it.speed = body.speed

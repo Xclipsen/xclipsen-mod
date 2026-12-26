@@ -297,12 +297,12 @@ internal class LeapReach(physics: WalkPhysics) {
 			while (body.z < run - AT_EDGE) {
 				body.onGround = true
 				body.fallen = 0.0
-				body.y = 0.0
+				body.place(0.0, 0.0, body.z)
 				body.vy = 0.0
 				body.tick(0.0, KEY)
 			}
 			val edge = body.z
-			body.y = 0.0
+			body.place(0.0, 0.0, edge)
 			body.vy = 0.0
 			body.onGround = true
 			body.fallen = 0.0
@@ -368,9 +368,7 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 	/** From a stand in the middle of the first cell, straight ahead: some tick of the run-up is good to jump off. */
 	fun fromStand(leap: WalkLeap.Leap): Boolean {
 		for (sprint in SPRINTS) for (run in 0..MAX_WAIT) {
-			body.x = BlockPos.getX(leap.from) + 0.5
-			body.y = WalkCells.feetY(cells, leap.from)
-			body.z = BlockPos.getZ(leap.from) + 0.5
+			body.place(BlockPos.getX(leap.from) + 0.5, WalkCells.feetY(cells, leap.from), BlockPos.getZ(leap.from) + 0.5)
 			body.vx = 0.0
 			// The pull that holds a standing body on its ground.
 			body.vy = -physics.gravity * WalkMotion.FALL_KEEP
@@ -386,9 +384,7 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 
 	/** Sets the flight to begin at a body as it is now. */
 	fun begin(x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, friction: Double) {
-		body.x = x
-		body.y = y
-		body.z = z
+		body.place(x, y, z)
 		body.vx = vx
 		body.vy = vy
 		body.vz = vz
