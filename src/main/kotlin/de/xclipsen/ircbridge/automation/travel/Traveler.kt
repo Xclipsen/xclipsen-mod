@@ -14,6 +14,7 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
+import net.minecraft.util.Mth
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.sqrt
@@ -183,6 +184,8 @@ internal class Traveler(
 	private val rescue = WalkRescue(state.banned)
 	/** The step on the feet out of a stall is over; the body coasts out for this many ticks. */
 	private var rescueCoast = 0
+	/** Out of the last stall no way went on, so the feet went back onto the one they came on ([WalkRescue.toWay]). */
+	private var backOnWay = false
 	private var lastHealth = 0f
 	private var lastX = Double.NaN
 	private var lastZ = Double.NaN
@@ -582,7 +585,8 @@ internal class Traveler(
 			}
 		}
 		val held = WalkRescue.held(liveCells, player.x, player.y, player.z)
-		val stands = rescue.stands(steer.progress, player.y, held, waits = standsForHop || falls.depth > physics.maxDrop, keys = WalkKeys.anyMovement)
+		val turns = !aimYaw.isNaN() && abs(Mth.wrapDegrees(aimYaw - player.yRot)) > TURNING
+		val stands = rescue.stands(steer.progress, player.y, held, standsForHop || falls.depth > physics.maxDrop, WalkKeys.anyMovement, turns)
 		val hurt = player.health < lastHealth && rescue.hurts(tick) && rescue.standing > BUMP_JUMP_TICKS
 		lastHealth = player.health
 		if (stands || hurt) {
@@ -980,6 +984,7 @@ internal class Traveler(
 		val dx = if (path != null) point[0] - player.x else 0.0
 		val dz = if (path != null) point[2] - player.z else 0.0
 		WalkKeys.release()
+		backOnWay = false
 		val way = rescue.next(liveCells, tick, player.x, player.y, player.z, dx, dz, left, { hopOut(player, steer) }, ::warpOut, onlyWarps)
 		if (steer != null) follower?.let { rescue.ban(it.path, steer.segment, player.x, player.z, standingCell(player)) }
 		log("STALL $stalls $at: $way")
@@ -1010,7 +1015,7 @@ internal class Traveler(
 		rescueCoast = 0
 		// Without a way yet (the trip began beside any walkable cell) it is still to be planned.
 		state.phase = if (follower != null) Phase.WALKING else Phase.REPLANNING
-		replan(player, "after a stall", leg = follower == null, rescued = true)
+		replan(player, AFTER_STALL, leg = follower == null, rescued = true)
 	}
 
 	/** Out of a stall by the AOTV: standing, onto the furthest cell of the way it reaches from here. */
@@ -1097,6 +1102,16 @@ internal class Traveler(
 			replanner = planner(planner.start, level)
 			return
 		}
+		if (raw == null && replanReason == AFTER_STALL && !backOnWay &&
+			follower?.let { rescue.toWay(liveCells, it.path, rescue.progress, planner.start, player.x, player.y, player.z) } == true
+		) {
+			log("REPLAN ($replanReason): no way begins at ${short(planner.start)}, back onto the last one")
+			backOnWay = true
+			rescueCoast = 0
+			WalkKeys.activate()
+			state.phase = Phase.RESCUING
+			return
+		}
 		if (raw == null) return fail(Failure.NO_WAY, "no way to ${state.label} from ${short(planner.start)} ($replanReason)")
 		// The feet stand and coast at the end of a leg while the next one is planned: not in or beside fire or lava.
 		if (!planner.found && state.goal?.contains(raw.cells.last()) != true) {
@@ -1179,6 +1194,7 @@ internal class Traveler(
 		const val GROUND_WAIT_TICKS = 70
 
 		const val BUMP_JUMP_TICKS = 6
+		private const val AFTER_STALL = "after a stall"
 		/** After a step out of a stall the feet land and slide at most this long before the next plan. */
 		private const val RESCUE_COAST_TICKS = 12
 		/** A warp out of a stall is worth it from this many blocks of way on. */
@@ -1240,6 +1256,8 @@ internal class Traveler(
 		private const val MIN_WALK_PITCH = 4.0f
 		private const val MAX_WALK_PITCH = 50.0f
 		private const val MIN_LOOK_DISTANCE = 1.2
+		/** With more than this (degrees) left to turn the feet may stand for the camera. */
+		private const val TURNING = 20.0f
 
 		private val UNKNOWN_CELLS = WarpCells { _, _, _ -> WarpBlocks.UNKNOWN_INFO }
 

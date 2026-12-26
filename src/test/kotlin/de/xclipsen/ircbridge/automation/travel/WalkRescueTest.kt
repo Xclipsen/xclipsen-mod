@@ -84,21 +84,25 @@ class WalkRescueTest {
 		repeat(8) { assertFalse(rescue.stands(6.4 - it * 0.4, 100.0)) }
 		repeat(40) { assertFalse(rescue.stands(3.3 + it * 0.1, 100.0), "after $it ticks") }
 		// Standing for a turn of the camera, the keys up.
-		repeat(30) { assertFalse(rescue.stands(7.2, 100.0, keys = false)) }
-		assertTrue((1..16).any { rescue.stands(7.2, 100.0) })
+		repeat(30) { assertFalse(rescue.stands(7.2, 100.0, keys = false, turns = true)) }
+		assertEquals(16, (1..16).first { rescue.stands(7.2, 100.0) })
 	}
 
 	@Test
-	fun `to and fro on the spot is a stall, over a longer stretch after three seconds, and so is standing without a key`() {
+	fun `to and fro is a stall, on the spot or over a longer stretch, and so is standing without a key, sooner still`() {
 		val stutter = WalkRescue()
 		stutter.stands(5.0, 100.0)
 		assertEquals(16, (1..200).first { stutter.stands(4.5 + (it % 4) * 0.16, 100.0) })
+		// The first way back up counts as getting on, it could be a push; the second one is the same again.
 		val shuttle = WalkRescue()
 		shuttle.stands(5.0, 100.0)
-		assertEquals(60, (1..200).first { shuttle.stands(3.0 + (it % 10) * 0.2, 100.0) })
+		assertEquals(22, (1..200).first { shuttle.stands(3.0 + (it % 10) * 0.2, 100.0) })
 		val still = WalkRescue()
 		still.stands(5.0, 100.0)
-		assertEquals(60, (1..200).first { still.stands(5.0, 100.0, keys = false) })
+		assertEquals(8, (1..200).first { still.stands(5.0, 100.0, keys = false) })
+		still.begin()
+		still.stands(5.0, 100.0)
+		assertEquals(60, (1..200).first { still.stands(5.0, 100.0, keys = false, turns = true) })
 	}
 
 	@Test
@@ -287,6 +291,24 @@ class WalkRescueTest {
 			assertNotNull(WalkCells.standingCell(world.cells, body.x, body.y, body.z), "$block step $step at ${body.x} ${body.y} ${body.z}")
 		}
 		assertFalse(WalkRescue().toKnownCell(BlockWorld().with(Blocks.OAK_FENCE, 0, 100, 0).cells, 0.5, 101.5, 0.5))
+	}
+
+	@Test
+	fun `from a ledge beside the way back onto the way`() {
+		val world = BlockWorld().box(-2, 99, 0, 12, 99, 0, Blocks.STONE.defaultBlockState()).with(Blocks.STONE, 4, 100, 1)
+		val cells = LongArray(8) { BlockPos.asLong(it, 100, 0) }
+		val path = WalkPath.smooth(world.cells, WalkPath.Raw(cells, ByteArray(8), 0.0, 1.2))
+		for (speed in listOf(0.1, 0.4)) for (seed in 0L until 5) {
+			val body = BlockBody(world, 4.6, 101.0, 1.5, speed, 1.2).also { it.yaw = EAST }
+			val rescue = WalkRescue(random = Random(seed))
+			val ledge = assertNotNull(WalkCells.standingCell(world.cells, body.x, body.y, body.z))
+			assertTrue(rescue.toWay(world.cells, path, 4.0, ledge, body.x, body.y, body.z))
+			assertTrue(drive(rescue, world, body) <= 15)
+			assertEquals(100.0, body.y)
+			assertEquals(BlockPos.asLong(4, 100, 0), WalkCells.standingCell(world.cells, body.x, body.y, body.z))
+		}
+		assertFalse(WalkRescue().toWay(world.cells, path, 0.0, cells[0], 0.5, 100.0, 0.5), "it stands there")
+		assertFalse(WalkRescue().toWay(world.cells, path, 4.0, 0L, 4.5, 97.0, 1.5), "too high")
 	}
 
 	@Test
