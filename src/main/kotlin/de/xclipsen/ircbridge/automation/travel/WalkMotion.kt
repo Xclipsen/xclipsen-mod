@@ -49,6 +49,10 @@ internal open class WalkMotion(private val cells: WarpCells) {
 	private var fromZ = 0.0
 	/** How far it is across from where it was [place]d. */
 	val gone: Double get() = hypot(x - fromX, z - fromZ)
+	/** Ticks since then until it was in the air for the first time. */
+	var stood = 0
+		private set
+	private var flew = false
 
 	private var boxes = DoubleArray(6 * 32)
 	private var boxCount = 0
@@ -65,6 +69,8 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		turnZ = z
 		fromX = x
 		fromZ = z
+		stood = 0
+		flew = false
 	}
 
 	/** The body begins where the player's [body] is now, without a sprint. */
@@ -130,6 +136,7 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		if (hitZ) vz = 0.0
 		val hitY = moved[1] != vy
 		onGround = hitY && vy < 0.0
+		if (!onGround) flew = true else if (!flew) stood++
 		if (hitY) vy = 0.0
 		fallen = if (onGround) 0.0 else fallen + max(0.0, -moved[1])
 		vx *= keep

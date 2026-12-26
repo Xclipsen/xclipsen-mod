@@ -40,12 +40,14 @@ class CrossWalkTest {
 	}
 
 	/** The result lines of one walk by [places] (the stairs up and down again [from] there) on an island of [type]. */
-	private fun walk(profile: String, type: IslandType = IslandType.NONE, from: String = "8,${60 + FLOOR},20", places: String = "$from;100,${60 + FLOOR + STEPS},40;10,${60 + FLOOR},50"): List<String> {
+	private fun walk(profile: String, type: IslandType = IslandType.NONE, from: String = "8,${60 + FLOOR},20", places: String = "$from;100,${60 + FLOOR + STEPS},40;10,${60 + FLOOR},50"): List<String> =
+		play("profile=$profile\tseed=1\tplaces=$places\tlimits=600;600", type)
+
+	/** The lines of [CrossWorker] for a walk on an island of [type]; [job]: its profile, seed, places and limits. */
+	private fun play(job: String, type: IslandType = IslandType.NONE): List<String> {
 		@Suppress("UNCHECKED_CAST")
 		val worker = CrossLoader(javaClass.classLoader).loadClass(CrossWorker::class.java.name).getConstructor().newInstance() as Function<String, String>
-		val job = "folder=$folder\tterrain=test\tisland=test\tdimension=overworld\ttype=$type\tpads=$folder/pads.csv\tid=1a\tprofile=$profile\tseed=1\t" +
-			"places=$places\tlimits=600;600"
-		return worker.apply(job).lines()
+		return worker.apply("folder=$folder\tterrain=test\tisland=test\tdimension=overworld\ttype=$type\tpads=$folder/pads.csv\tid=1a\t$job").lines()
 	}
 
 	/** The fields of the legs of such a walk. */
@@ -202,6 +204,23 @@ class CrossWalkTest {
 			// Ten ticks of looking, thirty until the teleport, a jump with the key still down, and a moment on the ground.
 			val ticks = Regex("LAVA_OUT \\S+ after (\\d+)t").find(events)?.groupValues?.get(1)?.toInt()
 			assertTrue("LAVA_IN" in events && ticks != null && ticks <= 80, "$name: $events")
+		}
+	}
+
+	@Test
+	fun `steps down onto a single block at the water's edge without a dance around it`() {
+		// The shore runs along x = 60, a step above the water; in it one block each, beside a straight bank or in a corner of it.
+		val spots = listOf(8, 16, 24, 32, 40, 48, 56)
+		island { x, y, z ->
+			val land = x < 60 || x == 60 && z % 16 == 9
+			if (y < FLOOR - 2 || y < FLOOR && land) 2 else if (y == FLOOR - 2) (if (x == 60 && z in spots) 2 else 5) else 1
+		}
+		val places = "50,${60 + FLOOR},4;" + spots.joinToString(";") { "60,${59 + FLOOR},$it;${40 + it % 5},${60 + FLOOR},${it + 3}" }
+		for (profile in listOf("p1", "p4", "p6")) for (seed in 1..4) {
+			val lines = play("profile=$profile\tseed=$seed\tplaces=$places\tlimits=${spots.joinToString(";") { "600;600" }}\ttrace=1")
+			val legs = lines.filter { it.startsWith("W\t") }.map { it.split('\t')[6] }
+			assertEquals(spots.flatMap { listOf("arrived", "arrived") }, legs, "$profile, seed $seed")
+			assertEquals(emptyList(), lines.filter { " STALL " in it }, "$profile, seed $seed")
 		}
 	}
 
