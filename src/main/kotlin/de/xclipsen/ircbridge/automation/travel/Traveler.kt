@@ -1606,7 +1606,7 @@ internal class Traveler(
 	private fun failed() {
 		letGo(travelling = true)
 		rest()
-		log("${if (failure == Failure.NO_WAY || failure == Failure.STUCK) "GIVE UP" else "STOP"}: $failureText")
+		log("${if (failure?.isFailsafe == true) "STOP" else "GIVE UP"}: $failureText")
 	}
 
 	private fun arrive(reason: String) {
