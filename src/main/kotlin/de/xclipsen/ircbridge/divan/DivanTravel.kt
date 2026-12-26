@@ -189,7 +189,7 @@ internal class DivanTravel(private val log: (String) -> Unit) {
 		if (steer.progress > bestProgress + PROGRESS_STEP) {
 			bestProgress = steer.progress
 			stallTicks = 0
-		} else if (++stallTicks > STALL_TICKS) {
+		} else if (!steering.waits && ++stallTicks > STALL_TICKS) { // Feet that stand for the camera do not stall.
 			if (++stalls > MAX_STALLS) return fail("stuck at ${AutomationDebug.xyz(player.x, player.y, player.z)}")
 			banStalledStep(player, follower.path, steer.segment)
 			log("STALL $stalls at ${AutomationDebug.xyz(player.x, player.y, player.z)}: backing off")
@@ -345,7 +345,7 @@ internal class DivanTravel(private val log: (String) -> Unit) {
 		AutomationInput.sneak = steering.sneak
 		WalkKeys.sprint = steering.sprint
 		WalkKeys.jump = steering.jump ||
-			(!steering.sneak && player.horizontalCollision && player.onGround() && stallTicks > BUMP_JUMP_TICKS && !body.waitsForAutostep)
+			(!steering.sneak && !steering.waits && player.horizontalCollision && player.onGround() && stallTicks > BUMP_JUMP_TICKS && !body.waitsForAutostep)
 	}
 
 	private fun setKeys(keys: IntArray) {

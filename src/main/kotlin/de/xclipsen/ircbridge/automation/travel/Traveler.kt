@@ -707,7 +707,6 @@ internal class Traveler(
 		val hop = found.hop
 		val path = follower?.path ?: return
 		launch = found
-		stallTicks = 0
 		val slot = if (hop.isTransmission) gear.transmissionSlot else gear.slot
 		val range = if (hop.isTransmission) gear.transmissionRange else gear.range
 		step.beginRunning(slot, hop.target, hop.landing, range, aim, hop.isTransmission, TURN_PACE_MIN + random.nextFloat() * TURN_PACE_SPREAD) { cell ->
@@ -758,6 +757,8 @@ internal class Traveler(
 		}
 		if (step.misses > NO_HIT_TICKS) {
 			badWarpTargets.add(current.hop.target)
+			// The feet go on first, or they would stand here for one target after the other.
+			nextHopCheck = tick + HOP_FAILED_PAUSE_TICKS
 			return cancelHop("no hit from where the feet stand (${step.statusLine()})")
 		}
 		step.atLaunch = steer.progress > current.arc - LAUNCH_SLOWDOWN || steering.waits
@@ -922,7 +923,7 @@ internal class Traveler(
 		WalkKeys.right = steering.left < 0
 		WalkKeys.sprint = steering.sprint
 		// Jump at a planned step, or when the feet push against something for a few ticks (an unplanned lip).
-		WalkKeys.jump = steering.jump || (!release && !steering.sneak && player.horizontalCollision && player.onGround() &&
+		WalkKeys.jump = steering.jump || (!release && !steering.sneak && !steering.waits && player.horizontalCollision && player.onGround() &&
 			stallTicks > BUMP_JUMP_TICKS && !body.waitsForAutostep)
 		holdEdge(steering.sneak)
 	}

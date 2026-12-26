@@ -368,6 +368,11 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 			misses = missed(misses, still, player.yRot - aim[0], player.xRot - aim[1])
 			return Result.Running
 		}
+		// It hits, but a gate, button or lever under the crosshair would take the click: from feet that stand that stays so.
+		if (WarpBlocks.useClickTaker(level, AotvNoInteract.effectiveHit(client.hitResult, player)) != null) {
+			misses = missed(misses, still, player.yRot - aim[0], player.xRot - aim[1])
+			return Result.Running
+		}
 		misses = 0
 		if (clickWait < 0) clickWait = clickDelay(random.nextDouble())
 		if (clickWait-- > 0) return Result.Running
