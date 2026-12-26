@@ -57,6 +57,12 @@ internal class WalkGrid(private val bottom: Int = 90) : WarpCells {
 		val MAGMA = WarpBlockInfo(WarpBlocks.CLEARANCE_BLOCK or WarpBlocks.HARMFUL, STONE.aotv, STONE.boxes, "magma_block")
 		val WATER = WarpBlockInfo(WarpBlocks.AIR or WarpBlocks.WATER, TransmissionFlags.PASSABLE, DoubleArray(0), "water", LIQUID_TOP)
 
+		val VINE = WarpBlockInfo(WarpBlocks.AIR or WarpBlocks.CLIMB, TransmissionFlags.PASSABLE, DoubleArray(0), "vine")
+
+		/** A bottom slab in a block of water, and a lily pad. */
+		val WET_SLAB = WarpBlockInfo(SLAB.flags or WarpBlocks.WATER, SLAB.aotv, SLAB.boxes, "slab", LIQUID_TOP)
+		val PAD = WarpBlockInfo(WarpBlocks.PASSABLE or WarpBlocks.CLEARANCE_BLOCK or WarpBlocks.SWIM_LID, 0, doubleArrayOf(0.0625, 0.0, 0.0625, 0.9375, 0.09375, 0.9375), "lily_pad")
+
 		/** Stone floor (top at y 100) over x [x0]..[x1], z [z0]..[z1]; the walk cells are at y 100. */
 		fun floor(x0: Int = -20, x1: Int = 40, z0: Int = -20, z1: Int = 20): WalkGrid = WalkGrid().box(x0, 99, z0, x1, 99, z1)
 

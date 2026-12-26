@@ -59,6 +59,11 @@ internal class WalkFollower(
 		var segment = 0
 		/** The feet have a straight walkable line to the target: off the path (a cut corner) is no trouble then. */
 		var clear = false
+		/** Blocks of the way that are left in the water the feet are in or enter next, 0 on land ([WaterSteering]). */
+		var water = 0.0
+		/** From the body to the side of the block it climbs out onto there, or to the end of a way that ends in the water; and that block's top. */
+		var bank = 0.0
+		var bankTop = 0.0
 		/** The walk this steers along; null for keys without one. */
 		var way: WalkFollower? = null
 	}
@@ -144,6 +149,7 @@ internal class WalkFollower(
 		result.brake = false
 		result.arrived = false
 		result.clear = false
+		result.water = 0.0
 		corrects = false
 		landed = onGround && groundY - y > WalkCells.STEP_HEIGHT
 		if (onGround) {
@@ -179,8 +185,10 @@ internal class WalkFollower(
 		result.remaining = path.length - result.progress
 		result.segment = segment
 		val kind = path.segmentKind(segment)
-		if (kind != WalkCells.WALK) {
-			returns = false
+		if (kind != WalkCells.WALK) returns = false
+		if (kind == LiquidCells.SWIM) {
+			swim(result, x, z)
+		} else if (kind != WalkCells.WALK) {
 			// A jump or drop heads straight for its landing cell, from its start on: beside that the edge may be another one. A run
 			// goes off a drop from there too, [WalkSteering] knows whether it lands on the way.
 			val beside = onGround && (kind == WalkCells.JUMP || speed < running) && abs(y - path.pointFeet(segment - 1)) < 0.3 && t < 0.5 && axisOffset(segment, x, z) > AXIS_TOLERANCE
@@ -239,6 +247,43 @@ internal class WalkFollower(
 		}
 		look(result, x, z, speed, result.progress + ahead)
 		return result
+	}
+
+	/** Through the water, or from its bank into it, straight to where the body climbs out or as far as [ahead]. */
+	private fun swim(result: Steer, x: Double, z: Double) {
+		var bank = segment
+		while (bank < last && wet(bank)) bank++
+		val room = path.arcs[bank] - result.progress
+		val surface = BlockPos.getY(path.cells[path.waypoints[if (wet(segment)) segment else segment - 1]])
+		var candidate = minOf(ahead, room, reach + REACH_GROWTH)
+		while (candidate > MIN_REACH) {
+			path.pointAt(result.progress + candidate, point)
+			result.clear = WalkCells.lineOver(x, z, point[0], point[2]) { cx, cz ->
+				LiquidCells.swims(cells, cx, surface, cz) || LiquidCells.swims(cells, cx, surface - 1, cz) ||
+					WalkCells.standable(cells, cx, surface + 1, cz) || WalkCells.standable(cells, cx, surface, cz)
+			}
+			if (result.clear) break
+			candidate -= REACH_STEP
+		}
+		reach = max(candidate, MIN_REACH)
+		path.pointAt(result.progress + minOf(reach, room), point)
+		fillTarget(result, point[0], point[2])
+		result.water = room
+		result.bankTop = path.pointFeet(bank)
+		result.bank = if (wet(bank)) room else max(abs(path.pointX(bank) - x), abs(path.pointZ(bank) - z)) - 0.5 - WalkCells.BODY_HALF_WIDTH
+		result.brake = wet(bank) && horizontal(x, z, path.pointX(bank), path.pointZ(bank)) < END_STANDING_RADIUS
+	}
+
+	/** The feet are in water at waypoint [index]. */
+	private fun wet(index: Int): Boolean = LiquidCells.wet(cells, path.cells[path.waypoints[index]])
+
+	/** A body that comes into water at ([x], [y], [z]) goes on from there: the way leads through that water close by. */
+	fun throughWater(x: Double, y: Double, z: Double): Boolean {
+		val cell = LiquidCells.standingCell(cells, x, y, z) ?: return false
+		if (!LiquidCells.wet(cells, cell)) return false
+		return (segment..minOf(last, segment + SKIP_SEGMENTS)).any {
+			wet(it) && abs(BlockPos.getY(path.cells[path.waypoints[it]]) - BlockPos.getY(cell)) <= 1 && distanceTo(it, along(it, x, z), x, z) < WAY_RADIUS
+		}
 	}
 
 	/**
@@ -462,6 +507,11 @@ internal class WalkFollower(
 		val dz = bz - z
 		val distance = sqrt(dx * dx + dz * dz)
 		val kind = path.segmentKind(index)
+		if (wet(index)) {
+			// Flown over or swum past, whatever the height; off a drop once the body is in the water.
+			if (index == last) return y < feet + LEVEL_TOLERANCE && distance < END_STANDING_RADIUS
+			return distance < max(PASS_RADIUS, speed * 1.5) || distance < WAY_RADIUS && (along(index, x, z) >= 1.0 || kind == WalkCells.DROP && y < feet)
+		}
 		if (index == last) {
 			// Down to the spot the run keeps its momentum through the fall: landed near it is there (the ore is in reach).
 			if (endsLower || landed) return onGround && abs(y - feet) < 0.3 && distance < DROP_END_RADIUS
@@ -470,7 +520,7 @@ internal class WalkFollower(
 		}
 		return when (kind) {
 			// Landed on the higher or lower cell, near its centre line; a run flies on over the lower one.
-			WalkCells.JUMP -> y >= feet - 0.05 && onGround && distance < LANDED_RADIUS
+			WalkCells.JUMP, LiquidCells.SWIM -> y >= feet - 0.05 && onGround && distance < LANDED_RADIUS
 			WalkCells.DROP -> if (onGround) landedBelow(index, y) && (distance < LANDED_RADIUS || distance < WAY_RADIUS && along(index, x, z) >= 1.0) else y > feet && along(index, x, z) >= 1.0 && axisOffset(index, x, z) < LANDED_RADIUS
 			else -> {
 				// In the air over it the feet pass it as well: they come down a slope behind it.
@@ -491,6 +541,7 @@ internal class WalkFollower(
 
 	/** With the keys released here the body slides to a stop on the ground: an arrival never coasts off an edge. */
 	private fun rests(x: Double, y: Double, z: Double, vx: Double, vz: Double, friction: Double): Boolean {
+		if (wet(last)) return true
 		val coast = coastFactor(friction)
 		return WalkEdges.staysOn(cells, x, y, z, vx * coast, vz * coast)
 	}
@@ -535,8 +586,16 @@ internal class WalkFollower(
 		path.pointAt(result.progress + lookReach.coerceAtMost(room), point)
 		result.lookX = point[0]
 		result.lookZ = point[2]
+		if (result.water > 0.0) {
+			// A swimmer goes where the camera looks.
+			val distance = horizontal(x, z, result.targetX, result.targetZ)
+			if (distance > 1.0E-3) {
+				result.lookX = x + (result.targetX - x) * max(1.0, MIN_LOOK / distance)
+				result.lookZ = z + (result.targetZ - z) * max(1.0, MIN_LOOK / distance)
+			}
+		}
 		val aside = aside(x, z, heading)
-		if (!corrects && abs(aside) > LOOK_ASIDE && horizontal(x, z, result.targetX, result.targetZ) > MIN_HEADING) {
+		if (result.water <= 0.0 && !corrects && abs(aside) > LOOK_ASIDE && horizontal(x, z, result.targetX, result.targetZ) > MIN_HEADING) {
 			val yaw = Math.toRadians((heading + if (aside > 0.0f) LOOK_ASIDE else -LOOK_ASIDE).toDouble())
 			val distance = horizontal(x, z, point[0], point[2])
 			result.lookX = x - sin(yaw) * distance

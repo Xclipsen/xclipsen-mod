@@ -49,9 +49,10 @@ internal object WalkEdges {
 	 * Where [body] comes to rest with the keys up, [from] the height of the last ground it stood on: it [Rest.STAYS] on the
 	 * ground (steps down within [WalkCells.STEP_HEIGHT] included), [Rest.LANDS] after a fall no deeper than a planned drop
 	 * ([WalkPhysics.maxDrop]) where [way] goes on ([WalkFollower.onWay]: over the steps of a slope, off a drop), or [Rest.FALLS]
-	 * elsewhere or deeper. [Rest.HARMS]: something harmful or unloaded touches it on the way. With a [landing] the keys push
-	 * it there through the fall ([fallKeys], camera at [yaw]). [grazes] is called where it slides up onto something higher than
-	 * [way] ([WalkFollower.above], from where [body] was placed) or touches something harmful on the turn of a move ([turnHarms]).
+	 * elsewhere or deeper. [Rest.HARMS]: something harmful or unloaded touches it on the way, or water it falls into where [way]
+	 * does not lead through it ([WalkFollower.throughWater]). With a [landing] the keys push it there through the fall
+	 * ([fallKeys], camera at [yaw]). [grazes] is called where it slides up onto something higher than [way] ([WalkFollower.above],
+	 * from where [body] was placed) or touches something harmful on the turn of a move ([turnHarms]).
 	 */
 	fun slide(
 		cells: WarpCells, body: WalkMotion, from: Double, way: WalkFollower?, landing: DoubleArray? = null, yaw: Float = 0.0f,
@@ -68,7 +69,10 @@ internal object WalkEdges {
 				if (harms || body.y > before + RISE && way?.above(body.y, body.gone) == true) grazes(harms)
 			}
 			val fall = ground - body.y
-			if (harmful(cells, body, before, fell || !body.onGround, if (fall > WalkPhysics.SHORT_DROP) HARM_MARGIN else 0.0)) return Rest.HARMS
+			val touched = touched(cells, body, before, 0.0)
+			val near = if (fall > WalkPhysics.SHORT_DROP) touched(cells, body, before, HARM_MARGIN) else touched
+			if (near and (WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN) != 0) return Rest.HARMS
+			if (touched and WarpBlocks.WATER != 0 && (fell || !body.onGround)) return if (way?.throughWater(body.x, body.y, body.z) == true) Rest.LANDS else Rest.HARMS
 			before = body.y
 			if (fall > deepest) return Rest.FALLS
 			if (body.onGround) {
@@ -121,12 +125,14 @@ internal object WalkEdges {
 		return if (distance < LANDING_NEAR) null else TravelKeys.keyAxes(yaw, dx, dz, distance * TravelKeys.KEY_DEADZONE)
 	}
 
-	/** The body is in or on something harmful or unloaded or within [margin] of it, on its way down from height [before] too, or [falling] into water. */
-	private fun harmful(cells: WarpCells, body: WalkMotion, before: Double, falling: Boolean, margin: Double): Boolean {
-		val bad = WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN or if (falling) WarpBlocks.WATER else 0
-		return overColumns(body.x, body.z, WalkCells.BODY_HALF_WIDTH - EPSILON + margin) { cx, cz ->
-			(floor(body.y - EPSILON).toInt()..floor(maxOf(body.y, before) + 1.0).toInt()).any { cells.flags(cx, it, cz) and bad != 0 }
+	/** The flags of all blocks the body is in or on or within [margin] of, on its way down from height [before] too. */
+	private fun touched(cells: WarpCells, body: WalkMotion, before: Double, margin: Double): Int {
+		var flags = 0
+		overColumns(body.x, body.z, WalkCells.BODY_HALF_WIDTH - EPSILON + margin) { cx, cz ->
+			for (cy in floor(body.y - EPSILON).toInt()..floor(maxOf(body.y, before) + 1.0).toInt()) flags = flags or cells.flags(cx, cy, cz)
+			false
 		}
+		return flags
 	}
 
 	/** The last move of [body] touched something harmful on its turn ([WalkMotion.turnX]). A full block (magma) hurts from above only. */

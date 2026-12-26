@@ -154,8 +154,7 @@ class WalkDropTest {
 		val plate = WarpBlockInfo(WalkGrid.STONE.flags, WalkGrid.STONE.aotv, doubleArrayOf(0.0, 0.0, 0.0, 0.1875, 1.0, 1.0), "open trapdoor")
 		for (depth in listOf(2, 8)) assertEquals(WalkCells.NONE, east(cliff(depth + 1).set(1, 99 - depth, 0, plate)))
 		// Vines hold a falling body.
-		val vine = WarpBlockInfo(WarpBlocks.AIR or WarpBlocks.CLIMB, WalkGrid.AIR.aotv, WalkGrid.AIR.boxes, "vine")
-		for (depth in listOf(2, 8)) assertEquals(WalkCells.NONE, east(cliff(depth).set(1, 99, 0, vine)))
+		for (depth in listOf(2, 8)) assertEquals(WalkCells.NONE, east(cliff(depth).set(1, 99, 0, WalkGrid.VINE)))
 		// Water around it is harmless.
 		assertEquals(WalkCells.DROP, east(cliff(8).box(2, 91, -3, 6, 91, 3, WalkGrid.WATER).box(2, 90, -3, 6, 90, 3)))
 	}
