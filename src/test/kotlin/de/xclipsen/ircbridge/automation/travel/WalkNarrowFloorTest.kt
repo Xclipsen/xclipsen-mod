@@ -76,4 +76,20 @@ class WalkNarrowFloorTest {
 			}
 		}
 	}
+
+	@Test
+	fun `a run across the rows on a slant never misses the next pod by a hair`() {
+		val grid = plot(70)
+		val fallen = ArrayList<String>()
+		for (speed in listOf(0.1, 0.2, 0.3, 0.4, 0.5)) for (across in listOf(8, 14, 20, 30)) for (start in 0 until 12) {
+			val physics = player(speed)
+			val walker = WalkBody(grid, 12.0 + start * 0.09, 100.0, 60.0 - start * 0.4, speed)
+			walker.yaw = 90.0f
+			walker.stepHeight = physics.stepHeight
+			walker.jumpStrength = physics.jumpStrength
+			val outcome = assertNotNull(walk(grid, walker, cell(0, 100, 60 - across), planned = physics))
+			if (!outcome.arrived || outcome.deepest > 0.5) fallen += "speed $speed, $across blocks along the rows, start $start: ${outcome.at} after ${outcome.ticks}"
+		}
+		assertTrue(fallen.isEmpty(), "${fallen.size} fell: $fallen")
+	}
 }
