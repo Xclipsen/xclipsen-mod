@@ -98,6 +98,7 @@ internal object EtherwarpHops {
 	fun shows(
 		cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, target: Long, range: Double, out: FloatArray = FloatArray(2), look: DoubleArray = DoubleArray(3),
 	): Boolean {
+		if (EtherwarpRays.grazes(cells, eyeX, eyeY, eyeZ, target)) return false
 		val rays = LadderRays.of(cells)
 		return EtherwarpRays.aimAtInto(rays, eyeX, eyeY, eyeZ, target, range, 0L, out, look) && EtherwarpRays.hitsRobustly(rays, eyeX, eyeY, eyeZ, out[0], out[1], target, range)
 	}
