@@ -16,7 +16,7 @@ internal class Dive(cells: WarpCells, val cell: Long) {
 		RISES,
 		SINKS,
 		STANDS,
-		/** Pushed too far off to come back with these keys, or under something that keeps it from the air. */
+		/** Pushed too far off to come back with these keys. */
 		OFF,
 		/** It does not get down. */
 		STUCK,
@@ -55,14 +55,15 @@ internal class Dive(cells: WarpCells, val cell: Long) {
 		ticks++
 		state = when {
 			off > REACH -> State.OFF
-			// Something holds it under on its way up: from here on only the nearest air counts.
-			state == State.RISES && covered && body.eyesUnder && air < RESERVE / 2.0 -> State.OFF
 			state == State.STANDS && here && off < HOLDS && spare > 0.0 -> State.STANDS.also { ticks = 0 }
 			ticks > MAX_TICKS -> State.STUCK
 			here && off < NEAR && hypot(body.vx, body.vz) < STILL && spare > 0.0 -> State.STANDS
 			state == State.RISES && covered && (body.eyesUnder || air < RESTED) -> State.RISES
 			state != State.RISES && spare <= 0.0 -> State.RISES
-			state == State.RISES && !here && off > NEAR -> State.RISES
+			// With Depth Strider no key brings it nearer than that; the sneak key does on the way down.
+			state == State.RISES && !here && off > maxOf(NEAR, physics.wade * DIAGONAL) -> State.RISES
+			// Down beside the cell, where the ground is lower.
+			body.y < feet - LEVEL -> State.RISES
 			else -> State.SINKS
 		}
 		steer(body, physics, dx, dz)
@@ -83,14 +84,17 @@ internal class Dive(cells: WarpCells, val cell: Long) {
 		val toZ = dz - body.vz * coast
 		val axes = when {
 			state != State.RISES && state != State.SINKS -> NO_KEYS
-			!dry -> TravelKeys.keyAxes(body.yaw, toX, toZ, maxOf(CENTRED, physics.wade * (if (sneak) SNEAK_SHARE else 1.0) / 2.0))
+			!dry -> keys(body.yaw, toX, toZ, maxOf(CENTRED, physics.wade * (if (sneak) SNEAK_SHARE else 1.0) / 2.0))
 			// Towards the middle until the slide goes past it; that runs out now and then, else it could go round the hole for good.
-			toX * dx + toZ * dz > 0.0 && ticks % (RUNS + SLIDES) < RUNS -> TravelKeys.keyAxes(body.yaw, dx, dz, CENTRED)
+			toX * dx + toZ * dz > 0.0 && ticks % (RUNS + SLIDES) < RUNS -> keys(body.yaw, dx, dz, CENTRED)
 			else -> NO_KEYS
 		}
 		forward = axes[0]
 		left = axes[1]
 	}
+
+	/** The nearest of the eight directions: any other may run into a wall beside the cell for good. No axis goes for less than [least]. */
+	private fun keys(yaw: Float, x: Double, z: Double, least: Double): IntArray = TravelKeys.keyAxes(yaw, x, z, maxOf(least, hypot(x, z) * TravelKeys.KEY_DEADZONE))
 
 	private companion object {
 		/** Blocks per tick up with the jump key held. */
@@ -110,6 +114,8 @@ internal class Dive(cells: WarpCells, val cell: Long) {
 		const val REACH = 2.0
 		const val STILL = 0.02
 		const val SNEAK_SHARE = 0.3
+		/** Half a tick's way on both axes, as a share of that way. */
+		const val DIAGONAL = 0.708
 		/** On a rim: ticks with keys, and then without until a slide is over. */
 		const val RUNS = 20
 		const val SLIDES = 10

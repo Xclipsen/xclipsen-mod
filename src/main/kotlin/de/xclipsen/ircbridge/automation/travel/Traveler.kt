@@ -510,8 +510,8 @@ internal class Traveler(
 		if (escapes || phase == Phase.LAVA) {
 			return tickEscape(client, player)
 		}
-		// Nothing is planned on the way up from under something in the water: no way begins there. A [Dive] has its own way up.
-		if (phase != Phase.DIVING && rises(player)) return
+		// Nothing is planned on the way up from under something in the water: no way begins there.
+		if (rises(player)) return
 		takeSurvey(player, level)
 		takePlan(player)
 		if (needsPlan) plan(player)
@@ -1897,7 +1897,8 @@ internal class Traveler(
 
 	/**
 	 * Under something that holds the body down nothing counts but the nearest place with a surface ([LiquidCells.wayUp]): it goes
-	 * there first, all of it, for as long as the air lasts. False when it is under nothing, or knows no such place.
+	 * there first, all of it, for as long as the air lasts; on a [Dive] to the water over that cell if it gets there. False when it
+	 * is under nothing, or knows no such place.
 	 */
 	private fun rises(player: LocalPlayer): Boolean {
 		val clear = standingCell(player) != null
@@ -1906,7 +1907,7 @@ internal class Traveler(
 			riseTicks = 0
 			return false
 		}
-		val way = LiquidCells.wayUp(liveCells, player.x, player.y, player.z) ?: return false
+		val way = LiquidCells.wayUp(liveCells, player.x, player.y, player.z, dive?.cell) ?: return false
 		// Its middle is out already: on to the middle of that cell.
 		val next = way.getOrNull(1) ?: if (clear) way[0] else return false
 		if (++riseTicks > RISE_TICKS) return false

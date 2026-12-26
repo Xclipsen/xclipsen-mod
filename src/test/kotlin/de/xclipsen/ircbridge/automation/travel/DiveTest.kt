@@ -140,12 +140,13 @@ class DiveTest {
 	}
 
 	@Test
-	fun `held under on its way up it lets go in time for other air`() {
-		// A wall between the shaft it is to stand in and the one it is in, which is shut.
-		val world = lake(6).box(-6, 94, -6, 6, 99, 6, stone).box(0, 94, 0, 0, 99, 0, water).box(2, 94, 0, 2, 98, 0, water)
-		val diver = diver(world, players[1], x = 2.3, z = 0.5, y = 95.0)
-		assertTrue((1..400).any { diver.tick() == Dive.State.OFF }, "${diver.trace}")
-		assertTrue(diver.body.air in 1..30, "${diver.body.air} of air left")
+	fun `down beside a cell on a block it comes up again and gets onto it`() {
+		val world = lake(6).box(0, 94, 0, 0, 96, 0, stone)
+		for (player in players) {
+			val diver = diver(world, player, x = 1.6, z = 0.5, y = 94.0)
+			diver.untilStands(200)
+			assertEquals(97.0, diver.body.y, 0.1, player.name)
+		}
 	}
 
 	@Test

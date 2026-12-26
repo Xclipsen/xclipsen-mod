@@ -252,12 +252,15 @@ internal object LiquidCells {
 	/**
 	 * The way to the nearest place where a body under water at (x, y, z) gets to the air, when something over it holds it down
 	 * (a lily pad, a ledge): the feet cells at its height, its own first; null when there is none within [MAX_DIVE] blocks.
+	 * The place over or under cell [to] comes before all others.
 	 */
-	fun wayUp(cells: WarpCells, x: Double, y: Double, z: Double): LongArray? {
+	fun wayUp(cells: WarpCells, x: Double, y: Double, z: Double, to: Long? = null): LongArray? {
 		fun inWater(cx: Int, cy: Int, cz: Int) = cells.flags(cx, cy, cz).let { WalkCells.passable(it) && it and WarpBlocks.WATER != 0 }
-		return way(BlockPos.containing(x, y, z).asLong(), MAX_DIVE, { !lid(cells, BlockPos.getX(it), BlockPos.getY(it), BlockPos.getZ(it)) }) { _, cy, _, tx, tz ->
-			if (inWater(tx, cy, tz) && inWater(tx, cy + 1, tz)) BlockPos.asLong(tx, cy, tz) else null
-		}
+		fun wayTo(wanted: (Long) -> Boolean) =
+			way(BlockPos.containing(x, y, z).asLong(), MAX_DIVE, { wanted(it) && !lid(cells, BlockPos.getX(it), BlockPos.getY(it), BlockPos.getZ(it)) }) { _, cy, _, tx, tz ->
+				if (inWater(tx, cy, tz) && inWater(tx, cy + 1, tz)) BlockPos.asLong(tx, cy, tz) else null
+			}
+		return to?.let { wayTo { cell -> BlockPos.getX(cell) == BlockPos.getX(it) && BlockPos.getZ(cell) == BlockPos.getZ(it) } } ?: wayTo { true }
 	}
 
 	/** Something right over the head of a body at ([x], [y], [z]) holds it down, if only over one side of it. */
