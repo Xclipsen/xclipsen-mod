@@ -13,7 +13,8 @@ internal class LadderRays private constructor(private val cells: WarpCells) : Wa
 
 	override fun flags(x: Int, y: Int, z: Int): Int {
 		val flags = cells.flags(x, y, z)
-		return if (flags and WarpBlocks.CLIMB != 0) flags and WarpBlocks.ETHER_PASS.inv() else flags
+		// Of what the feet climb only a ladder has a plate.
+		return if (flags and WarpBlocks.CLIMB != 0 && cells.info(x, y, z).boxes.isNotEmpty()) flags and WarpBlocks.ETHER_PASS.inv() else flags
 	}
 
 	override fun mayHaveLava(chunkX: Int, chunkZ: Int): Boolean = cells.mayHaveLava(chunkX, chunkZ)

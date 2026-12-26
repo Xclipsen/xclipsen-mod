@@ -44,6 +44,9 @@ internal class WalkClimb(
 		/** The feet leave the column at its end, off to a floor beside it. */
 		val endsBeside: Boolean get() = BlockPos.getX(to) != x || BlockPos.getZ(to) != z
 
+		/** Up over the edge of the wall they push against, not off to another side. */
+		val endsOverWall: Boolean get() = isUp && BlockPos.getX(to) - x == WalkCells.DIRECTIONS_X[wall] && BlockPos.getZ(to) - z == WalkCells.DIRECTIONS_Z[wall]
+
 		/** Ticks from the run up to it to the run on from its end, by hand. */
 		val ticks: Double get() = ticks(fromY, toY)
 	}

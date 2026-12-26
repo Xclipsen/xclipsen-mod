@@ -17,8 +17,15 @@ internal class ClimbWarps(private val cells: WarpCells, private val climb: WalkC
 	/** What a plan knows of them: how far one goes, what it takes, and for how many there is mana. */
 	class Gear(val range: Double, val ticks: Double, val most: Int)
 
-	/** The furthest height one of them may land at; at the end by hand onto the floor beside it, so not up to that. */
-	private val last = if (climb.isUp) climb.toY - 1 else if (climb.endsBeside && !WalkCells.holds(cells, climb.x, climb.toY - 1, climb.z)) climb.toY + 1 else climb.toY
+	/**
+	 * The furthest height one of them may land at. Right over the top rung only where W leads on from there over the wall's edge: it
+	 * catches the feet. Before a floor at another side by hand from the last rung, down as well.
+	 */
+	private val last = when {
+		climb.isUp -> if (climb.endsOverWall && climb.highest == climb.toY - 1) climb.toY else climb.toY - 1
+		climb.endsBeside && !WalkCells.holds(cells, climb.x, climb.toY - 1, climb.z) -> climb.toY + 1
+		else -> climb.toY
+	}
 
 	/** The height the last one found has to get to at least: before the camera is there it would go less far. */
 	private var least = last
@@ -56,9 +63,9 @@ internal class ClimbWarps(private val cells: WarpCells, private val climb: WalkC
 		return WalkClimb.climbs(cells, climb.x, y, climb.z) || y == climb.toY
 	}
 
-	/** From in front of the column, before the feet go into it: only when it gets about as far up as one from there would. */
+	/** From in front of the column, before the feet go into it and up: only when it gets about as far as one from there would. */
 	fun findFrom(x: Double, y: Double, z: Double, range: Double): EtherwarpHops.Hop? =
-		find(x, y, z, EtherwarpRays.yawOf(climb.x + 0.5 - x, climb.z + 0.5 - z), range)?.takeIf { it.saved >= minOf(gain(last, y), range * SHARE) }
+		find(x, y, z, EtherwarpRays.yawOf(climb.x + 0.5 - x, climb.z + 0.5 - z), range)?.takeIf { it.saved >= minOf(climb.toY - 1 - y, range * SHARE) }
 
 	/** The first one once the feet are in the column, or stand at the edge over it, with the camera at [yaw]. */
 	fun first(yaw: Float, range: Double): EtherwarpHops.Hop? {

@@ -76,8 +76,7 @@ internal class ClimbDrive(private val cells: WarpCells, val climb: WalkClimb.Cli
 	private val middleX = climb.x + 0.5
 	private val middleZ = climb.z + 0.5
 	private val endFeet = WalkCells.feetY(cells, climb.to)
-	/** Up over the edge of the wall it pushes against, not off to a side. */
-	private val overWall = climb.isUp && outX == wallX && outZ == wallZ
+	private val overWall = climb.endsOverWall
 	/** Nothing holds the feet in the column where they enter it, and no plate behind it stops them (Autostep steps up onto one a block high). */
 	private val overHole = (intoX != 0 || intoZ != 0) && !WalkCells.holds(cells, climb.x, climb.fromY - 1, climb.z) &&
 		!(climb.ladder && climb.highest > climb.fromY && intoX == wallX && intoZ == wallZ)
