@@ -17,10 +17,10 @@ package under `src/test/kotlin`.
 
 | Piece | API | What it does |
 |---|---|---|
-| `OreIndex` | `OreIndex(familyOf)`; `tick(level, x, y, z, now, budget)`, `covered`, `ores(level, wanted, box, keep)` | Ore positions by chunk section around the player (4 chunks, ±2 sections), a few sections per tick, refreshed every 300 ticks; `ores` re-checks the live block. No full-world scans. |
+| `OreIndex` | `OreIndex(familyOf)`; `tick(level, x, y, z, now, budget)`, `covered`, `ores(level, wanted, keep)` | Ore positions by chunk section around the player (4 chunks, ±2 sections), a few sections per tick, refreshed every 300 ticks; `ores` re-checks the live block. No full-world scans. |
 | `OreSpots` | `OreSpots.choose(Request(cells, search, ores, ticksPerOre, ticksPerBlock, overheadTicks, reach, maxEvaluated, excluded))` → `Choice(cell, ores, walkTicks, rate, …)` | The next mining spot: among the cells the search settled, the one with the best goal rate `n / (walk · ticksPerBlock + overhead + n · ticksPerOre)`, `n` = goal ores in reach (4.5 from the eye) and visible from it; upper bounds first, at most 48 cells scored exactly. |
 | `PickobulusPolicy` | `decide(valueNow, readyTicks, cooldownTicks, state, options, aheadValue, aheadTicks)` → `THROW`/`HOLD`/`NONE`; `blastValue(strengths, goal, miningSpeed)`; `State.observeThrow` | When a ready Pickobulus is worth throwing (below). |
-| `OreTrips` | `OreTrips(familyOf, stepsRotation, log)`; `start(Settings)`, `tick(client)`, `requestSpot()`, `pause(reason)`, `resume()`, `retarget(Settings)`, `stop()`; `phase`, `choice`, `failure`, `traveler`, `listener`, `statusLine()` | The driver of the ore part: SEARCHING (index, a `Traveler.survey` within cost 90, once more within 400, `OreSpots`; spots within `Settings.playerRadius` of another player, excluded and outside `Settings.spotAllowed` skipped, ore behind a player not counted), TRAVELLING (the survey's way handed to `Traveler.goTo`), ARRIVED, NO_SPOT (retried after 100 ticks), PAUSED. A goal the traveler gives up is excluded for 2 minutes, a finished spot for 30 s, and the next one searched. |
+| `OreTrips` | `OreTrips(familyOf, stepsRotation, log)`; `start(Settings)`, `tick(client)`, `requestSpot()`, `pause(reason)`, `resume()`, `retarget(Settings)`, `stop()`; `phase`, `choice`, `failure`, `traveler`, `listener`, `statusLine()` | The driver of the ore part: SEARCHING (index, a `Traveler.survey` within cost 90, once more within 400, `OreSpots` on the planner's thread; spots within `Settings.playerRadius` of another player, excluded and outside `Settings.spotAllowed` skipped, ore behind a player not counted), TRAVELLING (the survey's way handed to `Traveler.goTo`), ARRIVED, NO_SPOT (retried after 100 ticks), PAUSED. A goal the traveler gives up is excluded for 2 minutes, a finished spot for 30 s, and the next one searched. |
 
 The run stops as a failsafe (guard `walk`) after a bad fall (`Traveler.Failure.FALL`), when no way leads back after one, after
 three walks given up in a row or 15 s without moving while walking. Every fall logs one INFO line ("Walk fall: …"). Every
@@ -40,8 +40,8 @@ other failsafe stays on while walking (forced rotation, teleport, held slot, isl
 - Far trips (`Settings.farSpots`, on in the macro): when even the wide search finds none of the goal in the loaded
   area, the walk goes to the best listed spot of it (`GlaciteSpots.best`: ores over the way there plus their
   mining, at least 48 blocks away, not excluded or by another player, z ≥ 208), leg by leg as the world loads
-  ([travel.md](travel.md#how-a-trip-works)). At each leg's end (`LEG_END`) a normal spot search runs first: ore that came
-  into the loaded area on the way ends the far trip (outcome "new goal"), else the next leg goes on. Within 3 blocks of the
+  ([travel.md](travel.md#how-a-trip-works)). On the run a normal spot search looks every 40 ticks for ore that came into the
+  loaded area; the feet turn to it and the far trip ends (outcome "new goal"). Within 3 blocks of the
   spot it arrives (that listed spot then rests for 6000 ticks, so two mined-out ones never send it to and fro).
 - `GlaciteSpots` loads `assets/xclipsen/data/glacite-spots.json` once (`[x, y, z, ores]` per ore family, best first).
   `scripts/glacite-spots.py` builds it from a Bobby cache of the tunnels (`python3 -I scripts/glacite-spots.py

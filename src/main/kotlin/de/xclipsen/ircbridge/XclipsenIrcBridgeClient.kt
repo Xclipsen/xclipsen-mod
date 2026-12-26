@@ -5,6 +5,7 @@ import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
 import de.xclipsen.ircbridge.automation.AotvMana
+import de.xclipsen.ircbridge.automation.travel.TravelPlanner
 import de.xclipsen.ircbridge.automation.travel.WarpWatch
 import de.xclipsen.ircbridge.autominer.AutoMinerBot
 import de.xclipsen.ircbridge.autominer.AutoMinerDriver
@@ -194,6 +195,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			HideonleafTelemetry.shutdown()
 			HideonleafDebugUpload.shutdown()
 			PathGoto.stop("client closing", BotStopCause.USER)
+			TravelPlanner.shutdown()
 			PathMeasure.stop("client closed")
 			MiningDiagnostics.shutdown()
 			HighClassDiceTrackerFeature.shutdown()
