@@ -21,14 +21,15 @@ import kotlin.math.sqrt
  * way is quick and in the middle of the tunnel.
  *
  * With a [goal] (or several [goals]) it is A* (octile heuristic, admissible: every step costs at least its length);
- * without one ([NO_GOAL]) it is Dijkstra over everything within [maxBlocks] of way, which a module's choice of its spot reads: every settled
- * cell has its exact cheapest cost ([costOf]) and path ([pathTo]). [maxNodes] caps the settled cells either way.
+ * without one ([NO_GOAL]) it is Dijkstra over everything within [maxBlocks] of way, which a module's choice of its spot
+ * reads: every settled cell has its exact cheapest cost ([costOf]) and path ([pathTo]). [maxNodes] caps the settled cells
+ * either way.
  *
- * An A* also counts ways through the world that is not loaded: a cell at its border leads on to the goal at [BEYOND_COST] per
- * block of straight distance. Once nothing known can be shorter than the best of these the search ends there ([leadsOn]), and
- * [partialPath] is the way to that border. When neither is found (no way at all, or the cap) it is the way to the settled
- * cell nearest to a goal. [bannedEdges] holds edges
- * ([edgeKey]) that stalled the walker. Pure apart from reading [cells]; one instance per search, single thread.
+ * An A* also counts ways through the world that is not loaded: a cell at its border leads on to the goal at [BEYOND_COST]
+ * per block of straight distance. Once nothing known can be shorter than the best of these the search ends there
+ * ([leadsOn]), and [partialPath] is the way to that border. When neither is found (no way at all, or the cap) it is the way
+ * to the settled cell nearest to a goal. [bannedEdges] holds edges ([edgeKey]) that stalled the walker. Pure apart from
+ * reading [cells]; one instance per search, single thread.
  */
 internal class WalkSearch(
 	private val cells: WarpCells,
@@ -402,8 +403,8 @@ internal class WalkSearch(
 
 		/** Cost of a block of straight distance through the world that is not loaded: a real way there winds. */
 		const val BEYOND_COST = 1.3
-		/** Blocks of way for each block up or down: stairs and slopes seldom lead towards the goal themselves (1.5 lost trips, 3.5 too). */
-		private const val HEIGHT_COST = 2.0
+		/** Blocks of way for each block up or down: stairs and slopes seldom lead towards the goal themselves (2.0 lost trips). */
+		private const val HEIGHT_COST = 2.5
 		private const val BEYOND_CHECK = 8
 
 		private const val SQRT2 = 1.4142135623730951

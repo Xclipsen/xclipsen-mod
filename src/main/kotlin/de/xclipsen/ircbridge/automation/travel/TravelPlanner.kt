@@ -65,9 +65,9 @@ internal object TravelPlanner {
 					return
 				} catch (_: CancellationException) {
 					return
-				} catch (error: RuntimeException) {
+				} catch (error: Throwable) {
 					// A chunk section can change its palette while it is read ([ChunkCells]); the next try reads it whole.
-					LOGGER.debug("A travel search failed", error)
+					LOGGER.warn("A travel search failed", error)
 				}
 			}
 			failed = true
