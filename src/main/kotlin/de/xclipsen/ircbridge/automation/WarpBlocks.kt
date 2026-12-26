@@ -115,6 +115,8 @@ internal object WarpBlocks {
 	const val STICKY = 4096
 	/** A bubble column: water that throws a body up or pulls it down. */
 	const val BUBBLES = 8192
+	/** A ladder or vines: a body in it climbs. Scaffolding, which goes by other keys, is left out. */
+	const val CLIMB = 16384
 	const val AIR = PASSABLE or ETHER_PASS
 	private const val MAX_IDS = 32_000
 	private const val SOLID_FALLBACK_ID = 1
@@ -222,6 +224,7 @@ internal object WarpBlocks {
 		if (fluid.`is`(FluidTags.WATER)) flags = flags or WATER
 		if (fluid.`is`(FluidTags.LAVA)) flags = flags or LAVA
 		if (danger) flags = flags or HARMFUL
+		if (isClimbable(block)) flags = flags or CLIMB
 		if (block is WebBlock) flags = flags or STICKY
 
 		flags = flags or etherFlags(
@@ -306,6 +309,10 @@ internal object WarpBlocks {
 			block is WebBlock || block is PowderSnowBlock || block is WitherRoseBlock || block is LavaCauldronBlock ||
 			block is CampfireBlock && state.getValue(CampfireBlock.LIT)
 	}
+
+	private fun isClimbable(block: Block): Boolean =
+		block is LadderBlock || block is VineBlock || block is WeepingVinesBlock || block is WeepingVinesPlantBlock ||
+			block is TwistingVinesBlock || block is TwistingVinesPlantBlock || block is CaveVines
 
 	private fun isThinTarget(block: Block): Boolean =
 		block is SignBlock || block is BannerBlock || block is WallBannerBlock || block is TripWireHookBlock ||

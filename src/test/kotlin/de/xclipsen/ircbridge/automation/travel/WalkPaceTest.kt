@@ -73,7 +73,7 @@ class WalkPaceTest {
 
 	@Test
 	fun `a run does not hit the far side of a trench`() {
-		for (gap in 2..5) for (speed in SPEEDS) check(trenches(gap), speed, AUTOSTEP, if (gap == 3) 1 else 0, 32.0)
+		for (gap in 2..5) for (speed in SPEEDS) check(trenches(gap), speed, AUTOSTEP, if (gap == 3) 1 else 0, 33.0)
 	}
 
 	@Test
@@ -93,6 +93,15 @@ class WalkPaceTest {
 	@Test
 	fun `the run up to a jump is left as it is`() {
 		assertEquals(0, turns(trenches(2).grid, speed = 0.4, stepHeight = VANILLA_STEP, from = 6.0, to = 10.0))
+	}
+
+	@Test
+	fun `a planned drop is no trouble ahead`() {
+		for (depth in listOf(3, 8, 25, 50)) for (speed in SPEEDS) {
+			val grid = WalkGrid(30).box(-5, 99, -3, 10, 99, 3).box(11, 99 - depth, -3, 80, 99 - depth, 3)
+			val end = cell(67, 100 - depth, 0)
+			assertEquals(0, turns(grid, speed, AUTOSTEP, from = 2.0, to = 11.2, end = end), "$depth deep, speed $speed")
+		}
 	}
 
 	@Test
@@ -202,9 +211,11 @@ class WalkPaceTest {
 	}
 
 	/** Of the bodies at full speed towards +x between [from] and [to] on [grid], how many get their keys turned or let go. */
-	private fun turns(grid: WalkGrid, speed: Double, stepHeight: Double, from: Double, to: Double, water: WaterWay? = null, floor: Int = 100): Int {
-		val physics = WalkPhysics(stepHeight = stepHeight, speed = speed)
-		val search = WalkSearch(grid, cell(-3, floor, 0), cell(67, 100, 0), physics = physics, water = water)
+	private fun turns(
+		grid: WalkGrid, speed: Double, stepHeight: Double, from: Double, to: Double, water: WaterWay? = null, floor: Int = 100, end: Long = cell(67, 100, 0),
+	): Int {
+		val physics = WalkPhysics(stepHeight = stepHeight, speed = speed, featherFalling = 10)
+		val search = WalkSearch(grid, cell(-3, floor, 0), end, physics = physics, water = water)
 		assertEquals(WalkSearch.Status.FOUND, search.runAll())
 		val path = WalkPath.smooth(grid, assertNotNull(search.partialPath()))
 		var turned = 0
