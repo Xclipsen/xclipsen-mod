@@ -59,7 +59,7 @@ internal object WalkEdges {
 	 * elsewhere or deeper. [Rest.HARMS]: something harmful or unloaded touches it on the way, or water it falls into where [way]
 	 * does not lead through it ([WalkFollower.throughWater]). With a [landing] the keys push it there through the fall
 	 * ([fallKeys], camera at [yaw]). [grazes] is called where it slides up onto something higher than [way] ([WalkFollower.above],
-	 * from where [body] was placed) or touches something harmful on the turn of a move ([turnHarms]).
+	 * from where [body] was placed) or brushes something harmful ([brushesHarm]).
 	 */
 	fun slide(
 		cells: WarpCells, body: WalkMotion, from: Double, way: WalkFollower?, landing: DoubleArray? = null, yaw: Float = 0.0f,
@@ -72,7 +72,7 @@ internal object WalkEdges {
 		repeat(MAX_TICKS) {
 			// Nothing falls on a turn: harm below the feet counts only where a move ends.
 			if (grazes != null) {
-				val harms = turnHarms(cells, body)
+				val harms = brushesHarm(cells, body)
 				if (harms || body.y > before + RISE && way?.above(body.y, body.gone) == true) grazes(harms)
 			}
 			val fall = ground - body.y
@@ -156,10 +156,14 @@ internal object WalkEdges {
 		return flags
 	}
 
-	/** The last move of [body] touched something harmful on its turn ([WalkMotion.turnX]). A full block (magma) hurts from above only. */
-	private fun turnHarms(cells: WarpCells, body: WalkMotion): Boolean =
-		overColumns(body.turnX, body.turnZ, WalkCells.BODY_HALF_WIDTH + TURN_MARGIN) { cx, cz ->
-			(floor(body.y + EPSILON).toInt()..floor(body.y + 1.0).toInt()).any {
+	/** The last move of [body] came within [BRUSH] of something harmful, on its turn ([WalkMotion.turnX]) or where it ended. */
+	private fun brushesHarm(cells: WarpCells, body: WalkMotion): Boolean =
+		brushesHarm(cells, body.turnX, body.y, body.turnZ) || brushesHarm(cells, body.x, body.y, body.z)
+
+	/** A full block (magma) hurts from above only. */
+	private fun brushesHarm(cells: WarpCells, x: Double, y: Double, z: Double): Boolean =
+		overColumns(x, z, WalkCells.BODY_HALF_WIDTH + BRUSH) { cx, cz ->
+			(floor(y + EPSILON).toInt()..floor(y + 1.0).toInt()).any {
 				val info = cells.info(cx, it, cz)
 				info.flags and WarpBlocks.HARMFUL != 0 && info.aotv and TransmissionFlags.FULL_CUBE == 0
 			}
@@ -184,8 +188,8 @@ internal object WalkEdges {
 	private const val RIM = 0.15
 	/** A sneaking body hangs on to its edge by a hair (vanilla). */
 	private const val TOUCH = 1.0E-7
-	/** The camera is not quite where the keys were looked at for: a turn keeps this far (blocks) from harm. */
-	private const val TURN_MARGIN = 0.05
+	/** The camera is not quite where the keys were looked at for: a move keeps this far (blocks) from harm. */
+	private const val BRUSH = 0.05
 	private const val SAMPLE = 0.25
 	private const val MAX_TICKS = 70
 	/** Up by more than this in a tick is a step (into one while falling, less than its height). */

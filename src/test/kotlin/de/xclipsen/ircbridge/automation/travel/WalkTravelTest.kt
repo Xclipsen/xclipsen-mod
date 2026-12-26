@@ -164,7 +164,7 @@ class WalkTravelTest {
 	}
 
 	@Test
-	fun `the turn of a move that touches harm counts too`() {
+	fun `a move that touches harm on its turn or ends right beside it counts too`() {
 		fun grazes(vx: Double, vz: Double, x: Double = 0.5, info: WarpBlockInfo = WalkGrid.LAVA): Boolean {
 			val grid = WalkGrid.floor().set(1, 100, -1, info)
 			val body = WalkBody(grid, x, 100.0, 0.15, 0.4)
@@ -177,6 +177,9 @@ class WalkTravelTest {
 		// The body goes along x first and touches the lava's corner before it goes along z; the other way round it passes.
 		assertEquals(true, grazes(0.45, 0.4))
 		assertEquals(false, grazes(0.4, 0.45))
+		// Past its side: with the camera a little further than expected the body would be in it.
+		assertEquals(true, grazes(0.0, -0.3, 0.68))
+		assertEquals(false, grazes(0.0, -0.3, 0.64))
 		// Magma burns the feet on top of it, not a body beside it.
 		assertEquals(true, grazes(0.0, 0.45, 0.69))
 		assertEquals(false, grazes(0.0, 0.45, 0.69, WalkGrid.MAGMA))

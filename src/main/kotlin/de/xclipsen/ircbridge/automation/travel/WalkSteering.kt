@@ -123,8 +123,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 
 	/**
 	 * With the keys of the last [rest] or in the coast after them the body steps up onto something higher than the way goes or
-	 * touches something harmful: a tick moves it along one axis after the other, so it catches a stair, a block or a fire beside
-	 * a corner that a straight line there misses.
+	 * brushes something harmful ([WalkEdges.slide]): a tick moves it along one axis after the other, so it catches a stair, a block
+	 * or a fire beside a corner that a straight line there misses.
 	 */
 	private var grazes = false
 	private var touchesHarm = false
