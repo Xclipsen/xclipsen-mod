@@ -258,7 +258,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 			ahead.sprinting = forward > 0 && (sprint || body.sprinting)
 			ahead.tick(input[0], input[1], jump, yaw)
 			away = hypot(steer.targetX - ahead.x, steer.targetZ - ahead.z)
-			grazes = steps && ahead.y > body.y + WalkEdges.RISE && steer.way?.above(ahead.y, hypot(ahead.x - body.x, ahead.z - body.z)) == true
+			grazes = steps && ahead.y > body.y + WalkEdges.RISE && steer.way?.above(ahead.y, ahead.gone) == true
 		}
 		ahead.sprinting = false
 		return WalkEdges.slide(cells, ahead, if (body.onGround) body.y else body.y + body.fallen, steer.way, if (steps) graze else null)

@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.TransmissionFlags
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import kotlin.math.floor
@@ -49,19 +50,18 @@ internal object WalkEdges {
 	 * ground (steps down within [WalkCells.STEP_HEIGHT] included), [Rest.LANDS] after a fall of at most [MAX_HOP] blocks
 	 * where [way] goes on ([WalkFollower.onWay]: over the steps of a slope, off a planned drop), or [Rest.FALLS] elsewhere
 	 * or deeper. [Rest.HARMS]: something harmful or unloaded touches it on the way. [grazes] is called where it slides up onto
-	 * something higher than [way] ([WalkFollower.above]) or touches something harmful on the turn of a move ([WalkMotion.turnX]).
+	 * something higher than [way] ([WalkFollower.above], from where [body] was placed) or touches something harmful on the turn of
+	 * a move ([turnHarms]).
 	 */
 	fun slide(cells: WarpCells, body: WalkMotion, from: Double, way: WalkFollower?, grazes: ((harms: Boolean) -> Unit)? = null): Rest {
 		var ground = from
 		var fell = false
-		val startX = body.x
-		val startZ = body.z
 		var y = body.y
 		repeat(MAX_TICKS) {
 			// Nothing falls on a turn: harm below the feet counts only where a move ends.
 			if (grazes != null) {
-				val harms = touches(cells, body.turnX, body.y + 2.0 * EPSILON, body.turnZ, WarpBlocks.HARMFUL, TURN_MARGIN)
-				if (harms || body.y > y + RISE && way?.above(body.y, hypot(body.x - startX, body.z - startZ)) == true) grazes(harms)
+				val harms = turnHarms(cells, body)
+				if (harms || body.y > y + RISE && way?.above(body.y, body.gone) == true) grazes(harms)
 			}
 			y = body.y
 			val fall = ground - body.y
@@ -83,9 +83,18 @@ internal object WalkEdges {
 	private fun harmful(cells: WarpCells, body: WalkMotion, falling: Boolean): Boolean =
 		touches(cells, body.x, body.y, body.z, WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN or if (falling) WarpBlocks.WATER else 0)
 
-	private fun touches(cells: WarpCells, x: Double, y: Double, z: Double, bad: Int, margin: Double = -EPSILON): Boolean =
-		overColumns(x, z, WalkCells.BODY_HALF_WIDTH + margin) { cx, cz ->
+	private fun touches(cells: WarpCells, x: Double, y: Double, z: Double, bad: Int): Boolean =
+		overColumns(x, z, WalkCells.BODY_HALF_WIDTH - EPSILON) { cx, cz ->
 			(floor(y - EPSILON).toInt()..floor(y + 1.0).toInt()).any { cells.flags(cx, it, cz) and bad != 0 }
+		}
+
+	/** The last move of [body] touched something harmful on its turn ([WalkMotion.turnX]). A full block (magma) hurts from above only. */
+	private fun turnHarms(cells: WarpCells, body: WalkMotion): Boolean =
+		overColumns(body.turnX, body.turnZ, WalkCells.BODY_HALF_WIDTH + TURN_MARGIN) { cx, cz ->
+			(floor(body.y + EPSILON).toInt()..floor(body.y + 1.0).toInt()).any {
+				val info = cells.info(cx, it, cz)
+				info.flags and WarpBlocks.HARMFUL != 0 && info.aotv and TransmissionFlags.FULL_CUBE == 0
+			}
 		}
 
 	/** Whether [test] holds for a column under a body of [half] width around ([x], [z]). */

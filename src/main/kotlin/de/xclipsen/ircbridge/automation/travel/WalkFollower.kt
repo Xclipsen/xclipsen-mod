@@ -75,6 +75,8 @@ internal class WalkFollower(
 	/** From this speed on the feet run and go off a drop from where they are instead of back to its start, below that one they stand. */
 	private val running = physics.runSpeed * RUN_SHARE
 	private val standing = physics.runSpeed * STAND_SHARE
+	/** The feet hang over an edge and go back onto its ground, until their middle is over it. */
+	private var returns = false
 	/** The target is a short step back onto the way, not where it goes: the camera does not follow it. */
 	private var corrects = false
 	/** The way comes down right to its end: the run carries on past it, over the last steps or off a drop. */
@@ -125,6 +127,7 @@ internal class WalkFollower(
 		result.segment = segment
 		val kind = path.segmentKind(segment)
 		if (kind != WalkCells.WALK) {
+			returns = false
 			// A jump or drop heads straight for its landing cell, from its start on: beside that the edge may be another one. A run
 			// goes off a drop from there too, [WalkSteering] knows whether it lands on the way.
 			val beside = onGround && (kind == WalkCells.JUMP || speed < running) && abs(y - path.pointFeet(segment - 1)) < 0.3 && t < 0.5 && axisOffset(segment, x, z) > AXIS_TOLERANCE
@@ -148,15 +151,16 @@ internal class WalkFollower(
 			val over = onGround && !WalkEdges.centred(cells, x, y, z)
 			// Over the way itself, further down: the run takes off over the steps of a slope.
 			val flying = !onGround || (over && result.offPath < OVER_WAY && path.groundAt(result.progress) < y - WalkCells.STEP_HEIGHT)
-			val clear = if (over && !flying && (result.held || speed < standing)) {
-				// Hanging over an edge at rest, or where the keys miss the way: back onto its ground first.
+			// Hanging over an edge at rest, or where the keys miss the way: back onto its ground first.
+			returns = over && !flying && (returns || result.held || speed < standing)
+			val clear = if (returns) {
 				reach = MIN_REACH
 				corrects = true
 				val cell = WalkCells.standingCell(cells, x, y, z) ?: path.cells[path.waypoints[segment - 1]]
 				fillTarget(result, BlockPos.getX(cell) + 0.5, BlockPos.getZ(cell) + 0.5)
 				false
 			} else {
-				pursue(result, x, y, z, minOf(ahead, room), flying || over)
+				pursue(result, x, y, z, minOf(ahead, room), flying, over)
 			}
 			result.clear = clear
 			result.sprint = !ice && speed > SPRINT_MIN_SPEED && clear && (reach >= SPRINT_REACH || straightAhead(segment, result.progress) > SPRINT_STRAIGHT)
@@ -186,15 +190,21 @@ internal class WalkFollower(
 
 	/**
 	 * The furthest point up to [most] blocks ahead the feet reach in a straight line, into the target; without one back
-	 * onto the path and on along this segment (false): the line to its end may cross a hole from beside it.
+	 * onto the path and on along this segment (false): the line to its end may cross a hole from beside it. In a flight there is
+	 * no ground to look at. [over] an edge no line starts at the feet: it starts on the ground they stand on, and without one the
+	 * feet go on where they go ([WalkSteering] looks where that ends).
 	 */
-	private fun pursue(result: Steer, x: Double, y: Double, z: Double, most: Double, flying: Boolean): Boolean {
-		var candidate = minOf(most, reach + REACH_GROWTH)
+	private fun pursue(result: Steer, x: Double, y: Double, z: Double, most: Double, flying: Boolean, over: Boolean): Boolean {
+		val furthest = minOf(most, reach + REACH_GROWTH)
+		val ground = if (over && !flying) WalkCells.standingCell(cells, x, y, z) else null
+		val fromX = if (ground == null) x else BlockPos.getX(ground) + 0.5
+		val fromZ = if (ground == null) z else BlockPos.getZ(ground) + 0.5
+		var candidate = furthest
 		while (candidate > MIN_REACH || candidate == most) {
 			path.pointAt(result.progress + candidate, point)
 			// Up only as much as the way itself: a straight line over a step beside it is none.
 			val climb = maxOf(path.climb(result.progress, result.progress + candidate), point[1] - y) + WalkPath.LEVEL
-			if (flying || walkable(x, y, z, point[0], point[2], climb)) {
+			if (flying || walkable(fromX, y, fromZ, point[0], point[2], climb)) {
 				reach = candidate
 				fillTarget(result, point[0], point[2])
 				return true
@@ -202,7 +212,8 @@ internal class WalkFollower(
 			candidate -= REACH_STEP
 		}
 		reach = MIN_REACH
-		path.pointAt(minOf(result.progress + if (result.offPath > BESIDE_PATH) BESIDE_PATH else 1.0, path.arcs[segment]), point)
+		val on = if (over) furthest else minOf(if (result.offPath > BESIDE_PATH) BESIDE_PATH else 1.0, path.arcs[segment] - result.progress)
+		path.pointAt(result.progress + on, point)
 		fillTarget(result, point[0], point[2])
 		return false
 	}

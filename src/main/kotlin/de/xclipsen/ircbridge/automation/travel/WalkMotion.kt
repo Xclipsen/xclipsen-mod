@@ -43,6 +43,11 @@ internal open class WalkMotion(private val cells: WarpCells) {
 	var turnZ = 0.0
 		private set
 
+	private var fromX = 0.0
+	private var fromZ = 0.0
+	/** How far it is across from where it was [place]d. */
+	val gone: Double get() = hypot(x - fromX, z - fromZ)
+
 	private var boxes = DoubleArray(6 * 32)
 	private var boxCount = 0
 	/** The body's box as minimum x, y, z and maximum x, y, z, moved along the axes of one [collide]. */
@@ -56,6 +61,8 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		this.z = z
 		turnX = x
 		turnZ = z
+		fromX = x
+		fromZ = z
 	}
 
 	/** One tick with the movement input ([inputX], [inputZ]) (length [TravelKeys.keyInputScale]); a sprinting [jump] also leaps along [yaw]. */
