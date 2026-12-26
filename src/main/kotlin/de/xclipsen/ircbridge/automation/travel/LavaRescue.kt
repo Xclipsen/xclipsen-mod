@@ -26,6 +26,7 @@ internal class LavaRescue(
 
 	private val edges = LavaEdges(cells)
 	private val refused = LongOpenHashSet()
+	private var upRefused = false
 	private var looks: List<Look>? = null
 	private var next = 0
 	private var best: Aim? = null
@@ -37,7 +38,8 @@ internal class LavaRescue(
 
 	/**
 	 * The best click for a body with its feet at ([x], [y], [z]) whose camera looks at [yaw] and [pitch], or null: not found yet
-	 * (a call looks for [NANOS_PER_TICK] and the next one goes on, the least turning first), or none ([searched]).
+	 * (a call looks for [NANOS_PER_TICK] and the next one goes on, the least turning first), or none ([searched]). Called on
+	 * every tick until the click: a body that drifted off the line of its aim gets another one.
 	 */
 	fun aim(x: Double, y: Double, z: Double, yaw: Float, pitch: Float): Aim? {
 		val looks = looks ?: fan(x, y, z, yaw, pitch).also { looks = it }
@@ -50,7 +52,10 @@ internal class LavaRescue(
 			if (System.nanoTime() - start > NANOS_PER_TICK) break
 		}
 		if (!searched) return null
-		return best ?: upwards(x, y, z, yaw, pitch)
+		val found = best ?: return upwards(x, y, z, yaw, pitch)
+		if (landing(x, y, z, found.yaw, found.pitch, found.sneak) == found.landing) return found
+		restart()
+		return null
 	}
 
 	private val price: Double get() = best?.ticks ?: Double.MAX_VALUE
@@ -85,10 +90,10 @@ internal class LavaRescue(
 
 	/** Out of the lava at least, when a transmission straight up gets high enough to aim again while the body falls. */
 	private fun upwards(x: Double, y: Double, z: Double, yaw: Float, pitch: Float): Aim? {
-		if (transmission <= 0.0) return null
+		if (transmission <= 0.0 || upRefused) return null
 		val end = Transmission.predict(cells, x, y, z, EtherwarpRays.STAND_EYE_HEIGHT, 0.0, 1.0, 0.0, transmission) ?: return null
 		val landing = BlockPos.asLong(floor(end[0]).toInt(), floor(end[1]).toInt(), floor(end[2]).toInt())
-		if (end[1] < y + MIN_RISE || refused.contains(landing)) return null
+		if (end[1] < y + MIN_RISE) return null
 		return Aim(yaw, STRAIGHT_UP, landing, false, abs(STRAIGHT_UP - pitch) / TURN_PER_TICK, up = true)
 	}
 
@@ -101,7 +106,7 @@ internal class LavaRescue(
 
 	/** The server did not take this click, or nothing came of it: the search begins again without its landing. */
 	fun refuse(aim: Aim) {
-		refused.add(aim.landing)
+		if (aim.up) upRefused = true else refused.add(aim.landing)
 		restart()
 	}
 
@@ -217,6 +222,12 @@ internal class LavaGuard {
 			health < ENOUGH_HEALTH && tick - stoodTick < MAX_WAIT_TICKS -> Verdict.WAIT
 			else -> Verdict.GO_ON
 		}
+	}
+
+	/** Another world or a new life: the falls before no longer count. */
+	fun reset() {
+		inside = false
+		fellTick = NEVER
 	}
 
 	companion object {

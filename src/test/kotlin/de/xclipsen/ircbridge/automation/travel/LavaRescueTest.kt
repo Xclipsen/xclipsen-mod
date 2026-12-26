@@ -57,6 +57,21 @@ class LavaRescueTest {
 		rescue.refuse(first)
 		assertFalse(rescue.searched)
 		assertTrue(assertNotNull(rescue.found()).landing != first.landing)
+		val open = LavaRescue(lake(-20, 20).cells, 12.0, 0.0)
+		open.refuse(assertNotNull(open.found()))
+		assertNull(open.found(y = 98.3))
+	}
+
+	@Test
+	fun `a body that drifts gets another aim`() {
+		val world = lake(-20, 9)
+		val rescue = LavaRescue(world.cells, 12.0, 0.0)
+		val first = assertNotNull(rescue.found())
+		// A wall comes between: the shot is no longer the one that was found.
+		world.box(4, 99, -40, 4, 101, 40, stone)
+		val second = rescue.found()
+		assertTrue(second == null || second.landing != first.landing || second.pitch != first.pitch)
+		if (second != null && !second.up) assertEquals(second.landing, rescue.landing(0.5, 99.3, 0.5, second.yaw, second.pitch, second.sneak))
 	}
 
 	@Test
@@ -129,5 +144,8 @@ class LavaRescueTest {
 		assertFalse(guard.inLava(1_059, 2, 3))
 		assertTrue(guard.inLava(1_059, 2, 4))
 		assertTrue(guard.inLava(1_060, 0, 1))
+		guard.reset()
+		assertFalse(guard.inLava(1_070, 0, 1))
+		assertEquals(LavaGuard.Verdict.GO_ON, guard.stands(1_080, 1.0))
 	}
 }
