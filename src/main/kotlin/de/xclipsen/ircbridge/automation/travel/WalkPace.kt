@@ -120,18 +120,18 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 				sim.collided && sim.y < y + RISE && fast > MIN_SPEED * pace && moved < SLOWED * fast -> BUMP
 				else -> 0.0
 			}
-			// A flight is decided at the edge it began at.
-			if (price == DROP || price > 0.0 && tick < LOOK) {
+			if (price > 0.0 && tick < LOOK) {
 				lost += price * pace
-				trouble = minOf(trouble, if (tick < LOOK) tick else edge)
+				trouble = minOf(trouble, tick)
 			}
 			steer = ghost.update(sim.x, sim.y, sim.z, sim.vx, sim.vz, sim.onGround, sim.friction)
+			// The flight is decided at the edge it began at.
 			if (flew && sim.onGround && steer.offPath > LANDING) {
 				lost += WIDE * pace
 				trouble = minOf(trouble, edge)
 			}
 			if (tick < LOOK) worth = worth(steer, start)
-			if (price == DROP) break
+			if (price == DROP && tick < LOOK) break
 		}
 		worth -= lost
 	}

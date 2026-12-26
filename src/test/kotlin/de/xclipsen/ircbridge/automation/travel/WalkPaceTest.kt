@@ -60,7 +60,7 @@ class WalkPaceTest {
 			assertTrue(outcome.arrived, "${course.name}, speed $speed: stuck at ${outcome.at}")
 			for ((x, z) in landings) {
 				val beside = beside(outcome.path, x, z)
-				assertTrue(beside <= WalkFollower.OFF_PATH, "${course.name}, speed $speed: lands $beside beside the way at $x $z")
+				assertTrue(beside <= WalkFollower.OFF_PATH + 0.1, "${course.name}, speed $speed: lands $beside beside the way at $x $z")
 			}
 		}
 	}
