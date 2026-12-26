@@ -13,7 +13,8 @@ import kotlin.math.floor
 /**
  * Water as ground for a walk and lava as its edge (pure, any thread), on top of [WalkCells], which knows dry floor only:
  * [kind] says how a body is in a cell, [move] how it gets from there to the next one, [climbs] where it gets out of a liquid,
- * [wayUp] how it comes out from under a lid, [LavaEdges] how near lava is. Only the surface counts: nobody walks under water.
+ * [wayUp] how it comes out from under a lid, [LavaEdges] how near lava is. Only the surface counts: nobody walks under water,
+ * but a body may sink from it to the [ground].
  */
 internal object LiquidCells {
 	/** A move into, through or out of water, beside those of [WalkCells]. A fall of more than a step into it is a [WalkCells.DROP]. */
@@ -53,10 +54,10 @@ internal object LiquidCells {
 	fun wet(cells: WarpCells, cell: Long): Boolean = wet(cells, BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell))
 
 	/** The water of [wet] cell [cell] flows. */
-	fun flows(cells: WarpCells, cell: Long): Boolean = surface(cells, cell).fluidHeight < SOURCE_HEIGHT
+	fun flows(cells: WarpCells, cell: Long): Boolean = brim(cells, cell).fluidHeight < SOURCE_HEIGHT
 
 	/** The block of the water's surface: over a slab under water the feet cell itself is dry. */
-	private fun surface(cells: WarpCells, cell: Long): WarpBlockInfo {
+	private fun brim(cells: WarpCells, cell: Long): WarpBlockInfo {
 		val at = cells.info(BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell))
 		return if (at.fluidHeight > 0.0) at else cells.info(BlockPos.getX(cell), BlockPos.getY(cell) - 1, BlockPos.getZ(cell))
 	}
@@ -70,15 +71,30 @@ internal object LiquidCells {
 		return if (floats) y + cells.info(x, y, z).fluidHeight - JUMP_DEPTH else WalkCells.feetY(cells, x, y, z)
 	}
 
+	/** Height of the water's surface in cell [cell] of deep water ([FLOAT]). */
+	fun surfaceY(cells: WarpCells, cell: Long): Double = feetY(cells, cell) + JUMP_DEPTH
+
 	/**
 	 * [WalkCells.move] for a body that gets wet too: from the ground into water beside it or as far below as a drop may be, through
-	 * water at its height, and out of it where a body [climbs]. Nothing leads under water or off its edge down.
+	 * water at its height, out of it where a body [climbs], and off its edge (a waterfall) like off any other. Nothing leads under water.
 	 */
 	fun move(cells: WarpCells, x: Int, y: Int, z: Int, direction: Int, out: LongArray, physics: WalkPhysics): Int {
-		if (wet(cells, x, y, z)) return leave(cells, x, y, z, direction, out, physics)
+		val swims = wet(cells, x, y, z)
+		if (swims) {
+			val kind = leave(cells, x, y, z, direction, out, physics)
+			if (kind != NONE || direction >= 4) return kind
+		}
 		val dry = WalkCells.move(cells, x, y, z, direction, out, physics)
-		if (dry == WalkCells.NONE) return if (direction < 4) enter(cells, x, y, z, direction, out, physics) else NONE
-		return if (dry == WalkCells.WALK && wet(cells, out[0])) SWIM else dry
+		val kind = when {
+			dry == WalkCells.NONE -> if (direction < 4) enter(cells, x, y, z, direction, out, physics) else NONE
+			dry == WalkCells.WALK && wet(cells, out[0]) -> SWIM
+			else -> dry
+		}
+		return when {
+			!swims || kind == NONE -> kind
+			BlockPos.getY(out[0]) >= y -> NONE
+			else -> if (kind == WalkCells.WALK) SWIM else kind
+		}
 	}
 
 	private fun enter(cells: WarpCells, x: Int, y: Int, z: Int, direction: Int, out: LongArray, physics: WalkPhysics): Int {
@@ -148,6 +164,43 @@ internal object LiquidCells {
 		return if (kind(cells, cx, cy, cz) != NONE) BlockPos.asLong(cx, cy, cz) else if (kind(cells, cx, cy + 1, cz) == WADE) BlockPos.asLong(cx, cy + 1, cz) else dry
 	}
 
+	/**
+	 * The cell of a body that sank to the ground from surface cell [cell], which is the same one where it [WADE]s; null where there is
+	 * none for it: a dry cell, too deep to come up again in time, no floor, or a current that would carry the body off.
+	 */
+	fun ground(cells: WarpCells, cell: Long): Long? {
+		val x = BlockPos.getX(cell)
+		val top = BlockPos.getY(cell)
+		val z = BlockPos.getZ(cell)
+		if (!swims(cells, x, top, z)) return null
+		var y = top
+		while (!WalkCells.holds(cells, x, y - 1, z)) if (!deep(cells.flags(x, --y, z)) || top - y > MAX_GROUND) return null
+		return BlockPos.asLong(x, y, z).takeIf { (y - 1..y + 1).all { still(cells, x, it, z) } }
+	}
+
+	/** The surface cell over [cell] when that is the [ground] under it, else null. */
+	fun surface(cells: WarpCells, cell: Long): Long? {
+		val x = BlockPos.getX(cell)
+		val z = BlockPos.getZ(cell)
+		var y = BlockPos.getY(cell)
+		while (deep(cells.flags(x, y + 1, z)) && y - BlockPos.getY(cell) <= MAX_GROUND) y++
+		return BlockPos.asLong(x, y, z).takeIf { ground(cells, it) == cell }
+	}
+
+	private fun deep(flags: Int): Boolean = WalkCells.passable(flags) && flags and WarpBlocks.WATER != 0 && flags and WarpBlocks.BUBBLES == 0
+
+	/** What is in (x, y, z) pushes nobody: vanilla's `FlowingFluid.getFlow` finds no lower liquid beside it. */
+	private fun still(cells: WarpCells, x: Int, y: Int, z: Int): Boolean {
+		val height = cells.info(x, y, z).fluidHeight
+		if (height <= 0.0) return true
+		return (0 until 4).all { direction ->
+			val sx = x + WalkCells.DIRECTIONS_X[direction]
+			val sz = z + WalkCells.DIRECTIONS_Z[direction]
+			val side = cells.info(sx, y, sz)
+			if (side.fluidHeight > 0.0) abs(side.fluidHeight - height) < LEVEL else !WalkCells.passable(side.flags) || cells.info(sx, y - 1, sz).fluidHeight <= 0.0
+		}
+	}
+
 	/** A body in the air at ([x], [y], [z]) comes down in water that [kind]s know, and touches nothing before. */
 	fun below(cells: WarpCells, x: Double, y: Double, z: Double): Boolean {
 		val cx = floor(x).toInt()
@@ -199,11 +252,23 @@ internal object LiquidCells {
 	/**
 	 * The way to the nearest place where a body under water at (x, y, z) gets to the air, when something over it holds it down
 	 * (a lily pad, a ledge): the feet cells at its height, its own first; null when there is none within [MAX_DIVE] blocks.
+	 * The place over or under cell [to] comes before all others.
 	 */
-	fun wayUp(cells: WarpCells, x: Double, y: Double, z: Double): LongArray? {
+	fun wayUp(cells: WarpCells, x: Double, y: Double, z: Double, to: Long? = null): LongArray? {
 		fun inWater(cx: Int, cy: Int, cz: Int) = cells.flags(cx, cy, cz).let { WalkCells.passable(it) && it and WarpBlocks.WATER != 0 }
-		return way(BlockPos.containing(x, y, z).asLong(), MAX_DIVE, { !lid(cells, BlockPos.getX(it), BlockPos.getY(it), BlockPos.getZ(it)) }) { _, cy, _, tx, tz ->
-			if (inWater(tx, cy, tz) && inWater(tx, cy + 1, tz)) BlockPos.asLong(tx, cy, tz) else null
+		fun wayTo(wanted: (Long) -> Boolean) =
+			way(BlockPos.containing(x, y, z).asLong(), MAX_DIVE, { wanted(it) && !lid(cells, BlockPos.getX(it), BlockPos.getY(it), BlockPos.getZ(it)) }) { _, cy, _, tx, tz ->
+				if (inWater(tx, cy, tz) && inWater(tx, cy + 1, tz)) BlockPos.asLong(tx, cy, tz) else null
+			}
+		return to?.let { wayTo { cell -> BlockPos.getX(cell) == BlockPos.getX(it) && BlockPos.getZ(cell) == BlockPos.getZ(it) } } ?: wayTo { true }
+	}
+
+	/** Something right over the head of a body at ([x], [y], [z]) holds it down, if only over one side of it. */
+	fun pressed(cells: WarpCells, x: Double, y: Double, z: Double): Boolean {
+		val head = floor(y + BODY_HEIGHT + LEVEL).toInt()
+		val half = WalkCells.BODY_HALF_WIDTH - LEVEL
+		return (floor(x - half).toInt()..floor(x + half).toInt()).any { cx ->
+			(floor(z - half).toInt()..floor(z + half).toInt()).any { cz -> cells.flags(cx, head, cz).let { !WalkCells.passable(it) || it and WarpBlocks.SWIM_LID != 0 } }
 		}
 	}
 
@@ -246,6 +311,9 @@ internal object LiquidCells {
 	}
 
 	private const val MAX_DIVE = 8
+	/** From deeper than this the air of 15 s is up before a body has looked around there: 5 s of it are for the way down and up. */
+	private const val MAX_GROUND = 11
+	private const val LEVEL = 0.01
 	/** The deepest fall into water that is looked for ([below]). */
 	private const val MAX_PLUNGE = 60
 	/** The deepest fall into lava that is looked for ([overLava]). */

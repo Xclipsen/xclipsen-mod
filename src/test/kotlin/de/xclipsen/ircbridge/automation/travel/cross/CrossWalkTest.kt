@@ -261,6 +261,19 @@ class CrossWalkTest {
 	}
 
 	@Test
+	fun `a goal right beside lava is run up to and stood on`() {
+		island { x, y, _ -> if (y >= FLOOR) 1 else if (x < 60 || y == 0) 2 else 5 }
+		val places = "8,${60 + FLOOR},20;59,${60 + FLOOR},20;30,${60 + FLOOR},44;59,${60 + FLOOR},50;59,${60 + FLOOR},8"
+		for (profile in listOf("p1", "p4", "p7", "p1w")) for (seed in 1..4) {
+			val lines = play("profile=$profile\tseed=$seed\tplaces=$places\tlimits=600;600;600;600\ttrace=1")
+			val legs = lines.filter { it.startsWith("W\t") }.map { it.split('\t')[6] }
+			assertEquals(List(4) { "arrived" }, legs, "$profile, seed $seed")
+			val feet = lines.filter { it.startsWith("T\t") }.map { it.split('\t') }
+			assertTrue(feet.any { it[2].toDouble() > 59.0 } && feet.all { it[3].toDouble() >= 60.0 + FLOOR }, "$profile, seed $seed: into the lava")
+		}
+	}
+
+	@Test
 	fun `a planned drop beside lava is no fall into it`() {
 		island { x, y, z -> if (x < 40) { if (y < FLOOR + 14) 2 else 1 } else if (y >= FLOOR) 1 else if (y == 0 || x in 40..42) 2 else 5 }
 		val (status, reason, _, events) = scene("lava below")
@@ -285,6 +298,60 @@ class CrossWalkTest {
 			assertEquals("ARRIVED", status, "$name: $reason $events")
 			assertTrue(off.toDouble() < 3.5, "$off blocks from the goal")
 		}
+	}
+
+	@Test
+	fun `stands on the ground of a lake, comes up for air and gets out again`() {
+		island { x, y, _ -> if (y >= 10) 1 else if (x in 12..40 && y in 2..9) 4 else 2 }
+		for (name in listOf("seabed", "seabed with warps")) {
+			val (status, reason, off, events) = scene(name)
+			assertEquals("ARRIVED", status, "$name: $reason $events")
+			assertTrue(off.toDouble() < 3.5, "$off blocks from the goal")
+			assertTrue(Regex("DIVE stands").findAll(events).count() >= 4 && "AIR goes up" in events && "DROWNS" !in events, "$name: $events")
+		}
+	}
+
+	@Test
+	fun `comes up through a hole in the ice and climbs out of it`() {
+		island { x, y, z -> if (y >= 10) 1 else if (x in 12..40 && y in 2..9 && (y < 9 || x == 24 && z == 32)) 4 else 2 }
+		for (name in listOf("ice", "ice ahead", "ice aside")) {
+			val (status, reason, _, events) = scene(name)
+			assertEquals("ARRIVED", status, "$name: $reason $events")
+			val ticks = Regex("WATER_OUT \\S+ after (\\d+)t").find(events)?.groupValues?.get(1)?.toInt()
+			assertTrue("STALL" !in events && ticks != null && ticks < 80, "$name: $events")
+		}
+	}
+
+	@Test
+	fun `pushed away down there it comes back to the cell`() {
+		island { x, y, _ -> if (y >= 10) 1 else if (x in 12..40 && y in 2..9) 4 else 2 }
+		val (status, reason, off, events) = scene("seabed pushed")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue("DIVE off" in events && off.toDouble() < 0.5, "$off blocks off: $events")
+	}
+
+	@Test
+	fun `pushed under a ledge on its way down it still goes to the cell, not to other water`() {
+		island { x, y, _ -> if (y > 10 || y == 10 && x != 27) 1 else if (x in 12..40 && y in 2..9) 4 else 2 }
+		val (status, reason, off, events) = scene("seabed ledge")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue("DIVE rises" !in events.substringBefore("DIVE stands") && "DIVE off" !in events && off.toDouble() < 0.5, "$off blocks off: $events")
+	}
+
+	@Test
+	fun `carried off into deep water after it arrived it goes back before its air is up`() {
+		island { x, y, _ -> if (y >= 10) 1 else if (x in 12..40 && y in 2..9) 4 else 2 }
+		val (status, reason, off, events) = scene("seabed drifted")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue("DROWNS" !in events && off.toDouble() < 1.5, "$off blocks off: $events")
+	}
+
+	@Test
+	fun `a long swim comes up for air`() {
+		island(176) { x, y, _ -> if (y >= 10) 1 else if (x in 12..160 && y in 2..9) 4 else 2 }
+		val (status, reason, _, events) = scene("channel")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue("DROWNS" !in events, events)
 	}
 
 	private companion object {
