@@ -144,7 +144,7 @@ internal object AutoMinerDriver : MinerDriver {
 		val families = AutoMinerBot.plan?.families?.takeIf { it.isNotEmpty() } ?: return null
 		return OreTrips.Settings(
 			families, MinerWalk.ticksPerOre(families), playerRadius = MinerWalk.SPOT_PLAYER_RADIUS,
-			searchCost = WALK_SEARCH_COST, wideSearchNodes = WALK_WIDE_SEARCH_NODES, wideSearchCost = WALK_WIDE_SEARCH_COST,
+			searchBlocks = WALK_SEARCH_BLOCKS, wideSearchNodes = WALK_WIDE_SEARCH_NODES, wideSearchBlocks = WALK_WIDE_SEARCH_BLOCKS,
 			spotAllowed = { cell -> MinerWalk.withinRadius(cell, startX, startY, startZ, WALK_RADIUS) },
 		)
 	}
@@ -195,8 +195,8 @@ internal object AutoMinerDriver : MinerDriver {
 	const val WALK_RADIUS = 6.0
 	/** Mined blocks count for the regrowth wait this far from the start: what the walk area's spots reach. */
 	private const val REGROWTH_RADIUS = WALK_RADIUS + OreSpots.DEFAULT_REACH
-	/** The walk's searches: spots this close need no long way (path cost in blocks, cells). */
-	private const val WALK_SEARCH_COST = 40.0
+	/** The walk's searches: spots this close need no long way (blocks of way, cells). */
+	private const val WALK_SEARCH_BLOCKS = 40.0
 	private const val WALK_WIDE_SEARCH_NODES = 12_000
-	private const val WALK_WIDE_SEARCH_COST = 90.0
+	private const val WALK_WIDE_SEARCH_BLOCKS = 90.0
 }

@@ -1,34 +1,33 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpCells
 import net.minecraft.util.Mth
-import kotlin.math.abs
-import kotlin.math.floor
-import kotlin.math.sign
+import kotlin.math.hypot
 
 /**
- * A player body with vanilla's movement (26.x) on a [WarpCells] world, driven by key states: push and friction on the
- * ground and in the air, gravity, jumps, steps up to [stepHeight], walls, and the sneak that keeps the body on an edge.
- * Its camera turns after a target with a limited speed, like the walker's.
+ * The simulated player of the walk tests: [WalkMotion] driven by key states with vanilla's sprint (it lasts as long as forward
+ * is down and nothing stops the run) and jump delay, a camera that turns after a target with a limited speed like the
+ * walker's, and a record of its falls.
  */
-internal class WalkBody(private val cells: WarpCells, var x: Double, var y: Double, var z: Double, private val speedAttribute: Double) {
-	var vx = 0.0
-	var vy = 0.0
-	var vz = 0.0
-	var onGround = true
-	var friction = 0.6
+internal class WalkBody(cells: WarpCells, x: Double, y: Double, z: Double, speed: Double) : WalkMotion(cells) {
 	var yaw = 0.0f
 	/** Degrees per second. */
 	var yawSpeed = 0.0
-	var sprinting = false
-		private set
+	private var jumpDelay = 0
+	private var stopsSprint = false
 	/** Highest feet since the last ground, and the deepest fall that ended (or still runs). */
 	private var top = y
+	private var groundY = y
 	var deepestFall = 0.0
 		private set
 
-	/** The movement-speed attribute as the walker reads it, sprint included. */
-	val speed: Double get() = speedAttribute * if (sprinting) WalkSteering.SPRINT_FACTOR else 1.0
+	init {
+		this.x = x
+		this.y = y
+		this.z = z
+		this.speed = speed
+	}
 
 	/** One tick of the camera towards [target]: a critically damped spring of [stiffness] (1/s), capped at 900 degrees per second. */
 	fun turn(target: Float, stiffness: Double) {
@@ -42,110 +41,90 @@ internal class WalkBody(private val cells: WarpCells, var x: Double, var y: Doub
 	}
 
 	fun tick(forward: Int, left: Int, jump: Boolean, sprint: Boolean, sneak: Boolean) {
-		sprinting = sprint && forward > 0 && !sneak
-		val scale = TravelKeys.keyInputScale(forward, left, sneak, 0.3)
-		if (jump && onGround) {
-			vy = 0.42
-			onGround = false
-		}
-		val push = if (onGround) speed * 0.21600002 / (friction * friction * friction) else if (sprinting) 0.026 else 0.02
-		val keys = TravelKeys.keyPush(yaw, forward, left, push * scale)
-		vx += keys[0]
-		vz += keys[1]
-		val keep = (if (onGround) friction else 1.0) * 0.91
-		var dx = vx
-		var dz = vz
-		if (sneak && onGround && vy <= 0.0) {
-			while (dx != 0.0 && !held(x + dx, z)) dx = shorter(dx)
-			while (dz != 0.0 && !held(x, z + dz)) dz = shorter(dz)
-			while (dx != 0.0 && dz != 0.0 && !held(x + dx, z + dz)) {
-				dx = shorter(dx)
-				dz = shorter(dz)
-			}
-		}
-		moveAlong(dx, 0.0)
-		moveAlong(0.0, dz)
-		moveDown()
-		vy = (vy - 0.08) * 0.98
-		vx *= keep
-		vz *= keep
-	}
-
-	private fun shorter(value: Double): Double = if (abs(value) <= 0.05) 0.0 else value - 0.05 * sign(value)
-
-	/** Something within a step below the feet holds the body at ([px], [pz]). */
-	private fun held(px: Double, pz: Double): Boolean = floorBelow(px, pz, y) >= y - STEP - EPS
-
-	private fun moveAlong(dx: Double, dz: Double) {
-		val nx = x + dx
-		val nz = z + dz
-		var rise = y
-		if (!columns(nx, nz) { cx, cz ->
-				for (cy in floor(y + EPS).toInt()..floor(y + HEIGHT).toInt()) {
-					val top = cy + cells.info(cx, cy, cz).top
-					if (top > y + EPS && cells.info(cx, cy, cz).top > 0.0) rise = maxOf(rise, top)
-				}
-				true
-			}
-		) {
-			return
-		}
-		if (rise > y + STEP + EPS || (rise > y && !onGround)) {
-			if (dx != 0.0) vx = 0.0
-			if (dz != 0.0) vz = 0.0
-			return
-		}
-		x = nx
-		z = nz
-		y = rise
-	}
-
-	private fun moveDown() {
-		val floor = floorBelow(x, z, y)
-		val next = y + vy
-		if (vy <= 0.0 && floor >= next - EPS) {
-			y = maxOf(floor, next)
-			deepestFall = maxOf(deepestFall, top - y)
-			top = y
-			vy = 0.0
-			onGround = true
-			return
-		}
-		y = next
-		onGround = false
+		if (sprint && forward > 0 && !sneak) sprinting = true
+		if (forward <= 0 || stopsSprint) sprinting = false
+		if (jumpDelay > 0) jumpDelay--
+		if (!jump) jumpDelay = 0
+		val jumps = jump && onGround && jumpDelay == 0
+		if (jumps) jumpDelay = JUMP_DELAY
+		val input = TravelKeys.keyPush(yaw, forward, left, TravelKeys.keyInputScale(forward, left, sneak, 0.3))
+		val fromX = x
+		val fromZ = z
+		tick(input[0], input[1], jumps, yaw, sneak)
+		// A run that only grazes something (vanilla's minor collision, under 8 degrees) sprints on.
+		val moved = hypot(x - fromX, z - fromZ)
+		val along = (x - fromX) * input[0] + (z - fromZ) * input[1]
+		stopsSprint = collided && (moved < 0.0032 || along < moved * hypot(input[0], input[1]) * MINOR)
 		top = maxOf(top, y)
 		deepestFall = maxOf(deepestFall, top - y)
+		if (onGround) {
+			top = y
+			groundY = y
+		}
 	}
 
-	/** The highest collision top at or below [feet] under the body. */
-	private fun floorBelow(px: Double, pz: Double, feet: Double): Double {
-		var best = Double.NEGATIVE_INFINITY
-		columns(px, pz) { cx, cz ->
-			for (cy in floor(feet + EPS).toInt() downTo floor(feet).toInt() - 24) {
-				val block = cells.info(cx, cy, cz).top
-				if (block > 0.0 && cy + block <= feet + EPS) {
-					best = maxOf(best, cy + block)
-					break
-				}
-			}
-			true
-		}
-		return best
-	}
-
-	private inline fun columns(px: Double, pz: Double, each: (Int, Int) -> Boolean): Boolean {
-		for (cx in floor(px - HALF).toInt()..floor(px + HALF).toInt()) for (cz in floor(pz - HALF).toInt()..floor(pz + HALF).toInt()) {
-			if (!each(cx, cz)) return false
-		}
-		return true
+	/** What the walker reads from its player. */
+	fun read(input: WalkSteering.Body, targetYaw: Float, physics: WalkPhysics) {
+		input.x = x
+		input.y = y
+		input.z = z
+		input.vx = vx
+		input.vy = vy
+		input.vz = vz
+		input.onGround = onGround
+		input.fallen = (groundY - y).coerceAtLeast(0.0)
+		input.sprinting = sprinting
+		input.friction = friction
+		input.stepHeight = stepHeight
+		input.physics = physics
+		input.yaw = yaw
+		input.yawSpeed = yawSpeed
+		input.targetYaw = targetYaw
 	}
 
 	private companion object {
-		const val HALF = 0.3 - 1.0E-7
-		const val HEIGHT = 1.79
-		const val STEP = 0.6
-		const val EPS = 1.0E-6
 		const val TURN_STEPS = 10
 		const val TURN_SECONDS = 0.005
+		const val JUMP_DELAY = 10
+		const val MINOR = 0.9903
 	}
+}
+
+/** What became of a walk of [WalkBody] ([walk]). */
+internal class WalkOutcome(val arrived: Boolean, val ticks: Int, val deepest: Double, val sneaked: Int, val jumps: Int, val at: String, val path: WalkPath)
+
+/**
+ * The walk from the feet of [body] to [goal] as the walker does it, planned with [planned] and with the camera turning on
+ * the way; null without a path. [each] sees every tick before the body moves.
+ */
+internal fun walk(
+	grid: WalkGrid, body: WalkBody, goal: Long, maxTicks: Int = 600, planned: WalkPhysics = WalkPhysics(speed = body.speed), each: (Int, WalkSteering) -> Unit = { _, _ -> },
+): WalkOutcome? {
+	val start = WalkCells.standingCell(grid, body.x, body.y, body.z) ?: return null
+	val search = WalkSearch(grid, start, goal, physics = planned)
+	if (search.runAll() != WalkSearch.Status.FOUND) return null
+	val path = WalkPath.smooth(grid, search.partialPath() ?: return null)
+	if (path.waypoints.size < 2) return null
+	val follower = WalkFollower(grid, path, physics = planned)
+	val steering = WalkSteering(grid)
+	val input = WalkSteering.Body()
+	var sneaked = 0
+	var jumps = 0
+	for (tick in 1..maxTicks) {
+		val steer = follower.update(body.x, body.y, body.z, body.vx, body.vz, body.onGround, body.friction)
+		if (steer.arrived) {
+			// The keys are let go here: the feet must come to rest on the ground.
+			repeat(40) { body.tick(0, 0, jump = false, sprint = false, sneak = false) }
+			return WalkOutcome(true, tick, body.deepestFall, sneaked, jumps, "end", path)
+		}
+		val aim = EtherwarpRays.yawOf(steer.lookX - body.x, steer.lookZ - body.z)
+		body.read(input, aim, planned)
+		steering.update(steer, input)
+		if (steering.sneak) sneaked++
+		if (steering.jump) jumps++
+		each(tick, steering)
+		body.turn(aim, 12.0)
+		body.tick(steering.forward, steering.left, steering.jump, steering.sprint, steering.sneak)
+	}
+	return WalkOutcome(false, maxTicks, body.deepestFall, sneaked, jumps, "%.2f,%.2f,%.2f segment %d".format(body.x, body.y, body.z, follower.segment), path)
 }

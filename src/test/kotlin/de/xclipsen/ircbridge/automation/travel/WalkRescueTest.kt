@@ -338,7 +338,7 @@ class WalkRescueTest {
 	}
 
 	private fun path(vararg cells: Pair<Int, Int>): WalkPath =
-		WalkPath.smooth(floor.cells, WalkPath.Raw(cells.map { BlockPos.asLong(it.first, 100, it.second) }.toLongArray(), ByteArray(cells.size) { WalkCells.WALK.toByte() }, 0.0))
+		WalkPath.smooth(floor.cells, WalkPath.Raw(cells.map { BlockPos.asLong(it.first, 100, it.second) }.toLongArray(), ByteArray(cells.size) { WalkCells.WALK.toByte() }, 0.0, 0.6))
 
 	private companion object {
 		const val EAST = -90.0f

@@ -26,7 +26,7 @@ class TravelStateTest {
 
 	/** A trip planned leg by leg, as [Traveler] begins it: no way yet. */
 	private fun beginInLegs(tick: Long = 1, distance: Double = 10.0): Boolean {
-		val here = WalkPath.smooth(grid, WalkPath.Raw(longArrayOf(start), byteArrayOf(WalkCells.WALK.toByte()), 0.0))
+		val here = WalkPath.smooth(grid, WalkPath.Raw(longArrayOf(start), byteArrayOf(WalkCells.WALK.toByte()), 0.0, WalkPhysics.VANILLA_STEP_HEIGHT))
 		return state.begin(tick, start, cell(10, 100, 0), here, inLegs = true, distance)
 	}
 
