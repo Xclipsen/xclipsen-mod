@@ -38,7 +38,9 @@ internal class TripWalker(private val log: (String) -> Unit) {
 		AutomationInput.selectHotbar(player, 0)
 	}
 
-	fun begin(goal: BlockPos) = walker.goTo(TravelGoal.Near(goal.x + 0.5, goal.y.toDouble(), goal.z + 0.5, GOAL_REACHED), "the goal")
+	/** [exact]: to this very cell, not one near it. */
+	fun begin(goal: BlockPos, exact: Boolean) =
+		walker.goTo(if (exact) TravelGoal.AnyOf(goal.asLong()) else TravelGoal.Near(goal.x + 0.5, goal.y.toDouble(), goal.z + 0.5, GOAL_REACHED), "the goal")
 
 	fun tick(client: Minecraft) {
 		walker.tick(client)

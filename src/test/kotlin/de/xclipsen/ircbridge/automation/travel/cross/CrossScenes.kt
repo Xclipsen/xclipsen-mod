@@ -104,6 +104,27 @@ class CrossScenes : Function<String, String> {
 					scene == "lake" && falls == 1
 				}
 			}
+			// Eight blocks down in the middle of a lake for a minute, then out again on the far side; with warps too.
+			"seabed", "seabed with warps" -> play(
+				terrain, if (scene == "seabed") "p1" else "p1w", BlockPos(4, SHORE, 32), BlockPos(26, SHORE - 8, 32), BlockPos(100, SHORE, 32), stay = 1200,
+			) { _, _, _ -> true }
+			// Pushed four blocks away down there.
+			"seabed pushed" -> play(terrain, "p1", BlockPos(4, SHORE, 32), BlockPos(26, SHORE - 8, 32), BlockPos(26, SHORE - 8, 32), stay = 400) { walk, traveler, _ ->
+				(traveler.status == Traveler.Status.ARRIVED).also { if (it) walk.place(30.5, SHORE - 8.0, 32.5) }
+			}
+			// Pushed under a ledge beside the cell on its way down, with open water behind it as near as the cell.
+			"seabed ledge" -> play(terrain, "p1", BlockPos(4, SHORE, 32), BlockPos(26, SHORE - 8, 32), BlockPos(26, SHORE - 8, 32), stay = 100) { walk, traveler, _ ->
+				(traveler.phase == Traveler.Phase.DIVING && walk.player.y < SHORE - 3.0).also { if (it) walk.place(27.5, SHORE - 3.0, 32.5) }
+			}
+			// Arrived on the shore it is carried off to the bottom, where nobody presses a key.
+			"seabed drifted" -> play(terrain, "p1", BlockPos(4, SHORE, 32), BlockPos(9, SHORE, 32), BlockPos(9, SHORE, 32), stay = 600) { walk, traveler, _ ->
+				(traveler.status == Traveler.Status.ARRIVED).also { if (it) walk.place(26.5, SHORE - 8.0, 32.5) }
+			}
+			// Four blocks down under a lake's ice, beside the only hole in it.
+			"ice", "ice ahead", "ice aside" -> play(terrain, "p1", BlockPos(4, SHORE, 32), BlockPos(100, SHORE, 32), BlockPos(100, SHORE, 32)) { walk, _, _ ->
+				(walk.player.x > 22.0).also { if (it) walk.place(if (scene == "ice") 23.7 else 25.3, SHORE - 4.0, if (scene == "ice aside") 33.2 else 32.5) }
+			}
+			"channel" -> play(terrain, "p1", BlockPos(4, SHORE, 32), BlockPos(168, SHORE, 32), BlockPos(168, SHORE, 32)) { _, _, _ -> true }
 			// The feet get nowhere until the traveler warps them out, which it does standing.
 			"stuck" -> play(terrain, "p1w", BlockPos(8, FLOOR, 10), BlockPos(16, FLOOR, 10), BlockPos(16, FLOOR, 10)) { walk, traveler, _ ->
 				(traveler.phase == Traveler.Phase.WARPING).also { if (!it) walk.place(8.5, FLOOR.toDouble(), 10.5) }
@@ -112,9 +133,12 @@ class CrossScenes : Function<String, String> {
 		}
 	}
 
-	/** On the way from [start] to [first] (with [known] a survey finds it, as for a module) [act] does its part once it is true; the trip should end at [last]. */
+	/**
+	 * On the way from [start] to [first] (with [known] a survey finds it, as for a module) [act] does its part once it is true; the trip
+	 * should end at [last], which is a goal of its own after so many ticks to [stay] at the first one.
+	 */
 	private fun play(
-		terrain: CrossTerrain, profile: String, start: BlockPos, first: BlockPos, last: BlockPos, view: Int = CrossWalk.VIEW, known: Boolean = false, island: IslandType = IslandType.NONE,
+		terrain: CrossTerrain, profile: String, start: BlockPos, first: BlockPos, last: BlockPos, view: Int = CrossWalk.VIEW, known: Boolean = false, stay: Int = 0, island: IslandType = IslandType.NONE,
 		act: (CrossWalk, Traveler, BlockPos) -> Boolean,
 	): String {
 		val walk = CrossWalk(terrain, "overworld", island, CrossProfile.of(profile), emptyList(), 1L, view)
@@ -126,9 +150,10 @@ class CrossScenes : Function<String, String> {
 			traveler.listener = { events += "${it.kind} ${if (it.detail == "end") it.trip?.outcome else it.detail}" }
 			if (!asked) asked = survey(traveler, first) else if (!acted) acted = act(walk, traveler, last)
 		}
-		walk.run(start, listOf(first)) { 1200 }
+		walk.run(start, if (stay > 0) listOf(first, last) else listOf(first), stay) { 1200 }
+		walk.track.events.filter { it.kind == "DROWNS" }.forEach { events += "${it.kind} ${it.detail}" }
 		val traveler = (walk.walker as CrossTraveler).traveler
-		val feet = walk.track.ticks[walk.track.legs.last().to - 1]
+		val feet = if (stay > 0 && first == last) walk.track.ticks.last() else walk.track.ticks[walk.track.legs.last().to - 1]
 		val off = sqrt((feet.x - last.x - 0.5).let { it * it } + (feet.z - last.z - 0.5).let { it * it })
 		return listOf(walk.track.legs.last().outcome.uppercase().substringBefore(':'), traveler.failureText, off, events).joinToString("\t")
 	}
@@ -143,5 +168,6 @@ class CrossScenes : Function<String, String> {
 
 	private companion object {
 		const val FLOOR = 64
+		const val SHORE = 70
 	}
 }

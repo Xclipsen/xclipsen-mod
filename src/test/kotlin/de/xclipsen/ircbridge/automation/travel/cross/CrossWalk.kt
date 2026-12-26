@@ -109,8 +109,8 @@ internal class CrossWalk(
 
 	private fun newBody(x: Double, y: Double, z: Double) = BlockBody(terrain, x, y, z, speed, profile.step, jumpBoost = profile.jumpBoost)
 
-	/** False when the start is no place to stand. [limit]: most ticks for the way to one goal. */
-	fun run(start: BlockPos, goals: List<BlockPos>, limit: (Int) -> Int): Boolean {
+	/** False when the start is no place to stand. [stay]: ticks at every goal before the next one; [limit]: most ticks for the way to one. */
+	fun run(start: BlockPos, goals: List<BlockPos>, stay: Int = 0, limit: (Int) -> Int): Boolean {
 		CrossClock.restart(seed)
 		CrossClock.minecraft = client
 		CrossMemory.forget()
@@ -150,6 +150,7 @@ internal class CrossWalk(
 					finish()
 					return true
 				}
+				repeat(stay) { step(true) }
 				break
 			}
 		}
@@ -260,7 +261,10 @@ internal class CrossWalk(
 		}
 		mana -= cost
 		track.warp(if (etherwarp) "etherwarp" else "transmission")
-		send(delay) { teleport(tx + 0.5, ty.toDouble(), tz + 0.5) }
+		send(delay) {
+			track.event("PLACE", "$tx,$ty,$tz")
+			teleport(tx + 0.5, ty.toDouble(), tz + 0.5)
+		}
 	}
 
 	private fun teleport(x: Double, y: Double, z: Double) {
@@ -298,6 +302,7 @@ internal class CrossWalk(
 		body = newBody(x, y, z)
 		body.poseOf(before)
 		body.stepHeight = before.stepHeight
+		body.air = before.air
 		body.yaw = player.yRot
 		player.follow(body, speed, player.lastSentInput)
 		level.look(x, z)
@@ -310,6 +315,7 @@ internal class CrossWalk(
 		val pad = if (body.onGround) pads.firstOrNull { it.covers(body.x, body.y, body.z) } else null
 		if (body.left) track.leave("left through ${body.touched?.block?.descriptionId?.substringAfterLast('.')}")
 		burnt = if (body.hurt) burnt + 1 else maxOf(0, burnt - 1)
+		if (body.air == -1) track.event("DROWNS", "at ${body.x.toInt()},${body.y.toInt()},${body.z.toInt()}")
 		if (burnt > BURNT) track.leave("stays in ${body.touched?.let { CrossTrack.family(it) }}")
 		if (pad != null) if (pad.leaves) track.leave("stepped on the pad to ${pad.to}") else track.event("PAD", "${pad.kind} ${pad.to}")
 		track.add(

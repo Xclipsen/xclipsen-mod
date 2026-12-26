@@ -41,8 +41,8 @@ class CrossWalkTest {
 	}
 
 	/** The result lines of one walk by [places] (the stairs up and down again [from] there) on an island of [type]. */
-	private fun walk(profile: String, type: IslandType = IslandType.NONE, from: String = "8,${60 + FLOOR},20", places: String = "$from;100,${60 + FLOOR + STEPS},40;10,${60 + FLOOR},50"): List<String> =
-		play("profile=$profile\tseed=1\tplaces=$places\tlimits=600;600", type)
+	private fun walk(profile: String, type: IslandType = IslandType.NONE, from: String = "8,${60 + FLOOR},20", places: String = "$from;100,${60 + FLOOR + STEPS},40;10,${60 + FLOOR},50", seed: Int = 1): List<String> =
+		play("profile=$profile\tseed=$seed\tplaces=$places\tlimits=600;600", type)
 
 	/** The lines of [CrossWorker] for a walk on an island of [type]; [job]: its profile, seed, places and limits. */
 	private fun play(job: String, type: IslandType = IslandType.NONE): List<String> {
@@ -132,13 +132,29 @@ class CrossWalkTest {
 	}
 
 	@Test
-	fun `a warp that is begun lands, around corners too`() {
+	fun `a warp that is begun lands, around corners too, and is not waited for in vain`() {
 		// To and fro through tunnels: every long stretch shows only once the feet are around the corner.
 		tunnels(WIDTH) { x, z -> (z - 4) % 12 in 0..3 && z >= 4 && x in 3..104 || x in 100..104 && z in 4..40 && z !in 20..27 || x in 3..7 && z in 16..60 && z !in 32..39 }
-		val lines = walk("p1w", places = "50,${60 + FLOOR},5;50,${60 + FLOOR},41;10,${60 + FLOOR},50")
-		assertEquals(listOf("arrived", "arrived"), legs(lines).map { it[6] }, lines.joinToString("\n"))
-		val warps = lines.filter { it.startsWith("H\t") }.map { it.split('\t')[6] }
-		assertTrue(warps.size >= 6 && warps.count { !it.startsWith("landed") } <= warps.size / 10, "$warps")
+		for (seed in 1..24) {
+			val lines = walk("p1w", places = "50,${60 + FLOOR},5;50,${60 + FLOOR},41;10,${60 + FLOOR},50", seed = seed)
+			assertEquals(listOf("arrived", "arrived"), legs(lines).map { it[6] }, lines.joinToString("\n"))
+			val warps = lines.filter { it.startsWith("H\t") }.map { it.split('\t') }
+			val lost = warps.filter { !it[6].startsWith("landed") }
+			assertTrue(warps.size >= 6 && lost.size <= warps.size / 10, "seed $seed: ${warps.map { it[6] }}")
+			assertTrue(lost.all { it[10].toInt() <= 3 }, "seed $seed: stood for nothing: $lost")
+		}
+	}
+
+	@Test
+	fun `a warp that ends over a ledge beside a pit comes down on it`() {
+		// A step down to the last two blocks before the pit: the warp often ends a block over them, with the run still in the keys.
+		val low = FLOOR + 6
+		island { x, y, z -> if (z in 18..22 && y >= (if (x > LEDGE) 1 else if (x > LEDGE - 2) low else low + 1)) 1 else 2 }
+		for (seed in 1..60) {
+			val lines = play("profile=p1w\tseed=$seed\tplaces=${20 + seed % 25},${61 + low},20;${LEDGE - 1},${60 + low},20\tlimits=600\ttrace=1")
+			val lowest = lines.filter { it.startsWith("T\t") }.minOf { it.split('\t')[3].toDouble() }
+			assertTrue(lowest >= 60 + low, "seed $seed: down to $lowest\n" + lines.joinToString("\n"))
+		}
 	}
 
 	@Test
@@ -302,6 +318,19 @@ class CrossWalkTest {
 	}
 
 	@Test
+	fun `a goal right beside lava is run up to and stood on`() {
+		island { x, y, _ -> if (y >= FLOOR) 1 else if (x < 60 || y == 0) 2 else 5 }
+		val places = "8,${60 + FLOOR},20;59,${60 + FLOOR},20;30,${60 + FLOOR},44;59,${60 + FLOOR},50;59,${60 + FLOOR},8"
+		for (profile in listOf("p1", "p4", "p7", "p1w")) for (seed in 1..4) {
+			val lines = play("profile=$profile\tseed=$seed\tplaces=$places\tlimits=600;600;600;600\ttrace=1")
+			val legs = lines.filter { it.startsWith("W\t") }.map { it.split('\t')[6] }
+			assertEquals(List(4) { "arrived" }, legs, "$profile, seed $seed")
+			val feet = lines.filter { it.startsWith("T\t") }.map { it.split('\t') }
+			assertTrue(feet.any { it[2].toDouble() > 59.0 } && feet.all { it[3].toDouble() >= 60.0 + FLOOR }, "$profile, seed $seed: into the lava")
+		}
+	}
+
+	@Test
 	fun `a planned drop beside lava is no fall into it`() {
 		island { x, y, z -> if (x < 40) { if (y < FLOOR + 14) 2 else 1 } else if (y >= FLOOR) 1 else if (y == 0 || x in 40..42) 2 else 5 }
 		val (status, reason, _, events) = scene("lava below")
@@ -328,12 +357,67 @@ class CrossWalkTest {
 		}
 	}
 
+	@Test
+	fun `stands on the ground of a lake, comes up for air and gets out again`() {
+		island { x, y, _ -> if (y >= 10) 1 else if (x in 12..40 && y in 2..9) 4 else 2 }
+		for (name in listOf("seabed", "seabed with warps")) {
+			val (status, reason, off, events) = scene(name)
+			assertEquals("ARRIVED", status, "$name: $reason $events")
+			assertTrue(off.toDouble() < 3.5, "$off blocks from the goal")
+			assertTrue(Regex("DIVE stands").findAll(events).count() >= 4 && "AIR goes up" in events && "DROWNS" !in events, "$name: $events")
+		}
+	}
+
+	@Test
+	fun `comes up through a hole in the ice and climbs out of it`() {
+		island { x, y, z -> if (y >= 10) 1 else if (x in 12..40 && y in 2..9 && (y < 9 || x == 24 && z == 32)) 4 else 2 }
+		for (name in listOf("ice", "ice ahead", "ice aside")) {
+			val (status, reason, _, events) = scene(name)
+			assertEquals("ARRIVED", status, "$name: $reason $events")
+			val ticks = Regex("WATER_OUT \\S+ after (\\d+)t").find(events)?.groupValues?.get(1)?.toInt()
+			assertTrue("STALL" !in events && ticks != null && ticks < 80, "$name: $events")
+		}
+	}
+
+	@Test
+	fun `pushed away down there it comes back to the cell`() {
+		island { x, y, _ -> if (y >= 10) 1 else if (x in 12..40 && y in 2..9) 4 else 2 }
+		val (status, reason, off, events) = scene("seabed pushed")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue("DIVE off" in events && off.toDouble() < 0.5, "$off blocks off: $events")
+	}
+
+	@Test
+	fun `pushed under a ledge on its way down it still goes to the cell, not to other water`() {
+		island { x, y, _ -> if (y > 10 || y == 10 && x != 27) 1 else if (x in 12..40 && y in 2..9) 4 else 2 }
+		val (status, reason, off, events) = scene("seabed ledge")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue("DIVE rises" !in events.substringBefore("DIVE stands") && "DIVE off" !in events && off.toDouble() < 0.5, "$off blocks off: $events")
+	}
+
+	@Test
+	fun `carried off into deep water after it arrived it goes back before its air is up`() {
+		island { x, y, _ -> if (y >= 10) 1 else if (x in 12..40 && y in 2..9) 4 else 2 }
+		val (status, reason, off, events) = scene("seabed drifted")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue("DROWNS" !in events && off.toDouble() < 1.5, "$off blocks off: $events")
+	}
+
+	@Test
+	fun `a long swim comes up for air`() {
+		island(176) { x, y, _ -> if (y >= 10) 1 else if (x in 12..160 && y in 2..9) 4 else 2 }
+		val (status, reason, _, events) = scene("channel")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue("DROWNS" !in events, events)
+	}
+
 	private companion object {
 		const val WIDTH = 128
 		const val DEPTH = 64
 		const val HEIGHT = 24
 		const val FLOOR = 4
 		const val STAIRS = 50
+		const val LEDGE = 90
 		const val STEPS = 8
 	}
 }
