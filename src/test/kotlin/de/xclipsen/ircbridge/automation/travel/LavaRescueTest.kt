@@ -154,40 +154,35 @@ class LavaRescueTest {
 	fun `the same trap twice within two minutes stops the trip`() {
 		fun second(after: Long): LavaGuard.Verdict {
 			val guard = LavaGuard()
-			for (tick in 100L..120L) assertFalse(guard.inLava(tick, 0, LavaGuard.NO_SHORE))
-			assertEquals(LavaGuard.Verdict.GO_ON, guard.stands(121, 0.85))
-			guard.inLava(100 + after, 0, LavaGuard.NO_SHORE)
-			return guard.stands(110 + after, 0.85)
+			for (tick in 100L..120L) guard.inLava(tick)
+			assertEquals(LavaGuard.Verdict.WAIT, guard.stands(121, 0.85, burning = false))
+			assertEquals(LavaGuard.Verdict.GO_ON, guard.stands(141, 0.85, burning = false))
+			guard.inLava(100 + after)
+			guard.stands(110 + after, 0.85, burning = false)
+			return guard.stands(130 + after, 0.85, burning = false)
 		}
 		assertEquals(LavaGuard.Verdict.STOP, second(119 * 20))
 		assertEquals(LavaGuard.Verdict.GO_ON, second(121 * 20))
 	}
 
 	@Test
-	fun `with little health it waits, with less it stops`() {
-		fun after(health: Double) = LavaGuard().apply { inLava(0, 0, LavaGuard.NO_SHORE) }.stands(20, health)
-		assertEquals(LavaGuard.Verdict.GO_ON, after(0.85))
-		assertEquals(LavaGuard.Verdict.WAIT, after(0.6))
-		assertEquals(LavaGuard.Verdict.STOP, after(0.45))
-		val guard = LavaGuard().apply { inLava(0, 0, LavaGuard.NO_SHORE) }
-		assertEquals(LavaGuard.Verdict.WAIT, guard.stands(20, 0.6))
-		assertEquals(LavaGuard.Verdict.WAIT, guard.stands(319, 0.6))
-		assertEquals(LavaGuard.Verdict.GO_ON, guard.stands(320, 0.6))
-	}
-
-	@Test
-	fun `a rescue that does not get out calls the player`() {
-		val guard = LavaGuard()
-		assertFalse(guard.inLava(1_000, 0, LavaGuard.NO_SHORE))
-		assertFalse(guard.inLava(1_059, 1, LavaGuard.NO_SHORE))
-		assertFalse(guard.inLava(1_059, 2, 3))
-		assertTrue(guard.inLava(1_059, 2, 4))
-		assertTrue(guard.inLava(1_060, 0, 1))
-		guard.reset()
-		assertFalse(guard.inLava(1_070, 0, 1))
-		assertEquals(LavaGuard.Verdict.GO_ON, guard.stands(1_080, 1.0))
-		guard.inLava(1_100, 0, 1)
-		guard.reset()
-		assertEquals(LavaGuard.Verdict.GO_ON, guard.stands(1_110, 1.0))
+	fun `it waits for the fire and for the last hit, but not for long, and with little health it stops`() {
+		assertEquals(LavaGuard.Verdict.STOP, LavaGuard().apply { inLava(0) }.stands(20, 0.45, burning = false))
+		/** The tick it goes on in, and what it says then, with one hit of [loss] every 20 ticks while it burns. */
+		fun after(burns: Int, loss: Double): Pair<Long, LavaGuard.Verdict> {
+			val guard = LavaGuard().apply { inLava(0) }
+			var health = 0.8
+			for (tick in 20L..400L) {
+				val burning = tick < 20 + burns
+				if (burning && tick % 20 == 0L) health -= loss
+				val verdict = guard.stands(tick, health, burning)
+				if (verdict != LavaGuard.Verdict.WAIT) return tick to verdict
+			}
+			error("it waits for ever")
+		}
+		assertEquals(40L to LavaGuard.Verdict.GO_ON, after(burns = 0, loss = 0.0))
+		assertEquals(80L to LavaGuard.Verdict.GO_ON, after(burns = 50, loss = 0.02))
+		assertEquals(120L to LavaGuard.Verdict.GO_ON, after(burns = 300, loss = 0.02))
+		assertEquals(LavaGuard.Verdict.STOP, after(burns = 300, loss = 0.1).second)
 	}
 }

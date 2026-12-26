@@ -152,6 +152,16 @@ internal object LiquidCells {
 		return false
 	}
 
+	/** From cell (x, y, z) down to lava within [MAX_FALL] blocks there is nothing a body would stand or land on. */
+	fun overLava(cells: WarpCells, x: Int, y: Int, z: Int): Boolean {
+		for (depth in 0..MAX_FALL) {
+			val flags = cells.flags(x, y - depth, z)
+			if (flags and WarpBlocks.LAVA != 0) return true
+			if (!WalkCells.passable(flags) || flags and WarpBlocks.WATER != 0) return false
+		}
+		return false
+	}
+
 	/** Free and dry, and no lily pad that would hold a body down. */
 	private fun open(flags: Int): Boolean = WalkCells.passable(flags) && flags and (WarpBlocks.WATER or WarpBlocks.SWIM_LID) == 0
 
@@ -227,6 +237,8 @@ internal object LiquidCells {
 	private const val MAX_DIVE = 8
 	/** The deepest fall into water that is looked for ([below]). */
 	private const val MAX_PLUNGE = 60
+	/** The deepest fall into lava that is looked for ([overLava]). */
+	private const val MAX_FALL = 30
 	private const val CARRIES = 0.1
 
 	/** How far over the surface the top of a bank may lie: 0.75 above a shore level with the water's block, 0.875 is too high. */
@@ -277,19 +289,12 @@ internal class LavaEdges(private val cells: WarpCells) {
 	private fun look(x: Int, y: Int, z: Int): Boolean {
 		val head = cells.flags(x, y + 1, z)
 		if (head and WarpBlocks.LAVA != 0) return true
-		if (!WalkCells.passable(head)) return false
-		for (depth in 0..MAX_FALL) {
-			val flags = cells.flags(x, y - depth, z)
-			if (flags and WarpBlocks.LAVA != 0) return true
-			if (!WalkCells.passable(flags) || flags and WarpBlocks.WATER != 0) return false
-		}
-		return false
+		return WalkCells.passable(head) && LiquidCells.overLava(cells, x, y, z)
 	}
 
 	private companion object {
 		const val UNSEEN: Byte = 0
 		const val SAFE: Byte = 1
 		const val LAVA: Byte = 2
-		const val MAX_FALL = 30
 	}
 }

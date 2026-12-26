@@ -204,10 +204,10 @@ internal class CrossPlayer private constructor() : LocalPlayer(none(), none(), n
 	private var sneaks = false
 	private var wet = false
 	private var water = 0.0
+	private var lava = 0.0
 	private var eyesUnder = false
 	private var swims = false
 	private var burning = 0
-	private var inLava = false
 	private var boost = 0
 	private var sent: Input? = null
 	private var under: BlockPos? = null
@@ -218,11 +218,11 @@ internal class CrossPlayer private constructor() : LocalPlayer(none(), none(), n
 	override fun isShiftKeyDown(): Boolean = sneaks
 	override fun isCrouching(): Boolean = sneaks
 	override fun isInWater(): Boolean = wet
-	override fun getFluidHeight(type: TagKey<Fluid>): Double = if (type == FluidTags.WATER) water else 0.0
+	override fun getFluidHeight(type: TagKey<Fluid>): Double = if (type == FluidTags.WATER) water else if (type == FluidTags.LAVA) lava else 0.0
 	override fun isEyeInFluid(type: TagKey<Fluid>): Boolean = type == FluidTags.WATER && eyesUnder
 	override fun isSwimming(): Boolean = swims
 	override fun hasEffect(effect: net.minecraft.core.Holder<MobEffect>): Boolean = false
-	override fun isInLava(): Boolean = inLava
+	override fun isInLava(): Boolean = lava > 0.0
 	override fun isOnFire(): Boolean = burning > 0
 	override fun isFallFlying(): Boolean = false
 	override fun getHealth(): Float = 20.0f
@@ -244,7 +244,7 @@ internal class CrossPlayer private constructor() : LocalPlayer(none(), none(), n
 		water = 0.0
 		eyesUnder = false
 		swims = false
-		inLava = false
+		lava = 0.0
 		burning = 0
 		inventory.selectedSlot = 0
 	}
@@ -267,8 +267,8 @@ internal class CrossPlayer private constructor() : LocalPlayer(none(), none(), n
 		eyesUnder = body.eyesInWater
 		swims = body.swimming
 		sent = keys
-		inLava = body.lavaHeight > 0.0
-		burning = if (body.hurt && (inLava || body.touched?.block is net.minecraft.world.level.block.BaseFireBlock)) BURN_TICKS else if (body.wet) 0 else max(0, burning - 1)
+		lava = body.lavaHeight
+		burning = if (body.hurt && (isInLava || body.touched?.block is net.minecraft.world.level.block.BaseFireBlock)) BURN_TICKS else if (body.wet) 0 else max(0, burning - 1)
 		base(Attributes.MOVEMENT_SPEED, speed * if (body.sprinting) SPRINT else 1.0)
 		base(Attributes.STEP_HEIGHT, body.stepHeight)
 		under = supporting(body)
