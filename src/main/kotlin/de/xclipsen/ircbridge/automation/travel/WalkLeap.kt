@@ -138,7 +138,7 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 		val y = max(BlockPos.getY(leap.from), BlockPos.getY(leap.to))
 		val z = BlockPos.getZ(leap.from) + leap.dz * leap.run
 		val length = max(abs(BlockPos.getX(leap.to) - x), abs(BlockPos.getZ(leap.to) - z))
-		val lowest = BlockPos.getY(leap.from) - minOf(MISS_DEPTH, floor(physics.safeFallDistance).toInt())
+		val lowest = BlockPos.getY(leap.from) - if (physics.fallDamageMultiplier <= 0.0) MISS_DEPTH else minOf(MISS_DEPTH, floor(physics.safeFallDistance).toInt())
 		for (ahead in 1..length + if (length > 1) 1 else 0) for (side in -1..1) {
 			val cx = x + leap.dx * ahead + if (leap.dx == 0 || leap.dz != 0) side else 0
 			val cz = z + leap.dz * ahead + if (leap.dx != 0 && leap.dz == 0) side else 0
