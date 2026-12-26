@@ -87,6 +87,19 @@ class HumanRotationMotionTest {
 		assertTrue(maxSpeed <= 900.0 + 1.0E-6, "peak speed $maxSpeed deg/s")
 	}
 
+	@Test
+	fun `the time of a turn is known before it begins`() {
+		for (degrees in listOf(10.0f, 45.0f, 90.0f, 160.0f)) {
+			reset()
+			val expected = HumanRotation.ticksFor(degrees.toDouble(), pace = 1.0f)
+			aim(degrees, 0.0f, overshoot = false)
+			val start = elapsed
+			run(2.0) { settled() }
+			val took = (elapsed - start) * 20.0
+			assertTrue(abs(took - expected) < 2.5, "$degrees degrees took $took ticks, not $expected")
+		}
+	}
+
 	/** The clock time (ns) of the slowest or the fastest session tempo within an hour. */
 	private fun tempoExtreme(fastest: Boolean): Long {
 		var best = 1_000_000_000L
