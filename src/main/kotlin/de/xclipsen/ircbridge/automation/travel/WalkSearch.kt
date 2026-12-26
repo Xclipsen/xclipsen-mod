@@ -18,8 +18,8 @@ import kotlin.math.sqrt
  * Bounded best-first search over standing cells ([WalkCells]) from [start], run in slices ([run] with a node budget) so
  * the client thread never spends more than a slice per tick. Costs are in blocks of a flat run: the step length (1 or √2),
  * what the ticks that a rise, a jump or a fall really takes ([stepCost], measured with [WalkMotion]) are worth at the
- * player's speed ([WalkPhysics.runSpeed]), and the target cell's [WalkCells.penalty] (walls, edges, harm), so the cheapest
- * way is quick and in the middle of the tunnel.
+ * player's speed ([WalkPhysics.runSpeed]), and the target cell's [WalkCells.penalty] (walls, edges, harm) and what lava close
+ * by costs ([LavaEdges]), so the cheapest way is quick and in the middle of the tunnel.
  *
  * With a [goal] (or several [goals]) it is A* (octile heuristic, admissible: every step costs at least its length);
  * without one ([NO_GOAL]) it is Dijkstra over everything within [maxBlocks] of way, which a module's choice of its spot
@@ -73,6 +73,7 @@ internal class WalkSearch(
 
 	private val scratch = LongArray(1)
 	private val penalties = Long2IntOpenHashMap().apply { defaultReturnValue(-1) }
+	private val lava = LavaEdges(cells)
 
 	var status = Status.RUNNING
 		private set
@@ -254,7 +255,8 @@ internal class WalkSearch(
 		val x = BlockPos.getX(cell)
 		val y = BlockPos.getY(cell)
 		val z = BlockPos.getZ(cell)
-		val value = WalkCells.penalty(cells, x, y, z, swims) + (floorCost?.invoke(x, y, z) ?: 0.0)
+		val beside = if (swims) 0 else lava.ring(x, y, z)
+		val value = WalkCells.penalty(cells, x, y, z, swims) + LAVA_TICKS[beside] * physics.runSpeed + (floorCost?.invoke(x, y, z) ?: 0.0)
 		penalties.put(cell, (value * PENALTY_SCALE).toInt())
 		return value
 	}
@@ -418,6 +420,8 @@ internal class WalkSearch(
 		/** Ticks up a full block or slab, and up a stair, at least. */
 		private const val STEP_TICKS = 1.0
 		private const val STAIR_TICKS = 2.0
+		/** Ticks a cell costs where lava is no, one or two columns away ([LavaEdges.ring]): a detour of a few blocks for each beside it. */
+		private val LAVA_TICKS = doubleArrayOf(0.0, 6.0, 2.0)
 		/** Floors this close (carpets, a snow layer) are level. */
 		private const val LEVEL = 0.2
 

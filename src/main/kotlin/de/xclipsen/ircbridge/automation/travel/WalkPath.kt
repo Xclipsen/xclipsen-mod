@@ -31,13 +31,18 @@ internal class WalkPath private constructor(
 	/** A search result before smoothing, planned with [stepHeight]. */
 	class Raw(val cells: LongArray, val kinds: ByteArray, val cost: Double, val stepHeight: Double) {
 		/**
-		 * This way up to its last cell away from anything harmful ([WalkCells.nearHarm]). Null when only its start is: better
-		 * stay there. All of it when no cell is: better go on than stay.
+		 * This way up to its last cell away from anything harmful and from lava to fall into ([LavaEdges.harms]), or where the
+		 * whole way leads along that, at least away from what is harmful ([WalkCells.nearHarm]). Null when only its start is:
+		 * better stay there. All of it when no cell is: better go on than stay.
 		 */
-		fun endAwayFromHarm(world: WarpCells): Raw? = when (val end = cells.indices.lastOrNull { !WalkCells.nearHarm(world, cells[it]) }) {
-			null, cells.size - 1 -> this
-			0 -> null
-			else -> Raw(cells.copyOf(end + 1), kinds.copyOf(end + 1), cost, stepHeight)
+		fun endAwayFromHarm(world: WarpCells): Raw? {
+			val lava = LavaEdges(world)
+			val safe = cells.indices.lastOrNull { !lava.harms(cells[it]) } ?: 0
+			return when (val end = if (safe > 0) safe else cells.indices.lastOrNull { !WalkCells.nearHarm(world, cells[it]) }) {
+				null, cells.size - 1 -> this
+				0 -> null
+				else -> Raw(cells.copyOf(end + 1), kinds.copyOf(end + 1), cost, stepHeight)
+			}
 		}
 	}
 

@@ -260,12 +260,20 @@ internal class LavaEdges(private val cells: WarpCells) {
 
 	/** 1 or 2: a body standing in (x, y, z) falls into lava that many columns beside it, with nothing in between; 0: neither. */
 	fun ring(x: Int, y: Int, z: Int): Int {
-		for (dx in -1..1) for (dz in -1..1) if ((dx != 0 || dz != 0) && endsInLava(x + dx, y, z + dz)) return 1
+		if (beside(x, y, z)) return 1
 		for (dx in -2..2) for (dz in -2..2) if (maxOf(abs(dx), abs(dz)) == 2 && endsInLava(x + dx, y, z + dz) && reaches(x, y, z, dx, dz)) return 2
 		return 0
 	}
 
 	fun ring(cell: Long): Int = ring(BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell))
+
+	private fun beside(x: Int, y: Int, z: Int): Boolean {
+		for (dx in -1..1) for (dz in -1..1) if ((dx != 0 || dz != 0) && endsInLava(x + dx, y, z + dz)) return true
+		return false
+	}
+
+	/** Nowhere to stop or to land by a warp: feet in [cell] have something harmful beside them ([WalkCells.nearHarm]) or lava to fall into. */
+	fun harms(cell: Long): Boolean = WalkCells.nearHarm(cells, cell) || beside(BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell))
 
 	/** A body gets to the column two away through one of those between. */
 	private fun reaches(x: Int, y: Int, z: Int, dx: Int, dz: Int): Boolean {

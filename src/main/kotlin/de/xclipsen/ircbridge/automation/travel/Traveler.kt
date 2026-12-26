@@ -1176,7 +1176,7 @@ internal class Traveler(
 		launch = found
 		val range = if (hop.isTransmission) gear.transmissionRange else gear.range
 		step.beginRunning(gear.slotFor(hop), hop.target, hop.landing, range, aim, hop.isTransmission, TURN_PACE_MIN + random.nextFloat() * TURN_PACE_SPREAD) { cell ->
-			!WalkCells.nearHarm(liveCells, cell) && landingIndex(path, cell)?.let { path.cellArc(it) - bestProgress >= MIN_LANDING_GAIN } == true
+			!LavaEdges(liveCells).harms(cell) && landingIndex(path, cell)?.let { path.cellArc(it) - bestProgress >= MIN_LANDING_GAIN } == true
 		}
 		state.phase = Phase.WARPING
 		val kind = if (hop.isTransmission) "TRANSMISSION" else "HOP"
@@ -1738,9 +1738,9 @@ internal class Traveler(
 
 		private val UNKNOWN_CELLS = WarpCells { _, _, _ -> WarpBlocks.UNKNOWN_INFO }
 
-		/** The feet of a warp to [target] (floor block or feet cell) would land in or beside something harmful. */
+		/** The feet of a warp to [target] (floor block or feet cell) would land in or beside something harmful, or lava to fall into. */
 		private fun landsAtHarm(cells: WarpCells, target: Long): Boolean =
-			WalkCells.nearHarm(cells, target) || WalkCells.nearHarm(cells, BlockPos.offset(target, 0, 1, 0))
+			WalkCells.nearHarm(cells, target) || LavaEdges(cells).harms(BlockPos.offset(target, 0, 1, 0))
 
 		fun short(cell: Long): String = "${BlockPos.getX(cell)},${BlockPos.getY(cell)},${BlockPos.getZ(cell)}"
 

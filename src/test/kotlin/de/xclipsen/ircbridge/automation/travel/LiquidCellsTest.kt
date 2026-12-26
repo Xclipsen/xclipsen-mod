@@ -195,4 +195,18 @@ class LiquidCellsTest {
 		// It flows down over the edge beside.
 		assertEquals(1, ring(-1) { box(0, 101, -9, 0, 101, 9, lava) })
 	}
+
+	@Test
+	fun `a way keeps off the lava where there is room`() {
+		val shore = BlockWorld().box(-9, 90, -9, 40, 99, 9, stone).box(0, 99, -9, 30, 99, 0, lava)
+		for (speed in listOf(0.1, 0.25, 0.4)) {
+			fun way(world: BlockWorld, x: Int): List<Long> =
+				WalkSearch(world.cells, BlockPos.asLong(-1, 100, 1), BlockPos.asLong(x, 100, 1), physics = WalkPhysics(speed = speed)).also { it.runAll() }.partialPath()!!.cells.toList()
+			// Along the lake it walks two columns of floor away, on a rim that is all there is it goes on.
+			val away = way(shore, 31).count { LavaEdges(shore.cells).ring(it) == 0 }
+			assertTrue(away >= 25, "Speed ${(speed * 1000).toInt()}: $away of 33")
+			val rim = BlockWorld().box(-9, 90, -9, 40, 99, 9, lava).box(-9, 99, 1, 40, 99, 1, stone)
+			assertEquals(33, way(rim, 31).size)
+		}
+	}
 }
