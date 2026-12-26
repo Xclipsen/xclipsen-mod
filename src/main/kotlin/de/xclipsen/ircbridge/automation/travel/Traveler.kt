@@ -518,7 +518,11 @@ internal class Traveler(
 		takePlan(player)
 		if (needsPlan) plan(player)
 		when (phase) {
-			Phase.HOLDING, Phase.SURVEYING, Phase.REPLANNING -> coast(player)
+			Phase.HOLDING, Phase.SURVEYING -> coast(player)
+			Phase.REPLANNING -> {
+				coast(player)
+				lookToGoal(player)
+			}
 			Phase.WALKING, Phase.WARPING, Phase.MOVING -> {
 				if (phase == Phase.MOVING) tickMove(client, player) else tickTravel(client, player)
 				// The way ended under the run: held at an edge from this very tick on, it may have been about to run off a planned one.
@@ -1639,6 +1643,7 @@ internal class Traveler(
 		step.atLaunch = steer.progress > current.arc - LAUNCH_SLOWDOWN
 		step.atLast = !current.hop.isTransmission && steer.progress + stride.stop > current.last
 		step.slide = 1.0 + stride.slideTicks
+		step.rests = (step.wantsStand || !WalkKeys.anyMovement) && steer.progress + stride.slide > current.arc - LAUNCH_SPREAD
 		// Until the feet get to the launch point the view does not leave their way: they would stop short of it.
 		val way = EtherwarpRays.yawOf(steer.targetX - player.x, steer.targetZ - player.z)
 		val left = if (abs(Mth.wrapDegrees(current.hop.yaw - way)) > WalkSteering.AIMS_BESIDE) {
@@ -1845,6 +1850,18 @@ internal class Traveler(
 		val down = steer.groundY + WalkCells.EYE_HEIGHT - (steer.lookY + lookHeight)
 		val pitch = Math.toDegrees(atan2(down, steer.lookDistance)).toFloat().coerceIn(MIN_WALK_PITCH, MAX_WALK_PITCH)
 		aimCamera(player, yaw, if (swimming.afloat && !swimming.pitch.isNaN()) swimming.pitch else pitch)
+	}
+
+	/** While the first way is planned the camera turns to where the feet want to go: most ways begin about there. */
+	private fun lookToGoal(player: LocalPlayer) {
+		// A later one goes on about where the last one led.
+		if ((trip?.path?.cells?.size ?: 0) > 1) return
+		val goal = state.goal?.nearest(player.x, player.y, player.z) ?: return
+		val dx = BlockPos.getX(goal) + 0.5 - player.x
+		val dz = BlockPos.getZ(goal) + 0.5 - player.z
+		val yaw = EtherwarpRays.yawOf(dx, dz)
+		if (sqrt(dx * dx + dz * dz) < GOAL_IN_SIGHT || abs(Mth.wrapDegrees(yaw - player.yRot)) < GOAL_ASIDE) return
+		aimCamera(player, yaw, player.xRot.coerceIn(MIN_WALK_PITCH, MAX_WALK_PITCH))
 	}
 
 	private fun aimCamera(player: LocalPlayer, yaw: Float, pitch: Float) {
@@ -2258,6 +2275,8 @@ internal class Traveler(
 		private const val APPROACH_BLOCKS = 2.5
 		/** An etherwarp slows down this close to its launch point. */
 		private const val LAUNCH_SLOWDOWN = 1.0
+		/** Feet this close to the launch point are at it. */
+		private const val LAUNCH_SPREAD = 0.5
 		/** In flight the next hop is taken up when it launches from this close to the landing. */
 		private const val CHAIN_ARC = 1.0
 		private const val GEAR_TICKS = 5L
@@ -2286,6 +2305,9 @@ internal class Traveler(
 		/** The camera looks at a point this high over the ground ahead (drawn per walk), at least this far down. */
 		private const val LOOK_POINT_MIN_HEIGHT = 0.4
 		private const val LOOK_POINT_HEIGHTS = 0.5
+		/** [lookToGoal] at one at least this far (blocks) and this many degrees beside the view. */
+		private const val GOAL_IN_SIGHT = 6.0
+		private const val GOAL_ASIDE = 30.0f
 		private const val MIN_WALK_PITCH = 4.0f
 		private const val MAX_WALK_PITCH = 50.0f
 		private const val MIN_LOOK_DISTANCE = 1.2
