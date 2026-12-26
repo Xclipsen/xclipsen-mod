@@ -184,10 +184,13 @@ internal class WalkFollower(
 		} else if (kind != WalkCells.WALK) {
 			// A jump or drop heads straight for its landing cell, from its start on: beside that the edge may be another one. A run
 			// goes off a drop from there too, [WalkSteering] knows whether it lands on the way.
-			val beside = onGround && (kind != WalkCells.DROP || speed < running) && abs(y - path.pointFeet(segment - 1)) < 0.3 && t < 0.5 && axisOffset(segment, x, z) > AXIS_TOLERANCE
+			// Over a gap they go straight on from where they are, as long as there is a floor on the other side.
+			val straight = result.crosses && WalkEdges.supported(cells, x + result.crossX, y, z + result.crossZ)
+			val beside = !straight && onGround && (kind != WalkCells.DROP || speed < running) && abs(y - path.pointFeet(segment - 1)) < 0.3 && t < 0.5 && axisOffset(segment, x, z) > AXIS_TOLERANCE
 			corrects = beside
 			when {
 				beside -> fillTarget(result, path.pointX(segment - 1), path.pointZ(segment - 1))
+				straight -> fillTarget(result, if (result.crossX != 0) bx else x, if (result.crossZ != 0) bz else z)
 				kind != WalkCells.DROP || segment == last -> fillTarget(result, bx, bz)
 				// The run goes off a drop straight over its landing and turns after the way in the air ([WalkSteering] looks where it lands).
 				onGround -> fillTarget(result, bx + (bx - path.pointX(segment - 1)) * FLY_OVER, bz + (bz - path.pointZ(segment - 1)) * FLY_OVER)
