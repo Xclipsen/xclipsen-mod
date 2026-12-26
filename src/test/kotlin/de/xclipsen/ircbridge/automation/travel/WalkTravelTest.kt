@@ -196,7 +196,7 @@ class WalkTravelTest {
 			}
 			if (!rises) continue
 			steps++
-			val follower = WalkFollower(grid, plan(grid, cell(0, 120, 0), cell(25, 102, 0)), physics = WalkPhysics(stepHeight = 1.2))
+			val follower = WalkFollower(grid, plan(grid, cell(0, 120, 0), cell(25, 102, 0)), physics = WalkPhysics(stepHeight = 1.2, featherFalling = 10))
 			follower.update(x, y, 0.75, 1.4, 0.0, true)
 			var grazes = false
 			WalkEdges.slide(grid, body(), y, follower) { grazes = true }

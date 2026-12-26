@@ -55,7 +55,7 @@ import kotlin.math.sqrt
  * - Trouble: no progress along the path is a stall ([WalkRescue.stands]). Within [CLOSE_ENOUGH] of the end it is an
  *   arrival. Otherwise [WalkRescue] says what comes next: a step back, one aside, a warp, a jump, and then the goal is given
  *   up ([Failure.STUCK]). Feet that left the path (pushed, fell, slid) go back onto it, or on a new one when it is too far
- *   ([searchWay]); a trip far over its planned time replans too. A fall deeper than any planned drop ([falls]) goes to [listener] as FALL with a full
+ *   ([searchWay]); a trip far over its planned time replans too. A fall that no drop of the way planned ([falls]) goes to [listener] as FALL with a full
  *   report and the walk goes on from its landing, unless it is a bad one ([Failure.FALL], [WalkFalls.stopReason]).
  * - Other players count only when they are in the way: a stall against one plans the way around them ([PlayerCells]; event
  *   PLAYER), straight on when there is no way around.
@@ -251,6 +251,8 @@ internal class Traveler(
 	/** Measured ticks from a warp's click to its landing (smoothed): what a warp costs. */
 	private var flightTicks = ASSUMED_FLIGHT_TICKS
 	private var movesChanged = false
+	/** The feet landed off the way ([trackFall]): it goes on from there with a new one. */
+	private var fellBeside = false
 	/** Drawn per walk: how far ahead the walk looks, and how high over the ground there. */
 	private var lookAhead = WalkFollower.LOOK_AHEAD
 	private var lookHeight = 0.7
@@ -495,8 +497,8 @@ internal class Traveler(
 	private fun carried(player: LocalPlayer): Boolean = player.onGround() || swimming.afloat
 
 	/**
-	 * A fall deeper than any planned drop goes to the listener once it landed. True when it ends the trip: a very deep one
-	 * (still in the air), one into something harmful, or a second one soon after ([WalkFalls.stopReason]).
+	 * A fall that no drop of the way planned goes to the listener once it landed. True when it ends the trip: one that hurts
+	 * badly (still in the air), one into something harmful, or a second one with damage soon after ([WalkFalls.stopReason]).
 	 */
 	private fun trackFall(player: LocalPlayer): Boolean {
 		val wet = player.isInWater
@@ -506,12 +508,14 @@ internal class Traveler(
 			leftAim = aimYaw
 			leftSpeed = player.deltaMovement.horizontalDistance()
 		}
-		// Over the steps of a slope and onto it again is no fall.
-		val landed = falls.update(player.x, player.y, player.z, player.onGround() || wet, physics.maxFall) && !wet && follower?.onWay(player.x, player.y, player.z) != true
+		// Off a planned drop, and over the steps of a slope and onto it again, is no fall.
+		val landed = falls.update(player.x, player.y, player.z, player.onGround() || wet, WalkPhysics.MAX_FALL) && !wet &&
+			follower?.onWay(player.x, player.y, player.z, falls.fromY) != true
 		// Into water, planned or not, hurts nobody; onto its rim it does.
-		if (falls.depth > physics.maxDrop && (wet || !player.onGround() && LiquidCells.below(liveCells, player.x, player.y, player.z))) return false
-		val harmful = (landed || falls.depth > physics.maxDrop) && inHarm(player)
-		val reason = falls.stopReason(landed, harmful, physics.maxDrop, HotbarSwapGuard.currentTick())
+		if (falls.depth > WalkFalls.DEEP && (wet || !player.onGround() && LiquidCells.below(liveCells, player.x, player.y, player.z))) return false
+		val harmful = (landed || falls.depth > WalkFalls.DEEP) && inHarm(player)
+		val reason = falls.stopReason(landed, harmful, physics, HotbarSwapGuard.currentTick())
+		if (landed) fellBeside = true
 		if (landed || reason != null) {
 			val report = fallReport(player)
 			log("FALL $report")
@@ -545,7 +549,7 @@ internal class Traveler(
 			"yaw ${leftYaw.toInt()} turning to ${if (leftAim.isNaN()) "nothing" else leftAim.toInt().toString()}, phase $phase"
 	}
 
-	/** Reads the attributes into [physics]; true when the moves they allow changed ([WalkPhysics.movesDiffer]). */
+	/** Reads the attributes into [physics]; true when the plan or the way ahead needs others ([WalkPhysics.movesDiffer]). */
 	private fun refreshPhysics(player: LocalPlayer): Boolean {
 		val stepNow = player.maxUpStep().toDouble()
 		autostep.sample(stepNow, player.lastSentInput.shift())
@@ -555,7 +559,8 @@ internal class Traveler(
 		if (now.sameAs(old)) return false
 		physics = now
 		log("ATTRIBUTES ${physics.statusText()} autostep=${autostep.available}")
-		return physics.movesDiffer(old)
+		val ahead = follower?.takeIf { onWay && plan == null } ?: return physics.movesDiffer(old)
+		return physics.movesDiffer(old, ahead.path.deepestDrop(ahead.segment))
 	}
 
 	/** The attributes allow other moves than the way was planned with: survey or plan it again with them. */
@@ -582,7 +587,7 @@ internal class Traveler(
 			if (phase == Phase.RESCUING) return
 			val way = follower?.path?.takeIf { onWay }
 			val start = if (way != null) way.cells[cellAhead(AHEAD_TICKS)] else standingCell(player) ?: return waitForGround(player)
-			val (make, cells) = search(player, level, start, survey.maxNodes, survey.maxBlocks)
+			val (make, cells) = search(player, level, start, survey.maxNodes, survey.maxBlocks, physics = physics.withDrops(WalkPhysics.SHORT_DROP))
 			val water = water
 			survey.job = TravelPlanner.submit { search(make(WaterWay(water))).also { survey.look(it, cells) } }
 			return
@@ -602,7 +607,7 @@ internal class Traveler(
 	 */
 	private fun waitForGround(player: LocalPlayer) {
 		if (++groundWaits > GROUND_WAIT_TICKS) return fail(Failure.NO_WAY, "not standing on a walkable cell")
-		if (groundWaits % ODD_BLOCK_WAITS != 0 || !player.onGround() || !rescue.toKnownCell(liveCells, player.x, player.y, player.z, physics.maxDrop)) return
+		if (groundWaits % ODD_BLOCK_WAITS != 0 || !player.onGround() || !rescue.toKnownCell(liveCells, player.x, player.y, player.z, physics.rescueDrop)) return
 		log("PLAN: not on a walkable cell, to the nearest one")
 		beganFrom = phase
 		WalkKeys.activate()
@@ -710,12 +715,12 @@ internal class Traveler(
 	 */
 	private fun search(
 		player: LocalPlayer, level: ClientLevel, start: Long, maxNodes: Int, maxBlocks: Double, goals: LongSet = LongSets.EMPTY_SET, goal: TravelGoal? = null,
+		physics: WalkPhysics = this.physics,
 	): Pair<(WaterWay) -> WalkSearch, WarpCells> {
 		val world = ChunkCells.around(level, player.blockX, player.blockZ)
 		val cells = if (planCells === cellsAroundPlayers) playerCells.copy().over(world) else world
 		val banned = LongOpenHashSet(state.banned)
 		val seen = LongOpenHashSet(state.seen)
-		val physics = physics
 		val floorCost = floorCost(world)
 		val make = { water: WaterWay ->
 			WalkSearch(
@@ -784,8 +789,9 @@ internal class Traveler(
 	private fun turnOff(way: WalkPath): Int? = follower?.path?.let { WalkPath.meeting(it, cellAhead(1.0), way) }
 
 	/**
-	 * On a leg: the way beyond its end is searched while there is still a good stretch of it left, from a cell well ahead. As
-	 * the world loads the way grows on like this and the feet never see its end.
+	 * On a leg: the way beyond its end is searched while there is still a good stretch of it left, from a cell well ahead, but
+	 * none behind a drop without a way back up: with more of the world loaded the way may not go down there any more. As the
+	 * world loads the way grows on like this and the feet never see its end.
 	 */
 	private fun planNextLeg(player: LocalPlayer) {
 		if (plan != null || newGoal || tick < nextLegCheck || remaining > NEXT_LEG_BLOCKS || !endsShort) return
@@ -793,7 +799,8 @@ internal class Traveler(
 		nextLegCheck = tick + NEXT_LEG_TICKS
 		// Players that were in the way are behind.
 		planCells = liveCells
-		searchWay(player, path.cells[cellAhead(AHEAD_TICKS, NEXT_LEG_LEAD)], "next leg", ahead = true, required = false)
+		val start = minOf(cellAhead(AHEAD_TICKS, NEXT_LEG_LEAD), path.returnsUntil(cellAhead(AHEAD_TICKS)))
+		searchWay(player, path.cells[start], "next leg", ahead = true, required = false)
 	}
 
 	/** The way under the feet does not lead to the goal yet. */
@@ -927,7 +934,8 @@ internal class Traveler(
 	private fun meetsLava(player: LocalPlayer): Boolean {
 		if (escapes || step.isLanding && step.flightTicks <= LavaEscape.ANSWER_TICKS) return false
 		return player.isInLava || !player.onGround() && falls.depth > WalkCells.SLOPE_STEP &&
-			LiquidCells.overLava(liveCells, player.blockX, player.blockY, player.blockZ) && follower?.onWay(player.x, player.y, player.z) != true
+			LiquidCells.overLava(liveCells, player.blockX, player.blockY, player.blockZ) &&
+			follower?.let { steering.landsBelow || it.onWay(player.x, player.y, player.z, falls.fromY) } != true
 	}
 
 	/** Everything else is dropped. The AOTV gets the body out of here also where the way is on foot ([TravelOptions.warps]). */
@@ -1003,6 +1011,7 @@ internal class Traveler(
 	private fun beginWalk(path: WalkPath, prepared: WalkFollower? = null) {
 		follower = prepared ?: follow(path)
 		remaining = path.length
+		fellBeside = false
 		rescue.begin()
 		aimYaw = Float.NaN
 		WalkKeys.activate()
@@ -1036,7 +1045,7 @@ internal class Traveler(
 			if (!onWay) return
 		}
 		if (!onTheWay(player, trip, follower, steer, friction)) return
-		if (falls.depth > physics.maxDrop && steering.lost) {
+		if (falls.depth > WalkFalls.DEEP && steering.lost) {
 			// Falling where the path does not: keys up until the feet land (then [onTheWay] plans again).
 			cancelHop("falling")
 			releaseKeys()
@@ -1066,7 +1075,7 @@ internal class Traveler(
 		}
 		val expectedFeet = follower.path.lowestGround(follower.segment)
 		if (tick >= replanWaitUntil && plan?.required != true) {
-			if (player.onGround() && !swimming.afloat && player.y < expectedFeet - FALL_DEPTH) {
+			if (player.onGround() && !swimming.afloat && (fellBeside || player.y < expectedFeet - FALL_DEPTH)) {
 				trip.falls++
 				replan(player, "fell to ${fmt(player.y)} (path ${fmt(expectedFeet)})", From.FEET, back = true)
 				return false
@@ -1094,7 +1103,7 @@ internal class Traveler(
 		// The jump key keeps a swimmer up: only the forward key says that it goes on.
 		val goes = if (swimming.afloat) swimming.forward else WalkKeys.anyMovement
 		val stands = rescue.stands(
-			steer.progress, player.y, held, standsForHop || falls.depth > physics.maxDrop, goes, turns, steering.sneak, swimming.afloat,
+			steer.progress, player.y, held, standsForHop || falls.depth > WalkCells.SLOPE_STEP, goes, turns, steering.sneak, swimming.afloat,
 		)
 		val hurt = player.health < lastHealth && rescue.hurts(tick) && rescue.standing > BUMP_JUMP_TICKS
 		lastHealth = player.health
@@ -1728,7 +1737,7 @@ internal class Traveler(
 	 */
 	private fun offTheMap(player: LocalPlayer, reason: String) {
 		if (!state.waitForGround()) return free(player, "off any walkable cell ($reason)", null, onlyWarps = true)
-		if (player.onGround() && rescue.toKnownCell(liveCells, player.x, player.y, player.z, physics.maxDrop)) {
+		if (player.onGround() && rescue.toKnownCell(liveCells, player.x, player.y, player.z, physics.rescueDrop)) {
 			log("REPLAN ($reason): not on a walkable cell, to the nearest one")
 			WalkKeys.activate()
 			rescueCoast = 0
@@ -1742,7 +1751,7 @@ internal class Traveler(
 	/** No way begins at [standing], where a step out of a stall ended (a ledge): straight back onto the way the feet came on, once a stall ([WalkRescue.toWay]). */
 	private fun backOntoWay(player: LocalPlayer, standing: Long): Boolean {
 		val path = follower?.path ?: return false
-		if (backOnWay || !rescue.toWay(liveCells, path, rescue.progress, standing, player.x, player.y, player.z, physics.maxDrop)) return false
+		if (backOnWay || !rescue.toWay(liveCells, path, rescue.progress, standing, player.x, player.y, player.z, physics.rescueDrop)) return false
 		log("PLAN ($AFTER_STALL): no way begins at ${short(standing)}, back onto the last one")
 		backOnWay = true
 		rescueCoast = 0
