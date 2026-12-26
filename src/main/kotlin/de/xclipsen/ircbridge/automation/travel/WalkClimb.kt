@@ -57,10 +57,10 @@ internal class WalkClimb(
 				// The plate of a ladder on this side is in the way.
 				if (wallOf(cx, y, cz) == direction xor 1) continue
 				up(x, y, z, cx, cz, y, visit)
-				if (climbs(cx, y - 1, cz)) down(x, y, z, cx, cz, direction, visit)
+				if (climbs(cx, y - 1, cz) && wallOf(cx, y - 1, cz) == wallOf(cx, y, cz)) down(x, y, z, cx, cz, direction, visit)
 			} else if (climbs(cx, y + 1, cz)) {
 				if (WalkCells.holds(cells, cx, y - 1, cz)) up(x, y, z, cx, cz, y + 1, visit)
-			} else if (climbs(cx, y - 1, cz) && mayGoOver(cx, y, cz, direction)) {
+			} else if (climbs(cx, y - 1, cz) && mayGoOver(cx, y, cz)) {
 				down(x, y, z, cx, cz, direction, visit)
 			}
 		}
@@ -104,15 +104,16 @@ internal class WalkClimb(
 	private fun down(x: Int, y: Int, z: Int, cx: Int, cz: Int, direction: Int, visit: (Climb, Double) -> Unit) {
 		val ladder = wallOf(cx, y - 1, cz)
 		val wall = if (ladder >= 0) ladder else direction xor 1
+		val highest = if (climbs(cx, y, cz)) y else y - 1
 		var height = y - 1
 		while (y - height < MAX_HEIGHT && climbs(cx, height, cz) && wallOf(cx, height, cz) == ladder) {
 			if (!fits(cx, height, cz)) return
-			if (y - height >= MIN_HEIGHT && land(x, y, z, cx, height, cz, wall, height to y - 1, ladder >= 0, visit)) return
+			if (y - height >= MIN_HEIGHT && land(x, y, z, cx, height, cz, wall, height to highest, ladder >= 0, visit)) return
 			height--
 		}
 		// Off the lower end onto the floor below it.
 		for (feet in height downTo height + 2 - physics.maxDrop.coerceAtLeast(2)) {
-			if (!fits(cx, feet, cz) || land(x, y, z, cx, feet, cz, wall, height + 1 to y - 1, ladder >= 0, visit)) return
+			if (!fits(cx, feet, cz) || land(x, y, z, cx, feet, cz, wall, height + 1 to highest, ladder >= 0, visit)) return
 		}
 	}
 
@@ -147,14 +148,12 @@ internal class WalkClimb(
 	}
 
 	/**
-	 * Over the edge at height [y] onto a ladder that ends at it, coming towards [direction]: a body faster than [FAST] flies past
-	 * a ladder. In a shaft one block wide, with the plate in front or behind, only a slow one fits by.
+	 * Over the edge at height [y] onto a climbable block that ends at it. Between a ladder's plate and a wall across from it the
+	 * body has a fifth of a block to spare: only one that sneaks in shorter steps than that gets in there.
 	 */
-	private fun mayGoOver(x: Int, y: Int, z: Int, direction: Int): Boolean {
+	private fun mayGoOver(x: Int, y: Int, z: Int): Boolean {
 		val wall = wallOf(x, y - 1, z)
-		if (wall < 0 || speed <= SLOW) return true
-		if (speed > FAST || wall == direction) return false
-		return wall != direction xor 1 || WalkCells.passable(cells.flags(x + WalkCells.DIRECTIONS_X[direction], y - 1, z + WalkCells.DIRECTIONS_Z[direction]))
+		return wall < 0 || speed <= NARROW || WalkCells.passable(cells.flags(x - WalkCells.DIRECTIONS_X[wall], y - 1, z - WalkCells.DIRECTIONS_Z[wall]))
 	}
 
 	private fun fits(x: Int, y: Int, z: Int): Boolean = Transmission.noCollision(cells, x + 0.5, y.toDouble(), z + 0.5)
@@ -188,8 +187,7 @@ internal class WalkClimb(
 		/** A jump this high brings the feet into the cell above. */
 		private const val JUMP_TO_RUNG = 1.05
 		private const val PLATE = 0.7
-		private const val FAST = 0.45
-		private const val SLOW = 0.2
+		private const val NARROW = 0.3
 
 		fun climbs(cells: WarpCells, x: Int, y: Int, z: Int): Boolean {
 			val flags = cells.flags(x, y, z)

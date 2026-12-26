@@ -1,0 +1,272 @@
+package de.xclipsen.ircbridge.automation.travel
+
+import de.xclipsen.ircbridge.automation.travel.WalkClimb.Climb
+import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
+import net.minecraft.world.level.block.Block
+import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.LadderBlock
+import net.minecraft.world.level.block.TrapDoorBlock
+import net.minecraft.world.level.block.VineBlock
+import net.minecraft.world.level.block.state.BlockState
+import java.util.Random
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * Climbs for the plan ([WalkClimb]) and the keys over them ([ClimbDrive]), driven by a [BlockBody] on the game's own shapes.
+ *
+ * The world of [BlockClimbTest]: a wall from x 1 eastwards with a platform on top, the climbable block on its west face in x 0.
+ */
+class WalkClimbTest {
+	init {
+		BlockWorld.boot()
+	}
+
+	private val stone = Blocks.STONE.defaultBlockState()
+	private val air = Blocks.AIR.defaultBlockState()
+	private val ladder = ladder(Direction.WEST)
+	private val vine = Blocks.VINE.defaultBlockState().setValue(VineBlock.EAST, true)
+
+	private fun ladder(facing: Direction): BlockState = Blocks.LADDER.defaultBlockState().setValue(LadderBlock.FACING, facing)
+
+	private fun hatch(facing: Direction, open: Boolean): BlockState =
+		Blocks.OAK_TRAPDOOR.defaultBlockState().setValue(TrapDoorBlock.FACING, facing).setValue(TrapDoorBlock.OPEN, open)
+
+	private fun wall(state: BlockState, high: Int = HIGH, from: Int = 0, to: Int = high - 1): BlockWorld = BlockWorld()
+		.box(1, FLOOR, -3, 6, FLOOR + high - 1, 3, stone).box(-8, FLOOR - 1, -3, 6, FLOOR - 1, 3, stone)
+		.box(0, FLOOR + from, 0, 0, FLOOR + to, 0, state)
+
+	/** A hole of 1 by 1 in a block of stone, a room of two by one at its foot to the west. */
+	private fun shaft(state: BlockState): BlockWorld = BlockWorld().box(-6, FLOOR - 1, -4, 6, TOP - 1, 4, stone).box(0, FLOOR, 0, 0, TOP - 1, 0, state)
+		.box(-4, FLOOR, 0, -1, FLOOR + 1, 0, air)
+
+	private fun cell(x: Int, y: Int, z: Int = 0): Long = BlockPos.asLong(x, y, z)
+
+	private fun physics(step: Double = AUTOSTEP, safeFall: Double = 3.0, gravity: Double = WalkPhysics.VANILLA_GRAVITY) =
+		WalkPhysics(stepHeight = step, safeFallDistance = safeFall, gravity = gravity)
+
+	private fun climbs(world: BlockWorld, from: Long, speed: Double = 0.4, physics: WalkPhysics = physics()): Map<Long, Climb> {
+		val found = LinkedHashMap<Long, Climb>()
+		WalkClimb(world.cells, physics, speed).from(BlockPos.getX(from), BlockPos.getY(from), BlockPos.getZ(from)) { climb, price ->
+			assertEquals(from, climb.from)
+			assertEquals(climb.ticks * 2.8 * speed, price, 1.0E-6)
+			assertTrue(WalkCells.standable(world.cells, climb.to))
+			assertNull(found.put(climb.to, climb), "twice to ${climb.toY}")
+		}
+		return found
+	}
+
+	private val foot = cell(-1, FLOOR)
+	private val top = cell(1, TOP)
+
+	// ── The plan ────────────────────────────────────────────────────────
+
+	@Test
+	fun `one climb up and one down for a ladder or vines of every height`() {
+		for (state in listOf(ladder, vine)) for (high in 2..30) {
+			val world = wall(state, high)
+			val start = if (state === vine) cell(0, FLOOR) else foot
+			val up = assertNotNull(climbs(world, start)[cell(1, FLOOR + high)], "$state $high")
+			assertEquals(10.0 + 8.5 * high, up.ticks, 1.0E-9)
+			val down = climbs(world, cell(1, FLOOR + high))
+			assertEquals(if (state === vine) setOf(start) else setOf(foot, cell(0, FLOOR, -1), cell(0, FLOOR, 1)), down.keys, "$state $high")
+			assertEquals(25.0 + 6.7 * high, down.getValue(start).ticks, 1.0E-9)
+		}
+	}
+
+	@Test
+	fun `a gap ends it, and the upper end`() {
+		assertNull(climbs(wall(ladder).set(0, FLOOR + 5, 0, air), foot)[top])
+		assertNull(climbs(wall(vine).set(0, FLOOR + 5, 0, air), cell(0, FLOOR))[top])
+		// Vines over a bare spot of the wall.
+		assertNull(climbs(wall(vine).set(1, FLOOR + 5, 0, air), cell(0, FLOOR))[top])
+		assertNotNull(climbs(wall(ladder).set(1, FLOOR + 5, 0, air), foot)[top])
+		// One block short: from a ladder's upper edge with Autostep, never from vines.
+		assertNotNull(climbs(wall(ladder, to = HIGH - 2), foot)[top])
+		assertNull(climbs(wall(ladder, to = HIGH - 2), foot, physics = physics(step = 0.6))[top])
+		assertNull(climbs(wall(ladder, to = HIGH - 3), foot)[top])
+		assertNull(climbs(wall(vine, to = HIGH - 2), cell(0, FLOOR))[top])
+		// No room for the body over it, or for the head on the platform.
+		assertNull(climbs(wall(ladder).set(0, TOP + 1, 0, stone), foot)[top])
+		assertNull(climbs(wall(ladder).set(1, TOP + 1, 0, stone), foot)[top])
+		// Under water.
+		assertNull(climbs(wall(ladder).set(0, FLOOR + 5, 0, Blocks.WATER.defaultBlockState()), foot)[top])
+	}
+
+	@Test
+	fun `an open trapdoor on the same wall goes on, another or a closed one ends it`() {
+		fun topped(state: BlockState) = climbs(wall(ladder).set(0, TOP - 1, 0, state), foot, physics = physics(step = 0.6))[top]
+		assertNotNull(topped(hatch(Direction.WEST, true)))
+		assertNull(topped(hatch(Direction.NORTH, true)))
+		assertNull(topped(hatch(Direction.WEST, false)))
+	}
+
+	@Test
+	fun `a ladder that starts one block up takes a jump that high`() {
+		val world = wall(ladder, from = 1)
+		assertNotNull(climbs(world, foot)[top])
+		assertNull(climbs(world, foot, physics = physics(gravity = 0.12))[top], "Gravity Talisman")
+		assertNull(climbs(wall(ladder, from = 2), foot)[top])
+	}
+
+	@Test
+	fun `onto and off a floor beside it`() {
+		val world = wall(ladder).box(-3, FLOOR + 4, 1, 0, FLOOR + 4, 3, stone)
+		val side = cell(0, FLOOR + 5, 1)
+		assertEquals(setOf(side, top), climbs(world, foot).keys)
+		assertEquals(setOf(top, foot, cell(0, FLOOR, -1), cell(0, FLOOR, 1)), climbs(world, side).keys)
+		assertTrue(side in climbs(world, top))
+	}
+
+	@Test
+	fun `a fast body does not go down between a ladder and a wall`() {
+		for (speed in SPEEDS) {
+			for (world in listOf(wall(ladder), wall(vine), shaft(vine))) assertTrue(climbs(world, top, speed).isNotEmpty(), "at $speed")
+			for (world in listOf(shaft(ladder), shaft(ladder(Direction.NORTH)))) for (start in listOf(top, cell(-1, TOP), cell(0, TOP, 1))) {
+				assertEquals(speed <= 0.3, climbs(world, start, speed).isNotEmpty(), "at $speed from ${Traveler.short(start)}")
+			}
+		}
+	}
+
+	// ── The keys ────────────────────────────────────────────────────────
+
+	private class Run(val body: BlockBody, val drive: ClimbDrive, val ticks: Int, val widest: Double, val changes: Int)
+
+	/** Drives [body] over [climb]; the camera follows the drive's look with [turn] degrees a tick and [jitter] beside it. */
+	private fun drive(
+		world: BlockWorld, climb: Climb, body: BlockBody, seed: Long, jitter: Float = 0.0f, turn: Float = 25.0f, each: (BlockBody, ClimbDrive) -> Unit = { _, _ -> },
+	): Run {
+		val random = Random(seed)
+		val drive = ClimbDrive(world.cells, climb, random)
+		var camera = body.yaw
+		var ticks = 0
+		var widest = 0.0
+		var changes = 0
+		var side = 0
+		while (ticks++ < 1200) {
+			val left = net.minecraft.util.Mth.wrapDegrees(drive.yaw - camera)
+			camera += left.coerceIn(-turn, turn)
+			body.yaw = camera + (random.nextFloat() * 2 - 1) * jitter
+			val phase = drive.tick(body.x, body.y, body.z, body.vx, body.vz, body.yaw, body.onGround)
+			if (phase == ClimbDrive.Phase.DONE || phase == ClimbDrive.Phase.FAILED) break
+			if (drive.left != side) changes++
+			side = drive.left
+			val y = body.y
+			body.tick(drive.forward, drive.left, drive.jump, false, drive.sneak)
+			if (climb.isUp && phase == ClimbDrive.Phase.CLIMB && climb.wall < 2) widest = maxOf(widest, abs(body.z - climb.z - 0.5))
+			assertTrue(y - body.y < 0.45 || y < climb.lowest + 0.5, "falls at ${body.x} ${body.y} ${body.z}, seed $seed")
+			each(body, drive)
+		}
+		return Run(body, drive, ticks, widest, changes)
+	}
+
+	private fun assertThere(world: BlockWorld, climb: Climb, run: Run, what: String) {
+		assertEquals(ClimbDrive.Phase.DONE, run.drive.phase, "$what: ${run.drive.failure} at ${run.body.x} ${run.body.y} ${run.body.z}")
+		assertEquals(WalkCells.feetY(world.cells, climb.to), run.body.y, 0.05, what)
+		assertTrue(run.ticks <= climb.ticks * 1.35 + 25, "$what took ${run.ticks} of ${climb.ticks}")
+	}
+
+	private fun bodyAt(world: BlockWorld, cell: Long, speed: Double, step: Double, offX: Double, offZ: Double): BlockBody =
+		BlockBody(world, BlockPos.getX(cell) + 0.5 + offX, WalkCells.feetY(world.cells, cell), BlockPos.getZ(cell) + 0.5 + offZ, speed, step)
+
+	@Test
+	fun `every climb of these worlds, at every speed, from anywhere in the cell`() {
+		val worlds = mapOf(
+			"ladder" to wall(ladder), "vines" to wall(vine), "short ladder" to wall(ladder, to = HIGH - 2), "ladder one up" to wall(ladder, from = 1),
+			"trapdoor" to wall(ladder).set(0, TOP - 1, 0, hatch(Direction.WEST, true)),
+			"shaft with vines" to shaft(vine), "shaft, ladder at the side" to shaft(ladder(Direction.NORTH)), "shaft, ladder on the east side" to shaft(ladder),
+			"shaft with a room two high half way" to shaft(ladder(Direction.NORTH)).box(-3, FLOOR + 5, 0, -1, FLOOR + 6, 0, air),
+			"ladder with a floor beside it" to wall(ladder).box(-3, FLOOR + 4, 1, 0, FLOOR + 4, 3, stone),
+			"vines with a floor beside them" to wall(vine).box(-3, FLOOR + 4, 1, 0, FLOOR + 4, 3, stone),
+		)
+		for ((name, world) in worlds) for (speed in SPEEDS) for (step in listOf(WalkPhysics.VANILLA_STEP_HEIGHT, AUTOSTEP)) {
+			val starts = listOf(foot, cell(0, FLOOR), cell(0, FLOOR, 1), top, cell(-1, TOP), cell(0, TOP, 1), cell(0, FLOOR + 5, 1), cell(-1, FLOOR + 5)).filter { WalkCells.standable(world.cells, it) }
+			var climbed = 0
+			for (start in starts) for (climb in climbs(world, start, speed, physics(step = step)).values) for (seed in 0L until 6) {
+				val random = Random(seed + 77)
+				val body = bodyAt(world, start, speed, step, random.nextDouble() * 0.36 - 0.18, random.nextDouble() * 0.36 - 0.18)
+				body.yaw = random.nextFloat() * 360
+				val run = drive(world, climb, body, seed, jitter = 1.0f)
+				assertThere(world, climb, run, "$name at $speed, step $step, ${Traveler.short(climb.from)} to ${Traveler.short(climb.to)}, seed $seed")
+				climbed++
+			}
+			assertEquals(name != "short ladder" || step > 1.0, climbed > 0, "$name at $speed, step $step")
+		}
+	}
+
+	@Test
+	fun `W and the camera stay until the body stands over the upper edge, without a sprint or a sneak`() {
+		for (state in listOf(ladder, vine)) for (speed in SPEEDS) {
+			val world = wall(state)
+			val start = if (state === vine) cell(0, FLOOR) else foot
+			val climb = climbs(world, start, speed).getValue(top)
+			drive(world, climb, bodyAt(world, start, speed, AUTOSTEP, 0.1, 0.1), 3) { body, drive ->
+				if (drive.phase == ClimbDrive.Phase.CLIMB && body.y > TOP - 2) {
+					assertEquals(1, drive.forward)
+					assertTrue(!drive.sneak && !drive.jump)
+					assertTrue(abs(net.minecraft.util.Mth.wrapDegrees(drive.yaw - EAST)) <= 6.0f)
+				}
+				if (drive.phase == ClimbDrive.Phase.DONE) assertTrue(body.x >= 1.2)
+			}
+		}
+	}
+
+	@Test
+	fun `a restless camera does not leave the column`() {
+		val world = wall(ladder, 23)
+		for (speed in SPEEDS) for (seed in 0L until 10) {
+			val climb = climbs(world, foot, speed).getValue(cell(1, FLOOR + 23))
+			val run = drive(world, climb, bodyAt(world, foot, speed, AUTOSTEP, 0.0, 0.0), seed, jitter = 6.0f)
+			assertThere(world, climb, run, "at $speed, seed $seed")
+			assertTrue(run.widest < 0.35, "at $speed: ${run.widest}")
+			assertTrue(run.changes < 36, "at $speed: ${run.changes} side keys")
+		}
+	}
+
+	@Test
+	fun `pushed out of the column it gives up within two ticks of falling`() {
+		val world = wall(ladder)
+		val climb = climbs(world, foot).getValue(top)
+		var pushedAt = -1
+		var ticks = 0
+		val body = bodyAt(world, foot, 0.4, AUTOSTEP, 0.0, 0.0)
+		val run = drive(world, climb, body, 1) { b, _ ->
+			ticks++
+			if (pushedAt < 0 && b.y > FLOOR + 5) {
+				b.x -= 0.7
+				pushedAt = ticks
+			}
+		}
+		assertEquals(ClimbDrive.Phase.FAILED, run.drive.phase)
+		assertTrue(run.drive.failure.startsWith("off the climb"), run.drive.failure)
+		assertTrue(ticks - pushedAt <= 3, "${ticks - pushedAt} ticks")
+	}
+
+	@Test
+	fun `held up on the way it lets go once, then gives up`() {
+		// The plan believes in a free column, but there is a slab in it (a block of the server the plan has not seen).
+		val world = wall(ladder)
+		val climb = climbs(world, foot).getValue(top)
+		val blocked = wall(ladder).set(-1, FLOOR + 7, 0, stone).set(0, FLOOR + 7, 0, stone)
+		val run = drive(blocked, climb, bodyAt(blocked, foot, 0.4, AUTOSTEP, 0.0, 0.0), 1)
+		assertEquals(ClimbDrive.Phase.FAILED, run.drive.phase)
+		assertTrue(run.drive.failure.startsWith("no higher"), run.drive.failure)
+		assertTrue(run.ticks < 110, "${run.ticks} ticks")
+	}
+
+	private companion object {
+		const val FLOOR = 100
+		const val HIGH = 10
+		const val TOP = FLOOR + HIGH
+		const val AUTOSTEP = 1.2
+		const val EAST = -90.0f
+
+		/** The speed attribute at Speed 100 to 500. */
+		val SPEEDS = listOf(0.1, 0.2, 0.3, 0.4, 0.5)
+	}
+}
