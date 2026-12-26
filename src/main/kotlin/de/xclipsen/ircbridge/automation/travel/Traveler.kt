@@ -202,6 +202,7 @@ internal class Traveler(
 	private var lastX = Double.NaN
 	private var lastZ = Double.NaN
 	private var aimYaw = Float.NaN
+	private val view = WalkView()
 	private var legStartTick = 0L
 	/** How far from the trip's goal the last way planned to it ends, NaN before the first ([noteTurn]). */
 	private var legEnd = Double.NaN
@@ -1592,7 +1593,9 @@ internal class Traveler(
 		val yaw = if (sqrt(dx * dx + dz * dz) > MIN_LOOK_DISTANCE || aimYaw.isNaN()) EtherwarpRays.yawOf(dx, dz) else aimYaw
 		val down = steer.groundY + WalkCells.EYE_HEIGHT - (steer.lookY + lookHeight)
 		val pitch = Math.toDegrees(atan2(down, steer.lookDistance)).toFloat().coerceIn(MIN_WALK_PITCH, MAX_WALK_PITCH)
-		aimCamera(player, yaw, if (swimming.afloat && !swimming.pitch.isNaN()) swimming.pitch else pitch)
+		if (swimming.afloat) return aimCamera(player, yaw, if (swimming.pitch.isNaN()) pitch else swimming.pitch)
+		if (aimYaw.isNaN()) view.reset()
+		if (view.turns(yaw, pitch, player.yRot, player.xRot)) aimCamera(player, yaw, pitch)
 	}
 
 	/** While the first way is planned the camera turns to where the feet want to go: most ways begin about there. */
@@ -2008,7 +2011,7 @@ internal class Traveler(
 		/** Turns to a warp's target run this much slower than a deliberate flick, drawn per warp. */
 		private const val TURN_PACE_MIN = 1.1f
 		private const val TURN_PACE_SPREAD = 0.35f
-		private const val WALK_PACE = 2.0f
+		private val WALK_PACE = (System.getProperty("wv.pace") ?: "2.0").toFloat()
 		/** A turn beyond this (degrees) goes at a pace of its own, drawn from [QUICK_PACE] on. */
 		private const val QUICK_TURN = 60.0f
 		private const val QUICK_PACE = 1.5f
