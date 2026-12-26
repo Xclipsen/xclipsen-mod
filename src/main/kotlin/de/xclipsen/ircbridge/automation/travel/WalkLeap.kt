@@ -38,7 +38,7 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 	private val reach by lazy(LazyThreadSafetyMode.NONE) { LeapReach(physics) }
 	/** No leap is cheaper than this over and above the blocks it brings the feet on, and none is looked for that saves less than [GAIN_TICKS]. */
 	val leastPrice: Double by lazy(LazyThreadSafetyMode.NONE) {
-		GAIN_TICKS * physics.runSpeed + reach.least { rise, distance -> (reach.airTicks(rise) + LAND_TICKS) * physics.runSpeed - distance - REACH_MARGIN }
+		GAIN_TICKS * physics.runSpeed + reach.least { rise, distance -> airTicks(rise) * physics.runSpeed - distance - REACH_MARGIN }
 	}
 	private val flight = LeapFlight(cells, physics)
 	private val columns = LeapColumns(cells)
@@ -88,7 +88,7 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 				if (rise > -WalkCells.SLOPE_STEP) last = minOf(last, ahead + BEYOND)
 				if (run > runs.coerceAtLeast(0)) continue
 				if (missed?.bars(BlockPos.asLong(x - dx * run, y, z - dz * run), BlockPos.asLong(cx, cy + 1, cz)) == true) continue
-				val ticks = RUN_TICKS * run + reach.airTicks(rise) + LAND_TICKS + if (ahead > 1) GAP_TICKS else 0.0
+				val ticks = RUN_TICKS * run + airTicks(rise) + if (ahead > 1) GAP_TICKS else 0.0
 				visit(Leap(BlockPos.asLong(x - dx * run, y, z - dz * run), BlockPos.asLong(cx, cy + 1, cz), run, ticks), max(ticks * physics.runSpeed, (run + ahead) * stride))
 			}
 			// Off a cliff or over something harmful no leap is ever safe, and none goes through a wall.
@@ -96,6 +96,9 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 			if (room and (-1L shl (y - low)) == 0L || ahead == 1 && floorBelow(cx, y, cz, y - MISS_DEPTH) == null) return
 		}
 	}
+
+	/** Ticks of a leap onto a floor [rise] higher but for its run-up. */
+	private fun airTicks(rise: Double): Double = reach.airTicks(rise) + LAND_TICKS + if (rise < MIN_RISE) 0.0 else STAND_TICKS
 
 	/** Level cells one runs over towards [direction] until ([x], [y], [z]), at most [MAX_RUN]. */
 	private fun runUp(x: Int, y: Int, z: Int, direction: Int): Int {
@@ -227,6 +230,8 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 		private const val RUN_TICKS = 1.4
 		private const val LAND_TICKS = 2.0
 		private const val GAP_TICKS = 6.0
+		/** Up onto a ledge one stops, looks up and jumps. */
+		private const val STAND_TICKS = 10.0
 		/** A way round without a leap may take this much longer: it is planned in a fraction of the time, and people walk it too. */
 		private const val GAIN_TICKS = 20.0
 		/** The body jumps off up to 0.8 beyond the middle of the edge cell and lands up to 0.8 before the middle of the other one: this much of it is counted on. */
