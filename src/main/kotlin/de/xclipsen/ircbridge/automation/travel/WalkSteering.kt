@@ -103,11 +103,11 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		drawStart()
 	}
 
-	/** The last push aside out of harm, for how many ticks it counts, and whether the next one took it back ([goesToAndFro]). */
+	/** The last push aside out of harm, for how many ticks it counts, and how often in a row the next one took it back ([goesToAndFro]). */
 	private var asideX = 0.0
 	private var asideZ = 0.0
 	private var asideTicks = 0
-	private var toAndFro = false
+	private var turnsBack = 0
 
 	/**
 	 * With the keys of the last [rest] the body steps up onto something higher than the way goes: a tick moves it along one axis
@@ -157,15 +157,15 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 			}
 			val harms = ending == WalkEdges.Rest.HARMS
 			ending = press(steer, body, keyYaw, dx, dz, best)
-			if (harms && goesToAndFro(keyYaw)) {
+			if (harms && body.onGround && goesToAndFro(keyYaw)) {
 				ending = press(steer, body, keyYaw, dx, dz)
 				if (slow && !creep(steer, body, keyYaw, dx, dz)) {
-					toAndFro = false
+					turnsBack = 0
 					ending = press(steer, body, keyYaw, dx, dz, best)
 				}
 			}
-		} else {
-			toAndFro = false
+		} else if (asideTicks == 0) {
+			turnsBack = 0
 		}
 		val pressed = jump || forward != 0 || left != 0
 		if (jump && slow) return
@@ -250,16 +250,16 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	}
 
 	/**
-	 * Out of harm the keys go aside; when they take that back right after, it goes on so for good. Then the feet creep straight
-	 * on, until a full step of them is safe again ([toAndFro]).
+	 * Out of harm the keys go aside; once is a corner, but when they take it back again and again ([TO_AND_FRO]), it goes on so
+	 * for good. Then the feet creep straight on, until a full step of them has been safe for a while.
 	 */
 	private fun goesToAndFro(yaw: Float): Boolean {
 		val push = TravelKeys.keyPush(yaw, forward, left, 1.0)
-		if (push[0] * asideX + push[1] * asideZ < 0.0 && asideTicks > 0) toAndFro = true
+		if (push[0] * asideX + push[1] * asideZ < 0.0 && asideTicks > 0) turnsBack++
 		asideX = push[0]
 		asideZ = push[1]
 		asideTicks = ASIDE_TICKS
-		return toAndFro
+		return turnsBack >= TO_AND_FRO
 	}
 
 	/**
@@ -268,7 +268,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	 */
 	private fun creep(steer: WalkFollower.Steer, body: Body, yaw: Float, dx: Double, dz: Double): Boolean {
 		var best = Float.NaN
-		var nearest = Double.MAX_VALUE
+		var nearest = hypot(steer.targetX - body.x, steer.targetZ - body.z) - CREEP_GAIN
 		for (turn in CREEPS) {
 			if (turn != 0.0f && best == 0.0f) break
 			turnKeys(yaw + turn, dx, dz)
@@ -331,8 +331,11 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		private val ASIDE = floatArrayOf(45.0f, -45.0f, 90.0f, -90.0f)
 		private val CREEPS = floatArrayOf(0.0f, 45.0f, -45.0f, 90.0f, -90.0f)
 		private const val STEP_UP = 0.1
+		/** A sneaking step that gets less far than this towards the target (blocks) pushes against something or goes away from it. */
+		private const val CREEP_GAIN = 0.005
 		/** So long a push aside out of harm counts as the last one. */
 		private const val ASIDE_TICKS = 6
+		private const val TO_AND_FRO = 3
 		/** Keys that take a falling body this much deeper (blocks) than none miss the ground it is to land on. */
 		private const val PAST_LEDGE = 2.5
 	}
