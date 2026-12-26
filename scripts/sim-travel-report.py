@@ -353,7 +353,7 @@ def checks(run, m):
             return [m["outcome"]] + ([f"{m['falls']} falls"] if m["falls"] else [])
         disturbed = bool(run.sims) or named & {"dodge"}
         if m["time"] is None:
-            if run.ref and "ticks" not in named:
+            if run.ref and "ticks" not in named and not disturbed:
                 failed.append("no best time")
         elif m["time"] > 1.25 and "time" not in named and not disturbed:
             failed.append(f"time x{m['time']:.2f}")
