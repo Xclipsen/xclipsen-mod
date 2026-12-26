@@ -19,6 +19,8 @@ internal class LiquidPhysics(
 	val wade: Double
 	val float: Double
 	val swim: Double
+	/** So many times its speed a body slides on through water after the keys are up. */
+	val coast: Double = 1.0 / (1.0 - WATER_KEEP - (GROUND_KEEP - WATER_KEEP) * waterEfficiency)
 
 	init {
 		fun steady(speed: Double, drag: Double, share: Double, inAir: Double): Double {
