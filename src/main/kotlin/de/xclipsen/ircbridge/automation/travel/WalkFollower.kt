@@ -158,8 +158,8 @@ internal class WalkFollower(
 			val stop = stopIndex(segment)
 			val room = path.arcs[stop] - result.progress
 			val over = onGround && !WalkEdges.centred(cells, x, y, z)
-			// Over the way itself, further down: the run takes off over the steps of a slope.
-			val flying = !onGround || (over && result.offPath < OVER_WAY && path.groundAt(result.progress) < y - WalkCells.STEP_HEIGHT)
+			// Over the way itself, further down: the run takes off over the steps of a slope, or has just stepped up onto the next one.
+			val flying = !onGround || (over && result.offPath < OVER_WAY && path.groundAt(result.progress) < y + LEVEL)
 			val clear = if (over && !flying && speed < RUN_SPEED) {
 				// Hanging over an edge (a step while mining goes right up to it): back onto its ground first.
 				reach = MIN_REACH
@@ -552,6 +552,8 @@ internal class WalkFollower(
 		private const val BESIDE_PATH = 0.3
 		/** Feet this close to the path over its lower ground take off along it, not over an edge beside it. */
 		private const val OVER_WAY = 0.5
+		/** Ground this much higher than the feet is as high as they are. */
+		private const val LEVEL = 0.1
 		/** How far over its landing (in lengths of the drop) the run heads off a drop. */
 		private const val FLY_OVER = 3.0
 
