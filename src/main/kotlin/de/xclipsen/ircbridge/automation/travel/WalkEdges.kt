@@ -49,46 +49,90 @@ internal object WalkEdges {
 
 	/**
 	 * Where [body] comes to rest with the keys up, [from] the height of the last ground it stood on: it [Rest.STAYS] on the
-	 * ground (steps down within [WalkCells.STEP_HEIGHT] included), [Rest.LANDS] after a fall of at most [MAX_HOP] blocks
-	 * where [way] goes on ([WalkFollower.onWay]: over the steps of a slope, off a planned drop), or [Rest.FALLS] elsewhere
-	 * or deeper. [Rest.HARMS]: something harmful or unloaded touches it on the way, or water it falls into where [way] does not
-	 * lead through it ([WalkFollower.throughWater]). [grazes] is called where it slides up onto something higher than [way]
-	 * ([WalkFollower.above], from where [body] was placed) or touches something harmful on the turn of a move ([turnHarms]).
+	 * ground (steps down within [WalkCells.STEP_HEIGHT] included), [Rest.LANDS] after a fall no deeper than a planned drop
+	 * ([WalkPhysics.maxDrop]) where [way] goes on ([WalkFollower.onWay]: over the steps of a slope, off a drop), or [Rest.FALLS]
+	 * elsewhere or deeper. [Rest.HARMS]: something harmful or unloaded touches it on the way, or water it falls into where [way]
+	 * does not lead through it ([WalkFollower.throughWater]). With a [landing] the keys push it there through the fall
+	 * ([fallKeys], camera at [yaw]). [grazes] is called where it slides up onto something higher than [way] ([WalkFollower.above],
+	 * from where [body] was placed) or touches something harmful on the turn of a move ([turnHarms]).
 	 */
-	fun slide(cells: WarpCells, body: WalkMotion, from: Double, way: WalkFollower?, grazes: ((harms: Boolean) -> Unit)? = null): Rest {
+	fun slide(
+		cells: WarpCells, body: WalkMotion, from: Double, way: WalkFollower?, landing: DoubleArray? = null, yaw: Float = 0.0f,
+		grazes: ((harms: Boolean) -> Unit)? = null,
+	): Rest {
 		var ground = from
 		var fell = false
-		var y = body.y
+		var before = body.y
+		val deepest = (way?.physics?.maxDrop ?: 0) + DEEPER
 		repeat(MAX_TICKS) {
 			// Nothing falls on a turn: harm below the feet counts only where a move ends.
 			if (grazes != null) {
 				val harms = turnHarms(cells, body)
-				if (harms || body.y > y + RISE && way?.above(body.y, body.gone) == true) grazes(harms)
+				if (harms || body.y > before + RISE && way?.above(body.y, body.gone) == true) grazes(harms)
 			}
-			y = body.y
 			val fall = ground - body.y
-			val touched = touched(cells, body)
-			if (touched and (WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN) != 0) return Rest.HARMS
+			val touched = touched(cells, body, before, 0.0)
+			val near = if (fall > WalkPhysics.SHORT_DROP) touched(cells, body, before, HARM_MARGIN) else touched
+			if (near and (WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN) != 0) return Rest.HARMS
 			if (touched and WarpBlocks.WATER != 0 && (fell || !body.onGround)) return if (way?.throughWater(body.x, body.y, body.z) == true) Rest.LANDS else Rest.HARMS
-			if (fall > MAX_HOP) return Rest.FALLS
+			before = body.y
+			if (fall > deepest) return Rest.FALLS
 			if (body.onGround) {
 				if (fall > WalkCells.STEP_HEIGHT + EPSILON) fell = true
 				ground = body.y
 				// The tick that leaves an edge still ends on the ground: only the next one falls.
 				if (hypot(body.vx, body.vz) * WalkFollower.coastFactor(body.friction) < AT_REST && supported(cells, body.x, body.y, body.z)) {
-					return if (!fell) Rest.STAYS else if (way?.onWay(body.x, body.y, body.z) == true) Rest.LANDS else Rest.FALLS
+					return if (!fell) Rest.STAYS else if (way?.onWay(body.x, body.y, body.z, from) == true) Rest.LANDS else Rest.FALLS
 				}
 			}
-			body.tick(0.0, 0.0)
+			val keys = if (landing != null && !body.onGround) fallKeys(body.x, body.y, body.z, body.vx, body.vy, body.vz, body.gravity, landing, yaw) else null
+			if (keys == null) {
+				body.tick(0.0, 0.0)
+			} else {
+				val push = TravelKeys.keyPush(yaw, keys[0], keys[1], TravelKeys.keyInputScale(keys[0], keys[1], sneaking = false, 1.0))
+				body.tick(push[0], push[1])
+			}
 		}
 		return if (fell || !body.onGround) Rest.FALLS else Rest.STAYS
 	}
 
-	/** The flags of all blocks the body is in or on. */
-	private fun touched(cells: WarpCells, body: WalkMotion): Int {
+	/**
+	 * How far a body in the air slides on across per block/tick of its motion until it rests on ground at height [to], keys up:
+	 * the fall from [y] at vertical speed [vy] ([grounded]: off an edge in the next tick), then the slide on normal ground.
+	 */
+	fun fallReach(y: Double, vy: Double, gravity: Double, to: Double, grounded: Boolean = false): Double {
+		var height = y
+		var fall = vy
+		var keep = if (grounded) WalkFollower.NORMAL_FRICTION else 1.0
+		// The tick that leaves the ground moves the whole speed and keeps the ground's friction.
+		var reach = if (grounded) 1.0 - keep else 0.0
+		var ticks = 0
+		while (height > to + EPSILON && ticks++ < MAX_TICKS) {
+			reach += keep
+			keep *= WalkMotion.AIR_KEEP
+			height += fall
+			fall = (fall - gravity) * WalkMotion.FALL_KEEP
+		}
+		return reach + keep * WalkFollower.coastFactor(WalkFollower.NORMAL_FRICTION)
+	}
+
+	/**
+	 * The keys (forward and left for a camera at [yaw]) that bring a falling body to rest nearest to the [landing] (x, height, z);
+	 * null while it gets there by itself.
+	 */
+	fun fallKeys(x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, gravity: Double, landing: DoubleArray, yaw: Float): IntArray? {
+		val reach = fallReach(y, vy, gravity, landing[1])
+		val dx = landing[0] - x - vx * reach
+		val dz = landing[2] - z - vz * reach
+		val distance = hypot(dx, dz)
+		return if (distance < LANDING_NEAR) null else TravelKeys.keyAxes(yaw, dx, dz, distance * TravelKeys.KEY_DEADZONE)
+	}
+
+	/** The flags of all blocks the body is in or on or within [margin] of, on its way down from height [before] too. */
+	private fun touched(cells: WarpCells, body: WalkMotion, before: Double, margin: Double): Int {
 		var flags = 0
-		overColumns(body.x, body.z, WalkCells.BODY_HALF_WIDTH - EPSILON) { cx, cz ->
-			for (cy in floor(body.y - EPSILON).toInt()..floor(body.y + 1.0).toInt()) flags = flags or cells.flags(cx, cy, cz)
+		overColumns(body.x, body.z, WalkCells.BODY_HALF_WIDTH - EPSILON + margin) { cx, cz ->
+			for (cy in floor(body.y - EPSILON).toInt()..floor(maxOf(body.y, before) + 1.0).toInt()) flags = flags or cells.flags(cx, cy, cz)
 			false
 		}
 		return flags
@@ -111,8 +155,12 @@ internal object WalkEdges {
 		return false
 	}
 
-	/** Deepest fall of a hop down a slope: short of where a fall stops the run. */
-	private const val MAX_HOP = WalkFalls.STOP_BLOCKS - 0.5
+	/** A planned drop counts whole cells: the floors in them may lie this much further apart. */
+	private const val DEEPER = 0.6
+	/** A fall that comes to rest this close to its landing needs no keys. */
+	private const val LANDING_NEAR = 0.25
+	/** A deep fall keeps this far from what would hurt or hold the body: the look ahead is a little off over many ticks. */
+	private const val HARM_MARGIN = 0.15
 	private const val EPSILON = 1.0E-3
 	/** A sneaking body hangs on to its edge by a hair (vanilla). */
 	private const val TOUCH = 1.0E-7
@@ -120,7 +168,7 @@ internal object WalkEdges {
 	/** The camera is not quite where the keys were looked at for: a turn keeps this far (blocks) from harm. */
 	private const val TURN_MARGIN = 0.05
 	private const val SAMPLE = 0.25
-	private const val MAX_TICKS = 60
+	private const val MAX_TICKS = 70
 	/** Up by more than this in a tick is a step (into one while falling, less than its height). */
 	const val RISE = 0.05
 	/** A slide this short is over: vanilla drops the motion. On an edge the last hundredth of a block decides. */
