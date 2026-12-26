@@ -287,6 +287,7 @@ internal class WalkFollower(
 		}
 		if (nearest > if (nearestArc < path.length) WAY_RADIUS else DROP_END_RADIUS) return false
 		path.pointAt(nearestArc, point)
+		if (nearest < ON_LINE && abs(point[1] - y) <= LEVEL_TOLERANCE) return true
 		val cell = path.cells[path.cellAt(nearestArc)]
 		val end = if (y - point[1] <= LEVEL_TOLERANCE) Int.MIN_VALUE else BlockPos.getY(cell)
 		return walkable(x, y, z, point[0], point[2], end) || walkable(x, y, z, BlockPos.getX(cell) + 0.5, BlockPos.getZ(cell) + 0.5, end)
@@ -655,6 +656,8 @@ internal class WalkFollower(
 		 * turn of the same stairs.
 		 */
 		private const val WAY_RADIUS = 2.0
+		/** This close to the line of the path the feet stand on it, whatever lies beside them. */
+		private const val ON_LINE = 0.5
 		/** Ground beside the path this much higher than it is one step or two up its slope. */
 		private const val HIGHER_BESIDE = 2.0
 		private const val WAY_WINDING = 1.3

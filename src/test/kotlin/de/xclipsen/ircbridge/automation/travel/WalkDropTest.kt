@@ -195,6 +195,16 @@ class WalkDropTest {
 	}
 
 	@Test
+	fun `a way knows how far along it the feet could still turn back`() {
+		// A step of one down at x 1, eight down at x 7.
+		val grid = WalkGrid(30).box(-20, 99, -6, 0, 99, 6).box(1, 98, -6, 6, 98, 6).box(7, 90, -6, 40, 90, 6)
+		val way = WalkPath.smooth(grid, assertNotNull(plan(grid, cell(-6, 100, 0), cell(20, 91, 0)).partialPath()))
+		val last = way.cells.indexOfFirst { BlockPos.getX(it) == 6 }
+		for (from in 0..last) assertEquals(last, way.returnsUntil(from))
+		for (from in last + 1 until way.cells.size) assertEquals(way.cells.size - 1, way.returnsUntil(from))
+	}
+
+	@Test
 	fun `the deepest drop is what the body takes`() {
 		assertEquals(WalkSearch.Status.FOUND, plan(cliff(53), cell(-3, 100, 0), cell(8, 47, 0)).status)
 		assertEquals(WalkSearch.Status.EXHAUSTED, plan(cliff(54), cell(-3, 100, 0), cell(8, 46, 0)).status)

@@ -695,8 +695,9 @@ internal class Traveler(
 	private fun turnOff(way: WalkPath): Int? = follower?.path?.let { WalkPath.meeting(it, cellAhead(1.0), way) }
 
 	/**
-	 * On a leg: the way beyond its end is searched while there is still a good stretch of it left, from a cell well ahead. As
-	 * the world loads the way grows on like this and the feet never see its end.
+	 * On a leg: the way beyond its end is searched while there is still a good stretch of it left, from a cell well ahead, but
+	 * none behind a drop without a way back up: with more of the world loaded the way may not go down there any more. As the
+	 * world loads the way grows on like this and the feet never see its end.
 	 */
 	private fun planNextLeg(player: LocalPlayer) {
 		if (plan != null || newGoal || tick < nextLegCheck || remaining > NEXT_LEG_BLOCKS || !endsShort) return
@@ -704,7 +705,8 @@ internal class Traveler(
 		nextLegCheck = tick + NEXT_LEG_TICKS
 		// Players that were in the way are behind.
 		planCells = liveCells
-		searchWay(player, path.cells[cellAhead(AHEAD_TICKS, NEXT_LEG_LEAD)], "next leg", ahead = true, required = false)
+		val start = minOf(cellAhead(AHEAD_TICKS, NEXT_LEG_LEAD), path.returnsUntil(cellAhead(AHEAD_TICKS)))
+		searchWay(player, path.cells[start], "next leg", ahead = true, required = false)
 	}
 
 	/** The way under the feet does not lead to the goal yet. */
@@ -1023,8 +1025,12 @@ internal class Traveler(
 		startHop(best, aim, gear, "speed ${fmt(speed)}")
 	}
 
-	/** Beyond the landing of [launch] there is some way left: it does not end a leg nothing follows yet. */
-	private fun leadsOn(path: WalkPath, launch: HopScan.Launch): Boolean = !endsShort || path.length - launch.landingArc >= LEG_END_BLOCKS
+	/**
+	 * Beyond the landing of [launch] there is some way left: it does not end a leg nothing follows yet, nor does it take the feet
+	 * past the last place on it they could still turn back from ([planNextLeg]).
+	 */
+	private fun leadsOn(path: WalkPath, launch: HopScan.Launch): Boolean =
+		!endsShort || (path.length - launch.landingArc >= LEG_END_BLOCKS && path.returnsUntil(path.cellAt(launch.arc)) >= launch.hop.pathIndex)
 
 	/**
 	 * The camera gets onto the target of [launch] about when the feet pass its launch point: a transmission goes a fixed

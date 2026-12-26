@@ -327,7 +327,7 @@ internal class WalkSearch(
 		var at = node
 		while (parent[at] >= 0) {
 			val from = parent[at]
-			if (kind[at].toInt() == WalkCells.DROP && BlockPos.getY(cellOf[from]) - BlockPos.getY(cellOf[at]) > 1) end = from
+			if (WalkPath.oneWay(kind[at].toInt(), cellOf[from], cellOf[at])) end = from
 			at = from
 		}
 		return end
