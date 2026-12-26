@@ -147,8 +147,11 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	private var drops = false
 	/** The body of the last [rest] only lands there with the keys through the fall. */
 	private var steered = false
-	/** In the air off a planned drop, and it comes down on the way: whatever lies below on the way there is passed. */
-	var landsBelow = false
+	/**
+	 * The height at which the body comes down on the way with the keys as they are, off a planned drop or right before it: whatever
+	 * lies above that is passed or only touched. NaN without such a drop or where it misses the way.
+	 */
+	var landsAt = Double.NaN
 		private set
 
 	/**
@@ -162,7 +165,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		if (asideTicks > 0) asideTicks--
 		jump = steer.jump && !release
 		drops = !release && steer.way?.landing(body, landing) == true
-		landsBelow = false
+		val falling = landsAt
+		landsAt = Double.NaN
 		val slippery = body.friction > WalkFollower.NORMAL_FRICTION + 0.01
 		// On ice the feet slide on: the keys push towards the target from where the slide takes them.
 		val lead = if (slippery) ICE_LEAD_TICKS else 0.0
@@ -229,14 +233,15 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		val coasting = rest(steer, body, null)
 		val restY = ahead.y
 		val rests = ahead.onGround
-		landsBelow = drops && !body.onGround && (holds(coasting) || pressed && holds(ending))
+		if (drops) landsAt = if (pressed && holds(ending)) pressedY else if (holds(coasting)) restY else Double.NaN
 		if (drops && !body.onGround && !(pressed && holds(ending)) && (steered || !holds(coasting))) return steerFall(body, keyYaw)
 		// Creeping off an edge the keys would carry it past the ground right below, onto the way far further down. At a planned drop
 		// they are to, unless that ground is on the way as well.
 		val past = pressed && speed < 2.0 * CREEP_SPEED && coasting != WalkEdges.Rest.STAYS && coasting != WalkEdges.Rest.HARMS &&
 			restY > pressedY + PAST_LEDGE && (!drops || holds(coasting))
-		// Nor pushed off so that only keys in the air bring it to a landing it falls onto by itself without them.
-		val lets = pressed && needsKeys && !steered && coasting == WalkEdges.Rest.LANDS && body.onGround
+		// Nor pushed off so that only keys in the air bring it to a landing it falls onto by itself without them, nor held on a
+		// ledge that it only touches on its way down there.
+		val lets = pressed && body.onGround && coasting == WalkEdges.Rest.LANDS && (needsKeys && !steered || falling < body.y - WalkCells.STEP_HEIGHT)
 		if (pressed && holds(ending) && !past && !lets) {
 			heldTicks = 0
 			return

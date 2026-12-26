@@ -186,6 +186,18 @@ class CrossWalkTest {
 	}
 
 	@Test
+	fun `nobody drops into a canyon whose end is out of sight while another way leads on`() {
+		// The canyon ends at a wall behind the loaded world; a lane along the south side stays up.
+		island(176) { x, y, z ->
+			val lane = z in 46..52 && x in 3..170 || x in 3..20 && z in 2..52 || x in 160..170 && z in 2..52
+			if (y < FLOOR || y < FLOOR + 14 && !(x in 21..120 && z in 2..12) || y >= FLOOR + 14 && !(lane || x in 21..120 && z in 2..12)) 2 else 1
+		}
+		val (status, reason, off, events) = scene("canyon")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue(off.toDouble() < 1.5, "$off blocks from the goal")
+	}
+
+	@Test
 	fun `a deep fall onto the rim of a pool is a fall`() {
 		island { x, y, _ -> if (y >= FLOOR) 1 else if (x in 21..30 && y > 0) 4 else 2 }
 		val (status, reason, _, events) = scene("rim")

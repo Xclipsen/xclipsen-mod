@@ -323,6 +323,24 @@ class WalkPlannerTest {
 	}
 
 	@Test
+	fun `vines beside a high step do not take the feet up its wall`() {
+		// One and a half up at x 3; over slabs along z -1 it is a step of one from there. The keys pushed the body up the vines at (2, 0).
+		val grid = WalkGrid.floor(x0 = -6, x1 = 2, z0 = -4, z1 = 4).box(3, 99, -4, 20, 100, 4).box(3, 101, -4, 20, 101, 4, WalkGrid.SLAB)
+			.box(-6, 100, -1, 2, 100, -1, WalkGrid.SLAB).set(2, 100, 0, WalkGrid.VINE)
+		val body = WalkPhysics(speed = 0.4, stepHeight = 1.2)
+		val from = assertNotNull(WalkCells.standingCell(grid, -3.5, 100.0, 0.5))
+		val to = assertNotNull(WalkCells.standingCell(grid, 12.5, 101.5, 0.5))
+		val path = WalkPath.smooth(grid, assertNotNull(WalkSearch(grid, from, to, physics = body).also { it.runAll() }.partialPath()))
+		val follower = WalkFollower(grid, path, physics = body)
+		follower.update(1.9, 100.0, 0.5, 0.2, 0.0, true)
+		for (y in listOf(100.6, 100.95, 101.05)) {
+			val steer = follower.update(2.7, y, 0.5, 0.0, 0.0, false)
+			assertFalse(steer.clear, "straight over the step from $y")
+			assertTrue(steer.targetZ < 0.2 && steer.targetX < 3.2, "not over to the slabs from $y: ${steer.targetX}, ${steer.targetZ}")
+		}
+	}
+
+	@Test
 	fun `past the end the follower steers back instead of coasting on`() {
 		val grid = WalkGrid.floor()
 		val path = plan(grid, cell(0, 100, 0), cell(15, 100, 0))
