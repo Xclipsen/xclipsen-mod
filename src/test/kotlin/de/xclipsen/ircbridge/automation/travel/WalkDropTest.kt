@@ -121,8 +121,27 @@ class WalkDropTest {
 		assertEquals(WalkCells.NONE, east(cliff(8).set(1, 95, 0, WalkGrid.WATER)))
 		val plate = WarpBlockInfo(WalkGrid.STONE.flags, WalkGrid.STONE.aotv, doubleArrayOf(0.0, 0.0, 0.0, 0.1875, 1.0, 1.0), "open trapdoor")
 		for (depth in listOf(2, 8)) assertEquals(WalkCells.NONE, east(cliff(depth + 1).set(1, 99 - depth, 0, plate)))
+		// Vines hold a falling body.
+		val vine = WarpBlockInfo(WarpBlocks.AIR or WarpBlocks.CLIMB, WalkGrid.AIR.aotv, WalkGrid.AIR.boxes, "vine")
+		for (depth in listOf(2, 8)) assertEquals(WalkCells.NONE, east(cliff(depth).set(1, 99, 0, vine)))
 		// Water around it is harmless.
 		assertEquals(WalkCells.DROP, east(cliff(8).box(2, 91, -3, 6, 91, 3, WalkGrid.WATER).box(2, 90, -3, 6, 90, 3)))
+	}
+
+	@Test
+	fun `the look ahead sees what a fast fall passes between two ticks, and right beside it`() {
+		val way = WalkPath.smooth(cliff(50), assertNotNull(plan(cliff(50), cell(-6, 100, 0), cell(20, 50, 0)).partialPath()))
+		for (start in 0..9) for (across in listOf(0.7, 1.41)) {
+			val grid = cliff(50).set(1, 60, 0, harm("cobweb"))
+			val body = WalkMotion(grid).apply {
+				x = 1.5
+				y = 90.0 + start * 0.3
+				z = across
+				vy = -3.0
+				onGround = false
+			}
+			assertEquals(WalkEdges.Rest.HARMS, WalkEdges.slide(grid, body, 100.0, WalkFollower(grid, way, physics = boots())), "from ${90.0 + start * 0.3} at $across")
+		}
 	}
 
 	@Test

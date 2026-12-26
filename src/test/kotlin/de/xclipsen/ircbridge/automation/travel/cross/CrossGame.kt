@@ -34,6 +34,8 @@ import net.minecraft.world.level.ClipContext
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.chunk.LevelChunk
+import net.minecraft.world.level.chunk.LevelChunkSection
+import net.minecraft.world.level.chunk.PalettedContainerFactory
 import net.minecraft.world.level.chunk.status.ChunkStatus
 import net.minecraft.world.level.entity.EntityInLevelCallback
 import net.minecraft.world.level.material.FluidState
@@ -116,7 +118,7 @@ internal class CrossLevel private constructor() : ClientLevel(none(), none(), no
 
 		fun create(terrain: CrossTerrain, dimension: String, view: Int, player: CrossPlayer): CrossLevel = blank<CrossLevel>().also {
 			it.terrain = terrain
-			it.chunks = CrossChunks.create(terrain, view)
+			it.chunks = CrossChunks.create(terrain, view, it)
 			it.present = listOf(player)
 			it.bottom = if (dimension == "overworld") -64 else 0
 			it.tall = if (dimension == "overworld") 384 else 256
@@ -126,17 +128,41 @@ internal class CrossLevel private constructor() : ClientLevel(none(), none(), no
 
 internal class CrossChunk private constructor() : LevelChunk(none<Level>(), none<ChunkPos>()) {
 	private lateinit var terrain: CrossTerrain
+	private lateinit var parts: Array<CrossSection>
 
 	override fun getBlockState(pos: BlockPos): BlockState = terrain.state(pos.x, pos.y, pos.z)
 	override fun getFluidState(pos: BlockPos): FluidState = getBlockState(pos).fluidState
+	override fun getSection(index: Int): LevelChunkSection = parts[index]
 
 	companion object {
-		fun create(terrain: CrossTerrain): CrossChunk = blank<CrossChunk>().also { it.terrain = terrain }
+		fun create(terrain: CrossTerrain, chunkX: Int, chunkZ: Int, level: CrossLevel): CrossChunk = blank<CrossChunk>().also {
+			it.terrain = terrain
+			it.parts = Array(level.height shr 4) { index -> CrossSection.create(terrain, chunkX shl 4, level.minY + (index shl 4), chunkZ shl 4) }
+		}
+	}
+}
+
+internal class CrossSection private constructor() : LevelChunkSection(none<PalettedContainerFactory>()) {
+	private lateinit var terrain: CrossTerrain
+	private var x = 0
+	private var y = 0
+	private var z = 0
+
+	override fun getBlockState(x: Int, y: Int, z: Int): BlockState = terrain.state(this.x + x, this.y + y, this.z + z)
+
+	companion object {
+		fun create(terrain: CrossTerrain, x: Int, y: Int, z: Int): CrossSection = blank<CrossSection>().also {
+			it.terrain = terrain
+			it.x = x
+			it.y = y
+			it.z = z
+		}
 	}
 }
 
 internal class CrossChunks private constructor() : ClientChunkCache(none(), 0) {
 	private lateinit var terrain: CrossTerrain
+	private lateinit var level: CrossLevel
 	private lateinit var known: Long2ObjectOpenHashMap<CrossChunk?>
 	private var view = 0
 	private var x = 0
@@ -153,15 +179,16 @@ internal class CrossChunks private constructor() : ClientChunkCache(none(), 0) {
 		val dz = max(0, abs(chunkZ - z) - 2)
 		if (dx * dx + dz * dz >= view * view) return null
 		val key = ChunkPos.pack(chunkX, chunkZ)
-		if (!known.containsKey(key)) known.put(key, if (terrain.hasChunk(chunkX, chunkZ)) CrossChunk.create(terrain) else null)
+		if (!known.containsKey(key)) known.put(key, if (terrain.hasChunk(chunkX, chunkZ)) CrossChunk.create(terrain, chunkX, chunkZ, level) else null)
 		return known.get(key)
 	}
 
 	override fun hasChunk(chunkX: Int, chunkZ: Int): Boolean = getChunk(chunkX, chunkZ, ChunkStatus.FULL, false) != null
 
 	companion object {
-		fun create(terrain: CrossTerrain, view: Int): CrossChunks = blank<CrossChunks>().also {
+		fun create(terrain: CrossTerrain, view: Int, level: CrossLevel): CrossChunks = blank<CrossChunks>().also {
 			it.terrain = terrain
+			it.level = level
 			it.known = Long2ObjectOpenHashMap()
 			it.view = view
 		}

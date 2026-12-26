@@ -67,7 +67,7 @@ internal class WalkPhysics(
 	val runSpeed: Double = speed * WalkSteering.SPRINT_FACTOR * GROUND_BLOCKS_PER_SPEED
 
 	/** [dropTicks] by half blocks. */
-	private val drops: DoubleArray by lazy(LazyThreadSafetyMode.NONE) {
+	private val drops: DoubleArray by lazy(LazyThreadSafetyMode.PUBLICATION) {
 		val ticks = DoubleArray(2 * MAX_DROP_CAP + 2)
 		var speed = runSpeed
 		var fall = 0.0

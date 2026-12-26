@@ -67,6 +67,28 @@ internal class WalkFollower(
 	var segment = 1
 		private set
 
+	/**
+	 * The follower of [path] that goes on where this one is, without a new start for the feet or the view. With [shared] the
+	 * two ways begin with the same cells beyond the feet ([WalkPath.joined]) and it stays on its segment; else it begins with
+	 * the first one and finds its place itself ([skipAhead]).
+	 */
+	fun goOn(cells: WarpCells, path: WalkPath, physics: WalkPhysics, shared: Boolean): WalkFollower {
+		val next = WalkFollower(cells, path, ahead, physics)
+		if (shared) {
+			fun same(segment: Int): Int {
+				val from = this.path.waypoints[segment - 1]
+				return (1 until path.waypoints.size).firstOrNull { path.waypoints[it] > from } ?: (path.waypoints.size - 1).coerceAtLeast(1)
+			}
+			next.segment = same(segment)
+			next.takeoff = same(takeoff)
+			next.steer.progress = steer.progress
+		}
+		next.reach = reach
+		next.lookReach = lookReach
+		next.groundY = groundY
+		return next
+	}
+
 	private val steer = Steer().also { it.way = this }
 	private val last = path.waypoints.size - 1
 	/** Pursuit distance of the last tick; it grows back slowly after a corner cut it. */

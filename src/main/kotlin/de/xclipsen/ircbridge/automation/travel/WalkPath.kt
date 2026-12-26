@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.WarpCells
 import it.unimi.dsi.fastutil.doubles.DoubleArrayList
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
 import kotlin.math.sqrt
 
@@ -142,16 +143,40 @@ internal class WalkPath private constructor(
 		return Math.round(waypoints[segment - 1] + (waypoints[segment] - waypoints[segment - 1]) * share(segment, arc)).toInt()
 	}
 
-	/** The rest of this path from cell [from] on (smoothed again), e.g. after an etherwarp onto that cell. */
+	/** The rest of this path from cell [from] on, e.g. after an etherwarp onto that cell. */
 	fun tail(cells: WarpCells, from: Int): WalkPath {
 		val index = from.coerceIn(0, this.cells.size - 1)
 		val kinds = kinds.copyOfRange(index, this.cells.size)
 		kinds[0] = WalkCells.WALK.toByte()
 		val share = if (this.cells.size > 1) (this.cells.size - index).toDouble() / this.cells.size else 1.0
-		return smooth(cells, Raw(this.cells.copyOfRange(index, this.cells.size), kinds, cost * share, stepHeight))
+		val rest = Raw(this.cells.copyOfRange(index, this.cells.size), kinds, cost * share, stepHeight)
+		return pulled(cells, rest, feet.copyOfRange(index, this.cells.size), arrayListOf(0), arrayListOf(null), this, -index)
 	}
 
 	companion object {
+		/** The first cell of [way] from [first] on that [other] passes too; null when they do not meet. */
+		fun meeting(way: WalkPath, first: Int, other: WalkPath): Int? {
+			val cells = LongOpenHashSet(other.cells)
+			return (first until way.cells.size).firstOrNull { cells.contains(way.cells[it]) }
+		}
+
+		/**
+		 * [way] up to its cell [index] and then [other] from that cell on, which it passes too ([meeting]). The waypoints and arc
+		 * lengths of [way] stay up to shortly before the seam; only around it the line is pulled taut again. The feet are short of
+		 * cell [ahead]: the segment they are on still leads there and not straight to where [other] comes back past them.
+		 */
+		fun joined(cells: WarpCells, way: WalkPath, index: Int, other: WalkPath, ahead: Int = 0): WalkPath {
+			val rest = other.tail(cells, other.cells.lastIndexOf(way.cells[index]))
+			val kinds = way.kinds.copyOf(index + 1) + rest.kinds.copyOfRange(1, rest.kinds.size)
+			val feet = way.feet.copyOf(index + 1) + rest.feet.copyOfRange(1, rest.feet.size)
+			val cost = way.cost * (index + 1) / way.cells.size + rest.cost
+			val raw = Raw(way.cells.copyOf(index + 1) + rest.cells.copyOfRange(1, rest.cells.size), kinds, cost, rest.stepHeight)
+			// A segment that could not have reached beyond the seam is what it was.
+			val kept = (1 until way.waypoints.size).count { way.waypoints[it - 1] + MAX_SEGMENT <= index }
+			val points = way.waypoints.take(kept + 1).toCollection(ArrayList())
+			return pulled(cells, raw, feet, points, way.ground.take(kept + 1).toCollection(ArrayList()), rest, index, ahead)
+		}
+
 		/** Longest straight segment kept: the walker re-checks its line at every waypoint. */
 		const val MAX_SEGMENT = 16
 
@@ -162,22 +187,37 @@ internal class WalkPath private constructor(
 		/** Carpets and a snow layer are no climb. */
 		private const val LEVEL = 0.2
 
-		fun smooth(cells: WarpCells, raw: Raw): WalkPath {
+		fun smooth(cells: WarpCells, raw: Raw): WalkPath =
+			pulled(cells, raw, DoubleArray(raw.cells.size) { WalkCells.feetY(cells, raw.cells[it]) }, arrayListOf(0), arrayListOf(null))
+
+		/**
+		 * The way of [raw] with [feet] heights whose waypoints and their ground begin with [points] and [grounds]. Each waypoint
+		 * follows from the one before it alone, so once one falls on a waypoint of the smooth way [known] (whose cells are [shift]
+		 * further on here) the rest of those are taken. None that begins before cell [ahead] goes beyond [shift].
+		 */
+		private fun pulled(
+			cells: WarpCells, raw: Raw, feet: DoubleArray, points: ArrayList<Int>, grounds: ArrayList<DoubleArray?>, known: WalkPath? = null, shift: Int = 0,
+			ahead: Int = 0,
+		): WalkPath {
 			val path = raw.cells
 			val kinds = raw.kinds
-			val feet = DoubleArray(path.size) { WalkCells.feetY(cells, path[it]) }
-			val points = ArrayList<Int>()
-			val grounds = ArrayList<DoubleArray?>()
-			points += 0
-			grounds += null
-			var at = 0
+			var at = points.last()
 			while (at < path.size - 1) {
+				val same = known?.waypoints?.binarySearch(at - shift) ?: -1
+				if (known != null && same >= 0) {
+					for (i in same + 1 until known.waypoints.size) {
+						points += known.waypoints[i] + shift
+						grounds += known.ground[i]
+					}
+					break
+				}
 				var next = at + 1
 				var ground: DoubleArray? = null
 				// A jump or a drop out of the current point is its own segment.
 				if (kinds[next].toInt() == WalkCells.WALK) {
 					// Only up to the first jump or drop: its start cell must stay a waypoint.
-					while (next < minOf(path.size - 1, at + MAX_SEGMENT) && kinds[next + 1].toInt() == WalkCells.WALK) next++
+					val furthest = minOf(if (at < ahead) maxOf(shift, next) else path.size - 1, at + MAX_SEGMENT)
+					while (next < furthest && kinds[next + 1].toInt() == WalkCells.WALK) next++
 					ground = walkedGround(cells, raw, feet, at, next)
 					while (ground == null && next > at + 1) ground = walkedGround(cells, raw, feet, at, --next)
 				}

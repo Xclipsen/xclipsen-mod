@@ -54,10 +54,12 @@ internal object WalkEdges {
 	fun slide(cells: WarpCells, body: WalkMotion, from: Double, way: WalkFollower?, landing: DoubleArray? = null, yaw: Float = 0.0f): Rest {
 		var ground = from
 		var fell = false
+		var before = body.y
 		val deepest = (way?.physics?.maxDrop ?: 0) + DEEPER
 		repeat(MAX_TICKS) {
 			val fall = ground - body.y
-			if (harmful(cells, body, fell || !body.onGround)) return Rest.HARMS
+			if (harmful(cells, body, before, fell || !body.onGround, if (fall > WalkPhysics.SHORT_DROP) HARM_MARGIN else 0.0)) return Rest.HARMS
+			before = body.y
 			if (fall > deepest) return Rest.FALLS
 			if (body.onGround) {
 				if (fall > WalkCells.STEP_HEIGHT + EPSILON) fell = true
@@ -109,11 +111,11 @@ internal object WalkEdges {
 		return if (distance < LANDING_NEAR) null else TravelKeys.keyAxes(yaw, dx, dz, distance * TravelKeys.KEY_DEADZONE)
 	}
 
-	/** The body is in or on something harmful or unloaded, or [falling] into water. */
-	private fun harmful(cells: WarpCells, body: WalkMotion, falling: Boolean): Boolean {
+	/** The body is in or on something harmful or unloaded or within [margin] of it, on its way down from height [before] too, or [falling] into water. */
+	private fun harmful(cells: WarpCells, body: WalkMotion, before: Double, falling: Boolean, margin: Double): Boolean {
 		val bad = WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN or if (falling) WarpBlocks.WATER else 0
-		return overColumns(body.x, body.z, WalkCells.BODY_HALF_WIDTH - EPSILON) { cx, cz ->
-			(floor(body.y - EPSILON).toInt()..floor(body.y + 1.0).toInt()).any { cells.flags(cx, it, cz) and bad != 0 }
+		return overColumns(body.x, body.z, WalkCells.BODY_HALF_WIDTH - EPSILON + margin) { cx, cz ->
+			(floor(body.y - EPSILON).toInt()..floor(maxOf(body.y, before) + 1.0).toInt()).any { cells.flags(cx, it, cz) and bad != 0 }
 		}
 	}
 
@@ -129,6 +131,8 @@ internal object WalkEdges {
 	private const val DEEPER = 0.6
 	/** A fall that comes to rest this close to its landing needs no keys. */
 	private const val LANDING_NEAR = 0.25
+	/** A deep fall keeps this far from what would hurt or hold the body: the look ahead is a little off over many ticks. */
+	private const val HARM_MARGIN = 0.15
 	private const val EPSILON = 1.0E-3
 	private const val SAMPLE = 0.25
 	private const val MAX_TICKS = 70

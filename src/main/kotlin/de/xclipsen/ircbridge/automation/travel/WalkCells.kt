@@ -179,16 +179,21 @@ internal object WalkCells {
 		}
 		// Down: the column in front is free at feet and head height and the fall stops on the first support below.
 		if (!passable(cells.flags(tx, y, tz)) || !passable(cells.flags(tx, y + 1, tz))) return NONE
+		var vines = cells.flags(tx, y, tz) and WarpBlocks.CLIMB
 		for (drop in 1..physics.maxDrop + 1) {
 			val ty = y - drop
 			val flags = cells.flags(tx, ty, tz)
-			if (passable(flags) && flags and WarpBlocks.WATER == 0) continue
+			if (passable(flags) && flags and WarpBlocks.WATER == 0) {
+				vines = vines or (flags and WarpBlocks.CLIMB)
+				continue
+			}
 			// The first non-passable block below stops the fall: land on it, or nothing (water, harm, a fence, unknown).
 			if (drop == 1) return NONE
 			val landing = ty + 1
 			if (!standable(cells, tx, landing, tz)) return NONE
 			val falls = feet - feetY(cells, tx, landing, tz) > SLOPE_STEP + EPSILON
-			if (falls && !wholeFloor(cells, tx, ty, tz)) return NONE
+			// Vines hold a falling body.
+			if (falls && (vines != 0 || !wholeFloor(cells, tx, ty, tz))) return NONE
 			if (y - landing > WalkPhysics.SHORT_DROP && !missHarmless(cells, tx, y, tz, dx, dz, physics.maxDrop)) return NONE
 			out[0] = BlockPos.asLong(tx, landing, tz)
 			return if (falls) DROP else WALK

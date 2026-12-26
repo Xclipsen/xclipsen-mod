@@ -161,7 +161,8 @@ internal class CrossWay(path: WalkPath) {
 				distance = away
 			}
 		}
-		return found
+		// The way ran back beside itself, and the feet were on the other strand.
+		return if (distance > LOST && !near.isNaN()) nearest(x, y, z, Double.NaN) else found
 	}
 
 	private fun cellAt(arc: Double): Int {
@@ -300,6 +301,7 @@ internal class CrossWay(path: WalkPath) {
 	private companion object {
 		const val BEHIND = 3.0
 		const val AHEAD = 16.0
+		const val LOST = 4.0
 		const val LINE_STEP = 0.25
 		/** Half a body and the margin the walker checks its lines with. */
 		const val HALF = 0.38
