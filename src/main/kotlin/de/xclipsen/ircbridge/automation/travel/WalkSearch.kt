@@ -186,7 +186,7 @@ internal class WalkSearch(
 			moveKind == WalkCells.JUMP -> length + JUMP_TICKS * physics.runSpeed
 			moveKind == WalkCells.DROP -> length + physics.dropTicks(-rise) * physics.runSpeed
 			rise > LEVEL -> max(length, (if (WalkCells.stair(cells, target)) STAIR_TICKS else STEP_TICKS) * physics.runSpeed)
-			rise < -LEVEL -> length - rise * FALL_TICKS * physics.runSpeed
+			rise < -LEVEL -> length - rise * WalkPhysics.STEP_DOWN_TICKS * physics.runSpeed
 			else -> length
 		}
 	}
@@ -404,9 +404,8 @@ internal class WalkSearch(
 		const val NO_GOAL = Long.MIN_VALUE
 		const val DEFAULT_MAX_NODES = 20_000
 
-		/** Ticks a jump takes longer than running on, and a fall per block of it. */
+		/** Ticks a jump takes longer than running on. */
 		private const val JUMP_TICKS = 8.0
-		private const val FALL_TICKS = 1.5
 		/** Ticks up a full block or slab, and up a stair, at least. */
 		private const val STEP_TICKS = 1.0
 		private const val STAIR_TICKS = 2.0

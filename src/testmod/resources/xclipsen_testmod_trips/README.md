@@ -25,8 +25,9 @@ Every other line is a trip:
     <island> | <trip> | <name> | <start> | <goal> | <what it proves> | <with> | <extra rules>
 
 - `<trip>`: its number, with a letter where an island has several of it (`4a`, `4b`); `4` on the command line means all of them.
-- `<start>` and `<goal>`: feet cells `x,y,z` of the terrain, above a block that carries (also above a slab) and not in water
-  (seagrass counts as water), unless the trip is about just that.
+- `<start>` and `<goal>`: feet cells `x,y,z` of the terrain, above a block that carries (also above a slab or stair) and not in water
+  (seagrass counts as water), unless the trip is about just that. A start in water or lava is the cell on its bottom: the trip
+  begins once the player stands there.
 - `<with>`: `foot` (no warps), `body=x,y,z` (a solid body stands there) and `<sim setting>=<value>` for this trip only
   (`SimSettings`, most of them in the category travel); `-` = nothing.
 - `<extra rules>`: checked besides the limits that hold for every trip, see `RULES` in `scripts/sim-travel-report.py`.

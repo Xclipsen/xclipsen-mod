@@ -90,10 +90,11 @@ internal class WalkPhysics(
 
 	/**
 	 * Ticks a run off an edge [depth] blocks deep takes longer than running on: the fall itself, less what the body flies on
-	 * across meanwhile (vanilla's air friction and the push of the held keys). Damage counts [DAMAGE_TICKS] a half heart.
+	 * across meanwhile (vanilla's air friction and the push of the held keys), but no less than as many steps of stairs take
+	 * ([STEP_DOWN_TICKS]) up to [SHORT_DROP]: a ledge is no short cut from them. Damage counts [DAMAGE_TICKS] a half heart.
 	 */
 	fun dropTicks(depth: Double): Double =
-		drops[ceil(depth * 2.0 - 1.0E-6).toInt().coerceIn(0, drops.size - 1)] + fallDamage(depth) * DAMAGE_TICKS
+		maxOf(drops[ceil(depth * 2.0 - 1.0E-6).toInt().coerceIn(0, drops.size - 1)], minOf(depth, SHORT_DROP.toDouble()) * STEP_DOWN_TICKS) + fallDamage(depth) * DAMAGE_TICKS
 
 	/** The search's moves differ from [other]'s: a path planned with one may need a jump, a step or a drop the other lacks. */
 	fun movesDiffer(other: WalkPhysics): Boolean =
@@ -137,6 +138,8 @@ internal class WalkPhysics(
 		private const val MAX_DROP_DAMAGE = 2.0
 		private const val WEAK_HEALTH = 0.5
 		private const val DAMAGE_TICKS = 15.0
+		/** Ticks a step down takes longer than level ground, per block of it. */
+		const val STEP_DOWN_TICKS = 1.5
 		private const val BOOTS_BLOCKS = 5.0
 		private const val BOOTS_SHARE = 0.05
 

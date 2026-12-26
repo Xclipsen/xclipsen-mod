@@ -87,7 +87,7 @@ class WalkPhysicsTest {
 		val vanilla = WalkPhysics.VANILLA
 		// A body that runs on under it: the ticks the ground would have been faster, and the damage.
 		assertTrue(vanilla.dropTicks(1.0) in 1.0..3.0, "${vanilla.dropTicks(1.0)}")
-		assertTrue(vanilla.dropTicks(5.0) > vanilla.dropTicks(3.0) + 30, "${vanilla.dropTicks(5.0)}")
+		assertTrue(vanilla.dropTicks(5.0) >= vanilla.dropTicks(3.0) + 30, "${vanilla.dropTicks(5.0)}")
 		val fast = WalkPhysics(speed = 0.4, featherFalling = 10)
 		assertTrue(fast.dropTicks(3.0) in 3.0..6.0, "${fast.dropTicks(3.0)}")
 		assertTrue(fast.dropTicks(50.0) in 25.0..36.0, "${fast.dropTicks(50.0)}")

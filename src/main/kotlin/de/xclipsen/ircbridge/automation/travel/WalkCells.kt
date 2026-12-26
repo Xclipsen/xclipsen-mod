@@ -203,7 +203,7 @@ internal object WalkCells {
 	 * ([x], [z]), or one beside it, ends on ground too: no lava, fire, cobweb, cactus or unloaded block on the way down
 	 * or under it, and nothing deeper than [maxDrop]. What a wall as high as the feet hides is out of reach.
 	 */
-	private fun missHarmless(cells: WarpCells, x: Int, y: Int, z: Int, dx: Int, dz: Int, maxDrop: Int): Boolean {
+	fun missHarmless(cells: WarpCells, x: Int, y: Int, z: Int, dx: Int, dz: Int, maxDrop: Int): Boolean {
 		for (side in -1..1) for (ahead in 0..MISS_AHEAD) {
 			if (side == 0 && ahead == 0) continue
 			val cx = x + dx * ahead + dz * side
