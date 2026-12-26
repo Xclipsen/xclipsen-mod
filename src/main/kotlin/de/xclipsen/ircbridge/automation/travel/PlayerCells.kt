@@ -15,12 +15,20 @@ import net.minecraft.world.phys.AABB
 internal class PlayerCells {
 	private val cells = LongOpenHashSet()
 
-	/** The cells of the hitboxes [others]; never one [own], the walking player's own hitbox, covers: they stand there. */
+	/**
+	 * The cells of the hitboxes [others]; never one [own], the walking player's own hitbox, covers: they stand there. But
+	 * the column another player stands in stays a wall for one who only touches it, or the way around a player the feet
+	 * already press against would lead through them again.
+	 */
 	fun set(others: List<AABB>, own: AABB) {
 		cells.clear()
 		for (box in others) forEach(box) { cells.add(it) }
-		if (!cells.isEmpty()) forEach(own) { cells.remove(it) }
+		if (cells.isEmpty()) return
+		forEach(own) { cell -> if (standsIn(own, cell) || others.none { standsIn(it, cell) }) cells.remove(cell) }
 	}
+
+	private fun standsIn(box: AABB, cell: Long): Boolean =
+		Mth.floor((box.minX + box.maxX) / 2) == BlockPos.getX(cell) && Mth.floor((box.minZ + box.maxZ) / 2) == BlockPos.getZ(cell)
 
 	/** As it is now, for the planner's thread. */
 	fun copy(): PlayerCells = PlayerCells().also { it.cells.addAll(cells) }

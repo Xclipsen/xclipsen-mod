@@ -48,6 +48,20 @@ class PlayerCellsTest {
 	}
 
 	@Test
+	fun `the way goes around a player the feet already press against, from every side`() {
+		val grid = WalkGrid.floor()
+		// Chest to chest: the hitbox of the walking player reaches into the other's column.
+		for (own in listOf(body(1.9, 100.0, 0.5), body(1.9, 100.0, 0.28), body(1.9, 100.0, 0.75))) {
+			players.set(listOf(body(2.5, 100.0, 0.5)), own)
+			val around = players.over(grid)
+			assertFalse(WalkCells.standable(around, cell(2, 100, 0)))
+			val start = assertNotNull(WalkCells.standingCell(around, own.center.x, 100.0, own.center.z))
+			val raw = assertNotNull(WalkSearch(around, start, cell(6, 100, 0)).also { it.runAll() }.pathTo(cell(6, 100, 0)))
+			assertTrue(raw.cells.none { it == cell(2, 100, 0) })
+		}
+	}
+
+	@Test
 	fun `a player who stands in the walking player leaves their cell walkable`() {
 		val grid = WalkGrid.floor()
 		players.set(listOf(body(0.9, 100.0, 0.5)), own)
