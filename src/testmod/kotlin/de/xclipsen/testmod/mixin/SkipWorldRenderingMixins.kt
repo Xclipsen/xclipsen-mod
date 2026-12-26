@@ -2,6 +2,7 @@ package de.xclipsen.testmod.mixin
 
 import com.mojang.renderpearl.api.device.GpuSurface
 import de.xclipsen.testmod.AutoTest
+import de.xclipsen.testmod.SimVideo
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.renderer.GameRenderer
@@ -24,12 +25,12 @@ abstract class GameRendererSkipLevelMixin {
 	private fun xclipsenSimSkipLevel(renderLevel: Boolean): Boolean = renderLevel && !AutoTest.skipsWorldRendering
 }
 
-/** The empty picture is not shown either: without an acquired texture vanilla skips the copy to the window and its present. */
+/** The empty picture is not shown either, nor the ones [SimVideo] saves: without an acquired texture vanilla skips the copy to the window and its present. */
 @Mixin(Minecraft::class)
 abstract class MinecraftSkipPresentMixin {
 	@Redirect(method = ["renderFrame"], at = [At(value = "INVOKE", target = "Lcom/mojang/renderpearl/api/device/GpuSurface;acquireNextTexture()V")])
 	private fun xclipsenSimSkipPresent(surface: GpuSurface) {
-		if (!AutoTest.skipsWorldRendering) surface.acquireNextTexture()
+		if (!AutoTest.skipsWorldRendering && !SimVideo.running) surface.acquireNextTexture()
 	}
 }
 

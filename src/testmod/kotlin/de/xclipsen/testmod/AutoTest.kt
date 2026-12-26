@@ -80,7 +80,10 @@ object AutoTest {
 		}
 		if (finished) {
 			// Give the integrated server a second to apply the settings reset before quitting.
-			if (++closeTicks >= CLOSE_DELAY_TICKS) client.stop()
+			if (++closeTicks >= CLOSE_DELAY_TICKS) {
+				SimVideo.close()
+				client.stop()
+			}
 			return
 		}
 		if (MINING) {
@@ -433,17 +436,19 @@ object AutoTest {
 		}
 		readyTicks++
 		if (!started) {
-			if (readyTicks < SETTLE_TICKS) return
+			if (readyTicks < SETTLE_TICKS && !SimVideo.enabled) return
 			started = true
 			travelSince = System.nanoTime()
-			TravelTrips.start(island)
+			// Recorded trips to draw instead of trips to walk.
+			if (!SimVideo.start(client)) TravelTrips.start(island)
 		}
 		runTicks++
 		TravelTrips.tick(client)
+		val over = TravelTrips.finished || SimVideo.finished
 		// On the wall clock: the trips' ticks are much shorter ([SimClock]).
-		if (System.nanoTime() - travelSince < total * 50_000_000L && !TravelTrips.finished) return
+		if (!over && (SimVideo.enabled || System.nanoTime() - travelSince < total * 50_000_000L)) return
 		finished = true
-		LOGGER.info("[AutoTest t={}] {}; closing the game", runTicks, if (TravelTrips.finished) "every trip is over" else "time is up")
+		LOGGER.info("[AutoTest t={}] {}; closing the game", runTicks, if (over) "every trip is over" else "time is up")
 	}
 
 	private fun tickMining(client: Minecraft, total: Int) {

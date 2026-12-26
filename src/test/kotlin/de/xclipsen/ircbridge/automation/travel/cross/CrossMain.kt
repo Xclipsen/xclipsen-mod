@@ -9,6 +9,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.function.Function
 import kotlin.math.hypot
+import kotlin.math.sqrt
 import kotlin.system.exitProcess
 
 /**
@@ -16,7 +17,8 @@ import kotlin.system.exitProcess
  * scripts/cross-walks.sh). Arguments `key=value`: `maps` (`data/islands`), `terrain` (where
  * their flat copies and the best ways are kept), `lists`, `pads`, `out`, `islands`, `trips`
  * (numbers as in the simulation, all), `profiles`, `random` (so many more ways between far places of `places/<island>.tsv`, for P1),
- * `seeds`, `threads`, `trace=1` (every tick, for single walks).
+ * `seeds`, `threads`, `trace=1` (every tick, for single walks). With `places=x,y,z;x,y,z` one way from the first place to the
+ * others instead of the lists, printed as the simulation logs its trips ([CrossLog], scripts/show-trip.sh).
  */
 object CrossMain {
 	private class Way(val island: String, val terrain: String, val dimension: String, val id: String, val places: List<BlockPos>, val drawn: Boolean = false)
@@ -39,6 +41,7 @@ object CrossMain {
 		// Glacite and the Dwarven Mines are one map.
 		val maps = File(options.getValue("maps"))
 		islands.map { terrainOf(maps, it) }.distinct().forEach { CrossMap.prepare(maps, terrain, it) }
+		options["places"]?.let { places -> return show(islands.single(), places, options, terrain, maps, lists, profiles, seeds, threads) }
 		val ways = islands.flatMap { ways(lists, maps, it, wanted, (options["random"] ?: "0").toInt()) }
 		screen.println("${ways.size} ways on ${islands.size} islands, profiles $profiles, $seeds seeds, $threads threads")
 
@@ -90,6 +93,24 @@ object CrossMain {
 		pool.errors.take(20).forEach { screen.println("ERROR $it") }
 		screen.println("${pool.errors.size} errors; results in $out")
 		exitProcess(0)
+	}
+
+	/** Every seed and player on one way, as the log of a simulated trip. */
+	@Suppress("LongParameterList")
+	private fun show(island: String, places: String, options: Map<String, String>, terrain: File, maps: File, lists: File, profiles: List<String>, seeds: Int, threads: Int) {
+		val dimension = TripList.parse(island, File(lists, "$island.txt").readLines()).dimension
+		val way = places.split(';').map(::pos)
+		val limits = way.zipWithNext().joinToString(";") { (a, b) -> (sqrt(a.distSqr(b)) * SHOWN_TICKS_PER_BLOCK).toInt().plus(SHOWN_TICKS).toString() }
+		val jobs = profiles.flatMap { profile -> (1..seeds).map { seed ->
+			"mode=show\tfolder=$terrain\tterrain=${terrainOf(maps, island)}\tisland=$island\tdimension=$dimension\tpads=${options.getValue("pads")}\tid=show\tprofile=$profile\tseed=$seed\tplaces=$places\tlimits=$limits\treach=${options["reach"] ?: SHOWN_REACH}"
+		} }
+		val answers = arrayOfNulls<String>(jobs.size)
+		val pool = Pool(minOf(threads, jobs.size))
+		pool.run(jobs) { index, answer -> answers[index] = answer }
+		answers.forEach { screen.print(it ?: "") }
+		pool.errors.forEach { screen.println("ERROR $it") }
+		screen.flush()
+		exitProcess(if (pool.errors.isEmpty()) 0 else 1)
 	}
 
 	/** Warps or not, the reference is the way on foot. */
@@ -200,4 +221,8 @@ object CrossMain {
 	private const val FAR = 150.0
 	private const val LIMIT_FACTOR = 5.0
 	private const val LIMIT_EXTRA = 400
+	private const val SHOWN_TICKS_PER_BLOCK = 20
+	private const val SHOWN_TICKS = 1500
+	/** Nearer than in the lists: three blocks off is one floor too low on a ladder. */
+	private const val SHOWN_REACH = 1.0
 }

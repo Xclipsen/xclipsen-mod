@@ -38,7 +38,11 @@ class CrossWorker : Function<String, String> {
 		val terrain = terrains.getOrPut(fields.getValue("terrain")) { CrossTerrain(File(fields.getValue("folder")), fields.getValue("terrain")) }
 		val profile = CrossProfile.of(fields.getValue("profile"))
 		val places = fields.getValue("places").split(';').map(::pos)
-		return if (fields["mode"] == "reference") reference(terrain, profile, places[0], places[1]) else walk(fields, terrain, profile, places)
+		return when (fields["mode"]) {
+			"reference" -> reference(terrain, profile, places[0], places[1])
+			"show" -> show(fields, terrain, profile, places)
+			else -> walk(fields, terrain, profile, places)
+		}
 	}
 
 	/** About the fewest ticks and blocks a body needs on foot, by the simulation's own yardstick. */
@@ -48,11 +52,32 @@ class CrossWorker : Function<String, String> {
 		return "R\t${fmt(way.ticks)}\t${fmt(way.blocks)}\t${fmt(way.rise)}\t${fmt(way.deepest)}"
 	}
 
+	private fun newWalk(fields: Map<String, String>, terrain: CrossTerrain, profile: CrossProfile): CrossWalk {
+		val island = fields.getValue("island")
+		return CrossWalk(
+			terrain, fields.getValue("dimension"), profile, pads.getOrPut(island) { pads(File(fields.getValue("pads")), island) }, fields.getValue("seed").toLong(), fields["view"]?.toInt() ?: CrossWalk.VIEW,
+			fields["reach"]?.toDouble() ?: CrossTraveler.GOAL_REACHED,
+		)
+	}
+
+	/** The walk as the simulation would log it, from and to the nearest places one can stand at. */
+	private fun show(fields: Map<String, String>, terrain: CrossTerrain, profile: CrossProfile, asked: List<BlockPos>): String {
+		val limits = fields.getValue("limits").split(';').map(String::toInt)
+		val seed = fields.getValue("seed").toInt()
+		val log = CrossLog(fields.getValue("island"), fields.getValue("id"), profile, seed)
+		val places = asked.map { place -> CrossLog.nearest(terrain, place) ?: return log.start() + log.line(0, "TRIP ${log.name} skipped: nowhere to stand near ${place.toShortString()}") }
+		val walk = newWalk(fields, terrain, profile)
+		if (!walk.run(places[0], places.drop(1)) { limits[it] }) return log.start() + log.line(0, "TRIP ${log.name} skipped: the body does not fit at ${places[0].toShortString()}")
+		// The same for every seed.
+		walk.track.legs.last().takeIf { it.outcome != "arrived" && seed == 1 }?.let { it.outcome += wholeMap(terrain, profile, walk.track, it) }
+		return log.text(walk.track, asked, places, CrossJudge(terrain, walk.track, profile.step >= 1.0).judge())
+	}
+
 	private fun walk(fields: Map<String, String>, terrain: CrossTerrain, profile: CrossProfile, places: List<BlockPos>): String {
 		val island = fields.getValue("island")
 		val seed = fields.getValue("seed").toLong()
 		val limits = fields.getValue("limits").split(';').map(String::toInt)
-		val walk = CrossWalk(terrain, fields.getValue("dimension"), profile, pads.getOrPut(island) { pads(File(fields.getValue("pads")), island) }, seed, fields["view"]?.toInt() ?: CrossWalk.VIEW)
+		val walk = newWalk(fields, terrain, profile)
 		val out = StringBuilder()
 		val trace = fields["trace"] == "1"
 		if (trace) walk.log = { out.append("L\t").append(it).append('\n') }

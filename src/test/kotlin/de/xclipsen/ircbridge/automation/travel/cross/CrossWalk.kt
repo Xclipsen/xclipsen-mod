@@ -44,7 +44,7 @@ internal class CrossProfile(val name: String, val speed: Int = 400, val step: Do
  * its keys move a [BlockBody], and the server's part (chunks in view, warps, mana, the talisman that a sneak switches off)
  * comes as late as measured. One tick is one tick of the game, in its order: packets, clicks, movement, walker, frames.
  */
-internal class CrossWalk(private val terrain: CrossTerrain, dimension: String, private val profile: CrossProfile, private val pads: List<CrossPad>, private val seed: Long, view: Int = VIEW) {
+internal class CrossWalk(private val terrain: CrossTerrain, dimension: String, private val profile: CrossProfile, private val pads: List<CrossPad>, private val seed: Long, view: Int = VIEW, private val reach: Double = CrossTraveler.GOAL_REACHED) {
 	private val speed = profile.speed / 1000.0
 	val player = CrossPlayer.create()
 	private val level = CrossLevel.create(terrain, dimension, view, player)
@@ -111,7 +111,7 @@ internal class CrossWalk(private val terrain: CrossTerrain, dimension: String, p
 		AutomationInput.activate()
 		AutomationInput.playerMovement = true
 		showMana()
-		walker = newWalker(client, profile.foot, { kind, detail -> track.event(kind, detail); log?.invoke("$tick EVENT $kind $detail") }) { line ->
+		walker = newWalker(client, profile.foot, reach, { kind, detail -> track.event(kind, detail); log?.invoke("$tick EVENT $kind $detail") }) { line ->
 			if (line.startsWith("GIVE UP") || line.startsWith("STOP")) gaveUp = line.substringAfter(": ")
 			log?.invoke("$tick $line")
 		}
@@ -273,7 +273,7 @@ internal class CrossWalk(private val terrain: CrossTerrain, dimension: String, p
 		if (pad != null) if (pad.leaves) track.leave("stepped on the pad to ${pad.to}") else track.event("PAD", "${pad.kind} ${pad.to}")
 		track.add(
 			body.x, body.y, body.z, player.yRot, player.xRot, keys, body.sprinting, body.onGround, body.stepHeight, walker.phase, walker.path, landed, body.hurt, body.wet, body.pushes,
-			harmDistance(feet), under(), profile.step,
+			harmDistance(feet), under(), profile.step, player.inventory.selectedSlot,
 		)
 	}
 
