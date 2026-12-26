@@ -44,16 +44,26 @@ class WalkPaceTest {
 		assertEquals(0, turns(trenches(2).grid, speed = 0.4, stepHeight = VANILLA_STEP, from = 6.0, to = 10.0))
 	}
 
+	@Test
+	fun `the run into water of the way is left as it is`() {
+		for (width in 2..6) for (bank in 0..2) for (speed in SPEEDS) {
+			val river = WalkGrid(80).box(-5, 90, -1, 80, 99, 1).carve(20, 97, -1, 19 + width, 99 + bank, 1).box(20, 97, -1, 19 + width, 99, 1, WalkGrid.WATER)
+			if (bank > 0) river.box(-5, 100, -1, 19, 99 + bank, 1)
+			val turned = turns(river, speed, AUTOSTEP, from = 8.0, to = 20.0, WaterWay(LiquidPhysics(speed)), floor = 100 + bank)
+			assertEquals(0, turned, "a river of $width, $bank below its bank, speed $speed")
+		}
+	}
+
 	/** Of the bodies at full speed towards +x between [from] and [to] on [grid], how many get their keys turned or let go. */
-	private fun turns(grid: WalkGrid, speed: Double, stepHeight: Double, from: Double, to: Double): Int {
+	private fun turns(grid: WalkGrid, speed: Double, stepHeight: Double, from: Double, to: Double, water: WaterWay? = null, floor: Int = 100): Int {
 		val physics = WalkPhysics(stepHeight = stepHeight, speed = speed)
-		val search = WalkSearch(grid, cell(-3, 100, 0), cell(67, 100, 0), physics = physics)
+		val search = WalkSearch(grid, cell(-3, floor, 0), cell(67, 100, 0), physics = physics, water = water)
 		assertEquals(WalkSearch.Status.FOUND, search.runAll())
 		val path = WalkPath.smooth(grid, assertNotNull(search.partialPath()))
 		var turned = 0
 		var x = from
 		while (x < to) {
-			val y = if (WalkEdges.supported(grid, x, 100.0, 0.5)) 100.0 else 99.0
+			val y = if (WalkEdges.supported(grid, x, floor.toDouble(), 0.5)) floor.toDouble() else floor - 1.0
 			val follower = WalkFollower(grid, path, physics = physics)
 			val body = WalkSteering.Body()
 			body.x = x

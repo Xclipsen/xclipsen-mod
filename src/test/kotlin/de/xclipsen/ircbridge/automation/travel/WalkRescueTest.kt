@@ -136,6 +136,24 @@ class WalkRescueTest {
 	}
 
 	@Test
+	fun `in the water it takes longer, and coming up or a turn of the camera is no stall`() {
+		val rescue = WalkRescue()
+		rescue.stands(5.0, 100.0, floats = true)
+		// It bobs up and down against something.
+		assertTrue((1..200).first { rescue.stands(5.0, 100.0 + 0.2 * (it % 3), floats = true) } in 40..41)
+		// Coming up from the ground of a lake with the forward key up.
+		rescue.begin()
+		rescue.stands(5.0, 100.0, floats = true)
+		repeat(280) { assertFalse(rescue.stands(5.0, 100.0 + it * 0.1, keys = false, turns = true, floats = true)) }
+		// A block takes up to thirty ticks against a current.
+		repeat(300) { assertFalse(rescue.stands(5.0 + it / 30.0, 100.0 + 0.2 * (it % 3), floats = true), "after $it ticks") }
+		// In and out at a bank it does not get up is a stall all the same.
+		rescue.begin()
+		rescue.stands(5.0, 100.0)
+		assertTrue((1..200).first { rescue.stands(5.0, 100.0, floats = it % 8 != 0) } in 20..40)
+	}
+
+	@Test
 	fun `a jump only over a lip that no step gets over`() {
 		fun jumps(world: BlockWorld, step: Double, jump: Double = 1.2): Boolean = WalkRescue.onlyJumps(world.cells, 0.69, 100.0, 0.5, 3.0, 0.2, step, jump)
 		fun ground() = BlockWorld().box(-12, 99, -12, 12, 99, 12, Blocks.STONE.defaultBlockState())
@@ -620,6 +638,34 @@ class WalkRescueTest {
 			repeat(10) { body.tick(0, 0, false, false, false) }
 			assertTrue(hypot(body.x - 0.5, body.z - 0.5) in 0.5..1.3 && abs(body.z - 0.5) > 0.3 && body.x < 0.5, "aside to ${body.x} ${body.z} at $speed")
 		}
+	}
+
+	@Test
+	fun `in the water a step back or aside keeps it at the surface`() {
+		val water = Blocks.WATER.defaultBlockState()
+		for (depth in 1..4) for (speed in listOf(0.1, 0.4)) for (seed in 0L until 6) {
+			val pool = BlockWorld().box(-8, 90, -8, 8, 99, 8, Blocks.STONE.defaultBlockState()).box(-4, 100 - depth, -4, 4, 99, 4, water)
+			val body = BlockBody(pool, 0.5, if (depth == 1) 99.0 else 99.4, 0.5, speed).also { it.yaw = EAST }
+			val rescue = WalkRescue(random = Random(seed))
+			for (step in listOf(Step.BACK_OFF, Step.STEP_ASIDE)) {
+				val x = body.x
+				val z = body.z
+				assertEquals(step, rescue.stall(pool, tick = 1, x = body.x, y = body.y, z = body.z), "$depth deep")
+				val input = WalkSteering.Body()
+				while (rescue.tick(pool.cells, input.also { read(body, it) }, afloat = true)) {
+					assertFalse(rescue.sneak || rescue.jump)
+					// The traveler's own key keeps it up.
+					body.tick(rescue.forward, rescue.left, body.waterHeight > 0.4, false, false)
+				}
+				repeat(8) { body.tick(0, 0, body.waterHeight > 0.4, false, false) }
+				val far = hypot(body.x - x, body.z - z)
+				assertTrue(far in 0.3..1.5 && body.y > 98.9, "$step to ${body.x} ${body.y} ${body.z}, $depth deep at $speed")
+			}
+		}
+		// Not towards the lava behind it.
+		val pool = BlockWorld().box(-8, 90, -8, 8, 99, 8, Blocks.STONE.defaultBlockState()).box(0, 97, -4, 4, 99, 4, water).box(-1, 99, -4, -1, 99, 4, Blocks.LAVA.defaultBlockState())
+		val rescue = WalkRescue(random = Random(1))
+		assertNotEquals(Step.BACK_OFF, rescue.stall(pool, x = 0.5, y = 99.4, z = 0.5))
 	}
 
 	/** Runs the step under way on [body]: the ticks it took. */

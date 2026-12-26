@@ -13,6 +13,7 @@ import java.util.Random
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -65,6 +66,20 @@ class WalkClimbTest {
 	private val top = cell(1, TOP)
 
 	// ── The plan ────────────────────────────────────────────────────────
+
+	@Test
+	fun `a warp over water behind a climb counts from the top of the climb`() {
+		val world = wall(ladder).box(7, FLOOR, -3, 40, TOP - 1, 3, stone).box(8, TOP - 2, -3, 15, TOP - 1, 3, Blocks.WATER.defaultBlockState())
+		val physics = physics()
+		val pace = HopScan.Pace(Traveler.WALK_SLACK_FACTOR / physics.runSpeed, 12.0, 7.5, LiquidPhysics(0.4))
+		val water = WaterWay(LiquidPhysics(0.4), WaterWay.Warps(WarpGear(slot = 0, range = 57.0), pace))
+		val search = WalkSearch(world.cells, foot, cell(30, TOP), physics = physics, climbs = WalkClimb(world.cells, physics), water = water)
+		assertEquals(WalkSearch.Status.FOUND, search.runAll())
+		val path = WalkPath.smooth(world.cells, checkNotNull(search.partialPath()))
+		assertEquals(WalkClimb.CLIMB, path.kindAt(path.ownAt))
+		assertEquals(8, path.cells.count { LiquidCells.wet(world.cells, it) })
+		assertFalse(water.again(world.cells, path))
+	}
 
 	@Test
 	fun `one climb up and one down for a ladder or vines of every height`() {

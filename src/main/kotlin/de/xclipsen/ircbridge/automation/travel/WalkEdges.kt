@@ -49,9 +49,9 @@ internal object WalkEdges {
 	 * Where [body] comes to rest with the keys up, [from] the height of the last ground it stood on: it [Rest.STAYS] on the
 	 * ground (steps down within [WalkCells.STEP_HEIGHT] included), [Rest.LANDS] after a fall of at most [MAX_HOP] blocks
 	 * where [way] goes on ([WalkFollower.onWay]: over the steps of a slope, off a planned drop), or [Rest.FALLS] elsewhere
-	 * or deeper. [Rest.HARMS]: something harmful or unloaded touches it on the way. [grazes] is called where it slides up onto
-	 * something higher than [way] ([WalkFollower.above], from where [body] was placed) or touches something harmful on the turn of
-	 * a move ([turnHarms]).
+	 * or deeper. [Rest.HARMS]: something harmful or unloaded touches it on the way, or water it falls into where [way] does not
+	 * lead through it ([WalkFollower.throughWater]). [grazes] is called where it slides up onto something higher than [way]
+	 * ([WalkFollower.above], from where [body] was placed) or touches something harmful on the turn of a move ([turnHarms]).
 	 */
 	fun slide(cells: WarpCells, body: WalkMotion, from: Double, way: WalkFollower?, grazes: ((harms: Boolean) -> Unit)? = null): Rest {
 		var ground = from
@@ -65,7 +65,9 @@ internal object WalkEdges {
 			}
 			y = body.y
 			val fall = ground - body.y
-			if (harmful(cells, body, fell || !body.onGround)) return Rest.HARMS
+			val touched = touched(cells, body)
+			if (touched and (WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN) != 0) return Rest.HARMS
+			if (touched and WarpBlocks.WATER != 0 && (fell || !body.onGround)) return if (way?.throughWater(body.x, body.y, body.z) == true) Rest.LANDS else Rest.HARMS
 			if (fall > MAX_HOP) return Rest.FALLS
 			if (body.onGround) {
 				if (fall > WalkCells.STEP_HEIGHT + EPSILON) fell = true
@@ -82,12 +84,17 @@ internal object WalkEdges {
 
 	/** The body is in or on something harmful or unloaded, or [falling] into water. */
 	fun harmful(cells: WarpCells, body: WalkMotion, falling: Boolean): Boolean =
-		touches(cells, body.x, body.y, body.z, WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN or if (falling) WarpBlocks.WATER else 0)
+		touched(cells, body) and (WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN or if (falling) WarpBlocks.WATER else 0) != 0
 
-	private fun touches(cells: WarpCells, x: Double, y: Double, z: Double, bad: Int): Boolean =
-		overColumns(x, z, WalkCells.BODY_HALF_WIDTH - EPSILON) { cx, cz ->
-			(floor(y - EPSILON).toInt()..floor(y + 1.0).toInt()).any { cells.flags(cx, it, cz) and bad != 0 }
+	/** The flags of all blocks the body is in or on. */
+	private fun touched(cells: WarpCells, body: WalkMotion): Int {
+		var flags = 0
+		overColumns(body.x, body.z, WalkCells.BODY_HALF_WIDTH - EPSILON) { cx, cz ->
+			for (cy in floor(body.y - EPSILON).toInt()..floor(body.y + 1.0).toInt()) flags = flags or cells.flags(cx, cy, cz)
+			false
 		}
+		return flags
+	}
 
 	/** The last move of [body] touched something harmful on its turn ([WalkMotion.turnX]). A full block (magma) hurts from above only. */
 	private fun turnHarms(cells: WarpCells, body: WalkMotion): Boolean =
