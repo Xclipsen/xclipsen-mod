@@ -139,8 +139,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		val bend = if (!wanted || waits || starts || jump || aims) 0.0f else pace(steer)?.turn(body) ?: 0.0f
 		val moves = wanted && !waits && !bend.isNaN()
 		var ending = if (moves) set(steer, body, keyYaw, dx, dz, bend) else if (jump) rest(steer, body, keyYaw) else WalkEdges.Rest.STAYS
-		// A bend taken wider is no reason to stop or to step up beside the way.
-		if (moves && bend != 0.0f && (climbs || !holds(ending))) ending = set(steer, body, keyYaw, dx, dz, 0.0f)
+		// A bend taken wider is no reason to stop, to let go of W or to step up beside the way.
+		if (moves && bend != 0.0f && (forward <= 0 || climbs || !holds(ending))) ending = set(steer, body, keyYaw, dx, dz, 0.0f)
 		if (moves && !(jump && slow) && (climbs || ending == WalkEdges.Rest.HARMS)) {
 			// Up beside the way or into harm: of the directions beside (out of harm sideways too) that are neither the one that gets nearest.
 			val others = if (ending == WalkEdges.Rest.HARMS) ASIDE.size else 2

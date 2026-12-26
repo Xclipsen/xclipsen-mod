@@ -187,7 +187,7 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		private const val BESIDE = 1.0
 		private const val RISE = 0.1
 
-		/** The camera's spring ([HumanRotation]), in steps of a tick. */
+		/** A spring about as quick as the camera's (1/s), and its steps within a tick. */
 		private const val STIFFNESS = 12.0
 		private const val TURNS = 4
 		private const val TURN_SECONDS = 0.05 / TURNS
