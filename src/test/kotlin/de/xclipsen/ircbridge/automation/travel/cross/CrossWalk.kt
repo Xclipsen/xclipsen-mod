@@ -253,9 +253,10 @@ internal class CrossWalk(private val terrain: CrossTerrain, dimension: String, p
 
 	/** The body is at ([x], [y], [z]) from one tick to the next, at rest: a warp, or whatever a scene does to it. */
 	fun place(x: Double, y: Double, z: Double) {
-		val step = body.stepHeight
+		val before = body
 		body = newBody(x, y, z)
-		body.stepHeight = step
+		body.poseOf(before)
+		body.stepHeight = before.stepHeight
 		body.yaw = player.yRot
 		player.follow(body, speed, player.lastSentInput)
 		level.look(x, z)
