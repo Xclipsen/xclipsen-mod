@@ -16,7 +16,9 @@ internal object CrossClock {
 	/** The planner looks at about 100 cells per millisecond (as in the simulation's client). */
 	private const val NANOS_PER_CELL = 10_000L
 	private var nanos = START
-	private var random = SplittableRandom(1)
+	private var seed = 1L
+	/** One for each class that draws: another class with luck of its own does not change what the others get. */
+	private val random = HashMap<String, SplittableRandom>()
 	var minecraft: Minecraft? = null
 
 	/** Cells the searches looked at so far, and when each job of the planner would be done on a thread of its own. */
@@ -31,7 +33,8 @@ internal object CrossClock {
 	fun restart(seed: Long) {
 		nanos = START
 		due.clear()
-		random = SplittableRandom(seed)
+		this.seed = seed
+		random.clear()
 	}
 
 	@JvmStatic
@@ -40,9 +43,9 @@ internal object CrossClock {
 	@JvmStatic
 	fun millis(): Long = nanos / 1_000_000L
 
-	/** Seed of the mod's next `java.util.Random()`. */
+	/** Seed of the next `java.util.Random()` the class [owner] makes. */
 	@JvmStatic
-	fun seed(): Long = random.nextLong()
+	fun seed(owner: String): Long = random.getOrPut(owner) { SplittableRandom(seed * 31 + owner.hashCode()) }.nextLong()
 
 	@JvmStatic
 	fun client(): Minecraft = minecraft!!

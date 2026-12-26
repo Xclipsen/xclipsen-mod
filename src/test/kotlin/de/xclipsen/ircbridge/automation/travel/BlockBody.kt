@@ -334,7 +334,8 @@ internal class BlockBody(
 			vy = 0.0
 			vz = 0.0
 		}
-		if (sneak && dy <= 0.0 && onGround) {
+		// Vanilla's `isAboveGround`: a body that hovers less than a step over the ground (a warp set it down) is held too.
+		if (sneak && dy <= 0.0 && (onGround || fall < stepHeight && !falls(0.0, 0.0, stepHeight - fall))) {
 			while (dx != 0.0 && falls(dx, 0.0)) dx = shorter(dx)
 			while (dz != 0.0 && falls(0.0, dz)) dz = shorter(dz)
 			while (dx != 0.0 && dz != 0.0 && falls(dx, dz)) {
@@ -379,9 +380,15 @@ internal class BlockBody(
 
 	private fun shorter(value: Double): Double = if (abs(value) <= 0.05) 0.0 else value - 0.05 * sign(value)
 
-	/** A move of ([dx], [dz]) leaves nothing within a step below the feet. */
-	private fun falls(dx: Double, dz: Double): Boolean =
-		free(AABB(x - HALF + SKIN + dx, y - stepHeight - SKIN, z - HALF + SKIN + dz, x + HALF - SKIN + dx, y, z + HALF - SKIN + dz))
+	/** A move of ([dx], [dz]) leaves nothing within [depth] (a step) below the feet. */
+	private fun falls(dx: Double, dz: Double, depth: Double = stepHeight): Boolean =
+		free(AABB(x - HALF + SKIN + dx, y - depth - SKIN, z - HALF + SKIN + dz, x + HALF - SKIN + dx, y, z + HALF - SKIN + dz))
+
+	/** The pose of [before]: a teleport moves the same body, one that crouched pushes no quicker after it. */
+	fun poseOf(before: BlockBody) {
+		sneaking = before.sneaking
+		if (fits(before.height)) height = before.height
+	}
 
 	/** Vanilla's `Entity.collide`: the move until something stops it, or over a step when that gets further. */
 	private fun collide(dx: Double, dy: Double, dz: Double): DoubleArray {

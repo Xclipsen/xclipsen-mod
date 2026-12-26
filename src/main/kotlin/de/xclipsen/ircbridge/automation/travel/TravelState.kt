@@ -6,6 +6,7 @@ import de.xclipsen.ircbridge.automation.travel.Traveler.Phase
 import de.xclipsen.ircbridge.automation.travel.Traveler.Status
 import de.xclipsen.ircbridge.automation.travel.Traveler.Trip
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
+import kotlin.math.abs
 
 /**
  * What a [Traveler] is about, without the game (pure, unit-tested): the goal, the phase, the trip, and how often a trip
@@ -54,6 +55,9 @@ internal class TravelState(
 		private set
 	private var stalls = 0
 	private var waits = 0
+	/** Where another player held the feet up last ([heldUp]). */
+	private var heldUpX = Double.NaN
+	private var heldUpZ = Double.NaN
 	private var troubleAt = 0.0
 	/** The closest the trip ever was to the goal (straight distance), and how much way it had behind it then ([isLost]). */
 	private var closest = 0.0
@@ -109,6 +113,7 @@ internal class TravelState(
 		replansHere = 0
 		stalls = 0
 		waits = 0
+		heldUpX = Double.NaN
 		troubleAt = distance
 		closest = distance
 		wayAtClosest = 0.0
@@ -176,12 +181,12 @@ internal class TravelState(
 		waits = 0
 	}
 
-	/** The way is planned again for [reason]; false when that happened too often around here and the trip is given up. */
-	fun replan(reason: String, tick: Long, distance: Double): Boolean {
+	/** The way is planned again for [reason]; false when that happened too often around here and the trip is given up ([rescued]: after a [WalkRescue] step, which has its own end, it does not count). */
+	fun replan(reason: String, tick: Long, distance: Double, rescued: Boolean = false): Boolean {
 		val trip = trip ?: return false
 		gotOn(distance)
 		trip.replans++
-		replansHere++
+		if (!rescued) replansHere++
 		emit(Event("REPLAN", trip, reason))
 		if (replansHere > MAX_REPLANS) {
 			fail(Failure.STUCK, "too many replans ($reason)", tick)
@@ -192,6 +197,14 @@ internal class TravelState(
 
 	/** No plan can start here (the feet stand on no walkable cell): false when that lasted too long. */
 	fun waitForGround(): Boolean = ++waits <= MAX_WAITS
+
+	/** Another player holds the feet up at ([x], [z]): false when one just did here, so the way around them led nowhere. */
+	fun heldUp(x: Double, z: Double): Boolean {
+		val again = abs(x - heldUpX) < SAME_PLACE && abs(z - heldUpZ) < SAME_PLACE
+		heldUpX = x
+		heldUpZ = z
+		return !again
+	}
 
 	/** One more stall of the trip: how many it has now around here. */
 	fun stalled(at: String, distance: Double): Int {
@@ -246,6 +259,8 @@ internal class TravelState(
 		const val TROUBLE_PROGRESS = 16.0
 		/** Nearer to the goal than before counts from this many blocks on. */
 		const val LEG_PROGRESS = 4.0
+		/** Held up by another player within this of the last time (blocks): the same place ([heldUp]). */
+		const val SAME_PLACE = 1.0
 		const val MAX_EMPTY_LEGS = 3
 		/** So much way without getting nearer is lost: a detour may be long, more so with a far goal. */
 		const val LOST_BLOCKS = 1000.0

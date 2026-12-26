@@ -4,14 +4,18 @@ import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpCells
 import net.minecraft.util.Mth
 import kotlin.math.abs
+import kotlin.math.hypot
 
 /**
  * The keys of a walk while the body is in the water (pure, unit-tested), in place of [WalkSteering]'s: [WalkFollower] says
  * where the way goes on and where the bank is, [LiquidSteering] what a swimmer presses for it. The body goes where the camera
- * looks, so the forward key waits for it to come round.
+ * looks, so the forward key waits for it to come round; over the last block, where the camera stays as it is, the other keys help.
  */
 internal class WaterSteering(private val cells: WarpCells) {
-	var forward = false
+	/** Forward (+1) / back (-1), left (+1) / right (-1): only the forward key but for the last block ([NEAR]). */
+	var forward = 0
+		private set
+	var left = 0
 		private set
 	var jump = false
 		private set
@@ -28,7 +32,7 @@ internal class WaterSteering(private val cells: WarpCells) {
 	var deep = false
 		private set
 	/** On its way up, or until the camera has come round, the body gets no further. */
-	val waits: Boolean get() = afloat && !forward
+	val waits: Boolean get() = afloat && forward == 0 && left == 0
 
 	/** The air is short: no swim until there is enough of it again. */
 	private var breathes = false
@@ -77,8 +81,20 @@ internal class WaterSteering(private val cells: WarpCells) {
 			),
 		)
 		jump = keys.jump
-		forward = steer != null && keys.forward && !steer.brake && aside(steer, body) < TURNS
-		sprint = keys.sprint && forward
+		forward = 0
+		left = 0
+		if (steer != null && keys.forward && !steer.brake) {
+			val dx = steer.targetX - body.x
+			val dz = steer.targetZ - body.z
+			if (steer.remaining < NEAR && hypot(dx, dz) < NEAR) {
+				val axes = TravelKeys.keyAxes(body.yaw, dx, dz, CENTRED)
+				forward = axes[0]
+				left = axes[1]
+			} else if (aside(steer, body) < TURNS) {
+				forward = 1
+			}
+		}
+		sprint = keys.sprint && forward > 0
 		pitch = if (steer != null) keys.pitch else Float.NaN
 	}
 
@@ -93,6 +109,9 @@ internal class WaterSteering(private val cells: WarpCells) {
 	private companion object {
 		/** Further off the camera than this (degrees) the forward key leads away from the way. */
 		const val TURNS = 50.0
+		/** So near to the end of its way (blocks) the camera does not turn for it, and this near no key goes there. */
+		const val NEAR = 1.2
+		const val CENTRED = 0.2
 		/** Below the place where it was in the water by this much (blocks) the body falls. */
 		const val FALLS = 1.0
 		/** A swim along the surface is no deeper than this. */
