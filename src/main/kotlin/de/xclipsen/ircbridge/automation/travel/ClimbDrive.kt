@@ -65,9 +65,9 @@ internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkC
 		!(climb.ladder && climb.highest > climb.fromY && intoX == wallX && intoZ == wallZ)
 
 	/** The column has a wall across from the ladder where the feet enter it. */
-	/** And so has the cell in front: the body slides along it into the column. */
-	private val hall = climb.ladder && intoX * wallX + intoZ * wallZ == 0 && !WalkCells.passable(cells.flags(BlockPos.getX(climb.from) - wallX, climb.fromY, BlockPos.getZ(climb.from) - wallZ))
 	private val shaft = climb.ladder && !WalkCells.passable(cells.flags(climb.x - wallX, if (overHole) climb.fromY - 1 else climb.fromY, climb.z - wallZ))
+	/** The cell in front of the column has it too: the body slides along it into the column. */
+	private val hall = climb.ladder && intoX * wallX + intoZ * wallZ == 0 && !WalkCells.passable(cells.flags(BlockPos.getX(climb.from) - wallX, climb.fromY, BlockPos.getZ(climb.from) - wallZ))
 	/** What carries the feet in the column at the height they leave it at. */
 	private val floorThere = WalkCells.holds(cells, climb.x, climb.toY - 1, climb.z)
 	private val rungThere = WalkClimb.climbs(cells, climb.x, climb.toY, climb.z)
