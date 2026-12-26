@@ -32,11 +32,11 @@ internal class Warp(
 	val needs: String,
 	/** False: never taken by a bot (a drawn or movable landing, an event). */
 	val usable: Boolean,
-	/** Pads and portals within [PAD_BLOCKS] blocks of [landing], nearest first: the way from there keeps off them. */
-	val pads: List<TravelPad> = emptyList(),
+	/** Pads and portals within [PAD_BLOCKS] blocks of [landing], nearest first: the way from there keeps off them. Null: nobody knows. */
+	val pads: List<TravelPad>?,
 ) {
 	/** So close to a pad that a run would slide onto it after the landing: the player has to stand before it. */
-	val landsBesidePad: Boolean get() = landing != null && pads.any { it.distance(landing.x, landing.z) <= SLIDE_BLOCKS }
+	val landsBesidePad: Boolean get() = pads == null || (landing != null && pads.any { it.distance(landing.x, landing.z) <= SLIDE_BLOCKS })
 
 	/** Whether feet at ([x], [y], [z]) stand where this warp lands, with [landing] as the place to expect. */
 	fun isAt(landing: WarpPlace?, x: Double, y: Double, z: Double): Boolean =
@@ -75,13 +75,16 @@ internal object Warps {
 	internal fun resource(): String =
 		requireNotNull(Warps::class.java.getResourceAsStream(RESOURCE)) { "bundled $RESOURCE is missing" }.bufferedReader().use { it.readText() }
 
-	/** Every line checked; throws on the first bad one. */
-	internal fun parse(json: String): List<Warp> {
+	/**
+	 * Every line checked; throws on the first bad one. [padsOn] an island null: the pad list did not load. The names stay known
+	 * then ([WarpMemory] keeps what it learned about them), but no destination is usable.
+	 */
+	internal fun parse(json: String, padsOn: (IslandType) -> List<TravelPad>? = TravelPads::on): List<Warp> {
 		val root = JsonParser.parseString(json).asJsonObject
 		require(root["format"].asInt == FORMAT) { "unknown format" }
 		val names = HashSet<String>()
 		return root.getAsJsonArray("warps").map { element ->
-			val warp = warp(element.asJsonObject)
+			val warp = warp(element.asJsonObject, padsOn)
 			for (name in warp.aliases + warp.id) {
 				require(NAME.matches(name)) { "bad name '$name'" }
 				require(names.add(name)) { "'$name' is there twice" }
@@ -90,7 +93,7 @@ internal object Warps {
 		}
 	}
 
-	private fun warp(line: JsonObject): Warp {
+	private fun warp(line: JsonObject, padsOn: (IslandType) -> List<TravelPad>?): Warp {
 		val id = line["id"].asString
 		val at = line["at"].takeUnless { it.isJsonNull }?.asJsonArray?.map { it.asDouble }
 		val usable = line["usable"].asBoolean
@@ -104,10 +107,11 @@ internal object Warps {
 		}
 		val island = IslandType.valueOf(line["island"].asString)
 		val landing = at?.let { WarpPlace(it[0], it[1], it[2]) }
-		return Warp(id, line["also"]?.asJsonArray?.map { it.asString }.orEmpty(), island, landing, radius, needs, usable, padsNear(island, landing))
+		val pads = padsOn(island)?.let { padsNear(it, landing) }
+		return Warp(id, line["also"]?.asJsonArray?.map { it.asString }.orEmpty(), island, landing, radius, needs, usable && pads != null, pads)
 	}
 
-	private fun padsNear(island: IslandType, at: WarpPlace?): List<TravelPad> = if (at == null) emptyList() else TravelPads.on(island)
+	private fun padsNear(pads: List<TravelPad>, at: WarpPlace?): List<TravelPad> = if (at == null) emptyList() else pads
 		.filter { it.distance(at.x, at.z) <= Warp.PAD_BLOCKS && it.minY <= at.y + PADS_ABOVE && it.maxY >= at.y - PADS_BELOW }
 		.sortedBy { it.distance(at.x, at.z) }
 

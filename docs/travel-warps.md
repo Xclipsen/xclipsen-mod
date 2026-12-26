@@ -50,6 +50,7 @@ tripWarp.cancel()
 `park` 3.5, `golem` 3.8, `spider` 4.3, `torrhus` 4.5. At Speed 500 one more tick of running and the slide after it are 1.4 blocks, so for the
 four within 3 blocks (`Warp.landsBesidePad`) `STAND` comes as soon as Hypixel says "Warping...", before the teleport. The way from a
 landing keeps off them with `PadGuard` (`docs/travel-pads.md`), once the traveler uses it: before that no trip may use these warps.
+If the pad list does not load, no warp is usable.
 
 A module whose failsafe stops on a teleport or a server change opens its window while `isSent` (`allowTeleports`) and calls
 `adoptLocation` after a `lobbyChanged`. In the Crystal Hollows it stops then, as what it found belongs to the server.

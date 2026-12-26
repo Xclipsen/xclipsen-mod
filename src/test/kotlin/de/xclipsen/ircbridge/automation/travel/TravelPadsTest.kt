@@ -14,14 +14,16 @@ import kotlin.test.assertTrue
 class TravelPadsTest {
 	private val pads = TravelPads.parse(TravelPads.resource()).pads
 
+	private fun on(island: IslandType) = assertNotNull(TravelPads.on(island))
+
 	private fun line(text: String) = """{"format":1,"pads":[$text],"noAbilities":[]}"""
 
 	@Test
 	fun `the list holds every kind and no box twice`() {
 		assertEquals(setOf(PadKind.EXIT, PadKind.PORTAL, PadKind.PAD_INSIDE, PadKind.LIFT), pads.map { it.kind }.toSet())
-		assertEquals(TravelPads.all.size, pads.size)
-		assertEquals(25, TravelPads.on(IslandType.DWARVEN_MINES).count { it.kind == PadKind.LIFT })
-		assertTrue(TravelPads.on(IslandType.CRYSTAL_HOLLOWS).isEmpty())
+		assertEquals(pads.size, IslandType.entries.sumOf { on(it).size })
+		assertEquals(25, on(IslandType.DWARVEN_MINES).count { it.kind == PadKind.LIFT })
+		assertTrue(on(IslandType.CRYSTAL_HOLLOWS).isEmpty())
 		assertEquals(pads.size, pads.map { it.toString() }.toSet().size)
 	}
 
@@ -29,7 +31,7 @@ class TravelPadsTest {
 	fun `every ride ends off the pads`() {
 		for (pad in pads) {
 			val lands = pad.lands ?: continue
-			val on = TravelPads.on(pad.island).filter { other ->
+			val on = on(pad.island).filter { other ->
 				other.gap(BlockPos.getX(lands), BlockPos.getZ(lands)) == 0 && BlockPos.getY(lands) in other.minY - 1..other.maxY + 3
 			}
 			assertTrue(on.isEmpty(), "$pad lands on $on")
@@ -44,6 +46,8 @@ class TravelPadsTest {
 			"$good,$good",
 			good.replace("[1,2,3,4,5,6]", "[4,2,3,1,5,6]"),
 			good.replace("[1,2,3,4,5,6]", "[1,2,3,4,5]"),
+			good.replace("[1,2,3,4,5,6]", "[1,2,3,4,5,6],\"blocks\":64"),
+			good.replace("[1,2,3,4,5,6]", "[1,2,3,4,5,6],\"blocks\":0"),
 			good.replace(""","to":"THE_PARK"""", ""),
 			good.replace("exit", "portal"),
 			good.replace("\"graph\"", "\"seen\""),
@@ -64,6 +68,15 @@ class TravelPadsTest {
 	}
 
 	@Test
+	fun `a list that does not load opens nothing`() {
+		assertNull(TravelPads.load { throw IllegalStateException("gone") })
+		assertNull(TravelPads.load { line("{}") })
+		assertNotNull(TravelPads.load(TravelPads::resource))
+		// Its guard, and the warps read with it: PadGuardTest and WarpsTest.
+		assertTrue(PadGuard(null).closed(0, 0, 0))
+	}
+
+	@Test
 	fun `lifts are rides only once the player has tried one`() {
 		assertTrue(TravelPads.links(IslandType.DWARVEN_MINES).isEmpty())
 		assertEquals(25, TravelPads.links(IslandType.DWARVEN_MINES, lifts = true).size)
@@ -71,7 +84,7 @@ class TravelPadsTest {
 		assertEquals(2, TravelPads.links(IslandType.THE_FARMING_ISLANDS).size)
 		// No exit is ever one, and a pad whose end nobody knows neither.
 		for (island in IslandType.entries) for (link in TravelPads.links(island, lifts = true)) assertTrue(link.pad.kind != PadKind.EXIT)
-		assertEquals(TravelPads.on(IslandType.HUB).count { it.lands != null }, TravelPads.links(IslandType.HUB).size)
+		assertEquals(on(IslandType.HUB).count { it.lands != null }, TravelPads.links(IslandType.HUB).size)
 	}
 
 	@Test

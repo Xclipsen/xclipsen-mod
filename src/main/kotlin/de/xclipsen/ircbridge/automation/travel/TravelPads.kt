@@ -144,29 +144,32 @@ internal object TravelPads {
 
 	internal class Data(val pads: List<TravelPad>, val noAbilities: List<NoAbilities>)
 
-	private val data: Data by lazy {
-		try {
-			parse(resource())
-		} catch (exception: Exception) {
-			LOGGER.error("Failed to load the pad list", exception)
-			Data(emptyList(), emptyList())
-		}
-	}
-	private val byIsland: Map<IslandType, List<TravelPad>> by lazy { data.pads.groupBy { it.island } }
+	private val data: Data? by lazy { load(::resource) }
+	private val byIsland: Map<IslandType, List<TravelPad>> by lazy { data?.pads.orEmpty().groupBy { it.island } }
 	private val guards = HashMap<IslandType, PadGuard>()
 
-	val all: List<TravelPad> get() = data.pads
+	/** The list from [text], or null when it does not load: then nobody knows where the exits are, and nothing travels. */
+	internal fun load(text: () -> String): Data? = try {
+		parse(text())
+	} catch (exception: Exception) {
+		LOGGER.error("Failed to load the pad list: no trip and no warp until the mod is whole again", exception)
+		null
+	}
 
-	fun on(island: IslandType): List<TravelPad> = byIsland[island].orEmpty()
+	/** The pads of [island], none on most; null when the list did not load. */
+	fun on(island: IslandType): List<TravelPad>? = if (data == null) null else byIsland[island].orEmpty()
 
-	/** The listed pads of [island] as closed cells, with every slime and portal block [blocks] finds beside them. */
+	/**
+	 * The listed pads of [island] as closed cells, with every slime and portal block [blocks] finds beside them. Without the
+	 * list it closes every cell.
+	 */
 	fun guard(island: IslandType, blocks: PadBlocks = PadBlocks.NONE): PadGuard = PadGuard(on(island), blocks)
 
 	/** A body or a warp's landing must stay out of cell ([x], [y], [z]) for a listed pad of [island]. Client thread only. */
 	fun closed(island: IslandType, x: Int, y: Int, z: Int): Boolean = guards.getOrPut(island) { guard(island) }.closed(x, y, z)
 
 	/** The rides inside [island] with a known end. [lifts]: the player has seen one work, so lifts count too. */
-	fun links(island: IslandType, lifts: Boolean = false): List<PadLink> = on(island).mapNotNull { pad ->
+	fun links(island: IslandType, lifts: Boolean = false): List<PadLink> = on(island).orEmpty().mapNotNull { pad ->
 		pad.lands?.takeIf { lifts || pad.kind != PadKind.LIFT }?.let { PadLink(pad, it) }
 	}
 
@@ -174,10 +177,13 @@ internal object TravelPads {
 	 * Why AOTV and Etherwarp do not work where the player is, or null: on [island], with [place] the sidebar's place line
 	 * ("⏣ Dojo") and [menuItem] the SkyBlock id of the item in the ninth hotbar slot.
 	 */
-	fun noAbilities(island: IslandType, place: String?, menuItem: String?): String? = data.noAbilities.firstOrNull { rule ->
-		rule.island == island && (rule.place == null || place?.contains(rule.place, ignoreCase = true) == true) &&
-			(rule.menuItem == null || rule.menuItem == menuItem)
-	}?.why
+	fun noAbilities(island: IslandType, place: String?, menuItem: String?): String? {
+		val rules = data?.noAbilities ?: return "the pad list did not load"
+		return rules.firstOrNull { rule ->
+			rule.island == island && (rule.place == null || place?.contains(rule.place, ignoreCase = true) == true) &&
+				(rule.menuItem == null || rule.menuItem == menuItem)
+		}?.why
+	}
 
 	internal fun resource(): String =
 		requireNotNull(TravelPads::class.java.getResourceAsStream(RESOURCE)) { "bundled $RESOURCE is missing" }.bufferedReader().use { it.readText() }
@@ -199,6 +205,9 @@ internal object TravelPads {
 		val kind = PadKind.valueOf(line["kind"].asString.uppercase())
 		val box = ints(line.getAsJsonArray("box"))
 		require(box.size == 6 && (0..2).all { box[it + 3] - box[it] in 0..MAX_SIZE }) { "bad box: $line" }
+		// How many of them are slime or portal, for scripts/travel-pads-check.py; without it all are.
+		val blocks = line["blocks"]?.asInt
+		require(blocks == null || blocks in 1 until (0..2).fold(1) { size, it -> size * (box[it + 3] - box[it] + 1) }) { "bad number of blocks: $line" }
 		val to = line["to"]?.asString?.let(IslandType::valueOf)
 		require((kind == PadKind.EXIT) == (to != null)) { "an exit, and only an exit, leads to an island: $line" }
 		val lands = line.getAsJsonArray("lands")?.let(::ints)
