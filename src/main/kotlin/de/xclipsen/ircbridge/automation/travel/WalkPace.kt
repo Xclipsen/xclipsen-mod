@@ -9,11 +9,12 @@ import kotlin.math.hypot
 
 /**
  * How a run takes a bend, a step behind a drop or a corner of stairs down (pure, unit-tested): before the keys go down it runs
- * the next [LOOK] ticks ahead, and a flight it is in then down to its landing, with the body itself ([WalkMotion]), the steering of the walk (a second [WalkFollower] and the nearest of the eight
- * key directions) and a camera that turns after the way. Where that run bumps into something, is lifted onto something
- * beside the way, drops off it or lands beside it, a player lets go of W for a moment or takes the bend wider; so does this: no keys for up to
- * [MOST_FREE] ticks, or one key direction to a side for up to [MOST_ASIDE]. What gets furthest along the way counts, bumps
- * and drops taken off, when it is worth [GAIN] and the next tick would be too late for it. Never backwards and never a stop.
+ * the next [LOOK] ticks ahead, and a flight it is in then down to its landing, with the body itself ([WalkMotion]), the
+ * steering of the walk (a second [WalkFollower] and the nearest of the eight key directions) and a camera that turns after the
+ * way. Where that run bumps into something, is lifted onto something beside the way, drops off it or lands beside it, a player
+ * lets go of W for a moment or takes the bend wider; so does this: no keys for up to [MOST_FREE] ticks, or one key direction to
+ * a side for up to [MOST_ASIDE]. What gets furthest along the way counts, bumps, drops and landings beside it taken off, when it
+ * is worth [GAIN] and the next tick would be too late for it. Never backwards and never a stop.
  */
 internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 	private val seen = Seen(cells)
@@ -119,12 +120,12 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 				sim.collided && sim.y < y + RISE && fast > MIN_SPEED * pace && moved < SLOWED * fast -> BUMP
 				else -> 0.0
 			}
-			if (price > 0.0 && tick < LOOK) {
+			// A flight is decided at the edge it began at.
+			if (price == DROP || price > 0.0 && tick < LOOK) {
 				lost += price * pace
-				trouble = minOf(trouble, tick)
+				trouble = minOf(trouble, if (tick < LOOK) tick else edge)
 			}
 			steer = ghost.update(sim.x, sim.y, sim.z, sim.vx, sim.vz, sim.onGround, sim.friction)
-			// The flight is decided at the edge it began at.
 			if (flew && sim.onGround && steer.offPath > LANDING) {
 				lost += WIDE * pace
 				trouble = minOf(trouble, edge)
