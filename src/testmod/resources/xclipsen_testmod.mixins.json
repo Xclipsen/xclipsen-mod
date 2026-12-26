@@ -12,14 +12,20 @@
     "ServerPlayerGameModeMixin"
   ],
   "client": [
+    "CameraVideoMixin",
     "ClientLevelSkipAnimationMixin",
     "ClientLevelSkipLightMixin",
     "ClientPacketListenerPositionMixin",
     "GameRendererSkipLevelMixin",
+    "LevelRendererMeshesMixin",
+    "LocalPlayerCrouchAccessor",
+    "LocalPlayerSendPositionMixin",
     "MinecraftRenderFrameMixin",
     "MinecraftSkipPresentMixin",
     "MouseHandlerGrabMixin",
-    "SimClockMixin"
+    "SectionOcclusionGraphAccessor",
+    "SimClockMixin",
+    "WalkAnimationStateAccessor"
   ],
   "injectors": {
     "defaultRequire": 1
