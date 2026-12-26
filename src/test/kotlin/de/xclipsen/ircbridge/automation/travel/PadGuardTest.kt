@@ -1,17 +1,14 @@
 package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.IslandType
-import de.xclipsen.ircbridge.automation.EtherwarpRays
-import de.xclipsen.ircbridge.automation.TransmissionFlags
-import de.xclipsen.ircbridge.automation.WarpBlockInfo
-import de.xclipsen.ircbridge.automation.WarpBlocks
-import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.automation.travel.PadFixtures.PORTAL
+import de.xclipsen.ircbridge.automation.travel.PadFixtures.SLIME
+import de.xclipsen.ircbridge.automation.travel.PadFixtures.blocksOf
+import de.xclipsen.ircbridge.automation.travel.PadFixtures.clearance
+import de.xclipsen.ircbridge.automation.travel.PadFixtures.field
+import de.xclipsen.ircbridge.automation.travel.PadFixtures.pad
+import de.xclipsen.ircbridge.automation.travel.PadFixtures.path
 import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
-import net.minecraft.core.BlockPos
-import java.util.Random
-import kotlin.math.cos
-import kotlin.math.hypot
-import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -19,51 +16,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Pads as walls ([PadGuard]) and as rides ([PadRides]) on small worlds: a slime patch flush with a floor of top y 100. */
+/** Pads as walls ([PadGuard]) and as rides ([PadRides]) on the small worlds of [PadFixtures]. */
 class PadGuardTest {
-	private val slime = WarpBlockInfo(
-		WarpBlocks.SUPPORT or WarpBlocks.CLEARANCE_BLOCK, TransmissionFlags.FULL_CUBE, doubleArrayOf(0.0, 0.0, 0.0, 1.0, 1.0, 1.0), "slime_block",
-	)
-	private val portal = WarpBlockInfo(WarpBlocks.AIR, TransmissionFlags.PASSABLE, DoubleArray(0), "nether_portal")
-
-	/** The patch at x 10..12, z -1..1. */
-	private fun pad(kind: PadKind = PadKind.PAD_INSIDE, lands: Long? = cell(30, 100, 0)) =
-		TravelPad(IslandType.HUB, kind, 10, 99, -1, 12, 99, 1, null, lands, "terrain")
-
-	private fun field(): WalkGrid = WalkGrid.floor().box(10, 99, -1, 12, 99, 1, slime)
-
-	/** What a live level reports for the blocks of [grid]; sections from x [loadedTo] on are not loaded. */
-	private fun blocksOf(grid: WalkGrid, loadedTo: () -> Int = { Int.MAX_VALUE }) = PadBlocks { sx, sy, sz ->
-		if (sx shl 4 >= loadedTo()) return@PadBlocks null
-		val found = ArrayList<Long>()
-		for (x in 0 until 16) for (y in 0 until 16) for (z in 0 until 16) {
-			val name = grid.info((sx shl 4) + x, (sy shl 4) + y, (sz shl 4) + z).name
-			if (name == "slime_block" || name == "nether_portal") found += BlockPos.asLong((sx shl 4) + x, (sy shl 4) + y, (sz shl 4) + z)
-		}
-		found.toLongArray()
-	}
-
-	private fun path(cells: WarpCells, from: Long, to: Long): WalkPath? {
-		val search = WalkSearch(cells, from, to)
-		if (search.runAll() != WalkSearch.Status.FOUND) return null
-		return WalkPath.smooth(cells, search.partialPath()!!)
-	}
-
-	/** Closest the middle of the body comes to the patch on the smoothed [path], in blocks. */
-	private fun clearance(path: WalkPath): Double {
-		var best = Double.MAX_VALUE
-		var arc = 0.0
-		val point = DoubleArray(3)
-		while (arc <= path.length) {
-			path.pointAt(arc, point)
-			best = minOf(best, distance(point[0], point[2]))
-			arc += 0.05
-		}
-		return best
-	}
-
-	private fun distance(x: Double, z: Double): Double = hypot(maxOf(10.0 - x, 0.0, x - 13.0), maxOf(-1.0 - z, 0.0, z - 2.0))
-
 	@Test
 	fun `the walk keeps two blocks off a pad on its line`() {
 		val grid = field()
@@ -137,7 +91,7 @@ class PadGuardTest {
 
 	@Test
 	fun `slime and portals in no list are closed too, on any island`() {
-		val grid = WalkGrid.floor().box(10, 99, -1, 12, 99, 1, slime).box(-10, 100, 5, -10, 103, 9, portal)
+		val grid = WalkGrid.floor().box(10, 99, -1, 12, 99, 1, SLIME).box(-10, 100, 5, -10, 103, 9, PORTAL)
 		val guard = TravelPads.guard(IslandType.UNKNOWN, blocksOf(grid))
 		assertTrue(guard.closed(8, 100, 0))
 		assertTrue(guard.closed(-12, 100, 7))
@@ -148,16 +102,91 @@ class PadGuardTest {
 	}
 
 	@Test
-	fun `a pad in a section that loads later is seen on the next plan`() {
-		val grid = WalkGrid.floor().box(17, 99, -1, 19, 99, 1, slime)
+	fun `only the pad a trip begins beside gives way, and only as far as the feet are from it`() {
+		// A ride at x 10..12 and an exit at 15..17: the cells between them are in both margins.
+		val grid = field().box(15, 99, -1, 17, 99, 1, SLIME)
+		val guard = PadGuard(listOf(pad(), pad(PadKind.EXIT, lands = null, dx = 5)))
+		for (start in listOf(cell(9, 100, 0), cell(11, 100, 0))) {
+			val cells = guard.plan(grid, start)
+			for (x in 13..19) assertFalse(WalkCells.standable(cells, x, 100, 0), "x $x, start $start")
+			assertNull(path(cells, start, cell(16, 100, 0)))
+		}
+		assertFalse(WalkCells.standable(guard.plan(grid, cell(9, 100, 0)), 10, 100, 0), "beside the ride: not onto it")
+		assertTrue(WalkCells.standable(guard.plan(grid, cell(11, 100, 0)), 10, 100, 0), "on the ride: off it")
+		// Two boxes of the list over each other are one pad (the ship in the Hub).
+		val ship = PadGuard(listOf(pad(PadKind.EXIT, null), pad(PadKind.EXIT, null, dx = 1)))
+		assertNotNull(path(ship.plan(field(), cell(9, 100, 0)), cell(9, 100, 0), cell(0, 100, 0)))
+		assertNotNull(path(ship.plan(field(), cell(12, 100, 2)), cell(12, 100, 2), cell(0, 100, 0)))
+	}
+
+	@Test
+	fun `an exit never gives way itself`() {
+		val grid = field()
+		val guard = PadGuard(listOf(pad(PadKind.EXIT, lands = null)))
+		assertNull(path(guard.plan(grid, cell(24, 100, 0), cell(11, 100, 0)), cell(24, 100, 0), cell(11, 100, 0)), "a goal on it")
+		// Feet on it: their own cell and the ones beside the pad, never another of its cells.
+		val inside = guard.plan(grid, cell(11, 100, 0))
+		assertTrue(WalkCells.standable(inside, 11, 100, 0))
+		for ((x, z) in listOf(10 to 0, 12 to 0, 11 to -1, 11 to 1)) assertFalse(WalkCells.standable(inside, x, 100, z), "$x $z")
+		// From its edge they get off it.
+		assertNotNull(path(guard.plan(grid, cell(10, 100, 0)), cell(10, 100, 0), cell(0, 100, 0)))
+		// A goal on a ride is one the player set there.
+		assertNotNull(path(PadGuard(listOf(pad())).plan(grid, cell(24, 100, 0), cell(11, 100, 0)), cell(24, 100, 0), cell(11, 100, 0)))
+	}
+
+	@Test
+	fun `a trip that begins on a ledge above a pad does not lead down onto it`() {
+		// A ledge two above the floor whose edge is over the patch.
+		val grid = field().box(0, 101, -20, 10, 101, 20)
+		val guard = PadGuard(listOf(pad()))
+		val start = cell(10, 102, 0)
+		val cells = guard.plan(grid, start)
+		assertTrue(WalkCells.standable(cells, start))
+		for (x in 10..12) assertFalse(WalkCells.standable(cells, x, 100, 0), "x $x")
+		val down = assertNotNull(path(cells, start, cell(24, 100, 0)))
+		val point = DoubleArray(3)
+		var arc = 0.0
+		while (arc <= down.length) {
+			down.pointAt(arc, point)
+			assertTrue(point[1] > 101.0 || PadFixtures.distance(point[0], point[2]) >= 0.5, "${point.toList()}")
+			arc += 0.05
+		}
+	}
+
+	@Test
+	fun `slime in no list gives way only to feet that stand on it now`() {
+		val grid = field()
+		val guard = PadGuard(emptyList(), blocksOf(grid))
+		assertNotNull(path(guard.plan(grid, cell(11, 100, 0)), cell(11, 100, 0), cell(24, 100, 0)), "it did nothing")
+		assertNull(path(guard.plan(grid, cell(24, 100, 0), cell(11, 100, 0)), cell(24, 100, 0), cell(11, 100, 0)), "a goal on it")
+		// The patch is one pad although every block came alone.
+		assertNotNull(path(guard.plan(grid, cell(9, 100, 0)), cell(9, 100, 0), cell(24, 100, 0)))
+	}
+
+	@Test
+	fun `a pad in a section that loads later is seen at once`() {
+		val grid = WalkGrid.floor().box(17, 99, -1, 19, 99, 1, SLIME)
 		var loadedTo = 16
-		val guard = PadGuard(emptyList(), blocksOf(grid) { loadedTo })
+		var asked = 0
+		val guard = PadGuard(emptyList(), blocksOf(grid, { loadedTo }) { asked++ })
 		assertFalse(guard.closed(15, 100, 0))
-		loadedTo = Int.MAX_VALUE
-		assertFalse(guard.closed(15, 100, 0), "asked once per plan")
-		guard.refresh()
+		assertFalse(guard.closed(14, 100, 0))
+		// Nothing but the end of the loaded world changed: neither another plan nor another section is needed.
+		loadedTo = 32
 		assertTrue(guard.closed(15, 100, 0))
 		assertTrue(guard.closed(18, 100, 0))
+		// Sections that are there are read once.
+		for (x in 0..15) guard.closed(x, 100, 0)
+		asked = 0
+		repeat(3) { for (x in 0..15) guard.closed(x, 100, 0) }
+		assertEquals(0, asked)
+	}
+
+	@Test
+	fun `without the list every cell is closed`() {
+		val guard = PadGuard(null)
+		assertTrue(guard.closed(0, 100, 0))
+		assertNull(path(guard.plan(field(), cell(0, 100, 0), cell(-10, 100, 0)), cell(0, 100, 0), cell(-10, 100, 0)))
 	}
 
 	@Test
@@ -173,114 +202,5 @@ class PadGuardTest {
 		// A wall between them, a pad on a pedestal.
 		assertTrue(PadRides(field().box(8, 100, -5, 8, 102, 5), listOf(link)).from(cell(7, 100, 0)).isEmpty())
 		assertTrue(PadRides(WalkGrid.floor(), listOf(PadLink(TravelPad(IslandType.HUB, PadKind.LIFT, 10, 101, -1, 12, 101, 1, null, null, "graph"), 0L))).from(cell(7, 100, 0)).isEmpty())
-	}
-
-	@Test
-	fun `a body that starts beside a pad arrives without touching it`() {
-		val grid = field()
-		for (speed in listOf(0.1, 0.25, 0.4, 0.5)) for (beside in listOf(0.7, 1.5, 2.5)) for (yaw in listOf(-90.0f, 0.0f, 90.0f, 180.0f)) {
-			for (goal in listOf(cell(24, 100, 0), cell(-8, 100, 0), cell(11, 100, 10), cell(11, 100, -10))) {
-				val body = WalkBody(grid, 10.0 - beside, 100.0, 0.5, speed)
-				body.yaw = yaw
-				val end = walk(grid, body, goal)
-				assertEquals(End.ARRIVED, end, "at speed $speed from $beside blocks beside it with yaw $yaw to ${BlockPos.of(goal).toShortString()}")
-			}
-		}
-	}
-
-	@Test
-	fun `a goal two blocks from a pad is walked to, one right beside it never ends on the pad`() {
-		val grid = field()
-		for (speed in listOf(0.1, 0.25, 0.4, 0.5)) for (goal in listOf(cell(9, 100, 0), cell(8, 100, 0), cell(13, 100, 1), cell(11, 100, 3))) {
-			val body = WalkBody(grid, 24.5, 100.0, 0.5, speed)
-			body.yaw = 90.0f
-			val end = walk(grid, body, goal)
-			val text = "at speed $speed to ${BlockPos.of(goal).toShortString()}"
-			// Right beside it a fast body stops up to a block short: each step would carry it onto the pad.
-			if (distance(BlockPos.getX(goal) + 0.5, BlockPos.getZ(goal) + 0.5) > 1.0) assertEquals(End.ARRIVED, end, text) else assertTrue(end != End.TOUCHED, text)
-			assertTrue(hypot(BlockPos.getX(goal) + 0.5 - body.x, BlockPos.getZ(goal) + 0.5 - body.z) < 1.3, text)
-		}
-	}
-
-	@Test
-	fun `a body thrown towards a pad steers off it`() {
-		val grid = field()
-		val random = Random(3)
-		var touchedWithout = 0
-		repeat(600) { run ->
-			val far = 0.8 + random.nextDouble() * 1.5
-			val x = if (random.nextBoolean()) 10.0 - far else 10.0 + random.nextDouble() * 3.0
-			val z = if (x < 10.0) -1.0 + random.nextDouble() * 3.0 else 2.0 + far
-			val angle = random.nextDouble() * Math.PI * 2
-			// Ground of 0.6 stops a throw of 0.55 blocks per tick after 1.2 blocks; on ice only a body at rest is safe.
-			val ice = run % 4 == 0
-			val throwSpeed = if (ice) 0.0 else random.nextDouble() * 0.55
-			val yaw = random.nextFloat() * 360.0f
-			val goal = listOf(cell(24, 100, 0), cell(-8, 100, 0), cell(11, 100, 10), cell(11, 100, -10))[random.nextInt(4)]
-			fun body() = WalkBody(grid, x, 100.0, z, listOf(0.25, 0.4, 0.5)[run % 3]).also {
-				it.yaw = yaw
-				it.vx = throwSpeed * cos(angle)
-				it.vz = throwSpeed * sin(angle)
-				if (ice) it.friction = 0.98
-			}
-			assertTrue(walk(grid, body(), goal) != End.TOUCHED, "from $x $z thrown $throwSpeed at $angle, ice $ice")
-			if (walk(grid, body(), goal, guarded = false) == End.TOUCHED) touchedWithout++
-		}
-		assertTrue(touchedWithout > 5, "without the rule only $touchedWithout walks touch it")
-	}
-
-	@Test
-	fun `the rule for the keys only speaks up near a pad`() {
-		val guard = PadGuard(listOf(pad()))
-		fun keys(x: Double, vx: Double, forward: Int) =
-			guard.keys(x, 100.0, 0.5, vx, 0.0, 0.6, 0.4, -90.0f, Float.NaN, forward, 0, sprint = true)
-		assertNull(keys(2.0, 0.6, 1), "eight blocks before it")
-		assertNull(keys(7.0, 0.0, 1), "a first step three blocks before it")
-		assertEquals(-1, assertNotNull(keys(8.0, 0.6, 1))[0], "back")
-		assertNull(keys(8.0, -0.6, -1), "on its way off")
-		assertNull(keys(11.5, 0.0, 1), "on it already")
-		assertNull(guard.keys(8.0, 110.0, 0.5, 0.6, 0.0, 0.6, 0.4, -90.0f, Float.NaN, 1, 0, sprint = true), "ten above it")
-	}
-
-	private enum class End { ARRIVED, TOUCHED, UNDER_WAY }
-
-	/** The walk of the walker's own follower and steering to [goal]; [guarded]: with [PadGuard.keys]. */
-	private fun walk(grid: WalkGrid, body: WalkBody, goal: Long, guarded: Boolean = true): End {
-		val guard = PadGuard(listOf(pad()))
-		val start = assertNotNull(WalkCells.standingCell(grid, body.x, body.y, body.z))
-		val cells = guard.plan(grid, start, goal)
-		val path = assertNotNull(path(cells, start, goal))
-		val follower = WalkFollower(cells, path)
-		val steering = WalkSteering()
-		val input = WalkSteering.Body()
-		var resting = 0
-		repeat(400) {
-			val steer = follower.update(body.x, body.y, body.z, body.vx, body.vz, body.onGround, body.friction)
-			if (steer.arrived && ++resting > 40) return End.ARRIVED
-			val aim = EtherwarpRays.yawOf(steer.lookX - body.x, steer.lookZ - body.z)
-			val speed = body.speed / if (body.sprinting) WalkSteering.SPRINT_FACTOR else 1.0
-			input.x = body.x
-			input.y = body.y
-			input.z = body.z
-			input.vx = body.vx
-			input.vz = body.vz
-			input.onGround = body.onGround
-			input.friction = body.friction
-			input.speed = speed
-			input.yaw = body.yaw
-			input.yawSpeed = body.yawSpeed
-			input.targetYaw = aim
-			steering.update(grid, steer, input, release = steer.arrived)
-			val keys = if (guarded) {
-				guard.keys(body.x, body.y, body.z, body.vx, body.vz, body.friction, speed, body.yaw, aim, steering.forward, steering.left, steering.sprint)
-			} else {
-				null
-			}
-			body.turn(aim, 12.0)
-			if (keys != null) body.tick(keys[0], keys[1], jump = false, sprint = false, sneak = false)
-			else body.tick(steering.forward, steering.left, steering.jump, steering.sprint, steering.sneak)
-			if (distance(body.x, body.z) <= 0.3) return End.TOUCHED
-		}
-		return End.UNDER_WAY
 	}
 }
