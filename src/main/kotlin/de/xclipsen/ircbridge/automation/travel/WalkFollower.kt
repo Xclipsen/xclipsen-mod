@@ -364,11 +364,11 @@ internal class WalkFollower(
 		nextDrop = drop
 		if (body.onGround) {
 			aimedDrop = -1
-			if (path.arcs[drop - 1] - steer.progress > DROP_AHEAD) return false
 		} else if (aimedDrop == drop) {
 			aimed.copyInto(out)
 			return true
 		}
+		if (path.arcs[drop - 1] - steer.progress > DROP_AHEAD) return false
 		val floor = path.pointFeet(drop)
 		val reach = WalkEdges.fallReach(body.y, body.vy, body.physics.gravity, floor, body.onGround)
 		val x = body.x + body.vx * reach

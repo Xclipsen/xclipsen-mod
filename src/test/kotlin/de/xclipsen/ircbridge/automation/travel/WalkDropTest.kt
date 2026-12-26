@@ -7,6 +7,7 @@ import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
 import net.minecraft.core.BlockPos
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -230,6 +231,22 @@ class WalkDropTest {
 		assertEquals(WalkSearch.Status.FOUND, plan(cliff(5), cell(-3, 100, 0), cell(8, 95, 0), rift).status)
 		assertEquals(WalkSearch.Status.EXHAUSTED, plan(cliff(6), cell(-3, 100, 0), cell(8, 94, 0), rift).status)
 		assertEquals(WalkSearch.Status.EXHAUSTED, plan(cliff(4), cell(-3, 100, 0), cell(8, 96, 0), WalkPhysics(speed = 0.2, weak = true)).status)
+	}
+
+	@Test
+	fun `feet in the air over a bump of the way do not steer for a drop further on`() {
+		val way = WalkPath.smooth(cliff(8), assertNotNull(plan(cliff(8), cell(-12, 100, 0), cell(20, 92, 0)).partialPath()))
+		fun aims(x: Double, ground: Boolean): Boolean {
+			val follower = WalkFollower(cliff(8), way, physics = boots())
+			val body = WalkSteering.Body().also { it.x = x; it.y = if (ground) 100.0 else 100.2; it.z = 0.5; it.vx = 0.3; it.onGround = ground; it.physics = boots() }
+			follower.update(body.x, 100.0, body.z, body.vx, 0.0, true)
+			follower.update(body.x, body.y, body.z, body.vx, 0.0, ground)
+			return follower.landing(body, DoubleArray(3))
+		}
+		for (ground in listOf(true, false)) {
+			assertFalse(aims(-8.5, ground))
+			assertTrue(aims(-0.5, ground))
+		}
 	}
 
 	@Test
