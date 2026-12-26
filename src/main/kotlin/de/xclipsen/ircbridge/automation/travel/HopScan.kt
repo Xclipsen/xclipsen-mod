@@ -10,7 +10,10 @@ import kotlin.math.hypot
  * 0 without one or without the mana for an etherwarp), and the AOTV/AOTE for an instant transmission
  * ([transmissionSlot], [transmissionRange]; -1 without one or its mana). When neither works there is no gear at all.
  */
-internal class WarpGear(val slot: Int, val range: Double, val transmissionSlot: Int = -1, val transmissionRange: Double = 0.0)
+internal class WarpGear(val slot: Int, val range: Double, val transmissionSlot: Int = -1, val transmissionRange: Double = 0.0) {
+	/** Hotbar slot of the item for [hop], -1 when it is gone or its mana is short by now. */
+	fun slotFor(hop: EtherwarpHops.Hop): Int = if (hop.isTransmission) transmissionSlot else slot
+}
 
 /**
  * Looks ahead along a [WalkPath] for the next warp while the feet run on (pure, unit-tested): every [step] tries one
@@ -80,9 +83,12 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 		}
 	}
 
-	/** The launch that covers the most path per tick from [progress] on among those [usable], or null when none found is worth it. */
-	fun best(progress: Double, pace: Pace, usable: (Launch) -> Boolean = { true }): Launch? =
-		launches.filter(usable).maxByOrNull { rate(it, progress, pace) }
+	/**
+	 * The launch that covers the most path per tick from [progress] on among those [usable], or null when none found is worth it.
+	 * [gear] may have changed since they were found: none its mana or item is missing for by now.
+	 */
+	fun best(progress: Double, pace: Pace, gear: WarpGear, usable: (Launch) -> Boolean = { true }): Launch? =
+		launches.filter { gear.slotFor(it.hop) >= 0 && usable(it) }.maxByOrNull { rate(it, progress, pace) }
 
 	private fun rate(launch: Launch, progress: Double, pace: Pace): Double {
 		// The sneak of an etherwarp has the Autostep talisman off a little longer: a full step right behind the landing waits for it.
