@@ -1,6 +1,5 @@
 package de.xclipsen.ircbridge.automation.travel
 
-import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpCells
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
@@ -11,14 +10,12 @@ import net.minecraft.core.BlockPos
  * land at the price of a warp ([LiquidPhysics.WARP_TICKS]), [again] then looks for that warp along the way found, and where there
  * is none the search runs again with the real price. After [TRIES] of them all water has it.
  */
-internal class WaterWay(
-	private val water: LiquidPhysics,
-	private val gear: WarpGear? = null,
-	/** Targets no warp goes to, as [HopScan.step] has them. */
-	private val skip: ((Long) -> Boolean)? = null,
-) {
+internal class WaterWay(private val water: LiquidPhysics, private val warps: Warps? = null) {
+	/** What the walk warps with, and the targets no warp goes to: as [HopScan.step] has them. */
+	class Warps(val gear: WarpGear, val pace: HopScan.Pace, val skip: (Long) -> Boolean = { false })
+
 	private val swum = LongOpenHashSet()
-	private var tries = if (gear == null) TRIES else 0
+	private var tries = if (warps == null) TRIES else 0
 
 	/**
 	 * What a move over [length] blocks takes longer than its length on land, in ticks: from the ground or from water ([wet], after
@@ -50,16 +47,19 @@ internal class WaterWay(
 		return extra
 	}
 
-	/** The way [path] was found with these prices; true when it leads through water no warp gets over: search again. */
-	fun again(cells: WarpCells, path: WalkPath): Boolean {
-		val gear = gear ?: return false
+	/**
+	 * The way [path] was found with these prices, to the goal or one that [endsShort] of it; true when it leads through water no
+	 * warp gets over: search again.
+	 */
+	fun again(cells: WarpCells, path: WalkPath, endsShort: Boolean = false): Boolean {
+		val warps = warps ?: return false
 		if (tries >= TRIES) return false
 		var added = false
 		var at = 0
 		while (at < path.cells.size) {
 			val from = at
 			while (at < path.cells.size && LiquidCells.wet(cells, path.cells[at])) at++
-			if ((from until at).any { !swum.contains(path.cells[it]) } && !warps(cells, path, gear, from, at)) {
+			if ((from until at).any { !swum.contains(path.cells[it]) } && !getsOver(cells, path, warps, from, at, endsShort)) {
 				for (index in from until at) addAround(path.cells[index])
 				added = true
 			}
@@ -74,21 +74,14 @@ internal class WaterWay(
 		for (dx in -BESIDE..BESIDE) for (dy in -1..1) for (dz in -BESIDE..BESIDE) swum.add(BlockPos.offset(cell, dx, dy, dz))
 	}
 
-	/** A warp leads from one of the last cells of [path] before cell [from] (or the water itself where it begins there) to one from cell [to] on. */
-	private fun warps(cells: WarpCells, path: WalkPath, gear: WarpGear, from: Int, to: Int): Boolean {
+	/**
+	 * The walk warps from one of the last cells of [path] before cell [from], or where the way begins in the water after a few
+	 * strokes, to cell [to] or beyond: [HopScan] says so, which also finds the warp on the way.
+	 */
+	private fun getsOver(cells: WarpCells, path: WalkPath, warps: Warps, from: Int, to: Int, endsShort: Boolean): Boolean {
 		if (to >= path.cells.size) return false
-		val left = EtherwarpHops.remainingLengths(path)
-		for (index in from - 1 downTo maxOf(0, from - LAUNCHES)) if (warps(cells, path, gear, index, left[index] - left[to])) return true
-		return from == 0 && warps(cells, path, gear, 0, left[0] - left[to])
-	}
-
-	private fun warps(cells: WarpCells, path: WalkPath, gear: WarpGear, index: Int, over: Double): Boolean {
-		val cell = path.cells[index]
-		val x = BlockPos.getX(cell) + 0.5
-		val y = path.feet[index]
-		val z = BlockPos.getZ(cell) + 0.5
-		return gear.slot >= 0 && EtherwarpHops.find(cells, x, y + EtherwarpRays.SNEAK_EYE_HEIGHT, z, path, index, gear.range, over - SHORT, CHECKS, skip = skip) != null ||
-			gear.transmissionSlot >= 0 && EtherwarpHops.findTransmission(cells, x, y, z, path, index, gear.transmissionRange, over - SHORT, skip = skip) != null
+		val last = if (from == 0) STROKES else path.cellArc(from - 1)
+		return HopScan(cells, path).getsOver(path.cellArc(maxOf(0, from - LAUNCHES)), last, path.cellArc(to), warps.gear, warps.pace, endsShort, warps.skip)
 	}
 
 	companion object {
@@ -96,7 +89,6 @@ internal class WaterWay(
 		const val LAUNCHES = 6
 		private const val TRIES = 3
 		private const val BESIDE = 3
-		private const val CHECKS = 8
-		private const val SHORT = 1.0E-6
+		private const val STROKES = 2.0
 	}
 }

@@ -111,6 +111,25 @@ class CrossWalkTest {
 		assertTrue(legs.all { it[7].toInt() < 400 }, "through ten blocks of water: ${legs.map { it[7] }}")
 	}
 
+	@Test
+	fun `a deep fall onto the rim of a pool is a fall`() {
+		island { x, y, _ -> if (y >= FLOOR) 1 else if (x in 21..30 && y > 0) 4 else 2 }
+		val (status, reason, _, events) = scene("rim")
+		assertEquals("FALL", status, "$reason $events")
+		assertTrue("fell 13.5 blocks" in reason, reason)
+	}
+
+	@Test
+	fun `nothing is planned on the way up from under a pier`() {
+		// Eight blocks back to its only open side: that takes longer than a trip waits for ground.
+		island { x, y, z -> if (z < 50 && x in 10..26 && y in 1 until FLOOR) 4 else if (y < FLOOR || y == FLOOR && z < 50 && x in 19..27) 2 else 1 }
+		for (name in listOf("lid", "diver")) {
+			val (status, reason, off, events) = scene(name)
+			assertEquals("ARRIVED", status, "$name: $reason $events")
+			assertTrue(off.toDouble() < 3.5, "$off blocks from the goal")
+		}
+	}
+
 	private companion object {
 		const val WIDTH = 128
 		const val DEPTH = 64
