@@ -62,9 +62,7 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 	/** Runs ahead from [from] with the keys turned by [turn] for [count] ticks after [delay] of them, and along the way before and after. */
 	private fun run(from: WalkSteering.Body, turn: Float, count: Int, delay: Int) {
 		ghost.resume(way)
-		sim.x = from.x
-		sim.y = from.y
-		sim.z = from.z
+		sim.place(from.x, from.y, from.z)
 		sim.vx = from.vx
 		sim.vy = from.vy
 		sim.vz = from.vz
@@ -86,6 +84,8 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		var lost = 0.0
 		var steer = ghost.update(sim.x, sim.y, sim.z, sim.vx, sim.vz, sim.onGround, sim.friction)
 		val start = steer.progress
+		// Only the last tick's keys are known to have missed the way.
+		steer.held = false
 		for (tick in 0 until LOOK) {
 			if (steer.arrived) break
 			if (path.segmentKind(steer.segment) == WalkCells.JUMP) jumps = true
