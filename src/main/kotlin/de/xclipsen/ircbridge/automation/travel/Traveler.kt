@@ -546,6 +546,7 @@ internal class Traveler(
 			val kind = when (it.segmentKind(leftSegment)) {
 				WalkCells.JUMP -> "jump"
 				WalkCells.DROP -> "drop"
+				WalkCells.CORNER -> "corner"
 				else -> "walk"
 			}
 			"$kind segment $leftSegment/${it.waypoints.size - 1} ${short(it.cells[it.waypoints[leftSegment - 1]])}->${short(it.cells[it.waypoints[leftSegment]])}"
