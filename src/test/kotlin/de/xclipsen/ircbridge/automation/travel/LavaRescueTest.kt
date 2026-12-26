@@ -108,6 +108,15 @@ class LavaRescueTest {
 	}
 
 	@Test
+	fun `a rock in the lava is only for want of a shore`() {
+		fun rock(back: Int) = lake(back, 40).box(4, 95, 0, 5, 99, 1, stone).cells
+		val shore = assertNotNull(LavaRescue(rock(-3), 12.0, 0.0).found())
+		assertTrue(BlockPos.getX(shore.landing) <= -3, "landing ${BlockPos.of(shore.landing)}")
+		val rock = assertNotNull(LavaRescue(rock(-40), 12.0, 0.0).found())
+		assertTrue(BlockPos.getX(rock.landing) in 4..5, "landing ${BlockPos.of(rock.landing)}")
+	}
+
+	@Test
 	fun `out of reach of a transmission an etherwarp goes onto the hill behind`() {
 		val world = lake(-40, 20)
 		for (x in 21..40) world.box(x, 100, -40, x, 79 + x, 40, stone)

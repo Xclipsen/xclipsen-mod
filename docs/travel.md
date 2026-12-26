@@ -148,7 +148,7 @@ missed. What counts is where a fall ends: a column beside the feet that is open 
 - **In it** (phase `LAVA`), or falling past every step with only lava below: everything else stops. An AOTV in the hotbar with
   mana for it gets the body out, **also when the options say no warps**: those are about travelling, this is an emergency.
   `LavaRescue.aim` looks for the click with the least turning (an etherwarp or a transmission onto dry ground, or straight up to
-  aim again from the air), about 10 ticks from the lava to the stand. Until then, or without an AOTV, the body swims to the next
+  aim again from the air), about 10 ticks from the lava to the stand. A shore the way goes on from comes before a rock in the lava. Until then, or without an AOTV, the body swims to the next
   bank (`shore`, up to 12 blocks): the keys lead there whatever the camera looks at, with the jump key held. A click that got no
   answer within 12 ticks or was turned down is not tried again.
 - **Afterwards** the feet stand until nothing has hurt them for 25 ticks (fire hits every 20), at most 100, then go on with what

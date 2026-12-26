@@ -30,6 +30,9 @@ internal class LavaRescue(
 
 	private val edges = LavaEdges(cells)
 	private val refused = LongOpenHashSet()
+	/** Stands the feet get somewhere from, and those on a rock in the lava, as far as they were looked at. */
+	private val roomy = LongOpenHashSet()
+	private val rocks = LongOpenHashSet()
 	private var upRefused = false
 	/** Every look of this search, the cheapest first, and the one to try next; null before a search. */
 	private var looks: List<Look>? = null
@@ -80,9 +83,19 @@ internal class LavaRescue(
 	private fun consider(x: Double, y: Double, z: Double, look: Look): Boolean {
 		val landing = landing(x, y, z, look)
 		if (landing == EtherwarpRays.NONE || refused.contains(landing)) return false
-		val ticks = look.ticks + if (edges.ring(landing) == 1) EDGE_TICKS else 0.0
+		val ticks = look.ticks + (if (edges.ring(landing) == 1) EDGE_TICKS else 0.0) + if (leadsOn(landing)) 0.0 else ROCK_TICKS
 		val target = if (look.sneak) etherwarpTarget(x, y, z, look.yaw, look.pitch) else landing
 		return aims.add(Found(look, Aim(look.yaw, look.pitch, landing, look.sneak, ticks, target = target)))
+	}
+
+	/** From [landing] on there is more ground than a rock in the lava, where the trip would end. */
+	private fun leadsOn(landing: Long): Boolean {
+		if (roomy.contains(landing)) return true
+		if (rocks.contains(landing)) return false
+		val around = WalkSearch(cells, landing, maxNodes = ROOM).apply { runAll() }
+		val room = around.settled >= ROOM
+		around.forEachSettled { cell, _ -> (if (room) roomy else rocks).add(cell) }
+		return room
 	}
 
 	private fun landing(x: Double, y: Double, z: Double, look: Look): Long = landing(x, y, z, look.yaw, look.pitch, look.sneak)
@@ -170,10 +183,14 @@ internal class LavaRescue(
 		private val PITCHES = floatArrayOf(-80.0f, -60.0f, -45.0f, -30.0f, -20.0f, -10.0f, 0.0f, 10.0f, 25.0f, 45.0f, 65.0f)
 		private const val STRAIGHT_UP = -90.0f
 
-		/** Degrees the camera turns in one tick of haste; what a sneak and a landing beside the lava cost in ticks. */
+		/** So many cells around a stand are no rock. */
+		private const val ROOM = 40
+
+		/** Degrees the camera turns in one tick of haste; what a sneak, a landing beside the lava and one on a rock in it cost in ticks. */
 		private const val TURN_PER_TICK = 16.0
 		private const val SNEAK_TICKS = 2.0
 		private const val EDGE_TICKS = 10.0
+		private const val ROCK_TICKS = 10.0
 
 		/**
 		 * How far the body is from where a search began before the next one does: after one without a result, and when the last
