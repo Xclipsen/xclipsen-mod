@@ -1868,6 +1868,18 @@ internal class Traveler(
 		aimCamera(player, yaw, player.xRot.coerceIn(MIN_WALK_PITCH, MAX_WALK_PITCH))
 	}
 
+	/** While the first way is planned the camera turns to where the feet want to go: most ways begin about there. */
+	private fun lookToGoal(player: LocalPlayer) {
+		// A later one goes on about where the last one led.
+		if ((trip?.path?.cells?.size ?: 0) > 1) return
+		val goal = state.goal?.nearest(player.x, player.y, player.z) ?: return
+		val dx = BlockPos.getX(goal) + 0.5 - player.x
+		val dz = BlockPos.getZ(goal) + 0.5 - player.z
+		val yaw = EtherwarpRays.yawOf(dx, dz)
+		if (sqrt(dx * dx + dz * dz) < GOAL_IN_SIGHT || abs(Mth.wrapDegrees(yaw - player.yRot)) < GOAL_ASIDE) return
+		aimCamera(player, yaw, player.xRot.coerceIn(MIN_WALK_PITCH, MAX_WALK_PITCH))
+	}
+
 	private fun aimCamera(player: LocalPlayer, yaw: Float, pitch: Float) {
 		aimYaw = yaw
 		aimPitch = pitch
