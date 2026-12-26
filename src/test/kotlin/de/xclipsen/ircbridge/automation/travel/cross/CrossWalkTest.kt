@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation.travel.cross
 
+import de.xclipsen.ircbridge.automation.travel.BlockWorld
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.util.function.Function
@@ -72,6 +73,15 @@ class CrossWalkTest {
 	}
 
 	@Test
+	fun `a chunk section knows whether it is empty`() {
+		BlockWorld.boot()
+		stairs()
+		val terrain = CrossTerrain(folder, "test")
+		fun empty(y: Int) = CrossSection.create(terrain, 0, y, 0).hasOnlyAir()
+		assertTrue(!empty(48) && empty(64) && empty(112))
+	}
+
+	@Test
 	fun `warps on the way`() {
 		stairs()
 		val legs = walk("p1w").filter { it.startsWith("W\t") }.map { it.split('\t') }
@@ -91,6 +101,18 @@ class CrossWalkTest {
 			val lost = warps.filter { !it[6].startsWith("landed") }
 			assertTrue(warps.size >= 6 && lost.size <= warps.size / 10, "seed $seed: ${warps.map { it[6] }}")
 			assertTrue(lost.all { it[10].toInt() <= 3 }, "seed $seed: stood for nothing: $lost")
+		}
+	}
+
+	@Test
+	fun `a warp that ends over a ledge beside a pit comes down on it`() {
+		// A step down to the last two blocks before the pit: the warp often ends a block over them, with the run still in the keys.
+		val low = FLOOR + 6
+		island { x, y, z -> if (z in 18..22 && y >= (if (x > LEDGE) 1 else if (x > LEDGE - 2) low else low + 1)) 1 else 2 }
+		for (seed in 1..60) {
+			val lines = play("profile=p1w\tseed=$seed\tplaces=${20 + seed % 25},${61 + low},20;${LEDGE - 1},${60 + low},20\tlimits=600\ttrace=1")
+			val lowest = lines.filter { it.startsWith("T\t") }.minOf { it.split('\t')[3].toDouble() }
+			assertTrue(lowest >= 60 + low, "seed $seed: down to $lowest\n" + lines.joinToString("\n"))
 		}
 	}
 
@@ -140,12 +162,21 @@ class CrossWalkTest {
 
 	@Test
 	fun `a leg is walked to its end when nothing leads on from there yet`() {
-		tunnels(128) { x, z -> x in 3..59 && z in 2..4 }
+		tunnels(176) { x, z -> x in 3..59 && z in 2..4 }
 		val (status, reason, off, events) = scene("leg")
 		assertTrue("REPLAN attributes changed" in events, events)
 		assertEquals("NO_WAY", status)
 		assertTrue("no way leads closer" in reason, reason)
-		assertTrue(off.toDouble() < 41.5, "$off blocks from the goal, the wall is 41 away")
+		assertTrue(off.toDouble() < 109.5, "$off blocks from the goal, the wall is 109 away")
+	}
+
+	@Test
+	fun `a goal shut off in the loaded world gets one look at the rest and no tour`() {
+		// The goal's room has no door, and the tunnel beside it leads on out of sight, to a dead end 110 blocks from the start.
+		tunnels(176) { x, z -> x in 3..170 && z in 2..4 || x in 80..84 && z in 20..24 }
+		val (status, reason, off, events) = scene("closed")
+		assertEquals("NO_WAY", status, "$reason $events")
+		assertTrue(off.toDouble() < 45.0, "gave up $off blocks from the start: $events")
 	}
 
 	@Test
