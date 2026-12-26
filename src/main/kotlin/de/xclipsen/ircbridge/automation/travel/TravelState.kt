@@ -43,6 +43,9 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 	 */
 	val banned = LongOpenHashSet()
 
+	/** The leaps this trip did not get over. */
+	val missed = MissedLeaps()
+
 	/** Chunks that were loaded where this trip turned back ([Traveler]): what was seen of the world is forgotten once it is unloaded. */
 	val seen = LongOpenHashSet()
 
@@ -103,6 +106,7 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 		val trip = Trip(++tripCount, tick, start, spot, label, inLegs, path)
 		this.trip = trip
 		banned.clear()
+		missed.clear()
 		seen.clear()
 		replansHere = 0
 		stalls = 0
@@ -232,6 +236,7 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 	fun stop(tick: Long) {
 		finishTrip("stopped", tick)
 		banned.clear()
+		missed.clear()
 		seen.clear()
 		goal = null
 		failure = null

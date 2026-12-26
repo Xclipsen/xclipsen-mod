@@ -12,9 +12,9 @@ class CrossWalkTest {
 	@TempDir
 	lateinit var folder: File
 
-	/** Writes an island of [width] by [DEPTH] blocks; [block]: 1 air, 2 stone, 3 stairs, 4 water, 5 lava. */
+	/** Writes an island of [width] by [DEPTH] blocks; [block]: 1 air, 2 stone, 3 stairs, 4 water, 5 lava, 6 a ladder on a wall to the east. */
 	private fun island(width: Int = WIDTH, block: (x: Int, y: Int, z: Int) -> Int) {
-		val names = listOf("void", "air", "stone", "oak_stairs[facing=east]", "water", "lava")
+		val names = listOf("void", "air", "stone", "oak_stairs[facing=east]", "water", "lava", "ladder[facing=west]")
 		val states = ByteArray(HEIGHT * DEPTH * width * 2)
 		for (y in 0 until HEIGHT) for (z in 0 until DEPTH) for (x in 0 until width) states[((y * DEPTH + z) * width + x) * 2] = block(x, y, z).toByte()
 		File(folder, "test.bin").writeBytes(states)
@@ -56,6 +56,19 @@ class CrossWalkTest {
 		assertEquals(listOf("arrived", "arrived"), legs.map { it[6] }, first.joinToString("\n"))
 		assertTrue(legs.all { it[7].toInt() < 200 }, "95 blocks take about 90 ticks at a run: ${legs.map { it[7] }}")
 		assertEquals(first, walk("p1"))
+	}
+
+	@Test
+	fun `a shown walk reads like a trip of the simulation, from and to the nearest places to stand`() {
+		stairs()
+		val lines = play("mode=show\tprofile=p1\tseed=1\tplaces=8,${60 + FLOOR},20;100,${60 + FLOOR + STEPS + 2},40\tlimits=600\treach=1.0")
+		assertTrue(lines.any { it.endsWith("PLACE goal asked=100,${60 + FLOOR + STEPS + 2},40 taken=100,${60 + FLOOR + STEPS},40") }, lines.take(5).joinToString("\n"))
+		assertTrue(lines.none { "PLACE start" in it })
+		val ticks = lines.single { " end arrived " in it }.substringAfter("ticks=").substringBefore(' ').toInt()
+		val walked = lines.filter { "TICK 1a#1 " in it && " COAST " !in it }
+		assertEquals(ticks, walked.size)
+		val (x, _, z) = walked.last().substringAfter("TICK 1a#1 ").split(' ').take(3).map(String::toDouble)
+		assertTrue(x in 99.0..102.0 && z in 39.0..42.0, walked.last())
 	}
 
 	@Test
@@ -129,6 +142,41 @@ class CrossWalkTest {
 		assertEquals("NO_WAY", status)
 		assertTrue("no way leads closer" in reason, reason)
 		assertTrue(off.toDouble() < 41.5, "$off blocks from the goal, the wall is 41 away")
+	}
+
+	@Test
+	fun `leaps up a ledge and over a gap on the run`() {
+		// A ledge of three blocks at x 40, and in the ground on it a gap six blocks wide with steps out of it far off.
+		island { x, y, z ->
+			val gap = x in 66..71
+			if (y < if (x < 40) FLOOR else if (gap) FLOOR + ((z - 55).coerceIn(0, 3)) else FLOOR + 3) 2 else 1
+		}
+		val (status, reason, off, events) = scene("leaps")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue(off.toDouble() < 1.5, "$off blocks from the goal")
+		assertEquals(2, Regex("LEAP done").findAll(events).count(), events)
+		assertTrue("REPLAN" !in events && "FALL" !in events, events)
+	}
+
+	@Test
+	fun `a leap that lands two blocks below its edge is no fall`() {
+		// From the top of a jump with Jump Boost IV that is over six blocks down; a fall counts from the ground it left.
+		island { x, y, z -> if (y < if (x < 40) FLOOR + 6 else if (x in 40..45) FLOOR + 1 + (z - 55).coerceIn(0, 3) else FLOOR + 4) 2 else 1 }
+		val (status, reason, off, events) = scene("leap down")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue(off.toDouble() < 1.5, "$off blocks from the goal")
+		assertTrue("LEAP done" in events, events)
+		assertTrue("REPLAN" !in events && "FALL" !in events, events)
+	}
+
+	@Test
+	fun `what comes up on a ladder waits until the feet are off it`() {
+		island { x, y, z -> if (y < FLOOR || x >= 40 && y < FLOOR + 9) 2 else if (x == 39 && z == 10 && y < FLOOR + 9) 6 else 1 }
+		val (status, reason, off, events) = scene("climb")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue(off.toDouble() < 1.5, "$off blocks from the new goal: $events")
+		assertEquals(1, Regex("CLIMB start").findAll(events).count(), events)
+		assertTrue(events.indexOf("CLIMB done") in 0 until events.lastIndexOf("TRIP start"), events)
 	}
 
 	@Test
