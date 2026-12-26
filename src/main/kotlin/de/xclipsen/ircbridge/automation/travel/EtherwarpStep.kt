@@ -15,6 +15,7 @@ import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
 import net.minecraft.util.Mth
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.sqrt
 
 /**
@@ -91,6 +92,8 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	private var sneakTicks = 0
 	private var sightTicks = 0
 	private var hiddenTicks = 0
+	/** How far a running transmission went from where the feet could first click it. */
+	private var reach = Double.NaN
 	private var standForSight = false
 	/** Ticks in a row a running warp could have clicked from where the feet stand, the camera on the target, and its ray missed ([missed]). */
 	private var misses = 0
@@ -227,6 +230,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		sneakTicks = 0
 		sightTicks = 0
 		hiddenTicks = 0
+		reach = Double.NaN
 		standForSight = false
 		misses = 0
 		staySneaking = false
@@ -444,7 +448,11 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	/** From the launch point on the transmission still brings the feet onto the way: onto its cell, or onto the one they reach by now. */
 	private fun keepLanding(cells: WarpCells, x: Double, y: Double, z: Double): Boolean {
 		val point = aimPoint ?: return false
-		if (!atLaunch || (accepts(landing) && Transmission.aimOnto(cells, x, y, z, point[0], point[1], point[2], range, landing, aim)) || turnOn(cells, x, y, z)) {
+		val away = hypot(BlockPos.getX(landing) + 0.5 - x, BlockPos.getZ(landing) + 0.5 - z)
+		if (reach.isNaN() && atLaunch) reach = away
+		// The feet run up to it while the click has to wait: a player looks on along the way and not down at their feet.
+		val closer = atLaunch && away < reach - CLOSER_BLOCKS && turnOn(cells, x, y, z)
+		if (closer || !atLaunch || (accepts(landing) && Transmission.aimOnto(cells, x, y, z, point[0], point[1], point[2], range, landing, aim)) || turnOn(cells, x, y, z)) {
 			hiddenTicks = 0
 			return true
 		}
@@ -464,6 +472,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		if (!transmission) aimPoint = shown(cells, x, y + EtherwarpRays.SNEAK_EYE_HEIGHT, z) ?: return false
 		hiddenTicks = 0
 		misses = 0
+		reach = Double.NaN
 		return true
 	}
 
@@ -745,6 +754,8 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		/** After this many ticks without a target in sight, without a landing on the way, or without a hit from where the feet stand it is another one or none. */
 		private const val MAX_HIDDEN_TICKS = 2
 		private const val MAX_BESIDE_TICKS = 5
+		/** Feet so many blocks closer to a transmission's landing look for one further on. */
+		private const val CLOSER_BLOCKS = 3.0
 		private const val MAX_MISSES = 6
 		private val NOTHING = { _: Double, _: Double, _: Double -> null }
 		/** It creeps on this long without a hit before it stands. */
