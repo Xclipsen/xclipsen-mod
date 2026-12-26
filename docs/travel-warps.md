@@ -23,10 +23,10 @@ player could type. Nothing else is sent, never more often than the limits below,
 It never moves the player; it says when to.
 
 - **A trip begins** (`Traveler.beginScroll`, once per trip): `begin(goal, ticksPerBlock, wayTicks)` as soon as the feet are on their
-  first way, so choosing costs no time. `wayTicks` is that way's time when it leads to the goal, null when it ends at the border of
-  the loaded world; then it is guessed.
+  first way, so choosing costs no time. `wayTicks` is that way's time when it leads to the goal (without the AOTV
+  with what the water on it takes), null when it ends at the border of the loaded world; then it is guessed.
 - **Every tick** before the feet move (`tickScroll`): `WALK` changes nothing, the walk goes on under the choice and the command.
-  `STAND` comes as soon as Hypixel says "Warping...": it lets go of the keys, drops a warp in preparation and plans nothing. `LANDED` forgets the way, what was seen and all trouble (`TravelState.warped`, event `SCROLL`) and
+  `STAND` comes as soon as Hypixel says "Warping...": it lets go of the keys (in water it stays at the surface), drops a warp in preparation and plans nothing. `LANDED` forgets the way, what was seen and all trouble (`TravelState.warped`, event `SCROLL`) and
   plans from the feet for the same trip. `FAILED` ends the trip as `STUCK`.
 - No etherwarp or transmission starts while a warp `isSent`.
 - **Nothing works any more** (`giveUp`: no way, stuck): `stuck(within)` may take a warp out of it before the trip is given up. After
@@ -81,7 +81,7 @@ From the feet or a landing to a goal nobody has a map for: (blocks across + 3 ×
 that. The time per block is the straight run plus 0.3 ticks for bends, and 0.57 of it with the AOTV. The numbers are fitted to 7,700 offline
 crossings (`scripts/cross-walks.sh`) at Speed 100 to 500. Two things no formula knows are in `warps.json`:
 
-- `pockets`: 13 parts of an island no way on foot leads out of or into, as boxes (the Glacite Tunnels, The Barn, the top of the Wizard Tower, the Void Sepulture, the parts of
+- `pockets`: 12 parts of an island no way on foot or through water leads out of or into, as boxes (the Glacite Tunnels, The Barn, the top of the Wizard Tower, the Void Sepulture, the parts of
   The Park, …). To the other side of one the way is infinite: any warp that lands on the goal's side is worth it, and none that
   does not is taken. After a warp that led nowhere the boxes are not believed any more. They are fitted to a flood of the
   island maps from every landing; the boxes miss 9 % of the Restless Cave and at most 1 % of every other part.

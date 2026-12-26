@@ -12,8 +12,7 @@
 		{"island": "THE_PARK", "name": "Spirit Cave", "boxes": [[-484, 96, -98, -442, 114, -34], [-473, 115, -96, -465, 119, -77]]},
 		{"island": "THE_PARK", "name": "Jungle Island", "boxes": [[-494, 116, -126, -408, 131, -25], [-435, 113, -93, -426, 115, -66]]},
 		{"island": "THE_PARK", "name": "Soul Cave", "boxes": [[-450, 88, -3, -403, 106, 55], [-435, 95, -8, -421, 96, -4]]},
-		{"island": "GALATEA", "name": "Restless Cave", "boxes": [[-736, 72, -11, -680, 79, 59], [-749, 75, -43, -695, 90, 14], [-660, 74, 65, -586, 77, 87], [-679, 74, 38, -654, 77, 64]]},
-		{"island": "GALATEA", "name": "Murkwater Loch", "boxes": [[-652, 88, -6, -638, 94, 17]]}
+		{"island": "GALATEA", "name": "Restless Cave", "boxes": [[-736, 72, -11, -680, 79, 59], [-749, 75, -43, -695, 90, 14], [-660, 74, 65, -586, 77, 87], [-679, 74, 38, -654, 77, 64]]}
 	],
 	"warps": [
 		{"id": "hub", "also": ["village"], "island": "HUB", "at": [0.5, 77.0, -1.5], "radius": 5, "needs": "nothing", "usable": true},
