@@ -260,6 +260,15 @@ internal object LiquidCells {
 		}
 	}
 
+	/** Something right over the head of a body at ([x], [y], [z]) holds it down, if only over one side of it. */
+	fun pressed(cells: WarpCells, x: Double, y: Double, z: Double): Boolean {
+		val head = floor(y + BODY_HEIGHT + LEVEL).toInt()
+		val half = WalkCells.BODY_HALF_WIDTH - LEVEL
+		return (floor(x - half).toInt()..floor(x + half).toInt()).any { cx ->
+			(floor(z - half).toInt()..floor(z + half).toInt()).any { cz -> cells.flags(cx, head, cz).let { !WalkCells.passable(it) || it and WarpBlocks.SWIM_LID != 0 } }
+		}
+	}
+
 	/** Something over the water of the column holds a body with its feet in (x, y, z) down. */
 	fun lid(cells: WarpCells, x: Int, y: Int, z: Int): Boolean {
 		var cy = y + 1

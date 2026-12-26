@@ -88,6 +88,10 @@ class CrossScenes : Function<String, String> {
 			"seabed drifted" -> play(terrain, "p1", BlockPos(4, SHORE, 32), BlockPos(9, SHORE, 32), BlockPos(9, SHORE, 32), stay = 600) { walk, traveler, _ ->
 				(traveler.status == Traveler.Status.ARRIVED).also { if (it) walk.place(26.5, SHORE - 8.0, 32.5) }
 			}
+			// Four blocks down under a lake's ice, beside the only hole in it.
+			"ice", "ice ahead", "ice aside" -> play(terrain, "p1", BlockPos(4, SHORE, 32), BlockPos(100, SHORE, 32), BlockPos(100, SHORE, 32)) { walk, _, _ ->
+				(walk.player.x > 22.0).also { if (it) walk.place(if (scene == "ice") 23.7 else 25.3, SHORE - 4.0, if (scene == "ice aside") 33.2 else 32.5) }
+			}
 			"channel" -> play(terrain, "p1", BlockPos(4, SHORE, 32), BlockPos(168, SHORE, 32), BlockPos(168, SHORE, 32)) { _, _, _ -> true }
 			// The feet get nowhere until the traveler warps them out, which it does standing.
 			"stuck" -> play(terrain, "p1w", BlockPos(8, FLOOR, 10), BlockPos(16, FLOOR, 10), BlockPos(16, FLOOR, 10)) { walk, traveler, _ ->

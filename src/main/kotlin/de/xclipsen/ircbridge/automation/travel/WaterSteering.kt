@@ -69,7 +69,7 @@ internal class WaterSteering(private val cells: WarpCells) {
 			LiquidSteering.State(
 				depth = depth,
 				eyesUnder = body.eyesUnder,
-				lid = body.eyesUnder && cell == null,
+				lid = body.eyesUnder && (cell == null || LiquidCells.pressed(cells, body.x, body.y, body.z)),
 				climbed = climbed,
 				onGround = body.onGround,
 				swimming = body.swimming,
@@ -89,8 +89,8 @@ internal class WaterSteering(private val cells: WarpCells) {
 			val near = hypot(steer.lookX - body.x, steer.lookZ - body.z) < NEAR
 			if (!near && aside(steer, body) < TURNS) {
 				forward = 1
-			} else if (near || abs(Mth.wrapDegrees(body.targetYaw - body.yaw)) < SETTLED) {
-				val axes = TravelKeys.keyAxes(body.yaw, dx, dz, CENTRED)
+			} else if (hypot(dx, dz) > CENTRED && (near || abs(Mth.wrapDegrees(body.targetYaw - body.yaw)) < SETTLED)) {
+				val axes = TravelKeys.keyAxes(body.yaw, dx, dz, hypot(dx, dz) * TravelKeys.KEY_DEADZONE)
 				forward = axes[0]
 				left = axes[1]
 			}

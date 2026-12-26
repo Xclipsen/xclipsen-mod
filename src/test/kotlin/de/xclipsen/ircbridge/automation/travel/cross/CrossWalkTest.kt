@@ -229,6 +229,17 @@ class CrossWalkTest {
 	}
 
 	@Test
+	fun `comes up through a hole in the ice and climbs out of it`() {
+		island { x, y, z -> if (y >= 10) 1 else if (x in 12..40 && y in 2..9 && (y < 9 || x == 24 && z == 32)) 4 else 2 }
+		for (name in listOf("ice", "ice ahead", "ice aside")) {
+			val (status, reason, _, events) = scene(name)
+			assertEquals("ARRIVED", status, "$name: $reason $events")
+			val ticks = Regex("WATER_OUT \\S+ after (\\d+)t").find(events)?.groupValues?.get(1)?.toInt()
+			assertTrue("STALL" !in events && ticks != null && ticks < 80, "$name: $events")
+		}
+	}
+
+	@Test
 	fun `pushed away down there it comes back to the cell`() {
 		island { x, y, _ -> if (y >= 10) 1 else if (x in 12..40 && y in 2..9) 4 else 2 }
 		val (status, reason, off, events) = scene("seabed pushed")

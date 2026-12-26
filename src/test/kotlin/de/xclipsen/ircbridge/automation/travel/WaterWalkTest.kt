@@ -245,6 +245,18 @@ class WaterWalkTest {
 	}
 
 	@Test
+	fun `a quarter block away a key goes there whatever the camera looks at`() {
+		val steering = WaterSteering(river(5, width = 12).cells)
+		for (yaw in -180 until 180 step 5) {
+			val steer = WalkFollower.Steer().apply { targetX = 7.5; targetZ = 0.5; lookX = 7.5; lookZ = 0.5 }
+			val body = WalkSteering.Body().apply { x = 7.25; y = 99.2; z = 0.5; water = 0.8; stepHeight = 1.2; this.yaw = yaw.toFloat(); targetYaw = yaw.toFloat() }
+			assertTrue(steering.look(body))
+			steering.update(steer, body, LiquidPhysics(0.1))
+			assertTrue(TravelKeys.keyPush(body.yaw, steering.forward, steering.left, 1.0)[0] > 0.9, "yaw $yaw")
+		}
+	}
+
+	@Test
 	fun `past a lily pad it swam under it does not go back for it`() {
 		val world = BlockWorld().box(-5, 90, -5, 20, 100, 5, stone).box(0, 97, 0, 10, 99, 0, water).box(0, 100, 0, 10, 100, 0, Blocks.AIR.defaultBlockState())
 			.set(4, 100, 0, Blocks.LILY_PAD.defaultBlockState())

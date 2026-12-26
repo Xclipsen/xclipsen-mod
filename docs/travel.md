@@ -141,9 +141,9 @@ stream or waterfall it drops like off any edge. So a pool with higher walls all 
 - **Keys.** Forward goes where the camera looks and waits for it, over the last block the side and back keys do their part;
   the jump key is held to float, on a long stretch the body dives and sprint swims. With less than 2 s of air it comes up and
   swims on once it has breathed; from deeper than 2.5 blocks (a plunge) it comes straight up first. `afloat` counts as
-  standing for everything that waits for the ground. A body under a lid (a ledge, lily pads) first goes to the way up beside
-  it (`LiquidCells.wayUp`), and nothing is planned until it is there. Hypixel's own ways to push or hurt in water are not
-  known.
+  standing for everything that waits for the ground. A body under a lid (a ledge, ice, lily pads) first goes to the way up
+  beside it (`LiquidCells.wayUp`) until no part of it is held down (`pressed`), and nothing is planned until it is there.
+  Hypixel's own ways to push or hurt in water are not known.
 - **By accident.** Falling into water ends no trip and no fall counts, however deep (onto the dry rim beside it, it does); on the
   way down the keys are up as in every fall. The way is planned again from the water, at most every 10 ticks.
 - **Stuck in the water** the steps of the [recovery](#recovery-never-stuck) are the same but the jump: back or aside with the

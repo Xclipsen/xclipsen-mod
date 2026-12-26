@@ -1723,20 +1723,25 @@ internal class Traveler(
 
 	/**
 	 * Under something that holds the body down nothing counts but the nearest place with a surface ([LiquidCells.wayUp]): it goes
-	 * there first, for as long as the air lasts. False when it is under nothing, or knows no such place.
+	 * there first, all of it, for as long as the air lasts. False when it is under nothing, or knows no such place.
 	 */
 	private fun rises(player: LocalPlayer): Boolean {
-		if (!body.eyesUnder || step.isLanding || standingCell(player) != null) {
+		val clear = standingCell(player) != null
+		if (!body.eyesUnder || step.isLanding || clear && !LiquidCells.pressed(liveCells, player.x, player.y, player.z)) {
 			if (riseTicks > 0 && !isTravelling) HumanRotation.clear()
 			riseTicks = 0
 			return false
 		}
-		val next = LiquidCells.wayUp(liveCells, player.x, player.y, player.z)?.getOrNull(1) ?: return false
+		val way = LiquidCells.wayUp(liveCells, player.x, player.y, player.z) ?: return false
+		// Its middle is out already: on to the middle of that cell.
+		val next = way.getOrNull(1) ?: if (clear) way[0] else return false
 		if (++riseTicks > RISE_TICKS) return false
 		cancelHop("under water")
 		idle.targetX = BlockPos.getX(next) + 0.5
 		idle.targetZ = BlockPos.getZ(next) + 0.5
-		aimCamera(player, EtherwarpRays.yawOf(idle.targetX - player.x, idle.targetZ - player.z), 0.0f)
+		idle.lookX = idle.targetX
+		idle.lookZ = idle.targetZ
+		if (way.size > 1) aimCamera(player, EtherwarpRays.yawOf(idle.targetX - player.x, idle.targetZ - player.z), 0.0f)
 		swimKeys(idle)
 		return true
 	}
