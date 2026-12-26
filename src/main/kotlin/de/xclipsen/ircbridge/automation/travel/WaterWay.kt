@@ -14,6 +14,9 @@ internal class WaterWay(private val water: LiquidPhysics, private val warps: War
 	/** What the walk warps with, and the targets no warp goes to: as [HopScan.step] has them. */
 	class Warps(val gear: WarpGear, val pace: HopScan.Pace, val skip: (Long) -> Boolean = { false })
 
+	/** Most of a way on foot is not walked: warps go past it. */
+	val warping: Boolean get() = warps != null
+
 	private val swum = LongOpenHashSet()
 	private var tries = if (warps == null) TRIES else 0
 

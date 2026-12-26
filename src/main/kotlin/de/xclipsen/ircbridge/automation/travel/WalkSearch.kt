@@ -56,6 +56,8 @@ internal class WalkSearch(
 	private val seen: LongSet = LongSets.EMPTY_SET,
 	/** Ways through water as well, at its prices; null keeps to dry ground. */
 	private val water: WaterWay? = null,
+	/** What a climb or a leap costs against the same time on foot: more where warps go past most of a way round it. */
+	private val moveCost: Double = 1.0,
 ) {
 	/** What the search does later, when nothing cheaper is left: looks for leaps off [node] towards [edges] (bits; no [leap] yet), or takes that one. */
 	private class Later(val node: Int, val leap: WalkLeap.Leap?, val price: Double, val edges: Int = 0)
@@ -133,7 +135,7 @@ internal class WalkSearch(
 			val node = add(start, -1, WalkCells.NONE, 0.0, 0.0)
 			push(node, heuristic(start))
 			leapsFrom = heuristic(start) * LEAP_DETOUR
-			leapGain = heuristic(start) * LEAP_GAIN
+			leapGain = heuristic(start) * LEAP_GAIN * moveCost
 		}
 	}
 
@@ -221,9 +223,9 @@ internal class WalkSearch(
 		// Out of the water neither a climb nor a leap begins.
 		if (inWater) return
 		climbs?.from(x, y, z) { climb, price ->
-			if (bannedEdges?.contains(edgeKey(cell, climb.to)) != true) offer(node, false, climb.to, WalkClimb.CLIMB, price, price)
+			if (bannedEdges?.contains(edgeKey(cell, climb.to)) != true) offer(node, false, climb.to, WalkClimb.CLIMB, price, price * moveCost)
 		}
-		if (leaps != null && edges != 0) defer(Later(node, null, 0.0, edges), max(cost[node] + heuristic(cell) + leaps.leastPrice + leapGain, leapsFrom))
+		if (leaps != null && edges != 0) defer(Later(node, null, 0.0, edges), max(cost[node] + heuristic(cell) + leaps.leastPrice * moveCost + leapGain, leapsFrom))
 	}
 
 	private fun defer(what: Later, key: Double) {
@@ -242,7 +244,8 @@ internal class WalkSearch(
 		if (leap == null) {
 			for (direction in 0 until 8) {
 				if (what.edges and (1 shl direction) == 0) continue
-				leaps.over(BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell), direction, ::isClosed) { found, price ->
+				leaps.over(BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell), direction, ::isClosed) { found, plain ->
+					val price = plain * moveCost
 					// The run-up begins behind the edge: only where the way leads already.
 					val start = index.get(found.from)
 					if (start >= 0 && closed[start] && improves(start, found, price) && bannedEdges?.contains(edgeKey(found.from, found.to)) != true) {

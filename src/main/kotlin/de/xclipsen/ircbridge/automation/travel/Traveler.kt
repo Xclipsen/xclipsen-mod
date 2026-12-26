@@ -740,6 +740,7 @@ internal class Traveler(
 				cells, start, maxNodes = maxNodes, maxBlocks = maxBlocks, bannedEdges = banned, floorCost = floorCost, physics = physics,
 				goals = goals, instead = goal?.let { it::detour }, seen = seen, water = water,
 				climbs = if (options.climbs) WalkClimb(cells, physics) else null, leaps = if (options.leaps) WalkLeap(cells, physics) else null,
+				moveCost = if (water.warping) (System.getProperty("xcl.moves") ?: "3").toDouble() else 1.0,
 			)
 		}
 		return make to cells
