@@ -171,6 +171,7 @@ internal class Traveler(
 	private var follower: WalkFollower? = null
 	private var replanWaitUntil = 0L
 	private var groundWaits = 0
+	private var riseTicks = 0
 
 	/** The Autostep talisman through the walk's sneaks ([Autostep.Tracker]): plans keep its full-block step. */
 	private val autostep = Autostep.Tracker()
@@ -205,8 +206,6 @@ internal class Traveler(
 	/** How fast the player gets through water, read with [physics]. */
 	private var water = LiquidPhysics(WalkPhysics.VANILLA_SPEED)
 	private var wetSince = -1L
-	/** The body falls into water, planned or not: that hurts nobody. */
-	private var overWater = false
 	private var edgeSneak = false
 	/** How deep the feet fall now; the leaving of the ground is remembered for [fallReport]. */
 	private val falls = WalkFalls()
@@ -430,7 +429,7 @@ internal class Traveler(
 		takeSurvey(player, level)
 		takePlan(player)
 		if (needsPlan) plan(player)
-		when (phase) {
+		if (!rises(player)) when (phase) {
 			Phase.HOLDING, Phase.SURVEYING, Phase.REPLANNING -> coast(player)
 			Phase.WALKING, Phase.WARPING -> tickTravel(client, player)
 			Phase.BACKING_OFF -> tickBackOff(player)
@@ -471,8 +470,8 @@ internal class Traveler(
 		}
 		// Over the steps of a slope and onto it again is no fall.
 		val landed = falls.update(player.x, player.y, player.z, player.onGround() || wet, physics.maxFall) && !wet && follower?.onWay(player.x, player.y, player.z) != true
-		overWater = falls.depth > physics.maxDrop && (wet || LiquidCells.below(liveCells, player.x, player.y, player.z))
-		if (overWater) return false
+		// Into water, planned or not, hurts nobody.
+		if (falls.depth > physics.maxDrop && (wet || LiquidCells.below(liveCells, player.x, player.y, player.z))) return false
 		val harmful = (landed || falls.depth > physics.maxDrop) && inHarm(player)
 		val reason = falls.stopReason(landed, harmful, physics.maxDrop, HotbarSwapGuard.currentTick())
 		if (landed || reason != null) {
@@ -561,7 +560,7 @@ internal class Traveler(
 
 	/** Nothing starts without a walkable cell under the feet (sliding, in the air, an odd block). */
 	private fun waitForGround() {
-		if (++groundWaits > if (body.eyesUnder) RISE_WAIT_TICKS else GROUND_WAIT_TICKS) fail(Failure.NO_WAY, "not standing on a walkable cell")
+		if (++groundWaits > if (body.eyesUnder) RISE_TICKS else GROUND_WAIT_TICKS) fail(Failure.NO_WAY, "not standing on a walkable cell")
 	}
 
 	/** A goal without a way: a new one (in flight it waits for the landing, which goes on along the old way), or the next leg of a trip. */
@@ -691,6 +690,7 @@ internal class Traveler(
 		}
 		val water = water
 		val gear = if (tick < nextHopCheck) null else currentGear()
+		val refused = LongOpenHashSet(badWarpTargets)
 		val job = TravelPlanner.submit {
 			val short = near?.let { search(it(WaterWay(water))) }?.takeIf { it.found }
 			if (short != null && old != null) {
@@ -698,7 +698,7 @@ internal class Traveler(
 				val found = goal.contains(old.cells.last())
 				return@submit Way(WalkPath.joined(cells, way, way.cells.size - 1, old), found, leadsOn = !found, stays = false, short.settled)
 			}
-			val prices = WaterWay(water, gear)
+			val prices = WaterWay(water, gear) { refused.contains(it) || landsAtHarm(cells, it) }
 			while (true) {
 				val search = search(make(prices))
 				val raw = search.partialPath()?.takeIf { search.found || it.cells.size > 1 }
@@ -920,7 +920,7 @@ internal class Traveler(
 			if (!onWay) return
 		}
 		if (!onTheWay(player, trip, follower, steer, friction)) return
-		if (falls.depth > physics.maxDrop && steering.lost && !overWater) {
+		if (falls.depth > physics.maxDrop && steering.lost) {
 			// Falling where the path does not: keys up until the feet land (then [onTheWay] plans again).
 			cancelHop("falling")
 			WalkKeys.release()
@@ -1123,7 +1123,7 @@ internal class Traveler(
 	private fun noWarpTarget(target: Long): Boolean {
 		if (badWarpTargets.contains(target)) return true
 		if (safeWarpTargets.contains(target)) return false
-		val harmful = WalkCells.nearHarm(liveCells, target) || WalkCells.nearHarm(liveCells, BlockPos.offset(target, 0, 1, 0))
+		val harmful = landsAtHarm(liveCells, target)
 		(if (harmful) badWarpTargets else safeWarpTargets).add(target)
 		return harmful
 	}
@@ -1356,9 +1356,12 @@ internal class Traveler(
 
 	/** The keys in the water, along [steer] or only to stay at its surface. A warp needs the body upright. */
 	private fun swimKeys(steer: WalkFollower.Steer?) {
+		if (!WalkKeys.active) WalkKeys.activate()
 		swimming.update(steer, body, water, upright = launch != null)
 		WalkKeys.release()
 		WalkKeys.forward = swimming.forward
+		// The view stays on the way.
+		WalkKeys.back = phase == Phase.BACKING_OFF && riseTicks == 0 && !swimming.forward
 		WalkKeys.sprint = swimming.sprint
 		WalkKeys.jump = swimming.jump
 		holdEdge(false)
@@ -1366,23 +1369,30 @@ internal class Traveler(
 
 	/** Keys up while the way is planned: the run slides on, held at an edge as on the walk. In the water it stays at the surface. */
 	private fun coast(player: LocalPlayer) {
-		if (swimming.afloat) {
-			if (!WalkKeys.active) WalkKeys.activate()
-			return swimKeys(wayUp(player))
-		}
+		if (swimming.afloat) return swimKeys(null)
 		WalkKeys.release()
 		if (player.deltaMovement.horizontalDistance() < STILL_SPEED) return holdEdge(false)
 		steerKeys(player, idle, release = true)
 	}
 
-	/** Under something that holds the body down there is no surface: towards the nearest place that has one ([LiquidCells.wayUp]). */
-	private fun wayUp(player: LocalPlayer): WalkFollower.Steer? {
-		if (!body.eyesUnder || standingCell(player) != null) return null
-		val next = LiquidCells.wayUp(liveCells, player.x, player.y, player.z)?.getOrNull(1) ?: return null
+	/**
+	 * Under something that holds the body down nothing counts but the nearest place with a surface ([LiquidCells.wayUp]): it goes
+	 * there first, for as long as the air lasts. False when it is under nothing, or knows no such place.
+	 */
+	private fun rises(player: LocalPlayer): Boolean {
+		if (!body.eyesUnder || step.isLanding || standingCell(player) != null) {
+			riseTicks = 0
+			return false
+		}
+		val next = LiquidCells.wayUp(liveCells, player.x, player.y, player.z)?.getOrNull(1) ?: return false
+		if (++riseTicks > RISE_TICKS) return false
+		cancelHop("under water")
+		stallTicks = 0
 		idle.targetX = BlockPos.getX(next) + 0.5
 		idle.targetZ = BlockPos.getZ(next) + 0.5
 		aimCamera(player, EtherwarpRays.yawOf(idle.targetX - player.x, idle.targetZ - player.z), 0.0f)
-		return idle
+		swimKeys(idle)
+		return true
 	}
 
 	/** Sneak at an edge, beside the warp step's own ([EtherwarpStep.holdsSneak]). */
@@ -1553,8 +1563,8 @@ internal class Traveler(
 
 		/** Waited this long for a walkable cell under the feet before a survey or a trip begins. */
 		const val GROUND_WAIT_TICKS = 70
-		/** The same under water: as long as the air lasts. */
-		private const val RISE_WAIT_TICKS = 280
+		/** The same under water, and for the way up: as long as the air lasts. */
+		private const val RISE_TICKS = 280
 
 		const val STALL_TICKS = 25
 		const val PROGRESS_STEP = 0.15
@@ -1646,6 +1656,10 @@ internal class Traveler(
 		private const val MIN_LOOK_DISTANCE = 1.2
 
 		private val UNKNOWN_CELLS = WarpCells { _, _, _ -> WarpBlocks.UNKNOWN_INFO }
+
+		/** The feet of a warp to [target] (floor block or feet cell) would land in or beside something harmful. */
+		private fun landsAtHarm(cells: WarpCells, target: Long): Boolean =
+			WalkCells.nearHarm(cells, target) || WalkCells.nearHarm(cells, BlockPos.offset(target, 0, 1, 0))
 
 		fun short(cell: Long): String = "${BlockPos.getX(cell)},${BlockPos.getY(cell)},${BlockPos.getZ(cell)}"
 

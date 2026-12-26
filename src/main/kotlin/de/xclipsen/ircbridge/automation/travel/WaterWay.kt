@@ -11,7 +11,12 @@ import net.minecraft.core.BlockPos
  * land at the price of a warp ([LiquidPhysics.WARP_TICKS]), [swum] then looks for that warp along the way found, and where there
  * is none the search runs again with the real price. After [TRIES] of them all water has it.
  */
-internal class WaterWay(private val water: LiquidPhysics, private val gear: WarpGear? = null) {
+internal class WaterWay(
+	private val water: LiquidPhysics,
+	private val gear: WarpGear? = null,
+	/** Targets no warp goes to, as [HopScan.step] has them. */
+	private val skip: ((Long) -> Boolean)? = null,
+) {
 	private val swum = LongOpenHashSet()
 	private var tries = if (gear == null) TRIES else 0
 
@@ -82,8 +87,8 @@ internal class WaterWay(private val water: LiquidPhysics, private val gear: Warp
 		val x = BlockPos.getX(cell) + 0.5
 		val y = path.feet[index]
 		val z = BlockPos.getZ(cell) + 0.5
-		return gear.slot >= 0 && EtherwarpHops.find(cells, x, y + EtherwarpRays.SNEAK_EYE_HEIGHT, z, path, index, gear.range, over - SHORT, CHECKS) != null ||
-			gear.transmissionSlot >= 0 && EtherwarpHops.findTransmission(cells, x, y, z, path, index, gear.transmissionRange, over - SHORT) != null
+		return gear.slot >= 0 && EtherwarpHops.find(cells, x, y + EtherwarpRays.SNEAK_EYE_HEIGHT, z, path, index, gear.range, over - SHORT, CHECKS, skip = skip) != null ||
+			gear.transmissionSlot >= 0 && EtherwarpHops.findTransmission(cells, x, y, z, path, index, gear.transmissionRange, over - SHORT, skip = skip) != null
 	}
 
 	companion object {

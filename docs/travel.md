@@ -125,11 +125,13 @@ over the surface of still water. So a pool with higher walls all around is no wa
   at most three times. What the body would spend in water a warp saves (`Hop`, `extra`), so warps go over water first. They
   start on the bank or in the water, and land on dry ground.
 - **Keys.** Forward goes where the camera looks and waits for it; the jump key is held to float, on a long stretch the body dives
-  and sprint swims. `afloat` counts as standing for everything that waits for the ground. A stall under a lid (a ledge, lily
-  pads) looks for the way up beside it (`LiquidCells.wayUp`). Hypixel's own ways to push or hurt in water are not known.
-- **By accident.** Falling into water ends no trip and no fall counts, however deep. The way is planned again from the water, at
+  and sprint swims. `afloat` counts as standing for everything that waits for the ground. A body under a lid (a ledge, lily
+  pads) first goes to the way up beside it (`LiquidCells.wayUp`). Hypixel's own ways to push or hurt in water are not known.
+- **By accident.** Falling into water ends no trip and no fall counts, however deep; on the way down the keys are up as in every
+  fall. The way is planned again from the water, at
   most every 10 ticks.
-- The way never ends in the water unless the goal is there, and `OreSpots` mines from no water.
+- A goal out of reach is approached on dry ground only, and `OreSpots` mines from no water. A leg may end in the water: the body
+  floats there until the next one is planned.
 
 ### Recovery ("never stuck")
 

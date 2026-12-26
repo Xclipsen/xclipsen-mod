@@ -218,7 +218,8 @@ internal class WalkFollower(
 		while (candidate > MIN_REACH) {
 			path.pointAt(result.progress + candidate, point)
 			result.clear = WalkCells.lineOver(x, z, point[0], point[2]) { cx, cz ->
-				LiquidCells.swims(cells, cx, surface, cz) || LiquidCells.swims(cells, cx, surface - 1, cz) || WalkCells.standable(cells, cx, surface + 1, cz)
+				LiquidCells.swims(cells, cx, surface, cz) || LiquidCells.swims(cells, cx, surface - 1, cz) ||
+					WalkCells.standable(cells, cx, surface + 1, cz) || WalkCells.standable(cells, cx, surface, cz)
 			}
 			if (result.clear) break
 			candidate -= REACH_STEP
