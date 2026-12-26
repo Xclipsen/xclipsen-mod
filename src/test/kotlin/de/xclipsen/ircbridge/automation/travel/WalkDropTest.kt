@@ -169,6 +169,35 @@ class WalkDropTest {
 		}
 	}
 
+	@Test
+	fun `a drop is not aimed at the ground behind a ledge that sticks out over the way`() {
+		// Half way down the ledge, two wide, two or three blocks from the edge; the way goes on under it.
+		for (speed in SPEEDS) for (room in 2..3) for (runUp in listOf(1, 4, 12)) {
+			val grid = cliff(26).box(1 + room, 87, -6, 2 + room, 87, 6)
+			val body = WalkBody(grid, 0.5 - runUp, 100.0, 0.5, speed)
+			body.yaw = -90.0f
+			val outcome = assertNotNull(walk(grid, body, cell(20, 74, 0), planned = boots(speed)))
+			val where = "speed $speed, $room blocks to the ledge after $runUp blocks"
+			assertTrue(outcome.arrived, "stuck at ${outcome.at}, $where")
+			assertEquals(26.0, outcome.deepest, 0.01, where)
+		}
+	}
+
+	@Test
+	fun `a drop is not aimed at the ground between two ledges`() {
+		// The way comes along the edge, goes down at z 0 only, and there on between the ledges that begin two blocks behind the drop.
+		for (speed in SPEEDS) for (runUp in listOf(1, 4, 12)) for (side in listOf(-1, 1)) {
+			val grid = WalkGrid(30).box(-20, 99, -20, 0, 99, 20).box(1, 73, -20, 40, 73, 20)
+			grid.box(1, 74, -20, 1, 102, -1).box(1, 74, 1, 1, 102, 20).box(3, 87, -20, 12, 87, -1).box(3, 87, 1, 12, 87, 20)
+			val body = WalkBody(grid, 0.5, 100.0, 0.5 - side * runUp, speed)
+			body.yaw = if (side > 0) 0.0f else 180.0f
+			val outcome = assertNotNull(walk(grid, body, cell(20, 74, 0), planned = boots(speed)))
+			val where = "speed $speed, along z $side after $runUp blocks"
+			assertTrue(outcome.arrived, "stuck at ${outcome.at}, $where")
+			assertEquals(26.0, outcome.deepest, 0.01, where)
+		}
+	}
+
 	// ── The plan ────────────────────────────────────────────────────────
 
 	@Test
