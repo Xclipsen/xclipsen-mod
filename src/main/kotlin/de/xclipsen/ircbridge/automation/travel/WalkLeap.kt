@@ -431,13 +431,13 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 		return WalkEdges.slide(cells, body, body.y, null) == WalkEdges.Rest.STAYS && getsTo(leap)
 	}
 
-	/** From where the body stands it runs straight onto the leap's last cell. */
+	/** From where the body stands it gets straight onto the leap's last cell, in short steps: full ones may go past it. */
 	fun getsTo(leap: WalkLeap.Leap): Boolean {
 		attributes(sprint = false)
 		val feet = WalkCells.feetY(cells, leap.to)
 		repeat(LAND_TICKS) {
 			if (floor(body.x).toInt() == BlockPos.getX(leap.to) && floor(body.z).toInt() == BlockPos.getZ(leap.to)) return abs(body.y - feet) < WalkCells.STEP_HEIGHT
-			push(EtherwarpRays.yawOf(leap.toX - body.x, leap.toZ - body.z), 1, 0, sprint = false, jump = false)
+			push(EtherwarpRays.yawOf(leap.toX - body.x, leap.toZ - body.z), 1, 0, sprint = false, jump = false, short = true)
 		}
 		return false
 	}
@@ -450,9 +450,9 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 		body.sprinting = sprint
 	}
 
-	private fun push(yaw: Float, forward: Int, left: Int, sprint: Boolean, jump: Boolean) {
+	private fun push(yaw: Float, forward: Int, left: Int, sprint: Boolean, jump: Boolean, short: Boolean = false) {
 		body.sprinting = sprint && forward > 0
-		val input = TravelKeys.keyPush(yaw, forward, left, TravelKeys.keyInputScale(forward, left, sneaking = false, 1.0))
+		val input = TravelKeys.keyPush(yaw, forward, left, TravelKeys.keyInputScale(forward, left, short, 0.3))
 		body.tick(input[0], input[1], jump, yaw)
 	}
 

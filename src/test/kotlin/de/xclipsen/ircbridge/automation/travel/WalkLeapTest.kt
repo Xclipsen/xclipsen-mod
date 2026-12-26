@@ -142,7 +142,7 @@ class WalkLeapTest {
 		// Two floors touch at a corner of a wall: the body slides down it onto the first one, a block short of the other.
 		val southEast = (0 until 8).first { WalkCells.DIRECTIONS_X[it] == 1 && WalkCells.DIRECTIONS_Z[it] == 1 }
 		fun corner(wall: Boolean): BlockWorld {
-			val world = BlockWorld().box(-8, FLOOR - 1, -8, 0, FLOOR - 1, 0, stone).box(-8, FLOOR - 3, -8, 12, FLOOR - 3, 12, stone)
+			val world = BlockWorld().box(-8, FLOOR - 1, -8, 0, FLOOR - 1, 0, stone).box(-8, FLOOR - 2, -8, 12, FLOOR - 2, 12, stone)
 				.box(3, FLOOR - 1, 3, 3, FLOOR - 1, 3, stone).box(4, FLOOR - 1, 4, 10, FLOOR - 1, 10, stone)
 			return if (wall) world.box(4, FLOOR, 3, 4, FLOOR + 4, 3, stone).box(3, FLOOR, 4, 3, FLOOR + 4, 4, stone) else world
 		}

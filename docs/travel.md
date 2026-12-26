@@ -141,7 +141,8 @@ the feet land. Events: `CLIMB`, `LEAP` (start, done, failed).
     fall distance) below, without lava, fire, water or anything unloaded, from which the feet get on.
     The landing itself is never so deep that the fall from the top of the jump does damage (2 blocks below the edge with vanilla's body).
   - The search looks for leaps off a cell only when nothing cheaper is left and the way on foot is over 1.5 times the
-    straight distance, and a leap has to save 15 % of that distance and 20 ticks. Before one is taken the body flies it (`WalkMotion` with the keys the drive will press).
+    straight distance, and a leap has to save 15 % of that distance and 20 ticks. Before one is taken the body flies it
+    (`WalkMotion` with the keys the drive will press): vines on the way would hold it, and from beside the landing it has to get onto it.
   - `LeapDrive` takes over on the run (`joins`), flies every tick of the run-up ahead, jumps at the one that comes down nearest to the
     middle of the landing and corrects in the air with the keys. When no tick is good it stops at the edge, held by sneak, goes back
     and jumps from a stand; when that does not work either it gives up.
