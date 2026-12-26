@@ -148,9 +148,7 @@ class WalkDropTest {
 		for (start in 0..9) for (across in listOf(0.7, 1.41)) {
 			val grid = cliff(50).set(1, 60, 0, harm("cobweb"))
 			val body = WalkMotion(grid).apply {
-				x = 1.5
-				y = 90.0 + start * 0.3
-				z = across
+				place(1.5, 90.0 + start * 0.3, across)
 				vy = -3.0
 				onGround = false
 			}
