@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge.automation.travel
 
 import net.minecraft.util.Mth
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -44,6 +45,9 @@ internal object TravelKeys {
 		if (length < 1.0E-9) return doubleArrayOf(0.0, 0.0)
 		return doubleArrayOf(x / length * push, z / length * push)
 	}
+
+	/** The yaw the keys [forward] / [left] push towards for a camera at [yaw]. */
+	fun keyDirection(yaw: Float, forward: Int, left: Int): Float = yaw - Math.toDegrees(atan2(left.toDouble(), forward.toDouble())).toFloat()
 
 	/**
 	 * Length of the movement input of the keys [forward] / [left] ([keyAxes]) as vanilla (26.3) builds it: the key
