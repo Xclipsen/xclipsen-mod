@@ -1,15 +1,15 @@
 # Travel: launch pads, portals and lifts
 
 On most islands slime patches and portals move a body that touches them: to another island, to another part of the same one, or
-straight up. A bot must never touch the first kind, and can use the other two. Nothing here is connected to the traveler yet; the
-lines for it are [below](#connect-it).
+straight up. A bot must never touch the first kind, and could use the other two. The traveler keeps off all of them
+([below](#in-the-traveler)); it takes no rides yet.
 
 | Piece | What it does |
 |---|---|
-| `TravelPads` (`assets/xclipsen/data/pads.json`) | the list: `on(island)`, `closed(island, x, y, z)`, `links(island, lifts)`, `noAbilities(island, place, menuItem)`, `guard(island, blocks)` |
-| `PadGuard` | pure: keeps a trip off the listed pads and off every other slime and portal block. `closed(cell)`, `plan(cells, start, goals…)` for the search, `keys(cells, body, wanted)` for every tick |
-| `PadKeys` | pure: what `PadGuard.keys` does. Lets the body slide on in the live world and picks the keys whose slide ends best |
-| `PadBlocks` | where slime and portal blocks are: `PadBlocks.of(level)` reads the loaded chunks, one palette check per section |
+| `TravelPads` (`assets/xclipsen/data/pads.json`) | the list: `on(island)`, `links(island, lifts)`, `noAbilities(island, place, menuItem)`, `guard(island, blocks)` |
+| `PadGuard` | pure: keeps a trip off the listed pads and off every other slime and portal block. One per thread. `closed(cell)`, `plan(cells, start, goals…)` for a search, `along(cells, ways…)` for the feet on what it found, `keys(cells, body, wanted)` for every tick |
+| `PadKeys` | pure: what `PadGuard.keys` does. Lets the body slide on in the live world (`WalkMotion`) and picks the keys whose slide ends best |
+| `PadBlocks` | where slime and portal blocks are, one palette check per section: `PadBlocks.of(level)` reads the loaded chunks for the client, `ChunkCells` its own for the planner |
 | `PadLink`, `PadRides` | a ride: from a cell three blocks beside the pad straight onto it, and out at `to` |
 | `scripts/travel-pads-check.py` | checks the list against the island maps, and tells slime and portals in no box |
 
@@ -19,7 +19,7 @@ One line per pad: `island`, `kind`, `box` (blocks, inclusive), `blocks` (how man
 most round pads), `to` (the island behind an exit) or `lands` (the standing cell a ride ends on; without one there is no ride and the
 pad is only closed), `sure`.
 
-**If the list does not load, nothing travels**: `on` gives null, `closed` and the guard close every cell, no `/warp` is usable
+**If the list does not load, nothing travels**: `on` gives null, the guard closes every cell, no `/warp` is usable
 (`Warp.usable`) and every one counts as `landsBesidePad`, `noAbilities` always has a reason. The names of the warps stay known, so
 `WarpMemory` loses nothing.
 
@@ -78,36 +78,27 @@ of them within 4 blocks of a pad.
   cannot be stopped; no pad on the maps has ice within 6 blocks. At Speed 400 a goal in the cell right beside a pad ends up to a block
   short.
 
-## Connect it
+## In the traveler
 
-These lines belong into `Traveler`, `WalkSearch` and `HopScan`'s caller. One guard per level and island:
+- **Two guards.** A guard keeps what it read and belongs to one thread. The client's (`Traveler.pads`) is made anew for another
+  level and once the island is known; every search takes its own over the chunks it sees (`Traveler.Sight`, `ChunkCells`).
+- **Way.** A search reads `plan(cells, start, goals…)`. The smoothing of what it found, the joints of two ways and the follower's look
+  at the ground read `along(cells, ways…)`: walls again, but what a way needs beside a pad stays open around its own cells, also
+  once the feet are past them. Rays, `standingCell` and the steering keep the world as it is.
+- **Keys.** `keys` gets what `WalkSteering` wants, after it and before `WalkKeys`, in every tick on the ground or in the air, also while
+  the feet coast. What it returns goes down, its sneak too; null leaves the wanted keys alone.
+- **Warps.** A way has no closed cell, so a warp aims at none, except near a start or goal beside a pad: targets whose landing is
+  closed are skipped, and a landing on one leads to no cell of the way.
+- **After a `/warp`** the landing is the start of a new plan, which is all it needs.
+- **No abilities.** With `TravelPads.noAbilities(island, place line of the sidebar, item id in slot 9)` the trip is walked.
 
-```kotlin
-private fun pads(level: ClientLevel): PadGuard {
-	val island = LocationTracker.currentIsland
-	if (guard == null || level !== guardLevel || island != guardIsland) guard = TravelPads.guard(island, PadBlocks.of(level)) // and keep both
-	return guard
-}
-```
-
-1. **Way** (`planner`, `tickReplan`, `beginWalk`, `survey`): `planCells = guard.plan(liveCells or cellsAroundPlayers, start,
-   *goalCells)` for `WalkSearch`, `WalkPath.smooth` and `WalkFollower`. Everything that reads the world as it is keeps `liveCells`: rays,
-   `WalkSteering`, `standingCell`.
-2. **Keys**, after `steering.update` and before `WalkKeys`, in every tick: `guard.keys(liveCells, body, PadKeys.Keys(steering…))`; not
-   null means these keys, its `sneak` too, and no sprint or jump. `WalkKeys` gets that sneak instead of the steering's
-   (`holdEdge(keys.sneak)`). Once `WalkMotion` is there it can take the place of the slide's own small body.
-3. **Warps**: the way has no closed cell, so a warp aims at none, except near a start or goal beside a pad: `skip` also
-   targets whose landing `guard.closed(…)`, and `landingIndex` gives null for a closed cell.
-4. **After `/warp`**: the landing is the start of a new plan, which is all it needs. `TripWarp.Step.STAND` before it stays.
-5. **Rides**: `val rides = PadRides(liveCells, TravelPads.links(island, lifts))` for `WalkSearch`, whose `expand` adds for each
-   `rides.from(cell)` an edge to `link.to` of `link.cost(cell, ticksPerBlock)` blocks and a kind of its own (`RIDE`); the heuristic stays
-   admissible. The landings (`link.to`) are goals of that `plan`. A way ends at its first ride: walk to the cell, then straight onto
-   `link.board(…)` without `guard.keys`, keys up, and plan again where the feet come to rest near `link.to`. The jump of the position
-   is the traveler's own (`ownTeleport`). A ride that does not come within some seconds is banned for the trip.
-   A lift needs one thing more: keys towards the floor beside it while the body flies up. So `lifts` stays false until the player
-   has ridden one.
-6. **No abilities**: `TravelPads.noAbilities(island, place line of the sidebar, item id in slot 9)` not null → walk only. It can
-   replace the rules in `PathValues.warpAllowed`.
+**Rides** are not connected: nobody has tried one of them in the game. It would take
+`PadRides(liveCells, TravelPads.links(island, lifts))` for `WalkSearch`, whose `expand` adds for each `rides.from(cell)` an edge to
+`link.to` of `link.cost(cell, ticksPerBlock)` blocks and a kind of its own; the heuristic stays admissible. The landings (`link.to`)
+are goals of that `plan`. A way ends at its first ride: walk to the cell, then straight onto `link.board(…)` without `guard.keys`,
+keys up, and plan again where the feet come to rest near `link.to`. The jump of the position is the traveler's own
+(`ownTeleport`). A ride that does not come within some seconds is banned for the trip. A lift needs one thing more: keys towards
+the floor beside it while the body flies up. So `lifts` stays false until the player has ridden one.
 
 ## Not verified in game
 

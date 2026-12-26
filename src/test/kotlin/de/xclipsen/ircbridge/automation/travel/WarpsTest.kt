@@ -11,7 +11,8 @@ import kotlin.test.assertTrue
 
 /** The bundled list of `/warp` destinations. */
 class WarpsTest {
-	private val warps = Warps.parse(Warps.resource())
+	private val listed = Warps.parse(Warps.resource())
+	private val warps = listed.warps
 
 	@Test
 	fun `every line of the list is sound`() {
@@ -29,7 +30,7 @@ class WarpsTest {
 		fun list(vararg lines: String) = """{"format": 1, "warps": [${lines.joinToString()}]}"""
 		fun line(id: String = "forge", island: String = "DWARVEN_MINES", at: String = "[0.5, 149, -67.5]", also: String = "[]", radius: Int = 5) =
 			"""{"id": "$id", "also": $also, "island": "$island", "at": $at, "radius": $radius, "needs": "scroll", "usable": true}"""
-		assertEquals(1, Warps.parse(list(line())).size)
+		assertEquals(1, Warps.parse(list(line())).warps.size)
 		assertFailsWith<IllegalArgumentException> { Warps.parse(list(line(), line())) }
 		assertFailsWith<IllegalArgumentException> { Warps.parse(list(line(), line(id = "camp", also = "[\"forge\"]"))) }
 		assertFailsWith<IllegalArgumentException> { Warps.parse(list(line(island = "MOON"))) }
@@ -55,7 +56,7 @@ class WarpsTest {
 
 	@Test
 	fun `without the pad list no warp is taken`() {
-		val blind = Warps.parse(Warps.resource()) { null }
+		val blind = Warps.parse(Warps.resource()) { null }.warps
 		assertEquals(warps.map { it.id }, blind.map { it.id }, "the names stay, so nothing learned about them is lost")
 		assertTrue(blind.none { it.usable })
 		assertTrue(blind.all { it.landsBesidePad })
@@ -76,6 +77,17 @@ class WarpsTest {
 		assertEquals("camp", Warps.byName("CAMP")?.id)
 		assertEquals("galatea", Warps.byName("moonglade")?.id)
 		assertNull(Warps.byName("nowhere"))
+	}
+
+	@Test
+	fun `landings in a part of the island no way leads out of are known`() {
+		fun pocket(id: String): String? = assertNotNull(Warps.byName(id)?.let { warp -> warp.landing?.let { it to warp.island } }).let { (at, island) -> Warps.pocket(island, at.x, at.y, at.z)?.name }
+		assertEquals(listOf("Glacite Tunnels", null, null), listOf("camp", "forge", "dwarves").map(::pocket))
+		assertEquals(listOf("The Barn", null, null, null), listOf("barn", "desert", "trapper", "glowing").map(::pocket))
+		assertEquals(listOf("Void Sepulture", null, null), listOf("void", "end", "drag").map(::pocket))
+		val park = listOf("park", "jungle", "howl", "spirit", "soul").map(::pocket)
+		assertEquals(5, park.filterNotNull().toSet().size, "$park")
+		assertTrue(listed.pockets.map { it.island }.all { Warps.on(it).isNotEmpty() })
 	}
 
 	@Test

@@ -81,6 +81,17 @@ class PadGuardTest {
 	}
 
 	@Test
+	fun `feet on a way beside a pad keep what the way opened, and nothing more`() {
+		val guard = PadGuard(listOf(pad()))
+		val way = longArrayOf(cell(9, 100, 0), cell(8, 100, 0), cell(7, 100, 0), cell(0, 100, 0))
+		// The feet are out of the margin by now: the way behind and before them is still one.
+		val cells = guard.along(field(), way)
+		for (x in 7..9) assertTrue(WalkCells.standable(cells, x, 100, 0), "x $x")
+		for (x in 10..12) assertFalse(WalkCells.standable(cells, x, 100, 0), "x $x")
+		assertFalse(WalkCells.standable(guard.along(field(), longArrayOf(cell(0, 100, 0))), 9, 100, 0), "no way leads there")
+	}
+
+	@Test
 	fun `a goal beside a pad is reached`() {
 		val grid = field()
 		val guard = PadGuard(listOf(pad()))

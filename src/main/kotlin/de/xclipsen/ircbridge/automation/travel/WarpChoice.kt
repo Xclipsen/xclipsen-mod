@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.automation.travel
 
 import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Whether a `/warp` shortens a trip, in ticks of the way. The way alone against the warp plus the way from its landing;
@@ -13,10 +14,11 @@ internal object WarpChoice {
 	const val WARP_TICKS = 50.0
 	/** What a warp has to save, of both. */
 	const val MIN_SAVED_TICKS = 100.0
-	const val MIN_SAVED_SHARE = 0.25
-	/** Ways bend: this much longer than the straight line. The unseen one from a landing is guessed longer, against wrong warps. */
-	const val WAY_DETOUR = 1.25
-	const val ONWARD_DETOUR = 1.6
+	const val MIN_SAVED_SHARE = 0.4
+	/** In a way without a map a block of height takes as long as this many across: stairs and slopes wind, drops brake. */
+	const val HEIGHT_BLOCKS = 3.0
+	/** The unseen way from a landing is guessed this much longer, against wrong warps: three of four are shorter. */
+	const val ONWARD_FACTOR = 1.4
 
 	/** A destination with the time of the warp itself and of the way from its landing to the goal. */
 	class Candidate(val warp: Warp, val warpTicks: Double, val onwardTicks: Double) {
@@ -33,11 +35,8 @@ internal object WarpChoice {
 		}
 	}
 
-	/** The way to a goal [blocks] away in a straight line, without a map. */
-	fun estimateWay(blocks: Double, ticksPerBlock: Double): Double = blocks * WAY_DETOUR * ticksPerBlock
-
-	/** The way from a landing to a goal [blocks] away from it in a straight line, without a map. */
-	fun estimateOnward(blocks: Double, ticksPerBlock: Double): Double = blocks * ONWARD_DETOUR * ticksPerBlock
+	/** The way to a goal [flat] blocks away across and [height] up or down, without a map. */
+	fun estimate(flat: Double, height: Double, ticksPerBlock: Double): Double = (flat + HEIGHT_BLOCKS * abs(height)) * ticksPerBlock
 
 	/** Whether taking [ticks] instead of [wayTicks] is worth a warp. */
 	fun pays(wayTicks: Double, ticks: Double): Boolean {
@@ -52,6 +51,7 @@ internal object WarpChoice {
 		val why = when {
 			wayTicks < MIN_WAY_TICKS -> "walk, too short for a warp"
 			best == null -> "walk, no usable warp here"
+			wayTicks.isInfinite() -> "/warp ${best.warp.id}, no way on foot leads there"
 			!pays(wayTicks, best.ticks) -> "walk, ${best.warp.id} saves only ${ticks(wayTicks - best.ticks)}"
 			else -> "/warp ${best.warp.id} saves ${ticks(wayTicks - best.ticks)}"
 		}
@@ -61,7 +61,7 @@ internal object WarpChoice {
 	/** Stuck for good: the one with the shortest way to the goal, whatever it saves. */
 	fun shortest(candidates: List<Candidate>): Candidate? = candidates.minByOrNull { it.onwardTicks }
 
-	private fun ticks(value: Double): String = String.format(Locale.ROOT, "%.0ft", value)
+	private fun ticks(value: Double): String = if (value.isInfinite()) "none" else String.format(Locale.ROOT, "%.0ft", value)
 
 	private const val SHOWN = 4
 }

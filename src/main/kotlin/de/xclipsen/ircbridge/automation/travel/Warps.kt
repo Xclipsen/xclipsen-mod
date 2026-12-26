@@ -50,26 +50,36 @@ internal class Warp(
 	}
 }
 
+/** A part of an island no way on foot leads out of or into: blocks [min] to [max] (x, y, z). */
+internal class WarpPocket(val island: IslandType, val name: String, private val min: IntArray, private val max: IntArray) {
+	fun contains(x: Double, y: Double, z: Double): Boolean = x >= min[0] && x < max[0] + 1 && y >= min[1] && y < max[1] + 1 && z >= min[2] && z < max[2] + 1
+}
+
 /**
  * Hypixel's `/warp` destinations (`assets/xclipsen/data/warps.json`): name, island, landing, what they need. The same for
  * every player; what an account has not unlocked and what was measured in the game is in [WarpMemory].
  */
 internal object Warps {
-	@Volatile
-	private var loaded: List<Warp>? = null
+	/** Everything in the file. */
+	internal class Listed(val warps: List<Warp>, val pockets: List<WarpPocket>)
 
-	val all: List<Warp> get() = loaded ?: load().also { loaded = it }
+	private val listed: Listed by lazy(::load)
+
+	val all: List<Warp> get() = listed.warps
+
+	/** The part of [island] around ([x], [y], [z]) that no way on foot leads out of or into; null in its main part. */
+	fun pocket(island: IslandType, x: Double, y: Double, z: Double): WarpPocket? = listed.pockets.firstOrNull { it.island == island && it.contains(x, y, z) }
 
 	fun on(island: IslandType): List<Warp> = all.filter { it.island == island }
 
 	/** The destination called [name] (its id or another name of it), in any case. */
 	fun byName(name: String): Warp? = name.lowercase(Locale.ROOT).let { key -> all.firstOrNull { it.id == key || key in it.aliases } }
 
-	private fun load(): List<Warp> = try {
+	private fun load(): Listed = try {
 		parse(resource())
 	} catch (exception: Exception) {
 		LOGGER.error("Failed to load the warp list", exception)
-		emptyList()
+		Listed(emptyList(), emptyList())
 	}
 
 	internal fun resource(): String =
@@ -79,11 +89,11 @@ internal object Warps {
 	 * Every line checked; throws on the first bad one. [padsOn] an island null: the pad list did not load. The names stay known
 	 * then ([WarpMemory] keeps what it learned about them), but no destination is usable.
 	 */
-	internal fun parse(json: String, padsOn: (IslandType) -> List<TravelPad>? = TravelPads::on): List<Warp> {
+	internal fun parse(json: String, padsOn: (IslandType) -> List<TravelPad>? = TravelPads::on): Listed {
 		val root = JsonParser.parseString(json).asJsonObject
 		require(root["format"].asInt == FORMAT) { "unknown format" }
 		val names = HashSet<String>()
-		return root.getAsJsonArray("warps").map { element ->
+		val warps = root.getAsJsonArray("warps").map { element ->
 			val warp = warp(element.asJsonObject, padsOn)
 			for (name in warp.aliases + warp.id) {
 				require(NAME.matches(name)) { "bad name '$name'" }
@@ -91,6 +101,14 @@ internal object Warps {
 			}
 			warp
 		}
+		return Listed(warps, root["pockets"]?.asJsonArray?.map { pocket(it.asJsonObject) }.orEmpty())
+	}
+
+	private fun pocket(line: JsonObject): WarpPocket {
+		val name = line["name"].asString
+		val box = line["box"].asJsonArray.map { it.asInt }
+		require(box.size == 6 && (0..2).all { box[it] < box[it + 3] }) { "$name: bad box $box" }
+		return WarpPocket(IslandType.valueOf(line["island"].asString), name, box.take(3).toIntArray(), box.drop(3).toIntArray())
 	}
 
 	private fun warp(line: JsonObject, padsOn: (IslandType) -> List<TravelPad>?): Warp {

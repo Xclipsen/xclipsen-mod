@@ -1,9 +1,11 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** Whether a warp shortens a trip ([WarpChoice]), with the places and times of the measured test trips. */
 class WarpChoiceTest {
@@ -16,31 +18,36 @@ class WarpChoiceTest {
 		val ticksPerBlock = 1.0 / blocksPerTick
 		val candidates = fake.memory.usable(forge.island, FakeWarpWorld.START_MS).map { warp ->
 			val at = assertNotNull(fake.memory.landing(warp))
-			WarpChoice.Candidate(warp, fake.memory.warpTicks(warp), WarpChoice.estimateOnward(at.distance(to.x, to.y, to.z), ticksPerBlock))
+			WarpChoice.Candidate(warp, fake.memory.warpTicks(warp), WarpChoice.ONWARD_FACTOR * estimate(at, to, ticksPerBlock))
 		}
-		return WarpChoice.choose(wayTicks ?: WarpChoice.estimateWay(from.distance(to.x, to.y, to.z), ticksPerBlock), candidates)
+		return WarpChoice.choose(wayTicks ?: estimate(from, to, ticksPerBlock), candidates)
 	}
 
-	private fun choose(way: Int, warp: Int) = WarpChoice.choose(way.toDouble(), listOf(WarpChoice.Candidate(forge, 50.0, warp - 50.0))).chosen
+	private fun estimate(from: WarpPlace, to: WarpPlace, ticksPerBlock: Double): Double =
+		WarpChoice.estimate(hypot(to.x - from.x, to.z - from.z), to.y - from.y, ticksPerBlock)
+
+	private fun choose(way: Double, warp: Double) = WarpChoice.choose(way, listOf(WarpChoice.Candidate(forge, 50.0, warp - 50.0)))
+
+	private fun choose(way: Int, warp: Int) = choose(way.toDouble(), warp.toDouble()).chosen
 
 	@Test
 	fun `the test trips in the Dwarven Mines`() {
 		val forgeStairs = WarpPlace(-3.0, 149.0, -69.0)
 		val lissandra = WarpPlace(2.0, 121.0, 236.0)
 		assertEquals("forge", decide(WarpPlace(0.0, 75.0, 110.0), forgeStairs, SPEED_400, wayTicks = 312.0).chosen?.warp?.id)
-		assertEquals("camp", decide(WarpPlace(92.0, 121.0, 445.0), lissandra, SPEED_400, wayTicks = 214.0).chosen?.warp?.id)
+		assertEquals("camp", decide(WarpPlace(92.0, 121.0, 445.0), lissandra, SPEED_400, wayTicks = 240.0).chosen?.warp?.id)
 		assertNull(decide(WarpPlace(-95.0, 188.0, -57.0), WarpPlace(-132.0, 174.0, -51.0), SPEED_400).chosen)
 		assertNull(decide(WarpPlace(-95.0, 188.0, -57.0), WarpPlace(-38.0, 200.0, -131.0), SPEED_400).chosen)
 	}
 
 	@Test
-	fun `a warp saves at least 100 ticks and a quarter of a way of at least 150`() {
+	fun `a warp saves at least 100 ticks and two fifths of a way of at least 150`() {
 		assertNull(choose(way = 149, warp = 10))
 		assertNotNull(choose(way = 150, warp = 50))
 		assertNull(choose(way = 200, warp = 101))
 		assertNotNull(choose(way = 200, warp = 100))
-		assertNotNull(choose(way = 400, warp = 300))
-		assertNull(choose(way = 416, warp = 316))
+		assertNotNull(choose(way = 400, warp = 240))
+		assertNull(choose(way = 400, warp = 241))
 	}
 
 	@Test
@@ -52,9 +59,17 @@ class WarpChoiceTest {
 	}
 
 	@Test
-	fun `ways without a map are guessed 1_25 and 1_6 times as long`() {
-		assertEquals(250.0, WarpChoice.estimateWay(100.0, 2.0))
-		assertEquals(320.0, WarpChoice.estimateOnward(100.0, 2.0))
+	fun `height counts more than distance in a way without a map`() {
+		assertEquals(200.0, WarpChoice.estimate(100.0, 0.0, 2.0))
+		for (height in listOf(-20.0, 20.0)) assertEquals(2.0 * (100 + 20 * WarpChoice.HEIGHT_BLOCKS), WarpChoice.estimate(100.0, height, 2.0))
+	}
+
+	@Test
+	fun `where no way on foot leads any warp is worth it`() {
+		val decision = choose(Double.POSITIVE_INFINITY, 5_000.0)
+		assertNotNull(decision.chosen)
+		assertTrue("no way on foot" in decision.toString(), "$decision")
+		assertNull(WarpChoice.choose(Double.POSITIVE_INFINITY, emptyList()).chosen)
 	}
 
 	@Test

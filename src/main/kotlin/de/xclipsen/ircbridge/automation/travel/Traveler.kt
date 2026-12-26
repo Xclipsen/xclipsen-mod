@@ -486,8 +486,8 @@ internal class Traveler(
 	private fun beginScroll(way: Double?) {
 		val goal = state.goal ?: return
 		choosesScroll = false
-		val pace = ticksPerBlock() * if (currentGear() != null) WARPED_PACE else 1.0
-		tripWarp.begin(goal::distance, pace, way?.let { it * pace })
+		val pace = (1.0 / physics.runSpeed.coerceAtLeast(0.05) + BENDS_TICKS) * if (currentGear() != null) WARPED_PACE else 1.0
+		tripWarp.begin(goal, pace, way?.let { it * pace })
 	}
 
 	/** A `/warp` set the feet down elsewhere: whatever was searched and seen before counts no more, and the trip goes on from here. */
@@ -1588,8 +1588,12 @@ internal class Traveler(
 
 	companion object {
 		const val WALK_SLACK_FACTOR = 1.15
-		/** With warps a way takes this share of the time on foot (crossings of all islands at Speed 400: half of them 0.45 to 0.63). */
-		private const val WARPED_PACE = 0.55
+		/**
+		 * What a block of way takes a trip longer than a run straight on, in ticks, and the share of the time on foot it takes
+		 * with warps (medians of 6,000 crossings of all islands at Speed 100 to 500, docs/travel-warps.md).
+		 */
+		private const val BENDS_TICKS = 0.3
+		private const val WARPED_PACE = 0.57
 
 		/** Waited this long for a walkable cell under the feet before a survey or a trip begins. */
 		const val GROUND_WAIT_TICKS = 70
