@@ -59,6 +59,8 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 	private var again = false
 	private var stands = false
 	private var sprints = true
+	/** Sneak was held in the last tick: only then keys read as a sneaking step. */
+	private var crouched = false
 
 	override fun press(x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, bodyYaw: Float, onGround: Boolean, friction: Double) {
 		tick(x, y, z, vx, vy, vz, bodyYaw, onGround, friction)
@@ -80,6 +82,11 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 			Phase.AIR -> air(x, y, z, vx, vy, vz, bodyYaw, onGround)
 			else -> Unit
 		}
+		if (sneak && !crouched) {
+			forward = 0
+			left = 0
+		}
+		crouched = sneak
 		return phase
 	}
 
@@ -177,19 +184,19 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 			fail("not back to the start")
 			return
 		}
-		if (off < AT_START && speed < STILL && abs(Mth.wrapDegrees(yaw - bodyYaw)) <= MAX_OFF) {
+		if (off < AT_START && speed < STILL) {
+			if (crouched || abs(Mth.wrapDegrees(yaw - bodyYaw)) > MAX_OFF) return
 			again = false
 			stands = true
 			return
 		}
-		stay(x, y, z, vx, vz)
+		sneak = true
 		// A tap at a time: the body slides on for as much again.
 		val slides = speed * COAST
 		if (off < AT_START || slides > 0.0 && off <= slides + TAP) return
 		val axes = TravelKeys.keyAxes(bodyYaw, dx, dz, off * TravelKeys.KEY_DEADZONE)
 		forward = axes[0]
 		left = axes[1]
-		sneak = true
 	}
 
 	/** No key; sneak where the slide would take the body over the edge. */

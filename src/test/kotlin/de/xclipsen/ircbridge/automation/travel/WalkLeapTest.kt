@@ -55,13 +55,14 @@ class WalkLeapTest {
 
 	private fun leapsOf(raw: WalkPath.Raw): Int = raw.kinds.count { it.toInt() == WalkLeap.LEAP }
 
-	/** Where the body stands after the leap from the middle of its first cell, null when it does not arrive. */
-	private fun drive(world: BlockWorld, leap: Leap, physics: WalkPhysics, boost: Int, seed: Long): BlockBody? {
+	/** Where the body stands after the leap from up to [beside] the middle of its first cell, null when it does not arrive within [ticks]. */
+	private fun drive(world: BlockWorld, leap: Leap, physics: WalkPhysics, boost: Int, seed: Long, beside: Double = 0.2, ticks: Int = 200): BlockBody? {
 		val random = Random(seed)
-		val body = BlockBody(world, BlockPos.getX(leap.from) + 0.3 + random.nextDouble() * 0.4, FLOOR.toDouble(), 0.3 + random.nextDouble() * 0.4, physics.speed, physics.stepHeight, jumpBoost = boost)
+		fun off() = (random.nextDouble() - 0.5) * 2.0 * beside
+		val body = BlockBody(world, BlockPos.getX(leap.from) + 0.5 + off(), FLOOR.toDouble(), 0.5 + off(), physics.speed, physics.stepHeight, jumpBoost = boost)
 		val drive = LeapDrive(world.cells, leap, physics, random)
 		var camera = random.nextFloat() * 360.0f
-		repeat(200) {
+		repeat(ticks) {
 			camera += Mth.wrapDegrees(drive.yaw - camera).coerceIn(-25.0f, 25.0f)
 			body.yaw = camera
 			drive.press(body.x, body.y, body.z, body.vx, body.vy, body.vz, body.yaw, body.onGround, body.friction)
@@ -147,6 +148,17 @@ class WalkLeapTest {
 			}
 		}
 		assertTrue(flown > 200, "$flown")
+	}
+
+	@Test
+	fun `from beside the start it goes back there without a to and fro`() {
+		// The slide of the walk before it may end half a block off, where no tick is good to jump.
+		for (speed in listOf(0.1, 0.25, 0.4, 0.5)) {
+			val physics = physics(speed, 4)
+			for (world in listOf(gap(4), gap(6), ledge(2), ledge(4))) for (leap in leaps(world, physics).values) for (seed in 1L..10L) {
+				assertNotNull(drive(world, leap, physics, 4, seed, beside = 0.5, ticks = 90), "speed $speed ${Traveler.short(leap.from)} > ${Traveler.short(leap.to)} seed $seed")
+			}
+		}
 	}
 
 	private companion object {
