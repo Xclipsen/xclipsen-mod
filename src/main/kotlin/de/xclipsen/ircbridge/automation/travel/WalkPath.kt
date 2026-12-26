@@ -148,6 +148,9 @@ internal class WalkPath private constructor(
 	/** The highest ground between arc lengths [from] and [to]. */
 	fun highestGround(from: Double, to: Double): Double = (0..((to - from) / WalkCells.LINE_STEP).toInt() + 1).maxOf { groundAt(minOf(to, from + it * WalkCells.LINE_STEP)) }
 
+	/** The lowest ground between arc lengths [from] and [to]. */
+	fun lowestGround(from: Double, to: Double): Double = (0..((to - from) / WalkCells.LINE_STEP).toInt() + 1).minOf { groundAt(minOf(to, from + it * WalkCells.LINE_STEP)) }
+
 	/** What the ground of the way rises between arc lengths [from] and [to], all rises added up. */
 	fun climb(from: Double, to: Double): Double = risen(to) - risen(from)
 

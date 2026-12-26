@@ -238,9 +238,10 @@ internal class CrossWalk(private val terrain: CrossTerrain, dimension: String, p
 		mana -= cost
 		track.warp(if (etherwarp) "etherwarp" else "transmission")
 		send(delay) {
-			val step = body.stepHeight
+			val before = body
 			body = newBody(tx + 0.5, ty.toDouble(), tz + 0.5)
-			body.stepHeight = step
+			body.poseOf(before)
+			body.stepHeight = before.stepHeight
 			body.yaw = player.yRot
 			player.follow(body, speed, player.lastSentInput)
 			level.look(body.x, body.z)

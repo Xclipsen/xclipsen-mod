@@ -113,6 +113,24 @@ class WalkLedgeTest {
 	}
 
 	@Test
+	fun `sneak holds a body a warp set down half a block over a slab`() {
+		BlockWorld.boot()
+		val world = BlockWorld().set(0, 99, 0, net.minecraft.world.level.block.Blocks.STONE_SLAB.defaultBlockState())
+		for (sneak in listOf(true, false)) {
+			val real = BlockBody(world, 0.5, 100.0, 0.5, 0.4)
+			val ahead = WalkMotion(world.cells).also { it.place(0.5, 100.0, 0.5) }
+			ahead.speed = 0.4
+			repeat(12) { tick ->
+				val push = TravelKeys.keyPush(0.0f, 1, 0, TravelKeys.keyInputScale(1, 0, sneak && tick > 0, 0.3))
+				real.tick(1, 0, false, false, sneak)
+				ahead.tick(push[0], push[1], false, 0.0f, sneak)
+				assertEquals(real.z, ahead.z, 1.0E-3, "sneak $sneak tick $tick")
+			}
+			assertEquals(sneak, real.y > 99.4, "sneak $sneak at ${real.y}")
+		}
+	}
+
+	@Test
 	fun `a winding ledge through lava is never the end of the walk`() {
 		// Every full tap of a key slides on past the edge here, so in front of lava the body has to creep, not go to and fro.
 		for (speed in listOf(0.1, 0.25, 0.4, 0.5)) {
