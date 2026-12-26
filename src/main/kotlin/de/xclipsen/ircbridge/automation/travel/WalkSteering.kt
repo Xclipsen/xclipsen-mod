@@ -397,7 +397,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		if (ending != WalkEdges.Rest.FALLS || yaw == null || creeps || !steer.crosses) return ending
 		for (ticks in 2..CROSS_TICKS) {
 			val over = rest(steer, body, yaw, false, ticks)
-			if (holds(over) && straight) return over
+			if (holds(over) && (straight || ticks == 2)) return over
 		}
 		return ending
 	}

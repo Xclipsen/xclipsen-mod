@@ -372,12 +372,13 @@ internal object WalkCells {
 	 * the feet, and a floor deeper than a step beside it only for as long as the body crosses its edge ([EDGE_CROSSING]): the
 	 * line never runs along an edge, over a jump or something harmful. With [endY] it must end on that cell height.
 	 * [moving]: the line starts at a body under way, which may touch a wall there, so its first blocks are checked without the
-	 * margin. [ground] gets the feet height at even distances, both ends included.
+	 * margin. [ground] gets the feet height at even distances, both ends included. Over a gap between narrow floors
+	 * ([WarpBlockInfo.narrow]) it leads where the body has nothing under it for at most [leap] blocks.
 	 */
 	fun lineWalkable(
 		cells: WarpCells, ax: Double, az: Double, bx: Double, bz: Double, y: Int, feet: Double,
 		endY: Int = Int.MIN_VALUE, stepUp: Double = STEP_HEIGHT, moving: Boolean = false, stepDown: Double = STEP_HEIGHT,
-		ground: DoubleArrayList? = null, climb: Double = Double.MAX_VALUE,
+		ground: DoubleArrayList? = null, climb: Double = Double.MAX_VALUE, leap: Double = 0.0,
 	): Boolean {
 		val dx = bx - ax
 		val dz = bz - az
@@ -427,7 +428,7 @@ internal object WalkCells {
 					}
 					if (floor < low) low = floor
 				}
-				if (narrow && !carried) return false
+				if (narrow && !carried && bare(cells, px, pz, dx / length, dz / length, cellY, level, stepUp, stepDown, leap) > leap) return false
 				// The body rests on the highest floor under it: its head needs room over the lower columns too.
 				val head = floor(top + BODY_HEIGHT).toInt()
 				for (x in minX..maxX) for (z in minZ..maxZ) for (y in topY + 1..head) if (!passable(cells.flags(x, y, z))) return false
@@ -445,6 +446,31 @@ internal object WalkCells {
 			ground?.add(level)
 		}
 		return endY == Int.MIN_VALUE || levelFloor(cells, floor(bx).toInt(), floor(bz).toInt(), cellY, level, stepUp, stepDown, bx, bz) == endY
+	}
+
+	/** How far (blocks, a little more than [most] at most) a body that moves along ([ux], [uz]) past ([px], [pz]) has nothing under it there. */
+	private fun bare(
+		cells: WarpCells, px: Double, pz: Double, ux: Double, uz: Double, y: Int, feet: Double, stepUp: Double, stepDown: Double, most: Double,
+	): Double {
+		if (most <= 0.0) return BARE_STEP
+		var bare = BARE_STEP
+		for (side in intArrayOf(-1, 1)) {
+			var at = BARE_STEP * side
+			while (bare <= most && !carried(cells, px + ux * at, pz + uz * at, y, feet, stepUp, stepDown)) {
+				bare += BARE_STEP
+				at += BARE_STEP * side
+			}
+		}
+		return bare
+	}
+
+	/** Some floor within a step of [feet] is right under a body whose middle is at ([px], [pz]). */
+	private fun carried(cells: WarpCells, px: Double, pz: Double, y: Int, feet: Double, stepUp: Double, stepDown: Double): Boolean {
+		for (x in floor(px - BODY_HALF_WIDTH).toInt()..floor(px + BODY_HALF_WIDTH).toInt()) for (z in floor(pz - BODY_HALF_WIDTH).toInt()..floor(pz + BODY_HALF_WIDTH).toInt()) {
+			val columnY = levelFloor(cells, x, z, y, feet, stepUp, stepDown, px, pz)
+			if (columnY != NO_FLOOR && carries(cells, x, columnY, z, px, pz)) return true
+		}
+		return false
 	}
 
 	/**
@@ -498,6 +524,7 @@ internal object WalkCells {
 	/** Blocks along a line on which a floor deeper than a step may lie under the body beside the one that holds it. */
 	private const val EDGE_CROSSING = 1.2
 	private const val RISER_SAMPLES = 20
+	private const val BARE_STEP = 0.02
 	private const val EPSILON = 1.0E-6
 	/** A body beside a stair counts as standing over this much of it. */
 	private const val TOUCH = 0.01
