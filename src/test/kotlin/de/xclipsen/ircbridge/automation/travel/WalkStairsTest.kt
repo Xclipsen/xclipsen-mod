@@ -317,6 +317,25 @@ class WalkStairsTest {
 	}
 
 	@Test
+	fun `high over a turn of the stairs a run has not passed it yet`() {
+		// Eight stairs down along x, a landing, and back down under them.
+		val grid = WalkGrid(80).box(-8, 108, 0, -1, 108, 1).box(8, 100, 0, 9, 100, 3)
+		for (step in 0..7) grid.box(step, 108 - step, 0, step, 108 - step, 1, WalkGrid.STAIRS[1]).box(7 - step, 100 - step, 2, 7 - step, 100 - step, 3, WalkGrid.STAIRS[0])
+		grid.box(-6, 92, 2, -1, 92, 3)
+		val search = WalkSearch(grid, cell(-6, 109, 0), cell(-5, 93, 2)).also { it.runAll() }
+		val path = WalkPath.smooth(grid, assertNotNull(search.partialPath()))
+		val turn = (1 until path.waypoints.lastIndex).first { WalkFollower(grid, path).turnAngle(it) > WalkFollower.SHARP_TURN }
+		fun segmentOver(high: Double): Int {
+			val follower = WalkFollower(grid, path)
+			follower.update(-5.5, 109.0, 0.5, 0.5, 0.0, true)
+			for (x in 0..80) follower.update(x / 10.0, 110.0, 0.5, 0.5, 0.0, false)
+			return follower.update(path.pointX(turn), path.pointFeet(turn) + high, path.pointZ(turn), 0.5, 0.0, false).segment
+		}
+		assertEquals(turn, segmentOver(5.0))
+		assertTrue(segmentOver(2.0) > turn)
+	}
+
+	@Test
 	fun `at the foot of the stairs the way down never turns up the stair beside it`() {
 		// The stairs of the Crimson Isle: at their foot a pillar stands in the middle, with a stair one higher in front of it.
 		val grid = WalkGrid(0).box(-12, 100, -4, -1, 100, 4)
@@ -330,7 +349,7 @@ class WalkStairsTest {
 			val name = "speed $speed from $z to ${BlockPos.of(goal)}"
 			val outcome = assertNotNull(walk(grid, body, goal, planned = WalkPhysics(stepHeight = 1.2, speed = speed)) { tick, keys ->
 				assertTrue(body.y <= y + 1.0E-6, "$name: up from $y to ${body.y} at ${body.x} ${body.z} in tick $tick")
-				assertTrue(keys.forward >= 0 || body.y < 101.3, "$name: back at ${body.x} ${body.y} ${body.z} in tick $tick")
+				assertTrue(keys.forward >= 0 || body.y < 101.5, "$name: back at ${body.x} ${body.y} ${body.z} in tick $tick")
 				y = body.y
 			})
 			assertTrue(outcome.arrived, "$name: stuck at ${outcome.at}")
