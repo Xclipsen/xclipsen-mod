@@ -13,17 +13,30 @@ import de.xclipsen.ircbridge.EspTargetKind
 import de.xclipsen.ircbridge.XclipsenHudEditorScreen
 import de.xclipsen.ircbridge.XclipsenHudElement
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
+import de.xclipsen.ircbridge.XclipsenNebulaList
 import de.xclipsen.ircbridge.XclipsenNebulaScreen
 import de.xclipsen.ircbridge.XclipsenNebulaSubScreen
+import de.xclipsen.ircbridge.effects.EffectLevels
+import de.xclipsen.ircbridge.effects.SoundManagerScreen
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
+import net.minecraft.client.resources.sounds.SimpleSoundInstance
+import net.minecraft.client.resources.sounds.SoundInstance
+import net.minecraft.client.sounds.ChannelAccess
+import net.minecraft.client.sounds.SoundEngine
+import net.minecraft.sounds.SoundEvents
+import net.minecraft.sounds.SoundSource
+import org.lwjgl.openal.AL10
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 
 /**
  * The editors moved onto the Nebula sub-screen base: Custom ESP (the rule tree and a rule's tabs, the colour picker, a
  * category, the templates, an armed Delete, a rule's menu and Escape back to the ClickGUI), the Dailies (the overview,
  * a task's form and Timer tab, Choose mode) and the full-canvas HUD editor (elements, a selection, scaling with the wheel,
- * a drag with the chrome hidden, an element's menu); the ESP and Dailies also in the compact layout (GUI scale 3 at
+ * a drag with the chrome hidden, an element's menu) and the Sound Manager; the ESP, Dailies and sounds also in the compact layout (GUI scale 3 at
  * 1280x720). Everything is seeded into the local config only; nothing is sent.
  */
 object EditorScreenshots : ScreenshotProvider {
@@ -66,6 +79,21 @@ object EditorScreenshots : ScreenshotProvider {
 			needsWorld = true,
 			script = { compactDetail(HONEY_TREES_ROW) },
 		) { openDailies() }
+
+		screens.register(
+			name = "sounds",
+			description = "Sound Manager on the sounds just heard: a group muted, a pitch range, the changed list, a search and Escape back; " +
+				"checks the gain of a playing sound at 200%, 50% and 0%",
+			needsWorld = true,
+			script = { soundsTour() },
+		) { client -> openSounds(client) }
+
+		screens.register(
+			name = "sounds-compact",
+			description = "Sound Manager in the compact layout (run at GUI scale 3 at 1280x720): the recent sounds, then one's detail layer",
+			needsWorld = true,
+			script = { compactDetail(0) },
+		) { client -> openSounds(client) }
 
 		screens.register(
 			name = "hud-editor",
@@ -145,7 +173,95 @@ object EditorScreenshots : ScreenshotProvider {
 		return XclipsenHudEditorScreen(null, mod)
 	}
 
+	/** The Sound Manager as `/xclipsen sounds` opens it, after an Enderman and two pitches of a note block were heard. */
+	private fun openSounds(client: Minecraft): Screen {
+		val mod = mod()
+		val config = mod.config().copy()
+		config.soundManagerModuleEnabled = true
+		config.effectLevels = EffectLevels()
+		mod.saveAndApplyConfig(config)
+		client.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.ENDERMAN_TELEPORT, 1.0f, 1.0f))
+		client.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_PLING.value(), 1.0f, 1.0f))
+		client.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_PLING.value(), 2.0f, 1.0f))
+		return SoundManagerScreen(null, mod, recentFirst = true)
+	}
+
 	// ── Scripts ─────────────────────────────────────────────────────────────
+
+	private fun ScreenshotDriver.soundsTour() {
+		if (view() != "RECENT") throw AssertionError("The sounds just heard did not open first")
+		val pitch = sub { it.panel().rowBox("Own volume for pitch 2.00") }
+		click(pitch.centerX, pitch.centerY)
+		waitTicks(SETTLE_TICKS)
+		parkAndCapture("pitch")
+
+		// The left end of the group's slider: every Note Block sound is off, the pitch range keeps its own level.
+		val slider = sub { it.panel().rowBox("All Note Block sounds") }
+		click(slider.left + 8.0, slider.centerY)
+		waitTicks(SETTLE_TICKS)
+		parkAndCapture("group-muted")
+
+		clickFooter("Changed")
+		if (view() != "CHANGED") throw AssertionError("Changed did not switch the list")
+		parkAndCapture("changed")
+		clickFooter("Changed")
+		if (view() != "ALL") throw AssertionError("Changed did not switch back to every sound")
+		clickRow(0)
+		parkAndCapture("all")
+		sub { (Reflect.get(it.screen, "list") as XclipsenNebulaList).searchField!!.value = "enderman" }
+		waitTicks(SETTLE_TICKS)
+		parkAndCapture("search")
+		sub { (Reflect.get(it.screen, "list") as XclipsenNebulaList).searchField!!.value = "" }
+		waitTicks(1)
+
+		escapeToClickGui("SOUND_MANAGER")
+		val saved = onClient { mod().config().effectLevels }
+		if (saved.sounds.groups["minecraft:block.note_block"] != 0) throw AssertionError("The group's level was not saved: ${saved.sounds.groups}")
+		if (saved.soundPitches.single().percent != 100) throw AssertionError("The pitch range did not keep its level")
+		checkGains()
+	}
+
+	/** Plays a sound through the real engine and reads the gain OpenAL got; 200 % must also raise the source's cap. */
+	private fun ScreenshotDriver.checkGains() {
+		val id = SoundEvents.ENDER_DRAGON_GROWL.location()
+		setSoundLevel(id.toString(), 200)
+		val sound = SimpleSoundInstance(
+			id, SoundSource.MASTER, 1.0f, 1.0f, SoundInstance.createUnseededRandom(), false, 0, SoundInstance.Attenuation.NONE, 0.0, 0.0, 0.0, true,
+		)
+		onClient { it.soundManager.play(sound) }
+		waitTicks(2)
+		expectGain(sound, 2.0f)
+		setSoundLevel(id.toString(), 50)
+		waitTicks(2)
+		expectGain(sound, 0.5f)
+		onClient { it.soundManager.stop(sound) }
+		setSoundLevel(id.toString(), 0)
+		val muted = onClient { it.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.ENDER_DRAGON_GROWL, 1.0f, 1.0f)) }
+		if (muted != SoundEngine.PlayResult.NOT_STARTED) throw AssertionError("A sound at 0% still started: $muted")
+		setSoundLevel(id.toString(), 100)
+	}
+
+	private fun ScreenshotDriver.setSoundLevel(id: String, percent: Int) = onClient {
+		val config = mod().config().copy()
+		config.effectLevels.sounds.entries[id] = percent
+		mod().saveAndApplyConfig(config)
+	}
+
+	private fun ScreenshotDriver.expectGain(sound: SoundInstance, expected: Float) {
+		val gains = CompletableFuture<Pair<Float, Float>>()
+		onClient { client ->
+			val engine = Reflect.get(client.soundManager, "soundEngine") ?: throw AssertionError("No sound engine")
+			val handle = (Reflect.get(engine, "instanceToChannel") as Map<*, *>)[sound] as? ChannelAccess.ChannelHandle
+				?: throw AssertionError("The sound is not playing (did the sound engine start? ALSOFT_DRIVERS=null gives it a silent device)")
+			handle.execute { channel ->
+				val source = Reflect.get(channel, "source") as Int
+				gains.complete(AL10.alGetSourcef(source, AL10.AL_GAIN) to AL10.alGetSourcef(source, AL10.AL_MAX_GAIN))
+			}
+		}
+		val (gain, cap) = gains.get(5, TimeUnit.SECONDS)
+		if (abs(gain - expected) > 0.01f) throw AssertionError("The sound plays at gain $gain instead of $expected")
+		if (cap < expected) throw AssertionError("The source is capped at $cap, below its gain $expected")
+	}
 
 	private fun ScreenshotDriver.espTour() {
 		clickRow(GOBLINS_ROW)
