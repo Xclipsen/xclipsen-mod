@@ -46,11 +46,12 @@ internal class CrossProfile(val name: String, val speed: Int = 400, val step: Do
  */
 internal class CrossWalk(private val terrain: CrossTerrain, dimension: String, private val profile: CrossProfile, private val pads: List<CrossPad>, private val seed: Long, view: Int = VIEW) {
 	private val speed = profile.speed / 1000.0
-	private val player = CrossPlayer.create()
+	val player = CrossPlayer.create()
 	private val level = CrossLevel.create(terrain, dimension, view, player)
 	private val client = CrossMinecraft.create(level, player)
 	private val random = SplittableRandom(seed)
-	private lateinit var walker: CrossWalker
+	lateinit var walker: CrossWalker
+		private set
 	private lateinit var body: BlockBody
 	val track = CrossTrack(speed * 1.3 * 2.16)
 
@@ -64,6 +65,8 @@ internal class CrossWalk(private val terrain: CrossTerrain, dimension: String, p
 	/** Why the walker gave its goal up, in its own words. */
 	private var gaveUp = ""
 	var log: ((String) -> Unit)? = null
+	/** Called before every tick of the walker on its way. */
+	var onTick: (() -> Unit)? = null
 
 	private fun send(delay: Int, apply: () -> Unit) {
 		packets += Packet(tick + delay, apply)
@@ -156,7 +159,10 @@ internal class CrossWalk(private val terrain: CrossTerrain, dimension: String, p
 		player.follow(body, speed, keys)
 		level.look(body.x, body.z)
 		HumanRotation.onRotationSent(player.yRot, player.xRot)
-		if (travelling) walker.tick(client)
+		if (travelling) {
+			onTick?.invoke()
+			walker.tick(client)
+		}
 		record(keys, landed)
 		repeat(FRAMES) {
 			CrossClock.forward(TICK_NANOS / FRAMES)

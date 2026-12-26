@@ -12,8 +12,8 @@ import net.minecraft.core.BlockPos
 /** The shared [Traveler]; [event] gets what it reports, [log] its lines. */
 internal fun newWalker(client: Minecraft, foot: Boolean, event: (String, String) -> Unit, log: (String) -> Unit): CrossWalker = CrossTraveler(foot, event, log)
 
-private class CrossTraveler(foot: Boolean, event: (String, String) -> Unit, log: (String) -> Unit) : CrossWalker {
-	private val traveler = Traveler(log = log).also {
+internal class CrossTraveler(foot: Boolean, event: (String, String) -> Unit, log: (String) -> Unit) : CrossWalker {
+	val traveler = Traveler(log = log).also {
 		it.listener = { found -> event(found.kind, found.detail) }
 		it.options = TravelOptions(warps = !foot)
 	}

@@ -97,17 +97,40 @@ class TravelStateTest {
 	}
 
 	@Test
-	fun `a trip in legs goes on while it gets closer and is given up when it does not`() {
+	fun `a trip in legs goes on, also for a detour, until it goes round in circles`() {
+		state.goTo(near(400), "far", 0)
+		beginInLegs(distance = 400.0)
+		walk(5)
+		state.endOfWay(10, 395.0)
+		assertEquals(Phase.REPLANNING, state.phase)
+		assertFalse(state.isLost(395.0, 5.0, false))
+		// Away from the goal for a while, as a way round something needs it.
+		assertFalse(state.isLost(600.0, 900.0, false))
+		assertFalse(state.isLost(390.0, 1_500.0, false))
+		// Four times the way that is left, and still no nearer.
+		assertFalse(state.isLost(391.0, 3_000.0, false))
+		assertTrue(state.isLost(400.0, 3_100.0, false))
+		// A way that is known to lead there may be as long as it likes, and what lies behind the trip counts no more.
+		assertFalse(state.isLost(400.0, 3_100.0, true))
+		assertFalse(state.isLost(400.0, 4_500.0, false))
+		assertTrue(state.isLost(400.0, 4_700.0, false))
+		// Close to the goal the least detour counts.
+		assertFalse(state.isLost(20.0, 4_800.0, false))
+		assertFalse(state.isLost(25.0, 5_790.0, false))
+		assertTrue(state.isLost(25.0, 5_810.0, false))
+	}
+
+	@Test
+	fun `with nothing leading on it looks again a few times and gives up`() {
 		state.goTo(near(40), "far", 0)
 		beginInLegs(distance = 40.0)
-		walk(5)
-		state.endOfWay(10, 35.0)
-		assertEquals(Phase.REPLANNING, state.phase)
-		walk(6)
-		state.endOfWay(20, 34.0)
-		assertEquals(Phase.REPLANNING, state.phase)
-		walk(7)
-		state.endOfWay(30, 33.0)
+		assertTrue(state.nowhereToGo(5, 40.0))
+		assertTrue(state.nowhereToGo(25, 40.0))
+		// The world has loaded and a way was found: it starts over.
+		assertFalse(state.isLost(40.0, 0.0, false))
+		assertTrue(state.nowhereToGo(100, 40.0))
+		assertTrue(state.nowhereToGo(120, 40.0))
+		assertFalse(state.nowhereToGo(140, 40.0))
 		assertEquals(Failure.NO_WAY, state.failure)
 		assertEquals("gave up", state.trip?.outcome)
 	}
@@ -156,34 +179,46 @@ class TravelStateTest {
 	}
 
 	@Test
-	fun `a leg that stays where it is counts as stuck`() {
-		state.goTo(near(40), "far", 0)
-		beginInLegs(distance = 40.0)
-		repeat(2) {
-			assertEquals(Phase.REPLANNING, state.phase)
-			state.leg("leg")
-			state.trip!!.path = way(0)
-			state.endOfWay(10L + it, 40.0)
-		}
-		assertEquals(Failure.NO_WAY, state.failure)
-	}
-
-	@Test
 	fun `too many replans give the goal up`() {
 		state.goTo(goal, "goal", 0)
 		beginInLegs()
-		repeat(TravelState.MAX_REPLANS) { assertTrue(state.replan("pushed", 5)) }
-		assertFalse(state.replan("pushed", 6))
+		repeat(TravelState.MAX_REPLANS) { assertTrue(state.replan("pushed", 5, 10.0)) }
+		assertFalse(state.replan("pushed", 6, 9.0))
 		assertEquals(Failure.STUCK, state.failure)
 		assertEquals(Status.FAILED, state.status)
+	}
+
+	@Test
+	fun `on a long way trouble counts only around one place`() {
+		state.goTo(near(400), "far", 0)
+		beginInLegs(distance = 400.0)
+		repeat(4) { stretch ->
+			val distance = 400.0 - 20.0 * stretch
+			repeat(TravelState.MAX_REPLANS) { assertTrue(state.replan("pushed", 5, distance - it)) }
+			assertEquals(1, state.stalled("here", distance - 8.0))
+			assertEquals(2, state.stalled("here", distance - 8.0))
+		}
+		assertEquals(4 * TravelState.MAX_REPLANS, state.trip?.replans)
+		assertFalse(state.replan("pushed", 6, 332.0))
+		assertEquals(Failure.STUCK, state.failure)
+	}
+
+	@Test
+	fun `feet on a way stay on it when the goal moves`() {
+		state.goTo(goal, "goal", 0)
+		beginInLegs()
+		walk(10)
+		assertTrue(state.goTo(near(20), "goal", 6, moving = true))
+		assertEquals(Phase.WALKING, state.phase)
+		assertEquals("new goal", state.trip?.outcome)
 	}
 
 	@Test
 	fun `stalls, waits and banned steps belong to one trip`() {
 		state.goTo(goal, "goal", 0)
 		beginInLegs()
-		assertEquals(1, state.stalled("here"))
-		assertEquals(2, state.stalled("here"))
+		assertEquals(1, state.stalled("here", 10.0))
+		assertEquals(2, state.stalled("here", 10.0))
 		state.banned.add(WalkSearch.edgeKey(start, cell(1, 100, 0)))
 		repeat(TravelState.MAX_WAITS) { assertTrue(state.waitForGround()) }
 		assertFalse(state.waitForGround())
@@ -191,7 +226,7 @@ class TravelStateTest {
 		assertFalse(state.banned.isEmpty(), "a survey for the next trip still avoids the step")
 		beginInLegs()
 		assertTrue(state.banned.isEmpty())
-		assertEquals(1, state.stalled("there"))
+		assertEquals(1, state.stalled("there", 10.0))
 		assertEquals(1, state.trip?.stalls)
 		assertTrue(state.waitForGround())
 	}

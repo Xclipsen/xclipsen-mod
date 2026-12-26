@@ -1,6 +1,5 @@
 package de.xclipsen.ircbridge.autominer.walk
 
-import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.travel.PlayerCells
 import de.xclipsen.ircbridge.automation.travel.TravelGoal
@@ -23,12 +22,12 @@ import net.minecraft.world.level.block.state.BlockState
  * releases everything.
  *
  * - SEARCHING: the [OreIndex] fills around the player, then the traveler surveys the cells within [Settings.searchBlocks] and
- *   [OreSpots] picks the best spot by goal rate (walk cost, not straight distance). Nothing there: once more with the wide
- *   survey; then, with [Settings.farSpots], a trip to the best listed spot of the goal ([GlaciteSpots]); else
- *   [Phase.NO_SPOT] (retried after [NO_SPOT_RETRY_TICKS]). Spots near another player and excluded spots are skipped, and
- *   a spot must see its ore past other players ([PlayerCells]).
- * - TRAVELLING: a far trip goes leg by leg; after each leg a survey looks for ore of the goal that came into the loaded area
- *   on the way, which then ends the far trip.
+ *   [OreSpots] picks the best spot by goal rate (walk cost, not straight distance), both on the planner's thread. Nothing
+ *   there: once more with the wide survey; then, with [Settings.farSpots], a trip to the best listed spot of the goal
+ *   ([GlaciteSpots]); else [Phase.NO_SPOT] (retried after [NO_SPOT_RETRY_TICKS]). Spots near another player and excluded
+ *   spots are skipped, and a spot must see its ore past other players ([PlayerCells]).
+ * - TRAVELLING: on a far trip a survey on the way looks every [FAR_SURVEY_TICKS] for ore of the goal that came into the loaded
+ *   area; the feet then turn to it and the far trip ends.
  * - A goal the traveler gives up is excluded ([EXCLUDE_TICKS]) and the next one searched. A bad fall or a foreign teleport
  *   sets [failure] (the caller stops).
  *
@@ -56,7 +55,7 @@ internal class OreTrips(
 		val wideSearchBlocks: Double = 400.0,
 		/**
 		 * Spots (standing cells, also the listed far ones) that may be chosen; null allows all. The Commission Macro
-		 * keeps to the Glacite Tunnels, the Auto Miner to its area around the start.
+		 * keeps to the Glacite Tunnels, the Auto Miner to its area around the start. Also asked on the planner's thread.
 		 */
 		val spotAllowed: ((Long) -> Boolean)? = null,
 		/**
@@ -68,7 +67,7 @@ internal class OreTrips(
 		val farSpots: Boolean = false,
 	)
 
-	val traveler = Traveler(stepsRotation, log).also { it.listener = ::onEvent }
+	val traveler = Traveler(stepsRotation, log).also { it.listener = { event -> listener?.invoke(event) } }
 	var listener: ((Traveler.Event) -> Unit)? = null
 
 	var phase = Phase.IDLE
@@ -92,6 +91,7 @@ internal class OreTrips(
 	private var wide = false
 	private var indexWait = 0
 	private var surveying = false
+	private var nextFarSurvey = 0L
 	private var noSpotSince = 0L
 	/** Spots left alone, until when. */
 	private val excluded = Long2LongOpenHashMap()
@@ -159,7 +159,7 @@ internal class OreTrips(
 		tick++
 		val searching = phase == Phase.SEARCHING
 		index.tick(level, Mth.floor(player.x), Mth.floor(player.y), Mth.floor(player.z), tick, if (searching) SEARCH_SCAN_BUDGET else SCAN_BUDGET)
-		if (searching && !surveying) survey(client, player, level)
+		if (searching && !surveying && indexed(player, level)) survey(client)
 		val status = traveler.tick(client)
 		when (phase) {
 			Phase.SEARCHING -> if (status == Traveler.Status.FAILED) searchFailed()
@@ -169,17 +169,14 @@ internal class OreTrips(
 					if (choice == null) spot?.let { farVisited.put(it, tick + FAR_REVISIT_TICKS) }
 				}
 				Traveler.Status.FAILED -> tripFailed()
-				else -> Unit
+				else -> if (choice == null && !surveying && tick >= nextFarSurvey && traveler.phase == Traveler.Phase.WALKING) {
+					nextFarSurvey = tick + FAR_SURVEY_TICKS
+					survey(client)
+				}
 			}
 			Phase.NO_SPOT -> if (tick - noSpotSince >= NO_SPOT_RETRY_TICKS) beginSearch("retry")
 			else -> Unit
 		}
-	}
-
-	private fun onEvent(event: Traveler.Event) {
-		listener?.invoke(event)
-		// Ore of the goal may have come into the loaded area on the way: a survey comes before the next leg.
-		if (event.kind == "LEG_END") beginSearch("far leg ${event.detail}")
 	}
 
 	private fun tripFailed() {
@@ -209,20 +206,26 @@ internal class OreTrips(
 		log("SEARCH ($reason)")
 	}
 
-	private fun survey(client: Minecraft, player: LocalPlayer, level: ClientLevel) {
+	/** The index fills first (about a second); never wait longer than that. */
+	private fun indexed(player: LocalPlayer, level: ClientLevel): Boolean =
+		index.covered(level, Mth.floor(player.x), Mth.floor(player.y), Mth.floor(player.z)) || indexWait++ >= INDEX_WAIT_TICKS
+
+	private fun survey(client: Minecraft) {
 		val settings = settings ?: return
-		// The index fills first (about a second); never wait longer than that.
-		if (!index.covered(level, Mth.floor(player.x), Mth.floor(player.y), Mth.floor(player.z)) && indexWait++ < INDEX_WAIT_TICKS) return
+		val pick = picker(client.player ?: return, client.level ?: return, settings)
 		surveying = true
-		traveler.survey(if (wide) settings.wideSearchBlocks else settings.searchBlocks, if (wide) settings.wideSearchNodes else settings.searchNodes) { surveyed(client, it) }
+		var picked: OreSpots.Choice? = null
+		traveler.survey(
+			if (wide) settings.wideSearchBlocks else settings.searchBlocks, if (wide) settings.wideSearchNodes else settings.searchNodes,
+			look = { survey, cells -> picked = pick(survey, cells) },
+		) { surveyed(client, it, picked) }
 	}
 
-	private fun surveyed(client: Minecraft, survey: WalkSearch) {
+	private fun surveyed(client: Minecraft, survey: WalkSearch?, choice: OreSpots.Choice?) {
 		surveying = false
+		if (survey == null) return
 		val settings = settings ?: return
 		val player = client.player ?: return
-		val level = client.level ?: return
-		val choice = choose(player, level, survey, settings)
 		if (choice != null) {
 			log(
 				"SPOT ${short(choice.cell)} ores=${choice.ores} walk=${Traveler.fmt(choice.walkTicks)}t rate=${Traveler.fmt(choice.rate * 1200)}/min " +
@@ -231,12 +234,8 @@ internal class OreTrips(
 			travel(choice.cell, TravelGoal.AnyOf(choice.cell), choice, survey)
 			return
 		}
-		// On a far trip: its next leg.
-		val far = traveler.trip?.takeIf { it.outcome.isEmpty() }
-		if (far != null) {
-			phase = Phase.TRAVELLING
-			return traveler.goTo(farGoal(far.spot), far.label)
-		}
+		// Nothing on the way of a far trip yet.
+		if (phase == Phase.TRAVELLING) return
 		if (!wide) {
 			wide = true
 			log("SEARCH nothing within ${settings.searchBlocks} blocks (${survey.settled} cells), widening")
@@ -261,16 +260,43 @@ internal class OreTrips(
 		val spot = GlaciteSpots.best(
 			settings.families, player.x, player.y, player.z, traveler.ticksPerBlock(), settings.ticksPerOre, FAR_MIN_DISTANCE,
 		) { cell ->
-			farVisited.get(cell) > tick || isExcluded(cell) || nearOther(cell, settings.playerRadius) || settings.spotAllowed?.invoke(cell) == false
+			farVisited.get(cell) > tick || isExcluded(excluded, cell, tick) || nearOther(others, cell, settings.playerRadius) || settings.spotAllowed?.invoke(cell) == false
 		} ?: return false
 		log("FAR SPOT ${short(spot.cell)} ores=${spot.ores} ${Traveler.fmt(spot.distanceTo(player.x, player.y, player.z))} blocks away: on the way in legs")
+		nextFarSurvey = tick + FAR_SURVEY_TICKS
 		travel(spot.cell, farGoal(spot.cell), null)
 		return true
 	}
 
 	private fun farGoal(cell: Long): TravelGoal = TravelGoal.Near(BlockPos.getX(cell) + 0.5, BlockPos.getY(cell).toDouble(), BlockPos.getZ(cell) + 0.5, FAR_ARRIVED)
 
-	private fun choose(player: LocalPlayer, level: ClientLevel, survey: WalkSearch, settings: Settings): OreSpots.Choice? {
+	/**
+	 * What picks the best spot among the cells a survey settled. It takes what it needs from the game now and then runs on the
+	 * planner's thread: tens of thousands of cells are too much for a tick.
+	 */
+	private fun picker(player: LocalPlayer, level: ClientLevel, settings: Settings): (WalkSearch, WarpCells) -> OreSpots.Choice? {
+		lookForPlayers(player, level)
+		val indexed = index.ores(level, wanted) { settings.oreAllowed?.invoke(it) != false }
+		val players = playerCells.copy()
+		val others = others
+		val excluded = Long2LongOpenHashMap(excluded)
+		val now = tick
+		val ticksPerBlock = traveler.ticksPerBlock()
+		return { survey, cells ->
+			val ores = nearSettled(survey, indexed).filter { exposed(cells, it) }.toLongArray()
+			OreSpots.choose(
+				OreSpots.Request(
+					players.over(cells), survey, ores, settings.ticksPerOre, ticksPerBlock, TRIP_OVERHEAD_TICKS, settings.reach,
+					excluded = { cell ->
+						isExcluded(excluded, cell, now) || nearOther(others, cell, settings.playerRadius) || settings.spotAllowed?.invoke(cell) == false
+					},
+				),
+			)
+		}
+	}
+
+	/** The [ores] within reach of the box around the cells [survey] settled. */
+	private fun nearSettled(survey: WalkSearch, ores: LongArray): List<Long> {
 		var minX = Int.MAX_VALUE
 		var minY = Int.MAX_VALUE
 		var minZ = Int.MAX_VALUE
@@ -288,20 +314,11 @@ internal class OreTrips(
 			if (y > maxY) maxY = y
 			if (z > maxZ) maxZ = z
 		}
-		if (minX > maxX) return null
-		lookForPlayers(player, level)
-		val cells = EtherwarpRays.levelCells(level)
-		val ores = index.ores(
-			level, wanted,
-			minX - OreSpots.HORIZONTAL_BOX, minY - OreSpots.BELOW_BOX, minZ - OreSpots.HORIZONTAL_BOX,
-			maxX + OreSpots.HORIZONTAL_BOX, maxY + OreSpots.ABOVE_BOX, maxZ + OreSpots.HORIZONTAL_BOX,
-		) { pos -> exposed(cells, pos) && settings.oreAllowed?.invoke(pos) != false }
-		return OreSpots.choose(
-			OreSpots.Request(
-				playerCells.over(cells), survey, ores, settings.ticksPerOre, traveler.ticksPerBlock(), TRIP_OVERHEAD_TICKS, settings.reach,
-				excluded = { cell -> isExcluded(cell) || nearOther(cell, settings.playerRadius) || settings.spotAllowed?.invoke(cell) == false },
-			),
-		)
+		return ores.filter {
+			BlockPos.getX(it) in minX - OreSpots.HORIZONTAL_BOX..maxX + OreSpots.HORIZONTAL_BOX &&
+				BlockPos.getY(it) in minY - OreSpots.BELOW_BOX..maxY + OreSpots.ABOVE_BOX &&
+				BlockPos.getZ(it) in minZ - OreSpots.HORIZONTAL_BOX..maxZ + OreSpots.HORIZONTAL_BOX
+		}
 	}
 
 	private fun exposed(cells: WarpCells, pos: Long): Boolean {
@@ -319,7 +336,7 @@ internal class OreTrips(
 		playerCells.set(found.map { it.boundingBox }, player.boundingBox)
 	}
 
-	private fun nearOther(cell: Long, radius: Double): Boolean {
+	private fun nearOther(others: List<DoubleArray>, cell: Long, radius: Double): Boolean {
 		val x = BlockPos.getX(cell) + 0.5
 		val y = BlockPos.getY(cell).toDouble()
 		val z = BlockPos.getZ(cell) + 0.5
@@ -338,10 +355,9 @@ internal class OreTrips(
 		excluded.put(cell, tick + ticks)
 	}
 
-	private fun isExcluded(cell: Long): Boolean {
+	private fun isExcluded(excluded: Long2LongOpenHashMap, cell: Long, now: Long): Boolean {
 		for (dx in -1..1) for (dz in -1..1) {
-			val until = excluded.get(BlockPos.offset(cell, dx, 0, dz))
-			if (until > tick) return true
+			if (excluded.get(BlockPos.offset(cell, dx, 0, dz)) > now) return true
 		}
 		return false
 	}
@@ -360,6 +376,7 @@ internal class OreTrips(
 		/** A far trip is there within this straight distance of its spot; the spot search takes over. */
 		const val FAR_ARRIVED = 3.0
 		const val FAR_REVISIT_TICKS = 6_000L
+		const val FAR_SURVEY_TICKS = 40L
 		const val TRIP_OVERHEAD_TICKS = 20.0
 
 		/** A spot the traveler got stuck on, and one the miner finished, are skipped this long. */
