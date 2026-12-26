@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.WarpCells
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
 import kotlin.math.sqrt
 
@@ -117,16 +118,18 @@ internal class WalkPath private constructor(
 	}
 
 	companion object {
+		/** The first cell of [way] from [first] on that [other] passes too; null when they do not meet. */
+		fun meeting(way: WalkPath, first: Int, other: WalkPath): Int? {
+			val cells = LongOpenHashSet(other.cells)
+			return (first until way.cells.size).firstOrNull { cells.contains(way.cells[it]) }
+		}
+
 		/**
-		 * [way] up to its cell [index] and then [rest], which begins on that cell. The waypoints and arc lengths of [way] stay up
-		 * to shortly before the seam; only around it the line is pulled taut again. When [rest] leads back along [way] it turns off
-		 * where the two meet first, from cell [first] on, instead of running up to the seam and back.
+		 * [way] up to its cell [index] and then [other] from that cell on, which it passes too ([meeting]). The waypoints and arc
+		 * lengths of [way] stay up to shortly before the seam; only around it the line is pulled taut again.
 		 */
-		fun joined(cells: WarpCells, way: WalkPath, index: Int, rest: WalkPath, first: Int = index): WalkPath {
-			for (i in first until index) {
-				val back = rest.cells.lastIndexOf(way.cells[i])
-				if (back >= 0) return joined(cells, way, i, rest.tail(cells, back))
-			}
+		fun joined(cells: WarpCells, way: WalkPath, index: Int, other: WalkPath): WalkPath {
+			val rest = other.tail(cells, other.cells.lastIndexOf(way.cells[index]))
 			val path = way.cells.copyOf(index + 1) + rest.cells.copyOfRange(1, rest.cells.size)
 			val kinds = way.kinds.copyOf(index + 1) + rest.kinds.copyOfRange(1, rest.kinds.size)
 			val feet = way.feet.copyOf(index + 1) + rest.feet.copyOfRange(1, rest.feet.size)

@@ -183,6 +183,8 @@ internal class Traveler(
 	private var sneakSent = false
 	private var bestProgress = 0.0
 	private var stallTicks = 0
+	/** Ticks the feet stood for the warp being prepared. */
+	private var standTicks = 0
 	private var backOffTicks = 0
 	private var lastX = Double.NaN
 	private var lastZ = Double.NaN
@@ -563,16 +565,17 @@ internal class Traveler(
 		if (way != null) beginWalk(path) else replan(player, "start", From.FEET, leg = true)
 	}
 
-	/** A new goal while the feet are on the [old] way: they go on along it, and the [way] or the search for one begins ahead of them. */
-	private fun turnTo(player: LocalPlayer, goal: TravelGoal, old: WalkPath, way: WalkPath.Raw?) {
+	/** A new goal while the feet are on the [old] way: they go on along it, and the way ([raw]) or the search for one begins ahead of them. */
+	private fun turnTo(player: LocalPlayer, goal: TravelGoal, old: WalkPath, raw: WalkPath.Raw?) {
 		newGoal = false
 		known = null
 		cancelHop("new goal")
 		val here = old.cells[old.cellAt(progress)]
-		val seam = way?.let { seamAt(it.cells[0]) }
-		if (way != null && seam != null) {
-			val path = WalkPath.joined(planCells, old, seam, WalkPath.smooth(planCells, way))
-			if (!beginTrip(player, goal, here, path, inLegs = false)) goOn(path, seam)
+		val way = raw?.let { WalkPath.smooth(planCells, it) }
+		val turn = way?.let(::turnOff)
+		if (way != null && turn != null) {
+			val path = WalkPath.joined(planCells, old, turn, way)
+			if (!beginTrip(player, goal, here, path, inLegs = false)) goOn(path, turn)
 			return
 		}
 		if (beginTrip(player, goal, here, old, inLegs = true)) return
@@ -670,11 +673,8 @@ internal class Traveler(
 		return minOf(index, path.cells.size - 1)
 	}
 
-	/** Where cell [start] lies on the way under the feet, still ahead of them; null when they passed it or left that way. */
-	private fun seamAt(start: Long): Int? {
-		val path = follower?.path ?: return null
-		return (cellAhead(1.0)..path.cells.size - 1).firstOrNull { path.cells[it] == start }
-	}
+	/** The first cell of the way under the feet, still ahead of them, that [way] passes too: there it can take over. */
+	private fun turnOff(way: WalkPath): Int? = follower?.path?.let { WalkPath.meeting(it, cellAhead(1.0), way) }
 
 	/**
 	 * On a leg: the way beyond its end is searched while there is still a good stretch of it left, from a cell well ahead. As
@@ -742,17 +742,19 @@ internal class Traveler(
 		return true
 	}
 
-	/** The [way] found begins on a cell of the one under the feet, ahead of them: from there on it is theirs. */
+	/**
+	 * The [way] found begins on a cell of the one under the feet, ahead of them: from where the two meet first it is theirs. That
+	 * is this cell, one before it when the new way leads back, or one behind it when a warp was quicker than the search.
+	 */
 	private fun takeAhead(player: LocalPlayer, plan: Plan, found: Way?, way: WalkPath?) {
 		val old = follower?.path ?: return
-		val seam = seamAt(plan.start)
-		if (seam == null) {
-			// Quicker than the search (a warp): from further on.
-			if (plan.required) searchWay(player, old.cells[cellAhead(AHEAD_TICKS * 2)], plan.reason, ahead = true, required = true)
-			return
-		}
 		if (way == null || found == null) {
 			if (plan.required) fail(Failure.NO_WAY, "no way to ${state.label} from ${short(plan.start)} (${plan.reason})")
+			return
+		}
+		val turn = turnOff(way) ?: run {
+			// From further on once more; a leg gets its next look anyway.
+			if (plan.required) searchWay(player, old.cells[cellAhead(AHEAD_TICKS * 2)], plan.reason, ahead = true, required = true)
 			return
 		}
 		if (!plan.required) {
@@ -764,8 +766,7 @@ internal class Traveler(
 			if (!better || isLost(player)) return
 			state.leg("on the way")
 		}
-		val turn = minOf(cellAhead(AHEAD_TICKS), seam)
-		goOn(WalkPath.joined(planCells, old, seam, way, first = turn), turn)
+		goOn(WalkPath.joined(planCells, old, turn, way), turn)
 	}
 
 	private fun cellDistance(goal: TravelGoal, cell: Long): Double =
@@ -957,7 +958,7 @@ internal class Traveler(
 		val speed = player.deltaMovement.horizontalDistance()
 		scan.step(steer.progress, 1.0 + speed * SCAN_LEAD_TICKS, gear, pace, ::noWarpTarget)
 		if (!scan.isReady) return
-		val best = scan.best(steer.progress, pace) { inTime(it, path, player, gear, steer.progress, speed) } ?: return
+		val best = scan.best(steer.progress, pace) { leadsOn(path, it) && inTime(it, path, player, gear, steer.progress, speed) } ?: return
 		path.pointAt(best.arc, point)
 		val aim = aimPoint(best.hop, path, best.arc) ?: run {
 			badWarpTargets.add(best.hop.target)
@@ -969,6 +970,9 @@ internal class Traveler(
 		if (best.arc - steer.progress > prepare * maxOf(speed, MIN_PREPARE_SPEED)) return
 		startHop(best, aim, gear, "speed ${fmt(speed)}")
 	}
+
+	/** Beyond the landing of [launch] there is some way left: it does not end a leg nothing follows yet. */
+	private fun leadsOn(path: WalkPath, launch: HopScan.Launch): Boolean = !endsShort || path.length - launch.landingArc >= LEG_END_BLOCKS
 
 	/**
 	 * The camera gets onto the target of [launch] about when the feet pass its launch point: a transmission goes a fixed
@@ -1022,10 +1026,10 @@ internal class Traveler(
 	}
 
 	/**
-	 * The path cell a landing on [cell] goes on from: the cell itself, or the furthest one next to it at its height that a
-	 * straight step reaches (a transmission often lands a block beside the path).
+	 * The path cell a landing on [cell] goes on from: the cell itself, or the furthest one within [reach] blocks of it that a
+	 * straight walk leads to (a transmission often lands a block beside the path); next to it only at its own height.
 	 */
-	private fun landingIndex(path: WalkPath, cell: Long): Int? {
+	private fun landingIndex(path: WalkPath, cell: Long, reach: Int = 1): Int? {
 		val x = BlockPos.getX(cell)
 		val y = BlockPos.getY(cell)
 		val z = BlockPos.getZ(cell)
@@ -1033,13 +1037,20 @@ internal class Traveler(
 		// A ray that ends a little over the floor drops the feet onto it.
 		if (!WalkCells.standable(liveCells, cell)) {
 			val below = (1..MAX_LANDING_DROP).firstOrNull { WalkCells.standable(liveCells, x, y - it, z) } ?: return null
-			return landingIndex(path, BlockPos.asLong(x, y - below, z))
+			return landingIndex(path, BlockPos.asLong(x, y - below, z), reach)
 		}
 		for (index in path.cells.size - 1 downTo 0) {
 			val other = path.cells[index]
 			if (other == cell) return index
-			if (beside != null || BlockPos.getY(other) != y || abs(BlockPos.getX(other) - x) > 1 || abs(BlockPos.getZ(other) - z) > 1) continue
-			if (WalkCells.lineWalkable(liveCells, x + 0.5, z + 0.5, BlockPos.getX(other) + 0.5, BlockPos.getZ(other) + 0.5, y, WalkCells.feetY(liveCells, cell), y)) beside = index
+			val otherY = BlockPos.getY(other)
+			if (beside != null || abs(otherY - y) >= reach || abs(BlockPos.getX(other) - x) > reach || abs(BlockPos.getZ(other) - z) > reach) continue
+			val step = if (reach == 1) WalkCells.STEP_HEIGHT else stepNow
+			if (WalkCells.lineWalkable(
+					liveCells, x + 0.5, z + 0.5, BlockPos.getX(other) + 0.5, BlockPos.getZ(other) + 0.5, y, WalkCells.feetY(liveCells, cell), otherY, step,
+				)
+			) {
+				beside = index
+			}
 		}
 		return beside
 	}
@@ -1054,6 +1065,11 @@ internal class Traveler(
 			// Never in sight on the way: another target next time. A transmission only came too late for this one.
 			if (!current.hop.isTransmission) badWarpTargets.add(current.hop.target)
 			return cancelHop("missed ${fmt(steer.progress - current.arc)} blocks past its launch point (${step.statusLine()})")
+		}
+		standTicks = if (step.wantsStand && player.deltaMovement.horizontalDistance() < STILL_SPEED) standTicks + 1 else 0
+		if (standTicks > MAX_WARP_STAND_TICKS) {
+			badWarpTargets.add(current.hop.target)
+			return cancelHop("no sight of its target (${step.statusLine()})")
 		}
 		step.atLaunch = steer.progress > current.arc - LAUNCH_SLOWDOWN
 		when (val result = step.tick(client)) {
@@ -1096,7 +1112,7 @@ internal class Traveler(
 			val pace = pace()
 			// Two looks per tick: the camera is to turn on well before the landing.
 			repeat(2) { next.scan.step(0.0, 0.0, gear, pace, ::noWarpTarget) }
-			val best = if (next.scan.isReady) next.scan.best(0.0, pace) else null
+			val best = if (next.scan.isReady) next.scan.best(0.0, pace) { leadsOn(rest, it) } else null
 			if (best != null && best.arc <= CHAIN_ARC) {
 				next.aim = aimPoint(best.hop, rest, best.arc)
 				if (next.aim != null) next.launch = best else badWarpTargets.add(best.hop.target)
@@ -1164,7 +1180,7 @@ internal class Traveler(
 			// The warp went a little off its cell: on along the way when it is right there, else a new one from here.
 			warpLanded(HotbarSwapGuard.currentTick())
 			falls.reset()
-			val index = standingCell(player)?.let { landingIndex(trip.path, it) }
+			val index = standingCell(player)?.let { landingIndex(trip.path, it, ELSEWHERE_REACH) }
 			if (index != null && trip.path.cells.size - index > 1) {
 				val rest = trip.path.tail(liveCells, index)
 				trip.path = rest
@@ -1434,7 +1450,7 @@ internal class Traveler(
 		/** A new piece of the way begins this far ahead of the running feet (ticks): the search is done by then. */
 		private const val AHEAD_TICKS = 5.0
 		/** With this much of a leg left the way beyond it is searched, every so many ticks, from at least this far ahead of the feet. */
-		private const val NEXT_LEG_BLOCKS = 110.0
+		private const val NEXT_LEG_BLOCKS = 140.0
 		private const val NEXT_LEG_TICKS = 10L
 		private const val NEXT_LEG_LEAD = 30.0
 		/** At the end of a leg that got nowhere the next search waits this long for chunks. */
@@ -1455,6 +1471,10 @@ internal class Traveler(
 		/** A transmission is clicked while its landing still brings the walk this many blocks further. */
 		private const val MIN_LANDING_GAIN = 5.0
 		private const val MAX_LANDING_DROP = 2
+		/** A warp that landed off its cell goes on along the way when that is so close. */
+		private const val ELSEWHERE_REACH = 3
+		/** An etherwarp whose target does not come into sight is dropped after the feet stood so long for it. */
+		private const val MAX_WARP_STAND_TICKS = 12
 		/** The hop search starts this many ticks of running ahead of the feet. */
 		private const val SCAN_LEAD_TICKS = 4.0
 		/** Running up from standing covers the way to a launch point at about this speed. */

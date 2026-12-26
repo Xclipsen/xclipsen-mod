@@ -90,12 +90,18 @@ class PlanAheadTest {
 		val leg = WalkPath.smooth(walled, raw(walled, start, cell(30, 100, 0)))
 		val back = WalkPath.smooth(walled, raw(walled, leg.cells.last(), cell(20, 100, 6)))
 		val seam = leg.cells.lastIndex
-		val joined = WalkPath.joined(walled, leg, seam, back, first = 6)
+		val turn = assertNotNull(WalkPath.meeting(leg, 6, back))
+		assertTrue(turn in 7..14, "turns off at cell $turn")
+		val joined = WalkPath.joined(walled, leg, turn, back)
 		assertEquals(cell(20, 100, 6), joined.cells.last())
 		assertContentEquals(leg.cells.copyOf(7), joined.cells.copyOf(7))
 		assertEquals(joined.cells.size, joined.cells.distinct().size, "no cell twice")
 		assertTrue(joined.length < 30.0, "${joined.length} blocks")
 		assertTrue(WalkPath.joined(walled, leg, seam, back).length > 50.0)
+		// Faster than the search: from the first cell ahead on that both pass.
+		val on = way(leg.cells[4], goal)
+		assertEquals(9, WalkPath.meeting(way(start, goal), 9, on))
+		assertNull(WalkPath.meeting(leg, 9, WalkPath.smooth(walled, raw(walled, cell(0, 100, 5), cell(9, 100, 5)))))
 	}
 
 	@Test

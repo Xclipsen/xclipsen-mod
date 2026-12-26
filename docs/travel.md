@@ -51,15 +51,16 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
    - **Legs.** The search also counts ways through the world that is not loaded: from a cell at its border on to the goal, with 1.3
      blocks of way for each block of distance and 2 for each block of height. It ends at the border cell where the whole way is
      shortest (`WalkSearch.leadsOn`), not at the cell nearest to the goal, which may be a dead end or lie on the wrong level. With
-     110 blocks of a leg left the way beyond it is searched from a cell at least 30 blocks ahead of the feet, again every 10
+     140 blocks of a leg left the way beyond it is searched from a cell at least 30 blocks ahead of the feet, again every 10
      ticks, and taken when it leads somewhere else than the old one. So the way grows with the world and the feet never see its end.
      A cell within the goal's radius will do when the exact one costs a long detour or cannot be reached (`TravelGoal.detour`).
-   - **On the run.** A new piece begins on a cell ahead of the feet (past the landing of a warp that is under way) and is joined to
-     the old way there (`WalkPath.joined`). The waypoints before it stay the same, the follower and the look ahead for warps go on
+   - **On the run.** A new piece begins on a cell ahead of the feet and takes over at the first cell both ways pass
+     (`WalkPath.meeting`, `joined`): that one, one before it when the new way leads back, or one behind it when a warp was quicker
+     than the search. The waypoints before it stay the same, the follower and the look ahead for warps go on
      (`goOn`), so neither keys nor view change. A new goal, changed attributes and a trip over its time go the same way; off the
      path the new way begins under the feet, which keep to the old one until it is there.
    - **Waiting.** After 4 ticks without the way it needs the run slows down. The last 16 blocks of a leg nothing follows yet are
-     walked, without warps. The feet stand only at the end of a leg, after a fall, a stall, or a warp that landed off the way.
+     walked, and no warp lands there. The feet stand only at the end of a leg, after a fall, a stall, or a warp that landed more than 3 blocks off the way.
      A leg never ends in or beside something harmful (fire, lava). When nothing leads on from under the feet they look again every
      second as more of the world may load, and give the goal up after three times; so does a trip that goes round in circles (more
      than 500 blocks, and more than 4 times the distance left, without coming 4 blocks closer).
@@ -122,7 +123,7 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 3. It clicks once the ray from the exact eye hits robustly with both the rotation the server has and the camera's, after
    0 to 3 ticks (`clickDelay`) and at least 5 to 8 ticks after the last warp's click (`clickGap`). The crosshair guard
    checks once more when vanilla consumes the click. The feet stand only when the creep does not get there: 10 ticks
-   without a hit, a dropped click, or the next steps would lose sight of the target.
+   without a hit, a dropped click, or the next steps would lose sight of the target; after 12 ticks of that it is dropped.
 4. In flight the next warp is planned from the landing cell; the camera turns to it at once and sneak stays down between
    two etherwarps. Passed its launch point (2.5 blocks for a transmission, 4 for an etherwarp) a warp is dropped.
 
