@@ -75,7 +75,7 @@ object CrossMain {
 			exitProcess(0)
 		}
 		File(out, "walks.tsv").printWriter().use { walks ->
-			File(out, "incidents.tsv").printWriter().use { incidents -> File(out, "findings.tsv").printWriter().use { findings ->
+			File(out, "incidents.tsv").printWriter().use { incidents -> File(out, "findings.tsv").printWriter().use { findings -> File(out, "warps.tsv").printWriter().use { warps ->
 				for (line in lines) when (line[0]) {
 					'I' -> incidents.println(line.substring(2))
 					'W' -> {
@@ -84,8 +84,9 @@ object CrossMain {
 						walks.println(line.substring(2) + "\t${best.ticks}\t${best.blocks}")
 					}
 					'F' -> findings.println(line.substring(2))
+					'H' -> warps.println(line.substring(2))
 				}
-			} }
+			} } }
 		}
 		pool.errors.take(20).forEach { screen.println("ERROR $it") }
 		screen.println("${pool.errors.size} errors; results in $out")

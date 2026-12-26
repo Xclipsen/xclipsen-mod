@@ -62,7 +62,7 @@ internal class LiquidPhysics(
 
 		private const val KEY = 0.98
 		private const val LIQUID_PUSH = 0.02
-		private const val WATER_KEEP = 0.8
+		const val WATER_KEEP = 0.8
 		private const val SWIM_KEEP = 0.9
 		private const val GROUND_KEEP = 0.546
 		private const val AIR_KEEP = 0.91
