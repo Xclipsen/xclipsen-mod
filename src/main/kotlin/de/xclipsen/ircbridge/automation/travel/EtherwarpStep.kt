@@ -149,8 +149,8 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	/** Set by the caller of a running warp: ticks of its last speed the feet slide on without the keys. */
 	var slide = 0.0
 
-	/** Set by the caller of a running etherwarp: without the keys the feet come to rest at its launch point or past it. */
-	var stopsPast = false
+	/** Set by the caller of a running etherwarp: the keys are up, and the feet come to rest at its launch point or past it. */
+	var rests = false
 
 	/**
 	 * Set by the caller of a running warp whose launch point is still ahead: the view stays within [VIEW_ASIDE] of this yaw, the
@@ -239,7 +239,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		staySneaking = false
 		atLaunch = false
 		atLast = false
-		stopsPast = false
+		rests = false
 		along = Float.NaN
 	}
 
@@ -375,7 +375,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		val eyeY = feetY + if (transmission) EtherwarpRays.STAND_EYE_HEIGHT else EtherwarpRays.SNEAK_EYE_HEIGHT
 		val still = stepX * stepX + stepZ * stepZ < STILL_SPEED_SQ
 		// Feet that stop see it from where they come to rest, or not at all.
-		val stops = wantsStand && stopsPast && player.onGround()
+		val stops = rests && !transmission && player.onGround()
 		val fromX = if (stops) player.x + stepX * (slide - 1.0) else feetX
 		val fromZ = if (stops) player.z + stepZ * (slide - 1.0) else feetZ
 		lastX = player.x
@@ -386,7 +386,11 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 			transmission -> if (keepLanding(cells, feetX, feetY, feetZ, still)) null else "it lands beside the way"
 			keepSight(cells, feetX, eyeY, feetZ, stepX, stepZ) || stops && aimsAgain(cells, fromX, eyeY, fromZ) -> null
 			stops || still && player.onGround() && ++hiddenTicks > MAX_HIDDEN_TICKS -> "the target went out of sight"
-			else -> null
+			else -> {
+				// Short of the launch point they go on to it.
+				standForSight = false
+				null
+			}
 		}
 		if (gone != null && !turnOn(cells, fromX, feetY, fromZ)) return fail(gone)
 		val point = aimPoint ?: return fail("no aim point")

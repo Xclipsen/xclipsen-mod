@@ -1386,7 +1386,7 @@ internal class Traveler(
 		step.atLaunch = steer.progress > current.arc - LAUNCH_SLOWDOWN
 		step.atLast = !current.hop.isTransmission && steer.progress + stride.stop > current.last
 		step.slide = 1.0 + stride.slideTicks
-		step.stopsPast = steer.progress + stride.slide >= current.arc
+		step.rests = (step.wantsStand || !WalkKeys.anyMovement) && steer.progress + stride.slide > current.arc - LAUNCH_SPREAD
 		// Until the feet get to the launch point the view does not leave their way: they would stop short of it.
 		val way = EtherwarpRays.yawOf(steer.targetX - player.x, steer.targetZ - player.z)
 		val left = if (abs(Mth.wrapDegrees(current.hop.yaw - way)) > WalkSteering.AIMS_BESIDE) {
@@ -1998,6 +1998,8 @@ internal class Traveler(
 		private const val APPROACH_BLOCKS = 2.5
 		/** An etherwarp slows down this close to its launch point. */
 		private const val LAUNCH_SLOWDOWN = 1.0
+		/** Feet this close to the launch point are at it. */
+		private const val LAUNCH_SPREAD = 0.5
 		/** In flight the next hop is taken up when it launches from this close to the landing. */
 		private const val CHAIN_ARC = 1.0
 		private const val GEAR_TICKS = 5L
