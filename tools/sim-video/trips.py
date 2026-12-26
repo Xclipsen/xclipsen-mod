@@ -46,12 +46,16 @@ class Trip:
         if not self.rows:
             raise SystemExit(f"{path}: there is no trip {name} of profile {profile}")
         first, last = self.rows[0]["t"], self.rows[-1]["t"]
+        self.goal = None
         for tick, kind, text in lines:
             if first - 1 <= tick <= last:
                 self.events.append((max(0, tick - first), kind, text))
                 if kind == "TRIP" and (match := re.search(r" end (\S+) ticks=(\d+)", text)):
                     self.outcome, self.length = match[1], int(match[2])
+                if kind == "TRIP" and (match := re.search(r" begin \S+ -> ([-\d.]+),([-\d.]+),([-\d.]+)", text)):
+                    self.goal = (float(match[1]) + 0.5, float(match[2]), float(match[3]) + 0.5)
         self.length = self.length or len(self.rows)
+        self.goal = self.goal if self.goal and self.outcome != "arrived" else self.rows[-1]["at"]  # where he wanted to go, if he never got there
         self.prepare()
 
     def same(self, name):

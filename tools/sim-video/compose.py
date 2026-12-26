@@ -11,7 +11,7 @@ import numpy
 from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from shots import inside, pictures
+from shots import inside, pictures, span_of
 from terrain import Terrain
 from trips import JUMP, TICKS, Trip
 
@@ -103,6 +103,8 @@ def marks(trip, terrain):
             found.append((i + 1, "Sprung", BLUE))
     if trip.outcome == "arrived":
         found.append((trip.length, "angekommen", GREEN))
+    elif trip.outcome == "gave_up":
+        found.append((trip.length, "gibt auf", RED))
     # The landing says more than the plan it causes; damage in a row is one mark.
     found.sort(key=lambda mark: mark[0])
     kept = []
@@ -154,7 +156,7 @@ class WayMap:
             else:
                 self.dashes(draw, self.points[i - 1], self.points[i], (190, 170, 205))
         self.flag(draw, self.points[0], "Start", GREEN, self.points[-1])
-        self.flag(draw, self.points[-1], "Ziel", ORANGE, self.points[0])
+        self.flag(draw, self.spot(trip.goal), "Ziel", ORANGE, self.points[0])
 
     def spot(self, point):
         x, z = point[0] - self.origin[0] - self.center[0], point[2] - self.origin[1] - self.center[1]
@@ -232,7 +234,7 @@ class SideMap(WayMap):
             else:
                 draw.line((*self.points[i - 1], *self.points[i]), fill=(236, 236, 240), width=2)
         self.flag(draw, self.points[0], "Start", GREEN, self.points[-1])
-        self.flag(draw, self.points[-1], "Ziel", ORANGE, self.points[0])
+        self.flag(draw, self.spot(trip.goal), "Ziel", ORANGE, self.points[0])
 
     def spot(self, point):
         return (point[0] - self.x0) * self.scale, TOP + (self.top - point[1]) * self.scale
@@ -277,7 +279,7 @@ def panel(draw, clip, trip, tick, moment, happened, count):
     keys(draw, x, 772, moment["keys"] if not done else "")
     y = 932
     if done and not best:
-        draw.text((x, y), f"{'oben' if trip.outcome == 'arrived' else 'gibt auf'} nach {number(now)} s", font=F["mid"], fill=GREEN if trip.outcome == "arrived" else RED)
+        draw.text((x, y), f"{'angekommen' if trip.outcome == 'arrived' else 'gibt auf'} nach {number(now)} s", font=F["mid"], fill=GREEN if trip.outcome == "arrived" else RED)
         y += 40
     elif done:
         factor = trip.length / trip.best
@@ -290,7 +292,7 @@ def panel(draw, clip, trip, tick, moment, happened, count):
         y += 35
 
 
-def compose(clip, trip, way, side, span, views, tick, count, all_marks, intro):
+def compose(clip, trip, way, side, spans, views, tick, count, all_marks, intro):
     page = Image.new("RGB", (W, H), BACK)
     for n, view in enumerate(views):
         page.paste(view, (n * VIEW[0] + (2 if n else 0), 0))
@@ -301,7 +303,7 @@ def compose(clip, trip, way, side, span, views, tick, count, all_marks, intro):
     draw = ImageDraw.Draw(page, "RGBA")
     draw.rectangle((VIEW[0] - 2, 0, VIEW[0] + 1, VIEW[1]), fill=BACK)
     pill(draw, 16, 14, "Sicht des Spielers", GRAY, size="small")
-    pill(draw, VIEW[0] + 18, 14, "Turm aufgeschnitten, von Süden" if span and span[0] <= tick <= span[1] else "von hinten oben", GRAY, size="small")
+    pill(draw, VIEW[0] + 18, 14, "Turm aufgeschnitten, von Süden" if span_of(spans, tick) else "von hinten oben", GRAY, size="small")
     pill(draw, 12, MAP[1] + 10, "Karte von oben", GRAY, size="small")
     legend = 224
     for text, color in (("gelaufen", YELLOW), ("Warp", VIOLET), ("noch vor ihm", WHITE))[:2 if side else 3]:
@@ -347,7 +349,7 @@ def main():
         terrain = Terrain(video["terrain"], [row["at"] for row in trip.rows])
         cut = video.get("cut")
         way = WayMap(terrain, trip, MAP[2] - SIDE if cut else MAP[2])
-        side, span = (SideMap(terrain, trip, cut), inside(cut, trip)) if cut else (None, None)
+        side, spans = SideMap(terrain, trip, cut) if cut else None, inside(cut, trip)
         found = marks(trip, terrain)
         index.append((frame / fps, clip, trip, found))
         order = [0] * int(BEFORE * fps) + list(range(len(ticks))) + [len(ticks) - 1] * int(AFTER * fps)
@@ -355,7 +357,7 @@ def main():
             if only is None or frame in only:
                 views = [Image.open(f"{shots}.frames/{first + view * len(ticks) + n:05d}.png").convert("RGB") for view in (0, 1)]
                 views = [view if view.size == VIEW else view.resize(VIEW, Image.Resampling.LANCZOS) for view in views]
-                page = compose(clip, trip, way, side, span, views, ticks[n], count, found, place < BEFORE * fps)
+                page = compose(clip, trip, way, side, spans, views, ticks[n], count, found, place < BEFORE * fps)
                 edge = min(1.0, (place + 1) / (FADE * fps), (len(order) - place) / (FADE * fps))
                 if edge < 1.0:
                     page = Image.blend(Image.new("RGB", page.size, BACK), page, edge)
