@@ -1,26 +1,38 @@
 package de.xclipsen.ircbridge.automation.travel.cross
 
 import com.mojang.blaze3d.platform.InputConstants
+import de.xclipsen.ircbridge.automation.travel.TravelPlanner
+import de.xclipsen.ircbridge.automation.travel.WalkSearch
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
+import java.util.IdentityHashMap
 import java.util.SplittableRandom
+import java.util.concurrent.Executor
 
 /** Clock, luck and client of the walks in one [CrossLoader]: the mod's own calls for them end up here. */
-object CrossClock {
+internal object CrossClock {
 	private const val START = 1_000_000_000_000L
+
+	/** The planner looks at about 100 cells per millisecond (as in the simulation's client). */
+	private const val NANOS_PER_CELL = 10_000L
 	private var nanos = START
 	private var seed = 1L
 	/** One for each class that draws: another class with luck of its own does not change what the others get. */
 	private val random = HashMap<String, SplittableRandom>()
-	internal var minecraft: Minecraft? = null
+	var minecraft: Minecraft? = null
 
-	internal fun forward(nanos: Long) {
+	/** Cells the searches looked at so far, and when each job of the planner would be done on a thread of its own. */
+	private var cells = 0L
+	private val due = IdentityHashMap<TravelPlanner.Job<*>, Long>()
+
+	fun forward(nanos: Long) {
 		this.nanos += nanos
 	}
 
 	/** The next walk begins at the same time as every other one, and all its random draws follow from [seed]. */
-	internal fun restart(seed: Long) {
+	fun restart(seed: Long) {
 		nanos = START
+		due.clear()
 		this.seed = seed
 		random.clear()
 	}
@@ -37,6 +49,23 @@ object CrossClock {
 
 	@JvmStatic
 	fun client(): Minecraft = minecraft!!
+
+	/** The planner's work is done at once, so that every run is the same, and shown when it would be done ([isDone]). */
+	@JvmStatic
+	fun execute(@Suppress("UNUSED_PARAMETER") planner: Executor, work: Runnable) {
+		val before = cells
+		work.run()
+		if (work is TravelPlanner.Job<*>) due[work] = nanos + (cells - before) * NANOS_PER_CELL
+	}
+
+	@JvmStatic
+	fun isDone(job: TravelPlanner.Job<*>): Boolean = job.isDone && nanos >= (due[job] ?: 0L)
+
+	@JvmStatic
+	fun search(search: WalkSearch, budget: Int): WalkSearch.Status {
+		val before = search.settled
+		return search.run(budget).also { cells += search.settled - before }
+	}
 
 	private val noKey: InputConstants.Key by lazy { blank() }
 

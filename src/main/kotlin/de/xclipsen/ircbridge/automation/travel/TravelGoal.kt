@@ -14,6 +14,9 @@ internal sealed interface TravelGoal {
 	/** A trip that ends on the feet cell [cell] is there. */
 	fun contains(cell: Long): Boolean
 
+	/** What it costs (blocks of way) to end on [cell] instead of one of [cells]; infinite where that is not there. */
+	fun detour(cell: Long): Double = Double.POSITIVE_INFINITY
+
 	/** Straight distance (blocks) from the feet at ([x], [y], [z]). */
 	fun distance(x: Double, y: Double, z: Double): Double
 
@@ -45,6 +48,9 @@ internal sealed interface TravelGoal {
 
 		override fun contains(cell: Long): Boolean = distance(BlockPos.getX(cell) + 0.5, BlockPos.getY(cell).toDouble(), BlockPos.getZ(cell) + 0.5) <= radius
 
+		override fun detour(cell: Long): Double =
+			if (contains(cell)) DETOUR_PER_BLOCK * distance(BlockPos.getX(cell) + 0.5, BlockPos.getY(cell).toDouble(), BlockPos.getZ(cell) + 0.5) else Double.POSITIVE_INFINITY
+
 		override fun distance(x: Double, y: Double, z: Double): Double = length(this.x - x, this.y - y, this.z - z)
 
 		override fun nearest(x: Double, y: Double, z: Double): Long = cell
@@ -73,6 +79,9 @@ internal sealed interface TravelGoal {
 	}
 
 	private companion object {
+		/** A goal position that can be reached itself is worth this much more way per block than one beside it. */
+		const val DETOUR_PER_BLOCK = 10.0
+
 		fun distance(cell: Long, x: Double, y: Double, z: Double): Double =
 			length(BlockPos.getX(cell) + 0.5 - x, BlockPos.getY(cell) - y, BlockPos.getZ(cell) + 0.5 - z)
 

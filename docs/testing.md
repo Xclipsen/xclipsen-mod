@@ -374,9 +374,12 @@ XCLIPSEN_CROSS_COMPARE="before=<out folder>" scripts/cross-walks.sh     # both s
 - **What walks:** the real `Traveler` with its search, path, follower, steering, camera and warps. `CrossGame` stands in for the
   client: objects of the game's classes that were never constructed, with the few methods the walker reads. The keys move
   `BlockBody` on the island's real block shapes; only the chunks within 10 chunks of the player are loaded. `CrossLoader`
-  loads the mod once per thread and gives it a clock and random seeds of its own, so a walk is the same every time.
+  loads the mod once per thread and gives it a clock and random seeds of its own, so a walk is the same every time. A search of
+  the planner's thread runs at once and its result shows after a tick per 5,000 cells (`CrossClock`), about what it takes in the game.
   When the walker reads something new from the game, the walks fail with a `NullPointerException` in the game's method: override
   that one in `CrossGame`.
+- **Unit tests** (`CrossWalkTest`) play it on small made-up islands, also what no trip of the lists brings about, such as a new goal
+  while a warp flies (`CrossScenes`).
 - **The server's part** (`CrossWalk`): a warp lands 4 to 5 ticks after its click where the mod's own rays say, 1,362 mana with 38 a
   second, the Autostep talisman is off from 2 ticks after a sneak begins until 3 to 4 after it ends.
 - **Lists:** `data/research/pathfinding/islands/cross/<island>.txt` in the format of the travel simulation's trip lists, so both can
