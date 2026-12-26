@@ -433,8 +433,9 @@ internal class WalkFollower(
 			WalkCells.JUMP, LiquidCells.SWIM -> y >= feet - 0.05 && onGround && distance < LANDED_RADIUS
 			WalkCells.DROP -> if (onGround) abs(y - feet) < 0.3 && (distance < LANDED_RADIUS || distance < WAY_RADIUS && along(index, x, z) >= 1.0) else y > feet && along(index, x, z) >= 1.0 && axisOffset(index, x, z) < LANDED_RADIUS
 			else -> {
-				// In the air over it the feet pass it as well: they come down a slope behind it.
+				// In the air over it the feet pass it as well: they come down a slope behind it. Far over a turn they are not there yet.
 				if (y < feet - LEVEL_TOLERANCE || (onGround && y > feet + SLOPE_TOLERANCE)) return false
+				if (y > feet + TURN_TOLERANCE && turnAngle(index) > SHARP_TURN) return false
 				// Passed the waypoint's perpendicular, or close to it.
 				val ax = path.pointX(index - 1)
 				val az = path.pointZ(index - 1)
@@ -558,6 +559,9 @@ internal class WalkFollower(
 		private const val MIN_HEADING = 0.6
 		private const val FEET_EPSILON = 0.01
 
+		/** Feet further than this beside the path (blocks) without a clear line onto it have left it: the traveler plans anew. */
+		const val OFF_PATH = 1.6
+
 		/** Friction of normal ground (vanilla's default block friction). */
 		const val NORMAL_FRICTION = 0.6
 
@@ -618,6 +622,8 @@ internal class WalkFollower(
 
 		/** A run passes a waypoint one step further down as well: the next tick takes it down there. */
 		private const val SLOPE_TOLERANCE = WalkCells.SLOPE_STEP + 0.05
+		/** Up to this high over a turn a run comes down at it; higher up it still is over the next flight of the same stairs. */
+		private const val TURN_TOLERANCE = 4.0
 
 		/** The jump key goes down this close (horizontal, to the higher cell's centre) to the step. */
 		const val JUMP_DISTANCE = 1.3
