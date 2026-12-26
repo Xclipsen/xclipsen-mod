@@ -113,6 +113,9 @@ internal class WalkPath private constructor(
 	/** The highest ground between arc lengths [from] and [to]. */
 	fun highestGround(from: Double, to: Double): Double = (0..((to - from) / WalkCells.LINE_STEP).toInt() + 1).maxOf { groundAt(minOf(to, from + it * WalkCells.LINE_STEP)) }
 
+	/** The lowest ground between arc lengths [from] and [to]. */
+	fun lowestGround(from: Double, to: Double): Double = (0..((to - from) / WalkCells.LINE_STEP).toInt() + 1).minOf { groundAt(minOf(to, from + it * WalkCells.LINE_STEP)) }
+
 	/** The walk climbs a step higher than vanilla's (one of the Autostep talisman's) within [blocks] after arc length [arc]. */
 	fun highStepWithin(arc: Double, blocks: Double): Boolean =
 		(0..(blocks / WalkCells.LINE_STEP).toInt()).any {

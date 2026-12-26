@@ -77,6 +77,7 @@ internal class WalkSteering(private val cells: WarpCells) {
 		private set
 
 	private val ahead = WalkMotion(cells)
+	private var pace: WalkPace? = null
 
 	/**
 	 * With the keys of the last [rest] the body steps up onto something higher than the way goes: a tick moves it along one axis
@@ -103,8 +104,9 @@ internal class WalkSteering(private val cells: WarpCells) {
 		val keyYaw = TravelKeys.keyYaw(body.yaw, body.yawSpeed, body.targetYaw)
 		val speed = hypot(body.vx, body.vz)
 		val slow = speed < CREEP_SPEED
-		val moves = !release && !steer.brake && distance > MIN_DISTANCE
-		var ending = if (moves) press(steer, body, keyYaw, dx, dz) else if (jump) rest(steer, body, keyYaw) else WalkEdges.Rest.STAYS
+		val turn = if (release || steer.brake || jump) 0.0f else pace(steer)?.turn(body) ?: 0.0f
+		val moves = !release && !steer.brake && !turn.isNaN() && distance > MIN_DISTANCE
+		var ending = if (moves) press(steer, body, keyYaw, dx, dz, turn) else if (jump) rest(steer, body, keyYaw) else WalkEdges.Rest.STAYS
 		if (moves && !(jump && slow) && (climbs || ending == WalkEdges.Rest.HARMS)) {
 			// Up beside the way or into harm: of the directions beside (out of harm sideways too) that are neither the one that gets nearest.
 			val others = if (ending == WalkEdges.Rest.HARMS) ASIDE.size else 2
@@ -151,12 +153,33 @@ internal class WalkSteering(private val cells: WarpCells) {
 		jump = false
 	}
 
-	/** Takes the keys towards ([dx], [dz]), [turn] degrees aside, and looks where one tick of them ends ([rest]). */
-	private fun press(steer: WalkFollower.Steer, body: Body, yaw: Float, dx: Double, dz: Double, turn: Float = 0.0f): WalkEdges.Rest {
-		val keys = TravelKeys.keyAxes(yaw + turn, dx, dz, hypot(dx, dz) * TravelKeys.KEY_DEADZONE)
+	private fun pace(steer: WalkFollower.Steer): WalkPace? {
+		val way = steer.way ?: return null
+		return pace?.takeIf { it.way === way } ?: WalkPace(cells, way).also { pace = it }
+	}
+
+	/** Only the keys along [steer], turned by [turn] degrees ([WalkPace.LET_GO]: none), without a look at where they lead. */
+	fun head(steer: WalkFollower.Steer, body: Body, turn: Float) {
+		val lead = if (body.friction > WalkFollower.NORMAL_FRICTION + 0.01) ICE_LEAD_TICKS else 0.0
+		val dx = steer.targetX - body.x - body.vx * lead
+		val dz = steer.targetZ - body.z - body.vz * lead
+		forward = 0
+		left = 0
+		sprint = false
+		if (steer.brake || turn.isNaN() || hypot(dx, dz) <= MIN_DISTANCE) return
+		push(steer, TravelKeys.keyYaw(body.yaw, body.yawSpeed, body.targetYaw) + turn, dx, dz)
+	}
+
+	private fun push(steer: WalkFollower.Steer, yaw: Float, dx: Double, dz: Double) {
+		val keys = TravelKeys.keyAxes(yaw, dx, dz, hypot(dx, dz) * TravelKeys.KEY_DEADZONE)
 		forward = keys[0]
 		left = keys[1]
 		sprint = steer.sprint && forward > 0
+	}
+
+	/** Takes the keys towards ([dx], [dz]), [turn] degrees aside, and looks where one tick of them ends ([rest]). */
+	private fun press(steer: WalkFollower.Steer, body: Body, yaw: Float, dx: Double, dz: Double, turn: Float = 0.0f): WalkEdges.Rest {
+		push(steer, yaw + turn, dx, dz)
 		return rest(steer, body, yaw)
 	}
 
