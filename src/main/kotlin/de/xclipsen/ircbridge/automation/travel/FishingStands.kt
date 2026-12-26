@@ -66,24 +66,17 @@ internal object FishingStands {
 		return null
 	}
 
+	/** Right at the rim of the lava too: nothing pushes a player off there. */
 	private fun dry(cells: WarpCells, spot: Spot): List<Stand> {
-		val lava = LavaEdges(cells)
 		val stands = ArrayList<Stand>()
-		val rings = ArrayList<Int>()
 		columns(spot, MAX_CAST + spot.radius) { x, z, away ->
 			if (away < NEAREST_SHORE) return@columns
 			for (y in spot.surface - 1..spot.surface + MAX_HEIGHT) {
 				if (LiquidCells.kind(cells, x, y, z) != LiquidCells.DRY || LiquidCells.wet(cells, x, y, z)) continue
-				val ring = lava.ring(x, y, z)
-				if (ring == 1) continue
-				casts(cells, spot, BlockPos.asLong(x, y, z))?.let {
-					stands += it
-					rings += ring
-				}
+				casts(cells, spot, BlockPos.asLong(x, y, z))?.let(stands::add)
 			}
 		}
-		// A push from two blocks beside the lava ends in it: only where nothing better is.
-		return stands.filterIndexed { index, _ -> rings[index] == 0 }.ifEmpty { stands }
+		return stands
 	}
 
 	/** Of the casts that end well inside the circle the one nearest to its middle. */

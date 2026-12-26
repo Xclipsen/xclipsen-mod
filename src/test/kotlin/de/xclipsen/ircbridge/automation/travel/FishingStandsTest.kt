@@ -87,13 +87,12 @@ class FishingStandsTest {
 	}
 
 	@Test
-	fun `from the shore where the water is too deep, and at lava not at its rim`() {
+	fun `from the shore where the water is too deep, and at lava, its rim included`() {
 		val deep = FishingStands.find(lake(20).cells, spot)
 		assertTrue(deep.isNotEmpty() && deep.all { it.depth == 0 })
-		val hot = lake(3, lava)
-		val stands = FishingStands.find(hot.cells, FishingStands.Spot(0.5, 0.5, 99, 5.0, lava = true))
-		assertTrue(stands.isNotEmpty())
-		assertTrue(stands.all { maxOf(abs(BlockPos.getX(it.cell)), abs(BlockPos.getZ(it.cell))) > 10 }, "two blocks beside the lava")
+		val stands = FishingStands.find(lake(3, lava).cells, FishingStands.Spot(0.5, 0.5, 99, 5.0, lava = true))
+		assertTrue(stands.isNotEmpty() && stands.all { it.depth == 0 && BlockPos.getY(it.cell) == 100 })
+		assertTrue(stands.any { maxOf(abs(BlockPos.getX(it.cell)), abs(BlockPos.getZ(it.cell))) == 9 }, "right beside the lava")
 	}
 
 	@Test

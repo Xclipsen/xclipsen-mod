@@ -178,6 +178,19 @@ class CrossWalkTest {
 	}
 
 	@Test
+	fun `a goal right beside lava is run up to and stood on`() {
+		island { x, y, _ -> if (y >= FLOOR) 1 else if (x < 60 || y == 0) 2 else 5 }
+		val places = "8,${60 + FLOOR},20;59,${60 + FLOOR},20;30,${60 + FLOOR},44;59,${60 + FLOOR},50;59,${60 + FLOOR},8"
+		for (profile in listOf("p1", "p4", "p7", "p1w")) for (seed in 1..4) {
+			val lines = play("profile=$profile\tseed=$seed\tplaces=$places\tlimits=600;600;600;600\ttrace=1")
+			val legs = lines.filter { it.startsWith("W\t") }.map { it.split('\t')[6] }
+			assertEquals(List(4) { "arrived" }, legs, "$profile, seed $seed")
+			val feet = lines.filter { it.startsWith("T\t") }.map { it.split('\t') }
+			assertTrue(feet.any { it[2].toDouble() > 59.0 } && feet.all { it[3].toDouble() >= 60.0 + FLOOR }, "$profile, seed $seed: into the lava")
+		}
+	}
+
+	@Test
 	fun `a planned drop beside lava is no fall into it`() {
 		island { x, y, z -> if (x < 40) { if (y < FLOOR + 14) 2 else 1 } else if (y >= FLOOR) 1 else if (y == 0 || x in 40..42) 2 else 5 }
 		val (status, reason, _, events) = scene("lava below")
