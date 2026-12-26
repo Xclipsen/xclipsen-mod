@@ -133,7 +133,8 @@ the feet land. Events: `CLIMB`, `LEAP` (start, done, failed).
   edge, at 8.5 ticks a block up and 6.7 down, 10 and 25 more for getting on and off. So a ladder is taken where the way round is long.
   Before one a warp past it is tried.
 - **With an AOTV and mana** a climb or a leap costs three times that (`Traveler.WARPED_MOVES`), and a leap has to save three times as
-  much: warps go past most of a longer way round, not past a ladder.
+  much: warps go past most of a longer way round, not past a ladder. That only chooses between known ways. Against a way on through
+  the world that is not loaded, or an end beside the goal, they count with their plain time (`WalkSearch.dearer`).
 - **Leaps** go straight in one of the eight directions, as high and far as the body jumps now (`LeapReach`: Speed, Jump Boost,
   gravity): with Jump Boost IV up to four blocks up, at Speed 400 over gaps of 6 blocks, 10 with Jump Boost IV. What the feet can step up
   or walk down is never jumped.

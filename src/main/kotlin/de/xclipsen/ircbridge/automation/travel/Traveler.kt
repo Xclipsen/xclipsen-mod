@@ -211,6 +211,8 @@ internal class Traveler(
 	private var lastZ = Double.NaN
 	private var aimYaw = Float.NaN
 	private var legStartTick = 0L
+	/** When the last climb or leap was over: the way from there on has its own time. */
+	private var movedTick = 0L
 	/** How far from the trip's goal the last way planned to it ends, NaN before the first ([noteTurn]). */
 	private var legEnd = Double.NaN
 	/** The cells other players' bodies cover, as walls in [cellsAroundPlayers] ([lookForPlayers]). */
@@ -1147,7 +1149,7 @@ internal class Traveler(
 		}
 		// The cost has the time in the water.
 		val planned = maxOf(trip.path.length, trip.path.cost) * ticksPerBlock() * 2.5 + TRIP_SLACK_TICKS
-		val since = if (trip.inLegs) tick - legStartTick else tick - trip.startTick - trip.heldTicks
+		val since = minOf(if (trip.inLegs) tick - legStartTick else tick - trip.startTick - trip.heldTicks, tick - movedTick)
 		if (plan?.required != true && since > planned + (trip.replans + trip.warps + trip.warpFails) * TRIP_SLACK_TICKS) {
 			replan(player, "trip over its time (${since}t)", From.AHEAD)
 			return onWay
@@ -1238,6 +1240,7 @@ internal class Traveler(
 		if (current.isDone) {
 			listener?.invoke(Event(name.uppercase(), trip, "done"))
 			trip.path = trip.path.tail(liveCells, to)
+			movedTick = tick
 			if (trip.path.cells.size == 1) return endOfWay(player, "a $name onto the spot")
 			beginWalk(trip.path)
 			// The run goes on with this tick.
