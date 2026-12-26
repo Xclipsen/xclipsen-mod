@@ -458,7 +458,6 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 
 	companion object {
 		val SPRINTS = booleanArrayOf(true, false)
-		val SPRINT = booleanArrayOf(true)
 		/** Ticks of a run-up looked at. */
 		const val MAX_WAIT = 12
 		const val MAX_TICKS = 60
