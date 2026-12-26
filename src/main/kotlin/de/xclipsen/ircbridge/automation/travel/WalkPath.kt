@@ -49,6 +49,11 @@ internal class WalkPath private constructor(
 		for (i in 1 until it.size) it[i] = it[i - 1] + horizontal(cells[waypoints[i - 1]], cells[waypoints[i]])
 	}
 
+	/** What the ground rises up to every waypoint. */
+	private val rises = DoubleArray(waypoints.size).also {
+		for (i in 1 until it.size) it[i] = it[i - 1] + (ground[i]?.let { heights -> rise(heights, heights.size - 1) } ?: maxOf(0.0, pointFeet(i) - pointFeet(i - 1)))
+	}
+
 	/** Horizontal length of the polyline (blocks). */
 	val length: Double get() = arcs[arcs.size - 1]
 
@@ -113,6 +118,19 @@ internal class WalkPath private constructor(
 
 	/** The highest ground between arc lengths [from] and [to]. */
 	fun highestGround(from: Double, to: Double): Double = (0..((to - from) / WalkCells.LINE_STEP).toInt() + 1).maxOf { groundAt(minOf(to, from + it * WalkCells.LINE_STEP)) }
+
+	/** What the ground of the way rises between arc lengths [from] and [to], all rises added up. */
+	fun climb(from: Double, to: Double): Double = risen(to) - risen(from)
+
+	private fun risen(arc: Double): Double {
+		val index = segmentAt(arc)
+		if (index == 0) return 0.0
+		val t = share(index, arc)
+		val heights = ground[index] ?: return rises[index - 1] + if (t < 0.5) 0.0 else rises[index] - rises[index - 1]
+		val at = t * (heights.size - 1)
+		val low = at.toInt().coerceAtMost(heights.size - 2)
+		return rises[index - 1] + rise(heights, low) + maxOf(0.0, heights[low + 1] - heights[low]) * (at - low)
+	}
 
 	/** The walk climbs a step higher than vanilla's (one of the Autostep talisman's) within [blocks] after arc length [arc]. */
 	fun highStepWithin(arc: Double, blocks: Double): Boolean =
@@ -180,7 +198,10 @@ internal class WalkPath private constructor(
 		/** One step rises within this many blocks; the two halves of a stair do not. */
 		private const val STEP_SPAN = 0.4
 		/** Carpets and a snow layer are no climb. */
-		private const val LEVEL = 0.2
+		const val LEVEL = 0.2
+
+		/** The rises of [heights] up to index [end], added up. */
+		private fun rise(heights: DoubleArray, end: Int): Double = (1..end).sumOf { maxOf(0.0, heights[it] - heights[it - 1]) }
 
 		fun smooth(cells: WarpCells, raw: Raw): WalkPath =
 			pulled(cells, raw, DoubleArray(raw.cells.size) { WalkCells.feetY(cells, raw.cells[it]) }, arrayListOf(0), arrayListOf(null))
@@ -231,11 +252,10 @@ internal class WalkPath private constructor(
 			val walked = WalkCells.lineWalkable(
 				cells, BlockPos.getX(start) + 0.5, BlockPos.getZ(start) + 0.5, BlockPos.getX(end) + 0.5, BlockPos.getZ(end) + 0.5,
 				BlockPos.getY(start), feet[from], BlockPos.getY(end), stepUp = raw.stepHeight, stepDown = WalkCells.SLOPE_STEP, ground = ground,
+				// Straight over a step beside the way that its cells go around is no way.
+				climb = (from + 1..to).sumOf { maxOf(0.0, feet[it] - feet[it - 1]) } + LEVEL,
 			)
-			// Straight over a step beside the way that its cells go around is no way.
-			val climb = (1 until ground.size).sumOf { maxOf(0.0, ground.getDouble(it) - ground.getDouble(it - 1)) }
-			val planned = (from + 1..to).sumOf { maxOf(0.0, feet[it] - feet[it - 1]) }
-			return if (walked && climb <= planned + LEVEL) ground.toDoubleArray() else null
+			return if (walked) ground.toDoubleArray() else null
 		}
 
 		fun horizontal(a: Long, b: Long): Double {
