@@ -34,13 +34,17 @@ internal interface EffectIndex {
 
 	fun groupTitle(group: String): String
 
-	fun groupKind(group: String): String
+	/** What the group's row says before the number of its entries, e.g. "Entity"; null for nothing. */
+	fun groupKind(group: String): String? = null
 
 	/** The name inside its group. */
 	fun title(id: String): String
 
 	/** The name on its own, with its group. */
 	fun fullTitle(id: String): String
+
+	/** The second line of an entry's row. */
+	fun detail(id: String): String = id.removePrefix("minecraft:")
 }
 
 /**
@@ -373,13 +377,14 @@ abstract class EffectLevelsScreen internal constructor(
 				own = true
 				val count = groups[key.group]?.size ?: 0
 				item.title = index.groupTitle(key.group)
-				item.subtitle = "${index.groupKind(key.group)} · $count ${if (count == 1) index.noun.removeSuffix("s") else index.noun}"
+				val size = "$count ${if (count == 1) index.noun.removeSuffix("s") else index.noun}"
+				item.subtitle = listOfNotNull(index.groupKind(key.group), size).joinToString(" · ")
 			}
 			is EntryKey -> {
 				percent = entryPercent(key.id)
 				own = hasOwn(key.id)
 				item.title = if (item.depth == 0) index.fullTitle(key.id) else index.title(key.id)
-				if (view != View.RECENT) item.subtitle = listOfNotNull(entryRemark(key.id), key.id.removePrefix("minecraft:")).joinToString(" · ")
+				if (view != View.RECENT) item.subtitle = listOfNotNull(entryRemark(key.id), index.detail(key.id)).joinToString(" · ")
 			}
 			else -> return
 		}
