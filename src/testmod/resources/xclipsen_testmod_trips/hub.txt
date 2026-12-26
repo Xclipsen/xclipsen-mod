@@ -54,3 +54,11 @@ hub | 34 | Down from the summit | -17,178,68 | 23,78,126 | a mountain down, plan
 hub | 36 | Wheat field | 68,71,-82 | 27,70,-97 | farmland under dense wheat: no jump may trample it | foot | jumps=0
 hub | 38 | Past the Park's launch pad | -217,74,-10 | -217,73,-24 | keeps off a launch pad | foot | wall<=3
 hub | 39 | Bridge over the river | 11,67,-83 | 1,69,-65 | a bridge between two drops | foot | falls=0 water<=0
+hub | 40a | River by warp | 116,63,128 | 127,63,129 | shore to shore without getting wet | - | water<=5
+hub | 40b | River on foot | 116,63,128 | 127,63,129 | the shorter of round and through | foot | water<=70 falls=0 time<=2
+hub | 40c | Channel without a way round | 149,71,-208 | 150,71,-202 | six blocks through water | foot | water<=30 stalls=0 time<=2
+hub | 40d | Pond without a way round | 60,68,-51 | 70,68,-51 | floats and gets out | foot | water<=70 stalls=0 time<=2
+hub | 40e | Water one deep | 66,14,60 | 72,14,60 | wades without a jump | foot | jumps=0 stalls=0 time<=2
+hub | 40f | Over the lake by warp | -96,67,-84 | -81,67,-47 | shore to shore without getting wet, 40 blocks | - | water<=10
+hub | 41a | Start on the bottom of a lake | -93,64,-70 | -80,67,-59 | gets out by itself | foot | stalls=0 time<=2.5
+hub | 41b | Pushed into the river | 114,63,130 | 121,63,143 | goes on from the water | foot pushSpeed=0.8 pushAfter=3 | replan<=10 stalls=0

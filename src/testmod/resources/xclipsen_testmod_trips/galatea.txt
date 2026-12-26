@@ -32,3 +32,8 @@ galatea | 37a | Lily pads and mud | -712,94,66 | -701,95,46 | mud and lily pads 
 galatea | 37b | Basalt between lava | -678,78,-41 | -658,78,-42 | lava on both sides under water level | foot | lava>=1
 galatea | 38 | Past the Torrhus launch pad | -736,100,81 | -722,99,85 | keeps off a launch pad | foot | wall<=3
 galatea | 39 | Planks over the marsh | -587,91,9 | -580,92,41 | a bridge between two drops | foot | falls=0
+galatea | 40a | Marsh on foot | -657,94,-80 | -643,94,-75 | the shorter of round and through | foot | water<=100 stalls=0 time<=2
+galatea | 40b | Marsh by warp | -643,94,-81 | -654,94,-43 | shore to shore without getting wet, 40 blocks | - | water<=10
+galatea | 40c | Lily pads over a pond | -746,119,-6 | -713,119,16 | walks on the pads, never stuck under one | foot | stalls=0 time<=2
+galatea | 40d | Bank full of lily pads | -737,119,-3 | -740,119,3 | gets out between the pads | foot | stalls=0 time<=2
+galatea | 42 | Between lava in the depths | -679,78,-61 | -672,78,-58 | keeps off lava on the same level | foot | lava>=1
