@@ -48,17 +48,19 @@ internal object WalkEdges {
 	 * Where [body] comes to rest with the keys up, [from] the height of the last ground it stood on: it [Rest.STAYS] on the
 	 * ground (steps down within [WalkCells.STEP_HEIGHT] included), [Rest.LANDS] after a fall of at most [MAX_HOP] blocks
 	 * where [way] goes on ([WalkFollower.onWay]: over the steps of a slope, off a planned drop), or [Rest.FALLS] elsewhere
-	 * or deeper. [Rest.HARMS]: something harmful or unloaded touches it on the way. [lifted] is called where it slides up onto
-	 * something higher than [way] ([WalkFollower.above]).
+	 * or deeper. [Rest.HARMS]: something harmful or unloaded touches it on the way. [grazes] is called where it slides up onto
+	 * something higher than [way] ([WalkFollower.above]) or touches something harmful on the turn of a move ([WalkMotion.turnX]).
 	 */
-	fun slide(cells: WarpCells, body: WalkMotion, from: Double, way: WalkFollower?, lifted: (() -> Unit)? = null): Rest {
+	fun slide(cells: WarpCells, body: WalkMotion, from: Double, way: WalkFollower?, grazes: (() -> Unit)? = null): Rest {
 		var ground = from
 		var fell = false
 		val startX = body.x
 		val startZ = body.z
 		var y = body.y
 		repeat(MAX_TICKS) {
-			if (lifted != null && body.y > y + RISE && way?.above(body.y, hypot(body.x - startX, body.z - startZ)) == true) lifted()
+			// Nothing falls on a turn: harm below the feet counts only where a move ends.
+			if (grazes != null && (touches(cells, body.turnX, body.y + 2.0 * EPSILON, body.turnZ, WarpBlocks.HARMFUL) ||
+					body.y > y + RISE && way?.above(body.y, hypot(body.x - startX, body.z - startZ)) == true)) grazes()
 			y = body.y
 			val fall = ground - body.y
 			if (harmful(cells, body, fell || !body.onGround)) return Rest.HARMS
@@ -76,11 +78,11 @@ internal object WalkEdges {
 	}
 
 	/** The body is in or on something harmful or unloaded, or [falling] into water. */
-	private fun harmful(cells: WarpCells, body: WalkMotion, falling: Boolean): Boolean {
-		val bad = WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN or if (falling) WarpBlocks.WATER else 0
-		return overColumns(body.x, body.z, WalkCells.BODY_HALF_WIDTH - EPSILON) { cx, cz ->
-			(floor(body.y - EPSILON).toInt()..floor(body.y + 1.0).toInt()).any { cells.flags(cx, it, cz) and bad != 0 }
-		}
+	private fun harmful(cells: WarpCells, body: WalkMotion, falling: Boolean): Boolean =
+		touches(cells, body.x, body.y, body.z, WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN or if (falling) WarpBlocks.WATER else 0)
+
+	private fun touches(cells: WarpCells, x: Double, y: Double, z: Double, bad: Int): Boolean = overColumns(x, z, WalkCells.BODY_HALF_WIDTH - EPSILON) { cx, cz ->
+		(floor(y - EPSILON).toInt()..floor(y + 1.0).toInt()).any { cells.flags(cx, it, cz) and bad != 0 }
 	}
 
 	/** Whether [test] holds for a column under a body of [half] width around ([x], [z]). */

@@ -79,11 +79,12 @@ internal class WalkSteering(private val cells: WarpCells) {
 	private val ahead = WalkMotion(cells)
 
 	/**
-	 * With the keys of the last [rest] or in the coast after them the body steps up onto something higher than the way goes: a tick
-	 * moves it along one axis after the other, so it catches a stair or block beside a corner that a straight line there misses.
+	 * With the keys of the last [rest] or in the coast after them the body steps up onto something higher than the way goes or
+	 * touches something harmful: a tick moves it along one axis after the other, so it catches a stair, a block or a fire beside
+	 * a corner that a straight line there misses.
 	 */
-	private var climbs = false
-	private val lifted = { climbs = true }
+	private var grazes = false
+	private val graze = { grazes = true }
 	/** How far the target is away after them. */
 	private var away = 0.0
 
@@ -106,14 +107,14 @@ internal class WalkSteering(private val cells: WarpCells) {
 		val slow = speed < CREEP_SPEED
 		val moves = !release && !steer.brake && distance > MIN_DISTANCE
 		var ending = if (moves) press(steer, body, keyYaw, dx, dz) else if (jump) rest(steer, body, keyYaw) else WalkEdges.Rest.STAYS
-		if (moves && !(jump && slow) && (climbs || ending == WalkEdges.Rest.HARMS)) {
-			// Up beside the way or into harm: of the directions beside (out of harm sideways too) that are neither the one that gets nearest.
+		if (moves && !(jump && slow) && (grazes || ending == WalkEdges.Rest.HARMS)) {
+			// Up beside the way, around harm or into it: of the directions beside (out of harm sideways too) that are neither the one that gets nearest.
 			val others = if (ending == WalkEdges.Rest.HARMS) ASIDE.size else 2
 			var best = 0.0f
 			var nearest = Double.MAX_VALUE
 			for (index in 0 until others) {
 				val turn = ASIDE[index]
-				if (!holds(press(steer, body, keyYaw, dx, dz, turn)) || climbs || away >= nearest) continue
+				if (!holds(press(steer, body, keyYaw, dx, dz, turn)) || grazes || away >= nearest) continue
 				best = turn
 				nearest = away
 			}
@@ -165,9 +166,7 @@ internal class WalkSteering(private val cells: WarpCells) {
 
 	/** Where the body comes to rest with one more tick of the keys read at [yaw] (null: without it) and none after it. */
 	private fun rest(steer: WalkFollower.Steer, body: Body, yaw: Float?): WalkEdges.Rest {
-		ahead.x = body.x
-		ahead.y = body.y
-		ahead.z = body.z
+		ahead.place(body.x, body.y, body.z)
 		ahead.vx = body.vx
 		ahead.vy = body.vy
 		ahead.vz = body.vz
@@ -185,10 +184,10 @@ internal class WalkSteering(private val cells: WarpCells) {
 			ahead.sprinting = forward > 0 && (sprint || body.sprinting)
 			ahead.tick(input[0], input[1], jump, yaw)
 			away = hypot(steer.targetX - ahead.x, steer.targetZ - ahead.z)
-			climbs = steps && ahead.y > body.y + WalkEdges.RISE && steer.way?.above(ahead.y, hypot(ahead.x - body.x, ahead.z - body.z)) == true
+			grazes = steps && ahead.y > body.y + WalkEdges.RISE && steer.way?.above(ahead.y, hypot(ahead.x - body.x, ahead.z - body.z)) == true
 		}
 		ahead.sprinting = false
-		return WalkEdges.slide(cells, ahead, if (body.onGround) body.y else body.y + body.fallen, steer.way, if (steps) lifted else null)
+		return WalkEdges.slide(cells, ahead, if (body.onGround) body.y else body.y + body.fallen, steer.way, if (steps) graze else null)
 	}
 
 	companion object {

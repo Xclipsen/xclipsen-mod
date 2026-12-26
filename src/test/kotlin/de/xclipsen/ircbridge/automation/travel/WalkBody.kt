@@ -23,9 +23,7 @@ internal class WalkBody(cells: WarpCells, x: Double, y: Double, z: Double, speed
 		private set
 
 	init {
-		this.x = x
-		this.y = y
-		this.z = z
+		place(x, y, z)
 		this.speed = speed
 	}
 

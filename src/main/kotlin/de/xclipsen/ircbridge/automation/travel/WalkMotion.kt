@@ -15,8 +15,11 @@ import kotlin.math.sign
  */
 internal open class WalkMotion(private val cells: WarpCells) {
 	var x = 0.0
+		private set
 	var y = 0.0
+		private set
 	var z = 0.0
+		private set
 	/** The motion kept for the next tick (vanilla's deltaMovement). */
 	var vx = 0.0
 	var vy = 0.0
@@ -34,12 +37,26 @@ internal open class WalkMotion(private val cells: WarpCells) {
 	/** The last move ran into something across. */
 	var collided = false
 		private set
+	/** Where the last move turned: it goes one axis after the other, and what the body touches there counts too (fire). */
+	var turnX = 0.0
+		private set
+	var turnZ = 0.0
+		private set
 
 	private var boxes = DoubleArray(6 * 32)
 	private var boxCount = 0
 	/** The body's box as minimum x, y, z and maximum x, y, z, moved along the axes of one [collide]. */
 	private val body = DoubleArray(6)
 	private val moved = DoubleArray(3)
+
+	/** Takes the body to ([x], [y], [z]) without a move. */
+	fun place(x: Double, y: Double, z: Double) {
+		this.x = x
+		this.y = y
+		this.z = z
+		turnX = x
+		turnZ = z
+	}
 
 	/** One tick with the movement input ([inputX], [inputZ]) (length [TravelKeys.keyInputScale]); a sprinting [jump] also leaps along [yaw]. */
 	fun tick(inputX: Double, inputZ: Double, jump: Boolean = false, yaw: Float = 0.0f, sneak: Boolean = false) {
@@ -75,6 +92,9 @@ internal open class WalkMotion(private val cells: WarpCells) {
 			}
 		}
 		collide(dx, vy, dz)
+		val alongZ = abs(dx) < abs(dz)
+		turnX = if (alongZ) x else x + moved[0]
+		turnZ = if (alongZ) z + moved[2] else z
 		x += moved[0]
 		y += moved[1]
 		z += moved[2]

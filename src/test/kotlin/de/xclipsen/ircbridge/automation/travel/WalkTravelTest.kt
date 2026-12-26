@@ -151,6 +151,22 @@ class WalkTravelTest {
 		assertEquals(WalkEdges.Rest.HARMS, slide(open, cell(1, 99, 0), 0.8))
 	}
 
+	@Test
+	fun `the turn of a move that touches harm counts too`() {
+		val grid = WalkGrid.floor().set(1, 100, -1, WalkGrid.LAVA)
+		fun grazes(vx: Double, vz: Double): Boolean {
+			val body = WalkBody(grid, 0.5, 100.0, 0.15, 0.4)
+			body.vx = vx
+			body.vz = vz
+			var grazes = false
+			assertEquals(WalkEdges.Rest.STAYS, WalkEdges.slide(grid, body, 100.0, null) { grazes = true })
+			return grazes
+		}
+		// The body goes along x first and touches the lava's corner before it goes along z; the other way round it passes.
+		assertEquals(true, grazes(0.45, 0.4))
+		assertEquals(false, grazes(0.4, 0.45))
+	}
+
 	/** A run at [speed] along x off the edge at x 1, keys released, on the way to [goal]. */
 	private fun slide(grid: WalkGrid, goal: Long, speed: Double): WalkEdges.Rest {
 		val follower = WalkFollower(grid, plan(grid, cell(0, 100, 0), goal))
