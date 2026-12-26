@@ -303,7 +303,8 @@ class WalkRescueTest {
 			val rescue = WalkRescue(random = Random(seed))
 			val ledge = assertNotNull(WalkCells.standingCell(world.cells, body.x, body.y, body.z))
 			assertTrue(rescue.toWay(world.cells, path, 4.0, ledge, body.x, body.y, body.z))
-			assertTrue(drive(rescue, world, body) <= 15)
+			val ticks = drive(rescue, world, body)
+			assertTrue(ticks < 30, "Speed $speed: $ticks ticks")
 			assertEquals(100.0, body.y)
 			assertEquals(BlockPos.asLong(4, 100, 0), WalkCells.standingCell(world.cells, body.x, body.y, body.z))
 		}

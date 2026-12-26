@@ -341,8 +341,12 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 			if (feet != null && there || moveTick >= length) return false
 			toX = BlockPos.getX(cell) + 0.5 - x
 			toZ = BlockPos.getZ(cell) + 0.5 - z
+			val slides = if (moveTick == 0) 0.0 else hypot(x - lastX, z - lastZ) * GLIDE
+			lastX = x
+			lastZ = z
 			jump = moveTick in CELL_JUMP && !sinks(cells, x, y, z)
-			press(yaw, toX, toZ)
+			// The slide goes the rest: on a narrow way the run must not end behind the cell.
+			if (slides < AT_REST || hypot(toX, toZ) > slides + TAP) press(yaw, toX, toZ)
 			moveTick++
 			return true
 		}
@@ -458,6 +462,8 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		private const val MIN_STEP = 0.55
 		private const val MAX_STEP = 0.85
 		private const val GLIDE = 1.2
+		private const val AT_REST = 0.05
+		private const val TAP = 0.4
 		private const val JUMP_TICKS = 10
 		private const val JUMP_KEY_TICKS = 3
 		private const val TO_CELL_TICKS = 30
