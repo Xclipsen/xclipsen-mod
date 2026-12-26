@@ -28,3 +28,4 @@ the_park | 35 | Edge over the void | -292,80,-6 | -290,81,12 | an edge with noth
 the_park | 36 | Canopy | -411,123,-115 | -434,122,-93 | leaves as floor and dense plants | foot | falls=0
 the_park | 37 | Snow layers | -345,89,40 | -367,90,27 | snow layers of different height | foot | stalls=0 jumps=0
 the_park | 39 | Longhouse terrace | -339,100,66 | -338,89,38 | a ledge and a planned fall | foot | falls=0
+the_park | 48 | Fish on the bottom | -313,74,-68 | -313,72,-54 | down through the water, stands still, comes up for air | stand=0 | held>=60 still<=10 air>=40 ahead>=1 ahead<=1.6

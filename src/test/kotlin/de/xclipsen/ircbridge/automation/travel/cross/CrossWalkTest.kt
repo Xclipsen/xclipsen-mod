@@ -204,6 +204,41 @@ class CrossWalkTest {
 		}
 	}
 
+	@Test
+	fun `stands on the ground of a lake, comes up for air and gets out again`() {
+		island { x, y, _ -> if (y >= 10) 1 else if (x in 12..40 && y in 2..9) 4 else 2 }
+		for (name in listOf("seabed", "seabed with warps")) {
+			val (status, reason, off, events) = scene(name)
+			assertEquals("ARRIVED", status, "$name: $reason $events")
+			assertTrue(off.toDouble() < 3.5, "$off blocks from the goal")
+			assertTrue(Regex("DIVE stands").findAll(events).count() >= 4 && "AIR goes up" in events && "DROWNS" !in events, "$name: $events")
+		}
+	}
+
+	@Test
+	fun `pushed away down there it comes back to the cell`() {
+		island { x, y, _ -> if (y >= 10) 1 else if (x in 12..40 && y in 2..9) 4 else 2 }
+		val (status, reason, off, events) = scene("seabed pushed")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue("DIVE off" in events && off.toDouble() < 0.5, "$off blocks off: $events")
+	}
+
+	@Test
+	fun `carried off into deep water after it arrived it goes back before its air is up`() {
+		island { x, y, _ -> if (y >= 10) 1 else if (x in 12..40 && y in 2..9) 4 else 2 }
+		val (status, reason, off, events) = scene("seabed drifted")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue("DROWNS" !in events && off.toDouble() < 1.5, "$off blocks off: $events")
+	}
+
+	@Test
+	fun `a long swim comes up for air`() {
+		island(176) { x, y, _ -> if (y >= 10) 1 else if (x in 12..160 && y in 2..9) 4 else 2 }
+		val (status, reason, _, events) = scene("channel")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue("DROWNS" !in events, events)
+	}
+
 	private companion object {
 		const val WIDTH = 128
 		const val DEPTH = 64

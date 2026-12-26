@@ -46,7 +46,7 @@ internal class WalkSearch(
 	/** The player's step, jump and fall attributes the moves are planned with ([WalkCells.move]). */
 	val physics: WalkPhysics = WalkPhysics.VANILLA,
 	/** Several goal cells instead of one [goal]: the way ends at the one that is cheapest to reach. */
-	private val goals: LongSet = if (goal == NO_GOAL) LongSets.EMPTY_SET else LongSets.singleton(goal),
+	goals: LongSet = if (goal == NO_GOAL) LongSets.EMPTY_SET else LongSets.singleton(goal),
 	/** What it costs to end on a cell that is no goal instead ([TravelGoal.detour]), infinite where that will not do. */
 	private val instead: ((cell: Long) -> Double)? = null,
 	/** Chunks (`ChunkPos.pack`) that were loaded when the trip turned back from them: no border of the world but for want of another ([SEEN_COST]). */
@@ -96,17 +96,19 @@ internal class WalkSearch(
 	private var insteadNode = -1
 	private var insteadCost = Double.MAX_VALUE
 
-	private val hasGoal = !goals.isEmpty()
-	private val goalCells = goals.toLongArray()
+	/** Where a way to the goals ends: over one on the ground under water ([over]). */
+	private val ends: LongSet = if (water == null) goals else LongOpenHashSet(goals.size).also { goals.forEach { cell -> it.add(over(cell)) } }
+	private val hasGoal = !ends.isEmpty()
+	private val goalCells = ends.toLongArray()
 
-	/** The box around [goals]: no goal is nearer than it, so the distance to it stays an admissible heuristic. */
+	/** The box around [ends]: no goal is nearer than it, so the distance to it stays an admissible heuristic. */
 	private var goalMinX = Int.MAX_VALUE
 	private var goalMinZ = Int.MAX_VALUE
 	private var goalMaxX = Int.MIN_VALUE
 	private var goalMaxZ = Int.MIN_VALUE
 
 	init {
-		goals.forEach { cell ->
+		ends.forEach { cell ->
 			goalMinX = min(goalMinX, BlockPos.getX(cell))
 			goalMinZ = min(goalMinZ, BlockPos.getZ(cell))
 			goalMaxX = max(goalMaxX, BlockPos.getX(cell))
@@ -149,7 +151,7 @@ internal class WalkSearch(
 						closestNode = node
 					}
 				}
-				if (goals.contains(cell)) {
+				if (ends.contains(cell)) {
 					goalNode = node
 					status = Status.FOUND
 					break
@@ -293,6 +295,9 @@ internal class WalkSearch(
 
 	/** The search found a goal (A*). */
 	val found: Boolean get() = goalNode >= 0
+
+	/** The cell a way leads to so that a body gets to [cell]: the surface over ground under water ([LiquidCells.surface]), else itself. */
+	fun over(cell: Long): Long = if (water == null) cell else LiquidCells.surface(cells, cell) ?: cell
 
 	/** Cheapest cost found to [cell] once settled, else NaN. */
 	fun costOf(cell: Long): Double {

@@ -222,6 +222,7 @@ internal class CrossPlayer private constructor() : LocalPlayer(none(), none(), n
 	private var lava = 0.0
 	private var eyesUnder = false
 	private var swims = false
+	private var air = 0
 	private var burning = 0
 	private var boost = 0
 	private var sent: Input? = null
@@ -236,6 +237,7 @@ internal class CrossPlayer private constructor() : LocalPlayer(none(), none(), n
 	override fun getFluidHeight(type: TagKey<Fluid>): Double = if (type == FluidTags.WATER) water else if (type == FluidTags.LAVA) lava else 0.0
 	override fun isEyeInFluid(type: TagKey<Fluid>): Boolean = type == FluidTags.WATER && eyesUnder
 	override fun isSwimming(): Boolean = swims
+	override fun getAirSupply(): Int = air
 	override fun hasEffect(effect: net.minecraft.core.Holder<MobEffect>): Boolean = false
 	override fun isInLava(): Boolean = lava > 0.0
 	override fun isOnFire(): Boolean = burning > 0
@@ -282,6 +284,7 @@ internal class CrossPlayer private constructor() : LocalPlayer(none(), none(), n
 		water = body.waterHeight
 		eyesUnder = body.eyesInWater
 		swims = body.swimming
+		air = body.air
 		sent = keys
 		lava = body.lavaHeight
 		burning = if (body.hurt && (isInLava || body.touched?.block is net.minecraft.world.level.block.BaseFireBlock)) BURN_TICKS else if (body.wet) 0 else max(0, burning - 1)

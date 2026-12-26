@@ -308,7 +308,8 @@ python3 -I scripts/sim-travel-report.py [--compare <logs>] <client.log> ...
   dimension), where its exits, pads and lifts are, and lists its trips with start, goal, what each proves, its disturbance and
   its extra pass rules (format: `README.md` there). A new island needs that file and its terrain, no code; `XCLIPSEN_TRIP_DIR=<folder>` tries lists that are
   not in the repo. Every start and goal was checked in the terrain. Trips 40 to 44 are about water (40, 41) and lava (42 to
-  44); a fast body flies further into both, so run them with P4 to P7 too. Trip 23 (`/warp` as a step of the way) is missing until
+  44); a fast body flies further into both, so run them with P4 to P7 too. Trip 48 ends on the ground under water, casts a rod
+  there and stays 25 s; with `XCLIPSEN_SIM_RENDER=1` it leaves a picture of the bobber in `build/sim-autotest/run/screenshots`. Trip 23 (`/warp` as a step of the way) is missing until
   the walker can do it.
 - **Profiles** (`XCLIPSEN_TRIP_PROFILE`, presets `p0` to `p12` of `SimSettings`, also `/hlt preset p1`): P1 is la's normal body
   (Speed 400, Autostep, Jump Boost IV of the God Potion, 4 to 5 ticks from a warp click to the new position). Each other one

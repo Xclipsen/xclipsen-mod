@@ -10,14 +10,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo
 
 /**
  * The travel measurements draw nothing: software rendering in the tunnels runs at about 5 fps, so four ticks pass in one
- * go and the camera (which turns in real time) is far behind them. A short wait stands in for the frame instead.
+ * go and the camera (which turns in real time) is far behind them. A short wait stands in for the frame instead. With pictures
+ * the frame is drawn, and the trips' clock goes on by one of 60 per second all the same.
  */
 @Mixin(Minecraft::class)
 abstract class MinecraftRenderFrameMixin {
 	@Inject(method = ["renderFrame"], at = [At("HEAD")], cancellable = true)
 	private fun xclipsenSkipFrame(advanceGameTime: Boolean, info: CallbackInfo) {
-		if (!TravelTrips.drawsNothing) return
-		info.cancel()
+		if (TravelTrips.drawsNothing) info.cancel()
 		TravelTrips.onFrame()
 	}
 }

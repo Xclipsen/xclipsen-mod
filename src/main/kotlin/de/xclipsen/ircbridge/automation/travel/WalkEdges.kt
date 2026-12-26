@@ -136,11 +136,15 @@ internal object WalkEdges {
 	fun harms(cells: WarpCells, body: WalkMotion): Boolean =
 		touched(cells, body, body.y, 0.0) and (WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN or WarpBlocks.WATER) != 0
 
-	/** The flags of all blocks the body is in or on or within [margin] of, on its way down from height [before] too. */
+	/** The flags of all blocks the body is in or on or within [margin] of, on its way down from height [before] too. Water has to reach over its feet. */
 	private fun touched(cells: WarpCells, body: WalkMotion, before: Double, margin: Double): Int {
 		var flags = 0
 		overColumns(body.x, body.z, WalkCells.BODY_HALF_WIDTH - EPSILON + margin) { cx, cz ->
-			for (cy in floor(body.y - EPSILON).toInt()..floor(maxOf(body.y, before) + 1.0).toInt()) flags = flags or cells.flags(cx, cy, cz)
+			for (cy in floor(body.y - EPSILON).toInt()..floor(maxOf(body.y, before) + 1.0).toInt()) {
+				val at = cells.flags(cx, cy, cz)
+				val dry = at and WarpBlocks.WATER != 0 && cy + cells.info(cx, cy, cz).fluidHeight <= body.y
+				flags = flags or if (dry) at and WarpBlocks.WATER.inv() else at
+			}
 			false
 		}
 		return flags

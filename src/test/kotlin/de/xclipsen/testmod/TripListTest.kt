@@ -71,7 +71,14 @@ class TripListTest {
 		val trip = parse("hub | 11 | Far | 0,1,2 | 3,4,5 | far | - | still<=10").single()
 		assertEquals(false, trip.foot)
 		assertNull(trip.body)
+		assertNull(trip.stand)
 		assertTrue(trip.settings.isEmpty())
+	}
+
+	@Test
+	fun `a stand to fish has a yaw`() {
+		assertEquals(-90f, parse("hub | 48 | Fish | 0,1,2 | 3,4,5 | x | stand=-90 | held>=60").single().stand)
+		assertFailsWith<IllegalArgumentException> { parse("hub | 48 | Fish | 0,1,2 | 3,4,5 | x | stand=east | -") }
 	}
 
 	@Test
