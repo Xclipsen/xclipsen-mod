@@ -121,6 +121,15 @@ internal class WalkPath private constructor(
 	/** The lowest ground of segment [index] (>= 1). */
 	fun lowestGround(index: Int): Double = ground[index]?.min() ?: minOf(pointFeet(index - 1), pointFeet(index))
 
+	/** The deepest drop from segment [index] on, in cells. */
+	fun deepestDrop(index: Int): Int =
+		(maxOf(index, 1) until waypoints.size).filter { segmentKind(it) == WalkCells.DROP }
+			.maxOfOrNull { BlockPos.getY(cells[waypoints[it - 1]]) - BlockPos.getY(cells[waypoints[it]]) } ?: 0
+
+	/** From cell [from] on the last one before a drop the feet could not step back up, or the end of the way. */
+	fun returnsUntil(from: Int): Int =
+		(from + 1 until cells.size).firstOrNull { oneWay(kinds[it].toInt(), cells[it - 1], cells[it]) }?.let { it - 1 } ?: (cells.size - 1)
+
 	/** The highest ground between arc lengths [from] and [to]. */
 	fun highestGround(from: Double, to: Double): Double = (0..((to - from) / WalkCells.LINE_STEP).toInt() + 1).maxOf { groundAt(minOf(to, from + it * WalkCells.LINE_STEP)) }
 
@@ -207,6 +216,9 @@ internal class WalkPath private constructor(
 		private const val STEP_SPAN = 0.4
 		/** Carpets and a snow layer are no climb. */
 		const val LEVEL = 0.2
+
+		/** A move of [kind] between two cells that the feet cannot step back. */
+		fun oneWay(kind: Int, from: Long, to: Long): Boolean = kind == WalkCells.DROP && BlockPos.getY(from) - BlockPos.getY(to) > 1
 
 		/** The rises of [heights] up to index [end], added up. */
 		private fun rise(heights: DoubleArray, end: Int): Double = (1..end).sumOf { maxOf(0.0, heights[it] - heights[it - 1]) }

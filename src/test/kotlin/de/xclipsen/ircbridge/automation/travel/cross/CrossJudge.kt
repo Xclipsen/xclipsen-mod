@@ -338,7 +338,13 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 				val planned = way != null && way.range(before.along - 1.0, before.along + maxOf(4.0, (i - from) * run + 2.0)).any { cell ->
 					abs(way.feet[cell] - ticks[i].y) < 1.3 && hypot(BlockPos.getX(way.cells[cell]) + 0.5 - ticks[i].x, BlockPos.getZ(way.cells[cell]) + 0.5 - ticks[i].z) < 2.5
 				}
-				if (!planned) {
+				// Down a planned drop, but a ledge beside its column ends it part way.
+				val caught = way != null && way.range(before.along - 1.0, before.along + maxOf(4.0, (i - from) * run + 2.0)).any { cell ->
+					way.kinds[cell].toInt() == WalkCells.DROP && way.feet[cell] < ticks[i].y && hypot(BlockPos.getX(way.cells[cell]) + 0.5 - ticks[i].x, BlockPos.getZ(way.cells[cell]) + 0.5 - ticks[i].z) < LEDGE
+				}
+				if (!planned && caught) {
+					add("ledge", "a ledge part way down a planned drop", from, depth)
+				} else if (!planned) {
 					val sneaks = (maxOf(begin, from - 4)..from).any { ticks[it].keys.shift() }
 					val cause = when {
 						afterWarp(from, 10) -> "runs off an edge after a warp"
@@ -515,6 +521,7 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 		private const val SWING_TICKS = 20
 		/** The body is on the next step of the way this much before its cell and after it. */
 		private const val ROOM = 2.5
+		private const val LEDGE = 2.5
 		private const val TURN_SPAN = 7
 		private const val TURN_BLOCKS = 0.5
 		private const val TURN_ROUND = 125.0
