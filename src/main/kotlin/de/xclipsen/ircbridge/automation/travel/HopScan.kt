@@ -34,6 +34,8 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 	/** [hop] from the point of the path at arc length [arc] to the one at [landingArc], over water that costs [extra] blocks of running more than land. */
 	class Launch(val hop: EtherwarpHops.Hop, val arc: Double, val landingArc: Double, val extra: Double = 0.0)
 
+	/** For what the caller leaves out of a [step]: kept for the whole scan, so it looks at every column once. */
+	val lava = LavaEdges(cells)
 	private val launches = ArrayList<Launch>()
 	private val point = DoubleArray(3)
 	private var nextArc = 0.0

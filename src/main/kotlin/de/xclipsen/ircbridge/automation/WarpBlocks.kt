@@ -414,4 +414,7 @@ internal fun interface WarpCells {
 	fun info(x: Int, y: Int, z: Int): WarpBlockInfo
 
 	fun flags(x: Int, y: Int, z: Int): Int = info(x, y, z).flags
+
+	/** False only where that chunk is known to have no lava at all. */
+	fun mayHaveLava(chunkX: Int, chunkZ: Int): Boolean = true
 }

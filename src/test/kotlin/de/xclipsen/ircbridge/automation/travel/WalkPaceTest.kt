@@ -45,6 +45,27 @@ class WalkPaceTest {
 	}
 
 	@Test
+	fun `a run down the stairs lands on the stairs behind the corner`() {
+		for (width in 1..4) for (first in listOf(2, 4)) for (second in listOf(3, 8)) for (below in listOf(2, 3, 5)) for (speed in SPEEDS) {
+			val course = stairway(width, first, second, below)
+			val body = WalkBody(course.grid, BlockPos.getX(course.from) + 0.5, BlockPos.getY(course.from).toDouble(), BlockPos.getZ(course.from) + 0.5, speed)
+			body.stepHeight = AUTOSTEP
+			body.yaw = EtherwarpRays.yawOf(1.0, 0.0)
+			val landings = ArrayList<Pair<Double, Double>>()
+			var flew = false
+			val outcome = assertNotNull(walk(course.grid, body, course.to, 400, WalkPhysics(stepHeight = AUTOSTEP, speed = speed)) { _, _ ->
+				if (body.onGround && flew) landings += body.x to body.z
+				flew = !body.onGround
+			}, course.name)
+			assertTrue(outcome.arrived, "${course.name}, speed $speed: stuck at ${outcome.at}")
+			for ((x, z) in landings) {
+				val beside = beside(outcome.path, x, z)
+				assertTrue(beside <= WalkFollower.OFF_PATH + 0.1, "${course.name}, speed $speed: lands $beside beside the way at $x $z")
+			}
+		}
+	}
+
+	@Test
 	fun `the run into water of the way is left as it is`() {
 		for (width in 2..6) for (bank in 0..2) for (speed in SPEEDS) {
 			val river = WalkGrid(80).box(-5, 90, -1, 80, 99, 1).carve(20, 97, -1, 19 + width, 99 + bank, 1).box(20, 97, -1, 19 + width, 99, 1, WalkGrid.WATER)
@@ -145,6 +166,30 @@ class WalkPaceTest {
 		val grid = WalkGrid(80).box(-5, 98, -1, 80, 98, 1)
 		for (x in -5..80) if (x < 8 || (x - 8) % 12 >= gap) grid.box(x, 99, -1, x, 99, 1)
 		return Course("trenches of $gap", grid, cell(-3, 100, 0), cell(67, 100, 0), 70.0)
+	}
+
+	/** [first] stairs down along +x, a landing and [second] stairs down along +z, all [width] wide, with ground [below] blocks under the landing all around. */
+	private fun stairway(width: Int, first: Int, second: Int, below: Int): Course {
+		val top = 140
+		val landing = top - first
+		val grid = WalkGrid()
+		for (x in -16..first + width + 14) for (z in -14..width + second + 18) when {
+			z in 0 until width && x < first -> if (x < 0) grid.set(x, top, z) else grid.set(x, top - x, z, WalkGrid.STAIRS[1])
+			x < first || x >= first + width || z < 0 -> grid.set(x, landing - below, z)
+			z < width -> grid.set(x, landing, z)
+			z < width + second -> grid.set(x, landing - (z - width), z, WalkGrid.STAIRS[3])
+			else -> grid.set(x, landing - second, z)
+		}
+		return Course("stairs $width wide, $first and $second down, $below over the ground", grid, cell(-14, top + 1, width / 2), cell(first + width / 2, landing - second + 1, width + second + 12), 0.0)
+	}
+
+	private fun beside(path: WalkPath, x: Double, z: Double): Double = (1 until path.waypoints.size).minOf { index ->
+		val ax = path.pointX(index - 1)
+		val az = path.pointZ(index - 1)
+		val dx = path.pointX(index) - ax
+		val dz = path.pointZ(index) - az
+		val share = (((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz).coerceAtLeast(1.0E-9)).coerceIn(0.0, 1.0)
+		hypot(ax + dx * share - x, az + dz * share - z)
 	}
 
 	private companion object {
