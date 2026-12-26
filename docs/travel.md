@@ -61,6 +61,13 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
      A leg that ends further from the goal than the one before it turned back: the trip remembers the chunks known there
      (`TravelState.seen`), and a way into them counts only when nothing else leads on. Without that it runs to and fro between two
      dead ends, because each is forgotten as soon as it is unloaded.
+     **A goal in the loaded world** (now or earlier in the trip, `TravelState.knowsGoal`): what lies between is known, so a way out of the
+     loaded world leads round all of that. Measured over the 1,546 borders that legs on eight islands ended at, such a way cost 2.3 blocks for each block of distance in the median
+     and 2.9 in the upper quarter (`AROUND_COST` is 2.4), 1.2 and 1.5 where the goal is not loaded. So a known way wins unless the unknown would be shorter even at that price. The unknown gets one look: once a new
+     plan shows that the way out there costs over 16 blocks more than the first one promised (`TravelState.looksOn`), only a known way will do, and without one
+     the trip ends at once with `NO_WAY`. It does not go and stand as near to the goal as it gets either.
+     A search that comes to its 150,000 cells before it knows (caves of the Crystal Hollows) goes on from the edge of what it looked at (`WalkSearch.endOpen`);
+     the cell nearest to the goal is a dead end there, as everything around it was looked at.
      A trip on a known way (from a survey) goes on in legs once a new plan ends at the border.
      A cell within the goal's radius will do when the exact one costs a long detour or cannot be reached (`TravelGoal.detour`).
    - **On the run.** A new piece begins on a cell ahead of the feet and takes over at the first cell both ways pass
@@ -76,7 +83,7 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
    - **Waiting.** After 4 ticks without the way it needs the run slows down, and off the path it stops. The last 16 blocks of a leg nothing follows yet are
      walked, and no warp lands there. The feet stand only at the end of a leg, after a fall, a stall, or a warp that landed more than 3 blocks off the way.
      A leg never ends in or beside something harmful (fire, lava), nor where one step leads down into lava, unless the whole way does. When nothing leads on from under the feet they look again every
-     second as more of the world may load, and give the goal up after three times; so does a trip that goes round in circles (more
+     second as more of the world may load, and give the goal up after three times (at once after the one look above); so does a trip that goes round in circles (more
      than 1000 blocks, and more than 4 times the distance left, without coming 4 blocks closer or finding a way to the goal).
 2. The feet follow the smoothed way with the nearest of the eight WASD directions, and the camera looks 4 to 6 blocks ahead
    on it. The camera comes first: from standing the keys wait until the view is within about 35 degrees of the way, W alone
