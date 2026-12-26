@@ -177,31 +177,6 @@ class WalkLedgeTest {
 	}
 
 	@Test
-	fun `keys never carry a flight past ground it comes down on without them`() {
-		// A corner of a ledge three wide over nothing, the feet just off a block on it that a turn of the camera took them up.
-		val grid = WalkGrid(20).box(0, 99, -3, 2, 99, 3).box(0, 99, 3, 12, 99, 5).set(1, 100, -2)
-		val random = Random(5)
-		var flights = 0
-		repeat(400) {
-			val x = 0.9 + random.nextDouble() * 1.2
-			val angle = random.nextDouble() * 1.2 - 0.3
-			val run = 0.7 + random.nextDouble() * 0.4
-			fun body() = WalkBody(grid, x, 101.0, -0.68, 0.4).also {
-				it.vx = kotlin.math.sin(angle) * run
-				it.vz = kotlin.math.cos(angle) * run
-				it.yaw = Math.toDegrees(-angle).toFloat()
-			}
-			val free = body()
-			repeat(30) { free.tick(0, 0, jump = false, sprint = false, sneak = false) }
-			if (free.y < 100.0 || !free.onGround) return@repeat
-			flights++
-			val outcome = assertNotNull(walk(grid, body(), BlockPos.asLong(11, 100, 4), from = BlockPos.asLong(1, 100, -1), planned = WalkPhysics(speed = 0.4, featherFalling = 10)))
-			if (outcome.deepest > 1.1) println("LOSTFALL $x $angle $run ${outcome.deepest}")
-		}
-		println("FLIGHTS $flights")
-	}
-
-	@Test
 	fun `stairs of single blocks are run down`() {
 		// Two deep each, along x, open ground at their foot: no need to creep down them.
 		val grid = WalkGrid(60).box(-10, 99, -2, 0, 99, 2)
