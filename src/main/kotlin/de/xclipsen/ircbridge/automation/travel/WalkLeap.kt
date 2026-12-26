@@ -3,6 +3,8 @@ package de.xclipsen.ircbridge.automation.travel
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
+import it.unimi.dsi.fastutil.longs.LongArrayList
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -10,13 +12,14 @@ import kotlin.math.max
 import kotlin.math.sqrt
 
 /**
- * Jumps as a part of a way (pure, any thread): up onto a ledge no step reaches, and over a gap. [from] finds where one of the
+ * Jumps as a part of a way (pure, any thread): up onto a ledge no step reaches, and over a gap. [over] finds where one of the
  * player's body as it is now ([WalkPhysics]: speed, Jump Boost, gravity) may lead, cheaply, for [WalkSearch]; [flies] then
  * looks at one of them with the body itself ([LeapFlight]) before the way takes it. [LeapDrive] moves the player over it.
  *
  * A leap goes straight, in one of the eight directions, from a standing cell over [Leap.run] level cells up to the edge and
  * from there to the cell it lands on. The run-up is as short as the distance allows. It is only taken where a miss does no
- * harm: under the flight and beside it is a floor within [MISS_DEPTH], and nothing that hurts, no water, nothing unloaded.
+ * harm: under the flight and beside it is a floor within [MISS_DEPTH] from which the feet get on, and nothing that hurts, no
+ * water, nothing unloaded.
  */
 internal class WalkLeap(private val cells: WarpCells, private val physics: WalkPhysics) {
 	/** A leap from standing cell [from] to [to], with [run] cells of run-up; [ticks] from the start of that until it stands. */
@@ -34,41 +37,26 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 	val leastPrice: Double = reach.least { rise, distance -> (reach.airTicks(rise) + LAND_TICKS) * physics.runSpeed - distance - REACH_MARGIN }
 	private val flight = LeapFlight(cells, physics)
 	private val out = LongArray(1)
+	/** Floors under a leap from which the feet get on, and those of a pit. */
+	private val leading = LongOpenHashSet()
+	private val pits = LongOpenHashSet()
 
-	/** Every leap that may begin at standing cell ([x], [y], [z]), with its price: the blocks of a flat run in its time, as in [WalkSearch]. */
-	fun from(x: Int, y: Int, z: Int, visit: (Leap, Double) -> Unit) {
-		val from = BlockPos.asLong(x, y, z)
-		for (direction in 0 until 8) {
-			var ex = x
-			var ez = z
-			var run = 0
-			while (true) {
-				val kind = WalkCells.move(cells, ex, y, ez, direction, out, physics)
-				if (kind != WalkCells.WALK) {
-					over(from, ex, y, ez, direction, run, visit)
-					break
-				}
-				// A step up or down is no run-up, nor an edge.
-				if (BlockPos.getY(out[0]) != y || run == MAX_RUN) break
-				ex += WalkCells.DIRECTIONS_X[direction]
-				ez += WalkCells.DIRECTIONS_Z[direction]
-				run++
-			}
-		}
-	}
-
-	/** The cells a body may land on beyond the edge of ([ex], [y], [ez]) towards [direction], after a run-up of [run] cells. */
-	private fun over(from: Long, ex: Int, y: Int, ez: Int, direction: Int, run: Int, visit: (Leap, Double) -> Unit) {
-		val feet = WalkCells.feetY(cells, ex, y, ez)
+	/**
+	 * Every leap that may jump off at standing cell ([x], [y], [z]) towards [direction], where the feet do
+	 * not walk on: with its price, the blocks of a flat run in its time, as in [WalkSearch].
+	 */
+	fun over(x: Int, y: Int, z: Int, direction: Int, visit: (Leap, Double) -> Unit) {
+		val feet = WalkCells.feetY(cells, x, y, z)
 		val dx = WalkCells.DIRECTIONS_X[direction]
 		val dz = WalkCells.DIRECTIONS_Z[direction]
 		val stride = if (direction >= 4) sqrt(2.0) else 1.0
 		val highest = floor(feet + physics.jumpHeight).toInt()
-		var last = floor((reach.furthest(run) + REACH_MARGIN) / stride).toInt()
+		var last = floor((reach.furthest(MAX_RUN) + REACH_MARGIN) / stride).toInt()
+		var runs = -1
 		var ahead = 0
 		while (++ahead <= last) {
-			val cx = ex + dx * ahead
-			val cz = ez + dz * ahead
+			val cx = x + dx * ahead
+			val cz = z + dz * ahead
 			var open = false
 			var passes = false
 			for (cy in highest + 1 downTo y - LANDING_DEPTH - 1) {
@@ -86,28 +74,53 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 				val rise = WalkCells.feetY(cells, cx, cy + 1, cz) - feet
 				// What the feet reach by a step or a fall is no leap.
 				if (rise > physics.jumpReach || ahead == 1 && rise < MIN_RISE) continue
-				if (reach.runFor(ahead * stride - REACH_MARGIN, rise) != run) continue
-				val ticks = RUN_TICKS * run + reach.airTicks(rise) + LAND_TICKS + if (ahead > 1) GAP_TICKS else 0.0
-				visit(Leap(from, BlockPos.asLong(cx, cy + 1, cz), run, ticks), max(ticks * physics.runSpeed, (run + ahead) * stride))
+				val run = reach.runFor(ahead * stride - REACH_MARGIN, rise)
+				if (run < 0) continue
+				if (run > 0 && runs < 0) runs = runUp(x, y, z, direction)
 				// Beyond a floor as high as the edge the way goes on from there.
 				if (rise > -WalkCells.SLOPE_STEP) last = minOf(last, ahead + BEYOND)
+				if (run > runs.coerceAtLeast(0)) continue
+				val ticks = RUN_TICKS * run + reach.airTicks(rise) + LAND_TICKS + if (ahead > 1) GAP_TICKS else 0.0
+				visit(Leap(BlockPos.asLong(x - dx * run, y, z - dz * run), BlockPos.asLong(cx, cy + 1, cz), run, ticks), max(ticks * physics.runSpeed, (run + ahead) * stride))
 			}
 			if (!passes) return
 		}
 	}
 
-	/** The leap between two standing cells of a path as [from] finds it; null once the blocks or the body changed. */
-	fun between(from: Long, to: Long): Leap? {
-		var found: Leap? = null
-		from(BlockPos.getX(from), BlockPos.getY(from), BlockPos.getZ(from)) { leap, _ -> if (leap.to == to) found = leap }
-		return found
+	/** Level cells one runs over towards [direction] until ([x], [y], [z]), at most [MAX_RUN]. */
+	private fun runUp(x: Int, y: Int, z: Int, direction: Int): Int {
+		val dx = WalkCells.DIRECTIONS_X[direction]
+		val dz = WalkCells.DIRECTIONS_Z[direction]
+		for (run in 1..MAX_RUN) {
+			if (!WalkCells.standable(cells, x - dx * run, y, z - dz * run)) return run - 1
+			if (WalkCells.move(cells, x - dx * run, y, z - dz * run, direction, out, physics) != WalkCells.WALK || BlockPos.getY(out[0]) != y) return run - 1
+		}
+		return MAX_RUN
 	}
 
-	/** The body really gets there from a stand at its start, and nothing is lost when it does not. */
-	fun flies(leap: Leap): Boolean = isSafe(leap) && flight.fromStand(leap)
+	/** The leap between two standing cells of a path as [over] finds it; null once the blocks or the body changed. */
+	fun between(from: Long, to: Long): Leap? {
+		val dx = BlockPos.getX(to) - BlockPos.getX(from)
+		val dz = BlockPos.getZ(to) - BlockPos.getZ(from)
+		val direction = (0 until 8).firstOrNull {
+			WalkCells.DIRECTIONS_X[it] == Integer.signum(dx) && WalkCells.DIRECTIONS_Z[it] == Integer.signum(dz)
+		} ?: return null
+		var found: Leap? = null
+		val y = BlockPos.getY(from)
+		for (run in 0..MAX_RUN) {
+			over(BlockPos.getX(from) + WalkCells.DIRECTIONS_X[direction] * run, y, BlockPos.getZ(from) + WalkCells.DIRECTIONS_Z[direction] * run, direction) { leap, _ ->
+				if (leap.from == from && leap.to == to) found = leap
+			}
+			if (found != null) return found
+		}
+		return null
+	}
 
-	/** A body that comes down short of the landing, beyond it or beside the line lands on a floor, not too deep, that does it no harm. */
-	private fun isSafe(leap: Leap): Boolean {
+	/** The body really gets there from a stand at its start, and nothing is lost when it does not; [known]: cells the way already leads to. */
+	fun flies(leap: Leap, known: (Long) -> Boolean): Boolean = isSafe(leap, known) && flight.fromStand(leap)
+
+	/** A body that comes down short of the landing, beyond it or beside the line lands on a floor, not too deep, that does it no harm and leads on. */
+	private fun isSafe(leap: Leap, known: (Long) -> Boolean): Boolean {
 		val x = BlockPos.getX(leap.from) + leap.dx * leap.run
 		val y = max(BlockPos.getY(leap.from), BlockPos.getY(leap.to))
 		val z = BlockPos.getZ(leap.from) + leap.dz * leap.run
@@ -116,18 +129,42 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 		for (ahead in 1..length + if (length > 1) 1 else 0) for (side in -1..1) {
 			val cx = x + leap.dx * ahead + if (leap.dx == 0 || leap.dz != 0) side else 0
 			val cz = z + leap.dz * ahead + if (leap.dx != 0 && leap.dz == 0) side else 0
-			if (!holdsBelow(cx, y, cz, lowest)) return false
+			val floor = floorBelow(cx, y, cz, lowest) ?: return false
+			if (WalkCells.standable(cells, cx, floor + 1, cz) && !leadsOn(BlockPos.asLong(cx, floor + 1, cz), leap.to, known)) return false
 		}
 		return true
 	}
 
-	/** The first thing under ([x], [y], [z]), down to [lowest], is a block that does no harm. */
-	private fun holdsBelow(x: Int, y: Int, z: Int, lowest: Int): Boolean {
+	/** Height of the first block under ([x], [y], [z]), down to [lowest]; null when it does harm or there is none. */
+	private fun floorBelow(x: Int, y: Int, z: Int, lowest: Int): Int? {
 		for (cy in y downTo lowest - 1) {
 			val flags = cells.flags(x, cy, z)
-			if (flags and (WarpBlocks.UNKNOWN or WarpBlocks.HARMFUL or WarpBlocks.WATER) != 0) return false
-			if (!WalkCells.passable(flags)) return true
+			if (flags and (WarpBlocks.UNKNOWN or WarpBlocks.HARMFUL or WarpBlocks.WATER) != 0) return null
+			if (!WalkCells.passable(flags)) return cy
 		}
+		return null
+	}
+
+	/** The feet get from [cell] to the landing [to], to a [known] cell or over [WIDE] others: a miss there is no pit. */
+	private fun leadsOn(cell: Long, to: Long, known: (Long) -> Boolean): Boolean {
+		if (leading.contains(cell)) return true
+		if (pits.contains(cell)) return false
+		val seen = LongOpenHashSet()
+		val open = LongArrayList()
+		seen.add(cell)
+		open.add(cell)
+		var next = 0
+		while (next < open.size) {
+			val at = open.getLong(next++)
+			if (at == to || next > WIDE || leading.contains(at) || known(at)) {
+				leading.add(cell)
+				return true
+			}
+			for (direction in 0 until 8) {
+				if (WalkCells.move(cells, BlockPos.getX(at), BlockPos.getY(at), BlockPos.getZ(at), direction, out, physics) != WalkCells.NONE && seen.add(out[0])) open.add(out[0])
+			}
+		}
+		pits.addAll(seen)
 		return false
 	}
 
@@ -153,6 +190,9 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 		private const val LANDING_DEPTH = 3
 		private const val MISS_DEPTH = 10
 		private const val BEYOND = 1
+		/** Ground this large is no pit. */
+		private const val WIDE = 1_500
+
 	}
 }
 

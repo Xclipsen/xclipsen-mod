@@ -44,8 +44,8 @@ internal class WalkSearch(
 	/** Jumps over gaps and up onto ledges as well. */
 	private val leaps: WalkLeap? = null,
 ) {
-	/** What the search does later, when nothing cheaper is left: looks for leaps from [node] (no [leap] yet), or takes that one. */
-	private class Later(val node: Int, val leap: WalkLeap.Leap?, val price: Double)
+	/** What the search does later, when nothing cheaper is left: looks for leaps off [node] towards [edges] (bits; no [leap] yet), or takes that one. */
+	private class Later(val node: Int, val leap: WalkLeap.Leap?, val price: Double, val edges: Int = 0)
 
 	enum class Status { RUNNING, FOUND, EXHAUSTED }
 
@@ -157,8 +157,10 @@ internal class WalkSearch(
 		val y = BlockPos.getY(cell)
 		val z = BlockPos.getZ(cell)
 		val feet = WalkCells.feetY(cells, cell)
+		var edges = 0
 		for (direction in 0 until 8) {
 			val moveKind = WalkCells.move(cells, x, y, z, direction, scratch, physics)
+			if (moveKind != WalkCells.WALK) edges = edges or (1 shl direction)
 			if (moveKind == WalkCells.NONE) continue
 			val target = scratch[0]
 			if (bannedEdges != null && bannedEdges.contains(edgeKey(cell, target))) continue
@@ -168,7 +170,7 @@ internal class WalkSearch(
 		climbs?.from(x, y, z) { climb, price ->
 			if (bannedEdges?.contains(edgeKey(cell, climb.to)) != true) offer(node, climb.to, WalkClimb.CLIMB, price, price)
 		}
-		if (leaps != null) defer(Later(node, null, 0.0), cost[node] + heuristic(cell) + leaps.leastPrice)
+		if (leaps != null && edges != 0) defer(Later(node, null, 0.0, edges), cost[node] + heuristic(cell) + leaps.leastPrice)
 	}
 
 	private fun defer(what: Later, key: Double) {
@@ -185,15 +187,20 @@ internal class WalkSearch(
 		val cell = cellOf[what.node]
 		val leap = what.leap
 		if (leap == null) {
-			leaps.from(BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell)) { found, price ->
-				if (improves(what.node, found, price) && bannedEdges?.contains(edgeKey(cell, found.to)) != true) {
-					defer(Later(what.node, found, price), cost[what.node] + price + penalty(found.to) + heuristic(found.to))
+			for (direction in 0 until 8) {
+				if (what.edges and (1 shl direction) == 0) continue
+				leaps.over(BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell), direction) { found, price ->
+					// The run-up begins behind the edge: only where the way leads already.
+					val start = index.get(found.from)
+					if (start >= 0 && closed[start] && improves(start, found, price) && bannedEdges?.contains(edgeKey(found.from, found.to)) != true) {
+						defer(Later(start, found, price), cost[start] + price + penalty(found.to) + heuristic(found.to))
+					}
 				}
 			}
 			return LEAP_SCAN_WORK
 		}
 		if (!improves(what.node, leap, what.price)) return 0
-		if (leaps.flies(leap)) offer(what.node, leap.to, WalkLeap.LEAP, straight(cell, leap.to), what.price)
+		if (leaps.flies(leap) { index.get(it) >= 0 }) offer(what.node, leap.to, WalkLeap.LEAP, straight(cell, leap.to), what.price)
 		return LEAP_FLIGHT_WORK
 	}
 
