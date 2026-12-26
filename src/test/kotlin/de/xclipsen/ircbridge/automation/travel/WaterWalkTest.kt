@@ -175,4 +175,17 @@ class WaterWalkTest {
 			assertTrue(way.ticks < 30, "${player.name}, $depth deep, yaw $yaw, $off away: ${way.ticks} ticks\n${way.trace}")
 		}
 	}
+
+	@Test
+	fun `past a lily pad it swam under it does not go back for it`() {
+		val world = BlockWorld().box(-5, 90, -5, 20, 100, 5, stone).box(0, 97, 0, 10, 99, 0, water).box(0, 100, 0, 10, 100, 0, Blocks.AIR.defaultBlockState())
+			.set(4, 100, 0, Blocks.LILY_PAD.defaultBlockState())
+		val search = WalkSearch(world.cells, BlockPos.asLong(2, 99, 0), BlockPos.asLong(8, 99, 0), water = WaterWay(LiquidPhysics(0.1)))
+		search.runAll()
+		val path = WalkPath.smooth(world.cells, assertNotNull(search.partialPath()))
+		assertTrue(BlockPos.asLong(4, 100, 0) in path.cells.toList(), "over the pad: ${path.cells.map { BlockPos.of(it) }}")
+		val follower = WalkFollower(world.cells, path, 5.0)
+		assertTrue(follower.update(2.5, 99.3, 0.5, 0.0, 0.0, false).targetX > 2.5)
+		assertTrue(follower.update(5.5, 98.6, 0.5, 0.0, 0.0, false).targetX > 5.6)
+	}
 }

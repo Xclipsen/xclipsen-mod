@@ -46,7 +46,14 @@ internal object FishingStands {
 			val cell = LiquidCells.ground(cells, BlockPos.asLong(x, spot.surface, z))
 			if (cell != null) looksDown(cells, spot, cell)?.let(stands::add)
 		}
-		return stands
+		// Beside a lily pad the body has to come up exactly in the middle of its cell.
+		return stands.filterNot { lids(cells, spot, it.cell) }.ifEmpty { stands }
+	}
+
+	private fun lids(cells: WarpCells, spot: Spot, cell: Long): Boolean = (0 until 8).any {
+		val x = BlockPos.getX(cell) + WalkCells.DIRECTIONS_X[it]
+		val z = BlockPos.getZ(cell) + WalkCells.DIRECTIONS_Z[it]
+		cells.flags(x, spot.surface, z) and WarpBlocks.WATER != 0 && !LiquidCells.swims(cells, x, spot.surface, z)
 	}
 
 	/** Down in front of the feet: towards the middle, or to a side where nothing is in the way of the bobber. */

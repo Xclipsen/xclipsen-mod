@@ -1644,7 +1644,6 @@ internal class Traveler(
 		val next = LiquidCells.wayUp(liveCells, player.x, player.y, player.z)?.getOrNull(1) ?: return false
 		if (++riseTicks > RISE_TICKS) return false
 		cancelHop("under water")
-		rescue.waits()
 		idle.targetX = BlockPos.getX(next) + 0.5
 		idle.targetZ = BlockPos.getZ(next) + 0.5
 		aimCamera(player, EtherwarpRays.yawOf(idle.targetX - player.x, idle.targetZ - player.z), 0.0f)

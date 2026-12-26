@@ -88,4 +88,11 @@ class FishingStandsTest {
 		assertTrue(stands.isNotEmpty())
 		assertTrue(stands.all { maxOf(abs(BlockPos.getX(it.cell)), abs(BlockPos.getZ(it.cell))) > 10 }, "two blocks beside the lava")
 	}
+
+	@Test
+	fun `not beside a lily pad where there is another place`() {
+		val world = lake(3).set(0, 100, 0, Blocks.LILY_PAD.defaultBlockState())
+		val stands = FishingStands.find(world.cells, spot)
+		assertTrue(stands.isNotEmpty() && stands.all { maxOf(abs(BlockPos.getX(it.cell)), abs(BlockPos.getZ(it.cell))) > 1 })
+	}
 }
