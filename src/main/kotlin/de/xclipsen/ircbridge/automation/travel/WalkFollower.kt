@@ -624,9 +624,9 @@ internal class WalkFollower(
 		} else {
 			val distance = horizontal(x, z, point[0], point[2])
 			val heads = !corrects && horizontal(x, z, result.targetX, result.targetZ) > MIN_HEADING
-			fun ahead(yaw: Float) = if (heads) heading + Mth.wrapDegrees(yaw - heading).coerceIn(-LOOK_ASIDE, LOOK_ASIDE) else yaw
+			fun ahead(yaw: Float, most: Float) = if (heads) heading + Mth.wrapDegrees(yaw - heading).coerceIn(-most, most) else yaw
 			if (distance > MIN_LOOK_DISTANCE) {
-				val yaw = Math.toRadians(ahead(view.rest(x, z, result.progress, speed * LOOK_LEAD, ahead(EtherwarpRays.yawOf(point[0] - x, point[2] - z)))).toDouble())
+				val yaw = Math.toRadians(ahead(view.rest(x, z, result.progress, speed * LOOK_LEAD, ahead(EtherwarpRays.yawOf(point[0] - x, point[2] - z), LOOK_ASIDE)), REST_ASIDE).toDouble())
 				result.lookX = x - sin(yaw) * distance
 				result.lookZ = z + cos(yaw) * distance
 			}
@@ -681,6 +681,7 @@ internal class WalkFollower(
 		 */
 		private const val LOOK_LEAD = 9.0
 		private const val LOOK_ASIDE = 35.0f
+		private val REST_ASIDE = (System.getProperty("wv.aside") ?: "35").toFloat()
 		private const val MIN_HEADING = 0.6
 		private const val FEET_EPSILON = 0.01
 
