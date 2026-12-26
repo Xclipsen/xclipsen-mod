@@ -213,7 +213,7 @@ class WalkLedgeTest {
 		)
 		val grid = WalkGrid(40)
 		for ((z, row) in rows.withIndex()) for ((x, height) in row.withIndex()) if (height > '0') grid.box(x, 95, z, x, 97 + height.digitToInt(), z)
-		for (at in 0..40) for (yaw in listOf(145.0f, 149.0f)) {
+		for (at in 0..40) for (yaw in listOf(145.0f, 149.0f, 153.0f)) {
 			// Up on the corner of the block at 7, 100, 6 for a tick, and past it already.
 			val body = WalkBody(grid, 6.1 + at * 0.004, 101.0, 7.02 + at % 5 * 0.02, 0.4)
 			body.stepHeight = 1.2
