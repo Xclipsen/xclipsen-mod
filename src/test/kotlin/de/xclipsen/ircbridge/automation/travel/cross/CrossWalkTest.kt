@@ -77,6 +77,15 @@ class CrossWalkTest {
 	}
 
 	@Test
+	fun `feet that get nowhere are warped out standing`() {
+		tunnels(WIDTH) { _, z -> z in 8..12 }
+		val (status, reason, off, events) = scene("stuck")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue(off.toDouble() < 1.5, "$off blocks from the goal: $events")
+		assertTrue("WARP landed" in events, events)
+	}
+
+	@Test
 	fun `a trip on a known way goes on in legs when a new one leads out of the loaded world`() {
 		// Six tunnels to and fro up to the goal, which begin beside the start; the first one also leads on to the east, out of sight.
 		tunnels(176) { x, z ->
