@@ -145,7 +145,7 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 			body.targetYaw = aim
 			val turned = tick >= delay && tick < delay + count
 			keys.head(steer, body, if (turned) turn else 0.0f)
-			val held = tick < LOOK && sim.onGround && !steer.jump && tick != leap && !keys.holds(steer, body)
+			val held = tick < LOOK && sim.onGround && !drops && !steer.jump && tick != leap && !keys.holds(steer, body)
 			look(aim)
 			val fast = hypot(sim.vx, sim.vz) / KEEP
 			val x = sim.x
@@ -153,7 +153,8 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 			val z = sim.z
 			val flew = !sim.onGround
 			if (!flew) edge = tick
-			// Where the steering lets go of the keys they are up here too; turned ones that lead off the ground it does not take at all.
+			// Where the steering lets go of the keys they are up here too (for a planned drop it brakes itself); turned ones that lead off
+			// the ground it does not take at all.
 			if (held) {
 				if (turned) {
 					worth = Double.NEGATIVE_INFINITY
