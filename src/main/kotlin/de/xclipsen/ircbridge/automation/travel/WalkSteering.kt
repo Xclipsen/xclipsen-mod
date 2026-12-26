@@ -1,7 +1,10 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpCells
 import net.minecraft.client.player.LocalPlayer
+import net.minecraft.util.Mth
+import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
@@ -13,8 +16,13 @@ import kotlin.math.hypot
  * - the keys go up: the run slides on, off the edge of a drop too if that lands well;
  * - [sneak] goes down where even that leaves the ground, or where the feet have to get closer to a narrow drop: vanilla stops
  *   a sneaking body at the edge by itself.
+ *
+ * The camera comes first, as with a player: feet that stand wait until it has turned onto their way ([startAngle]), set off
+ * with the forward key alone and sprint once they see where they go ([sprintAngle]); a run never goes sideways or backwards
+ * in place of a turn, it slides on until the camera is round. A camera at rest holds up nothing: the few steps back onto an
+ * edge or to a block's middle are taken with whatever keys lead there.
  */
-internal class WalkSteering(private val cells: WarpCells) {
+internal class WalkSteering(private val cells: WarpCells, private val random: java.util.Random = java.util.Random()) {
 	/** The body at the end of a tick: feet, the motion kept for the next tick, and what moves it. */
 	class Body {
 		var x = 0.0
@@ -72,12 +80,29 @@ internal class WalkSteering(private val cells: WarpCells) {
 	var sneak = false
 		private set
 
+	/** No keys: the camera has to come round first. */
+	var waits = false
+		private set
+
 	/** The feet are falling to where the path does not go. */
 	var lost = false
 		private set
 
 	private val ahead = WalkMotion(cells)
 	private var pace: WalkPace? = null
+
+	/** How far (degrees) the way may be off the camera for the first step and for the sprint; drawn for every start. */
+	private var startAngle = 0.0
+	private var sprintAngle = 0.0
+	/** The feet stand and wait for the camera, or take their first steps while it still turns. */
+	private var starts = false
+	/** How far (degrees) the way is off the camera when the keys are read. */
+	var aside = 0.0
+		private set
+
+	init {
+		drawStart()
+	}
 
 	/**
 	 * With the keys of the last [rest] the body steps up onto something higher than the way goes: a tick moves it along one axis
@@ -87,8 +112,11 @@ internal class WalkSteering(private val cells: WarpCells) {
 	/** How far the target is away after them. */
 	private var away = 0.0
 
-	/** The keys along [steer] ([release]: none of them, the body only slides on). */
-	fun update(steer: WalkFollower.Steer, body: Body, release: Boolean = false) {
+	/**
+	 * The keys along [steer] ([release]: none of them, the body only slides on); [aims]: the camera is on a warp's target, not on
+	 * its turn along the way.
+	 */
+	fun update(steer: WalkFollower.Steer, body: Body, release: Boolean = false, aims: Boolean = false) {
 		forward = 0
 		left = 0
 		sprint = false
@@ -104,9 +132,13 @@ internal class WalkSteering(private val cells: WarpCells) {
 		val keyYaw = TravelKeys.keyYaw(body.yaw, body.yawSpeed, body.targetYaw)
 		val speed = hypot(body.vx, body.vz)
 		val slow = speed < CREEP_SPEED
-		val turn = if (release || steer.brake || jump) 0.0f else pace(steer)?.turn(body) ?: 0.0f
-		val moves = !release && !steer.brake && !turn.isNaN() && distance > MIN_DISTANCE
-		var ending = if (moves) press(steer, body, keyYaw, dx, dz, turn) else if (jump) rest(steer, body, keyYaw) else WalkEdges.Rest.STAYS
+		aside = abs(Mth.wrapDegrees(EtherwarpRays.yawOf(dx, dz) - keyYaw)).toDouble()
+		val wanted = !release && !steer.brake && distance > MIN_DISTANCE
+		waits = wanted && looksFirst(steer, body, speed, slippery, aims)
+		if (waits) jump = false
+		val turn = if (!wanted || waits || starts || jump || aims) 0.0f else pace(steer)?.turn(body) ?: 0.0f
+		val moves = wanted && !waits && !turn.isNaN()
+		var ending = if (moves) set(steer, body, keyYaw, dx, dz, turn) else if (jump) rest(steer, body, keyYaw) else WalkEdges.Rest.STAYS
 		if (moves && !(jump && slow) && (climbs || ending == WalkEdges.Rest.HARMS)) {
 			// Up beside the way or into harm: of the directions beside (out of harm sideways too) that are neither the one that gets nearest.
 			val others = if (ending == WalkEdges.Rest.HARMS) ASIDE.size else 2
@@ -153,28 +185,69 @@ internal class WalkSteering(private val cells: WarpCells) {
 		jump = false
 	}
 
+	/**
+	 * The camera has to turn first: feet at rest wait until they see their way, a run only slides on while nothing but the side
+	 * and back keys would keep it there. Not without a way (backing off), in a flight, on ice or in harm, where the feet need
+	 * them, and never for a camera that is about where it wants to be, unless that is where it [aims].
+	 */
+	private fun looksFirst(steer: WalkFollower.Steer, body: Body, speed: Double, slippery: Boolean, aims: Boolean): Boolean {
+		// A warp sets the feet down from a hair above the ground; on the way up a jump needs its keys, stopped by a block's side or not.
+		val free = steer.way != null && (body.onGround || (speed < STANDS && body.fallen < STEP_UP && body.vy <= 0.0))
+		val turns = free && !body.targetYaw.isNaN() && abs(Mth.wrapDegrees(body.targetYaw - body.yaw)) > TURN_LEFT
+		val stands = speed < STANDS && !aims
+		if (turns && stands && aside > startAngle) starts = true
+		if (starts && (!turns || aims || aside <= sprintAngle)) {
+			starts = false
+			drawStart()
+		}
+		if (!free || !(turns || aims) || aside <= (if (stands) startAngle else BESIDE) || (slippery && speed >= STANDS)) return false
+		return rest(steer, body, null) != WalkEdges.Rest.HARMS
+	}
+
+	private fun drawStart() {
+		startAngle = START_ANGLE + (random.nextDouble() * 2.0 - 1.0) * START_SPREAD
+		sprintAngle = SPRINT_ANGLE + (random.nextDouble() * 2.0 - 1.0) * SPRINT_SPREAD
+	}
+
+	/** The keys towards ([dx], [dz]): the forward key alone for the first steps, if the ground bears them, else the nearest direction. */
+	private fun set(steer: WalkFollower.Steer, body: Body, yaw: Float, dx: Double, dz: Double, turn: Float): WalkEdges.Rest {
+		if (starts) {
+			forward = 1
+			left = 0
+			sprint = false
+			val ending = rest(steer, body, yaw)
+			if (holds(ending) && !climbs) return ending
+		}
+		return press(steer, body, yaw, dx, dz, turn)
+	}
+
 	private fun pace(steer: WalkFollower.Steer): WalkPace? {
 		val way = steer.way ?: return null
 		return pace?.takeIf { it.way === way } ?: WalkPace(cells, way).also { pace = it }
 	}
 
-	/** Only the keys along [steer], turned by [turn] degrees ([WalkPace.LET_GO]: none), without a look at where they lead. */
+	/**
+	 * Only the keys of a run along [steer], without a look at where they lead ([WalkPace] runs ahead with them): turned by [turn]
+	 * degrees where the forward key stays among them, none for [WalkPace.LET_GO] and until the camera is round.
+	 */
 	fun head(steer: WalkFollower.Steer, body: Body, turn: Float) {
 		val lead = if (body.friction > WalkFollower.NORMAL_FRICTION + 0.01) ICE_LEAD_TICKS else 0.0
 		val dx = steer.targetX - body.x - body.vx * lead
 		val dz = steer.targetZ - body.z - body.vz * lead
+		val yaw = TravelKeys.keyYaw(body.yaw, body.yawSpeed, body.targetYaw)
 		forward = 0
 		left = 0
 		sprint = false
-		if (steer.brake || turn.isNaN() || hypot(dx, dz) <= MIN_DISTANCE) return
-		push(steer, TravelKeys.keyYaw(body.yaw, body.yawSpeed, body.targetYaw) + turn, dx, dz)
+		if (steer.brake || turn.isNaN() || hypot(dx, dz) <= MIN_DISTANCE || abs(Mth.wrapDegrees(EtherwarpRays.yawOf(dx, dz) - yaw)) > BESIDE) return
+		push(steer, yaw + turn, dx, dz)
+		if (forward <= 0) push(steer, yaw, dx, dz)
 	}
 
 	private fun push(steer: WalkFollower.Steer, yaw: Float, dx: Double, dz: Double) {
 		val keys = TravelKeys.keyAxes(yaw, dx, dz, hypot(dx, dz) * TravelKeys.KEY_DEADZONE)
 		forward = keys[0]
 		left = keys[1]
-		sprint = steer.sprint && forward > 0
+		sprint = steer.sprint && forward > 0 && !starts
 	}
 
 	/** Takes the keys towards ([dx], [dz]), [turn] degrees aside, and looks where one tick of them ends ([rest]). */
@@ -217,6 +290,17 @@ internal class WalkSteering(private val cells: WarpCells) {
 		private const val ICE_LEAD_TICKS = 3.0
 		/** Slower than this the feet stand or creep: a step too risky from here is taken sneaking. */
 		private const val CREEP_SPEED = 0.15
+		/** Slower than this (blocks per tick, the motion kept for the next one) the feet stand. */
+		private const val STANDS = 0.05
+		/** [startAngle] and [sprintAngle]: their middle and how far around it they are drawn (degrees). */
+		private const val START_ANGLE = 35.0
+		private const val START_SPREAD = 7.0
+		private const val SPRINT_ANGLE = 18.0
+		private const val SPRINT_SPREAD = 4.0
+		/** A camera with less than this left to turn (degrees) holds nothing up. */
+		private const val TURN_LEFT = 20.0
+		/** A way further off the camera than this (degrees) takes the side or back keys alone. */
+		const val BESIDE = 67.5
 		/** The other directions of the keys (degrees) where one steps up beside the way, and a rise that is one. */
 		private val ASIDE = floatArrayOf(45.0f, -45.0f, 90.0f, -90.0f)
 		private const val STEP_UP = 0.1

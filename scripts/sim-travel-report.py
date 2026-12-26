@@ -22,6 +22,8 @@ CHAIN = 25  # clicks at most this many ticks apart belong to one chain
 AT_REST = 0.5  # degrees per tick: a camera turning less rests
 PUSH_TICKS = 60  # a fall this soon after a push is the push's
 MOVING = 0.1
+ASIDE = 45.0  # degrees between the movement on the ground and the view: more is walking where nobody looks
+START_TICKS = 15  # after the first step: the start of a trip
 
 LIMITS = """arrived; time <= 1.25 x the best with the same warps; no unplanned fall over 2 blocks; standing <= 5 % of the ticks and
 never over 10 t; replans <= 1 per 100 blocks; missed warps < 2 % (over all trips); no damage; no exit, pad or lift touched"""
@@ -34,6 +36,8 @@ RULES = {
     "wall": "longest wall contact, ticks", "stalls": "stalls", "replans": "replans", "time": "x the best time", "falls": "unplanned falls",
     "jumps": "jumps", "autostepjumps": "jumps with Autostep on", "drop": "deepest planned fall", "still": "longest standing, ticks",
     "way": "x the shortest way", "water": "ticks in water", "lava": "closest lava at a run, blocks", "dodge": "longest standing, ticks",
+    "lavaticks": "ticks in lava", "lavafalls": "times it got into lava", "health": "lowest health, %",
+    "ticks": "ticks to the goal; also for a way the best time does not know",
     "giveup": "ticks until it gives up", "resume": "ticks until it moves again after a refusal or lag back",
     "replan": "ticks from the push to the new plan", "chain": "median ticks between chained clicks", "walk": "walked share, %",
     "elsewhere": "warps that landed elsewhere", "samewarp": "refused warps tried again",
@@ -41,7 +45,7 @@ RULES = {
 
 STAMP = r"\[Trips t=(\d+)\] "
 TICK = re.compile(STAMP + r"TICK (\S+) (\S+) (\S+) (\S+) (\S+) (\S+) (\S+) (\S+) slot=(\d+) ground=(\d) fall=(\S+) click=(-?\d+)"
-                          r"(?: wall=(\d) water=(\d) lava=(\S+) hp=(\S+))?")
+                          r"(?: wall=(\d) water=(\d) lava=(\S+) hp=(\S+)(?: inlava=(\d))?)?")
 BEGIN = re.compile(STAMP + r"TRIP (\S+) begin (\S+) -> (\S+)(?: foot=(\d) limit=\d+ rules=(\S+) name=(.*))?")
 END = re.compile(STAMP + r"TRIP (\S+) end (.+?) ticks=(\d+) walked=(\S+) (.*)")
 START = re.compile(r"\[Trips\] START (?:island=(\S+) profile=(\S+) seed=(\S+) repeats=(\d+) trips=(\S*))?")
@@ -105,7 +109,7 @@ def read(paths):
                     g = match.groups()
                     run(g[1]).ticks.append(dict(
                         t=int(g[0]), x=float(g[2]), y=float(g[3]), z=float(g[4]), yaw=float(g[5]), pitch=float(g[6]), keys=g[7], phase=g[8],
-                        ground=g[10] == "1", click=int(g[12]), wall=g[13] == "1", water=g[14] == "1", lava=float(g[15] or 9), hp=float(g[16] or 0)))
+                        ground=g[10] == "1", click=int(g[12]), wall=g[13] == "1", water=g[14] == "1", lava=float(g[15] or 9), hp=float(g[16] or 0), inlava=g[17] == "1"))
                 elif match := BEGIN.search(line):
                     current = run(match[2])
                     current.route = f"{match[3]}>{match[4]}"
@@ -217,6 +221,9 @@ def measure(run):
     moving = [turn for turn, speed in zip(turns, speeds[1:]) if speed is not None and speed >= MOVING]
     result["resting"], result["moving"] = sum(1 for turn in moving if turn < AT_REST), len(moving)
     result["turn"] = max(turns, default=0.0)
+    aside = [bool(step and row["ground"] and math.hypot(*step) >= MOVING and abs(wrap(math.degrees(math.atan2(-step[0], step[1])) - row["yaw"])) > ASIDE)
+             for row, step in zip(rows, steps)]
+    result["aside"], result["asidestart"], result["asidelong"] = sum(aside), sum(aside[first:first + START_TICKS]), stretch(aside)
     result["damage"] = sum(max(0.0, a["hp"] - b["hp"]) for a, b in zip(rows, rows[1:]))
 
     sprint = float(run.ref.get("run", 0)) or None
@@ -224,6 +231,9 @@ def measure(run):
     result["wall"] = stretch(row["wall"] and speed is not None for row, speed in zip(rows, speeds))
     result["water"] = sum(1 for row in rows if row["water"])
     result["lava"] = min((row["lava"] for row, speed in zip(rows, speeds) if sprint and speed and speed >= sprint / 2), default=9.0)
+    result["lavaticks"] = sum(1 for row in rows if row["inlava"])
+    result["lavafalls"] = lava_falls(rows)
+    result["health"] = lowest_health(rows)
     result["turnback"] = turn_back(run, steps)
     result["stop"] = float(run.rest["off"]) if "off" in run.rest else None
     result["resume"] = resume(run, rows, speeds)
@@ -287,6 +297,25 @@ def stretch(flags):
     return longest
 
 
+def lava_falls(rows):
+    """Times the body got into lava; bobbing out of it and back without solid ground in between is one time."""
+    falls, dry = 0, True
+    for row in rows:
+        if row["inlava"]:
+            falls += dry
+            dry = False
+        elif row["ground"]:
+            dry = True
+    return falls
+
+
+def lowest_health(rows):
+    """The lowest health in % of the full one the trip begins with; the first ticks may still show what was left before it."""
+    healths = [row["hp"] for row in rows]
+    full = max(healths, default=0.0)
+    return 100.0 * min(healths[healths.index(full):]) / full if full > 0 else None
+
+
 def turn_back(run, steps):
     """Ticks moving against the straight line from start to goal."""
     if ">" not in run.route:
@@ -329,7 +358,7 @@ def checks(run, m):
             return [m["outcome"]] + ([f"{m['falls']} falls"] if m["falls"] else [])
         disturbed = bool(run.sims) or named & {"dodge"}
         if m["time"] is None:
-            if run.ref:
+            if run.ref and "ticks" not in named and not disturbed:
                 failed.append("no best time")
         elif m["time"] > 1.25 and "time" not in named and not disturbed:
             failed.append(f"time x{m['time']:.2f}")
@@ -341,7 +370,7 @@ def checks(run, m):
             failed.append(f"stands {m['still']:.0f} %")
         if m["replans"] > max(1, m["walked"] / 100) and "replans" not in named and not disturbed:
             failed.append(f"{m['replans']} replans")
-        if m["damage"] > 0 and not any(kind == "PUSHED" for _, kind in run.sims):
+        if m["damage"] > 0 and "health" not in named and not any(kind == "PUSHED" for _, kind in run.sims):
             failed.append(f"damage {m['damage']:.0f}")
     values = dict(m, giveup=m["ticks"], dodge=m["longest"], still=m["longest"], chain=median(m["gaps"]), walk=share(m),
                   autostepjumps=m["jumps"] if m["autostep"] else 0, drop=m["drop"] + 0.5)
@@ -386,11 +415,13 @@ def total(runs):
         answer=median([v for m in measured for v in m["answers"]]), walk=100.0 * walked / (walked + flown) if walked + flown else None,
         keys=20.0 * sum(m["keys"] for m in calm) / max(1, sum(m["keyticks"] for m in calm)),
         rest=100.0 * sum(m["resting"] for m in calm) / max(1, sum(m["moving"] for m in calm)), turn=max((m["turn"] for m in calm), default=0.0),
+        aside=sum(m["aside"] for m in calm), asidestart=sum(m["asidestart"] for m in calm), asidelong=max((m["asidelong"] for m in calm), default=0),
+        moving=sum(m["moving"] for m in calm),
         damage=sum(m["damage"] for m in measured), chain=median([v for m in calm for v in m["gaps"]]))
 
 
 HEAD = (f"{'trip':<5} {'name':<30} {'arrived':<8} {'ticks':>6} {'x best':>6} {'start':>5} {'falls':>5} {'stand%':>6} {'longest':>7} {'replans':>7} {'warps':>6} {'missed':>6} "
-        f"{'before':>6} {'walk%':>5} {'keys/s':>6} {'rest%':>5} {'turn':>4} {'dmg':>4}  result")
+        f"{'before':>6} {'walk%':>5} {'keys/s':>6} {'rest%':>5} {'turn':>4} {'aside':>5} {'dmg':>4}  result")
 
 
 def table(runs):
@@ -421,7 +452,7 @@ def table(runs):
               f"{text(statistics.mean(share(m) for m in measured)):>5} "
               f"{text(20.0 * sum(m['keys'] for m in measured) / max(1, sum(m['keyticks'] for m in measured)), '{:.1f}'):>6} "
               f"{text(100.0 * sum(m['resting'] for m in measured) / max(1, sum(m['moving'] for m in measured))):>5} "
-              f"{text(max(m['turn'] for m in measured)):>4} {text(sum(m['damage'] for m in measured)):>4}  {verdict}")
+              f"{text(max(m['turn'] for m in measured)):>4} {text(statistics.mean(m['aside'] for m in measured)):>5} {text(sum(m['damage'] for m in measured)):>4}  {verdict}")
 
 
 def summary(name, sums):
@@ -442,6 +473,8 @@ def summary(name, sums):
         line(limit, f"{value:.1f}", (low is None or value >= low) and (high is None or value <= high))
     print(f"       ticks before the first step, median: {text(sums['start'])}, longest {sums['waits']}; from a click to the new position: "
           f"{text(sums['answer'], '{:.1f}')}; between chained clicks: {text(sums['chain'], '{:.1f}')}")
+    print(f"       moving more than {ASIDE:.0f} deg off the view: {sums['aside']} t ({100.0 * sums['aside'] / max(1, sums['moving']):.1f} % of the moving ones), "
+          f"{sums['asidestart']} t of them in the first {START_TICKS} after the first step, longest {sums['asidelong']} t")
     print(f"       clicks the walker's crosshair guard dropped (never sent, not missed): {sums['dropped']}; damage: {sums['damage']:.1f}")
     print(f"       set back by the server's own movement check: {sums['setbacks']}")
 
@@ -455,7 +488,7 @@ def side_by_side(old, new):
     for place, run, m, failed in old:
         earlier.setdefault(key(place, run), []).append((run, m, failed))
         earlier.setdefault((place[0], run.route), []).append((run, m, failed))
-    print(f"\nbefore -> now\n{'trip':<14} {'ticks':>13} {'x best':>13}  result")
+    print(f"\nbefore -> now\n{'trip':<14} {'ticks':>13} {'x best':>13} {'start':>9} {'aside':>12}  result")
     seen = set()
     for place, run, m, _ in new:
         if key(place, run) in seen:
@@ -473,7 +506,8 @@ def side_by_side(old, new):
             return f"{sum(1 for _, failed in rows if not failed)}/{len(rows)} ok"
 
         print(f"{place[0] + ' ' + run.trip:<14} {cell(before, 'ticks', '{:.0f}'):>5} -> {cell(now, 'ticks', '{:.0f}'):>5} "
-              f"{cell(before, 'time', '{:.2f}'):>5} -> {cell(now, 'time', '{:.2f}'):>5}  {verdict(before)} -> {verdict(now)}")
+              f"{cell(before, 'time', '{:.2f}'):>5} -> {cell(now, 'time', '{:.2f}'):>5} {cell(before, 'start', '{:.0f}'):>3} -> {cell(now, 'start', '{:.0f}'):>2} "
+              f"{cell(before, 'aside', '{:.0f}'):>4} -> {cell(now, 'aside', '{:.0f}'):>4}  {verdict(before)} -> {verdict(now)}")
 
 
 def judge(paths):
