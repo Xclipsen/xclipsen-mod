@@ -55,7 +55,8 @@ class Trip:
                 if kind == "TRIP" and (match := re.search(r" begin \S+ -> ([-\d.]+),([-\d.]+),([-\d.]+)", text)):
                     self.goal = (float(match[1]) + 0.5, float(match[2]), float(match[3]) + 0.5)
         self.length = self.length or len(self.rows)
-        self.goal = self.goal if self.goal and self.outcome != "arrived" else self.rows[-1]["at"]  # where he wanted to go, if he never got there
+        self.asked = self.goal or self.rows[-1]["at"]
+        self.goal = self.asked if self.outcome != "arrived" else self.rows[-1]["at"]  # where he wanted to go, if he never got there
         self.short = min(math.dist(row["at"], self.goal) for row in self.rows)  # blocks between the goal and the nearest he came
         self.prepare()
 

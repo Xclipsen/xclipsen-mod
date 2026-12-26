@@ -209,8 +209,8 @@ class Video:
         with Step("camera"):
             self.terrain = Terrain(os.path.join(DATA, "cross-walks", flat(chosen.island)), [row["at"] for row in trip.rows] + [trip.goal])
             self.camera = Camera(self.terrain, trip)
-        ends = [",".join(str(int(value // 1)) for value in place) for place in (trip.rows[0]["at"], trip.goal)]
-        self.out = os.path.join(DATA, "videos", f"{chosen.island}-{ends[0]}-{ends[1]}-{'foot' if self.foot else 'aotv'}-{commit}.mp4")
+        ends = [",".join(str(int(value // 1)) for value in place) for place in (trip.rows[0]["at"], trip.asked)]
+        self.out = os.path.join(DATA, "videos", f"{chosen.island}-{ends[0]}-{ends[1]}-{'foot' if self.foot else 'aotv'}{'' if trip.offline else '-client'}-{commit}.mp4")
         os.makedirs(os.path.dirname(self.out), exist_ok=True)
         many, place = len(self.runs.trips), self.runs.trips.index(trip) + 1
         which = f"Lauf {place} von {many}" + (" (der mittlere)" if len(self.runs.arrived) > 2 else "" if self.runs.arrived else " (kam am nächsten heran)")

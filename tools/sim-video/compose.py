@@ -249,7 +249,7 @@ def keys(draw, x, y, pressed):
 
 
 ENDS = {"arrived": ("angekommen", GREEN), "gave_up": ("gibt auf", RED), "no_way": ("findet keinen Weg", RED), "stuck": ("hängt fest", RED), "fall": ("abgestürzt", RED), "lava": ("in der Lava", RED),
-        "timeout": ("braucht zu lange", RED)}
+        "timeout": ("braucht zu lange", RED), "fell_into_the_void": ("fällt ins Nichts", RED)}
 
 
 class Page:
@@ -295,7 +295,7 @@ class Page:
             draw.text((left, top + 106), label, font=F["small"], fill=GRAY)
             draw.text((left, top + 128), value, font=F["big"], fill=color)
         if done:
-            text, color = ENDS.get(trip.outcome, (f"zu Ende: {trip.outcome}", ORANGE))
+            text, color = ENDS.get(trip.outcome, ("zu Ende: " + trip.outcome.replace("_", " "), ORANGE))
             draw.text((24, top + 200), f"{text} nach {number(trip.length / TICKS)} s", font=F["mid"], fill=color)
         keys(draw, 460, top + 112, "" if done else moment["keys"])
         for age, (at, text, color, _) in enumerate(happened[::-1][:6]):
