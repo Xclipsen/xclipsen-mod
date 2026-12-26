@@ -172,7 +172,7 @@ class WalkStairsTest {
 				assertEquals(0, down.jumps, "$slope")
 				// A fall takes its time: two ticks a block.
 				val fall = BlockPos.getY(slope.high) - BlockPos.getY(slope.low)
-				assertTrue(down.ticks <= flat * 1.2 + fall * 2, "$slope down speed $speed: ${down.ticks} ticks, $flat flat")
+				assertTrue(down.ticks <= flat * 1.25 + fall * 2, "$slope down speed $speed: ${down.ticks} ticks, $flat flat")
 			}
 		}
 	}

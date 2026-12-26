@@ -14,7 +14,8 @@ import kotlin.math.hypot
  * Where that run bumps into something, is lifted onto something beside the way, drops off it or lands beside it, a player lets
  * go of W for a moment or takes the bend wider; so does this: no keys for up to [MOST_FREE] ticks, or one key direction to a
  * side for up to [MOST_ASIDE]. What gets furthest along the way counts, bumps, drops and landings beside it taken off, when it
- * is worth [GAIN] and the next tick would be too late for it. Never backwards and never a stop.
+ * is worth [GAIN] and the next tick would be too late for it. Never backwards and never a stop. The keys of that run go up
+ * where the walk's do ([WalkSteering.holds]), so a rim it would have to brake at is slowed down for before the bend.
  */
 internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 	private val seen = Seen(cells)
