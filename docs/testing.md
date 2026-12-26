@@ -431,7 +431,8 @@ mode is needed, so the uploads land on the mod test backend.
 - `/xclipsen dev path status`: one block with what the client knows about the body right now: Speed stat and attribute, sprint,
   step height, gravity, jump strength, Jump Boost and the jump height they give, fall attributes, sneaking speed, other movement
   attributes off their default, the block under the feet, movement effects, the AOTV (slot, tuners, range, mana cost from its
-  lore), mana, ping, TPS, island, area, zone, Cold and whether warps are known not to work here. `?` = the client does not know
+  lore), mana, ping, TPS, island, area, zone, Cold, how many chunks are looked up for long plans (`chunksLookedUp`) and whether warps are
+  known not to work here. `?` = the client does not know
   (Hypixel's ping always reads 1 ms). Sneak for a second within 30 s after it: the step height while sneaking is read too
   (`SNEAK step=0.60, standing=1.20, changedAfter=3t`), which tells the Autostep mode.
 - `/xclipsen dev path record [name]` starts a recording and, given again, ends it. It also ends after 5 minutes, on a world

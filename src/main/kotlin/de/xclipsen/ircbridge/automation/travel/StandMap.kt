@@ -1,7 +1,6 @@
 package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.WarpCells
-import it.unimi.dsi.fastutil.ints.IntArrayList
 import it.unimi.dsi.fastutil.longs.LongArrayList
 import net.minecraft.core.BlockPos
 import net.minecraft.world.level.ChunkPos
@@ -37,21 +36,20 @@ internal class StandMap(
 	/** The climbs and leaps that begin in one chunk, those by the edge they leave from; each a number ([pack]). */
 	class ChunkMoves(val climbs: LongArray, val leaps: LongArray)
 
-	/** Moves that are no step, by where they end: from which place, at what price ([GoalField.units]). */
-	class Links(chunks: Int) {
+	/** So many ([size]) moves that are no step, by where they end: from which place, at what price ([GoalField.units]). */
+	class Links(chunks: Int, val size: Int) {
 		private val heads = arrayOfNulls<IntArray>(chunks)
-		private val next = IntArrayList()
-		private val from = IntArrayList()
-		private val prices = IntArrayList()
-
-		val size: Int get() = from.size
+		private val next = IntArray(size)
+		private val from = IntArray(size)
+		private val prices = IntArray(size)
+		private var count = 0
 
 		fun add(from: Int, to: Int, places: Int, price: Int) {
 			val heads = heads[chunkOf(to)] ?: IntArray(places) { -1 }.also { heads[chunkOf(to)] = it }
-			next.add(heads[standOf(to)])
-			heads[standOf(to)] = this.from.size
-			this.from.add(from)
-			prices.add(price)
+			next[count] = heads[standOf(to)]
+			this.from[count] = from
+			prices[count] = price
+			heads[standOf(to)] = count++
 		}
 
 		inline fun into(chunk: Int, stand: Int, visit: (from: Int, price: Int) -> Unit) {
@@ -64,11 +62,11 @@ internal class StandMap(
 
 		fun first(chunk: Int, stand: Int): Int = heads[chunk]?.get(stand) ?: -1
 
-		fun nextOf(link: Int): Int = next.getInt(link)
+		fun nextOf(link: Int): Int = next[link]
 
-		fun fromOf(link: Int): Int = from.getInt(link)
+		fun fromOf(link: Int): Int = from[link]
 
-		fun priceOf(link: Int): Int = prices.getInt(link)
+		fun priceOf(link: Int): Int = prices[link]
 	}
 
 	/** The climbs of the body ([WalkClimb]). */
@@ -146,7 +144,7 @@ internal class StandMap(
 	fun isUnknown(x: Int, y: Int, z: Int): Boolean = WalkSearch.isUnknown(cells, x, y, z)
 
 	private inline fun links(which: (ChunkMoves) -> LongArray): Links {
-		val links = Links(size)
+		val links = Links(size, chunks.indices.sumOf { index -> moves(index)?.let { which(it).size } ?: 0 })
 		for (index in chunks.indices) for (move in which(moves(index) ?: continue)) {
 			val to = index + beside((move ushr 22).toInt() and 31)
 			links.add(place(index + beside((move ushr 43).toInt() and 31), (move ushr 48).toInt()), place(to, (move ushr 27).toInt() and 0xFFFF), chunks[to]!!.size, move.toInt() and MOST_PRICE)
