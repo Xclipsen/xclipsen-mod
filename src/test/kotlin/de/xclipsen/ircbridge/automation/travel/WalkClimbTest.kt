@@ -1,5 +1,7 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.WarpBlocks
+import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.travel.WalkClimb.Climb
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
@@ -79,6 +81,32 @@ class WalkClimbTest {
 		assertEquals(WalkClimb.CLIMB, path.kindAt(path.ownAt))
 		assertEquals(8, path.cells.count { LiquidCells.wet(world.cells, it) })
 		assertFalse(water.again(world.cells, path))
+	}
+
+	@Test
+	fun `the price for warps chooses between known ways, not against the unknown world`() {
+		// A ladder up the wall, and 60 blocks behind the feet nothing is loaded any more.
+		val physics = physics()
+		fun plan(world: BlockWorld, leaps: Boolean = false): WalkSearch {
+			val known = WarpCells { x, y, z -> if (x < -60) WarpBlocks.UNKNOWN_INFO else world.cells.info(x, y, z) }
+			return WalkSearch(
+				known, foot, top, physics = physics, climbs = WalkClimb(known, physics), leaps = if (leaps) WalkLeap(known, physics) else null, moveCost = 3.0,
+			).also { it.runAll() }
+		}
+		fun hall() = wall(ladder).box(-70, FLOOR - 1, -3, -9, FLOOR - 1, 3, stone)
+		for (leaps in listOf(false, true)) {
+			val up = plan(hall(), leaps)
+			assertEquals(WalkSearch.Status.FOUND, up.status, "leaps $leaps")
+			assertEquals(listOf(foot, top), assertNotNull(up.partialPath()).cells.toList())
+			assertTrue(checkNotNull(up.partialPath()).cost > 60 + 61 * WalkSearch.BEYOND_COST, "dearer than the way to the border and on from there")
+		}
+		// Stairs beside the wall that take longer than the ladder, but not three times as long.
+		val stairs = hall()
+		for (up in 0 until HIGH) stairs.box(-45 + up, FLOOR, -3, 0, FLOOR + up, -3, stone)
+		val round = plan(stairs)
+		assertEquals(WalkSearch.Status.FOUND, round.status)
+		assertTrue(checkNotNull(round.partialPath()).kinds.none { it.toInt() == WalkClimb.CLIMB }, "climbs for ${checkNotNull(round.partialPath()).cost}")
+		assertTrue(checkNotNull(round.partialPath()).cost > climbs(stairs, foot).getValue(top).ticks * physics.runSpeed, "the ladder is quicker")
 	}
 
 	@Test
