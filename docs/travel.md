@@ -82,16 +82,17 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
   with the keys up and nothing to wait for. Going to and fro on the spot is one too. A way that is only slow is none: a body
   pushed back by 0.6 blocks that walks up again counts as getting on (once, the second time it goes to and fro), and ticks do
   not count in which the body rises or falls, the feet stand for a turn of the camera (more than 20 degrees left), a warp is
-  being aimed standing or a teleport just came. 60 ticks without getting further than ever before are a stall in any case. Within
-  1.3 blocks of the end on the last walk segment it counts as arrived. Otherwise `WalkRescue` says what is tried, one after
-  the other while the stalls are less than 3 blocks and 10 s apart, each followed by a new plan:
+  being aimed standing or a teleport just came. 60 ticks without getting further than ever before are a stall in any case, also for feet
+  that hop on the spot; only a real fall does not count. Within 1.3 blocks of the end on the last walk segment it counts as
+  arrived. Otherwise `WalkRescue` says what is tried, one after the other while the stalls are less than 3 blocks and 10 s
+  apart, each followed by a new plan:
 
   | Step | What the keys do |
   |---|---|
-  | `BACK_OFF` | 2 ticks nothing, then one step of about a block away from the way (a single tap at Speed 400, 6 ticks at Speed 100) |
+  | `BACK_OFF` | 2 ticks nothing, then one step of about a block away from the way (a single tap at Speed 400, 6 ticks at Speed 100); not without room or into something harmful |
   | `STEP_ASIDE` | 2 ticks nothing, then such a step sideways and a little back, to the side with more room |
   | `HOP` | standing, an etherwarp or transmission onto the furthest cell of the way in reach (at least 4 blocks on) |
-  | `JUMP` | only when no teleport helped: a little back, then a jump forwards and to one side; not in water or cobwebs, under a low ceiling or towards a hole |
+  | `JUMP` | only when no teleport helped: a little back, then a jump forwards and to one side; not in water or cobwebs, under a low ceiling or towards a hole or something harmful |
   | `WARP` | the place for a `/warp` on the same island (`Traveler.warpOut`, `TripWarp.stuck`); none is sent yet |
   | `ALARM` | the goal is given up (`STUCK`); the bot stops with its alarm or chooses another goal |
 
@@ -101,9 +102,14 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 - The step the feet stalled on costs 60 ticks more in the next plan, so a near way around it is taken and a far one is not; when
   they stall there again it is banned for the trip. When no way leads around it, or only one that gets no nearer, it is allowed
   again at that price. After 12 stalls without the way getting 8 blocks shorter only a warp is tried.
-- When such a step ends beside the way on a spot where no way begins (a ledge), the feet go straight back to the last cell
-  they came through and plan from there.
-- Losing health twice within a second while standing skips the steps on the feet.
+- When such a step ends beside the way on a spot where no way begins (a ledge), the feet go straight to the nearest cell they
+  came through that a clear line leads to (floor all along, nothing harmful, no drop deeper than a planned one) and plan from
+  there. A cell they did not get to is not tried again.
+- Losing health twice within a second while standing asks for a teleport first; without one the steps on the feet follow in their
+  usual order.
+- Every tick of these steps looks ahead like the walk does (`WalkMotion`, until the feet stand again): keys that would end in
+  something harmful or in a fall deeper than the planned drops go up, or go on sneaking where that is safe. A jump that no longer
+  lands well is not begun.
 - A stall with another player's hitbox within 0.8 blocks ahead (event `PLAYER`) plans the way around them instead: their
   body's cells count as walls (`PlayerCells`) until the next leg or goal, straight on when there is no way around. Held up
   again within a block of there it is a stall like any other: a step back or aside, then around them. A bot stops when a player stays in

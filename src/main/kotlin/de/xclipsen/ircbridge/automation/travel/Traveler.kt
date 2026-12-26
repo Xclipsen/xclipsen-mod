@@ -470,7 +470,7 @@ internal class Traveler(
 	 */
 	private fun waitForGround(player: LocalPlayer) {
 		if (++groundWaits > GROUND_WAIT_TICKS) return fail(Failure.NO_WAY, "not standing on a walkable cell")
-		if (groundWaits % ODD_BLOCK_WAITS != 0 || !player.onGround() || !rescue.toKnownCell(liveCells, player.x, player.y, player.z)) return
+		if (groundWaits % ODD_BLOCK_WAITS != 0 || !player.onGround() || !rescue.toKnownCell(liveCells, player.x, player.y, player.z, physics.maxDrop)) return
 		log("PLAN: not on a walkable cell, to the nearest one")
 		beganFrom = phase
 		WalkKeys.activate()
@@ -925,8 +925,12 @@ internal class Traveler(
 		)
 	}
 
-	private fun steerKeys(player: LocalPlayer, steer: WalkFollower.Steer, friction: Double = frictionUnder(player), release: Boolean = standsForHop) {
+	private fun readBody(player: LocalPlayer, friction: Double) {
 		body.read(player, physics, friction, falls.depth, HumanRotation.yawSpeed, if (HumanRotation.isActive) HumanRotation.targetYaw else Float.NaN)
+	}
+
+	private fun steerKeys(player: LocalPlayer, steer: WalkFollower.Steer, friction: Double = frictionUnder(player), release: Boolean = standsForHop) {
+		readBody(player, friction)
 		steering.update(steer, body, release)
 		WalkKeys.forward = steering.forward > 0
 		WalkKeys.back = steering.forward < 0
@@ -979,14 +983,15 @@ internal class Traveler(
 				return
 			}
 		}
-		free(player, at, steer, hurts)
+		free(player, at, steer, hurts = hurts)
 	}
 
 	/**
 	 * The next step out of here ([WalkRescue.next]): on the feet ([tickRescue]), by a warp along the way, by `/warp`, or the
-	 * alarm. The next plans avoid what the feet stalled on. [onlyWarps]: the feet get nowhere from here.
+	 * alarm. The next plans avoid what the feet stalled on. [hurts]: something here does, a warp comes first. [onlyWarps]: the
+	 * feet get nowhere from here.
 	 */
-	private fun free(player: LocalPlayer, at: String, steer: WalkFollower.Steer?, onlyWarps: Boolean) {
+	private fun free(player: LocalPlayer, at: String, steer: WalkFollower.Steer?, hurts: Boolean = false, onlyWarps: Boolean = false) {
 		val trip = trip ?: return
 		val stalls = state.stalled(at)
 		val left = if (trip.inLegs) state.goal?.distance(player.x, player.y, player.z) ?: 0.0 else remaining
@@ -997,7 +1002,7 @@ internal class Traveler(
 		val dz = if (path != null) point[2] - player.z else 0.0
 		WalkKeys.release()
 		backOnWay = false
-		val way = rescue.next(liveCells, tick, player.x, player.y, player.z, dx, dz, left, { hopOut(player, steer) }, ::warpOut, onlyWarps)
+		val way = rescue.next(liveCells, tick, player.x, player.y, player.z, dx, dz, left, { hopOut(player, steer) }, ::warpOut, hurts, onlyWarps)
 		if (steer != null) follower?.let { rescue.ban(it.path, steer.segment, player.x, player.z, standingCell(player)) }
 		log("STALL $stalls $at: $way")
 		when (way) {
@@ -1013,7 +1018,8 @@ internal class Traveler(
 
 	/** The keys of the step out of a stall, then a coast held at an edge, then the way is planned again from where the feet are. */
 	private fun tickRescue(player: LocalPlayer) {
-		if (rescueCoast == 0 && rescue.tick(liveCells, player.x, player.y, player.z, player.yRot, player.onGround())) {
+		readBody(player, frictionUnder(player))
+		if (rescueCoast == 0 && rescue.tick(liveCells, body)) {
 			WalkKeys.forward = rescue.forward > 0
 			WalkKeys.back = rescue.forward < 0
 			WalkKeys.left = rescue.left > 0
@@ -1087,7 +1093,7 @@ internal class Traveler(
 	 */
 	private fun offTheMap(player: LocalPlayer, reason: String) {
 		if (!state.waitForGround()) return free(player, "off any walkable cell ($reason)", null, onlyWarps = true)
-		if (player.onGround() && rescue.toKnownCell(liveCells, player.x, player.y, player.z)) {
+		if (player.onGround() && rescue.toKnownCell(liveCells, player.x, player.y, player.z, physics.maxDrop)) {
 			log("REPLAN ($reason): not on a walkable cell, to the nearest one")
 			WalkKeys.activate()
 			rescueCoast = 0
@@ -1121,7 +1127,7 @@ internal class Traveler(
 			return
 		}
 		if (raw == null && replanReason == AFTER_STALL && !backOnWay &&
-			follower?.let { rescue.toWay(liveCells, it.path, rescue.progress, planner.start, player.x, player.y, player.z) } == true
+			follower?.let { rescue.toWay(liveCells, it.path, rescue.progress, planner.start, player.x, player.y, player.z, physics.maxDrop) } == true
 		) {
 			log("REPLAN ($replanReason): no way begins at ${short(planner.start)}, back onto the last one")
 			backOnWay = true
