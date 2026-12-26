@@ -363,7 +363,11 @@ internal class Traveler(
 				coast(player)
 				tickSurvey(player, level)
 			}
-			Phase.WALKING, Phase.WARPING -> tickTravel(client, player)
+			Phase.WALKING, Phase.WARPING -> {
+				tickTravel(client, player)
+				// The way ended under the run: held at an edge from this very tick on, it may have been about to run off a planned one.
+				if (phase == Phase.REPLANNING || phase == Phase.RESCUING) coast(player)
+			}
 			Phase.RESCUING -> tickRescue(player)
 			Phase.REPLANNING -> {
 				coast(player)
@@ -972,7 +976,12 @@ internal class Traveler(
 	/** Keys up while the way is planned: the run slides on, held at an edge as on the walk. */
 	private fun coast(player: LocalPlayer) {
 		WalkKeys.release()
-		if (player.deltaMovement.horizontalDistance() < STILL_SPEED) return holdEdge(false)
+		val speed = player.deltaMovement.horizontalDistance()
+		if (speed < STILL_SPEED) {
+			// Feet that sneak at an edge hold it to the very end of the slide: its last hundredth of a block may lead over it.
+			if (speed < AT_REST_SPEED) holdEdge(false)
+			return
+		}
 		steerKeys(player, idle, release = true)
 	}
 
@@ -1306,6 +1315,8 @@ internal class Traveler(
 		private const val TELEPORT_STEP = 3.0
 		/** Slower than this (blocks per tick) released feet stand. */
 		private const val STILL_SPEED = 0.01
+		/** And slower than this they do not move at all any more (vanilla drops a motion below 0.003). */
+		private const val AT_REST_SPEED = 0.001
 		/** After a warp that failed before its click, the next search waits this long. */
 		private const val HOP_FAILED_PAUSE_TICKS = 5L
 		/** After a refused warp (no mana, blocks in the way) no new one for a while. */
