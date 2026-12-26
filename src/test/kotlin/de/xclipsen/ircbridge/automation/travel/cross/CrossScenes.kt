@@ -30,9 +30,11 @@ class CrossScenes : Function<String, String> {
 			"border" -> play(terrain, "p1", BlockPos(66, FLOOR, 3), BlockPos(66, FLOOR, 23), BlockPos(66, FLOOR, 23), view = 4, known = true) { walk, traveler, _ ->
 				(traveler.phase == Traveler.Phase.WALKING && walk.player.x < 60.0).also { if (it) jumpHigher(walk) }
 			}
-			"leg" -> play(terrain, "p1", BlockPos(8, FLOOR, 3), BlockPos(100, FLOOR, 3), BlockPos(100, FLOOR, 3)) { walk, _, _ ->
+			"leg" -> play(terrain, "p1", BlockPos(8, FLOOR, 3), BlockPos(168, FLOOR, 3), BlockPos(168, FLOOR, 3), view = 4) { walk, _, _ ->
 				(walk.player.x > 57.7).also { if (it) jumpHigher(walk) }
 			}
+			// How far from the start it gives up.
+			"closed" -> play(terrain, "p1", BlockPos(60, FLOOR, 3), BlockPos(82, FLOOR, 22), BlockPos(60, FLOOR, 3), view = 4) { _, _, _ -> true }
 			"leaps" -> play(terrain, "p1", BlockPos(8, FLOOR, 10), BlockPos(100, FLOOR + 3, 10), BlockPos(100, FLOOR + 3, 10)) { _, _, _ -> true }
 			"leap down" -> play(terrain, "p1", BlockPos(8, FLOOR + 6, 10), BlockPos(100, FLOOR + 4, 10), BlockPos(100, FLOOR + 4, 10)) { _, _, _ -> true }
 			// While the feet are on the ladder: other jumps, then a new goal.

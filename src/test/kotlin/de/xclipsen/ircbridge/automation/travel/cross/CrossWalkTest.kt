@@ -124,12 +124,21 @@ class CrossWalkTest {
 
 	@Test
 	fun `a leg is walked to its end when nothing leads on from there yet`() {
-		tunnels(128) { x, z -> x in 3..59 && z in 2..4 }
+		tunnels(176) { x, z -> x in 3..59 && z in 2..4 }
 		val (status, reason, off, events) = scene("leg")
 		assertTrue("REPLAN attributes changed" in events, events)
 		assertEquals("NO_WAY", status)
 		assertTrue("no way leads closer" in reason, reason)
-		assertTrue(off.toDouble() < 41.5, "$off blocks from the goal, the wall is 41 away")
+		assertTrue(off.toDouble() < 109.5, "$off blocks from the goal, the wall is 109 away")
+	}
+
+	@Test
+	fun `a goal shut off in the loaded world gets one look at the rest and no tour`() {
+		// The goal's room has no door, and the tunnel beside it leads on out of sight, to a dead end 110 blocks from the start.
+		tunnels(176) { x, z -> x in 3..170 && z in 2..4 || x in 80..84 && z in 20..24 }
+		val (status, reason, off, events) = scene("closed")
+		assertEquals("NO_WAY", status, "$reason $events")
+		assertTrue(off.toDouble() < 45.0, "gave up $off blocks from the start: $events")
 	}
 
 	@Test
