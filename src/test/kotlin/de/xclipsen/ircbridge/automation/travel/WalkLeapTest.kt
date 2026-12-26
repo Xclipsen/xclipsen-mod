@@ -57,7 +57,9 @@ class WalkLeapTest {
 	private fun leapsOf(raw: WalkPath.Raw): Int = raw.kinds.count { it.toInt() == WalkLeap.LEAP }
 
 	/** Where the body stands after the leap from up to [beside] the middle of its first cell, null when it does not arrive within [ticks]. */
-	private fun drive(world: BlockWorld, leap: Leap, physics: WalkPhysics, boost: Int, seed: Long, beside: Double = 0.2, ticks: Int = 200): BlockBody? {
+	private fun drive(
+		world: BlockWorld, leap: Leap, physics: WalkPhysics, boost: Int, seed: Long, beside: Double = 0.2, ticks: Int = 200, each: (BlockBody) -> Unit = {},
+	): BlockBody? {
 		val random = Random(seed)
 		fun off() = (random.nextDouble() - 0.5) * 2.0 * beside
 		// Not into the wall of a ledge.
@@ -73,6 +75,7 @@ class WalkLeapTest {
 			if (drive.isDone) return body
 			if (drive.hasFailed) return null
 			body.tick(drive.forward, drive.left, drive.jump, drive.sprint, drive.sneak)
+			each(body)
 		}
 		return null
 	}
@@ -151,6 +154,38 @@ class WalkLeapTest {
 	}
 
 	@Test
+	fun `no leap up a ledge from under it`() {
+		// Wizard Tower, 47,97,95 to 48,101,94: only from under the floating ledge and beyond it, back onto it with S.
+		val physics = physics(boost = 4)
+		val world = BlockWorld().box(-12, FLOOR - 1, -12, 12, FLOOR - 1, 12, stone).box(1, FLOOR + 3, 1, 2, FLOOR + 3, 2, stone)
+		for (direction in 0 until 8) for (leap in leaps(world, physics, direction).values) for (seed in 1L..5L) {
+			assertNotNull(drive(world, leap, physics, 4, seed) { body ->
+				if (body.y < FLOOR + 3) assertTrue(body.x < 0.75 || body.z < 0.75 || body.x > 3.25 || body.z > 3.25, "under it at ${body.x} ${body.y} ${body.z}")
+			}, "$direction ${Traveler.short(leap.to)} seed $seed")
+		}
+	}
+
+	@Test
+	fun `where a leap failed its neighbours are not tried either, until nothing else leads on`() {
+		val physics = physics()
+		val world = gap(5)
+		val missed = MissedLeaps()
+		fun taken(z: Int): Boolean {
+			var found = false
+			WalkLeap(world.cells, physics, missed.copy()).over(0, FLOOR, z, EAST) { it, _ -> if (it.to == cell(6, z = z)) found = true }
+			return found
+		}
+		assertTrue(taken(0) && taken(2))
+		var failed: Leap? = null
+		WalkLeap(world.cells, physics).over(0, FLOOR, 0, EAST) { it, _ -> if (it.to == cell(6)) failed = it }
+		missed.add(assertNotNull(failed).from, cell(6))
+		assertTrue(!taken(0) && !taken(2) && !taken(-3) && taken(4))
+		assertTrue(missed.giveIn())
+		assertTrue(!taken(0) && taken(2))
+		assertTrue(!missed.giveIn())
+	}
+
+	@Test
 	fun `no leap to a floor under the one the feet are on`() {
 		// Two storeys, the upper one with a hole two blocks beside: the leap there would come down on the upper floor.
 		val world = BlockWorld().box(-12, FLOOR - 1, -6, 12, FLOOR - 1, 6, stone).box(-12, FLOOR - 4, -6, 12, FLOOR - 4, 6, stone)
@@ -180,9 +215,12 @@ class WalkLeapTest {
 		val raw = assertNotNull(plan(world, cell(-8), cell(14), physics))
 		assertEquals(1, leapsOf(raw))
 		val at = raw.kinds.indexOfFirst { it.toInt() == WalkLeap.LEAP }
-		val leap = assertNotNull(WalkLeap(world.cells, physics).between(raw.cells[at - 1], raw.cells[at]))
+		val leap = assertNotNull(WalkLeap(world.cells, physics).planned(raw.cells[at - 1], raw.cells[at]))
 		assertEquals(raw.cells[at], leap.to)
-		assertNull(WalkLeap(world.cells, physics).between(cell(-4), cell(-2)))
+		assertNull(WalkLeap(world.cells, physics).planned(cell(-4), cell(-2)))
+		// The blocks changed since: a wall over the gap, no floor under it any more.
+		assertNull(WalkLeap(gap(6).box(3, FLOOR, -4, 3, FLOOR + 6, 9, stone).cells, physics).planned(leap.from, leap.to))
+		assertNull(WalkLeap(gap(6).box(1, FLOOR - 4, -4, 6, FLOOR - 4, 9, Blocks.AIR.defaultBlockState()).cells, physics).planned(leap.from, leap.to))
 	}
 
 	@Test

@@ -533,7 +533,7 @@ internal class Traveler(
 		if (onRung(player)) falls.reset()
 		// Off a planned drop, and over the steps of a slope and onto it again, is no fall.
 		val landed = falls.update(player.x, player.y, player.z, player.onGround() || wet, WalkPhysics.MAX_FALL) && !wet &&
-			follower?.onWay(player.x, player.y, player.z, falls.fromY) != true
+			follower?.onWay(player.x, player.y, player.z, falls.fromY) != true && (drive as? LeapDrive)?.isThere(player.x, player.y, player.z) != true
 		// Into water, planned or not, hurts nobody; onto its rim it does.
 		if (falls.depth > WalkFalls.DEEP && (wet || !player.onGround() && LiquidCells.below(liveCells, player.x, player.y, player.z))) return false
 		val harmful = (landed || falls.depth > WalkFalls.DEEP) && inHarm(player)
@@ -748,13 +748,14 @@ internal class Traveler(
 		val cells = if (planCells === cellsAroundPlayers) playerCells.copy().over(world) else world
 		val banned = LongOpenHashSet(state.banned)
 		val seen = LongOpenHashSet(state.seen)
+		val missed = state.missed.copy()
 		val options = options
 		val floorCost = floorCost(world)
 		val make = { water: WaterWay ->
 			WalkSearch(
 				cells, start, maxNodes = maxNodes, maxBlocks = maxBlocks, bannedEdges = banned, floorCost = floorCost, physics = physics,
 				goals = goals, instead = goal?.let { it::detour }, seen = seen, water = water,
-				climbs = if (options.climbs) WalkClimb(cells, physics) else null, leaps = if (options.leaps) WalkLeap(cells, physics) else null,
+				climbs = if (options.climbs) WalkClimb(cells, physics) else null, leaps = if (options.leaps) WalkLeap(cells, physics, missed) else null,
 				moveCost = if (water.warping) WARPED_MOVES else 1.0,
 			)
 		}
@@ -865,7 +866,7 @@ internal class Traveler(
 			return searchWay(player, plan.start, plan.reason, plan.ahead, plan.required)
 		}
 		// Around what the feet stalled on leads no way, or only one that gets no nearer: through it once more, at a price.
-		if (found != null && !found.found && !getsNearer(plan, found.path) && rescue.giveIn()) {
+		if (found != null && !found.found && !getsNearer(plan, found.path) && (state.missed.giveIn() || rescue.giveIn())) {
 			return searchWay(player, plan.start, plan.reason, plan.ahead, plan.required)
 		}
 		if (found?.leadsOn == true) trip.inLegs = true
@@ -1117,7 +1118,7 @@ internal class Traveler(
 			endOfWay(player, "arrived")
 			return false
 		}
-		if (joinLeap(player, trip, follower, steer, friction)) return false
+		if (joinLeap(player, trip, follower, steer, friction) || !onWay) return false
 		val expectedFeet = follower.path.lowestGround(follower.segment)
 		if (tick >= replanWaitUntil && plan?.required != true) {
 			if (player.onGround() && !swimming.afloat && (fellBeside || player.y < expectedFeet - FALL_DEPTH)) {
@@ -1171,13 +1172,13 @@ internal class Traveler(
 
 	private fun climbs(cells: WarpCells): WalkClimb? = if (options.climbs) WalkClimb(cells, physics) else null
 
-	private fun leaps(cells: WarpCells): WalkLeap? = if (options.leaps) WalkLeap(cells, physics) else null
-
 	private fun onRung(player: LocalPlayer): Boolean = WalkClimb.climbs(liveCells, Mth.floor(player.x), Mth.floor(player.y), Mth.floor(player.z))
 
 	/** The feet stand where a climb or leap begins: false once they are on it (or plan again), true while a warp past a climb is tried. */
 	private fun atMove(player: LocalPlayer, trip: Trip, steer: WalkFollower.Steer): Boolean {
 		val leap = isLeap(trip)
+		// The leap is off, a way without it is being searched.
+		if (isBarred(trip) && plan?.required == true) return true
 		if (launch != null || (!leap && tick >= nextHopCheck && hopPast(player, steer.progress, "past a climb"))) return true
 		beginMove(player, trip, if (leap) leapDrive(trip) else climbDrive(trip))
 		return false
@@ -1192,29 +1193,46 @@ internal class Traveler(
 
 	private fun leapDrive(trip: Trip): LeapDrive? {
 		val to = trip.path.ownAt
-		val leaps = leaps(liveCells) ?: return null
-		return leaps.between(trip.path.cells[to - 1], trip.path.cells[to])?.takeIf(leaps::flies)?.let { LeapDrive(liveCells, it, physics, random) }
+		if (!options.leaps || isBarred(trip)) return null
+		return WalkLeap(liveCells, physics).planned(trip.path.cells[to - 1], trip.path.cells[to])?.let { LeapDrive(liveCells, it, physics, random) }
 	}
 
 	/** Near the end of the walk to a leap the feet go over into it as they run ([LeapDrive.joins]). */
 	private fun joinLeap(player: LocalPlayer, trip: Trip, follower: WalkFollower, steer: WalkFollower.Steer, friction: Double): Boolean {
-		if (launch != null || trip.path.ownAt == trip.path.cells.size || !isLeap(trip)) return false
+		if (launch != null || trip.path.ownAt == trip.path.cells.size || !isLeap(trip) || isBarred(trip)) return false
 		if (follower.path.length - steer.progress > LEAP_AHEAD || !player.onGround()) return false
-		val leap = leapAhead ?: leapDrive(trip)?.also { leapAhead = it } ?: return false
+		val leap = leapAhead ?: leapDrive(trip)?.also { leapAhead = it }
+		if (leap == null) {
+			// The feet run on meanwhile.
+			notAsPlanned(player, trip, From.RUN)
+			return false
+		}
 		val motion = player.deltaMovement
 		if (!leap.joins(player.x, player.y, player.z, motion.x, motion.y, motion.z, player.yRot, true, friction)) return false
 		beginMove(player, trip, leap)
 		return true
 	}
 
+	/** The climb or leap ahead failed or is not as planned: this trip goes without it, and without its like over the same gap. */
+	private fun bar(trip: Trip) {
+		val from = trip.path.cells[trip.path.ownAt - 1]
+		val to = trip.path.cells[trip.path.ownAt]
+		state.banned.add(WalkSearch.edgeKey(from, to))
+		if (isLeap(trip)) state.missed.add(from, to)
+	}
+
+	private fun isBarred(trip: Trip): Boolean = state.banned.contains(WalkSearch.edgeKey(trip.path.cells[trip.path.ownAt - 1], trip.path.cells[trip.path.ownAt]))
+
+	private fun notAsPlanned(player: LocalPlayer, trip: Trip, from: From) {
+		bar(trip)
+		replan(player, "the ${moveName(trip)} at ${short(trip.path.cells[trip.path.ownAt - 1])} is not as planned", from)
+	}
+
 	/** From this tick on [next] has the keys; null: the blocks are not as planned. */
 	private fun beginMove(player: LocalPlayer, trip: Trip, next: MoveDrive?) {
 		val to = trip.path.ownAt
 		val name = moveName(trip)
-		if (next == null) {
-			state.banned.add(WalkSearch.edgeKey(trip.path.cells[to - 1], trip.path.cells[to]))
-			return replan(player, "the $name at ${short(trip.path.cells[to - 1])} is not as planned", From.FEET)
-		}
+		if (next == null) return notAsPlanned(player, trip, From.FEET)
 		drive = next
 		leapAhead = null
 		state.phase = Phase.MOVING
@@ -1258,7 +1276,7 @@ internal class Traveler(
 		}
 		trip.stalls++
 		listener?.invoke(Event(name.uppercase(), trip, "failed ${current.failure}"))
-		state.banned.add(WalkSearch.edgeKey(trip.path.cells[to - 1], trip.path.cells[to]))
+		bar(trip)
 		// Off the rungs it may take a while until the feet stand and the plan can start.
 		state.phase = Phase.REPLANNING
 		replan(player, "the $name failed: ${current.failure}", From.FEET)

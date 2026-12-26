@@ -90,6 +90,9 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 		return phase
 	}
 
+	/** The feet stand on the leap's last cell, or right beside it at its height: that deep below the top of the jump is no fall. */
+	fun isThere(x: Double, y: Double, z: Double): Boolean = abs(y - endFeet) < WalkCells.STEP_HEIGHT && hypot(leap.toX - x, leap.toZ - z) < LANDED
+
 	/** The line from the feet to the landing, and that place itself from the eyes: a little over the floor. */
 	private fun look(x: Double, y: Double, z: Double) {
 		val dx = leap.toX - x
@@ -161,7 +164,7 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 		for (sprint in if (hypot(vx, vz) < STILL) LeapFlight.SPRINTS else booleanArrayOf(sprints)) {
 			for (wait in 0..LeapFlight.MAX_WAIT) {
 				flight.begin(x, y, z, vx, vy, vz, friction)
-				if (!flight.runs(bodyYaw, yaw, wait, sprint)) break
+				if (!flight.runs(leap, bodyYaw, yaw, wait, sprint)) break
 				if (!flight.lands(leap, if (wait == 0) bodyYaw else yaw, sprint)) continue
 				// A little off the middle is as good: sooner off, not to the edge every time.
 				val miss = flight.miss + wait * WAIT_PRICE
@@ -213,7 +216,7 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 		}
 		if (onGround && airTicks > 1) {
 			flight.begin(x, y, z, vx, vy, vz, friction)
-			if (abs(y - endFeet) < WalkCells.STEP_HEIGHT && hypot(leap.toX - x, leap.toZ - z) < LANDED && flight.getsTo(leap)) {
+			if (isThere(x, y, z) && flight.getsTo(leap)) {
 				phase = Phase.DONE
 			} else {
 				fail("came down at ${Traveler.fmt(x)},${Traveler.fmt(y)},${Traveler.fmt(z)}")

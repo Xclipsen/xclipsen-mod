@@ -24,7 +24,7 @@ import kotlin.math.sqrt
  * harm: under the flight and beside it is a floor within [MISS_DEPTH] from which the feet get on, and nothing that hurts, no
  * water, nothing unloaded.
  */
-internal class WalkLeap(private val cells: WarpCells, private val physics: WalkPhysics) {
+internal class WalkLeap(private val cells: WarpCells, private val physics: WalkPhysics, private val missed: MissedLeaps? = null) {
 	/** A leap from standing cell [from] to [to], with [run] cells of run-up; [ticks] from the start of that until it stands. */
 	class Leap(val from: Long, val to: Long, val run: Int, val ticks: Double) {
 		/** The direction it goes, in cells, and as a camera yaw. */
@@ -35,10 +35,11 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 		val toZ: Double get() = BlockPos.getZ(to) + 0.5
 	}
 
-	private val reach = LeapReach(physics)
+	private val reach by lazy(LazyThreadSafetyMode.NONE) { LeapReach(physics) }
 	/** No leap is cheaper than this over and above the blocks it brings the feet on, and none is looked for that saves less than [GAIN_TICKS]. */
-	val leastPrice: Double = GAIN_TICKS * physics.runSpeed +
-		reach.least { rise, distance -> (reach.airTicks(rise) + LAND_TICKS) * physics.runSpeed - distance - REACH_MARGIN }
+	val leastPrice: Double by lazy(LazyThreadSafetyMode.NONE) {
+		GAIN_TICKS * physics.runSpeed + reach.least { rise, distance -> (reach.airTicks(rise) + LAND_TICKS) * physics.runSpeed - distance - REACH_MARGIN }
+	}
 	private val flight = LeapFlight(cells, physics)
 	private val columns = LeapColumns(cells)
 	private val out = LongArray(1)
@@ -86,6 +87,7 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 				// Beyond a floor as high as the edge the way goes on from there.
 				if (rise > -WalkCells.SLOPE_STEP) last = minOf(last, ahead + BEYOND)
 				if (run > runs.coerceAtLeast(0)) continue
+				if (missed?.bars(BlockPos.asLong(x - dx * run, y, z - dz * run), BlockPos.asLong(cx, cy + 1, cz)) == true) continue
 				val ticks = RUN_TICKS * run + reach.airTicks(rise) + LAND_TICKS + if (ahead > 1) GAP_TICKS else 0.0
 				visit(Leap(BlockPos.asLong(x - dx * run, y, z - dz * run), BlockPos.asLong(cx, cy + 1, cz), run, ticks), max(ticks * physics.runSpeed, (run + ahead) * stride))
 			}
@@ -106,34 +108,34 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 		return MAX_RUN
 	}
 
-	/** The leap between two standing cells of a path as [over] finds it; null once the blocks or the body changed. */
-	fun between(from: Long, to: Long): Leap? {
+	/**
+	 * The leap a plan took between two standing cells, for the feet that come to it; null once the blocks or the body changed. That
+	 * a miss leads on was looked at for the plan, which takes far longer than the client's thread has.
+	 */
+	fun planned(from: Long, to: Long): Leap? {
 		val dx = BlockPos.getX(to) - BlockPos.getX(from)
 		val dz = BlockPos.getZ(to) - BlockPos.getZ(from)
 		val direction = (0 until 8).firstOrNull {
 			WalkCells.DIRECTIONS_X[it] == Integer.signum(dx) && WalkCells.DIRECTIONS_Z[it] == Integer.signum(dz)
 		} ?: return null
-		var found: Leap? = null
+		if (!WalkCells.standable(cells, from) || !WalkCells.standable(cells, to)) return null
 		val y = BlockPos.getY(from)
 		var x = BlockPos.getX(from)
 		var z = BlockPos.getZ(from)
-		for (run in 0..MAX_RUN) {
-			if (WalkCells.move(cells, x, y, z, direction, out, physics) != WalkCells.WALK) {
-				over(x, y, z, direction) { leap, _ -> if (leap.from == from && leap.to == to) found = leap }
-				return found
-			}
-			if (BlockPos.getY(out[0]) != y) return null
+		var run = 0
+		while (WalkCells.move(cells, x, y, z, direction, out, physics) == WalkCells.WALK) {
+			if (++run > MAX_RUN || BlockPos.getY(out[0]) != y) return null
 			x += WalkCells.DIRECTIONS_X[direction]
 			z += WalkCells.DIRECTIONS_Z[direction]
 		}
-		return null
+		return Leap(from, to, run, 0.0).takeIf { isSafe(it, leadsOn = false) && flight.fromStand(it) }
 	}
 
-	/** The body really gets there from a stand at its start, and nothing is lost when it does not. */
-	fun flies(leap: Leap): Boolean = isSafe(leap) && flight.fromStand(leap)
+	/** The body really gets there from wherever it may stand at its start, and nothing is lost when it does not. */
+	fun flies(leap: Leap): Boolean = isSafe(leap, leadsOn = true) && flight.fromAnyStand(leap)
 
-	/** A body that comes down short of the landing, beyond it or beside the line lands on a floor, not too deep, that does it no harm and leads on. */
-	private fun isSafe(leap: Leap): Boolean {
+	/** A body that comes down short of the landing, beyond it or beside the line lands on a floor, not too deep, that does it no harm and [leadsOn]. */
+	private fun isSafe(leap: Leap, leadsOn: Boolean): Boolean {
 		val x = BlockPos.getX(leap.from) + leap.dx * leap.run
 		val y = max(BlockPos.getY(leap.from), BlockPos.getY(leap.to))
 		val z = BlockPos.getZ(leap.from) + leap.dz * leap.run
@@ -143,7 +145,7 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 			val cx = x + leap.dx * ahead + if (leap.dx == 0 || leap.dz != 0) side else 0
 			val cz = z + leap.dz * ahead + if (leap.dx != 0 && leap.dz == 0) side else 0
 			val floor = floorBelow(cx, y, cz, lowest) ?: return false
-			if (WalkCells.standable(cells, cx, floor + 1, cz) && !leadsOn(BlockPos.asLong(cx, floor + 1, cz), leap)) return false
+			if (leadsOn && WalkCells.standable(cells, cx, floor + 1, cz) && !leadsOn(BlockPos.asLong(cx, floor + 1, cz), leap)) return false
 		}
 		return true
 	}
@@ -239,6 +241,43 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 		/** Ground this large is no pit. */
 		private const val WIDE = 1_500
 
+	}
+}
+
+/** Leaps that failed on a trip: its next plans go around them, and around their neighbours over the same gap, which would fail alike. */
+internal class MissedLeaps(private val cells: LongArrayList = LongArrayList(), private var neighbours: Boolean = true) {
+	fun add(from: Long, to: Long) {
+		cells.add(from)
+		cells.add(to)
+		neighbours = true
+	}
+
+	fun clear() = cells.clear()
+
+	/** No way without the neighbours: they are tried after all. False when none was left out. */
+	fun giveIn(): Boolean {
+		if (cells.isEmpty || !neighbours) return false
+		neighbours = false
+		return true
+	}
+
+	/** As it is now, for the planner's thread. */
+	fun copy(): MissedLeaps = MissedLeaps(LongArrayList(cells), neighbours)
+
+	fun bars(from: Long, to: Long): Boolean {
+		for (index in 0 until cells.size step 2) {
+			val missed = cells.getLong(index)
+			val goal = cells.getLong(index + 1)
+			if (if (neighbours) isNear(from, missed) && isNear(to, goal) else from == missed && to == goal) return true
+		}
+		return false
+	}
+
+	private fun isNear(a: Long, b: Long): Boolean =
+		abs(BlockPos.getX(a) - BlockPos.getX(b)) <= NEAR && abs(BlockPos.getY(a) - BlockPos.getY(b)) <= 1 && abs(BlockPos.getZ(a) - BlockPos.getZ(b)) <= NEAR
+
+	private companion object {
+		const val NEAR = 3
 	}
 }
 
@@ -369,10 +408,27 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 	var ticks = 0
 		private set
 
-	/** From a stand in the middle of the first cell, straight ahead: some tick of the run-up is good to jump off. */
-	fun fromStand(leap: WalkLeap.Leap): Boolean {
+	/** [fromStand] from the middle of the first cell and around it: a body stops where it can, and the first try is to work. */
+	fun fromAnyStand(leap: WalkLeap.Leap): Boolean {
+		if (!fromStand(leap)) return false
+		val feet = WalkCells.feetY(cells, leap.from)
+		for (side in 0 until 4) {
+			val dx = WalkCells.DIRECTIONS_X[side] * STANDS
+			val dz = WalkCells.DIRECTIONS_Z[side] * STANDS
+			// Against a wall it does not stand there.
+			if (!Transmission.noCollision(cells, BlockPos.getX(leap.from) + 0.5 + dx, feet, BlockPos.getZ(leap.from) + 0.5 + dz)) continue
+			if (!fromStand(leap, dx, dz)) return false
+		}
+		return true
+	}
+
+	/** From a stand ([dx], [dz]) beside the middle of the first cell: some tick of the run-up is good to jump off. */
+	fun fromStand(leap: WalkLeap.Leap, dx: Double = 0.0, dz: Double = 0.0): Boolean {
+		val x = BlockPos.getX(leap.from) + 0.5 + dx
+		val z = BlockPos.getZ(leap.from) + 0.5 + dz
+		val yaw = EtherwarpRays.yawOf(leap.toX - x, leap.toZ - z)
 		for (sprint in SPRINTS) for (run in 0..MAX_WAIT) {
-			body.place(BlockPos.getX(leap.from) + 0.5, WalkCells.feetY(cells, leap.from), BlockPos.getZ(leap.from) + 0.5)
+			body.place(x, WalkCells.feetY(cells, leap.from), z)
 			body.vx = 0.0
 			// The pull that holds a standing body on its ground.
 			body.vy = -physics.gravity * WalkMotion.FALL_KEEP
@@ -380,8 +436,8 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 			body.onGround = true
 			body.fallen = 0.0
 			body.friction = cells.info(BlockPos.getX(leap.from), BlockPos.getY(leap.from) - 1, BlockPos.getZ(leap.from)).friction
-			if (!runs(leap.yaw, leap.yaw, run, sprint)) break
-			if (lands(leap, leap.yaw, sprint)) return true
+			if (!runs(leap, yaw, yaw, run, sprint)) break
+			if (lands(leap, yaw, sprint)) return true
 		}
 		return false
 	}
@@ -397,12 +453,17 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 		body.friction = friction
 	}
 
-	/** The body runs on with the camera at [yaw] ([first] for the first tick) for [ticks]; false when it leaves the ground on the way or runs into something. */
-	fun runs(first: Float, yaw: Float, ticks: Int, sprint: Boolean): Boolean {
+	/**
+	 * The body runs on with the camera at [yaw] ([first] for the first tick) for [ticks]; false when it leaves the ground on the way,
+	 * runs into something or gets under the ledge it is to jump onto: nobody jumps up behind one and back.
+	 */
+	fun runs(leap: WalkLeap.Leap, first: Float, yaw: Float, ticks: Int, sprint: Boolean): Boolean {
 		attributes(sprint)
+		val rises = WalkCells.feetY(cells, leap.to) > body.y + WalkCells.STEP_HEIGHT
 		repeat(ticks) {
 			push(if (it == 0) first else yaw, 1, 0, sprint, jump = false)
 			if (!body.onGround || body.collided) return false
+			if (rises && abs(leap.toX - body.x) < UNDER && abs(leap.toZ - body.z) < UNDER) return false
 		}
 		return true
 	}
@@ -461,6 +522,10 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 		/** Ticks of a run-up looked at. */
 		const val MAX_WAIT = 12
 		const val MAX_TICKS = 60
+		/** A body that waits at the start stands up to this far beside the middle of the cell. */
+		private const val STANDS = 0.2
+		/** Nearer than this to the middle of a cell the body is under it, a hair less than what a wall holds it off at. */
+		private const val UNDER = 0.79
 		/** Ticks from a landing beside the last cell until the feet are on it. */
 		private const val LAND_TICKS = 20
 		/** A landing further than this from the middle of the cell is on another one. */
