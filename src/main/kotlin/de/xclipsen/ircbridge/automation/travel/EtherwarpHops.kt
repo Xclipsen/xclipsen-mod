@@ -38,6 +38,8 @@ internal object EtherwarpHops {
 		 * the feet stopped ([Transmission.aimOnto]); [target] and [landing] are then both the landing cell.
 		 */
 		val aimPoint: DoubleArray? = null,
+		/** In place of a climb, a leap or a drop of the way: the way needs it, however little it saves. */
+		val replaces: Boolean = false,
 	) {
 		val isTransmission: Boolean get() = aimPoint != null
 	}
@@ -87,7 +89,7 @@ internal object EtherwarpHops {
 			val inPlainSight = EtherwarpRays.sees(rays, eyeX, eyeY, eyeZ, tx, BlockPos.getY(target) + TOP_MIDDLE - eyeY, tz, target, range)
 			if (!inPlainSight && ++checks > maxChecks) continue
 			if (!shows(rays, eyeX, eyeY, eyeZ, target, range, out, look)) continue
-			return Hop(target, EtherwarpRays.etherwarpLanding(cells, target), index, out[0], out[1], saved, distance)
+			return Hop(target, EtherwarpRays.etherwarpLanding(cells, target), index, out[0], out[1], saved, distance, replaces = path.movesBetween(fromIndex, index))
 		}
 		return null
 	}
@@ -150,7 +152,7 @@ internal object EtherwarpHops {
 			if (floor.aotv and TransmissionFlags.PASSABLE != 0 || floor.aotv and TransmissionFlags.FULL_CUBE == 0) continue
 			if (++checks > maxChecks) return null
 			if (!Transmission.aimOnto(cells, feetX, feetY, feetZ, aimX, aimY, aimZ, range, cell, rotation)) continue
-			return Hop(cell, cell, index, rotation[0], rotation[1], saved, distance, doubleArrayOf(aimX, aimY, aimZ))
+			return Hop(cell, cell, index, rotation[0], rotation[1], saved, distance, doubleArrayOf(aimX, aimY, aimZ), path.movesBetween(fromIndex, index))
 		}
 		return null
 	}

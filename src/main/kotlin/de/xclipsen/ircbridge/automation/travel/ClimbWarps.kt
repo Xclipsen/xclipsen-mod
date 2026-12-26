@@ -50,7 +50,7 @@ internal class ClimbWarps(private val cells: WarpCells, private val climb: WalkC
 		val landing = BlockPos.asLong(climb.x, heights[at], climb.z)
 		return EtherwarpHops.Hop(
 			landing, landing, 0, yaw, pitch(at), gain(heights[at], y), gain(heights[at], y),
-			doubleArrayOf(x + look[0] * range, eyeY + look[1] * range, z + look[2] * range),
+			doubleArrayOf(x + look[0] * range, eyeY + look[1] * range, z + look[2] * range), true,
 		)
 	}
 

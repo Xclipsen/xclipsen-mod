@@ -75,7 +75,7 @@ class WalkClimbTest {
 			assertTrue(warps.takes(hop.landing))
 			assertTrue(90.0 - abs(hop.pitch) > 0.5, "right over the head: ${hop.pitch}")
 			val y = BlockPos.getY(hop.landing)
-			assertTrue(y == climb.toY || WalkClimb.climbs(world.cells, climb.x, y, climb.z), "nothing holds the feet at $y")
+			assertTrue(y == climb.toY && (climb.endsOverWall || !climb.isUp) || WalkClimb.climbs(world.cells, climb.x, y, climb.z), "nothing holds the feet at $y")
 			assertTrue(landings.isEmpty() || climb.isUp == y > landings.last())
 			landings += y
 			hop = warps.find(climb.x + 0.5, y.toDouble(), climb.z + 0.5, yaw, range)
@@ -95,7 +95,7 @@ class WalkClimbTest {
 		val up = checkNotNull(climbs(world, foot)[cell(1, FLOOR + high)])
 		val landings = warpsAlong(world, up, -90.0f)
 		assertEquals(3, landings.size, "$landings")
-		assertTrue(landings.last() in FLOOR + high - 3 until FLOOR + high, "$landings")
+		assertTrue(landings.last() in FLOOR + high - 3..FLOOR + high, "$landings")
 		val down = checkNotNull(climbs(world, cell(1, FLOOR + high))[foot])
 		assertTrue(warpsAlong(world, down, 90.0f).let { it.size == 3 && it.last() in FLOOR..FLOOR + 3 }, "${warpsAlong(world, down, 90.0f)}")
 	}
@@ -135,6 +135,23 @@ class WalkClimbTest {
 		assertTrue(EtherwarpHops.shows(lane.cells, 0.5, eye, 0.5, target, 57.0))
 		lane.box(4, FLOOR, 0, 4, FLOOR + 3, 0, ladder(Direction.SOUTH))
 		assertFalse(EtherwarpHops.shows(lane.cells, 0.5, eye, 0.5, target, 57.0))
+	}
+
+	@Test
+	fun `a warp in place of a climb is marked, one along the floor is not`() {
+		val world = wall(ladder).box(1, TOP - 1, -3, 30, TOP - 1, 3, stone)
+		val search = WalkSearch(world.cells, cell(-4, FLOOR), cell(20, TOP), physics = physics(), climbs = WalkClimb(world.cells, physics()))
+		assertEquals(WalkSearch.Status.FOUND, search.runAll())
+		val path = WalkPath.smooth(world.cells, checkNotNull(search.partialPath()))
+		assertTrue(path.movesBetween(0, path.ownAt))
+		assertFalse(path.movesBetween(0, path.ownAt - 1))
+		assertFalse(path.movesBetween(path.ownAt, path.cells.size - 1))
+		val along = checkNotNull(EtherwarpHops.find(world.cells, 1.5, TOP + EtherwarpRays.SNEAK_EYE_HEIGHT, 0.5, path, path.ownAt, 57.0, 8.0))
+		assertFalse(along.replaces)
+		// From the air in front of the wall it sees over its edge.
+		val up = checkNotNull(EtherwarpHops.find(world.cells, -3.5, TOP + 2.0, 0.5, path, 0, 57.0, 8.0))
+		assertTrue(up.replaces)
+		assertTrue(checkNotNull(ClimbWarps(world.cells, climbs(world, foot).values.first()).first(-90.0f, 12.0)).replaces)
 	}
 
 	// ── The plan ────────────────────────────────────────────────────────
