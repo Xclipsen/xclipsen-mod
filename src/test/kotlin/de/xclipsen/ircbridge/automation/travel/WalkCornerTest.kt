@@ -94,8 +94,8 @@ class WalkCornerTest {
 			val what = "$name, turns $turns, speed $speed, autostep $autostep, $off off the middle"
 			val outcome = assertNotNull(walk(grid, walker, cell(x, y + 1, z + 4), planned = planned), what)
 			assertTrue(outcome.arrived, "stands at ${outcome.at}: $what")
-			// Down a row it runs over a few steps at once, as down stairs; beside it the ground is far below.
-			assertTrue(outcome.deepest < 5.0, "fell ${outcome.deepest}: $what")
+			// Down a row it runs over a few steps at once, as down stairs, and a jump goes 4.15 blocks up; beside it the ground is far below.
+			assertTrue(outcome.deepest < if (jumps) 5.5 else 5.0, "fell ${outcome.deepest}: $what")
 			// A fall of a block takes five ticks, however fast the run.
 			if (!jumps) assertTrue(outcome.ticks < 26 / (speed * 2.16) * 2.0 + 40 + 10 * steps.count { it < 0 }, "${outcome.ticks} ticks: $what")
 		}
