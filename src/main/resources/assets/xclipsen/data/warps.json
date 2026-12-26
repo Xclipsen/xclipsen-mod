@@ -1,18 +1,17 @@
 {
 	"format": 1,
 	"pockets": [
-		{"island": "DWARVEN_MINES", "name": "Glacite Tunnels", "box": [-250, 0, 189, 250, 255, 500]},
-		{"island": "THE_FARMING_ISLANDS", "name": "The Barn", "box": [80, 60, -320, 230, 130, -190]},
-		{"island": "THE_END", "name": "Void Sepulture", "box": [-612, 0, -366, -540, 55, -312]},
-		{"island": "DEEP_CAVERNS", "name": "the mines at the top", "box": [-90, 92, -470, 20, 130, -370]},
-		{"island": "THE_PARK", "name": "Birch Park", "box": [-325, 60, -90, -255, 90, 20]},
-		{"island": "THE_PARK", "name": "Spruce Woods", "box": [-377, 80, -20, -327, 99, 85]},
-		{"island": "THE_PARK", "name": "Howling Cave", "box": [-402, 70, -95, -366, 100, -40]},
-		{"island": "THE_PARK", "name": "Spirit Cave", "box": [-490, 98, -100, -440, 118, -36]},
-		{"island": "THE_PARK", "name": "Jungle Island", "box": [-490, 117, -125, -405, 140, -28]},
-		{"island": "THE_PARK", "name": "Savanna Woodland", "box": [-470, 100, -28, -400, 115, 90]},
-		{"island": "GALATEA", "name": "Restless Cave", "box": [-745, 60, -15, -690, 86, 20]},
-		{"island": "GALATEA", "name": "Murkwater Loch", "box": [-660, 80, -5, -635, 92, 10]}
+		{"island": "DWARVEN_MINES", "name": "Glacite Tunnels", "boxes": [[-126, 114, 191, 123, 161, 476]]},
+		{"island": "THE_FARMING_ISLANDS", "name": "The Barn", "boxes": [[88, 40, -323, 215, 114, -196]]},
+		{"island": "THE_END", "name": "Void Sepulture", "boxes": [[-619, 10, -368, -539, 54, -299], [-573, 21, -338, -529, 43, -294], [-594, 7, -323, -569, 12, -289], [-601, 7, -372, -565, 55, -318]]},
+		{"island": "DEEP_CAVERNS", "name": "the mines at the top", "boxes": [[-112, 91, -475, 40, 167, -378], [29, 82, -449, 48, 98, -407]]},
+		{"island": "THE_PARK", "name": "Birch Park", "boxes": [[-329, 67, -84, -259, 85, 16]]},
+		{"island": "THE_PARK", "name": "Howling Cave", "boxes": [[-405, 78, -94, -364, 97, -41]]},
+		{"island": "THE_PARK", "name": "Spirit Cave", "boxes": [[-484, 96, -98, -442, 114, -34], [-473, 115, -96, -465, 119, -77]]},
+		{"island": "THE_PARK", "name": "Jungle Island", "boxes": [[-494, 116, -126, -408, 131, -25], [-435, 113, -93, -426, 115, -66]]},
+		{"island": "THE_PARK", "name": "Soul Cave", "boxes": [[-450, 88, -3, -403, 106, 55], [-435, 95, -8, -421, 96, -4]]},
+		{"island": "GALATEA", "name": "Restless Cave", "boxes": [[-736, 72, -11, -680, 79, 59], [-749, 75, -43, -695, 90, 14], [-660, 74, 65, -586, 77, 87], [-679, 74, 38, -654, 77, 64]]},
+		{"island": "GALATEA", "name": "Murkwater Loch", "boxes": [[-652, 88, -6, -638, 94, 17]]}
 	],
 	"warps": [
 		{"id": "hub", "also": ["village"], "island": "HUB", "at": [0.5, 77.0, -1.5], "radius": 5, "needs": "nothing", "usable": true},

@@ -87,6 +87,7 @@ class WarpsTest {
 		assertEquals(listOf("Void Sepulture", null, null), listOf("void", "end", "drag").map(::pocket))
 		val park = listOf("park", "jungle", "howl", "spirit", "soul").map(::pocket)
 		assertEquals(5, park.filterNotNull().toSet().size, "$park")
+		assertNull(Warps.pocket(IslandType.DWARVEN_MINES, 126.5, 197.0, 192.5), "the Royal Palace is over the tunnels, not in them")
 		assertTrue(listed.pockets.map { it.island }.all { Warps.on(it).isNotEmpty() })
 	}
 

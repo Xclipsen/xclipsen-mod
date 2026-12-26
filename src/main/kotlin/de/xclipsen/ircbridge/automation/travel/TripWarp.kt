@@ -189,14 +189,14 @@ internal class TripWarp(
 
 	/**
 	 * Ticks from ([x], [y], [z]) to the [goal] without a map; infinite when no way on foot leads there because one of the two
-	 * is in a pocket of the island ([Warps.pocket]).
+	 * is in a pocket of the island ([Warps.pocket]). Once the trip's own warp led nowhere, the pockets are in doubt too.
 	 */
 	private fun guess(goal: TravelGoal, island: IslandType, x: Double, y: Double, z: Double): Double {
 		val cell = goal.nearest(x, y, z)
 		val gx = BlockPos.getX(cell) + 0.5
 		val gy = BlockPos.getY(cell).toDouble()
 		val gz = BlockPos.getZ(cell) + 0.5
-		if (Warps.pocket(island, x, y, z) !== Warps.pocket(island, gx, gy, gz)) return Double.POSITIVE_INFINITY
+		if (took == null && Warps.pocket(island, x, y, z) !== Warps.pocket(island, gx, gy, gz)) return Double.POSITIVE_INFINITY
 		return WarpChoice.estimate(hypot(gx - x, gz - z), gy - y, ticksPerBlock)
 	}
 

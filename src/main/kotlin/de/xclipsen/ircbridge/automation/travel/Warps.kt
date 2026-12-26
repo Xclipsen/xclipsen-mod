@@ -50,9 +50,10 @@ internal class Warp(
 	}
 }
 
-/** A part of an island no way on foot leads out of or into: blocks [min] to [max] (x, y, z). */
-internal class WarpPocket(val island: IslandType, val name: String, private val min: IntArray, private val max: IntArray) {
-	fun contains(x: Double, y: Double, z: Double): Boolean = x >= min[0] && x < max[0] + 1 && y >= min[1] && y < max[1] + 1 && z >= min[2] && z < max[2] + 1
+/** A part of an island no way on foot leads out of or into: [boxes] of blocks (lowest x, y, z, highest x, y, z). */
+internal class WarpPocket(val island: IslandType, val name: String, private val boxes: List<IntArray>) {
+	fun contains(x: Double, y: Double, z: Double): Boolean =
+		boxes.any { x >= it[0] && x < it[3] + 1 && y >= it[1] && y < it[4] + 1 && z >= it[2] && z < it[5] + 1 }
 }
 
 /**
@@ -106,9 +107,10 @@ internal object Warps {
 
 	private fun pocket(line: JsonObject): WarpPocket {
 		val name = line["name"].asString
-		val box = line["box"].asJsonArray.map { it.asInt }
-		require(box.size == 6 && (0..2).all { box[it] < box[it + 3] }) { "$name: bad box $box" }
-		return WarpPocket(IslandType.valueOf(line["island"].asString), name, box.take(3).toIntArray(), box.drop(3).toIntArray())
+		val boxes = line["boxes"].asJsonArray.map { box -> box.asJsonArray.map { it.asInt }.toIntArray() }
+		require(boxes.isNotEmpty()) { "$name: no boxes" }
+		for (box in boxes) require(box.size == 6 && (0..2).all { box[it] < box[it + 3] }) { "$name: bad box ${box.toList()}" }
+		return WarpPocket(IslandType.valueOf(line["island"].asString), name, boxes)
 	}
 
 	private fun warp(line: JsonObject, padsOn: (IslandType) -> List<TravelPad>?): Warp {
