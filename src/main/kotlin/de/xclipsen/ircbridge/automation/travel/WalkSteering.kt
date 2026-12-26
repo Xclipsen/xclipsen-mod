@@ -145,9 +145,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 			var best = 0.0f
 			var nearest = Double.MAX_VALUE
 			for (index in 0 until others) {
-				val turn = ASIDE[index]
-				if (!holds(press(steer, body, keyYaw, dx, dz, turn)) || climbs || away >= nearest) continue
-				best = turn
+				if (!holds(press(steer, body, keyYaw, dx, dz, ASIDE[index])) || climbs || away >= nearest) continue
+				best = ASIDE[index]
 				nearest = away
 			}
 			ending = press(steer, body, keyYaw, dx, dz, best)

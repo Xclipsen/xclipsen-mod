@@ -26,6 +26,8 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 	/** How far the last [run] got, bumps and drops taken off, and the tick of its first one ([LOOK]: none). */
 	private var worth = 0.0
 	private var trouble = LOOK
+	/** The way jumps within the last [run]: its take-off needs the speed and the line it has. */
+	private var jumps = false
 
 	/** The side to turn the keys to for this tick (degrees, 0: straight on), [LET_GO] for none of them. */
 	fun turn(from: WalkSteering.Body): Float {
@@ -33,7 +35,7 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		if (!from.onGround || hypot(from.vx, from.vz) < MIN_SPEED * pace * KEEP) return 0.0f
 		seen.forget()
 		run(from, 0.0f, 0, 0)
-		if (trouble > NEAR) return 0.0f
+		if (trouble > NEAR || jumps) return 0.0f
 		var best = 0.0f
 		var most = worth + GAIN * pace
 		var ticks = 0
@@ -77,6 +79,7 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		yaw = from.yaw.toDouble()
 		yawSpeed = from.yawSpeed
 		trouble = LOOK
+		jumps = false
 		val pace = from.physics.runSpeed
 		val path = way.path
 		var lost = 0.0
@@ -84,6 +87,7 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		val start = steer.progress
 		for (tick in 0 until LOOK) {
 			if (steer.arrived) break
+			if (path.segmentKind(steer.segment) == WalkCells.JUMP) jumps = true
 			val aim = EtherwarpRays.yawOf(steer.lookX - sim.x, steer.lookZ - sim.z)
 			body.x = sim.x
 			body.z = sim.z
@@ -103,11 +107,11 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 			sim.sprinting = keys.forward > 0 && (keys.sprint || sim.sprinting)
 			sim.tick(push[0], push[1], steer.jump, yaw.toFloat())
 			val moved = hypot(sim.x - x, sim.z - z)
-			val from = (steer.progress - BESIDE).coerceAtLeast(0.0)
-			val to = minOf(path.length, steer.progress + moved + BESIDE)
+			val back = (steer.progress - BESIDE).coerceAtLeast(0.0)
+			val on = minOf(path.length, steer.progress + moved + BESIDE)
 			val price = when {
-				sim.y < path.lowestGround(from, to) - WalkCells.STEP_HEIGHT -> DROP
-				sim.y > y + RISE && sim.y > path.highestGround(from, to) + RISE -> LIFT
+				sim.y < path.lowestGround(back, on) - WalkCells.STEP_HEIGHT -> DROP
+				sim.y > y + RISE && sim.y > path.highestGround(back, on) + RISE -> LIFT
 				sim.collided && sim.y < y + RISE && fast > MIN_SPEED * pace && moved < SLOWED * fast -> BUMP
 				else -> 0.0
 			}
@@ -182,6 +186,7 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		private const val BESIDE = 1.0
 		private const val RISE = 0.1
 
+		/** The camera's spring ([HumanRotation]), in steps of a tick. */
 		private const val STIFFNESS = 12.0
 		private const val TURNS = 4
 		private const val TURN_SECONDS = 0.05 / TURNS
