@@ -721,7 +721,8 @@ internal class Traveler(
 				val found = goal.contains(old.cells.last())
 				return@submit Way(WalkPath.joined(cells, way, way.cells.size - 1, old), found, leadsOn = !found, stays = false, short.settled)
 			}
-			val prices = WaterWay(water, gear?.let { WaterWay.Warps(it, pace) { cell -> refused.contains(cell) || landsAtHarm(cells, cell) } })
+			val lava = LavaEdges(cells)
+			val prices = WaterWay(water, gear?.let { WaterWay.Warps(it, pace) { cell -> refused.contains(cell) || landsAtHarm(cells, lava, cell) } })
 			while (true) {
 				val search = search(make(prices))
 				val raw = search.partialPath()?.takeIf { search.found || it.cells.size > 1 }
@@ -1128,7 +1129,7 @@ internal class Traveler(
 		val pace = pace()
 		val scan = scan ?: HopScan(liveCells, path).also { scan = it }
 		val speed = player.deltaMovement.horizontalDistance()
-		scan.step(steer.progress, 1.0 + speed * SCAN_LEAD_TICKS, gear, pace, ::noWarpTarget)
+		scan.step(steer.progress, 1.0 + speed * SCAN_LEAD_TICKS, gear, pace) { noWarpTarget(it, scan.lava) }
 		if (!scan.isReady) return
 		val best = scan.best(steer.progress, pace, gear) { scan.leadsOn(it, endsShort) && inTime(it, path, player, gear, steer.progress, speed) } ?: return
 		path.pointAt(best.arc, point)
@@ -1180,8 +1181,9 @@ internal class Traveler(
 		val path = follower?.path ?: return
 		launch = found
 		val range = if (hop.isTransmission) gear.transmissionRange else gear.range
+		val lava = LavaEdges(liveCells)
 		step.beginRunning(gear.slotFor(hop), hop.target, hop.landing, range, aim, hop.isTransmission, TURN_PACE_MIN + random.nextFloat() * TURN_PACE_SPREAD) { cell ->
-			!LavaEdges(liveCells).harms(cell) && landingIndex(path, cell)?.let { path.cellArc(it) - bestProgress >= HopScan.MIN_LANDING_GAIN } == true
+			!lava.harms(cell) && landingIndex(path, cell)?.let { path.cellArc(it) - bestProgress >= HopScan.MIN_LANDING_GAIN } == true
 		}
 		state.phase = Phase.WARPING
 		val kind = if (hop.isTransmission) "TRANSMISSION" else "HOP"
@@ -1196,10 +1198,10 @@ internal class Traveler(
 	 * No warp goes to [target] (the floor block of an etherwarp, the feet cell of a transmission): it was turned down on this
 	 * trip, or the feet would land in or beside something harmful.
 	 */
-	private fun noWarpTarget(target: Long): Boolean {
+	private fun noWarpTarget(target: Long, lava: LavaEdges): Boolean {
 		if (badWarpTargets.contains(target)) return true
 		if (safeWarpTargets.contains(target)) return false
-		val harmful = landsAtHarm(liveCells, target)
+		val harmful = landsAtHarm(liveCells, lava, target)
 		(if (harmful) badWarpTargets else safeWarpTargets).add(target)
 		return harmful
 	}
@@ -1293,7 +1295,7 @@ internal class Traveler(
 		if (next.launch == null && gear != null && tick >= nextHopCheck) {
 			val pace = pace()
 			// Two looks per tick: the camera is to turn on well before the landing.
-			repeat(2) { next.scan.step(0.0, 0.0, gear, pace, ::noWarpTarget) }
+			repeat(2) { next.scan.step(0.0, 0.0, gear, pace) { noWarpTarget(it, next.scan.lava) } }
 			val best = if (next.scan.isReady) next.scan.best(0.0, pace, gear) { next.scan.leadsOn(it, endsShort) } else null
 			if (best != null && best.arc <= CHAIN_ARC) {
 				next.aim = aimPoint(best.hop, rest, best.arc)
@@ -1741,8 +1743,8 @@ internal class Traveler(
 		private val UNKNOWN_CELLS = WarpCells { _, _, _ -> WarpBlocks.UNKNOWN_INFO }
 
 		/** The feet of a warp to [target] (floor block or feet cell) would land in or beside something harmful, or lava to fall into. */
-		private fun landsAtHarm(cells: WarpCells, target: Long): Boolean =
-			WalkCells.nearHarm(cells, target) || LavaEdges(cells).harms(BlockPos.offset(target, 0, 1, 0))
+		private fun landsAtHarm(cells: WarpCells, lava: LavaEdges, target: Long): Boolean =
+			WalkCells.nearHarm(cells, target) || lava.harms(BlockPos.offset(target, 0, 1, 0))
 
 		fun short(cell: Long): String = "${BlockPos.getX(cell)},${BlockPos.getY(cell)},${BlockPos.getZ(cell)}"
 
