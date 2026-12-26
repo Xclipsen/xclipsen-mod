@@ -29,8 +29,9 @@ It never moves the player; it says when to.
   `STAND` comes as soon as Hypixel says "Warping...": it lets go of the keys (in water it stays at the surface), drops a warp in preparation and plans nothing. `LANDED` forgets the way, what was seen and all trouble (`TravelState.warped`, event `SCROLL`) and
   plans from the feet for the same trip. `FAILED` ends the trip as `STUCK`.
 - No etherwarp or transmission starts while a warp `isSent`.
-- **Nothing works any more** (`giveUp`: no way, stuck): `stuck(within)` may take a warp out of it before the trip is given up. After
-  no way on, only one that lands nearer to the goal than the feet are now counts.
+- **Nothing works any more** (`scrollOut`: the last step of `WalkRescue` before its alarm, no way, too many replans): `stuck(within)`
+  may take a warp out of it, one a trip, before that is given up. After no way on, only one that lands nearer to the goal than the
+  feet are now counts.
 - Chat lines go to `onMessage`, the check for foreign teleports asks `ownTeleport`, and a pause or a stop calls `cancel`.
 
 **Landing at rest.** At Speed 500 one more tick of running and the slide after it are 1.4 blocks, and many warps land beside

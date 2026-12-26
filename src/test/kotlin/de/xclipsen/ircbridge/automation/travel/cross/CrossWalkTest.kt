@@ -95,6 +95,18 @@ class CrossWalkTest {
 	}
 
 	@Test
+	fun `stuck for good a trip takes one warp command, and stuck again it ends`() {
+		// The feet get no further than x 40; `/warp taylor` lands behind that, on a platform.
+		island(width = 200, west = -64, north = -96) { x, y, z -> if (y < 10 || y < 12 && x in 88..98 && z in 50..58) 2 else 1 }
+		for ((name, end) in listOf("held" to "ARRIVED", "stuck" to "STUCK")) {
+			val (status, reason, _, events) = scene(name)
+			assertEquals(end, status, "$name: $reason $events")
+			assertEquals(1, Regex("SCROLL landed").findAll(events).count(), "$name: $events")
+			assertTrue(events.indexOf("STALL 4") in 0 until events.indexOf("SCROLL landed"), "$name: the feet try to get out first: $events")
+		}
+	}
+
+	@Test
 	fun `a goal found while a warp flies is where the trip ends`() {
 		// One tunnel to the first goal, and off it another one to the new goal.
 		tunnels(WIDTH) { x, z -> z in 8..12 || x in 88..92 && z in 8..58 }

@@ -54,6 +54,19 @@ class TravelStateTest {
 	}
 
 	@Test
+	fun `a player who holds the feet up is walked around once at one place`() {
+		state.goTo(goal, "goal", 0)
+		beginInLegs()
+		walk(10)
+		assertTrue(state.heldUp(3.1, 0.5))
+		assertFalse(state.heldUp(3.0, 1.2))
+		// Another one further on, and the next trip.
+		assertTrue(state.heldUp(7.0, 0.5))
+		beginInLegs(tick = 50)
+		assertTrue(state.heldUp(7.0, 0.5))
+	}
+
+	@Test
 	fun `a goal moved while walking is a new trip, unless the way still ends at it`() {
 		state.goTo(goal, "goal", 0)
 		beginInLegs()
@@ -135,7 +148,7 @@ class TravelStateTest {
 	}
 
 	@Test
-	fun `a warp starts the counting anew, and another server also what was found`() {
+	fun `a warp starts the counting anew, and another server also what was seen`() {
 		state.goTo(near(400), "far", 0)
 		beginInLegs(distance = 400.0)
 		walk(5)
@@ -148,7 +161,7 @@ class TravelStateTest {
 			state.seen.add(1L)
 			state.warped(300.0, otherServer)
 			assertEquals(Phase.REPLANNING, state.phase)
-			assertEquals(otherServer, state.banned.isEmpty())
+			assertTrue(state.banned.isEmpty())
 			assertEquals(otherServer, state.seen.isEmpty())
 			assertTrue(state.replan("pushed", 300.0))
 			assertEquals(1, state.stalled("there", 300.0))
@@ -211,6 +224,16 @@ class TravelStateTest {
 		beginInLegs()
 		repeat(TravelState.MAX_REPLANS) { assertTrue(state.replan("pushed", 10.0)) }
 		assertFalse(state.replan("pushed", 9.0))
+	}
+
+	@Test
+	fun `plans after a step out of a stall do not count`() {
+		state.goTo(goal, "goal", 0)
+		beginInLegs()
+		repeat(TravelState.MAX_REPLANS * 3) { assertTrue(state.replan("stalled", 100.0, rescued = true)) }
+		repeat(TravelState.MAX_REPLANS) { assertTrue(state.replan("pushed", 100.0)) }
+		assertFalse(state.replan("pushed", 100.0))
+		assertEquals(TravelState.MAX_REPLANS * 4 + 1, state.trip?.replans)
 	}
 
 	@Test

@@ -94,9 +94,10 @@ right after the player's own key or click (`ownMenu`) quietly.
 
 `/xclipsen dev path goto` (`debug/PathGoto`) runs the shared `Traveler` with the same guards, without settings: forced
 rotation, held slot (the server's changes only), death, low health, island, server, world change, staff and name in chat, a
-player in the way for 10 s, a bad fall and a teleport that was not its own warp. Its alarm is the Auto Miner's. While a
-`/warp` of the trip is on its way (`Traveler.isScrolling`, `docs/travel-warps.md`) it calls `allowTeleports` every tick, and
-`resetPosition` and `adoptLocation` once it landed (event `SCROLL`): a new server of the same island is no stop then.
+player in the way for 10 s, a bad fall, being stuck for good and a teleport that was not its own warp. Its alarm is the Auto
+Miner's. While a `/warp` of the trip is on its way (`Traveler.isScrolling`, `docs/travel-warps.md`) it calls `allowTeleports`
+every tick, and `resetPosition` and `adoptLocation` once it landed (event `SCROLL`): a new server of the same island is no stop
+then.
 
 ### A player in the way (Auto Miner, Commission Macro)
 
@@ -108,7 +109,7 @@ player in the way for 10 s, a bad fall and a teleport that was not its own warp.
 2. No block in reach can be hit because of the player (`AutoMinerTargeting.hiddenByPlayer`): the run waits with the mouse
    free and Walk to Ore walks a block or two aside, to the nearest spot that sees ore past them (`PlayerCells`; its usual
    rules, so never off an edge).
-3. A player holds up the walk (25 ticks without progress, their hitbox within 0.8 blocks ahead): it plans the way around
+3. A player holds up the walk (16 ticks without progress, their hitbox within 0.8 blocks ahead): it plans the way around
    them, straight on when there is none.
 4. 10 s (`LIMIT_TICKS`) without a mined block because of a player: a failsafe stop with the alarm, "a player is in the way
    for 10 s", recorded as guard `player in the way`. Gaps between two reports count 3 s at most and gaps over 5 s start the

@@ -55,16 +55,21 @@ class CrossScenes : Function<String, String> {
 					survey(traveler, goal)
 				} }
 			}
+			// Something holds the feet up on the way: until the `/warp` out of it, or there every time.
+			"held", "stuck" -> play(terrain, "p1s", BlockPos(-10, 70, -80), BlockPos(70, 70, -80), BlockPos(70, 70, -80), island = IslandType.HUB) { walk, traveler, _ ->
+				if (walk.player.x > 40.0) walk.place(40.0, 70.0, walk.player.z)
+				scene == "held" && (traveler.trip?.scrolls ?: 0) > 0
+			}
 			else -> error("no scene $scene")
 		}
 	}
 
 	/** On the way from [start] to [first] (with [known] a survey finds it, as for a module) [act] does its part once it is true; the trip should end at [last]. */
 	private fun play(
-		terrain: CrossTerrain, profile: String, start: BlockPos, first: BlockPos, last: BlockPos, view: Int = CrossWalk.VIEW, known: Boolean = false,
+		terrain: CrossTerrain, profile: String, start: BlockPos, first: BlockPos, last: BlockPos, view: Int = CrossWalk.VIEW, known: Boolean = false, island: IslandType = IslandType.NONE,
 		act: (CrossWalk, Traveler, BlockPos) -> Boolean,
 	): String {
-		val walk = CrossWalk(terrain, "overworld", IslandType.NONE, CrossProfile.of(profile), emptyList(), 1L, view)
+		val walk = CrossWalk(terrain, "overworld", island, CrossProfile.of(profile), emptyList(), 1L, view)
 		val events = ArrayList<String>()
 		var asked = !known
 		var acted = false

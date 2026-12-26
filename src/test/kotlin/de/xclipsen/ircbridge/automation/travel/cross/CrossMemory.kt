@@ -32,7 +32,7 @@ internal object CrossMemory {
 			when (val now = item.field.get(item.owner)) {
 				is DoubleArray -> (item.value as DoubleArray).copyInto(now)
 				is FloatArray -> (item.value as FloatArray).copyInto(now)
-				is java.util.Random -> now.setSeed(CrossClock.seed())
+				is java.util.Random -> now.setSeed(CrossClock.seed(item.owner.javaClass.name))
 				is MutableCollection<*> -> now.clear()
 				else -> if (!Modifier.isFinal(item.field.modifiers)) item.field.set(item.owner, item.value)
 			}
