@@ -194,7 +194,7 @@ class WalkTravelTest {
 		var steps = 0
 		do scan.step(0.0, 0.0, gear, pace, skip) while (++steps < 12)
 		assertTrue(scan.isReady)
-		return scan.best(0.0, pace)
+		return scan.best(0.0, pace, gear)
 	}
 
 	@Test

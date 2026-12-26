@@ -233,12 +233,13 @@ class PlanAheadTest {
 		val leg = leg(tunnel, raw(tunnel, cell(0, 100, 0), cell(60, 100, 0)), 36)
 		val scan = HopScan(tunnel, leg)
 		repeat(6) { scan.step(0.0, 0.0, gear, pace) { false } }
-		val found = assertNotNull(scan.best(0.0, pace))
+		val found = assertNotNull(scan.best(0.0, pace, gear))
 		val joined = WalkPath.joined(tunnel, leg, 30, WalkPath.smooth(tunnel, raw(tunnel, leg.cells[30], cell(60, 100, 0))))
 		val next = scan.goOn(joined, 30)
 		assertTrue(next.isReady, "no need to look again")
-		assertSame(found, next.best(0.0, pace))
-		assertNull(scan.goOn(joined, found.hop.pathIndex - 1).best(0.0, pace) { it === found })
+		assertSame(found, next.best(0.0, pace, gear))
+		assertNull(next.best(0.0, pace, WarpGear(0, 57.0)), "no mana for a transmission any more")
+		assertNull(scan.goOn(joined, found.hop.pathIndex - 1).best(0.0, pace, gear) { it === found })
 	}
 
 	private fun <T : Any> await(job: TravelPlanner.Job<T>): TravelPlanner.Job<T> {
