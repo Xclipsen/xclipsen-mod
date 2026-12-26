@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.EtherwarpRays
 import net.minecraft.util.Mth
 import kotlin.math.sqrt
 import kotlin.test.Test
@@ -20,6 +21,16 @@ class TravelKeysTest {
 		val none = TravelKeys.keyPush(90.0f, 0, 0, 0.2)
 		assertEquals(0.0, none[0], 1.0E-9)
 		assertEquals(0.0, none[1], 1.0E-9)
+	}
+
+	@Test
+	fun `the direction of the keys is the one they push`() {
+		for (yaw in listOf(0.0f, 33.0f, -170.0f)) for (forward in -1..1) for (left in -1..1) {
+			if (forward == 0 && left == 0) continue
+			val push = TravelKeys.keyPush(yaw, forward, left, 1.0)
+			val off = Mth.wrapDegrees(EtherwarpRays.yawOf(push[0], push[1]) - TravelKeys.keyDirection(yaw, forward, left))
+			assertEquals(0.0f, off, 0.01f, "yaw $yaw, keys $forward/$left")
+		}
 	}
 
 	@Test

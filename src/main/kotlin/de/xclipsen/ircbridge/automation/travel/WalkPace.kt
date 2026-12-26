@@ -10,10 +10,10 @@ import kotlin.math.hypot
 /**
  * How a run takes a bend, a step behind a drop or a corner of stairs down (pure, unit-tested): before the keys go down it runs
  * the next [LOOK] ticks ahead, and a flight it is in then down to its landing, with the body itself ([WalkMotion]), the
- * steering of the walk (a second [WalkFollower] and the nearest of the eight key directions) and a camera that turns after the
- * way. Where that run bumps into something, is lifted onto something beside the way, drops off it or lands beside it, a player
- * lets go of W for a moment or takes the bend wider; so does this: no keys for up to [MOST_FREE] ticks, or one key direction to
- * a side for up to [MOST_ASIDE]. What gets furthest along the way counts, bumps, drops and landings beside it taken off, when it
+ * steering of the walk (a second [WalkFollower] and the keys of [WalkSteering.head]) and a camera that turns after the way.
+ * Where that run bumps into something, is lifted onto something beside the way, drops off it or lands beside it, a player lets
+ * go of W for a moment or takes the bend wider; so does this: no keys for up to [MOST_FREE] ticks, or one key direction to a
+ * side for up to [MOST_ASIDE]. What gets furthest along the way counts, bumps, drops and landings beside it taken off, when it
  * is worth [GAIN] and the next tick would be too late for it. Never backwards and never a stop. In the same way it finds the
  * tick to take off in for a jump of the way ([leap]).
  */
@@ -33,65 +33,66 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 	/** How far beside the way its first flight landed. */
 	private var landing = Double.MAX_VALUE
 
-	/** The side to turn the keys to for this tick (degrees, 0: straight on), [LET_GO] for none of them. */
-	fun turn(from: WalkSteering.Body): Float {
+	/** The side to turn the keys of [walk] to for this tick (degrees, 0: straight on), [LET_GO] for none of them. */
+	fun turn(from: WalkSteering.Body, walk: WalkSteering): Float {
 		val pace = from.physics.runSpeed
 		if (!from.onGround || hypot(from.vx, from.vz) < MIN_SPEED * pace * KEEP) return 0.0f
 		seen.forget()
-		run(from, 0.0f, 0, 0)
+		run(from, walk, 0.0f, 0, 0)
 		if (trouble > NEAR || leaves) return 0.0f
 		var best = 0.0f
 		var most = worth + GAIN * pace
 		var ticks = 0
 		for (count in 1..MOST_FREE) {
-			run(from, LET_GO, count, 0)
+			run(from, walk, LET_GO, count, 0)
 			if (worth - FREE * pace <= most) continue
 			best = LET_GO
 			most = worth - FREE * pace
 			ticks = count
 		}
 		for (count in 1..MOST_ASIDE) for (side in SIDES) {
-			run(from, side, count, 0)
+			run(from, walk, side, count, 0)
 			if (worth <= most) continue
 			best = side
 			most = worth
 			ticks = count
 		}
 		if (ticks == 0) return 0.0f
-		run(from, best, ticks, 1)
+		run(from, walk, best, ticks, 1)
 		val later = if (best.isNaN()) worth - FREE * pace else worth
 		return if (later >= most - LATER * pace) 0.0f else best
 	}
 
 	/**
-	 * How the run takes off right now for the next jump of the way, so that it is over the edge of the block before it gets
+	 * How the run of [walk] takes off right now for the next jump of the way, so that it is over the edge of the block before it gets
 	 * there: 0 with the keys along the way, [LET_GO] without any where the block is too near for them; null: not now.
 	 */
-	fun leap(from: WalkSteering.Body): Float? {
+	fun leap(from: WalkSteering.Body, walk: WalkSteering): Float? {
 		val pace = from.physics.runSpeed
 		if (!from.onGround || hypot(from.vx, from.vz) < MIN_SPEED * pace * KEEP) return null
 		seen.forget()
-		run(from, 0.0f, 0, 0)
+		run(from, walk, 0.0f, 0, 0)
 		if (!leaves) return null
 		var most = worth + GAIN * pace
 		var best: Float? = null
 		for (keys in LEAPS) {
-			run(from, keys, 1, 0, leap = 0)
+			run(from, walk, keys, 1, 0, leap = 0)
 			if (landing > LEAP_LANDING || worth <= most) continue
 			most = worth
 			best = keys
 		}
 		if (best == null) return null
 		for (keys in LEAPS) {
-			run(from, keys, 1, 1, leap = 1)
+			run(from, walk, keys, 1, 1, leap = 1)
 			if (worth >= most - LATER * pace) return null
 		}
 		return best
 	}
 
 	/** Runs ahead from [from] with the keys turned by [turn] for [count] ticks after [delay] of them, and along the way before and after; in tick [leap] it jumps. */
-	private fun run(from: WalkSteering.Body, turn: Float, count: Int, delay: Int, leap: Int = -1) {
+	private fun run(from: WalkSteering.Body, walk: WalkSteering, turn: Float, count: Int, delay: Int, leap: Int = -1) {
 		ghost.resume(way)
+		keys.resume(walk)
 		sim.place(from.x, from.y, from.z)
 		sim.vx = from.vx
 		sim.vy = from.vy
@@ -225,7 +226,7 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		private const val MOST_FREE = 3
 		private const val MOST_ASIDE = 2
 		/** Slower than this (share of the run speed) nothing is worth a detour. */
-		private const val MIN_SPEED = 0.3
+		private const val MIN_SPEED = 0.2
 		/** The share of a tick's way kept as motion on normal ground, and how much further that slides (blocks per block/tick). */
 		private const val KEEP = 0.546
 		private const val SLIDE = 2.2
