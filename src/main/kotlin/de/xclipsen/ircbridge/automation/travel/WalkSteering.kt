@@ -191,7 +191,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		if (moves && bend != 0.0f && (forward <= 0 || grazes || !holds(ending))) ending = set(steer, body, keyYaw, dx, dz, 0.0f)
 		if (moves && !(jump && slow) && (grazes || ending == WalkEdges.Rest.HARMS)) {
 			// Up beside the way, around harm or into it: of the directions beside (out of harm sideways too) that are neither the one that
-			// gets nearest. Between harm on both sides a step of a sprint may be too long and one without it fits.
+			// gets nearest. Between harm on both sides a step of a sprint may be too long and one without it fits. Between harm and a
+			// block beside the way rather up onto that.
 			val harm = ending == WalkEdges.Rest.HARMS || touchesHarm
 			var best = 0.0f
 			var nearest = Double.MAX_VALUE
@@ -199,21 +200,21 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 			for (walk in 0..if (harm && !body.sprinting) 1 else 0) for (index in 0 until if (harm) ASIDE.size else 2) {
 				walks = walk == 1
 				val turn = ASIDE[index]
-				if (!holds(press(steer, body, keyYaw, dx, dz, turn)) || grazes) continue
-				val away = hypot(steer.targetX - nextX, steer.targetZ - nextZ)
+				if (!holds(press(steer, body, keyYaw, dx, dz, turn)) || touchesHarm || (grazes && !harm)) continue
+				val away = hypot(steer.targetX - nextX, steer.targetZ - nextZ) + if (grazes) UP_BESIDE else 0.0
 				if (away >= nearest) continue
 				best = turn
 				nearest = away
 				slower = walks
 			}
 			walks = slower
-			val harms = ending == WalkEdges.Rest.HARMS
 			ending = press(steer, body, keyYaw, dx, dz, best)
-			if (harms && body.onGround && goesToAndFro(keyYaw)) {
-				ending = press(steer, body, keyYaw, dx, dz)
+			if (harm && body.onGround && goesToAndFro(keyYaw)) {
 				if (slow && !creep(steer, body, keyYaw, dx, dz)) {
 					turnsBack = 0
 					ending = press(steer, body, keyYaw, dx, dz, best)
+				} else {
+					ending = WalkEdges.Rest.HARMS
 				}
 			}
 		} else if (asideTicks == 0) {
@@ -507,7 +508,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		if (!body.onGround || !steer.clear) return false
 		val input = TravelKeys.keyPush(yaw, forward, left, TravelKeys.keyInputScale(forward, left, sneaking = false, 0.3))
 		return (1..GAP_TICKS).any { more ->
-			move(steer, body, yaw, creeps = false, held = false, later = false)
+			move(steer, body, yaw, creeps = lastSneak, held = false, later = false)
 			ahead.sprinting = forward > 0 && (sprint || body.sprinting)
 			repeat(more) {
 				if (ahead.y > body.y + WalkEdges.RISE || ahead.y < body.y - WalkCells.STEP_HEIGHT || WalkEdges.harmful(cells, ahead, ahead.y, falling = true)) return false
@@ -571,9 +572,9 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 
 	/**
 	 * Where the body comes to rest with one more tick of the keys read at [yaw] (null: without it) and none after it: a crouched
-	 * one ([creeps]), [held] at edges by the sneak key or not, and [later] after a tick without. Off a planned drop also with
-	 * the keys that steer its fall, but no key in the air that only such ones make good again. A run that would carry it over the
-	 * drop onto ground behind it counts as one that ends beside the way.
+	 * one ([creeps], and in the tick after the sneak key went up), [held] at edges by the sneak key or not, and [later] after a
+	 * tick without. Off a planned drop also with the keys that steer its fall, but no key in the air that only such ones make good
+	 * again. A run that would carry it over the drop onto ground behind it counts as one that ends beside the way.
 	 */
 	private fun rest(
 		steer: WalkFollower.Steer, body: Body, yaw: Float?, creeps: Boolean = false, held: Boolean = creeps, later: Boolean = false,
@@ -582,11 +583,11 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		steered = false
 		// Up in a jump is none of it.
 		val watch = if (yaw != null && !jump && body.vy <= 0.0) graze else null
-		move(steer, body, yaw, creeps, held, later)
+		move(steer, body, yaw, creeps || lastSneak, held, later)
 		val free = WalkEdges.slide(cells, ahead, from, steer.way, grazes = watch)
 		if (!drops || (yaw != null && !body.onGround)) return free
 		if (holds(free)) return if (free == WalkEdges.Rest.STAYS && body.onGround && steer.way?.overruns(ahead, body) == true) WalkEdges.Rest.FALLS else free
-		move(steer, body, yaw, creeps, held, later)
+		move(steer, body, yaw, creeps || lastSneak, held, later)
 		// Off the edge only with some of the way the keys could still take the body to spare.
 		steered = holds(WalkEdges.slide(cells, ahead, from, steer.way, landing, yaw ?: body.yaw, watch)) &&
 			(!body.onGround || hypot(ahead.x - landing[0], ahead.z - landing[2]) < STEERED_NEAR)
@@ -679,6 +680,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		private const val KEEP_ANGLE = 26.0f
 		/** The other directions of the keys (degrees) where one steps up beside the way: only the first two there, around harm all of them. */
 		private val ASIDE = floatArrayOf(45.0f, -45.0f, 90.0f, -90.0f, 0.0f)
+		/** Keys that step up beside the way count as so much further off (blocks): only where all others touch harm. */
+		private const val UP_BESIDE = 100.0
 		/** Feet less than this above the ground stand on it. */
 		private const val HOVER = 0.1
 		/** Feet slower than this step down onto the end of the way ([settles]). */

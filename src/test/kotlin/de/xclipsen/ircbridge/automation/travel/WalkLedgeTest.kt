@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.automation.travel
 
 import net.minecraft.core.BlockPos
+import net.minecraft.world.level.block.Blocks
 import java.util.Random
 import kotlin.math.abs
 import kotlin.test.Test
@@ -115,7 +116,7 @@ class WalkLedgeTest {
 	@Test
 	fun `sneak holds a body a warp set down half a block over a slab`() {
 		BlockWorld.boot()
-		val world = BlockWorld().set(0, 99, 0, net.minecraft.world.level.block.Blocks.STONE_SLAB.defaultBlockState())
+		val world = BlockWorld().set(0, 99, 0, Blocks.STONE_SLAB.defaultBlockState())
 		for (sneak in listOf(true, false)) {
 			val real = BlockBody(world, 0.5, 100.0, 0.5, 0.4)
 			val ahead = WalkMotion(world.cells).also { it.place(0.5, 100.0, 0.5) }
@@ -127,6 +128,26 @@ class WalkLedgeTest {
 				assertEquals(real.z, ahead.z, 1.0E-3, "sneak $sneak tick $tick")
 			}
 			assertEquals(sneak, real.y > 99.4, "sneak $sneak at ${real.y}")
+		}
+	}
+
+	@Test
+	fun `soul sand and honey slow the look ahead as they do the body`() {
+		// Off stone onto the lower block and on over it, then without the keys: beside a lava corner a slide longer than the real one looks harmless.
+		BlockWorld.boot()
+		for (block in listOf(Blocks.SOUL_SAND, Blocks.HONEY_BLOCK)) for (speed in listOf(0.1, 0.4, 0.5)) {
+			val world = BlockWorld().box(0, 99, 0, 0, 99, 2, Blocks.STONE.defaultBlockState()).box(0, 99, 3, 0, 99, 14, block.defaultBlockState())
+			val real = BlockBody(world, 0.5, 100.0, 0.5, speed)
+			val ahead = WalkMotion(world.cells).also { it.place(0.5, 100.0, 0.5) }
+			ahead.speed = speed
+			repeat(60) { tick ->
+				val keys = if (real.z < 6.0) 1 else 0
+				val push = TravelKeys.keyPush(0.0f, keys, 0, TravelKeys.keyInputScale(keys, 0, sneaking = false, 0.3))
+				real.tick(keys, 0, false, false, false)
+				ahead.tick(push[0], push[1])
+				assertEquals(real.z, ahead.z, 1.0E-3, "$block at speed $speed, tick $tick")
+				assertEquals(real.y, ahead.y, 1.0E-3, "$block at speed $speed, tick $tick")
+			}
 		}
 	}
 

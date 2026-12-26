@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpCells
 import kotlin.math.abs
 import kotlin.math.floor
@@ -123,17 +124,20 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		if (!onGround) flew = true else if (!flew) stood++
 		if (hitY) vy = 0.0
 		fallen = if (onGround) 0.0 else fallen + max(0.0, -moved[1])
-		vx *= keep
-		vz *= keep
 		vy = (vy - gravity) * FALL_KEEP
-		if (onGround) friction = groundFriction()
+		val below = below()
+		if (onGround) friction = below.friction
+		val slows = cells.info(floor(x).toInt(), floor(y).toInt(), floor(z).toInt()).speedFactor.let { if (it == 1.0) below.speedFactor else it }
+		vx *= keep * slows
+		vz *= keep * slows
 	}
 
-	/** Friction of the block half a block below the feet, in the column nearest to them of those that carry the body (vanilla). */
-	private fun groundFriction(): Double {
+	/** The block half a block below the feet: on the ground in the column nearest to them of those that carry the body (vanilla). */
+	private fun below(): WarpBlockInfo {
+		var found = cells.info(floor(x).toInt(), floor(y - FRICTION_DEPTH).toInt(), floor(z).toInt())
+		if (!onGround) return found
 		gather(x - HALF_WIDTH, y, z - HALF_WIDTH, x + HALF_WIDTH, y, z + HALF_WIDTH)
 		var nearest = Double.MAX_VALUE
-		var found = WalkFollower.NORMAL_FRICTION
 		for (at in 0 until boxCount * 6 step 6) {
 			if (abs(boxes[at + 4] - y) > SAME || boxes[at] >= x + HALF_WIDTH || boxes[at + 3] <= x - HALF_WIDTH ||
 				boxes[at + 2] >= z + HALF_WIDTH || boxes[at + 5] <= z - HALF_WIDTH
@@ -145,7 +149,7 @@ internal open class WalkMotion(private val cells: WarpCells) {
 			val distance = hypot(cx + 0.5 - x, cz + 0.5 - z)
 			if (distance < nearest) {
 				nearest = distance
-				found = cells.info(cx.toInt(), floor(y - FRICTION_DEPTH).toInt(), cz.toInt()).friction
+				found = cells.info(cx.toInt(), floor(y - FRICTION_DEPTH).toInt(), cz.toInt())
 			}
 		}
 		return found

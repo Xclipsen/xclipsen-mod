@@ -180,9 +180,11 @@ class WalkTravelTest {
 		// Past its side: with the camera a little further than expected the body would be in it.
 		assertEquals(true, grazes(0.0, -0.3, 0.68))
 		assertEquals(false, grazes(0.0, -0.3, 0.64))
+		// On a short way that is less.
+		assertEquals(false, grazes(0.0, -0.1, 0.68))
 		// Magma burns the feet on top of it, not a body beside it.
-		assertEquals(true, grazes(0.0, 0.45, 0.69))
-		assertEquals(false, grazes(0.0, 0.45, 0.69, WalkGrid.MAGMA))
+		assertEquals(true, grazes(0.0, 0.45, 0.696))
+		assertEquals(false, grazes(0.0, 0.45, 0.696, WalkGrid.MAGMA))
 	}
 
 	@Test

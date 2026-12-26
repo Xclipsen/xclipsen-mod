@@ -263,7 +263,7 @@ internal object WarpBlocks {
 			if (boxes[index] > 1.0) aotv = aotv or TransmissionFlags.TALL
 			index += 6
 		}
-		return WarpBlockInfo(flags, aotv, boxes, BuiltInRegistries.BLOCK.getKey(block).path, fluid.ownHeight.toDouble(), block.friction.toDouble())
+		return WarpBlockInfo(flags, aotv, boxes, BuiltInRegistries.BLOCK.getKey(block).path, fluid.ownHeight.toDouble(), block.friction.toDouble(), block.speedFactor.toDouble())
 	}
 
 	/**
@@ -345,10 +345,12 @@ internal object WarpBlocks {
  * Classification of one block state: movement/etherwarp [flags], transmission [aotv] flags, real collision boxes
  * (empty collision context), their highest [top], the block id [name] for debug output, the liquid's own height in the
  * cell ([fluidHeight]: 0 without one, 8/9 for a source or a falling column, less for flowing liquid; a cell with the same
- * liquid above it is full whatever this says) and the [friction] of a floor of it.
+ * liquid above it is full whatever this says), the [friction] of a floor of it and the share of its speed a body keeps on it
+ * ([speedFactor]: 0.4 on soul sand and honey).
  */
 internal class WarpBlockInfo(
 	val flags: Int, val aotv: Int, val boxes: DoubleArray, val name: String = "?", val fluidHeight: Double = 0.0, val friction: Double = 0.6,
+	val speedFactor: Double = 1.0,
 ) {
 	/** Highest collision box top (0 without collision): where feet rest on this block, relative to its cell. */
 	val top: Double = run {

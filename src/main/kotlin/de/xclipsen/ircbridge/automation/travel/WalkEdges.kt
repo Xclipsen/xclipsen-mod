@@ -157,13 +157,15 @@ internal object WalkEdges {
 		return flags
 	}
 
-	/** The last move of [body] came within [BRUSH] of something harmful, on its turn ([WalkMotion.turnX]) or where it ended. */
-	private fun brushesHarm(cells: WarpCells, body: WalkMotion): Boolean =
-		brushesHarm(cells, body.turnX, body.y, body.turnZ) || brushesHarm(cells, body.x, body.y, body.z)
+	/** The last move of [body] came close to something harmful ([BRUSH]), on its turn ([WalkMotion.turnX]) or where it ended. */
+	private fun brushesHarm(cells: WarpCells, body: WalkMotion): Boolean {
+		val margin = BRUSH * (body.gone + BRUSH_FROM).coerceAtMost(1.0)
+		return brushesHarm(cells, body.turnX, body.y, body.turnZ, margin) || brushesHarm(cells, body.x, body.y, body.z, margin)
+	}
 
 	/** A full block (magma) hurts from above only. */
-	private fun brushesHarm(cells: WarpCells, x: Double, y: Double, z: Double): Boolean =
-		overColumns(x, z, WalkCells.BODY_HALF_WIDTH + BRUSH) { cx, cz ->
+	private fun brushesHarm(cells: WarpCells, x: Double, y: Double, z: Double, margin: Double): Boolean =
+		overColumns(x, z, WalkCells.BODY_HALF_WIDTH + margin) { cx, cz ->
 			(floor(y + EPSILON).toInt()..floor(y + 1.0).toInt()).any {
 				val info = cells.info(cx, it, cz)
 				info.flags and WarpBlocks.HARMFUL != 0 && info.aotv and TransmissionFlags.FULL_CUBE == 0
@@ -189,8 +191,9 @@ internal object WalkEdges {
 	private const val RIM = 0.15
 	/** A sneaking body hangs on to its edge by a hair (vanilla). */
 	private const val TOUCH = 1.0E-7
-	/** The camera is not quite where the keys were looked at for: a move keeps this far (blocks) from harm. */
+	/** The camera is not quite where the keys were looked at for: a move of a block or more keeps this far (blocks) from harm, a shorter one less, but as after [BRUSH_FROM] blocks at least. */
 	private const val BRUSH = 0.05
+	private const val BRUSH_FROM = 0.1
 	private const val SAMPLE = 0.25
 	private const val MAX_TICKS = 70
 	/** Up by more than this in a tick is a step (into one while falling, less than its height). */
