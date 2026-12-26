@@ -166,6 +166,8 @@ internal class PadGuard(listed: List<TravelPad>?, private val blocks: PadBlocks 
 				return if (info.flags and WarpBlocks.PASSABLE == 0 || !closed(x, y, z) || inside.any { it.opens(x, y, z) }) info else WarpBlocks.UNKNOWN_INFO
 			}
 
+			override fun flagsBeside(x: Int, y: Int, z: Int): Int = if (closed(x, y, z) && on(x, y, z)) WarpBlocks.UNKNOWN else cells.flagsBeside(x, y, z)
+
 			override fun mayHaveLava(chunkX: Int, chunkZ: Int): Boolean = cells.mayHaveLava(chunkX, chunkZ)
 		}
 	}
@@ -192,6 +194,9 @@ internal class PadGuard(listed: List<TravelPad>?, private val blocks: PadBlocks 
 		}
 		return null
 	}
+
+	/** A body in cell ([x], [y], [z]) is on a pad or in a portal, a floor between them or not. */
+	private fun on(x: Int, y: Int, z: Int): Boolean = (y - ABOVE..y + BELOW).any { pads.get(BlockPos.asLong(x, it, z)) != null }
 
 	/** Every pad block a body in cell ([x], [y], [z]) would touch from at most [MARGIN] columns away: that distance squared, and its pad. */
 	private inline fun near(x: Int, y: Int, z: Int, each: (Int, Patch) -> Unit) {
@@ -226,8 +231,7 @@ internal class PadGuard(listed: List<TravelPad>?, private val blocks: PadBlocks 
 				}
 			}
 			val pad = own
-			val on = feet && (y - ABOVE..y + BELOW).any { pads.get(BlockPos.asLong(x, it, z)) != null }
-			onto = gap == 0 && pad != null && if (pad.listed) !pad.leaves else on
+			onto = gap == 0 && pad != null && if (pad.listed) !pad.leaves else feet && on(x, y, z)
 		}
 
 		val inside: Boolean get() = own != null

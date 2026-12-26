@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.IslandType
+import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.travel.PadFixtures.PORTAL
 import de.xclipsen.ircbridge.automation.travel.PadFixtures.SLIME
 import de.xclipsen.ircbridge.automation.travel.PadFixtures.blocksOf
@@ -47,6 +48,19 @@ class PadGuardTest {
 		assertTrue(clearance(onto) < 1.0)
 		val beside = assertNotNull(path(PadGuard(listOf(pad())).plan(grid), cell(5, 102, 0), cell(24, 100, 0)))
 		assertTrue(clearance(beside) >= 2.0, "${clearance(beside)}")
+	}
+
+	@Test
+	fun `a deep drop inside a pad's margin counts what a miss comes down on`() {
+		// The only ways off a ledge three up are the drops along the pad.
+		fun leaves(dx: Int, beside: WarpBlockInfo = WalkGrid.STONE): Boolean {
+			val grid = WalkGrid.floor().box(9, 99, -4, 9, 99, 4, beside).box(10 + dx, 100, -1, 12 + dx, 100, 1, SLIME).box(8, 100, 0, 8, 102, 0).box(7, 100, -1, 7, 105, 1)
+			val start = cell(8, 103, 0)
+			return path(PadGuard(listOf(pad(dx = dx, dy = 1))).plan(grid, start), start, cell(0, 100, 0)) != null
+		}
+		assertTrue(leaves(0), "a miss ends on the floor beside the pad")
+		assertFalse(leaves(-1), "a miss ends on the pad")
+		assertFalse(leaves(0, WalkGrid.LAVA))
 	}
 
 	@Test

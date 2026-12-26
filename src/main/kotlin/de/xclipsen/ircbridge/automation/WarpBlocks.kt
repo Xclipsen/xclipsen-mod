@@ -416,6 +416,9 @@ internal fun interface WarpCells {
 
 	fun flags(x: Int, y: Int, z: Int): Int = info(x, y, z).flags
 
+	/** [flags] for a body that may come down there but is not meant to: a cell closed only to ways ([travel.PadGuard.MARGIN]) is what it is. */
+	fun flagsBeside(x: Int, y: Int, z: Int): Int = flags(x, y, z)
+
 	/** False only where that chunk is known to have no lava at all. */
 	fun mayHaveLava(chunkX: Int, chunkZ: Int): Boolean = true
 }

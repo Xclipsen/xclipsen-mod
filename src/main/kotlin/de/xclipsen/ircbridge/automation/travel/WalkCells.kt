@@ -218,8 +218,8 @@ internal object WalkCells {
 			val cz = z + dz * ahead + dx * side
 			var at = y
 			// Water breaks the fall: wet feet, no harm.
-			while (at >= y - maxDrop - 1 && cells.flags(cx, at, cz).let { passable(it) && it and WarpBlocks.WATER == 0 }) at--
-			if (at < y - maxDrop - 1 || cells.flags(cx, at, cz) and (WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN) != 0) return false
+			while (at >= y - maxDrop - 1 && cells.flagsBeside(cx, at, cz).let { passable(it) && it and WarpBlocks.WATER == 0 }) at--
+			if (at < y - maxDrop - 1 || cells.flagsBeside(cx, at, cz) and (WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN) != 0) return false
 			if (at >= y) break
 		}
 		return true
