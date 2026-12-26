@@ -141,7 +141,8 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
   distance (`minecraft:safe_fall_distance`, one block more per level of Jump Boost where the attribute has it not yet) or up to
   3 + 5 blocks per level of Feather Falling on the boots, whichever is more. Below that every block costs the fall damage multiplier, less 5 % a
   level (wiki). A planned drop may cost 2 half hearts of vanilla's 20, with less than half of the health left none. 53 blocks (Feather Falling X) are
-  the most in any case. So: 53 with la's boots; 5 with vanilla's body, as in the Rift, 3 when hurt.
+  the most in any case. So: 53 with la's boots; 5 with vanilla's body, as in the Rift, 3 when hurt. A body with so
+  little gravity that the fall would take longer than 55 ticks plans none as deep.
 - **Where.** See `WalkCells` above; never through water or vines. Without any way to the goal the walk does not go down where
   the feet could not come back up (`WalkSearch.partialPath`).
 - **When.** The price is the flight in ticks less what the body flies on meanwhile (at Speed 400 a drop of 3 costs 4 ticks, one of

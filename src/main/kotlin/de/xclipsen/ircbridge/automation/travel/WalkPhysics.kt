@@ -49,12 +49,15 @@ internal class WalkPhysics(
 	/** What every block deeper than [freeFall] costs (half hearts). */
 	private val damagePerBlock: Double = fallDamageMultiplier * (1.0 - BOOTS_SHARE * featherFalling).coerceAtLeast(0.0)
 
-	/** The deepest drop planned ([WalkCells.move], in cells): one that costs at most [MAX_DROP_DAMAGE], none with little health ([weak]). */
+	/**
+	 * The deepest drop planned ([WalkCells.move], in cells): one that costs at most [MAX_DROP_DAMAGE], none with little health
+	 * ([weak]), and that lands within [FLIGHT_TICKS] (a body with hardly any gravity floats).
+	 */
 	val maxDrop: Int = when {
 		damagePerBlock <= 0.0 -> dropLimit
 		// Vanilla rounds the damage down: just short of one more half heart is still none.
-		else -> (ceil(freeFall + ((if (weak) 0.0 else MAX_DROP_DAMAGE) + 1.0) / damagePerBlock - 1.0E-6).coerceAtMost(1.0E6).toInt() - 1).coerceIn(MIN_DROP, dropLimit)
-	}
+		else -> (ceil(freeFall + ((if (weak) 0.0 else MAX_DROP_DAMAGE) + 1.0) / damagePerBlock - 1.0E-6).coerceAtMost(1.0E6).toInt() - 1).coerceAtMost(dropLimit)
+	}.coerceAtMost(fallDepth(gravity).toInt()).coerceAtLeast(MIN_DROP)
 
 	/** Damage of a fall of [blocks] in half hearts of vanilla's ten. */
 	fun fallDamage(blocks: Double): Double = floor((blocks + 1.0E-6 - freeFall) * damagePerBlock).coerceAtLeast(0.0)
@@ -75,7 +78,7 @@ internal class WalkPhysics(
 		var depth = 0.0
 		var tick = 0
 		for (at in 1 until ticks.size) {
-			while (depth < at / 2.0) {
+			while (depth < at / 2.0 && tick < FLIGHT_TICKS) {
 				tick++
 				fall = (fall + gravity) * AIR_DRAG
 				depth += fall
@@ -152,6 +155,8 @@ internal class WalkPhysics(
 		private const val GROUND_KEEP = AIR_KEEP * WalkFollower.NORMAL_FRICTION
 		private const val AIR_PUSH = 0.0255
 		private const val APEX_TICKS = 40
+		/** The longest flight of a planned drop: with the slide behind it the walker sees its end ([WalkEdges.slide]). Vanilla's 53 blocks take 42. */
+		private const val FLIGHT_TICKS = 55
 		/** Steady ground speed (blocks per tick) per point of the movement-speed attribute (vanilla walk 0.1 → 0.216). */
 		private const val GROUND_BLOCKS_PER_SPEED = 2.16
 		/** The speed is read in steps this fine: sprinting on and off is no change of it. */
@@ -198,6 +203,17 @@ internal class WalkPhysics(
 		/** The safe fall distance [attribute] with a [boost] of the jump: vanilla's server has it [included] in the attribute, another one may not. */
 		fun safeFall(attribute: Double, boost: Double, included: Boolean): Double =
 			if (included) attribute else attribute + Math.round(boost / JUMP_BOOST_PER_LEVEL)
+
+		/** How deep a body falls in [FLIGHT_TICKS], negative where [gravity] is. */
+		private fun fallDepth(gravity: Double): Double {
+			var fall = 0.0
+			var depth = 0.0
+			repeat(FLIGHT_TICKS) {
+				fall = (fall + gravity) * AIR_DRAG
+				depth += fall
+			}
+			return depth
+		}
 
 		/**
 		 * Highest the feet rise in a standing jump: vanilla moves by the vertical speed, then takes [gravity] off it and

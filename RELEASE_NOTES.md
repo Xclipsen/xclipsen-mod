@@ -19,7 +19,7 @@ The file is bundled into the core JAR and read by `ReleaseNotes.kt`; `ReleaseNot
 - New Sound and Particle Manager: 0 to 200%, sets per profile; /xclipsen sounds, particles
 - New ClickGUI: Purple Sky design with search; press B for the new Macro Launcher
 - New Spotify Lyrics: the Spotify song and its synced lyrics as a SkyBlock HUD card, via Spotifast
-- New Auto Miner, Commission Macro: veins, Gourmand, shafts; Glacite commissions, deep drops
+- New Auto Miner, Commission Macro: vein mining, Gourmand, shafts; autonomous Glacite commissions
 - Change Minigames: new look, a Minigame Hub with an Online tab and an Invites screen
 - Change Hideonleaf: left clicks, Click Distance, Follow Bullet, Jump Boost off, own key, less stuck
 - Fix Honey Trees: right "lather now" advice and reliably learned attract times

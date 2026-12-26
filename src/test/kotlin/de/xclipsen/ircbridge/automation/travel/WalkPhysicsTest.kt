@@ -1,6 +1,8 @@
 package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
+import java.time.Duration
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -98,6 +100,20 @@ class WalkPhysicsTest {
 		assertTrue(fast.dropTicks(50.0) in 25.0..36.0, "${fast.dropTicks(50.0)}")
 		var last = 0.0
 		for (depth in 1..53) fast.dropTicks(depth.toDouble()).let { assertTrue(it >= last, "$depth: $it after $last"); last = it }
+	}
+
+	@Test
+	fun `a body that hardly falls plans no deep drops and every price ends`() {
+		// The server may send any gravity, also none or one that lifts.
+		for (gravity in listOf(0.0, -0.08, 1.0E-5)) assertTimeoutPreemptively(Duration.ofSeconds(10)) {
+			val floats = WalkPhysics(gravity = gravity, featherFalling = 10)
+			assertEquals(WalkPhysics.MIN_DROP, floats.maxDrop)
+			for (depth in 0..60) assertTrue(floats.dropTicks(depth.toDouble()).isFinite(), "$gravity, $depth")
+			assertTrue(floats.jumpHeight.isFinite())
+			assertTrue(WalkEdges.fallReach(100.0, 0.0, gravity, 90.0, grounded = true) in 0.0..20.0)
+		}
+		// So slow that a deep fall would outlast the look ahead: about 10 blocks.
+		assertEquals(10, WalkPhysics(gravity = 0.01, featherFalling = 10).maxDrop)
 	}
 
 	@Test
