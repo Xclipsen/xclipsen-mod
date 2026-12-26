@@ -12,19 +12,23 @@ import kotlin.math.hypot
  * comes to rest once the keys are up ([WalkMotion]). Feet positions are exact, not cells.
  */
 internal object WalkEdges {
-	/** The body at feet ([x], [y], [z]) stands: some column under it has a floor within a step below the feet, or a block it would step on or run into. */
-	fun supported(cells: WarpCells, x: Double, y: Double, z: Double): Boolean = overColumns(x, z, HALF) { cx, cz ->
-		floorUnder(cells, cx, y, cz) { info -> if (info.narrow) info.topUnder(x - HALF - cx, z - HALF - cz, x + HALF - cx, z + HALF - cz) else info.top }
+	/**
+	 * The body at feet ([x], [y], [z]) stands: right under it is a floor within a step below the feet, or a block it would step on
+	 * or run into. By their real shapes: between two cocoa pods there is nothing under it.
+	 */
+	fun supported(cells: WarpCells, x: Double, y: Double, z: Double): Boolean {
+		val half = WalkCells.BODY_HALF_WIDTH - TOUCH
+		return overColumns(x, z, half) { cx, cz ->
+			floorUnder(cells, cx, y, cz) { it.topUnder(x - half - cx, z - half - cz, x + half - cx, z + half - cz) }
+		}
 	}
 
 	/** The middle of the body is over ground or the next step of a slope: it does not hang over an edge by more than half. */
 	fun centred(cells: WarpCells, x: Double, y: Double, z: Double): Boolean =
 		floorUnder(cells, floor(x).toInt(), y, floor(z).toInt(), WalkCells.SLOPE_STEP) { it.top }
 
-	/** A block of this column within [step] below the feet, or at them, has a [top] (0: nothing to stand on, also for lava and unknown cells). */
-	private inline fun floorUnder(
-		cells: WarpCells, x: Int, y: Double, z: Int, step: Double = WalkCells.STEP_HEIGHT, top: (WarpBlockInfo) -> Double,
-	): Boolean {
+	/** A block of column ([x], [z]) whose [top] (0: nothing to stand on, as lava and unknown cells) is at the feet or within [step] below them. */
+	private inline fun floorUnder(cells: WarpCells, x: Int, y: Double, z: Int, step: Double = WalkCells.STEP_HEIGHT, top: (WarpBlockInfo) -> Double): Boolean {
 		val cell = floor(y + EPSILON).toInt()
 		for (at in cell downTo floor(y - step - EPSILON).toInt()) {
 			val info = cells.info(x, at, z)
@@ -164,7 +168,6 @@ internal object WalkEdges {
 	private const val EPSILON = 1.0E-3
 	/** A sneaking body hangs on to its edge by a hair (vanilla). */
 	private const val TOUCH = 1.0E-7
-	private const val HALF = WalkCells.BODY_HALF_WIDTH - TOUCH
 	/** The camera is not quite where the keys were looked at for: a turn keeps this far (blocks) from harm. */
 	private const val TURN_MARGIN = 0.05
 	private const val SAMPLE = 0.25

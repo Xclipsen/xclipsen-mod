@@ -319,7 +319,7 @@ class WalkBlocksTest {
 				"WeepingVinesPlant",
 			"SLOW on it" to "Honey Slime SoulSand",
 			"BOUNCES" to "Bed ShelfMushroom Slime",
-			"EDGE_BLIND" to "AmethystCluster BrewingStand Cake Composter Door Ladder Lectern PistonHead TrapDoor WeatheringCopperDoor WeatheringCopperTrapDoor",
+			"EDGE_BLIND" to "BrewingStand Lectern",
 			"EDGE_SHY" to "Cactus Campfire LavaCauldron Magma",
 		)
 	}
