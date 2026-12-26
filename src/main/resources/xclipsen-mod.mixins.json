@@ -3,6 +3,8 @@
   "package": "de.xclipsen.ircbridge.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [
+    "AbstractSoundInstanceAccessor",
+    "AudioChannelMixin",
     "BossHealthOverlayAccessor",
     "ChatHudInvoker12111",
     "ChatHudMixin12111",
@@ -40,6 +42,7 @@
     "MooshroomEntityInvoker",
     "ScreenHandlerSlotUpdateMixin",
     "ShizoHypixelPackRepositorySourceMixin",
+    "SoundEngineMixin",
     "SwingStateAccessor"
   ],
   "injectors": {

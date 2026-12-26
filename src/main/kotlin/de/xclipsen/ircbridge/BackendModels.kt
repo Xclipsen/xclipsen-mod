@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge
 import de.xclipsen.ircbridge.automation.travel.LearnedWarp
 import de.xclipsen.ircbridge.autominer.AutoMinerOptions
 import de.xclipsen.ircbridge.autominer.AutoMinerTargets
+import de.xclipsen.ircbridge.effects.EffectLevels
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.minigame.client.MinigameProgress
 import de.xclipsen.ircbridge.spotify.SpotifyLyricsOptions
@@ -296,6 +297,10 @@ class BridgeConfig {
 	/** Lines in the lyric view: 3, 5 or 7. */
 	@JvmField var spotifyLyricsVisibleLines: Int = SpotifyLyricsOptions.DEFAULT_VISIBLE_LINES
 	@JvmField var spotifyLyricsShowCover: Boolean = true
+	/** Sound Manager (Visuals): on by default, because levels nobody changed change nothing. */
+	@JvmField var soundManagerModuleEnabled: Boolean = true
+	/** The player's sound levels. */
+	@JvmField var effectLevels: EffectLevels = EffectLevels()
 	@JvmField var itemUpdateFixModuleEnabled: Boolean = false
 	@JvmField var guiScannerModuleEnabled: Boolean = false
 	@JvmField var profilesModuleEnabled: Boolean = false
@@ -693,6 +698,8 @@ class BridgeConfig {
 		it.spotifyLyricsOffsetMs = spotifyLyricsOffsetMs
 		it.spotifyLyricsVisibleLines = spotifyLyricsVisibleLines
 		it.spotifyLyricsShowCover = spotifyLyricsShowCover
+		it.soundManagerModuleEnabled = soundManagerModuleEnabled
+		it.effectLevels = effectLevels.copy()
 		it.itemUpdateFixModuleEnabled = itemUpdateFixModuleEnabled
 		it.guiScannerModuleEnabled = guiScannerModuleEnabled
 		it.profilesModuleEnabled = profilesModuleEnabled

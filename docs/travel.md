@@ -101,8 +101,8 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
   again at that price. After 12 stalls without the way getting 8 blocks shorter only a warp is tried.
 - Losing health twice within a second while standing skips the steps on the feet.
 - A stall with another player's hitbox within 0.8 blocks ahead (event `PLAYER`) plans the way around them instead: their
-  body's cells count as walls (`PlayerCells`) until the next leg or goal, straight on when there is no way around. It is no
-  stall of the three above; a bot stops when a player stays in the way (`PlayerInWay`, `docs/bot-safety.md`).
+  body's cells count as walls (`PlayerCells`) until the next leg or goal, straight on when there is no way around. Held up
+  again within a block of there it is a stall like any other: a step back or aside, then around them. A bot stops when a player stays in the way (`PlayerInWay`, `docs/bot-safety.md`).
 - Off the path by more than 1.6 (2.6 on ice, 4 with a clear line onto the path ahead: a cut corner), a fall more than 1.5
   below the path, or a trip far over its planned time replans from where the feet stand (A* in slices, 40000 nodes);
   without a walkable cell under the feet (a fence, a head, inside a cauldron) they go straight to the nearest one within 2

@@ -976,12 +976,15 @@ internal class Traveler(
 		val at = "at ${fmt(player.x)},${fmt(player.y)},${fmt(player.z)} towards segment ${steer.segment}"
 		val level = Minecraft.getInstance().level
 		if (level != null && playerAhead(player, level, steer)) {
-			trip.stalls++
 			listener?.invoke(Event("PLAYER", trip, at))
 			lookForPlayers(player, level)
 			planCells = cellsAroundPlayers
-			replan(player, "a player in the way $at")
-			return
+			// The way around them once; when the feet still press against them, out of there like out of any other stall.
+			if (state.heldUp(player.x, player.z)) {
+				trip.stalls++
+				replan(player, "a player in the way $at")
+				return
+			}
 		}
 		free(player, at, steer, hurts)
 	}
