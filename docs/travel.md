@@ -266,8 +266,11 @@ missed. What counts is where a fall ends: a column beside the feet that is open 
    hit nothing. Without another one the warp is dropped.
 5. In flight the rest of the way is planned from the landing cell, and the next warp on it. The camera turns there at once, to
    the warp's target or to where the walk goes on, and sneak stays down between two etherwarps. The keys stay down through the
-   landing: the tick that sees it steers along the rest of the way already. Only for an etherwarp whose target is gone a
-   step further the feet land standing.
+   landing: the tick that sees it steers along the rest of the way already. The first step there is still made with the keys of
+   the flight, half a block at Speed 400, and a landing may be up to 2 blocks over its floor, where nothing brakes that step. So
+   each tick of the flight looks where those keys would take the body from the landing cell (`WalkSteering.landsOn`), and once
+   they would take it off the ground they go up until it is down. For an etherwarp whose target is gone a step further the
+   feet land standing too.
 
 A landing on another path cell is fine for a transmission; one off its cell but within its range + 2 blocks plans the
 walk on from there (`elsewhere`), and so does an etherwarp that lands on another block along its click's ray
