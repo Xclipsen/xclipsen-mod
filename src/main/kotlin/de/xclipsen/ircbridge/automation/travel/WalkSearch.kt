@@ -66,6 +66,9 @@ internal class WalkSearch(
 	/** Entry -1 - index of the heap. */
 	private val later = ArrayList<Later>()
 
+	/** A way this dear, or none, is worth looking for leaps: on foot it goes a long way round. */
+	private var leapsFrom = 0.0
+
 	private val scratch = LongArray(1)
 	private val penalties = Long2IntOpenHashMap().apply { defaultReturnValue(-1) }
 
@@ -102,6 +105,7 @@ internal class WalkSearch(
 		} else {
 			val node = add(start, -1, WalkCells.NONE, 0.0, 0.0)
 			push(node, heuristic(start))
+			leapsFrom = heuristic(start) * LEAP_DETOUR
 		}
 	}
 
@@ -160,7 +164,7 @@ internal class WalkSearch(
 		var edges = 0
 		for (direction in 0 until 8) {
 			val moveKind = WalkCells.move(cells, x, y, z, direction, scratch, physics)
-			if (moveKind != WalkCells.WALK) edges = edges or (1 shl direction)
+			if (moveKind == WalkCells.NONE || BlockPos.getY(scratch[0]) < y) edges = edges or (1 shl direction)
 			if (moveKind == WalkCells.NONE) continue
 			val target = scratch[0]
 			if (bannedEdges != null && bannedEdges.contains(edgeKey(cell, target))) continue
@@ -170,7 +174,7 @@ internal class WalkSearch(
 		climbs?.from(x, y, z) { climb, price ->
 			if (bannedEdges?.contains(edgeKey(cell, climb.to)) != true) offer(node, climb.to, WalkClimb.CLIMB, price, price)
 		}
-		if (leaps != null && edges != 0) defer(Later(node, null, 0.0, edges), cost[node] + heuristic(cell) + leaps.leastPrice)
+		if (leaps != null && edges != 0) defer(Later(node, null, 0.0, edges), max(cost[node] + heuristic(cell) + leaps.leastPrice, leapsFrom))
 	}
 
 	private fun defer(what: Later, key: Double) {
@@ -406,8 +410,10 @@ internal class WalkSearch(
 		private const val LEVEL = 0.2
 
 		/** What looking for the leaps of a cell, and flying one, takes in expanded cells. */
-		private const val LEAP_SCAN_WORK = 1
+		private const val LEAP_SCAN_WORK = 4
 		private const val LEAP_FLIGHT_WORK = 20
+		/** Ways up to this many times the straight line are walked without a leap: they are planned at once, and people run on rather than hop. */
+		private const val LEAP_DETOUR = 1.3
 
 		private const val SQRT2 = 1.4142135623730951
 		private const val INITIAL = 1024

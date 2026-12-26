@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge.automation.travel
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
+import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
 import it.unimi.dsi.fastutil.longs.LongArrayList
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
@@ -34,17 +35,19 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 	}
 
 	private val reach = LeapReach(physics)
-	/** No leap is cheaper than this over and above the blocks it brings the feet on. */
-	val leastPrice: Double = reach.least { rise, distance -> (reach.airTicks(rise) + LAND_TICKS) * physics.runSpeed - distance - REACH_MARGIN }
+	/** No leap is cheaper than this over and above the blocks it brings the feet on, and none is looked for that saves less than [GAIN_TICKS]. */
+	val leastPrice: Double = GAIN_TICKS * physics.runSpeed +
+		reach.least { rise, distance -> (reach.airTicks(rise) + LAND_TICKS) * physics.runSpeed - distance - REACH_MARGIN }
 	private val flight = LeapFlight(cells, physics)
+	private val columns = LeapColumns(cells)
 	private val out = LongArray(1)
 	/** Floors under a leap from which the feet get on, and those they do not get far from, with all they get to there. */
 	private val leading = LongOpenHashSet()
 	private val pits = Long2ObjectOpenHashMap<LongOpenHashSet>()
 
 	/**
-	 * Every leap that may jump off at standing cell ([x], [y], [z]) towards [direction], where the feet do
-	 * not walk on: with its price, the blocks of a flat run in its time, as in [WalkSearch].
+	 * Every leap that may jump off at standing cell ([x], [y], [z]) towards [direction], where the feet do not
+	 * walk on: with its price, the blocks of a flat run in its time, as in [WalkSearch].
 	 */
 	fun over(x: Int, y: Int, z: Int, direction: Int, visit: (Leap, Double) -> Unit) {
 		val feet = WalkCells.feetY(cells, x, y, z)
@@ -58,19 +61,16 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 		while (++ahead <= last) {
 			val cx = x + dx * ahead
 			val cz = z + dz * ahead
-			var open = false
-			var passes = false
-			for (cy in highest + 1 downTo y - LANDING_DEPTH - 1) {
-				val flags = cells.flags(cx, cy, cz)
-				if (WalkCells.passable(flags)) {
-					// Nothing lands in water, and nothing under it counts.
-					if (flags and (WarpBlocks.WATER or WarpBlocks.HARMFUL) != 0) break
-					open = true
-					passes = true
-					continue
-				}
-				if (!open) continue
-				open = false
+			val low = y - LANDING_DEPTH - 1
+			columns.read(cx, cz, low, highest + 1)
+			// Nothing lands in water, and nothing under it counts.
+			val wet = columns.open and columns.bad and columns.rows
+			val rows = if (wet == 0L) columns.rows else columns.rows and (-2L shl (63 - wet.countLeadingZeroBits()))
+			var floors = columns.open.inv() and (columns.open shr 1) and rows
+			while (floors != 0L) {
+				val top = 63 - floors.countLeadingZeroBits()
+				floors = floors xor (1L shl top)
+				val cy = low + top
 				if (!WalkCells.standable(cells, cx, cy + 1, cz)) continue
 				val rise = WalkCells.feetY(cells, cx, cy + 1, cz) - feet
 				// What the feet reach by a step or a fall is no leap.
@@ -84,8 +84,9 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 				val ticks = RUN_TICKS * run + reach.airTicks(rise) + LAND_TICKS + if (ahead > 1) GAP_TICKS else 0.0
 				visit(Leap(BlockPos.asLong(x - dx * run, y, z - dz * run), BlockPos.asLong(cx, cy + 1, cz), run, ticks), max(ticks * physics.runSpeed, (run + ahead) * stride))
 			}
-			// Off a cliff or over something harmful no leap is ever safe.
-			if (!passes || ahead == 1 && floorBelow(cx, y, cz, y - MISS_DEPTH) == null) return
+			// Off a cliff or over something harmful no leap is ever safe, and none goes through a wall.
+			val room = columns.open and (columns.open shr 1) and rows
+			if (room and (-1L shl (y - low)) == 0L || ahead == 1 && floorBelow(cx, y, cz, y - MISS_DEPTH) == null) return
 		}
 	}
 
@@ -144,12 +145,11 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 
 	/** Height of the first block under ([x], [y], [z]), down to [lowest]; null when it does harm or there is none. */
 	private fun floorBelow(x: Int, y: Int, z: Int, lowest: Int): Int? {
-		for (cy in y downTo lowest - 1) {
-			val flags = cells.flags(x, cy, z)
-			if (flags and (WarpBlocks.UNKNOWN or WarpBlocks.HARMFUL or WarpBlocks.WATER) != 0) return null
-			if (!WalkCells.passable(flags)) return cy
-		}
-		return null
+		columns.read(x, z, lowest - 1, y)
+		val solid = columns.open.inv() and columns.rows
+		if (solid == 0L) return null
+		val top = 63 - solid.countLeadingZeroBits()
+		return if (columns.bad and columns.rows shr top != 0L) null else lowest - 1 + top
 	}
 
 	/** The feet get from [cell] to one of the leap's ends or over [WIDE] cells: a miss there is no pit. */
@@ -190,6 +190,8 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 		private const val RUN_TICKS = 1.4
 		private const val LAND_TICKS = 2.0
 		private const val GAP_TICKS = 6.0
+		/** A way round without a leap may take this much longer: it is planned in a fraction of the time, and people walk it too. */
+		private const val GAIN_TICKS = 20.0
 		/** The body jumps off up to 0.8 beyond the middle of the edge cell and lands up to 0.8 before the middle of the other one: this much of it is counted on. */
 		private const val REACH_MARGIN = 0.9
 		/** Lower steps and falls are the walk's own. */
@@ -201,6 +203,49 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 		/** Ground this large is no pit. */
 		private const val WIDE = 1_500
 
+	}
+}
+
+/** Blocks of a column as bits, read once: every edge around looks at the same ones for its leaps. */
+internal class LeapColumns(private val cells: WarpCells) {
+	/** By section of 16 blocks: open for the body in the low bits, harmful, water or unloaded in the 16 above. */
+	private val sections = Long2LongOpenHashMap().apply { defaultReturnValue(-1L) }
+
+	/** Of the last column [read], a bit a block from its lowest one: open for the body, bad for it, and those asked for. */
+	var open = 0L
+		private set
+	var bad = 0L
+		private set
+	var rows = 0L
+		private set
+
+	fun read(x: Int, z: Int, low: Int, high: Int) {
+		open = 0L
+		bad = 0L
+		val first = low shr 4
+		for (section in first..(high shr 4)) {
+			val bits = section(x, section, z)
+			val at = (section - first) * 16
+			open = open or ((bits and 0xFFFF) shl at)
+			bad = bad or ((bits shr 16) shl at)
+		}
+		open = open shr (low and 15)
+		bad = bad shr (low and 15)
+		rows = (1L shl (high - low + 1)) - 1L
+	}
+
+	private fun section(x: Int, y: Int, z: Int): Long {
+		val key = BlockPos.asLong(x, y, z)
+		val known = sections.get(key)
+		if (known >= 0L) return known
+		var bits = 0L
+		for (row in 0 until 16) {
+			val flags = cells.flags(x, (y shl 4) + row, z)
+			if (WalkCells.passable(flags)) bits = bits or (1L shl row)
+			if (flags and (WarpBlocks.UNKNOWN or WarpBlocks.HARMFUL or WarpBlocks.WATER) != 0) bits = bits or (1L shl (row + 16))
+		}
+		sections.put(key, bits)
+		return bits
 	}
 }
 
