@@ -3,14 +3,15 @@ package de.xclipsen.ircbridge.automation.travel
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap
+import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap
 import net.minecraft.core.BlockPos
 import kotlin.math.abs
 import kotlin.math.floor
 
 /**
  * Water as ground for a walk and lava as its edge (pure, any thread), on top of [WalkCells], which knows dry floor only:
- * [kind] says how a body is in a cell, [climbs] where it gets out of a liquid, [LavaEdges] how near lava is. Only the
- * surface counts: nobody walks under water.
+ * [kind] says how a body is in a cell, [climbs] where it gets out of a liquid, [wayUp] how it comes out from under a lid,
+ * [LavaEdges] how near lava is. Only the surface counts: nobody walks under water.
  */
 internal object LiquidCells {
 	const val NONE = 0
@@ -62,6 +63,57 @@ internal object LiquidCells {
 		}
 		return height >= LOWEST_LIFT && top <= base + height + if (height >= SOURCE_HEIGHT) LIFT_REACH else LOW_LIFT_REACH
 	}
+
+	/**
+	 * The way to the nearest place where a body under water at (x, y, z) gets to the air, when something over it holds it down
+	 * (a lily pad, a ledge): the feet cells at its height, its own first; null when there is none within [MAX_DIVE] blocks.
+	 */
+	fun wayUp(cells: WarpCells, x: Double, y: Double, z: Double): LongArray? {
+		fun inWater(cx: Int, cy: Int, cz: Int) = cells.flags(cx, cy, cz).let { WalkCells.passable(it) && it and WarpBlocks.WATER != 0 }
+		return way(BlockPos.containing(x, y, z).asLong(), MAX_DIVE, { !lid(cells, BlockPos.getX(it), BlockPos.getY(it), BlockPos.getZ(it)) }) { _, cy, _, tx, tz ->
+			if (inWater(tx, cy, tz) && inWater(tx, cy + 1, tz)) BlockPos.asLong(tx, cy, tz) else null
+		}
+	}
+
+	/** Something over the water of the column holds a body with its feet in (x, y, z) down. */
+	fun lid(cells: WarpCells, x: Int, y: Int, z: Int): Boolean {
+		var cy = y + 1
+		while (cells.flags(x, cy, z).let { WalkCells.passable(it) && it and WarpBlocks.WATER != 0 }) cy++
+		return !open(cells.flags(x, cy, z))
+	}
+
+	/**
+	 * The shortest way from cell [start], at most [reach] long, over what [side] gives as the cell to go to from (x, y, z)
+	 * towards the column (tx, tz), to a cell that is the [end] of it; both ends included, null when there is none.
+	 */
+	inline fun way(start: Long, reach: Int, end: (Long) -> Boolean, side: (x: Int, y: Int, z: Int, tx: Int, tz: Int) -> Long?): LongArray? {
+		val from = Long2LongOpenHashMap()
+		from.put(start, start)
+		var row = listOf(start)
+		repeat(reach + 1) {
+			val further = ArrayList<Long>()
+			for (cell in row) {
+				if (end(cell)) {
+					val way = arrayListOf(cell)
+					while (way.last() != start) way += from.get(way.last())
+					return way.reversed().toLongArray()
+				}
+				val x = BlockPos.getX(cell)
+				val y = BlockPos.getY(cell)
+				val z = BlockPos.getZ(cell)
+				for (direction in 0 until 4) {
+					val to = side(x, y, z, x + WalkCells.DIRECTIONS_X[direction], z + WalkCells.DIRECTIONS_Z[direction]) ?: continue
+					if (from.containsKey(to)) continue
+					from.put(to, cell)
+					further += to
+				}
+			}
+			row = further
+		}
+		return null
+	}
+
+	private const val MAX_DIVE = 8
 
 	/** How far over the surface the top of a bank may lie: 0.75 above a shore level with the water's block, 0.875 is too high. */
 	private const val LIFT_REACH = 0.87

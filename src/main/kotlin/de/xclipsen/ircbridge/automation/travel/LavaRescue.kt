@@ -4,9 +4,9 @@ import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
-import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap
 import net.minecraft.core.BlockPos
 import net.minecraft.util.Mth
+import java.util.PriorityQueue
 import kotlin.math.abs
 import kotlin.math.floor
 
@@ -20,6 +20,7 @@ internal class LavaRescue(
 	/** Range of an instant transmission and of an etherwarp, 0 for one the player cannot do now. */
 	private val transmission: Double,
 	private val etherwarp: Double,
+	private val nanosPerTick: Long = NANOS_PER_TICK,
 ) {
 	/** A look and the click there; [sneak] for an etherwarp, [up] for a transmission into the air above, to aim again from there. */
 	class Aim(val yaw: Float, val pitch: Float, val landing: Long, val sneak: Boolean, val ticks: Double, val up: Boolean = false)
@@ -27,47 +28,60 @@ internal class LavaRescue(
 	private val edges = LavaEdges(cells)
 	private val refused = LongOpenHashSet()
 	private var upRefused = false
+	/** Every look of this search, the cheapest first, and the one to try next; null before a search. */
 	private var looks: List<Look>? = null
 	private var next = 0
-	private var best: Aim? = null
+	/** What was found, the cheapest first. */
+	private val aims = PriorityQueue<Found>(compareBy { it.aim.ticks })
+	private var dropped = false
+	private var fromX = 0.0
+	private var fromY = 0.0
+	private var fromZ = 0.0
 
-	private class Look(val yaw: Float, val pitch: Float, val ticks: Double)
+	private class Look(val yaw: Float, val pitch: Float, val sneak: Boolean, val ticks: Double)
 
-	/** Every look was tried: an [aim] that is null now stays null from here. */
-	val searched: Boolean get() = looks?.let { next >= it.size } == true
+	private class Found(val look: Look, val aim: Aim)
+
+	/** Every look was tried from about here and there is nothing. */
+	val searched: Boolean get() = aims.isEmpty() && looks?.let { next >= it.size } == true
 
 	/**
 	 * The best click for a body with its feet at ([x], [y], [z]) whose camera looks at [yaw] and [pitch], or null: not found yet
-	 * (a call looks for [NANOS_PER_TICK] and the next one goes on, the least turning first), or none ([searched]). Called on
-	 * every tick until the click: a body that drifted off the line of its aim gets another one.
+	 * (a call looks for [nanosPerTick] and the next one goes on, the least turning first), or none ([searched]). Called on
+	 * every tick until the click: when the body has drifted off the line of an aim, the next best one takes its place, and a
+	 * search that is over begins again from where the body is by then.
 	 */
 	fun aim(x: Double, y: Double, z: Double, yaw: Float, pitch: Float): Aim? {
-		val looks = looks ?: fan(x, y, z, yaw, pitch).also { looks = it }
 		val start = System.nanoTime()
-		while (next < looks.size) {
-			val look = looks[next++]
-			if (look.ticks >= price) next = looks.size
-			consider(x, y, z, look, false)
-			consider(x, y, z, look, true)
-			if (System.nanoTime() - start > NANOS_PER_TICK) break
+		while (true) {
+			// Looks that gave nothing from where the body was may do so by now: nothing was found, or what was found is lost.
+			val drift = abs(x - fromX) + abs(y - fromY) + abs(z - fromZ)
+			if (if (dropped) searched || aims.isEmpty() && drift >= DRIFTED else searched && drift >= SEARCH_AGAIN) looks = null
+			val looks = looks ?: fan(x, y, z, yaw, pitch)
+			if (searched) return upwards(x, y, z, yaw, pitch)
+			val best = aims.peek()
+			if (best == null || next < looks.size && looks[next].ticks < best.aim.ticks) {
+				consider(x, y, z, looks[next++])
+			} else if (landing(x, y, z, best.look) == best.aim.landing) {
+				return best.aim
+			} else {
+				aims.poll()
+				// The stand beside may be as good, for a body that only drifted a little.
+				if (!consider(x, y, z, best.look)) dropped = true
+			}
+			if (!searched && System.nanoTime() - start > nanosPerTick) return null
 		}
-		if (!searched) return null
-		val found = best ?: return upwards(x, y, z, yaw, pitch)
-		if (landing(x, y, z, found.yaw, found.pitch, found.sneak) == found.landing) return found
-		restart()
-		return null
 	}
 
-	private val price: Double get() = best?.ticks ?: Double.MAX_VALUE
-
-	private fun consider(x: Double, y: Double, z: Double, look: Look, sneak: Boolean) {
-		var ticks = look.ticks + if (sneak) SNEAK_TICKS else 0.0
-		if (ticks >= price) return
-		val landing = landing(x, y, z, look.yaw, look.pitch, sneak)
-		if (landing == EtherwarpRays.NONE || refused.contains(landing)) return
-		if (edges.ring(landing) == 1) ticks += EDGE_TICKS
-		if (ticks < price) best = Aim(look.yaw, look.pitch, landing, sneak, ticks)
+	/** Puts what a click with this [look] gives into [aims]; false when it leads to no stand. */
+	private fun consider(x: Double, y: Double, z: Double, look: Look): Boolean {
+		val landing = landing(x, y, z, look)
+		if (landing == EtherwarpRays.NONE || refused.contains(landing)) return false
+		val ticks = look.ticks + if (edges.ring(landing) == 1) EDGE_TICKS else 0.0
+		return aims.add(Found(look, Aim(look.yaw, look.pitch, landing, look.sneak, ticks)))
 	}
+
+	private fun landing(x: Double, y: Double, z: Double, look: Look): Long = landing(x, y, z, look.yaw, look.pitch, look.sneak)
 
 	/** The dry stand a click with the camera at [yaw] and [pitch] leads to from here, or [EtherwarpRays.NONE]. */
 	fun landing(x: Double, y: Double, z: Double, yaw: Float, pitch: Float, sneak: Boolean): Long {
@@ -97,30 +111,34 @@ internal class LavaRescue(
 		return Aim(yaw, STRAIGHT_UP, landing, false, abs(STRAIGHT_UP - pitch) / TURN_PER_TICK, up = true)
 	}
 
-	/** The body is somewhere else, after a warp [Aim.up] for one: the search begins again. */
-	fun restart() {
-		looks = null
-		next = 0
-		best = null
-	}
-
 	/** The server did not take this click, or nothing came of it: the search begins again without its landing. */
 	fun refuse(aim: Aim) {
 		if (aim.up) upRefused = true else refused.add(aim.landing)
-		restart()
+		looks = null
 	}
 
+	/** A new search from here: every look and what it costs to turn there, for each of the two clicks the player can do. */
 	private fun fan(x: Double, y: Double, z: Double, yaw: Float, pitch: Float): List<Look> {
-		if (transmission <= 0.0 && etherwarp <= 0.0) return emptyList()
-		val inLava = cells.flags(floor(x).toInt(), floor(y).toInt(), floor(z).toInt()) and WarpBlocks.LAVA != 0
-		val pitches = if (inLava) PITCHES else PITCHES + PITCHES_DOWN
-		val looks = ArrayList<Look>(YAWS * pitches.size)
-		for (step in 0 until YAWS) for (to in pitches) {
-			val turn = step * 360.0f / YAWS
-			looks += Look(Mth.wrapDegrees(yaw + turn), to, maxOf(abs(Mth.wrapDegrees(turn)), abs(to - pitch)) / TURN_PER_TICK)
+		fun lavaAt(height: Double) = cells.flags(floor(x).toInt(), floor(height).toInt(), floor(z).toInt()) and WarpBlocks.LAVA != 0
+		// From inside the lava only what is over it can be seen; swimming, the eye sees a low shore, and in the air all below.
+		val lowest = if (lavaAt(y + EtherwarpRays.STAND_EYE_HEIGHT)) 0.0f else if (lavaAt(y)) 25.0f else 90.0f
+		val found = ArrayList<Look>()
+		for (step in 0 until YAWS) for (to in PITCHES) {
+			if (to > lowest) continue
+			val turn = Mth.wrapDegrees(step * 360.0f / YAWS)
+			val ticks = maxOf(abs(turn), abs(to - pitch)) / TURN_PER_TICK
+			if (transmission > 0.0) found += Look(Mth.wrapDegrees(yaw + turn), to, false, ticks)
+			if (etherwarp > 0.0) found += Look(Mth.wrapDegrees(yaw + turn), to, true, ticks + SNEAK_TICKS)
 		}
-		looks.sortBy { it.ticks }
-		return looks
+		found.sortBy { it.ticks }
+		looks = found
+		next = 0
+		aims.clear()
+		dropped = false
+		fromX = x
+		fromY = y
+		fromZ = z
+		return found
 	}
 
 	/**
@@ -129,34 +147,9 @@ internal class LavaRescue(
 	 */
 	fun shore(x: Double, y: Double, z: Double, physics: WalkPhysics): LongArray? {
 		val start = surface(floor(x).toInt(), floor(y).toInt(), floor(z).toInt()) ?: return null
-		val from = Long2LongOpenHashMap()
-		from.put(start, start)
-		var row = listOf(start)
-		repeat(MAX_SWIM) {
-			val further = ArrayList<Long>()
-			for (cell in row) {
-				val cx = BlockPos.getX(cell)
-				val cy = BlockPos.getY(cell)
-				val cz = BlockPos.getZ(cell)
-				for (direction in 0 until 4) {
-					val tx = cx + WalkCells.DIRECTIONS_X[direction]
-					val tz = cz + WalkCells.DIRECTIONS_Z[direction]
-					for (ty in cy + 2 downTo cy) if (LiquidCells.climbs(cells, cx, cy, cz, tx, ty, tz, physics)) return way(from, start, cell, BlockPos.asLong(tx, ty, tz))
-					val side = surface(tx, cy, tz) ?: continue
-					if (from.containsKey(side)) continue
-					from.put(side, cell)
-					further += side
-				}
-			}
-			row = further
+		return LiquidCells.way(start, MAX_SWIM + 1, { cells.flags(BlockPos.getX(it), BlockPos.getY(it), BlockPos.getZ(it)) and WarpBlocks.LAVA == 0 }) { cx, cy, cz, tx, tz ->
+			(cy + 2 downTo cy).firstOrNull { LiquidCells.climbs(cells, cx, cy, cz, tx, it, tz, physics) }?.let { BlockPos.asLong(tx, it, tz) } ?: surface(tx, cy, tz)
 		}
-		return null
-	}
-
-	private fun way(from: Long2LongOpenHashMap, start: Long, last: Long, shore: Long): LongArray {
-		val way = arrayListOf(shore, last)
-		while (way.last() != start) way += from.get(way.last())
-		return way.reversed().toLongArray()
 	}
 
 	/** The top lava cell of the column, from a block below to [MAX_DEPTH] above [y], with room for a head over it. */
@@ -171,9 +164,7 @@ internal class LavaRescue(
 		/** 2 ms, and the look that is begun by then (up to 0.1 ms). */
 		private const val NANOS_PER_TICK = 2_000_000L
 		private const val YAWS = 24
-		private val PITCHES = floatArrayOf(-80.0f, -60.0f, -45.0f, -30.0f, -20.0f, -10.0f, 0.0f)
-		/** From the air over the lava as well, after a warp [Aim.up] or as it falls. */
-		private val PITCHES_DOWN = floatArrayOf(10.0f, 25.0f, 45.0f, 65.0f)
+		private val PITCHES = floatArrayOf(-80.0f, -60.0f, -45.0f, -30.0f, -20.0f, -10.0f, 0.0f, 10.0f, 25.0f, 45.0f, 65.0f)
 		private const val STRAIGHT_UP = -90.0f
 
 		/** Degrees the camera turns in one tick of haste; what a sneak and a landing beside the lava cost in ticks. */
@@ -181,8 +172,15 @@ internal class LavaRescue(
 		private const val SNEAK_TICKS = 2.0
 		private const val EDGE_TICKS = 10.0
 
-		/** A way up of fewer blocks leaves no time to aim again. */
-		private const val MIN_RISE = 8.0
+		/**
+		 * How far the body is from where a search began before the next one does: after one without a result, and when the last
+		 * aim is lost, where a body that has not drifted at all yet goes on with the looks that are left.
+		 */
+		private const val SEARCH_AGAIN = 1.0
+		private const val DRIFTED = 0.25
+
+		/** A way up of fewer blocks leaves no time to aim again; a range of 8 lifts the feet by 7.6 to 8.6. */
+		private const val MIN_RISE = 7.0
 		private const val MAX_SWIM = 12
 		private const val MAX_DEPTH = 8
 	}

@@ -1,10 +1,27 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.EtherwarpRays
+import net.minecraft.core.BlockPos
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
+import kotlin.math.floor
 import kotlin.test.Test
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+
+/** Presses the keys of [LiquidSteering] on [body], tick by tick. */
+internal class Swimmer(private val body: BlockBody) {
+	private var lastY = body.y
+
+	fun tick(wades: Boolean, long: Boolean, left: Double, rise: Double, lid: Boolean = false) {
+		val state = LiquidSteering.State(
+			maxOf(body.waterHeight, body.lavaHeight), body.eyesInWater, lid, body.y - lastY, body.onGround, body.swimming, wades, long, left, rise, body.stepHeight,
+		)
+		lastY = body.y
+		val keys = LiquidSteering.keys(state)
+		if (!keys.pitch.isNaN()) body.pitch = keys.pitch
+		body.tick(forward = if (keys.forward) 1 else 0, jump = keys.jump, sprint = keys.sprint)
+	}
+}
 
 /** The keys of [LiquidSteering] on a body in water and lava, for every speed, step height and Jump Boost a player may have. */
 class LiquidSteeringTest {
@@ -28,19 +45,14 @@ class LiquidSteeringTest {
 	private fun cross(player: Player, width: Int, depth: Int, from: Double, liquid: BlockState = water, y: Double = 100.0 - depth): Crossing {
 		val world = BlockWorld().box(-20, 80, -3, width + 40, 99, 3, stone).box(0, 100 - depth, -3, width - 1, 99, 3, liquid)
 		val body = BlockBody(world, from, y, 0.5, player.speed, player.step, jumpBoost = player.jumpBoost).apply { yaw = -90f }
+		val swimmer = Swimmer(body)
 		var inLiquid = 0
 		var highest = 0.0
 		var arrived = 0
 		for (tick in 1..600) {
-			val deep = maxOf(body.waterHeight, body.lavaHeight)
-			if (deep > 0.0) inLiquid = tick
-			val state = LiquidSteering.State(
-				deep, body.eyesInWater, body.onGround, body.swimming, wades = depth == 1,
-				long = liquid === water && LiquidPhysics(player.speed).swims(width.toDouble()), left = width - BlockBody.HALF - body.x, rise = depth.toDouble(), player.step,
-			)
-			val keys = LiquidSteering.keys(state)
-			if (!keys.pitch.isNaN()) body.pitch = keys.pitch
-			body.tick(forward = if (keys.forward) 1 else 0, jump = keys.jump, sprint = keys.sprint)
+			if (maxOf(body.waterHeight, body.lavaHeight) > 0.0) inLiquid = tick
+			val long = liquid === water && LiquidPhysics(player.speed).swims(width.toDouble())
+			swimmer.tick(wades = depth == 1, long, left = width - BlockBody.HALF - body.x, rise = depth.toDouble())
 			highest = maxOf(highest, body.y - 100.0)
 			if (arrived == 0 && body.x > width + 0.3 && body.onGround) arrived = tick
 			if (arrived > 0 && tick > arrived + 10) return Crossing(arrived, inLiquid, highest)
@@ -60,10 +72,44 @@ class LiquidSteeringTest {
 	@Test
 	fun `deep under water it comes up first`() {
 		for (player in players) {
-			val state = LiquidSteering.State(4.8, eyesUnder = true, onGround = true, swimming = false, wades = false, long = false, left = 4.0, rise = 5.0, player.step)
-			assertFalse(LiquidSteering.keys(state).forward)
-			assertTrue(LiquidSteering.keys(state).jump)
+			fun keys(lid: Boolean, climbed: Double) = LiquidSteering.keys(
+				LiquidSteering.State(4.8, eyesUnder = true, lid, climbed, onGround = false, swimming = false, wades = false, long = false, left = 4.0, rise = 5.0, player.step),
+			)
+			assertTrue(keys(lid = false, climbed = 0.1).let { it.jump && !it.forward })
+			assertTrue(keys(lid = true, climbed = 0.1).let { it.jump && it.forward })
+			assertTrue(keys(lid = false, climbed = 0.0).let { it.jump && it.forward })
 			assertTrue(cross(player, 6, 5, 2.7).ticks < 80, "$player")
+		}
+	}
+
+	/** Ticks until a body that starts [depth] deep in the middle of a pool 12 wide has its eyes in the air, or -1. */
+	private fun surfaces(depth: Int, knowsLid: Boolean, cover: BlockWorld.() -> Unit): Int {
+		val world = BlockWorld().box(-9, 80, -9, 20, 99, 9, stone).box(0, 100 - depth, -6, 11, 99, 6, water).apply(cover)
+		val body = BlockBody(world, 5.5, 100.0 - depth, 0.5, 0.4)
+		val swimmer = Swimmer(body)
+		for (tick in 1..200) {
+			val way = LiquidCells.wayUp(world.cells, body.x, body.y, body.z) ?: return -1
+			val to = way[minOf(1, way.size - 1)]
+			body.yaw = EtherwarpRays.yawOf(BlockPos.getX(to) + 0.5 - body.x, BlockPos.getZ(to) + 0.5 - body.z)
+			val lid = knowsLid && LiquidCells.lid(world.cells, floor(body.x).toInt(), floor(body.y).toInt(), floor(body.z).toInt())
+			swimmer.tick(wades = false, long = false, left = 5.0, rise = depth.toDouble(), lid)
+			if (body.waterHeight > 0.0 && body.waterHeight < 1.2) return tick
+		}
+		return -1
+	}
+
+	@Test
+	fun `from under a lid it goes to the open water beside`() {
+		val pad = Blocks.LILY_PAD.defaultBlockState()
+		val covers = mapOf<String, BlockWorld.() -> Unit>(
+			"one pad" to { set(5, 100, 0, pad) },
+			"many pads" to { box(3, 100, -6, 7, 100, 6, pad) },
+			"a ledge" to { box(2, 100, -6, 11, 100, 6, stone) },
+			"a ledge a block down" to { box(3, 99, -6, 11, 99, 6, stone) },
+		)
+		for ((name, cover) in covers) for (depth in 3..5) for (knowsLid in listOf(true, false)) {
+			val ticks = surfaces(depth, knowsLid, cover)
+			assertTrue(ticks in 1..90, "$name, $depth deep, lid known $knowsLid: $ticks ticks")
 		}
 	}
 

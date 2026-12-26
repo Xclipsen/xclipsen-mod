@@ -1,5 +1,7 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import kotlin.math.abs
+
 /**
  * The keys of one tick in water or lava, the way a player swims (pure): the jump key held to float and let go as the body
  * leaves the liquid, so that no jump comes of it on the bank, and a sprint swim over long water. Forward is where the walk
@@ -13,6 +15,10 @@ internal object LiquidSteering {
 		/** Liquid over the feet (`Entity.getFluidHeight`), and whether the eyes are under water. */
 		val depth: Double,
 		val eyesUnder: Boolean,
+		/** Something over the water holds the body down ([LiquidCells.lid]); the walk then looks along [LiquidCells.wayUp]. */
+		val lid: Boolean,
+		/** How much higher the feet are than a tick ago. */
+		val climbed: Double,
 		val onGround: Boolean,
 		val swimming: Boolean,
 		/** There is a floor a block down at most ([LiquidCells.WADE], or lava one deep). */
@@ -36,10 +42,14 @@ internal object LiquidSteering {
 		}
 		// Held all the way: the body bobs out of the water, which is quicker, and at a bank that lifts it out even from a low surface.
 		val stands = state.onGround && state.depth <= LiquidCells.JUMP_DEPTH
-		return Keys(forward = !state.eyesUnder, jump = !stands && !(atBank && state.depth <= 0.0), sprint = false)
+		// Under water it comes up before it goes on, but not when it does not come up here.
+		val rises = !state.lid && abs(state.climbed) > STILL
+		return Keys(forward = !state.eyesUnder || !rises, jump = !stands && !(atBank && state.depth <= 0.0), sprint = false)
 	}
 
 	private const val AT_BANK = 0.8
+	/** A height that changes less in a tick does not change: a body rises by 0.1 and more. */
+	private const val STILL = 0.01
 	/** This far before the bank or the warp's place the swim ends: the body stands upright 3 ticks later. */
 	private const val SWIM_ENDS = 1.6
 	private const val SWIM_DEPTH = 1.05

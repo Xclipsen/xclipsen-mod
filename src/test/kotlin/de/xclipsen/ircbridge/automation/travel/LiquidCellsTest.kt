@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.LiquidBlock
@@ -80,12 +81,9 @@ class LiquidCellsTest {
 	/** Whether a body in the pool gets onto the far shore from any place in it, with the keys of [LiquidSteering]. */
 	private fun leaves(world: BlockWorld, bottom: Double, bank: Double, physics: WalkPhysics): Boolean = (0..4).all { start ->
 		val body = BlockBody(world, 3.1 + start * 0.4, bottom, 0.5, 0.4, physics.stepHeight, jumpStrength = physics.jumpStrength).apply { yaw = -90f }
+		val swimmer = Swimmer(body)
 		(1..200).any {
-			val state = LiquidSteering.State(
-				maxOf(body.waterHeight, body.lavaHeight), body.eyesInWater, body.onGround, body.swimming, bottom >= 99.0, false, 5.7 - body.x, bank - bottom, physics.stepHeight,
-			)
-			val keys = LiquidSteering.keys(state)
-			body.tick(forward = if (keys.forward) 1 else 0, jump = keys.jump, sprint = keys.sprint)
+			swimmer.tick(wades = bottom >= 99.0, long = false, left = 5.7 - body.x, rise = bank - bottom)
 			body.x > 6.3 && body.onGround
 		}
 	}
@@ -116,6 +114,18 @@ class LiquidCellsTest {
 	fun `no way out under a ceiling over the water`() {
 		assertTrue(LiquidCells.climbs(pool(3).cells, 5, 99, 0, 6, 100, 0, WalkPhysics.VANILLA))
 		assertFalse(LiquidCells.climbs(pool(3).set(5, 101, 0, stone).cells, 5, 99, 0, 6, 100, 0, WalkPhysics.VANILLA))
+	}
+
+	@Test
+	fun `the way up from under a lid`() {
+		fun up(world: BlockWorld, y: Double) = LiquidCells.wayUp(world.cells, 2.5, y, 0.5)?.map { BlockPos.getX(it) to BlockPos.getZ(it) }
+		assertEquals(listOf(2 to 0), up(pool(4), 97.0))
+		val pads = pool(4).box(1, 100, -3, 3, 100, 3, Blocks.LILY_PAD.defaultBlockState())
+		assertTrue(LiquidCells.lid(pads.cells, 2, 97, 0))
+		assertEquals(3, up(pads, 98.2)?.size)
+		// A wall under water on the one side leaves the other; a ledge over all of it leaves nothing.
+		assertEquals(listOf(2 to 0, 1 to 0, 0 to 0), up(pads.box(3, 96, -3, 3, 99, 3, stone), 98.2))
+		assertEquals(null, up(pool(4).box(0, 100, -3, 5, 100, 3, stone), 98.2))
 	}
 
 	@Test

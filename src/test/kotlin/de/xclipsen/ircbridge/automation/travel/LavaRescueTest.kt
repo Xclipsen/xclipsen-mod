@@ -25,9 +25,9 @@ class LavaRescueTest {
 			.box(back + 1, 90, -40, ahead - 1, 99, 40, lava)
 
 	/** Everything [LavaRescue.aim] finds, call after call. */
-	private fun LavaRescue.found(y: Double = 99.3): LavaRescue.Aim? {
+	private fun LavaRescue.found(y: Double = 99.3, x: Double = 0.5): LavaRescue.Aim? {
 		while (true) {
-			val aim = aim(0.5, y, 0.5, -90f, 10f)
+			val aim = aim(x, y, 0.5, -90f, 10f)
 			if (aim != null || searched) return aim
 		}
 	}
@@ -75,6 +75,39 @@ class LavaRescueTest {
 	}
 
 	@Test
+	fun `a drifting body has an aim nearly all the time, with one look a tick`() {
+		val flat = lake(-20, 9)
+		val blocks = lake(-20, 9)
+		for (x in 9..20) for (z in -20..30) if ((x * 7 + z * 3) % 7 < 2) blocks.set(x, 100, z, stone)
+		for ((world, most) in listOf(flat to 15, blocks to 30)) {
+			val rescue = LavaRescue(world.cells, 12.0, 0.0, nanosPerTick = 0)
+			var without = 0
+			for (tick in 1..130) {
+				val z = -4.0 + tick * 0.046
+				val aim = rescue.aim(0.5, 99.3, z, -90f, 10f)
+				if (aim == null) without++ else assertEquals(aim.landing, rescue.landing(0.5, 99.3, z, aim.yaw, aim.pitch, aim.sneak))
+			}
+			assertTrue(without <= most, "$without of 130 ticks without an aim")
+		}
+	}
+
+	@Test
+	fun `with nothing found it looks again a block further`() {
+		val rescue = LavaRescue(lake(-40, 15).box(-40, 104, -40, 60, 104, 40, stone).cells, 12.0, 0.0)
+		assertNull(rescue.found())
+		assertNull(rescue.aim(1.2, 99.3, 0.5, -90f, 10f))
+		assertTrue(rescue.searched)
+		assertTrue(BlockPos.getX(assertNotNull(rescue.found(x = 4.5)).landing) >= 15)
+	}
+
+	@Test
+	fun `a small shore close by is seen over the lava`() {
+		val world = lake(-20, 20).box(4, 95, 0, 5, 99, 1, stone).box(-20, 104, -40, 20, 104, 40, stone)
+		val aim = assertNotNull(LavaRescue(world.cells, 12.0, 0.0).found())
+		assertTrue(aim.pitch > 0f && BlockPos.getX(aim.landing) in 4..5)
+	}
+
+	@Test
 	fun `out of reach of a transmission an etherwarp goes onto the hill behind`() {
 		val world = lake(-40, 20)
 		for (x in 21..40) world.box(x, 100, -40, x, 79 + x, 40, stone)
@@ -93,6 +126,12 @@ class LavaRescueTest {
 		val open = lake(-20, 20)
 		val up = assertNotNull(LavaRescue(open.cells, 12.0, 0.0).found())
 		assertTrue(up.up && up.pitch == -90f && BlockPos.getY(up.landing) >= 107)
+		// The short range of an AOTV without Tuned Transmission is enough, wherever the body bobs.
+		for (step in 0..18) {
+			val y = 99.0 + step * 0.05
+			val short = assertNotNull(LavaRescue(open.cells, 8.0, 0.0).found(y), "feet at $y")
+			assertTrue(short.up && BlockPos.getY(short.landing) >= y + 7.0)
+		}
 		assertNull(LavaRescue(lake(-20, 20).box(-20, 104, -40, 20, 104, 40, stone).cells, 12.0, 0.0).found())
 		assertNull(LavaRescue(open.cells, 0.0, 0.0).found())
 	}
