@@ -64,7 +64,7 @@ internal class DivanTravel(private val log: (String) -> Unit) {
 	private var aimYaw = Float.NaN
 	private var aimPitch = Float.NaN
 	private var cells: WarpCells = UNKNOWN_CELLS
-	private val steering = WalkSteering { x, y, z -> cells.info(x, y, z) }
+	private val steering = WalkSteering(WarpCells { x, y, z -> cells.info(x, y, z) })
 	private val body = WalkSteering.Body()
 	/** The Autostep talisman through every sneak, and the body the way is planned with. */
 	private val autostep = Autostep.Tracker()

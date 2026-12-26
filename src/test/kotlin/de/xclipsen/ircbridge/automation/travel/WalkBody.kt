@@ -106,7 +106,7 @@ internal fun walk(
 	val path = WalkPath.smooth(grid, search.partialPath() ?: return null)
 	if (path.waypoints.size < 2) return null
 	val follower = WalkFollower(grid, path, physics = planned)
-	val steering = WalkSteering(grid)
+	val steering = WalkSteering(grid, java.util.Random(1L))
 	val input = WalkSteering.Body()
 	var sneaked = 0
 	var jumps = 0

@@ -1,7 +1,9 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpCells
 import net.minecraft.core.BlockPos
+import net.minecraft.util.Mth
 import kotlin.math.abs
 import kotlin.math.acos
 import kotlin.math.floor
@@ -103,7 +105,7 @@ internal class WalkFollower(
 			result.progress = path.length
 			result.remaining = 0.0
 			result.offPath = 0.0
-			look(result, path.length)
+			look(result, x, z, speed, path.length)
 			return result
 		}
 		val bx = path.pointX(segment)
@@ -168,7 +170,7 @@ internal class WalkFollower(
 				if (floor.friction > NORMAL_FRICTION + 0.01) result.brake = true
 			}
 		}
-		look(result, result.progress + ahead)
+		look(result, x, z, speed, result.progress + ahead)
 		result.highest = path.highestGround(result.progress, result.progress + CLIMB_LOOK)
 		return result
 	}
@@ -366,11 +368,11 @@ internal class WalkFollower(
 		return Math.toDegrees(acos(((ax * bx + az * bz) / (a * b)).coerceIn(-1.0, 1.0)))
 	}
 
-	/** The look direction towards the pursuit (never closer than [MIN_LOOK]), and the floor height at arc length [at]. */
-	private fun look(result: Steer, at: Double) {
+	/** The look direction along the path (never closer than [MIN_LOOK]), and the floor height at arc length [at]. */
+	private fun look(result: Steer, x: Double, z: Double, speed: Double, at: Double) {
 		val room = path.length - result.progress
-		// Along the path up to where the pursuit reaches; past a jump or drop on, it looks further.
-		val wanted = if (result.segment in 1..last && path.segmentKind(result.segment) != WalkCells.WALK) ahead else reach.coerceAtLeast(MIN_LOOK)
+		// Past a jump or drop on, it looks further.
+		val wanted = if (result.segment in 1..last && path.segmentKind(result.segment) != WalkCells.WALK) ahead else lookAround(result, x, z, speed)
 		lookReach = if (wanted > lookReach) minOf(wanted, lookReach + REACH_GROWTH) else maxOf(wanted, lookReach - LOOK_SHRINK)
 		path.pointAt(result.progress + lookReach.coerceAtMost(room), point)
 		result.lookX = point[0]
@@ -378,6 +380,22 @@ internal class WalkFollower(
 		result.lookY = path.slopeAt(at)
 		result.lookDistance = ahead
 		result.groundY = path.slopeAt(result.progress)
+	}
+
+	/**
+	 * How far along the path a run looks: up to where the pursuit reaches, and before a corner that holds the feet to its own
+	 * side on around it, as far as they get in [LOOK_TICKS] and no further aside from where they head than [LOOK_ASIDE].
+	 */
+	private fun lookAround(result: Steer, x: Double, z: Double, speed: Double): Double {
+		val near = reach.coerceAtLeast(MIN_LOOK)
+		var far = minOf(ahead, speed * LOOK_TICKS)
+		val heading = EtherwarpRays.yawOf(result.targetX - x, result.targetZ - z)
+		while (far > near) {
+			path.pointAt(result.progress + far, point)
+			if (abs(Mth.wrapDegrees(EtherwarpRays.yawOf(point[0] - x, point[2] - z) - heading)) <= LOOK_ASIDE) return far
+			far -= REACH_STEP
+		}
+		return near
 	}
 
 	private fun fillTarget(result: Steer, x: Double, z: Double) {
@@ -398,6 +416,9 @@ internal class WalkFollower(
 		/** The camera never looks closer than this along the path; it draws closer by at most [LOOK_SHRINK] per tick. */
 		private const val MIN_LOOK = 2.5
 		private const val LOOK_SHRINK = 0.8
+		/** Before a corner a run looks as far as it gets in this many ticks, at most this far (degrees) off its heading. */
+		private const val LOOK_TICKS = 5.0
+		private const val LOOK_ASIDE = 35.0f
 		private const val FEET_EPSILON = 0.01
 
 		/** Friction of normal ground (vanilla's default block friction). */
