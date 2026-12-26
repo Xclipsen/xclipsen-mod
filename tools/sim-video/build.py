@@ -7,10 +7,10 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import tarfile
-import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -18,6 +18,7 @@ TRAVEL = "src/test/kotlin/de/xclipsen/ircbridge/automation/travel/"
 TESTMOD = "src/testmod/kotlin/de/xclipsen/testmod/"
 # What the pictures depend on. The rest of the mod may be older: it is only there because the game starts with it.
 DRAWING = [TESTMOD + name for name in ("SimVideo.kt", "AutoTest.kt", "mixin/SimVideoMixins.kt", "mixin/MinecraftRenderFrameMixin.kt", "mixin/SkipWorldRenderingMixins.kt")] + ["src/testmod/resources/xclipsen_testmod.mixins.json", "tools/sim-video/draw.sh"]
+JAVA = ["java", "-Xmx1200m", "-XX:+UseSerialGC", "--add-opens", "java.base/java.lang=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow"]
 GRADLE_LOCK = "/tmp/xclipsen-gradle.lock"
 KOTLIN_LOCK = "/tmp/xclipsen-kotlinc.lock"
 KOTLIN_MB = 1700
@@ -135,18 +136,18 @@ def install(home, say):
         write(os.path.join(new, "main/files.json"), json.dumps({path: hashed(data) for path, data in sources(None).items() if path.startswith("src/main/")}))
     shutil.copy2(os.path.join(ROOT, "tools/sim-video/draw.sh"), new)
     os.rename(new, home)
-    train(home)
+    subprocess.run(["bash", "-c", training(home)], check=False)
 
 
-def train(home):
-    """Leaves the game's classes ready to run beside the installation: a walk begins ten seconds earlier. The order of the class path must stay."""
-    with tempfile.TemporaryDirectory() as folder:
-        subprocess.run([*java(home), f"-XX:AOTCacheOutput={home}/walk.aot", "-cp", ":".join(libraries(home)), "net.minecraft.server.Main", "--initSettings"], cwd=folder, capture_output=True, check=False)
+def training(home):
+    """Script that leaves the game's classes ready to run beside the installation, for the Java of the machine it runs on: a walk begins ten
+    seconds earlier. The order of the class path must stay."""
+    command = shlex.join([*JAVA, "-XX:AOTCacheOutput=walk.aot", "-cp", ":".join(libraries(home)), "net.minecraft.server.Main", "--initSettings"])
+    return f'folder="$(mktemp -d -p {home})"; cd "$folder"; {command} > /dev/null 2>&1; mv -f walk.aot ..; rm -rf "$folder"'
 
 
 def java(home):
-    cache = os.path.join(home, "walk.aot")
-    return ["java", "-Xmx1200m", "-XX:+UseSerialGC", "--add-opens", "java.base/java.lang=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow"] + ([f"-XX:AOTCache={cache}"] if os.path.exists(cache) else [])
+    return [*JAVA, f"-XX:AOTCache={home}/walk.aot"]
 
 
 def compiler(home):

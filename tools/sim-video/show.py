@@ -143,18 +143,22 @@ def heard(stream):
     return lines
 
 
-def walk(chosen, places, profiles, installation, work, ready):
-    """Walks offline; calls `ready(profile, log)` as soon as all walks of a player are there."""
+def walk(chosen, places, profiles, installation, work, machine, ready):
+    """Walks offline on this machine; calls `ready(profile, log)` as soon as all walks of a player are there."""
+    out, pads, regions = os.path.join(work, "out"), os.path.join(DATA, "research/pathfinding/islands/pads.csv"), os.path.join(DATA, "islands", chosen.island)
+    known = [regions, os.path.realpath(regions), os.path.join(LISTS, chosen.island + ".txt"), pads, *glob.glob(os.path.join(DATA, "cross-walks", flat(chosen.island) + ".*"))]
     for whole in (False, True):
         with Step("compile the walker"):
             classes = build.walker(STORE, installation, None if chosen.ref == "." else chosen.ref, say, whole)
         command = [*build.java(installation), "-cp", ":".join([*build.libraries(installation), os.path.join(classes, "classes")]), "de.xclipsen.ircbridge.automation.travel.cross.CrossMain", f"maps={DATA}/islands", f"terrain={DATA}/cross-walks",
-                   f"lists={LISTS}", f"pads={DATA}/research/pathfinding/islands/pads.csv", f"out={work}", f"islands={chosen.island}", "places=" + ";".join(places), "profiles=" + ",".join(profiles),
+                   f"lists={LISTS}", f"pads={pads}", f"out={out}", f"islands={chosen.island}", "places=" + ";".join(places), "profiles=" + ",".join(profiles),
                    f"seeds={chosen.runs}", f"threads={min(chosen.runs, 6)}", "trace=1"]
-        slot = os.path.join(DATA, "tools/slot.sh")  # la's requests do not stand in line, and there is a third place that only they use; the memory must be there all the same
-        with Step("walk"):
-            process = subprocess.Popen(([slot] if os.path.exists(slot) else []) + command, env={**os.environ, "SLOT_FIRST": "1", "SLOTS": "3", "SLOT_MB": str(WALK_MB + 4800)}, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-            at_end.append(process.terminate)
+        with Step(f"walk on {machine.name}"):
+            machine.send(classes, installation, *known)
+            process = machine.start_walk(command, out, WALK_MB)
+            at_end.append(process.stdin.close)
+            if machine.host:
+                at_end.append(lambda: machine.run(f"rm -rf {out}; rmdir {work}"))
             errors = concurrent.futures.ThreadPoolExecutor(1).submit(heard, process.stderr)
             current, count, logs, failed = None, {}, {}, []
             finished = lambda: current and count[current] == chosen.runs and (logs[current].flush(), ready(current, logs[current].name))
@@ -162,6 +166,7 @@ def walk(chosen, places, profiles, installation, work, ready):
                 if match := trips.START.search(line):
                     if not current:
                         say("walk: the first one is there")
+                        machine.kept = 0
                     if match[1] != current:
                         finished()
                         current = match[1]
@@ -173,6 +178,7 @@ def walk(chosen, places, profiles, installation, work, ready):
                     logs[current].write(line)
             if not failed and not process.wait():
                 finished()
+                threading.Thread(target=machine.run, args=(f"[ -e {installation}/walk.aot ] || {{ {build.training(installation)}; }}",), daemon=True).start()
                 return
         if whole or not any(BROKEN.search(line) for line in failed):
             raise SystemExit("\n".join(failed[:3] or errors.result()[-5:]) or "the walks ended without a word")
@@ -313,6 +319,9 @@ def show(chosen):
     here = socket.gethostname()
     machines = [Machine(here, None, DATA, say)] + ([Machine(HELPER, HELPER, DATA, say)] if here != HELPER and not chosen.alone else [])
     at_end.extend(machine.clear for machine in machines)
+    walker = max(machines, key=Machine.free)
+    if not chosen.log and not chosen.client:
+        walker.kept = WALK_MB
 
     def open_all():
         with Step("open the drawing clients"):
@@ -338,7 +347,7 @@ def show(chosen):
     elif chosen.client:
         record(chosen, places, profiles, work, ready)
     else:
-        walk(chosen, places, profiles, installation, work, ready)
+        walk(chosen, places, profiles, installation, work, walker, ready)
     for profile, result in results.items():
         runs, out = result.result()
         print(f"{chosen.island} {'with AOTV' if profile.endswith('w') else 'on foot'}, {commit}: {runs.line()}\n{out}", flush=True)

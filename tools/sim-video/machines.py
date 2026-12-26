@@ -1,4 +1,5 @@
-"""The machines that draw: each has one warm drawing client (draw.sh) and takes the next piece of the video whenever it has room."""
+"""The machines: each has one warm drawing client (draw.sh) and takes the next piece of the video whenever it has room. The walk goes to the emptiest."""
+import contextlib
 import os
 import queue
 import shlex
@@ -9,6 +10,7 @@ import time
 
 OPENS_WITHIN = 240  # seconds
 REOPENED = 4
+DRAW_MB = 2600
 AHEAD = 2  # pieces at a machine at the same time: one is drawn, one waits
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ControlMaster=auto", "-o", "ControlPath=/tmp/xclipsen-show-%C", "-o", "ControlPersist=60"]
 
@@ -23,9 +25,32 @@ class Machine:
         self.jobs = os.path.join(data, "show-trip/client/jobs")
         self.opened, self.failed, self.drawn = threading.Event(), False, 0
         self.lock, self.again = threading.Lock(), REOPENED
+        self.kept = 0  # megabytes that the drawing client leaves for the walk
 
     def run(self, script, **options):
         return subprocess.run([*SSH, self.host, "bash -c " + shlex.quote(script)] if self.host else ["bash", "-c", script], capture_output=True, **options)
+
+    def free(self):
+        """Megabytes until earlyoom acts: at 15 % of all."""
+        with contextlib.suppress(OSError, ValueError):
+            return int(self.run("awk '/^MemTotal/ { t = $2 } /^MemAvailable/ { f = $2 } END { print int((f - t * 0.15) / 1024) }' /proc/meminfo", text=True).stdout)
+        return -1
+
+    def send(self, *paths):
+        """The same files at the same places there."""
+        if self.host:
+            sent = subprocess.run(["rsync", "-aR", "--exclude", "*.aot", "-e", shlex.join(SSH), *paths, f"{self.host}:/"], capture_output=True, text=True)
+            if sent.returncode:
+                raise Lost(sent.stderr.strip().splitlines()[-1])
+
+    def start_walk(self, command, folder, megabytes):
+        """The process of the walk. la's requests do not stand in line, and there is a third place that only they use; the memory must be there all the same."""
+        slot, total = os.path.join(self.data, "tools/slot.sh"), "$(awk '/^MemTotal/ { print int($2 * 0.15 / 1024) }' /proc/meminfo)"
+        # Ends with the pipe to it: over ssh a signal would not get there.
+        script = f"""mkdir -p {shlex.quote(folder)}; exec 3<&0; (cat <&3; kill $$) > /dev/null 2>&1 &
+            export SLOT_FIRST=1 SLOTS=3 SLOT_MB=$(( {total} + {megabytes} )); slot={shlex.quote(slot)}; [ -x "$slot" ] || slot=
+            exec $slot {shlex.join(command)} < /dev/null 3<&-"""
+        return subprocess.Popen([*SSH, self.host, "bash -c " + shlex.quote(script)] if self.host else ["bash", "-c", script], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
     def open(self, installation, island):
         """Starts the client, or finds it still open; the pieces wait for it."""
@@ -40,13 +65,10 @@ class Machine:
     def start(self, installation, island):
         if self.host:
             regions = os.path.join(self.data, "islands", island)
-            needed = [os.path.join(self.data, "show-trip/install", installation), regions, os.path.realpath(regions), os.path.join(self.data, "research/pathfinding/islands/cross", island + ".txt")]
-            sent = subprocess.run(["rsync", "-aR", "--exclude", "walk.aot", "-e", shlex.join(SSH), *needed, f"{self.host}:/"], capture_output=True, text=True)
-            if sent.returncode:
-                raise Lost(sent.stderr.strip().splitlines()[-1])
+            self.send(os.path.join(self.data, "show-trip/install", installation), regions, os.path.realpath(regions), os.path.join(self.data, "research/pathfinding/islands/cross", island + ".txt"))
         began, told = time.monotonic(), None
         while time.monotonic() - began < OPENS_WITHIN:
-            answer = self.run(f"bash {self.data}/show-trip/install/{installation}/draw.sh {self.data} {installation} {island}", text=True)
+            answer = self.run(f"XCLIPSEN_DRAW_MB={DRAW_MB + self.kept} bash {self.data}/show-trip/install/{installation}/draw.sh {self.data} {installation} {island}", text=True)
             state = answer.stdout.strip()
             if answer.returncode or not state:
                 raise Lost(answer.stderr.strip() or "draw.sh failed")
@@ -65,9 +87,11 @@ class Machine:
         """Takes back what this process still has in the queue."""
         self.run(f"rm -f {self.jobs}/*-{os.getpid()}-*.job")
 
-    def reopen(self, error):
+    def reopen(self, error, seen):
         """The client is gone, mostly because the machine ran out of memory: a new one, or the one that the other piece has already asked for."""
         with self.lock:
+            if self.again != seen:
+                return
             self.again -= 1
             if self.again < 0:
                 self.failed = True
@@ -113,6 +137,7 @@ class Drawing:
         while not machine.failed:
             piece = self.waiting.get()
             urgency, count, name, job, folder, done = piece
+            seen = machine.again
             try:
                 if not machine.failed:
                     machine.draw(f"{urgency}-{count:04d}-{name}", job, folder)
@@ -120,7 +145,7 @@ class Drawing:
                     continue
             except (Lost, OSError, tarfile.TarError) as error:
                 self.waiting.put(piece)
-                machine.reopen(error)
+                machine.reopen(error, seen)
                 continue
             self.waiting.put(piece)
         if all(other.failed for other in self.machines):
