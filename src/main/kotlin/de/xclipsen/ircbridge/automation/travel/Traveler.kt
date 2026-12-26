@@ -1180,7 +1180,7 @@ internal class Traveler(
 		// The leap is off, a way without it is being searched.
 		if (isBarred(trip) && plan?.required == true) return true
 		if (launch != null || (!leap && tick >= nextHopCheck && hopPast(player, steer.progress, "past a climb"))) return true
-		beginMove(player, trip, if (leap) leapDrive(trip) else climbDrive(trip))
+		beginMove(player, trip, if (leap) leapAhead ?: leapDrive(trip) else climbDrive(trip))
 		return false
 	}
 
