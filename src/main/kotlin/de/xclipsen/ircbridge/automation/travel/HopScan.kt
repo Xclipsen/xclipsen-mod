@@ -75,8 +75,11 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 	fun best(progress: Double, pace: Pace, usable: (Launch) -> Boolean = { true }): Launch? =
 		launches.filter(usable).maxByOrNull { rate(it, progress, pace) }
 
-	private fun rate(launch: Launch, progress: Double, pace: Pace): Double =
-		(launch.landingArc - progress) / ((launch.arc - progress).coerceAtLeast(0.0) * pace.ticksPerBlock + pace.ticks(launch.hop))
+	private fun rate(launch: Launch, progress: Double, pace: Pace): Double {
+		// The sneak of an etherwarp has the Autostep talisman off a little longer: a full step right behind the landing waits for it.
+		val wait = if (!launch.hop.isTransmission && path.highStepWithin(launch.landingArc, STEP_BEHIND_LANDING)) AUTOSTEP_BACK_TICKS else 0.0
+		return (launch.landingArc - progress) / ((launch.arc - progress).coerceAtLeast(0.0) * pace.ticksPerBlock + pace.ticks(launch.hop) + wait)
+	}
 
 	companion object {
 		const val SPACING = 2.5
@@ -91,6 +94,9 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 		/** Path blocks a warp saves at least, however slow the walk (its mana is worth more than a few steps). */
 		const val MIN_ETHERWARP_BLOCKS = 12.0
 		const val MIN_TRANSMISSION_BLOCKS = 7.0
+
+		private const val STEP_BEHIND_LANDING = 2.5
+		private const val AUTOSTEP_BACK_TICKS = 4.0
 
 		/**
 		 * Ticks before the launch point the preparation starts: the hotbar key ([held] skips it), a turn of [degrees], and

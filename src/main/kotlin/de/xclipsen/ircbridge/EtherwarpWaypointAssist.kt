@@ -495,12 +495,9 @@ object EtherwarpWaypointAssist {
 		val level = Minecraft.getInstance().level ?: return false
 		val cells = EtherwarpRays.levelCells(level)
 		val range = AotvItems.etherwarpRange(player.inventory.getItem(aotvSlot))
-		val direction = EtherwarpRays.look(player.yRot, player.xRot)
-		val hit = EtherwarpRays.etherwarpTarget(
-			cells, player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z,
-			direction[0], direction[1], direction[2], range,
+		return EtherwarpRays.hitsClearly(
+			cells, player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z, player.yRot, player.xRot, targetCell, range,
 		)
-		return hit == targetCell
 	}
 
 	private fun landedOn(player: LocalPlayer, feetCell: Long): Boolean =

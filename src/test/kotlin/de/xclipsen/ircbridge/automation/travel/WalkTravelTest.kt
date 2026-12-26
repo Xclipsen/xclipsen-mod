@@ -95,14 +95,18 @@ class WalkTravelTest {
 	}
 
 	@Test
-	fun `three quarters of a block down is a drop the walk plans, half a block is a step`() {
-		val grid = WalkGrid.floor(x1 = 3).box(4, 99, -20, 8, 99, 20, SNOW_3).box(4, 98, -20, 20, 98, 20)
+	fun `up to a block down is the next step of a slope, deeper is a drop the walk plans`() {
+		val grid = WalkGrid.floor(x1 = 3).box(4, 98, -20, 20, 98, 20)
 		val out = LongArray(1)
-		assertEquals(WalkCells.DROP, WalkCells.move(grid, 3, 100, 0, 0, out))
-		assertEquals(cell(4, 100, 0), out[0])
-		assertEquals(1, plan(grid, cell(0, 100, 0), cell(6, 100, 0)).drops)
-		grid.box(4, 99, -20, 8, 99, 20, WalkGrid.SLAB)
 		assertEquals(WalkCells.WALK, WalkCells.move(grid, 3, 100, 0, 0, out))
+		assertEquals(cell(4, 99, 0), out[0])
+		val path = plan(grid, cell(0, 100, 0), cell(6, 99, 0))
+		assertEquals(0, path.drops)
+		assertEquals(2, path.waypoints.size)
+		// Three quarters of a block and one more.
+		val deeper = WalkGrid.floor(x1 = 3).box(4, 98, -20, 8, 98, 20, SNOW_3).box(4, 97, -20, 20, 97, 20)
+		assertEquals(WalkCells.DROP, WalkCells.move(deeper, 3, 100, 0, 0, out))
+		assertEquals(1, plan(deeper, cell(0, 100, 0), cell(6, 99, 0)).drops)
 	}
 
 	@Test
@@ -133,31 +137,27 @@ class WalkTravelTest {
 	}
 
 	@Test
-	fun `a fast run off a ledge lands too deep, a slow one does not`() {
+	fun `a run off an edge must land where the way goes on`() {
 		// One block down onto a ledge two wide, then six deep.
 		val ledges = WalkGrid(60).box(-5, 99, -5, 0, 99, 5).box(1, 98, -5, 2, 98, 5).box(3, 92, -5, 30, 92, 5)
-		assertTrue(lands(ledges, 0.5, 0.3))
-		assertFalse(lands(ledges, 0.5, 1.4))
-		// Down onto open ground any speed is fine; into lava none.
+		assertEquals(WalkEdges.Rest.LANDS, slide(ledges, cell(2, 99, 0), 0.3))
+		assertEquals(WalkEdges.Rest.FALLS, slide(ledges, cell(2, 99, 0), 1.4))
+		assertEquals(WalkEdges.Rest.STAYS, slide(ledges, cell(2, 99, 0), 0.01))
+		// Down onto open ground any speed is fine, away from the way none, and none into lava.
 		val open = WalkGrid().box(-5, 99, -5, 0, 99, 5).box(1, 98, -5, 30, 98, 5)
-		assertTrue(lands(open, 0.5, 1.4))
+		assertEquals(WalkEdges.Rest.LANDS, slide(open, cell(12, 99, 0), 1.4))
+		assertEquals(WalkEdges.Rest.FALLS, slide(open, cell(-4, 100, 0), 1.4))
 		open.box(2, 99, -5, 30, 99, 5, WalkGrid.LAVA)
-		assertFalse(lands(open, 0.5, 0.8))
+		assertEquals(WalkEdges.Rest.HARMS, slide(open, cell(1, 99, 0), 0.8))
 	}
 
-	/** A run at [speed] along x off the edge of the cell at [x], keys released. */
-	private fun lands(grid: WalkGrid, x: Double, speed: Double): Boolean =
-		WalkEdges.landsSafely(grid, x + 0.75, 100.0, 0.5, speed, 0.0, 0.0, 0.0, KEEP, WalkPhysics.VANILLA_GRAVITY, 3.0)
-
-	@Test
-	fun `the follower brakes a run before a drop it would fly too far off`() {
-		// A one-block drop onto a ledge two wide, then a pit.
-		val grid = WalkGrid().box(-10, 99, -3, 5, 99, 3).box(6, 98, -3, 7, 98, 12)
-		val path = plan(grid, cell(0, 100, 0), cell(7, 99, 10))
-		val fast = WalkFollower(grid, path)
-		assertTrue(fast.update(4.8, 100.0, 0.5, 0.9, 0.0, true).brake)
-		val slow = WalkFollower(grid, path)
-		assertFalse(slow.update(4.8, 100.0, 0.5, 0.15, 0.0, true).brake)
+	/** A run at [speed] along x off the edge at x 1, keys released, on the way to [goal]. */
+	private fun slide(grid: WalkGrid, goal: Long, speed: Double): WalkEdges.Rest {
+		val follower = WalkFollower(grid, plan(grid, cell(0, 100, 0), goal))
+		follower.update(1.25, 100.0, 0.5, speed, 0.0, true)
+		val body = WalkBody(grid, 1.25, 100.0, 0.5, 0.1)
+		body.vx = speed
+		return WalkEdges.slide(grid, body, 100.0, follower)
 	}
 
 	@Test
@@ -167,7 +167,7 @@ class WalkTravelTest {
 		val grid = WalkGrid.floor()
 		val path = plan(grid, cell(0, 100, 0), cell(15, 100, 0))
 		assertFalse(WalkFollower(grid, path).update(3.5, 100.0, 0.5, 0.35, 0.0, true, friction = 0.98).brake, "eleven clear blocks ahead")
-		val onto = WalkFollower(grid, path, slippery = { BlockPos.getX(it) >= 6 })
+		val onto = WalkFollower(grid.box(6, 99, -20, 40, 99, 20, WalkGrid.ICE), path)
 		assertTrue(onto.update(4.5, 100.0, 0.5, 0.9, 0.0, true).brake)
 		assertFalse(onto.update(4.5, 100.0, 0.5, 0.3, 0.0, true).brake)
 	}

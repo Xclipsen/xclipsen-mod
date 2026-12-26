@@ -80,21 +80,13 @@ internal object EtherwarpHops {
 			val distance = sqrt(tx * tx + ty * ty + tz * tz)
 			if (distance > range) continue
 			// Cells whose middle is in plain sight always get their full aim; of the others only the first few.
-			if (!inPlainSight(cells, eyeX, eyeY, eyeZ, target, range, look) && ++checks > maxChecks) continue
+			val inPlainSight = EtherwarpRays.sees(cells, eyeX, eyeY, eyeZ, tx, BlockPos.getY(target) + TOP_MIDDLE - eyeY, tz, target, range)
+			if (!inPlainSight && ++checks > maxChecks) continue
 			if (!EtherwarpRays.aimAtInto(cells, eyeX, eyeY, eyeZ, target, range, 0L, out, look)) continue
 			if (!EtherwarpRays.hitsRobustly(cells, eyeX, eyeY, eyeZ, out[0], out[1], target, range)) continue
 			return Hop(target, EtherwarpRays.etherwarpLanding(cells, target), index, out[0], out[1], saved, distance)
 		}
 		return null
-	}
-
-	/** One ray from the eye hits [target] at the middle of its top. */
-	private fun inPlainSight(cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, target: Long, range: Double, look: DoubleArray): Boolean {
-		val dx = BlockPos.getX(target) + 0.5 - eyeX
-		val dy = BlockPos.getY(target) + TOP_MIDDLE - eyeY
-		val dz = BlockPos.getZ(target) + 0.5 - eyeZ
-		EtherwarpRays.lookInto(EtherwarpRays.yawOf(dx, dz), EtherwarpRays.pitchOf(dx, dy, dz), look)
-		return EtherwarpRays.etherwarpTarget(cells, eyeX, eyeY, eyeZ, look[0], look[1], look[2], range) == target
 	}
 
 	/**

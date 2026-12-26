@@ -209,7 +209,7 @@ class PadKeysTest {
 
 	/** What the rule reads from a simulated player. */
 	private fun feet(body: WalkBody, aim: Float = Float.NaN, sneaking: Boolean = false) = body(
-		body.x, body.y, body.z, body.vx, body.vz, body.yaw, body.speed / if (body.sprinting) WalkSteering.SPRINT_FACTOR else 1.0, sneaking,
+		body.x, body.y, body.z, body.vx, body.vz, body.yaw, body.speed, sneaking,
 	).also {
 		it.sprinting = body.sprinting
 		it.friction = body.friction
@@ -226,27 +226,17 @@ class PadKeysTest {
 		val start = assertNotNull(WalkCells.standingCell(grid, body.x, body.y, body.z))
 		val cells = guard.plan(grid, start, goal)
 		val path = assertNotNull(path(cells, start, goal))
-		val follower = WalkFollower(cells, path)
-		val steering = WalkSteering()
+		val physics = WalkPhysics(speed = body.speed)
+		val follower = WalkFollower(cells, path, physics = physics)
+		val steering = WalkSteering(grid)
 		val input = WalkSteering.Body()
 		var resting = 0
 		repeat(400) {
 			val steer = follower.update(body.x, body.y, body.z, body.vx, body.vz, body.onGround, body.friction)
 			if (steer.arrived && ++resting > 40) return End.ARRIVED
 			val aim = EtherwarpRays.yawOf(steer.lookX - body.x, steer.lookZ - body.z)
-			val speed = body.speed / if (body.sprinting) WalkSteering.SPRINT_FACTOR else 1.0
-			input.x = body.x
-			input.y = body.y
-			input.z = body.z
-			input.vx = body.vx
-			input.vz = body.vz
-			input.onGround = body.onGround
-			input.friction = body.friction
-			input.speed = speed
-			input.yaw = body.yaw
-			input.yawSpeed = body.yawSpeed
-			input.targetYaw = aim
-			steering.update(grid, steer, input, release = steer.arrived)
+			body.read(input, aim, physics)
+			steering.update(steer, input, release = steer.arrived)
 			val wanted = PadKeys.Keys(steering.forward, steering.left, steering.sprint, steering.sneak, steering.jump)
 			val keys = if (guarded) guard.keys(grid, feet(body, aim), wanted) else null
 			body.turn(aim, 12.0)
