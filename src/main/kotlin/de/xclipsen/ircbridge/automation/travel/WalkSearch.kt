@@ -187,7 +187,8 @@ internal class WalkSearch(
 		val feet = if (water == null) WalkCells.feetY(cells, cell) else LiquidCells.feetY(cells, cell)
 		val inWater = water != null && LiquidCells.wet(cells, cell)
 		for (direction in 0 until 8) {
-			val moveKind = if (water == null) WalkCells.move(cells, x, y, z, direction, scratch, physics) else LiquidCells.move(cells, x, y, z, direction, scratch, physics)
+			var moveKind = if (water == null) WalkCells.move(cells, x, y, z, direction, scratch, physics) else LiquidCells.move(cells, x, y, z, direction, scratch, physics)
+			if (moveKind == WalkCells.NONE && direction >= 4) moveKind = WalkCells.corner(cells, x, y, z, direction, scratch, physics)
 			if (moveKind == WalkCells.NONE) {
 				if (hasGoal) lookBeyond(node, x, y, z, direction)
 				continue
@@ -200,7 +201,7 @@ internal class WalkSearch(
 			val penalty = penalty(target, swims)
 			val blocks = way[node] + length + penalty
 			if (blocks > maxBlocks) continue
-			var step = stepCost(length, moveKind, feet, target)
+			var step = stepCost(length, moveKind, feet, target) + if (moveKind == WalkCells.CORNER || direction >= 4 && moveKind == WalkCells.JUMP) CORNER_COST else 0.0
 			if (water != null && (inWater || swims)) {
 				step = max(length, step + water.ticks(cells, inWater, wet[node], target, targetKind, length, 1.0 / physics.runSpeed) * physics.runSpeed)
 			}
@@ -445,6 +446,8 @@ internal class WalkSearch(
 		/** Ticks up a full block or slab, and up a stair, at least. */
 		private const val STEP_TICKS = 1.0
 		private const val STAIR_TICKS = 2.0
+		/** What a step over a corner costs more than a diagonal one (blocks): the feet have to hit it, a short way around is as quick. */
+		private const val CORNER_COST = 1.5
 		/**
 		 * Extra cost of a cell with no lava to fall into, with some one column away and two ([LavaEdges.ring]): enough to walk along
 		 * the other side of a path. With much more of it (6.0 at Speed 400 lost trips) a known way over a lake's rim looks longer than any
