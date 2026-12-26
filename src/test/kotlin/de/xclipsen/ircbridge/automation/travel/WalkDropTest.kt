@@ -175,11 +175,12 @@ class WalkDropTest {
 		fun world(lane: Boolean) = WalkGrid(30).box(-20, 99, -6, 0, 99, 20).box(1, 87, -6, 60, 87, 6).also { if (lane) it.box(1, 99, 18, 60, 99, 20) }
 		fun loaded(grid: WalkGrid) = WarpCells { x, y, z -> if (x >= 32) WarpBlocks.UNKNOWN_INFO else grid.info(x, y, z) }
 		fun search(grid: WalkGrid, cost: Double) = WalkSearch(loaded(grid), cell(-6, 100, 0), cell(58, 88, 0), physics = boots(), oneWayCost = cost).also { it.runAll() }
+		fun back(grid: WalkGrid, from: Long, to: Long) = WalkSearch(loaded(grid), from, to, physics = boots(), beyond = false).also { it.runAll() }
 		val down = search(world(lane = true), 0.0)
 		val (above, end) = assertNotNull(down.oneWay)
 		assertEquals(cell(0, 100, BlockPos.getZ(above)), above)
 		assertEquals(88, BlockPos.getY(end))
-		assertTrue(WalkSearch(loaded(world(lane = true)), end, above, physics = boots()).also { it.runAll() }.closedOff)
+		assertTrue(back(world(lane = true), end, above).closedOff)
 		val round = search(world(lane = true), 1000.0)
 		assertNull(round.oneWay)
 		assertEquals(100, BlockPos.getY(assertNotNull(round.partialPath()).cells.last()))
@@ -188,9 +189,8 @@ class WalkDropTest {
 		val stairs = world(lane = true)
 		for (step in 0..11) stairs.box(1 + step, 99 - step, 7, 1 + step, 99 - step, 9)
 		stairs.box(12, 87, 6, 14, 87, 9)
-		val up = search(stairs, 0.0)
-		val back = up.oneWay
-		println("STAIRS $back ${back?.let { WalkSearch(loaded(stairs), it.second, it.first, physics = boots()).also { s -> s.runAll() }.closedOff }} ${back?.let { WalkSearch(loaded(stairs), it.second, it.first, physics = boots(), beyond = false).also { s -> s.runAll() }.closedOff }}")
+		val (top, foot) = assertNotNull(search(stairs, 0.0).oneWay)
+		assertEquals(WalkSearch.Status.FOUND, back(stairs, foot, top).status)
 	}
 
 	// ── The plan ────────────────────────────────────────────────────────

@@ -53,7 +53,7 @@ internal class WalkSearch(
 	private val seen: LongSet = LongSets.EMPTY_SET,
 	/** What a border of the loaded world costs more behind a drop the feet could not step back up. */
 	private val oneWayCost: Double = 0.0,
-	/** Counts ways on through the world that is not loaded. */
+	/** Ways on through the world that is not loaded count as well. */
 	private val beyond: Boolean = true,
 	/** Ways through water as well, at its prices; null keeps to dry ground. */
 	private val water: WaterWay? = null,
@@ -332,7 +332,7 @@ internal class WalkSearch(
 	val oneWay: Pair<Long, Long>?
 		get() = if (!leadsOn) null else aboveDrops(borderNode).takeIf { it != borderNode }?.let { cellOf[it] to cellOf[borderNode] }
 
-	/** No known way leads to a goal: none of the known cells is one, or the unknown behind the border looks nearer than all that is left. */
+	/** Every cell the feet get to was looked at, and no goal is among them; with [beyond] there may be one behind the border. */
 	val closedOff: Boolean get() = status == Status.EXHAUSTED && settled in 1 until maxNodes && goalNode < 0
 
 	/** Nor does a way lead on. */
@@ -349,9 +349,7 @@ internal class WalkSearch(
 		return backtrack(if (nowhere) aboveDrops(node) else node)
 	}
 
-	/**
-	 * [node], or where its way comes to the first [WalkCells.DROP] that the feet could not step back up.
-	 */
+	/** [node], or where its way comes to the first [WalkCells.DROP] that the feet could not step back up. */
 	private fun aboveDrops(node: Int): Int {
 		var end = node
 		var at = node
