@@ -32,6 +32,13 @@ class CrossScenes : Function<String, String> {
 			"leg" -> play(terrain, "p1", BlockPos(8, FLOOR, 3), BlockPos(100, FLOOR, 3), BlockPos(100, FLOOR, 3)) { walk, _, _ ->
 				(walk.player.x > 57.7).also { if (it) jumpHigher(walk) }
 			}
+			"leaps" -> play(terrain, "p1", BlockPos(8, FLOOR, 10), BlockPos(100, FLOOR + 3, 10), BlockPos(100, FLOOR + 3, 10)) { _, _, _ -> true }
+			// While the feet are on the ladder: other jumps, then a new goal.
+			"climb" -> play(terrain, "p1", BlockPos(8, FLOOR, 10), BlockPos(100, FLOOR + 9, 10), BlockPos(60, FLOOR + 9, 40)) { walk, traveler, goal ->
+				if (traveler.phase != Traveler.Phase.MOVING || walk.player.y < FLOOR + 1.5) return@play false
+				jumpHigher(walk)
+				survey(traveler, goal)
+			}
 			else -> error("no scene $scene")
 		}
 	}

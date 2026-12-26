@@ -12,9 +12,9 @@ class CrossWalkTest {
 	@TempDir
 	lateinit var folder: File
 
-	/** Writes an island of [width] by [DEPTH] blocks; [block]: 1 air, 2 stone, 3 stairs. */
+	/** Writes an island of [width] by [DEPTH] blocks; [block]: 1 air, 2 stone, 3 stairs, 4 a ladder on a wall to the east. */
 	private fun island(width: Int = WIDTH, block: (x: Int, y: Int, z: Int) -> Int) {
-		val names = listOf("void", "air", "stone", "oak_stairs[facing=east]")
+		val names = listOf("void", "air", "stone", "oak_stairs[facing=east]", "ladder[facing=west]")
 		val states = ByteArray(HEIGHT * DEPTH * width * 2)
 		for (y in 0 until HEIGHT) for (z in 0 until DEPTH) for (x in 0 until width) states[((y * DEPTH + z) * width + x) * 2] = block(x, y, z).toByte()
 		File(folder, "test.bin").writeBytes(states)
@@ -96,6 +96,30 @@ class CrossWalkTest {
 		assertEquals("NO_WAY", status)
 		assertTrue("no way leads closer" in reason, reason)
 		assertTrue(off.toDouble() < 41.5, "$off blocks from the goal, the wall is 41 away")
+	}
+
+	@Test
+	fun `leaps up a ledge and over a gap on the run`() {
+		// A ledge of three blocks at x 40, and in the ground on it a gap six blocks wide with steps out of it far off.
+		island { x, y, z ->
+			val gap = x in 66..71
+			if (y < if (x < 40) FLOOR else if (gap) FLOOR + ((z - 55).coerceIn(0, 3)) else FLOOR + 3) 2 else 1
+		}
+		val (status, reason, off, events) = scene("leaps")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue(off.toDouble() < 1.5, "$off blocks from the goal")
+		assertEquals(2, Regex("LEAP done").findAll(events).count(), events)
+		assertTrue("REPLAN" !in events && "FALL" !in events, events)
+	}
+
+	@Test
+	fun `what comes up on a ladder waits until the feet are off it`() {
+		island { x, y, z -> if (y < FLOOR || x >= 40 && y < FLOOR + 9) 2 else if (x == 39 && z == 10 && y < FLOOR + 9) 4 else 1 }
+		val (status, reason, off, events) = scene("climb")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue(off.toDouble() < 1.5, "$off blocks from the new goal: $events")
+		assertEquals(1, Regex("CLIMB start").findAll(events).count(), events)
+		assertTrue(events.indexOf("CLIMB done") in 0 until events.lastIndexOf("TRIP start"), events)
 	}
 
 	private companion object {
