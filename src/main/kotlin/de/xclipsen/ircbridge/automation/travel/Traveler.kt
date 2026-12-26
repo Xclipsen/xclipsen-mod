@@ -764,7 +764,7 @@ internal class Traveler(
 				val search = search(make(prices, oneWayCost))
 				// Down into a part of the world that no known way leads out of again only when the way around it is much longer.
 				val down = if (oneWayCost == 0.0) search.oneWay else null
-				if (down != null && search(WalkSearch(cells, down.second, down.first, maxNodes = PLAN_NODES, physics = body, water = prices)).closedOff) {
+				if (down != null && search(WalkSearch(cells, down.second, down.first, maxNodes = PLAN_NODES, physics = body, beyond = false, water = prices)).closedOff) {
 					oneWayCost = ONE_WAY_COST
 					continue
 				}
@@ -1860,7 +1860,8 @@ internal class Traveler(
 		const val PLAN_NODES = 150_000
 		/** Feet that left the way go back onto it when that takes no more than this. */
 		private const val BACK_BLOCKS = 24.0
-		private val ONE_WAY_COST = System.getProperty("x.pocket", "1000").toDouble()
+		/** So much longer (blocks) may the way be around a drop into the unknown without a known way back ([WalkSearch.oneWay]). */
+		private const val ONE_WAY_COST = 1000.0
 
 		/** A new piece of the way begins this far ahead of the running feet (ticks): the search is done by then. */
 		private const val AHEAD_TICKS = 5.0

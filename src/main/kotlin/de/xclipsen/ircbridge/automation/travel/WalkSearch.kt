@@ -53,6 +53,8 @@ internal class WalkSearch(
 	private val seen: LongSet = LongSets.EMPTY_SET,
 	/** What a border of the loaded world costs more behind a drop the feet could not step back up. */
 	private val oneWayCost: Double = 0.0,
+	/** Counts ways on through the world that is not loaded. */
+	private val beyond: Boolean = true,
 	/** Ways through water as well, at its prices; null keeps to dry ground. */
 	private val water: WaterWay? = null,
 ) {
@@ -189,7 +191,7 @@ internal class WalkSearch(
 		for (direction in 0 until 8) {
 			val moveKind = if (water == null) WalkCells.move(cells, x, y, z, direction, scratch, physics) else LiquidCells.move(cells, x, y, z, direction, scratch, physics)
 			if (moveKind == WalkCells.NONE) {
-				if (hasGoal) lookBeyond(node, x, y, z, direction)
+				if (hasGoal && beyond) lookBeyond(node, x, y, z, direction)
 				continue
 			}
 			val target = scratch[0]
@@ -330,10 +332,10 @@ internal class WalkSearch(
 	val oneWay: Pair<Long, Long>?
 		get() = if (!leadsOn) null else aboveDrops(borderNode).takeIf { it != borderNode }?.let { cellOf[it] to cellOf[borderNode] }
 
-	/** Every cell the feet get to is known, and no goal is among them. */
+	/** No known way leads to a goal: none of the known cells is one, or the unknown behind the border looks nearer than all that is left. */
 	val closedOff: Boolean get() = status == Status.EXHAUSTED && settled in 1 until maxNodes && goalNode < 0
 
-	/** Nor does a way lead out of them. */
+	/** Nor does a way lead on. */
 	private val nowhere: Boolean get() = closedOff && !leadsOn
 
 	/** What the way over the settled cell nearest to a goal would cost if it went straight on from there. */

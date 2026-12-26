@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
+import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.TransmissionFlags
 import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
 import net.minecraft.core.BlockPos
@@ -131,6 +132,65 @@ class WalkDropTest {
 			for (at in 1..ledge) follower.update(at + 0.5, 100.0 - 12 * at + if (at == ledge) 2.0 else 0.0, 0.5, 0.1, 0.0, at < ledge, WalkFollower.NORMAL_FRICTION)
 			assertTrue(follower.onWay(x, y, 0.5, y + 12.0), "ledge $ledge, $over from its middle")
 		}
+	}
+
+	@Test
+	fun `feet beside the foot of a drop and below it go on down the next one`() {
+		val grid = WalkGrid(30).box(-20, 99, -6, 0, 99, 6).box(1, 87, -6, 1, 87, 6).box(2, 75, -6, 20, 75, 6)
+		val path = WalkPath.smooth(grid, assertNotNull(plan(grid, cell(-6, 100, 0), cell(12, 76, 0)).partialPath()))
+		assertEquals(2, path.drops)
+		for ((x, y) in listOf(2.4 to 95.0, 2.4 to 86.5, 1.9 to 84.0, 2.4 to 78.0)) {
+			val follower = WalkFollower(grid, path, physics = boots())
+			follower.update(0.4, 100.0, 0.5, 0.5, 0.0, true)
+			val steer = follower.update(x, y, 0.5, 0.2, 0.0, false)
+			assertEquals(76.0, path.pointFeet(steer.segment), "from $x,$y")
+		}
+	}
+
+	@Test
+	fun `a ledge the feet only touch on their way down holds nobody`() {
+		// One block sticks out of the wall ten under the edge, the feet come down on its corner and slide on.
+		val grid = cliff(20).set(1, 89, 1)
+		for (z in listOf(0.85, 0.92)) for (speed in listOf(0.03, 0.08, 0.14)) {
+			val body = WalkBody(grid, 1.6, 91.5, z, 0.4)
+			body.yaw = -90.0f
+			body.vx = speed
+			body.vy = -0.7
+			body.vz = -0.06
+			body.onGround = false
+			val where = "from $z at $speed"
+			var touched = 0
+			val outcome = assertNotNull(walk(grid, body, cell(12, 80, 0), planned = boots(), from = cell(-1, 100, 0)) { _, steering ->
+				if (body.y == 90.0) touched++
+				if (body.y in 85.0..91.0) assertEquals(80.0, steering.landsAt, 0.01, where)
+			})
+			assertTrue(outcome.arrived, "stuck at ${outcome.at}, $where")
+			assertTrue(touched in 1..3, "$touched ticks on it, $where")
+		}
+	}
+
+	@Test
+	fun `a border of the world behind a drop without a known way back is the last choice`() {
+		// East of the plateau a canyon twelve deep leads on out of sight; a lane along z 20 stays up and does as well.
+		fun world(lane: Boolean) = WalkGrid(30).box(-20, 99, -6, 0, 99, 20).box(1, 87, -6, 60, 87, 6).also { if (lane) it.box(1, 99, 18, 60, 99, 20) }
+		fun loaded(grid: WalkGrid) = WarpCells { x, y, z -> if (x >= 32) WarpBlocks.UNKNOWN_INFO else grid.info(x, y, z) }
+		fun search(grid: WalkGrid, cost: Double) = WalkSearch(loaded(grid), cell(-6, 100, 0), cell(58, 88, 0), physics = boots(), oneWayCost = cost).also { it.runAll() }
+		val down = search(world(lane = true), 0.0)
+		val (above, end) = assertNotNull(down.oneWay)
+		assertEquals(cell(0, 100, BlockPos.getZ(above)), above)
+		assertEquals(88, BlockPos.getY(end))
+		assertTrue(WalkSearch(loaded(world(lane = true)), end, above, physics = boots()).also { it.runAll() }.closedOff)
+		val round = search(world(lane = true), 1000.0)
+		assertNull(round.oneWay)
+		assertEquals(100, BlockPos.getY(assertNotNull(round.partialPath()).cells.last()))
+		assertEquals(end, assertNotNull(search(world(lane = false), 1000.0).partialPath()).cells.last(), "the only way on")
+		// Stairs back up behind it: a way like any other.
+		val stairs = world(lane = true)
+		for (step in 0..11) stairs.box(1 + step, 99 - step, 7, 1 + step, 99 - step, 9)
+		stairs.box(12, 87, 6, 14, 87, 9)
+		val up = search(stairs, 0.0)
+		val back = up.oneWay
+		println("STAIRS $back ${back?.let { WalkSearch(loaded(stairs), it.second, it.first, physics = boots()).also { s -> s.runAll() }.closedOff }} ${back?.let { WalkSearch(loaded(stairs), it.second, it.first, physics = boots(), beyond = false).also { s -> s.runAll() }.closedOff }}")
 	}
 
 	// ── The plan ────────────────────────────────────────────────────────

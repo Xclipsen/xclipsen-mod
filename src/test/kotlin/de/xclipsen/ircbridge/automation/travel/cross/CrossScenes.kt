@@ -53,6 +53,8 @@ class CrossScenes : Function<String, String> {
 			}
 			// Down a wall onto a lane along its foot, lava right beside it.
 			"lava below" -> play(terrain, "p1", BlockPos(8, FLOOR + 14, 10), BlockPos(41, FLOOR, 58), BlockPos(41, FLOOR, 58)) { _, _, _ -> true }
+			// The nearest way leads down where nothing leads out again, but the end of that is out of sight.
+			"canyon" -> play(terrain, "p1", BlockPos(15, FLOOR + 14, 6), BlockPos(165, FLOOR + 14, 6), BlockPos(165, FLOOR + 14, 6), view = 4) { _, _, _ -> true }
 			// The middle of the body falls beside the rim, over the water, without the boots that make it harmless.
 			"rim" -> play(terrain, "p1", BlockPos(20, FLOOR, 6), BlockPos(20, FLOOR, 58), BlockPos(20, FLOOR, 58)) { walk, traveler, _ ->
 				(walk.player.z > 20.0).also { if (it) {
