@@ -30,6 +30,9 @@ internal class PlayerCells {
 	private fun standsIn(box: AABB, cell: Long): Boolean =
 		Mth.floor((box.minX + box.maxX) / 2) == BlockPos.getX(cell) && Mth.floor((box.minZ + box.maxZ) / 2) == BlockPos.getZ(cell)
 
+	/** As it is now, for the planner's thread. */
+	fun copy(): PlayerCells = PlayerCells().also { it.cells.addAll(cells) }
+
 	fun over(cells: WarpCells): WarpCells = WarpCells { x, y, z ->
 		if (this.cells.contains(BlockPos.asLong(x, y, z))) WarpBlocks.UNKNOWN_INFO else cells.info(x, y, z)
 	}

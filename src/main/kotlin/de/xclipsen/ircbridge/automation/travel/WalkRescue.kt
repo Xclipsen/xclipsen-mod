@@ -26,7 +26,7 @@ import kotlin.math.hypot
  * Where something hurts the hop comes first, and the rest after it. No step goes into anything harmful: it is looked at before
  * it begins, and every tick of its keys is walked ahead with the body ([safe]).
  *
- * After each of them the caller plans again. What the feet stalled on gets dear ([price]), so the next way goes around it
+ * After each of them the caller plans again. What the feet stalled on gets dear ([prices]), so the next way goes around it
  * unless that is far; when they stall there again it is [banned] for the trip ([ban]), until nothing else leads on
  * ([giveIn]). A stall elsewhere, or later, begins with the first step again. The camera stays where it is: people press S or A, they do not turn round. A step is about as long at
  * every speed; lengths and sides are drawn.
@@ -181,6 +181,12 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 			if (keys) stillTicks++ else if (!turns) stillTicks += 2
 		}
 		return stillTicks >= (if (held) HELD_STALL_TICKS else STALL_TICKS) || slowTicks >= SLOW_TICKS
+	}
+
+	/** The feet stand for something else this tick (a way that is being planned). */
+	fun waits() {
+		stillTicks = 0
+		slowTicks = 0
 	}
 
 	/** Ticks without progress so far. */
@@ -463,7 +469,10 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		return true
 	}
 
-	/** A tick of the keys and the slide after it: the body touches nothing harmful and falls no deeper than [WalkPhysics.maxDrop]. In harm already it has to get out. */
+	/**
+	 * A tick of the keys and the slide after it: the body touches nothing harmful and a step stays on its ground, at most a block
+	 * lower; a jump and the way to a cell may fall as deep as a planned drop. In harm already it has to get out.
+	 */
 	private fun safe(cells: WarpCells, body: WalkSteering.Body): Boolean {
 		if (harms(cells, body.x, body.y, body.z)) return true
 		if (aheadCells !== cells) {
@@ -471,6 +480,7 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 			ahead = WalkMotion(cells)
 		}
 		val ahead = ahead ?: return true
+		val deepest = if (cell == NO_CELL && last != Step.JUMP) STEP_DOWN else body.physics.maxDrop.toDouble()
 		ahead.x = body.x
 		ahead.y = body.y
 		ahead.z = body.z
@@ -487,7 +497,7 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		val push = TravelKeys.keyPush(body.yaw, forward, left, TravelKeys.keyInputScale(forward, left, crouched, 0.3))
 		ahead.tick(push[0], push[1], jump, body.yaw, sneak)
 		repeat(SAFE_TICKS) {
-			if (harms(cells, ahead.x, ahead.y, ahead.z) || body.y - ahead.y > body.physics.maxDrop) return false
+			if (harms(cells, ahead.x, ahead.y, ahead.z) || body.y - ahead.y > deepest) return false
 			if (ahead.onGround && hypot(ahead.vx, ahead.vz) < SLID) return true
 			ahead.tick(0.0, 0.0, sneak = sneak)
 		}
@@ -509,19 +519,21 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 
 	/**
 	 * What the feet at ([x], [z]) in cell [feet] (null: none) stalled on, the step of [path] in segment [segment] they are at,
-	 * gets dear the first time and is banned when they stall here again; the cells behind it only get dear.
+	 * gets dear the first time and is banned when they stall here again, or [at] once; the cells behind it only get dear. Returns
+	 * the cell of the path it leads to.
 	 */
-	fun ban(path: WalkPath, segment: Int, x: Double, z: Double, feet: Long?) {
+	fun ban(path: WalkPath, segment: Int, x: Double, z: Double, feet: Long?, at: Boolean = false): Int {
 		val nearest = EtherwarpHops.nearestIndex(path, x, z, path.waypoints[(segment - 1).coerceAtLeast(0)], path.waypoints[segment.coerceAtMost(path.waypoints.size - 1)])
 		val next = nearest + 1
-		if (next >= path.cells.size) return
-		if (last == Step.BACK_OFF && !again) {
+		if (next >= path.cells.size) return nearest
+		if (!at && last == Step.BACK_OFF && !again) {
 			dear.add(path.cells[next])
-			return
+			return next
 		}
 		ban(path.cells[nearest], path.cells[next])
 		if (feet != null && feet != path.cells[next]) ban(feet, path.cells[next])
-		for (index in next until (next + (last?.ordinal ?: 0).coerceAtMost(2)).coerceAtMost(path.cells.size - 1)) dear.add(path.cells[index])
+		if (!at) for (index in next until (next + (last?.ordinal ?: 0).coerceAtMost(2)).coerceAtMost(path.cells.size - 1)) dear.add(path.cells[index])
+		return next
 	}
 
 	private fun ban(from: Long, to: Long) {
@@ -529,7 +541,7 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		if (banned.add(edge)) bans += longArrayOf(edge, to)
 	}
 
-	/** No way without the banned steps: they are allowed again, at a price ([price]). False when none was banned. */
+	/** No way without the banned steps: they are allowed again, at a price ([prices]). False when none was banned. */
 	fun giveIn(): Boolean {
 		if (bans.isEmpty()) return false
 		for ((edge, to) in bans) {
@@ -540,8 +552,12 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		return true
 	}
 
-	/** What standing in a cell the feet stalled at costs a plan (ticks), 0 for all others. */
-	fun price(x: Int, y: Int, z: Int): Double = if (!dear.isEmpty() && dear.contains(BlockPos.asLong(x, y, z))) PRICE_TICKS else 0.0
+	/** What standing in a cell the feet stalled at costs a plan (ticks), 0 for all others; as it is now, for the planner's thread. */
+	fun prices(): (x: Int, y: Int, z: Int) -> Double {
+		if (dear.isEmpty()) return { _, _, _ -> 0.0 }
+		val dear = LongOpenHashSet(dear)
+		return { x, y, z -> if (dear.contains(BlockPos.asLong(x, y, z))) PRICE_TICKS else 0.0 }
+	}
 
 	private fun forgetBans() {
 		for ((edge, _) in bans) banned.remove(edge)
@@ -624,6 +640,7 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		private const val MIN_ROOM = 0.25
 		private const val HARM_STEP = 0.2
 		private const val SAFE_TICKS = 40
+		private const val STEP_DOWN = 1.1
 		private const val SLID = 0.003
 		private const val EPSILON = 1.0E-3
 		/** A body this deep in a block is in it (vanilla). */

@@ -343,7 +343,7 @@ class WalkRescueTest {
 		val grid = WalkGrid.floor(0, 7, 0, 0)
 		val start = BlockPos.asLong(0, 100, 0)
 		val goal = BlockPos.asLong(7, 100, 0)
-		fun way(): WalkPath? = WalkSearch(grid, start, goal, bannedEdges = banned, floorCost = rescue::price).also { it.runAll() }.partialPath()
+		fun way(): WalkPath? = WalkSearch(grid, start, goal, bannedEdges = banned, floorCost = rescue.prices()).also { it.runAll() }.partialPath()
 			?.takeIf { it.cells.last() == goal }?.let { WalkPath.smooth(grid, it) }
 		val path = assertNotNull(way())
 		rescue.stall()
@@ -356,7 +356,7 @@ class WalkRescueTest {
 		assertTrue(rescue.giveIn())
 		assertTrue(assertNotNull(way()).cost > path.cost + 50.0)
 		assertFalse(rescue.giveIn())
-		assertEquals(0.0, rescue.price(0, 100, 0))
+		assertEquals(0.0, rescue.prices()(0, 100, 0))
 	}
 
 	@Test
@@ -439,8 +439,10 @@ class WalkRescueTest {
 
 	@Test
 	fun `backing off holds at an edge`() {
-		for (behind in listOf(0.4, 0.8, 1.2, 1.5, 1.7, 2.5)) for (speed in listOf(0.1, 0.2, 0.4, 0.5)) for (step in listOf(0.6, 1.2)) for (seed in 0L until 5) {
+		// Over nothing, and where it goes only two blocks down: no way leads up again from there.
+		for (behind in listOf(0.4, 0.8, 1.2, 1.5, 1.7, 2.5)) for (speed in listOf(0.1, 0.2, 0.4, 0.5)) for (step in listOf(0.6, 1.2)) for (seed in 0L until 10) {
 			val world = BlockWorld().box(0, 99, -5, 12, 99, 5, Blocks.STONE.defaultBlockState())
+			if (seed % 2 == 1L) world.box(-5, 97, -5, -1, 97, 5, Blocks.STONE.defaultBlockState())
 			val body = BlockBody(world, behind, 100.0, 0.5, speed, step).also { it.yaw = EAST }
 			val rescue = WalkRescue(random = Random(seed))
 			rescue.stall(world, x = body.x)
@@ -449,6 +451,20 @@ class WalkRescueTest {
 			repeat(12) { body.tick(0, 0, false, false, true) }
 			repeat(20) { body.tick(0, 0, false, false, false) }
 			assertEquals(100.0, body.y, "edge $behind behind at speed $speed, step $step")
+		}
+	}
+
+	@Test
+	fun `feet that hang over an edge do not slide off it while they still think`() {
+		val world = BlockWorld().box(-5, 99, -5, 0, 99, 5, Blocks.STONE.defaultBlockState()).box(1, 97, -5, 5, 97, 5, Blocks.STONE.defaultBlockState())
+		for (speed in listOf(0.1, 0.4)) for (slide in listOf(0.005, 0.01, 0.017)) for (seed in 0L until 10) {
+			val body = BlockBody(world, 1.28, 100.0, 0.5, speed, 1.2).also { it.yaw = EAST }
+			body.tick(0, 0, false, false, true)
+			body.vx = slide
+			val rescue = WalkRescue(random = Random(seed))
+			assertEquals(Step.BACK_OFF, rescue.stall(world, x = body.x))
+			drive(rescue, world, body) { assertEquals(100.0, body.y, 1.0E-6, "speed $speed, slide $slide") }
+			assertTrue(body.x < 1.0, "back to ${body.x} at speed $speed, slide $slide")
 		}
 	}
 

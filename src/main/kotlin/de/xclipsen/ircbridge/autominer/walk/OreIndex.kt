@@ -114,26 +114,16 @@ internal class OreIndex(private val familyOf: (BlockState) -> String?) {
 	}
 
 	/**
-	 * Indexed ores of the families in [wanted] (ids from [familyId]) inside the block box, re-checked against the live
-	 * block, that also pass [keep] (e.g. an open face).
+	 * Indexed ores of the families in [wanted] (ids from [familyId]) that pass [keep], re-checked against the live block.
 	 */
-	fun ores(
-		level: ClientLevel, wanted: Set<Int>, minX: Int, minY: Int, minZ: Int, maxX: Int, maxY: Int, maxZ: Int, keep: (Long) -> Boolean,
-	): LongArray {
+	fun ores(level: ClientLevel, wanted: Set<Int>, keep: (Long) -> Boolean): LongArray {
 		val result = LongArrayList()
 		val mutable = BlockPos.MutableBlockPos()
-		for (sx in (minX shr 4)..(maxX shr 4)) for (sy in (minY shr 4)..(maxY shr 4)) for (sz in (minZ shr 4)..(maxZ shr 4)) {
-			val section = sections.get(SectionPos.asLong(sx, sy, sz)) ?: continue
-			for (i in section.positions.indices) {
-				if (section.families[i].toInt() !in wanted) continue
-				val pos = section.positions[i]
-				val x = BlockPos.getX(pos)
-				val y = BlockPos.getY(pos)
-				val z = BlockPos.getZ(pos)
-				if (x < minX || x > maxX || y < minY || y > maxY || z < minZ || z > maxZ) continue
-				if (familyIdOf(level.getBlockState(mutable.set(x, y, z))) !in wanted) continue
-				if (keep(pos)) result.add(pos)
-			}
+		val isWanted = BooleanArray(familyNames.size) { it in wanted }
+		for (section in sections.values) for (i in section.positions.indices) {
+			if (!isWanted[section.families[i].toInt()]) continue
+			val pos = section.positions[i]
+			if (keep(pos) && familyIdOf(level.getBlockState(mutable.set(pos))) in wanted) result.add(pos)
 		}
 		return result.toLongArray()
 	}
