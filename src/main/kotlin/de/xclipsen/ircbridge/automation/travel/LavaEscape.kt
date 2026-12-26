@@ -129,7 +129,8 @@ internal class LavaEscape(
 		if (next != null) {
 			val dx = BlockPos.getX(next) + 0.5 - player.x
 			val dz = BlockPos.getZ(next) + 0.5 - player.z
-			if (!step.isActive) HumanRotation.setTarget(player, EtherwarpRays.yawOf(dx, dz), 0.0f, track = true, pace = TURN_PACE)
+			// The keys do not need the camera, and the next click may be on the other side: it only turns to the bank when there is none.
+			if (rescue.searched && !step.isActive) HumanRotation.setTarget(player, EtherwarpRays.yawOf(dx, dz), 0.0f, track = true, pace = TURN_PACE)
 			val far = hypot(dx, dz).coerceAtLeast(1.0E-3)
 			val keys = TravelKeys.keyAxes(player.yRot, dx / far, dz / far, TravelKeys.KEY_DEADZONE)
 			WalkKeys.forward = keys[0] > 0

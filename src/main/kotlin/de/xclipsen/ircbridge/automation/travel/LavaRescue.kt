@@ -94,10 +94,7 @@ internal class LavaRescue(
 		val eye = y + if (held.sneak) EtherwarpRays.SNEAK_EYE_HEIGHT else EtherwarpRays.STAND_EYE_HEIGHT
 		if (!held.sneak && Transmission.aimOnto(cells, x, y, z, point[0], point[1], point[2], transmission, held.landing, rotation)) return held
 		EtherwarpRays.rotationTo(x, eye, z, point[0], point[1], point[2]).copyInto(rotation)
-		if (held.sneak) {
-			val sees = etherwarpTarget(x, y, z, rotation[0], rotation[1]) == held.target || EtherwarpRays.bestAimPoint(cells, x, eye, z, held.target, etherwarp) != null
-			return held.takeIf { sees }
-		}
+		if (held.sneak) return held.takeIf { etherwarpTarget(x, y, z, rotation[0], rotation[1]) == held.target }
 		val landing = if (held.up) Transmission.landingCell(cells, x, y, z, rotation[0], rotation[1], transmission) else landing(x, y, z, rotation[0], rotation[1], sneak = false)
 		if (landing == EtherwarpRays.NONE || refused.contains(landing) || held.up && BlockPos.getY(landing) < y + MIN_RISE - 1.0) return null
 		return Aim(held.yaw, held.pitch, landing, false, held.ticks, point, held.up)
@@ -112,10 +109,10 @@ internal class LavaRescue(
 		return aims.add(Found(look, Aim(look.yaw, look.pitch, landing, look.sneak, ticks, point(x, y, z, look, target), target = target)))
 	}
 
-	/** The point a look at an etherwarp's [target] or as far as a transmission goes meets. */
+	/** The point of a [look] that is as far as the etherwarp's block or the landing cell [target]: a body that falls turns after it. */
 	private fun point(x: Double, y: Double, z: Double, look: Look, target: Long): DoubleArray {
 		val eye = y + if (look.sneak) EtherwarpRays.SNEAK_EYE_HEIGHT else EtherwarpRays.STAND_EYE_HEIGHT
-		val far = if (look.sneak) hypot(hypot(BlockPos.getX(target) + 0.5 - x, BlockPos.getZ(target) + 0.5 - z), BlockPos.getY(target) + 0.5 - eye) else transmission
+		val far = hypot(hypot(BlockPos.getX(target) + 0.5 - x, BlockPos.getZ(target) + 0.5 - z), BlockPos.getY(target) + 0.5 - eye)
 		val direction = EtherwarpRays.look(look.yaw, look.pitch)
 		return doubleArrayOf(x + direction[0] * far, eye + direction[1] * far, z + direction[2] * far)
 	}
