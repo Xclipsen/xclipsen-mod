@@ -107,6 +107,8 @@ internal object WarpBlocks {
 	const val SWIM_LID = 1024
 	/** Lava, still or flowing; always [HARMFUL] as well (fire and cactus are that too, but only lava holds a body). */
 	const val LAVA = 2048
+	/** A bubble column: water that throws a body up or pulls it down. */
+	const val BUBBLES = 8192
 	const val AIR = PASSABLE or ETHER_PASS
 	private const val MAX_IDS = 32_000
 	private const val SOLID_FALLBACK_ID = 1
@@ -222,6 +224,7 @@ internal object WarpBlocks {
 		if (isInteractable(block)) flags = flags or NO_TARGET
 		if (flags and PASSABLE != 0 && isSnag(block)) flags = flags or SNAG
 		if (state.`is`(Blocks.LILY_PAD)) flags = flags or SWIM_LID
+		if (block is BubbleColumnBlock) flags = flags or BUBBLES
 
 		// Real collision boxes: the 0.6×1.8 body test collides with carpets like the server's noBlockCollision does.
 		val boxes = when {

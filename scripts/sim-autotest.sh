@@ -45,10 +45,12 @@
 #   XCLIPSEN_SIM_RENDER         1 = draw the world and take the screenshots (3 to 13 fps with software rendering). Default: no
 #                               world picture and no screenshots, for 60 fps and more; ticks, camera and crosshair are the same
 #   XCLIPSEN_SIM_JFR            1 = record a JFR profile of the client to <output>/client.jfr
-#   XCLIPSEN_CLIENT_XMX         client heap (default 2G)
+#   XCLIPSEN_CLIENT_XMX         client heap (default 2G, travel 1200m)
 #   XCLIPSEN_WINDOW_SIZE        WIDTHxHEIGHT (default 854x480)
 #   XCLIPSEN_GRAPHICS_BACKEND   OPENGL or VULKAN (default OPENGL)
 #   XCLIPSEN_TIMEOUT            seconds before the run is aborted (default: run time + 420)
+#   XCLIPSEN_SECOND_LOCK        flock file of the machine's second heavy job, on a machine that has room for two: a travel run
+#                               may take that one instead when two clients leave 4 GB (XCLIPSEN_CLIENT_MB each, default 2600)
 #   XCLIPSEN_GRADLE_LOCK        flock file shared by every Gradle run on this machine (default: $TMPDIR/xclipsen-gradle.lock);
 #                               never wrap this script in flock on it yourself
 #   XCLIPSEN_LOCK_WAIT          seconds to wait for that lock (default: 7200)
@@ -57,15 +59,52 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 lock="${XCLIPSEN_GRADLE_LOCK:-${TMPDIR:-/tmp}/xclipsen-gradle.lock}"
+second_lock="${XCLIPSEN_SECOND_LOCK:-}"
+# The other scenarios prepare build/sim-autotest/run themselves, which is slot 1.
+[[ "${XCLIPSEN_SIM_SCENARIO:-}" == travel ]] || second_lock=""
 
-# Re-enter this script under the global Gradle lock: the client is as heavy as a build, so they must not overlap.
-if [[ "${_XCLIPSEN_SIM_LOCK:-}" != "$lock" ]]; then
-	echo "Waiting for the Gradle lock $lock ..."
-	exec env _XCLIPSEN_SIM_LOCK="$lock" flock -w "${XCLIPSEN_LOCK_WAIT:-7200}" "$lock" "$0" "$@"
+available_mb() { awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo; }
+# Whether two clients at full size still leave 4 GB; what the first one has already taken counts as theirs.
+room_for_two() {
+	local running
+	running="$(ps -C java -o rss=,args= | awk '/fabric.dli.env=client/ { kb += $1 } END { print int(kb / 1024) }')"
+	(( $(available_mb) + running >= 2 * ${XCLIPSEN_CLIENT_MB:-2600} + 4096 ))
+}
+
+# The client is as heavy as a build, so they must not overlap: the global Gradle lock, held by this script and the client until
+# both are gone. Where the machine has room for two heavy jobs, the lock of the other one will do as well: in line for both.
+echo "Waiting for the Gradle lock $lock${second_lock:+ or $second_lock} ..."
+slot=1
+exec 8>> "$lock"
+flock -w "${XCLIPSEN_LOCK_WAIT:-7200}" 8 &
+first=$!
+second=""
+trap 'kill $first $second 2>/dev/null || true' EXIT
+if [[ -n "$second_lock" ]]; then
+	exec 9>> "$second_lock"
+	while kill -0 "$first" 2>/dev/null; do
+		flock 9 &
+		second=$!
+		wait -n "$first" "$second" || true
+		if kill -0 "$first" 2>/dev/null && room_for_two; then slot=2; break; fi
+		kill "$second" 2>/dev/null || true
+		wait "$second" || true
+		flock -u 9
+		kill -0 "$first" 2>/dev/null && sleep 10
+	done
 fi
+if (( slot == 2 )); then
+	kill "$first" 2>/dev/null || true
+	wait "$first" || true
+	exec 8>&-
+elif ! wait "$first"; then
+	echo "No free lock." >&2
+	exit 1
+fi
+trap - EXIT
 
 min_available_mb="${XCLIPSEN_MIN_AVAILABLE_MB:-3584}"
-available_mb="$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)"
+available_mb="$(available_mb)"
 if (( available_mb < min_available_mb )); then
 	echo "Only ${available_mb} MB RAM available, need ${min_available_mb} MB. Aborting." >&2
 	exit 3
@@ -108,11 +147,12 @@ if ! [[ "$label" =~ ^[A-Za-z0-9._-]+$ ]]; then
 fi
 
 base="$root/build/sim-autotest"
-run_dir="$base/run"
+suffix="$([[ "$slot" == 2 ]] && echo "-2" || true)"
+run_dir="$base/run$suffix"
 world="$run_dir/saves/$level_id"
 template="$base/$template_name"
 out_dir="$base/$label"
-auth_file="$base/Xauthority"
+auth_file="$base/Xauthority$suffix"
 window_size="${XCLIPSEN_WINDOW_SIZE:-854x480}"
 timeout_s="${XCLIPSEN_TIMEOUT:-$(( seconds + 420 ))}"
 
@@ -137,7 +177,7 @@ if [[ "${XCLIPSEN_SIM_FRESH_WORLD:-0}" == 1 || ! -d "$template" ]]; then
 else
 	fresh=0
 fi
-case "$world" in "$base"/run/saves/galatea_test | "$base"/run/saves/dwarven_test | "$base"/run/saves/travel_"${XCLIPSEN_SIM_ISLAND:-}") ;; *) echo "Unexpected world path $world" >&2; exit 2 ;; esac
+case "$world" in "$run_dir"/saves/galatea_test | "$run_dir"/saves/dwarven_test | "$run_dir"/saves/travel_"${XCLIPSEN_SIM_ISLAND:-}") ;; *) echo "Unexpected world path $world" >&2; exit 2 ;; esac
 rm -rf -- "$world"
 if (( fresh == 0 )); then
 	cp -a -- "$template" "$world"
@@ -190,9 +230,10 @@ if [[ ! -f "$run_dir/options.txt" ]]; then
 	EOF
 fi
 # Also in a run directory of an earlier version: enough frames for the bot's per-frame camera, and no AFK limit (vanilla
-# drops to 30 fps after a minute without real input, to 10 fps after ten).
-sed -i '/^maxFps:/d; /^inactivityFpsLimit:/d' "$run_dir/options.txt"
-printf '%s\n' 'maxFps:120' 'inactivityFpsLimit:"minimized"' >> "$run_dir/options.txt"
+# drops to 30 fps after a minute without real input, to 10 fps after ten). Nothing but the player moves on the trips, so the
+# server need not look after more chunks than it must; the view stays as far as it is, the walker plans over what it sees.
+sed -i '/^maxFps:/d; /^inactivityFpsLimit:/d; /^simulationDistance:/d' "$run_dir/options.txt"
+printf '%s\n' 'maxFps:120' 'inactivityFpsLimit:"minimized"' "simulationDistance:$([[ "$scenario" == travel ]] && echo 5 || echo 10)" >> "$run_dir/options.txt"
 
 width="${window_size%x*}"
 height="${window_size#*x}"
@@ -203,7 +244,7 @@ gradle_args=(
 	"-PautotestSeconds=$seconds"
 	"-PautotestLatency=${XCLIPSEN_SIM_LATENCY:-3}"
 	"-PtestmodAutoRunDir=$run_dir"
-	"-PtestmodAutoXmx=${XCLIPSEN_CLIENT_XMX:-2G}"
+	"-PtestmodAutoXmx=${XCLIPSEN_CLIENT_XMX:-$([[ "$scenario" == travel ]] && echo 1200m || echo 2G)}"
 	"-PtestmodAutoGraphicsBackend=${XCLIPSEN_GRAPHICS_BACKEND:-OPENGL}"
 )
 [[ -n "${XCLIPSEN_SIM_VARIATION:-}" ]] && gradle_args+=("-PautotestVariation=$XCLIPSEN_SIM_VARIATION")
@@ -239,6 +280,7 @@ export LP_NUM_THREADS="${LP_NUM_THREADS:-4}"
 export VK_DRIVER_FILES="${VK_DRIVER_FILES:-/usr/share/vulkan/icd.d/lvp_icd.json}"
 
 log_file="$out_dir/gradle.log"
+launch_file="$out_dir/launch"
 echo "Sim run '$label' ($scenario): ${seconds}s bot time, latency ${XCLIPSEN_SIM_LATENCY:-3}, variation ${XCLIPSEN_SIM_VARIATION:-default}," \
 	"$( (( fresh )) && echo "fresh world from ${terrain:-the testmod default}" || echo "template world")"
 start_s=$SECONDS
@@ -247,12 +289,16 @@ rm -f -- "$run_dir/logs/latest.log" "$out_dir/client.log"
 started="$out_dir/started"
 touch -- "$started"
 set +e
-xvfb-run --auto-servernum --auth-file="$auth_file" --server-args="-screen 0 ${width}x${height}x24" \
-	timeout --signal=INT --kill-after=60 "$timeout_s" "$root/gradlew" -p "$root" "${gradle_args[@]}" \
-	> "$log_file" 2>&1 &
+{
+	# Gradle only builds and says how to start the client: a daemon that waits for it keeps 2 GB. Two runs of one worktree build in turn.
+	flock "$base/build.lock" "$root/gradlew" -p "$root" "${gradle_args[@]}" "-PtestmodAutoLaunchFile=$launch_file" &&
+		mapfile -d '' -t launch < "$launch_file" && cd "$run_dir" &&
+		exec xvfb-run --auto-servernum --server-num="$(( 99 * slot ))" --auth-file="$auth_file" --server-args="-screen 0 ${width}x${height}x24" \
+			timeout --signal=INT --kill-after=60 "$timeout_s" "${launch[@]}"
+} > "$log_file" 2>&1 &
 run_pid=$!
 tail -n +1 --pid="$run_pid" -f "$log_file" 2>/dev/null \
-	| grep --line-buffered -E '\[AutoTest|\[Trips[^]]*\] (START|TRIP|FINISHED)|\[TerrainDump\]|\[MiningSim\] (RUN|CHAT)|BUILD (SUCCESSFUL|FAILED)|What went wrong' || true
+	| grep --line-buffered -E '\[AutoTest|\[Trips\] CLOCK|\[Trips[^]]*\] (START|TRIP|FINISHED)|\[TerrainDump\]|\[MiningSim\] (RUN|CHAT)|BUILD (SUCCESSFUL|FAILED)|What went wrong' || true
 wait "$run_pid"
 status=$?
 set -e

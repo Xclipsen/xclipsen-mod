@@ -3,11 +3,14 @@ package de.xclipsen.testmod.mixin
 import com.mojang.renderpearl.api.device.GpuSurface
 import de.xclipsen.testmod.AutoTest
 import net.minecraft.client.Minecraft
+import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.renderer.GameRenderer
 import org.spongepowered.asm.mixin.Mixin
 import org.spongepowered.asm.mixin.injection.At
+import org.spongepowered.asm.mixin.injection.Inject
 import org.spongepowered.asm.mixin.injection.ModifyVariable
 import org.spongepowered.asm.mixin.injection.Redirect
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo
 
 /**
  * Unattended runs need no picture ([AutoTest.skipsWorldRendering]), and software rendering of the world takes 100 to 300 ms
@@ -27,5 +30,14 @@ abstract class MinecraftSkipPresentMixin {
 	@Redirect(method = ["renderFrame"], at = [At(value = "INVOKE", target = "Lcom/mojang/renderpearl/api/device/GpuSurface;acquireNextTexture()V")])
 	private fun xclipsenSimSkipPresent(surface: GpuSurface) {
 		if (!AutoTest.skipsWorldRendering) surface.acquireNextTexture()
+	}
+}
+
+/** Nor particles and sounds of the blocks around the player. */
+@Mixin(ClientLevel::class)
+abstract class ClientLevelSkipAnimationMixin {
+	@Inject(method = ["animateTick"], at = [At("HEAD")], cancellable = true)
+	private fun xclipsenSimSkipAnimation(x: Int, y: Int, z: Int, info: CallbackInfo) {
+		if (AutoTest.skipsWorldRendering) info.cancel()
 	}
 }
