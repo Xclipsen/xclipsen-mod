@@ -225,6 +225,7 @@ internal class LavaGuard {
 	/** Another world or a new life: the falls before no longer count. */
 	fun reset() {
 		inside = false
+		again = false
 		fellTick = NEVER
 	}
 

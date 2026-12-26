@@ -186,5 +186,8 @@ class LavaRescueTest {
 		guard.reset()
 		assertFalse(guard.inLava(1_070, 0, 1))
 		assertEquals(LavaGuard.Verdict.GO_ON, guard.stands(1_080, 1.0))
+		guard.inLava(1_100, 0, 1)
+		guard.reset()
+		assertEquals(LavaGuard.Verdict.GO_ON, guard.stands(1_110, 1.0))
 	}
 }
