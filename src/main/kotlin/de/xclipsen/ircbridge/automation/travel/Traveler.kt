@@ -581,7 +581,7 @@ internal class Traveler(
 		if (steer.progress > bestProgress + PROGRESS_STEP || step.wantsStand || falls.depth > physics.maxDrop) {
 			bestProgress = maxOf(bestProgress, steer.progress)
 			stallTicks = 0
-		} else if (++stallTicks > STALL_TICKS) {
+		} else if (!(steering.waits && phase == Phase.WALKING) && ++stallTicks > STALL_TICKS) {
 			cancelHop("stalled")
 			stalled(player, steer)
 			return false
@@ -663,7 +663,8 @@ internal class Traveler(
 		}
 		val rotation = EtherwarpRays.rotationTo(point[0], point[1] + EtherwarpRays.STAND_EYE_HEIGHT, point[2], aim[0], aim[1], aim[2])
 		val held = player.inventory.selectedSlot == (if (best.hop.isTransmission) gear.transmissionSlot else gear.slot)
-		val prepare = HopScan.prepareTicks(held, HopScan.turn(player.yRot, player.xRot, rotation[0], rotation[1]), !best.hop.isTransmission)
+		// With a target beside or behind the way the feet run up to its launch point and slide to a stop there while the view turns.
+		val prepare = if (aside(path, best.arc, rotation[0])) SLIDE_TICKS else HopScan.prepareTicks(held, HopScan.turn(player.yRot, player.xRot, rotation[0], rotation[1]), !best.hop.isTransmission)
 		if (best.arc - steer.progress > prepare * maxOf(speed, MIN_PREPARE_SPEED)) return
 		startHop(best, aim, gear, "speed ${fmt(speed)}")
 	}
@@ -677,8 +678,18 @@ internal class Traveler(
 		path.pointAt(launch.arc, point)
 		val rotation = EtherwarpRays.rotationTo(point[0], point[1] + EtherwarpRays.STAND_EYE_HEIGHT, point[2], aim[0], aim[1], aim[2])
 		val held = player.inventory.selectedSlot == gear.transmissionSlot
-		val ticks = HopScan.prepareTicks(held, HopScan.turn(player.yRot, player.xRot, rotation[0], rotation[1]), etherwarp = false)
+		val ticks = if (aside(path, launch.arc, rotation[0])) 0.0 else HopScan.prepareTicks(held, HopScan.turn(player.yRot, player.xRot, rotation[0], rotation[1]), etherwarp = false)
 		return launch.arc - progress >= ticks * speed - LATE_BLOCKS
+	}
+
+	/** From arc length [arc] of [path] a view of [yaw] is so far off the way that nobody runs on along it ([WalkSteering]). */
+	private fun aside(path: WalkPath, arc: Double, yaw: Float): Boolean {
+		val from = (arc - APPROACH_BLOCKS).coerceAtLeast(0.0)
+		path.pointAt(from, point)
+		val x = point[0]
+		val z = point[2]
+		path.pointAt(from + APPROACH_BLOCKS, point)
+		return abs(Mth.wrapDegrees(yaw - EtherwarpRays.yawOf(point[0] - x, point[2] - z))) > WalkSteering.BESIDE
 	}
 
 	/** The point a hop from arc length [arc] of [path] aims at: a transmission's own, a random robust one of an etherwarp's target. */
@@ -693,6 +704,7 @@ internal class Traveler(
 		val hop = found.hop
 		val path = follower?.path ?: return
 		launch = found
+		stallTicks = 0
 		val slot = if (hop.isTransmission) gear.transmissionSlot else gear.slot
 		val range = if (hop.isTransmission) gear.transmissionRange else gear.range
 		step.beginRunning(slot, hop.target, hop.landing, range, aim, hop.isTransmission, TURN_PACE_MIN + random.nextFloat() * TURN_PACE_SPREAD) { cell ->
@@ -741,7 +753,11 @@ internal class Traveler(
 			if (!current.hop.isTransmission) badWarpTargets.add(current.hop.target)
 			return cancelHop("missed ${fmt(steer.progress - current.arc)} blocks past its launch point (${step.statusLine()})")
 		}
-		step.atLaunch = steer.progress > current.arc - LAUNCH_SLOWDOWN
+		if (stallTicks > NO_HIT_TICKS) {
+			badWarpTargets.add(current.hop.target)
+			return cancelHop("no hit from where the feet stand (${step.statusLine()})")
+		}
+		step.atLaunch = steer.progress > current.arc - LAUNCH_SLOWDOWN || steering.waits
 		when (val result = step.tick(client)) {
 			is EtherwarpStep.Result.Failed -> failed(player, trip, current, result)
 			else -> Unit
@@ -896,7 +912,7 @@ internal class Traveler(
 
 	private fun steerKeys(player: LocalPlayer, steer: WalkFollower.Steer, friction: Double = frictionUnder(player), release: Boolean = step.wantsStand) {
 		body.read(player, physics, friction, falls.depth, HumanRotation.yawSpeed, if (HumanRotation.isActive) HumanRotation.targetYaw else Float.NaN)
-		steering.update(steer, body, release)
+		steering.update(steer, body, release, aims = launch != null)
 		WalkKeys.forward = steering.forward > 0
 		WalkKeys.back = steering.forward < 0
 		WalkKeys.left = steering.left > 0
@@ -1140,6 +1156,12 @@ internal class Traveler(
 		private const val SCAN_LEAD_TICKS = 4.0
 		/** Running up from standing covers the way to a launch point at about this speed. */
 		private const val MIN_PREPARE_SPEED = 0.3
+		/** A released run slides on for as far as it gets in this many ticks, the ones its turn begins in included. */
+		private const val SLIDE_TICKS = 3.5
+		/** The way before a launch point that says where the feet come from. */
+		private const val APPROACH_BLOCKS = 2.5
+		/** A warp that hits nothing for this many ticks at rest is given up. */
+		private const val NO_HIT_TICKS = 15
 		/** An etherwarp slows down this close to its launch point, and is dropped this far past it. */
 		private const val LAUNCH_SLOWDOWN = 1.0
 		private const val MISSED_BLOCKS = 4.0
@@ -1152,7 +1174,7 @@ internal class Traveler(
 		/** With less way than this left the tool may come back in hand. */
 		private const val KEEP_AOTV_BLOCKS = 12.0
 		/** Turns to a warp's target run this much slower than a deliberate flick, drawn per warp. */
-		private const val TURN_PACE_MIN = 1.0f
+		private const val TURN_PACE_MIN = 1.1f
 		private const val TURN_PACE_SPREAD = 0.35f
 		private const val WALK_PACE = 2.0f
 		/** A turn beyond this (degrees) goes at a pace of its own, drawn from [QUICK_PACE] on. */

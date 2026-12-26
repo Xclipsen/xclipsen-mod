@@ -6,8 +6,10 @@ import net.minecraft.core.BlockPos
 import net.minecraft.util.Mth
 import kotlin.math.abs
 import kotlin.math.acos
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -371,32 +373,43 @@ internal class WalkFollower(
 	/** The look direction along the path (never closer than [MIN_LOOK]), and the floor height at arc length [at]. */
 	private fun look(result: Steer, x: Double, z: Double, speed: Double, at: Double) {
 		val room = path.length - result.progress
+		val heading = EtherwarpRays.yawOf(result.targetX - x, result.targetZ - z)
 		// Past a jump or drop on, it looks further.
-		val wanted = if (result.segment in 1..last && path.segmentKind(result.segment) != WalkCells.WALK) ahead else lookAround(result, x, z, speed)
+		val flies = result.segment in 1..last && path.segmentKind(result.segment) != WalkCells.WALK
+		val wanted = lookAround(result, x, z, heading, if (flies) ahead else speed * LOOK_TICKS)
 		lookReach = if (wanted > lookReach) minOf(wanted, lookReach + REACH_GROWTH) else maxOf(wanted, lookReach - LOOK_SHRINK)
 		path.pointAt(result.progress + lookReach.coerceAtMost(room), point)
 		result.lookX = point[0]
 		result.lookZ = point[2]
+		val aside = aside(x, z, heading)
+		if (abs(aside) > LOOK_ASIDE && horizontal(x, z, result.targetX, result.targetZ) > MIN_HEADING) {
+			val yaw = Math.toRadians((heading + if (aside > 0.0f) LOOK_ASIDE else -LOOK_ASIDE).toDouble())
+			val distance = horizontal(x, z, point[0], point[2])
+			result.lookX = x - sin(yaw) * distance
+			result.lookZ = z + cos(yaw) * distance
+		}
 		result.lookY = path.slopeAt(at)
 		result.lookDistance = ahead
 		result.groundY = path.slopeAt(result.progress)
 	}
 
 	/**
-	 * How far along the path a run looks: up to where the pursuit reaches, and before a corner that holds the feet to its own
-	 * side on around it, as far as they get in [LOOK_TICKS] and no further aside from where they head than [LOOK_ASIDE].
+	 * How far along the path the view goes: up to where the pursuit reaches, and before a corner that holds the feet to its own
+	 * side on around it, [far] at most and no further aside from their [heading] than [LOOK_ASIDE].
 	 */
-	private fun lookAround(result: Steer, x: Double, z: Double, speed: Double): Double {
+	private fun lookAround(result: Steer, x: Double, z: Double, heading: Float, far: Double): Double {
 		val near = reach.coerceAtLeast(MIN_LOOK)
-		var far = minOf(ahead, speed * LOOK_TICKS)
-		val heading = EtherwarpRays.yawOf(result.targetX - x, result.targetZ - z)
-		while (far > near) {
-			path.pointAt(result.progress + far, point)
-			if (abs(Mth.wrapDegrees(EtherwarpRays.yawOf(point[0] - x, point[2] - z) - heading)) <= LOOK_ASIDE) return far
-			far -= REACH_STEP
+		var distance = far
+		while (distance > near) {
+			path.pointAt(result.progress + distance, point)
+			if (abs(aside(x, z, heading)) <= LOOK_ASIDE) return distance
+			distance -= REACH_STEP
 		}
 		return near
 	}
+
+	/** How far [point] lies aside from [heading], seen from the feet. */
+	private fun aside(x: Double, z: Double, heading: Float): Float = Mth.wrapDegrees(EtherwarpRays.yawOf(point[0] - x, point[2] - z) - heading)
 
 	private fun fillTarget(result: Steer, x: Double, z: Double) {
 		result.targetX = x
@@ -416,9 +429,10 @@ internal class WalkFollower(
 		/** The camera never looks closer than this along the path; it draws closer by at most [LOOK_SHRINK] per tick. */
 		private const val MIN_LOOK = 2.5
 		private const val LOOK_SHRINK = 0.8
-		/** Before a corner a run looks as far as it gets in this many ticks, at most this far (degrees) off its heading. */
-		private const val LOOK_TICKS = 5.0
+		/** A run looks as far as it gets in this many ticks, at most this far (degrees) off its heading; a target closer than [MIN_HEADING] is none. */
+		private const val LOOK_TICKS = 7.0
 		private const val LOOK_ASIDE = 35.0f
+		private const val MIN_HEADING = 0.6
 		private const val FEET_EPSILON = 0.01
 
 		/** Friction of normal ground (vanilla's default block friction). */

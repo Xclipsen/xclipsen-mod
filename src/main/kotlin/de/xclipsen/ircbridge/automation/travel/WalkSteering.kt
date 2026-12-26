@@ -80,6 +80,10 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	var sneak = false
 		private set
 
+	/** No keys: the camera has to come round first. */
+	var waits = false
+		private set
+
 	/** The feet are falling to where the path does not go. */
 	var lost = false
 		private set
@@ -106,8 +110,11 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	/** How far the target is away after them. */
 	private var away = 0.0
 
-	/** The keys along [steer] ([release]: none of them, the body only slides on). */
-	fun update(steer: WalkFollower.Steer, body: Body, release: Boolean = false) {
+	/**
+	 * The keys along [steer] ([release]: none of them, the body only slides on); [aims]: the camera is on a warp's target, not on
+	 * its turn along the way.
+	 */
+	fun update(steer: WalkFollower.Steer, body: Body, release: Boolean = false, aims: Boolean = false) {
 		forward = 0
 		left = 0
 		sprint = false
@@ -125,7 +132,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		val slow = speed < CREEP_SPEED
 		aside = abs(Mth.wrapDegrees(EtherwarpRays.yawOf(dx, dz) - keyYaw)).toDouble()
 		val wanted = !release && !steer.brake && distance > MIN_DISTANCE
-		val waits = wanted && looksFirst(steer, body, speed, slippery)
+		waits = wanted && looksFirst(steer, body, speed, slippery, aims)
 		if (waits) jump = false
 		val moves = wanted && !waits
 		var ending = if (moves) set(steer, body, keyYaw, dx, dz) else if (jump) rest(steer, body, keyYaw) else WalkEdges.Rest.STAYS
@@ -178,17 +185,18 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	/**
 	 * The camera has to turn first: feet at rest wait until they see their way, a run only slides on while nothing but the side
 	 * and back keys would keep it there. Not without a way (backing off), in the air, on ice or in harm, where the feet need
-	 * them, and never for a camera that is about where it wants to be.
+	 * them, and never for a camera that is about where it wants to be, unless that is where it [aims].
 	 */
-	private fun looksFirst(steer: WalkFollower.Steer, body: Body, speed: Double, slippery: Boolean): Boolean {
-		val turns = steer.way != null && body.onGround && !body.targetYaw.isNaN() && abs(Mth.wrapDegrees(body.targetYaw - body.yaw)) > TURN_LEFT
-		val stands = speed < STANDS
+	private fun looksFirst(steer: WalkFollower.Steer, body: Body, speed: Double, slippery: Boolean, aims: Boolean): Boolean {
+		val free = steer.way != null && body.onGround
+		val turns = free && !body.targetYaw.isNaN() && abs(Mth.wrapDegrees(body.targetYaw - body.yaw)) > TURN_LEFT
+		val stands = speed < STANDS && !aims
 		if (turns && stands && aside > startAngle) starts = true
-		if (starts && (!turns || aside <= sprintAngle)) {
+		if (starts && (!turns || aims || aside <= sprintAngle)) {
 			starts = false
 			drawStart()
 		}
-		if (!turns || aside <= (if (stands) startAngle else BESIDE) || (slippery && !stands)) return false
+		if (!free || !(turns || aims) || aside <= (if (stands) startAngle else BESIDE) || (slippery && speed >= STANDS)) return false
 		return rest(steer, body, null) != WalkEdges.Rest.HARMS
 	}
 
@@ -257,12 +265,12 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		/** [startAngle] and [sprintAngle]: their middle and how far around it they are drawn (degrees). */
 		private const val START_ANGLE = 35.0
 		private const val START_SPREAD = 7.0
-		private const val SPRINT_ANGLE = 20.0
-		private const val SPRINT_SPREAD = 5.0
+		private const val SPRINT_ANGLE = 18.0
+		private const val SPRINT_SPREAD = 4.0
 		/** A camera with less than this left to turn (degrees) holds nothing up. */
 		private const val TURN_LEFT = 20.0
 		/** A way further off the camera than this (degrees) takes the side or back keys alone. */
-		private const val BESIDE = 67.5
+		const val BESIDE = 67.5
 		/** The other directions of the keys (degrees) where one steps up beside the way, and a rise that is one. */
 		private val ASIDE = floatArrayOf(45.0f, -45.0f, 90.0f, -90.0f)
 		private const val STEP_UP = 0.1
