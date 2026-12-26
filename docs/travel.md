@@ -33,6 +33,10 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
   went somewhere else). The last two are failsafe stops for a bot.
 - `options = TravelOptions(warps = false)` walks all the way. Otherwise the traveler reads the AOTV, its ranges and the
   mana itself (`gearNote` says what it may use and why not more).
+- `scrolls = true` lets a trip take one `/warp` of the island when that is quicker, and one more as the way out when nothing else works
+  (`docs/travel-warps.md`). It is off by default: a `/warp` may change the server, so the module has to open its failsafe
+  window for it (`isScrolling`) and to live with an island reset. Only `PathGoto` has it on; the miners keep it off.
+- Launch pads, portals and other slime are walls for every trip, whatever the options say (`docs/travel-pads.md`).
 - A module that picks its goal by the way there: `survey(maxBlocks) { costs -> … }` settles the cells around the feet, the
   module picks one (`costs.costOf`, `forEachSettled`) and hands the survey on with `goTo(goal, label, costs)`, so nothing is
   searched twice. Standing, the feet are held meanwhile (`hold()`); on a way they go on, the costs count from a little ahead of
@@ -40,7 +44,7 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
   the costs belongs in `look = { costs, cells -> … }`: it runs on the planner's thread, before the block with the costs.
   `autominer/walk/OreTrips` works like this, on far trips every 40 ticks on the run.
 - `listener` gets every trip and incident as an `Event(kind, trip, detail)`: `TRIP` (start, end, here), `LEG`, `LEG_END`,
-  `REPLAN`, `STALL`, `PLAYER`, `FALL`, `WARP` (etherwarp), `AOTV` (transmission). A module may `hold()` a trip to look around;
+  `REPLAN`, `STALL`, `PLAYER`, `FALL`, `WARP` (etherwarp), `AOTV` (transmission), `SCROLL` (landed from a `/warp`). A module may `hold()` a trip to look around;
   the same goal again goes on.
 - With an engine that steps `HumanRotation` every tick itself: `Traveler(stepsRotation = false)`.
 
@@ -92,6 +96,7 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 |---|---|---|
 | `Traveler` | above; `phase`, `trip`, `physics`, `ticksPerBlock()`, `keepsAotv`, `statusLine()` | The driver: keys, camera, warps and recovery of one trip after the other. |
 | `TravelPlanner`, `ChunkCells` | `submit { WalkSearch(…) }` → `Job.result`; `around(level, x, z)` | The planner's thread: one search after the other, asked for every tick, cancelled when nobody wants it; and the loaded chunks as it reads them. |
+| `PadGuard`, `PadKeys`, `TripWarp`, `WarpChoice` | | No way, warp or slide onto a launch pad (`docs/travel-pads.md`); the trip's `/warp` (`docs/travel-warps.md`). |
 | `TravelState` | `goTo`, `begin`, `endOfWay`, `replan`, `stalled`, `fail`, `hold`, `pause`, `stop` | The goal, the phase and the trip without the game, and how often a trip may plan again, stall or get no closer. |
 | `WalkCells` | `move(cells, x, y, z, dir, out, physics)` → `NONE`/`WALK`/`JUMP`/`DROP` with the target feet; `standable`, `passable`, `penalty`, `lineWalkable`, `standingCell` | Walkable cells over the shared `WarpCells` view (`EtherwarpRays.levelCells`): 2 blocks of room, a solid floor (slabs, stairs and snow layers by their collision top), rises walked where every single one on the way is within the step height (a stair from its low side is two of half a block, from any other side one of a whole block), else jumped up to the jump apex less 0.05; up to a block down is the next step of a slope and walked (`SLOPE_STEP`), deeper a drop of up to 2 blocks (by the safe fall distance), all from `WalkPhysics` (vanilla: step 0.6, jump 1.2); lava, fire, magma, powder snow, cobwebs, cactus and water in the body are never entered. Penalties: next to a wall 0.12, at an edge 0.5, next to harm 3.0. `lineWalkable` is the straight line of a body (floor under it all along, up and down stairs and slopes, head room) and gives the ground below it. `standingCell` hanging over an edge is the block that carries the body, not a lower floor beside it. |
 | `WalkPhysics` | `WalkPhysics(stepHeight, gravity, jumpStrength, safeFallDistance, fallDamageMultiplier, speed)`; `read(player, stepHeight)`, `jumpHeight`, `jumpReach`, `maxDrop`, `maxFall`, `runSpeed`, `movesDiffer` | The player's movement attributes and Jump Boost (+0.1 jump strength per level, and a block of safe fall where the attribute has it not yet), read live instead of vanilla's constants: the Autostep talisman's step height (1.2, kept through a sneak by `Autostep.Tracker.planned`) walks up a full block, the Gravity Talisman's gravity lowers the jump apex (`jumpApex`: 1.25 at 0.08, 0.93 at 0.12, so no full-block jump). |

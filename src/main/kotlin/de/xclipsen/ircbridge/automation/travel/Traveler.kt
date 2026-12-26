@@ -53,6 +53,10 @@ import kotlin.math.sqrt
  *   rest of the path is the way; turned down (blocks in the way, no mana, no teleport), the walk goes on and leaves that
  *   target alone for the trip; a warp that lands elsewhere along its own ray plans on from there; a foreign teleport ends
  *   the trip ([Failure.FOREIGN_TELEPORT]).
+ * - Launch pads, portals and slime in no list ([PadGuard]) are walls for every search and every warp; near one the feet get
+ *   their keys last from it ([steerKeys]), so no slide ends on it.
+ * - `/warp` ([TripWarp], [TravelOptions.scrolls]): chosen when the trip's first way is there, sent while the feet are on it; landed,
+ *   the same trip is planned anew. When nothing works any more, another one may be the way out ([giveUp]).
  * - Trouble: no progress along the path for [STALL_TICKS] is a stall. Within [CLOSE_ENOUGH] of the end it is an arrival.
  *   Otherwise the first backs off and replans, the second replans with the stalled step banned, the third gives the goal
  *   up ([Failure.STUCK]). Feet that left the path (pushed, fell, slid) go back onto it, or on a new one when it is too far
