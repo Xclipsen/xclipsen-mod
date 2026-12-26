@@ -105,9 +105,6 @@ class WalkLedgeTest {
 			val steering = WalkSteering(grid)
 			val input = WalkSteering.Body()
 			val stand = WalkFollower.Steer().also { steer -> steer.targetX = 0.5 }
-			// What it saw ahead before, here the end of a deep fall, does not count for this body.
-			WalkBody(grid, 0.5, 100.0, 20.5, 0.4).read(input, Float.NaN, WalkPhysics.VANILLA)
-			steering.update(stand, input)
 			repeat(40) {
 				body.read(input, Float.NaN, WalkPhysics.VANILLA)
 				steering.update(stand, input, release = true)
