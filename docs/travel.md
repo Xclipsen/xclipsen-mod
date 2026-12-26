@@ -64,7 +64,7 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
      (`goOn`), so neither keys nor view change. When the new way leads back, the segment under the feet still goes on to where it
      turns off (`joined(ahead)`). A new goal, changed attributes and a trip over its time go the same way; off the
      path the new way begins under the feet, which keep to the old one until it is there.
-   - **Waiting.** After 4 ticks without the way it needs the run slows down. The last 16 blocks of a leg nothing follows yet are
+   - **Waiting.** After 4 ticks without the way it needs the run slows down, and off the path it stops. The last 16 blocks of a leg nothing follows yet are
      walked, and no warp lands there. The feet stand only at the end of a leg, after a fall, a stall, or a warp that landed more than 3 blocks off the way.
      A leg never ends in or beside something harmful (fire, lava). When nothing leads on from under the feet they look again every
      second as more of the world may load, and give the goal up after three times; so does a trip that goes round in circles (more
