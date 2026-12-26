@@ -76,26 +76,45 @@ internal object LiquidCells {
 
 	/**
 	 * [WalkCells.move] for a body that gets wet too: from the ground into water beside it or as far below as a drop may be, through
-	 * water at its height, and out of it where a body [climbs]. Nothing leads under water or off its edge down.
+	 * water at its height, out of it where a body [climbs], and off its edge (a waterfall) like off any other. Nothing leads under water.
 	 */
 	fun move(cells: WarpCells, x: Int, y: Int, z: Int, direction: Int, out: LongArray, physics: WalkPhysics): Int {
-		if (wet(cells, x, y, z)) return leave(cells, x, y, z, direction, out, physics)
+		val swims = wet(cells, x, y, z)
+		if (swims) {
+			val kind = leave(cells, x, y, z, direction, out, physics)
+			if (kind != NONE || direction >= 4) return kind
+		}
 		val dry = WalkCells.move(cells, x, y, z, direction, out, physics)
-		if (dry == WalkCells.NONE) return if (direction < 4) enter(cells, x, y, z, direction, out, physics) else NONE
-		return if (dry == WalkCells.WALK && wet(cells, out[0])) SWIM else dry
+		val kind = when {
+			dry == WalkCells.NONE -> if (direction < 4) enter(cells, x, y, z, direction, out, physics) else NONE
+			dry == WalkCells.WALK && wet(cells, out[0]) -> SWIM
+			else -> dry
+		}
+		return when {
+			!swims || kind == NONE -> kind
+			BlockPos.getY(out[0]) >= y -> NONE
+			else -> if (kind == WalkCells.WALK) SWIM else kind
+		}
 	}
 
 	private fun enter(cells: WarpCells, x: Int, y: Int, z: Int, direction: Int, out: LongArray, physics: WalkPhysics): Int {
 		val tx = x + WalkCells.DIRECTIONS_X[direction]
 		val tz = z + WalkCells.DIRECTIONS_Z[direction]
 		if (!open(cells.flags(tx, y + 1, tz))) return NONE
+		var vines = 0
 		for (ty in y downTo y - physics.maxDrop) {
 			val flags = cells.flags(tx, ty, tz)
 			if (!WalkCells.passable(flags) || flags and WarpBlocks.SWIM_LID != 0) return NONE
+			vines = vines or (flags and WarpBlocks.CLIMB)
 			if (flags and WarpBlocks.WATER == 0) continue
 			if (kind(cells, tx, ty, tz) == NONE) return NONE
 			out[0] = BlockPos.asLong(tx, ty, tz)
-			return if (WalkCells.feetY(cells, x, y, z) - ty - cells.info(tx, ty, tz).fluidHeight > WalkCells.SLOPE_STEP) WalkCells.DROP else SWIM
+			if (WalkCells.feetY(cells, x, y, z) - ty - cells.info(tx, ty, tz).fluidHeight <= WalkCells.SLOPE_STEP) return SWIM
+			// As off any edge: vines hold a falling body, and beside a deep fall nothing may hurt.
+			val dx = WalkCells.DIRECTIONS_X[direction]
+			val dz = WalkCells.DIRECTIONS_Z[direction]
+			if (vines != 0 || y - ty > WalkPhysics.SHORT_DROP && !WalkCells.missHarmless(cells, tx, y, tz, dx, dz, physics.maxDrop)) return NONE
+			return WalkCells.DROP
 		}
 		return NONE
 	}

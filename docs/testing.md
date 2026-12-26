@@ -387,7 +387,8 @@ XCLIPSEN_CROSS_COMPARE="before=<out folder>" scripts/cross-walks.sh     # both s
   use them (`XCLIPSEN_TRIP_DIR` there). Trips named `Tour n` belong together: goals in a row without a new start.
   `places/<island>.tsv` beside them holds the places between which more ways are drawn.
 - **What it judges** (`CrossJudge`): stutter up and down that the planned way does not ask for, to and fro, speed dips, going up or
-  back on the way down, jumps with Autostep, standing, stalls, late and frequent plans, unplanned falls, harm, key changes, view
+  back on the way down, jumps with Autostep, standing, stalls, late and frequent plans, unplanned falls (apart from them: a ledge that ends a planned
+  drop part way down), harm, key changes, view
   against movement, time and length against the simulation's yardstick on dry feet. Findings close together are one incident,
   named after its first one. `slower` is what vanilla's body does at that speed (a step down at Speed 400 costs half the speed
   while the body is in the air) and counts as fine.

@@ -36,8 +36,8 @@ class WaterWalkTest {
 		BlockWorld().box(-25, 85, -12, 40, 99, 12, stone).box(0, 100 - depth, -12, width - 1, 99, 12, water)
 
 	/** The walk of a body at [from] to cell [goal]; it fails when it does not arrive, or when the net ([WalkRescue]) would take it for stuck. */
-	private fun walk(world: BlockWorld, player: Player, from: DoubleArray, goal: Long, yaw: Float = -90f, motion: Double = 0.0): Walk {
-		val physics = WalkPhysics(stepHeight = player.step, speed = player.speed)
+	private fun walk(world: BlockWorld, player: Player, from: DoubleArray, goal: Long, yaw: Float = -90f, motion: Double = 0.0, safeFall: Double = 3.0): Walk {
+		val physics = WalkPhysics(stepHeight = player.step, speed = player.speed, safeFallDistance = safeFall)
 		val liquid = LiquidPhysics(player.speed)
 		val body = BlockBody(world, from[0], from[1], from[2], player.speed, player.step).apply { this.yaw = yaw; vx = motion }
 		val start = assertNotNull(LiquidCells.standingCell(world.cells, body.x, body.y, body.z), "nothing at ${from.toList()}")
@@ -58,7 +58,7 @@ class WaterWalkTest {
 		var highest = 0.0
 		val trace = StringBuilder("${path.cells.map { "${BlockPos.getX(it)},${BlockPos.getY(it)},${BlockPos.getZ(it)}" }} ${(1 until path.waypoints.size).map(path::segmentKind)}\n")
 		for (tick in 1..900) {
-			assertTrue(!body.onGround || groundY - body.y < 4.0 || body.waterHeight > 0.0, "${player.name}: beside the water\n$trace")
+			assertTrue(!body.onGround || groundY - body.y < maxOf(4.0, safeFall) || body.waterHeight > 0.0, "${player.name}: beside the water\n$trace")
 			if (body.onGround || body.waterHeight > 0.0) groundY = body.y
 			input.x = body.x; input.y = body.y; input.z = body.z
 			input.vx = body.vx; input.vy = body.vy; input.vz = body.vz
@@ -139,6 +139,37 @@ class WaterWalkTest {
 			val way = walk(world, player, at(-8.5), BlockPos.asLong(30, 100 - depth, 0))
 			assertTrue(way.ticks < way.planned * 1.25 + 15, "${player.name}, $depth down, pool $pool: ${way.ticks} ticks, planned ${way.planned}\n${way.trace}")
 			assertEquals(0, way.sneaked, way.trace)
+		}
+	}
+
+	@Test
+	fun `off a cliff into deep water and out on the other side, higher than the water`() {
+		for (player in players) for (down in listOf(2, 5, 12)) {
+			val top = 100 - down
+			val world = BlockWorld().box(-25, 60, -12, -1, 99, 12, stone).box(0, 60, -12, 40, top - 1, 12, stone).box(0, top - 6, -12, 5, top - 1, 12, water)
+				.box(6, top, -12, 40, top, 12, Blocks.STONE_SLAB.defaultBlockState())
+			walk(world, player, at(-8.5), BlockPos.asLong(12, top + 1, 0), safeFall = 53.0)
+		}
+	}
+
+	@Test
+	fun `down onto a dry rim beside water it just walks`() {
+		for (player in players) for (rim in 1..2) {
+			val world = BlockWorld().box(-25, 85, -12, 40, 97, 12, stone).box(-25, 98, -12, -1, 99, 12, stone).box(rim, 95, -12, 5, 97, 12, water)
+			val way = walk(world, player, at(-8.5), BlockPos.asLong(12, 98, 0))
+			assertEquals(0, way.sneaked, "${player.name}, rim $rim\n${way.trace}")
+			assertTrue(way.ticks < way.planned * 1.25 + 15, "${player.name}, rim $rim: ${way.ticks} ticks, planned ${way.planned}\n${way.trace}")
+		}
+	}
+
+	@Test
+	fun `out of a stream over its waterfall into the pool below, and off its edge onto the ground`() {
+		for (player in players) for (down in listOf(2, 5, 12)) for (pool in listOf(true, false)) {
+			val top = 100 - down
+			val world = BlockWorld().box(-25, 60, -12, -1, 99, 12, stone).box(0, 60, -12, 40, top - 1, 12, stone).box(-25, 99, -2, -1, 99, 2, water)
+				.box(-25, 100, 3, -1, 103, 3, stone).box(-25, 100, -3, -1, 103, -3, stone)
+			if (pool) world.box(0, top - 4, -4, 6, top - 1, 4, water).box(0, top, -2, 0, 99, 2, water.setValue(LiquidBlock.LEVEL, 8))
+			walk(world, player, doubleArrayOf(-8.5, 99.5, 0.5), BlockPos.asLong(12, top, 0), safeFall = 53.0)
 		}
 	}
 

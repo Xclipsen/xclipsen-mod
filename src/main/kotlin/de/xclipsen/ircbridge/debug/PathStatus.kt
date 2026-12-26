@@ -12,7 +12,6 @@ import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.resources.Identifier
 import net.minecraft.world.effect.MobEffects
-import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraft.world.item.ItemStack
 import java.util.Locale
@@ -84,9 +83,7 @@ internal object PathStatus {
 	}.joinToString(" + ").ifEmpty { "none" }
 
 	/** Feather Falling of the boots from the item data: whether an attribute shows it is what the status is for. */
-	private fun featherFalling(player: LocalPlayer): String =
-		player.getItemBySlot(EquipmentSlot.FEET).get(DataComponents.CUSTOM_DATA)?.copyTag()
-			?.getCompoundOrEmpty("enchantments")?.getIntOr("feather_falling", 0)?.toString() ?: "?"
+	private fun featherFalling(player: LocalPlayer): String = WalkPhysics.featherFalling(player)?.toString() ?: "?"
 
 	private fun aotv(player: LocalPlayer): String {
 		val found = AotvItems.findAotv(player) ?: return "none"

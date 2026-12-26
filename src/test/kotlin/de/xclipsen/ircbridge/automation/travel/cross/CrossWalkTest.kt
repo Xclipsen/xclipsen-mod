@@ -149,11 +149,19 @@ class CrossWalkTest {
 	}
 
 	@Test
+	fun `a planned drop beside lava is no fall into it`() {
+		island { x, y, z -> if (x < 40) { if (y < FLOOR + 14) 2 else 1 } else if (y >= FLOOR) 1 else if (y == 0 || x in 40..42) 2 else 5 }
+		val (status, reason, _, events) = scene("lava below")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue("LAVA" !in events, events)
+	}
+
+	@Test
 	fun `a deep fall onto the rim of a pool is a fall`() {
 		island { x, y, _ -> if (y >= FLOOR) 1 else if (x in 21..30 && y > 0) 4 else 2 }
 		val (status, reason, _, events) = scene("rim")
 		assertEquals("FALL", status, "$reason $events")
-		assertTrue("fell 13.5 blocks" in reason, reason)
+		assertTrue("fell 17.0 blocks" in reason, reason)
 	}
 
 	@Test

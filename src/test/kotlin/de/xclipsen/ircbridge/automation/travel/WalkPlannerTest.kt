@@ -56,12 +56,12 @@ class WalkPlannerTest {
 	}
 
 	@Test
-	fun `drops land up to three blocks down and never in lava or deeper`() {
+	fun `drops land up to five blocks down and never in lava or deeper`() {
 		// From x 1 on the floor lies 2 lower (top at 98).
 		val grid = WalkGrid().box(-5, 99, -5, 0, 99, 5).box(1, 97, -5, 10, 97, 5)
 		assertEquals(WalkCells.DROP to cell(1, 98, 0), move(grid, 0, 100, 0, 1, 0))
-		// Four down: no move.
-		val deep = WalkGrid().box(-5, 99, -5, 0, 99, 5).box(1, 95, -5, 10, 95, 5)
+		// Six down: no move for a body without boots.
+		val deep = WalkGrid().box(-5, 99, -5, 0, 99, 5).box(1, 93, -5, 10, 93, 5)
 		assertEquals(WalkCells.NONE, move(deep, 0, 100, 0, 1, 0).first)
 		// Lava on the landing: no move.
 		grid.set(1, 98, 0, WalkGrid.LAVA)
