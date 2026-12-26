@@ -177,6 +177,26 @@ class WalkLedgeTest {
 	}
 
 	@Test
+	fun `a run ends on a single block a step below the shore`() {
+		// The slide ends anywhere along the edge, half over it too: from there the feet are to go on down to the block, not back and to and fro.
+		for (around in listOf(WalkGrid.WATER, WalkGrid.LAVA)) {
+			val grid = WalkGrid(60).box(-30, 90, -30, 12, 97, 30).box(-30, 98, -30, -1, 99, 30)
+			for (x in 0..12) for (z in -30..30) grid.set(x, 98, z, around)
+			grid.set(0, 98, 0)
+			for (speed in listOf(0.1, 0.3, 0.4, 0.5)) for (along in 0..11) for (beside in -10..10 step 2) {
+				val body = WalkBody(grid, -14.5 + along * 0.1, 100.0, beside + 0.5, speed)
+				body.crouchesLate = true
+				body.stepHeight = 1.2
+				body.yaw = -90.0f
+				val outcome = assertNotNull(walk(grid, body, BlockPos.asLong(0, 99, 0), 300, WalkPhysics(stepHeight = 1.2, speed = speed)))
+				val run = "in ${around.name} at speed $speed from $along, $beside"
+				assertTrue(outcome.arrived && outcome.deepest < 1.1, "$run: ${outcome.at}, fell ${outcome.deepest}")
+				assertEquals(0, outcome.stalls, run)
+			}
+		}
+	}
+
+	@Test
 	fun `stairs of single blocks are run down`() {
 		// Two deep each, along x, open ground at their foot: no need to creep down them.
 		val grid = WalkGrid(60).box(-10, 99, -2, 0, 99, 2)

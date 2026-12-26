@@ -136,8 +136,9 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	}
 	/** The keys of the last [rest] push against a block. */
 	private var blocked = false
-	/** How far the target is away after them. */
-	private var away = 0.0
+	/** Where the body is after them. */
+	private var nextX = 0.0
+	private var nextZ = 0.0
 	/** The keys of the tick before. */
 	private var lastForward = 0
 	private var lastLeft = 0
@@ -196,7 +197,9 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 			for (walk in 0..if (harm && !body.sprinting) 1 else 0) for (index in 0 until if (harm) ASIDE.size else 2) {
 				walks = walk == 1
 				val turn = ASIDE[index]
-				if (!holds(press(steer, body, keyYaw, dx, dz, turn)) || grazes || away >= nearest) continue
+				if (!holds(press(steer, body, keyYaw, dx, dz, turn)) || grazes) continue
+				val away = hypot(steer.targetX - nextX, steer.targetZ - nextZ)
+				if (away >= nearest) continue
 				best = turn
 				nearest = away
 				slower = walks
@@ -462,23 +465,30 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	}
 
 	/**
-	 * Takes the keys that bring a sneaking body nearest to the target and leave it on its ground and out of harm: straight on, or
-	 * aside where that is not possible. False without any.
+	 * Takes the keys that bring a sneaking body nearest to the point ([dx], [dz]) from here and leave it on its ground and out of
+	 * harm, or [down] at the end of that way: straight on, or aside where that is not possible. False without any.
 	 */
-	private fun creep(steer: WalkFollower.Steer, body: Body, yaw: Float, dx: Double, dz: Double): Boolean {
+	private fun creep(steer: WalkFollower.Steer, body: Body, yaw: Float, dx: Double, dz: Double, down: WalkFollower? = null): Boolean {
 		var best = Float.NaN
-		var nearest = hypot(steer.targetX - body.x, steer.targetZ - body.z) - CREEP_GAIN
+		var nearest = hypot(dx, dz) - CREEP_GAIN
 		for (turn in CREEPS) {
 			if (turn != 0.0f && best == 0.0f) break
 			turnKeys(yaw + turn, dx, dz)
-			if (rest(steer, body, body.yaw, creeps = true) != WalkEdges.Rest.STAYS || away >= nearest) continue
-			if (yaw != body.yaw && rest(steer, body, yaw, creeps = true) != WalkEdges.Rest.STAYS) continue
+			if (!creeps(steer, body, body.yaw, down)) continue
+			val away = hypot(body.x + dx - nextX, body.z + dz - nextZ)
+			if (away >= nearest) continue
+			if (yaw != body.yaw && !creeps(steer, body, yaw, down)) continue
 			best = turn
 			nearest = away
 		}
 		if (best.isNaN()) return false
 		turnKeys(yaw + best, dx, dz)
 		return true
+	}
+
+	private fun creeps(steer: WalkFollower.Steer, body: Body, yaw: Float, down: WalkFollower?): Boolean {
+		val rest = rest(steer, body, yaw, creeps = true)
+		return rest == WalkEdges.Rest.STAYS || down != null && holds(rest) && down.isDown(ahead.x, ahead.y, ahead.z)
 	}
 
 	/** With the keys as they are now for one more tick and none after it the body stays on its ground and out of harm, or gets down a planned drop. */
@@ -526,7 +536,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		}
 		// Nearer than a full step goes, or crouched already, the feet creep until one does.
 		val creeps = crouched || hypot(dx, dz) < body.physics.speed * WalkFollower.coastFactor(body.friction)
-		sneak = !crouched && !stepDown(steer, way, body, yaw, dx, dz, slowly = true, later = true).isNaN() || creeps && creep(steer, body, yaw, dx, dz)
+		sneak = !crouched && !stepDown(steer, way, body, yaw, dx, dz, slowly = true, later = true).isNaN() || creeps && creep(steer, body, yaw, dx, dz, down = way)
 		if (!sneak || !crouched) {
 			forward = 0
 			left = 0
@@ -602,7 +612,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 			ahead.sprinting = !creeps && forward > 0 && (sprint || body.sprinting)
 			ahead.tick(input[0], input[1], jump, yaw, held)
 			blocked = ahead.collided
-			away = hypot(steer.targetX - ahead.x, steer.targetZ - ahead.z)
+			nextX = ahead.x
+			nextZ = ahead.z
 			grazes = !jump && body.vy <= 0.0 && ahead.y > body.y + WalkEdges.RISE && steer.way?.above(ahead.y, ahead.gone) == true
 		}
 		ahead.sprinting = false

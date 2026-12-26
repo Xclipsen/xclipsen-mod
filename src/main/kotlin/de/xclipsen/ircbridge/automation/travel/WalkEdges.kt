@@ -170,7 +170,7 @@ internal object WalkEdges {
 	/**
 	 * The flags of all blocks the body is in or on or within [margin] of, on its way down from height [before] too. Without a margin
 	 * lava or fire below the feet counts only once the body's middle comes near it ([RIM]): on the rim of a block it hangs over it
-	 * unharmed, as over any other edge.
+	 * unharmed, as over any other edge. Water has to reach over the feet: beside a floor it lies lower.
 	 */
 	private fun touched(cells: WarpCells, body: WalkMotion, before: Double, margin: Double): Int {
 		var flags = 0
@@ -179,7 +179,8 @@ internal object WalkEdges {
 			for (cy in floor(body.y - EPSILON).toInt()..floor(maxOf(body.y, before) + 1.0).toInt()) {
 				val info = cells.info(cx, cy, cz)
 				val beside = cy < feet && info.top == 0.0 && maxOf(abs(body.x - cx - 0.5), abs(body.z - cz - 0.5)) > 0.5 + RIM
-				flags = flags or if (beside) info.flags and WarpBlocks.HARMFUL.inv() else info.flags
+				val dry = info.flags and WarpBlocks.WATER != 0 && cy + info.fluidHeight <= body.y
+				flags = flags or if (beside) info.flags and WarpBlocks.HARMFUL.inv() else if (dry) info.flags and WarpBlocks.WATER.inv() else info.flags
 			}
 			false
 		}
