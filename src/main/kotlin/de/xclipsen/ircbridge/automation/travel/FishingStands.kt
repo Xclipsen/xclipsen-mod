@@ -25,13 +25,13 @@ internal object FishingStands {
 	fun cells(stands: List<Stand>): LongOpenHashSet = LongOpenHashSet(LongArray(stands.size) { stands[it].cell })
 
 	/**
-	 * The stands at [spot]: those on the ground under its water if there are any, else the dry ones, and none within
-	 * [CROWDED] blocks of one of the other [players] (x, y, z) unless there is no other.
+	 * The stands at [spot]: those on the ground under its water if there are any, no deeper than [LOW] where some are not, else the
+	 * dry ones, and none within [CROWDED] blocks of one of the other [players] (x, y, z) unless there is no other.
 	 */
 	fun find(cells: WarpCells, spot: Spot, players: List<DoubleArray> = emptyList()): List<Stand> {
 		val under = if (spot.lava) emptyList() else under(cells, spot)
 		val free = under.filter { free(it, players) }
-		if (free.isNotEmpty()) return free
+		if (free.isNotEmpty()) return free.filter { it.depth <= LOW }.ifEmpty { free }
 		val dry = dry(cells, spot)
 		return dry.filter { free(it, players) }.ifEmpty { under }.ifEmpty { dry }
 	}
@@ -122,6 +122,8 @@ internal object FishingStands {
 
 	private fun middleZ(cell: Long): Double = BlockPos.getZ(cell) + 0.5
 
+	/** From deeper a body spends more and more of its time on the way up for air and back: 12 deep nearly half of it, up to here a sixth. */
+	private const val LOW = 4
 	/** Another player this close would be in the way. */
 	private const val CROWDED = 2.0
 	private const val IN_CIRCLE = 0.3

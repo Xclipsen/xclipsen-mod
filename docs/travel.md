@@ -165,10 +165,11 @@ no current that pushes) is a place to stand and stay, as for fishing in a hotspo
 - **On.** The next goal needs nothing special: the way begins at the surface over the feet, and once the eyes are out of the
   water it warps where that is quicker than the bank.
 - **Where to fish** (`FishingStands.find(cells, Spot(x, z, surface, radius, lava), players)`): the cells on the ground inside
-  the circle, none within 2 blocks of another player, each with the look of the cast (`Bobber`, vanilla's `FishingHook`
-  computed ahead); dry floor around it for lava and where the ground is no place to stand. A bobber floats up from under
-  water: cast at 80° or steeper down it rests at the surface 1.27 blocks in front of the feet, never at them, so the look is
-  towards the middle. Travel to `TravelGoal.AnyOf(FishingStands.cells(stands))` and take the stand of the cell under the feet.
+  the circle, not deeper than 4 blocks where some are not (from there the breaths take little of the time), none within 2
+  blocks of another player, each with the look of the cast (`Bobber`, vanilla's `FishingHook` computed ahead); dry floor
+  around it for lava and where the ground is no place to stand. A bobber floats up from under water: cast at 80° or steeper
+  down it rests at the surface 1.27 blocks in front of the feet, never at them, so the look is towards the middle. Travel to
+  `TravelGoal.AnyOf(FishingStands.cells(stands))` and take the stand of the cell under the feet.
 - A pool with no way on foot in or out stays out of reach: warps are only planned along a way that can be walked. Two circles
   of the Torrhus Canyon at (-649, 102, 170) and (-652, 102, 163) lie in such a basin.
 

@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge.automation.travel
 
 import net.minecraft.core.BlockPos
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.state.BlockState
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.test.Test
@@ -21,7 +22,7 @@ class FishingStandsTest {
 	private val lava = Blocks.LAVA.defaultBlockState()
 
 	/** A lake of 17 by 17 blocks, [depth] deep, its shore at y 100 and its surface cells at y 99. */
-	private fun lake(depth: Int, liquid: net.minecraft.world.level.block.state.BlockState = water): BlockWorld =
+	private fun lake(depth: Int, liquid: BlockState = water): BlockWorld =
 		BlockWorld().box(-30, 70, -30, 30, 99, 30, stone).box(-8, 100 - depth, -8, 8, 99, 8, liquid)
 
 	private val spot = FishingStands.Spot(0.5, 0.5, 99, 3.0)
@@ -67,6 +68,12 @@ class FishingStandsTest {
 				assertTrue(hypot(rest[0] - spot.x, rest[2] - spot.z) < spot.radius)
 			}
 		}
+	}
+
+	@Test
+	fun `on a ledge rather than on a deep ground`() {
+		val stands = FishingStands.find(lake(9).box(-8, 96, -8, 8, 96, -2, stone).cells, spot)
+		assertTrue(stands.isNotEmpty() && stands.all { it.depth == 3 })
 	}
 
 	@Test
