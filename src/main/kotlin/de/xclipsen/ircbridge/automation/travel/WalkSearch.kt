@@ -256,7 +256,7 @@ internal class WalkSearch(
 		val y = BlockPos.getY(cell)
 		val z = BlockPos.getZ(cell)
 		val beside = if (swims) 0 else lava.ring(x, y, z)
-		val value = WalkCells.penalty(cells, x, y, z, swims) + LAVA_TICKS[beside] * physics.runSpeed + (floorCost?.invoke(x, y, z) ?: 0.0)
+		val value = WalkCells.penalty(cells, x, y, z, swims) + LAVA_PENALTY[beside] + (floorCost?.invoke(x, y, z) ?: 0.0)
 		penalties.put(cell, (value * PENALTY_SCALE).toInt())
 		return value
 	}
@@ -420,8 +420,12 @@ internal class WalkSearch(
 		/** Ticks up a full block or slab, and up a stair, at least. */
 		private const val STEP_TICKS = 1.0
 		private const val STAIR_TICKS = 2.0
-		/** Ticks a cell costs where lava is no, one or two columns away ([LavaEdges.ring]): a detour of a few blocks for each beside it. */
-		private val LAVA_TICKS = doubleArrayOf(0.0, 6.0, 2.0)
+		/**
+		 * Extra cost of a cell with no lava to fall into, with some one column away and two ([LavaEdges.ring]): enough to walk along
+		 * the other side of a path. With much more of it (6.0 at Speed 400 lost trips) a known way over a lake's rim looks longer than any
+		 * through the world that is not loaded.
+		 */
+		private val LAVA_PENALTY = doubleArrayOf(0.0, 1.0, 0.4)
 		/** Floors this close (carpets, a snow layer) are level. */
 		private const val LEVEL = 0.2
 

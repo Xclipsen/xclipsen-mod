@@ -142,8 +142,8 @@ No way leads into lava, and none is planned over it. A body falls into it all th
 missed. What counts is where a fall ends: a column beside the feet that is open down to lava, at most 30 blocks deep
 (`LavaEdges`), a lake at the feet's height as much as one under a bridge.
 
-- **Distance.** A cell right beside such a column costs 6 ticks more, one that is two away 2 (`WalkSearch`), so a way keeps off
-  the lava where there is room for a detour of a few blocks, and a rim that is all there is still is a way. No warp lands right
+- **Distance.** A cell right beside such a column costs a block of way more, one that is two away 0.4 (`WalkSearch`), so a way
+  keeps to the other side of a path along the lava, and a rim that is all there is still is a way. No warp lands right
   beside it, and no leg ends there.
 - **In it** (phase `LAVA`), or falling past every step with only lava below: everything else stops. An AOTV in the hotbar with
   mana for it gets the body out, **also when the options say no warps**: those are about travelling, this is an emergency.
