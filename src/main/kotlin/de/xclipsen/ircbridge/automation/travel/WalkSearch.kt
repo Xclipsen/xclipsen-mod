@@ -81,7 +81,7 @@ internal class WalkSearch(
 	var settled = 0
 		private set
 
-	/** Settled node closest to a goal ([nearestGoal]; A* fallback when the cap is hit). */
+	/** Settled node on dry ground closest to a goal ([nearestGoal]; A* fallback when the cap is hit). */
 	private var closestNode = -1
 	private var closestDistance = Double.MAX_VALUE
 	private var goalNode = -1
@@ -139,7 +139,8 @@ internal class WalkSearch(
 			val cell = cellOf[node]
 			if (hasGoal) {
 				// The heuristic never exceeds the distance: only a cell it calls nearer can be nearer.
-				if (heuristic(cell) < closestDistance) {
+				val afloat = water != null && LiquidCells.wet(cells, cell)
+				if (!afloat && heuristic(cell) < closestDistance) {
 					val distance = nearestGoal(cell)
 					if (distance < closestDistance) {
 						closestDistance = distance
@@ -152,7 +153,7 @@ internal class WalkSearch(
 					break
 				}
 				if (instead != null) {
-					val whole = cost[node] + instead.invoke(cell)
+					val whole = cost[node] + instead.invoke(cell) + if (afloat) WET_END else 0.0
 					if (whole < insteadCost) {
 						insteadCost = whole
 						insteadNode = node
@@ -319,7 +320,7 @@ internal class WalkSearch(
 
 	/** What the way over the settled cell nearest to a goal would cost if it went straight on from there. */
 	private val closestCost: Double
-		get() = if (status == Status.EXHAUSTED && settled < maxNodes) Double.MAX_VALUE else cost[closestNode] + closestDistance * BEYOND_COST
+		get() = if (closestNode < 0 || status == Status.EXHAUSTED && settled < maxNodes) Double.MAX_VALUE else cost[closestNode] + closestDistance * BEYOND_COST
 
 	/** The path to the goal, else as near to it as the search came (see the class doc); null before anything settled. */
 	fun partialPath(): WalkPath.Raw? {
@@ -425,6 +426,8 @@ internal class WalkSearch(
 		/** Blocks of way for each block up or down: stairs and slopes seldom lead towards the goal themselves (2.0 lost trips). */
 		private const val HEIGHT_COST = 2.5
 		private const val BEYOND_CHECK = 8
+		/** Way (blocks) worth going to end on dry ground beside the goal and not in the water there. */
+		private const val WET_END = 30.0
 		/** Way (blocks) worth going instead of back to where the trip turned round. */
 		private const val SEEN_COST = 1000.0
 

@@ -23,22 +23,25 @@ internal class WarpGear(val slot: Int, val range: Double, val transmissionSlot: 
  * beats a short one from here.
  */
 internal class HopScan(private val cells: WarpCells, private val path: WalkPath) {
-	/** What a way costs: running [ticksPerBlock], and a warp from the preparation's end until the feet run on. */
-	class Pace(val ticksPerBlock: Double, val etherwarpTicks: Double, val transmissionTicks: Double) {
+	/** What a way costs: running [ticksPerBlock], through [water] (null counts it as land), and a warp from the preparation's end until the feet run on. */
+	class Pace(val ticksPerBlock: Double, val etherwarpTicks: Double, val transmissionTicks: Double, val water: LiquidPhysics? = null) {
 		fun ticks(hop: EtherwarpHops.Hop): Double = if (hop.isTransmission) transmissionTicks else etherwarpTicks
 
 		/** Path blocks a warp of [ticks] must skip to be worth it: [MIN_GAIN_TICKS] faster than running, at least [least]. */
 		fun minSaved(ticks: Double, least: Double): Double = maxOf(least, (ticks + MIN_GAIN_TICKS) / ticksPerBlock)
 	}
 
-	/** [hop] from the point of the path at arc length [arc] to the one at [landingArc]. */
-	class Launch(val hop: EtherwarpHops.Hop, val arc: Double, val landingArc: Double)
+	/** [hop] from the point of the path at arc length [arc] to the one at [landingArc], over water that costs [extra] blocks of running more than land. */
+	class Launch(val hop: EtherwarpHops.Hop, val arc: Double, val landingArc: Double, val extra: Double = 0.0)
 
 	private val launches = ArrayList<Launch>()
 	private val point = DoubleArray(3)
 	private var nextArc = 0.0
 	private var tried = 0
 	private var ended = false
+	/** [WaterWay.extra] of [path], once it is asked for. */
+	private var extra: DoubleArray? = null
+	private var weighed = false
 
 	/** Goes on along [path], which begins like this one up to its cell [last]: the launches found so far that land up to there stay. */
 	fun goOn(path: WalkPath, last: Int): HopScan {
@@ -66,21 +69,29 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 		tried++
 		// Not on a jump or drop beyond its edge: the feet are in the air there.
 		val segment = path.segmentAt(arc)
-		if (path.segmentKind(segment) != WalkCells.WALK && arc - path.arcs[segment - 1] > ON_EDGE) return
-		path.pointAt(arc, point)
 		val from = path.cellAt(arc)
+		if (path.segmentKind(segment) != WalkCells.WALK && arc - path.arcs[segment - 1] > ON_EDGE && !LiquidCells.wet(cells, path.cells[from])) return
+		path.pointAt(arc, point)
+		if (!weighed) {
+			weighed = true
+			extra = pace.water?.let { WaterWay(it).extra(cells, path, pace.ticksPerBlock) }
+		}
 		if (gear.slot >= 0) {
 			EtherwarpHops.find(
 				cells, point[0], point[1] + EtherwarpRays.SNEAK_EYE_HEIGHT, point[2], path, from, gear.range,
-				pace.minSaved(pace.etherwarpTicks, MIN_ETHERWARP_BLOCKS), skip = skip,
-			)?.let { launches += Launch(it, arc, path.cellArc(it.pathIndex)) }
+				pace.minSaved(pace.etherwarpTicks, MIN_ETHERWARP_BLOCKS), extra = extra, skip = skip,
+			)?.let { add(it, arc, from) }
 		}
 		if (gear.transmissionSlot >= 0) {
 			EtherwarpHops.findTransmission(
 				cells, point[0], point[1], point[2], path, from, gear.transmissionRange,
-				pace.minSaved(pace.transmissionTicks, MIN_TRANSMISSION_BLOCKS), skip = skip,
-			)?.let { launches += Launch(it, arc, path.cellArc(it.pathIndex)) }
+				pace.minSaved(pace.transmissionTicks, MIN_TRANSMISSION_BLOCKS), extra = extra, skip = skip,
+			)?.let { add(it, arc, from) }
 		}
+	}
+
+	private fun add(hop: EtherwarpHops.Hop, arc: Double, from: Int) {
+		launches += Launch(hop, arc, path.cellArc(hop.pathIndex), extra?.let { it[from] - it[hop.pathIndex] } ?: 0.0)
 	}
 
 	/**
@@ -93,7 +104,7 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 	private fun rate(launch: Launch, progress: Double, pace: Pace): Double {
 		// The sneak of an etherwarp has the Autostep talisman off a little longer: a full step right behind the landing waits for it.
 		val wait = if (!launch.hop.isTransmission && path.highStepWithin(launch.landingArc, STEP_BEHIND_LANDING)) AUTOSTEP_BACK_TICKS else 0.0
-		return (launch.landingArc - progress) / ((launch.arc - progress).coerceAtLeast(0.0) * pace.ticksPerBlock + pace.ticks(launch.hop) + wait)
+		return (launch.landingArc - progress + launch.extra) / ((launch.arc - progress).coerceAtLeast(0.0) * pace.ticksPerBlock + pace.ticks(launch.hop) + wait)
 	}
 
 	companion object {

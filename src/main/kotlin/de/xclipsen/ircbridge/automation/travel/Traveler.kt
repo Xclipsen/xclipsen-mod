@@ -41,6 +41,8 @@ import kotlin.math.sqrt
  * - Ice: Glacite is packed ice, and so are many tunnel floors (friction 0.98: a run glides on for blocks). The follower
  *   gets the friction under the feet (slower runs, earlier release, no sprint there), the search prices floors of ice
  *   ([SLIPPERY_FLOOR_COST]) so paths keep to stone where it is no detour, and the path check allows more drift there.
+ * - Water: a way leads through it where that is quicker than around it or than a warp over it ([WaterWay]), out of it when the
+ *   feet fell in. [WaterSteering] has the keys while the body is [afloat][WaterSteering.afloat], which counts like standing.
  * - WARPING: long ways are shortened by etherwarps and instant transmissions onto path cells further along, when
  *   [TravelOptions.warps] is on and the hotbar has an AOTV and the mana ([currentGear]). While the feet run on, [HopScan]
  *   looks for the launch point ahead that brings the walk furthest; shortly before it the warp is prepared on the run
@@ -199,6 +201,12 @@ internal class Traveler(
 	private val steering = WalkSteering(liveCells)
 	private val body = WalkSteering.Body()
 	private val idle = WalkFollower.Steer()
+	private val swimming = WaterSteering(liveCells)
+	/** How fast the player gets through water, read with [physics]. */
+	private var water = LiquidPhysics(WalkPhysics.VANILLA_SPEED)
+	private var wetSince = -1L
+	/** The body falls into water, planned or not: that hurts nobody. */
+	private var overWater = false
 	private var edgeSneak = false
 	/** How deep the feet fall now; the leaving of the ground is remembered for [fallReport]. */
 	private val falls = WalkFalls()
@@ -409,6 +417,7 @@ internal class Traveler(
 		tick++
 		if (status != Status.RUNNING) return status
 		cells = EtherwarpRays.levelCells(level)
+		trackWater(player)
 		if (trackFall(player)) return status
 		if (refreshPhysics(player)) onMovesChanged(player)
 		if (isTravelling && stepsRotation) HumanRotation.onTick(player)
@@ -432,19 +441,38 @@ internal class Traveler(
 		return status
 	}
 
+	/** Whether the water carries the body now ([WaterSteering.afloat]); the caller's log has each time it got in and out. */
+	private fun trackWater(player: LocalPlayer) {
+		readBody(player, frictionUnder(player))
+		val afloat = swimming.look(body)
+		if (afloat == wetSince >= 0L) return
+		val at = "${fmt(player.x)},${fmt(player.y)},${fmt(player.z)}"
+		listener?.invoke(if (afloat) Event("WATER_IN", trip, at) else Event("WATER_OUT", trip, "$at after ${tick - wetSince}t"))
+		wetSince = if (afloat) tick else -1L
+	}
+
+	/** The feet wait for the camera, or for the body to come up in the water. */
+	private val waits: Boolean get() = if (swimming.afloat) swimming.waits else steering.waits
+
+	/** The body stands, or floats: a way can begin here. */
+	private fun carried(player: LocalPlayer): Boolean = player.onGround() || swimming.afloat
+
 	/**
 	 * A fall deeper than any planned drop goes to the listener once it landed. True when it ends the trip: a very deep one
 	 * (still in the air), one into something harmful, or a second one soon after ([WalkFalls.stopReason]).
 	 */
 	private fun trackFall(player: LocalPlayer): Boolean {
-		if (player.onGround()) {
+		val wet = player.isInWater
+		if (player.onGround() || wet) {
 			leftSegment = follower?.segment ?: 0
 			leftYaw = player.yRot
 			leftAim = aimYaw
 			leftSpeed = player.deltaMovement.horizontalDistance()
 		}
 		// Over the steps of a slope and onto it again is no fall.
-		val landed = falls.update(player.x, player.y, player.z, player.onGround(), physics.maxFall) && follower?.onWay(player.x, player.y, player.z) != true
+		val landed = falls.update(player.x, player.y, player.z, player.onGround() || wet, physics.maxFall) && !wet && follower?.onWay(player.x, player.y, player.z) != true
+		overWater = falls.depth > physics.maxDrop && (wet || LiquidCells.below(liveCells, player.x, player.y, player.z))
+		if (overWater) return false
 		val harmful = (landed || falls.depth > physics.maxDrop) && inHarm(player)
 		val reason = falls.stopReason(landed, harmful, physics.maxDrop, HotbarSwapGuard.currentTick())
 		if (landed || reason != null) {
@@ -487,6 +515,7 @@ internal class Traveler(
 		autostep.sample(stepNow, player.lastSentInput.shift())
 		val old = physics
 		val now = WalkPhysics.read(player, autostep.planned(stepNow))
+		water = LiquidPhysics.read(player, now.speed)
 		if (now.sameAs(old)) return false
 		physics = now
 		log("ATTRIBUTES ${physics.statusText()} autostep=${autostep.available}")
@@ -517,7 +546,8 @@ internal class Traveler(
 			val way = follower?.path?.takeIf { onWay }
 			val start = if (way != null) way.cells[cellAhead(AHEAD_TICKS)] else standingCell(player) ?: return waitForGround()
 			val (make, cells) = search(player, level, start, survey.maxNodes, survey.maxBlocks)
-			survey.job = TravelPlanner.submit { search(make()).also { survey.look(it, cells) } }
+			val water = water
+			survey.job = TravelPlanner.submit { search(make(WaterWay(water))).also { survey.look(it, cells) } }
 			return
 		}
 		if (!job.isDone) return
@@ -531,7 +561,7 @@ internal class Traveler(
 
 	/** Nothing starts without a walkable cell under the feet (sliding, in the air, an odd block). */
 	private fun waitForGround() {
-		if (++groundWaits > GROUND_WAIT_TICKS) fail(Failure.NO_WAY, "not standing on a walkable cell")
+		if (++groundWaits > if (body.eyesUnder) RISE_WAIT_TICKS else GROUND_WAIT_TICKS) fail(Failure.NO_WAY, "not standing on a walkable cell")
 	}
 
 	/** A goal without a way: a new one (in flight it waits for the landing, which goes on along the old way), or the next leg of a trip. */
@@ -627,19 +657,22 @@ internal class Traveler(
 
 	// ── Search ──────────────────────────────────────────────────────────
 
-	/** A search from [start] and the world it reads, with everything it needs from the client as it is now; made on the planner's thread. */
+	/**
+	 * A search from [start] and the world it reads, with everything it needs from the client as it is now; made on the planner's
+	 * thread with the prices of water ([waterWay]).
+	 */
 	private fun search(
 		player: LocalPlayer, level: ClientLevel, start: Long, maxNodes: Int, maxBlocks: Double, goals: LongSet = LongSets.EMPTY_SET, goal: TravelGoal? = null,
-	): Pair<() -> WalkSearch, WarpCells> {
+	): Pair<(WaterWay) -> WalkSearch, WarpCells> {
 		val world = ChunkCells.around(level, player.blockX, player.blockZ)
 		val cells = if (planCells === cellsAroundPlayers) playerCells.copy().over(world) else world
 		val banned = LongOpenHashSet(state.banned)
 		val seen = LongOpenHashSet(state.seen)
 		val physics = physics
-		val make = {
+		val make = { water: WaterWay ->
 			WalkSearch(
 				cells, start, maxNodes = maxNodes, maxBlocks = maxBlocks, bannedEdges = banned, floorCost = floorCost(world), physics = physics,
-				goals = goals, instead = goal?.let { it::detour }, seen = seen,
+				goals = goals, instead = goal?.let { it::detour }, seen = seen, water = water,
 			)
 		}
 		return make to cells
@@ -656,18 +689,26 @@ internal class Traveler(
 			val rest = LongOpenHashSet(old.cells, back, old.cells.size - back)
 			search(player, level, start, PLAN_NODES, BACK_BLOCKS, rest).first
 		}
+		val water = water
+		val gear = if (tick < nextHopCheck) null else currentGear()
 		val job = TravelPlanner.submit {
-			val short = near?.let { search(it()) }?.takeIf { it.found }
+			val short = near?.let { search(it(WaterWay(water))) }?.takeIf { it.found }
 			if (short != null && old != null) {
 				val way = WalkPath.smooth(cells, checkNotNull(short.partialPath()))
 				val found = goal.contains(old.cells.last())
 				return@submit Way(WalkPath.joined(cells, way, way.cells.size - 1, old), found, leadsOn = !found, stays = false, short.settled)
 			}
-			val search = search(make())
-			val raw = search.partialPath()?.takeIf { search.found || it.cells.size > 1 }
-			// The feet stand and coast at the end of a leg if the next one is late: not in or beside fire or lava.
-			val way = if (search.found) raw else raw?.endAwayFromHarm(cells)
-			Way(way?.let { WalkPath.smooth(cells, it) }, search.found, search.leadsOn, stays = raw != null && way == null, search.settled)
+			val prices = WaterWay(water, gear)
+			while (true) {
+				val search = search(make(prices))
+				val raw = search.partialPath()?.takeIf { search.found || it.cells.size > 1 }
+				// The feet stand and coast at the end of a leg if the next one is late: not in or beside fire or lava.
+				val end = if (search.found) raw else raw?.endAwayFromHarm(cells)
+				val way = end?.let { WalkPath.smooth(cells, it) }
+				if (way != null && prices.again(cells, way)) continue
+				return@submit Way(way, search.found, search.leadsOn, stays = raw != null && way == null, search.settled)
+			}
+			error("unreachable")
 		}
 		plan = Plan(job, reason, start, ahead, required, goal, planCells === cellsAroundPlayers, tick)
 	}
@@ -879,7 +920,7 @@ internal class Traveler(
 			if (!onWay) return
 		}
 		if (!onTheWay(player, trip, follower, steer, friction)) return
-		if (falls.depth > physics.maxDrop && steering.lost) {
+		if (falls.depth > physics.maxDrop && steering.lost && !overWater) {
 			// Falling where the path does not: keys up until the feet land (then [onTheWay] plans again).
 			cancelHop("falling")
 			WalkKeys.release()
@@ -909,9 +950,13 @@ internal class Traveler(
 		}
 		val expectedFeet = follower.path.lowestGround(follower.segment)
 		if (tick >= replanWaitUntil && plan?.required != true) {
-			if (player.onGround() && player.y < expectedFeet - FALL_DEPTH) {
+			if (player.onGround() && !swimming.afloat && player.y < expectedFeet - FALL_DEPTH) {
 				trip.falls++
 				replan(player, "fell to ${fmt(player.y)} (path ${fmt(expectedFeet)})", From.FEET, back = true)
+				return false
+			}
+			if (swimming.afloat && steer.water <= 0.0 && !follower.throughWater(player.x, player.y, player.z)) {
+				replan(player, "in the water at ${fmt(player.y)} (path ${fmt(expectedFeet)})", From.FEET, back = true)
 				return false
 			}
 			val offLimit = when {
@@ -919,7 +964,7 @@ internal class Traveler(
 				friction > WalkFollower.NORMAL_FRICTION + 0.01 -> OFF_PATH_SLIPPERY
 				else -> OFF_PATH
 			}
-			if (steer.offPath > offLimit && player.onGround()) {
+			if (steer.offPath > offLimit && carried(player)) {
 				trip.offPaths++
 				// Again around here: from a stand, and then not over the step that threw the feet off.
 				val times = state.replansHere
@@ -930,12 +975,13 @@ internal class Traveler(
 		if (steer.progress > bestProgress + PROGRESS_STEP || falls.depth > physics.maxDrop) {
 			bestProgress = maxOf(bestProgress, steer.progress)
 			stallTicks = 0
-		} else if (!steering.waits && !step.wantsStand && ++stallTicks > STALL_TICKS) { // Feet that stand for the camera or a warp's aim do not stall.
+		} else if (!waits && !step.wantsStand && ++stallTicks > STALL_TICKS) { // Feet that stand for the camera or a warp's aim do not stall.
 			cancelHop("stalled")
 			stalled(player, steer)
 			return false
 		}
-		val planned = trip.path.length * ticksPerBlock() * 2.5 + TRIP_SLACK_TICKS
+		// The cost has the time in the water.
+		val planned = maxOf(trip.path.length, trip.path.cost) * ticksPerBlock() * 2.5 + TRIP_SLACK_TICKS
 		val since = if (trip.inLegs) tick - legStartTick else tick - trip.startTick - trip.heldTicks
 		if (plan?.required != true && since > planned + (trip.replans + trip.warps + trip.warpFails) * TRIP_SLACK_TICKS) {
 			replan(player, "trip over its time (${since}t)", From.AHEAD)
@@ -991,11 +1037,11 @@ internal class Traveler(
 		log("WARP GEAR $note")
 	}
 
-	private fun pace(): HopScan.Pace = HopScan.Pace(ticksPerBlock(), flightTicks + ETHERWARP_OVERHEAD_TICKS, flightTicks + TRANSMISSION_OVERHEAD_TICKS)
+	private fun pace(): HopScan.Pace = HopScan.Pace(ticksPerBlock(), flightTicks + ETHERWARP_OVERHEAD_TICKS, flightTicks + TRANSMISSION_OVERHEAD_TICKS, water)
 
 	/** On the run: one more look ahead for a warp, and its preparation once the feet are close enough to its launch point. */
 	private fun planHop(player: LocalPlayer, steer: WalkFollower.Steer) {
-		if (tick < nextHopCheck || !player.onGround()) return
+		if (tick < nextHopCheck || !carried(player)) return
 		val gear = currentGear() ?: return
 		val path = follower?.path ?: return
 		if (path.waypoints.size < 2) return
@@ -1128,7 +1174,7 @@ internal class Traveler(
 			nextHopCheck = tick + HOP_FAILED_PAUSE_TICKS
 			return cancelHop("no hit from where the feet stand (${step.statusLine()})")
 		}
-		step.atLaunch = steer.progress > current.arc - LAUNCH_SLOWDOWN || steering.waits
+		step.atLaunch = steer.progress > current.arc - LAUNCH_SLOWDOWN || waits
 		when (val result = step.tick(client)) {
 			is EtherwarpStep.Result.Failed -> failed(player, trip, current, result)
 			else -> Unit
@@ -1194,6 +1240,7 @@ internal class Traveler(
 	private fun landed(player: LocalPlayer, trip: Trip, current: HopScan.Launch, ticks: Int) {
 		warpLanded(HotbarSwapGuard.currentTick())
 		falls.reset()
+		swimming.reset()
 		trip.warps++
 		if (current.hop.isTransmission) trip.transmissions++
 		trip.warpSaved += current.hop.saved
@@ -1237,6 +1284,7 @@ internal class Traveler(
 			// The warp went a little off its cell: on along the way when it is right there, else a new one from here.
 			warpLanded(HotbarSwapGuard.currentTick())
 			falls.reset()
+			swimming.reset()
 			val index = standingCell(player)?.let { landingIndex(trip.path, it, ELSEWHERE_REACH) }
 			if (index != null && trip.path.cells.size - index > 1) {
 				val rest = trip.path.tail(liveCells, index)
@@ -1275,7 +1323,8 @@ internal class Traveler(
 		// Close to the end the direction to it means nothing any more: the camera keeps the last one.
 		val yaw = if (sqrt(dx * dx + dz * dz) > MIN_LOOK_DISTANCE || aimYaw.isNaN()) EtherwarpRays.yawOf(dx, dz) else aimYaw
 		val down = steer.groundY + WalkCells.EYE_HEIGHT - (steer.lookY + lookHeight)
-		aimCamera(player, yaw, Math.toDegrees(atan2(down, steer.lookDistance)).toFloat())
+		val pitch = Math.toDegrees(atan2(down, steer.lookDistance)).toFloat().coerceIn(MIN_WALK_PITCH, MAX_WALK_PITCH)
+		aimCamera(player, yaw, if (swimming.afloat && !swimming.pitch.isNaN()) swimming.pitch else pitch)
 	}
 
 	private fun aimCamera(player: LocalPlayer, yaw: Float, pitch: Float) {
@@ -1283,11 +1332,12 @@ internal class Traveler(
 		// The feet wait for a turn onto another way ([WalkSteering]): it is a quick one.
 		val turn = abs(Mth.wrapDegrees(yaw - player.yRot))
 		val pace = if (turn > QUICK_TURN) QUICK_PACE + random.nextFloat() * QUICK_PACE_SPREAD else WALK_PACE
-		HumanRotation.setTarget(player, yaw, pitch.coerceIn(MIN_WALK_PITCH, MAX_WALK_PITCH), track = true, slack = HumanRotation.WALK_SLACK, pace = pace)
+		HumanRotation.setTarget(player, yaw, pitch, track = true, slack = HumanRotation.WALK_SLACK, pace = pace)
 	}
 
 	private fun steerKeys(player: LocalPlayer, steer: WalkFollower.Steer, friction: Double = frictionUnder(player), release: Boolean = step.wantsStand) {
-		body.read(player, physics, friction, falls.depth, HumanRotation.yawSpeed, if (HumanRotation.isActive) HumanRotation.targetYaw else Float.NaN)
+		readBody(player, friction)
+		if (swimming.afloat) return swimKeys(steer.takeUnless { release })
 		steering.update(steer, body, release, aims = launch != null)
 		WalkKeys.forward = steering.forward > 0
 		WalkKeys.back = steering.forward < 0
@@ -1300,11 +1350,38 @@ internal class Traveler(
 		holdEdge(steering.sneak)
 	}
 
-	/** Keys up while the way is planned: the run slides on, held at an edge as on the walk. */
+	private fun readBody(player: LocalPlayer, friction: Double) =
+		body.read(player, physics, friction, falls.depth, HumanRotation.yawSpeed, if (HumanRotation.isActive) HumanRotation.targetYaw else Float.NaN)
+
+	/** The keys in the water, along [steer] or only to stay at its surface. A warp needs the body upright. */
+	private fun swimKeys(steer: WalkFollower.Steer?) {
+		swimming.update(steer, body, water, upright = launch != null)
+		WalkKeys.release()
+		WalkKeys.forward = swimming.forward
+		WalkKeys.sprint = swimming.sprint
+		WalkKeys.jump = swimming.jump
+		holdEdge(false)
+	}
+
+	/** Keys up while the way is planned: the run slides on, held at an edge as on the walk. In the water it stays at the surface. */
 	private fun coast(player: LocalPlayer) {
+		if (swimming.afloat) {
+			if (!WalkKeys.active) WalkKeys.activate()
+			return swimKeys(wayUp(player))
+		}
 		WalkKeys.release()
 		if (player.deltaMovement.horizontalDistance() < STILL_SPEED) return holdEdge(false)
 		steerKeys(player, idle, release = true)
+	}
+
+	/** Under something that holds the body down there is no surface: towards the nearest place that has one ([LiquidCells.wayUp]). */
+	private fun wayUp(player: LocalPlayer): WalkFollower.Steer? {
+		if (!body.eyesUnder || standingCell(player) != null) return null
+		val next = LiquidCells.wayUp(liveCells, player.x, player.y, player.z)?.getOrNull(1) ?: return null
+		idle.targetX = BlockPos.getX(next) + 0.5
+		idle.targetZ = BlockPos.getZ(next) + 0.5
+		aimCamera(player, EtherwarpRays.yawOf(idle.targetX - player.x, idle.targetZ - player.z), 0.0f)
+		return idle
 	}
 
 	/** Sneak at an edge, beside the warp step's own ([EtherwarpStep.holdsSneak]). */
@@ -1358,7 +1435,7 @@ internal class Traveler(
 			return steerKeys(player, idle, release = false)
 		}
 		coast(player)
-		if (!player.onGround() && backOffTicks < BACK_OFF_TICKS * 3) return
+		if (!carried(player) && backOffTicks < BACK_OFF_TICKS * 3) return
 		state.phase = Phase.WALKING
 		replan(player, "after backing off", From.FEET, back = true)
 	}
@@ -1454,7 +1531,7 @@ internal class Traveler(
 	private fun floorCost(world: WarpCells): (Int, Int, Int) -> Double =
 		{ x, y, z -> if (world.info(x, y - 1, z).friction > WalkFollower.NORMAL_FRICTION + 0.01) SLIPPERY_FLOOR_COST else 0.0 }
 
-	private fun standingCell(player: LocalPlayer): Long? = WalkCells.standingCell(liveCells, player.x, player.y, player.z)
+	private fun standingCell(player: LocalPlayer): Long? = LiquidCells.standingCell(liveCells, player.x, player.y, player.z)
 
 	private var runSpeed = WalkPhysics.VANILLA.runSpeed
 
@@ -1475,6 +1552,8 @@ internal class Traveler(
 
 		/** Waited this long for a walkable cell under the feet before a survey or a trip begins. */
 		const val GROUND_WAIT_TICKS = 70
+		/** The same under water: as long as the air lasts. */
+		private const val RISE_WAIT_TICKS = 280
 
 		const val STALL_TICKS = 25
 		const val PROGRESS_STEP = 0.15

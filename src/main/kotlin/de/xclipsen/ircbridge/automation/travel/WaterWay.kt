@@ -26,6 +26,25 @@ internal class WaterWay(private val water: LiquidPhysics, private val gear: Warp
 		return water.ticks(kind, length, before, LiquidCells.flows(cells, to)) - length * ticksPerBlock
 	}
 
+	/** What the water takes longer than land from each cell of [path] to its end, in blocks of running ([ticksPerBlock]); null for a dry way. */
+	fun extra(cells: WarpCells, path: WalkPath, ticksPerBlock: Double): DoubleArray? {
+		val size = path.cells.size
+		if ((1 until size).none { path.kinds[it].toInt() == LiquidCells.SWIM }) return null
+		val extra = DoubleArray(size)
+		var before = 0.0
+		for (index in 1 until size) {
+			val from = path.cells[index - 1]
+			val to = path.cells[index]
+			val length = WalkSearch.straight(from, to)
+			val wet = LiquidCells.wet(cells, from)
+			val swims = LiquidCells.wet(cells, to)
+			if (wet || swims) extra[index - 1] = maxOf(0.0, ticks(cells, wet, before, to, LiquidCells.kind(cells, to), length, ticksPerBlock)) / ticksPerBlock
+			before = if (swims) before + length else 0.0
+		}
+		for (index in size - 2 downTo 0) extra[index] += extra[index + 1]
+		return extra
+	}
+
 	/** The way [path] was found with these prices; true when it leads through water no warp gets over: search again. */
 	fun again(cells: WarpCells, path: WalkPath): Boolean {
 		val gear = gear ?: return false

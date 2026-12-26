@@ -1,5 +1,9 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import net.minecraft.world.effect.MobEffects
+import net.minecraft.world.entity.LivingEntity
+import net.minecraft.world.entity.ai.attributes.Attributes
+
 /**
  * How fast a player gets through water and what that costs a walk (pure): vanilla's `LivingEntity.travelInWater`, for the
  * attributes the player has now. SkyBlock's Speed does nothing in water without Depth Strider.
@@ -51,6 +55,10 @@ internal class LiquidPhysics(
 
 		/** A current helps on one way and costs three times that on the other. */
 		private const val FLOWING = 2.0
+
+		/** For the player as they are now; [speed] as [WalkPhysics.speed] has it. */
+		fun read(player: LivingEntity, speed: Double): LiquidPhysics =
+			LiquidPhysics(speed, player.getAttributeValue(Attributes.WATER_MOVEMENT_EFFICIENCY), player.hasEffect(MobEffects.DOLPHINS_GRACE))
 
 		private const val KEY = 0.98
 		private const val LIQUID_PUSH = 0.02

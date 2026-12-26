@@ -46,7 +46,8 @@ internal object EtherwarpHops {
 	 * The hop furthest along [path] from the path cell [fromIndex] (the one the feet stand at or head for) that saves at
 	 * least [minSaved] blocks of walking, seen from the sneaking eye ([eyeX], [eyeY], [eyeZ]) within [range]; null when
 	 * none does. Cells whose top middle the eye sees get a full aim (a few hundred short rays), of the hidden ones only the
-	 * [maxChecks] furthest; [skip] leaves targets out (ones the server turned down before).
+	 * [maxChecks] furthest; [skip] leaves targets out (ones the server turned down before). What the way costs beyond its
+	 * length from each cell on ([extra], [WaterWay.extra]) counts as saved too.
 	 */
 	fun find(
 		cells: WarpCells,
@@ -58,19 +59,21 @@ internal object EtherwarpHops {
 		range: Double,
 		minSaved: Double,
 		maxChecks: Int = MAX_CHECKS,
+		extra: DoubleArray? = null,
 		skip: ((Long) -> Boolean)? = null,
 	): Hop? {
 		val size = path.cells.size
 		if (fromIndex !in 0 until size - 1) return null
 		val remaining = remainingLengths(path)
 		val left = remaining[fromIndex]
-		if (left < minSaved) return null
+		val most = extra?.get(fromIndex) ?: 0.0
+		if (left + most < minSaved) return null
 		val out = FloatArray(2)
 		val look = DoubleArray(3)
 		var checks = 0
 		for (index in size - 1 downTo fromIndex + 1) {
 			val saved = left - remaining[index]
-			if (saved < minSaved) return null
+			if (saved + most - (extra?.get(index) ?: 0.0) < minSaved) return null
 			val cell = path.cells[index]
 			val target = floorTarget(cells, cell)
 			if (target == EtherwarpRays.NONE || skip?.invoke(target) == true) continue
@@ -94,7 +97,7 @@ internal object EtherwarpHops {
 	 * walking, from the feet ([feetX], [feetY], [feetZ]) standing (not sneaking) with transmission [range]; null when none
 	 * does. A path cell counts when it stands on a full block, lies within the range and a rotation towards it (or a
 	 * little above or below its middle) lands on it under both close-floor outcomes: at the end of the range, or in
-	 * front of the wall a straight stretch runs into. Checks at most [maxChecks] cells; [skip] leaves cells out.
+	 * front of the wall a straight stretch runs into. Checks at most [maxChecks] cells; [skip] leaves cells out, [extra] as in [find].
 	 */
 	fun findTransmission(
 		cells: WarpCells,
@@ -106,19 +109,21 @@ internal object EtherwarpHops {
 		range: Double,
 		minSaved: Double,
 		maxChecks: Int = MAX_TRANSMISSION_CHECKS,
+		extra: DoubleArray? = null,
 		skip: ((Long) -> Boolean)? = null,
 	): Hop? {
 		val size = path.cells.size
 		if (fromIndex !in 0 until size - 1) return null
 		val remaining = remainingLengths(path)
 		val left = remaining[fromIndex]
-		if (left < minSaved) return null
+		val most = extra?.get(fromIndex) ?: 0.0
+		if (left + most < minSaved) return null
 		val eyeY = feetY + EtherwarpRays.STAND_EYE_HEIGHT
 		val rotation = FloatArray(2)
 		var checks = 0
 		for (index in size - 1 downTo fromIndex + 1) {
 			val saved = left - remaining[index]
-			if (saved < minSaved) return null
+			if (saved + most - (extra?.get(index) ?: 0.0) < minSaved) return null
 			val cell = path.cells[index]
 			if (skip?.invoke(cell) == true) continue
 			val x = BlockPos.getX(cell)

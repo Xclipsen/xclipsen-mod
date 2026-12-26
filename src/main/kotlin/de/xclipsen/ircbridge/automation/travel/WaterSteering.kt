@@ -24,8 +24,8 @@ internal class WaterSteering(private val cells: WarpCells) {
 	/** The body is in water, or was a moment ago and comes down into it or onto the bank again: these keys count. */
 	var afloat = false
 		private set
-	/** The eyes are under water and the body on its way up: it gets no further meanwhile. */
-	val rises: Boolean get() = afloat && !forward
+	/** On its way up, or until the camera has come round, the body gets no further. */
+	val waits: Boolean get() = afloat && !forward
 
 	private var lastY = Double.NaN
 	private var climbed = 0.0
@@ -41,8 +41,14 @@ internal class WaterSteering(private val cells: WarpCells) {
 		return afloat
 	}
 
-	/** The keys along [steer] for the prices of [physics]; without it the body only stays at the surface. */
-	fun update(steer: WalkFollower.Steer?, body: WalkSteering.Body, physics: LiquidPhysics) {
+	/** The body was somewhere else (a warp landed): it is in no water it does not feel. */
+	fun reset() {
+		afloat = false
+		lastY = Double.NaN
+	}
+
+	/** The keys along [steer] for the prices of [physics]; without it the body only stays at the surface. [upright]: it does not swim. */
+	fun update(steer: WalkFollower.Steer?, body: WalkSteering.Body, physics: LiquidPhysics, upright: Boolean = false) {
 		val along = steer != null && steer.water > 0.0
 		val cell = cell(body)
 		val wades = cell != null && LiquidCells.kind(cells, cell) == LiquidCells.WADE
@@ -55,7 +61,7 @@ internal class WaterSteering(private val cells: WarpCells) {
 				onGround = body.onGround,
 				swimming = body.swimming,
 				wades = wades,
-				long = along && (body.swimming || physics.swims(steer.water)),
+				long = along && !upright && (body.swimming || physics.swims(steer.water)),
 				left = if (along) steer.bank else Double.MAX_VALUE,
 				rise = if (along && wades) steer.bankTop - LiquidCells.feetY(cells, cell) else 0.0,
 				stepHeight = body.stepHeight,

@@ -160,6 +160,18 @@ internal object LiquidCells {
 		return if (kind(cells, cx, cy, cz) != NONE) BlockPos.asLong(cx, cy, cz) else if (kind(cells, cx, cy + 1, cz) == WADE) BlockPos.asLong(cx, cy + 1, cz) else dry
 	}
 
+	/** A body in the air at ([x], [y], [z]) comes down in water that [kind]s know, and touches nothing before. */
+	fun below(cells: WarpCells, x: Double, y: Double, z: Double): Boolean {
+		val cx = floor(x).toInt()
+		val cz = floor(z).toInt()
+		for (cy in floor(y).toInt() downTo floor(y).toInt() - MAX_PLUNGE) {
+			val flags = cells.flags(cx, cy, cz)
+			if (!WalkCells.passable(flags) || flags and WarpBlocks.SWIM_LID != 0) return false
+			if (flags and WarpBlocks.WATER != 0) return kind(cells, cx, cy, cz) != NONE
+		}
+		return false
+	}
+
 	/** Free and dry, and no lily pad that would hold a body down. */
 	private fun open(flags: Int): Boolean = WalkCells.passable(flags) && flags and (WarpBlocks.WATER or WarpBlocks.SWIM_LID) == 0
 
