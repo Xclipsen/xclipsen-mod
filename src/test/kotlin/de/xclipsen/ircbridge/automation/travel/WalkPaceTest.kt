@@ -100,7 +100,7 @@ class WalkPaceTest {
 		var x = body.x
 		var y = body.y
 		var z = body.z
-		val outcome = walk(course.grid, body, course.to, 900, physics, java.util.Random(seed)) { _, steering ->
+		val outcome = walk(course.grid, body, course.to, 900, physics, random = java.util.Random(seed)) { _, steering ->
 			val moved = hypot(body.x - x, body.z - z)
 			if (body.collided && body.y <= y + 0.05 && fast > 0.5 * physics.runSpeed && moved < 0.5 * fast) bumps++
 			if (body.y < 99.4) below++
