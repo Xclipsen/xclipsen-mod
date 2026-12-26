@@ -672,8 +672,8 @@ internal class WalkFollower(
 		 * turn of the same stairs.
 		 */
 		private const val WAY_RADIUS = 2.0
-		/** This close to the line of the path the feet stand on it, whatever lies beside them. */
-		private const val ON_LINE = 0.5
+		/** This close to the line of the path the body still stands on its cell, if only with its edge, whatever lies beside it. */
+		private const val ON_LINE = 0.5 + WalkCells.BODY_HALF_WIDTH
 		/** Ground beside the path this much higher than it is one step or two up its slope. */
 		private const val HIGHER_BESIDE = 2.0
 		private const val WAY_WINDING = 1.3

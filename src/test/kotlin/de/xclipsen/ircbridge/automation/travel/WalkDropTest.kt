@@ -114,6 +114,24 @@ class WalkDropTest {
 		}
 	}
 
+	@Test
+	fun `feet that hold on to the edge of a landing in a chain of drops are on the way`() {
+		// Ledges one wide, each twelve below the one before: the next drop begins right behind the landing.
+		val grid = WalkGrid(30).box(-20, 99, -6, 0, 99, 6)
+		for (step in 1..4) grid.box(step, 99 - 12 * step, -6, step, 99 - 12 * step, 6)
+		grid.box(5, 40, -6, 20, 40, 6)
+		val path = WalkPath.smooth(grid, assertNotNull(plan(grid, cell(-6, 100, 0), cell(4, 52, 0)).partialPath()))
+		assertEquals(4, path.drops)
+		for (ledge in 1..4) for (over in listOf(-0.7, -0.3, 0.0, 0.3, 0.7)) {
+			val x = ledge + 0.5 + over
+			val y = 100.0 - 12 * ledge
+			val follower = WalkFollower(grid, path, physics = boots())
+			follower.update(-1.0, 100.0, 0.5, 0.5, 0.0, true, WalkFollower.NORMAL_FRICTION)
+			for (at in 1..ledge) follower.update(at + 0.5, 100.0 - 12 * at + if (at == ledge) 2.0 else 0.0, 0.5, 0.1, 0.0, at < ledge, WalkFollower.NORMAL_FRICTION)
+			assertTrue(follower.onWay(x, y, 0.5, y + 12.0), "ledge $ledge, $over from its middle")
+		}
+	}
+
 	// ── The plan ────────────────────────────────────────────────────────
 
 	@Test
