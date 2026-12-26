@@ -5,7 +5,7 @@ player could type. Nothing else is sent, never more often than the limits below,
 
 | Piece | What it does |
 |---|---|
-| `Warps` (`assets/xclipsen/data/warps.json`) | the destinations: id, other names, island, landing, radius, what they need, `usable` (false: `crystals`, `garden`, `home`, `carnival`), and `pads`: the boxes (`x1, y1, z1, x2, y2, z2`, blocks inclusive) within 10 blocks of the landing that throw a player away, nearest first |
+| `Warps` (`assets/xclipsen/data/warps.json`) | the destinations: id, other names, island, landing, radius, what they need, `usable` (false: `crystals`, `garden`, `home`, `carnival`); `Warp.pads`: the pads and portals of `TravelPads` (`docs/travel-pads.md`) within 10 blocks of the landing, nearest first |
 | `WarpChoice` | pure: whether and which one shortens a way |
 | `WarpLimits` | pure, one for the client: when one may be sent |
 | `WarpReply` | pure: Hypixel's answer in a chat line; another player's line never counts |
@@ -49,8 +49,8 @@ tripWarp.cancel()
 **Pads.** Many warps land beside a pad or portal that leaves the island: `void` 0.7 blocks, `wizard` 1.5, `rift` 2.1, `barn` 2.5,
 `park` 3.5, `golem` 3.8, `spider` 4.3, `torrhus` 4.5. At Speed 500 one more tick of running and the slide after it are 1.4 blocks, so for the
 four within 3 blocks (`Warp.landsBesidePad`) `STAND` comes as soon as Hypixel says "Warping...", before the teleport. The way from a
-landing has to keep off the boxes in `Warps.on(island).flatMap { it.pads }`; `WarpPad.distance(x, z)` is the distance to the
-edge. The search does not know them yet: close these cells before a trip may use these warps.
+landing keeps off them with `PadGuard` (`docs/travel-pads.md`), once the traveler uses it: before that no trip may use these warps.
+If the pad list does not load, no warp is usable.
 
 A module whose failsafe stops on a teleport or a server change opens its window while `isSent` (`allowTeleports`) and calls
 `adoptLocation` after a `lobbyChanged`. In the Crystal Hollows it stops then, as what it found belongs to the server.
