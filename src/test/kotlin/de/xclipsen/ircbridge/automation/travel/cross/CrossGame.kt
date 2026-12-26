@@ -8,6 +8,7 @@ import net.minecraft.client.Options
 import net.minecraft.client.gui.Gui
 import net.minecraft.client.multiplayer.ClientChunkCache
 import net.minecraft.client.multiplayer.ClientLevel
+import net.minecraft.client.multiplayer.ClientPacketListener
 import net.minecraft.client.player.AbstractClientPlayer
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
@@ -298,6 +299,8 @@ internal class CrossPlayer private constructor() : LocalPlayer(none(), none(), n
 			put(it, Entity::class.java, "deltaMovement", Vec3.ZERO)
 			put(it, LivingEntity::class.java, "attributes", AttributeMap(createAttributes().build()))
 			put(it, Player::class.java, "inventory", Inventory(it, EntityEquipment()))
+			// A warp from standing feet asks whether the server has the camera ([HumanRotation.rotationSent]).
+			put(it, LocalPlayer::class.java, "connection", blank<ClientPacketListener>().also { loaded -> put(loaded, ClientPacketListener::class.java, "clientLoaded", true) })
 			it.inventory.setItem(AOTV_SLOT, aspectOfTheVoid())
 		}
 

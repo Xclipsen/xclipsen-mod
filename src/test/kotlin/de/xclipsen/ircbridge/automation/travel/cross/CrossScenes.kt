@@ -54,6 +54,10 @@ class CrossScenes : Function<String, String> {
 					survey(traveler, goal)
 				} }
 			}
+			// The feet get nowhere until the traveler warps them out, which it does standing.
+			"stuck" -> play(terrain, "p1w", BlockPos(8, FLOOR, 10), BlockPos(16, FLOOR, 10), BlockPos(16, FLOOR, 10)) { walk, traveler, _ ->
+				(traveler.phase == Traveler.Phase.WARPING).also { if (!it) walk.place(8.5, FLOOR.toDouble(), 10.5) }
+			}
 			else -> error("no scene $scene")
 		}
 	}
