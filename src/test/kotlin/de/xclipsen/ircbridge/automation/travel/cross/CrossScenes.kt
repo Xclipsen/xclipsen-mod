@@ -1,0 +1,71 @@
+package de.xclipsen.ircbridge.automation.travel.cross
+
+import de.xclipsen.ircbridge.automation.travel.BlockWorld
+import de.xclipsen.ircbridge.automation.travel.TravelGoal
+import de.xclipsen.ircbridge.automation.travel.Traveler
+import net.minecraft.core.BlockPos
+import net.minecraft.world.entity.ai.attributes.Attributes
+import java.io.File
+import java.util.function.Function
+import kotlin.math.sqrt
+
+/**
+ * What no trip of the lists brings about, played by the real traveler inside a [CrossLoader] ([CrossWalkTest] makes the islands).
+ * The job is `scene` and `folder` parted by a tab, the answer how it ended (`ARRIVED` or the failure), the reason, the feet's distance to the goal and the events.
+ */
+class CrossScenes : Function<String, String> {
+	init {
+		BlockWorld.boot()
+		CrossMemory.forget()
+	}
+
+	override fun apply(job: String): String {
+		val (scene, folder) = job.split('\t')
+		val terrain = CrossTerrain(File(folder), "test")
+		return when (scene) {
+			"turn" -> play(terrain, "p1w", BlockPos(8, FLOOR, 10), BlockPos(120, FLOOR, 10), BlockPos(90, FLOOR, 55)) { _, traveler, goal ->
+				if (traveler.lastWarpClickTick >= 0) survey(traveler, goal) else false
+			}
+			"border" -> play(terrain, "p1", BlockPos(66, FLOOR, 3), BlockPos(66, FLOOR, 23), BlockPos(66, FLOOR, 23), view = 4, known = true) { walk, traveler, _ ->
+				(traveler.phase == Traveler.Phase.WALKING && walk.player.x < 60.0).also { if (it) jumpHigher(walk) }
+			}
+			"leg" -> play(terrain, "p1", BlockPos(8, FLOOR, 3), BlockPos(100, FLOOR, 3), BlockPos(100, FLOOR, 3)) { walk, _, _ ->
+				(walk.player.x > 57.7).also { if (it) jumpHigher(walk) }
+			}
+			else -> error("no scene $scene")
+		}
+	}
+
+	/** On the way from [start] to [first] (with [known] a survey finds it, as for a module) [act] does its part once it is true; the trip should end at [last]. */
+	private fun play(
+		terrain: CrossTerrain, profile: String, start: BlockPos, first: BlockPos, last: BlockPos, view: Int = CrossWalk.VIEW, known: Boolean = false,
+		act: (CrossWalk, Traveler, BlockPos) -> Boolean,
+	): String {
+		val walk = CrossWalk(terrain, "overworld", CrossProfile.of(profile), emptyList(), 1L, view)
+		val events = ArrayList<String>()
+		var asked = !known
+		var acted = false
+		walk.onTick = {
+			val traveler = (walk.walker as CrossTraveler).traveler
+			traveler.listener = { events += "${it.kind} ${if (it.detail == "end") it.trip?.outcome else it.detail}" }
+			if (!asked) asked = survey(traveler, first) else if (!acted) acted = act(walk, traveler, last)
+		}
+		walk.run(start, listOf(first)) { 1200 }
+		val traveler = (walk.walker as CrossTraveler).traveler
+		val feet = walk.track.ticks[walk.track.legs.last().to - 1]
+		val off = sqrt((feet.x - last.x - 0.5).let { it * it } + (feet.z - last.z - 0.5).let { it * it })
+		return listOf(walk.track.legs.last().outcome.uppercase().substringBefore(':'), traveler.failureText, off, events).joinToString("\t")
+	}
+
+	private fun survey(traveler: Traveler, goal: BlockPos): Boolean {
+		traveler.survey(600.0) { traveler.goTo(TravelGoal.AnyOf(goal.asLong()), "the goal", checkNotNull(it)) }
+		return true
+	}
+
+	/** A little more jump: the attributes allow other moves, so the way is planned again. */
+	private fun jumpHigher(walk: CrossWalk) = walk.player.base(Attributes.JUMP_STRENGTH, 0.5)
+
+	private companion object {
+		const val FLOOR = 64
+	}
+}

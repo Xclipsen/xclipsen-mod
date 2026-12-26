@@ -36,7 +36,8 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
 - A module that picks its goal by the way there: `survey(maxBlocks) { costs -> … }` settles the cells around the feet, the
   module picks one (`costs.costOf`, `forEachSettled`) and hands the survey on with `goTo(goal, label, costs)`, so nothing is
   searched twice. Standing, the feet are held meanwhile (`hold()`); on a way they go on, the costs count from a little ahead of
-  them, and `goTo` turns off there. `autominer/walk/OreTrips` works like this, on far trips every 40 ticks on the run.
+  them, and `goTo` turns off there. `costs` is null when the search failed on the run; the trip goes on then.
+  `autominer/walk/OreTrips` works like this, on far trips every 40 ticks on the run.
 - `listener` gets every trip and incident as an `Event(kind, trip, detail)`: `TRIP` (start, end, here), `LEG`, `LEG_END`,
   `REPLAN`, `STALL`, `PLAYER`, `FALL`, `WARP` (etherwarp), `AOTV` (transmission). A module may `hold()` a trip to look around;
   the same goal again goes on.
@@ -57,12 +58,14 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
      A leg that ends further from the goal than the one before it turned back: the trip remembers the chunks known there
      (`TravelState.seen`), and a way into them counts only when nothing else leads on. Without that it runs to and fro between two
      dead ends, because each is forgotten as soon as it is unloaded.
+     A trip on a known way (from a survey) goes on in legs once a new plan ends at the border.
      A cell within the goal's radius will do when the exact one costs a long detour or cannot be reached (`TravelGoal.detour`).
    - **On the run.** A new piece begins on a cell ahead of the feet and takes over at the first cell both ways pass
      (`WalkPath.meeting`, `joined`): that one, one before it when the new way leads back, or one behind it when a warp was quicker
      than the search. The waypoints before it stay the same, the follower and the look ahead for warps go on
      (`goOn`), so neither keys nor view change. When the new way leads back, the segment under the feet still goes on to where it
-     turns off (`joined(ahead)`). A new goal, changed attributes and a trip over its time go the same way.
+     turns off (`joined(ahead)`). A new goal, changed attributes and a trip over its time go the same way. A goal named while a
+     warp flies waits for the landing. When nothing leads on from that cell, the feet go on to the end of their leg and look again.
    - **Back onto the way.** Off the path, after a fall, a stall or a warp off its cell the old way still holds: a search of at most
      24 blocks from under the feet leads back onto it, ahead of where it was left, and is there in a tick. Only without one the
      whole way is searched again. So a long way to the goal, once found, is not lost when the goal is unloaded by now.

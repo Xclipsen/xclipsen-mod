@@ -217,8 +217,9 @@ internal class OreTrips(
 		traveler.survey(if (wide) settings.wideSearchBlocks else settings.searchBlocks, if (wide) settings.wideSearchNodes else settings.searchNodes) { surveyed(client, it) }
 	}
 
-	private fun surveyed(client: Minecraft, survey: WalkSearch) {
+	private fun surveyed(client: Minecraft, survey: WalkSearch?) {
 		surveying = false
+		if (survey == null) return
 		val settings = settings ?: return
 		val player = client.player ?: return
 		val level = client.level ?: return
