@@ -65,6 +65,33 @@ class WalkPaceTest {
 		}
 	}
 
+	@Test
+	fun `without Autostep a run jumps up a way of blocks and around its corners`() {
+		for (width in 1..2) for (every in 1..2) for (boost in listOf(0, 4)) for (speed in SPEEDS) {
+			val course = rises(width, legs = 6, leg = 5, every)
+			val outcome = jumps(course, speed, boost)
+			assertTrue(outcome.arrived, "${course.name}, speed $speed, Jump Boost $boost: stuck at ${outcome.at}")
+		}
+	}
+
+	@Test
+	fun `a high jump goes on over the next blocks`() {
+		val course = rises(3, legs = 1, leg = 26, every = 2)
+		for (speed in SPEEDS) {
+			val ticks = jumps(course, speed, boost = 4).ticks
+			val free = course.length / WalkPhysics(speed = speed).runSpeed
+			assertTrue(ticks <= free + 120.0, "speed $speed: $ticks ticks, $free on level ground")
+		}
+	}
+
+	private fun jumps(course: Course, speed: Double, boost: Int): WalkOutcome {
+		val physics = WalkPhysics(speed = speed, jumpStrength = 0.42 + 0.1 * boost, safeFallDistance = 3.0 + boost)
+		val body = WalkBody(course.grid, BlockPos.getX(course.from) + 0.5, BlockPos.getY(course.from).toDouble(), BlockPos.getZ(course.from) + 0.5, speed)
+		body.jumpStrength = physics.jumpStrength
+		body.yaw = EtherwarpRays.yawOf(1.0, 0.0)
+		return assertNotNull(walk(course.grid, body, course.to, 900, physics), course.name)
+	}
+
 	/** Of the bodies at full speed towards +x between [from] and [to] on [grid], how many get their keys turned or let go. */
 	private fun turns(grid: WalkGrid, speed: Double, stepHeight: Double, from: Double, to: Double): Int {
 		val physics = WalkPhysics(stepHeight = stepHeight, speed = speed)
@@ -156,6 +183,23 @@ class WalkPaceTest {
 		val grid = WalkGrid(80).box(-5, 98, -1, 80, 98, 1)
 		for (x in -5..80) if (x < 8 || (x - 8) % 12 >= gap) grid.box(x, 99, -1, x, 99, 1)
 		return Course("trenches of $gap", grid, cell(-3, 100, 0), cell(67, 100, 0), 70.0)
+	}
+
+	/** A way of blocks over nothing, [width] wide: [legs] of [leg] blocks along +x and +z by turns, one block up on [every] of them after the first six. */
+	private fun rises(width: Int, legs: Int, leg: Int, every: Int): Course {
+		val grid = WalkGrid()
+		val feet = HashMap<Pair<Int, Int>, Int>()
+		var x = 0
+		var z = 0
+		var y = 100
+		var end = 0L
+		for (step in 0 until legs * leg) {
+			if (step > 6 && step % every == 0) y++
+			for (a in 0 until width) for (b in 0 until width) if (feet.putIfAbsent(x + a to z + b, y) == null) grid.set(x + a, y - 1, z + b)
+			end = cell(x, feet.getValue(x to z), z)
+			if (step / leg % 2 == 0) x++ else z++
+		}
+		return Course("$width wide, one up every $every", grid, cell(0, 100, 0), end, (legs * leg).toDouble())
 	}
 
 	/** [first] stairs down along +x, a landing and [second] stairs down along +z, all [width] wide, with ground [below] blocks under the landing all around. */
