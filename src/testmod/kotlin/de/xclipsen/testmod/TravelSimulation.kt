@@ -56,6 +56,7 @@ object TravelSimulation {
 	private var warpRandom = Random(1)
 	private var lagBackRandom = Random(2)
 	private var delayRandom = Random(3)
+	private var edgeRandom = Random(4)
 
 	/** 0 until [bound]: the random part of a delay. */
 	fun jitter(bound: Int): Int = delayRandom.nextInt(bound)
@@ -67,6 +68,7 @@ object TravelSimulation {
 		warpRandom = Random(seed)
 		lagBackRandom = Random(seed + 1)
 		delayRandom = Random(seed + 2)
+		edgeRandom = Random(seed + 4)
 		InputLatency.reset(seed + 3)
 		AotvSimulation.setMana(player, SimSettings.MAX_MANA.value)
 		player.health = player.maxHealth
@@ -110,6 +112,14 @@ object TravelSimulation {
 		}
 		if (reason != null) note("REFUSED $reason")
 		return reason
+	}
+
+	/** Whether this etherwarp, whose line touches a block edge, goes into the block there ([SimSettings.WARP_EDGE_MISS]). */
+	fun missesAtEdge(): Boolean {
+		val miss = edgeRandom.nextDouble() < SimSettings.WARP_EDGE_MISS.value
+		note(if (miss) "EDGE missed" else "EDGE passed")
+		TestWorld.LOGGER.info("[HideonleafSim] etherwarp line along a block edge: {}", if (miss) "into the block" else "past it")
+		return miss
 	}
 
 	/** The player is being teleported by their warp. */
