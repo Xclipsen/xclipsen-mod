@@ -559,6 +559,28 @@ internal object EtherwarpRays {
 	): Boolean = clearanceAt(cells, eyeX, eyeY, eyeZ, yaw, pitch, range, target) >= GOOD_CLEARANCE * share
 
 	/**
+	 * No ray from the eye hits [target] robustly ([hitsRobustly]) for sure: the blocks before it leave only its top, and that
+	 * lies too flat to the ray. Costs two cells, where looking for an aim takes up to 36 rays per block of a long level floor.
+	 */
+	fun grazes(cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, target: Long): Boolean {
+		val x = BlockPos.getX(target)
+		val y = BlockPos.getY(target)
+		val z = BlockPos.getZ(target)
+		val dx = x + 0.5 - eyeX
+		val dz = z + 0.5 - eyeZ
+		val over = eyeY - (y + 1.0)
+		val away = max(abs(dx), abs(dz)) - 0.5
+		if (over <= 0.0 || away < USE_REACH) return false
+		// The ray passes over the top between its near and its far edge: at most half its height over the block before is room.
+		val nearest = sqrt(away * away + over * over)
+		if (0.5 * over / away * (nearest + 1.5) / nearest >= GOOD_CLEARANCE) return false
+		return covers(cells, x - sign(dx).toInt(), y, z, abs(dx)) && covers(cells, x, y, z - sign(dz).toInt(), abs(dz))
+	}
+
+	/** Cell ([x], [y], [z]) before a block [away] blocks from the eye along that axis hides that side of it; within half a block the eye does not see the side at all. */
+	private fun covers(cells: WarpCells, x: Int, y: Int, z: Int, away: Double): Boolean = away <= 0.5 || cells.flags(x, y, z) and ETHER_PASS == 0
+
+	/**
 	 * Whether a click from the eye with this rotation goes to [target] for sure: it hits, and not along an edge
 	 * ([MIN_CLEARANCE]). The last check before an etherwarp click.
 	 */
