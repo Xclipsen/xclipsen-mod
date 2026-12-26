@@ -101,6 +101,18 @@ class CrossWalkTest {
 	}
 
 	@Test
+	fun `a warp that ends over a ledge beside a pit comes down on it`() {
+		// A step down to the last two blocks before the pit: the warp often ends a block over them, with the run still in the keys.
+		val low = FLOOR + 6
+		island { x, y, z -> if (z in 18..22 && y >= (if (x > LEDGE) 1 else if (x > LEDGE - 2) low else low + 1)) 1 else 2 }
+		for (seed in 1..60) {
+			val lines = play("profile=p1w\tseed=$seed\tplaces=${20 + seed % 25},${61 + low},20;${LEDGE - 1},${60 + low},20\tlimits=600\ttrace=1")
+			val lowest = lines.filter { it.startsWith("T\t") }.minOf { it.split('\t')[3].toDouble() }
+			assertTrue(lowest >= 60 + low, "seed $seed: down to $lowest\n" + lines.joinToString("\n"))
+		}
+	}
+
+	@Test
 	fun `a goal found while a warp flies is where the trip ends`() {
 		// One tunnel to the first goal, and off it another one to the new goal.
 		tunnels(WIDTH) { x, z -> z in 8..12 || x in 88..92 && z in 8..58 }
@@ -344,6 +356,7 @@ class CrossWalkTest {
 		const val HEIGHT = 24
 		const val FLOOR = 4
 		const val STAIRS = 50
+		const val LEDGE = 90
 		const val STEPS = 8
 	}
 }
