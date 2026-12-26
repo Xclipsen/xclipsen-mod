@@ -81,7 +81,7 @@ internal class Traveler(
 		WALKING(Status.RUNNING),
 		BACKING_OFF(Status.RUNNING),
 		WARPING(Status.RUNNING),
-		/** Out of lava ([LavaEscape]), or standing right after that until the fire is out. */
+		/** Out of lava ([LavaEscape]), or standing right after that until nothing hurts any more. */
 		LAVA(Status.RUNNING),
 		ARRIVED(Status.ARRIVED),
 		FAILED(Status.FAILED),
@@ -219,7 +219,7 @@ internal class Traveler(
 
 	private val step = EtherwarpStep { line -> log("WARP $line") }
 
-	/** The way out of lava, since when it goes (-1 on dry ground), what it interrupted, and whether the trip goes on after it. */
+	/** The way out of lava, since when it is on (-1 on dry ground), what it interrupted, and whether the trip goes on after it. */
 	private val escape = LavaEscape(liveCells, step, { warpLanded(HotbarSwapGuard.currentTick()) }, log)
 	private var lavaTick = -1L
 	private var interrupted: Phase? = null
@@ -878,10 +878,11 @@ internal class Traveler(
 
 	private val escapes: Boolean get() = lavaTick >= 0L
 
-	/** In lava, or falling past the last step of any way with nothing but lava below. A warp that is about to land comes first. */
+	/** In lava, or off the way and falling with nothing but lava below. A warp that is about to land comes first. */
 	private fun meetsLava(player: LocalPlayer): Boolean {
 		if (escapes || step.isLanding && step.flightTicks <= LavaEscape.ANSWER_TICKS) return false
-		return player.isInLava || !player.onGround() && falls.depth > WalkCells.SLOPE_STEP && LiquidCells.overLava(liveCells, player.blockX, player.blockY, player.blockZ)
+		return player.isInLava || !player.onGround() && falls.depth > WalkCells.SLOPE_STEP &&
+			LiquidCells.overLava(liveCells, player.blockX, player.blockY, player.blockZ) && follower?.onWay(player.x, player.y, player.z) != true
 	}
 
 	/** Everything else is dropped. The AOTV gets the body out of here also where the way is on foot ([TravelOptions.warps]). */
