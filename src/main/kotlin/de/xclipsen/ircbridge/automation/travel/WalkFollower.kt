@@ -638,7 +638,7 @@ internal class WalkFollower(
 				val wanted = ahead(EtherwarpRays.yawOf(point[0] - x, point[2] - z), LOOK_ASIDE)
 				val lead = speed * LOOK_LEAD
 				// Down a slope a run is in the air more than on the ground: it needs every degree there.
-				val steady = (onGround || AIR) && (DOWN_LEAD < 0 || path.lowestGround(result.progress, minOf(path.length, result.progress + DOWN_LEAD * lead)) > path.groundAt(result.progress) - WalkCells.STEP_HEIGHT)
+				val steady = (onGround || AIR) && !view.tight(result.progress, result.progress + lead) && (DOWN_LEAD < 0 || path.lowestGround(result.progress, minOf(path.length, result.progress + DOWN_LEAD * lead)) > path.groundAt(result.progress) - WalkCells.STEP_HEIGHT)
 				val yaw = Math.toRadians(ahead(if (steady) view.rest(x, z, result.progress, lead) else view.follow(wanted), REST_ASIDE).toDouble())
 				result.lookX = x - sin(yaw) * distance
 				result.lookZ = z + cos(yaw) * distance

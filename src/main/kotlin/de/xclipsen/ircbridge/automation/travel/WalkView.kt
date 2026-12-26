@@ -6,6 +6,7 @@ import net.minecraft.util.Mth
 import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.sin
 
@@ -18,6 +19,7 @@ import kotlin.math.sin
 internal class WalkView(private val cells: WarpCells, private val path: WalkPath) {
 	private var yaw = Float.NaN
 	private val point = DoubleArray(3)
+	private val tights = ByteArray(path.length.toInt() + 1)
 
 	fun resume(other: WalkView) {
 		yaw = other.yaw
@@ -42,6 +44,19 @@ internal class WalkView(private val cells: WarpCells, private val path: WalkPath
 		return yaw
 	}
 
+	/** Up to [to] the way is no wider than a block (edges on both sides, or harm beside it), or a step or a jump that takes aim. */
+	fun tight(from: Double, to: Double): Boolean = FIRM && (from.toInt()..minOf(to, path.length).toInt()).any(::tight)
+
+	private fun tight(arc: Int): Boolean {
+		if (tights[arc] == UNSEEN) {
+			path.pointAt(arc.toDouble(), point)
+			val y = floor(path.groundAt(arc.toDouble()) + EPSILON).toInt()
+			val aims = path.segmentKind(path.segmentAt(arc.toDouble())) != WalkCells.WALK
+			tights[arc] = if (aims || WalkCells.penalty(cells, floor(point[0]).toInt(), y, floor(point[2]).toInt()) >= 2 * WalkCells.EDGE_PENALTY) TIGHT else WIDE
+		}
+		return tights[arc] == TIGHT
+	}
+
 	/** Straight on from ([x], [z]) the feet stay within [CLOSE] of the way up to [to]. */
 	private fun staysClose(x: Double, z: Double, progress: Double, to: Double): Boolean {
 		val turn = Math.toRadians(yaw.toDouble())
@@ -54,7 +69,6 @@ internal class WalkView(private val cells: WarpCells, private val path: WalkPath
 			val dz = point[2] - z
 			val along = dx * ux + dz * uz
 			if (abs(dx * uz - dz * ux) > CLOSE || along < 0.0 && hypot(dx, dz) > CLOSE) return false
-			if (FIRM && !WalkEdges.centred(cells, x + ux * along, path.groundAt(minOf(at, to, path.length)), z + uz * along)) return false
 			at += STEP
 		}
 		return true
@@ -93,6 +107,10 @@ internal class WalkView(private val cells: WarpCells, private val path: WalkPath
 	}
 
 	private companion object {
+		const val UNSEEN: Byte = 0
+		const val WIDE: Byte = 1
+		const val TIGHT: Byte = 2
+		const val EPSILON = 1.0E-3
 		/** How far beside the way (blocks) a run straight on may get before the view turns, and a new line along it lies. */
 		val CLOSE = (System.getProperty("wv.close") ?: "0.5").toDouble()
 		val FIRM = System.getProperty("wv.firm") != "0"
