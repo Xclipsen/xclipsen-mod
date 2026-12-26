@@ -26,7 +26,7 @@ import kotlin.math.sqrt
  * reads: every settled cell has its exact cheapest cost ([costOf]) and path ([pathTo]). [maxNodes] caps the settled cells
  * either way.
  *
- * An A* also counts ways through the world that is not loaded: a cell at its border leads on to the goal at [BEYOND_COST]
+ * An A* also counts ways through the world that is not loaded: a cell at its border leads on to the goal at [beyondPrice]
  * per block of straight distance. Once nothing known can be shorter than the best of these the search ends there
  * ([leadsOn]), and [partialPath] is the way to that border. When neither is found (no way at all, or the cap) it is the way
  * to the settled cell nearest to a goal, without a way at all not down where the feet could not come back up.
@@ -62,6 +62,8 @@ internal class WalkSearch(
 	 * between known ways: against the world that is not loaded and an end [instead] of a goal they count with their plain time.
 	 */
 	private val moveCost: Double = 1.0,
+	/** What a block of straight distance costs through the world that is not loaded ([BEYOND_COST], [AROUND_COST]); infinite when only a known way will do. */
+	private val beyondPrice: Double = BEYOND_COST,
 ) {
 	/** What the search does later, when nothing cheaper is left: looks for leaps off [node] towards [edges] (bits; no [leap] yet), or takes that one. */
 	private class Later(val node: Int, val leap: WalkLeap.Leap?, val price: Double, val edges: Int, val dearer: Double)
@@ -114,6 +116,9 @@ internal class WalkSearch(
 	/** Settled node at the border of the loaded world with the shortest way to the goal by what is known, and that way's cost. */
 	private var borderNode = -1
 	private var borderCost = Double.MAX_VALUE
+
+	/** What the whole way costs by what is known when it [leadsOn]. */
+	val promise: Double get() = borderCost
 
 	/** Settled node that does best [instead] of a goal, and what its way costs with that. */
 	private var insteadNode = -1
@@ -329,11 +334,14 @@ internal class WalkSearch(
 		if (nx shr 4 == x shr 4 && nz shr 4 == z shr 4) return
 		// Well above the feet too: a player in the way reads as unknown as well.
 		if (cells.flags(nx, y, nz) and WarpBlocks.UNKNOWN == 0 || cells.flags(nx, y + BEYOND_CHECK, nz) and WarpBlocks.UNKNOWN == 0) return
-		val whole = cost[node] - dearer[node] + nearestGoal(cellOf[node]) * BEYOND_COST + if (seen.contains(ChunkPos.pack(nx shr 4, nz shr 4))) SEEN_COST else 0.0
+		val whole = cost[node] - dearer[node] + beyondCost(cellOf[node], ChunkPos.pack(nx shr 4, nz shr 4))
 		if (whole >= borderCost) return
 		borderCost = whole
 		borderNode = node
 	}
+
+	/** What the way from [cell] on to a goal costs through [chunk], which is not loaded. */
+	private fun beyondCost(cell: Long, chunk: Long): Double = nearestGoal(cell) * beyondPrice + if (seen.contains(chunk)) SEEN_COST else 0.0
 
 	/**
 	 * A move over [length] blocks from [feet] height onto standing cell [target]: the body stops for a tick at every rise (two
@@ -424,12 +432,32 @@ internal class WalkSearch(
 	/** No goal found, but [partialPath] ends at the border of the loaded world, where the way may go on. */
 	val leadsOn: Boolean get() = goalNode < 0 && borderNode >= 0 && borderCost <= closestCost
 
+	/** The search came to [maxNodes] before a goal, or a border nearer by what is known. */
+	val isCut: Boolean get() = goalNode < 0 && settled >= maxNodes && !leadsOn
+
+	/**
+	 * For a search that [isCut]: [partialPath] ends on the cell not settled yet over which the way to a goal looks shortest. From there
+	 * the next one goes on, while the settled cell nearest to a goal is a dead end: everything around it is settled.
+	 */
+	fun endOpen() {
+		borderCost = Double.MAX_VALUE
+		for (entry in 0 until heapSize) {
+			val node = heapNode[entry]
+			if (node < 0 || closed[node]) continue
+			val whole = cost[node] - dearer[node] + nearestGoal(cellOf[node]) * AROUND_COST
+			if (whole >= borderCost) continue
+			borderCost = whole
+			borderNode = node
+		}
+		if (borderNode >= 0) closestNode = -1
+	}
+
 	/** Every cell the feet get to is known, no goal is among them and no way leads out. */
-	private val nowhere: Boolean get() = status == Status.EXHAUSTED && settled < maxNodes && !leadsOn && goalNode < 0
+	val nowhere: Boolean get() = status == Status.EXHAUSTED && settled < maxNodes && !leadsOn && goalNode < 0
 
 	/** What the way over the settled cell nearest to a goal would cost if it went straight on from there. */
 	private val closestCost: Double
-		get() = if (closestNode < 0 || status == Status.EXHAUSTED && settled < maxNodes) Double.MAX_VALUE else cost[closestNode] - dearer[closestNode] + closestDistance * BEYOND_COST
+		get() = if (closestNode < 0 || status == Status.EXHAUSTED && settled < maxNodes) Double.MAX_VALUE else cost[closestNode] - dearer[closestNode] + closestDistance * beyondPrice
 
 	/** The path to the goal, else as near to it as the search came (see the class doc); null before anything settled. */
 	fun partialPath(): WalkPath.Raw? {
@@ -566,6 +594,8 @@ internal class WalkSearch(
 
 		/** Cost of a block of straight distance through the world that is not loaded: a real way there winds. */
 		const val BEYOND_COST = 1.3
+		/** The same towards a goal whose own surroundings are loaded: what lies between is known, and the way through the rest leads round it. */
+		const val AROUND_COST = 2.4
 		/** Blocks of way for each block up or down: stairs and slopes seldom lead towards the goal themselves (2.0 lost trips). */
 		private const val HEIGHT_COST = 2.5
 		private const val BEYOND_CHECK = 8
