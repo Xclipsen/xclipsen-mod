@@ -257,6 +257,9 @@ internal class WalkFollower(
 	/** The feet are in water at waypoint [index]. */
 	private fun wet(index: Int): Boolean = LiquidCells.wet(cells, path.cells[path.waypoints[index]])
 
+	/** The way leads into water within the next few waypoints. */
+	val wetAhead: Boolean get() = (segment..minOf(last, segment + SKIP_SEGMENTS)).any(::wet)
+
 	/** A body that comes into water at ([x], [y], [z]) goes on from there: the way leads through that water close by. */
 	fun throughWater(x: Double, y: Double, z: Double): Boolean {
 		val cell = LiquidCells.standingCell(cells, x, y, z) ?: return false

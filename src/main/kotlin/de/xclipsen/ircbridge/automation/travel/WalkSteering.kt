@@ -383,6 +383,9 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		return true
 	}
 
+	/** With the keys as they are now for one more tick and none after it the body stays on its ground and out of harm. */
+	fun holds(steer: WalkFollower.Steer, body: Body): Boolean = holds(rest(steer, body, body.yaw))
+
 	private fun holds(rest: WalkEdges.Rest): Boolean = rest == WalkEdges.Rest.STAYS || rest == WalkEdges.Rest.LANDS
 
 	/** Where the body comes to rest with one more tick of the keys read at [yaw] (null: without it) and none after it. */

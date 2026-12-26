@@ -49,14 +49,14 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		}
 		for (count in 1..MOST_ASIDE) for (side in SIDES) {
 			run(from, walk, side, count, 0)
-			if (worth <= most) continue
+			if (worth - ASIDE * pace <= most) continue
 			best = side
-			most = worth
+			most = worth - ASIDE * pace
 			ticks = count
 		}
 		if (ticks == 0) return 0.0f
 		run(from, walk, best, ticks, 1)
-		val later = if (best.isNaN()) worth - FREE * pace else worth
+		val later = worth - (if (best.isNaN()) FREE else ASIDE) * pace
 		return if (later >= most - LATER * pace) 0.0f else best
 	}
 
@@ -75,6 +75,7 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		sim.jumpStrength = from.physics.jumpStrength
 		sim.speed = from.physics.speed
 		sim.sprinting = from.sprinting
+		sim.fallen = from.fallen
 		body.stepHeight = from.stepHeight
 		body.physics = from.physics
 		yaw = from.yaw.toDouble()
@@ -95,14 +96,21 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 			if (path.segmentKind(steer.segment) == WalkCells.JUMP || steer.water > 0.0) leaves = true
 			val aim = EtherwarpRays.yawOf(steer.lookX - sim.x, steer.lookZ - sim.z)
 			body.x = sim.x
+			body.y = sim.y
 			body.z = sim.z
 			body.vx = sim.vx
+			body.vy = sim.vy
 			body.vz = sim.vz
+			body.onGround = sim.onGround
+			body.fallen = sim.fallen
+			body.sprinting = sim.sprinting
 			body.friction = sim.friction
 			body.yaw = yaw.toFloat()
 			body.yawSpeed = yawSpeed
 			body.targetYaw = aim
-			keys.head(steer, body, if (tick >= delay && tick < delay + count) turn else 0.0f)
+			val turned = tick >= delay && tick < delay + count
+			keys.head(steer, body, if (turned) turn else 0.0f)
+			val held = tick < LOOK && sim.onGround && !steer.jump && !keys.holds(steer, body)
 			look(aim)
 			val fast = hypot(sim.vx, sim.vz) / KEEP
 			val x = sim.x
@@ -110,6 +118,16 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 			val z = sim.z
 			val flew = !sim.onGround
 			if (!flew) edge = tick
+			// Where the steering lets go of the keys they are up here too; turned ones that lead off the ground it does not take at all.
+			if (held) {
+				if (turned) {
+					worth = Double.NEGATIVE_INFINITY
+					return
+				}
+				if (ghost.wetAhead) leaves = true
+				keys.takeOver(0)
+				trouble = minOf(trouble, tick)
+			}
 			val push = TravelKeys.keyPush(yaw.toFloat(), keys.forward, keys.left, TravelKeys.keyInputScale(keys.forward, keys.left, sneaking = false, 1.0))
 			sim.sprinting = keys.forward > 0 && (keys.sprint || sim.sprinting)
 			sim.tick(push[0], push[1], steer.jump, yaw.toFloat())
@@ -124,7 +142,7 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 				tick >= LOOK -> 0.0
 				falls && !wet -> DROP
 				(sim.onGround || sim.y > y + RISE) && sim.y > path.highestGround(back, on) + RISE -> LIFT
-				sim.collided && sim.y < y + RISE && fast > MIN_SPEED * pace && moved < SLOWED * fast -> BUMP
+				sim.collided && sim.y < y + RISE && fast > MIN_SPEED * pace && minOf(moved, hypot(sim.vx, sim.vz) / KEEP) < SLOWED * fast -> BUMP
 				else -> 0.0
 			}
 			if (price > 0.0) {
@@ -204,6 +222,7 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		/** What a turn has to bring, letting go more than that, and what may be lost by waiting for the next tick (ticks of the run). */
 		private const val GAIN = 0.3
 		private const val FREE = 0.5
+		private const val ASIDE = 0.2
 		private const val LATER = 0.2
 		/** Share of the distance from the way that counts against a run. */
 		private const val OFF = 0.3

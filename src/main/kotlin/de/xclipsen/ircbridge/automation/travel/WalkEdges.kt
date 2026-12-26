@@ -82,11 +82,19 @@ internal object WalkEdges {
 		return if (fell || !body.onGround) Rest.FALLS else Rest.STAYS
 	}
 
-	/** The flags of all blocks the body is in or on. */
+	/**
+	 * The flags of all blocks the body is in or on. Lava or fire below the feet only once its middle is over it: a body on the
+	 * rim of a block hangs over it unharmed, as over any other edge.
+	 */
 	private fun touched(cells: WarpCells, body: WalkMotion): Int {
 		var flags = 0
+		val feet = floor(body.y + EPSILON).toInt()
 		overColumns(body.x, body.z, WalkCells.BODY_HALF_WIDTH - EPSILON) { cx, cz ->
-			for (cy in floor(body.y - EPSILON).toInt()..floor(body.y + 1.0).toInt()) flags = flags or cells.flags(cx, cy, cz)
+			for (cy in floor(body.y - EPSILON).toInt()..floor(body.y + 1.0).toInt()) {
+				val info = cells.info(cx, cy, cz)
+				val beside = cy < feet && info.top == 0.0 && (cx != floor(body.x).toInt() || cz != floor(body.z).toInt())
+				flags = flags or if (beside) info.flags and WarpBlocks.HARMFUL.inv() else info.flags
+			}
 			false
 		}
 		return flags
