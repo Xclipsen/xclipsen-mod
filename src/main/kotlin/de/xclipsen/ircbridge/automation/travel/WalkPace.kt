@@ -45,23 +45,23 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		var most = worth + GAIN * pace
 		var ticks = 0
 		for (count in 1..MOST_FREE) {
-			run(from, walk, LET_GO, count, 0)
+			run(from, walk, LET_GO, count, 0, beat = most + FREE * pace)
 			if (worth - FREE * pace <= most) continue
 			best = LET_GO
 			most = worth - FREE * pace
 			ticks = count
 		}
 		for (count in 1..MOST_ASIDE) for (side in SIDES) {
-			run(from, walk, side, count, 0)
+			run(from, walk, side, count, 0, beat = most + ASIDE * pace)
 			if (worth - ASIDE * pace <= most) continue
 			best = side
 			most = worth - ASIDE * pace
 			ticks = count
 		}
 		if (ticks == 0) return 0.0f
-		run(from, walk, best, ticks, 1)
-		val later = worth - (if (best.isNaN()) FREE else ASIDE) * pace
-		return if (later >= most - LATER * pace) 0.0f else best
+		val soon = most + (if (best.isNaN()) FREE else ASIDE) * pace - LATER * pace
+		run(from, walk, best, ticks, 1, beat = soon)
+		return if (worth >= soon) 0.0f else best
 	}
 
 	/**
@@ -90,8 +90,10 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		return best
 	}
 
-	/** Runs ahead from [from] with the keys turned by [turn] for [count] ticks after [delay] of them, and along the way before and after; in tick [leap] it jumps. */
-	private fun run(from: WalkSteering.Body, walk: WalkSteering, turn: Float, count: Int, delay: Int, leap: Int = -1) {
+	/** Runs ahead from [from] with the keys turned by [turn] for [count] ticks after [delay] of them, and along the way before and after; in tick [leap] it jumps. It gives up once it cannot [beat] a run before it any more. */
+	private fun run(
+		from: WalkSteering.Body, walk: WalkSteering, turn: Float, count: Int, delay: Int, leap: Int = -1, beat: Double = Double.NEGATIVE_INFINITY,
+	) {
 		ghost.resume(way)
 		keys.resume(walk)
 		sim.place(from.x, from.y, from.z)
@@ -201,6 +203,11 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 			}
 			if (tick < LOOK) worth = worth(steer, start)
 			if (price == DROP) break
+			val best = if (tick < LOOK - 1) steer.progress - start + (LOOK - 1 - tick + KEEP * SLIDE + CUT) * pace else worth
+			if (best - lost < beat) {
+				worth = Double.NEGATIVE_INFINITY
+				return
+			}
 		}
 		worth -= lost
 	}
@@ -215,26 +222,38 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		}
 	}
 
-	/** The blocks around the body, each one read once for all runs of a tick. */
-	private class Seen(private val cells: WarpCells) : WarpCells {
+	/** The blocks around the body, each one read once for all runs of a tick, and where feet stand on them. */
+	private class Seen(private val cells: WarpCells) : WalkCells.Remembered {
 		private val keys = LongArray(SIZE * SIZE * SIZE)
 		private val infos = arrayOfNulls<WarpBlockInfo>(keys.size)
+		private val floors = DoubleArray(keys.size)
 
 		fun forget() = keys.fill(NOTHING)
 
 		override fun info(x: Int, y: Int, z: Int): WarpBlockInfo {
 			val key = BlockPos.asLong(x, y, z)
-			val at = ((x and SIZE - 1) * SIZE + (y and SIZE - 1)) * SIZE + (z and SIZE - 1)
+			val at = slot(x, y, z)
 			if (keys[at] == key) infos[at]?.let { return it }
 			return cells.info(x, y, z).also {
 				keys[at] = key
 				infos[at] = it
+				floors[at] = UNSEEN
 			}
 		}
+
+		override fun standing(x: Int, y: Int, z: Int): Double {
+			val at = slot(x, y, z)
+			if (keys[at] != BlockPos.asLong(x, y, z)) info(x, y, z)
+			if (floors[at] == UNSEEN) floors[at] = WalkCells.standing(this, x, y, z)
+			return floors[at]
+		}
+
+		private fun slot(x: Int, y: Int, z: Int): Int = ((x and SIZE - 1) * SIZE + (y and SIZE - 1)) * SIZE + (z and SIZE - 1)
 
 		private companion object {
 			const val SIZE = 16
 			const val NOTHING = Long.MIN_VALUE
+			const val UNSEEN = Double.NEGATIVE_INFINITY
 		}
 	}
 
@@ -271,6 +290,8 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		private const val FREE = 0.5
 		private const val ASIDE = 0.2
 		private const val LATER = 0.2
+		/** What a corner cut short may bring on top of the run. */
+		private const val CUT = 1.0
 		/** Share of the distance from the way that counts against a run. */
 		private const val OFF = 0.3
 		/** Blocks before and after the body whose ground counts as the way under it, and what is no step. */
