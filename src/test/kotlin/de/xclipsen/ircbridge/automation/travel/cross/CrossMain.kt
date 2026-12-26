@@ -16,7 +16,7 @@ import kotlin.system.exitProcess
  * scripts/cross-walks.sh). Arguments `key=value`: `maps` (`data/islands`), `terrain` (where
  * their flat copies and the best ways are kept), `lists`, `pads`, `out`, `islands`, `trips`
  * (numbers as in the simulation, all), `profiles`, `random` (so many more ways between far places of `places/<island>.tsv`, for P1),
- * `seeds`, `threads`, `trace=1` (every tick, for single walks).
+ * `seeds` (so many, or `a-b`), `threads`, `trace=1` (every tick, for single walks).
  */
 object CrossMain {
 	private class Way(val island: String, val terrain: String, val dimension: String, val id: String, val places: List<BlockPos>, val drawn: Boolean = false)
@@ -31,7 +31,7 @@ object CrossMain {
 		val lists = File(options.getValue("lists"))
 		val out = File(options.getValue("out")).also { it.mkdirs() }
 		val profiles = (options["profiles"] ?: "p1,p1w").split(',')
-		val seeds = (options["seeds"] ?: "1").toInt()
+		val seeds = (options["seeds"] ?: "1").let { it.substringBefore('-', "1").toInt()..it.substringAfter('-').toInt() }
 		val trace = options["trace"] == "1"
 		val islands = options["islands"]?.takeIf(String::isNotBlank)?.split(',') ?: lists.listFiles()!!.filter { it.extension == "txt" }.map { it.nameWithoutExtension }.sorted()
 		val wanted = options["trips"]?.split(',')?.filter(String::isNotBlank) ?: emptyList()
@@ -40,7 +40,7 @@ object CrossMain {
 		val maps = File(options.getValue("maps"))
 		islands.map { terrainOf(maps, it) }.distinct().forEach { CrossMap.prepare(maps, terrain, it) }
 		val ways = islands.flatMap { ways(lists, maps, it, wanted, (options["random"] ?: "0").toInt()) }
-		screen.println("${ways.size} ways on ${islands.size} islands, profiles $profiles, $seeds seeds, $threads threads")
+		screen.println("${ways.size} ways on ${islands.size} islands, profiles $profiles, seeds $seeds, $threads threads")
 
 		// The drawn ways only for the usual player: the listed ones already cover the others.
 		fun walked(way: Way): List<String> = if (way.drawn) profiles.filter { body(it) == "p1" } else profiles
@@ -63,7 +63,7 @@ object CrossMain {
 				continue
 			}
 			val limits = way.places.zipWithNext().mapIndexed { i, (a, b) -> ((if (best[i].ticks > 0) best[i].ticks else hypot((a.x - b.x).toDouble(), (a.z - b.z).toDouble()) * 8) * LIMIT_FACTOR).toInt() + LIMIT_EXTRA }
-			for (seed in 1..seeds) jobs += "folder=$terrain\tterrain=${way.terrain}\tisland=${way.island}\tdimension=${way.dimension}\tpads=${options.getValue("pads")}\tid=${way.id}\tprofile=$profile\tseed=$seed\t" +
+			for (seed in seeds) jobs += "folder=$terrain\tterrain=${way.terrain}\tisland=${way.island}\tdimension=${way.dimension}\tpads=${options.getValue("pads")}\tid=${way.id}\tprofile=$profile\tseed=$seed\t" +
 				"places=${way.places.joinToString(";", transform = ::text)}\tlimits=${limits.joinToString(";")}${if (trace) "\ttrace=1" else ""}"
 		}
 		screen.println("${jobs.size} walks, $skipped left out (no way on foot)")
