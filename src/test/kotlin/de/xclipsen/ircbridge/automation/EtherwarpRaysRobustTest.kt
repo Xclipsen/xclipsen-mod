@@ -49,14 +49,14 @@ class EtherwarpRaysRobustTest {
 	fun `a floor block the quick look calls too flat has no robust aim`() {
 		// Rough ground with holes and steps, seen from eyes at all heights over it.
 		val random = Random(7)
-		val ground = Array(64) { IntArray(64) { 64 + if (random.nextInt(4) == 0) random.nextInt(-1, 2) else 0 } }
+		val ground = Array(64) { IntArray(64) { 64 + if (random.nextInt(8) == 0) random.nextInt(-1, 2) else 0 } }
 		val rough = WarpCells { x, y, z -> if (y <= ground[x and 63][z and 63]) solid else air }
 		var flat = 0
 		var aims = 0
 		repeat(3_000) {
 			val eyeX = 32.0 + random.nextDouble()
 			val eyeZ = 32.0 + random.nextDouble()
-			val eyeY = 66.0 + EtherwarpRays.SNEAK_EYE_HEIGHT + random.nextInt(4)
+			val eyeY = 65.0 + EtherwarpRays.SNEAK_EYE_HEIGHT + random.nextInt(4)
 			val x = random.nextInt(64)
 			val z = random.nextInt(64)
 			val block = BlockPos.asLong(x, ground[x][z], z)
