@@ -109,7 +109,11 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	 * a corner that a straight line there misses.
 	 */
 	private var grazes = false
-	private val graze = { grazes = true }
+	private var harms = false
+	private val graze = { harmful: Boolean ->
+		grazes = true
+		harms = harms || harmful
+	}
 	/** How far the target is away after them. */
 	private var away = 0.0
 
@@ -141,7 +145,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		var ending = if (moves) set(steer, body, keyYaw, dx, dz) else if (jump) rest(steer, body, keyYaw) else WalkEdges.Rest.STAYS
 		if (moves && !(jump && slow) && (grazes || ending == WalkEdges.Rest.HARMS)) {
 			// Up beside the way, around harm or into it: of the directions beside (out of harm sideways too) that are neither the one that gets nearest.
-			val others = if (ending == WalkEdges.Rest.HARMS) ASIDE.size else 2
+			val others = if (ending == WalkEdges.Rest.HARMS || harms) ASIDE.size else 2
 			var best = 0.0f
 			var nearest = Double.MAX_VALUE
 			for (index in 0 until others) {
@@ -248,6 +252,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		// Up in a jump is none of it.
 		val steps = yaw != null && !jump && body.vy <= 0.0
 		if (yaw != null) {
+			harms = false
 			val input = TravelKeys.keyPush(yaw, forward, left, TravelKeys.keyInputScale(forward, left, sneaking = false, 1.0))
 			// Vanilla keeps sprinting as long as the forward key is down.
 			ahead.sprinting = forward > 0 && (sprint || body.sprinting)

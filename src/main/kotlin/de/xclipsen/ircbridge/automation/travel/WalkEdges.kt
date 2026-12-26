@@ -51,7 +51,7 @@ internal object WalkEdges {
 	 * or deeper. [Rest.HARMS]: something harmful or unloaded touches it on the way. [grazes] is called where it slides up onto
 	 * something higher than [way] ([WalkFollower.above]) or touches something harmful on the turn of a move ([WalkMotion.turnX]).
 	 */
-	fun slide(cells: WarpCells, body: WalkMotion, from: Double, way: WalkFollower?, grazes: (() -> Unit)? = null): Rest {
+	fun slide(cells: WarpCells, body: WalkMotion, from: Double, way: WalkFollower?, grazes: ((harms: Boolean) -> Unit)? = null): Rest {
 		var ground = from
 		var fell = false
 		val startX = body.x
@@ -59,8 +59,10 @@ internal object WalkEdges {
 		var y = body.y
 		repeat(MAX_TICKS) {
 			// Nothing falls on a turn: harm below the feet counts only where a move ends.
-			if (grazes != null && (touches(cells, body.turnX, body.y + 2.0 * EPSILON, body.turnZ, WarpBlocks.HARMFUL, TURN_MARGIN) ||
-					body.y > y + RISE && way?.above(body.y, hypot(body.x - startX, body.z - startZ)) == true)) grazes()
+			if (grazes != null) {
+				val harms = touches(cells, body.turnX, body.y + 2.0 * EPSILON, body.turnZ, WarpBlocks.HARMFUL, TURN_MARGIN)
+				if (harms || body.y > y + RISE && way?.above(body.y, hypot(body.x - startX, body.z - startZ)) == true) grazes(harms)
+			}
 			y = body.y
 			val fall = ground - body.y
 			if (harmful(cells, body, fell || !body.onGround)) return Rest.HARMS
