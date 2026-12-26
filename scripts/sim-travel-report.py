@@ -372,7 +372,7 @@ def checks(run, m):
             failed.append(f"{m['falls']} falls to {m['deepest']:.0f}")
         if m["longest"] > 10 and not named & {"still", "dodge", "resume"}:
             failed.append(f"stands {m['longest']} t")
-        elif m["still"] > 5 and not disturbed:
+        elif m["still"] > 5 and "still" not in named and not disturbed:
             failed.append(f"stands {m['still']:.0f} %")
         if m["replans"] > max(1, m["walked"] / 100) and "replans" not in named and not disturbed:
             failed.append(f"{m['replans']} replans")

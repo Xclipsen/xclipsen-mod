@@ -200,6 +200,17 @@ class WaterWalkTest {
 	}
 
 	@Test
+	fun `an end in the water right below an edge needs no careful step`() {
+		for (player in players) for (down in listOf(1, 2, 5, 12)) for (depth in listOf(1, 3)) for (off in 0..1) for (from in listOf(-4.5, -0.6)) {
+			val top = 100 - down
+			val world = BlockWorld().box(-25, 60, -12, -1, 99, 12, stone).box(0, 60, -12, 40, top - 1, 12, stone).box(0, top - depth, -12, 5, top - 1, 12, water)
+			val way = walk(world, player, at(from), BlockPos.asLong(off, top - 1, 0), safeFall = 53.0)
+			assertEquals(0, way.sneaked, "${player.name}, $down down, $depth deep, $off off the edge, from $from\n${way.trace}")
+			assertTrue(way.ticks < way.planned * 1.5 + 30, "${player.name}, $down down, $depth deep, $off off the edge, from $from: ${way.ticks} ticks, planned ${way.planned}\n${way.trace}")
+		}
+	}
+
+	@Test
 	fun `with its back to an end in the water close by it does not wait for the camera`() {
 		for (player in players) for (depth in 1..3) for (yaw in listOf(-90f, 0f, 90f, 180f)) for (off in listOf(0.55, 0.7, 1.1)) {
 			val way = walk(river(depth, width = 12), player, at(6.5 + off, 99.2, 2.5), BlockPos.asLong(6, 99, 2), yaw)
