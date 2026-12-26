@@ -35,10 +35,15 @@ internal class ClimbWarps(private val cells: WarpCells, private val climb: WalkC
 		val worth = if (climb.isUp) LEAST_UP else LEAST_DOWN
 		if (gain(last, y) < worth) return null
 		var best = 0.0
-		val heights = IntArray(TURNS.size) { index ->
+		val heights = IntArray(TURNS.size) { NOWHERE }
+		for (index in TURNS.indices) {
 			val cell = Transmission.landingCell(cells, x, y, z, yaw, pitch(index), range)
-			if (cell == EtherwarpRays.NONE || !lands(cell)) return@IntArray NOWHERE
-			BlockPos.getY(cell).also { best = maxOf(best, gain(it, y)) }
+			if (cell == EtherwarpRays.NONE || !lands(cell)) continue
+			val height = BlockPos.getY(cell)
+			// Further from the upright the wall ends it sooner.
+			if (gain(height, y) < best) break
+			heights[index] = height
+			best = gain(height, y)
 		}
 		if (best < worth) return null
 		// The middle of the turns that get there: neither to the last degree upright nor nearly against the wall.
