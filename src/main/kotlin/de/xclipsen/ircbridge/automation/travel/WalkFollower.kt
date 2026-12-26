@@ -66,6 +66,11 @@ internal class WalkFollower(
 		/** From the body to the side of the block it climbs out onto there, or to the end of a way that ends in the water; and that block's top. */
 		var bank = 0.0
 		var bankTop = 0.0
+		/** The way goes over a gap in the floor here or right ahead: held keys take the feet over it, let go half way they fall. */
+		var crosses = false
+		/** The direction (x or z, 1 or -1) of that step. */
+		var crossX = 0
+		var crossZ = 0
 		/** The way ends close by on dry ground, down from the ground under the feet: [WalkSteering] looks for the step that comes down there. */
 		var endsBelow = false
 		/** The walk this steers along; null for keys without one. */
@@ -109,6 +114,11 @@ internal class WalkFollower(
 	/** From this speed on the feet run and go off a drop from where they are instead of back to its start, below that one they stand. */
 	private val running = physics.runSpeed * RUN_SHARE
 	private val standing = physics.runSpeed * STAND_SHARE
+	/** So far (blocks) the run carries the body with nothing under it, and the steps of the way that are gaps no longer than that. */
+	private val leap = physics.runSpeed * LEAP_SHARE
+	private val leaps = BooleanArray(path.waypoints.size) {
+		it > 0 && overGap(it) && walkable(path.pointX(it - 1), path.pointFeet(it - 1), path.pointZ(it - 1), path.pointX(it), path.pointZ(it))
+	}
 	/** The feet hang over an edge and go back onto its ground, until their middle is over it. */
 	private var returns = false
 	/** The target is a short step back onto the way, not where it goes: the camera does not follow it. */
@@ -155,6 +165,7 @@ internal class WalkFollower(
 		result.arrived = false
 		result.clear = false
 		result.water = 0.0
+		result.crosses = false
 		result.endsBelow = false
 		corrects = false
 		landed = onGround && groundY - y > WalkCells.STEP_HEIGHT
@@ -199,16 +210,26 @@ internal class WalkFollower(
 		result.segment = segment
 		result.endsBelow = segment == last && onGround && isAbove(y) && horizontal(x, z, bx, bz) < END_NEAR && !wet(last)
 		val kind = path.segmentKind(segment)
-		if (kind != WalkCells.WALK) returns = false
+		if (!walks(segment)) returns = false
+		var step = segment
+		while (step < last && path.segmentKind(step) == WalkCells.WALK) step++
+		result.crosses = path.arcs[step - 1] - result.progress < CROSS_LOOK && overGap(step)
+		if (result.crosses) {
+			result.crossX = (path.pointX(step) - path.pointX(step - 1)).toInt()
+			result.crossZ = (path.pointZ(step) - path.pointZ(step - 1)).toInt()
+		}
 		if (kind == LiquidCells.SWIM) {
 			swim(result, x, z)
-		} else if (kind != WalkCells.WALK) {
+		} else if (!walks(segment)) {
 			// A jump or drop heads straight for its landing cell, from its start on: beside that the edge may be another one. A run
 			// goes off a drop from there too, [WalkSteering] knows whether it lands on the way.
-			val beside = onGround && (kind != WalkCells.DROP || speed < running) && abs(y - path.pointFeet(segment - 1)) < 0.3 && t < 0.5 && axisOffset(segment, x, z) > AXIS_TOLERANCE
+			// Over a gap they go straight on from where they are, as long as there is a floor on the other side.
+			val straight = result.crosses && WalkEdges.supported(cells, x + result.crossX, y, z + result.crossZ)
+			val beside = !straight && onGround && (kind != WalkCells.DROP || speed < running) && abs(y - path.pointFeet(segment - 1)) < 0.3 && t < 0.5 && axisOffset(segment, x, z) > AXIS_TOLERANCE
 			corrects = beside
 			when {
 				beside -> fillTarget(result, path.pointX(segment - 1), path.pointZ(segment - 1))
+				straight -> fillTarget(result, if (result.crossX != 0) bx else x, if (result.crossZ != 0) bz else z)
 				kind != WalkCells.DROP || segment == last || (onGround && past(segment, x, y, z)) -> fillTarget(result, bx, bz)
 				// The run goes off a drop straight over its landing and turns after the way in the air ([WalkSteering] looks where it lands).
 				onGround -> fillTarget(result, bx + (bx - path.pointX(segment - 1)) * FLY_OVER, bz + (bz - path.pointZ(segment - 1)) * FLY_OVER)
@@ -218,6 +239,7 @@ internal class WalkFollower(
 				}
 			}
 			reach = MIN_LOOK
+			result.sprint = result.crosses && !beside
 			result.leaps = kind == WalkCells.JUMP && onGround && !beside
 			result.jump = kind == WalkCells.JUMP && onGround && !beside && path.pointFeet(segment) - y > JUMP_RISE && horizontal(x, z, bx, bz) < JUMP_DISTANCE &&
 				axisOffset(segment, path.pointX(segment) + vx, path.pointZ(segment) + vz) < JUMP_SIDEWAYS
@@ -231,8 +253,14 @@ internal class WalkFollower(
 			// Over the way itself, further down: the run takes off over the steps of a slope.
 			val flying = !onGround && !hangs || (over && result.offPath < OVER_WAY && path.groundAt(result.progress) < y - WalkCells.STEP_HEIGHT)
 			// Hanging over an edge at rest, or where the keys miss the way: back onto its ground first.
-			returns = over && !flying && (returns || result.held || speed < standing)
-			val clear = if (returns) {
+			// Beside the step over a gap there is nothing under the feet either: they go on where they go, there is ground on both sides.
+			val between = onGround && result.crosses && speed > 0.0 && !WalkEdges.supported(cells, x, y, z)
+			returns = over && !flying && !between && (returns || result.held || speed < standing)
+			val clear = if (between) {
+				reach = MIN_REACH
+				fillTarget(result, x + vx / speed, z + vz / speed)
+				true
+			} else if (returns) {
 				reach = MIN_REACH
 				corrects = true
 				val cell = WalkCells.standingCell(cells, x, y, z) ?: path.cells[path.waypoints[segment - 1]]
@@ -242,7 +270,7 @@ internal class WalkFollower(
 				pursue(result, x, if (hangs && groundY < y) groundY else y, z, minOf(ahead, room), flying, over)
 			}
 			result.clear = clear
-			result.sprint = !ice && speed > SPRINT_MIN_SPEED && clear && (reach >= SPRINT_REACH || straightAhead(segment, result.progress) > SPRINT_STRAIGHT)
+			result.sprint = between || !ice && speed > SPRINT_MIN_SPEED && clear && (result.crosses || reach >= SPRINT_REACH || straightAhead(segment, result.progress) > SPRINT_STRAIGHT)
 			// Coasting in: a released run still slides speed · coast factor blocks; brake only while the feet move towards the
 			// end (past it or drifting off, the keys steer back).
 			if (stop == last) {
@@ -266,6 +294,13 @@ internal class WalkFollower(
 		look(result, x, z, speed, result.progress + ahead)
 		return result
 	}
+
+	/** Segment [index] is a step over a gap in the floor: straight, and not over a corner. */
+	private fun overGap(index: Int): Boolean = path.segmentKind(index) == WalkCells.CORNER &&
+		(path.pointX(index) == path.pointX(index - 1) || path.pointZ(index) == path.pointZ(index - 1))
+
+	/** The body runs on over segment [index] by itself: ground to walk on, or a gap a tick of its run is much longer than ([leaps]). */
+	private fun walks(index: Int): Boolean = path.segmentKind(index) == WalkCells.WALK || leaps[index]
 
 	/** Through the water, or from its bank into it, straight to where the body climbs out or as far as [ahead]. */
 	private fun swim(result: Steer, x: Double, z: Double) {
@@ -337,7 +372,7 @@ internal class WalkFollower(
 	/** Feet at ([x], [y], [z]) under way walk straight to ([toX], [toZ]), over stairs and slopes too. */
 	private fun walkable(x: Double, y: Double, z: Double, toX: Double, toZ: Double, endY: Int = Int.MIN_VALUE, climb: Double = Double.MAX_VALUE): Boolean =
 		WalkCells.lineWalkable(
-			cells, x, z, toX, toZ, floor(y + FEET_EPSILON).toInt(), y, endY, stepUp = physics.stepHeight, moving = true, stepDown = WalkCells.SLOPE_STEP, climb = climb,
+			cells, x, z, toX, toZ, floor(y + FEET_EPSILON).toInt(), y, endY, stepUp = physics.stepHeight, moving = true, stepDown = WalkCells.SLOPE_STEP, climb = climb, leap = leap,
 		)
 
 	/**
@@ -480,9 +515,9 @@ internal class WalkFollower(
 		var best = segment
 		val here = along(segment, x, z)
 		var bestDistance = distanceTo(segment, here, x, z)
-		if (path.segmentKind(segment) != WalkCells.WALK || !levelWith(segment, here, y)) bestDistance = maxOf(SKIP_DISTANCE, bestDistance)
+		if (!walks(segment) || !levelWith(segment, here, y)) bestDistance = maxOf(SKIP_DISTANCE, bestDistance)
 		for (index in segment + 1..minOf(last, segment + SKIP_SEGMENTS)) {
-			if (path.segmentKind(index) != WalkCells.WALK) {
+			if (!walks(index)) {
 				// Flew past a stair or two: landed at a later drop's foot.
 				if (abs(path.pointFeet(index) - y) < 0.3 && horizontal(x, z, path.pointX(index), path.pointZ(index)) < LANDED_RADIUS) best = index
 				continue
@@ -543,7 +578,7 @@ internal class WalkFollower(
 		val dx = bx - x
 		val dz = bz - z
 		val distance = sqrt(dx * dx + dz * dz)
-		val kind = path.segmentKind(index)
+		val kind = if (walks(index)) WalkCells.WALK else path.segmentKind(index)
 		if (wet(index)) {
 			// Flown over or swum past, whatever the height; off a drop once the body is in the water.
 			if (index == last) return y < feet + LEVEL_TOLERANCE && distance < END_STANDING_RADIUS
@@ -588,7 +623,7 @@ internal class WalkFollower(
 
 	/** The last waypoint the pursuit may reach from [index]: the start of the next jump or drop, or the end. */
 	private fun stopIndex(index: Int): Int {
-		for (i in index..last) if (path.segmentKind(i) != WalkCells.WALK) return i - 1
+		for (i in index..last) if (!walks(i)) return i - 1
 		return last
 	}
 
@@ -596,7 +631,7 @@ internal class WalkFollower(
 	private fun straightAhead(index: Int, progress: Double): Double {
 		var i = index
 		while (i < last) {
-			if (path.segmentKind(i + 1) != WalkCells.WALK || turnAngle(i) > SHARP_TURN) break
+			if (!walks(i + 1) || turnAngle(i) > SHARP_TURN) break
 			i++
 		}
 		return path.arcs[i] - progress
@@ -620,7 +655,7 @@ internal class WalkFollower(
 		val room = path.length - result.progress
 		val heading = EtherwarpRays.yawOf(result.targetX - x, result.targetZ - z)
 		// Past a jump or drop on, it looks further.
-		val flies = result.segment in 1..last && path.segmentKind(result.segment) != WalkCells.WALK
+		val flies = result.segment in 1..last && !walks(result.segment)
 		val wanted = lookAround(result, x, z, heading, if (flies) ahead else speed * LOOK_LEAD)
 		lookReach = if (wanted > lookReach) minOf(wanted, lookReach + REACH_GROWTH) else maxOf(wanted, lookReach - LOOK_SHRINK)
 		path.pointAt(result.progress + lookReach.coerceAtMost(room), point)
@@ -715,6 +750,10 @@ internal class WalkFollower(
 		private const val BESIDE_PATH = 0.3
 		/** Feet this close to the path over its lower ground take off along it, not over an edge beside it. */
 		private const val OVER_WAY = 0.5
+		/** A gap this short against a tick of the run (share) is run over in any direction that keeps it so short: also the slower run in a bend gets over it. */
+		private const val LEAP_SHARE = 0.6
+		/** A gap this close along the way (blocks): a tick of a run and its coast reach it. */
+		private const val CROSS_LOOK = 3.0
 		/** How far over its landing (in lengths of the drop) the run heads off a drop. */
 		private const val FLY_OVER = 3.0
 
