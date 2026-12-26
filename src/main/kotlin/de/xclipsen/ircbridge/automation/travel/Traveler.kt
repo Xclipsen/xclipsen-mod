@@ -759,14 +759,12 @@ internal class Traveler(
 			}
 			val lava = LavaEdges(cells)
 			val prices = WaterWay(water, gear?.let { WaterWay.Warps(it, pace) { cell -> refused.contains(cell) || landsAtHarm(cells, lava, cell) } })
-			var oneWayCost = 0.0
 			while (true) {
-				val search = search(make(prices, oneWayCost))
-				// Down into a part of the world that no known way leads out of again only when the way around it is much longer.
-				val down = if (oneWayCost == 0.0) search.oneWay else null
+				var search = search(make(prices, 0.0))
+				// Down into a part of the world that no known way leads out of again only when none leads on elsewhere or that is much longer.
+				val down = search.oneWay
 				if (down != null && search(WalkSearch(cells, down.second, down.first, maxNodes = PLAN_NODES, physics = body, beyond = false, water = prices)).closedOff) {
-					oneWayCost = ONE_WAY_COST
-					continue
+					search(make(prices, ONE_WAY_COST)).let { if (it.found || it.leadsOn) search = it }
 				}
 				val raw = search.partialPath()?.takeIf { search.found || it.cells.size > 1 }
 				// The feet stand and coast at the end of a leg if the next one is late: not in or beside fire or lava.
