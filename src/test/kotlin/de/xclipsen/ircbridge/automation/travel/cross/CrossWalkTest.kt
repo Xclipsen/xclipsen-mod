@@ -178,6 +178,14 @@ class CrossWalkTest {
 	}
 
 	@Test
+	fun `carried off into deep water after it arrived it goes back before its air is up`() {
+		island { x, y, _ -> if (y >= 10) 1 else if (x in 12..40 && y in 2..9) 4 else 2 }
+		val (status, reason, off, events) = scene("seabed drifted")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue("DROWNS" !in events && off.toDouble() < 1.5, "$off blocks off: $events")
+	}
+
+	@Test
 	fun `a long swim comes up for air`() {
 		island(176) { x, y, _ -> if (y >= 10) 1 else if (x in 12..160 && y in 2..9) 4 else 2 }
 		val (status, reason, _, events) = scene("channel")

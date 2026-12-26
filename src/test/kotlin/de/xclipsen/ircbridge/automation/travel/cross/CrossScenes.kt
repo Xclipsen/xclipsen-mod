@@ -81,6 +81,10 @@ class CrossScenes : Function<String, String> {
 			"seabed pushed" -> play(terrain, "p1", BlockPos(4, SHORE, 32), BlockPos(26, SHORE - 8, 32), BlockPos(26, SHORE - 8, 32), stay = 400) { walk, traveler, _ ->
 				(traveler.status == Traveler.Status.ARRIVED).also { if (it) walk.place(30.5, SHORE - 8.0, 32.5) }
 			}
+			// Arrived on the shore it is carried off to the bottom, where nobody presses a key.
+			"seabed drifted" -> play(terrain, "p1", BlockPos(4, SHORE, 32), BlockPos(9, SHORE, 32), BlockPos(9, SHORE, 32), stay = 600) { walk, traveler, _ ->
+				(traveler.status == Traveler.Status.ARRIVED).also { if (it) walk.place(26.5, SHORE - 8.0, 32.5) }
+			}
 			"channel" -> play(terrain, "p1", BlockPos(4, SHORE, 32), BlockPos(168, SHORE, 32), BlockPos(168, SHORE, 32)) { _, _, _ -> true }
 			else -> error("no scene $scene")
 		}
@@ -106,7 +110,7 @@ class CrossScenes : Function<String, String> {
 		walk.run(start, if (stay > 0) listOf(first, last) else listOf(first), stay) { 1200 }
 		walk.track.events.filter { it.kind == "DROWNS" }.forEach { events += "${it.kind} ${it.detail}" }
 		val traveler = (walk.walker as CrossTraveler).traveler
-		val feet = walk.track.ticks[walk.track.legs.last().to - 1]
+		val feet = if (stay > 0 && first == last) walk.track.ticks.last() else walk.track.ticks[walk.track.legs.last().to - 1]
 		val off = sqrt((feet.x - last.x - 0.5).let { it * it } + (feet.z - last.z - 0.5).let { it * it })
 		return listOf(walk.track.legs.last().outcome.uppercase().substringBefore(':'), traveler.failureText, off, events).joinToString("\t")
 	}

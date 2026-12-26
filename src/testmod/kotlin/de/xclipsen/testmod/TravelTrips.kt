@@ -357,7 +357,9 @@ object TravelTrips {
 	}
 
 	private fun noteFall(player: LocalPlayer, at: Vec3, run: Run) {
-		if (player.onGround()) {
+		// A body that sinks through water does not fall any more.
+		val rests = player.onGround() || player.isInWater
+		if (rests) {
 			val depth = lastGround.y - at.y
 			if (!wasOnGround && depth > DEEP_FALL) {
 				LOGGER.info("[Trips t={}] FELL {} {} planned={} from={} to={}", now(), run.id, fmt(depth), if (walker.plannedFall(at)) 1 else 0, short(lastGround), short(at))
@@ -365,7 +367,7 @@ object TravelTrips {
 			lastGround = at
 			walker.noteTakeOff()
 		}
-		wasOnGround = player.onGround()
+		wasOnGround = rests
 	}
 
 	/** Blocks from the feet to the nearest lava, 9 when there is none within [DANGER_RADIUS]. */
