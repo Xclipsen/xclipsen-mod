@@ -6,6 +6,7 @@ import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import it.unimi.dsi.fastutil.longs.LongSet
 import net.minecraft.client.multiplayer.ClientLevel
+import net.minecraft.tags.FluidTags
 import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.chunk.LevelChunk
@@ -117,6 +118,9 @@ internal class ChunkCells private constructor(
 	private val minY: Int,
 	private val maxY: Int,
 ) : WarpCells {
+	/** Per chunk: null until somebody asks ([mayHaveLava]). */
+	private val lava = arrayOfNulls<Boolean>(SIZE * SIZE)
+
 	override fun info(x: Int, y: Int, z: Int): WarpBlockInfo = when {
 		y < minY -> WarpBlocks.UNKNOWN_INFO
 		y > maxY -> WarpBlocks.info(0)
@@ -130,6 +134,14 @@ internal class ChunkCells private constructor(
 				else -> WarpBlocks.UNKNOWN_INFO
 			}
 		}
+	}
+
+	/** By the lists of blocks the chunk's sections were sent with. */
+	override fun mayHaveLava(chunkX: Int, chunkZ: Int): Boolean {
+		val column = chunkX - fromX
+		val row = chunkZ - fromZ
+		val chunk = (if (column in 0 until SIZE && row in 0 until SIZE) chunks[row * SIZE + column] else null) ?: return false
+		return lava[row * SIZE + column] ?: chunk.sections.any { section -> section.maybeHas { it.fluidState.`is`(FluidTags.LAVA) } }.also { lava[row * SIZE + column] = it }
 	}
 
 	/** Adds the chunks that are known, loaded or not there at all, to [seen] (`ChunkPos.pack`). */
