@@ -36,6 +36,8 @@ RULES = {
     "wall": "longest wall contact, ticks", "stalls": "stalls", "replans": "replans", "time": "x the best time", "falls": "unplanned falls",
     "jumps": "jumps", "autostepjumps": "jumps with Autostep on", "drop": "deepest planned fall", "still": "longest standing, ticks",
     "way": "x the shortest way", "water": "ticks in water", "lava": "closest lava at a run, blocks", "dodge": "longest standing, ticks",
+    "lavaticks": "ticks in lava", "lavafalls": "times it got into lava", "health": "lowest health, %",
+    "ticks": "ticks to the goal; also for a way the best time does not know",
     "giveup": "ticks until it gives up", "resume": "ticks until it moves again after a refusal or lag back",
     "replan": "ticks from the push to the new plan", "chain": "median ticks between chained clicks", "walk": "walked share, %",
     "elsewhere": "warps that landed elsewhere", "samewarp": "refused warps tried again",
@@ -43,7 +45,7 @@ RULES = {
 
 STAMP = r"\[Trips t=(\d+)\] "
 TICK = re.compile(STAMP + r"TICK (\S+) (\S+) (\S+) (\S+) (\S+) (\S+) (\S+) (\S+) slot=(\d+) ground=(\d) fall=(\S+) click=(-?\d+)"
-                          r"(?: wall=(\d) water=(\d) lava=(\S+) hp=(\S+))?")
+                          r"(?: wall=(\d) water=(\d) lava=(\S+) hp=(\S+)(?: inlava=(\d))?)?")
 BEGIN = re.compile(STAMP + r"TRIP (\S+) begin (\S+) -> (\S+)(?: foot=(\d) limit=\d+ rules=(\S+) name=(.*))?")
 END = re.compile(STAMP + r"TRIP (\S+) end (.+?) ticks=(\d+) walked=(\S+) (.*)")
 START = re.compile(r"\[Trips\] START (?:island=(\S+) profile=(\S+) seed=(\S+) repeats=(\d+) trips=(\S*))?")
@@ -107,7 +109,7 @@ def read(paths):
                     g = match.groups()
                     run(g[1]).ticks.append(dict(
                         t=int(g[0]), x=float(g[2]), y=float(g[3]), z=float(g[4]), yaw=float(g[5]), pitch=float(g[6]), keys=g[7], phase=g[8],
-                        ground=g[10] == "1", click=int(g[12]), wall=g[13] == "1", water=g[14] == "1", lava=float(g[15] or 9), hp=float(g[16] or 0)))
+                        ground=g[10] == "1", click=int(g[12]), wall=g[13] == "1", water=g[14] == "1", lava=float(g[15] or 9), hp=float(g[16] or 0), inlava=g[17] == "1"))
                 elif match := BEGIN.search(line):
                     current = run(match[2])
                     current.route = f"{match[3]}>{match[4]}"
@@ -229,6 +231,9 @@ def measure(run):
     result["wall"] = stretch(row["wall"] and speed is not None for row, speed in zip(rows, speeds))
     result["water"] = sum(1 for row in rows if row["water"])
     result["lava"] = min((row["lava"] for row, speed in zip(rows, speeds) if sprint and speed and speed >= sprint / 2), default=9.0)
+    result["lavaticks"] = sum(1 for row in rows if row["inlava"])
+    result["lavafalls"] = lava_falls(rows)
+    result["health"] = lowest_health(rows)
     result["turnback"] = turn_back(run, steps)
     result["stop"] = float(run.rest["off"]) if "off" in run.rest else None
     result["resume"] = resume(run, rows, speeds)
@@ -292,6 +297,25 @@ def stretch(flags):
     return longest
 
 
+def lava_falls(rows):
+    """Times the body got into lava; bobbing out of it and back without solid ground in between is one time."""
+    falls, dry = 0, True
+    for row in rows:
+        if row["inlava"]:
+            falls += dry
+            dry = False
+        elif row["ground"]:
+            dry = True
+    return falls
+
+
+def lowest_health(rows):
+    """The lowest health in % of the full one the trip begins with; the first ticks may still show what was left before it."""
+    healths = [row["hp"] for row in rows]
+    full = max(healths, default=0.0)
+    return 100.0 * min(healths[healths.index(full):]) / full if full > 0 else None
+
+
 def turn_back(run, steps):
     """Ticks moving against the straight line from start to goal."""
     if ">" not in run.route:
@@ -334,7 +358,7 @@ def checks(run, m):
             return [m["outcome"]] + ([f"{m['falls']} falls"] if m["falls"] else [])
         disturbed = bool(run.sims) or named & {"dodge"}
         if m["time"] is None:
-            if run.ref:
+            if run.ref and "ticks" not in named and not disturbed:
                 failed.append("no best time")
         elif m["time"] > 1.25 and "time" not in named and not disturbed:
             failed.append(f"time x{m['time']:.2f}")
@@ -346,7 +370,7 @@ def checks(run, m):
             failed.append(f"stands {m['still']:.0f} %")
         if m["replans"] > max(1, m["walked"] / 100) and "replans" not in named and not disturbed:
             failed.append(f"{m['replans']} replans")
-        if m["damage"] > 0 and not any(kind == "PUSHED" for _, kind in run.sims):
+        if m["damage"] > 0 and "health" not in named and not any(kind == "PUSHED" for _, kind in run.sims):
             failed.append(f"damage {m['damage']:.0f}")
     values = dict(m, giveup=m["ticks"], dodge=m["longest"], still=m["longest"], chain=median(m["gaps"]), walk=share(m),
                   autostepjumps=m["jumps"] if m["autostep"] else 0, drop=m["drop"] + 0.5)

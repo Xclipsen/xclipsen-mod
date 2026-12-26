@@ -304,7 +304,8 @@ python3 -I scripts/sim-travel-report.py [--compare <logs>] <client.log> ...
 - **Islands** are data: `src/testmod/resources/xclipsen_testmod_trips/<island>.txt` says what the island is (type, spawn,
   dimension), where its exits, pads and lifts are, and lists its trips with start, goal, what each proves, its disturbance and
   its extra pass rules (format: `README.md` there). A new island needs that file and its terrain, no code; `XCLIPSEN_TRIP_DIR=<folder>` tries lists that are
-  not in the repo. Every start and goal was checked in the terrain. Trip 23 (`/warp` as a step of the way) is missing until
+  not in the repo. Every start and goal was checked in the terrain. Trips 40 to 44 are about water (40, 41) and lava (42 to
+  44); a fast body flies further into both, so run them with P4 to P7 too. Trip 23 (`/warp` as a step of the way) is missing until
   the walker can do it.
 - **Profiles** (`XCLIPSEN_TRIP_PROFILE`, presets `p0` to `p12` of `SimSettings`, also `/hlt preset p1`): P1 is la's normal body
   (Speed 400, Autostep, Jump Boost IV of the God Potion, 4 to 5 ticks from a warp click to the new position). Each other one
@@ -350,7 +351,8 @@ one side sees, other players' warps, the +50 Speed for 3 s after each AOTV use, 
 attribute, how long planning on the client's own thread takes (time stands still meanwhile, a real player loses frames),
 and how the way looks to a person. A refused warp is silent here everywhere, also in areas without warps. The
 best time knows no corners and lands a fall within 4 blocks of its edge, so it is a yardstick, not a record. A portal block
-takes the player to Minecraft's own Nether or End instead of another island.
+takes the player to Minecraft's own Nether or End instead of another island. Lava hurts like in vanilla (4 of 20 health every
+10 ticks, then 15 s of fire); how much Hypixel's takes is not known.
 
 ## Crossings without the game (whole islands, thousands of walks)
 
