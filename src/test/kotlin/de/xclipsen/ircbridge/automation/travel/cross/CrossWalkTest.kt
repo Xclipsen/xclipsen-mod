@@ -38,13 +38,14 @@ class CrossWalkTest {
 		return scenes.apply("$name\t$folder").split('\t')
 	}
 
-	private fun walk(profile: String, from: String = "8,${60 + FLOOR},20"): List<String> {
+	private fun walk(profile: String, from: String = "8,${60 + FLOOR},20"): List<String> =
+		(60 + FLOOR + STEPS).let { up -> play("profile=$profile\tseed=1\tplaces=$from;100,$up,40;10,${60 + FLOOR},50\tlimits=600;600") }
+
+	/** The lines of [CrossWorker] for a walk on the island; [job]: its profile, seed, places and limits. */
+	private fun play(job: String): List<String> {
 		@Suppress("UNCHECKED_CAST")
 		val worker = CrossLoader(javaClass.classLoader).loadClass(CrossWorker::class.java.name).getConstructor().newInstance() as Function<String, String>
-		val up = 60 + FLOOR + STEPS
-		val job = "folder=$folder\tterrain=test\tisland=test\tdimension=overworld\tpads=$folder/pads.csv\tid=1a\tprofile=$profile\tseed=1\t" +
-			"places=$from;100,$up,40;10,${60 + FLOOR},50\tlimits=600;600"
-		return worker.apply(job).lines()
+		return worker.apply("folder=$folder\tterrain=test\tisland=test\tdimension=overworld\tpads=$folder/pads.csv\tid=1a\t$job").lines()
 	}
 
 	@Test
@@ -109,6 +110,23 @@ class CrossWalkTest {
 		val legs = lines.filter { it.startsWith("W\t") }.map { it.split('\t') }
 		assertEquals(listOf("arrived", "arrived"), legs.map { it[6] }, lines.joinToString("\n"))
 		assertTrue(legs.all { it[7].toInt() < 400 }, "through ten blocks of water: ${legs.map { it[7] }}")
+	}
+
+	@Test
+	fun `steps down onto a single block at the water's edge without a dance around it`() {
+		// The shore runs along x = 60, a step above the water; in it one block each, beside a straight bank or in a corner of it.
+		val spots = listOf(8, 16, 24, 32, 40, 48, 56)
+		island { x, y, z ->
+			val land = x < 60 || x == 60 && z % 16 == 9
+			if (y < FLOOR - 2 || y < FLOOR && land) 2 else if (y == FLOOR - 2) (if (x == 60 && z in spots) 2 else 4) else 1
+		}
+		val places = "50,${60 + FLOOR},4;" + spots.joinToString(";") { "60,${59 + FLOOR},$it;${40 + it % 5},${60 + FLOOR},${it + 3}" }
+		for (profile in listOf("p1", "p4", "p6")) for (seed in 1..4) {
+			val lines = play("profile=$profile\tseed=$seed\tplaces=$places\tlimits=${spots.joinToString(";") { "600;600" }}\ttrace=1")
+			val legs = lines.filter { it.startsWith("W\t") }.map { it.split('\t')[6] }
+			assertEquals(spots.flatMap { listOf("arrived", "arrived") }, legs, "$profile, seed $seed")
+			assertEquals(emptyList(), lines.filter { " STALL " in it }, "$profile, seed $seed")
+		}
 	}
 
 	@Test

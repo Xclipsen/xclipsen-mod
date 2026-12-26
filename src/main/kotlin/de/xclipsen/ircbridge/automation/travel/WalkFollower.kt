@@ -63,6 +63,8 @@ internal class WalkFollower(
 		/** From the body to the side of the block it climbs out onto there, or to the end of a way that ends in the water; and that block's top. */
 		var bank = 0.0
 		var bankTop = 0.0
+		/** The way ends close by, down from the ground under the feet: [WalkSteering] looks for the step that comes down there. */
+		var endsBelow = false
 		/** The walk this steers along; null for keys without one. */
 		var way: WalkFollower? = null
 	}
@@ -137,6 +139,7 @@ internal class WalkFollower(
 		result.arrived = false
 		result.clear = false
 		result.water = 0.0
+		result.endsBelow = false
 		corrects = false
 		landed = onGround && groundY - y > WalkCells.STEP_HEIGHT
 		if (onGround) groundY = y
@@ -164,6 +167,7 @@ internal class WalkFollower(
 		result.progress = path.arcs[segment - 1] + t * path.segmentLength(segment)
 		result.remaining = path.length - result.progress
 		result.segment = segment
+		result.endsBelow = segment == last && onGround && isAbove(y) && horizontal(x, z, bx, bz) < END_NEAR
 		val kind = path.segmentKind(segment)
 		if (kind != WalkCells.WALK) returns = false
 		if (kind == LiquidCells.SWIM) {
@@ -328,6 +332,16 @@ internal class WalkFollower(
 		return walkable(x, y, z, point[0], point[2])
 	}
 
+	/** Feet at height [y] are more than a step over the end of the way. */
+	private fun isAbove(y: Double): Boolean = y - path.pointFeet(last) > WalkCells.STEP_HEIGHT
+
+	val endX: Double get() = path.pointX(last)
+	val endZ: Double get() = path.pointZ(last)
+
+	/** Feet at rest at ([x], [y], [z]) are down at the end of the way. */
+	fun isDown(x: Double, y: Double, z: Double): Boolean =
+		abs(y - path.pointFeet(last)) < 0.3 && horizontal(x, z, path.pointX(last), path.pointZ(last)) < DROP_END_RADIUS
+
 	/** Feet at height [y], [blocks] further along than now, stand on something higher than the way from there on. */
 	fun above(y: Double, blocks: Double): Boolean {
 		val at = minOf(path.length, steer.progress + blocks)
@@ -424,7 +438,7 @@ internal class WalkFollower(
 		}
 		if (index == last) {
 			// Down to the spot the run keeps its momentum through the fall: landed near it is there (the ore is in reach).
-			if (endsLower || landed) return onGround && abs(y - feet) < 0.3 && distance < DROP_END_RADIUS
+			if (endsLower || landed) return onGround && isDown(x, y, z)
 			if (abs(y - feet) > LEVEL_TOLERANCE) return false
 			return distance < END_RADIUS || (distance < END_STANDING_RADIUS && speed < STANDING_SPEED && onGround)
 		}
@@ -612,6 +626,9 @@ internal class WalkFollower(
 		 * (walking back to the centre made such trips 1.5 to 1.7 times their length in the sim).
 		 */
 		const val DROP_END_RADIUS = 1.5
+
+		/** So close to an end further down ([Steer.endsBelow]) a single step gets there. */
+		private const val END_NEAR = 1.2
 
 		/** Feet more than this off a waypoint's floor have not reached it (still in the air, or below). */
 		const val LEVEL_TOLERANCE = 0.65
