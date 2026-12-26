@@ -348,6 +348,7 @@ def main():
         ticks = pictures(trip, fps)
         terrain = Terrain(video["terrain"], [row["at"] for row in trip.rows])
         cut = video.get("cut")
+        trip.best = None if cut else trip.best  # the height says more there
         way = WayMap(terrain, trip, MAP[2] - SIDE if cut else MAP[2])
         side, spans = SideMap(terrain, trip, cut) if cut else None, inside(cut, trip)
         found = marks(trip, terrain)
