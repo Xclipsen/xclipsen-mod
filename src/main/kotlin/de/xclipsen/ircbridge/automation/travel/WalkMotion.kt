@@ -22,6 +22,8 @@ internal open class WalkMotion(private val cells: WarpCells) {
 	var vy = 0.0
 	var vz = 0.0
 	var onGround = true
+	/** How far the feet came down since the last ground (vanilla's fallDistance). */
+	var fallen = 0.0
 	/** Friction of the ground under the feet: the player's own at first, then read from the blocks after every tick on them. */
 	var friction = WalkFollower.NORMAL_FRICTION
 	/** The movement-speed attribute without the sprint. */
@@ -66,7 +68,7 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		val keep = if (onGround) friction * AIR_KEEP else AIR_KEEP
 		var dx = vx
 		var dz = vz
-		if (sneak && onGround && vy <= 0.0) {
+		if (sneak && vy <= 0.0 && (onGround || (fallen < stepHeight && held(0.0, 0.0, stepHeight - fallen)))) {
 			while (dx != 0.0 && !held(dx, 0.0)) dx = shorter(dx)
 			while (dz != 0.0 && !held(0.0, dz)) dz = shorter(dz)
 			while (dx != 0.0 && dz != 0.0 && !held(dx, dz)) {
@@ -86,6 +88,7 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		val hitY = moved[1] != vy
 		onGround = hitY && vy < 0.0
 		if (hitY) vy = 0.0
+		fallen = if (onGround) 0.0 else fallen + max(0.0, -moved[1])
 		vx *= keep
 		vz *= keep
 		vy = (vy - gravity) * FALL_KEEP
@@ -116,13 +119,13 @@ internal open class WalkMotion(private val cells: WarpCells) {
 
 	private fun shorter(value: Double): Double = if (abs(value) <= SNEAK_STEP) 0.0 else value - SNEAK_STEP * sign(value)
 
-	/** Something within the step height below the feet holds the body moved by ([dx], [dz]) (Player.canFallAtLeast). */
-	private fun held(dx: Double, dz: Double): Boolean {
+	/** Something within [depth] below the feet holds the body moved by ([dx], [dz]) (Player.canFallAtLeast). */
+	private fun held(dx: Double, dz: Double, depth: Double = stepHeight): Boolean {
 		val half = HALF_WIDTH - TOUCH
-		gather(x + dx - half, y - stepHeight - TOUCH, z + dz - half, x + dx + half, y, z + dz + half)
+		gather(x + dx - half, y - depth - TOUCH, z + dz - half, x + dx + half, y, z + dz + half)
 		for (at in 0 until boxCount * 6 step 6) {
 			if (boxes[at] < x + dx + half && boxes[at + 3] > x + dx - half && boxes[at + 2] < z + dz + half && boxes[at + 5] > z + dz - half &&
-				boxes[at + 1] < y && boxes[at + 4] > y - stepHeight - TOUCH
+				boxes[at + 1] < y && boxes[at + 4] > y - depth - TOUCH
 			) {
 				return true
 			}

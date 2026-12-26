@@ -93,6 +93,8 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 	private var cell = NO_CELL
 	/** That very cell, not just any the walker knows. */
 	private var exactly = false
+	/** The step goes on until no cobweb holds the body any more. */
+	private var untilFree = false
 	/** The line to that cell goes up by more than a step, or down over an edge. */
 	private var lineJumps = false
 	private var lineDrops = false
@@ -261,6 +263,7 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 
 	/** The second time also against a wall: one that is none, read wrongly, would leave no step at all. */
 	private fun backOff(cells: WarpCells, x: Double, y: Double, z: Double, ux: Double, uz: Double): Boolean {
+		if (held(cells, x, y, z) && outOfWeb(cells, x, y, z, ux, uz)) return true
 		if (room(cells, x, y, z, -ux, -uz) < MIN_ROOM && !(again && harmless(cells, x, y, z, -ux, -uz))) return false
 		move(REACTION + draw(), STEP_TICKS)
 		toX = -ux
@@ -268,9 +271,32 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		return true
 	}
 
+	/** A body that hangs in a cobweb moves less than a hundredth of a block a tick: the shortest way out of it, on until it is free. */
+	private fun outOfWeb(cells: WarpCells, x: Double, y: Double, z: Double, ux: Double, uz: Double): Boolean {
+		var least = Double.MAX_VALUE
+		for (direction in 0 until 8) {
+			val length = hypot(WalkCells.DIRECTIONS_X[direction].toDouble(), WalkCells.DIRECTIONS_Z[direction].toDouble())
+			val wx = WalkCells.DIRECTIONS_X[direction] / length
+			val wz = WalkCells.DIRECTIONS_Z[direction] / length
+			val steps = (1..WEB_STEPS).firstOrNull { !held(cells, x + wx * it * WEB_STEP, y, z + wz * it * WEB_STEP) } ?: continue
+			if ((1..steps).any { !Transmission.noCollision(cells, x + wx * it * WEB_STEP, y, z + wz * it * WEB_STEP) || harms(cells, x + wx * it * WEB_STEP, y, z + wz * it * WEB_STEP, x, y, z) }) continue
+			// Of two ways about as long the one that leads on.
+			val far = steps * WEB_STEP - (wx * ux + wz * uz) * WEB_STEP
+			if (far >= least) continue
+			least = far
+			toX = wx
+			toZ = wz
+		}
+		if (least == Double.MAX_VALUE) return false
+		move(REACTION + draw(), WEB_TICKS)
+		reach = Double.MAX_VALUE
+		untilFree = true
+		return true
+	}
+
 	private fun stepAside(cells: WarpCells, x: Double, y: Double, z: Double, ux: Double, uz: Double): Boolean {
-		val leftRoom = room(cells, x, y, z, uz, -ux)
-		val rightRoom = room(cells, x, y, z, -uz, ux)
+		val leftRoom = roomAside(cells, x, y, z, ux, uz, 1)
+		val rightRoom = roomAside(cells, x, y, z, ux, uz, -1)
 		if (leftRoom <= 0.0 && rightRoom <= 0.0) return false
 		val wider = if (leftRoom > rightRoom) 1 else -1
 		val other = if (side != 0) -side else if (random.nextBoolean()) 1 else -1
@@ -292,7 +318,7 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		for (way in intArrayOf(first, -first)) {
 			val jumpX = ux + uz * way * JUMP_ASIDE
 			val jumpZ = uz - ux * way * JUMP_ASIDE
-			if (room(cells, x, y, z, uz * way, -ux * way) <= 0.0 || !hasFloor(cells, x, y, z, jumpX, jumpZ)) continue
+			if (roomAside(cells, x, y, z, ux, uz, way) <= 0.0 || !hasFloor(cells, x, y, z, jumpX, jumpZ)) continue
 			side = way
 			move(REACTION + draw(), JUMP_TICKS)
 			toX = jumpX
@@ -380,6 +406,7 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 	private fun move(pause: Int, ticks: Int, cell: Long = NO_CELL) {
 		moveTick = 0
 		exactly = false
+		untilFree = false
 		this.pause = pause
 		length = pause + ticks
 		this.cell = cell
@@ -443,7 +470,7 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 	}
 
 	private fun tickStep(cells: WarpCells, body: WalkSteering.Body): Boolean {
-		if (moveTick >= length) return false
+		if (moveTick >= length || untilFree && !held(cells, body.x, body.y, body.z)) return false
 		val x = body.x
 		val z = body.z
 		val jumps = last == Step.JUMP
@@ -480,7 +507,8 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 			ahead = WalkMotion(cells)
 		}
 		val ahead = ahead ?: return true
-		val deepest = if (cell == NO_CELL && last != Step.JUMP) STEP_DOWN else body.physics.maxDrop.toDouble()
+		// In the air (over the edge, in a cobweb) it comes down there in any case.
+		val deepest = if (cell == NO_CELL && last != Step.JUMP && body.onGround) STEP_DOWN else body.physics.maxDrop.toDouble()
 		ahead.x = body.x
 		ahead.y = body.y
 		ahead.z = body.z
@@ -488,6 +516,7 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		ahead.vy = body.vy
 		ahead.vz = body.vz
 		ahead.onGround = body.onGround
+		ahead.fallen = body.fallen
 		ahead.friction = body.friction
 		ahead.stepHeight = body.stepHeight
 		ahead.gravity = body.physics.gravity
@@ -604,6 +633,10 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		private const val GLIDE = 1.2
 		private const val AT_REST = 0.05
 		private const val TAP = 0.4
+		/** Out of a cobweb: how far is looked, how finely, and how long the keys stay down at most. */
+		private const val WEB_STEPS = 15
+		private const val WEB_STEP = 0.1
+		private const val WEB_TICKS = 240
 		private const val JUMP_TICKS = 10
 		private const val JUMP_KEY_TICKS = 3
 		private const val TO_CELL_TICKS = 30
@@ -641,6 +674,7 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		private const val HARM_STEP = 0.2
 		private const val SAFE_TICKS = 40
 		private const val STEP_DOWN = 1.1
+		private const val BODY_HEIGHT = 1.8
 		private const val SLID = 0.003
 		private const val EPSILON = 1.0E-3
 		/** A body this deep in a block is in it (vanilla). */
@@ -648,8 +682,15 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		/** Deep enough for the flat blocks that burn or poke the feet on them (magma, a campfire). */
 		private const val UNDERFOOT = 0.2
 
-		/** Feet or head are in a cobweb. */
-		fun held(cells: WarpCells, x: Double, y: Double, z: Double): Boolean = inside(cells, x, y, z) and WarpBlocks.STICKY != 0
+		/** Some part of the body is in a cobweb. */
+		fun held(cells: WarpCells, x: Double, y: Double, z: Double): Boolean {
+			val half = WalkCells.BODY_HALF_WIDTH - TOUCH
+			return (floor(x - half).toInt()..floor(x + half).toInt()).any { cx ->
+				(floor(z - half).toInt()..floor(z + half).toInt()).any { cz ->
+					(floor(y).toInt()..floor(y + BODY_HEIGHT).toInt()).any { cy -> cells.flags(cx, cy, cz) and WarpBlocks.STICKY != 0 }
+				}
+			}
+		}
 
 		/** What holds the feet up on their way towards ([dx], [dz]) is a lip too high for a step of [step] that a jump of [jump] blocks gets over. */
 		fun onlyJumps(cells: WarpCells, x: Double, y: Double, z: Double, dx: Double, dz: Double, step: Double, jump: Double): Boolean {
@@ -678,6 +719,12 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 				room += ROOM_STEP
 			}
 			return room
+		}
+
+		/** [room] to the [side] (1 left, -1 right) of ([ux], [uz]), or a little back as well, as the step goes: past the wall the feet press against. */
+		private fun roomAside(cells: WarpCells, x: Double, y: Double, z: Double, ux: Double, uz: Double, side: Int): Double {
+			val length = hypot(1.0, ASIDE_BACK)
+			return maxOf(room(cells, x, y, z, uz * side, -ux * side), room(cells, x, y, z, (uz * side - ux * ASIDE_BACK) / length, (-ux * side - uz * ASIDE_BACK) / length))
 		}
 
 		/** As far as a step goes at most towards ([ux], [uz]) nothing harmful stands or lies. */

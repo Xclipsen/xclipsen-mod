@@ -296,6 +296,7 @@ internal class LeapReach(physics: WalkPhysics) {
 			body.sprinting = true
 			while (body.z < run - AT_EDGE) {
 				body.onGround = true
+				body.fallen = 0.0
 				body.y = 0.0
 				body.vy = 0.0
 				body.tick(0.0, KEY)
@@ -304,6 +305,7 @@ internal class LeapReach(physics: WalkPhysics) {
 			body.y = 0.0
 			body.vy = 0.0
 			body.onGround = true
+			body.fallen = 0.0
 			for (tick in 1..MAX_TICKS) {
 				body.tick(0.0, KEY, jump = tick == 1)
 				far[run][tick] = body.z - edge
@@ -374,6 +376,7 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 			body.vy = -physics.gravity * WalkMotion.FALL_KEEP
 			body.vz = 0.0
 			body.onGround = true
+			body.fallen = 0.0
 			body.friction = cells.info(BlockPos.getX(leap.from), BlockPos.getY(leap.from) - 1, BlockPos.getZ(leap.from)).friction
 			if (!runs(leap.yaw, leap.yaw, run, sprint)) break
 			if (lands(leap, leap.yaw, sprint)) return true
@@ -390,6 +393,7 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 		body.vy = vy
 		body.vz = vz
 		body.onGround = true
+		body.fallen = 0.0
 		body.friction = friction
 	}
 

@@ -92,6 +92,62 @@ class WalkLedgeTest {
 	}
 
 	@Test
+	fun `feet that hang on by a hair are held until they stand still`() {
+		// A one wide ledge, the slide out of a warp's landing: sneak stops the body right at the edge.
+		val grid = WalkGrid(60).box(-12, 92, -12, 12, 92, 12).box(-3, 99, 0, 3, 99, 0)
+		val random = Random(3)
+		repeat(2_000) { index ->
+			val body = WalkBody(grid, 0.5, 100.0, 1.1 + random.nextDouble() * 0.1, 0.4)
+			body.vx = (random.nextDouble() - 0.5) * 0.3
+			body.vz = 0.1 + random.nextDouble() * 0.2
+			// Walking the feet press onto the ground, a warp sets them down at rest: that tick they are not on it for the game.
+			body.vy = if (index % 2 == 0) -0.0784 else 0.0
+			val steering = WalkSteering(grid)
+			val input = WalkSteering.Body()
+			val stand = WalkFollower.Steer().also { steer -> steer.targetX = 0.5 }
+			// What it saw ahead before, here the end of a deep fall, does not count for this body.
+			WalkBody(grid, 0.5, 100.0, 20.5).read(input, Float.NaN, WalkPhysics.VANILLA)
+			steering.update(stand, input)
+			repeat(40) {
+				body.read(input, Float.NaN, WalkPhysics.VANILLA)
+				steering.update(stand, input, release = true)
+				body.tick(0, 0, jump = false, sprint = false, sneak = steering.sneak)
+			}
+			assertTrue(body.y > 99.9, "off the ledge at ${body.x},${body.z}")
+		}
+	}
+
+	@Test
+	fun `a winding ledge through lava is never the end of the walk`() {
+		// Every full tap of a key slides on past the edge here, so in front of lava the body has to creep, not go to and fro.
+		for (speed in listOf(0.1, 0.25, 0.4, 0.5)) {
+			val random = Random(11)
+			var runs = 0
+			var ticks = 0
+			repeat(60) {
+				val grid = ledge(random)
+				for (x in -14..14) for (z in -14..14) if (grid.info(x, 99, z) === WalkGrid.AIR) grid.set(x, 99, z, WalkGrid.LAVA)
+				val stands = ArrayList<IntArray>()
+				for (x in -10..10) for (z in -10..10) if (WalkCells.standable(grid, x, 100, z)) stands += intArrayOf(x, z)
+				repeat(10) trial@{
+					val (cx, cz) = stands[random.nextInt(stands.size)]
+					val (gx, gz) = stands[random.nextInt(stands.size)]
+					if (abs(gx - cx) + abs(gz - cz) < 3) return@trial
+					val body = WalkBody(grid, cx + 0.2 + random.nextDouble() * 0.6, 100.0, cz + 0.2 + random.nextDouble() * 0.6, speed)
+					body.yaw = random.nextFloat() * 360.0f
+					val outcome = walk(grid, body, BlockPos.asLong(gx, 100, gz)) ?: return@trial
+					runs++
+					ticks += outcome.ticks
+					assertTrue(outcome.deepest < 0.1, "into the lava from $cx,$cz to $gx,$gz at speed $speed")
+					assertTrue(outcome.arrived, "stands for ever at ${outcome.at}, from $cx,$cz to $gx,$gz at speed $speed")
+				}
+			}
+			assertTrue(runs > 200, "only $runs walks")
+			assertTrue(ticks < runs * 25, "$ticks ticks for $runs walks at speed $speed")
+		}
+	}
+
+	@Test
 	fun `a drop onto a one wide landing never carries on into the hole behind it`() {
 		for (speed in listOf(0.1, 0.2, 0.25, 0.35)) for (runUp in listOf(1, 3, 8)) {
 			val grid = WalkGrid(60).box(-12, 92, -12, 20, 92, 20).box(-10, 99, -1, 0, 99, 1).box(1, 98, -1, 1, 98, 9)
