@@ -58,6 +58,8 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 	/** The closest the trip ever was to the goal (straight distance), and how much way it had behind it then ([isLost]). */
 	private var closest = 0.0
 	private var wayAtClosest = 0.0
+	/** The ends of legs the trip turned back from since then ([turnsAgain]). */
+	private val turns = LongOpenHashSet()
 	/** Searches around the same place that led nowhere, and the way behind the trip at the last one. */
 	private var emptyLegs = 0
 	private var wayAtEmpty = 0.0
@@ -107,8 +109,7 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 		seen.clear()
 		forgetTrouble()
 		troubleAt = distance
-		closest = distance
-		wayAtClosest = 0.0
+		nearest(distance, 0.0)
 		emptyLegs = 0
 		wayAtEmpty = 0.0
 		val here = if (inLegs) goal?.contains(start) == true else path.cells.size == 1
@@ -156,8 +157,7 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 		trip.scrolls++
 		trip.inLegs = true
 		troubleAt = distance
-		closest = distance
-		wayAtClosest = trip.walked + trip.warpSaved
+		nearest(distance, trip.walked + trip.warpSaved)
 		emptyLegs = 0
 		forgetTrouble()
 		banned.clear()
@@ -172,12 +172,21 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 	 * that leads [toGoal] may go round as far as it wants.
 	 */
 	fun isLost(distance: Double, way: Double, toGoal: Boolean): Boolean {
-		if (toGoal || distance < closest - LEG_PROGRESS) {
-			closest = minOf(closest, distance)
-			wayAtClosest = way
-		}
+		if (toGoal || distance < closest - LEG_PROGRESS) nearest(minOf(closest, distance), way)
 		return way - wayAtClosest > maxOf(LOST_BLOCKS, LOST_FACTOR * closest)
 	}
+
+	private fun nearest(distance: Double, way: Double) {
+		closest = distance
+		wayAtClosest = way
+		turns.clear()
+	}
+
+	/**
+	 * Nothing leads on at [end], where a leg ended, and the next one turns back. True the second time without getting nearer in
+	 * between: what lies behind the other ways was looked at by then, and the trip would only run to and fro.
+	 */
+	fun turnsAgain(end: Long): Boolean = !turns.add(end)
 
 	/** The next leg is planned, or found while the feet are still on the one before it. */
 	fun leg(reason: String) {

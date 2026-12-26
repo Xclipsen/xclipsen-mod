@@ -134,6 +134,23 @@ class TravelStateTest {
 	}
 
 	@Test
+	fun `a trip that turns back from the same place twice is lost, unless it got nearer in between`() {
+		state.goTo(near(400), "far", 0)
+		beginInLegs(distance = 400.0)
+		assertFalse(state.turnsAgain(cell(30, 100, 0)))
+		assertFalse(state.turnsAgain(cell(-20, 100, 0)), "another dead end")
+		assertFalse(state.isLost(398.0, 200.0, false))
+		assertTrue(state.turnsAgain(cell(30, 100, 0)))
+		// More of the world is in reach from nearer by.
+		assertFalse(state.isLost(390.0, 300.0, false))
+		assertFalse(state.turnsAgain(cell(30, 100, 0)))
+		// A new trip knows nothing of it.
+		state.goTo(near(300), "other", 20)
+		beginInLegs(tick = 20, distance = 300.0)
+		assertFalse(state.turnsAgain(cell(30, 100, 0)))
+	}
+
+	@Test
 	fun `with nothing leading on it looks again a few times and gives up`() {
 		state.goTo(near(40), "far", 0)
 		beginInLegs(distance = 40.0)
@@ -157,6 +174,7 @@ class TravelStateTest {
 			assertFalse(state.replan("pushed", 400.0))
 			state.stalled("here", 400.0)
 			state.nowhereToGo(5.0)
+			state.turnsAgain(cell(9, 100, 0))
 			state.banned.add(WalkSearch.edgeKey(start, cell(1, 100, 0)))
 			state.seen.add(1L)
 			state.warped(300.0, otherServer)
@@ -166,6 +184,7 @@ class TravelStateTest {
 			assertTrue(state.replan("pushed", 300.0))
 			assertEquals(1, state.stalled("there", 300.0))
 			assertTrue(state.nowhereToGo(5.0))
+			assertFalse(state.turnsAgain(cell(9, 100, 0)))
 		}
 		assertTrue(state.hasOpenTrip)
 		assertEquals(2, state.trip?.scrolls)

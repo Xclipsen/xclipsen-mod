@@ -77,8 +77,9 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
    - **Waiting.** After 4 ticks without the way it needs the run slows down, and off the path it stops. The last 16 blocks of a leg nothing follows yet are
      walked, and no warp lands there. The feet stand only at the end of a leg, after a fall, a stall, or a warp that landed more than 3 blocks off the way.
      A leg never ends in or beside something harmful (fire, lava), nor where one step leads down into lava, unless the whole way does. When nothing leads on from under the feet they look again every
-     second as more of the world may load, and give the goal up after three times; so does a trip that goes round in circles (more
-     than 1000 blocks, and more than 4 times the distance left, without coming 4 blocks closer or finding a way to the goal).
+     second as more of the world may load, and give the goal up after three times; so does a trip that goes round in circles: its legs
+     turn back from the same cell a second time (`TravelState.turnsAgain`), or it went more than 1000 blocks, and more than 4 times the
+     distance left, both without coming 4 blocks closer or finding a way to the goal.
 2. The feet follow the smoothed way with the nearest of the eight WASD directions, and the camera looks 4 to 6 blocks ahead
    on it. The camera comes first: from standing the keys wait until the view is within about 35 degrees of the way, W alone
    goes down, and sprint joins within about 18 (both drawn for every start). Before a corner the view goes on around it, up

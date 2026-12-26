@@ -213,8 +213,9 @@ internal class Traveler(
 	private var lastZ = Double.NaN
 	private var aimYaw = Float.NaN
 	private var legStartTick = 0L
-	/** How far from the trip's goal the last way planned to it ends, NaN before the first ([noteTurn]). */
+	/** How far from the trip's goal the last way planned to it ends, NaN before the first, and on which cell ([turnsAgain]). */
 	private var legEnd = Double.NaN
+	private var legEndCell = 0L
 	/** The cells other players' bodies cover, as walls in [cellsAroundPlayers] ([lookForPlayers]). */
 	private val playerCells = PlayerCells()
 	private val cellsAroundPlayers = playerCells.over(liveCells)
@@ -968,8 +969,7 @@ internal class Traveler(
 			if (found.stays) log("PLAN (${plan.reason}): fire or lava all along the way, staying")
 			return nowhereToGo(player)
 		}
-		if (isLost(player, found)) return
-		noteTurn(player, way, plan.goal)
+		if (isLost(player, found, way, plan.goal)) return
 		if (onWay) return goOn(way, seam = null)
 		trip.path = way
 		legStartTick = tick
@@ -988,9 +988,11 @@ internal class Traveler(
 	/** No way leads to the goal from this part of the island; one may from a place nearer to it. */
 	private fun noWay(player: LocalPlayer, text: String) = giveUp(Failure.NO_WAY, text, within = goalDistance(player))
 
-	/** The trip only goes round in circles ([TravelState.isLost]) and is given up. */
-	private fun isLost(player: LocalPlayer, found: Way): Boolean {
-		if (trip?.inLegs != true || newGoal || !state.isLost(goalDistance(player), wayBehind(), found.found)) return false
+	/** With the [way] now [found] the trip only goes round in circles ([TravelState.isLost], [turnsAgain]) and is given up. */
+	private fun isLost(player: LocalPlayer, found: Way, way: WalkPath, goal: TravelGoal): Boolean {
+		if (trip?.inLegs != true || newGoal) return false
+		val far = state.isLost(goalDistance(player), wayBehind(), found.found)
+		if (!turnsAgain(player, way, goal) && !far) return false
 		noWay(player, "went round in circles, ${state.label} stays ${fmt(goalDistance(player))} blocks away")
 		return true
 	}
@@ -1017,23 +1019,26 @@ internal class Traveler(
 				found.leadsOn -> way.cells.last() != old.cells.last()
 				else -> cellDistance(plan.goal, way.cells.last()) < cellDistance(plan.goal, old.cells.last()) - TravelState.LEG_PROGRESS
 			}
-			if (!better || isLost(player, found)) return
-			state.leg("on the way")
+			if (!better) return
 		}
-		noteTurn(player, way, plan.goal)
+		if (isLost(player, found, way, plan.goal)) return
+		if (!plan.required) state.leg("on the way")
 		goOn(WalkPath.joined(along(old.cells, way.cells), old, turn, way, cellAhead(1.0)), turn)
 	}
 
 	/**
 	 * A leg that ends further from the goal than the one before it turns back: nothing led on there. The trip remembers the
-	 * world it saw then ([TravelState.seen]), else it would head for the same dead end again once that is unloaded.
+	 * world it saw then ([TravelState.seen]), else it would head for the same dead end again once that is unloaded. True when it
+	 * did all the same ([TravelState.turnsAgain]).
 	 */
-	private fun noteTurn(player: LocalPlayer, way: WalkPath, goal: TravelGoal) {
+	private fun turnsAgain(player: LocalPlayer, way: WalkPath, goal: TravelGoal): Boolean {
 		val before = legEnd
-		legEnd = cellDistance(goal, way.cells.last())
-		if (before.isNaN() || legEnd <= before) return
-		val level = Minecraft.getInstance().level ?: return
-		ChunkCells.around(level, player.blockX, player.blockZ).addKnown(state.seen)
+		val end = legEndCell
+		legEndCell = way.cells.last()
+		legEnd = cellDistance(goal, legEndCell)
+		if (before.isNaN() || legEnd <= before) return false
+		Minecraft.getInstance().level?.let { ChunkCells.around(it, player.blockX, player.blockZ).addKnown(state.seen) }
+		return state.turnsAgain(end)
 	}
 
 	/** A leg that ends where [way] does is worth walking. */
