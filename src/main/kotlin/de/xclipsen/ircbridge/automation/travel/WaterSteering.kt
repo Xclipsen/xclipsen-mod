@@ -24,9 +24,14 @@ internal class WaterSteering(private val cells: WarpCells) {
 	/** The body is in water, or was a moment ago and comes down into it or onto the bank again: these keys count. */
 	var afloat = false
 		private set
+	/** Too far under water to have the eyes out of it in a moment, as a warp needs them. */
+	var deep = false
+		private set
 	/** On its way up, or until the camera has come round, the body gets no further. */
 	val waits: Boolean get() = afloat && !forward
 
+	/** The air is short: no swim until there is enough of it again. */
+	private var breathes = false
 	private var lastY = Double.NaN
 	private var climbed = 0.0
 	/** Height of the feet when they were last in the water. */
@@ -52,16 +57,20 @@ internal class WaterSteering(private val cells: WarpCells) {
 		val along = steer != null && steer.water > 0.0
 		val cell = cell(body)
 		val wades = cell != null && LiquidCells.kind(cells, cell) == LiquidCells.WADE
+		// The game measures only as far up as the body reaches.
+		val depth = if (body.eyesUnder && cell != null && !wades) LiquidCells.surfaceY(cells, cell) - body.y else body.water
+		deep = body.eyesUnder && (!body.swimming || depth > SWIM_DEPTH)
+		breathes = body.air < if (breathes) RESTED else SHORT_OF_AIR
 		val keys = LiquidSteering.keys(
 			LiquidSteering.State(
-				depth = body.water,
+				depth = depth,
 				eyesUnder = body.eyesUnder,
 				lid = body.eyesUnder && cell == null,
 				climbed = climbed,
 				onGround = body.onGround,
 				swimming = body.swimming,
 				wades = wades,
-				long = along && !upright && (body.swimming || physics.swims(steer.water)),
+				long = along && !upright && !breathes && (body.swimming || physics.swims(steer.water)),
 				left = if (along) steer.bank else Double.MAX_VALUE,
 				rise = if (along && wades) steer.bankTop - LiquidCells.feetY(cells, cell) else 0.0,
 				stepHeight = body.stepHeight,
@@ -86,5 +95,10 @@ internal class WaterSteering(private val cells: WarpCells) {
 		const val TURNS = 50.0
 		/** Below the place where it was in the water by this much (blocks) the body falls. */
 		const val FALLS = 1.0
+		/** A swim along the surface is no deeper than this. */
+		const val SWIM_DEPTH = 1.4
+		/** Ticks of air: a swim comes up when it has less than this, half a second before it would hurt at the latest, and goes on from here. */
+		const val SHORT_OF_AIR = 40.0
+		const val RESTED = 250.0
 	}
 }

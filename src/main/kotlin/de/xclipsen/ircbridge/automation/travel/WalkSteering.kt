@@ -44,6 +44,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		var water = 0.0
 		var eyesUnder = false
 		var swimming = false
+		/** Ticks the air lasts under water ([AirGauge]). */
+		var air = Double.MAX_VALUE
 		/** Camera yaw now, its speed (degrees per second) and where it turns to. */
 		var yaw = 0.0f
 		var yawSpeed = 0.0

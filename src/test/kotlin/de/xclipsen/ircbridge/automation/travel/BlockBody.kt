@@ -117,6 +117,8 @@ internal class BlockBody(
 		private set
 	var eyesInWater = false
 		private set
+	/** The air value the server counts and tells the client (300 is full); below 0 the body is drowning. */
+	var air = FULL_AIR
 	/** The deepest fall that ended on the ground, as fall damage counts it. */
 	var landedFall = 0.0
 		private set
@@ -188,6 +190,7 @@ internal class BlockBody(
 			else -> travelInAir(forward, strafe, input, jump, sneak)
 		}
 		touch()
+		air = if (eyesInWater) air - 1 else minOf(FULL_AIR, air + 4)
 	}
 
 	private fun pose(): Double {
@@ -548,6 +551,7 @@ internal class BlockBody(
 		private const val CLIMB = 0.15
 		private const val CLIMB_UP = 0.2
 		private const val JUMP_DELAY = 10
+		private const val FULL_AIR = 300
 		private const val LIQUID_PUSH = 0.02
 		private const val LIQUID_KEY = 0.04
 		private const val LIFT = 0.3

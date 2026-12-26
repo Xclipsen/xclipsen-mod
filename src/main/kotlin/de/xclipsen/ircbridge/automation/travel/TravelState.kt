@@ -12,7 +12,11 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet
  * may plan again, stall or get no closer before it is given up. [Traveler] moves the body by it. Every change of a trip
  * goes to [emit].
  */
-internal class TravelState(private val emit: (Event) -> Unit = {}) {
+internal class TravelState(
+	/** A way that ends on this feet cell leads to the goal. */
+	private val reaches: (TravelGoal, Long) -> Boolean = TravelGoal::contains,
+	private val emit: (Event) -> Unit = {},
+) {
 	var phase = Phase.IDLE
 	val status: Status get() = phase.status
 
@@ -76,8 +80,8 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 				phase = Phase.REPLANNING
 				return true
 			}
-			val end = trip?.takeIf { hasOpenTrip && this.goal?.contains(it.end) == true }?.end
-			if (!waiting && phase != Phase.REPLANNING && end != null && goal.contains(end)) {
+			val end = trip?.takeIf { hasOpenTrip && isAtGoal(it.end) }?.end
+			if (!waiting && phase != Phase.REPLANNING && phase != Phase.DIVING && end != null && reaches(goal, end)) {
 				this.goal = goal
 				this.label = label
 				return false
@@ -91,11 +95,13 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 		return true
 	}
 
+	private fun isAtGoal(cell: Long): Boolean = goal?.let { reaches(it, cell) } == true
+
 	/**
 	 * The trip to [goal] begins on [path], or [inLegs]: then [path] is only the cell under the feet and the way is planned
-	 * leg by leg. True when the feet are there already.
+	 * leg by leg. True when the feet are there already; not when the body still [sinks] to it.
 	 */
-	fun begin(tick: Long, start: Long, spot: Long, path: WalkPath, inLegs: Boolean, distance: Double): Boolean {
+	fun begin(tick: Long, start: Long, spot: Long, path: WalkPath, inLegs: Boolean, distance: Double, sinks: Boolean = false): Boolean {
 		val trip = Trip(++tripCount, tick, start, spot, label, inLegs, path)
 		this.trip = trip
 		banned.clear()
@@ -107,8 +113,8 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 		closest = distance
 		wayAtClosest = 0.0
 		emptyLegs = 0
-		val here = if (inLegs) goal?.contains(start) == true else path.cells.size == 1
-		if (here) {
+		val here = if (inLegs) isAtGoal(start) else path.cells.size == 1
+		if (here && !sinks) {
 			trip.endTick = tick
 			trip.outcome = "here"
 			phase = Phase.ARRIVED
@@ -125,7 +131,7 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 	 */
 	fun endOfWay(tick: Long, distance: Double) {
 		val trip = trip ?: return
-		if (!trip.inLegs || goal?.contains(trip.end) == true) {
+		if (!trip.inLegs || isAtGoal(trip.end)) {
 			phase = Phase.ARRIVED
 			return finishTrip("arrived", tick)
 		}
