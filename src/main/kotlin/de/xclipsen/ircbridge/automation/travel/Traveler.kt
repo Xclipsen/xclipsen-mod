@@ -202,6 +202,11 @@ internal class Traveler(
 	private var lastX = Double.NaN
 	private var lastZ = Double.NaN
 	private var aimYaw = Float.NaN
+	/** The view turns to the way ahead; else it rests at [calmYaw] and [calmPitch] while the way is within [calm] degrees of them ([staysCalm]). */
+	private var viewMoves = true
+	private var calmYaw = 0.0f
+	private var calmPitch = 0.0f
+	private var calm = 0.0f
 	private var legStartTick = 0L
 	/** How far from the trip's goal the last way planned to it ends, NaN before the first ([noteTurn]). */
 	private var legEnd = Double.NaN
@@ -1591,7 +1596,26 @@ internal class Traveler(
 		val yaw = if (sqrt(dx * dx + dz * dz) > MIN_LOOK_DISTANCE || aimYaw.isNaN()) EtherwarpRays.yawOf(dx, dz) else aimYaw
 		val down = steer.groundY + WalkCells.EYE_HEIGHT - (steer.lookY + lookHeight)
 		val pitch = Math.toDegrees(atan2(down, steer.lookDistance)).toFloat().coerceIn(MIN_WALK_PITCH, MAX_WALK_PITCH)
+		if (!swimming.afloat && staysCalm(player, yaw, pitch)) return
 		aimCamera(player, yaw, if (swimming.afloat && !swimming.pitch.isNaN()) swimming.pitch else pitch)
+	}
+
+	/**
+	 * The view rests where it is while the way ahead stays within a few degrees of it (drawn anew each time), and then turns
+	 * until it is there: a hand on a mouse moves it from time to time, not a little in every tick.
+	 */
+	private fun staysCalm(player: LocalPlayer, yaw: Float, pitch: Float): Boolean {
+		if (aimYaw.isNaN()) viewMoves = true
+		if (viewMoves) {
+			if (abs(Mth.wrapDegrees(yaw - player.yRot)) > VIEW_THERE || abs(pitch - player.xRot) > VIEW_THERE_PITCH) return false
+			viewMoves = false
+			calmPitch = pitch
+			calmYaw = yaw
+			calm = CALM + random.nextFloat() * CALM_SPREAD
+			return false
+		}
+		viewMoves = abs(Mth.wrapDegrees(yaw - calmYaw)) > calm || abs(pitch - calmPitch) > calm * CALM_PITCH_SHARE
+		return !viewMoves
 	}
 
 	/** While feet without a way wait for one the camera turns to where they want to go: most ways begin about there. */
@@ -2023,6 +2047,12 @@ internal class Traveler(
 		/** The camera looks at a point this high over the ground ahead (drawn per walk), at least this far down. */
 		private const val LOOK_POINT_MIN_HEIGHT = 0.4
 		private const val LOOK_POINT_HEIGHTS = 0.5
+		/** [staysCalm]: closer than this (degrees) the view is there, and so far the way may turn off it, more up and down. */
+		private const val VIEW_THERE = 1.0f
+		private const val VIEW_THERE_PITCH = 2.0f
+		private const val CALM = 3.0f
+		private const val CALM_SPREAD = 2.0f
+		private const val CALM_PITCH_SHARE = 2.0f
 		/** [lookToGoal] at one at least this far (blocks) and this many degrees beside the view. */
 		private const val GOAL_IN_SIGHT = 6.0
 		private const val GOAL_ASIDE = 30.0f
