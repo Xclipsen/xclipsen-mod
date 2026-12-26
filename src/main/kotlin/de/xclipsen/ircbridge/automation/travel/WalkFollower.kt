@@ -719,7 +719,7 @@ internal class WalkFollower(
 		fun coastFactor(friction: Double): Double = 1.0 / (1.0 - (friction * GROUND_KEEP).coerceIn(0.0, 0.99))
 
 		/** Share of the horizontal motion that stays per tick on the ground, per unit of friction (vanilla). */
-		private const val GROUND_KEEP = 0.91
+		const val GROUND_KEEP = 0.91
 
 		/** A walk waypoint counts as passed this close (blocks), or past its perpendicular within 2.5 times that. */
 		const val PASS_RADIUS = 0.45

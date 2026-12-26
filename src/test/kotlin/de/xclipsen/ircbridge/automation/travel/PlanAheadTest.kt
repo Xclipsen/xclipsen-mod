@@ -252,7 +252,7 @@ class PlanAheadTest {
 		assertTrue(next.isReady, "no need to look again")
 		assertSame(found, next.best(0.0, pace, gear))
 		assertNull(next.best(0.0, pace, WarpGear(0, 57.0)), "no mana for a transmission any more")
-		assertNull(scan.goOn(joined, found.hop.pathIndex - 1).best(0.0, pace, gear) { it === found })
+		assertNull(scan.goOn(joined, found.hop.pathIndex - 1).best(0.0, pace, gear) { if (it === found) 0.0 else null })
 	}
 
 	private fun <T : Any> await(job: TravelPlanner.Job<T>): TravelPlanner.Job<T> {
