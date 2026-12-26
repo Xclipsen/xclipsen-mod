@@ -185,7 +185,8 @@ internal class CrossWalk(private val terrain: CrossTerrain, dimension: String, p
 	/** Hotbar and use key as vanilla's key handling asks for them at the start of a tick. */
 	private fun clicks() {
 		val options = client.options
-		if (AutomationInput.hasPendingClick()) client.hitResult = level.pick(player.eyePosition, net.minecraft.world.entity.Entity.calculateViewVector(player.xRot, player.yRot))
+		// Vanilla picks every frame: a click the crosshair guard drops must not leave an old block under the crosshair.
+		client.hitResult = level.pick(player.eyePosition, net.minecraft.world.entity.Entity.calculateViewVector(player.xRot, player.yRot))
 		for (slot in options.keyHotbarSlots.indices) {
 			if (AutomationInput.overrideConsumeClick(options.keyHotbarSlots[slot]) != 1) continue
 			player.inventory.selectedSlot = slot

@@ -50,6 +50,18 @@ class EtherwarpStepTest {
 	}
 
 	@Test
+	fun `only a camera on the aim and feet at rest tell that a warp misses from there`() {
+		var misses = 0
+		repeat(4) { misses = EtherwarpStep.missed(misses, still = true, yawOff = 1.0f, pitchOff = -2.0f) }
+		assertEquals(4, misses)
+		// The yaw off counts around the circle.
+		assertEquals(5, EtherwarpStep.missed(misses, still = true, yawOff = 359.0f, pitchOff = 0.0f))
+		assertEquals(0, EtherwarpStep.missed(misses, still = false, yawOff = 0.0f, pitchOff = 0.0f))
+		assertEquals(0, EtherwarpStep.missed(misses, still = true, yawOff = 20.0f, pitchOff = 0.0f))
+		assertEquals(0, EtherwarpStep.missed(misses, still = true, yawOff = 0.0f, pitchOff = 12.0f))
+	}
+
+	@Test
 	fun `the click follows the aim within a few varied ticks`() {
 		assertEquals(0, EtherwarpStep.clickDelay(0.0))
 		assertEquals(3, EtherwarpStep.clickDelay(0.999))
