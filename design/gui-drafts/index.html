@@ -36,6 +36,7 @@ iframe { display: block; width: 100%; height: 100%; border: 0; }
 		<span id="accents">Akzent</span>
 		<span id="gui">GUI Scale</span>
 		<span id="bg">Hintergrund</span>
+		<button type="button" id="full">Vollbild</button>
 	</div>
 </header>
 <p id="about"></p>
@@ -75,7 +76,8 @@ function bar() {
 	[['autumn', 'Herbst'], ['crimson', 'Crimson Isle']].forEach(([id, label]) => button(bg, label, state.bg === id, () => { state.bg = id; send({ bg: id }); bar(); save(); }));
 	document.querySelectorAll('.swatch:not(.own)').forEach((b) => { b.style.background = b.style.getPropertyValue('--c'); });
 }
-view.addEventListener('load', () => { view.contentWindow?.focus(); });
+view.addEventListener('load', () => { send({ accent: state.accent, gui: state.gui, bg: state.bg }); view.contentWindow?.focus(); });
+document.getElementById('full').onclick = () => { document.querySelector('main').requestFullscreen?.().then(() => view.contentWindow?.focus()).catch(() => {}); };
 const fromHash = () => { const i = DRAFTS.findIndex((d) => '#' + d.id === location.hash); if (i >= 0 && (i !== state.draft || !view.src)) show(i); return i; };
 addEventListener('hashchange', fromHash);
 if (fromHash() < 0) show(Math.min(state.draft, DRAFTS.length - 1));

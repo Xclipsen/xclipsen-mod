@@ -1174,7 +1174,7 @@ const front = (a) => pr(a.x, a.y + .5, a.z - .5);
 function line(points, color, width = 1.2, alpha = 1) { G.save(); G.globalAlpha = alpha; G.strokeStyle = color; G.lineWidth = width; G.lineJoin = G.lineCap = 'round'; G.beginPath(); points.forEach((p, i) => i ? G.lineTo(p[0], p[1]) : G.moveTo(p[0], p[1])); G.stroke(); G.restore(); }
 const mid = (a) => pr(a.x, a.y + a.h / 2, a.z);
 const tracer = (a, color, w = 1.2, al = .9) => line([[W() / 2, H() / 2], Array.isArray(a) ? a : mid(a)], color, w, al);
-const FONT = (s) => `400 ${9 * s}px 'Pixelify Sans'`;
+const FONT = (s) => `400 ${11 * s}px 'Jersey 10'`;
 /** Game text: segments [text, colour], centred on x unless told otherwise. */
 function gtext(segs_, x, y, { s = 1, bg = false, align: al = 'c', alpha = 1 } = {}) {
 	if (typeof segs_ === 'string') segs_ = [[segs_, '#FFFFFF']];
@@ -1409,7 +1409,7 @@ Core.init({ accent: '#1FD1BE', onOpen: () => {}, onEscape: () => step() });
 rootPage(); lastSize = innerWidth + 'x' + innerHeight; go([pages.root], { still: true }); resizeAll();
 /* the menu opens where it was left: the profit HUD picked in the picture, its macro in the drawer */
 openModule('HIDEONLEAF_MACRO', { still: true });
-document.fonts.load("9px 'Pixelify Sans'").then(() => { Core.hud.forEach(drawHud); frames(); draw(); }); document.fonts.ready.then(() => { stack.forEach((p) => fitRows(p.node)); Core.hud.forEach(drawHud); frames(); draw(); });
+document.fonts.load("11px 'Jersey 10'").then(() => { Core.hud.forEach(drawHud); frames(); draw(); }); document.fonts.ready.then(() => { stack.forEach((p) => fitRows(p.node)); Core.hud.forEach(drawHud); frames(); draw(); });
 
 window.Draft = {
 	openModule: (id) => openModule(id, { still: true }),

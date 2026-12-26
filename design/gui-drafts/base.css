@@ -1,5 +1,5 @@
 /* Shared by every draft: the stage in GUI pixels, the game behind the menu, and the HUD text. No design here. */
-@import url('https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400..600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Jersey+10&display=swap');
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
 #stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; color-scheme: dark; user-select: none; -webkit-user-select: none; }
@@ -12,7 +12,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
 input, button, select { font: inherit; color: inherit; letter-spacing: inherit; }
 button { cursor: pointer; }
 input { user-select: text; -webkit-user-select: text; }
-.hud-el { width: max-content; font: 400 9px/10px 'Pixelify Sans', monospace; white-space: pre; text-shadow: 1px 1px 0 rgb(0 0 0 / .75); transform-origin: 0 0; }
+.hud-el { width: max-content; font: 400 11px/10px 'Jersey 10', monospace; white-space: pre; text-shadow: 1px 1px 0 rgb(0 0 0 / .75); transform-origin: 0 0; }
 .hud-card { padding: 5px 40px 5px 6px; background: rgb(18 18 18 / .82); }
 .cp-plane { position: relative; height: 70px; cursor: crosshair; touch-action: none; }
 .cp-hue { position: relative; height: 8px; margin-top: 5px; cursor: ew-resize; touch-action: none; background: linear-gradient(to right, red, #ff0, #0f0, #0ff, #00f, #f0f, red); }

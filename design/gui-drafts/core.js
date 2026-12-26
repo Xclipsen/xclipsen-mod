@@ -28,7 +28,7 @@
 		const mod = { ...m, def: m.on, groups: m.groups.map((g) => ({ label: g.label, settings: [] })) };
 		m.groups.forEach((g, gi) => g.settings.forEach((s, si) => {
 			const copy = { ...s, id: `${m.id}/${gi}/${si}`, mod, group: g.label };
-			if (copy.t === 'search') copy.v = Math.max(0, (copy.o || []).indexOf(copy.text));
+			if (copy.t === 'search') { copy.o = [...(copy.o || [])]; if (copy.text && !copy.o.includes(copy.text)) copy.o.unshift(copy.text); copy.v = Math.max(0, copy.o.indexOf(copy.text)); }
 			if (copy.t === 'grid') copy.v = [...copy.on];
 			if (copy.t === 'action') copy.v = copy.text;
 			copy.def = Array.isArray(copy.v) ? [...copy.v] : copy.v;
