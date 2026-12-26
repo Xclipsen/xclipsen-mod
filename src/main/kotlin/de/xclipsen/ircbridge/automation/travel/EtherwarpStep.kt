@@ -134,10 +134,20 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	 * A running etherwarp that the creep does not get onto its target (sneaking for a while without a hit, a click the
 	 * camera moved on from, or the next steps lose sight of the target): the caller stops walking so the aim can settle.
 	 */
-	val wantsStand: Boolean get() = phase == Phase.PREPARE && !transmission && (sneakTicks > CREEP_TICKS || droppedClicks > 0 || standForSight)
+	val wantsStand: Boolean get() = phase == Phase.PREPARE && !transmission && (atLast || sneakTicks > CREEP_TICKS || droppedClicks > 0 || standForSight)
 
 	/** Set by the caller of a running etherwarp at the point it was planned from: it slows down there, however far the turn. */
 	var atLaunch = false
+
+	/** Set by the caller of a running etherwarp where a few more steps would lose sight of its target: it stands there. */
+	var atLast = false
+
+	/** Set by the caller of a running warp whose launch point is still ahead: the view stays within [VIEW_ASIDE] of this yaw, the feet's way. */
+	var along = Float.NaN
+
+	/** Ticks a running transmission could have clicked and would have landed beside the way. */
+	var late = 0
+		private set
 
 	/** Set by the caller of a running warp after its click: another etherwarp follows, sneak stays down. */
 	var staySneaking = false
@@ -212,6 +222,9 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		misses = 0
 		staySneaking = false
 		atLaunch = false
+		atLast = false
+		along = Float.NaN
+		late = 0
 	}
 
 	/**
@@ -339,19 +352,22 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		val eyeX = player.x + stepX * lead
 		val eyeY = player.y + (player.y - lastY).orZero() * lead + if (transmission) EtherwarpRays.STAND_EYE_HEIGHT else EtherwarpRays.SNEAK_EYE_HEIGHT
 		val eyeZ = player.z + stepZ * lead
+		val still = stepX * stepX + stepZ * stepZ < STILL_SPEED_SQ
 		lastX = player.x
 		lastY = player.y
 		lastZ = player.z
 		if (!transmission && ++sightTicks >= SIGHT_TICKS) {
 			sightTicks = 0
-			if (!keepSight(cells, eyeX, eyeY, eyeZ, stepX, stepZ)) return fail("the target went out of sight")
+			if (!keepSight(cells, eyeX, eyeY, eyeZ, stepX, stepZ, still)) return fail("the target went out of sight")
 		}
 		val point = aimPoint ?: return fail("no aim point")
 		val aim = EtherwarpRays.rotationTo(eyeX, eyeY, eyeZ, point[0], point[1], point[2])
-		HumanRotation.setTarget(player, aim[0], aim[1], track = phaseTicks > 1, pace = pace)
+		val off = if (along.isNaN()) 0.0f else Mth.wrapDegrees(aim[0] - along)
+		val early = abs(off) > VIEW_ASIDE
+		HumanRotation.setTarget(player, if (early) along + off.coerceIn(-VIEW_ASIDE, VIEW_ASIDE) else aim[0], aim[1], track = phaseTicks > 1, pace = pace)
+		if (early) return Result.Running
 		// In the pose of a swim the eye is somewhere else.
 		val ready = held && !player.isSwimming && client.gui.screen() == null && AutomationInput.canClickThisTick() && (clickTick < 0 || HotbarSwapGuard.currentTick() - clickTick >= gap)
-		val still = stepX * stepX + stepZ * stepZ < STILL_SPEED_SQ
 		if (!transmission) {
 			if (!holdsSneak && held && (atLaunch || HumanRotation.remainingNanos() < SNEAK_LEAD_NANOS)) {
 				if (EtherwarpRays.hitsRobustly(cells, eyeX, eyeY, eyeZ, aim[0], aim[1], target, range)) {
@@ -366,6 +382,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		// The server decides etherwarp or instant transmission by the sneak it has seen.
 		if (!ready || holdsSneak == transmission || player.lastSentInput.shift() == transmission) return Result.Running
 		if (!runningHit(player)) {
+			if (!still && HumanRotation.remainingNanos() < SNEAK_LEAD_NANOS) late++
 			misses = missed(misses, still, player.yRot - aim[0], player.xRot - aim[1])
 			return Result.Running
 		}
@@ -384,7 +401,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	 * Every [SIGHT_TICKS]: another aim point on the target when the current one went out of sight from the eye. At the
 	 * launch point the feet stop when a few more steps would lose the target; false once it shows no part any more.
 	 */
-	private fun keepSight(cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, stepX: Double, stepZ: Double): Boolean {
+	private fun keepSight(cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, stepX: Double, stepZ: Double, still: Boolean): Boolean {
 		fun shown(x: Double, z: Double): DoubleArray? {
 			aimPoint?.let { point ->
 				val rotation = EtherwarpRays.rotationTo(x, eyeY, z, point[0], point[1], point[2])
@@ -399,7 +416,8 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 			if (atLaunch && !standForSight) standForSight = shown(eyeX + stepX * SIGHT_TICKS, eyeZ + stepZ * SIGHT_TICKS) == null
 			return true
 		}
-		return !atLaunch || (!wantsStand && ++hiddenLooks <= MAX_HIDDEN_LOOKS)
+		// Feet on their way see it again, from the launch point at the latest.
+		return !still || ++hiddenLooks <= MAX_HIDDEN_LOOKS
 	}
 
 	/**
@@ -674,6 +692,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		private const val SNEAK_RELEASE_TICKS = 3
 		/** A running etherwarp checks its aim point's sight this often ([keepSight]) and gives up after this many looks without any. */
 		private const val SIGHT_TICKS = 3
+		private const val VIEW_ASIDE = 45.0f
 		private const val MAX_HIDDEN_LOOKS = 2
 		/** It creeps on this long without a hit before it stands. */
 		private const val CREEP_TICKS = 10
