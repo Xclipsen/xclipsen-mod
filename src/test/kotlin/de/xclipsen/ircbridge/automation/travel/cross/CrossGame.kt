@@ -168,7 +168,7 @@ internal class CrossSection private constructor() : LevelChunkSection(none<Palet
 		return kinds.any(wanted::test)
 	}
 
-	/** By the blocks: the counts the game keeps are not there without its constructor. */
+	/** Vanilla counts the blocks in the constructor, which never ran here: every section would be empty. */
 	override fun hasOnlyAir(): Boolean = !maybeHas { !it.isAir }
 
 	companion object {
