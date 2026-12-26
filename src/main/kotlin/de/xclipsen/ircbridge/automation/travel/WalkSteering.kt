@@ -138,8 +138,8 @@ internal class WalkSteering(private val cells: WarpCells) {
 			!holds(coasting) || (pressed && slow && coasting == WalkEdges.Rest.STAYS) -> {
 				sneak = true
 				jump = false
-				// It holds at an edge, but not in front of a cactus. Feet that touch harm already must go on.
-				if (ending != WalkEdges.Rest.HARMS || (slow && coasting == WalkEdges.Rest.HARMS)) {
+				// It holds at an edge, but not in front of a cactus: there only as far as a sneaking step stays clear. Feet that touch harm already must go on.
+				if (ending != WalkEdges.Rest.HARMS || (slow && (coasting == WalkEdges.Rest.HARMS || rest(steer, body, body.yaw, creeps = true) == WalkEdges.Rest.STAYS))) {
 					sprint = false
 					return
 				}
@@ -163,7 +163,7 @@ internal class WalkSteering(private val cells: WarpCells) {
 	private fun holds(rest: WalkEdges.Rest): Boolean = rest == WalkEdges.Rest.STAYS || rest == WalkEdges.Rest.LANDS
 
 	/** Where the body comes to rest with one more tick of the keys read at [yaw] (null: without it) and none after it. */
-	private fun rest(steer: WalkFollower.Steer, body: Body, yaw: Float?): WalkEdges.Rest {
+	private fun rest(steer: WalkFollower.Steer, body: Body, yaw: Float?, creeps: Boolean = false): WalkEdges.Rest {
 		ahead.x = body.x
 		ahead.y = body.y
 		ahead.z = body.z
@@ -177,10 +177,10 @@ internal class WalkSteering(private val cells: WarpCells) {
 		ahead.jumpStrength = body.physics.jumpStrength
 		ahead.speed = body.physics.speed
 		if (yaw != null) {
-			val input = TravelKeys.keyPush(yaw, forward, left, TravelKeys.keyInputScale(forward, left, sneaking = false, 1.0))
+			val input = TravelKeys.keyPush(yaw, forward, left, TravelKeys.keyInputScale(forward, left, creeps, 0.3))
 			// Vanilla keeps sprinting as long as the forward key is down.
-			ahead.sprinting = forward > 0 && (sprint || body.sprinting)
-			ahead.tick(input[0], input[1], jump, yaw)
+			ahead.sprinting = !creeps && forward > 0 && (sprint || body.sprinting)
+			ahead.tick(input[0], input[1], jump, yaw, creeps)
 			away = hypot(steer.targetX - ahead.x, steer.targetZ - ahead.z)
 			climbs = !jump && body.vy <= 0.0 && ahead.y > maxOf(body.y, steer.highest) + STEP_UP
 		}
