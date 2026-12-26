@@ -14,6 +14,9 @@ internal class WaterWay(private val water: LiquidPhysics, private val warps: War
 	/** What the walk warps with, and the targets no warp goes to: as [HopScan.step] has them. */
 	class Warps(val gear: WarpGear, val pace: HopScan.Pace, val skip: (Long) -> Boolean = { false })
 
+	/** Most of a way on foot is not walked: warps go past it. */
+	val warping: Boolean get() = warps != null
+
 	private val swum = LongOpenHashSet()
 	private var tries = if (warps == null) TRIES else 0
 
@@ -80,8 +83,12 @@ internal class WaterWay(private val water: LiquidPhysics, private val warps: War
 	 */
 	private fun getsOver(cells: WarpCells, path: WalkPath, warps: Warps, from: Int, to: Int, endsShort: Boolean): Boolean {
 		if (to >= path.cells.size) return false
-		val last = if (from == 0) STROKES else path.cellArc(from - 1)
-		return HopScan(cells, path).getsOver(path.cellArc(maxOf(0, from - LAUNCHES)), last, path.cellArc(to), warps.gear, warps.pace, endsShort, warps.skip)
+		// From before a climb or leap the walk only looks for warps up to there: over what comes behind it, once the feet are off it.
+		val begin = path.ownBefore(from)
+		val rest = if (begin == 0) path else path.tail(cells, begin)
+		val last = if (from == begin) STROKES else rest.cellArc(from - begin - 1)
+		val first = rest.cellArc(maxOf(0, from - begin - LAUNCHES))
+		return HopScan(cells, rest).getsOver(first, last, rest.cellArc(to - begin), warps.gear, warps.pace, endsShort, warps.skip)
 	}
 
 	companion object {

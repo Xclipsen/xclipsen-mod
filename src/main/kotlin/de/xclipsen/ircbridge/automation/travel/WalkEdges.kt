@@ -100,6 +100,10 @@ internal object WalkEdges {
 		return if (fell || !body.onGround) Rest.FALLS else Rest.STAYS
 	}
 
+	/** The body is in or on something harmful or unloaded, or [falling] into water, on its way down from height [before] too. */
+	fun harmful(cells: WarpCells, body: WalkMotion, before: Double, falling: Boolean): Boolean =
+		touched(cells, body, before, 0.0) and (WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN or if (falling) WarpBlocks.WATER else 0) != 0
+
 	/**
 	 * How far a body in the air slides on across per block/tick of its motion until it rests on ground at height [to], keys up:
 	 * the fall from [y] at vertical speed [vy] ([grounded]: off an edge in the next tick), then the slide on normal ground.
@@ -131,10 +135,6 @@ internal object WalkEdges {
 		val distance = hypot(dx, dz)
 		return if (distance < LANDING_NEAR) null else TravelKeys.keyAxes(yaw, dx, dz, distance * TravelKeys.KEY_DEADZONE)
 	}
-
-	/** The body touches something harmful, water or a block that is not loaded. */
-	fun harms(cells: WarpCells, body: WalkMotion): Boolean =
-		touched(cells, body, body.y, 0.0) and (WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN or WarpBlocks.WATER) != 0
 
 	/** The flags of all blocks the body is in or on or within [margin] of, on its way down from height [before] too. */
 	private fun touched(cells: WarpCells, body: WalkMotion, before: Double, margin: Double): Int {

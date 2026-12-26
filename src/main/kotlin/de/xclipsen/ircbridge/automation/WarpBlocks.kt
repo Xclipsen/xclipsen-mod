@@ -117,13 +117,15 @@ internal object WarpBlocks {
 	const val BUBBLES = 8192
 	/** A ladder or vines: a body in it climbs. Scaffolding, which goes by other keys, is left out. */
 	const val CLIMB = 16384
+	/** An open trapdoor: over a ladder on the same wall it climbs on. */
+	const val HATCH = 32768
 	const val AIR = PASSABLE or ETHER_PASS
 	private const val MAX_IDS = 32_000
 	private const val SOLID_FALLBACK_ID = 1
 	private val FULL_BOX = doubleArrayOf(0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
 
 	val UNKNOWN_INFO = WarpBlockInfo(UNKNOWN or CLEARANCE_BLOCK, 0, FULL_BOX, "unknown")
-	private val AIR_INFO = WarpBlockInfo(AIR, TransmissionFlags.PASSABLE, DoubleArray(0), "air")
+	val AIR_INFO = WarpBlockInfo(AIR, TransmissionFlags.PASSABLE, DoubleArray(0), "air")
 	private val SOLID_INFO = WarpBlockInfo(SUPPORT or CLEARANCE_BLOCK, TransmissionFlags.FULL_CUBE, FULL_BOX, "solid")
 	private val ids = IdentityHashMap<BlockState, Int>()
 
@@ -224,8 +226,9 @@ internal object WarpBlocks {
 		if (fluid.`is`(FluidTags.WATER)) flags = flags or WATER
 		if (fluid.`is`(FluidTags.LAVA)) flags = flags or LAVA
 		if (danger) flags = flags or HARMFUL
-		if (isClimbable(block)) flags = flags or CLIMB
 		if (block is WebBlock) flags = flags or STICKY
+		if (isClimbable(block)) flags = flags or CLIMB
+		if (block is TrapDoorBlock && state.getValue(TrapDoorBlock.OPEN)) flags = flags or HATCH
 
 		flags = flags or etherFlags(
 			thinTarget = isThinTarget(block),

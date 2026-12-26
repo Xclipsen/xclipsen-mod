@@ -1,0 +1,274 @@
+package de.xclipsen.ircbridge.automation.travel
+
+import de.xclipsen.ircbridge.automation.EtherwarpRays
+import de.xclipsen.ircbridge.automation.WarpCells
+import net.minecraft.core.BlockPos
+import net.minecraft.util.Mth
+import java.util.Random
+import kotlin.math.abs
+import kotlin.math.hypot
+
+/**
+ * The keys and the camera over one [WalkLeap.Leap] (pure, unit-tested on the game's own blocks), a [tick] at a time from the
+ * run up to it until the feet stand on the other side:
+ *
+ * - [Phase.TURN]: the camera onto the landing, the feet stand. Left out when the walk already runs that way;
+ * - [Phase.RUN]: W and sprint along the leap. Every tick is flown ahead ([LeapFlight]): jumped off now, or after so many more
+ *   ticks of the run. It jumps on the tick that comes down nearest to the middle of the landing. Without a good one it
+ *   stops, held at the edge by sneak, goes back to the start once and tries it from a stand;
+ * - [Phase.AIR]: the key towards where the flight would miss ([AirKeys]): mostly W until it is far enough.
+ *
+ * A body that comes down elsewhere, or finds no tick to jump off, is [Phase.FAILED]: the caller plans again, without this leap.
+ */
+internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLeap.Leap, private val physics: WalkPhysics, random: Random = Random()) : MoveDrive {
+	enum class Phase { TURN, RUN, AIR, DONE, FAILED }
+
+	var phase = Phase.TURN
+		private set
+
+	override var forward = 0
+		private set
+	override var left = 0
+		private set
+	override var sprint = false
+		private set
+	override var jump = false
+		private set
+	override var sneak = false
+		private set
+	override var yaw = leap.yaw
+		private set
+	override var pitch = 0.0f
+		private set
+	override val isDone get() = phase == Phase.DONE
+	override val hasFailed get() = phase == Phase.FAILED
+	override var failure = ""
+		private set
+
+	private val flight = LeapFlight(cells, physics)
+	private val keys = AirKeys()
+	private val startX = BlockPos.getX(leap.from) + 0.5
+	private val startZ = BlockPos.getZ(leap.from) + 0.5
+	private val startFeet = WalkCells.feetY(cells, leap.from)
+	private val endFeet = WalkCells.feetY(cells, leap.to)
+	private val lookHeight = LOOK_HEIGHT + random.nextDouble() * LOOK_HEIGHTS
+	private var ticks = 0
+	private var airTicks = 0
+	private var phaseTicks = 0
+	/** It could not jump off out of the run: back to the start, and from a stand. */
+	private var again = false
+	private var stands = false
+	private var sprints = true
+	/** Sneak was held in the last tick: only then keys read as a sneaking step. */
+	private var crouched = false
+
+	override fun press(x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, bodyYaw: Float, onGround: Boolean, friction: Double) {
+		tick(x, y, z, vx, vy, vz, bodyYaw, onGround, friction)
+	}
+
+	fun tick(x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, bodyYaw: Float, onGround: Boolean, friction: Double): Phase {
+		forward = 0
+		left = 0
+		sprint = false
+		jump = false
+		sneak = false
+		if (phase == Phase.DONE || phase == Phase.FAILED) return phase
+		phaseTicks++
+		if (++ticks > MAX_TICKS) return fail("it takes too long")
+		look(x, y, z)
+		when (phase) {
+			Phase.TURN -> turn(x, y, z, vx, vy, vz, bodyYaw, onGround, friction)
+			Phase.RUN -> run(x, y, z, vx, vy, vz, bodyYaw, onGround, friction)
+			Phase.AIR -> air(x, y, z, vx, vy, vz, bodyYaw, onGround, friction)
+			else -> Unit
+		}
+		if (sneak && !crouched) {
+			forward = 0
+			left = 0
+		}
+		crouched = sneak
+		return phase
+	}
+
+	/** The feet stand on the leap's last cell, or right beside it at its height. */
+	private fun isThere(x: Double, y: Double, z: Double): Boolean = abs(y - endFeet) < WalkCells.STEP_HEIGHT && hypot(leap.toX - x, leap.toZ - z) < LANDED
+
+	/** The line from the feet to the landing, and that place itself from the eyes: a little over the floor. */
+	private fun look(x: Double, y: Double, z: Double) {
+		val dx = leap.toX - x
+		val dz = leap.toZ - z
+		val across = hypot(dx, dz)
+		if (across > MIN_LOOK && phase != Phase.AIR || across > AIR_LOOK) yaw = EtherwarpRays.yawOf(dx, dz)
+		if (phase != Phase.AIR) {
+			pitch = Math.toDegrees(-kotlin.math.atan2(endFeet + lookHeight - y - WalkCells.EYE_HEIGHT, across.coerceAtLeast(MIN_LOOK))).toFloat().coerceIn(-MAX_PITCH, MAX_PITCH)
+		}
+	}
+
+	/**
+	 * A body still on the walk to the start can jump off from the run it is in, so the walk need not end there first: it runs
+	 * along the leap, on its line, with the camera nearly there, and some tick from now is good. Then [tick] goes on from there.
+	 */
+	fun joins(x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, bodyYaw: Float, onGround: Boolean, friction: Double): Boolean {
+		if (!onGround || phase != Phase.TURN || abs(y - startFeet) > WalkCells.STEP_HEIGHT) return false
+		val length = hypot(leap.dx.toDouble(), leap.dz.toDouble())
+		val speed = hypot(vx, vz)
+		if ((vx * leap.dx + vz * leap.dz) / length < maxOf(RUNNING, speed * STRAIGHT)) return false
+		if (abs((x - startX) * leap.dz - (z - startZ) * leap.dx) / length > BESIDE) return false
+		look(x, y, z)
+		if (abs(Mth.wrapDegrees(yaw - bodyYaw)) > RUNNING_OFF || bestWait(x, y, z, vx, vy, vz, bodyYaw, friction) < 0) return false
+		begin(Phase.RUN)
+		return true
+	}
+
+	private fun turn(x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, bodyYaw: Float, onGround: Boolean, friction: Double) {
+		val off = abs(Mth.wrapDegrees(yaw - bodyYaw))
+		if (off <= MAX_OFF && onGround || joins(x, y, z, vx, vy, vz, bodyYaw, onGround, friction)) {
+			begin(Phase.RUN)
+			return run(x, y, z, vx, vy, vz, bodyYaw, onGround, friction)
+		}
+		if (phaseTicks > TURN_TICKS) {
+			fail("the camera does not get there")
+			return
+		}
+		stay(x, y, z, vx, vz)
+	}
+
+	private fun run(x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, bodyYaw: Float, onGround: Boolean, friction: Double) {
+		if (!onGround) {
+			if (y < startFeet - WalkCells.STEP_HEIGHT) fail("off the edge")
+			return
+		}
+		if (again) return back(x, y, z, vx, vz, bodyYaw)
+		val best = bestWait(x, y, z, vx, vy, vz, bodyYaw, friction)
+		if (best < 0) {
+			// From a stand right behind the edge as well no tick is good.
+			if (stands) {
+				fail("no place to jump off")
+				return
+			}
+			again = true
+			return back(x, y, z, vx, vz, bodyYaw)
+		}
+		forward = 1
+		sprint = sprints
+		if (best > 0) return
+		jump = true
+		begin(Phase.AIR)
+	}
+
+	/** Ticks to run on until the jump that comes down nearest to the middle of the landing, by sprint or (begun from a stand) without; -1 without a good one. */
+	private fun bestWait(x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, bodyYaw: Float, friction: Double): Int {
+		var best = -1
+		var nearest = Double.MAX_VALUE
+		// A run begun without sprint is looked at without it until the jump.
+		for (sprint in if (hypot(vx, vz) < STILL) LeapFlight.SPRINTS else booleanArrayOf(sprints)) {
+			for (wait in 0..LeapFlight.MAX_WAIT) {
+				flight.begin(x, y, z, vx, vy, vz, friction)
+				if (!flight.runs(leap, bodyYaw, yaw, wait, sprint)) break
+				if (!flight.lands(leap, if (wait == 0) bodyYaw else yaw, sprint)) continue
+				// A little off the middle is as good: sooner off, not to the edge every time.
+				val miss = flight.miss + wait * WAIT_PRICE
+				if (miss >= nearest) continue
+				nearest = miss
+				best = wait
+				sprints = sprint
+			}
+			if (best >= 0) break
+		}
+		return best
+	}
+
+	/** Stops, held at the edge, and back to where the leap begins; there it looks at it again from a stand. */
+	private fun back(x: Double, y: Double, z: Double, vx: Double, vz: Double, bodyYaw: Float) {
+		val dx = startX - x
+		val dz = startZ - z
+		val off = hypot(dx, dz)
+		val speed = hypot(vx, vz)
+		if (phaseTicks > BACK_TICKS) {
+			fail("not back to the start")
+			return
+		}
+		if (off < AT_START && speed < STILL) {
+			if (crouched || abs(Mth.wrapDegrees(yaw - bodyYaw)) > MAX_OFF) return
+			again = false
+			stands = true
+			return
+		}
+		sneak = true
+		// A tap at a time: the body slides on for as much again.
+		val slides = speed * COAST
+		if (off < AT_START || slides > 0.0 && off <= slides + TAP) return
+		val axes = TravelKeys.keyAxes(bodyYaw, dx, dz, off * TravelKeys.KEY_DEADZONE)
+		forward = axes[0]
+		left = axes[1]
+	}
+
+	/** No key; sneak where the slide would take the body over the edge. */
+	private fun stay(x: Double, y: Double, z: Double, vx: Double, vz: Double) {
+		sneak = !WalkEdges.staysOn(cells, x, y, z, vx * COAST, vz * COAST)
+	}
+
+	private fun air(x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, bodyYaw: Float, onGround: Boolean, friction: Double) {
+		airTicks++
+		if (airTicks > LeapFlight.MAX_TICKS) {
+			fail("it hangs at ${Traveler.fmt(y)}")
+			return
+		}
+		if (onGround && airTicks > 1) {
+			flight.begin(x, y, z, vx, vy, vz, friction)
+			if (isThere(x, y, z) && flight.getsTo(leap)) {
+				phase = Phase.DONE
+			} else {
+				fail("came down at ${Traveler.fmt(x)},${Traveler.fmt(y)},${Traveler.fmt(z)}")
+			}
+			return
+		}
+		keys.towards(x, y, z, vx, vy, vz, physics.gravity, leap.toX, endFeet, leap.toZ, bodyYaw)
+		forward = keys.forward
+		left = keys.left
+		sprint = sprints && forward > 0
+	}
+
+	private fun begin(next: Phase) {
+		phase = next
+		phaseTicks = 0
+	}
+
+	private fun fail(reason: String): Phase {
+		failure = reason
+		phase = Phase.FAILED
+		return phase
+	}
+
+	companion object {
+		/** The camera is this near its direction (degrees) before the feet run, and jump from a stand. */
+		private const val MAX_OFF = 2.5f
+		/** On the run it may still turn this much. */
+		private const val RUNNING_OFF = 25.0f
+		private const val RUNNING = 0.15
+		private const val STRAIGHT = 0.95
+		/** Nearer than this the line to the landing no longer says where to look. */
+		private const val MIN_LOOK = 1.0
+		private const val AIR_LOOK = 3.0
+		/** It looks this high over the landing's floor. */
+		private const val LOOK_HEIGHT = 0.3
+		private const val LOOK_HEIGHTS = 0.9
+		private const val MAX_PITCH = 55.0f
+
+		/** Blocks beside the line of the leap at which it is still taken from the run. */
+		private const val BESIDE = 0.5
+
+		/** What a tick more of the run is worth in blocks beside the middle of the landing. */
+		private const val WAIT_PRICE = 0.05
+
+		private const val AT_START = 0.25
+		private const val STILL = 0.03
+		private const val COAST = 2.2
+		private const val TAP = 0.1
+		private const val LANDED = LeapFlight.MAX_MISS + 0.5
+
+		private const val TURN_TICKS = 40
+		private const val BACK_TICKS = 80
+		private const val MAX_TICKS = 200
+	}
+}

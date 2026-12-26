@@ -480,7 +480,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 			move(steer, body, yaw, creeps = false, held = false, later = false)
 			ahead.sprinting = forward > 0 && (sprint || body.sprinting)
 			repeat(more) {
-				if (ahead.y > body.y + WalkEdges.RISE || ahead.y < body.y - WalkCells.STEP_HEIGHT || WalkEdges.harms(cells, ahead)) return false
+				if (ahead.y > body.y + WalkEdges.RISE || ahead.y < body.y - WalkCells.STEP_HEIGHT || WalkEdges.harmful(cells, ahead, ahead.y, falling = true)) return false
 				ahead.tick(input[0], input[1], false, yaw)
 			}
 			ahead.sprinting = false

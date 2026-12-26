@@ -31,7 +31,7 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
 - A goal the traveler gives up (`Status.FAILED`, with `failure` and `failureText` for the player) is not tried again until
   another one or `stop()`: `NO_WAY`, `STUCK`, `FALL` (a bad fall), `LAVA` ([below](#lava)) and `FOREIGN_TELEPORT` (a teleport after
   its own warp that went somewhere else). The last three are failsafe stops for a bot (`Failure.isFailsafe`).
-- `options = TravelOptions(warps = false)` walks all the way. Otherwise the traveler reads the AOTV, its ranges and the
+- `options = TravelOptions(warps = false)` walks all the way; `climbs` and `leaps` leave ladders and jumps over gaps out of it. Otherwise the traveler reads the AOTV, its ranges and the
   mana itself (`gearNote` says what it may use and why not more).
 - A module that picks its goal by the way there: `survey(maxBlocks) { costs -> … }` settles the cells around the feet, the
   module picks one (`costs.costOf`, `forEachSettled`) and hands the survey on with `goTo(goal, label, costs)`, so nothing is
@@ -84,10 +84,11 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
    to 35 degrees off the feet's heading. A turn is never replaced by S, A or D; what stays is dodging a player and stepping
    back from an edge or something harmful. Keys that are down stay down while they lead within 26 degrees of the way, and
    sprint as long as W: no key goes up and down again for a tick.
-3. On the run `HopScan` looks for warps onto cells further along ([Warps](#warps)).
-4. Every surprise (a shove, a fall, a blocked step, a warp that lands elsewhere) plans again from where the feet are
+3. Climbs and leaps are parts of the way too, planned with the body as it is now ([Climbs and leaps](#climbs-and-leaps)).
+4. On the run `HopScan` looks for warps onto cells further along ([Warps](#warps)).
+5. Every surprise (a shove, a fall, a blocked step, a warp that lands elsewhere) plans again from where the feet are
    ([Recovery](#recovery-never-stuck)).
-5. Water is ground too, with its own price and keys ([Water](#water)). Lava never is, and there is a way out of it ([Lava](#lava)).
+6. Water is ground too, with its own price and keys ([Water](#water)). Lava never is, and there is a way out of it ([Lava](#lava)).
 
 ## Pieces
 
@@ -105,6 +106,8 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 | `WalkPath` | `WalkPath.smooth(cells, raw)`; `length`, `gridLength`, `jumps`, `drops`, `segmentKind`, `pointX/Z/Feet`, `arcs`, `pointAt`, `cellAt`, `cellArc`, `tail` | Pulls the grid path taut: a waypoint is dropped while the straight line to a later one is walkable for the body (`lineWalkable`, stairs and slopes included, with the step height the way was planned with), segments at most 16 blocks; jumps and drops stay waypoints. A line never climbs more than the cells it replaces. Points and cells by arc length for the look-ahead and the warps, the ground at every arc (`groundAt`) and its slope without the single steps (`slopeAt`, for the camera). |
 | `WalkFollower` | `WalkFollower(cells, path, ahead, physics)`; `update(x, y, z, vx, vz, onGround, friction)` → `Steer(targetX/Z, lookX/Y/Z, groundY, sprint, jump, brake, clear, arrived, progress, offPath, segment, way)`; `onWay(x, y, z, above)`, `landing(body, out)` | Pure pursuit: the feet head for the furthest point up to 4 to 6 blocks ahead on the path (drawn per walk) that a straight walkable line reaches, over stairs and slopes too, so corners come out round; the line may rise only as much as the way does up to there (`WalkPath.climb`), so it never leads over a step beside the way; in the air simply that far ahead; without a clear line back onto the path, and from over an edge back onto its ground until the middle of the body is over it, but only at rest or where the keys would miss the way (`Steer.held`): off a ledge beside the way the run just goes on down. The look point moves along the path the same way, its height along the slope; at speed it goes on around a corner that still holds the feet back, at most 35 degrees off their heading. Jump only at a planned jump (what the body does not step up), on its axis, or on the run before it (`WalkPace.leap`); in the air the feet pass every block they are over; brake in time to coast into the end or on slow ice (coast = v / (1 − 0.91·friction): 2.2 blocks of glide per block/tick on stone, 9.2 on packed ice), arrival within 0.3 (0.6 when standing) once the coast stays on the ground. A flight over a waypoint passes it (it comes down behind it), but not more than 4 blocks over a turn: there it still is over the flight of stairs before it. `onWay`: feet that land there are on the path further on (or up to 2 blocks behind) or a straight walk beside it. `landing`: where on the path a body in front of a drop or in it is to land. |
 | `WalkSteering`, `WalkEdges` | `update(steer, body, release)` → `forward/left/sprint/jump/sneak/lost/waits`; `slide(cells, body, from, way)` → `STAYS`/`LANDS`/`FALLS`/`HARMS`, `supported`, `centred`, `staysOn` | The keys for the next tick. From standing, and where the way lies more than 67.5 degrees off the view (only side or back keys would fit), they wait for the camera while it turns (`waits`), if the feet are safe where they are. They go down only while one more tick of them, for the camera now and where it turns to, and none after it still ends on the ground or, after a fall no deeper than a planned drop, on the way (`WalkMotion`, `WalkFollower.onWay`): stairs, slopes and drops are run down at full speed over several steps at once, and the run slows down just in time at a hole, lava, ice before an edge or a tight turn behind them. Keys that would take the body up a step higher than the way goes, in that tick or in the coast after it (it moves along one axis after the other and catches the stair beside a corner; `WalkFollower.above`), turn by 45°, and so do keys whose move only touches something harmful on its turn from one axis to the other (`WalkMotion.turnX`: a fire at a corner burns although start and end are clear); keys into something harmful turn by up to 90°. The keys of the tick before are kept while they lead less than 26° (`KEEP_ANGLE`) past the way, end safely, graze nothing and push against nothing, but not in a bend that `WalkPace` takes wider; the sprint key goes up only with W, because vanilla runs on until then. Where that ends in a gap of a floor the way counts as ground (between two cocoa pods) and one or two ticks more of the same keys carry over it, the run goes on. Otherwise the keys go up, and sneak goes down where even that would leave the ground; vanilla then stops at the edge by itself. Off the edge already, the keys go up too where the body comes down on ground by itself, else those up to 90° beside are taken where they still end on the way. A jump from standing goes straight up where the keys would carry it past the block. Beside something harmful, where a full tap of a key would slide into it and the camera's turn has not made one possible for a few ticks, a sneaking one goes on as long as it stays clear and gets nearer, straight or aside; so also when the keys aside go to and fro three times. At slow feet right above an end that lies more than a step lower (`Steer.endsBelow`, a single block at the water's edge) it tries the eight directions and takes the tap that goes over the edge at once and comes to rest there; where none does, sneak goes down for a tick and the tap comes in the one that lets go of it, still slow and no longer held at the edge; from nearer than a full step goes it creeps up to there (`settles`). |
+| `WalkClimb`, `ClimbDrive` | `WalkClimb(cells, physics)`; `from(x, y, z) { climb, price -> }`, `between(from, to)`; `press(…)` → keys and camera, `isDone`, `hasFailed`, `failure` | Ladders and vines from a standing cell, for the plan; and the keys over one ([below](#climbs-and-leaps)). |
+| `WalkLeap`, `LeapFlight`, `LeapDrive` | `WalkLeap(cells, physics)`; `over(x, y, z, direction) { leap, price -> }`, `flies(leap)`, `between(from, to)`; `joins(…)`, `press(…)` as above | Jumps up onto a ledge and over a gap: where one may lead, whether the body really gets there, and the keys over it. |
 | `LiquidCells` | `kind` → `NONE`/`DRY`/`PAD`/`WADE`/`FLOAT`; `move` (as `WalkCells.move`, and `SWIM`), `climbs`, `standingCell`, `feetY`, `below`, `wayUp` | Water as cells of a walk, only at its surface: in beside it or as deep as a drop, through it, and out where a body gets up the bank. |
 | `LiquidPhysics` | `read(player, speed)`; `ticks(kind, length, before, flowing)`, `swims(stretch)` | How fast the player gets through water now (Depth Strider, Dolphin's Grace; Speed does nothing in it). |
 | `WaterWay` | `ticks(…)`, `extra(cells, path, …)`, `again(cells, path)` | What water costs one plan, on foot or with a warp over it. |
@@ -119,6 +122,32 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 | `EtherwarpHops`, `EtherwarpStep` | `find`, `findTransmission`; `beginRunning`, `tick` → `Landed`/`Failed` | Which path cell a warp reaches from a point; one warp from the hotbar key to the landing. |
 | `TravelRays`, `Transmission`, `Autostep`, `TravelKeys`, `PlayerCells` | | Where feet stand, where a transmission lands, the talisman's full-block step, which keys push the feet a way, other players as walls. |
 | `WalkKeys` | `activate`, `deactivate`, `forward/back/left/right/jump/sprint`, `playerPressing()` | The movement key states while a bot walks (also the Auto Miner's short steps while it mines, `AutoMinerBodyMoves`, never while a walk searches or runs) (`KeyMappingMixin`, after the Hideonleaf bot, before `AutomationInput`); `playerPressing` reads the player's real keys (`KeyMappingAccessor.xclipsenRawDown`). |
+
+### Climbs and leaps
+
+A path's `ownAt` is the first cell a climb or leap leads to. The follower walks the way up to there (`WalkPath.walked`), then a
+`MoveDrive` has keys and camera (phase `MOVING`) until the feet stand on that cell, and the walk goes on from it. A new way, a new
+goal or changed attributes wait until then. When a drive fails the step is banned for the trip and the way is planned again from where
+the feet land. Events: `CLIMB`, `LEAP` (start, done, failed).
+
+- **Climbs** go along one column of ladders or vines, up from the floor or the middle of it and down through its side or over the
+  edge, at 8.5 ticks a block up and 6.7 down, 10 and 25 more for getting on and off. So a ladder is taken where the way round is long.
+  Before one a warp past it is tried.
+- **With an AOTV and mana** a climb or a leap costs three times that (`Traveler.WARPED_MOVES`), and a leap has to save three times as
+  much: warps go past most of a longer way round, not past a ladder. That only chooses between known ways. Against a way on through
+  the world that is not loaded, or an end beside the goal, they count with their plain time (`WalkSearch.dearer`).
+- **Leaps** go straight in one of the eight directions, as high and far as the body jumps now (`LeapReach`: Speed, Jump Boost,
+  gravity): with Jump Boost IV up to four blocks up, at Speed 400 over gaps of 6 blocks, 10 with Jump Boost IV. What the feet can step up
+  or walk down is never jumped.
+  - Only where a miss does no harm: under the flight and a block beside it lies a floor at most 10 blocks (and no deeper than the safe
+    fall distance) below, without lava, fire, water or anything unloaded, from which the feet get on.
+    The landing itself is never so deep that the fall from the top of the jump does damage (2 blocks below the edge with vanilla's body).
+  - The search looks for leaps off a cell only when nothing cheaper is left and the way on foot is over 1.5 times the
+    straight distance, and a leap has to save 15 % of that distance and 20 ticks. Before one is taken the body flies it
+    (`WalkMotion` with the keys the drive will press): vines on the way would hold it, and from beside the landing it has to get onto it.
+  - `LeapDrive` takes over on the run (`joins`), flies every tick of the run-up ahead, jumps at the one that comes down nearest to the
+    middle of the landing and corrects in the air with the keys. When no tick is good it stops at the edge, held by sneak, goes back
+    and jumps from a stand; when that does not work either it gives up.
 
 ### Water
 
@@ -208,8 +237,8 @@ missed. What counts is where a fall ends: a column beside the feet that is open 
   blocks they stand for it, and from the third time on the step they missed is banned (a drop into a hole one block wide, run
   over again and again). Without a walkable cell under the feet (a fence, a head, inside a cauldron) they go straight to the
   nearest one within 2 blocks, in the air it waits 10 ticks; after 8 such tries only a warp is tried. A trip or a survey that
-  begins on such a block (in an open trapdoor, at the foot of a ladder) starts the same way, from the cell they come to; in a
-  cobweb there is none in reach, and it fails with `NO_WAY`. More than 6 replans within 16 blocks, those after a stall not
+  begins on such a block (in an open trapdoor, at the foot of a ladder) starts the same way, from the cell they come to, and in a
+  cobweb from beside it. More than 6 replans within 16 blocks, those after a stall not
   counted, give the goal up; further on the count starts over.
 - Attributes: step height, gravity, jump strength, safe fall distance and fall damage multiplier are read every tick
   (`WalkPhysics`); the Autostep talisman's full step counts for planning through sneaks (`Autostep.Tracker`: Hypixel drops

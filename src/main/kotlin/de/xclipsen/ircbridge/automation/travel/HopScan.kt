@@ -44,6 +44,8 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 	private var nextArc = 0.0
 	private var tried = 0
 	private var ended = false
+	/** Where a climb or leap begins the launches end, not the warps: those lead past it. */
+	private val lastArc = path.walked().length
 	/** [WaterWay.extra] of [path], once it is asked for ([water]). */
 	private var extra: DoubleArray? = null
 	private var weighed = false
@@ -67,7 +69,7 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 	fun step(progress: Double, first: Double, gear: WarpGear, pace: Pace, skip: (Long) -> Boolean) {
 		launches.removeAll { it.last < progress || skip(it.hop.target) }
 		if (nextArc < progress + first) nextArc = progress + first
-		ended = nextArc > path.length - SPACING
+		ended = nextArc > minOf(lastArc, path.length - SPACING)
 		if (ended || nextArc > progress + first + HORIZON) return
 		val extra = water(pace)
 		val arc = nextArc
@@ -102,7 +104,7 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 	/** How far along the path the block [target], seen from arc length [arc], stays in sight, [SIGHT_BLOCKS] at most: down a step an edge may hide it. */
 	private fun inSight(target: Long, arc: Double, range: Double): Double {
 		var last = arc
-		while (last - arc < SIGHT_BLOCKS && last + 1.0 < path.length) {
+		while (last - arc < SIGHT_BLOCKS && last + 1.0 < lastArc) {
 			path.pointAt(last + 1.0, point)
 			if (!EtherwarpHops.shows(cells, point[0], point[1] + EtherwarpRays.SNEAK_EYE_HEIGHT, point[2], target, range)) break
 			last += 1.0

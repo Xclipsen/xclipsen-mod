@@ -93,4 +93,8 @@ internal sealed interface TravelGoal {
 internal class TravelOptions(
 	/** Etherwarps and instant transmissions with the hotbar's AOTV; false walks all the way. */
 	val warps: Boolean = true,
+	/** Ladders and vines where no warp leads past them; false stays on the ground. */
+	val climbs: Boolean = true,
+	/** Jumps up onto ledges and over gaps, as high and far as the body jumps now ([WalkLeap]). */
+	val leaps: Boolean = true,
 )
