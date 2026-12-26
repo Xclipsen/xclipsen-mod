@@ -63,7 +63,7 @@ object AutoTest {
 	 * `-Dxclipsen.autotest.renderWorld=true` draws the world as a normal client does and takes the screenshots; by default a
 	 * run draws none ([de.xclipsen.testmod.mixin.GameRendererSkipLevelMixin]), so software rendering reaches real frame rates.
 	 */
-	private val RENDER_WORLD = System.getProperty("xclipsen.autotest.renderWorld")?.toBooleanStrictOrNull() ?: false
+	val RENDER_WORLD = System.getProperty("xclipsen.autotest.renderWorld")?.toBooleanStrictOrNull() ?: false
 
 	/** Per frame. The level loading screen waits for the first drawn chunk, so the world is drawn until it has closed. */
 	val skipsWorldRendering: Boolean
@@ -572,7 +572,7 @@ object AutoTest {
 		}
 	}
 
-	private fun screenshot(client: Minecraft) {
+	fun screenshot(client: Minecraft) {
 		if (!RENDER_WORLD) return
 		try {
 			// Saved with a timestamp under run/screenshots; the log line ties it to the run tick.

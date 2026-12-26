@@ -384,9 +384,10 @@ internal class BlockBody(
 	private fun falls(dx: Double, dz: Double, depth: Double = stepHeight): Boolean =
 		free(AABB(x - HALF + SKIN + dx, y - depth - SKIN, z - HALF + SKIN + dz, x + HALF - SKIN + dx, y, z + HALF - SKIN + dz))
 
-	/** The pose of [before]: a teleport moves the same body, one that crouched pushes no quicker after it. */
+	/** The pose of [before]: a teleport moves the same body, one that crouched pushes no quicker after it, one that floated does not jump. */
 	fun poseOf(before: BlockBody) {
 		sneaking = before.sneaking
+		onGround = before.onGround
 		if (fits(before.height)) height = before.height
 	}
 

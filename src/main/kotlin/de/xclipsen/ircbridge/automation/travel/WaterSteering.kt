@@ -86,7 +86,7 @@ internal class WaterSteering(private val cells: WarpCells) {
 		if (steer != null && keys.forward && !steer.brake) {
 			val dx = steer.targetX - body.x
 			val dz = steer.targetZ - body.z
-			if (steer.remaining < NEAR && hypot(dx, dz) < NEAR) {
+			if (hypot(steer.lookX - body.x, steer.lookZ - body.z) < NEAR && hypot(dx, dz) < NEAR) {
 				val axes = TravelKeys.keyAxes(body.yaw, dx, dz, CENTRED)
 				forward = axes[0]
 				left = axes[1]
@@ -109,7 +109,7 @@ internal class WaterSteering(private val cells: WarpCells) {
 	private companion object {
 		/** Further off the camera than this (degrees) the forward key leads away from the way. */
 		const val TURNS = 50.0
-		/** So near to the end of its way (blocks) the camera does not turn for it, and this near no key goes there. */
+		/** For a point as near as this (blocks, sideways) the camera does not turn, and this near no key goes there. */
 		const val NEAR = 1.2
 		const val CENTRED = 0.2
 		/** Below the place where it was in the water by this much (blocks) the body falls. */

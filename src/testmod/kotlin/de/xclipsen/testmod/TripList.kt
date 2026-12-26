@@ -51,6 +51,8 @@ class TravelTrip(
 	val foot: Boolean,
 	/** Someone stands here, in the way. */
 	val body: BlockPos?,
+	/** The goal is a stand for fishing ([TripStand]): this very cell, where it stays and casts towards this yaw. */
+	val stand: Float?,
 	/** [SimSettings] for this trip only. */
 	val settings: List<Pair<String, String>>,
 	/** Extra pass rules, only for scripts/sim-travel-report.py. */
@@ -136,6 +138,7 @@ object TripList {
 		require(ID.matches(cells[1])) { "'${cells[1]}' is no trip number" }
 		var foot = false
 		var body: BlockPos? = null
+		var stand: Float? = null
 		val settings = ArrayList<Pair<String, String>>()
 		for (word in words(common) + words(cells[6])) {
 			val (key, value) = word.split('=', limit = 2).let { it[0] to it.getOrNull(1) }
@@ -143,10 +146,11 @@ object TripList {
 				word == "foot" -> foot = true
 				value == null -> throw IllegalArgumentException("'$word' is no setting")
 				key == "body" -> body = pos(value)
+				key == "stand" -> stand = requireNotNull(value.toFloatOrNull()) { "'$value' is no yaw" }
 				else -> settings += key to value
 			}
 		}
-		return TravelTrip(cells[1], cells[2], pos(cells[3]), pos(cells[4]), foot, body, settings, cells[7])
+		return TravelTrip(cells[1], cells[2], pos(cells[3]), pos(cells[4]), foot, body, stand, settings, cells[7])
 	}
 
 	private fun words(cell: String): List<String> = if (cell == NONE) emptyList() else cell.split(' ').filter(String::isNotEmpty)

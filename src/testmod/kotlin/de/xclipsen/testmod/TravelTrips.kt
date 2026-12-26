@@ -2,6 +2,7 @@ package de.xclipsen.testmod
 
 import com.google.gson.JsonParser
 import de.xclipsen.ircbridge.HotbarSwapGuard
+import de.xclipsen.ircbridge.automation.HumanRotation
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
@@ -43,7 +44,7 @@ object TravelTrips {
 	private const val DANGER_RADIUS = 3
 	private const val MAX_REPEATS = 20
 
-	private enum class Step { SETUP, SETTLE, TRAVEL, COAST, RESULT, DONE }
+	private enum class Step { SETUP, SETTLE, TRAVEL, STAND, COAST, RESULT, DONE }
 
 	private class Run(val profile: String, val trip: TravelTrip, val number: Int) {
 		val id = "${trip.id}#$number"
@@ -69,6 +70,7 @@ object TravelTrips {
 	private var extraSettings: List<Pair<String, String>> = emptyList()
 	private val walker = TripWalker { line -> LOGGER.info("[Trips t={}] {}", now(), line) }
 
+	private var stand: TripStand? = null
 	private var setup: CompletableFuture<Double>? = null
 	private var result: CompletableFuture<Void>? = null
 	private var limit = 0
@@ -95,8 +97,11 @@ object TravelTrips {
 	var finished = false
 		private set
 
-	/** From the first trip until the client closes: a frame after minutes without one crashes the software renderer. */
-	val drawsNothing: Boolean get() = running || finished
+	/**
+	 * From the first trip until the client closes: a frame after minutes without one crashes the software renderer. With pictures
+	 * (`XCLIPSEN_SIM_RENDER=1`) every frame is drawn.
+	 */
+	val drawsNothing: Boolean get() = (running || finished) && !AutoTest.RENDER_WORLD
 
 	fun register() {
 		// Hypixel's word on a warp reaches the walker as in the modules that use it.
@@ -121,11 +126,15 @@ object TravelTrips {
 		SimClock.begin()
 	}
 
-	/** Instead of each frame ([de.xclipsen.testmod.mixin.MinecraftRenderFrameMixin]): the smooth camera at about 60 fps. */
+	/** Instead of each frame, or before it ([de.xclipsen.testmod.mixin.MinecraftRenderFrameMixin]): the smooth camera at about 60 fps. */
 	fun onFrame() {
+		if (!running && !finished) return
 		val client = Minecraft.getInstance()
 		if (SimClock.running) SimClock.frame(client) else Thread.sleep(FRAME_MS)
-		if (step == Step.TRAVEL) client.player?.let(walker::onFrame)
+		val player = client.player ?: return
+		if (step == Step.TRAVEL || step == Step.STAND) walker.onFrame(player)
+		// On its stand the camera is the module's, not the walker's.
+		if (step == Step.STAND && walker.outcome != null) HumanRotation.onFrame(player)
 	}
 
 	/** From the packet mixin: the server moved the player (a landing, a lag back). */
@@ -162,6 +171,11 @@ object TravelTrips {
 				val end = walker.outcome ?: if (stepTicks >= limit) "timeout" else null
 				if (end != null) end(client, run, end)
 			}
+			Step.STAND -> {
+				walker.tick(client)
+				trace(player, run)
+				if (stand?.tick(client, player, walker.outcome == "arrived") != false) rest()
+			}
 			Step.COAST -> {
 				trace(player, run)
 				if (stepTicks >= COAST_TICKS || still >= 2) conclude(client, player, run)
@@ -188,6 +202,7 @@ object TravelTrips {
 		}
 		SimSettings.applyLive(server)
 		SkyblockItems.giveKit(player)
+		if (trip.stand != null) TripStand.giveRod(player)
 		AotvSimulation.teleport(player, Vec3.atBottomCenterOf(trip.start))
 		val began = System.nanoTime()
 		val reference = reference(server)
@@ -239,7 +254,7 @@ object TravelTrips {
 		last = player.position()
 		lastGround = player.position()
 		wasOnGround = true
-		walker.begin(trip.goal)
+		walker.begin(trip.goal, exact = trip.stand != null)
 		LOGGER.info(
 			"[Trips t={}] TRIP {} begin {} -> {} foot={} limit={} rules={} name={}", now(), run.id, short(trip.start), short(trip.goal), if (trip.foot) 1 else 0,
 			limit, trip.rules.replace(' ', ';').ifEmpty { "-" }, trip.name,
@@ -375,6 +390,14 @@ object TravelTrips {
 			"[Trips t={}] TRIP {} end {} ticks={} walked={} {} dropped={} setbacks={} fps={}", now(), run.id, how.replace(' ', '_'), stepTicks, fmt(walked), walker.counts,
 			droppedClicks, setBacks, client.fps,
 		)
+		val yaw = run.trip.stand
+		if (how != "arrived" || yaw == null) return rest()
+		stand = TripStand(yaw) { LOGGER.info("[Trips t={}] {} {}", now(), run.id, it) }
+		setStep(Step.STAND)
+	}
+
+	private fun rest() {
+		stand = null
 		walker.stop()
 		setStep(Step.COAST)
 	}

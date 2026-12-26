@@ -177,6 +177,16 @@ class WaterWalkTest {
 	}
 
 	@Test
+	fun `down from a ledge into the water beside the end of its way it still gets there`() {
+		// The height of the drop is way that remains to an end that is close by.
+		for (player in players) for (depth in 2..5) for (x in 0..2) for (z in 0..2) {
+			val world = BlockWorld().box(-25, 80, -12, -1, 99, 12, stone).box(0, 80, -12, 20, 99 - depth, 12, stone).box(0, 90 - depth, -12, 12, 99 - depth, 12, water)
+			val way = walk(world, player, at(-3.5), BlockPos.asLong(x, 99 - depth, z))
+			assertTrue(way.ticks < 110, "${player.name}, $depth down, to $x,$z: ${way.ticks} ticks, planned ${way.planned}\n${way.trace}")
+		}
+	}
+
+	@Test
 	fun `past a lily pad it swam under it does not go back for it`() {
 		val world = BlockWorld().box(-5, 90, -5, 20, 100, 5, stone).box(0, 97, 0, 10, 99, 0, water).box(0, 100, 0, 10, 100, 0, Blocks.AIR.defaultBlockState())
 			.set(4, 100, 0, Blocks.LILY_PAD.defaultBlockState())

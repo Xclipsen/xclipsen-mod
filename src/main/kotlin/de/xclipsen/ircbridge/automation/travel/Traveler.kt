@@ -456,8 +456,11 @@ internal class Traveler(
 		val level = client.level ?: return status
 		tick++
 		air.sample(player.airSupply, player.isEyeInFluid(FluidTags.WATER))
-		if (status == Status.ARRIVED) tickDive(player)
-		else if (status == Status.RUNNING) travel(client, player, level)
+		if (status == Status.ARRIVED) {
+			tickDive(player)
+			// A current took it off its goal, or it fell in.
+			if (dive == null && air.ticks < AIR_LOW && player.isEyeInFluid(FluidTags.WATER)) backToGoal()
+		} else if (status == Status.RUNNING) travel(client, player, level)
 		return status
 	}
 
@@ -965,12 +968,7 @@ internal class Traveler(
 		when (now) {
 			Dive.State.STANDS -> return standUnderWater(player, dive)
 			Dive.State.STUCK -> return fail(Failure.STUCK, "does not get down to the ground under water at ${short(dive.cell)}")
-			Dive.State.OFF -> {
-				// Over the surface back to the goal, on the trip under way or on one of its own.
-				letGo()
-				state.phase = Phase.REPLANNING
-				return
-			}
+			Dive.State.OFF -> return backToGoal()
 			else -> Unit
 		}
 		state.phase = Phase.DIVING
@@ -984,6 +982,12 @@ internal class Traveler(
 		WalkKeys.jump = dive.jump
 		holdEdge(dive.sneak)
 		if (now == Dive.State.SINKS) aimCamera(player, player.yRot, divePitch)
+	}
+
+	/** Over the surface, on the trip under way or on one of its own. */
+	private fun backToGoal() {
+		letGo()
+		state.phase = Phase.REPLANNING
 	}
 
 	private fun standUnderWater(player: LocalPlayer, dive: Dive) {
@@ -2002,6 +2006,8 @@ internal class Traveler(
 		private const val DIVE_PITCH_SPREAD = 20.0f
 		/** So long before it goes up for air the caller hears of it: time to reel in. */
 		private const val AIR_WARNING_TICKS = 60
+		/** With the eyes under water at a goal that is not there, it goes back to it with less air than this: enough to come up from any depth. */
+		private const val AIR_LOW = 100.0
 
 		/** A way that ends on feet cell [cell] leads to [goal], or to the surface over it. */
 		private fun reaches(cells: WarpCells, goal: TravelGoal, cell: Long): Boolean = goal.contains(cell) || ground(cells, goal, cell) != null
