@@ -14,7 +14,7 @@ pad | exit | -262,77,-19 | -261,78,-17 | HUB
 pad | pad | -417,108,-18 | -415,108,-16 | -398 98 -38
 pad | pad | -402,97,-35 | -400,97,-33 | -420 110 -13
 
-the_park | 2 | Spawn to the Spruce pad | -266,79,-18 | -318,81,-12 | rounded corners at speed | foot | corner>=50 wall<=3
+the_park | 2 | Spawn to the Spruce pad | -266,79,-18 | -311,81,-11 | rounded corners at speed | foot | corner>=50 wall<=3
 the_park | 3 | Longhouse door | -338,89,51 | -348,89,44 | aim through a door | foot | stalls=0 replans=0
 the_park | 5 | Slope of full blocks | -311,73,-45 | -305,82,-41 | Autostep steps, jumps without it | foot | autostepjumps=0
 the_park | 15 | Through the birch lake | -305,75,-75 | -304,81,-9 | avoids water or gets out | foot | water<=40

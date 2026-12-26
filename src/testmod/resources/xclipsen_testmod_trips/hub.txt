@@ -45,7 +45,7 @@ hub | 30a | Spawn to the Bazaar | 0,77,-2 | -32,72,-26 | a daily way: corners, s
 hub | 30b | Bazaar to the Wizard Tower | -32,72,-26 | 40,93,85 | a daily way across the river and up the mountain | - | still<=10
 hub | 30c | Spawn to the crypts | 0,77,-2 | -161,62,-107 | a daily way through village and forest | - | still<=10
 hub | 30d | Spawn to Maddox | 0,77,-2 | -82,69,-129 | a daily way with a building at its end | foot | stalls=0
-hub | 31a | Shore to shore, Fishing Outpost | 114,62,-59 | 86,62,-23 | a dry stand at the water as the goal | - | water<=20 stop<=0.5
+hub | 31a | Shore to shore, Fishing Outpost | 114,62,-59 | 85,62,-24 | a dry stand at the water as the goal | - | water<=20 stop<=0.5
 hub | 31b | Shore to shore, pond to river | 47,69,-59 | 51,70,-26 | a dry stand at the water as the goal | - | water<=20 stop<=0.5
 hub | 31c | Shore to shore, to the Fairy Pond | 59,67,43 | 110,63,129 | a dry stand at the water as the goal | - | water<=20 stop<=0.5
 hub | 32 | Through a big hollow tree | 130,79,109 | 137,109,110 | wooden stairs inside a narrow tree | foot | stalls=0 falls=0

@@ -39,7 +39,6 @@ object TravelTrips {
 	private const val LIMIT_FACTOR = 4.0
 	private const val LIMIT_EXTRA = 300
 	private const val LIMIT_MAX = 2400
-	private const val LIMIT_WITHOUT_WAY = 400
 	private const val DEEP_FALL = 2.0
 	private const val DANGER_RADIUS = 3
 	private const val MAX_REPEATS = 20
@@ -152,7 +151,7 @@ object TravelTrips {
 					LOGGER.error("[Trips] trip {} cannot be set up", run.id, runCatching { ready.join() }.exceptionOrNull())
 					return next()
 				}
-				limit = ready.join().let { if (it > 0.0) (it * LIMIT_FACTOR).toInt() + LIMIT_EXTRA else LIMIT_WITHOUT_WAY }.coerceAtMost(LIMIT_MAX)
+				limit = ((ready.join() * LIMIT_FACTOR).toInt() + LIMIT_EXTRA).coerceAtMost(LIMIT_MAX)
 				setStep(Step.SETTLE)
 			}
 			Step.SETTLE -> settle(client, player, run)
@@ -179,7 +178,7 @@ object TravelTrips {
 
 	// ── Before the trip ─────────────────────────────────────────────────
 
-	/** Server thread: profile, disturbances, teleport to the start; the answer is the best time on foot, 0 without a way. */
+	/** Server thread: profile, disturbances, teleport to the start; the answer is the best time on foot (or as the crow flies). */
 	private fun prepare(server: MinecraftServer, player: ServerPlayer, run: Run): Double {
 		val trip = run.trip
 		SimSettings.applyPreset(checkNotNull(SimSettings.preset(run.profile)))
@@ -197,7 +196,8 @@ object TravelTrips {
 			"[Trips] REF {} run={} step={} full={} way={} rise={} fall={} ms={}", run.id, fmt(reference.body.run), SimSettings.STEP_HEIGHT.value, fmt(best?.ticks ?: -1.0), fmt(best?.blocks ?: -1.0), fmt(best?.rise ?: 0.0),
 			fmt(best?.deepest ?: 0.0), (System.nanoTime() - began) / 1_000_000L,
 		)
-		return best?.ticks ?: 0.0
+		// Where the yardstick knows no way (through water, or none on purpose), the time as the crow flies sets the limit.
+		return best?.ticks ?: (sqrt(trip.start.distSqr(trip.goal)) / reference.body.run)
 	}
 
 	private fun reference(server: MinecraftServer): TripReference = TripReference(
