@@ -8,7 +8,7 @@ import net.minecraft.core.BlockPos
 /**
  * What water costs the ways of one plan (pure, one thread). On foot that is the time a body needs through it ([LiquidPhysics]).
  * With an Aspect in the hotbar a warp may lead over it, which only a finished way can tell: so the first search takes water for
- * land at the price of a warp ([LiquidPhysics.WARP_TICKS]), [swum] then looks for that warp along the way found, and where there
+ * land at the price of a warp ([LiquidPhysics.WARP_TICKS]), [again] then looks for that warp along the way found, and where there
  * is none the search runs again with the real price. After [TRIES] of them all water has it.
  */
 internal class WaterWay(
