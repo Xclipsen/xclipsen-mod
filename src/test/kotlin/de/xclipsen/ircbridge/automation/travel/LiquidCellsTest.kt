@@ -9,6 +9,7 @@ import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.block.state.properties.BlockStateProperties
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf
 import kotlin.math.abs
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -194,6 +195,21 @@ class LiquidCellsTest {
 		assertEquals(0, ring(-1) { box(0, 65, -9, 9, 99, 9, Blocks.AIR.defaultBlockState()).box(0, 60, -9, 9, 64, 9, lava) })
 		// It flows down over the edge beside.
 		assertEquals(1, ring(-1) { box(0, 101, -9, 0, 101, 9, lava) })
+	}
+
+	@Test
+	fun `what it remembers of a column is right at every height`() {
+		val random = Random(7)
+		val kinds = listOf(stone, lava, water, Blocks.STONE_SLAB.defaultBlockState())
+		val world = BlockWorld()
+		repeat(300) { world.set(random.nextInt(-6, 7), random.nextInt(60, 101), random.nextInt(-6, 7), kinds.random(random)) }
+		val edges = LavaEdges(world.cells)
+		repeat(20_000) {
+			val x = random.nextInt(-5, 6)
+			val y = random.nextInt(58, 103)
+			val z = random.nextInt(-5, 6)
+			assertEquals(LavaEdges(world.cells).ring(x, y, z), edges.ring(x, y, z), "$x $y $z")
+		}
 	}
 
 	@Test

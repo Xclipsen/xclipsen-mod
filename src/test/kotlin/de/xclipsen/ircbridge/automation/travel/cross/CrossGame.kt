@@ -46,6 +46,7 @@ import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import net.minecraft.world.phys.shapes.CollisionContext
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
+import java.util.function.Predicate
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
@@ -136,6 +137,7 @@ internal class CrossChunk private constructor() : LevelChunk(none<Level>(), none
 	override fun getBlockState(pos: BlockPos): BlockState = terrain.state(pos.x, pos.y, pos.z)
 	override fun getFluidState(pos: BlockPos): FluidState = getBlockState(pos).fluidState
 	override fun getSection(index: Int): LevelChunkSection = parts[index]
+	override fun getSections(): Array<LevelChunkSection> = Array(parts.size) { parts[it] }
 
 	companion object {
 		fun create(terrain: CrossTerrain, chunkX: Int, chunkZ: Int, level: CrossLevel): CrossChunk = blank<CrossChunk>().also {
@@ -151,7 +153,18 @@ internal class CrossSection private constructor() : LevelChunkSection(none<Palet
 	private var y = 0
 	private var z = 0
 
+	/** The section's palette, looked up once. */
+	private var kinds: Set<BlockState>? = null
+
 	override fun getBlockState(x: Int, y: Int, z: Int): BlockState = terrain.state(this.x + x, this.y + y, this.z + z)
+
+	override fun maybeHas(wanted: Predicate<BlockState>): Boolean {
+		val kinds = kinds ?: HashSet<BlockState>().also { all ->
+			for (y in 0..15) for (z in 0..15) for (x in 0..15) all.add(getBlockState(x, y, z))
+			kinds = all
+		}
+		return kinds.any(wanted::test)
+	}
 
 	companion object {
 		fun create(terrain: CrossTerrain, x: Int, y: Int, z: Int): CrossSection = blank<CrossSection>().also {
