@@ -108,6 +108,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	private var asideZ = 0.0
 	private var asideTicks = 0
 	private var turnsBack = 0
+	/** Ticks the feet wanted to go on and no full step did, since the last one that did. */
+	private var heldTicks = 0
 
 	/**
 	 * With the keys of the last [rest] the body steps up onto something higher than the way goes: a tick moves it along one axis
@@ -176,7 +178,11 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		// Creeping off an edge the keys would carry it past the ground right below, onto the way far further down.
 		val past = pressed && speed < 2.0 * CREEP_SPEED && coasting != WalkEdges.Rest.STAYS && coasting != WalkEdges.Rest.HARMS &&
 			ahead.y > pressedY + PAST_LEDGE
-		if (pressed && holds(ending) && !past) return
+		if (pressed && holds(ending) && !past) {
+			heldTicks = 0
+			return
+		}
+		if (moves) heldTicks++
 		when {
 			past -> Unit
 			// Over the edge already no sneak holds it any more.
@@ -187,8 +193,9 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 			!holds(coasting) || (pressed && slow && coasting == WalkEdges.Rest.STAYS) -> {
 				sneak = true
 				jump = false
-				// It holds at an edge, but not in front of a cactus: there only as far as a sneaking step stays clear. Feet that touch harm already must go on.
-				if (ending != WalkEdges.Rest.HARMS || (slow && (coasting == WalkEdges.Rest.HARMS || creep(steer, body, keyYaw, dx, dz)))) {
+				// It holds at an edge, but not in front of a cactus: there only as far as a sneaking step stays clear, and only when the
+				// camera's turn does not make a full one possible first. Feet that touch harm already must go on.
+				if (ending != WalkEdges.Rest.HARMS || (slow && (coasting == WalkEdges.Rest.HARMS || (heldTicks > HELD_TICKS && creep(steer, body, keyYaw, dx, dz))))) {
 					sprint = false
 					return
 				}
@@ -336,6 +343,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		/** So long a push aside out of harm counts as the last one. */
 		private const val ASIDE_TICKS = 6
 		private const val TO_AND_FRO = 3
+		/** The camera gets this long (ticks) to turn a full step out of harm before the feet creep. */
+		private const val HELD_TICKS = 6
 		/** Keys that take a falling body this much deeper (blocks) than none miss the ground it is to land on. */
 		private const val PAST_LEDGE = 2.5
 	}
