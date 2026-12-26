@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.TransmissionFlags
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import kotlin.math.floor
@@ -48,12 +49,21 @@ internal object WalkEdges {
 	 * Where [body] comes to rest with the keys up, [from] the height of the last ground it stood on: it [Rest.STAYS] on the
 	 * ground (steps down within [WalkCells.STEP_HEIGHT] included), [Rest.LANDS] after a fall of at most [MAX_HOP] blocks
 	 * where [way] goes on ([WalkFollower.onWay]: over the steps of a slope, off a planned drop), or [Rest.FALLS] elsewhere
-	 * or deeper. [Rest.HARMS]: something harmful or unloaded touches it on the way.
+	 * or deeper. [Rest.HARMS]: something harmful or unloaded touches it on the way. [grazes] is called where it slides up onto
+	 * something higher than [way] ([WalkFollower.above], from where [body] was placed) or touches something harmful on the turn of
+	 * a move ([turnHarms]).
 	 */
-	fun slide(cells: WarpCells, body: WalkMotion, from: Double, way: WalkFollower?): Rest {
+	fun slide(cells: WarpCells, body: WalkMotion, from: Double, way: WalkFollower?, grazes: ((harms: Boolean) -> Unit)? = null): Rest {
 		var ground = from
 		var fell = false
+		var y = body.y
 		repeat(MAX_TICKS) {
+			// Nothing falls on a turn: harm below the feet counts only where a move ends.
+			if (grazes != null) {
+				val harms = turnHarms(cells, body)
+				if (harms || body.y > y + RISE && way?.above(body.y, body.gone) == true) grazes(harms)
+			}
+			y = body.y
 			val fall = ground - body.y
 			if (harmful(cells, body, fell || !body.onGround)) return Rest.HARMS
 			if (fall > MAX_HOP) return Rest.FALLS
@@ -70,15 +80,25 @@ internal object WalkEdges {
 	}
 
 	/** The body is in or on something harmful or unloaded, or [falling] into water; [over]: right above it is as bad (the surface of lava beside a floor). */
-	fun harmful(cells: WarpCells, body: WalkMotion, falling: Boolean, over: Boolean = true): Boolean {
-		val bad = WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN or if (falling) WarpBlocks.WATER else 0
-		return overColumns(body.x, body.z, WalkCells.BODY_HALF_WIDTH - EPSILON) { cx, cz ->
-			(floor(body.y - EPSILON).toInt()..floor(body.y + 1.0).toInt()).any {
+	fun harmful(cells: WarpCells, body: WalkMotion, falling: Boolean, over: Boolean = true): Boolean =
+		touches(cells, body.x, body.y, body.z, WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN or if (falling) WarpBlocks.WATER else 0, over)
+
+	private fun touches(cells: WarpCells, x: Double, y: Double, z: Double, bad: Int, over: Boolean = true): Boolean =
+		overColumns(x, z, WalkCells.BODY_HALF_WIDTH - EPSILON) { cx, cz ->
+			(floor(y - EPSILON).toInt()..floor(y + 1.0).toInt()).any {
 				val info = cells.info(cx, it, cz)
-				info.flags and bad != 0 && (over || it + 1 > body.y + EPSILON || it + info.top > body.y - EPSILON)
+				info.flags and bad != 0 && (over || it + 1 > y + EPSILON || it + info.top > y - EPSILON)
 			}
 		}
-	}
+
+	/** The last move of [body] touched something harmful on its turn ([WalkMotion.turnX]). A full block (magma) hurts from above only. */
+	private fun turnHarms(cells: WarpCells, body: WalkMotion): Boolean =
+		overColumns(body.turnX, body.turnZ, WalkCells.BODY_HALF_WIDTH + TURN_MARGIN) { cx, cz ->
+			(floor(body.y + EPSILON).toInt()..floor(body.y + 1.0).toInt()).any {
+				val info = cells.info(cx, it, cz)
+				info.flags and WarpBlocks.HARMFUL != 0 && info.aotv and TransmissionFlags.FULL_CUBE == 0
+			}
+		}
 
 	/** Whether [test] holds for a column under a body of [half] width around ([x], [z]). */
 	private inline fun overColumns(x: Double, z: Double, half: Double, test: (Int, Int) -> Boolean): Boolean {
@@ -91,8 +111,12 @@ internal object WalkEdges {
 	/** Deepest fall of a hop down a slope: short of where a fall stops the run. */
 	private const val MAX_HOP = WalkFalls.STOP_BLOCKS - 0.5
 	private const val EPSILON = 1.0E-3
+	/** The camera is not quite where the keys were looked at for: a turn keeps this far (blocks) from harm. */
+	private const val TURN_MARGIN = 0.05
 	private const val SAMPLE = 0.25
 	private const val MAX_TICKS = 60
+	/** Up by more than this in a tick is a step (into one while falling, less than its height). */
+	const val RISE = 0.05
 	/** A slide this short is over. */
 	const val AT_REST = 0.02
 }
