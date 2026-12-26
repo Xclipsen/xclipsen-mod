@@ -1193,7 +1193,7 @@ internal class Traveler(
 		scan.step(steer.progress, stride.slide, gear, pace) { noWarpTarget(it, scan.lava) }
 		if (!scan.isReady) return
 		val best = scan.best(steer.progress, pace, gear) { if (scan.leadsOn(it, endsShort)) standing(it, path, player, gear, steer.progress, stride) else null } ?: return
-		// Nor for one from below a drop while the feet are still up there: the fall takes its time, and they need the view at the edge.
+		// One from below a drop waits until the feet are over the edge: the fall takes its time, and they need the view until then.
 		if (steer.progress + runsOn(best, untilClick(best, player, gear), stride) < best.arc || path.returnsUntil(path.cellAt(steer.progress)) < path.cellAt(best.arc)) return
 		path.pointAt(best.arc, point)
 		val aim = aimPoint(best.hop, path, best.arc) ?: run {

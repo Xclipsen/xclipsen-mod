@@ -249,8 +249,8 @@ missed. What counts is where a fall ends: a column beside the feet that is open 
    landing under both of Hypixel's close-floor outcomes) that saves at least 7, each only when faster than running.
 2. `EtherwarpStep.beginRunning` starts as many ticks before the launch point as hand and turn need (`HopScan.prepareTicks`,
    `HumanRotation.ticksFor`), at the blocks the feet really cover per tick by then (`HopScan.covers`). The motion a body keeps
-   for the next tick (`deltaMovement`) is only 0.546 of that: planned with it, every warp began half a turn too late. The keys go
-   on along the path; the camera follows the aim, a random robust point drawn per warp, but until the feet will be at the
+   for the next tick (`deltaMovement`) is only 0.546 of that: planned with it, every warp began half a turn too late. One from
+   below a planned drop starts when the feet are over its edge. The keys go on along the path; the camera follows the aim, a random robust point drawn per warp, but until the feet will be at the
    launch point it stays within 40 degrees of the way (`EtherwarpStep.along`): beside a view on a warp's target the feet run on
    only as long as the way is at most 45 degrees off it (`WalkSteering.AIMS_BESIDE`), and would stop short of the launch point,
    the target still behind the corner. A transmission clicks at full run without sneak; an etherwarp sneaks at the end
