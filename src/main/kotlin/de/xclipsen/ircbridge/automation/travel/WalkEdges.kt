@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.TransmissionFlags
+import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import kotlin.math.floor
@@ -11,25 +12,30 @@ import kotlin.math.hypot
  * comes to rest once the keys are up ([WalkMotion]). Feet positions are exact, not cells.
  */
 internal object WalkEdges {
-	/** The body at feet ([x], [y], [z]) stands: some column under it has a floor within a step below the feet, or a block it would step on or run into. */
-	fun supported(cells: WarpCells, x: Double, y: Double, z: Double): Boolean = overColumns(x, z, WalkCells.BODY_HALF_WIDTH - TOUCH) { cx, cz ->
-		floorUnder(cells, cx, y, cz)
+	/**
+	 * The body at feet ([x], [y], [z]) stands: right under it is a floor within a step below the feet, or a block it would step on
+	 * or run into. By their real shapes: between two cocoa pods there is nothing under it.
+	 */
+	fun supported(cells: WarpCells, x: Double, y: Double, z: Double): Boolean {
+		val half = WalkCells.BODY_HALF_WIDTH - TOUCH
+		return overColumns(x, z, half) { cx, cz ->
+			floorUnder(cells, cx, y, cz) { it.topUnder(x - half - cx, z - half - cz, x + half - cx, z + half - cz) }
+		}
 	}
 
 	/** The middle of the body is over ground or the next step of a slope: it does not hang over an edge by more than half. */
 	fun centred(cells: WarpCells, x: Double, y: Double, z: Double): Boolean =
-		floorUnder(cells, floor(x).toInt(), y, floor(z).toInt(), WalkCells.SLOPE_STEP)
+		floorUnder(cells, floor(x).toInt(), y, floor(z).toInt(), WalkCells.SLOPE_STEP) { it.top }
 
-	private fun floorUnder(cells: WarpCells, x: Int, y: Double, z: Int, step: Double = WalkCells.STEP_HEIGHT): Boolean {
+	/** A block of column ([x], [z]) whose [top] (0: nothing to stand on, as lava and unknown cells) is at the feet or within [step] below them. */
+	private inline fun floorUnder(cells: WarpCells, x: Int, y: Double, z: Int, step: Double = WalkCells.STEP_HEIGHT, top: (WarpBlockInfo) -> Double): Boolean {
 		val cell = floor(y + EPSILON).toInt()
-		if (top(cells, x, cell, z) > 0.0) return true
-		return (cell - 1 downTo floor(y - step - EPSILON).toInt()).any { at -> top(cells, x, at, z).let { it > 0.0 && at + it >= y - step - EPSILON } }
-	}
-
-	/** Collision top of the block in a cell (0 without any, also for lava and unknown cells: nothing to stand on). */
-	private fun top(cells: WarpCells, x: Int, y: Int, z: Int): Double {
-		val info = cells.info(x, y, z)
-		return if (info.flags and (WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN) != 0) 0.0 else info.top
+		for (at in cell downTo floor(y - step - EPSILON).toInt()) {
+			val info = cells.info(x, at, z)
+			val height = if (info.flags and (WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN) != 0) 0.0 else top(info)
+			if (height > 0.0 && (at == cell || at + height >= y - step - EPSILON)) return true
+		}
+		return false
 	}
 
 	/** The body still stands all along a move of ([dx], [dz]) from ([x], [y], [z]). */
