@@ -215,6 +215,19 @@ class WalkClimbTest {
 	}
 
 	@Test
+	fun `over the ledge it came from by a hair it does not hang there`() {
+		// Vines up to over the platform, whose edge is at x 1: sneak holds the feet over it, and above it as well.
+		for (speed in SPEEDS) for (over in listOf(1.0E-8, 0.02, 0.1, 0.25)) for (height in listOf(0.0, 0.1, 0.15)) for (seed in 0L until 4) {
+			val world = wall(vine, to = HIGH)
+			val climb = climbs(world, top, speed).values.first { it.toY == FLOOR }
+			val body = bodyAt(world, top, speed, AUTOSTEP, over - 0.8, 0.1)
+			body.y += height
+			body.yaw = -EAST
+			assertThere(world, climb, drive(world, climb, body, seed), "$over over it, $height above it, at $speed, seed $seed")
+		}
+	}
+
+	@Test
 	fun `W and the camera stay until the body stands over the upper edge, without a sprint or a sneak`() {
 		for (state in listOf(ladder, vine)) for (speed in SPEEDS) {
 			val world = wall(state)

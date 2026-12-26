@@ -87,6 +87,7 @@ internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkC
 	private var still = 0
 	private var sneakTicks = 0
 	private var crouched = false
+	/** The furthest it got (down: the height below zero) and when. */
 	private var bestY = 0.0
 	private var bestTick = 0
 	private var letGoTicks = 0
@@ -143,6 +144,7 @@ internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkC
 		phaseTicks = 0
 		bestTick = 0
 		bestY = Double.NEGATIVE_INFINITY
+		still = 0
 	}
 
 	private fun fail(reason: String) {
@@ -262,14 +264,27 @@ internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkC
 			return exit(x, y, z, vx, vz, onGround, true)
 		}
 		if (y < climb.fromY - 0.5 && offColumn(y, x, z, onGround)) return
-		if (phaseTicks > climb.ticks + SLACK_TICKS) return fail("no lower than ${Traveler.fmt(y)}")
+		if (-y > bestY + GAIN) {
+			bestY = -y
+			bestTick = phaseTicks
+		} else if (phaseTicks - bestTick > HELD_TICKS) return fail("no lower than ${Traveler.fmt(y)}")
 		// Clear of a ledge that begins further down: held above it until the body is over the column alone.
 		val caught = y > endFeet + 1.0 && !Transmission.noCollision(cells, x, y - LEDGE_AHEAD, z)
-		sneak = caught && !onGround
-		press(
-			back(x - middleX + vx * SLIDE, wallX, ROOM, if (caught) 0.0 else WALL_ROOM),
-			back(z - middleZ + vz * SLIDE, wallZ, ROOM, if (caught) 0.0 else WALL_ROOM),
-		)
+		if (caught) return offLedge(x, z, back(x - middleX, wallX, ROOM, 0.0), back(z - middleZ, wallZ, ROOM, 0.0), onGround)
+		// The last tick it stood on the ledge, now it is beside it: a key would still be a whole step.
+		if (onGround && y > endFeet + 1.0) return
+		press(back(x - middleX + vx * SLIDE, wallX, ROOM, WALL_ROOM), back(z - middleZ + vz * SLIDE, wallZ, ROOM, WALL_ROOM))
+	}
+
+	/**
+	 * Still over a ledge, on it or a little above: sneaking towards the column's middle. Sneak stops the body at the ledge's
+	 * edge as well (over it too, for its height is no fall), so there it lets go for a tick, whose step is short all the same.
+	 */
+	private fun offLedge(x: Double, z: Double, toX: Double, toZ: Double, onGround: Boolean) {
+		still = if (abs((x - lastX) * toX + (z - lastZ) * toZ) < 1.0E-3) still + 1 else 0
+		sneak = still < STILL_TICKS || !crouched
+		if (!sneak) still = 0 else if (onGround && !crouched) return
+		press(toX, toZ)
 	}
 
 	/**
@@ -398,6 +413,8 @@ internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkC
 		private const val STUCK_TICKS = 10
 		private const val SLOW_STUCK_TICKS = 24
 		private const val LET_GO_TICKS = 4
+		/** Down, where a ledge holds the body. */
+		private const val HELD_TICKS = 40
 		private const val OFF_TICKS = 2
 		private const val EXIT_TICKS = 50
 		private const val NEAR = 1.2
