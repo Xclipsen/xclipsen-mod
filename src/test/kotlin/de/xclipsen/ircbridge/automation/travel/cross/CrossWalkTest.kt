@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation.travel.cross
 
+import de.xclipsen.ircbridge.automation.travel.BlockWorld
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.util.function.Function
@@ -72,6 +73,15 @@ class CrossWalkTest {
 	}
 
 	@Test
+	fun `a chunk section knows whether it is empty`() {
+		BlockWorld.boot()
+		stairs()
+		val terrain = CrossTerrain(folder, "test")
+		fun empty(y: Int) = CrossSection.create(terrain, 0, y, 0).hasOnlyAir()
+		assertTrue(!empty(48) && empty(64) && empty(112))
+	}
+
+	@Test
 	fun `warps on the way`() {
 		stairs()
 		val legs = walk("p1w").filter { it.startsWith("W\t") }.map { it.split('\t') }
@@ -88,6 +98,18 @@ class CrossWalkTest {
 		assertEquals(listOf("arrived", "arrived"), legs.map { it[6] }, lines.joinToString("\n"))
 		val warps = lines.filter { it.startsWith("H\t") }.map { it.split('\t')[6] }
 		assertTrue(warps.size >= 6 && warps.count { !it.startsWith("landed") } <= warps.size / 10, "$warps")
+	}
+
+	@Test
+	fun `a warp that ends over a ledge beside a pit comes down on it`() {
+		// A step down to the last two blocks before the pit: the warp often ends a block over them, with the run still in the keys.
+		val low = FLOOR + 6
+		island { x, y, z -> if (z in 18..22 && y >= (if (x > LEDGE) 1 else if (x > LEDGE - 2) low else low + 1)) 1 else 2 }
+		for (seed in 1..60) {
+			val lines = play("profile=p1w\tseed=$seed\tplaces=${20 + seed % 25},${61 + low},20;${LEDGE - 1},${60 + low},20\tlimits=600\ttrace=1")
+			val lowest = lines.filter { it.startsWith("T\t") }.minOf { it.split('\t')[3].toDouble() }
+			assertTrue(lowest >= 60 + low, "seed $seed: down to $lowest\n" + lines.joinToString("\n"))
+		}
 	}
 
 	@Test
@@ -267,6 +289,7 @@ class CrossWalkTest {
 		const val HEIGHT = 24
 		const val FLOOR = 4
 		const val STAIRS = 50
+		const val LEDGE = 90
 		const val STEPS = 8
 	}
 }
