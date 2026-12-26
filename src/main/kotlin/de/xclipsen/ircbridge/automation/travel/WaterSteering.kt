@@ -9,10 +9,10 @@ import kotlin.math.hypot
 /**
  * The keys of a walk while the body is in the water (pure, unit-tested), in place of [WalkSteering]'s: [WalkFollower] says
  * where the way goes on and where the bank is, [LiquidSteering] what a swimmer presses for it. The body goes where the camera
- * looks, so the forward key waits for it to come round; over the last block, where the camera stays as it is, the other keys help.
+ * looks, so the forward key waits for it to come round; where it comes no further, as over the last block, the other keys help.
  */
 internal class WaterSteering(private val cells: WarpCells) {
-	/** Forward (+1) / back (-1), left (+1) / right (-1): only the forward key but for the last block ([NEAR]). */
+	/** Forward (+1) / back (-1), left (+1) / right (-1): only the forward key while the camera comes round. */
 	var forward = 0
 		private set
 	var left = 0
@@ -86,12 +86,13 @@ internal class WaterSteering(private val cells: WarpCells) {
 		if (steer != null && keys.forward && !steer.brake) {
 			val dx = steer.targetX - body.x
 			val dz = steer.targetZ - body.z
-			if (hypot(steer.lookX - body.x, steer.lookZ - body.z) < NEAR && hypot(dx, dz) < NEAR) {
+			val near = hypot(steer.lookX - body.x, steer.lookZ - body.z) < NEAR
+			if (!near && aside(steer, body) < TURNS) {
+				forward = 1
+			} else if (near || abs(Mth.wrapDegrees(body.targetYaw - body.yaw)) < SETTLED) {
 				val axes = TravelKeys.keyAxes(body.yaw, dx, dz, CENTRED)
 				forward = axes[0]
 				left = axes[1]
-			} else if (aside(steer, body) < TURNS) {
-				forward = 1
 			}
 		}
 		sprint = keys.sprint && forward > 0
@@ -111,6 +112,8 @@ internal class WaterSteering(private val cells: WarpCells) {
 		const val TURNS = 50.0
 		/** For a point as near as this (blocks, sideways) the camera does not turn, and this near no key goes there. */
 		const val NEAR = 1.2
+		/** With less than this (degrees) of its turn left the camera looks aside of the way for good, as off a drop beside a waterfall. */
+		const val SETTLED = 5.0
 		const val CENTRED = 0.2
 		/** Below the place where it was in the water by this much (blocks) the body falls. */
 		const val FALLS = 1.0

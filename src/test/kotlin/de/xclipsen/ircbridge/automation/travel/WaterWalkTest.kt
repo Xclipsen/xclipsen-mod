@@ -231,6 +231,20 @@ class WaterWalkTest {
 	}
 
 	@Test
+	fun `where the camera looks aside of the way for good the other keys go on`() {
+		val steering = WaterSteering(river(5, width = 12).cells)
+		// The way goes on behind the body, the camera looks at a point beside it that is too near to turn for, or has come round to one.
+		for ((x, targetYaw, forward) in listOf(Triple(7.05, 0f, -1), Triple(9.5, 0f, -1), Triple(9.5, 90f, 0))) {
+			val steer = WalkFollower.Steer().apply { targetX = 7.05; targetZ = -1.2; lookX = x; lookZ = 0.5 }
+			val body = WalkSteering.Body().apply { this.x = 7.05; y = 99.2; z = 0.3; water = 0.8; stepHeight = 1.2; yaw = 0f; this.targetYaw = targetYaw }
+			assertTrue(steering.look(body))
+			steering.update(steer, body, LiquidPhysics(0.1))
+			assertEquals(forward, steering.forward, "look at $x, turning to $targetYaw")
+			assertEquals(forward == 0, steering.waits)
+		}
+	}
+
+	@Test
 	fun `past a lily pad it swam under it does not go back for it`() {
 		val world = BlockWorld().box(-5, 90, -5, 20, 100, 5, stone).box(0, 97, 0, 10, 99, 0, water).box(0, 100, 0, 10, 100, 0, Blocks.AIR.defaultBlockState())
 			.set(4, 100, 0, Blocks.LILY_PAD.defaultBlockState())
