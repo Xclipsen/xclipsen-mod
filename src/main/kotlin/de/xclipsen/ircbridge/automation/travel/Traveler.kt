@@ -1105,7 +1105,7 @@ internal class Traveler(
 		val pace = pace()
 		val scan = scan ?: HopScan(liveCells, path).also { scan = it }
 		val stride = stride(player)
-		scan.step(steer.progress, stride.covers(SCAN_LEAD_TICKS), gear, pace, ::noWarpTarget)
+		scan.step(steer.progress, stride.slide, gear, pace, ::noWarpTarget)
 		if (!scan.isReady) return
 		val best = scan.best(steer.progress, pace, gear) { if (scan.leadsOn(it, endsShort)) standing(it, path, player, gear, steer.progress, stride) else null } ?: return
 		if (steer.progress + runsOn(best, untilClick(best, player, gear), stride) < best.arc) return
@@ -1296,7 +1296,7 @@ internal class Traveler(
 		}
 		step.along = if (!step.wantsStand && steer.progress + left < current.arc) way else Float.NaN
 		when (val result = step.tick(client)) {
-			is EtherwarpStep.Result.Failed -> failed(player, trip, current, result)
+			is EtherwarpStep.Result.Failed -> failed(player, trip, launch ?: current, result)
 			else -> Unit
 		}
 	}
@@ -1857,8 +1857,6 @@ internal class Traveler(
 		private const val MAX_LANDING_DROP = 2
 		/** A warp that landed off its cell goes on along the way when that is so close. */
 		private const val ELSEWHERE_REACH = 3
-		/** The hop search starts this many ticks of running ahead of the feet. */
-		private const val SCAN_LEAD_TICKS = 4.0
 		/** Before an etherwarp's click the feet sneak for these ticks, at this share of the run. */
 		private const val SNEAK_TICKS = 3.0
 		private const val SNEAK_SHARE = 0.3
