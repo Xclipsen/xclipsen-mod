@@ -32,9 +32,10 @@ class CrossScenes : Function<String, String> {
 			"leg" -> play(terrain, "p1", BlockPos(8, FLOOR, 3), BlockPos(100, FLOOR, 3), BlockPos(100, FLOOR, 3)) { walk, _, _ ->
 				(walk.player.x > 57.7).also { if (it) jumpHigher(walk) }
 			}
-			// The middle of the body falls beside the rim, over the water.
+			// The middle of the body falls beside the rim, over the water, without the boots that make it harmless.
 			"rim" -> play(terrain, "p1", BlockPos(20, FLOOR, 6), BlockPos(20, FLOOR, 58), BlockPos(20, FLOOR, 58)) { walk, traveler, _ ->
 				(walk.player.z > 20.0).also { if (it) {
+					walk.player.base(Attributes.SAFE_FALL_DISTANCE, 3.0)
 					walk.place(21.2, FLOOR + 17.0, walk.player.z)
 					traveler.hold()
 				} }
