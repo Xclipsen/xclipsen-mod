@@ -100,6 +100,10 @@ internal object WalkEdges {
 		return if (fell || !body.onGround) Rest.FALLS else Rest.STAYS
 	}
 
+	/** The body is in or on something harmful or unloaded, or [falling] into water, on its way down from height [before] too. */
+	fun harmful(cells: WarpCells, body: WalkMotion, before: Double, falling: Boolean): Boolean =
+		touched(cells, body, before, 0.0) and (WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN or if (falling) WarpBlocks.WATER else 0) != 0
+
 	/**
 	 * How far a body in the air slides on across per block/tick of its motion until it rests on ground at height [to], keys up:
 	 * the fall from [y] at vertical speed [vy] ([grounded]: off an edge in the next tick), then the slide on normal ground.
