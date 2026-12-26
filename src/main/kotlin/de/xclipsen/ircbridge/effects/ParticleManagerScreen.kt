@@ -18,7 +18,7 @@ class ParticleManagerScreen(
 
 	override fun recent(): List<Pair<String, String>> {
 		val now = System.currentTimeMillis()
-		return ParticleManagerFeature.recentParticles().map { it.id to "${ageText(now - it.lastSeenAt)} · seen ${it.seen} times" }
+		return ParticleManagerFeature.recentParticles().map { it.id to "${ageText(now - it.lastSeenAt)} · seen ${if (it.seen == 1L) "once" else "${it.seen} times"}" }
 	}
 }
 

@@ -13,6 +13,11 @@ internal object ParticleGroups {
 
 	private const val OTHER = "other"
 
+	/** Invisible particles that spawn others of their group, e.g. the puffs of a big explosion. */
+	val EMITTERS: Set<String> = setOf(
+		"minecraft:explosion_emitter", "minecraft:geyser", "minecraft:gust_emitter_large", "minecraft:gust_emitter_small",
+	)
+
 	private val GROUPS: Map<String, Pair<String, List<String>>> = linkedMapOf(
 		"blocks" to ("Blocks" to listOf(BLOCK_HIT, BLOCK_BREAK) + minecraft(
 			"block", "block_crumble", "block_marker", "dust_pillar", "dust_plume", "falling_dust", "scrape", "wax_off", "wax_on",

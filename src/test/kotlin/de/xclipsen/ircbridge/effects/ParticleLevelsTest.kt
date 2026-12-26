@@ -43,6 +43,19 @@ class ParticleLevelsTest {
 	}
 
 	@Test
+	fun `a group's level counts once for a particle that only makes others`() {
+		val levels = LevelMap().also { it.groups["explosions"] = 50 }
+		fun percent(id: String) = ParticleManagerFeature.percent(listOf(levels), id, "explosions")
+		assertEquals(50, percent("minecraft:explosion"))
+		assertEquals(100, percent("minecraft:explosion_emitter"))
+		levels.entries["minecraft:explosion_emitter"] = 30
+		assertEquals(30, percent("minecraft:explosion_emitter"))
+		levels.entries.clear()
+		levels.groups["explosions"] = 0
+		assertEquals(0, percent("minecraft:explosion_emitter"))
+	}
+
+	@Test
 	fun `every particle of the game has a group and every grouped one exists`() {
 		val game = BuiltInRegistries.PARTICLE_TYPE.keySet().map { it.toString() }.toSet()
 		assertEquals(emptySet(), game - ParticleGroups.grouped)

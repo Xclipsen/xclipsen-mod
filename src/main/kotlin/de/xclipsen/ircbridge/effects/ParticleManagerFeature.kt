@@ -48,7 +48,14 @@ object ParticleManagerFeature {
 	fun onConfigChanged(config: BridgeConfig) {
 		enabled = config.particleManagerModuleEnabled
 		val layers = listOf(config.effectLevels.particles)
-		for (entry in entries()) entry.percent = LevelRules.entry(layers, entry.id, entry.group)
+		for (entry in entries()) entry.percent = percent(layers, entry.id, entry.group)
+	}
+
+	/** The level of a particle; a group's level must not count twice for the ones that only make others of their group. */
+	internal fun percent(layers: List<LevelMap>, id: String, group: String): Int {
+		val percent = LevelRules.entry(layers, id, group)
+		val follows = id in ParticleGroups.EMITTERS && layers.none { id in it.entries }
+		return if (follows && percent > 0) EffectLevels.NORMAL else percent
 	}
 
 	/** How often a particle of [type] that is about to appear does: not at all, once or twice. */
