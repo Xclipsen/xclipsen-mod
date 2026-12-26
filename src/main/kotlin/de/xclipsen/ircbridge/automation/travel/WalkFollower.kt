@@ -47,6 +47,8 @@ internal class WalkFollower(
 		var lookDistance = 0.0
 		var groundY = 0.0
 		var jump = false
+		/** The way jumps within the next few blocks: a run may take off for it before the feet are there ([WalkPace.leap]). */
+		var leaps = false
 		var sprint = false
 		var brake = false
 		var arrived = false
@@ -132,6 +134,7 @@ internal class WalkFollower(
 		val ice = friction > NORMAL_FRICTION + 0.01
 		val result = steer
 		result.jump = false
+		result.leaps = false
 		result.sprint = false
 		result.brake = false
 		result.arrived = false
@@ -184,11 +187,13 @@ internal class WalkFollower(
 				}
 			}
 			reach = MIN_LOOK
+			result.leaps = kind == WalkCells.JUMP && onGround && !beside
 			result.jump = kind == WalkCells.JUMP && onGround && !beside && path.pointFeet(segment) - y > JUMP_RISE && horizontal(x, z, bx, bz) < JUMP_DISTANCE &&
 				axisOffset(segment, path.pointX(segment) + vx, path.pointZ(segment) + vz) < JUMP_SIDEWAYS
 		} else {
 			val stop = stopIndex(segment)
 			val room = path.arcs[stop] - result.progress
+			result.leaps = onGround && stop < last && path.segmentKind(stop + 1) == WalkCells.JUMP && room < LEAP_LOOK
 			val over = onGround && !WalkEdges.centred(cells, x, y, z)
 			// Over the way itself, further down: the run takes off over the steps of a slope.
 			val flying = !onGround || (over && result.offPath < OVER_WAY && path.groundAt(result.progress) < y - WalkCells.STEP_HEIGHT)
@@ -436,7 +441,8 @@ internal class WalkFollower(
 		}
 		return when (kind) {
 			// Landed on the higher or lower cell, near its centre line; a run flies on over the lower one.
-			WalkCells.JUMP, LiquidCells.SWIM -> y >= feet - 0.05 && onGround && distance < LANDED_RADIUS
+			WalkCells.JUMP -> if (onGround) y >= feet - 0.05 && (distance < LANDED_RADIUS || distance < WAY_RADIUS && along(index, x, z) >= 1.0) else y > feet && along(index, x, z) >= 1.0 && axisOffset(index, x, z) < LANDED_RADIUS
+			LiquidCells.SWIM -> y >= feet - 0.05 && onGround && distance < LANDED_RADIUS
 			WalkCells.DROP -> if (onGround) abs(y - feet) < 0.3 && (distance < LANDED_RADIUS || distance < WAY_RADIUS && along(index, x, z) >= 1.0) else y > feet && along(index, x, z) >= 1.0 && axisOffset(index, x, z) < LANDED_RADIUS
 			else -> {
 				// In the air over it the feet pass it as well: they come down a slope behind it. Far over a turn they are not there yet.
@@ -630,6 +636,9 @@ internal class WalkFollower(
 		private const val SLOPE_TOLERANCE = WalkCells.SLOPE_STEP + 0.05
 		/** Up to this high over a turn a run comes down at it; higher up it still is over the next flight of the same stairs. */
 		private const val TURN_TOLERANCE = 4.0
+
+		/** So far (blocks) before the cell in front of a jump a run may take off for it. */
+		private const val LEAP_LOOK = 4.0
 
 		/** The jump key goes down this close (horizontal, to the higher cell's centre) to the step. */
 		const val JUMP_DISTANCE = 1.3
