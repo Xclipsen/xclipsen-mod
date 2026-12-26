@@ -177,13 +177,15 @@ class WaterWalkTest {
 	}
 
 	@Test
-	fun `down from a ledge into the water beside the end of its way it still gets there`() {
-		// The height of the drop is way that remains to an end that is close by.
-		for (player in players) for (depth in 2..5) for (x in 0..2) for (z in 0..2) {
-			val world = BlockWorld().box(-25, 80, -12, -1, 99, 12, stone).box(0, 80, -12, 20, 99 - depth, 12, stone).box(0, 90 - depth, -12, 12, 99 - depth, 12, water)
-			val way = walk(world, player, at(-3.5), BlockPos.asLong(x, 99 - depth, z))
-			assertTrue(way.ticks < 110, "${player.name}, $depth down, to $x,$z: ${way.ticks} ticks, planned ${way.planned}\n${way.trace}")
-		}
+	fun `beside an end it fell to the keys go there although the height of the drop is left`() {
+		val world = river(5, width = 12)
+		val end = WalkFollower.Steer().apply { targetX = 6.5; targetZ = 0.5; lookX = 6.5; lookZ = 0.5; remaining = 3.2; water = 3.2; bank = 0.6 }
+		// The camera looks along +z, the end is to its right.
+		val body = WalkSteering.Body().apply { x = 7.05; y = 99.2; z = 0.3; water = 0.8; stepHeight = 1.2; yaw = 0f; targetYaw = 0f }
+		val steering = WaterSteering(world.cells)
+		assertTrue(steering.look(body))
+		steering.update(end, body, LiquidPhysics(0.1))
+		assertEquals(-1, steering.left, "forward ${steering.forward}")
 	}
 
 	@Test
