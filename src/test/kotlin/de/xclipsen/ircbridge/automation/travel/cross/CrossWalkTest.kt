@@ -38,8 +38,8 @@ class CrossWalkTest {
 		return scenes.apply("$name\t$folder").split('\t')
 	}
 
-	private fun walk(profile: String, from: String = "8,${60 + FLOOR},20", to: String = "100,${60 + FLOOR + STEPS},40"): List<String> =
-		play("profile=$profile\tseed=1\tplaces=$from;$to;10,${60 + FLOOR},50\tlimits=600;600")
+	private fun walk(profile: String, from: String = "8,${60 + FLOOR},20", to: String = "100,${60 + FLOOR + STEPS},40", seed: Int = 1): List<String> =
+		play("profile=$profile\tseed=$seed\tplaces=$from;$to;10,${60 + FLOOR},50\tlimits=600;600")
 
 	/** The lines of [CrossWorker] for a walk on the island; [job]: its profile, seed, places and limits. */
 	private fun play(job: String): List<String> {
@@ -67,14 +67,18 @@ class CrossWalkTest {
 	}
 
 	@Test
-	fun `a warp that is begun lands, around corners too`() {
+	fun `a warp that is begun lands, around corners too, and is not waited for in vain`() {
 		// To and fro through tunnels: every long stretch shows only once the feet are around the corner.
 		tunnels(WIDTH) { x, z -> (z - 4) % 12 in 0..3 && z >= 4 && x in 3..104 || x in 100..104 && z in 4..40 && z !in 20..27 || x in 3..7 && z in 16..60 && z !in 32..39 }
-		val lines = walk("p1w", from = "50,${60 + FLOOR},5", to = "50,${60 + FLOOR},41")
-		val legs = lines.filter { it.startsWith("W\t") }.map { it.split('\t') }
-		assertEquals(listOf("arrived", "arrived"), legs.map { it[6] }, lines.joinToString("\n"))
-		val warps = lines.filter { it.startsWith("H\t") }.map { it.split('\t')[6] }
-		assertTrue(warps.size >= 6 && warps.count { !it.startsWith("landed") } <= warps.size / 10, "$warps")
+		for (seed in 1..24) {
+			val lines = walk("p1w", from = "50,${60 + FLOOR},5", to = "50,${60 + FLOOR},41", seed = seed)
+			val legs = lines.filter { it.startsWith("W\t") }.map { it.split('\t') }
+			assertEquals(listOf("arrived", "arrived"), legs.map { it[6] }, lines.joinToString("\n"))
+			val warps = lines.filter { it.startsWith("H\t") }.map { it.split('\t') }
+			val lost = warps.filter { !it[6].startsWith("landed") }
+			assertTrue(warps.size >= 6 && lost.size <= warps.size / 10, "seed $seed: ${warps.map { it[6] }}")
+			assertTrue(lost.all { it[10].toInt() <= 3 }, "seed $seed: stood for nothing: $lost")
+		}
 	}
 
 	@Test

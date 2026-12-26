@@ -80,7 +80,8 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
      than 1000 blocks, and more than 4 times the distance left, without coming 4 blocks closer or finding a way to the goal).
 2. The feet follow the smoothed way with the nearest of the eight WASD directions, and the camera looks 4 to 6 blocks ahead
    on it. The camera comes first: from standing the keys wait until the view is within about 35 degrees of the way, W alone
-   goes down, and sprint joins within about 18 (both drawn for every start). Before a corner the view goes on around it, up
+   goes down, and sprint joins within about 18 (both drawn for every start). While the first way of a trip is still searched
+   the camera already turns towards the goal (`lookToGoal`). Before a corner the view goes on around it, up
    to 35 degrees off the feet's heading. A turn is never replaced by S, A or D; what stays is dodging a player and stepping
    back from an edge or something harmful. Keys that are down stay down while they lead within 26 degrees of the way, and
    sprint as long as W: no key goes up and down again for a tick.
@@ -262,8 +263,11 @@ missed. What counts is where a fall ends: a column beside the feet that is open 
    hit), and after a dropped click.
 4. When the target is not to be had from where the feet are, the same turn goes on to what they reach from there
    (`Traveler.insteadOfHop`): for a transmission from the launch point on with every step (a run covers up to four blocks until
-   the click may follow the last one), for an etherwarp when the feet stand and do not see it, or see it and 6 ticks that could click
-   hit nothing. Without another one the warp is dropped.
+   the click may follow the last one), for an etherwarp once the target is not visible from where the feet come to rest, or 6
+   ticks of standing feet that could click hit nothing. Where they come to rest is known as soon as the keys are up at the launch
+   point (`EtherwarpStep.rests`). A gate, button or lever that would take the click is no matter of waiting: once the camera is
+   on the aim it counts at once. Without another target the warp is dropped and the feet run on: they never stand for a warp that
+   does not come.
 5. In flight the rest of the way is planned from the landing cell, and the next warp on it. The camera turns there at once, to
    the warp's target or to where the walk goes on, and sneak stays down between two etherwarps. The keys stay down through the
    landing: the tick that sees it steers along the rest of the way already. The first step there is still made with the keys of
