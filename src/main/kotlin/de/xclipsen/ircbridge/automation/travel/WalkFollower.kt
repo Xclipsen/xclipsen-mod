@@ -376,7 +376,7 @@ internal class WalkFollower(
 		val heading = EtherwarpRays.yawOf(result.targetX - x, result.targetZ - z)
 		// Past a jump or drop on, it looks further.
 		val flies = result.segment in 1..last && path.segmentKind(result.segment) != WalkCells.WALK
-		val wanted = lookAround(result, x, z, heading, if (flies) ahead else speed * LOOK_TICKS)
+		val wanted = lookAround(result, x, z, heading, if (flies) ahead else speed * LOOK_LEAD)
 		lookReach = if (wanted > lookReach) minOf(wanted, lookReach + REACH_GROWTH) else maxOf(wanted, lookReach - LOOK_SHRINK)
 		path.pointAt(result.progress + lookReach.coerceAtMost(room), point)
 		result.lookX = point[0]
@@ -429,8 +429,11 @@ internal class WalkFollower(
 		/** The camera never looks closer than this along the path; it draws closer by at most [LOOK_SHRINK] per tick. */
 		private const val MIN_LOOK = 2.5
 		private const val LOOK_SHRINK = 0.8
-		/** A run looks as far as it gets in this many ticks, at most this far (degrees) off its heading; a target closer than [MIN_HEADING] is none. */
-		private const val LOOK_TICKS = 7.0
+		/**
+		 * A run looks this many blocks per block/tick of its motion ahead (what it covers in about five ticks: 0.546 of the way of
+		 * a tick is kept as motion), at most [LOOK_ASIDE] degrees off its heading; a target closer than [MIN_HEADING] is none.
+		 */
+		private const val LOOK_LEAD = 9.0
 		private const val LOOK_ASIDE = 35.0f
 		private const val MIN_HEADING = 0.6
 		private const val FEET_EPSILON = 0.01

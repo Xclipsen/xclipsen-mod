@@ -1156,8 +1156,8 @@ internal class Traveler(
 		private const val SCAN_LEAD_TICKS = 4.0
 		/** Running up from standing covers the way to a launch point at about this speed. */
 		private const val MIN_PREPARE_SPEED = 0.3
-		/** A released run slides on for as far as it gets in this many ticks, the ones its turn begins in included. */
-		private const val SLIDE_TICKS = 3.5
+		/** Before a launch with the target beside the way: the run until the view has left the way, and its slide. */
+		private const val SLIDE_TICKS = 4.5
 		/** The way before a launch point that says where the feet come from. */
 		private const val APPROACH_BLOCKS = 2.5
 		/** A warp that hits nothing for this many ticks at rest is given up. */

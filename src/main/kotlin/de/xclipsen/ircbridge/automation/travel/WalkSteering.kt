@@ -184,11 +184,12 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 
 	/**
 	 * The camera has to turn first: feet at rest wait until they see their way, a run only slides on while nothing but the side
-	 * and back keys would keep it there. Not without a way (backing off), in the air, on ice or in harm, where the feet need
+	 * and back keys would keep it there. Not without a way (backing off), in a flight, on ice or in harm, where the feet need
 	 * them, and never for a camera that is about where it wants to be, unless that is where it [aims].
 	 */
 	private fun looksFirst(steer: WalkFollower.Steer, body: Body, speed: Double, slippery: Boolean, aims: Boolean): Boolean {
-		val free = steer.way != null && body.onGround
+		// A warp sets the feet down from a hair above the ground.
+		val free = steer.way != null && (body.onGround || (speed < STANDS && body.fallen < STEP_UP))
 		val turns = free && !body.targetYaw.isNaN() && abs(Mth.wrapDegrees(body.targetYaw - body.yaw)) > TURN_LEFT
 		val stands = speed < STANDS && !aims
 		if (turns && stands && aside > startAngle) starts = true

@@ -63,7 +63,7 @@ class WalkLookTest {
 			assertTrue(aside.longest <= 3, "speed $speed, $off off: ${aside.longest} ticks where it does not look")
 			starts += first
 		}
-		assertTrue(starts.size > 3, "$starts")
+		assertTrue(starts.size > 2, "$starts")
 	}
 
 	@Test

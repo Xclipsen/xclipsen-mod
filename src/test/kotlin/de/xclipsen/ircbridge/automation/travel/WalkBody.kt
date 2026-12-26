@@ -29,6 +29,10 @@ internal class WalkBody(cells: WarpCells, x: Double, y: Double, z: Double, speed
 		this.speed = speed
 	}
 
+	/** Where the walker's camera turns to: along the way, and close to its end as it did [before]. */
+	fun aim(steer: WalkFollower.Steer, before: Float): Float =
+		if (hypot(steer.lookX - x, steer.lookZ - z) > 1.2 || before.isNaN()) EtherwarpRays.yawOf(steer.lookX - x, steer.lookZ - z) else before
+
 	/** One tick of the camera towards [target]: a critically damped spring of [stiffness] (1/s), capped at 900 degrees per second. */
 	fun turn(target: Float, stiffness: Double) {
 		if (target.isNaN()) return
@@ -109,6 +113,7 @@ internal fun walk(
 	val follower = WalkFollower(grid, path, physics = planned)
 	val steering = WalkSteering(grid, random)
 	val input = WalkSteering.Body()
+	var aim = Float.NaN
 	var sneaked = 0
 	var jumps = 0
 	for (tick in 1..maxTicks) {
@@ -118,7 +123,7 @@ internal fun walk(
 			repeat(40) { body.tick(0, 0, jump = false, sprint = false, sneak = false) }
 			return WalkOutcome(true, tick, body.deepestFall, sneaked, jumps, "end", path)
 		}
-		val aim = EtherwarpRays.yawOf(steer.lookX - body.x, steer.lookZ - body.z)
+		aim = body.aim(steer, aim)
 		body.read(input, aim, planned)
 		steering.update(steer, input)
 		if (steering.sneak) sneaked++
