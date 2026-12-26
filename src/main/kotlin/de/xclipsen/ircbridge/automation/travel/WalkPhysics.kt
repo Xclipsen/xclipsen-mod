@@ -59,6 +59,9 @@ internal class WalkPhysics(
 		else -> (ceil(freeFall + ((if (weak) 0.0 else MAX_DROP_DAMAGE) + 1.0) / damagePerBlock - 1.0E-6).coerceAtMost(1.0E6).toInt() - 1).coerceAtMost(dropLimit)
 	}.coerceAtMost(fallDepth(gravity).toInt()).coerceAtLeast(MIN_DROP)
 
+	/** As deep as the steps out of a stall may go down ([WalkRescue]): nobody looked at what lies around there. */
+	val rescueDrop: Int get() = minOf(maxDrop, RESCUE_DROP)
+
 	/** Damage of a fall of [blocks] in half hearts of vanilla's ten. */
 	fun fallDamage(blocks: Double): Double = floor((blocks + 1.0E-6 - freeFall) * damagePerBlock).coerceAtLeast(0.0)
 
@@ -137,6 +140,7 @@ internal class WalkPhysics(
 		const val MIN_DROP = 1
 		/** Up to this deep a drop needs no look at what lies around its landing, and a macro's own plans take it too ([withDrops]). */
 		const val SHORT_DROP = 2
+		private const val RESCUE_DROP = 3
 		/** A fall longer than this that does not end on the way is no planned one: [WalkFalls] judges it. */
 		const val MAX_FALL = 4.5
 

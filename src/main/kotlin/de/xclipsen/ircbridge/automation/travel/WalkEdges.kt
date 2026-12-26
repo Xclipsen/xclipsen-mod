@@ -12,7 +12,7 @@ import kotlin.math.hypot
  */
 internal object WalkEdges {
 	/** The body at feet ([x], [y], [z]) stands: some column under it has a floor within a step below the feet, or a block it would step on or run into. */
-	fun supported(cells: WarpCells, x: Double, y: Double, z: Double): Boolean = overColumns(x, z, WalkCells.BODY_HALF_WIDTH - EPSILON) { cx, cz ->
+	fun supported(cells: WarpCells, x: Double, y: Double, z: Double): Boolean = overColumns(x, z, WalkCells.BODY_HALF_WIDTH - TOUCH) { cx, cz ->
 		floorUnder(cells, cx, y, cz)
 	}
 
@@ -78,7 +78,8 @@ internal object WalkEdges {
 			if (body.onGround) {
 				if (fall > WalkCells.STEP_HEIGHT + EPSILON) fell = true
 				ground = body.y
-				if (hypot(body.vx, body.vz) * WalkFollower.coastFactor(body.friction) < AT_REST) {
+				// The tick that leaves an edge still ends on the ground: only the next one falls.
+				if (hypot(body.vx, body.vz) * WalkFollower.coastFactor(body.friction) < AT_REST && supported(cells, body.x, body.y, body.z)) {
 					return if (!fell) Rest.STAYS else if (way?.onWay(body.x, body.y, body.z, from) == true) Rest.LANDS else Rest.FALLS
 				}
 			}
@@ -159,12 +160,14 @@ internal object WalkEdges {
 	/** A deep fall keeps this far from what would hurt or hold the body: the look ahead is a little off over many ticks. */
 	private const val HARM_MARGIN = 0.15
 	private const val EPSILON = 1.0E-3
+	/** A sneaking body hangs on to its edge by a hair (vanilla). */
+	private const val TOUCH = 1.0E-7
 	/** The camera is not quite where the keys were looked at for: a turn keeps this far (blocks) from harm. */
 	private const val TURN_MARGIN = 0.05
 	private const val SAMPLE = 0.25
 	private const val MAX_TICKS = 70
 	/** Up by more than this in a tick is a step (into one while falling, less than its height). */
 	const val RISE = 0.05
-	/** A slide this short is over. */
-	private const val AT_REST = 0.02
+	/** A slide this short is over: vanilla drops the motion. On an edge the last hundredth of a block decides. */
+	private const val AT_REST = 0.005
 }
