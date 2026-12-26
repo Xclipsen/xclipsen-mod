@@ -16,9 +16,9 @@ if [[ -n "$pid" ]] && grep -qs -- "$work/arguments" "/proc/$pid/cmdline"; then
 	for (( i = 0; i < 100; i++ )); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
 	kill -9 "$pid" 2>/dev/null || true
 fi
-# earlyoom acts below 15 % free; the client takes 2.5 GB.
-read -r total free < <(awk '/^MemTotal/ { t = $2 } /^MemAvailable/ { f = $2 } END { print int(t / 1024), int(f / 1024) }' /proc/meminfo)
-if (( free < total * 15 / 100 + ${XCLIPSEN_DRAW_MB:-2600} )); then echo "full ($free MB free)"; exit 0; fi
+# earlyoom acts when 15 % of what is not in /tmp or the kernel are left; the client takes up to 3 GB.
+read -r limit free < <(awk '/^AnonPages/ { a = $2 } /^MemAvailable/ { f = $2 } END { print int((a + f) * 0.15 / 1024), int(f / 1024) }' /proc/meminfo)
+if (( free < limit + ${XCLIPSEN_DRAW_MB:-3000} )); then echo "full ($free MB free)"; exit 0; fi
 # Two installations stay: the one of another branch may still draw.
 touch "$home"; ls -dt "$1"/show-trip/install/*[^w] | tail -n +3 | xargs -r rm -rf --
 rm -rf -- "$work/jobs" "$work/run/saves" "$work/run/logs"; mkdir -p "$work/jobs" "$work/run/saves"

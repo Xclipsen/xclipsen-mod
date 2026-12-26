@@ -10,7 +10,8 @@ import time
 
 OPENS_WITHIN = 240  # seconds
 REOPENED = 4
-DRAW_MB = 2600
+DRAW_MB = 3000
+LIMIT = "$(awk '/^AnonPages|^MemAvailable/ { sum += $2 } END { print int(sum * 0.15 / 1024) }' /proc/meminfo)"  # megabytes left when earlyoom acts
 AHEAD = 2  # pieces at a machine at the same time: one is drawn, one waits
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ControlMaster=auto", "-o", "ControlPath=/tmp/xclipsen-show-%C", "-o", "ControlPersist=60"]
 
@@ -31,9 +32,9 @@ class Machine:
         return subprocess.run([*SSH, self.host, "bash -c " + shlex.quote(script)] if self.host else ["bash", "-c", script], capture_output=True, **options)
 
     def free(self):
-        """Megabytes until earlyoom acts: at 15 % of all."""
+        """Megabytes until earlyoom acts."""
         with contextlib.suppress(OSError, ValueError):
-            return int(self.run("awk '/^MemTotal/ { t = $2 } /^MemAvailable/ { f = $2 } END { print int((f - t * 0.15) / 1024) }' /proc/meminfo", text=True).stdout)
+            return int(self.run(f"echo $(( $(awk '/^MemAvailable/ {{ print int($2 / 1024) }}' /proc/meminfo) - {LIMIT} ))", text=True).stdout)
         return -1
 
     def send(self, *paths):
@@ -45,10 +46,10 @@ class Machine:
 
     def start_walk(self, command, folder, megabytes):
         """The process of the walk. la's requests do not stand in line, and there is a third place that only they use; the memory must be there all the same."""
-        slot, total = os.path.join(self.data, "tools/slot.sh"), "$(awk '/^MemTotal/ { print int($2 * 0.15 / 1024) }' /proc/meminfo)"
+        slot = os.path.join(self.data, "tools/slot.sh")
         # Ends with the pipe to it: over ssh a signal would not get there.
         script = f"""mkdir -p {shlex.quote(folder)}; exec 3<&0; (cat <&3; kill $$) > /dev/null 2>&1 &
-            export SLOT_FIRST=1 SLOTS=3 SLOT_MB=$(( {total} + {megabytes} )); slot={shlex.quote(slot)}; [ -x "$slot" ] || slot=
+            export SLOT_FIRST=1 SLOTS=3 SLOT_MB=$(( {LIMIT} + {megabytes} )); slot={shlex.quote(slot)}; [ -x "$slot" ] || slot=
             exec $slot {shlex.join(command)} < /dev/null 3<&-"""
         return subprocess.Popen([*SSH, self.host, "bash -c " + shlex.quote(script)] if self.host else ["bash", "-c", script], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 

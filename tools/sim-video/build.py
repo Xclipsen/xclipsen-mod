@@ -62,9 +62,9 @@ def locked(path, say, megabytes=None):
 
 
 def spare(megabytes):
-    """earlyoom acts below 15 % free."""
+    """Whether so much is left before earlyoom acts (draw.sh)."""
     memory = dict(re.findall(r"(\w+):\s+(\d+) kB", open("/proc/meminfo", encoding="ascii").read()))
-    return int(memory["MemAvailable"]) > int(memory["MemTotal"]) * 0.15 + megabytes * 1024
+    return int(memory["MemAvailable"]) > (int(memory["MemAvailable"]) + int(memory["AnonPages"])) * 0.15 + megabytes * 1024
 
 
 # The drawing installation: a whole copy of what Gradle would start, so that no video waits for a build or for the lock.
