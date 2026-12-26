@@ -86,6 +86,10 @@ class CrossScenes : Function<String, String> {
 				(traveler.status == Traveler.Status.ARRIVED).also { if (it) walk.place(26.5, SHORE - 8.0, 32.5) }
 			}
 			"channel" -> play(terrain, "p1", BlockPos(4, SHORE, 32), BlockPos(168, SHORE, 32), BlockPos(168, SHORE, 32)) { _, _, _ -> true }
+			// The feet get nowhere until the traveler warps them out, which it does standing.
+			"stuck" -> play(terrain, "p1w", BlockPos(8, FLOOR, 10), BlockPos(16, FLOOR, 10), BlockPos(16, FLOOR, 10)) { walk, traveler, _ ->
+				(traveler.phase == Traveler.Phase.WARPING).also { if (!it) walk.place(8.5, FLOOR.toDouble(), 10.5) }
+			}
 			else -> error("no scene $scene")
 		}
 	}
