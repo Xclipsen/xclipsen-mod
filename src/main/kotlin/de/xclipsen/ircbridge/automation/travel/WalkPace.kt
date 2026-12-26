@@ -85,6 +85,7 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		var lost = 0.0
 		var steer = ghost.update(sim.x, sim.y, sim.z, sim.vx, sim.vz, sim.onGround, sim.friction)
 		val start = steer.progress
+		worth = worth(steer, start)
 		// Only the last tick's keys are known to have missed the way.
 		steer.held = false
 		var edge = 0
@@ -115,14 +116,16 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 			val back = (steer.progress - BESIDE).coerceAtLeast(0.0)
 			val on = minOf(path.length, steer.progress + moved + BESIDE)
 			val price = when {
+				// From there on only the landing counts.
+				tick >= LOOK -> 0.0
 				sim.y < path.lowestGround(back, on) - WalkCells.STEP_HEIGHT -> DROP
 				(sim.onGround || sim.y > y + RISE) && sim.y > path.highestGround(back, on) + RISE -> LIFT
 				sim.collided && sim.y < y + RISE && fast > MIN_SPEED * pace && moved < SLOWED * fast -> BUMP
 				else -> 0.0
 			}
-			if (price > 0.0 && tick < LOOK) {
+			if (price > 0.0) {
 				lost += price * pace
-				trouble = minOf(trouble, tick)
+				if (trouble == LOOK) trouble = tick
 			}
 			steer = ghost.update(sim.x, sim.y, sim.z, sim.vx, sim.vz, sim.onGround, sim.friction)
 			// The flight is decided at the edge it began at.
@@ -131,7 +134,7 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 				trouble = minOf(trouble, edge)
 			}
 			if (tick < LOOK) worth = worth(steer, start)
-			if (price == DROP && tick < LOOK) break
+			if (price == DROP) break
 		}
 		worth -= lost
 	}
