@@ -21,8 +21,8 @@ class JudgedWayTest {
 	/** 30 blocks along x, 20 back over the same cells, and on again to x 40: what legs into the unknown come to. */
 	private fun folded(): WalkPath {
 		val out = way(cell(0, 100, 0), cell(30, 100, 0))
-		val back = WalkPath.joined(floor, out, out.cells.lastIndex, way(out.cells.last(), cell(10, 100, 0)))
-		return WalkPath.joined(floor, back, back.cells.lastIndex, way(back.cells.last(), cell(40, 100, 0)))
+		val back = WalkPath.joined(floor, out, out.cells.lastIndex, way(out.cells.last(), cell(10, 100, 0)), ahead = out.cells.lastIndex)
+		return WalkPath.joined(floor, back, back.cells.lastIndex, way(back.cells.last(), cell(40, 100, 0)), ahead = back.cells.lastIndex)
 	}
 
 	/** The places along [way] of a body that walks its cells one after the other, [off] beside them. */
@@ -40,7 +40,7 @@ class JudgedWayTest {
 		assertEquals(81, path.cells.size, "30 out, 20 back, 30 on")
 		for (off in listOf(0.0, 0.4)) {
 			val places = walked(CrossWay(path), path, off)
-			for ((cell, along) in places.withIndex()) assertTrue(abs(along - cell) < 3.5, "at cell $cell the judge sees it at $along")
+			for ((cell, along) in places.withIndex()) assertTrue(abs(along - cell) < 0.01, "at cell $cell the judge sees it at $along")
 			assertEquals(80.0, places.last(), 0.01)
 		}
 	}
