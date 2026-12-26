@@ -1386,6 +1386,7 @@ internal class Traveler(
 		step.atLaunch = steer.progress > current.arc - LAUNCH_SLOWDOWN
 		step.atLast = !current.hop.isTransmission && steer.progress + stride.stop > current.last
 		step.slide = 1.0 + stride.slideTicks
+		step.stopsPast = steer.progress + stride.slide >= current.arc
 		// Until the feet get to the launch point the view does not leave their way: they would stop short of it.
 		val way = EtherwarpRays.yawOf(steer.targetX - player.x, steer.targetZ - player.z)
 		val left = if (abs(Mth.wrapDegrees(current.hop.yaw - way)) > WalkSteering.AIMS_BESIDE) {
@@ -1594,8 +1595,10 @@ internal class Traveler(
 		aimCamera(player, yaw, if (swimming.afloat && !swimming.pitch.isNaN()) swimming.pitch else pitch)
 	}
 
-	/** While feet without a way wait for one the camera turns to where they want to go: most ways begin about there. */
+	/** While the first way is planned the camera turns to where the feet want to go: most ways begin about there. */
 	private fun lookToGoal(player: LocalPlayer) {
+		// A later one goes on about where the last one led.
+		if ((trip?.path?.cells?.size ?: 0) > 1) return
 		val goal = state.goal?.nearest(player.x, player.y, player.z) ?: return
 		val dx = BlockPos.getX(goal) + 0.5 - player.x
 		val dz = BlockPos.getZ(goal) + 0.5 - player.z
