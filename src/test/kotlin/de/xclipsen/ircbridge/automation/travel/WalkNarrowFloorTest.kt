@@ -87,8 +87,14 @@ class WalkNarrowFloorTest {
 			walker.yaw = 90.0f
 			walker.stepHeight = physics.stepHeight
 			walker.jumpStrength = physics.jumpStrength
-			val outcome = assertNotNull(walk(grid, walker, cell(0, 100, 60 - across), planned = physics))
-			if (!outcome.arrived || outcome.deepest > 0.5) fallen += "speed $speed, $across blocks along the rows, start $start: ${outcome.at} after ${outcome.ticks}"
+			val trace = ArrayDeque<String>()
+			var low = 0
+			val outcome = assertNotNull(walk(grid, walker, cell(0, 100, 60 - across), planned = physics) { tick, keys ->
+				if (walker.y < 98.0) low++
+				if (low < 2 && tick < 200) trace.addLast("\nTRACE t%d %.4f %.3f %.3f v%.3f,%.3f %s yaw%.1f keys %d %d%s%s".format(tick, walker.x, walker.y, walker.z, walker.vx, walker.vz, if (walker.onGround) "g" else "a", walker.yaw, keys.forward, keys.left, if (keys.sprint) "R" else "", if (keys.sneak) "C" else ""))
+				if (trace.size > 24) trace.removeFirst()
+			})
+			if (!outcome.arrived || outcome.deepest > 0.5) fallen += "speed $speed, $across blocks along the rows, start $start: ${outcome.at} after ${outcome.ticks}$trace"
 		}
 		assertTrue(fallen.isEmpty(), "${fallen.size} fell: $fallen")
 	}
