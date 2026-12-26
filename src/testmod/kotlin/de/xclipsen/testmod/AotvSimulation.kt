@@ -156,7 +156,8 @@ object AotvSimulation {
 		val range = ETHERWARP_BASE_RANGE + input.tuned
 		val end = eye.add(input.look.scale(range.toDouble()))
 		val context = useContext(player, input, eye, range, delay)
-		when (val result = traceEtherwarp(level, eye, end)) {
+		val edgeMiss = if (SimSettings.WARP_EDGE_MISS.value > 0.0) TravelSimulation::missesAtEdge else null
+		when (val result = traceEtherwarp(level, eye, end, edgeMiss) { level.isLoaded(it) }) {
 			is EtherwarpResult.NoTarget, is EtherwarpResult.Blocked -> {
 				player.sendSystemMessage(Component.literal("§cNo valid etherwarp target!"))
 				TestWorld.LOGGER.info("[HideonleafSim] Etherwarp {} failed: {} | {}", player.plainTextName, result, context)
@@ -174,7 +175,7 @@ object AotvSimulation {
 		}
 	}
 
-	private sealed interface EtherwarpResult {
+	sealed interface EtherwarpResult {
 		data class NoTarget(val reason: String) : EtherwarpResult
 		data class Blocked(val hit: String, val block: String, val clearance: String) : EtherwarpResult
 		data class Target(val hit: BlockPos, val feetY: Int, val block: String, val distance: Double) : EtherwarpResult
@@ -207,10 +208,10 @@ object AotvSimulation {
 	}
 
 	/**
-	 * Integer DDA voxel walk; entities never block. The first non-passable block is the target. With
-	 * [SimSettings.WARP_EDGE_MISS] a line that touches the edge of a block may go into it, as on Hypixel.
+	 * Integer DDA voxel walk; entities never block. The first non-passable block is the target. Where the line touches the
+	 * edge of a block beside it, [edgeMiss] says whether it goes into that block, as on Hypixel (null: always past it).
 	 */
-	private fun traceEtherwarp(level: ServerLevel, start: Vec3, end: Vec3): EtherwarpResult {
+	fun traceEtherwarp(level: BlockGetter, start: Vec3, end: Vec3, edgeMiss: (() -> Boolean)?, loaded: (BlockPos) -> Boolean): EtherwarpResult {
 		val dirX = end.x - start.x
 		val dirY = end.y - start.y
 		val dirZ = end.z - start.z
@@ -233,13 +234,13 @@ object AotvSimulation {
 		var tMaxX = abs((x + max(stepX, 0) - start.x) * invX)
 		var tMaxY = abs((y + max(stepY, 0) - start.y) * invY)
 		var tMaxZ = abs((z + max(stepZ, 0) - start.z) * invZ)
-		val touch = if (SimSettings.WARP_EDGE_MISS.value > 0.0) EDGE_TOUCH / start.distanceTo(end) else 0.0
+		val touch = if (edgeMiss != null) EDGE_TOUCH / start.distanceTo(end) else 0.0
 
 		val pos = BlockPos.MutableBlockPos()
 		val beside = BlockPos.MutableBlockPos()
 		repeat(MAX_RAY_STEPS) {
 			pos.set(x, y, z)
-			if (!level.isLoaded(pos)) return EtherwarpResult.NoTarget("unloaded chunk at ${blockText(pos)} after ${"%.1f".format(start.distanceTo(Vec3.atCenterOf(pos)))} blocks")
+			if (!loaded(pos)) return EtherwarpResult.NoTarget("unloaded chunk at ${blockText(pos)} after ${"%.1f".format(start.distanceTo(Vec3.atCenterOf(pos)))} blocks")
 			val state = level.getBlockState(pos)
 			if (!passable(state, level, pos)) {
 				val shape = state.getCollisionShape(level, pos)
@@ -259,7 +260,7 @@ object AotvSimulation {
 			}
 			val axis = nextAxis(tMaxX, tMaxY, tMaxZ, touch) {
 				beside.set(if (it == 0) x + stepX else x, if (it == 1) y + stepY else y, if (it == 2) z + stepZ else z)
-				!passable(level.getBlockState(beside), level, beside) && TravelSimulation.missesAtEdge()
+				!passable(level.getBlockState(beside), level, beside) && edgeMiss?.invoke() == true
 			}
 			when (axis) {
 				0 -> {
@@ -289,7 +290,7 @@ object AotvSimulation {
 		else -> false
 	}
 
-	private fun passable(state: BlockState, level: ServerLevel, pos: BlockPos): Boolean {
+	private fun passable(state: BlockState, level: BlockGetter, pos: BlockPos): Boolean {
 		if (isThinTarget(state)) return false
 		return when (state.block) {
 			is ButtonBlock, is SkullBlock, is WallSkullBlock, is LadderBlock, is FlowerPotBlock,
@@ -300,7 +301,7 @@ object AotvSimulation {
 		}
 	}
 
-	private fun blocksClearance(state: BlockState, level: ServerLevel, pos: BlockPos): Boolean {
+	private fun blocksClearance(state: BlockState, level: BlockGetter, pos: BlockPos): Boolean {
 		if (isThinTarget(state)) return false
 		return when (state.block) {
 			is SkullBlock, is WallSkullBlock, is FlowerPotBlock, is LadderBlock, is RepeaterBlock, is ComparatorBlock -> true
