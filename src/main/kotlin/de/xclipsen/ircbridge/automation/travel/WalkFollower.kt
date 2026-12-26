@@ -210,8 +210,9 @@ internal class WalkFollower(
 			when {
 				beside -> fillTarget(result, path.pointX(segment - 1), path.pointZ(segment - 1))
 				kind != WalkCells.DROP || segment == last || (onGround && past(segment, x, y, z)) -> fillTarget(result, bx, bz)
-				// The run goes off a drop straight over its landing and turns after the way in the air ([WalkSteering] looks where it lands).
-				onGround -> fillTarget(result, bx + (bx - path.pointX(segment - 1)) * FLY_OVER, bz + (bz - path.pointZ(segment - 1)) * FLY_OVER)
+				// The run goes off a drop straight over its landing and turns after the way in the air ([WalkSteering] looks where it lands),
+				// once all of the body is past the edge: before that the way behind the landing may lead back under it.
+				onGround || maxOf(abs(x - path.pointX(segment - 1)), abs(z - path.pointZ(segment - 1))) < 0.5 + WalkCells.BODY_HALF_WIDTH -> fillTarget(result, bx + (bx - path.pointX(segment - 1)) * FLY_OVER, bz + (bz - path.pointZ(segment - 1)) * FLY_OVER)
 				else -> {
 					path.pointAt(result.progress + minOf(ahead, path.arcs[stopIndex(segment + 1)] - result.progress), point)
 					fillTarget(result, point[0], point[2])
