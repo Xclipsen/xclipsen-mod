@@ -12,7 +12,7 @@ internal object LiquidSteering {
 	class Keys(val forward: Boolean, val jump: Boolean, val sprint: Boolean, val pitch: Float = Float.NaN)
 
 	class State(
-		/** Liquid over the feet (`Entity.getFluidHeight`), and whether the eyes are under water. */
+		/** Liquid over the feet up to its surface, and whether the eyes are under water. */
 		val depth: Double,
 		val eyesUnder: Boolean,
 		/** Something over the water holds the body down ([LiquidCells.lid]); the walk then looks along [LiquidCells.wayUp]. */
@@ -35,7 +35,7 @@ internal object LiquidSteering {
 	fun keys(state: State): Keys {
 		val atBank = state.left < AT_BANK
 		if (state.wades) return Keys(forward = true, jump = atBank && state.depth > 0.0 && state.rise > state.stepHeight, sprint = true)
-		if (state.long && state.left > SWIM_ENDS) {
+		if (state.long && state.left > SWIM_ENDS && state.depth < DEEP) {
 			// Down until the swim begins, then at the depth where it does not come up.
 			val pitch = if (state.swimming) ((SWIM_DEPTH - state.depth) * PITCH_PER_BLOCK).coerceIn(MAX_UP, MAX_DOWN).toFloat() else DIVE_PITCH
 			return Keys(forward = true, jump = false, sprint = true, pitch)
@@ -53,6 +53,8 @@ internal object LiquidSteering {
 	/** This far before the bank or the warp's place the swim ends: the body stands upright 3 ticks later. */
 	private const val SWIM_ENDS = 1.6
 	private const val SWIM_DEPTH = 1.05
+	/** From deeper it comes straight up first: down there the way at the surface may lead through a wall. */
+	private const val DEEP = 2.5
 	private const val DIVE_PITCH = 25.0f
 	private const val PITCH_PER_BLOCK = 60.0
 	private const val MAX_UP = -30.0
