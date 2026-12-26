@@ -354,7 +354,8 @@ internal object WalkCells {
 	 * side; the Autostep talisman's full blocks) with head room where it rises, and down steps within [stepDown]
 	 * ([SLOPE_STEP] runs down stairs and slopes). Every column under the body (plus [LINE_MARGIN]) must hold it that close to
 	 * the feet, and a floor deeper than a step beside it only for as long as the body crosses its edge ([EDGE_CROSSING]): the
-	 * line never runs along an edge, over a jump or something harmful. With [endY] it must end on that cell height.
+	 * line never runs along an edge, over a jump or something harmful. Nor does it over a gap between floors that leave a part of
+	 * their cell open (two cocoa pods) for longer than a run gets over ([GAP_CROSSING]). With [endY] it must end on that cell height.
 	 * [moving]: the line starts at a body under way, which may touch a wall there, so its first blocks are checked without the
 	 * margin. [ground] gets the feet height at even distances, both ends included.
 	 */
@@ -374,6 +375,8 @@ internal object WalkCells {
 		var stairs = false
 		var edge = false
 		var beside = 0.0
+		var open = false
+		var over = 0.0
 		var climbed = 0.0
 		for (sample in 0..samples) {
 			val t = sample.toDouble() / samples
@@ -391,6 +394,7 @@ internal object WalkCells {
 				lastMin = min
 				lastMax = max
 				stairs = false
+				open = false
 				var top = Double.NEGATIVE_INFINITY
 				var low = Double.POSITIVE_INFINITY
 				var topY = cellY
@@ -399,6 +403,7 @@ internal object WalkCells {
 					if (columnY == NO_FLOOR) return false
 					val floor = floorUnder(cells, x, columnY, z, px, pz)
 					if (cells.info(x, columnY - 1, z).stepped) stairs = true
+					if (!wholeFloor(cells, x, columnY - 1, z)) open = true
 					if (floor > top) {
 						top = floor
 						topY = columnY
@@ -418,6 +423,12 @@ internal object WalkCells {
 			if (edge) {
 				beside += length / samples
 				if (beside > EDGE_CROSSING) return false
+			}
+			if (open && !WalkEdges.supported(cells, px, level, pz)) {
+				over += length / samples
+				if (over > GAP_CROSSING) return false
+			} else {
+				over = 0.0
 			}
 			ground?.add(level)
 		}
@@ -474,6 +485,8 @@ internal object WalkCells {
 
 	/** Blocks along a line on which a floor deeper than a step may lie under the body beside the one that holds it. */
 	private const val EDGE_CROSSING = 1.2
+	/** Blocks along a line on which the body may have nothing under it between two floors that do not fill their cells. */
+	private const val GAP_CROSSING = 0.6
 	private const val RISER_SAMPLES = 20
 	private const val MISS_AHEAD = 2
 	/** A floor may leave this much of its cell open at the sides (a chest). */
