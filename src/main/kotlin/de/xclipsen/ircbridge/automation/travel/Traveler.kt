@@ -1293,6 +1293,7 @@ internal class Traveler(
 		} else {
 			badWarpTargets.add(current.hop.target)
 			EtherwarpHops.find(liveCells, x, y + EtherwarpRays.SNEAK_EYE_HEIGHT, z, path, from, gear.range, HopScan.MIN_ETHERWARP_BLOCKS, skip = { noWarpTarget(it, lava) })
+				?.takeIf { HopScan.turn(current.hop.yaw, current.hop.pitch, it.yaw, it.pitch) < INSTEAD_TURN }
 		}
 		// One over water has to get over it.
 		if (hop == null || gear.slotFor(hop) < 0 || (current.extra > 0.0 && hop.pathIndex < current.hop.pathIndex)) return null
@@ -1940,6 +1941,8 @@ internal class Traveler(
 		/** Before an etherwarp's click the feet sneak for these ticks, at this share of the run. */
 		private const val SNEAK_TICKS = 3.0
 		private const val SNEAK_SHARE = 0.3
+		/** An etherwarp the feet stand for goes on to another target at most this far (degrees) from the first: no turn on the spot. */
+		private const val INSTEAD_TURN = 60.0
 		/** Weight of each tick in [recent]. */
 		private const val RECENT_SHARE = 0.25
 		/** After this many ticks of a turn to a target beside or behind the way the view is so far off it that the keys go up. */

@@ -64,7 +64,8 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
    - **On the run.** A new piece begins on a cell ahead of the feet and takes over at the first cell both ways pass
      (`WalkPath.meeting`, `joined`): that one, one before it when the new way leads back, or one behind it when a warp was quicker
      than the search. The waypoints before it stay the same, the follower and the look ahead for warps go on
-     (`goOn`), so neither keys nor view change. When the new way leads back, the segment under the feet still goes on to where it
+     (`goOn`), so neither keys nor view change. A warp that is still being prepared and goes past the place where a way to the goal
+     turns off is given up: its landing may be a hole nothing leads out of. When the new way leads back, the segment under the feet still goes on to where it
      turns off (`joined(ahead)`), but feet that the way passes again at the same height go on from there (`WalkFollower.skipAhead`). A new goal, changed attributes and a trip over its time go the same way. A goal named while a
      warp flies waits for the landing. When nothing leads on from that cell, the feet go on to the end of their leg and look again.
    - **Back onto the way.** Off the path, after a fall, a stall or a warp off its cell the old way still holds: a search of at most
@@ -229,8 +230,9 @@ missed. What counts is where a fall ends: a column beside the feet that is open 
    `HumanRotation.ticksFor`), at the blocks the feet really cover per tick by then (`HopScan.covers`). The motion a body keeps
    for the next tick (`deltaMovement`) is only 0.546 of that: planned with it, every warp began half a turn too late. The keys go
    on along the path; the camera follows the aim, a random robust point drawn per warp, but until the feet will be at the
-   launch point it stays within 45 degrees of the way (`EtherwarpStep.along`): with the view further off the run would stop short
-   of it, the target still behind the corner. A transmission clicks at full run without sneak; an etherwarp sneaks at the end
+   launch point it stays within 40 degrees of the way (`EtherwarpStep.along`): beside a view on a warp's target the feet run on
+   only as long as the way is at most 45 degrees off it (`WalkSteering.AIMS_BESIDE`), and would stop short of the launch point,
+   the target still behind the corner. A transmission clicks at full run without sneak; an etherwarp sneaks at the end
    and clicks while creeping.
 3. It clicks once the ray from the exact eye hits robustly with both the rotation the server has and the camera's, after
    0 to 3 ticks (`clickDelay`) and at least 5 to 8 ticks after the last warp's click (`clickGap`). The crosshair guard

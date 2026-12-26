@@ -318,6 +318,10 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 				!running || now == null -> null
 				!runningHit(now) -> "the camera left the target"
 				else -> {
+					// And the feet ran on for a tick: how far the teleport goes counts from here.
+					clickX = now.x
+					clickY = now.y
+					clickZ = now.z
 					clickYaw = now.yRot
 					clickPitch = now.xRot
 					null
