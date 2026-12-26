@@ -6,6 +6,7 @@ import de.xclipsen.ircbridge.automation.travel.Traveler.Phase
 import de.xclipsen.ircbridge.automation.travel.Traveler.Status
 import de.xclipsen.ircbridge.automation.travel.Traveler.Trip
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
+import kotlin.math.abs
 
 /**
  * What a [Traveler] is about, without the game (pure, unit-tested): the goal, the phase, the trip, and how often a trip
@@ -44,6 +45,9 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 
 	private var stalls = 0
 	private var waits = 0
+	/** Where another player held the feet up last ([heldUp]). */
+	private var heldUpX = Double.NaN
+	private var heldUpZ = Double.NaN
 	/** The plans [MAX_REPLANS] is for: those after a [WalkRescue] step have their own end. */
 	private var surprises = 0
 	/** The closest straight distance to the goal after a leg so far, and the legs in a row without getting closer. */
@@ -93,6 +97,7 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 		banned.clear()
 		stalls = 0
 		waits = 0
+		heldUpX = Double.NaN
 		surprises = 0
 		closest = distance
 		stuckLegs = 0
@@ -152,6 +157,14 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 	/** No plan can start here (the feet stand on no walkable cell): false when that lasted too long. */
 	fun waitForGround(): Boolean = ++waits <= MAX_WAITS
 
+	/** Another player holds the feet up at ([x], [z]): false when one just did here, so the way around them led nowhere. */
+	fun heldUp(x: Double, z: Double): Boolean {
+		val again = abs(x - heldUpX) < SAME_PLACE && abs(z - heldUpZ) < SAME_PLACE
+		heldUpX = x
+		heldUpZ = z
+		return !again
+	}
+
 	/** One more stall of the trip: how many it has now. */
 	fun stalled(at: String): Int {
 		val trip = trip ?: return 0
@@ -204,6 +217,8 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 		const val LEG_PROGRESS = 4.0
 		const val MAX_STUCK_LEGS = 2
 		const val MAX_LEGS = 24
+		/** Held up by another player within this of the last time (blocks): the same place ([heldUp]). */
+		const val SAME_PLACE = 1.0
 
 		/** At [tick] the teleport of the warp click at [clickTick] may still come: none did yet ([landedClickTick]). */
 		fun lateWarp(tick: Long, clickTick: Long, landedClickTick: Long): Boolean =

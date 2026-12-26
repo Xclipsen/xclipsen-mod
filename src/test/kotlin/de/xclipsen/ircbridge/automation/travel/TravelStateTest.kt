@@ -54,6 +54,19 @@ class TravelStateTest {
 	}
 
 	@Test
+	fun `a player who holds the feet up is walked around once at one place`() {
+		state.goTo(goal, "goal", 0)
+		beginInLegs()
+		walk(10)
+		assertTrue(state.heldUp(3.1, 0.5))
+		assertFalse(state.heldUp(3.0, 1.2))
+		// Another one further on, and the next trip.
+		assertTrue(state.heldUp(7.0, 0.5))
+		beginInLegs(tick = 50)
+		assertTrue(state.heldUp(7.0, 0.5))
+	}
+
+	@Test
 	fun `a goal moved while walking is a new trip, unless the way still ends at it`() {
 		state.goTo(goal, "goal", 0)
 		beginInLegs()
