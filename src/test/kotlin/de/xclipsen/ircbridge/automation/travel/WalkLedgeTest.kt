@@ -131,6 +131,33 @@ class WalkLedgeTest {
 	}
 
 	@Test
+	fun `the keys of a flight stay down only where they keep the feet on the landing`() {
+		// A warp ends on a two wide ledge or a block over it, the camera anywhere, W and the sprint still down from before.
+		val grid = WalkGrid(60).box(-12, 92, -12, 12, 92, 30).box(0, 99, 0, 1, 99, 20)
+		for (speed in listOf(0.1, 0.25, 0.4)) for (over in 0..1) {
+			val physics = WalkPhysics(speed = speed)
+			val search = WalkSearch(grid, BlockPos.asLong(0, 100, 1), BlockPos.asLong(0, 100, 18), physics = physics)
+			assertEquals(WalkSearch.Status.FOUND, search.runAll())
+			val follower = WalkFollower(grid, WalkPath.smooth(grid, assertNotNull(search.partialPath())), physics = physics)
+			val steering = WalkSteering(grid).also { it.takeOver(1, sprint = true) }
+			var falls = 0
+			for (yaw in 0 until 360 step 10) {
+				val body = WalkBody(grid, 0.5, 100.0 + over, 1.5, speed)
+				body.yaw = yaw.toFloat()
+				val input = WalkSteering.Body().also { body.read(it, Float.NaN, physics) }
+				val holds = steering.landsOn(body.x, body.y, body.z, follower, input, sneaks = false)
+				assertTrue(holds || yaw != 0, "lets go of the keys along the way at speed $speed, $over over the floor")
+				body.tick(1, 0, jump = false, sprint = true, sneak = false)
+				repeat(40) { body.tick(0, 0, jump = false, sprint = false, sneak = false) }
+				if (body.deepestFall < over + 0.1) continue
+				falls++
+				assertFalse(holds, "fell ${body.deepestFall} at speed $speed, $over over the floor, camera at $yaw")
+			}
+			assertTrue(falls > 0 || speed < 0.4, "no camera leads off the ledge at speed $speed, $over over the floor")
+		}
+	}
+
+	@Test
 	fun `a winding ledge through lava is never the end of the walk`() {
 		// Every full tap of a key slides on past the edge here, so in front of lava the body has to creep, not go to and fro.
 		for (speed in listOf(0.1, 0.25, 0.4, 0.5)) {

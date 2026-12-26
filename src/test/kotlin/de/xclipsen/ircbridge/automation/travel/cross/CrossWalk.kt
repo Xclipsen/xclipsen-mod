@@ -245,6 +245,7 @@ internal class CrossWalk(private val terrain: CrossTerrain, dimension: String, p
 		mana -= cost
 		track.warp(if (etherwarp) "etherwarp" else "transmission")
 		send(delay) {
+			track.event("PLACE", "$tx,$ty,$tz")
 			place(tx + 0.5, ty.toDouble(), tz + 0.5)
 			EtherwarpStep.onServerTeleport()
 			HumanRotation.onRotationSent(player.yRot, player.xRot)
