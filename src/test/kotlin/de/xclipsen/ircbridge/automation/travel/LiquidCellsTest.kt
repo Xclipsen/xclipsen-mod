@@ -125,14 +125,21 @@ class LiquidCellsTest {
 
 	@Test
 	fun `the way up from under a lid`() {
-		fun up(world: BlockWorld, y: Double) = LiquidCells.wayUp(world.cells, 2.5, y, 0.5)?.map { BlockPos.getX(it) to BlockPos.getZ(it) }
+		fun up(world: BlockWorld, y: Double, to: Long? = null) = LiquidCells.wayUp(world.cells, 2.5, y, 0.5, to)?.map { BlockPos.getX(it) to BlockPos.getZ(it) }
 		assertEquals(listOf(2 to 0), up(pool(4), 97.0))
 		val pads = pool(4).box(1, 100, -3, 3, 100, 3, Blocks.LILY_PAD.defaultBlockState())
 		assertTrue(LiquidCells.lid(pads.cells, 2, 97, 0))
 		assertEquals(3, up(pads, 98.2)?.size)
+		// A dive is to come up over its own cell, if that is not under a lid too.
+		for (x in listOf(0, 4)) assertEquals(x to 0, up(pads, 98.2, BlockPos.asLong(x, 96, 0))?.last())
+		assertEquals(3, up(pads, 98.2, BlockPos.asLong(1, 96, 0))?.size)
 		// A wall under water on the one side leaves the other; a ledge over all of it leaves nothing.
 		assertEquals(listOf(2 to 0, 1 to 0, 0 to 0), up(pads.box(3, 96, -3, 3, 99, 3, stone), 98.2))
 		assertEquals(null, up(pool(4).box(0, 100, -3, 5, 100, 3, stone), 98.2))
+		// It is out only with all of the body, a wall right beside it holds nothing down.
+		fun pressed(x: Double, y: Double = 98.2) = LiquidCells.pressed(pads.cells, x, y, 0.5)
+		assertTrue(pressed(1.5) && pressed(0.75) && !pressed(0.65) && !pressed(1.5, 98.0))
+		assertFalse(LiquidCells.pressed(pool(4).box(3, 96, -3, 3, 102, 3, stone).cells, 2.7, 98.2, 0.5))
 	}
 
 	@Test
