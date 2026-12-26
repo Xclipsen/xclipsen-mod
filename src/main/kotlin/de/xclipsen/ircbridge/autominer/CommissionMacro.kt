@@ -11,17 +11,15 @@ import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.MacroLauncher
 import de.xclipsen.ircbridge.MiningSpreadFeature
 import de.xclipsen.ircbridge.XclipsenKeys
-import de.xclipsen.ircbridge.automation.AotvItems
-import de.xclipsen.ircbridge.automation.AotvMana
 import de.xclipsen.ircbridge.automation.AutomationDebug
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
+import de.xclipsen.ircbridge.automation.travel.Traveler
 import de.xclipsen.ircbridge.automation.travel.WalkPhysics
-import de.xclipsen.ircbridge.automation.travel.WarpGear
-import de.xclipsen.ircbridge.autominer.walk.CampWarp
-import de.xclipsen.ircbridge.autominer.walk.CommissionWalker
+import de.xclipsen.ircbridge.automation.travel.WarpCommand
 import de.xclipsen.ircbridge.autominer.walk.GlaciteSpots
 import de.xclipsen.ircbridge.autominer.walk.MinerWalk
+import de.xclipsen.ircbridge.autominer.walk.OreTrips
 import de.xclipsen.ircbridge.autominer.walk.PickobulusPolicy
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.minecraft.client.KeyMapping
@@ -36,14 +34,14 @@ import java.util.Locale
  * The Commission Macro (la 2026-12-20): does the Glacite Tunnels mining commissions by itself on the shared mining engine
  * ([AutoMinerBot] mines, this driver decides and travels).
  *
- * - Start anywhere on SkyBlock: away from the Dwarven Base Camp and the tunnels it sends `/warp camp` first ([CampWarp],
+ * - Start anywhere on SkyBlock: away from the Dwarven Base Camp and the tunnels it sends `/warp camp` first ([WarpCommand],
  *   [AutoMinerBot.State.TRAVEL]).
  * - Work: the most advanced open mining commission whose ore it can mine here or walk to ([AutoMinerCommissions]);
  *   commissions without an ore (slayers, Mineshaft, corpses) stay open. Only that ore is mined ([AutoMinerPlan.commission]).
- * - Travel: with none of that ore in reach the shared Walk to Ore ([MinerWalk], [CommissionWalker]) walks to the next
+ * - Travel: with none of that ore in reach the shared Walk to Ore ([MinerWalk], [OreTrips]) walks to the next
  *   good spot for it in the Glacite Tunnels, or to a listed one further away (far spots), etherwarps along long ways and
- *   uses the AOTV's plain transmission along straight stretches (the AOTV Travel option and the mana for each,
- *   [warpGear]); vanilla movement keys only, the player's own keys win at once and it walks on
+ *   uses the AOTV's plain transmission along straight stretches (with the AOTV Travel option on and the mana for
+ *   each); vanilla movement keys only, the player's own keys win at once and it walks on
  *   [MinerWalk.WALK_YIELD_MS] after they let go. A walk that gives up [MinerWalk.WALK_MAX_GIVE_UPS] times in a row,
  *   stands still for [MinerWalk.WALK_STILL_TICKS] or falls in a way it cannot walk on from
  *   ([de.xclipsen.ircbridge.automation.travel.WalkFalls.stopReason]), or a warp that lands somewhere else, stops the run as
@@ -79,14 +77,12 @@ internal object CommissionMacro : MinerDriver {
 	private var commissionCheckTick = Long.MIN_VALUE / 2
 	private var commissionCheckPos: BlockPos? = null
 
-	private val walk = MinerWalk(::walkFamily, ::walkAllowed, ::walkSettings, ::onNoSpot, ownItem = { toolBack }, afterTick = ::takeToolBack)
-		.also {
-			it.listener = ::onWalkEvent
-			it.walker.warpGear = ::warpGear
-		}
-	private val walker: CommissionWalker get() = walk.walker
+	private val walk = MinerWalk(
+		::walkFamily, ::walkAllowed, ::walkSettings, warps = { CommissionMacroOptions.etherwarp }, ::onNoSpot, ownItem = { toolBack }, afterTick = ::takeToolBack,
+	).also { it.listener = ::onWalkEvent }
+	private val walker: OreTrips get() = walk.walker
 	/** A start away from the Glacite Tunnels warps to the Dwarven Base Camp first ([needsCampWarp]). */
-	private val campWarp = CampWarp(::atCampOrTunnels, ::atBaseCamp) { line -> AutoMinerDebug.log { line } }
+	private val campWarp = WarpCommand(WarpCommand.Rules.MODULE) { line -> AutoMinerDebug.log { "CAMP $line" } }
 	/** The walk's etherwarp held the AOTV: the tool goes back in hand once the warp is over. */
 	private var toolBack = false
 	private var walkWarps = 0
@@ -96,7 +92,6 @@ internal object CommissionMacro : MinerDriver {
 	/** The run set out from the Base Camp at this tick; the first block mined after it gives [campToOreTicks]. */
 	private var campStartTick = -1L
 	private var campToOreTicks = -1L
-	private var gearNote = ""
 	/** Commission ores the walker found no spot for, until when they are not walked to again (another commission is). */
 	private val walkNoSpot = HashMap<String, Long>()
 	/** Ticks per item of each commission ore, kept across runs of this session. */
@@ -142,7 +137,7 @@ internal object CommissionMacro : MinerDriver {
 		reset()
 		if (needsCampWarp()) {
 			campWarpActive = true
-			campWarp.begin(nowMs)
+			campWarp.begin(CAMP, CAMP_NAME, nowMs, ::atCampOrTunnels)
 			return true
 		}
 		if (atBaseCamp()) campStartTick = HotbarSwapGuard.currentTick()
@@ -179,7 +174,6 @@ internal object CommissionMacro : MinerDriver {
 		returnWhy = ""
 		coldReturns = 0
 		restartReturns = 0
-		gearNote = ""
 		pickobulusPolicy.reset()
 		abilityValue = Double.NaN
 		claimTrips = 0
@@ -269,8 +263,8 @@ internal object CommissionMacro : MinerDriver {
 		val travel = if (family in inReach) {
 			0.0
 		} else {
-			GlaciteSpots.best(listOf(family), player.x, player.y, player.z, walker.ticksPerBlock(), MinerWalk.oreTicks(family), 0.0) { false }
-				?.let { spot -> spot.distanceTo(player.x, player.y, player.z) * GlaciteSpots.DETOUR * walker.ticksPerBlock() }
+			GlaciteSpots.best(listOf(family), player.x, player.y, player.z, walker.traveler.ticksPerBlock(), MinerWalk.oreTicks(family), 0.0) { false }
+				?.let { spot -> spot.distanceTo(player.x, player.y, player.z) * GlaciteSpots.DETOUR * walker.traveler.ticksPerBlock() }
 				?: return null
 		}
 		return left * pace.ticksPerItem(family, MiningSpreadFeature.miningSpeed(family)) + travel
@@ -343,10 +337,10 @@ internal object CommissionMacro : MinerDriver {
 	private fun walkFamily(state: BlockState): String? = HypixelOres.family(state.block, IslandType.DWARVEN_MINES, true)
 
 	/** The commission's ore, spots and ores in the Glacite Tunnels only, and listed spots further away. */
-	private fun walkSettings(): CommissionWalker.Settings? {
+	private fun walkSettings(): OreTrips.Settings? {
 		val families = AutoMinerBot.plan?.families?.takeIf { it.isNotEmpty() } ?: return null
 		val inTunnels: (Long) -> Boolean = { cell -> BlockPos.getZ(cell) >= GLACITE_TUNNELS_MIN_Z }
-		return CommissionWalker.Settings(
+		return OreTrips.Settings(
 			families, MinerWalk.ticksPerOre(families), playerRadius = MinerWalk.SPOT_PLAYER_RADIUS,
 			spotAllowed = inTunnels, oreAllowed = inTunnels, farSpots = true,
 		)
@@ -354,7 +348,7 @@ internal object CommissionMacro : MinerDriver {
 
 	/** After the walker's own warps the tool goes back in hand ([toolBack]), once no further one is near. */
 	private fun takeToolBack(player: LocalPlayer) {
-		if (toolBack && !walker.keepsAotv && AutomationInput.selectHotbar(player, AutoMinerBot.toolSlot)) toolBack = false
+		if (toolBack && !walker.traveler.keepsAotv && AutomationInput.selectHotbar(player, AutoMinerBot.toolSlot)) toolBack = false
 	}
 
 	/**
@@ -426,7 +420,7 @@ internal object CommissionMacro : MinerDriver {
 	}
 
 	/** The walk's events after its own counts ([MinerWalk]): the warps. */
-	private fun onWalkEvent(event: CommissionWalker.Event) {
+	private fun onWalkEvent(event: Traveler.Event) {
 		val trip = event.trip
 		when (event.kind) {
 			// WARP: an etherwarp; AOTV: an instant transmission (the plain right click).
@@ -459,7 +453,7 @@ internal object CommissionMacro : MinerDriver {
 	 * just before (the line may come after the teleport), and the feet now near the camp's warp point.
 	 */
 	override fun expectsTeleport(tick: Long): Boolean {
-		if (walker.ownTeleport(tick)) return true
+		if (walker.traveler.ownTeleport(tick)) return true
 		val now = System.currentTimeMillis()
 		if (now - frozeMs >= FROZEN_TELEPORT_WINDOW_MS && now - nearFrozenMs >= FROZEN_TELEPORT_WINDOW_MS) return false
 		val player = Minecraft.getInstance().player ?: return false
@@ -469,14 +463,14 @@ internal object CommissionMacro : MinerDriver {
 	}
 
 	override fun describeTeleports(tick: Long): String? =
-		walker.lastWarpClickTick.takeIf { it >= 0 }?.let { "the walk's last AOTV click ${tick - it}t ago" }
+		walker.traveler.lastWarpClickTick.takeIf { it >= 0 }?.let { "the walk's last AOTV click ${tick - it}t ago" }
 
 	// ── Travel into the Glacite Tunnels ──────────────────────────────
 
 	/** At the Dwarven Base Camp (the sidebar zone): the gate to the Glacite Tunnels, without ore of its own. */
 	private fun atBaseCamp(): Boolean = AutoMinerBot.atBaseCamp()
 
-	/** The camp warp's destination ([CampWarp]): the Base Camp, or already the tunnels. */
+	/** The camp warp's destination ([WarpCommand]): the Base Camp, or already the tunnels. */
 	private fun atCampOrTunnels(): Boolean =
 		!LocationTracker.isInMineshaft && AutoMinerBot.miningIsland() == IslandType.DWARVEN_MINES && (atBaseCamp() || AutoMinerBot.inGlaciteTunnels())
 
@@ -487,14 +481,14 @@ internal object CommissionMacro : MinerDriver {
 	override fun pausesPicks(): Boolean = atBaseCamp()
 
 	/**
-	 * A start that warps to the Base Camp first ([CampWarp], la 2026-12-20): anywhere on SkyBlock away from the camp and
+	 * A start that warps to the Base Camp first ([WarpCommand], la 2026-12-20): anywhere on SkyBlock away from the camp and
 	 * the tunnels, never from inside a Glacite Mineshaft.
 	 */
 	private fun needsCampWarp(): Boolean =
 		LocationTracker.isOnHypixelSkyBlock && !LocationTracker.isInMineshaft && !atCampOrTunnels()
 
 	/**
-	 * TRAVEL: `/warp camp` ([CampWarp]) until the player stands at the Base Camp (or in the tunnels); then the run goes on
+	 * TRAVEL: `/warp camp` ([WarpCommand]) until the player stands at the Base Camp (or in the tunnels); then the run goes on
 	 * as a start there. The engine keeps the failsafes off the warp's move and server change meanwhile.
 	 */
 	override fun tickTravel(client: Minecraft) {
@@ -511,9 +505,9 @@ internal object CommissionMacro : MinerDriver {
 		}
 		offSkyBlockSinceMs = 0L
 		if (now - travelWorldMs < WORLD_SETTLE_MS) return
-		when (val result = campWarp.tick(client, now)) {
-			CampWarp.Result.Running -> Unit
-			CampWarp.Result.Arrived -> {
+		when (val result = campWarp.tick(now)) {
+			WarpCommand.Result.Running -> Unit
+			WarpCommand.Result.Arrived -> {
 				val here = player ?: return
 				AutoMinerBot.adoptPlace(here)
 				commissionSource = null
@@ -530,7 +524,7 @@ internal object CommissionMacro : MinerDriver {
 				campWarpActive = false
 				resumeTool("arrived at the Dwarven Base Camp")
 			}
-			is CampWarp.Result.Failed -> {
+			is WarpCommand.Result.Failed -> {
 				campWarpActive = false
 				AutoMinerBot.stop("couldn't warp to the Dwarven Base Camp: ${result.reason}", BotStopCause.END)
 			}
@@ -554,7 +548,7 @@ internal object CommissionMacro : MinerDriver {
 
 	override fun onMessage(text: String, overlay: Boolean) {
 		// Hypixel's refusal of a warp may come in the chat or the action bar (mana).
-		walker.onMessage(text)
+		walker.traveler.onMessage(text)
 		val now = System.currentTimeMillis()
 		if (AutoMinerBot.state == AutoMinerBot.State.TRAVEL && !overlay) campWarp.onMessage(text, now)
 		if (overlay) return
@@ -590,7 +584,7 @@ internal object CommissionMacro : MinerDriver {
 	}
 
 	/**
-	 * Warps back to the Base Camp ([CampWarp]) and walks into the tunnels again from there ([why] for the chat and the
+	 * Warps back to the Base Camp ([WarpCommand]) and walks into the tunnels again from there ([why] for the chat and the
 	 * logs). [switchState]: the engine still has to stop mining and switch to TRAVEL (it did itself for a restart).
 	 */
 	private fun beginReturn(why: String, switchState: Boolean = true) {
@@ -605,7 +599,7 @@ internal object CommissionMacro : MinerDriver {
 		returnWhy = why
 		if (why.startsWith("the server")) restartReturns++ else coldReturns++
 		// To warm up the Base Camp itself counts, not the tunnels the player stands in.
-		campWarp.begin(now, campOnly = true)
+		campWarp.begin(CAMP, CAMP_NAME, now, ::atBaseCamp)
 		if (switchState) AutoMinerBot.travel(why)
 		AutoMinerDebug.log { "RETURN $why: warping to the Base Camp" }
 		AutoMinerBot.announce("$why: warping to the Dwarven Base Camp, then back into the Glacite Tunnels.")
@@ -621,53 +615,11 @@ internal object CommissionMacro : MinerDriver {
 		AutoMinerBot.alarm(CommissionMacroOptions.mineshaftSound, AutoMinerBot.PORTAL_ALERT_REPEATS, AutoMinerBot.PORTAL_ALERT_INTERVAL_TICKS)
 	}
 
-	/**
-	 * What the walker may teleport with ([WarpGear]): with the AOTV Travel option on, the hotbar's
-	 * Aspect of the Void or End ([AotvItems.findAotv], one with Etherwarp first) for an etherwarp when it has
-	 * Etherwarp and the mana for one, and for an instant transmission when it has the mana for that, read from the
-	 * action bar ([AotvMana.currentMana]; unknown mana tries, a refusal then pauses the warps). Neither: the walk
-	 * goes on foot (la 2026-12-20).
-	 */
-	private fun warpGear(): WarpGear? {
-		if (!CommissionMacroOptions.etherwarp) {
-			noteGear("AOTV Travel is off: walking")
-			return null
-		}
-		val player = Minecraft.getInstance().player ?: return null
-		val aotv = AotvItems.findAotv(player)
-		if (aotv == null) {
-			noteGear("no Aspect of the Void or End in the hotbar: walking")
-			return null
-		}
-		val mana = AotvMana.currentMana()
-		val etherwarp = aotv.etherwarp && mana !in 0 until aotv.etherwarpManaCost
-		val transmission = mana !in 0 until aotv.transmissionManaCost
-		noteGear(
-			when {
-				!transmission -> "$mana mana is not enough for a transmission (${aotv.transmissionManaCost}): walking"
-				etherwarp -> "etherwarps and transmissions"
-				aotv.etherwarp -> "$mana mana: transmissions only until an etherwarp's ${aotv.etherwarpManaCost}"
-				else -> "no Etherwarp on the Aspect: transmissions only"
-			},
-		)
-		if (!etherwarp && !transmission) return null
-		return WarpGear(
-			if (etherwarp) aotv.slot else -1, aotv.etherwarpRange, if (transmission) aotv.slot else -1, aotv.transmissionRange,
-		)
-	}
-
-	/** Logs what the walk may teleport with (or why it goes on foot) once per change. */
-	private fun noteGear(note: String) {
-		if (note == gearNote) return
-		gearNote = note
-		AutoMinerDebug.log { "WARP GEAR $note" }
-	}
-
 	// ── HUD and status ───────────────────────────────────────────────
 
 	override fun stateLabel(state: AutoMinerBot.State): String? = when {
 		state == AutoMinerBot.State.TRAVEL -> "Warping to the Dwarven Base Camp"
-		state == AutoMinerBot.State.WALKING && walker.phase == CommissionWalker.Phase.WARPING -> "Etherwarping to ore"
+		state == AutoMinerBot.State.WALKING && walker.traveler.phase == Traveler.Phase.WARPING -> "Etherwarping to ore"
 		else -> null
 	}
 
@@ -682,7 +634,7 @@ internal object CommissionMacro : MinerDriver {
 		return "commission=${worked?.let { "'${it.name}' ${progress(it)}" } ?: "none"} attributes($attributes) " +
 			"walk=${if (walkAllowed()) "on" else "off"} ${walk.statusText()} warps=$walkWarps (transmissions=$walkTransmissions) " +
 			"warpFails=$walkWarpFails camp=${if (atBaseCamp()) "here" else "no"} campToOre=${campToOreTicks}t " +
-			"campWarp(${campWarp.statusLine()}) gear='${gearNote.ifEmpty { "ok" }}' " +
+			"campWarp(${campWarp.statusLine()}) gear='${walker.traveler.gearNote.ifEmpty { "not read yet" }}' " +
 			"cold=${LocationTracker.currentCold} (return at $COLD_RETURN_AT, ${if (coldArmed) "armed" else "after a return"}) " +
 			"returns(cold=$coldReturns restart=$restartReturns${if (returnWhy.isEmpty()) "" else ", now: $returnWhy"}) " +
 			"restart=${if (expectsWorldChange()) "announced (${LocationTracker.serverClosingSeconds}s)" else "none"} " +
@@ -707,6 +659,9 @@ internal object CommissionMacro : MinerDriver {
 	private const val CAMP_Y = 128.0
 	private const val CAMP_Z = 200.5
 	private const val CAMP_RADIUS = 40.0
+	/** The `/warp` destination of the Base Camp. */
+	private const val CAMP = "camp"
+	private const val CAMP_NAME = "Dwarven Base Camp"
 	private const val FROZE_TO_DEATH = "You froze to death"
 	/** Hypixel's restart announcement; the evacuation's world change within [RESTART_WINDOW_MS] is expected. */
 	private const val RESTART_ANNOUNCEMENT = "[Important] This server will restart soon"

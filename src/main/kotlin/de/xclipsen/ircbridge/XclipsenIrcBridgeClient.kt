@@ -5,6 +5,8 @@ import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
 import de.xclipsen.ircbridge.automation.AotvMana
+import de.xclipsen.ircbridge.automation.travel.TravelPlanner
+import de.xclipsen.ircbridge.automation.travel.WarpWatch
 import de.xclipsen.ircbridge.autominer.AutoMinerBot
 import de.xclipsen.ircbridge.autominer.AutoMinerDriver
 import de.xclipsen.ircbridge.autominer.CommissionMacro
@@ -14,9 +16,14 @@ import de.xclipsen.ircbridge.autominer.AutoMinerDebug
 import de.xclipsen.ircbridge.autominer.AutoMinerOptions
 import de.xclipsen.ircbridge.autominer.vein.VeinLineOverlay
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
+import de.xclipsen.ircbridge.debug.PathGoto
 import de.xclipsen.ircbridge.debug.PathMeasure
 import de.xclipsen.ircbridge.divan.DivanTreasureFeature
 import de.xclipsen.ircbridge.divan.DivanTreasureMacro
+import de.xclipsen.ircbridge.effects.ParticleManagerFeature
+import de.xclipsen.ircbridge.effects.ParticleManagerScreen
+import de.xclipsen.ircbridge.effects.SoundManagerFeature
+import de.xclipsen.ircbridge.effects.SoundManagerScreen
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafDebugUpload
 import de.xclipsen.ircbridge.hideonleaf.HideonleafFightRecorder
@@ -113,6 +120,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	private var pendingProfilesScreenOpen = false
 	private var pendingHudEditorOpen = false
 	private var pendingDailiesScreenOpen = false
+	private var pendingSoundManagerOpen = false
+	private var pendingParticleManagerOpen = false
 	private var ircChatModeExpiresAt = 0L
 	private var lastHideonleafLostFightAlertAt = 0L
 	private val recentCoopRelays: ArrayDeque<CoopRelayDedupEntry> = ArrayDeque()
@@ -124,6 +133,13 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HideonleafMacroOptions.apply(config)
 		AutoMinerOptions.apply(config)
 		CommissionMacroOptions.apply(config)
+		WarpWatch.connect({ config.travelWarpsLocked }, { config.travelWarpsLearned }) {
+			try {
+				saveCurrentConfig()
+			} catch (exception: IOException) {
+				LOGGER.warn("Could not save what was learned about a warp", exception)
+			}
+		}
 		LocationTracker.init()
 		minigameController.initialize()
 		HideonleafShardTracker.init()
@@ -156,6 +172,10 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		// Register HUD click handler via Fabric ScreenEvents
 		ScreenMouseClickHandler.register()
 
+		ClientLifecycleEvents.CLIENT_STARTED.register { client ->
+			SoundManagerFeature.onClientStarted(client, config)
+			ParticleManagerFeature.onClientStarted(config)
+		}
 		ClientLifecycleEvents.CLIENT_STOPPING.register {
 			ClientSessionLifecycle.invalidate()
 			MousematFeature.onDisconnect()
@@ -174,6 +194,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			ExperimentsProfitTracker.shutdown()
 			HideonleafTelemetry.shutdown()
 			HideonleafDebugUpload.shutdown()
+			PathGoto.stop("client closing", BotStopCause.USER)
+			TravelPlanner.shutdown()
 			PathMeasure.stop("client closed")
 			MiningDiagnostics.shutdown()
 			HighClassDiceTrackerFeature.shutdown()
@@ -227,13 +249,14 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			ChimeraBookDropEffectsFeature.onIncomingGameMessage(message, overlay)
 			ProfilesFeature.onIncomingGameMessage(message, overlay)
 			DailiesFeature.onIncomingGameMessage(message, overlay)
-			if (overlay) AotvMana.onActionBar(message)
+			if (overlay) AotvMana.onActionBar(message) else WarpWatch.onMessage(message.string, System.currentTimeMillis())
 			HideonleafBot.onGameMessage(message, overlay)
 			AutoMinerBot.onGameMessage(message, overlay)
 			HideonleafProfitTracker.onGameMessage(message, overlay)
 			ExperimentsProfitTracker.onGameMessage(message, overlay)
 			HideonleafTelemetry.onGameMessage(message, overlay)
 			MiningDiagnostics.onGameMessage(message, overlay)
+			PathGoto.onGameMessage(message, overlay)
 			PathMeasure.onGameMessage(message)
 			onDivanMessage(message.string, overlay)
 			if (!overlay) WaypointFeature.onChatMessage(message)
@@ -250,6 +273,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ClientReceiveMessageEvents.CHAT.register { message, _, _, _, _ ->
 			ChimeraBookDropEffectsFeature.onIncomingChatMessage(message)
 			DivanTreasureMacro.onPlayerChat(message.string)
+			PathGoto.onChat(message.string)
 			WaypointFeature.onChatMessage(message)
 			handleIncomingMessage(message)
 		}
@@ -310,6 +334,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 					.then(ClientCommandManager.literal("esp").executes(::openEspScreen))
 					.then(ClientCommandManager.literal("profiles").executes(::openProfilesScreen))
 					.then(ClientCommandManager.literal("dailies").executes(::openDailiesScreen))
+					.then(ClientCommandManager.literal("sounds").executes(::openSoundManager))
+					.then(ClientCommandManager.literal("particles").executes(::openParticleManager))
 					.then(ClientCommandManager.literal("macros").executes(::openMacroLauncher))
 					.then(
 						ClientCommandManager.literal("mineshaftautowarp").then(
@@ -600,6 +626,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("etherwarp", EtherwarpWaypointAssist::statusLine))
 							.then(devStatusCommand("foragingcleanup", ForagingCleanupFeature::statusLine))
 							.then(devStatusCommand("spotify", SpotifyLyricsFeature::statusLine))
+							.then(devStatusCommand("sounds", SoundManagerFeature::statusLine))
+							.then(devStatusCommand("particles", ParticleManagerFeature::statusLine))
 							.then(devStatusCommand("esp", CustomEspFeature::statusLine)),
 					)
 			)
@@ -868,7 +896,12 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	fun saveAndApplyConfig(config: BridgeConfig) {
 		// No screen edits minigame progress; it changes at runtime (match results, opponents, solo bests), so the
 		// live object wins over the stale copy a screen took when it opened.
-		if (config !== this.config) config.minigameProgress = this.config.minigameProgress.copy()
+		if (config !== this.config) {
+			config.minigameProgress = this.config.minigameProgress.copy()
+			// Nor what the travel learned about the warps.
+			config.travelWarpsLocked = this.config.travelWarpsLocked.toMutableMap()
+			config.travelWarpsLearned = this.config.travelWarpsLearned.mapValues { it.value.copy() }.toMutableMap()
+		}
 		try {
 			configManager.save(config)
 		} catch (exception: IOException) {
@@ -899,6 +932,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		VisitorHelperFeature.onConfigChanged()
 		DailiesFeature.onConfigChanged()
 		SpotifyLyricsFeature.onConfigChanged(config)
+		SoundManagerFeature.onConfigChanged(config)
+		ParticleManagerFeature.onConfigChanged(config)
 		applyHideonleafMacroConfig()
 		applyAutoMinerConfig()
 	}
@@ -957,6 +992,16 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 	private fun openDailiesScreen(context: CommandContext<FabricClientCommandSource>): Int {
 		pendingDailiesScreenOpen = true
+		return 1
+	}
+
+	private fun openSoundManager(context: CommandContext<FabricClientCommandSource>): Int {
+		pendingSoundManagerOpen = true
+		return 1
+	}
+
+	private fun openParticleManager(context: CommandContext<FabricClientCommandSource>): Int {
+		pendingParticleManagerOpen = true
 		return 1
 	}
 
@@ -1427,6 +1472,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			if (!enabled) {
 				WorldScanAnalyzer.cancel()
 				GuiRecorder.stop(Minecraft.getInstance(), "development mode disabled", GuiRecorder::announce)
+				PathGoto.stop("developer mode off", BotStopCause.USER)
 				PathMeasure.stop("developer mode off")
 			}
 			backendBridge.configure(config)
@@ -1492,6 +1538,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HideonleafScanner.onEndTick(client)
 		// Before the macros' own ticks, so a macro the launcher starts takes its first tick right away (a start that waited
 		// for its loadout swap begins from the Profiles tick, one tick later).
+		WarpWatch.onTick(client)
 		HideonleafJumpBoostOff.onTick(client)
 		MacroLauncher.onTick(client)
 		HideonleafBot.onTick(client)
@@ -1501,6 +1548,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HideonleafTelemetry.onTick(client)
 		HideonleafDebugUpload.onTick()
 		ServerTickTracker.onClientTick()
+		PathGoto.onTick(client)
 		PathMeasure.onTick(client)
 		MiningDiagnostics.onTick(client)
 		AutoSprintFeature.onTick(client)
@@ -1569,6 +1617,16 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			openDailiesScreen(client, client.gui.screen())
 		}
 
+		if (pendingSoundManagerOpen) {
+			pendingSoundManagerOpen = false
+			openSoundManagerScreen(client.gui.screen(), recent = true)
+		}
+
+		if (pendingParticleManagerOpen) {
+			pendingParticleManagerOpen = false
+			openParticleManagerScreen(client.gui.screen(), recent = true)
+		}
+
 		tickModBackendLogin(client)
 		minigameController.tick(client)
 
@@ -1608,6 +1666,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		GuiRecorder.stop(Minecraft.getInstance(), "disconnected", GuiRecorder::announce)
 		// Before the server tick count starts over, which the recording ends with.
 		PathMeasure.stop(if (playDisconnect) "disconnected" else "world change")
+		PathGoto.onWorldChange(disconnect = playDisconnect)
+		if (playDisconnect) AotvMana.reset()
 		WorldScanAnalyzer.cancel()
 		HideonleafScanner.reset()
 		ServerTickTracker.reset()
@@ -1648,6 +1708,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		CommissionTracker.reset()
 		FireFreezeFeature.onWorldChange()
 		if (playDisconnect) MineshaftAutoWarpFeature.onDisconnect() else MineshaftAutoWarpFeature.onWorldChange()
+		if (playDisconnect) WarpWatch.onDisconnect()
 		HideonleafShardTracker.onWorldChange()
 		HideonleafProfitTracker.onWorldChange()
 		ExperimentsProfitTracker.onWorldChange()
@@ -1707,6 +1768,18 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	private fun openProfilesScreen(client: Minecraft?, parent: Screen?) {
 		if (client == null) return
 		client.execute { client.gui.setScreen(ProfilesScreen(parent, this)) }
+	}
+
+	/** [recent] starts with the sounds just heard, as the command does. */
+	fun openSoundManagerScreen(parent: Screen?, recent: Boolean = false) {
+		val client = Minecraft.getInstance()
+		client.execute { client.gui.setScreen(SoundManagerScreen(parent, this, recent)) }
+	}
+
+	/** [recent] starts with the particles just seen, as the command does. */
+	fun openParticleManagerScreen(parent: Screen?, recent: Boolean = false) {
+		val client = Minecraft.getInstance()
+		client.execute { client.gui.setScreen(ParticleManagerScreen(parent, this, recent)) }
 	}
 
 	fun openDailiesScreen(parent: Screen?) {

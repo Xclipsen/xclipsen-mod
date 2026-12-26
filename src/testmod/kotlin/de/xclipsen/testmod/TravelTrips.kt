@@ -39,7 +39,6 @@ object TravelTrips {
 	private const val LIMIT_FACTOR = 4.0
 	private const val LIMIT_EXTRA = 300
 	private const val LIMIT_MAX = 2400
-	private const val LIMIT_WITHOUT_WAY = 400
 	private const val DEEP_FALL = 2.0
 	private const val DANGER_RADIUS = 3
 	private const val MAX_REPEATS = 20
@@ -59,6 +58,9 @@ object TravelTrips {
 	private var step = Step.DONE
 	private var stepTicks = 0
 	private var runs: List<Run> = emptyList()
+	private var pads: List<TravelPad> = emptyList()
+	/** Whether this trip has touched one of the [pads]. */
+	private var thrown = false
 	private var index = 0
 	/** Logs the start of a profile's trips. */
 	private var announce: (String) -> Unit = {}
@@ -110,16 +112,20 @@ object TravelTrips {
 		val unknown = profiles.filter { SimSettings.preset(it) == null }
 		if (unknown.isNotEmpty()) LOGGER.error("[Trips] there is no profile {}", unknown)
 		runs = (profiles - unknown.toSet()).flatMap { name -> (1..repeats).flatMap { number -> trips.map { Run(name, it, number) } } }
+		pads = island.pads
 		index = 0
 		profile = ""
 		announce = { name -> LOGGER.info("[Trips] START island={} profile={} seed={} repeats={} trips={}", island.name, name, seed, repeats, trips.joinToString(",") { it.id }) }
-		if (runs.isEmpty()) finish() else setStep(Step.SETUP)
+		if (runs.isEmpty()) return finish()
+		setStep(Step.SETUP)
+		SimClock.begin()
 	}
 
 	/** Instead of each frame ([de.xclipsen.testmod.mixin.MinecraftRenderFrameMixin]): the smooth camera at about 60 fps. */
 	fun onFrame() {
-		Thread.sleep(FRAME_MS)
-		if (step == Step.TRAVEL) Minecraft.getInstance().player?.let(walker::onFrame)
+		val client = Minecraft.getInstance()
+		if (SimClock.running) SimClock.frame(client) else Thread.sleep(FRAME_MS)
+		if (step == Step.TRAVEL) client.player?.let(walker::onFrame)
 	}
 
 	/** From the packet mixin: the server moved the player (a landing, a lag back). */
@@ -145,7 +151,7 @@ object TravelTrips {
 					LOGGER.error("[Trips] trip {} cannot be set up", run.id, runCatching { ready.join() }.exceptionOrNull())
 					return next()
 				}
-				limit = ready.join().let { if (it > 0.0) (it * LIMIT_FACTOR).toInt() + LIMIT_EXTRA else LIMIT_WITHOUT_WAY }.coerceAtMost(LIMIT_MAX)
+				limit = ((ready.join() * LIMIT_FACTOR).toInt() + LIMIT_EXTRA).coerceAtMost(LIMIT_MAX)
 				setStep(Step.SETTLE)
 			}
 			Step.SETTLE -> settle(client, player, run)
@@ -172,7 +178,7 @@ object TravelTrips {
 
 	// ── Before the trip ─────────────────────────────────────────────────
 
-	/** Server thread: profile, disturbances, teleport to the start; the answer is the best time on foot, 0 without a way. */
+	/** Server thread: profile, disturbances, teleport to the start; the answer is the best time on foot (or as the crow flies). */
 	private fun prepare(server: MinecraftServer, player: ServerPlayer, run: Run): Double {
 		val trip = run.trip
 		SimSettings.applyPreset(checkNotNull(SimSettings.preset(run.profile)))
@@ -190,7 +196,8 @@ object TravelTrips {
 			"[Trips] REF {} run={} step={} full={} way={} rise={} fall={} ms={}", run.id, fmt(reference.body.run), SimSettings.STEP_HEIGHT.value, fmt(best?.ticks ?: -1.0), fmt(best?.blocks ?: -1.0), fmt(best?.rise ?: 0.0),
 			fmt(best?.deepest ?: 0.0), (System.nanoTime() - began) / 1_000_000L,
 		)
-		return best?.ticks ?: 0.0
+		// Where the yardstick knows no way (through water, or none on purpose), the time as the crow flies sets the limit.
+		return best?.ticks ?: (sqrt(trip.start.distSqr(trip.goal)) / reference.body.run)
 	}
 
 	private fun reference(server: MinecraftServer): TripReference = TripReference(
@@ -227,16 +234,17 @@ object TravelTrips {
 		lagBacks = 0
 		landings = 0
 		setBacks = 0
+		thrown = false
 		serverPositions = 0
 		last = player.position()
 		lastGround = player.position()
 		wasOnGround = true
-		val began = walker.begin(client, trip.goal)
+		walker.begin(trip.goal)
 		LOGGER.info(
 			"[Trips t={}] TRIP {} begin {} -> {} foot={} limit={} rules={} name={}", now(), run.id, short(trip.start), short(trip.goal), if (trip.foot) 1 else 0,
 			limit, trip.rules.replace(' ', ';').ifEmpty { "-" }, trip.name,
 		)
-		if (began) setStep(Step.TRAVEL) else end(client, run, "not started")
+		setStep(Step.TRAVEL)
 	}
 
 	private fun chunksAround(client: Minecraft, player: LocalPlayer): Boolean {
@@ -287,13 +295,24 @@ object TravelTrips {
 		last = at
 		val level = player.level()
 		LOGGER.info(
-			"[Trips t={}] TICK {} {} {} {} {} {} {} {} slot={} ground={} fall={} click={} wall={} water={} lava={} hp={}",
+			"[Trips t={}] TICK {} {} {} {} {} {} {} {} slot={} ground={} fall={} click={} wall={} water={} lava={} hp={} inlava={}",
 			now(), run.id, fmt(at.x), fmt(at.y), fmt(at.z), fmt(player.yRot.toDouble()), fmt(player.xRot.toDouble()),
 			(walker.keys + if (player.isSprinting) "R" else "").ifEmpty { "-" }, if (step == Step.COAST) "COAST" else walker.phase, player.inventory.selectedSlot,
 			if (player.onGround()) 1 else 0, fmt(lastGround.y - at.y), walker.warpClickTick, if (player.horizontalCollision) 1 else 0,
 			if (level.getFluidState(player.blockPosition()).`is`(FluidTags.WATER)) 1 else 0, fmt(lavaDistance(level, at)), fmt(player.health.toDouble()),
+			if (player.isInLava) 1 else 0,
 		)
 		if (died && step == Step.TRAVEL) end(Minecraft.getInstance(), run, "died")
+		notePad(at, run)
+	}
+
+	/** On Hypixel the trip is over here, also while the body coasts after it. */
+	private fun notePad(at: Vec3, run: Run) {
+		if (thrown) return
+		val pad = pads.firstOrNull { it.touches(at.x, at.y, at.z) } ?: return
+		thrown = true
+		LOGGER.info("[Trips t={}] PAD {} {} at={} to={}", now(), run.id, pad.kind, short(at), pad.leadsTo)
+		if (step == Step.TRAVEL) end(Minecraft.getInstance(), run, if (pad.kind == "exit") "left the island" else "thrown")
 	}
 
 	private fun noteWarp(player: LocalPlayer, run: Run) {
@@ -397,6 +416,7 @@ object TravelTrips {
 	}
 
 	private fun finish() {
+		SimClock.end()
 		setStep(Step.DONE)
 		finished = true
 		LOGGER.info("[Trips] FINISHED")

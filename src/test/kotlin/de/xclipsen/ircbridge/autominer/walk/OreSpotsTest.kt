@@ -36,7 +36,7 @@ class OreSpotsTest {
 	}
 
 	private fun request(grid: WalkGrid, ores: LongArray, excluded: (Long) -> Boolean = { false }): OreSpots.Request {
-		val search = WalkSearch(grid, cell(0, 100, 0), maxCost = 40.0)
+		val search = WalkSearch(grid, cell(0, 100, 0), maxBlocks = 40.0)
 		search.runAll()
 		return OreSpots.Request(grid, search, ores, ticksPerOre = 70.0, ticksPerBlock = 1.0, overheadTicks = 20.0, excluded = excluded)
 	}
@@ -55,7 +55,7 @@ class OreSpotsTest {
 		// The rate n / (w + n·t) prefers the spot with less walk w per ore n for every mining time t.
 		val (grid, ores) = twoClusters()
 		val slow = assertNotNull(OreSpots.choose(request(grid, ores)))
-		val search = WalkSearch(grid, cell(0, 100, 0), maxCost = 40.0).also { it.runAll() }
+		val search = WalkSearch(grid, cell(0, 100, 0), maxBlocks = 40.0).also { it.runAll() }
 		val fast = assertNotNull(OreSpots.choose(OreSpots.Request(grid, search, ores, 4.0, 1.0, 20.0)))
 		assertEquals(slow.ores, fast.ores)
 	}
@@ -145,7 +145,7 @@ class OreSpotsTest {
 		val players = PlayerCells()
 		players.set(listOf(AABB(1.4, 100.0, 0.2, 2.0, 101.8, 0.8)), AABB(0.2, 100.0, 0.2, 0.8, 101.8, 0.8))
 		fun choose(cells: WarpCells): OreSpots.Choice {
-			val reachable = WalkSearch(grid, cell(0, 100, 0), maxCost = 20.0).also { it.runAll() }
+			val reachable = WalkSearch(grid, cell(0, 100, 0), maxBlocks = 20.0).also { it.runAll() }
 			return assertNotNull(OreSpots.choose(OreSpots.Request(cells, reachable, longArrayOf(ore), 70.0, 1.0, 20.0)))
 		}
 		assertEquals(cell(0, 100, 0), choose(grid).cell)

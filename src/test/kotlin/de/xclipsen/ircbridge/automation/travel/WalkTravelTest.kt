@@ -95,14 +95,18 @@ class WalkTravelTest {
 	}
 
 	@Test
-	fun `three quarters of a block down is a drop the walk plans, half a block is a step`() {
-		val grid = WalkGrid.floor(x1 = 3).box(4, 99, -20, 8, 99, 20, SNOW_3).box(4, 98, -20, 20, 98, 20)
+	fun `up to a block down is the next step of a slope, deeper is a drop the walk plans`() {
+		val grid = WalkGrid.floor(x1 = 3).box(4, 98, -20, 20, 98, 20)
 		val out = LongArray(1)
-		assertEquals(WalkCells.DROP, WalkCells.move(grid, 3, 100, 0, 0, out))
-		assertEquals(cell(4, 100, 0), out[0])
-		assertEquals(1, plan(grid, cell(0, 100, 0), cell(6, 100, 0)).drops)
-		grid.box(4, 99, -20, 8, 99, 20, WalkGrid.SLAB)
 		assertEquals(WalkCells.WALK, WalkCells.move(grid, 3, 100, 0, 0, out))
+		assertEquals(cell(4, 99, 0), out[0])
+		val path = plan(grid, cell(0, 100, 0), cell(6, 99, 0))
+		assertEquals(0, path.drops)
+		assertEquals(2, path.waypoints.size)
+		// Three quarters of a block and one more.
+		val deeper = WalkGrid.floor(x1 = 3).box(4, 98, -20, 8, 98, 20, SNOW_3).box(4, 97, -20, 20, 97, 20)
+		assertEquals(WalkCells.DROP, WalkCells.move(deeper, 3, 100, 0, 0, out))
+		assertEquals(1, plan(deeper, cell(0, 100, 0), cell(6, 99, 0)).drops)
 	}
 
 	@Test
@@ -133,31 +137,103 @@ class WalkTravelTest {
 	}
 
 	@Test
-	fun `a fast run off a ledge lands too deep, a slow one does not`() {
+	fun `a run off an edge must land where the way goes on`() {
 		// One block down onto a ledge two wide, then six deep.
 		val ledges = WalkGrid(60).box(-5, 99, -5, 0, 99, 5).box(1, 98, -5, 2, 98, 5).box(3, 92, -5, 30, 92, 5)
-		assertTrue(lands(ledges, 0.5, 0.3))
-		assertFalse(lands(ledges, 0.5, 1.4))
-		// Down onto open ground any speed is fine; into lava none.
+		assertEquals(WalkEdges.Rest.LANDS, slide(ledges, cell(2, 99, 0), 0.3))
+		assertEquals(WalkEdges.Rest.FALLS, slide(ledges, cell(2, 99, 0), 1.4))
+		assertEquals(WalkEdges.Rest.STAYS, slide(ledges, cell(2, 99, 0), 0.01))
+		// Down onto open ground any speed is fine, away from the way none, and none into lava.
 		val open = WalkGrid().box(-5, 99, -5, 0, 99, 5).box(1, 98, -5, 30, 98, 5)
-		assertTrue(lands(open, 0.5, 1.4))
+		assertEquals(WalkEdges.Rest.LANDS, slide(open, cell(12, 99, 0), 1.4))
+		assertEquals(WalkEdges.Rest.FALLS, slide(open, cell(-4, 100, 0), 1.4))
 		open.box(2, 99, -5, 30, 99, 5, WalkGrid.LAVA)
-		assertFalse(lands(open, 0.5, 0.8))
+		assertEquals(WalkEdges.Rest.HARMS, slide(open, cell(1, 99, 0), 0.8))
 	}
 
-	/** A run at [speed] along x off the edge of the cell at [x], keys released. */
-	private fun lands(grid: WalkGrid, x: Double, speed: Double): Boolean =
-		WalkEdges.landsSafely(grid, x + 0.75, 100.0, 0.5, speed, 0.0, 0.0, 0.0, KEEP, WalkPhysics.VANILLA_GRAVITY, 3.0)
+	@Test
+	fun `the turn of a move that touches harm counts too`() {
+		fun grazes(vx: Double, vz: Double, x: Double = 0.5, info: WarpBlockInfo = WalkGrid.LAVA): Boolean {
+			val grid = WalkGrid.floor().set(1, 100, -1, info)
+			val body = WalkBody(grid, x, 100.0, 0.15, 0.4)
+			body.vx = vx
+			body.vz = vz
+			var grazes = false
+			assertEquals(WalkEdges.Rest.STAYS, WalkEdges.slide(grid, body, 100.0, null) { grazes = true })
+			return grazes
+		}
+		// The body goes along x first and touches the lava's corner before it goes along z; the other way round it passes.
+		assertEquals(true, grazes(0.45, 0.4))
+		assertEquals(false, grazes(0.4, 0.45))
+		// Magma burns the feet on top of it, not a body beside it.
+		assertEquals(true, grazes(0.0, 0.45, 0.69))
+		assertEquals(false, grazes(0.0, 0.45, 0.69, WalkGrid.MAGMA))
+	}
 
 	@Test
-	fun `the follower brakes a run before a drop it would fly too far off`() {
-		// A one-block drop onto a ledge two wide, then a pit.
-		val grid = WalkGrid().box(-10, 99, -3, 5, 99, 3).box(6, 98, -3, 7, 98, 12)
-		val path = plan(grid, cell(0, 100, 0), cell(7, 99, 10))
-		val fast = WalkFollower(grid, path)
-		assertTrue(fast.update(4.8, 100.0, 0.5, 0.9, 0.0, true).brake)
-		val slow = WalkFollower(grid, path)
-		assertFalse(slow.update(4.8, 100.0, 0.5, 0.15, 0.0, true).brake)
+	fun `a step up beside a way down is seen from where the body started`() {
+		// Down a block every block; beside the way a ledge begins, a block above the step the body has just landed on.
+		fun feet(x: Int) = 120 - (x - 2).coerceIn(0, 18)
+		var steps = 0
+		for (ledge in 8..14) for (at in 0..20) {
+			val grid = WalkGrid()
+			for (x in -5..30) grid.box(x, 98, -3, x, feet(x) - 1, 3)
+			for (x in ledge..18) grid.box(x, 98, 1, x, feet(x) + 1, 1)
+			val x = 3.3 + at * 0.1
+			val y = feet(floor(x - 0.3).toInt()).toDouble()
+			fun body() = WalkBody(grid, x, y, 0.75, 0.4).also {
+				it.stepHeight = 1.2
+				it.vx = 1.4
+				it.tick(0.0, 0.0)
+			}
+			val seen = body()
+			var rises = false
+			repeat(30) {
+				val before = seen.y
+				val runs = hypot(seen.vx, seen.vz) > 0.1
+				seen.tick(0.0, 0.0)
+				if (runs && seen.y > before + WalkEdges.RISE) rises = true
+			}
+			if (!rises) continue
+			steps++
+			val follower = WalkFollower(grid, plan(grid, cell(0, 120, 0), cell(25, 102, 0)), physics = WalkPhysics(stepHeight = 1.2))
+			follower.update(x, y, 0.75, 1.4, 0.0, true)
+			var grazes = false
+			WalkEdges.slide(grid, body(), y, follower) { grazes = true }
+			assertTrue(grazes, "from $x to $ledge")
+		}
+		assertTrue(steps > 0)
+	}
+
+	@Test
+	fun `a body over an edge goes back until its middle is over the ground and takes nothing behind a wall`() {
+		// The ground ends at z 0; the way along it goes around a wall.
+		val grid = WalkGrid.floor(z0 = 0).box(4, 100, 0, 4, 102, 3)
+		fun follower() = WalkFollower(grid, plan(grid, cell(0, 100, 0), cell(10, 100, 0)), physics = WalkPhysics(stepHeight = 1.2, speed = 0.4))
+		val back = follower()
+		back.update(1.5, 100.0, -0.2, 0.3, 0.0, true).held = true
+		for ((held, z) in listOf(true to -0.25, false to -0.2, false to -0.1)) {
+			val steer = back.update(1.6, 100.0, z, 0.2, 0.1, true)
+			assertEquals(listOf(1.5, 0.5), listOf(steer.targetX, steer.targetZ), "held $held at $z")
+			steer.held = false
+		}
+		// A new way that goes on from here goes on with that too.
+		assertEquals(0.5, back.goOn(grid, back.path, back.physics, shared = true).update(1.6, 100.0, -0.1, 0.2, 0.1, true).targetZ)
+		assertTrue(back.update(1.6, 100.0, 0.1, 0.2, 0.1, true).targetZ > 0.6)
+		val along = follower()
+		repeat(8) {
+			val steer = along.update(2.5, 100.0, -0.2, 0.3, 0.0, true)
+			assertTrue(!steer.clear || steer.targetX < 4.0, "clear to ${steer.targetX} ${steer.targetZ}")
+		}
+	}
+
+	/** A run at [speed] along x off the edge at x 1, keys released, on the way to [goal]. */
+	private fun slide(grid: WalkGrid, goal: Long, speed: Double): WalkEdges.Rest {
+		val follower = WalkFollower(grid, plan(grid, cell(0, 100, 0), goal))
+		follower.update(1.25, 100.0, 0.5, speed, 0.0, true)
+		val body = WalkBody(grid, 1.25, 100.0, 0.5, 0.1)
+		body.vx = speed
+		return WalkEdges.slide(grid, body, 100.0, follower)
 	}
 
 	@Test
@@ -167,7 +243,7 @@ class WalkTravelTest {
 		val grid = WalkGrid.floor()
 		val path = plan(grid, cell(0, 100, 0), cell(15, 100, 0))
 		assertFalse(WalkFollower(grid, path).update(3.5, 100.0, 0.5, 0.35, 0.0, true, friction = 0.98).brake, "eleven clear blocks ahead")
-		val onto = WalkFollower(grid, path, slippery = { BlockPos.getX(it) >= 6 })
+		val onto = WalkFollower(grid.box(6, 99, -20, 40, 99, 20, WalkGrid.ICE), path)
 		assertTrue(onto.update(4.5, 100.0, 0.5, 0.9, 0.0, true).brake)
 		assertFalse(onto.update(4.5, 100.0, 0.5, 0.3, 0.0, true).brake)
 	}
@@ -194,7 +270,7 @@ class WalkTravelTest {
 		var steps = 0
 		do scan.step(0.0, 0.0, gear, pace, skip) while (++steps < 12)
 		assertTrue(scan.isReady)
-		return scan.best(0.0, pace)
+		return scan.best(0.0, pace, gear)
 	}
 
 	@Test

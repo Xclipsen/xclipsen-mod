@@ -3,6 +3,9 @@
   "package": "de.xclipsen.testmod.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "ConnectionChannelAccessor",
+    "DistanceManagerTravelMixin",
+    "MinecraftServerTickTimeAccessor",
     "PlayerInfoUpdatePacketAccessor",
     "ServerCommonPacketListenerImplMixin",
     "ServerPlayerGameModeAccessor",
@@ -10,6 +13,8 @@
   ],
   "client": [
     "CameraVideoMixin",
+    "ClientLevelSkipAnimationMixin",
+    "ClientLevelSkipLightMixin",
     "ClientPacketListenerPositionMixin",
     "GameRendererSkipLevelMixin",
     "LocalPlayerCrouchAccessor",
@@ -17,6 +22,7 @@
     "MinecraftRenderFrameMixin",
     "MinecraftSkipPresentMixin",
     "MouseHandlerGrabMixin",
+    "SimClockMixin",
     "WalkAnimationStateAccessor"
   ],
   "injectors": {

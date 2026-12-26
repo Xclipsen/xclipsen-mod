@@ -3,6 +3,7 @@ package de.xclipsen.testmod.mixin
 import de.xclipsen.testmod.SimVideo
 import de.xclipsen.testmod.TravelTrips
 import net.minecraft.client.Minecraft
+import net.minecraft.client.multiplayer.ClientLevel
 import org.spongepowered.asm.mixin.Mixin
 import org.spongepowered.asm.mixin.injection.At
 import org.spongepowered.asm.mixin.injection.Inject
@@ -25,4 +26,13 @@ abstract class MinecraftRenderFrameMixin {
 
 	@Inject(method = ["renderFrame"], at = [At("TAIL")])
 	private fun xclipsenSaveFrame(advanceGameTime: Boolean, info: CallbackInfo) = SimVideo.afterFrame()
+}
+
+/** The light of every new chunk waits for the next frame (20 KB each): without frames it would fill the memory. */
+@Mixin(ClientLevel::class)
+abstract class ClientLevelSkipLightMixin {
+	@Inject(method = ["queueLightUpdate"], at = [At("HEAD")], cancellable = true)
+	private fun xclipsenSkipLight(update: Runnable, info: CallbackInfo) {
+		if (TravelTrips.drawsNothing) info.cancel()
+	}
 }

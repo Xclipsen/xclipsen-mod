@@ -1,6 +1,8 @@
 package de.xclipsen.ircbridge
 
 import com.mojang.blaze3d.platform.InputConstants
+import de.xclipsen.ircbridge.effects.ParticleManagerFeature
+import de.xclipsen.ircbridge.effects.SoundManagerFeature
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
@@ -139,7 +141,10 @@ object ProfilesFeature {
 			}
 
 			val autoIslands = (profile.autoIslands ?: mutableListOf()).filterNotNull().toSet()
+			// A profile whose sound and particle set was deleted goes back to Default.
+			val effectSetId = profile.effectSetId.orEmpty().takeIf { set -> config.effectSets.any { it.id == set } }.orEmpty()
 			normalizedProfiles += ActivityProfile().also {
+				it.effectSetId = effectSetId
 				it.id = id
 				it.name = name
 				it.commandBindings = normalizedCommands
@@ -843,6 +848,11 @@ object ProfilesFeature {
 	}
 
 	private fun saveSwap() {
+		XclipsenIrcBridgeClient.instance?.config()?.let { config ->
+			// The profile's sound and particle set comes and goes with it.
+			SoundManagerFeature.onConfigChanged(config)
+			ParticleManagerFeature.onConfigChanged(config)
+		}
 		try {
 			XclipsenIrcBridgeClient.instance?.saveCurrentConfig()
 		} catch (exception: IOException) {

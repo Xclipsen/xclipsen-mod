@@ -3,6 +3,8 @@ package de.xclipsen.ircbridge.settings
 import de.xclipsen.ircbridge.BridgeConfig
 import de.xclipsen.ircbridge.ConfigCategory
 import de.xclipsen.ircbridge.ConfigSection
+import net.minecraft.SharedConstants
+import net.minecraft.server.Bootstrap
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -13,6 +15,12 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class SettingsLayoutTest {
+	// The registry reaches Blocks; whichever test class runs first has to start the game's registries.
+	init {
+		SharedConstants.tryDetectVersion()
+		Bootstrap.bootStrap()
+	}
+
 	private fun toggles(count: Int, prefix: String): SettingGroupBuilder.() -> Unit = {
 		repeat(count) { index -> toggle("$prefix $index", { false }, { _, _ -> }) }
 	}

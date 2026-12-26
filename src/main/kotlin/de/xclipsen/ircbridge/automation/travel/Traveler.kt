@@ -1,0 +1,1574 @@
+package de.xclipsen.ircbridge.automation.travel
+
+import de.xclipsen.ircbridge.HotbarSwapGuard
+import de.xclipsen.ircbridge.automation.AotvItems
+import de.xclipsen.ircbridge.automation.AotvMana
+import de.xclipsen.ircbridge.automation.AutomationInput
+import de.xclipsen.ircbridge.automation.EtherwarpRays
+import de.xclipsen.ircbridge.automation.HumanRotation
+import de.xclipsen.ircbridge.automation.WarpBlocks
+import de.xclipsen.ircbridge.automation.WarpCells
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet
+import it.unimi.dsi.fastutil.longs.LongSet
+import it.unimi.dsi.fastutil.longs.LongSets
+import net.minecraft.client.Minecraft
+import net.minecraft.client.multiplayer.ClientLevel
+import net.minecraft.client.player.LocalPlayer
+import net.minecraft.core.BlockPos
+import net.minecraft.util.Mth
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.sqrt
+
+/**
+ * Brings the player to a goal on foot and by warps (client thread), one per module. The module names the goal ([goTo], cheap
+ * to repeat), calls [tick] every client tick and reads the [Status]; docs/travel.md shows the few lines it takes. [pause]
+ * lets go while the player moves themselves or something else is to be done first, the goal again goes on; [stop] releases
+ * everything. A module that picks its goal by the way there asks for a [survey] of the cells around the feet and hands it
+ * to [goTo], so nothing is searched twice; until it decided, [hold] keeps the feet safe. What the module needs to know
+ * beyond the status comes as an [Event] to [listener]; the rules of a trip are in [TravelState].
+ *
+ * - Planning: a grid search ([WalkSearch]) on a thread of its own ([TravelPlanner]), there within a few ticks. Only a trip
+ *   that begins at rest waits for it. A goal outside the loaded world, or one no way leads to exactly, is walked leg by leg,
+ *   as near to it as the search came; well before the end of a leg the way beyond it is searched from a cell ahead of the
+ *   feet ([planNextLeg]) and joined to the old one there, so neither feet nor view notice ([goOn]). A new goal and a new
+ *   plan on the run are taken up the same way.
+ * - WALKING: [WalkFollower] steers along the smoothed path; the camera looks at a point 4 to 6 blocks ahead on it through
+ *   [HumanRotation] (loose, tracked), the feet move with the nearest of the eight WASD directions from where the camera
+ *   turns to ([WalkSteering]) through [WalkKeys]; sprint while the way ahead is clear, stairs and slopes up and down
+ *   included, jump only at rises the body does not step up, release in time to coast into the end. Sneak goes down where the
+ *   slide would leave the way.
+ * - Ice: Glacite is packed ice, and so are many tunnel floors (friction 0.98: a run glides on for blocks). The follower
+ *   gets the friction under the feet (slower runs, earlier release, no sprint there), the search prices floors of ice
+ *   ([SLIPPERY_FLOOR_COST]) so paths keep to stone where it is no detour, and the path check allows more drift there.
+ * - WARPING: long ways are shortened by etherwarps and instant transmissions onto path cells further along, when
+ *   [TravelOptions.warps] is on and the hotbar has an AOTV and the mana ([currentGear]). While the feet run on, [HopScan]
+ *   looks for the launch point ahead that brings the walk furthest; shortly before it the warp is prepared on the run
+ *   ([EtherwarpStep.beginRunning]: AOTV in hand, camera on the target, sneak only right before an etherwarp's click) and
+ *   clicked as soon as it hits. The feet stay on the path all the while. In flight the next hop is planned from the
+ *   landing cell and the camera already turns to it ([Next]), so chained warps follow each other within ticks. Landed, the
+ *   rest of the path is the way; turned down (blocks in the way, no mana, no teleport), the walk goes on and leaves that
+ *   target alone for the trip; a warp that lands elsewhere along its own ray plans on from there; a foreign teleport ends
+ *   the trip ([Failure.FOREIGN_TELEPORT]).
+ * - Trouble: no progress along the path for [STALL_TICKS] is a stall. Within [CLOSE_ENOUGH] of the end it is an arrival.
+ *   Otherwise the first backs off and replans, the second replans with the stalled step banned, the third gives the goal
+ *   up ([Failure.STUCK]). Feet that left the path (pushed, fell, slid) go back onto it, or on a new one when it is too far
+ *   ([searchWay]); a trip far over its planned time replans too. A fall deeper than any planned drop ([falls]) goes to [listener] as FALL with a full
+ *   report and the walk goes on from its landing, unless it is a bad one ([Failure.FALL], [WalkFalls.stopReason]).
+ * - Other players count only when they are in the way: a stall against one plans the way around them ([PlayerCells]; event
+ *   PLAYER), straight on when there is no way around.
+ *
+ * No packets of its own: vanilla moves the player from the key states.
+ */
+internal class Traveler(
+	/** Whether [tick] steps [HumanRotation] itself; false when the caller (the mining engine) already does every tick. */
+	private val stepsRotation: Boolean = true,
+	private val log: (String) -> Unit = {},
+) {
+	enum class Status { IDLE, RUNNING, ARRIVED, FAILED }
+
+	enum class Failure { NO_WAY, STUCK, FOREIGN_TELEPORT, FALL }
+
+	enum class Phase(val status: Status) {
+		IDLE(Status.IDLE),
+		PAUSED(Status.IDLE),
+		HOLDING(Status.RUNNING),
+		SURVEYING(Status.RUNNING),
+		REPLANNING(Status.RUNNING),
+		WALKING(Status.RUNNING),
+		BACKING_OFF(Status.RUNNING),
+		WARPING(Status.RUNNING),
+		ARRIVED(Status.ARRIVED),
+		FAILED(Status.FAILED),
+	}
+
+	/** One way to a goal, with what happened on it (filled while it runs). */
+	class Trip(
+		val id: Int,
+		val startTick: Long,
+		val from: Long,
+		/** The goal cell it heads for (the nearest one of several). */
+		val spot: Long,
+		val label: String,
+		/** Planned leg by leg towards the goal, not on a known way to it (or no more: a new one only led to the border of the loaded world). */
+		var inLegs: Boolean,
+		var path: WalkPath,
+	) {
+		var endTick = -1L
+		var stalls = 0
+		var backOffs = 0
+		var replans = 0
+		var falls = 0
+		var offPaths = 0
+		var walked = 0.0
+		/** How it ended ("arrived", "here", "gave up", "stuck", "new goal", …), empty while it runs. */
+		var outcome = ""
+		/** Etherwarps and transmissions that landed, and ones the server turned down or that failed before the click. */
+		var warps = 0
+		var warpFails = 0
+		/** Of [warps], the instant transmissions. */
+		var transmissions = 0
+		/** Path blocks the landed warps saved. */
+		var warpSaved = 0.0
+		var legs = 0
+		/** Ticks it waited for the caller ([hold], [survey]): no travel time. */
+		var heldTicks = 0L
+		/** Planned polyline length of the first plan, and the search cost of it. */
+		val plannedLength = path.length
+		val plannedCost = path.cost
+		/** The feet cell the way under the feet ends on. */
+		val end: Long get() = path.cells.last()
+	}
+
+	class Event(val kind: String, val trip: Trip?, val detail: String)
+
+	var options = TravelOptions()
+	var listener: ((Event) -> Unit)? = null
+
+	private val state = TravelState { listener?.invoke(it) }
+	val status: Status get() = state.status
+	val phase: Phase get() = state.phase
+	val trip: Trip? get() = state.trip
+	val failure: Failure? get() = state.failure
+	/** Why the goal was given up, for the player. */
+	val failureText: String get() = state.failureText
+
+	/** Tick ([HotbarSwapGuard]) of the last warp click, for the caller's own-move window; -1 before. */
+	val lastWarpClickTick: Long get() = step.clickTick
+	private var lastWarpLandTick = Long.MIN_VALUE / 2
+	/** The warp click whose teleport already came (or never will), so it explains no further one. */
+	private var landedClickTick = -1L
+
+	/**
+	 * A position jump at [tick] ([HotbarSwapGuard]) is the traveler's own warp: clicked and not landed yet, also when the
+	 * walk gave the warp up meanwhile (a refusal line, a pause) and its teleport comes late ([TravelState.lateWarp]), or
+	 * landed at most [TravelState.OWN_TELEPORT_GRACE_TICKS] ago. Any other jump stays the caller's failsafe's business.
+	 */
+	fun ownTeleport(tick: Long): Boolean =
+		(phase == Phase.WARPING && step.isLanding) || tick - lastWarpLandTick <= TravelState.OWN_TELEPORT_GRACE_TICKS ||
+			(step.teleportsSinceClick <= 1 && TravelState.lateWarp(tick, step.clickTick, landedClickTick))
+
+	private fun warpLanded(tick: Long) {
+		lastWarpLandTick = tick
+		landedClickTick = step.clickTick
+	}
+
+	private var tick = 0L
+	private var cells: WarpCells = UNKNOWN_CELLS
+	private val liveCells = WarpCells { x, y, z -> cells.info(x, y, z) }
+
+	/** The way and the survey being searched ([TravelPlanner]). */
+	private var plan: Plan? = null
+	private var survey: Survey? = null
+	/** [goTo] named a goal nothing is planned to yet, and the finished survey its way comes from. */
+	private var newGoal = false
+	private var known: WalkSearch? = null
+	/** Not before this tick the next leg is searched again ([planNextLeg]). */
+	private var nextLegCheck = 0L
+
+	private var follower: WalkFollower? = null
+	private var replanWaitUntil = 0L
+	private var groundWaits = 0
+
+	/** The Autostep talisman through the walk's sneaks ([Autostep.Tracker]): plans keep its full-block step. */
+	private val autostep = Autostep.Tracker()
+
+	/**
+	 * The player's step, jump and fall attributes the walk plans with, read every tick ([refreshPhysics]): the Autostep
+	 * talisman's step height, the Gravity Talisman's gravity. A change of the moves they allow plans the way again.
+	 */
+	var physics: WalkPhysics = WalkPhysics.VANILLA
+		private set
+
+	private var bestProgress = 0.0
+	private var stallTicks = 0
+	private var backOffTicks = 0
+	private var lastX = Double.NaN
+	private var lastZ = Double.NaN
+	private var aimYaw = Float.NaN
+	private var legStartTick = 0L
+	/** How far from the trip's goal the last way planned to it ends, NaN before the first ([noteTurn]). */
+	private var legEnd = Double.NaN
+	/** The cells other players' bodies cover, as walls in [cellsAroundPlayers] ([lookForPlayers]). */
+	private val playerCells = PlayerCells()
+	private val cellsAroundPlayers = playerCells.over(liveCells)
+	/** What the walk is planned on: [cellsAroundPlayers] once a player held it up, until the next [hold]. */
+	private var planCells: WarpCells = liveCells
+
+	/** The keys, and sneak at an edge the path does not drop off ([edgeSneak]: held beside the warp step's own). */
+	private val steering = WalkSteering(liveCells)
+	private val body = WalkSteering.Body()
+	private val idle = WalkFollower.Steer()
+	private var edgeSneak = false
+	/** How deep the feet fall now; the leaving of the ground is remembered for [fallReport]. */
+	private val falls = WalkFalls()
+	private var leftSegment = 0
+	private var leftYaw = 0.0f
+	private var leftAim = Float.NaN
+	private var leftSpeed = 0.0
+
+	private val step = EtherwarpStep { line -> log("WARP $line") }
+	/** The warp being prepared or in flight, the search for the next one along the path, and the way after the landing. */
+	private var launch: HopScan.Launch? = null
+	private var scan: HopScan? = null
+	private var next: Next? = null
+	/** Targets turned down in this trip, and the tick the next hop search may run. */
+	private val badWarpTargets = LongOpenHashSet()
+	private val safeWarpTargets = LongOpenHashSet()
+	private var nextHopCheck = 0L
+	private var gear: WarpGear? = null
+	private var gearTick = Long.MIN_VALUE / 2
+	/** What the walk may teleport with, or why it goes on foot. */
+	var gearNote = ""
+		private set
+	/** Measured ticks from a warp's click to its landing (smoothed): what a warp costs. */
+	private var flightTicks = ASSUMED_FLIGHT_TICKS
+	private var movesChanged = false
+	/** Drawn per walk: how far ahead the walk looks, and how high over the ground there. */
+	private var lookAhead = WalkFollower.LOOK_AHEAD
+	private var lookHeight = 0.7
+	private val random = java.util.Random()
+	private val point = DoubleArray(3)
+
+	/** A way being searched from the cell [start]: the one under the feet, or one further on along their way ([ahead]). */
+	private class Plan(
+		val job: TravelPlanner.Job<Way>,
+		val reason: String,
+		val start: Long,
+		val ahead: Boolean,
+		/** The way under the feet does not do any more; false: this one only makes it longer. */
+		val required: Boolean,
+		val goal: TravelGoal,
+		val aroundPlayers: Boolean,
+		val since: Long,
+	)
+
+	/** What a search for a way found. */
+	private class Way(
+		/** To the goal, or as near to it as it goes; null when there is none, or when only its start is safe from harm ([stays]). */
+		val path: WalkPath?,
+		val found: Boolean,
+		/** It ends where the loaded world does, and may go on there. */
+		val leadsOn: Boolean,
+		val stays: Boolean,
+		val settled: Int,
+	)
+
+	private class Survey(val maxBlocks: Double, val maxNodes: Int, val look: (WalkSearch, WarpCells) -> Unit, val done: (WalkSearch?) -> Unit) {
+		var job: TravelPlanner.Job<WalkSearch>? = null
+	}
+
+	/** Where a new plan begins, and what the feet do until it is there. */
+	private enum class From {
+		/** Under the feet, which stop: the old way is none any more. */
+		FEET,
+
+		/** Under the feet, which head on along the old way meanwhile. */
+		RUN,
+
+		/** A little ahead on the old way, which is right up to there. */
+		AHEAD,
+	}
+
+	/** What comes after the warp in flight: the rest of the path from its landing cell, and the hop onto that. */
+	private class Next(val rest: WalkPath, val scan: HopScan, val follower: WalkFollower) {
+		var launch: HopScan.Launch? = null
+		var aim: DoubleArray? = null
+	}
+
+	// ── Control ─────────────────────────────────────────────────────────
+
+	/**
+	 * The goal to travel to: new, moved, or the same again (cheap to call every tick; [TravelState.goTo]). [label] names it in
+	 * messages. With a [survey] that found it, its way is taken and nothing is searched again. Feet on a way go on along it
+	 * until the way to the new goal is there.
+	 */
+	fun goTo(goal: TravelGoal, label: String, survey: WalkSearch? = null) {
+		val known = survey?.takeIf { goal.wayIn(it) != null }
+		val travelling = isTravelling
+		val moving = onWay
+		if (!state.goTo(goal, label, tick, newWay = known != null, moving)) return
+		if (moving) {
+			// Only the end of the old way would have come of it. One the feet need is taken first, then the new goal's.
+			if (plan?.required == false) dropPlan()
+		} else {
+			letGo(travelling)
+			dropSearches()
+		}
+		newGoal = true
+		this.known = known
+		groundWaits = 0
+		replanWaitUntil = 0L
+	}
+
+	/**
+	 * Asks for the walking costs from the feet to every cell within [maxBlocks] of way (at most [maxNodes] cells); [done]
+	 * gets them in a later [tick] and usually calls [goTo] with the cell it picked. Feet on a way go on along it, and the costs
+	 * count from a little ahead of them; else they are held meanwhile ([hold]). A search that failed ends the goal of held feet;
+	 * on a trip [done] gets null and the trip goes on. What takes longer to work out from the costs, [look] does with them and
+	 * the world they were searched in, on the planner's thread before [done].
+	 */
+	fun survey(
+		maxBlocks: Double, maxNodes: Int = WalkSearch.DEFAULT_MAX_NODES, look: (WalkSearch, WarpCells) -> Unit = { _, _ -> }, done: (WalkSearch?) -> Unit,
+	) {
+		if (!onWay) {
+			hold()
+			state.phase = Phase.SURVEYING
+		}
+		survey?.job?.cancel()
+		survey = Survey(maxBlocks, maxNodes, look, done)
+		groundWaits = 0
+	}
+
+	/**
+	 * The keys are up while the caller decides where to go: a run slides out, held at an edge. A trip under way waits:
+	 * [goTo] with its goal goes on with it, another goal ends it.
+	 */
+	fun hold() {
+		letGo()
+		dropSearches()
+		planCells = liveCells
+		state.hold(tick)
+	}
+
+	/** Lets go of keys and camera and ends the trip (the player's own movement, something else to do first); [goTo] goes on. */
+	fun pause(reason: String, outcome: String = "paused") {
+		if (status != Status.RUNNING) return
+		letGo()
+		rest()
+		state.pause(tick, outcome)
+		log("PAUSED ($reason)")
+	}
+
+	fun stop() {
+		letGo()
+		rest()
+		state.stop(tick)
+		autostep.reset()
+		physics = WalkPhysics.VANILLA
+	}
+
+	/** Keys, edge sneak, camera and a warp not yet clicked are let go. */
+	private fun letGo(travelling: Boolean = isTravelling) {
+		if (travelling) HumanRotation.clear()
+		dropHop()
+		holdEdge(false)
+		WalkKeys.deactivate()
+	}
+
+	/** Nothing that is searched is wanted any more. */
+	private fun dropSearches() {
+		survey?.job?.cancel()
+		survey = null
+		known = null
+		newGoal = false
+		dropPlan()
+	}
+
+	private fun dropPlan() {
+		plan?.job?.cancel()
+		plan = null
+	}
+
+	/** No trip runs on: what was measured from tick to tick starts over with the next one. */
+	private fun rest() {
+		dropSearches()
+		follower = null
+		falls.reset()
+		lastX = Double.NaN
+	}
+
+	/** The feet are on a way that is good for the next blocks, whatever is planned meanwhile. */
+	private val onWay: Boolean get() = follower != null && (phase == Phase.WALKING || phase == Phase.WARPING)
+
+	val isWalking: Boolean get() = phase == Phase.WALKING || phase == Phase.BACKING_OFF || phase == Phase.REPLANNING
+
+	/** On the way: walking or in a warp (prepared on the run, or in flight). */
+	private val isTravelling: Boolean get() = isWalking || phase == Phase.WARPING
+
+	/** The AOTV stays in hand: a warp is under way, or the way is long enough for another one soon. */
+	val keepsAotv: Boolean
+		get() = phase == Phase.WARPING || (phase == Phase.WALKING && gear != null && tick >= nextHopCheck && remaining > KEEP_AOTV_BLOCKS)
+	private var remaining = 0.0
+
+	/** A chat or action-bar line: Hypixel's refusal of the warp ends its wait early ([EtherwarpStep.onMessage]). */
+	fun onMessage(text: String) {
+		if (phase == Phase.WARPING) step.onMessage(text)
+	}
+
+	/** Per rendered frame (smooth camera); without it [tick] steps the camera at tick rate. */
+	fun onFrame(player: LocalPlayer) {
+		if (isTravelling) HumanRotation.onFrame(player)
+	}
+
+	// ── Tick ────────────────────────────────────────────────────────────
+
+	fun tick(client: Minecraft): Status {
+		val player = client.player ?: return status
+		val level = client.level ?: return status
+		tick++
+		if (status != Status.RUNNING) return status
+		cells = EtherwarpRays.levelCells(level)
+		if (trackFall(player)) return status
+		if (refreshPhysics(player)) onMovesChanged(player)
+		if (isTravelling && stepsRotation) HumanRotation.onTick(player)
+		if (!lastX.isNaN() && isTravelling && !step.isLanding) {
+			val moved = sqrt((player.x - lastX) * (player.x - lastX) + (player.z - lastZ) * (player.z - lastZ))
+			if (moved < TELEPORT_STEP) trip?.let { it.walked += moved }
+		}
+		lastX = player.x
+		lastZ = player.z
+		takeSurvey(player, level)
+		takePlan(player)
+		if (needsPlan) plan(player)
+		when (phase) {
+			Phase.HOLDING, Phase.SURVEYING, Phase.REPLANNING -> coast(player)
+			Phase.WALKING, Phase.WARPING -> tickTravel(client, player)
+			Phase.BACKING_OFF -> tickBackOff(player)
+			else -> Unit
+		}
+		// The end of a leg: the next way is planned from here on.
+		if (needsPlan) plan(player)
+		return status
+	}
+
+	/**
+	 * A fall deeper than any planned drop goes to the listener once it landed. True when it ends the trip: a very deep one
+	 * (still in the air), one into something harmful, or a second one soon after ([WalkFalls.stopReason]).
+	 */
+	private fun trackFall(player: LocalPlayer): Boolean {
+		if (player.onGround()) {
+			leftSegment = follower?.segment ?: 0
+			leftYaw = player.yRot
+			leftAim = aimYaw
+			leftSpeed = player.deltaMovement.horizontalDistance()
+		}
+		// Over the steps of a slope and onto it again is no fall.
+		val landed = falls.update(player.x, player.y, player.z, player.onGround(), physics.maxFall) && follower?.onWay(player.x, player.y, player.z) != true
+		val harmful = (landed || falls.depth > physics.maxDrop) && inHarm(player)
+		val reason = falls.stopReason(landed, harmful, physics.maxDrop, HotbarSwapGuard.currentTick())
+		if (landed || reason != null) {
+			val report = fallReport(player)
+			log("FALL $report")
+			listener?.invoke(Event("FALL", trip, report))
+		}
+		if (reason != null) fail(Failure.FALL, reason)
+		return reason != null
+	}
+
+	/** The feet landed in, or are falling into, something harmful. */
+	private fun inHarm(player: LocalPlayer): Boolean {
+		if (player.isInLava || player.isOnFire) return true
+		val feet = TravelRays.feetCell(liveCells, player.x, player.y, player.z)
+		return (liveCells.flags(BlockPos.getX(feet), BlockPos.getY(feet), BlockPos.getZ(feet)) or
+			liveCells.flags(BlockPos.getX(feet), BlockPos.getY(feet) - 1, BlockPos.getZ(feet))) and WarpBlocks.HARMFUL != 0
+	}
+
+	/** Where a fall began, on which part of which path, and where it ended: one log line explains it without a trace. */
+	private fun fallReport(player: LocalPlayer): String {
+		val path = follower?.path ?: trip?.path
+		val segment = path?.takeIf { leftSegment in 1 until it.waypoints.size }?.let {
+			val kind = when (it.segmentKind(leftSegment)) {
+				WalkCells.JUMP -> "jump"
+				WalkCells.DROP -> "drop"
+				else -> "walk"
+			}
+			"$kind segment $leftSegment/${it.waypoints.size - 1} ${short(it.cells[it.waypoints[leftSegment - 1]])}->${short(it.cells[it.waypoints[leftSegment]])}"
+		} ?: "no segment"
+		val landing = if (player.onGround()) standingCell(player)?.let { "landed on ${short(it)}" } ?: "landed beside any cell" else "still falling"
+		return "${fmt(falls.depth)} blocks from ${fmt(falls.fromX)},${fmt(falls.fromY)},${fmt(falls.fromZ)} to ${fmt(player.x)},${fmt(player.y)},${fmt(player.z)}, " +
+			"$landing; path start ${path?.let { short(it.cells[0]) } ?: "none"}, $segment, left the ground at speed ${fmt(leftSpeed)}, " +
+			"yaw ${leftYaw.toInt()} turning to ${if (leftAim.isNaN()) "nothing" else leftAim.toInt().toString()}, phase $phase"
+	}
+
+	/** Reads the attributes into [physics]; true when the moves they allow changed ([WalkPhysics.movesDiffer]). */
+	private fun refreshPhysics(player: LocalPlayer): Boolean {
+		val stepNow = player.maxUpStep().toDouble()
+		autostep.sample(stepNow, player.lastSentInput.shift())
+		val old = physics
+		val now = WalkPhysics.read(player, autostep.planned(stepNow))
+		if (now.sameAs(old)) return false
+		physics = now
+		log("ATTRIBUTES ${physics.statusText()} autostep=${autostep.available}")
+		return physics.movesDiffer(old)
+	}
+
+	/** The attributes allow other moves than the way was planned with: survey or plan it again with them. */
+	private fun onMovesChanged(player: LocalPlayer) {
+		when (phase) {
+			Phase.SURVEYING -> survey?.let {
+				it.job?.cancel()
+				it.job = null
+			}
+			Phase.WALKING -> replan(player, "attributes changed", From.AHEAD)
+			Phase.REPLANNING -> if (plan != null) replan(player, "attributes changed", From.FEET)
+			Phase.WARPING -> movesChanged = true
+			else -> Unit
+		}
+	}
+
+	// ── Plan ────────────────────────────────────────────────────────────
+
+	/** Starts the survey asked for, and hands it over once it is there. */
+	private fun takeSurvey(player: LocalPlayer, level: ClientLevel) {
+		val survey = survey ?: return
+		val job = survey.job
+		if (job == null) {
+			val way = follower?.path?.takeIf { onWay }
+			val start = if (way != null) way.cells[cellAhead(AHEAD_TICKS)] else standingCell(player) ?: return waitForGround()
+			val (make, cells) = search(player, level, start, survey.maxNodes, survey.maxBlocks)
+			survey.job = TravelPlanner.submit { search(make()).also { survey.look(it, cells) } }
+			return
+		}
+		if (!job.isDone) return
+		this.survey = null
+		if (phase == Phase.SURVEYING) {
+			if (job.result == null) return fail(Failure.NO_WAY, "the search failed")
+			state.phase = Phase.HOLDING
+		}
+		survey.done(job.result)
+	}
+
+	/** Nothing starts without a walkable cell under the feet (sliding, in the air, an odd block). */
+	private fun waitForGround() {
+		if (++groundWaits > GROUND_WAIT_TICKS) fail(Failure.NO_WAY, "not standing on a walkable cell")
+	}
+
+	/** A goal without a way: a new one (in flight it waits for the landing, which goes on along the old way), or the next leg of a trip. */
+	private val needsPlan: Boolean
+		get() = tick >= replanWaitUntil && plan == null && if (onWay) newGoal && !step.isLanding else phase == Phase.REPLANNING
+
+	private fun plan(player: LocalPlayer) {
+		val goal = state.goal ?: return
+		if (state.hasOpenTrip) {
+			newGoal = false
+			return replan(player, "next leg", From.FEET, leg = true)
+		}
+		// Players that were in the way to another goal.
+		planCells = liveCells
+		val survey = known
+		var way = survey?.let(goal::wayIn)
+		val old = follower?.path?.takeIf { onWay }
+		if (old != null) return turnTo(player, goal, old, way)
+		var start = standingCell(player)
+		if (way != null && survey != null) {
+			// The feet slid on a little since the survey began under them; one from further on does not fit any more.
+			if (distanceTo(player, survey.start) <= SURVEY_SLIDE) start = survey.start else way = null
+		}
+		if (start == null) return waitForGround()
+		newGoal = false
+		known = null
+		val path = way?.let { WalkPath.smooth(liveCells, it) } ?: standing(start)
+		if (beginTrip(player, goal, start, path, inLegs = way == null)) return
+		if (way != null) beginWalk(path) else replan(player, "start", From.FEET, leg = true)
+	}
+
+	/** A new goal while the feet are on the [old] way: they go on along it, and the way ([raw]) or the search for one begins ahead of them. */
+	private fun turnTo(player: LocalPlayer, goal: TravelGoal, old: WalkPath, raw: WalkPath.Raw?) {
+		newGoal = false
+		known = null
+		cancelHop("new goal")
+		val here = old.cells[old.cellAt(progress)]
+		val way = raw?.let { WalkPath.smooth(planCells, it) }
+		val turn = way?.let(::turnOff)
+		if (way != null && turn != null) {
+			val path = WalkPath.joined(planCells, old, turn, way, cellAhead(1.0))
+			if (!beginTrip(player, goal, here, path, inLegs = false)) goOn(path, turn)
+			return
+		}
+		if (beginTrip(player, goal, here, old, inLegs = true)) return
+		replan(player, "new goal", From.AHEAD, leg = true)
+	}
+
+	/** The trip to [goal] begins; true when the feet are there already. */
+	private fun beginTrip(player: LocalPlayer, goal: TravelGoal, start: Long, path: WalkPath, inLegs: Boolean): Boolean {
+		val spot = if (inLegs) goal.nearest(player.x, player.y, player.z) else path.cells.last()
+		val distance = goal.distance(player.x, player.y, player.z)
+		badWarpTargets.clear()
+		safeWarpTargets.clear()
+		movesChanged = false
+		legEnd = Double.NaN
+		if (state.begin(tick, start, spot, path, inLegs, distance)) {
+			// Sliding here it may have held sneak at an edge ([coast]).
+			letGo()
+			arrive("already there")
+			return true
+		}
+		log("GOAL ${state.label}: ${short(start)} -> ${short(spot)}, ${fmt(distance)} blocks away")
+		return false
+	}
+
+	/** The way of feet that stay on [cell]. */
+	private fun standing(cell: Long): WalkPath =
+		WalkPath.smooth(liveCells, WalkPath.Raw(longArrayOf(cell), byteArrayOf(WalkCells.WALK.toByte()), 0.0, physics.stepHeight))
+
+	/** The feet reached the end of the way: arrived, or the next leg is planned from here ([TravelState.endOfWay]). */
+	private fun endOfWay(player: LocalPlayer, how: String) {
+		letGo()
+		planCells = liveCells
+		if (newGoal || (plan != null && endsShort)) {
+			// The next piece is being searched: the feet were quicker.
+			state.phase = Phase.REPLANNING
+			return
+		}
+		state.endOfWay(tick, goalDistance(player))
+		if (status == Status.ARRIVED) arrive(how)
+		if (status == Status.FAILED) failed()
+	}
+
+	private fun goalDistance(player: LocalPlayer): Double = state.goal?.distance(player.x, player.y, player.z) ?: 0.0
+
+	private fun distanceTo(player: LocalPlayer, cell: Long): Double {
+		val dx = BlockPos.getX(cell) + 0.5 - player.x
+		val dy = BlockPos.getY(cell) - player.y
+		val dz = BlockPos.getZ(cell) + 0.5 - player.z
+		return sqrt(dx * dx + dy * dy + dz * dz)
+	}
+
+	// ── Search ──────────────────────────────────────────────────────────
+
+	/** A search from [start] and the world it reads, with everything it needs from the client as it is now; made on the planner's thread. */
+	private fun search(
+		player: LocalPlayer, level: ClientLevel, start: Long, maxNodes: Int, maxBlocks: Double, goals: LongSet = LongSets.EMPTY_SET, goal: TravelGoal? = null,
+	): Pair<() -> WalkSearch, WarpCells> {
+		val world = ChunkCells.around(level, player.blockX, player.blockZ)
+		val cells = if (planCells === cellsAroundPlayers) playerCells.copy().over(world) else world
+		val banned = LongOpenHashSet(state.banned)
+		val seen = LongOpenHashSet(state.seen)
+		val physics = physics
+		val make = {
+			WalkSearch(
+				cells, start, maxNodes = maxNodes, maxBlocks = maxBlocks, bannedEdges = banned, floorCost = floorCost(world), physics = physics,
+				goals = goals, instead = goal?.let { it::detour }, seen = seen,
+			)
+		}
+		return make to cells
+	}
+
+	/** Searches the way to the goal from [start]; with [back] first only the few blocks to the old way, from that cell of it on. */
+	private fun searchWay(player: LocalPlayer, start: Long, reason: String, ahead: Boolean, required: Boolean, back: Int? = null) {
+		val level = Minecraft.getInstance().level ?: return
+		val goal = state.goal ?: return
+		dropPlan()
+		val (make, cells) = search(player, level, start, PLAN_NODES, Double.MAX_VALUE, goal.cells, goal)
+		val old = follower?.path
+		val near = if (back == null || old == null) null else {
+			val rest = LongOpenHashSet(old.cells, back, old.cells.size - back)
+			search(player, level, start, PLAN_NODES, BACK_BLOCKS, rest).first
+		}
+		val job = TravelPlanner.submit {
+			val short = near?.let { search(it()) }?.takeIf { it.found }
+			if (short != null && old != null) {
+				val way = WalkPath.smooth(cells, checkNotNull(short.partialPath()))
+				val found = goal.contains(old.cells.last())
+				return@submit Way(WalkPath.joined(cells, way, way.cells.size - 1, old), found, leadsOn = !found, stays = false, short.settled)
+			}
+			val search = search(make())
+			val raw = search.partialPath()?.takeIf { search.found || it.cells.size > 1 }
+			// The feet stand and coast at the end of a leg if the next one is late: not in or beside fire or lava.
+			val way = if (search.found) raw else raw?.endAwayFromHarm(cells)
+			Way(way?.let { WalkPath.smooth(cells, it) }, search.found, search.leadsOn, stays = raw != null && way == null, search.settled)
+		}
+		plan = Plan(job, reason, start, ahead, required, goal, planCells === cellsAroundPlayers, tick)
+	}
+
+	/** Blocks of the way under the feet that lie behind them. */
+	private val progress: Double get() = (follower?.path?.length ?: 0.0) - remaining
+
+	/**
+	 * The first cell of the way under the feet that they reach [ticks] ticks from now at the earliest, or [least] blocks from
+	 * now; never before the landing of a warp that is prepared or in flight.
+	 */
+	private fun cellAhead(ticks: Double, least: Double = 0.0): Int {
+		val path = follower?.path ?: return 0
+		var index = path.cellAt(progress + maxOf(ticks / ticksPerBlock(), least)) + 1
+		launch?.let { index = maxOf(index, it.hop.pathIndex) }
+		next?.let { next -> next.launch?.let { index = maxOf(index, path.cells.size - next.rest.cells.size + it.hop.pathIndex) } }
+		return minOf(index, path.cells.size - 1)
+	}
+
+	/** The first cell of the way under the feet, still ahead of them, that [way] passes too: there it can take over. */
+	private fun turnOff(way: WalkPath): Int? = follower?.path?.let { WalkPath.meeting(it, cellAhead(1.0), way) }
+
+	/**
+	 * On a leg: the way beyond its end is searched while there is still a good stretch of it left, from a cell well ahead. As
+	 * the world loads the way grows on like this and the feet never see its end.
+	 */
+	private fun planNextLeg(player: LocalPlayer) {
+		if (plan != null || newGoal || tick < nextLegCheck || remaining > NEXT_LEG_BLOCKS || !endsShort) return
+		val path = follower?.path ?: return
+		nextLegCheck = tick + NEXT_LEG_TICKS
+		// Players that were in the way are behind.
+		planCells = liveCells
+		searchWay(player, path.cells[cellAhead(AHEAD_TICKS, NEXT_LEG_LEAD)], "next leg", ahead = true, required = false)
+	}
+
+	/** The way under the feet does not lead to the goal yet. */
+	private val endsShort: Boolean get() = trip?.let { it.inLegs && state.goal?.contains(it.end) == false } == true
+
+	/** Takes up a way that was found: on the run where one goes on, else from the feet. */
+	private fun takePlan(player: LocalPlayer) {
+		val plan = plan ?: return
+		// In flight the camera already turns to what comes next on the old way: the new one waits for the landing.
+		if (!plan.job.isDone || (onWay && step.isLanding)) return
+		this.plan = null
+		if (!onWay && phase != Phase.REPLANNING) return
+		val found = plan.job.result
+		if (found != null) {
+			log(
+				"PLAN (${plan.reason}): ${if (found.found) "to the goal" else if (found.leadsOn) "on into the unknown" else "as near as it goes"}, " +
+					"${found.path?.cells?.size ?: 0} cells, ${found.settled} settled in ${fmt(plan.job.millis)} ms, ${tick - plan.since}t",
+			)
+		}
+		val trip = trip ?: return
+		if (plan.aroundPlayers && (found == null || (found.path == null || !trip.inLegs) && !found.found)) {
+			// No way around the player: straight on, they may move.
+			planCells = liveCells
+			return searchWay(player, plan.start, plan.reason, plan.ahead, plan.required)
+		}
+		if (found?.leadsOn == true) trip.inLegs = true
+		val way = found?.path?.takeIf { found.found || trip.inLegs }
+		// None to the old goal: the new one is planned to at once.
+		if (way == null && newGoal) return
+		if (onWay && plan.ahead) return takeAhead(player, plan, found, way)
+		if (plan.ahead && distanceTo(player, plan.start) > SURVEY_SLIDE) return replan(player, plan.reason, From.FEET, leg = true)
+		if (way == null) {
+			if (!trip.inLegs || found == null) return fail(Failure.NO_WAY, "no way to ${state.label} from ${short(plan.start)} (${plan.reason})")
+			if (found.stays) log("PLAN (${plan.reason}): fire or lava all along the way, staying")
+			return nowhereToGo(player)
+		}
+		if (isLost(player, found)) return
+		noteTurn(player, way, plan.goal)
+		if (onWay) return goOn(way, seam = null)
+		trip.path = way
+		legStartTick = tick
+		beginWalk(way)
+	}
+
+	/** Nothing leads on from under the feet: they stand, and look again once more of the world may be loaded. */
+	private fun nowhereToGo(player: LocalPlayer) {
+		letGo()
+		state.phase = Phase.REPLANNING
+		if (state.nowhereToGo(tick, goalDistance(player))) replanWaitUntil = tick + LOAD_WAIT_TICKS else failed()
+	}
+
+	/** The trip only goes round in circles ([TravelState.isLost]) and is given up. */
+	private fun isLost(player: LocalPlayer, found: Way): Boolean {
+		val trip = trip ?: return false
+		if (!trip.inLegs || newGoal || !state.isLost(goalDistance(player), trip.walked + trip.warpSaved, found.found)) return false
+		fail(Failure.NO_WAY, "went round in circles, ${state.label} stays ${fmt(goalDistance(player))} blocks away")
+		return true
+	}
+
+	/**
+	 * The [way] found begins on a cell of the one under the feet, ahead of them: from where the two meet first it is theirs. That
+	 * is this cell, one before it when the new way leads back, or one behind it when a warp was quicker than the search.
+	 */
+	private fun takeAhead(player: LocalPlayer, plan: Plan, found: Way?, way: WalkPath?) {
+		val old = follower?.path ?: return
+		if (way == null || found == null) {
+			// In legs the feet go on to the end of this one and look again from there: more of the world may be loaded then.
+			if (plan.required && trip?.inLegs != true) fail(Failure.NO_WAY, "no way to ${state.label} from ${short(plan.start)} (${plan.reason})")
+			return
+		}
+		val turn = turnOff(way) ?: run {
+			// From further on once more; a leg gets its next look anyway.
+			if (plan.required) searchWay(player, old.cells[cellAhead(AHEAD_TICKS * 2)], plan.reason, ahead = true, required = true)
+			return
+		}
+		if (!plan.required) {
+			val better = when {
+				found.found -> true
+				found.leadsOn -> way.cells.last() != old.cells.last()
+				else -> cellDistance(plan.goal, way.cells.last()) < cellDistance(plan.goal, old.cells.last()) - TravelState.LEG_PROGRESS
+			}
+			if (!better || isLost(player, found)) return
+			state.leg("on the way")
+		}
+		noteTurn(player, way, plan.goal)
+		goOn(WalkPath.joined(planCells, old, turn, way, cellAhead(1.0)), turn)
+	}
+
+	/**
+	 * A leg that ends further from the goal than the one before it turns back: nothing led on there. The trip remembers the
+	 * world it saw then ([TravelState.seen]), else it would head for the same dead end again once that is unloaded.
+	 */
+	private fun noteTurn(player: LocalPlayer, way: WalkPath, goal: TravelGoal) {
+		val before = legEnd
+		legEnd = cellDistance(goal, way.cells.last())
+		if (before.isNaN() || legEnd <= before) return
+		val level = Minecraft.getInstance().level ?: return
+		ChunkCells.around(level, player.blockX, player.blockZ).addKnown(state.seen)
+	}
+
+	private fun cellDistance(goal: TravelGoal, cell: Long): Double =
+		goal.distance(BlockPos.getX(cell) + 0.5, BlockPos.getY(cell).toDouble(), BlockPos.getZ(cell) + 0.5)
+
+	private fun lookForPlayers(player: LocalPlayer, level: ClientLevel) {
+		playerCells.set(level.players().filter { it !== player && !it.isSpectator }.map { it.boundingBox }, player.boundingBox)
+	}
+
+	/** Another player stands right in front of the feet on the way to the steering point. */
+	private fun playerAhead(player: LocalPlayer, level: ClientLevel, steer: WalkFollower.Steer): Boolean {
+		val dx = steer.targetX - player.x
+		val dz = steer.targetZ - player.z
+		val share = PLAYER_AHEAD / sqrt(dx * dx + dz * dz).coerceAtLeast(PLAYER_AHEAD)
+		val way = player.boundingBox.expandTowards(dx * share, 0.0, dz * share)
+		return level.players().any { it !== player && !it.isSpectator && it.boundingBox.intersects(way) }
+	}
+
+	// ── Walk ────────────────────────────────────────────────────────────
+
+	/**
+	 * The feet go on along [path] without a new start. With a [seam] it is the old way up to that cell, beyond the feet: keys,
+	 * camera and a warp being prepared notice nothing. Without one it begins about here, and the feet find onto it.
+	 */
+	private fun goOn(path: WalkPath, seam: Int?) {
+		val old = follower ?: return beginWalk(path)
+		if (seam == null || launch?.let { it.hop.pathIndex > seam } == true) cancelHop("new way")
+		val behind = progress
+		scan = if (seam != null) scan?.goOn(path, seam) else null
+		follower = old.goOn(planCells, path, physics, shared = seam != null)
+		trip?.path = path
+		legStartTick = tick
+		if (seam == null) {
+			bestProgress = 0.0
+			stallTicks = 0
+			remaining = path.length
+		} else {
+			remaining = path.length - behind
+		}
+		log("ON ${fmt(remaining)} blocks${if (seam == null) "" else ", new from ${fmt(path.cellArc(seam) - behind)} ahead"}, jumps=${path.jumps} drops=${path.drops}")
+	}
+
+	/** Starts along [path], or goes on with the [prepared] follower the camera already looks along ([planNext]). */
+	private fun beginWalk(path: WalkPath, prepared: WalkFollower? = null) {
+		follower = prepared ?: follow(path)
+		remaining = path.length
+		bestProgress = 0.0
+		stallTicks = 0
+		aimYaw = Float.NaN
+		WalkKeys.activate()
+		state.phase = Phase.WALKING
+		// A new path: look for a hop right away.
+		nextHopCheck = minOf(nextHopCheck, tick + HOP_REFUSED_PAUSE_TICKS)
+		scan = null
+		log("WALK ${path.cells.size} cells, ${path.waypoints.size - 1} segments, ${fmt(path.length)} blocks (grid ${fmt(path.gridLength)}), jumps=${path.jumps} drops=${path.drops}")
+	}
+
+	/** A follower along [path], with how far ahead and how high the camera looks drawn anew. */
+	private fun follow(path: WalkPath): WalkFollower {
+		lookAhead = WalkFollower.MIN_AHEAD + random.nextDouble() * (WalkFollower.MAX_AHEAD - WalkFollower.MIN_AHEAD)
+		lookHeight = LOOK_POINT_MIN_HEIGHT + random.nextDouble() * LOOK_POINT_HEIGHTS
+		return WalkFollower(planCells, path, lookAhead, physics)
+	}
+
+	/** One tick along the path, on foot and through a warp's preparation and flight. */
+	private fun tickTravel(client: Minecraft, player: LocalPlayer) {
+		val trip = trip ?: return
+		val follower = follower ?: return
+		val motion = player.deltaMovement
+		val friction = frictionUnder(player)
+		val steer = follower.update(player.x, player.y, player.z, motion.x, motion.z, player.onGround(), friction)
+		remaining = steer.remaining
+		planNextLeg(player)
+		if (step.isLanding) return tickFlight(client, player, trip, steer, friction)
+		if (movesChanged) {
+			movesChanged = false
+			replan(player, "attributes changed", From.AHEAD)
+			if (!onWay) return
+		}
+		if (!onTheWay(player, trip, follower, steer, friction)) return
+		if (falls.depth > physics.maxDrop && steering.lost) {
+			// Falling where the path does not: keys up until the feet land (then [onTheWay] plans again).
+			cancelHop("falling")
+			WalkKeys.release()
+			return steerCamera(player, steer)
+		}
+		val waits = plan?.required == true
+		val late = waits && tick - (plan?.since ?: tick) > SLOW_AFTER_TICKS
+		// Off the old way and the new one begins where the feet were: on from here they would only have to come back.
+		if (late && plan?.ahead == false) {
+			stallTicks = 0
+			return coast(player)
+		}
+		// A way that is not known to go on is not run or warped to its end.
+		val ends = endsShort && remaining < LEG_END_BLOCKS
+		if (ends || late) steer.sprint = false
+		if (launch == null && !waits && !ends) planHop(player, steer)
+		if (launch != null) prepareHop(client, player, trip, steer) else steerCamera(player, steer)
+		if (phase == Phase.WALKING || phase == Phase.WARPING) steerKeys(player, steer, friction)
+	}
+
+	/** Arrival, falls, leaving the path, stalls and overtime; false when the walk ended or plans again (a prepared warp is dropped). */
+	private fun onTheWay(player: LocalPlayer, trip: Trip, follower: WalkFollower, steer: WalkFollower.Steer, friction: Double): Boolean {
+		if (steer.arrived) {
+			cancelHop("arrived")
+			endOfWay(player, "arrived")
+			return false
+		}
+		val expectedFeet = follower.path.lowestGround(follower.segment)
+		if (tick >= replanWaitUntil && plan?.required != true) {
+			if (player.onGround() && player.y < expectedFeet - FALL_DEPTH) {
+				trip.falls++
+				replan(player, "fell to ${fmt(player.y)} (path ${fmt(expectedFeet)})", From.FEET, back = true)
+				return false
+			}
+			val offLimit = when {
+				steer.clear -> OFF_PATH_CLEAR
+				friction > WalkFollower.NORMAL_FRICTION + 0.01 -> OFF_PATH_SLIPPERY
+				else -> OFF_PATH
+			}
+			if (steer.offPath > offLimit && player.onGround()) {
+				trip.offPaths++
+				// Again around here: from a stand, and then not over the step that threw the feet off.
+				val times = state.replansHere
+				replan(player, "off the path by ${fmt(steer.offPath)}", if (times > 0) From.FEET else From.RUN, banEdge = times > 1, back = true)
+				return onWay
+			}
+		}
+		if (steer.progress > bestProgress + PROGRESS_STEP || falls.depth > physics.maxDrop) {
+			bestProgress = maxOf(bestProgress, steer.progress)
+			stallTicks = 0
+		} else if (!steering.waits && !step.wantsStand && ++stallTicks > STALL_TICKS) { // Feet that stand for the camera or a warp's aim do not stall.
+			cancelHop("stalled")
+			stalled(player, steer)
+			return false
+		}
+		val planned = trip.path.length * ticksPerBlock() * 2.5 + TRIP_SLACK_TICKS
+		val since = if (trip.inLegs) tick - legStartTick else tick - trip.startTick - trip.heldTicks
+		if (plan?.required != true && since > planned + (trip.replans + trip.warps + trip.warpFails) * TRIP_SLACK_TICKS) {
+			replan(player, "trip over its time (${since}t)", From.AHEAD)
+			return onWay
+		}
+		return true
+	}
+
+	// ── Warp ────────────────────────────────────────────────────────────
+
+	/**
+	 * What the walk may teleport with, read from the hotbar and the action bar every [GEAR_TICKS] at most: the Aspect of the
+	 * Void or End ([AotvItems.findAotv], one with Etherwarp first) for an etherwarp when it has Etherwarp and there is mana
+	 * for one, and for an instant transmission when there is mana for that (unknown mana tries, a refusal then pauses the
+	 * warps). Null: the walk goes on on foot.
+	 */
+	private fun currentGear(): WarpGear? {
+		if (tick - gearTick >= GEAR_TICKS || tick < gearTick) {
+			gearTick = tick
+			gear = readGear()
+		}
+		return gear
+	}
+
+	private fun readGear(): WarpGear? {
+		if (!options.warps) return noGear("warps are off: walking")
+		val aotv = Minecraft.getInstance().player?.let(AotvItems::findAotv) ?: return noGear("no Aspect of the Void or End in the hotbar: walking")
+		val mana = AotvMana.currentMana()
+		val etherwarp = aotv.etherwarp && mana !in 0 until aotv.etherwarpManaCost
+		if (mana in 0 until aotv.transmissionManaCost && !etherwarp) {
+			return noGear("$mana mana is not enough for a transmission (${aotv.transmissionManaCost}): walking")
+		}
+		noteGear(
+			when {
+				etherwarp -> "etherwarps and transmissions"
+				aotv.etherwarp -> "$mana mana: transmissions only until an etherwarp's ${aotv.etherwarpManaCost}"
+				else -> "no Etherwarp on the Aspect: transmissions only"
+			},
+		)
+		val transmission = mana !in 0 until aotv.transmissionManaCost
+		return WarpGear(if (etherwarp) aotv.slot else -1, aotv.etherwarpRange, if (transmission) aotv.slot else -1, aotv.transmissionRange)
+	}
+
+	private fun noGear(note: String): WarpGear? {
+		noteGear(note)
+		return null
+	}
+
+	/** Logs what the walk may teleport with (or why it goes on foot) once per change. */
+	private fun noteGear(note: String) {
+		if (note == gearNote) return
+		gearNote = note
+		log("WARP GEAR $note")
+	}
+
+	private fun pace(): HopScan.Pace = HopScan.Pace(ticksPerBlock(), flightTicks + ETHERWARP_OVERHEAD_TICKS, flightTicks + TRANSMISSION_OVERHEAD_TICKS)
+
+	/** On the run: one more look ahead for a warp, and its preparation once the feet are close enough to its launch point. */
+	private fun planHop(player: LocalPlayer, steer: WalkFollower.Steer) {
+		if (tick < nextHopCheck || !player.onGround()) return
+		val gear = currentGear() ?: return
+		val path = follower?.path ?: return
+		if (path.waypoints.size < 2) return
+		val pace = pace()
+		val scan = scan ?: HopScan(liveCells, path).also { scan = it }
+		val speed = player.deltaMovement.horizontalDistance()
+		scan.step(steer.progress, 1.0 + speed * SCAN_LEAD_TICKS, gear, pace, ::noWarpTarget)
+		if (!scan.isReady) return
+		val best = scan.best(steer.progress, pace, gear) { leadsOn(path, it) && inTime(it, path, player, gear, steer.progress, speed) } ?: return
+		path.pointAt(best.arc, point)
+		val aim = aimPoint(best.hop, path, best.arc) ?: run {
+			badWarpTargets.add(best.hop.target)
+			return
+		}
+		val rotation = EtherwarpRays.rotationTo(point[0], point[1] + EtherwarpRays.STAND_EYE_HEIGHT, point[2], aim[0], aim[1], aim[2])
+		val held = player.inventory.selectedSlot == gear.slotFor(best.hop)
+		// With a target beside or behind the way the feet run up to its launch point and slide to a stop there while the view turns.
+		val prepare = if (aside(path, best.arc, rotation[0])) SLIDE_TICKS else HopScan.prepareTicks(held, HopScan.turn(player.yRot, player.xRot, rotation[0], rotation[1]), !best.hop.isTransmission)
+		if (best.arc - steer.progress > prepare * maxOf(speed, MIN_PREPARE_SPEED)) return
+		startHop(best, aim, gear, "speed ${fmt(speed)}")
+	}
+
+	/** Beyond the landing of [launch] there is some way left: it does not end a leg nothing follows yet. */
+	private fun leadsOn(path: WalkPath, launch: HopScan.Launch): Boolean = !endsShort || path.length - launch.landingArc >= LEG_END_BLOCKS
+
+	/**
+	 * The camera gets onto the target of [launch] about when the feet pass its launch point: a transmission goes a fixed
+	 * way, so clicked much later it flies past its cell. An etherwarp's target stays; the feet creep towards it.
+	 */
+	private fun inTime(launch: HopScan.Launch, path: WalkPath, player: LocalPlayer, gear: WarpGear, progress: Double, speed: Double): Boolean {
+		val aim = launch.hop.aimPoint ?: return true
+		path.pointAt(launch.arc, point)
+		val rotation = EtherwarpRays.rotationTo(point[0], point[1] + EtherwarpRays.STAND_EYE_HEIGHT, point[2], aim[0], aim[1], aim[2])
+		val held = player.inventory.selectedSlot == gear.transmissionSlot
+		val ticks = if (aside(path, launch.arc, rotation[0])) 0.0 else HopScan.prepareTicks(held, HopScan.turn(player.yRot, player.xRot, rotation[0], rotation[1]), etherwarp = false)
+		return launch.arc - progress >= ticks * speed - LATE_BLOCKS
+	}
+
+	/** From arc length [arc] of [path] a view of [yaw] is so far off the way that nobody runs on along it ([WalkSteering]). */
+	private fun aside(path: WalkPath, arc: Double, yaw: Float): Boolean {
+		val from = (arc - APPROACH_BLOCKS).coerceAtLeast(0.0)
+		path.pointAt(from, point)
+		val x = point[0]
+		val z = point[2]
+		path.pointAt(from + APPROACH_BLOCKS, point)
+		return abs(Mth.wrapDegrees(yaw - EtherwarpRays.yawOf(point[0] - x, point[2] - z))) > WalkSteering.BESIDE
+	}
+
+	/** The point a hop from arc length [arc] of [path] aims at: a transmission's own, a random robust one of an etherwarp's target. */
+	private fun aimPoint(hop: EtherwarpHops.Hop, path: WalkPath, arc: Double): DoubleArray? = hop.aimPoint ?: run {
+		path.pointAt(arc, point)
+		EtherwarpRays.bestAimPoint(
+			liveCells, point[0], point[1] + EtherwarpRays.SNEAK_EYE_HEIGHT, point[2], hop.target, gear?.range ?: 0.0, random.nextLong() or 1L,
+		)
+	}
+
+	private fun startHop(found: HopScan.Launch, aim: DoubleArray, gear: WarpGear, note: String) {
+		val hop = found.hop
+		val path = follower?.path ?: return
+		launch = found
+		val range = if (hop.isTransmission) gear.transmissionRange else gear.range
+		step.beginRunning(gear.slotFor(hop), hop.target, hop.landing, range, aim, hop.isTransmission, TURN_PACE_MIN + random.nextFloat() * TURN_PACE_SPREAD) { cell ->
+			!WalkCells.nearHarm(liveCells, cell) && landingIndex(path, cell)?.let { path.cellArc(it) - bestProgress >= MIN_LANDING_GAIN } == true
+		}
+		state.phase = Phase.WARPING
+		val kind = if (hop.isTransmission) "TRANSMISSION" else "HOP"
+		log(
+			"$kind onto ${short(hop.target)} landing ${short(hop.landing)} (path cell ${hop.pathIndex}/${path.cells.size - 1}) saves ${fmt(hop.saved)} blocks, " +
+				"${fmt(hop.distance)} away, from ${fmt(found.arc)} at ${fmt(bestProgress)}, $note",
+		)
+		listener?.invoke(Event(warpEvent(hop), trip, "start ${short(hop.landing)} saves ${fmt(hop.saved)}"))
+	}
+
+	/**
+	 * No warp goes to [target] (the floor block of an etherwarp, the feet cell of a transmission): it was turned down on this
+	 * trip, or the feet would land in or beside something harmful.
+	 */
+	private fun noWarpTarget(target: Long): Boolean {
+		if (badWarpTargets.contains(target)) return true
+		if (safeWarpTargets.contains(target)) return false
+		val harmful = WalkCells.nearHarm(liveCells, target) || WalkCells.nearHarm(liveCells, BlockPos.offset(target, 0, 1, 0))
+		(if (harmful) badWarpTargets else safeWarpTargets).add(target)
+		return harmful
+	}
+
+	/**
+	 * The path cell a landing on [cell] goes on from: the cell itself, or the furthest one within [reach] blocks of it that a
+	 * straight walk leads to (a transmission often lands a block beside the path); next to it only at its own height.
+	 */
+	private fun landingIndex(path: WalkPath, cell: Long, reach: Int = 1): Int? {
+		val x = BlockPos.getX(cell)
+		val y = BlockPos.getY(cell)
+		val z = BlockPos.getZ(cell)
+		var beside: Int? = null
+		// A ray that ends a little over the floor drops the feet onto it.
+		if (!WalkCells.standable(liveCells, cell)) {
+			val below = (1..MAX_LANDING_DROP).firstOrNull { WalkCells.standable(liveCells, x, y - it, z) } ?: return null
+			return landingIndex(path, BlockPos.asLong(x, y - below, z), reach)
+		}
+		for (index in path.cells.size - 1 downTo 0) {
+			val other = path.cells[index]
+			if (other == cell) return index
+			val otherY = BlockPos.getY(other)
+			if (beside != null || abs(otherY - y) >= reach || abs(BlockPos.getX(other) - x) > reach || abs(BlockPos.getZ(other) - z) > reach) continue
+			val step = if (reach == 1) WalkCells.STEP_HEIGHT else physics.stepHeight
+			if (WalkCells.lineWalkable(
+					liveCells, x + 0.5, z + 0.5, BlockPos.getX(other) + 0.5, BlockPos.getZ(other) + 0.5, y, WalkCells.feetY(liveCells, cell), otherY, step,
+				)
+			) {
+				beside = index
+			}
+		}
+		return beside
+	}
+
+	/** Walker event kind of a hop: WARP for an etherwarp, AOTV for a transmission. */
+	private fun warpEvent(hop: EtherwarpHops.Hop): String = if (hop.isTransmission) "AOTV" else "WARP"
+
+	/** The warp before its click ([EtherwarpStep] turns and clicks); passed its launch point without one, it is dropped. */
+	private fun prepareHop(client: Minecraft, player: LocalPlayer, trip: Trip, steer: WalkFollower.Steer) {
+		val current = launch ?: return
+		if (steer.progress > current.arc + if (current.hop.isTransmission) TRANSMISSION_MISSED_BLOCKS else MISSED_BLOCKS) {
+			// Never in sight on the way: another target next time. A transmission only came too late for this one.
+			if (!current.hop.isTransmission) badWarpTargets.add(current.hop.target)
+			return cancelHop("missed ${fmt(steer.progress - current.arc)} blocks past its launch point (${step.statusLine()})")
+		}
+		if (step.misses > NO_HIT_TICKS) {
+			badWarpTargets.add(current.hop.target)
+			// The feet go on first, or they would stand here for one target after the other.
+			nextHopCheck = tick + HOP_FAILED_PAUSE_TICKS
+			return cancelHop("no hit from where the feet stand (${step.statusLine()})")
+		}
+		step.atLaunch = steer.progress > current.arc - LAUNCH_SLOWDOWN || steering.waits
+		when (val result = step.tick(client)) {
+			is EtherwarpStep.Result.Failed -> failed(player, trip, current, result)
+			else -> Unit
+		}
+	}
+
+	/** Click sent or on its way: the feet run on along the old path, the camera goes to what comes after the landing. */
+	private fun tickFlight(client: Minecraft, player: LocalPlayer, trip: Trip, steer: WalkFollower.Steer, friction: Double) {
+		val current = launch ?: return
+		val flight = step.flightTicks + 1
+		when (val result = step.tick(client)) {
+			EtherwarpStep.Result.Running -> {
+				if (step.isLanding && step.isClickSent) planNext(player, trip)
+				if (steer.arrived) coast(player) else steerKeys(player, steer, friction)
+			}
+			is EtherwarpStep.Result.Landed -> {
+				flightTicks += (flight - flightTicks) * FLIGHT_SMOOTHING
+				landed(player, trip, current, result.ticks)
+			}
+			is EtherwarpStep.Result.Failed -> failed(player, trip, current, result)
+		}
+	}
+
+	/**
+	 * In flight: the rest of the path from the landing cell, the hop from there, and the camera on its way to that hop's
+	 * target or along the rest of the way.
+	 */
+	private fun planNext(player: LocalPlayer, trip: Trip) {
+		val next = next ?: run {
+			val index = landingIndex(trip.path, step.landingCell) ?: launch?.hop?.pathIndex ?: return
+			val rest = trip.path.tail(liveCells, index)
+			Next(rest, HopScan(liveCells, rest), follow(rest)).also { next = it }
+		}
+		val rest = next.rest
+		if (rest.cells.size < 2) return
+		val gear = currentGear()
+		if (next.launch == null && gear != null && tick >= nextHopCheck) {
+			val pace = pace()
+			// Two looks per tick: the camera is to turn on well before the landing.
+			repeat(2) { next.scan.step(0.0, 0.0, gear, pace, ::noWarpTarget) }
+			val best = if (next.scan.isReady) next.scan.best(0.0, pace, gear) { leadsOn(rest, it) } else null
+			if (best != null && best.arc <= CHAIN_ARC) {
+				next.aim = aimPoint(best.hop, rest, best.arc)
+				if (next.aim != null) next.launch = best else badWarpTargets.add(best.hop.target)
+			}
+		}
+		step.staySneaking = next.launch?.let { !it.hop.isTransmission } ?: !next.scan.isReady
+		val aim = next.aim
+		rest.pointAt(next.launch?.arc ?: 0.0, point)
+		val x = point[0]
+		val y = point[1]
+		val z = point[2]
+		if (aim != null) {
+			val eyeHeight = if (next.launch?.hop?.isTransmission == false) EtherwarpRays.SNEAK_EYE_HEIGHT else EtherwarpRays.STAND_EYE_HEIGHT
+			val rotation = EtherwarpRays.rotationTo(x, y + eyeHeight, z, aim[0], aim[1], aim[2])
+			HumanRotation.setTarget(player, rotation[0], rotation[1], pace = TURN_PACE_MIN)
+		} else {
+			// Where the walk from the landing cell looks: it goes on at once then.
+			steerCamera(player, next.follower.update(x, y, z, 0.0, 0.0, onGround = true), x, z)
+		}
+	}
+
+	private fun landed(player: LocalPlayer, trip: Trip, current: HopScan.Launch, ticks: Int) {
+		warpLanded(HotbarSwapGuard.currentTick())
+		falls.reset()
+		trip.warps++
+		if (current.hop.isTransmission) trip.transmissions++
+		trip.warpSaved += current.hop.saved
+		log("HOP landed after ${ticks}t at ${fmt(player.x)},${fmt(player.y)},${fmt(player.z)}")
+		listener?.invoke(Event(warpEvent(current.hop), trip, "landed ${ticks}t saved ${fmt(current.hop.saved)}"))
+		// The rest of the path from the landing cell on is still the way (part of the planned one).
+		val after = next
+		val rest = after?.rest ?: trip.path.tail(liveCells, landingIndex(trip.path, step.landingCell) ?: current.hop.pathIndex)
+		trip.path = rest
+		val follow = after?.launch
+		val aim = after?.aim
+		launch = null
+		next = null
+		// The mana or the item may be gone since the next warp was planned: then it is on foot, without its sneak.
+		val gear = gear?.takeIf { follow != null && it.slotFor(follow.hop) >= 0 }
+		val chained = follow != null && aim != null && gear != null && rest.cells.size > 1
+		step.finish(keepCamera = true, keepSneak = chained && !follow.hop.isTransmission)
+		if (rest.cells.size == 1) {
+			return endOfWay(player, "warped onto the spot")
+		}
+		beginWalk(rest, after?.follower)
+		scan = after?.scan
+		if (chained) startHop(follow, aim, gear, "chained")
+	}
+
+	private fun failed(player: LocalPlayer, trip: Trip, current: HopScan.Launch, result: EtherwarpStep.Result.Failed) {
+		dropHop(keepCamera = true)
+		state.phase = Phase.WALKING
+		// Without the mana for it no teleport follows.
+		if (result.noMana) landedClickTick = step.clickTick
+		trip.warpFails++
+		badWarpTargets.add(current.hop.target)
+		val outcome = when {
+			result.refused -> "refused"
+			result.elsewhere -> "elsewhere"
+			else -> "failed"
+		}
+		listener?.invoke(Event(warpEvent(current.hop), trip, "$outcome ${result.reason}"))
+		if (result.surprise) return fail(Failure.FOREIGN_TELEPORT, result.reason, "teleported")
+		if (result.elsewhere) {
+			// The warp went a little off its cell: on along the way when it is right there, else a new one from here.
+			warpLanded(HotbarSwapGuard.currentTick())
+			falls.reset()
+			val index = standingCell(player)?.let { landingIndex(trip.path, it, ELSEWHERE_REACH) }
+			if (index != null && trip.path.cells.size - index > 1) {
+				val rest = trip.path.tail(liveCells, index)
+				trip.path = rest
+				return beginWalk(rest)
+			}
+			return replan(player, "the warp landed off its cell", From.FEET, back = true)
+		}
+		// On foot along the same path (leaving it replans as usual).
+		stallTicks = 0
+		nextHopCheck = tick + if (result.refused) HOP_REFUSED_PAUSE_TICKS else HOP_FAILED_PAUSE_TICKS
+	}
+
+	/** Gives a warp up before its click (another plan, an arrival, never in sight); one in flight stays. */
+	private fun cancelHop(reason: String) {
+		val current = launch ?: return
+		if (step.isLanding) return
+		dropHop(keepCamera = true)
+		state.phase = Phase.WALKING
+		log("HOP cancelled: $reason")
+		listener?.invoke(Event(warpEvent(current.hop), trip, "cancelled $reason"))
+	}
+
+	private fun dropHop(keepCamera: Boolean = false) {
+		step.finish(keepCamera)
+		// The step lets go of its own sneak; one that holds the feet at an edge stays.
+		if (edgeSneak) AutomationInput.sneak = true
+		launch = null
+		next = null
+	}
+
+	/** The camera at the point ahead on the path the feet at ([x], [z]) head for, looking slightly down at the ground beyond it. */
+	private fun steerCamera(player: LocalPlayer, steer: WalkFollower.Steer, x: Double = player.x, z: Double = player.z) {
+		val dx = steer.lookX - x
+		val dz = steer.lookZ - z
+		// Close to the end the direction to it means nothing any more: the camera keeps the last one.
+		val yaw = if (sqrt(dx * dx + dz * dz) > MIN_LOOK_DISTANCE || aimYaw.isNaN()) EtherwarpRays.yawOf(dx, dz) else aimYaw
+		val down = steer.groundY + WalkCells.EYE_HEIGHT - (steer.lookY + lookHeight)
+		aimCamera(player, yaw, Math.toDegrees(atan2(down, steer.lookDistance)).toFloat())
+	}
+
+	private fun aimCamera(player: LocalPlayer, yaw: Float, pitch: Float) {
+		aimYaw = yaw
+		// The feet wait for a turn onto another way ([WalkSteering]): it is a quick one.
+		val turn = abs(Mth.wrapDegrees(yaw - player.yRot))
+		val pace = if (turn > QUICK_TURN) QUICK_PACE + random.nextFloat() * QUICK_PACE_SPREAD else WALK_PACE
+		HumanRotation.setTarget(player, yaw, pitch.coerceIn(MIN_WALK_PITCH, MAX_WALK_PITCH), track = true, slack = HumanRotation.WALK_SLACK, pace = pace)
+	}
+
+	private fun steerKeys(player: LocalPlayer, steer: WalkFollower.Steer, friction: Double = frictionUnder(player), release: Boolean = step.wantsStand) {
+		body.read(player, physics, friction, falls.depth, HumanRotation.yawSpeed, if (HumanRotation.isActive) HumanRotation.targetYaw else Float.NaN)
+		steering.update(steer, body, release, aims = launch != null)
+		WalkKeys.forward = steering.forward > 0
+		WalkKeys.back = steering.forward < 0
+		WalkKeys.left = steering.left > 0
+		WalkKeys.right = steering.left < 0
+		WalkKeys.sprint = steering.sprint
+		// Jump at a planned step, or when the feet push against something for a few ticks (an unplanned lip).
+		WalkKeys.jump = steering.jump || (!release && !steering.sneak && !steering.waits && player.horizontalCollision && player.onGround() &&
+			stallTicks > BUMP_JUMP_TICKS && !body.waitsForAutostep)
+		holdEdge(steering.sneak)
+	}
+
+	/** Keys up while the way is planned: the run slides on, held at an edge as on the walk. */
+	private fun coast(player: LocalPlayer) {
+		WalkKeys.release()
+		if (player.deltaMovement.horizontalDistance() < STILL_SPEED) return holdEdge(false)
+		steerKeys(player, idle, release = true)
+	}
+
+	/** Sneak at an edge, beside the warp step's own ([EtherwarpStep.holdsSneak]). */
+	private fun holdEdge(hold: Boolean) {
+		if (!hold && !edgeSneak) return
+		edgeSneak = hold
+		AutomationInput.sneak = hold || step.holdsSneak
+	}
+
+	private fun stalled(player: LocalPlayer, steer: WalkFollower.Steer) {
+		val trip = trip ?: return
+		val path = follower?.path
+		if (path != null && steer.segment == path.waypoints.size - 1 && path.segmentKind(steer.segment) == WalkCells.WALK) {
+			val dx = path.pointX(steer.segment) - player.x
+			val dz = path.pointZ(steer.segment) - player.z
+			if (sqrt(dx * dx + dz * dz) < CLOSE_ENOUGH && abs(player.y - path.pointFeet(steer.segment)) < 0.6 && player.onGround()) {
+				return endOfWay(player, "close enough, ${fmt(sqrt(dx * dx + dz * dz))} from the spot")
+			}
+		}
+		val at = "at ${fmt(player.x)},${fmt(player.y)},${fmt(player.z)} towards segment ${steer.segment}"
+		val level = Minecraft.getInstance().level
+		if (level != null && playerAhead(player, level, steer)) {
+			trip.stalls++
+			listener?.invoke(Event("PLAYER", trip, at))
+			lookForPlayers(player, level)
+			planCells = cellsAroundPlayers
+			replan(player, "a player in the way $at", From.FEET)
+			return
+		}
+		when (val stalls = state.stalled(at, goalDistance(player))) {
+			1 -> {
+				trip.backOffs++
+				log("STALL 1 $at: backing off")
+				state.phase = Phase.BACKING_OFF
+				backOffTicks = 0
+			}
+			2 -> replan(player, "stalled again $at", From.FEET, banEdge = true, back = true)
+			else -> fail(Failure.STUCK, "stalled $stalls times, last $at", "stuck")
+		}
+	}
+
+	/** Back off for a few ticks (away from where the feet were heading), then plan again from where they end up. */
+	private fun tickBackOff(player: LocalPlayer) {
+		val follower = follower ?: return
+		val motion = player.deltaMovement
+		val steer = follower.update(player.x, player.y, player.z, motion.x, motion.z, player.onGround(), frictionUnder(player))
+		backOffTicks++
+		if (backOffTicks <= BACK_OFF_TICKS) {
+			idle.targetX = 2.0 * player.x - steer.targetX
+			idle.targetZ = 2.0 * player.z - steer.targetZ
+			return steerKeys(player, idle, release = false)
+		}
+		coast(player)
+		if (!player.onGround() && backOffTicks < BACK_OFF_TICKS * 3) return
+		state.phase = Phase.WALKING
+		replan(player, "after backing off", From.FEET, back = true)
+	}
+
+	/**
+	 * Plans the way to the goal again ([banEdge] bans the step the walk stalled on first), or the next [leg] towards it: [from]
+	 * says where it begins and whether the feet go on meanwhile. The search takes a few ticks ([takePlan]). The old way still
+	 * holds when the feet only have to get [back] onto it: that is known at once, and a long way once found is not lost.
+	 */
+	private fun replan(player: LocalPlayer, reason: String, from: From, banEdge: Boolean = false, leg: Boolean = false, back: Boolean = false) {
+		cancelHop(reason)
+		if (newGoal) {
+			// Nothing leads to the old goal any more: the way to the new one is planned next.
+			dropPlan()
+			if (from == From.FEET) stand()
+			return
+		}
+		val way = follower?.path
+		val start = if (from == From.AHEAD && way != null) way.cells[cellAhead(AHEAD_TICKS)] else standingCell(player)
+		if (start == null) {
+			// Sliding, in the air or on an odd block: keep following a little until the feet stand on a walkable cell.
+			replanWaitUntil = tick + REPLAN_WAIT_TICKS
+			if (!state.waitForGround()) return fail(Failure.STUCK, "no walkable cell under the feet ($reason)")
+			log("REPLAN ($reason): not on a walkable cell, waiting")
+			return
+		}
+		var onto = way?.let { it.cellAt(progress) + 1 }
+		if (leg) {
+			state.leg(reason)
+		} else {
+			follower?.let { if (banEdge) onto = banStalledStep(player, it.path, it.segment) }
+			if (!state.replan(reason, tick, goalDistance(player))) return failed()
+		}
+		searchWay(player, start, reason, ahead = from == From.AHEAD, required = true, back = onto?.takeIf { back && way != null && it < way.cells.size })
+		if (from == From.FEET) stand()
+	}
+
+	/** The feet stop until a way from where they are is found. */
+	private fun stand() {
+		WalkKeys.release()
+		state.phase = Phase.REPLANNING
+	}
+
+	/**
+	 * Bans the grid step the feet stalled on: from the path cell of the stalled segment nearest the feet to the one
+	 * after it (and from the feet's own cell into that one), so the next plan goes around it. Returns the cell it leads to.
+	 */
+	private fun banStalledStep(player: LocalPlayer, path: WalkPath, segment: Int): Int {
+		val from = path.waypoints[(segment - 1).coerceAtLeast(0)]
+		val to = path.waypoints[segment.coerceAtMost(path.waypoints.size - 1)]
+		var nearest = from
+		var nearestDistance = Double.MAX_VALUE
+		for (i in from..to) {
+			val cell = path.cells[i]
+			val dx = BlockPos.getX(cell) + 0.5 - player.x
+			val dz = BlockPos.getZ(cell) + 0.5 - player.z
+			val distance = dx * dx + dz * dz
+			if (distance < nearestDistance) {
+				nearestDistance = distance
+				nearest = i
+			}
+		}
+		val next = (nearest + 1).coerceAtMost(path.cells.size - 1)
+		if (next == nearest) return next
+		state.banned.add(WalkSearch.edgeKey(path.cells[nearest], path.cells[next]))
+		val feet = standingCell(player)
+		if (feet != null && feet != path.cells[next]) state.banned.add(WalkSearch.edgeKey(feet, path.cells[next]))
+		return next
+	}
+
+	/** Gives the goal up; the caller decides what happens next. */
+	private fun fail(failure: Failure, text: String, outcome: String = "gave up") {
+		state.fail(failure, text, tick, outcome)
+		failed()
+	}
+
+	private fun failed() {
+		letGo(travelling = true)
+		rest()
+		log("${if (failure == Failure.NO_WAY || failure == Failure.STUCK) "GIVE UP" else "STOP"}: $failureText")
+	}
+
+	private fun arrive(reason: String) {
+		rest()
+		log("ARRIVED ($reason)")
+	}
+
+	/** Friction of the block vanilla takes the ground friction from (0.6 for most blocks, 0.98 for ice). */
+	private fun frictionUnder(player: LocalPlayer): Double =
+		player.level().getBlockState(player.blockPosBelowThatAffectsMyMovement).block.friction.toDouble()
+
+	/** Search price of a floor of ice (feet cell above it): a slide is harder to steer, so stone wins at a similar length. */
+	private fun floorCost(world: WarpCells): (Int, Int, Int) -> Double =
+		{ x, y, z -> if (world.info(x, y - 1, z).friction > WalkFollower.NORMAL_FRICTION + 0.01) SLIPPERY_FLOOR_COST else 0.0 }
+
+	private fun standingCell(player: LocalPlayer): Long? = WalkCells.standingCell(liveCells, player.x, player.y, player.z)
+
+	private var runSpeed = WalkPhysics.VANILLA.runSpeed
+
+	/** Walking ticks per block: sprinting speed from the movement-speed attribute, with some slack for turns. */
+	fun ticksPerBlock(): Double {
+		Minecraft.getInstance().player?.let { runSpeed = WalkPhysics.read(it).runSpeed }
+		return WALK_SLACK_FACTOR / runSpeed.coerceAtLeast(0.05)
+	}
+
+	fun statusLine(): String {
+		val trip = trip
+		return "phase=$phase trips=${state.tripCount} trip=${trip?.let { "#${it.id} ${short(it.from)}->${short(it.spot)} ${it.outcome.ifEmpty { "running" }} stalls=${it.stalls} replans=${it.replans}${if (it.inLegs) " legs=${it.legs}" else ""}" } ?: "none"} " +
+			"banned=${state.banned.size} autostep=${if (autostep.available) "on" else "off"} planning(${physics.statusText()})"
+	}
+
+	companion object {
+		const val WALK_SLACK_FACTOR = 1.15
+
+		/** Waited this long for a walkable cell under the feet before a survey or a trip begins. */
+		const val GROUND_WAIT_TICKS = 70
+
+		const val STALL_TICKS = 25
+		const val PROGRESS_STEP = 0.15
+		const val BUMP_JUMP_TICKS = 6
+		const val BACK_OFF_TICKS = 6
+		const val OFF_PATH = 1.6
+		const val OFF_PATH_SLIPPERY = 2.6
+		/** With a straight walkable line onto the path ahead (a cut corner, a landing beside it). */
+		const val OFF_PATH_CLEAR = 4.0
+		const val CLOSE_ENOUGH = 1.3
+		/** A stall with another player's hitbox this close ahead (blocks) is theirs. */
+		const val PLAYER_AHEAD = 0.8
+		const val SLIPPERY_FLOOR_COST = 0.4
+		const val REPLAN_WAIT_TICKS = 10L
+		const val FALL_DEPTH = 1.5
+		const val TRIP_SLACK_TICKS = 100.0
+		const val PLAN_NODES = 150_000
+		/** Feet that left the way go back onto it when that takes no more than this. */
+		private const val BACK_BLOCKS = 24.0
+
+		/** A new piece of the way begins this far ahead of the running feet (ticks): the search is done by then. */
+		private const val AHEAD_TICKS = 5.0
+		/** With this much of a leg left the way beyond it is searched, every so many ticks, from at least this far ahead of the feet. */
+		private const val NEXT_LEG_BLOCKS = 140.0
+		private const val NEXT_LEG_TICKS = 10L
+		private const val NEXT_LEG_LEAD = 30.0
+		/** At the end of a leg that got nowhere the next search waits this long for chunks. */
+		private const val LOAD_WAIT_TICKS = 20L
+		/** The last blocks of a leg nothing follows yet are walked, not run or warped. */
+		private const val LEG_END_BLOCKS = 16.0
+		/** Waiting longer than this for a way it needs, the run slows down. */
+		private const val SLOW_AFTER_TICKS = 4L
+		/** Standing feet slide on at most this far while something is searched from under them. */
+		private const val SURVEY_SLIDE = 2.5
+
+		/** Ticks from a warp's click to its landing until measured, and the weight of each new measurement. */
+		private const val ASSUMED_FLIGHT_TICKS = 6.0
+		private const val FLIGHT_SMOOTHING = 0.3
+		/** What a warp costs beside its flight: slowing down to a sneak and running up again, the click's delay. */
+		private const val ETHERWARP_OVERHEAD_TICKS = 6.0
+		private const val TRANSMISSION_OVERHEAD_TICKS = 1.5
+		/** A transmission is clicked while its landing still brings the walk this many blocks further. */
+		private const val MIN_LANDING_GAIN = 5.0
+		private const val MAX_LANDING_DROP = 2
+		/** A warp that landed off its cell goes on along the way when that is so close. */
+		private const val ELSEWHERE_REACH = 3
+		/** The hop search starts this many ticks of running ahead of the feet. */
+		private const val SCAN_LEAD_TICKS = 4.0
+		/** Running up from standing covers the way to a launch point at about this speed. */
+		private const val MIN_PREPARE_SPEED = 0.3
+		/** Before a launch with the target beside the way: the run until the view has left the way, and its slide. */
+		private const val SLIDE_TICKS = 4.5
+		/** The way before a launch point that says where the feet come from. */
+		private const val APPROACH_BLOCKS = 2.5
+		/** After this many [EtherwarpStep.misses] a warp will not hit from where the feet stand. */
+		private const val NO_HIT_TICKS = 10
+		/** An etherwarp slows down this close to its launch point, and is dropped this far past it. */
+		private const val LAUNCH_SLOWDOWN = 1.0
+		private const val MISSED_BLOCKS = 4.0
+		private const val TRANSMISSION_MISSED_BLOCKS = 2.5
+		/** A transmission may come this much later than its launch point. */
+		private const val LATE_BLOCKS = 0.8
+		/** In flight the next hop is taken up when it launches from this close to the landing. */
+		private const val CHAIN_ARC = 1.0
+		private const val GEAR_TICKS = 5L
+		/** With less way than this left the tool may come back in hand. */
+		private const val KEEP_AOTV_BLOCKS = 12.0
+		/** Turns to a warp's target run this much slower than a deliberate flick, drawn per warp. */
+		private const val TURN_PACE_MIN = 1.1f
+		private const val TURN_PACE_SPREAD = 0.35f
+		private const val WALK_PACE = 2.0f
+		/** A turn beyond this (degrees) goes at a pace of its own, drawn from [QUICK_PACE] on. */
+		private const val QUICK_TURN = 60.0f
+		private const val QUICK_PACE = 1.5f
+		private const val QUICK_PACE_SPREAD = 0.3f
+		/** A move beyond this in one tick is a teleport, not walked. */
+		private const val TELEPORT_STEP = 3.0
+		/** Slower than this (blocks per tick) released feet stand. */
+		private const val STILL_SPEED = 0.01
+		/** After a warp that failed before its click, the next search waits this long. */
+		private const val HOP_FAILED_PAUSE_TICKS = 5L
+		/** After a refused warp (no mana, blocks in the way) no new one for a while. */
+		const val HOP_REFUSED_PAUSE_TICKS = 100L
+		/** The camera looks at a point this high over the ground ahead (drawn per walk), at least this far down. */
+		private const val LOOK_POINT_MIN_HEIGHT = 0.4
+		private const val LOOK_POINT_HEIGHTS = 0.5
+		private const val MIN_WALK_PITCH = 4.0f
+		private const val MAX_WALK_PITCH = 50.0f
+		private const val MIN_LOOK_DISTANCE = 1.2
+
+		private val UNKNOWN_CELLS = WarpCells { _, _, _ -> WarpBlocks.UNKNOWN_INFO }
+
+		fun short(cell: Long): String = "${BlockPos.getX(cell)},${BlockPos.getY(cell)},${BlockPos.getZ(cell)}"
+
+		fun fmt(value: Double): String = String.format(java.util.Locale.ROOT, "%.2f", value)
+	}
+}

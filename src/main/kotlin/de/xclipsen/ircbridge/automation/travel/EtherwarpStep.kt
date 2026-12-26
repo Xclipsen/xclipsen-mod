@@ -13,6 +13,7 @@ import de.xclipsen.ircbridge.automation.WarpCells
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
+import net.minecraft.util.Mth
 import kotlin.math.abs
 import kotlin.math.sqrt
 
@@ -90,6 +91,9 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	private var sightTicks = 0
 	private var hiddenLooks = 0
 	private var standForSight = false
+	/** Ticks in a row a running warp could have clicked from where the feet stand, the camera on the target, and its ray missed ([missed]). */
+	var misses = 0
+		private set
 	/** Least ticks between the last warp's click and this one's, drawn per warp ([clickGap]). */
 	private var gap = 0
 	private val sent = FloatArray(2)
@@ -205,6 +209,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		sightTicks = 0
 		hiddenLooks = 0
 		standForSight = false
+		misses = 0
 		staySneaking = false
 		atLaunch = false
 	}
@@ -314,7 +319,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		AotvMana.beginCostObservation(!transmission)
 		log(
 			"${if (transmission) "TRANSMISSION CLICK" else "CLICK"} at ${AutomationDebug.xyz(player.x, player.y, player.z)} onto ${short(target)} " +
-				"rot=${AutomationDebug.rot(player.yRot, player.xRot)}",
+				"rot=${AutomationDebug.rot(player.yRot, player.xRot)}${if (transmission) "" else " clear=${clearance(player)}"}",
 		)
 		setPhase(Phase.LANDING)
 		return Result.Running
@@ -344,18 +349,31 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		val point = aimPoint ?: return fail("no aim point")
 		val aim = EtherwarpRays.rotationTo(eyeX, eyeY, eyeZ, point[0], point[1], point[2])
 		HumanRotation.setTarget(player, aim[0], aim[1], track = phaseTicks > 1, pace = pace)
+		val ready = held && client.gui.screen() == null && AutomationInput.canClickThisTick() && (clickTick < 0 || HotbarSwapGuard.currentTick() - clickTick >= gap)
+		val still = stepX * stepX + stepZ * stepZ < STILL_SPEED_SQ
 		if (!transmission) {
-			if (!holdsSneak && held && (atLaunch || HumanRotation.remainingNanos() < SNEAK_LEAD_NANOS) &&
-				EtherwarpRays.hitsRobustly(cells, eyeX, eyeY, eyeZ, aim[0], aim[1], target, range)
-			) {
-				sneak(true)
+			if (!holdsSneak && held && (atLaunch || HumanRotation.remainingNanos() < SNEAK_LEAD_NANOS)) {
+				if (EtherwarpRays.hitsRobustly(cells, eyeX, eyeY, eyeZ, aim[0], aim[1], target, range)) {
+					sneak(true)
+				} else if (ready) {
+					// Not even the aim itself hits from here.
+					misses = missed(misses, still, player.yRot - aim[0], player.xRot - aim[1])
+				}
 			}
 			if (holdsSneak) sneakTicks++
 		}
 		// The server decides etherwarp or instant transmission by the sneak it has seen.
-		if (!held || holdsSneak == transmission || player.lastSentInput.shift() == transmission || client.gui.screen() != null || !AutomationInput.canClickThisTick()) return Result.Running
-		if (!runningHit(player)) return Result.Running
-		if (clickTick >= 0 && HotbarSwapGuard.currentTick() - clickTick < gap) return Result.Running
+		if (!ready || holdsSneak == transmission || player.lastSentInput.shift() == transmission) return Result.Running
+		if (!runningHit(player)) {
+			misses = missed(misses, still, player.yRot - aim[0], player.xRot - aim[1])
+			return Result.Running
+		}
+		// It hits, but a gate, button or lever under the crosshair would take the click: from feet that stand that stays so.
+		if (WarpBlocks.useClickTaker(level, AotvNoInteract.effectiveHit(client.hitResult, player)) != null) {
+			misses = missed(misses, still, player.yRot - aim[0], player.xRot - aim[1])
+			return Result.Running
+		}
+		misses = 0
 		if (clickWait < 0) clickWait = clickDelay(random.nextDouble())
 		if (clickWait-- > 0) return Result.Running
 		return click(client, player)
@@ -481,19 +499,24 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	}
 
 	/**
-	 * The etherwarp ray from the exact crouched eye and rotation of this tick hits the target; for a transmission, its
-	 * landing from the exact feet and rotation is the landing cell.
+	 * The etherwarp ray from the exact crouched eye and rotation of this tick hits the target and touches no edge on its
+	 * way; for a transmission, its landing from the exact feet and rotation is the landing cell.
 	 */
 	private fun hits(player: LocalPlayer): Boolean {
 		val level = Minecraft.getInstance().level ?: return false
 		if (transmission) {
 			return Transmission.landsOn(EtherwarpRays.levelCells(level), player.x, player.y, player.z, player.yRot, player.xRot, range, landing)
 		}
-		val direction = EtherwarpRays.look(player.yRot, player.xRot)
-		return EtherwarpRays.etherwarpTarget(
-			EtherwarpRays.levelCells(level), player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z,
-			direction[0], direction[1], direction[2], range,
-		) == target
+		return EtherwarpRays.hitsClearly(
+			EtherwarpRays.levelCells(level), player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z, player.yRot, player.xRot, target, range,
+		)
+	}
+
+	/** [EtherwarpRays.clearance] of the click going out now, for the log. */
+	private fun clearance(player: LocalPlayer): String {
+		val level = Minecraft.getInstance().level ?: return "-"
+		val eyeY = player.y + EtherwarpRays.SNEAK_EYE_HEIGHT
+		return AutomationDebug.d3(EtherwarpRays.clearanceAt(EtherwarpRays.levelCells(level), player.x, eyeY, player.z, player.yRot, player.xRot, range, target))
 	}
 
 	/** The feet stand on a block the click's etherwarp ray touched: another one than planned, but this click's warp. */
@@ -586,6 +609,13 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 			!pending && clickTick >= 0L && droppedTick == clickTick
 
 		/**
+		 * [misses] after one more tick that could have clicked and whose ray missed: only feet that stand [still] with the camera
+		 * on the aim ([yawOff], [pitchOff] degrees beside it) tell that it will not hit from there.
+		 */
+		internal fun missed(misses: Int, still: Boolean, yawOff: Float, pitchOff: Float): Int =
+			if (still && abs(Mth.wrapDegrees(yawOff)) < AIMED_ANGLE && abs(pitchOff) < AIMED_ANGLE) misses + 1 else 0
+
+		/**
 		 * Ticks between an aim that hits and its click for a random [roll] in 0..1: mostly none or one, now and then two or
 		 * three, like a player who clicks when the crosshair is there.
 		 */
@@ -616,6 +646,8 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		/** Dropped clicks retried before the warp gives up (not as a refusal: the target may be fine). */
 		private const val MAX_DROPPED_CLICKS = 3
 		private const val STILL_SPEED_SQ = 0.02 * 0.02
+		/** The camera is on the aim when it is this close to it (degrees). */
+		private const val AIMED_ANGLE = 3.0f
 		/** A move this far in one go after the click is the teleport. */
 		private const val JUMP_DISTANCE = 3.0
 		private const val LANDING_TOLERANCE = 0.6
@@ -634,7 +666,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		 */
 		private const val AIM_LEAD_TICKS = 1.0
 		/** A running etherwarp's rays must hit with this share of the margin the aim point was chosen with. */
-		private const val RUNNING_MARGIN = 0.5f
+		private const val RUNNING_MARGIN = 0.5
 		/** Sneak goes down once a running etherwarp's turn needs at most this long (two ticks). */
 		private const val SNEAK_LEAD_NANOS = 100_000_000L
 		/** A running etherwarp lets go of sneak this many ticks after its click, unless another follows. */

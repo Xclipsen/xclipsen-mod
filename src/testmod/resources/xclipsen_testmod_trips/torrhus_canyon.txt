@@ -1,0 +1,28 @@
+# Trips of the travel simulation. The columns: README.md in this folder.
+
+island | torrhus_canyon | TORRHUS_CANYON | -721,94,141 | overworld
+
+pad | exit | -722,95,135 | -719,95,136 | GALATEA
+pad | exit | -734,99,183 | -732,100,185 | SAFARI
+
+torrhus_canyon | 2 | Landing to the safari entrance | -721,94,141 | -719,99,178 | rounded corners at speed | foot | corner>=50 wall<=3
+torrhus_canyon | 4a | Stairs up | -606,138,241 | -598,152,250 | real cost of stairs | foot | time<=1.15
+torrhus_canyon | 4b | Stairs down | -678,90,253 | -673,81,282 | real cost of stairs | foot | time<=1.15
+torrhus_canyon | 5 | Slope of full blocks | -713,114,147 | -715,108,173 | Autostep steps, jumps without it | foot | autostepjumps=0
+torrhus_canyon | 7 | Low ceiling | -727,113,220 | -715,113,214 | passage two blocks high | foot | jumps=0
+torrhus_canyon | 11 | Landing to the springs | -721,94,141 | -635,161,162 | a long way up through the canyon | - | still<=10
+torrhus_canyon | 15 | Out of the deep springs | -645,55,192 | -616,40,210 | avoids water or gets out | foot | water<=40
+torrhus_canyon | 30a | Landing to Hunter Jean | -721,94,141 | -666,145,171 | a daily way with height | - | still<=10
+torrhus_canyon | 30b | Springs to Miria | -635,161,162 | -655,98,221 | a daily way down | - | still<=10
+torrhus_canyon | 31a | Shore to shore, Hotspot Haven | -653,103,171 | -668,93,201 | a dry stand at the water as the goal | - | water<=20 stop<=0.5
+torrhus_canyon | 31b | Shore to shore, lower canyon | -701,91,180 | -679,91,187 | a dry stand at the water as the goal | - | water<=20 stop<=0.5
+torrhus_canyon | 31c | Shore to shore, down from the springs | -636,162,174 | -670,120,176 | a dry stand at the water as the goal, 42 blocks lower | - | water<=20 stop<=0.5
+torrhus_canyon | 31d | Shore to shore, far pond | -630,161,196 | -607,98,214 | a dry stand at the water as the goal | - | water<=20 stop<=0.5
+torrhus_canyon | 32 | Cave under the canyon | -675,67,266 | -681,90,256 | a cave with a way up | foot | stalls=0
+torrhus_canyon | 33 | Up beside the waterfall | -659,94,207 | -662,135,199 | a mountain up, no swimming in the waterfall | - | water<=20
+torrhus_canyon | 34 | Down from the heights | -593,168,237 | -625,92,286 | a mountain down, planned falls | foot | falls=0
+torrhus_canyon | 35 | Rim over the void | -628,132,277 | -656,131,270 | an edge with nothing below | foot | falls=0
+torrhus_canyon | 36 | Jungle leaves | -755,112,219 | -724,107,211 | leaves as floor with dense plants | foot | stalls=0
+torrhus_canyon | 38 | Past the Galatea launch pad | -727,96,139 | -713,94,137 | keeps off a launch pad | foot | wall<=3
+torrhus_canyon | 39 | Slab bridge | -687,142,147 | -714,121,172 | a bridge between two drops | foot | falls=0
+torrhus_canyon | 40 | River | -697,91,188 | -690,91,198 | the shorter of round and through | foot | falls=0 stalls=0 time<=2

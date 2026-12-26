@@ -1,6 +1,5 @@
 package de.xclipsen.ircbridge.automation.travel
 
-import de.xclipsen.ircbridge.automation.EtherwarpRays
 import net.minecraft.core.BlockPos
 import java.util.Random
 import kotlin.math.abs
@@ -13,46 +12,6 @@ import kotlin.test.assertTrue
 
 /** Walks along and off edges with a vanilla-like body ([WalkBody]): the walk never leaves the ground where the path does not drop. */
 class WalkLedgeTest {
-	private class Outcome(val arrived: Boolean, val ticks: Int, val deepest: Double, val sneaked: Int, val at: String)
-
-	/** The walk from the feet of [body] to [goal] as the walker does it, the camera turning on the way; null without a path. */
-	private fun walk(grid: WalkGrid, body: WalkBody, goal: Long, maxTicks: Int = 600): Outcome? {
-		val start = WalkCells.standingCell(grid, body.x, body.y, body.z) ?: return null
-		val search = WalkSearch(grid, start, goal)
-		if (search.runAll() != WalkSearch.Status.FOUND) return null
-		val path = WalkPath.smooth(grid, search.partialPath() ?: return null)
-		if (path.waypoints.size < 2) return null
-		val follower = WalkFollower(grid, path)
-		val steering = WalkSteering()
-		val input = WalkSteering.Body()
-		var sneaked = 0
-		for (tick in 1..maxTicks) {
-			val steer = follower.update(body.x, body.y, body.z, body.vx, body.vz, body.onGround, body.friction)
-			if (steer.arrived) {
-				// The keys are let go here: the feet must come to rest on the ground.
-				repeat(40) { body.tick(0, 0, jump = false, sprint = false, sneak = false) }
-				return Outcome(true, tick, body.deepestFall, sneaked, "end")
-			}
-			val aim = EtherwarpRays.yawOf(steer.lookX - body.x, steer.lookZ - body.z)
-			input.x = body.x
-			input.y = body.y
-			input.z = body.z
-			input.vx = body.vx
-			input.vz = body.vz
-			input.onGround = body.onGround
-			input.friction = body.friction
-			input.speed = body.speed / if (body.sprinting) WalkSteering.SPRINT_FACTOR else 1.0
-			input.yaw = body.yaw
-			input.yawSpeed = body.yawSpeed
-			input.targetYaw = aim
-			steering.update(grid, steer, input)
-			if (steering.sneak) sneaked++
-			body.turn(aim, 12.0)
-			body.tick(steering.forward, steering.left, steering.jump, steering.sprint, steering.sneak)
-		}
-		return Outcome(false, maxTicks, body.deepestFall, sneaked, "%.2f,%.2f,%.2f segment %d".format(body.x, body.y, body.z, follower.segment))
-	}
-
 	/** A winding ledge at y 100 over a pit seven deep. */
 	private fun ledge(random: Random): WalkGrid {
 		val grid = WalkGrid(60).box(-12, 92, -12, 12, 92, 12)
@@ -102,6 +61,36 @@ class WalkLedgeTest {
 			assertTrue(runs > 300, "only $runs walks")
 			// A walk held at an edge for good is the walker's stall handling; it must stay the exception.
 			assertTrue(arrived >= runs * 0.99, "arrived $arrived of $runs at speed $speed")
+		}
+	}
+
+	@Test
+	fun `a winding ledge through lava is never the end of the walk`() {
+		// Every full tap of a key slides on past the edge here, so in front of lava the body has to creep, not go to and fro.
+		for (speed in listOf(0.1, 0.25, 0.4, 0.5)) {
+			val random = Random(11)
+			var runs = 0
+			var ticks = 0
+			repeat(60) {
+				val grid = ledge(random)
+				for (x in -14..14) for (z in -14..14) if (grid.info(x, 99, z) === WalkGrid.AIR) grid.set(x, 99, z, WalkGrid.LAVA)
+				val stands = ArrayList<IntArray>()
+				for (x in -10..10) for (z in -10..10) if (WalkCells.standable(grid, x, 100, z)) stands += intArrayOf(x, z)
+				repeat(10) trial@{
+					val (cx, cz) = stands[random.nextInt(stands.size)]
+					val (gx, gz) = stands[random.nextInt(stands.size)]
+					if (abs(gx - cx) + abs(gz - cz) < 3) return@trial
+					val body = WalkBody(grid, cx + 0.2 + random.nextDouble() * 0.6, 100.0, cz + 0.2 + random.nextDouble() * 0.6, speed)
+					body.yaw = random.nextFloat() * 360.0f
+					val outcome = walk(grid, body, BlockPos.asLong(gx, 100, gz)) ?: return@trial
+					runs++
+					ticks += outcome.ticks
+					assertTrue(outcome.deepest < 0.1, "into the lava from $cx,$cz to $gx,$gz at speed $speed")
+					assertTrue(outcome.arrived, "stands for ever at ${outcome.at}, from $cx,$cz to $gx,$gz at speed $speed")
+				}
+			}
+			assertTrue(runs > 200, "only $runs walks")
+			assertTrue(ticks < runs * 25, "$ticks ticks for $runs walks at speed $speed")
 		}
 	}
 
@@ -224,5 +213,22 @@ class WalkLedgeTest {
 		assertNotNull(WalkFalls.stopReason(12.0, harmful = false, sinceLast = -1))
 		assertNotNull(WalkFalls.stopReason(4.8, harmful = true, sinceLast = -1))
 		assertNotNull(WalkFalls.stopReason(4.8, harmful = false, sinceLast = 200))
+	}
+
+	@Test
+	fun `a second fall soon after the first stops the run, also on the next trip`() {
+		val falls = WalkFalls()
+		fun fallAndLand(tick: Long): String? {
+			falls.reset()
+			falls.update(0.0, 100.0, 0.0, true, 4.5)
+			assertNull(falls.stopReason(falls.update(1.0, 97.0, 0.0, false, 4.5), harmful = false, maxDrop = 2, tick - 1))
+			return falls.stopReason(falls.update(2.0, 95.0, 0.0, true, 4.5), harmful = false, maxDrop = 2, tick)
+		}
+		assertNull(fallAndLand(1_000))
+		assertNotNull(fallAndLand(1_000 + WalkFalls.AGAIN_TICKS - 1))
+		assertNull(fallAndLand(1_000 + 3 * WalkFalls.AGAIN_TICKS))
+		// Over something harmful it stops still in the air, once deeper than any planned drop.
+		falls.update(0.0, 100.0, 0.0, true, 4.5)
+		assertNotNull(falls.stopReason(falls.update(1.0, 97.0, 0.0, false, 4.5), harmful = true, maxDrop = 2, 9_000))
 	}
 }

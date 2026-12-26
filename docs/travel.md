@@ -1,0 +1,206 @@
+# Travel: the shared pathfinding
+
+`automation/travel/Traveler` brings the player to a goal, on foot and by etherwarps and instant transmissions along the
+way. Every bot that has to be somewhere else uses it instead of a copy; `automation/travel` imports no feature module. It
+only presses vanilla keys and turns the camera, so vanilla sends all packets.
+
+## Use it in a module
+
+```kotlin
+private val traveler = Traveler { line -> MyDebug.log { "TRAVEL $line" } }
+
+// every client tick while the bot runs (the same goal again costs nothing):
+traveler.goTo(TravelGoal.Near(x, y, z, radius = 2.0), "the chest")
+when (traveler.tick(client)) {
+	Traveler.Status.ARRIVED -> openChest()
+	Traveler.Status.FAILED -> stop(traveler.failureText)
+	else -> Unit
+}
+
+// per frame: traveler.onFrame(player)          chat and action bar: traveler.onMessage(text)
+// BotFailsafe.Options: expectedMove = { tick -> traveler.ownTeleport(tick) }
+// bot stops: traveler.stop()                   the player moves themselves: traveler.pause("your own input")
+```
+
+The bot itself keeps `AutomationInput` active while it runs and has its failsafes (`docs/bot-safety.md`).
+`debug/PathGoto` is the smallest complete user.
+
+- Goals (`TravelGoal`): `Near(x, y, z, radius)` goes to that feet position or as near as a way leads, within `radius` counts
+  as there; `AnyOf(cells)` to the one of several feet cells with the shortest way. Another goal while it walks begins a new
+  trip, unless the way under the feet already ends at it.
+- A goal the traveler gives up (`Status.FAILED`, with `failure` and `failureText` for the player) is not tried again until
+  another one or `stop()`: `NO_WAY`, `STUCK`, `FALL` (a bad fall) and `FOREIGN_TELEPORT` (a teleport after its own warp that
+  went somewhere else). The last two are failsafe stops for a bot.
+- `options = TravelOptions(warps = false)` walks all the way. Otherwise the traveler reads the AOTV, its ranges and the
+  mana itself (`gearNote` says what it may use and why not more).
+- A module that picks its goal by the way there: `survey(maxBlocks) { costs -> … }` settles the cells around the feet, the
+  module picks one (`costs.costOf`, `forEachSettled`) and hands the survey on with `goTo(goal, label, costs)`, so nothing is
+  searched twice. Standing, the feet are held meanwhile (`hold()`); on a way they go on, the costs count from a little ahead of
+  them, and `goTo` turns off there. `costs` is null when the search failed on the run; the trip goes on then. A long look at
+  the costs belongs in `look = { costs, cells -> … }`: it runs on the planner's thread, before the block with the costs.
+  `autominer/walk/OreTrips` works like this, on far trips every 40 ticks on the run.
+- `listener` gets every trip and incident as an `Event(kind, trip, detail)`: `TRIP` (start, end, here), `LEG`, `LEG_END`,
+  `REPLAN`, `STALL`, `PLAYER`, `FALL`, `WARP` (etherwarp), `AOTV` (transmission). A module may `hold()` a trip to look around;
+  the same goal again goes on.
+- With an engine that steps `HumanRotation` every tick itself: `Traveler(stepsRotation = false)`.
+
+## How a trip works
+
+1. The way is searched on foot (`WalkSearch`, up to 150,000 cells) on a thread of its own (`TravelPlanner`), so it is there within a
+   few ticks and costs the client nothing. Only a trip that begins at rest waits for it. The planner reads the loaded chunks
+   as they are (`ChunkCells`, nothing is copied); a block that changes meanwhile does no harm, as the feet check every step
+   against the live world.
+   - **Legs.** The search also counts ways through the world that is not loaded: from a cell at its border on to the goal, with 1.3
+     blocks of way for each block of distance, where a block of height counts as 2.5. It ends at the border cell where the whole way is
+     shortest (`WalkSearch.leadsOn`), not at the cell nearest to the goal, which may be a dead end or lie on the wrong level. A
+     chunk missing within 3 chunks of the feet is the end of the world and no border (it would have been loaded). With
+     140 blocks of a leg left the way beyond it is searched from a cell at least 30 blocks ahead of the feet, again every 10
+     ticks, and taken when it leads somewhere else than the old one. So the way grows with the world and the feet never see its end.
+     A leg that ends further from the goal than the one before it turned back: the trip remembers the chunks known there
+     (`TravelState.seen`), and a way into them counts only when nothing else leads on. Without that it runs to and fro between two
+     dead ends, because each is forgotten as soon as it is unloaded.
+     A trip on a known way (from a survey) goes on in legs once a new plan ends at the border.
+     A cell within the goal's radius will do when the exact one costs a long detour or cannot be reached (`TravelGoal.detour`).
+   - **On the run.** A new piece begins on a cell ahead of the feet and takes over at the first cell both ways pass
+     (`WalkPath.meeting`, `joined`): that one, one before it when the new way leads back, or one behind it when a warp was quicker
+     than the search. The waypoints before it stay the same, the follower and the look ahead for warps go on
+     (`goOn`), so neither keys nor view change. When the new way leads back, the segment under the feet still goes on to where it
+     turns off (`joined(ahead)`). A new goal, changed attributes and a trip over its time go the same way. A goal named while a
+     warp flies waits for the landing. When nothing leads on from that cell, the feet go on to the end of their leg and look again.
+   - **Back onto the way.** Off the path, after a fall, a stall or a warp off its cell the old way still holds: a search of at most
+     24 blocks from under the feet leads back onto it, ahead of where it was left, and is there in a tick. Only without one the
+     whole way is searched again. So a long way to the goal, once found, is not lost when the goal is unloaded by now.
+   - **Waiting.** After 4 ticks without the way it needs the run slows down, and off the path it stops. The last 16 blocks of a leg nothing follows yet are
+     walked, and no warp lands there. The feet stand only at the end of a leg, after a fall, a stall, or a warp that landed more than 3 blocks off the way.
+     A leg never ends in or beside something harmful (fire, lava). When nothing leads on from under the feet they look again every
+     second as more of the world may load, and give the goal up after three times; so does a trip that goes round in circles (more
+     than 1000 blocks, and more than 4 times the distance left, without coming 4 blocks closer or finding a way to the goal).
+2. The feet follow the smoothed way with the nearest of the eight WASD directions, and the camera looks 4 to 6 blocks ahead
+   on it. The camera comes first: from standing the keys wait until the view is within about 35 degrees of the way, W alone
+   goes down, and sprint joins within about 18 (both drawn for every start). Before a corner the view goes on around it, up
+   to 35 degrees off the feet's heading. A turn is never replaced by S, A or D; what stays is dodging a player and stepping
+   back from an edge or something harmful.
+3. On the run `HopScan` looks for warps onto cells further along ([Warps](#warps)).
+4. Every surprise (a shove, a fall, a blocked step, a warp that lands elsewhere) plans again from where the feet are
+   ([Recovery](#recovery-never-stuck)).
+
+## Pieces
+
+Pure parts are unit-tested in the same package under `src/test/kotlin`.
+
+| Piece | API | What it does |
+|---|---|---|
+| `Traveler` | above; `phase`, `trip`, `physics`, `ticksPerBlock()`, `keepsAotv`, `statusLine()` | The driver: keys, camera, warps and recovery of one trip after the other. |
+| `TravelPlanner`, `ChunkCells` | `submit { WalkSearch(…) }` → `Job.result`; `around(level, x, z)` | The planner's thread: one search after the other, asked for every tick, cancelled when nobody wants it; and the loaded chunks as it reads them. |
+| `TravelState` | `goTo`, `begin`, `endOfWay`, `replan`, `stalled`, `fail`, `hold`, `pause`, `stop` | The goal, the phase and the trip without the game, and how often a trip may plan again, stall or get no closer. |
+| `WalkCells` | `move(cells, x, y, z, dir, out, physics)` → `NONE`/`WALK`/`JUMP`/`DROP` with the target feet; `standable`, `passable`, `penalty`, `lineWalkable`, `standingCell` | Walkable cells over the shared `WarpCells` view (`EtherwarpRays.levelCells`): 2 blocks of room, a solid floor (slabs, stairs and snow layers by their collision top), rises walked where every single one on the way is within the step height (a stair from its low side is two of half a block, from any other side one of a whole block), else jumped up to the jump apex less 0.05; up to a block down is the next step of a slope and walked (`SLOPE_STEP`), deeper a drop of up to 2 blocks (by the safe fall distance), all from `WalkPhysics` (vanilla: step 0.6, jump 1.2); lava, fire, magma, powder snow, cobwebs, cactus and water in the body are never entered. Penalties: next to a wall 0.12, at an edge 0.5, next to harm 3.0. `lineWalkable` is the straight line of a body (floor under it all along, up and down stairs and slopes, head room, all rises together at most `climb`) and gives the ground below it. `standingCell` hanging over an edge is the block that carries the body, not a lower floor beside it. |
+| `WalkPhysics` | `WalkPhysics(stepHeight, gravity, jumpStrength, safeFallDistance, fallDamageMultiplier, speed)`; `read(player, stepHeight)`, `jumpHeight`, `jumpReach`, `maxDrop`, `maxFall`, `runSpeed`, `movesDiffer` | The player's movement attributes and Jump Boost (+0.1 jump strength per level, and a block of safe fall where the attribute has it not yet), read live instead of vanilla's constants: the Autostep talisman's step height (1.2, kept through a sneak by `Autostep.Tracker.planned`) walks up a full block, the Gravity Talisman's gravity lowers the jump apex (`jumpApex`: 1.25 at 0.08, 0.93 at 0.12, so no full-block jump). |
+| `WalkMotion` | `tick(inputX, inputZ, jump, yaw, sneak)`; `x/y/z`, `vx/vy/vz`, `onGround`, `stepHeight`, `speed`, … | Vanilla's body movement for one tick on `WarpCells`: acceleration by speed and the friction of the ground it is on (`WarpBlockInfo.friction`), collisions axis by axis, stepping up, gravity, the sneak at an edge. The steering looks ahead with it, and the tests walk with it. |
+| `WalkSearch` | `WalkSearch(cells, start, goal = NO_GOAL, maxNodes, maxBlocks, bannedEdges, floorCost, physics, goals)`; `run(budget)` per tick → `RUNNING`/`FOUND`/`EXHAUSTED`; `pathTo`, `partialPath`, `forEachSettled`, `costOf` | Grid Dijkstra (no goal: every cell within `maxBlocks` of way, counted without the ticks below, so as far at every speed) or A* (with a goal, or several `goals`: the one with the cheapest way; admissible octile heuristic) in slices, 8 directions without corner cutting. Costs in blocks of a flat run at the player's speed: length + 8 ticks per jump + 1.5 ticks per block down, up a stair at least 2 ticks and up a full block or slab 1, + penalties + `floorCost` (ice floors 0.4). Banned edges let a replan go around a step it stalled on. |
+| `WalkPath` | `WalkPath.smooth(cells, raw)`; `length`, `gridLength`, `jumps`, `drops`, `segmentKind`, `pointX/Z/Feet`, `arcs`, `pointAt`, `cellAt`, `cellArc`, `tail` | Pulls the grid path taut: a waypoint is dropped while the straight line to a later one is walkable for the body (`lineWalkable`, stairs and slopes included, with the step height the way was planned with), segments at most 16 blocks; jumps and drops stay waypoints. A line never climbs more than the cells it replaces. Points and cells by arc length for the look-ahead and the warps, the ground at every arc (`groundAt`) and its slope without the single steps (`slopeAt`, for the camera). |
+| `WalkFollower` | `WalkFollower(cells, path, ahead, physics)`; `update(x, y, z, vx, vz, onGround, friction)` → `Steer(targetX/Z, lookX/Y/Z, groundY, sprint, jump, brake, clear, arrived, progress, offPath, segment, way)`; `onWay(x, y, z)` | Pure pursuit: the feet head for the furthest point up to 4 to 6 blocks ahead on the path (drawn per walk) that a straight walkable line reaches, over stairs and slopes too, so corners come out round; the line may rise only as much as the way does up to there (`WalkPath.climb`), so it never leads over a step beside the way; in the air simply that far ahead; without a clear line back onto the path, and from over an edge back onto its ground until the middle of the body is over it, but only at rest or where the keys would miss the way (`Steer.held`): off a ledge beside the way the run just goes on down. The look point moves along the path the same way, its height along the slope; at speed it goes on around a corner that still holds the feet back, at most 35 degrees off their heading. Jump only at a planned jump (what the body does not step up), on its axis; brake in time to coast into the end or on slow ice (coast = v / (1 − 0.91·friction): 2.2 blocks of glide per block/tick on stone, 9.2 on packed ice), arrival within 0.3 (0.6 when standing) once the coast stays on the ground. `onWay`: feet that land there are on the path further on or a straight walk beside it. |
+| `WalkSteering`, `WalkEdges` | `update(steer, body, release)` → `forward/left/sprint/jump/sneak/lost/waits`; `slide(cells, body, from, way)` → `STAYS`/`LANDS`/`FALLS`/`HARMS`, `supported`, `centred`, `staysOn` | The keys for the next tick. From standing, and where the way lies more than 67.5 degrees off the view (only side or back keys would fit), they wait for the camera while it turns (`waits`), if the feet are safe where they are. They go down only while one more tick of them, for the camera now and where it turns to, and none after it still ends on the ground or, after a fall of up to 11.5 blocks, on the way (`WalkMotion`, `WalkFollower.onWay`): stairs, slopes and drops are run down at full speed over several steps at once, and the run slows down just in time at a hole, lava, ice before an edge or a tight turn behind them. Keys that would take the body up a step higher than the way goes, in that tick or in the coast after it (it moves along one axis after the other and catches the stair beside a corner; `WalkFollower.above`), turn by 45°, and so do keys whose move only touches something harmful on its turn from one axis to the other (`WalkMotion.turnX`: a fire at a corner burns although start and end are clear); keys into something harmful turn by up to 90°. Otherwise the keys go up, and sneak goes down where even that would leave the ground; vanilla then stops at the edge by itself. Beside something harmful, where a full tap of a key would slide into it and the camera's turn has not made one possible for a few ticks, a sneaking one goes on as long as it stays clear and gets nearer, straight or aside; so also when the keys aside go to and fro three times. |
+| `WalkPace` | `WalkPace(cells, way)`; `turn(body)` → degrees, 0 or `LET_GO` | Bends and steps behind a drop. Before the keys go down it runs the next 8 ticks ahead: the body (`WalkMotion`), a second `WalkFollower`, the keys (`WalkSteering.head`) and a camera turning after the way. Where that run bumps into something, is lifted onto something beside the way or drops off it within 6 ticks, it tries no keys for 1 to 3 ticks and the keys 45° to a side for 1 or 2, and takes what gets furthest, bumps and drops taken off: a player lets go of W for a moment or takes the bend wider. Never backwards, never a stop. It waits as long as the next tick is early enough, and leaves the run up to a planned jump alone. All prices are in ticks of the run, so it holds for every Speed. In full it runs only while something is ahead (about 1 tick in 8). |
+| `WalkFalls` | `update(…)`, `depth`, `stopReason(blocks, harmful, sinceLast)` | An unplanned fall: depth from the last ground, and whether it ends the run (below). |
+| `HopScan` | `HopScan(cells, path)`; `step(…)`, `best(progress, pace, usable)`, `prepareTicks` | Looks ahead along the path (20 blocks, a launch point every 2.5) for the warp that covers the most path per tick, a few tries per tick. |
+| `EtherwarpHops`, `EtherwarpStep` | `find`, `findTransmission`; `beginRunning`, `tick` → `Landed`/`Failed` | Which path cell a warp reaches from a point; one warp from the hotbar key to the landing. |
+| `TravelRays`, `Transmission`, `Autostep`, `TravelKeys`, `PlayerCells` | | Where feet stand, where a transmission lands, the talisman's full-block step, which keys push the feet a way, other players as walls. |
+| `WalkKeys` | `activate`, `deactivate`, `forward/back/left/right/jump/sprint`, `playerPressing()` | The movement key states while a bot walks (also the Auto Miner's short steps while it mines, `AutoMinerBodyMoves`, never while a walk searches or runs) (`KeyMappingMixin`, after the Hideonleaf bot, before `AutomationInput`); `playerPressing` reads the player's real keys (`KeyMappingAccessor.xclipsenRawDown`). |
+
+### Recovery ("never stuck")
+
+- No progress along the path for 25 ticks is a stall; ticks the feet stand for the camera or a warp's aim do not count. Within 1.3 blocks of the end on the last walk segment it counts
+  as arrived. Otherwise: stall 1 backs off for 6 ticks and replans, stall 2 replans with the stalled step banned, stall 3
+  gives the goal up (`STUCK`).
+- A stall with another player's hitbox within 0.8 blocks ahead (event `PLAYER`) plans the way around them instead: their
+  body's cells count as walls (`PlayerCells`) until the next leg or goal, straight on when there is no way around. It is no
+  stall of the three above; a bot stops when a player stays in the way (`PlayerInWay`, `docs/bot-safety.md`).
+- Off the path by more than 1.6 (2.6 on ice, 4 with a clear line onto the path ahead: a cut corner), a fall more than 1.5
+  below the path, or a trip far over its planned time replans, back onto the way when it is near ([above](#how-a-trip-works)). Off the path a second time within 16
+  blocks they stand for it, and from the third time on the step they missed is banned (a drop into a hole one block wide, run
+  over again and again);
+  without a walkable cell under the feet it waits up to 8 × 10 ticks. More than 6 replans, or a third stall, within 16 blocks
+  give the goal up; further on the count starts over.
+- Attributes: step height, gravity, jump strength, safe fall distance and fall damage multiplier are read every tick
+  (`WalkPhysics`); the Autostep talisman's full step counts for planning through sneaks (`Autostep.Tracker`: Hypixel drops
+  it while sneaking, so every etherwarp would otherwise switch it off). Right after a sneak the feet walk against such a
+  step until the height is back, without the jump key; an etherwarp that would land right in front of one counts 4 ticks
+  more (`HopScan`). Only 10 unsneaked ticks without the height count the talisman as off. A change of the moves they allow
+  plans the way again at once.
+- A fall deeper than a planned drop allows (`WalkPhysics.maxDrop`) that does not end on the way (`WalkSteering.lost`; a hop
+  down a slope does): keys up until the feet land, then the way is planned again from there. The trip ends (`FALL`) only when it falls 12 blocks or more, lands in something harmful, or falls again
+  within 60 s (`WalkFalls.stopReason`; also in another trip). The `FALL` event carries position, start, segment, camera,
+  speed and landing.
+
+## Warps
+
+1. `HopScan` looks along the path ahead for launch points: an etherwarp (`EtherwarpHops.find`, sneaking eye) that saves
+   at least 12 blocks, or an instant transmission (`EtherwarpHops.findTransmission`, 8 + Tuned Transmission blocks, a
+   landing under both of Hypixel's close-floor outcomes) that saves at least 7, each only when faster than running.
+2. `EtherwarpStep.beginRunning` starts as many ticks before the launch point as hand, turn and sneak need
+   (`HopScan.prepareTicks`). The keys go on along the path; the camera follows the aim, a random robust point drawn per
+   warp. A transmission clicks at full run without sneak; an etherwarp sneaks at the end and clicks while creeping. A target
+   more than 67.5 degrees off the way is turned to only right before the launch point, with the run let go: nobody runs
+   along beside the view.
+3. It clicks once the ray from the exact eye hits robustly with both the rotation the server has and the camera's, after
+   0 to 3 ticks (`clickDelay`) and at least 5 to 8 ticks after the last warp's click (`clickGap`). The crosshair guard
+   checks once more when vanilla consumes the click. The feet stand only when the creep does not get there: 10 ticks
+   without a hit, a dropped click, or the next steps would lose sight of the target.
+4. In flight the rest of the way is planned from the landing cell, and the next warp on it. The camera turns there at once, to
+   the warp's target or to where the walk goes on, and sneak stays down between two etherwarps. Passed its launch point (2.5
+   blocks for a transmission, 4 for an etherwarp), or when the feet stand, the camera is on the target and 10 ticks that
+   could click hit nothing (`misses`), a warp is dropped.
+
+A landing on another path cell is fine for a transmission; one off its cell but within its range + 2 blocks plans the
+walk on from there (`elsewhere`), and so does an etherwarp that lands on another block along its click's ray
+(`EtherwarpRays.landingOffRay`); anything else is a foreign teleport and a failsafe stop. A click the walk gave up keeps
+explaining its teleport for 30 ticks (`TravelState.lateWarp`), and "There are blocks in the way!" ends a
+transmission's wait only after 12 ticks: Hypixel says it for a shortened transmission too, before the teleport (live
+2026-12-20). Events: `WARP` (etherwarp), `AOTV` (transmission).
+
+- Snow (live 2026-12-20 and 2026-12-24, four failsafe stops): Hypixel's etherwarp ray stops on every snow layer, a single
+  one without collision too, and the player lands on top (feet at snow y + 1.05) and drops onto it. `WarpBlocks` therefore
+  lets no snow layer pass, and `EtherwarpHops.floorTarget` aims at the snow itself (`EtherwarpRays.coverOf`) when the walk
+  cell holds one or two layers.
+
+## Developer commands
+
+Developer mode only, on every SkyBlock island; they are not in the menu.
+
+- `/xclipsen dev path goto <x> <y> <z>` travels to the feet block (the floor block works too) with the miners' failsafes,
+  mouse lock and stop conditions (`docs/bot-safety.md`); the alarm is the Auto Miner's. Your own movement keys, an open
+  screen or `/xclipsen dev path stop` end it. The chat says when it arrived or why it did not. It refuses off SkyBlock,
+  inside a Glacite Mineshaft and while a macro runs or gets ready; starting a macro ends it.
+- `/xclipsen dev path status` and `record` measure your own movement (`docs/testing.md`). A recording also runs during a
+  `goto`. The traveler's log lines are `[PTDBG t=…] TRAVEL …`, uploaded by privat builds like a recording.
+
+## Sim results
+
+Trips without mining: `scripts/sim-travel.sh` (`docs/testing.md`).
+
+### Phase 4: travel on the run (2026-12-25, speed 350, 14 fixed trips)
+
+The sim did not refill the food bar then: from the tenth trip on foot the player could not sprint, so the on-foot ticks
+are too high for both versions.
+
+| Run | Arrived | Ticks, all trips | Still before a click (median, max) | Gap between chained clicks (median) | Failed warps | Falls | Camera max per tick | Turn per block |
+|---|---|---|---|---|---|---|---|---|
+| warps, old | 14/14 | 2695 | 5, 27 | 10.5 | 8 | 1 | 51° | 21.8° |
+| warps, new | 14/14 | 1656 | 0, 4 | 9 | 0 | 0 | 41° | 17.0° |
+| on foot, old | 14/14 | 3536 | – | – | – | 2 | 90° | 14.0° |
+| on foot, new | 14/14 | 3370 | – | – | – | 0 | 26° | 7.9° |
+
+One run each; the warp runs vary (an earlier run of nearly the same code took 1553 ticks with 1 failed warp). 11 of 98
+warps were given up before their click, mostly transmissions that ran past their launch point.
+
+The ledge fall of 2026-12-25 ("fell 4.8 blocks while walking"), 2000 random walks from half over an edge on the old code:
+34 falls at speed 0.25, none with the camera already turned or from the middle of the cell. So the keys pushed off the
+line while the camera still turned. A one-block landing with a hole behind it was a second defect: overshot at 0.25 and up
+with a run-up. The new code falls in none of these (`WalkLedgeTest`).
+
+## Not verified in game
+
+- Travel on the run: Hypixel's latency, refusals and mana, a teleport that resets the camera's rotation, and how the edge
+  sneak and a walk back after a fall feel.
+- `/xclipsen dev path goto`. In the sim (2026-12-25) it arrived on five trips, and `stop`, an opened screen, a foreign
+  teleport and a goal nobody can stand on ended or refused it as they should. The player's own keys were not tried.

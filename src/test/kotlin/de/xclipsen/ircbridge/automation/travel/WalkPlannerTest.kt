@@ -90,7 +90,7 @@ class WalkPlannerTest {
 		assertEquals(cell(2, 101, 0), TravelRays.feetCell(grid, 2.5, 100.375, 0.5))
 		assertEquals(WalkCells.WALK to cell(1, 101, 0), move(grid, 0, 100, 0, 1, 0))
 		assertEquals(WalkCells.WALK to cell(3, 101, 0), move(grid, 2, 101, 0, 1, 0))
-		assertEquals(WalkCells.DROP to cell(4, 100, 0), move(grid, 3, 101, 0, 1, 0))
+		assertEquals(WalkCells.WALK to cell(4, 100, 0), move(grid, 3, 101, 0, 1, 0))
 		val search = WalkSearch(grid, cell(2, 101, 0), cell(8, 100, 0))
 		assertEquals(WalkSearch.Status.FOUND, search.runAll())
 	}
@@ -143,9 +143,46 @@ class WalkPlannerTest {
 	}
 
 	@Test
+	fun `a leg ends away from anything harmful`() {
+		// The way to the closed room ends beside its wall at x 13; fire burns beside the last two cells.
+		val grid = WalkGrid.floor().box(14, 100, -3, 20, 102, 3).carve(15, 100, -2, 19, 101, 2).set(13, 100, 1, WalkGrid.LAVA)
+		val raw = assertNotNull(WalkSearch(grid, cell(0, 100, 0), cell(17, 100, 0), maxNodes = 5_000).also { it.runAll() }.partialPath())
+		assertTrue(WalkCells.nearHarm(grid, raw.cells.last()))
+		val leg = assertNotNull(raw.endAwayFromHarm(grid))
+		assertFalse(WalkCells.nearHarm(grid, leg.cells.last()))
+		assertEquals(raw.cells.take(leg.cells.size), leg.cells.toList())
+		assertEquals(leg.cells.size, leg.kinds.size)
+		assertTrue(leg.cells.size >= raw.cells.size - 4, "only the end is cut: ${leg.cells.size} of ${raw.cells.size}")
+		// Nowhere to stop on the whole way: better go on than stay.
+		val burning = WalkGrid.floor().box(-20, 100, 1, 40, 100, 1, WalkGrid.LAVA).box(-20, 100, -1, 40, 100, -1, WalkGrid.LAVA)
+		val along = assertNotNull(WalkSearch(burning, cell(0, 100, 0), cell(3, 100, 0)).also { it.runAll() }.partialPath())
+		assertEquals(along.cells.size, along.endAwayFromHarm(burning)?.cells?.size)
+		// Only the start is safe: stay there.
+		val ahead = WalkGrid.floor().box(2, 100, 1, 40, 100, 1, WalkGrid.LAVA).box(2, 100, -1, 40, 100, -1, WalkGrid.LAVA)
+		val into = assertNotNull(WalkSearch(ahead, cell(0, 100, 0), cell(5, 100, 0)).also { it.runAll() }.partialPath())
+		assertFalse(WalkCells.nearHarm(ahead, into.cells.first()))
+		assertNull(into.endAwayFromHarm(ahead))
+	}
+
+	@Test
+	fun `the flood reaches as far at every speed, up jumps and stairs too`() {
+		// Ten blocks away, up nine blocks: a jump costs a run at Speed 400 about nine blocks, the way stays as long.
+		val grid = WalkGrid.floor(-3, 0, 0, 0)
+		for (step in 1..9) grid.set(step, 99 + step, 0)
+		grid.set(10, 108, 0)
+		val reached = listOf(0.1, 0.4, 0.5).map { speed ->
+			val search = WalkSearch(grid, cell(0, 100, 0), maxBlocks = 40.0, physics = WalkPhysics(speed = speed)).also { it.runAll() }
+			assertFalse(search.costOf(cell(10, 109, 0)).isNaN(), "speed $speed")
+			search.settled
+		}
+		assertEquals(1, reached.toSet().size)
+		assertTrue(WalkSearch(grid, cell(0, 100, 0), maxBlocks = 9.9).also { it.runAll() }.costOf(cell(10, 109, 0)).isNaN())
+	}
+
+	@Test
 	fun `the Dijkstra flood settles every cell within its cost`() {
 		val grid = wallWithGaps()
-		val search = WalkSearch(grid, cell(0, 100, 0), maxCost = 16.0)
+		val search = WalkSearch(grid, cell(0, 100, 0), maxBlocks = 16.0)
 		assertEquals(WalkSearch.Status.EXHAUSTED, search.runAll())
 		var count = 0
 		search.forEachSettled { cell, cost ->

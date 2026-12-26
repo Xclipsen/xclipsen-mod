@@ -65,7 +65,8 @@ internal object PathMeasure {
 	private val nextTick: Long
 		get() = tick + 1
 
-	private fun write(message: String) {
+	/** One line of the path trace, for [PathGoto] too. */
+	fun write(message: String) {
 		val now = tick
 		LOGGER.info("[{} t={}] {}", TAG, now, message)
 		if (LoaderBridge.hasPrivateBuild) MiningDiagnostics.upload.enqueue(TAG, now, message)
@@ -104,8 +105,8 @@ internal object PathMeasure {
 		val now = tick
 		val body = WalkPhysics.read(player)
 		recording.attributes(
-			Math.round(PathStatus.speedStat(player)).toInt(), body.stepHeight, body.gravity, body.jumpStrength, PathStatus.jumpBoost(player),
-			body.safeFallDistance, body.fallDamageMultiplier,
+			Math.round(PathStatus.speedStat(player)).toInt(), body.stepHeight, body.gravity, player.getAttributeValue(Attributes.JUMP_STRENGTH),
+			PathStatus.jumpBoost(player), player.getAttributeValue(Attributes.SAFE_FALL_DISTANCE), body.fallDamageMultiplier,
 		)
 		val stack = player.mainHandItem
 		if (stack !== heldStack) {
@@ -203,16 +204,18 @@ internal object PathMeasure {
 		say("Recording \"${summary.name}\" ended ($why): ${summary.text()}. ${if (LoaderBridge.hasPrivateBuild) "Uploaded, and in latest.log." else "In latest.log (this build uploads nothing)."}")
 	}
 
-	private fun say(text: String) {
+	fun say(text: String) {
 		Minecraft.getInstance().player?.sendSystemMessage(Component.literal("§b[Path] §f$text"))
 	}
 
 	// ── Commands ──────────────────────────────────────────────────────
 
-	/** `/xclipsen dev path status` and `/xclipsen dev path record [name]`. */
+	/** `/xclipsen dev path status`, `record [name]`, and [PathGoto]'s `goto <x> <y> <z>` and `stop`. */
 	fun devCommand(requireDevMode: (CommandContext<FabricClientCommandSource>) -> Boolean): LiteralArgumentBuilder<FabricClientCommandSource> =
 		ClientCommandManager.literal("path")
 			.then(ClientCommandManager.literal("status").executes { if (requireDevMode(it)) showStatus(it) else 0 })
+			.then(PathGoto.gotoCommand(requireDevMode))
+			.then(PathGoto.stopCommand(requireDevMode))
 			.then(
 				ClientCommandManager.literal("record")
 					.executes { if (requireDevMode(it)) toggleRecording(it, DEFAULT_NAME) else 0 }
@@ -221,6 +224,7 @@ internal object PathMeasure {
 							.executes { if (requireDevMode(it)) toggleRecording(it, StringArgumentType.getString(it, "name")) else 0 },
 					),
 			)
+			.then(ClientCommandManager.literal("warps").executes { if (requireDevMode(it)) PathWarps.show(it.source) else 0 })
 
 	private fun toggleRecording(context: CommandContext<FabricClientCommandSource>, name: String): Int {
 		if (recording.active) {

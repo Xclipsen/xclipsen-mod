@@ -1,7 +1,9 @@
 package de.xclipsen.ircbridge.gametest
 
 import com.mojang.blaze3d.platform.InputConstants
+import de.xclipsen.ircbridge.ActivityProfile
 import de.xclipsen.ircbridge.PestTimerHudElement
+import de.xclipsen.ircbridge.ProfilesScreen
 import de.xclipsen.ircbridge.CustomEspScreen
 import de.xclipsen.ircbridge.DailiesCatalog
 import de.xclipsen.ircbridge.DailiesFeature
@@ -13,21 +15,41 @@ import de.xclipsen.ircbridge.EspTargetKind
 import de.xclipsen.ircbridge.XclipsenHudEditorScreen
 import de.xclipsen.ircbridge.XclipsenHudElement
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
+import de.xclipsen.ircbridge.XclipsenNebulaList
 import de.xclipsen.ircbridge.XclipsenNebulaScreen
 import de.xclipsen.ircbridge.XclipsenNebulaSubScreen
+import de.xclipsen.ircbridge.effects.EffectLevels
+import de.xclipsen.ircbridge.effects.ParticleManagerScreen
+import de.xclipsen.ircbridge.effects.SoundManagerFeature
+import de.xclipsen.ircbridge.effects.SoundManagerScreen
+import it.unimi.dsi.fastutil.ints.IntList
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
+import net.minecraft.client.resources.sounds.SimpleSoundInstance
+import net.minecraft.client.resources.sounds.SoundInstance
+import net.minecraft.client.sounds.ChannelAccess
+import net.minecraft.client.sounds.SoundEngine
+import net.minecraft.core.particles.ParticleTypes
+import net.minecraft.sounds.SoundEvents
+import net.minecraft.sounds.SoundSource
+import net.minecraft.world.item.component.FireworkExplosion
+import net.minecraft.world.level.block.Blocks
+import org.lwjgl.openal.AL10
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 
 /**
  * The editors moved onto the Nebula sub-screen base: Custom ESP (the rule tree and a rule's tabs, the colour picker, a
  * category, the templates, an armed Delete, a rule's menu and Escape back to the ClickGUI), the Dailies (the overview,
  * a task's form and Timer tab, Choose mode) and the full-canvas HUD editor (elements, a selection, scaling with the wheel,
- * a drag with the chrome hidden, an element's menu); the ESP and Dailies also in the compact layout (GUI scale 3 at
+ * a drag with the chrome hidden, an element's menu), the Sound Manager and the Particle Manager; the ESP, Dailies and sounds also in the compact layout (GUI scale 3 at
  * 1280x720). Everything is seeded into the local config only; nothing is sent.
  */
 object EditorScreenshots : ScreenshotProvider {
 	private const val SETTLE_TICKS = 3
+	private const val ENDERMAN = "minecraft:entity.enderman"
 	private const val LAYER_TICKS = 8
 	/** The rows of the seeded ESP list: the Uncategorized group, two rules, Mining with two rules, Garden with one. */
 	private const val GOBLINS_ROW = 4
@@ -66,6 +88,48 @@ object EditorScreenshots : ScreenshotProvider {
 			needsWorld = true,
 			script = { compactDetail(HONEY_TREES_ROW) },
 		) { openDailies() }
+
+		screens.register(
+			name = "sounds",
+			description = "Sound Manager on the sounds just heard: a group muted, a pitch range, the changed list, a search and Escape back; " +
+				"checks the gain of a playing sound at 200%, 50% and 0%",
+			needsWorld = true,
+			script = { soundsTour() },
+		) { client -> openSounds(client) }
+
+		screens.register(
+			name = "sounds-compact",
+			description = "Sound Manager in the compact layout (run at GUI scale 3 at 1280x720): the recent sounds, then one's detail layer",
+			needsWorld = true,
+			script = { compactDetail(0) },
+		) { client -> openSounds(client) }
+
+		screens.register(
+			name = "particles",
+			description = "Particle Manager on the particles just seen: a group hidden, the changed list, every group; " +
+				"checks how many particles appear at 0%, 100% and 200%",
+			needsWorld = true,
+			script = { particlesTour() },
+		) { client -> openParticles(client) }
+
+		screens.register(
+			name = "effect-sets",
+			description = "A named set made in the Sound Manager and chosen in a profile: the Sets view, a sound muted in the set only, the " +
+				"profile's choice; checks which level applies with and without the profile, and after the set is deleted",
+			needsWorld = true,
+			script = { effectSetsTour() },
+		) { client -> openEffectSets(client) }
+
+		screens.register(
+			name = "effect-sets-compact",
+			description = "The Sets view in the compact layout (run at GUI scale 3 at 1280x720): its footer, then a set's detail layer",
+			needsWorld = true,
+			script = {
+				clickFooter("Set: Default")
+				parkAndCapture("list")
+				compactDetail(0)
+			},
+		) { client -> openEffectSets(client) }
 
 		screens.register(
 			name = "hud-editor",
@@ -145,7 +209,251 @@ object EditorScreenshots : ScreenshotProvider {
 		return XclipsenHudEditorScreen(null, mod)
 	}
 
+	/** The Sound Manager as `/xclipsen sounds` opens it, after an Enderman and two pitches of a note block were heard. */
+	private fun openSounds(client: Minecraft): Screen {
+		val mod = mod()
+		val config = mod.config().copy()
+		config.soundManagerModuleEnabled = true
+		config.effectLevels = EffectLevels()
+		mod.saveAndApplyConfig(config)
+		client.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.ENDERMAN_TELEPORT, 1.0f, 1.0f))
+		client.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_PLING.value(), 1.0f, 1.0f))
+		client.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_PLING.value(), 2.0f, 1.0f))
+		return SoundManagerScreen(null, mod, recentFirst = true)
+	}
+
+	/** The Particle Manager as `/xclipsen particles` opens it, after a block broke and a few particles appeared. */
+	private fun openParticles(client: Minecraft): Screen {
+		val mod = mod()
+		val config = mod.config().copy()
+		config.particleManagerModuleEnabled = true
+		config.effectLevels = EffectLevels()
+		mod.saveAndApplyConfig(config)
+		val level = checkNotNull(client.level) { "The particles need a world" }
+		val at = checkNotNull(client.player).blockPosition()
+		level.addDestroyBlockEffect(at, Blocks.STONE.defaultBlockState())
+		level.addParticle(ParticleTypes.CRIT, at.x + 0.5, at.y + 1.0, at.z + 0.5, 0.0, 0.0, 0.0)
+		level.addAlwaysVisibleParticle(ParticleTypes.CAMPFIRE_COSY_SMOKE, at.x + 0.5, at.y + 1.0, at.z + 0.5, 0.0, 0.05, 0.0)
+		return ParticleManagerScreen(null, mod, recentFirst = true)
+	}
+
+	/** The Sound Manager with every Enderman sound at half volume in Default, no set yet and one active profile. */
+	private fun openEffectSets(client: Minecraft): Screen {
+		val mod = mod()
+		val config = mod.config().copy()
+		config.soundManagerModuleEnabled = true
+		config.profilesModuleEnabled = true
+		config.effectLevels = EffectLevels().also { it.sounds.groups[ENDERMAN] = 50 }
+		config.effectSets = mutableListOf()
+		config.activityProfiles = mutableListOf(ActivityProfile().also {
+			it.id = "00000000-0000-4000-8000-000000000001"
+			it.name = "Dungeons"
+		})
+		config.activeActivityProfileId = config.activityProfiles.single().id
+		mod.saveAndApplyConfig(config)
+		return SoundManagerScreen(null, mod)
+	}
+
 	// ── Scripts ─────────────────────────────────────────────────────────────
+
+	private fun ScreenshotDriver.effectSetsTour() {
+		clickFooter("Set: Default")
+		if (view() != "SETS") throw AssertionError("The set button did not show the sets")
+		val create = sub { it.panel().rowBox("New set") }
+		click(create.centerX, create.centerY)
+		waitTicks(SETTLE_TICKS)
+		parkAndCapture("set")
+
+		// In the set only: every Enderman sound off, over Default's 50%.
+		clickFooter("Set: Set 1")
+		if (view() != "ALL") throw AssertionError("The set button did not go back to every sound")
+		sub { (Reflect.get(it.screen, "list") as XclipsenNebulaList).searchField!!.value = "enderman teleport" }
+		waitTicks(SETTLE_TICKS)
+		clickRow(1)
+		parkAndCapture("from-default")
+		val slider = sub { it.panel().rowBox("All Enderman sounds") }
+		click(slider.left + 8.0, slider.centerY)
+		waitTicks(SETTLE_TICKS)
+		parkAndCapture("muted-in-set")
+		// Escape would only clear the search first.
+		sub { (Reflect.get(it.screen, "list") as XclipsenNebulaList).searchField!!.value = "" }
+		waitTicks(1)
+		escapeToClickGui("SOUND_MANAGER")
+		expectEndermanLevel("a set no profile uses", 50)
+
+		// The profile's screen, then the choice as its dropdown stores it.
+		onClient { client ->
+			val config = mod().config().copy()
+			config.activityProfiles.single().effectSetId = config.effectSets.single().id
+			mod().saveAndApplyConfig(config)
+			client.gui.setScreen(ProfilesScreen(null, mod()))
+		}
+		waitTicks(SETTLE_TICKS)
+		parkAndCapture("profile")
+		expectEndermanLevel("the active profile's set", 0)
+		escapeToClickGui("PROFILES")
+
+		onClient {
+			val config = mod().config().copy()
+			config.activeActivityProfileId = ""
+			mod().saveAndApplyConfig(config)
+		}
+		expectEndermanLevel("no active profile", 50)
+		onClient {
+			val config = mod().config().copy()
+			config.activeActivityProfileId = config.activityProfiles.single().id
+			config.effectSets.clear()
+			mod().saveAndApplyConfig(config)
+			if (mod().config().activityProfiles.single().effectSetId.isNotEmpty()) throw AssertionError("The profile kept its deleted set")
+		}
+		expectEndermanLevel("a deleted set", 50)
+	}
+
+	private fun ScreenshotDriver.expectEndermanLevel(what: String, expected: Int) {
+		val percent = onClient { SoundManagerFeature.percent("$ENDERMAN.teleport", 1.0f) }
+		if (percent != expected) throw AssertionError("With $what an Enderman teleports at $percent% instead of $expected%")
+	}
+
+	private fun ScreenshotDriver.particlesTour() {
+		if (view() != "RECENT") throw AssertionError("The particles just seen did not open first")
+		parkAndCapture("recent")
+		sub { (Reflect.get(it.screen, "list") as XclipsenNebulaList).searchField!!.value = "campfire cosy" }
+		waitTicks(1)
+		clickRow(0)
+		val slider = sub { it.panel().rowBox("All Fire and smoke particles") }
+		click(slider.left + 8.0, slider.centerY)
+		waitTicks(SETTLE_TICKS)
+		sub { (Reflect.get(it.screen, "list") as XclipsenNebulaList).searchField!!.value = "" }
+		waitTicks(SETTLE_TICKS)
+		parkAndCapture("group-hidden")
+		clickFooter("Changed")
+		parkAndCapture("changed")
+		clickFooter("Changed")
+		if (view() != "ALL") throw AssertionError("Changed did not switch back to every particle")
+		clickRow(0)
+		parkAndCapture("all")
+
+		escapeToClickGui("PARTICLE_MANAGER")
+		val saved = onClient { mod().config().effectLevels.particles.groups.toMap() }
+		if (saved != mapOf("fire" to 0)) throw AssertionError("The group's level was not saved: $saved")
+		checkParticleCounts()
+	}
+
+	/** Adds particles through every path Minecraft has and counts what reaches the particle engine. */
+	private fun ScreenshotDriver.checkParticleCounts() {
+		for (percent in listOf(0, 100, 200)) {
+			onClient {
+				val config = mod().config().copy()
+				config.effectLevels = EffectLevels()
+				for (group in listOf("blocks", "combat", "explosions")) config.effectLevels.particles.groups[group] = percent
+				mod().saveAndApplyConfig(config)
+			}
+			val copies = percent / 100
+			expectParticles("a broken block at $percent%", 64 * copies) { client ->
+				client.level!!.addDestroyBlockEffect(client.player!!.blockPosition(), Blocks.STONE.defaultBlockState())
+			}
+			expectParticles("a crit at $percent%", copies) { client ->
+				client.level!!.addParticle(ParticleTypes.CRIT, client.player!!.x, client.player!!.y, client.player!!.z, 0.0, 0.0, 0.0)
+			}
+			expectParticles("a particle without a level at $percent%", 1) { client ->
+				client.level!!.addParticle(ParticleTypes.HEART, client.player!!.x, client.player!!.y, client.player!!.z, 0.0, 0.0, 0.0)
+			}
+			// The rocket's sparks are made while the engine ticks; a hidden one must not crash the game.
+			onClient { client ->
+				val explosion = FireworkExplosion(FireworkExplosion.Shape.LARGE_BALL, IntList.of(0xFF8800), IntList.of(), true, true)
+				client.level!!.createFireworks(client.player!!.x, client.player!!.y + 3, client.player!!.z, 0.0, 0.0, 0.0, listOf(explosion), false)
+			}
+			waitTicks(5)
+		}
+		onClient {
+			val config = mod().config().copy()
+			config.effectLevels = EffectLevels()
+			mod().saveAndApplyConfig(config)
+		}
+	}
+
+	private fun ScreenshotDriver.expectParticles(what: String, expected: Int, add: (Minecraft) -> Unit) = onClient { client ->
+		val queue = Reflect.get(client.particleEngine, "particlesToAdd") as Collection<*>
+		val before = queue.size
+		add(client)
+		val appeared = queue.size - before
+		if (appeared != expected) throw AssertionError("$what made $appeared particles instead of $expected")
+	}
+
+	private fun ScreenshotDriver.soundsTour() {
+		if (view() != "RECENT") throw AssertionError("The sounds just heard did not open first")
+		val pitch = sub { it.panel().rowBox("Own volume for pitch 2.00") }
+		click(pitch.centerX, pitch.centerY)
+		waitTicks(SETTLE_TICKS)
+		parkAndCapture("pitch")
+
+		// The left end of the group's slider: every Note Block sound is off, the pitch range keeps its own level.
+		val slider = sub { it.panel().rowBox("All Note Block sounds") }
+		click(slider.left + 8.0, slider.centerY)
+		waitTicks(SETTLE_TICKS)
+		parkAndCapture("group-muted")
+
+		clickFooter("Changed")
+		if (view() != "CHANGED") throw AssertionError("Changed did not switch the list")
+		parkAndCapture("changed")
+		clickFooter("Changed")
+		if (view() != "ALL") throw AssertionError("Changed did not switch back to every sound")
+		clickRow(0)
+		parkAndCapture("all")
+		sub { (Reflect.get(it.screen, "list") as XclipsenNebulaList).searchField!!.value = "enderman" }
+		waitTicks(SETTLE_TICKS)
+		parkAndCapture("search")
+		sub { (Reflect.get(it.screen, "list") as XclipsenNebulaList).searchField!!.value = "" }
+		waitTicks(1)
+
+		escapeToClickGui("SOUND_MANAGER")
+		val saved = onClient { mod().config().effectLevels }
+		if (saved.sounds.groups["minecraft:block.note_block"] != 0) throw AssertionError("The group's level was not saved: ${saved.sounds.groups}")
+		if (saved.soundPitches.single().percent != 100) throw AssertionError("The pitch range did not keep its level")
+		checkGains()
+	}
+
+	/** Plays a sound through the real engine and reads the gain OpenAL got; 200 % must also raise the source's cap. */
+	private fun ScreenshotDriver.checkGains() {
+		val id = SoundEvents.ENDER_DRAGON_GROWL.location()
+		setSoundLevel(id.toString(), 200)
+		val sound = SimpleSoundInstance(
+			id, SoundSource.MASTER, 1.0f, 1.0f, SoundInstance.createUnseededRandom(), false, 0, SoundInstance.Attenuation.NONE, 0.0, 0.0, 0.0, true,
+		)
+		onClient { it.soundManager.play(sound) }
+		waitTicks(2)
+		expectGain(sound, 2.0f)
+		setSoundLevel(id.toString(), 50)
+		waitTicks(2)
+		expectGain(sound, 0.5f)
+		onClient { it.soundManager.stop(sound) }
+		setSoundLevel(id.toString(), 0)
+		val muted = onClient { it.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.ENDER_DRAGON_GROWL, 1.0f, 1.0f)) }
+		if (muted != SoundEngine.PlayResult.NOT_STARTED) throw AssertionError("A sound at 0% still started: $muted")
+		setSoundLevel(id.toString(), 100)
+	}
+
+	private fun ScreenshotDriver.setSoundLevel(id: String, percent: Int) = onClient {
+		val config = mod().config().copy()
+		config.effectLevels.sounds.entries[id] = percent
+		mod().saveAndApplyConfig(config)
+	}
+
+	private fun ScreenshotDriver.expectGain(sound: SoundInstance, expected: Float) {
+		val gains = CompletableFuture<Pair<Float, Float>>()
+		onClient { client ->
+			val engine = Reflect.get(client.soundManager, "soundEngine") ?: throw AssertionError("No sound engine")
+			val handle = (Reflect.get(engine, "instanceToChannel") as Map<*, *>)[sound] as? ChannelAccess.ChannelHandle
+				?: throw AssertionError("The sound is not playing (did the sound engine start? ALSOFT_DRIVERS=null gives it a silent device)")
+			handle.execute { channel ->
+				val source = Reflect.get(channel, "source") as Int
+				gains.complete(AL10.alGetSourcef(source, AL10.AL_GAIN) to AL10.alGetSourcef(source, AL10.AL_MAX_GAIN))
+			}
+		}
+		val (gain, cap) = gains.get(5, TimeUnit.SECONDS)
+		if (abs(gain - expected) > 0.01f) throw AssertionError("The sound plays at gain $gain instead of $expected")
+		if (cap < expected) throw AssertionError("The source is capped at $cap, below its gain $expected")
+	}
 
 	private fun ScreenshotDriver.espTour() {
 		clickRow(GOBLINS_ROW)

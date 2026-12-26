@@ -1,0 +1,109 @@
+package de.xclipsen.ircbridge.automation.travel.cross
+
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
+import java.util.function.Function
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** The offline crossings on a small made-up island: they still know everything the walker reads from the game. */
+class CrossWalkTest {
+	@TempDir
+	lateinit var folder: File
+
+	/** Writes an island of [width] by [DEPTH] blocks; [block]: 1 air, 2 stone, 3 stairs. */
+	private fun island(width: Int = WIDTH, block: (x: Int, y: Int, z: Int) -> Int) {
+		val names = listOf("void", "air", "stone", "oak_stairs[facing=east]")
+		val states = ByteArray(HEIGHT * DEPTH * width * 2)
+		for (y in 0 until HEIGHT) for (z in 0 until DEPTH) for (x in 0 until width) states[((y * DEPTH + z) * width + x) * 2] = block(x, y, z).toByte()
+		File(folder, "test.bin").writeBytes(states)
+		File(folder, "test.json").writeText("""{"x0":0,"y0":60,"z0":0,"shape":[$HEIGHT,$DEPTH,$width],"names":[${names.joinToString(",") { "\"$it\"" }}]}""")
+		File(folder, "pads.csv").writeText("island,kind,block,leads_to,x1,x2,y1,y2,z1,z2,source\n")
+	}
+
+	/** A floor of stone with two flights of stairs up to a higher half. */
+	private fun stairs() = island { x, y, _ ->
+		val top = FLOOR + (x - STAIRS).coerceIn(0, STEPS)
+		if (y < top) 2 else if (y == top && x in STAIRS until STAIRS + STEPS) 3 else 1
+	}
+
+	/** Tunnels in stone, high enough to run: [open] says where. */
+	private fun tunnels(width: Int, open: (x: Int, z: Int) -> Boolean) = island(width) { x, y, z -> if (y in FLOOR until FLOOR + 5 && open(x, z)) 1 else 2 }
+
+	/** How the scene [name] of [CrossScenes] ends: arrived or what failed, the reason, how far the feet are from the goal, and the events on the way. */
+	private fun scene(name: String): List<String> {
+		@Suppress("UNCHECKED_CAST")
+		val scenes = CrossLoader(javaClass.classLoader).loadClass(CrossScenes::class.java.name).getConstructor().newInstance() as Function<String, String>
+		return scenes.apply("$name\t$folder").split('\t')
+	}
+
+	private fun walk(profile: String): List<String> {
+		@Suppress("UNCHECKED_CAST")
+		val worker = CrossLoader(javaClass.classLoader).loadClass(CrossWorker::class.java.name).getConstructor().newInstance() as Function<String, String>
+		val up = 60 + FLOOR + STEPS
+		val job = "folder=$folder\tterrain=test\tisland=test\tdimension=overworld\tpads=$folder/pads.csv\tid=1a\tprofile=$profile\tseed=1\t" +
+			"places=8,${60 + FLOOR},20;100,$up,40;10,${60 + FLOOR},50\tlimits=600;600"
+		return worker.apply(job).lines()
+	}
+
+	@Test
+	fun `walks there and back over stairs, the same every time`() {
+		stairs()
+		val first = walk("p1")
+		val legs = first.filter { it.startsWith("W\t") }.map { it.split('\t') }
+		assertEquals(listOf("arrived", "arrived"), legs.map { it[6] }, first.joinToString("\n"))
+		assertTrue(legs.all { it[7].toInt() < 200 }, "95 blocks take about 90 ticks at a run: ${legs.map { it[7] }}")
+		assertEquals(first, walk("p1"))
+	}
+
+	@Test
+	fun `warps on the way`() {
+		stairs()
+		val legs = walk("p1w").filter { it.startsWith("W\t") }.map { it.split('\t') }
+		assertEquals(listOf("arrived", "arrived"), legs.map { it[6] })
+		assertTrue(legs.sumOf { it[13].toInt() } > 0, "95 blocks are long enough for a warp")
+	}
+
+	@Test
+	fun `a goal found while a warp flies is where the trip ends`() {
+		// One tunnel to the first goal, and off it another one to the new goal.
+		tunnels(WIDTH) { x, z -> z in 8..12 || x in 88..92 && z in 8..58 }
+		val (status, reason, off, events) = scene("turn")
+		assertTrue(events.indexOf("TRIP new goal") in 0 until events.indexOf("landed"), "not in flight: $events")
+		assertEquals("ARRIVED", status, reason)
+		assertTrue(off.toDouble() < 1.5, "$off blocks from the new goal: $events")
+	}
+
+	@Test
+	fun `a trip on a known way goes on in legs when a new one leads out of the loaded world`() {
+		// Six tunnels to and fro up to the goal, which begin beside the start; the first one also leads on to the east, out of sight.
+		tunnels(176) { x, z ->
+			val row = (z - 2) / 4
+			z in 2..24 && (x in 3..66 && ((z - 2) % 4 != 3 || (if (row % 2 == 0) x <= 5 else x >= 64)) || x in 67..170 && z <= 4)
+		}
+		val (status, reason, off, events) = scene("border")
+		assertTrue("REPLAN attributes changed" in events, events)
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue(off.toDouble() < 1.5, "$off blocks from the goal")
+	}
+
+	@Test
+	fun `a leg is walked to its end when nothing leads on from there yet`() {
+		tunnels(128) { x, z -> x in 3..59 && z in 2..4 }
+		val (status, reason, off, events) = scene("leg")
+		assertTrue("REPLAN attributes changed" in events, events)
+		assertEquals("NO_WAY", status)
+		assertTrue("no way leads closer" in reason, reason)
+		assertTrue(off.toDouble() < 41.5, "$off blocks from the goal, the wall is 41 away")
+	}
+
+	private companion object {
+		const val WIDTH = 128
+		const val DEPTH = 64
+		const val HEIGHT = 24
+		const val FLOOR = 4
+		const val STAIRS = 50
+		const val STEPS = 8
+	}
+}

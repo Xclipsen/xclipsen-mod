@@ -105,6 +105,10 @@ internal object WarpBlocks {
 	 * vanilla's lift out of the water over a bank (the body moved up 0.6 must be free) collides with it.
 	 */
 	const val SWIM_LID = 1024
+	/** Lava, still or flowing; always [HARMFUL] as well (fire and cactus are that too, but only lava holds a body). */
+	const val LAVA = 2048
+	/** A bubble column: water that throws a body up or pulls it down. */
+	const val BUBBLES = 8192
 	const val AIR = PASSABLE or ETHER_PASS
 	private const val MAX_IDS = 32_000
 	private const val SOLID_FALLBACK_ID = 1
@@ -183,7 +187,8 @@ internal object WarpBlocks {
 		block is VineBlock || block is WeepingVinesBlock || block is WeepingVinesPlantBlock || block is TwistingVinesBlock ||
 			block is TwistingVinesPlantBlock || block is CaveVines || block is MultifaceBlock || block is HangingRootsBlock
 
-	private fun classify(state: BlockState): WarpBlockInfo {
+	/** The classification itself, without an id; tests look at every state of the game with it. */
+	internal fun classify(state: BlockState): WarpBlockInfo {
 		val block = state.block
 		val shape = try {
 			state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)
@@ -204,6 +209,7 @@ internal object WarpBlocks {
 		if (!danger && !empty && top >= 0.5 && top <= 1.0) flags = flags or SUPPORT
 		if (top > 1.0) flags = flags or TALL
 		if (fluid.`is`(FluidTags.WATER)) flags = flags or WATER
+		if (fluid.`is`(FluidTags.LAVA)) flags = flags or LAVA
 		if (danger) flags = flags or HARMFUL
 
 		flags = flags or etherFlags(
@@ -218,6 +224,7 @@ internal object WarpBlocks {
 		if (isInteractable(block)) flags = flags or NO_TARGET
 		if (flags and PASSABLE != 0 && isSnag(block)) flags = flags or SNAG
 		if (state.`is`(Blocks.LILY_PAD)) flags = flags or SWIM_LID
+		if (block is BubbleColumnBlock) flags = flags or BUBBLES
 
 		// Real collision boxes: the 0.6×1.8 body test collides with carpets like the server's noBlockCollision does.
 		val boxes = when {
@@ -243,7 +250,7 @@ internal object WarpBlocks {
 			if (boxes[index] > 1.0) aotv = aotv or TransmissionFlags.TALL
 			index += 6
 		}
-		return WarpBlockInfo(flags, aotv, boxes, BuiltInRegistries.BLOCK.getKey(block).path)
+		return WarpBlockInfo(flags, aotv, boxes, BuiltInRegistries.BLOCK.getKey(block).path, fluid.ownHeight.toDouble(), block.friction.toDouble())
 	}
 
 	/**
@@ -316,9 +323,13 @@ internal object WarpBlocks {
 
 /**
  * Classification of one block state: movement/etherwarp [flags], transmission [aotv] flags, real collision boxes
- * (empty collision context), their highest [top] and the block id [name] for debug output.
+ * (empty collision context), their highest [top], the block id [name] for debug output, the liquid's own height in the
+ * cell ([fluidHeight]: 0 without one, 8/9 for a source or a falling column, less for flowing liquid; a cell with the same
+ * liquid above it is full whatever this says) and the [friction] of a floor of it.
  */
-internal class WarpBlockInfo(val flags: Int, val aotv: Int, val boxes: DoubleArray, val name: String = "?") {
+internal class WarpBlockInfo(
+	val flags: Int, val aotv: Int, val boxes: DoubleArray, val name: String = "?", val fluidHeight: Double = 0.0, val friction: Double = 0.6,
+) {
 	/** Highest collision box top (0 without collision): where feet rest on this block, relative to its cell. */
 	val top: Double = run {
 		var max = 0.0
@@ -328,6 +339,31 @@ internal class WarpBlockInfo(val flags: Int, val aotv: Int, val boxes: DoubleArr
 			index += 6
 		}
 		max
+	}
+
+	/**
+	 * A stair: a floor over the whole cell with a higher part on it that a body in the middle of the cell stands on ([top]).
+	 * Elsewhere in the cell the feet may rest lower ([topUnder]).
+	 */
+	val stepped: Boolean = topUnder(0.2, 0.2, 0.8, 0.8) == top && topUnder(0.0, 0.0, 1.0, 1.0, whole = true).let { it > 0.0 && it < top }
+
+	/**
+	 * Highest collision top under the part [minX]..[maxX], [minZ]..[maxZ] (0..1) of the cell, 0 without any there; with
+	 * [whole] only boxes that cover all of that part count.
+	 */
+	fun topUnder(minX: Double, minZ: Double, maxX: Double, maxZ: Double, whole: Boolean = false): Double {
+		var best = 0.0
+		var index = 0
+		while (index + 5 < boxes.size) {
+			val under = if (whole) {
+				boxes[index] <= minX && boxes[index + 2] <= minZ && boxes[index + 3] >= maxX && boxes[index + 5] >= maxZ
+			} else {
+				boxes[index] < maxX && boxes[index + 2] < maxZ && boxes[index + 3] > minX && boxes[index + 5] > minZ
+			}
+			if (under && boxes[index + 4] > best) best = boxes[index + 4]
+			index += 6
+		}
+		return best
 	}
 }
 

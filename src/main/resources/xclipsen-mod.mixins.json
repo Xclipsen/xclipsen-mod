@@ -3,6 +3,8 @@
   "package": "de.xclipsen.ircbridge.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [
+    "AbstractSoundInstanceAccessor",
+    "AudioChannelMixin",
     "BossHealthOverlayAccessor",
     "ChatHudInvoker12111",
     "ChatHudMixin12111",
@@ -19,6 +21,7 @@
     "EntityRendererCullMixin",
     "EntityRendererInvoker",
     "EntityGlowMixin",
+    "FireworkSparkMixin",
     "FoxEntityInvoker",
     "GuiGraphicsExtractorAccessor",
     "HandledScreenAccessor",
@@ -38,8 +41,10 @@
     "MouseHandlerMixin",
     "MultiPlayerGameModeAccessor",
     "MooshroomEntityInvoker",
+    "ParticleEngineMixin",
     "ScreenHandlerSlotUpdateMixin",
     "ShizoHypixelPackRepositorySourceMixin",
+    "SoundEngineMixin",
     "SwingStateAccessor"
   ],
   "injectors": {

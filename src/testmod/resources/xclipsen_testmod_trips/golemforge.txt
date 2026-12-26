@@ -1,0 +1,25 @@
+# Trips of the travel simulation. The columns: README.md in this folder.
+
+island | golemforge | GOLD_MINES | -7,71,-240 | overworld
+
+pad | pad | -50,79,-314 | -48,79,-312 | -31 78 -304
+pad | pad | -27,70,-260 | -25,71,-258 | -38 73 -262
+pad | pad | -46,70,-264 | -44,70,-262 | -34 74 -261
+pad | exit | -13,90,-319 | -10,90,-318 | DEEP_CAVERNS
+pad | pad | 32,84,-314 | 34,84,-312 | 17 85 -302
+pad | pad | 17,84,-304 | 19,84,-302 | 37 85 -315
+pad | lift | 49,64,-321 | 50,64,-320 | +20 up
+pad | pad | -33,77,-305 | -31,77,-303 | -53 80 -315
+pad | exit | -11,69,-236 | -9,69,-234 | HUB
+
+golemforge | 2 | Spawn to the blacksmith | -7,71,-240 | 12,70,-267 | rounded corners at speed | foot | corner>=50 wall<=3
+golemforge | 4a | Stairs up | 16,80,-249 | 21,94,-276 | real cost of stairs | foot | time<=1.15
+golemforge | 4b | Stairs down | 21,94,-276 | 16,80,-249 | real cost of stairs | foot | time<=1.15
+golemforge | 5 | Slope of full blocks | -14,72,-308 | 12,96,-307 | Autostep steps, jumps without it | foot | autostepjumps=0
+golemforge | 18 | Forge lava | -21,57,-299 | -11,59,-281 | distance to danger | foot | lava>=1
+golemforge | 30a | Spawn to the Deep Caverns pad | -7,71,-240 | -11,90,-311 | a daily way that ends beside a launch pad | - | still<=10
+golemforge | 30b | Blacksmith to the library | 12,70,-267 | 20,75,-272 | stairs and doors inside buildings | foot | stalls=0
+golemforge | 32 | Golemheart Mine | -14,72,-308 | -12,58,-283 | a mine with a bridge over lava | foot | lava>=1 falls=0
+golemforge | 34 | Down the iron mine | -72,111,-324 | -77,70,-327 | a mountain down, planned falls | foot | falls=0
+golemforge | 37 | Sponges | -60,79,-334 | -60,65,-332 | an ore mine with sponge and slabs | foot | stalls=0
+golemforge | 39 | Walkway between the houses | 15,94,-251 | 21,96,-287 | a bridge between two drops | foot | falls=0

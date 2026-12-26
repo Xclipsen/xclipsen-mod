@@ -8,10 +8,12 @@ import kotlin.math.hypot
 /**
  * What the walker may teleport with right now: the Etherwarp AOTV's hotbar [slot] and its etherwarp [range] (-1 and
  * 0 without one or without the mana for an etherwarp), and the AOTV/AOTE for an instant transmission
- * ([transmissionSlot], [transmissionRange]; -1 without one or its mana). The caller answers null when neither works
- * (the walk goes on on foot).
+ * ([transmissionSlot], [transmissionRange]; -1 without one or its mana). When neither works there is no gear at all.
  */
-internal class WarpGear(val slot: Int, val range: Double, val transmissionSlot: Int = -1, val transmissionRange: Double = 0.0)
+internal class WarpGear(val slot: Int, val range: Double, val transmissionSlot: Int = -1, val transmissionRange: Double = 0.0) {
+	/** Hotbar slot of the item for [hop], -1 when it is gone or its mana is short by now. */
+	fun slotFor(hop: EtherwarpHops.Hop): Int = if (hop.isTransmission) transmissionSlot else slot
+}
 
 /**
  * Looks ahead along a [WalkPath] for the next warp while the feet run on (pure, unit-tested): every [step] tries one
@@ -37,6 +39,15 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 	private var nextArc = 0.0
 	private var tried = 0
 	private var ended = false
+
+	/** Goes on along [path], which begins like this one up to its cell [last]: the launches found so far that land up to there stay. */
+	fun goOn(path: WalkPath, last: Int): HopScan {
+		val next = HopScan(cells, path)
+		launches.filterTo(next.launches) { it.hop.pathIndex <= last }
+		next.nextArc = minOf(nextArc, path.cellArc(last))
+		next.tried = tried
+		return next
+	}
 
 	/** Enough launch points tried to choose one (or none left). */
 	val isReady: Boolean get() = tried >= MIN_TRIED || ended
@@ -72,12 +83,18 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 		}
 	}
 
-	/** The launch that covers the most path per tick from [progress] on among those [usable], or null when none found is worth it. */
-	fun best(progress: Double, pace: Pace, usable: (Launch) -> Boolean = { true }): Launch? =
-		launches.filter(usable).maxByOrNull { rate(it, progress, pace) }
+	/**
+	 * The launch that covers the most path per tick from [progress] on among those [usable], or null when none found is worth it.
+	 * [gear] may have changed since they were found: none its mana or item is missing for by now.
+	 */
+	fun best(progress: Double, pace: Pace, gear: WarpGear, usable: (Launch) -> Boolean = { true }): Launch? =
+		launches.filter { gear.slotFor(it.hop) >= 0 && usable(it) }.maxByOrNull { rate(it, progress, pace) }
 
-	private fun rate(launch: Launch, progress: Double, pace: Pace): Double =
-		(launch.landingArc - progress) / ((launch.arc - progress).coerceAtLeast(0.0) * pace.ticksPerBlock + pace.ticks(launch.hop))
+	private fun rate(launch: Launch, progress: Double, pace: Pace): Double {
+		// The sneak of an etherwarp has the Autostep talisman off a little longer: a full step right behind the landing waits for it.
+		val wait = if (!launch.hop.isTransmission && path.highStepWithin(launch.landingArc, STEP_BEHIND_LANDING)) AUTOSTEP_BACK_TICKS else 0.0
+		return (launch.landingArc - progress) / ((launch.arc - progress).coerceAtLeast(0.0) * pace.ticksPerBlock + pace.ticks(launch.hop) + wait)
+	}
 
 	companion object {
 		const val SPACING = 2.5
@@ -92,6 +109,9 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 		/** Path blocks a warp saves at least, however slow the walk (its mana is worth more than a few steps). */
 		const val MIN_ETHERWARP_BLOCKS = 12.0
 		const val MIN_TRANSMISSION_BLOCKS = 7.0
+
+		private const val STEP_BEHIND_LANDING = 2.5
+		private const val AUTOSTEP_BACK_TICKS = 4.0
 
 		/**
 		 * Ticks before the launch point the preparation starts: the hotbar key ([held] skips it), a turn of [degrees], and

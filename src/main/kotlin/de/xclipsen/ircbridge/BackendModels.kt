@@ -1,7 +1,10 @@
 package de.xclipsen.ircbridge
 
+import de.xclipsen.ircbridge.automation.travel.LearnedWarp
 import de.xclipsen.ircbridge.autominer.AutoMinerOptions
 import de.xclipsen.ircbridge.autominer.AutoMinerTargets
+import de.xclipsen.ircbridge.effects.EffectLevels
+import de.xclipsen.ircbridge.effects.EffectSet
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.minigame.client.MinigameProgress
 import de.xclipsen.ircbridge.spotify.SpotifyLyricsOptions
@@ -130,7 +133,6 @@ class BridgeConfig {
 	@JvmField var hideonleafSpawnPoints: MutableList<String> = mutableListOf()
 	@JvmField var shardTrackerEnabled: Boolean = true
 	@JvmField var foragingCleanupModuleEnabled: Boolean = false
-	@JvmField var foragingHideCampfireSmoke: Boolean = true
 	@JvmField var foragingHideTreeBlocks: Boolean = true
 	@JvmField var svenSolverModuleEnabled: Boolean = false
 	@JvmField var svenSolverHighlightEnabled: Boolean = true
@@ -295,6 +297,14 @@ class BridgeConfig {
 	/** Lines in the lyric view: 3, 5 or 7. */
 	@JvmField var spotifyLyricsVisibleLines: Int = SpotifyLyricsOptions.DEFAULT_VISIBLE_LINES
 	@JvmField var spotifyLyricsShowCover: Boolean = true
+	/** Sound Manager (Visuals): on by default, because levels nobody changed change nothing. */
+	@JvmField var soundManagerModuleEnabled: Boolean = true
+	/** Particle Manager (Visuals): on by default like the Sound Manager. */
+	@JvmField var particleManagerModuleEnabled: Boolean = true
+	/** The player's sound and particle levels ("Default"). */
+	@JvmField var effectLevels: EffectLevels = EffectLevels()
+	/** Named levels a profile can choose; they apply before [effectLevels]. */
+	@JvmField var effectSets: MutableList<EffectSet> = mutableListOf()
 	@JvmField var itemUpdateFixModuleEnabled: Boolean = false
 	@JvmField var guiScannerModuleEnabled: Boolean = false
 	@JvmField var profilesModuleEnabled: Boolean = false
@@ -482,6 +492,10 @@ class BridgeConfig {
 	@JvmField var minigameInviteToasts: Boolean = true
 	@JvmField var minigameSounds: Boolean = true
 	@JvmField var minigameProgress: MinigameProgress = MinigameProgress()
+	/** `/warp` destinations this account has not unlocked, by id with the time Hypixel said so (account progress). */
+	@JvmField var travelWarpsLocked: MutableMap<String, Long> = mutableMapOf()
+	/** Where `/warp` destinations land and how long they take, as measured in the game. */
+	@JvmField var travelWarpsLearned: MutableMap<String, LearnedWarp> = mutableMapOf()
 	/** Interface module: the Nebula UI accent, canonical uppercase `#RRGGBB`. */
 	@JvmField var uiAccentColor: String = XclipsenUiTokens.DEFAULT_ACCENT_HEX
 	@JvmField var uiAnimationsEnabled: Boolean = true
@@ -543,7 +557,6 @@ class BridgeConfig {
 		it.hideonleafSpawnPoints = hideonleafSpawnPoints.toMutableList()
 		it.shardTrackerEnabled = shardTrackerEnabled
 		it.foragingCleanupModuleEnabled = foragingCleanupModuleEnabled
-		it.foragingHideCampfireSmoke = foragingHideCampfireSmoke
 		it.foragingHideTreeBlocks = foragingHideTreeBlocks
 		it.svenSolverModuleEnabled = svenSolverModuleEnabled
 		it.svenSolverHighlightEnabled = svenSolverHighlightEnabled
@@ -688,6 +701,10 @@ class BridgeConfig {
 		it.spotifyLyricsOffsetMs = spotifyLyricsOffsetMs
 		it.spotifyLyricsVisibleLines = spotifyLyricsVisibleLines
 		it.spotifyLyricsShowCover = spotifyLyricsShowCover
+		it.soundManagerModuleEnabled = soundManagerModuleEnabled
+		it.particleManagerModuleEnabled = particleManagerModuleEnabled
+		it.effectLevels = effectLevels.copy()
+		it.effectSets = effectSets.map(EffectSet::copy).toMutableList()
 		it.itemUpdateFixModuleEnabled = itemUpdateFixModuleEnabled
 		it.guiScannerModuleEnabled = guiScannerModuleEnabled
 		it.profilesModuleEnabled = profilesModuleEnabled
@@ -870,6 +887,8 @@ class BridgeConfig {
 		it.minigameInviteToasts = minigameInviteToasts
 		it.minigameSounds = minigameSounds
 		it.minigameProgress = minigameProgress.copy()
+		it.travelWarpsLocked = travelWarpsLocked.toMutableMap()
+		it.travelWarpsLearned = travelWarpsLearned.mapValues { entry -> entry.value.copy() }.toMutableMap()
 		it.uiAccentColor = uiAccentColor
 		it.uiAnimationsEnabled = uiAnimationsEnabled
 		it.uiLastCategory = uiLastCategory

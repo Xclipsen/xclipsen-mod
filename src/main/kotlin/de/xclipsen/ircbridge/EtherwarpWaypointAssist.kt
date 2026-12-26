@@ -8,6 +8,7 @@ import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
+import de.xclipsen.ircbridge.debug.PathGoto
 import de.xclipsen.ircbridge.divan.DivanTreasureMacro
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import net.minecraft.ChatFormatting
@@ -113,6 +114,7 @@ object EtherwarpWaypointAssist {
 			DivanTreasureMacro.stop("paused by the etherwarp waypoint keybind", BotStopCause.USER)
 			feedback("Divan Treasure Macro paused for the etherwarp; start it again when you want.", ChatFormatting.YELLOW)
 		}
+		PathGoto.stop("the etherwarp waypoint keybind took over", BotStopCause.USER)
 		target = next
 		targetCell = BlockPos.asLong(next.x, next.y, next.z)
 		landingCell = EtherwarpRays.NONE
@@ -493,12 +495,9 @@ object EtherwarpWaypointAssist {
 		val level = Minecraft.getInstance().level ?: return false
 		val cells = EtherwarpRays.levelCells(level)
 		val range = AotvItems.etherwarpRange(player.inventory.getItem(aotvSlot))
-		val direction = EtherwarpRays.look(player.yRot, player.xRot)
-		val hit = EtherwarpRays.etherwarpTarget(
-			cells, player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z,
-			direction[0], direction[1], direction[2], range,
+		return EtherwarpRays.hitsClearly(
+			cells, player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z, player.yRot, player.xRot, targetCell, range,
 		)
-		return hit == targetCell
 	}
 
 	private fun landedOn(player: LocalPlayer, feetCell: Long): Boolean =

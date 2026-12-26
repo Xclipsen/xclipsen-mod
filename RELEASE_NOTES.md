@@ -16,8 +16,8 @@ The file is bundled into the core JAR and read by `ReleaseNotes.kt`; `ReleaseNot
 ## Unreleased
 
 - New Sven 5 Solver: marks the wolf to hit in your Sven V fight, Alpha Chief included
-- New ClickGUI: Purple Sky design with sidebar and search; the menus and HUD editor match it
-- New Macro Launcher: press B to start or stop a macro; each can swap profile and loadout first
+- New Sound and Particle Manager: 0 to 200%, sets per profile; /xclipsen sounds, particles
+- New ClickGUI: Purple Sky design with search; press B for the new Macro Launcher
 - New Spotify Lyrics: the Spotify song and its synced lyrics as a SkyBlock HUD card, via Spotifast
 - New Auto Miner, Commission Macro: vein mining, Gourmand, shafts; autonomous Glacite commissions
 - Change Minigames: new look, a Minigame Hub with an Online tab and an Invites screen

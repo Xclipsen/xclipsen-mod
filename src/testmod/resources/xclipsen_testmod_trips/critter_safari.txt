@@ -1,0 +1,21 @@
+# Trips of the travel simulation. The columns: README.md in this folder.
+
+island | critter_safari | SAFARI | -45,66,14 | overworld
+
+critter_safari | 2 | Spawn into the forest | -45,66,14 | -27,66,24 | rounded corners at speed | foot | corner>=50 wall<=3
+critter_safari | 4a | Stairs up | -3,69,-46 | 5,77,-64 | real cost of stairs | foot | time<=1.15
+critter_safari | 4b | Stairs down | 11,69,58 | 18,55,41 | real cost of stairs | foot | time<=1.15
+critter_safari | 5 | Slope of full blocks | -49,97,-73 | -62,72,-42 | Autostep steps, jumps without it | foot | autostepjumps=0
+critter_safari | 7 | Low ceiling | -123,92,8 | -143,95,14 | passage two blocks high | foot | jumps=0
+critter_safari | 11 | Across all biomes | -115,68,-16 | 10,69,-78 | chunks loading on the way, a long search | - | still<=10
+critter_safari | 15 | Out of the frozen lake | -74,69,-56 | -101,47,-52 | avoids water or gets out | foot | water<=60
+critter_safari | 16 | Ice ledges | -98,84,-25 | -92,84,-25 | coasting on ice, only seven blocks of it | foot | falls=0 stop<=1.5
+critter_safari | 30a | Spawn to Hunter Dennis | -45,66,14 | -70,66,-36 | a daily way | foot | stalls=0
+critter_safari | 30b | Spawn to Birdwatcher Tim | -45,66,14 | 7,88,46 | a daily way with height | - | still<=10
+critter_safari | 32 | Cave to the Cavern Biome | -29,68,61 | -74,68,81 | a cave with water | foot | stalls=0
+critter_safari | 33 | Up the great tree | 22,67,53 | -3,116,41 | a mountain up over wood and leaves | foot | way<=1.3
+critter_safari | 34 | Down into the deep cave | -136,90,37 | -68,41,45 | a mountain down, planned falls | foot | falls=0
+critter_safari | 35 | Rim over the void | -87,80,-18 | -69,67,-36 | an edge with nothing below | foot | falls=0
+critter_safari | 36 | Leaves in the crowns | 11,110,44 | -16,116,53 | leaves as floor with dense plants | foot | stalls=0
+critter_safari | 37 | Soul sand and carpets of the haunted house | -16,77,-68 | 12,77,-67 | soul soil and carpets as floor | foot | stalls=0
+critter_safari | 39 | Blackstone ledge | -25,83,-85 | 14,85,-83 | an edge two blocks wide | foot | falls=0

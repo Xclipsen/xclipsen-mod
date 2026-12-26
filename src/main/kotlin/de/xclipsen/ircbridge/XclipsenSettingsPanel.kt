@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge
 
 import com.mojang.blaze3d.platform.InputConstants
+import de.xclipsen.ircbridge.effects.SoundManagerFeature
 import de.xclipsen.ircbridge.settings.ActionValueSetting
 import de.xclipsen.ircbridge.settings.ButtonSetting
 import de.xclipsen.ircbridge.settings.CaptionSetting
@@ -311,14 +312,17 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 			}
 			is SoundSetting -> {
 				val id = setting.getId(config)
-				if (row.cachedKey != id) {
+				val muted = isMuted(setting)
+				val mutedFlag = if (muted) 1.0 else 0.0
+				if (row.cachedKey != id || row.cachedValue != mutedFlag) {
 					row.cachedKey = id
-					row.cachedText = SoundCatalog.displayName(id)
+					row.cachedValue = mutedFlag
+					row.cachedText = if (muted) "Muted: ${SoundCatalog.displayName(id)}" else SoundCatalog.displayName(id)
 					rowLabels[row] = XclipsenNebulaChrome.trim(font, setting.label, labelWidth / 2)
 					row.cachedText = XclipsenNebulaChrome.trim(font, row.cachedText, labelWidth - font.width(rowLabels[row].orEmpty()) - 6)
 				}
 				context.text(font, rowLabels[row] ?: setting.label, labelX, textY, labelColor, false)
-				context.text(font, row.cachedText, valueRight - font.width(row.cachedText), textY, valueColor, false)
+				context.text(font, row.cachedText, valueRight - font.width(row.cachedText), textY, if (muted) XclipsenUiTokens.NEBULA_DANGER else valueColor, false)
 			}
 			is DropdownSetting<*> -> {
 				val value = currentOptionLabel(setting)
@@ -469,10 +473,15 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		dropdownRow?.let { row -> dropdownPopup?.draw(context, font, rowBounds(row), viewport, mouseX, mouseY) }
 	}
 
+	/** Whether the Sound Manager keeps the chosen sound silent, so the alert would go unheard. */
+	private fun isMuted(setting: SoundSetting): Boolean =
+		SoundManagerFeature.percent(setting.getId(config), setting.pitch.get(config).toFloat()) == 0
+
 	/** The tooltip of a hovered row (its setting's description), cached per setting; null for anything else. */
 	fun tooltipFor(target: Any?): Component? {
 		val row = target as? SettingsRow ?: return null
 		val setting = row.setting ?: return null
+		if (setting is SoundSetting && isMuted(setting)) return MUTED_SOUND_TOOLTIP
 		val description = setting.description ?: return null
 		return tooltips.getOrPut(setting) { Component.literal(description) }
 	}
@@ -1047,6 +1056,8 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 
 	companion object {
 		private val NO_VALUE = Any()
+		private val MUTED_SOUND_TOOLTIP: Component =
+			Component.literal("This sound is at 0% in Visuals > Sound Manager, so you will not hear it. Pick another one or raise it there.")
 		const val ROW_PAD = 6
 		const val ROW_TEXT_HEIGHT = SettingsLayout.ROW_HEIGHT
 		const val COLOR_POPUP_WIDTH = 190
