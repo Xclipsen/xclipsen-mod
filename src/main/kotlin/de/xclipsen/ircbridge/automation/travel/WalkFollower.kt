@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import net.minecraft.core.BlockPos
 import kotlin.math.abs
@@ -72,6 +73,9 @@ internal class WalkFollower(
 	private val endsLower = path.groundAt(path.length - DROP_END_RADIUS) > path.pointFeet(last) + WalkCells.STEP_HEIGHT
 	/** The segment the feet were on when they last stood on the ground. */
 	private var takeoff = 1
+	/** The [landing] looked for from there last (none with -1 as its segment). */
+	private val aimed = DoubleArray(3)
+	private var aimedDrop = -1
 	/** Height of the last ground under the feet, and whether they landed on it just now from more than a step higher. */
 	private var groundY = Double.NaN
 	private var landed = false
@@ -233,14 +237,20 @@ internal class WalkFollower(
 
 	/**
 	 * Where on the way [body] is to land from the planned drop right ahead of its feet or below them: x, height and z into
-	 * [out], the point of the way behind the drop on the landing's height that is nearest to where it would come down by itself.
-	 * False without such a drop.
+	 * [out], the point of the way behind the drop on the landing's height with nothing over it that is nearest to where it would
+	 * come down by itself. It stays the same through the fall. False without such a drop.
 	 */
 	fun landing(body: WalkSteering.Body, out: DoubleArray): Boolean {
 		val drop = (takeoff..minOf(last, maxOf(segment, takeoff) + SKIP_SEGMENTS)).firstOrNull {
 			path.segmentKind(it) == WalkCells.DROP && path.pointFeet(it) < body.y - WalkCells.STEP_HEIGHT
 		} ?: return false
-		if (body.onGround && path.arcs[drop - 1] - steer.progress > DROP_AHEAD) return false
+		if (body.onGround) {
+			aimedDrop = -1
+			if (path.arcs[drop - 1] - steer.progress > DROP_AHEAD) return false
+		} else if (aimedDrop == drop) {
+			aimed.copyInto(out)
+			return true
+		}
 		val floor = path.pointFeet(drop)
 		val reach = WalkEdges.fallReach(body.y, body.vy, body.physics.gravity, floor, body.onGround)
 		val x = body.x + body.vx * reach
@@ -252,14 +262,29 @@ internal class WalkFollower(
 			path.pointAt(arc, point)
 			if (abs(point[1] - floor) > LEVEL_TOLERANCE) break
 			val distance = horizontal(x, z, point[0], point[2])
-			if (distance < nearest) {
+			if (distance < nearest && open(point[0], point[2], floor, body.y)) {
 				nearest = distance
-				point.copyInto(out)
+				point.copyInto(aimed)
+				aimedDrop = drop
 			}
 			if (arc >= furthest) break
 			arc = minOf(furthest, arc + REACH_STEP)
 		}
-		return nearest < Double.MAX_VALUE
+		aimed.copyInto(out)
+		return aimedDrop == drop
+	}
+
+	/** A body falls straight down at ([x], [z]) from height [from] to the floor at [to], past nothing it lands on or gets hurt in. */
+	private fun open(x: Double, z: Double, to: Double, from: Double): Boolean {
+		for (cx in floor(x - WalkCells.BODY_HALF_WIDTH).toInt()..floor(x + WalkCells.BODY_HALF_WIDTH).toInt()) {
+			for (cz in floor(z - WalkCells.BODY_HALF_WIDTH).toInt()..floor(z + WalkCells.BODY_HALF_WIDTH).toInt()) {
+				for (y in floor(to + LEVEL_TOLERANCE + FEET_EPSILON).toInt()..floor(from + FEET_EPSILON).toInt()) {
+					val flags = cells.flags(cx, y, cz)
+					if (!WalkCells.passable(flags) || flags and WarpBlocks.HARMFUL != 0) return false
+				}
+			}
+		}
+		return true
 	}
 
 	/** Clear ground (blocks, up to [ICE_LOOK]) a run coasts over in the direction it moves now. */

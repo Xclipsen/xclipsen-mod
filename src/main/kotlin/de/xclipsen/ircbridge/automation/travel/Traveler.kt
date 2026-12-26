@@ -218,6 +218,8 @@ internal class Traveler(
 	/** Measured ticks from a warp's click to its landing (smoothed): what a warp costs. */
 	private var flightTicks = ASSUMED_FLIGHT_TICKS
 	private var movesChanged = false
+	/** The feet landed off the way ([trackFall]): it goes on from there with a new one. */
+	private var fellBeside = false
 	/** Drawn per walk: how far ahead the walk looks, and how high over the ground there. */
 	private var lookAhead = WalkFollower.LOOK_AHEAD
 	private var lookHeight = 0.7
@@ -378,6 +380,7 @@ internal class Traveler(
 		val landed = falls.update(player.x, player.y, player.z, player.onGround(), WalkPhysics.MAX_FALL) && follower?.onWay(player.x, player.y, player.z) != true
 		val harmful = (landed || falls.depth > WalkFalls.DEEP) && inHarm(player)
 		val reason = falls.stopReason(landed, harmful, physics, HotbarSwapGuard.currentTick())
+		if (landed) fellBeside = true
 		if (landed || reason != null) {
 			val report = fallReport(player)
 			log("FALL $report")
@@ -515,6 +518,7 @@ internal class Traveler(
 		remaining = path.length
 		bestProgress = 0.0
 		stallTicks = 0
+		fellBeside = false
 		aimYaw = Float.NaN
 		WalkKeys.activate()
 		state.phase = Phase.WALKING
@@ -558,7 +562,7 @@ internal class Traveler(
 		}
 		val expectedFeet = follower.path.lowestGround(follower.segment)
 		if (tick >= replanWaitUntil) {
-			if (player.onGround() && player.y < expectedFeet - FALL_DEPTH) {
+			if (player.onGround() && (fellBeside || player.y < expectedFeet - FALL_DEPTH)) {
 				trip.falls++
 				replan(player, "fell to ${fmt(player.y)} (path ${fmt(expectedFeet)})", banEdge = false)
 				return false

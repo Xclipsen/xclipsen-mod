@@ -187,12 +187,16 @@ internal object WalkCells {
 			if (drop == 1) return NONE
 			val landing = ty + 1
 			if (!standable(cells, tx, landing, tz)) return NONE
-			if (y - landing > WalkPhysics.SHORT_DROP && !missHarmless(cells, tx, y, tz, dx, dz, physics.maxDrop)) return NONE
+			if (y - landing > WalkPhysics.SHORT_DROP && !(wholeFloor(cells, tx, ty, tz) && missHarmless(cells, tx, y, tz, dx, dz, physics.maxDrop))) return NONE
 			out[0] = BlockPos.asLong(tx, landing, tz)
 			return if (feet - feetY(cells, tx, landing, tz) > SLOPE_STEP + EPSILON) DROP else WALK
 		}
 		return NONE
 	}
+
+	/** The block at (x, y, z) holds a body all over the cell: no ladder, sign or pole that a deep fall would miss. */
+	private fun wholeFloor(cells: WarpCells, x: Int, y: Int, z: Int): Boolean =
+		cells.info(x, y, z).topUnder(FLOOR_MARGIN, FLOOR_MARGIN, 1.0 - FLOOR_MARGIN, 1.0 - FLOOR_MARGIN, whole = true) > 0.0
 
 	/**
 	 * A fall off an edge at height [y] towards ([dx], [dz]) that comes down up to [MISS_AHEAD] blocks further than column
@@ -407,6 +411,8 @@ internal object WalkCells {
 	private const val EDGE_CROSSING = 1.2
 	private const val RISER_SAMPLES = 20
 	private const val MISS_AHEAD = 2
+	/** A floor may leave this much of its cell open at the sides (a chest). */
+	private const val FLOOR_MARGIN = 0.1
 	private const val EPSILON = 1.0E-6
 	/** A body beside a stair counts as standing over this much of it. */
 	private const val TOUCH = 0.01

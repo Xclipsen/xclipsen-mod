@@ -53,6 +53,7 @@ internal class WalkSearch(
 	private var parent = IntArray(INITIAL)
 	private var kind = ByteArray(INITIAL)
 	private var closed = BooleanArray(INITIAL)
+	private var below = BooleanArray(INITIAL)
 	private var nodes = 0
 
 	private var heapNode = IntArray(INITIAL)
@@ -113,8 +114,10 @@ internal class WalkSearch(
 			val cell = cellOf[node]
 			if (hasGoal) {
 				// The heuristic never exceeds the distance: only a cell it calls nearer can be nearer.
-				if (heuristic(cell) < closestDistance) {
-					val distance = nearestGoal(cell)
+				if (true) {
+					val up = parent[node]
+					below[node] = up >= 0 && (below[up] || kind[node].toInt() == WalkCells.DROP && BlockPos.getY(cellOf[up]) - BlockPos.getY(cell) > 1)
+					val distance = nearestGoal(cell) + if (below[node]) X.oneWay else 0
 					if (distance < closestDistance) {
 						closestDistance = distance
 						closestNode = node
@@ -264,14 +267,14 @@ internal class WalkSearch(
 	private fun outOfPocket(node: Int): Int {
 		val pockets = LongOpenHashSet()
 		var end = node
-		var budget = POCKET_CELLS
+		var budget = X.pocket
 		while (end >= 0) {
 			budget -= pocket(end, budget, pockets) ?: return end
 			end = -1
 			var nearest = Double.MAX_VALUE
 			for (other in 0 until nodes) {
 				if (!closed[other] || pockets.contains(cellOf[other])) continue
-				val distance = nearestGoal(cellOf[other])
+				val distance = nearestGoal(cellOf[other]) + if (below[other]) X.oneWay else 0
 				if (distance >= nearest) continue
 				nearest = distance
 				end = other
@@ -358,6 +361,7 @@ internal class WalkSearch(
 		parent = parent.copyOf(size)
 		kind = kind.copyOf(size)
 		closed = closed.copyOf(size)
+		below = below.copyOf(size)
 	}
 
 	private fun push(node: Int, key: Double) {

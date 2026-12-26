@@ -15,6 +15,15 @@ import kotlin.math.hypot
  * - [sneak] goes down where even that leaves the ground, or where the feet have to get closer to a narrow drop: vanilla stops
  *   a sneaking body at the edge by itself.
  */
+internal object X {
+	fun int(name: String, default: Int) = System.getProperty("x.$name")?.toInt() ?: default
+	val debug = int("debug", 0) == 1
+	val pocket = int("pocket", 3000)
+	val oneWay = int("oneway", 0)
+	val ground = int("ground", 1)
+	val yaws = int("yaws", 0)
+}
+
 internal class WalkSteering(private val cells: WarpCells) {
 	/** The body at the end of a tick: feet, the motion kept for the next tick, and what moves it. */
 	class Body {
@@ -185,13 +194,23 @@ internal class WalkSteering(private val cells: WarpCells) {
 	 * planned drop also with the keys that steer its fall, but no key in the air that only such ones make good again.
 	 */
 	private fun rest(steer: WalkFollower.Steer, body: Body, yaw: Float?): WalkEdges.Rest {
+		val r = rest0(steer, body, yaw)
+		if (X.debug) println("D\t%.2f\t%.2f\t%.2f\t%s ground=%s keys=%d/%d yaw=%s drops=%s landing=%.2f,%.1f,%.2f -> %s steered=%s at %.2f,%.2f,%.2f target %.2f,%.2f".format(body.x, body.y, body.z, if (yaw == null) "coast" else "press", body.onGround, forward, left, yaw, drops, landing[0], landing[1], landing[2], r, steered, ahead.x, ahead.y, ahead.z, steer.targetX, steer.targetZ))
+		return r
+	}
+
+	private fun rest0(steer: WalkFollower.Steer, body: Body, yaw: Float?): WalkEdges.Rest {
 		val from = if (body.onGround) body.y else body.y + body.fallen
 		steered = false
 		move(steer, body, yaw)
 		val free = WalkEdges.slide(cells, ahead, from, steer.way)
-		if (!drops || holds(free) || (yaw != null && !body.onGround)) return free
+		if (!drops || holds(free) || (yaw != null && !body.onGround) || (X.ground == 0 && body.onGround)) return free
 		move(steer, body, yaw)
 		steered = holds(WalkEdges.slide(cells, ahead, from, steer.way, landing, yaw ?: body.yaw))
+		if (steered && X.yaws == 1 && !body.targetYaw.isNaN()) {
+			move(steer, body, yaw)
+			steered = holds(WalkEdges.slide(cells, ahead, from, steer.way, landing, body.targetYaw))
+		}
 		return if (steered) WalkEdges.Rest.LANDS else free
 	}
 

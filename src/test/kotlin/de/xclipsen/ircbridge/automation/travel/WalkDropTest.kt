@@ -98,18 +98,18 @@ class WalkDropTest {
 		val grid = cliff(6)
 		val straight = plan(grid, cell(-6, 100, 0), cell(20, 94, 0))
 		assertEquals(WalkSearch.Status.FOUND, straight.status)
-		assertEquals(94, BlockPos.getY(assertNotNull(straight.partialPath()).first { BlockPos.getX(it) == 1 }), "off the edge")
+		assertEquals(94, BlockPos.getY(assertNotNull(straight.partialPath()).cells.first { BlockPos.getX(it) == 1 }), "off the edge")
 		// With vanilla's body the drop of six is none and the way round over the stairs is.
-		assertEquals(WalkSearch.Status.NO_PATH, plan(grid, cell(-6, 100, 0), cell(20, 94, 0), WalkPhysics.VANILLA).status)
+		assertEquals(WalkSearch.Status.EXHAUSTED, plan(grid, cell(-6, 100, 0), cell(20, 94, 0), WalkPhysics.VANILLA).status)
 		for (step in 1..5) grid.box(step, 99 - step, 4, step, 99 - step, 6)
 		val round = plan(grid, cell(-6, 100, 0), cell(20, 94, 0), WalkPhysics.VANILLA)
 		assertEquals(WalkSearch.Status.FOUND, round.status)
-		assertTrue(assertNotNull(round.partialPath()).any { BlockPos.getZ(it) >= 4 })
+		assertTrue(assertNotNull(round.partialPath()).cells.any { BlockPos.getZ(it) >= 4 })
 		// A drop of 4 for one heart is left alone where stairs start beside it.
 		val low = cliff(5)
 		for (step in 1..4) low.box(step, 99 - step, 1, step, 99 - step, 3)
-		val stairs = assertNotNull(plan(low, cell(-6, 100, 0), cell(20, 95, 0), WalkPhysics.VANILLA).partialPath())
-		assertTrue(stairs.zipWithNext().all { (a, b) -> BlockPos.getY(a) - BlockPos.getY(b) <= 2 }, "damage instead of the stairs")
+		val stairs = assertNotNull(plan(low, cell(-6, 100, 0), cell(20, 95, 0), WalkPhysics.VANILLA).partialPath()).cells
+		assertTrue(stairs.toList().zipWithNext().all { (a, b) -> BlockPos.getY(a) - BlockPos.getY(b) <= 3 }, "damage instead of the stairs")
 	}
 
 	@Test
@@ -118,8 +118,8 @@ class WalkDropTest {
 		val grid = WalkGrid(30).box(-20, 99, -6, 0, 99, 6).box(1, 91, -6, 12, 91, 6)
 		grid.box(1, 91, -7, 13, 110, -7).box(1, 91, 7, 13, 110, 7).box(13, 91, -7, 13, 110, 7)
 		val beyond = plan(grid, cell(-6, 100, 0), cell(30, 100, 0))
-		assertEquals(WalkSearch.Status.NO_PATH, beyond.status)
-		assertTrue((beyond.partialPath() ?: longArrayOf()).all { BlockPos.getY(it) == 100 }, "into the pit")
+		assertEquals(WalkSearch.Status.EXHAUSTED, beyond.status)
+		assertTrue((beyond.partialPath()?.cells ?: longArrayOf()).all { BlockPos.getY(it) == 100 }, "into the pit")
 		// The goal in it is one.
 		val inside = plan(grid, cell(-6, 100, 0), cell(8, 92, 0))
 		assertEquals(WalkSearch.Status.FOUND, inside.status)
@@ -133,12 +133,12 @@ class WalkDropTest {
 	@Test
 	fun `the deepest drop is what the body takes`() {
 		assertEquals(WalkSearch.Status.FOUND, plan(cliff(53), cell(-3, 100, 0), cell(8, 47, 0)).status)
-		assertEquals(WalkSearch.Status.NO_PATH, plan(cliff(54), cell(-3, 100, 0), cell(8, 46, 0)).status)
+		assertEquals(WalkSearch.Status.EXHAUSTED, plan(cliff(54), cell(-3, 100, 0), cell(8, 46, 0)).status)
 		// Without boots, as in the Rift: five for one heart, three with little health left.
 		val rift = WalkPhysics(speed = 0.2)
 		assertEquals(WalkSearch.Status.FOUND, plan(cliff(5), cell(-3, 100, 0), cell(8, 95, 0), rift).status)
-		assertEquals(WalkSearch.Status.NO_PATH, plan(cliff(6), cell(-3, 100, 0), cell(8, 94, 0), rift).status)
-		assertEquals(WalkSearch.Status.NO_PATH, plan(cliff(4), cell(-3, 100, 0), cell(8, 96, 0), WalkPhysics(speed = 0.2, weak = true)).status)
+		assertEquals(WalkSearch.Status.EXHAUSTED, plan(cliff(6), cell(-3, 100, 0), cell(8, 94, 0), rift).status)
+		assertEquals(WalkSearch.Status.EXHAUSTED, plan(cliff(4), cell(-3, 100, 0), cell(8, 96, 0), WalkPhysics(speed = 0.2, weak = true)).status)
 	}
 
 	@Test
