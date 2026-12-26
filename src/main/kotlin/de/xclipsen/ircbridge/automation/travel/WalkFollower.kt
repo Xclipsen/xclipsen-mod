@@ -94,6 +94,7 @@ internal class WalkFollower(
 		}
 		next.reach = reach
 		next.lookReach = lookReach
+		next.view.resume(view)
 		next.groundY = groundY
 		next.returns = returns
 		next.steer.held = steer.held
@@ -105,6 +106,7 @@ internal class WalkFollower(
 	/** Pursuit distance of the last tick; it grows back slowly after a corner cut it. */
 	private var reach = MIN_LOOK
 	private var lookReach = MIN_LOOK
+	private val view = WalkView(path)
 	private val point = DoubleArray(3)
 	/** From this speed on the feet run and go off a drop from where they are instead of back to its start, below that one they stand. */
 	private val running = physics.runSpeed * RUN_SHARE
@@ -134,6 +136,7 @@ internal class WalkFollower(
 		takeoff = other.takeoff
 		reach = other.reach
 		lookReach = other.lookReach
+		view.resume(other.view)
 		groundY = other.groundY
 		landed = other.landed
 		returns = other.returns
@@ -611,19 +614,22 @@ internal class WalkFollower(
 		result.lookX = point[0]
 		result.lookZ = point[2]
 		if (result.water > 0.0) {
+			view.forget()
 			// A swimmer goes where the camera looks.
 			val distance = horizontal(x, z, result.targetX, result.targetZ)
 			if (distance > 1.0E-3) {
 				result.lookX = x + (result.targetX - x) * max(1.0, MIN_LOOK / distance)
 				result.lookZ = z + (result.targetZ - z) * max(1.0, MIN_LOOK / distance)
 			}
-		}
-		val aside = aside(x, z, heading)
-		if (result.water <= 0.0 && !corrects && abs(aside) > LOOK_ASIDE && horizontal(x, z, result.targetX, result.targetZ) > MIN_HEADING) {
-			val yaw = Math.toRadians((heading + if (aside > 0.0f) LOOK_ASIDE else -LOOK_ASIDE).toDouble())
+		} else {
 			val distance = horizontal(x, z, point[0], point[2])
-			result.lookX = x - sin(yaw) * distance
-			result.lookZ = z + cos(yaw) * distance
+			val heads = !corrects && horizontal(x, z, result.targetX, result.targetZ) > MIN_HEADING
+			fun ahead(yaw: Float) = if (heads) heading + Mth.wrapDegrees(yaw - heading).coerceIn(-LOOK_ASIDE, LOOK_ASIDE) else yaw
+			if (distance > MIN_LOOK_DISTANCE) {
+				val yaw = Math.toRadians(ahead(view.rest(x, z, result.progress, speed * LOOK_LEAD, ahead(EtherwarpRays.yawOf(point[0] - x, point[2] - z)))).toDouble())
+				result.lookX = x - sin(yaw) * distance
+				result.lookZ = z + cos(yaw) * distance
+			}
 		}
 		result.lookY = path.slopeAt(at)
 		result.lookDistance = ahead
@@ -665,6 +671,8 @@ internal class WalkFollower(
 		private const val REACH_GROWTH = 0.6
 		/** The camera never looks closer than this along the path; it draws closer by at most [LOOK_SHRINK] per tick. */
 		private const val MIN_LOOK = 2.5
+		/** Closer to the end than this the direction to it means nothing. */
+		private const val MIN_LOOK_DISTANCE = 1.2
 		private const val LOOK_SHRINK = 0.8
 		/**
 		 * A run looks this many blocks per block/tick of its motion ahead (what it covers in about five ticks: 0.546 of the way of
