@@ -493,6 +493,12 @@ object SimSettings {
 	val WARP_REFUSE_SPOTS = double("warpRefuseSpots", Category.TRAVEL, 0.0, 0.0, 1.0, "", "Share of the places (3x3 columns, by travelSeed) from which no warp click ever does anything.")
 	val WARP_REFUSE_NEXT = int("warpRefuseNext", Category.TRAVEL, 0, 0, 100, "", "The next so many warp clicks do nothing, without a message (counted from the start of a trip).")
 
+	/** Measured 2026-12-19: 6 of 10 such clicks missed, 5 without a word (docs/hideonleaf-planner.md, "Lines along an edge"). */
+	val WARP_EDGE_MISS = double(
+		"warpEdgeMiss", Category.TRAVEL, 0.0, 0.0, 1.0, "",
+		"Chance that an etherwarp whose line touches a block edge goes into the block at the edge instead of past it.",
+	)
+
 	/** Glacite Mineshafts and other places block the ability; how the refusal looks there is not known, so it is silent. */
 	val NO_WARP_RADIUS = int("noWarpRadius", Category.TRAVEL, 0, 0, 30_000, "blocks", "No warp works this close to noWarpX/noWarpZ (0 = off).")
 	val NO_WARP_X = int("noWarpX", Category.TRAVEL, 0, -30_000, 30_000, "", "Middle of the area without warps.")

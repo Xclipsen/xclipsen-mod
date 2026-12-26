@@ -17,7 +17,9 @@ import de.xclipsen.ircbridge.XclipsenNebulaList
 import de.xclipsen.ircbridge.XclipsenNebulaScreen
 import de.xclipsen.ircbridge.XclipsenNebulaSubScreen
 import de.xclipsen.ircbridge.effects.EffectLevels
+import de.xclipsen.ircbridge.effects.ParticleManagerScreen
 import de.xclipsen.ircbridge.effects.SoundManagerScreen
+import it.unimi.dsi.fastutil.ints.IntList
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
@@ -25,8 +27,11 @@ import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.client.resources.sounds.SoundInstance
 import net.minecraft.client.sounds.ChannelAccess
 import net.minecraft.client.sounds.SoundEngine
+import net.minecraft.core.particles.ParticleTypes
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.sounds.SoundSource
+import net.minecraft.world.item.component.FireworkExplosion
+import net.minecraft.world.level.block.Blocks
 import org.lwjgl.openal.AL10
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
@@ -36,7 +41,7 @@ import kotlin.math.abs
  * The editors moved onto the Nebula sub-screen base: Custom ESP (the rule tree and a rule's tabs, the colour picker, a
  * category, the templates, an armed Delete, a rule's menu and Escape back to the ClickGUI), the Dailies (the overview,
  * a task's form and Timer tab, Choose mode) and the full-canvas HUD editor (elements, a selection, scaling with the wheel,
- * a drag with the chrome hidden, an element's menu) and the Sound Manager; the ESP, Dailies and sounds also in the compact layout (GUI scale 3 at
+ * a drag with the chrome hidden, an element's menu), the Sound Manager and the Particle Manager; the ESP, Dailies and sounds also in the compact layout (GUI scale 3 at
  * 1280x720). Everything is seeded into the local config only; nothing is sent.
  */
 object EditorScreenshots : ScreenshotProvider {
@@ -94,6 +99,14 @@ object EditorScreenshots : ScreenshotProvider {
 			needsWorld = true,
 			script = { compactDetail(0) },
 		) { client -> openSounds(client) }
+
+		screens.register(
+			name = "particles",
+			description = "Particle Manager on the particles just seen: a group hidden, the changed list, every group; " +
+				"checks how many particles appear at 0%, 100% and 200%",
+			needsWorld = true,
+			script = { particlesTour() },
+		) { client -> openParticles(client) }
 
 		screens.register(
 			name = "hud-editor",
@@ -186,7 +199,88 @@ object EditorScreenshots : ScreenshotProvider {
 		return SoundManagerScreen(null, mod, recentFirst = true)
 	}
 
+	/** The Particle Manager as `/xclipsen particles` opens it, after a block broke and a few particles appeared. */
+	private fun openParticles(client: Minecraft): Screen {
+		val mod = mod()
+		val config = mod.config().copy()
+		config.particleManagerModuleEnabled = true
+		config.effectLevels = EffectLevels()
+		mod.saveAndApplyConfig(config)
+		val level = checkNotNull(client.level) { "The particles need a world" }
+		val at = checkNotNull(client.player).blockPosition()
+		level.addDestroyBlockEffect(at, Blocks.STONE.defaultBlockState())
+		level.addParticle(ParticleTypes.CRIT, at.x + 0.5, at.y + 1.0, at.z + 0.5, 0.0, 0.0, 0.0)
+		level.addAlwaysVisibleParticle(ParticleTypes.CAMPFIRE_COSY_SMOKE, at.x + 0.5, at.y + 1.0, at.z + 0.5, 0.0, 0.05, 0.0)
+		return ParticleManagerScreen(null, mod, recentFirst = true)
+	}
+
 	// ── Scripts ─────────────────────────────────────────────────────────────
+
+	private fun ScreenshotDriver.particlesTour() {
+		if (view() != "RECENT") throw AssertionError("The particles just seen did not open first")
+		parkAndCapture("recent")
+		sub { (Reflect.get(it.screen, "list") as XclipsenNebulaList).searchField!!.value = "campfire cosy" }
+		waitTicks(1)
+		clickRow(0)
+		val slider = sub { it.panel().rowBox("All Fire and smoke particles") }
+		click(slider.left + 8.0, slider.centerY)
+		waitTicks(SETTLE_TICKS)
+		sub { (Reflect.get(it.screen, "list") as XclipsenNebulaList).searchField!!.value = "" }
+		waitTicks(SETTLE_TICKS)
+		parkAndCapture("group-hidden")
+		clickFooter("Changed")
+		parkAndCapture("changed")
+		clickFooter("Changed")
+		if (view() != "ALL") throw AssertionError("Changed did not switch back to every particle")
+		clickRow(0)
+		parkAndCapture("all")
+
+		escapeToClickGui("PARTICLE_MANAGER")
+		val saved = onClient { mod().config().effectLevels.particles.groups.toMap() }
+		if (saved != mapOf("fire" to 0)) throw AssertionError("The group's level was not saved: $saved")
+		checkParticleCounts()
+	}
+
+	/** Adds particles through every path Minecraft has and counts what reaches the particle engine. */
+	private fun ScreenshotDriver.checkParticleCounts() {
+		for (percent in listOf(0, 100, 200)) {
+			onClient {
+				val config = mod().config().copy()
+				config.effectLevels = EffectLevels()
+				for (group in listOf("blocks", "combat", "explosions")) config.effectLevels.particles.groups[group] = percent
+				mod().saveAndApplyConfig(config)
+			}
+			val copies = percent / 100
+			expectParticles("a broken block at $percent%", 64 * copies) { client ->
+				client.level!!.addDestroyBlockEffect(client.player!!.blockPosition(), Blocks.STONE.defaultBlockState())
+			}
+			expectParticles("a crit at $percent%", copies) { client ->
+				client.level!!.addParticle(ParticleTypes.CRIT, client.player!!.x, client.player!!.y, client.player!!.z, 0.0, 0.0, 0.0)
+			}
+			expectParticles("a particle without a level at $percent%", 1) { client ->
+				client.level!!.addParticle(ParticleTypes.HEART, client.player!!.x, client.player!!.y, client.player!!.z, 0.0, 0.0, 0.0)
+			}
+			// The rocket's sparks are made while the engine ticks; a hidden one must not crash the game.
+			onClient { client ->
+				val explosion = FireworkExplosion(FireworkExplosion.Shape.LARGE_BALL, IntList.of(0xFF8800), IntList.of(), true, true)
+				client.level!!.createFireworks(client.player!!.x, client.player!!.y + 3, client.player!!.z, 0.0, 0.0, 0.0, listOf(explosion), false)
+			}
+			waitTicks(5)
+		}
+		onClient {
+			val config = mod().config().copy()
+			config.effectLevels = EffectLevels()
+			mod().saveAndApplyConfig(config)
+		}
+	}
+
+	private fun ScreenshotDriver.expectParticles(what: String, expected: Int, add: (Minecraft) -> Unit) = onClient { client ->
+		val queue = Reflect.get(client.particleEngine, "particlesToAdd") as Collection<*>
+		val before = queue.size
+		add(client)
+		val appeared = queue.size - before
+		if (appeared != expected) throw AssertionError("$what made $appeared particles instead of $expected")
+	}
 
 	private fun ScreenshotDriver.soundsTour() {
 		if (view() != "RECENT") throw AssertionError("The sounds just heard did not open first")
