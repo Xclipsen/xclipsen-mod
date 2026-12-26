@@ -357,9 +357,10 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 	/**
 	 * The body at ([x], [y], [z]) stands on something no plan can start from (a fence, a head, the inside of a cauldron): straight
 	 * to the nearest cell the walker knows that a clear [line] leads to, at most [maxDrop] down, and not to one it did not get to
-	 * before. False when there is none; [tick] ends once it is there.
+	 * before. In a cobweb the shortest way out of it. False when there is none; [tick] ends once it is there.
 	 */
 	fun toKnownCell(cells: WarpCells, x: Double, y: Double, z: Double, maxDrop: Int): Boolean {
+		if (held(cells, x, y, z)) return outOfWeb(cells, x, y, z, 0.0, 0.0).also { if (it) last = Step.BACK_OFF }
 		val bx = floor(x).toInt()
 		val by = floor(y).toInt()
 		val bz = floor(z).toInt()

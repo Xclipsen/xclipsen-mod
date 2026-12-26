@@ -205,6 +205,41 @@ class WalkLedgeTest {
 	}
 
 	@Test
+	fun `a run off a block it brushed at a corner stays on the ledge below it`() {
+		// Crimson Isle, from -728, 126, -812 to -718, 130, -801: heights over nothing, the way comes from the south and ends on the 1.
+		val rows = listOf(
+			"00000005555", "00000005555", "00000005555", "00000125555", "00000125555", "00000224555",
+			"00000223455", "00000122234", "00000122223", "00000122222", "00000112222", "00000111222",
+		)
+		val grid = WalkGrid(40)
+		for ((z, row) in rows.withIndex()) for ((x, height) in row.withIndex()) if (height > '0') grid.box(x, 95, z, x, 97 + height.digitToInt(), z)
+		for (at in 0..40) for (yaw in listOf(145.0f, 149.0f, 153.0f)) {
+			// Up on the corner of the block at 7, 100, 6 for a tick, and past it already.
+			val body = WalkBody(grid, 6.1 + at * 0.004, 101.0, 7.02 + at % 5 * 0.02, 0.4)
+			body.stepHeight = 1.2
+			body.yaw = yaw
+			body.vx = -0.37
+			body.vz = -0.37
+			body.onGround = true
+			val outcome = assertNotNull(walk(grid, body, BlockPos.asLong(5, 99, 3), 200, WalkPhysics(stepHeight = 1.2, speed = 0.4), BlockPos.asLong(7, 100, 8)))
+			assertTrue(outcome.arrived && outcome.deepest < 3.0, "from $at at $yaw: ${outcome.at}, fell ${outcome.deepest}")
+		}
+	}
+
+	@Test
+	fun `rows with gaps between their cocoa pods are run over`() {
+		val grid = WalkGrid(60)
+		for (x in -10..50) grid.box(x, 90, -10, x, 99, 40, if (x.mod(3) == 0) WalkGrid.STONE else if (x.mod(3) == 1) WalkGrid.COCOA_WEST else WalkGrid.COCOA_EAST)
+		for (speed in listOf(0.1, 0.2, 0.3, 0.4, 0.5)) for ((x, z) in listOf(40 to 1, 40 to 14, 30 to 30, 14 to 38, 3 to 38)) for (at in 0..2) {
+			val body = WalkBody(grid, 0.5 + at * 0.2, 100.0, 0.5, speed)
+			body.stepHeight = 1.2
+			val goal = BlockPos.asLong(x - x.mod(3), 100, z)
+			val outcome = assertNotNull(walk(grid, body, goal, 900, WalkPhysics(stepHeight = 1.2, speed = speed)))
+			assertTrue(outcome.arrived && outcome.deepest < 1.0, "to $x,$z from $at at $speed: ${outcome.at}, fell ${outcome.deepest}")
+		}
+	}
+
+	@Test
 	fun `on open ground and wide ledges nobody sneaks`() {
 		val grid = WalkGrid.floor()
 		for (speed in listOf(0.1, 0.35)) {

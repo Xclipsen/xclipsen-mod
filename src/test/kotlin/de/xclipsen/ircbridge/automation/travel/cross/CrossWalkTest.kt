@@ -13,9 +13,9 @@ class CrossWalkTest {
 	@TempDir
 	lateinit var folder: File
 
-	/** Writes an island of [width] by [DEPTH] blocks whose corner is at [west], 60, [north]; [block]: 1 air, 2 stone, 3 stairs, 4 slime, 5 water, 6 lava. */
+	/** Writes an island of [width] by [DEPTH] blocks whose corner is at [west], 60, [north]; [block]: 1 air, 2 stone, 3 stairs, 4 water, 5 lava, 6 a ladder on a wall to the east, 7 slime. */
 	private fun island(width: Int = WIDTH, west: Int = 0, north: Int = 0, block: (x: Int, y: Int, z: Int) -> Int) {
-		val names = listOf("void", "air", "stone", "oak_stairs[facing=east]", "slime_block", "water", "lava")
+		val names = listOf("void", "air", "stone", "oak_stairs[facing=east]", "water", "lava", "ladder[facing=west]", "slime_block")
 		val states = ByteArray(HEIGHT * DEPTH * width * 2)
 		for (y in 0 until HEIGHT) for (z in 0 until DEPTH) for (x in 0 until width) states[((y * DEPTH + z) * width + x) * 2] = block(x, y, z).toByte()
 		File(folder, "test.bin").writeBytes(states)
@@ -64,6 +64,19 @@ class CrossWalkTest {
 	}
 
 	@Test
+	fun `a shown walk reads like a trip of the simulation, from and to the nearest places to stand`() {
+		stairs()
+		val lines = play("mode=show\tprofile=p1\tseed=1\tplaces=8,${60 + FLOOR},20;100,${60 + FLOOR + STEPS + 2},40\tlimits=600\treach=1.0")
+		assertTrue(lines.any { it.endsWith("PLACE goal asked=100,${60 + FLOOR + STEPS + 2},40 taken=100,${60 + FLOOR + STEPS},40") }, lines.take(5).joinToString("\n"))
+		assertTrue(lines.none { "PLACE start" in it })
+		val ticks = lines.single { " end arrived " in it }.substringAfter("ticks=").substringBefore(' ').toInt()
+		val walked = lines.filter { "TICK 1a#1 " in it && " COAST " !in it }
+		assertEquals(ticks, walked.size)
+		val (x, _, z) = walked.last().substringAfter("TICK 1a#1 ").split(' ').take(3).map(String::toDouble)
+		assertTrue(x in 99.0..102.0 && z in 39.0..42.0, walked.last())
+	}
+
+	@Test
 	fun `warps on the way`() {
 		stairs()
 		val legs = legs(walk("p1w"))
@@ -74,7 +87,7 @@ class CrossWalkTest {
 	@Test
 	fun `slime in no list is walked around, there and back`() {
 		// The patch fills the middle of a hall, eight blocks stay free on one side of it.
-		island { x, y, z -> if (y == FLOOR - 1 && x in 40..56 && z in 12..40) 4 else if (y < FLOOR || z !in 10..50) 2 else 1 }
+		island { x, y, z -> if (y == FLOOR - 1 && x in 40..56 && z in 12..40) 7 else if (y < FLOOR || z !in 10..50) 2 else 1 }
 		File(folder, "pads.csv").appendText("test,exit,slime_block,anywhere,40,56,${59 + FLOOR},${59 + FLOOR},12,40,test\n")
 		for (profile in listOf("p1", "p1w")) {
 			val lines = walk(profile, places = "8,${60 + FLOOR},26;100,${60 + FLOOR},26;8,${60 + FLOOR},26")
@@ -106,6 +119,16 @@ class CrossWalkTest {
 			assertEquals(1, Regex("SCROLL landed").findAll(events).count(), "$name: $events")
 			assertTrue(events.indexOf("STALL 4") in 0 until events.indexOf("SCROLL landed"), "$name: the feet try to get out first: $events")
 		}
+	}
+
+	@Test
+	fun `a warp that is begun lands, around corners too`() {
+		// To and fro through tunnels: every long stretch shows only once the feet are around the corner.
+		tunnels(WIDTH) { x, z -> (z - 4) % 12 in 0..3 && z >= 4 && x in 3..104 || x in 100..104 && z in 4..40 && z !in 20..27 || x in 3..7 && z in 16..60 && z !in 32..39 }
+		val lines = walk("p1w", places = "50,${60 + FLOOR},5;50,${60 + FLOOR},41;10,${60 + FLOOR},50")
+		assertEquals(listOf("arrived", "arrived"), legs(lines).map { it[6] }, lines.joinToString("\n"))
+		val warps = lines.filter { it.startsWith("H\t") }.map { it.split('\t')[6] }
+		assertTrue(warps.size >= 6 && warps.count { !it.startsWith("landed") } <= warps.size / 10, "$warps")
 	}
 
 	@Test
@@ -142,12 +165,56 @@ class CrossWalkTest {
 
 	@Test
 	fun `a leg is walked to its end when nothing leads on from there yet`() {
-		tunnels(128) { x, z -> x in 3..59 && z in 2..4 }
+		tunnels(176) { x, z -> x in 3..59 && z in 2..4 }
 		val (status, reason, off, events) = scene("leg")
 		assertTrue("REPLAN attributes changed" in events, events)
 		assertEquals("NO_WAY", status)
 		assertTrue("no way leads closer" in reason, reason)
-		assertTrue(off.toDouble() < 41.5, "$off blocks from the goal, the wall is 41 away")
+		assertTrue(off.toDouble() < 109.5, "$off blocks from the goal, the wall is 109 away")
+	}
+
+	@Test
+	fun `a goal shut off in the loaded world gets one look at the rest and no tour`() {
+		// The goal's room has no door, and the tunnel beside it leads on out of sight, to a dead end 110 blocks from the start.
+		tunnels(176) { x, z -> x in 3..170 && z in 2..4 || x in 80..84 && z in 20..24 }
+		val (status, reason, off, events) = scene("closed")
+		assertEquals("NO_WAY", status, "$reason $events")
+		assertTrue(off.toDouble() < 45.0, "gave up $off blocks from the start: $events")
+	}
+
+	@Test
+	fun `leaps up a ledge and over a gap on the run`() {
+		// A ledge of three blocks at x 40, and in the ground on it a gap six blocks wide with steps out of it far off.
+		island { x, y, z ->
+			val gap = x in 66..71
+			if (y < if (x < 40) FLOOR else if (gap) FLOOR + ((z - 55).coerceIn(0, 3)) else FLOOR + 3) 2 else 1
+		}
+		val (status, reason, off, events) = scene("leaps")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue(off.toDouble() < 1.5, "$off blocks from the goal")
+		assertEquals(2, Regex("LEAP done").findAll(events).count(), events)
+		assertTrue("REPLAN" !in events && "FALL" !in events, events)
+	}
+
+	@Test
+	fun `a leap that lands two blocks below its edge is no fall`() {
+		// From the top of a jump with Jump Boost IV that is over six blocks down; a fall counts from the ground it left.
+		island { x, y, z -> if (y < if (x < 40) FLOOR + 6 else if (x in 40..45) FLOOR + 1 + (z - 55).coerceIn(0, 3) else FLOOR + 4) 2 else 1 }
+		val (status, reason, off, events) = scene("leap down")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue(off.toDouble() < 1.5, "$off blocks from the goal")
+		assertTrue("LEAP done" in events, events)
+		assertTrue("REPLAN" !in events && "FALL" !in events, events)
+	}
+
+	@Test
+	fun `what comes up on a ladder waits until the feet are off it`() {
+		island { x, y, z -> if (y < FLOOR || x >= 40 && y < FLOOR + 9) 2 else if (x == 39 && z == 10 && y < FLOOR + 9) 6 else 1 }
+		val (status, reason, off, events) = scene("climb")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue(off.toDouble() < 1.5, "$off blocks from the new goal: $events")
+		assertEquals(1, Regex("CLIMB start").findAll(events).count(), events)
+		assertTrue(events.indexOf("CLIMB done") in 0 until events.lastIndexOf("TRIP start"), events)
 	}
 
 	@Test
@@ -155,7 +222,7 @@ class CrossWalkTest {
 		// Ten wide and three deep from one side of the island to the other, the pier low enough over it to hold a body down.
 		island { x, y, z ->
 			val top = FLOOR + (x - STAIRS).coerceIn(0, STEPS)
-			if (x in 20..29 && y in 1 until FLOOR) 5 else if (y < top || y == top && x in 20..29 && z in 16..22) 2 else if (y == top && x in STAIRS until STAIRS + STEPS) 3 else 1
+			if (x in 20..29 && y in 1 until FLOOR) 4 else if (y < top || y == top && x in 20..29 && z in 16..22) 2 else if (y == top && x in STAIRS until STAIRS + STEPS) 3 else 1
 		}
 		val lines = walk("p1", from = "25,61,19")
 		val legs = legs(lines)
@@ -164,7 +231,7 @@ class CrossWalkTest {
 	}
 
 	/** A path of three blocks between two lakes of lava. */
-	private fun causeway() = island { _, y, z -> if (y >= FLOOR) 1 else if (y == 0 || z in 29..31) 2 else 6 }
+	private fun causeway() = island { _, y, z -> if (y >= FLOOR) 1 else if (y == 0 || z in 29..31) 2 else 5 }
 
 	@Test
 	fun `pushed into lava it warps out, on a way on foot too, and goes on`() {
@@ -195,7 +262,7 @@ class CrossWalkTest {
 	fun `with no way out of the lava a trip takes one warp command, and the second time it ends`() {
 		// A lake of 40 by 40 blocks in the Hub's place; `/warp taylor` lands beside it, on a platform.
 		island(width = 200, west = -64, north = -96) { x, y, z ->
-			if (x in 120..159 && z in 0..39 && y in 1 until 10) 6 else if (y < 10 || y < 12 && x in 88..98 && z in 50..58) 2 else 1
+			if (x in 120..159 && z in 0..39 && y in 1 until 10) 5 else if (y < 10 || y < 12 && x in 88..98 && z in 50..58) 2 else 1
 		}
 		for ((name, end) in listOf("lake" to "ARRIVED", "lake again" to "LAVA")) {
 			val (status, reason, _, events) = scene(name)
@@ -213,7 +280,7 @@ class CrossWalkTest {
 		val spots = listOf(8, 16, 24, 32, 40, 48, 56)
 		island { x, y, z ->
 			val land = x < 60 || x == 60 && z % 16 == 9
-			if (y < FLOOR - 2 || y < FLOOR && land) 2 else if (y == FLOOR - 2) (if (x == 60 && z in spots) 2 else 5) else 1
+			if (y < FLOOR - 2 || y < FLOOR && land) 2 else if (y == FLOOR - 2) (if (x == 60 && z in spots) 2 else 4) else 1
 		}
 		val places = "50,${60 + FLOOR},4;" + spots.joinToString(";") { "60,${59 + FLOOR},$it;${40 + it % 5},${60 + FLOOR},${it + 3}" }
 		for (profile in listOf("p1", "p4", "p6")) for (seed in 1..4) {
@@ -226,7 +293,7 @@ class CrossWalkTest {
 
 	@Test
 	fun `a planned drop beside lava is no fall into it`() {
-		island { x, y, z -> if (x < 40) { if (y < FLOOR + 14) 2 else 1 } else if (y >= FLOOR) 1 else if (y == 0 || x in 40..42) 2 else 6 }
+		island { x, y, z -> if (x < 40) { if (y < FLOOR + 14) 2 else 1 } else if (y >= FLOOR) 1 else if (y == 0 || x in 40..42) 2 else 5 }
 		val (status, reason, _, events) = scene("lava below")
 		assertEquals("ARRIVED", status, "$reason $events")
 		assertTrue("LAVA" !in events, events)
@@ -234,7 +301,7 @@ class CrossWalkTest {
 
 	@Test
 	fun `a deep fall onto the rim of a pool is a fall`() {
-		island { x, y, _ -> if (y >= FLOOR) 1 else if (x in 21..30 && y > 0) 5 else 2 }
+		island { x, y, _ -> if (y >= FLOOR) 1 else if (x in 21..30 && y > 0) 4 else 2 }
 		val (status, reason, _, events) = scene("rim")
 		assertEquals("FALL", status, "$reason $events")
 		assertTrue("fell 17.0 blocks" in reason, reason)
@@ -243,7 +310,7 @@ class CrossWalkTest {
 	@Test
 	fun `nothing is planned on the way up from under a pier`() {
 		// Eight blocks back to its only open side: that takes longer than a trip waits for ground.
-		island { x, y, z -> if (z < 50 && x in 10..26 && y in 1 until FLOOR) 5 else if (y < FLOOR || y == FLOOR && z < 50 && x in 19..27) 2 else 1 }
+		island { x, y, z -> if (z < 50 && x in 10..26 && y in 1 until FLOOR) 4 else if (y < FLOOR || y == FLOOR && z < 50 && x in 19..27) 2 else 1 }
 		for (name in listOf("lid", "diver")) {
 			val (status, reason, off, events) = scene(name)
 			assertEquals("ARRIVED", status, "$name: $reason $events")

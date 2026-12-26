@@ -19,14 +19,14 @@ import kotlin.math.sqrt
  * the client thread never spends more than a slice per tick. Costs are in blocks of a flat run: the step length (1 or √2),
  * what the ticks that a rise, a jump or a fall really takes ([stepCost], measured with [WalkMotion]) are worth at the
  * player's speed ([WalkPhysics.runSpeed]), and the target cell's [WalkCells.penalty] (walls, edges, harm) and what lava close
- * by costs ([LavaEdges]), so the cheapest way is quick and in the middle of the tunnel.
+ * by costs ([LavaEdges]), so the cheapest way is quick and in the middle of the tunnel. A climb costs its ticks too ([WalkClimb]).
  *
  * With a [goal] (or several [goals]) it is A* (octile heuristic, admissible: every step costs at least its length);
  * without one ([NO_GOAL]) it is Dijkstra over everything within [maxBlocks] of way, which a module's choice of its spot
  * reads: every settled cell has its exact cheapest cost ([costOf]) and path ([pathTo]). [maxNodes] caps the settled cells
  * either way.
  *
- * An A* also counts ways through the world that is not loaded: a cell at its border leads on to the goal at [BEYOND_COST]
+ * An A* also counts ways through the world that is not loaded: a cell at its border leads on to the goal at [beyondPrice]
  * per block of straight distance. Once nothing known can be shorter than the best of these the search ends there
  * ([leadsOn]), and [partialPath] is the way to that border. When neither is found (no way at all, or the cap) it is the way
  * to the settled cell nearest to a goal, without a way at all not down where the feet could not come back up.
@@ -47,18 +47,34 @@ internal class WalkSearch(
 	val physics: WalkPhysics = WalkPhysics.VANILLA,
 	/** Several goal cells instead of one [goal]: the way ends at the one that is cheapest to reach. */
 	private val goals: LongSet = if (goal == NO_GOAL) LongSets.EMPTY_SET else LongSets.singleton(goal),
+	/** Ladders and vines as moves of the way, null for a way on the ground only. */
+	private val climbs: WalkClimb? = null,
+	/** Jumps over gaps and up onto ledges as well. */
+	private val leaps: WalkLeap? = null,
 	/** What it costs to end on a cell that is no goal instead ([TravelGoal.detour]), infinite where that will not do. */
 	private val instead: ((cell: Long) -> Double)? = null,
 	/** Chunks (`ChunkPos.pack`) that were loaded when the trip turned back from them: no border of the world but for want of another ([SEEN_COST]). */
 	private val seen: LongSet = LongSets.EMPTY_SET,
 	/** Ways through water as well, at its prices; null keeps to dry ground. */
 	private val water: WaterWay? = null,
+	/**
+	 * What a climb or a leap costs against the same time on foot: more where warps go past most of a way round it. It only chooses
+	 * between known ways: against the world that is not loaded and an end [instead] of a goal they count with their plain time.
+	 */
+	private val moveCost: Double = 1.0,
+	/** What a block of straight distance costs through the world that is not loaded ([BEYOND_COST], [AROUND_COST]); infinite when only a known way will do. */
+	private val beyondPrice: Double = BEYOND_COST,
 ) {
+	/** What the search does later, when nothing cheaper is left: looks for leaps off [node] towards [edges] (bits; no [leap] yet), or takes that one. */
+	private class Later(val node: Int, val leap: WalkLeap.Leap?, val price: Double, val edges: Int, val dearer: Double)
+
 	enum class Status { RUNNING, FOUND, EXHAUSTED }
 
 	private val index = Long2IntOpenHashMap().apply { defaultReturnValue(-1) }
 	private var cellOf = LongArray(INITIAL)
 	private var cost = DoubleArray(INITIAL)
+	/** The part of each node's [cost] that is only there for [moveCost]. */
+	private var dearer = DoubleArray(INITIAL)
 	/** Blocks of way to each node, for [maxBlocks]. */
 	private var way = DoubleArray(INITIAL)
 	/** Blocks of water in a row up to each node, for [water]. */
@@ -71,6 +87,15 @@ internal class WalkSearch(
 	private var heapNode = IntArray(INITIAL)
 	private var heapKey = DoubleArray(INITIAL)
 	private var heapSize = 0
+
+	/** Entry -1 - index of the heap. */
+	private val later = ArrayList<Later>()
+
+	/** A way this dear, or none, is worth looking for leaps: on foot it goes a long way round. */
+	private var leapsFrom = 0.0
+
+	/** What a leap has to save at least: looking for one costs far more than taking a few steps more. */
+	private var leapGain = 0.0
 
 	private val scratch = LongArray(1)
 	private val penalties = Long2IntOpenHashMap().apply { defaultReturnValue(-1) }
@@ -91,6 +116,9 @@ internal class WalkSearch(
 	/** Settled node at the border of the loaded world with the shortest way to the goal by what is known, and that way's cost. */
 	private var borderNode = -1
 	private var borderCost = Double.MAX_VALUE
+
+	/** What the whole way costs by what is known when it [leadsOn]. */
+	val promise: Double get() = borderCost
 
 	/** Settled node that does best [instead] of a goal, and what its way costs with that. */
 	private var insteadNode = -1
@@ -117,6 +145,8 @@ internal class WalkSearch(
 		} else {
 			val node = add(start, -1, WalkCells.NONE, 0.0, 0.0)
 			push(node, heuristic(start))
+			leapsFrom = heuristic(start) * LEAP_DETOUR
+			leapGain = heuristic(start) * LEAP_GAIN
 		}
 	}
 
@@ -129,12 +159,23 @@ internal class WalkSearch(
 				status = if (found) Status.FOUND else Status.EXHAUSTED
 				break
 			}
+			val key = heapKey[0]
 			val node = pop()
-			if (closed[node]) continue
-			if (cost[node] + heuristic(cellOf[node]) >= min(borderCost, insteadCost)) {
-				if (insteadCost <= borderCost) goalNode = insteadNode
-				status = if (found) Status.FOUND else Status.EXHAUSTED
-				break
+			if (node >= 0 && closed[node]) continue
+			val most = min(borderCost, insteadCost)
+			if (key >= most) {
+				// What is only this dear for [moveCost] is still to be looked at: the rest of the heap is gone through for it.
+				if (moveCost > 1.0) {
+					if (key - (if (node >= 0) dearer[node] else later[-1 - node].dearer) >= most) continue
+				} else {
+					if (insteadCost <= borderCost) goalNode = insteadNode
+					status = if (found) Status.FOUND else Status.EXHAUSTED
+					break
+				}
+			}
+			if (node < 0) {
+				left -= leapWork(later[-1 - node])
+				continue
 			}
 			closed[node] = true
 			settled++
@@ -155,7 +196,7 @@ internal class WalkSearch(
 					break
 				}
 				if (instead != null) {
-					val whole = cost[node] + instead.invoke(cell) + if (afloat) WET_END else 0.0
+					val whole = cost[node] - dearer[node] + instead.invoke(cell) + if (afloat) WET_END else 0.0
 					if (whole < insteadCost) {
 						insteadCost = whole
 						insteadNode = node
@@ -181,11 +222,13 @@ internal class WalkSearch(
 		val x = BlockPos.getX(cell)
 		val y = BlockPos.getY(cell)
 		val z = BlockPos.getZ(cell)
-		val base = cost[node]
 		val feet = if (water == null) WalkCells.feetY(cells, cell) else LiquidCells.feetY(cells, cell)
 		val inWater = water != null && LiquidCells.wet(cells, cell)
+		var edges = 0
 		for (direction in 0 until 8) {
-			val moveKind = if (water == null) WalkCells.move(cells, x, y, z, direction, scratch, physics) else LiquidCells.move(cells, x, y, z, direction, scratch, physics)
+			var moveKind = if (water == null) WalkCells.move(cells, x, y, z, direction, scratch, physics) else LiquidCells.move(cells, x, y, z, direction, scratch, physics)
+			if (moveKind == WalkCells.NONE && direction >= 4) moveKind = WalkCells.corner(cells, x, y, z, direction, scratch, physics)
+			if (moveKind == WalkCells.NONE || BlockPos.getY(scratch[0]) < y - 1) edges = edges or (1 shl direction)
 			if (moveKind == WalkCells.NONE) {
 				if (hasGoal) lookBeyond(node, x, y, z, direction)
 				continue
@@ -193,30 +236,90 @@ internal class WalkSearch(
 			val target = scratch[0]
 			if (bannedEdges != null && bannedEdges.contains(edgeKey(cell, target))) continue
 			val length = if (direction >= 4) SQRT2 else 1.0
-			val targetKind = if (water == null || !inWater && moveKind == WalkCells.WALK) LiquidCells.DRY else LiquidCells.kind(cells, target)
-			val swims = targetKind == LiquidCells.WADE || targetKind == LiquidCells.FLOAT
-			val penalty = penalty(target, swims)
-			val blocks = way[node] + length + penalty
-			if (blocks > maxBlocks) continue
-			var step = stepCost(length, moveKind, feet, target)
-			if (water != null && (inWater || swims)) {
-				step = max(length, step + water.ticks(cells, inWater, wet[node], target, targetKind, length, 1.0 / physics.runSpeed) * physics.runSpeed)
+			val corner = if (moveKind == WalkCells.CORNER || direction >= 4 && moveKind == WalkCells.JUMP) CORNER_COST else 0.0
+			offer(node, inWater, target, moveKind, length, stepCost(length, moveKind, feet, target) + corner, 1.0)
+		}
+		// Out of the water neither a climb nor a leap begins.
+		if (inWater) return
+		climbs?.from(x, y, z) { climb, price ->
+			if (bannedEdges?.contains(edgeKey(cell, climb.to)) != true) offer(node, false, climb.to, WalkClimb.CLIMB, price, price, moveCost)
+		}
+		if (leaps == null || edges == 0) return
+		val least = leaps.leastPrice + leapGain
+		val soonest = cost[node] + heuristic(cell)
+		val key = max(soonest + least * moveCost, leapsFrom)
+		defer(Later(node, null, 0.0, edges, key - max(soonest - dearer[node] + least, leapsFrom)), key)
+	}
+
+	private fun defer(what: Later, key: Double) {
+		later += what
+		push(-later.size, key)
+	}
+
+	/**
+	 * Most places a leap leads to are reached cheaper on foot. So its cell is only searched for leaps when nothing cheaper than one
+	 * is left, and one only flown when it would be taken next. Returns what that is worth in cells.
+	 */
+	private fun leapWork(what: Later): Int {
+		val leaps = leaps ?: return 0
+		val cell = cellOf[what.node]
+		val leap = what.leap
+		if (leap == null) {
+			for (direction in 0 until 8) {
+				if (what.edges and (1 shl direction) == 0) continue
+				leaps.over(BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell), direction, ::isClosed) { found, price ->
+					// The run-up begins behind the edge: only where the way leads already.
+					val start = index.get(found.from)
+					if (start >= 0 && closed[start] && improves(start, found, price) && bannedEdges?.contains(edgeKey(found.from, found.to)) != true) {
+						defer(
+							Later(start, found, price, 0, dearer[start] + price * (moveCost - 1.0)),
+							cost[start] + price * moveCost + penalty(found.to, false) + heuristic(found.to),
+						)
+					}
+				}
 			}
-			val total = base + step + penalty
-			val existing = index.get(target)
-			if (existing >= 0) {
-				if (closed[existing] || cost[existing] <= total) continue
-				cost[existing] = total
-				way[existing] = blocks
-				parent[existing] = node
-				kind[existing] = moveKind.toByte()
-				wet[existing] = if (swims) wet[node] + length else 0.0
-				push(existing, total + heuristic(target))
-			} else {
-				val added = add(target, node, moveKind, total, blocks)
-				wet[added] = if (swims) wet[node] + length else 0.0
-				push(added, total + heuristic(target))
-			}
+			return LEAP_SCAN_WORK
+		}
+		if (!improves(what.node, leap, what.price)) return 0
+		if (leaps.flies(leap)) offer(what.node, false, leap.to, WalkLeap.LEAP, straight(cell, leap.to), what.price, moveCost)
+		return LEAP_FLIGHT_WORK
+	}
+
+	private fun isClosed(cell: Long): Boolean = index.get(cell).let { it >= 0 && closed[it] }
+
+	private fun improves(node: Int, leap: WalkLeap.Leap, price: Double): Boolean {
+		val existing = index.get(leap.to)
+		return existing < 0 || !closed[existing] && cost[existing] > cost[node] + price * moveCost + penalty(leap.to, false)
+	}
+
+	/** From [node], [inWater] or not, to [target], [length] blocks of way for [price], [times] over; what water there costs and the target's own [penalty] come on top. */
+	private fun offer(node: Int, inWater: Boolean, target: Long, moveKind: Int, length: Double, price: Double, times: Double) {
+		val targetKind = if (water == null || !inWater && moveKind == WalkCells.WALK) LiquidCells.DRY else LiquidCells.kind(cells, target)
+		val swims = targetKind == LiquidCells.WADE || targetKind == LiquidCells.FLOAT
+		val penalty = penalty(target, swims)
+		val blocks = way[node] + length + penalty
+		if (blocks > maxBlocks) return
+		var step = price * times
+		if (water != null && (inWater || swims)) {
+			step = max(length, step + water.ticks(cells, inWater, wet[node], target, targetKind, length, 1.0 / physics.runSpeed) * physics.runSpeed)
+		}
+		val total = cost[node] + step + penalty
+		val dear = dearer[node] + price * (times - 1.0)
+		val existing = index.get(target)
+		if (existing >= 0) {
+			if (closed[existing] || cost[existing] <= total) return
+			cost[existing] = total
+			dearer[existing] = dear
+			way[existing] = blocks
+			parent[existing] = node
+			kind[existing] = moveKind.toByte()
+			wet[existing] = if (swims) wet[node] + length else 0.0
+			push(existing, total + heuristic(target))
+		} else {
+			val added = add(target, node, moveKind, total, blocks)
+			dearer[added] = dear
+			wet[added] = if (swims) wet[node] + length else 0.0
+			push(added, total + heuristic(target))
 		}
 	}
 
@@ -227,11 +330,14 @@ internal class WalkSearch(
 		if (nx shr 4 == x shr 4 && nz shr 4 == z shr 4) return
 		// Well above the feet too: a player in the way reads as unknown as well.
 		if (cells.flags(nx, y, nz) and WarpBlocks.UNKNOWN == 0 || cells.flags(nx, y + BEYOND_CHECK, nz) and WarpBlocks.UNKNOWN == 0) return
-		val whole = cost[node] + nearestGoal(cellOf[node]) * BEYOND_COST + if (seen.contains(ChunkPos.pack(nx shr 4, nz shr 4))) SEEN_COST else 0.0
+		val whole = cost[node] - dearer[node] + beyondCost(cellOf[node], ChunkPos.pack(nx shr 4, nz shr 4))
 		if (whole >= borderCost) return
 		borderCost = whole
 		borderNode = node
 	}
+
+	/** What the way from [cell] on to a goal costs through [chunk], which is not loaded. */
+	private fun beyondCost(cell: Long, chunk: Long): Double = nearestGoal(cell) * beyondPrice + if (seen.contains(chunk)) SEEN_COST else 0.0
 
 	/**
 	 * A move over [length] blocks from [feet] height onto standing cell [target]: the body stops for a tick at every rise (two
@@ -322,12 +428,32 @@ internal class WalkSearch(
 	/** No goal found, but [partialPath] ends at the border of the loaded world, where the way may go on. */
 	val leadsOn: Boolean get() = goalNode < 0 && borderNode >= 0 && borderCost <= closestCost
 
+	/** The search came to [maxNodes] before a goal, or a border nearer by what is known. */
+	val isCut: Boolean get() = goalNode < 0 && settled >= maxNodes && !leadsOn
+
+	/**
+	 * For a search that [isCut]: [partialPath] ends on the cell not settled yet over which the way to a goal looks shortest. From there
+	 * the next one goes on, while the settled cell nearest to a goal is a dead end: everything around it is settled.
+	 */
+	fun endOpen() {
+		borderCost = Double.MAX_VALUE
+		for (entry in 0 until heapSize) {
+			val node = heapNode[entry]
+			if (node < 0 || closed[node]) continue
+			val whole = cost[node] - dearer[node] + nearestGoal(cellOf[node]) * AROUND_COST
+			if (whole >= borderCost) continue
+			borderCost = whole
+			borderNode = node
+		}
+		if (borderNode >= 0) closestNode = -1
+	}
+
 	/** Every cell the feet get to is known, no goal is among them and no way leads out. */
-	private val nowhere: Boolean get() = status == Status.EXHAUSTED && settled < maxNodes && !leadsOn && goalNode < 0
+	val nowhere: Boolean get() = status == Status.EXHAUSTED && settled < maxNodes && !leadsOn && goalNode < 0
 
 	/** What the way over the settled cell nearest to a goal would cost if it went straight on from there. */
 	private val closestCost: Double
-		get() = if (closestNode < 0 || status == Status.EXHAUSTED && settled < maxNodes) Double.MAX_VALUE else cost[closestNode] + closestDistance * BEYOND_COST
+		get() = if (closestNode < 0 || status == Status.EXHAUSTED && settled < maxNodes) Double.MAX_VALUE else cost[closestNode] - dearer[closestNode] + closestDistance * beyondPrice
 
 	/** The path to the goal, else as near to it as the search came (see the class doc); null before anything settled. */
 	fun partialPath(): WalkPath.Raw? {
@@ -388,6 +514,7 @@ internal class WalkSearch(
 		val size = cellOf.size * 2
 		cellOf = cellOf.copyOf(size)
 		cost = cost.copyOf(size)
+		dearer = dearer.copyOf(size)
 		way = way.copyOf(size)
 		wet = wet.copyOf(size)
 		parent = parent.copyOf(size)
@@ -440,6 +567,8 @@ internal class WalkSearch(
 		/** Ticks up a full block or slab, and up a stair, at least. */
 		private const val STEP_TICKS = 1.0
 		private const val STAIR_TICKS = 2.0
+		/** What a step over a corner costs more than a diagonal one (blocks): the feet have to hit it, a short way around is as quick. */
+		private const val CORNER_COST = 1.5
 		/**
 		 * Extra cost of a cell with no lava to fall into, with some one column away and two ([LavaEdges.ring]): enough to walk along
 		 * the other side of a path. With much more of it (6.0 at Speed 400 lost trips) a known way over a lake's rim looks longer than any
@@ -449,8 +578,18 @@ internal class WalkSearch(
 		/** Floors this close (carpets, a snow layer) are level. */
 		private const val LEVEL = 0.2
 
+		/** What looking for the leaps of a cell, and flying one, takes in expanded cells. */
+		private const val LEAP_SCAN_WORK = 4
+		private const val LEAP_FLIGHT_WORK = 20
+		/** Ways up to this many times the straight line are walked without a leap: they are planned at once, and people run on rather than hop. */
+		private const val LEAP_DETOUR = 1.5
+		/** A leap saves at least this part of the straight line. */
+		private const val LEAP_GAIN = 0.15
+
 		/** Cost of a block of straight distance through the world that is not loaded: a real way there winds. */
 		const val BEYOND_COST = 1.3
+		/** The same towards a goal whose own surroundings are loaded: what lies between is known, and the way through the rest leads round it. */
+		const val AROUND_COST = 2.4
 		/** Blocks of way for each block up or down: stairs and slopes seldom lead towards the goal themselves (2.0 lost trips). */
 		private const val HEIGHT_COST = 2.5
 		private const val BEYOND_CHECK = 8

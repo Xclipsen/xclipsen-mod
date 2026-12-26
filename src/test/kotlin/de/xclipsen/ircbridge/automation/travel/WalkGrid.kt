@@ -59,6 +59,14 @@ internal class WalkGrid(private val bottom: Int = 90) : WarpCells {
 
 		val VINE = WarpBlockInfo(WarpBlocks.AIR or WarpBlocks.CLIMB, TransmissionFlags.PASSABLE, DoubleArray(0), "vine")
 
+		/** Ripe cocoa on a log to the west or east of it: a floor half as wide and deep as its cell. */
+		val COCOA_WEST = cocoa(0.0625)
+		val COCOA_EAST = cocoa(0.4375)
+
+		private fun cocoa(x: Double) = WarpBlockInfo(
+			WarpBlocks.SUPPORT or WarpBlocks.CLEARANCE_BLOCK, TransmissionFlags.LANDING_SHAPE, doubleArrayOf(x, 0.1875, 0.25, x + 0.5, 0.75, 0.75), "cocoa",
+		)
+
 		/** A bottom slab in a block of water, and a lily pad. */
 		val WET_SLAB = WarpBlockInfo(SLAB.flags or WarpBlocks.WATER, SLAB.aotv, SLAB.boxes, "slab", LIQUID_TOP)
 		val PAD = WarpBlockInfo(WarpBlocks.PASSABLE or WarpBlocks.CLEARANCE_BLOCK or WarpBlocks.SWIM_LID, 0, doubleArrayOf(0.0625, 0.0, 0.0625, 0.9375, 0.09375, 0.9375), "lily_pad")

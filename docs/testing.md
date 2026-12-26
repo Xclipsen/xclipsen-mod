@@ -393,9 +393,35 @@ XCLIPSEN_CROSS_COMPARE="before=<out folder>" scripts/cross-walks.sh     # both s
   against movement, time and length against the simulation's yardstick on dry feet. Findings close together are one incident,
   named after its first one. `slower` is what vanilla's body does at that speed (a step down at Speed 400 costs half the speed
   while the body is in the air) and counts as fine.
-- **Results** in `build/cross-walks/out`: `report.md` (causes with sample places), `walks.tsv`, `incidents.tsv`, `findings.tsv`.
+- **Results** in `build/cross-walks/out`: `report.md` (causes with sample places), `walks.tsv`, `incidents.tsv`, `findings.tsv`, `warps.tsv`
+  (every warp that was begun: kind, how it ended, ticks and blocks until its click, ticks the feet stood for it).
 - **How true it is:** the eleven Crimson trips of the simulation took the same ticks here within the spread of repeats, on foot and
   with warps. Not in here: other players and mobs, lag backs, Hypixel's movement checks, refused warps, pads that throw.
+
+## Show a trip (a video from one command)
+
+"Show me how it walks from A to B" is one command, on `netcup`. A trip of 20 to 30 s is a video after two to four minutes, and
+a first look (`<video>.png`, eight moments) after one to two; both paths go to the person who asked.
+
+```bash
+scripts/show-trip.sh hub 40,70,60 44,119,93 --aotv both --ref origin/feat/x     # start, goal, on foot and with warps, any commit
+scripts/show-trip.sh crimson 90a                                                # a trip of the lists
+scripts/show-trip.sh hub 40,70,60 44,119,93 --ref . --client                    # recorded in the game instead: slow, waits for Gradle
+scripts/show-trip.sh --help                                                     # runs, player, speed, --alone, --keep
+```
+
+- **The answer** on stdout: how many of the runs (5) arrived, seconds (median, best, worst), stops, falls, the run shown and the
+  path `data/videos/<island>-<from>-<to>-<foot|aotv>-<commit>.mp4`. The run shown is the median one; if none arrives, the one
+  that came nearest, with the place where it ended. A start or goal that is no place to stand moves to the nearest one, and it
+  says so. A trip over 45 s runs faster in the video, as the picture says (`--speed 1` against it).
+- **What walks** is the walker of `--ref` (default `origin/main`), offline as in the section above, with the walks' own code from
+  this checkout, on the machine with more free memory. The picture says "offline gerechnet" or "im Spiel aufgenommen". Launch
+  pads, mobs and lag backs are not in it.
+- **What draws** is the real game (`SimVideo`), one client on `netcup` and one on `onecom`, that share the pieces and stay
+  open for five minutes for the next video. Where the camera behind the player has no room, the building is cut open.
+- **What it keeps** in `data/show-trip`: `install` (what Gradle would start, only built again when the drawing code changes),
+  `states` (the compiled walkers of the last commits; a new one compiles only what differs), `kotlinc-*`. All of it can go, the
+  next video makes it again.
 
 ## Path recording (how a player really moves)
 

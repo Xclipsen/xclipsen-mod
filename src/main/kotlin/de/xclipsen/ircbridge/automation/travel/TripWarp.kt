@@ -63,7 +63,7 @@ internal class TripWarp(
 	private var within = Double.MAX_VALUE
 	/** Ticks left of the drawn pause before the command. */
 	private var pause = 0
-	/** The caller's own teleport is in flight: no warp into it. */
+	/** The caller is in a teleport of its own, on a climb or in a leap: no warp into that. */
 	private var hopping = false
 
 	private val command = WarpCommand(WarpCommand.Rules.TRIP, world, ::gate, log)
@@ -109,7 +109,7 @@ internal class TripWarp(
 		return true
 	}
 
-	/** Once per client tick, before the caller moves the player; [hopping] while a teleport of the caller is in flight. */
+	/** Once per client tick, before the caller moves the player; [hopping] while a teleport of the caller is in flight, or it climbs or leaps. */
 	fun tick(hopping: Boolean = false, now: Long = System.currentTimeMillis()): Step {
 		this.hopping = hopping
 		walked++

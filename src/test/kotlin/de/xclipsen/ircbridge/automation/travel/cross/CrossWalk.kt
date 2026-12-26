@@ -58,7 +58,7 @@ internal class CrossProfile(val name: String, val speed: Int = 400, val step: Do
  */
 internal class CrossWalk(
 	private val terrain: CrossTerrain, dimension: String, private val island: IslandType, private val profile: CrossProfile, private val pads: List<CrossPad>, private val seed: Long,
-	view: Int = VIEW,
+	view: Int = VIEW, private val reach: Double = CrossTraveler.GOAL_REACHED,
 ) {
 	private val speed = profile.speed / 1000.0
 	val player = CrossPlayer.create()
@@ -127,7 +127,7 @@ internal class CrossWalk(
 		AutomationInput.activate()
 		AutomationInput.playerMovement = true
 		showMana()
-		walker = newWalker(client, profile, Scrolls(), { kind, detail -> track.event(kind, detail); log?.invoke("$tick EVENT $kind $detail") }) { line ->
+		walker = newWalker(client, profile, reach, Scrolls(), { kind, detail -> track.event(kind, detail); log?.invoke("$tick EVENT $kind $detail") }) { line ->
 			if (line.startsWith("GIVE UP") || line.startsWith("STOP")) gaveUp = line.substringAfter(": ")
 			log?.invoke("$tick $line")
 		}
@@ -314,7 +314,7 @@ internal class CrossWalk(
 		if (pad != null) if (pad.leaves) track.leave("stepped on the pad to ${pad.to}") else track.event("PAD", "${pad.kind} ${pad.to}")
 		track.add(
 			body.x, body.y, body.z, player.yRot, player.xRot, keys, body.sprinting, body.onGround, body.stepHeight, walker.phase, walker.path, landed, body.hurt, body.wet, body.pushes,
-			harmDistance(feet), under(), profile.step,
+			harmDistance(feet), under(), profile.step, player.inventory.selectedSlot,
 		)
 	}
 

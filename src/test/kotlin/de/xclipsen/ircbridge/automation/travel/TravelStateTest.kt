@@ -151,6 +151,33 @@ class TravelStateTest {
 	}
 
 	@Test
+	fun `a look out of the loaded world goes on as long as it keeps what it promised`() {
+		state.goTo(near(40), "near", 0)
+		beginInLegs(distance = 40.0)
+		assertFalse(state.knowsGoal)
+		state.seesGoal()
+		assertTrue(state.looksOn(200.0))
+		// Nearer to the goal the way gets cheaper, a mob on it a little dearer again.
+		assertTrue(state.looksOn(150.0))
+		assertTrue(state.looksOn(210.0))
+		assertTrue(state.looksOn(295.0), "the way out there bends round what nobody saw from here")
+		assertFalse(state.looked)
+		assertFalse(state.looksOn(305.0))
+		assertTrue(state.looked)
+		assertFalse(state.looksOn(100.0), "that was the look")
+		// What there is to see was seen: no use in waiting for more of the world.
+		assertFalse(state.nowhereToGo(0.0))
+		// The next trip looks anew.
+		state.goTo(near(-40), "other", 101)
+		beginInLegs(distance = 40.0)
+		assertFalse(state.looked || state.knowsGoal)
+		// A short look has room for a detour round a mob all the same.
+		assertTrue(state.looksOn(20.0))
+		assertTrue(state.looksOn(35.0))
+		assertFalse(state.looksOn(37.0))
+	}
+
+	@Test
 	fun `with nothing leading on it looks again a few times and gives up`() {
 		state.goTo(near(40), "far", 0)
 		beginInLegs(distance = 40.0)

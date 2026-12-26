@@ -7,6 +7,7 @@ import de.xclipsen.ircbridge.automation.travel.Traveler.Status
 import de.xclipsen.ircbridge.automation.travel.Traveler.Trip
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import kotlin.math.abs
+import kotlin.math.max
 
 /**
  * What a [Traveler] is about, without the game (pure, unit-tested): the goal, the phase, the trip, and how often a trip
@@ -43,6 +44,9 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 	 */
 	val banned = LongOpenHashSet()
 
+	/** The leaps this trip did not get over. */
+	val missed = MissedLeaps()
+
 	/** Chunks that were loaded where this trip turned back ([Traveler]): what was seen of the world is forgotten once it is unloaded. */
 	val seen = LongOpenHashSet()
 
@@ -63,6 +67,14 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 	/** Searches around the same place that led nowhere, and the way behind the trip at the last one. */
 	private var emptyLegs = 0
 	private var wayAtEmpty = 0.0
+	/** The goal was in the loaded world at some time of the trip: a way to it that is not known leads round all of that ([looksOn]). */
+	var knowsGoal = false
+		private set
+	/** What the first way out of the loaded world to such a goal promised to cost from the start of the trip on. */
+	private var promised = Double.NaN
+	/** Nothing out there leads to the goal: from now on only a known way will do. */
+	var looked = false
+		private set
 	/** Since when the open trip waits ([hold]), -1 while it does not. */
 	private var heldSince = -1L
 
@@ -106,12 +118,14 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 		val trip = Trip(++tripCount, tick, start, spot, label, inLegs, path)
 		this.trip = trip
 		banned.clear()
+		missed.clear()
 		seen.clear()
 		forgetTrouble()
 		troubleAt = distance
 		nearest(distance, 0.0)
 		emptyLegs = 0
 		wayAtEmpty = 0.0
+		looksAnew()
 		val here = if (inLegs) goal?.contains(start) == true else path.cells.size == 1
 		if (here) {
 			trip.endTick = tick
@@ -138,14 +152,35 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 		emit(Event("LEG_END", trip, "${trip.legs} done, ${Traveler.fmt(distance)} blocks to go"))
 	}
 
+	/** The goal is in the loaded world now. */
+	fun seesGoal() {
+		knowsGoal = true
+	}
+
 	/**
-	 * No way leads on from here to the goal, with [way] blocks behind the trip. False: the last time; the world beyond may
-	 * still have been loading. A step or two between such searches, to a cell a little nearer to the goal, starts nothing over.
+	 * The best way to a goal in the loaded world leads out of that, by what is known in [whole] blocks from the start of the trip.
+	 * It is worth one look: true until such a way costs clearly more than the first one promised. Then what lay there leads nowhere.
+	 */
+	fun looksOn(whole: Double): Boolean {
+		if (promised.isNaN()) promised = whole
+		if (whole > promised + max(LOOK_BLOCKS, promised * LOOK_SHARE)) looked = true
+		return !looked
+	}
+
+	private fun looksAnew() {
+		knowsGoal = false
+		promised = Double.NaN
+		looked = false
+	}
+
+	/**
+	 * No way leads on from here to the goal, with [way] blocks behind the trip. False: the last time, or it [looked]; the world
+	 * beyond may still have been loading. A step or two between such searches, to a cell a little nearer to the goal, starts nothing over.
 	 */
 	fun nowhereToGo(way: Double): Boolean {
 		if (way > wayAtEmpty + LEG_PROGRESS) emptyLegs = 0
 		wayAtEmpty = way
-		return ++emptyLegs < MAX_EMPTY_LEGS
+		return !looked && ++emptyLegs < MAX_EMPTY_LEGS
 	}
 
 	/**
@@ -159,6 +194,7 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 		troubleAt = distance
 		nearest(distance, trip.walked + trip.warpSaved)
 		emptyLegs = 0
+		looksAnew()
 		forgetTrouble()
 		banned.clear()
 		if (otherServer) seen.clear()
@@ -265,6 +301,7 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 	fun stop(tick: Long) {
 		finishTrip("stopped", tick)
 		banned.clear()
+		missed.clear()
 		seen.clear()
 		goal = null
 		failure = null
@@ -289,6 +326,9 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 		/** Held up by another player within this of the last time (blocks): the same place ([heldUp]). */
 		const val SAME_PLACE = 1.0
 		const val MAX_EMPTY_LEGS = 3
+		/** A look at the world that is not loaded may cost so many blocks more than it promised (a detour round a mob, a stall), or this share of that: a quarter of the ways there do. */
+		const val LOOK_BLOCKS = 16.0
+		const val LOOK_SHARE = 0.5
 		/** So much way without getting nearer is lost: a detour may be long, more so with a far goal. */
 		const val LOST_BLOCKS = 1000.0
 		const val LOST_FACTOR = 4.0

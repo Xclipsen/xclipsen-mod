@@ -85,12 +85,17 @@ internal object EtherwarpHops {
 			// Cells whose middle is in plain sight always get their full aim; of the others only the first few.
 			val inPlainSight = EtherwarpRays.sees(cells, eyeX, eyeY, eyeZ, tx, BlockPos.getY(target) + TOP_MIDDLE - eyeY, tz, target, range)
 			if (!inPlainSight && ++checks > maxChecks) continue
-			if (!EtherwarpRays.aimAtInto(cells, eyeX, eyeY, eyeZ, target, range, 0L, out, look)) continue
-			if (!EtherwarpRays.hitsRobustly(cells, eyeX, eyeY, eyeZ, out[0], out[1], target, range)) continue
+			if (!shows(cells, eyeX, eyeY, eyeZ, target, range, out, look)) continue
 			return Hop(target, EtherwarpRays.etherwarpLanding(cells, target), index, out[0], out[1], saved, distance)
 		}
 		return null
 	}
+
+	/** The eye has a robust aim on the block [target] ([out]: its yaw and pitch). */
+	fun shows(
+		cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, target: Long, range: Double, out: FloatArray = FloatArray(2), look: DoubleArray = DoubleArray(3),
+	): Boolean = !EtherwarpRays.grazes(cells, eyeX, eyeY, eyeZ, target) && EtherwarpRays.aimAtInto(cells, eyeX, eyeY, eyeZ, target, range, 0L, out, look) &&
+		EtherwarpRays.hitsRobustly(cells, eyeX, eyeY, eyeZ, out[0], out[1], target, range)
 
 	/**
 	 * The transmission hop furthest along [path] from path cell [fromIndex] that saves at least [minSaved] blocks of
@@ -173,7 +178,7 @@ internal object EtherwarpHops {
 	fun remainingLengths(path: WalkPath): DoubleArray {
 		val size = path.cells.size
 		val remaining = DoubleArray(size)
-		for (index in size - 2 downTo 0) remaining[index] = remaining[index + 1] + WalkPath.horizontal(path.cells[index], path.cells[index + 1])
+		for (index in size - 2 downTo 0) remaining[index] = remaining[index + 1] + path.stepLength(index + 1)
 		return remaining
 	}
 
