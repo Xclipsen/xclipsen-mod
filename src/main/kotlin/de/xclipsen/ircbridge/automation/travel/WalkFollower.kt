@@ -65,6 +65,9 @@ internal class WalkFollower(
 		var bankTop = 0.0
 		/** The way goes over a gap in the floor here or right ahead: held keys take the feet over it, let go half way they fall. */
 		var crosses = false
+		/** The direction (x or z, 1 or -1) of that step. */
+		var crossX = 0
+		var crossZ = 0
 		/** The walk this steers along; null for keys without one. */
 		var way: WalkFollower? = null
 	}
@@ -170,7 +173,12 @@ internal class WalkFollower(
 		val kind = path.segmentKind(segment)
 		if (kind != WalkCells.WALK) returns = false
 		val stops = stopIndex(segment)
-		result.crosses = overGap(segment) || stops in segment until last && overGap(stops + 1) && path.arcs[stops] - result.progress < CROSS_LOOK
+		val step = if (kind == WalkCells.WALK) stops + 1 else segment
+		result.crosses = step <= last && path.arcs[step - 1] - result.progress < CROSS_LOOK && overGap(step)
+		if (result.crosses) {
+			result.crossX = (path.pointX(step) - path.pointX(step - 1)).toInt()
+			result.crossZ = (path.pointZ(step) - path.pointZ(step - 1)).toInt()
+		}
 		if (kind == LiquidCells.SWIM) {
 			swim(result, x, z)
 		} else if (kind != WalkCells.WALK) {

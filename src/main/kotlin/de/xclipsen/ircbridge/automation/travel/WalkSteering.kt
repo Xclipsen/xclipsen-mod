@@ -133,6 +133,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	}
 	/** The keys of the last [rest] push against a block. */
 	private var blocked = false
+	/** The keys of the last [rest] move the body across the gap ahead more than along it. */
+	private var straight = false
 	/** How far the target is away after them. */
 	private var away = 0.0
 	/** The keys of the tick before. */
@@ -387,12 +389,17 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 
 	/**
 	 * Where the body comes to rest with one more tick of the keys read at [yaw] (null: without it) and none after it. Over a gap
-	 * of the way ([WalkFollower.Steer.crosses]) they may stay down until it is behind the feet.
+	 * of the way ([WalkFollower.Steer.crosses]) they may stay down until it is behind the feet, as long as those go across it more
+	 * than along it: a run that still turns there ends in it.
 	 */
 	private fun rest(steer: WalkFollower.Steer, body: Body, yaw: Float?, creeps: Boolean = false): WalkEdges.Rest {
 		val ending = rest(steer, body, yaw, creeps, 1)
 		if (ending != WalkEdges.Rest.FALLS || yaw == null || creeps || !steer.crosses) return ending
-		return (2..CROSS_TICKS).firstNotNullOfOrNull { ticks -> rest(steer, body, yaw, false, ticks).takeIf(::holds) } ?: ending
+		for (ticks in 2..CROSS_TICKS) {
+			val over = rest(steer, body, yaw, false, ticks)
+			if (holds(over) && straight) return over
+		}
+		return ending
 	}
 
 	/** Where it does after [ticks] of the keys. */
@@ -420,6 +427,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 			away = hypot(steer.targetX - ahead.x, steer.targetZ - ahead.z)
 			grazes = steps && ahead.y > body.y + WalkEdges.RISE && steer.way?.above(ahead.y, ahead.gone) == true
 			repeat(ticks - 1) { ahead.tick(input[0], input[1], false, yaw, false) }
+			straight = ahead.vx * steer.crossX + ahead.vz * steer.crossZ >= abs(ahead.vx * steer.crossZ) + abs(ahead.vz * steer.crossX)
 		}
 		ahead.sprinting = false
 		return WalkEdges.slide(cells, ahead, if (body.onGround) body.y else body.y + body.fallen, steer.way, if (steps) graze else null)
