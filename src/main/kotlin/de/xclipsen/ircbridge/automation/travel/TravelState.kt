@@ -63,6 +63,14 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 	private var wayAtClosest = 0.0
 	/** Searches in a row from the same place that led nowhere. */
 	private var emptyLegs = 0
+	/** The goal was in the loaded world at some time of the trip: a way to it that is not known leads round all of that ([looksOn]). */
+	var knowsGoal = false
+		private set
+	/** What the first way out of the loaded world to such a goal promised to cost from the start of the trip on. */
+	private var promised = Double.NaN
+	/** Nothing out there leads to the goal: from now on only a known way will do. */
+	var looked = false
+		private set
 	/** Since when the open trip waits ([hold]), -1 while it does not. */
 	private var heldSince = -1L
 
@@ -116,6 +124,9 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 		closest = distance
 		wayAtClosest = 0.0
 		emptyLegs = 0
+		knowsGoal = false
+		promised = Double.NaN
+		looked = false
 		val here = if (inLegs) goal?.contains(start) == true else path.cells.size == 1
 		if (here) {
 			trip.endTick = tick
@@ -142,9 +153,24 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 		emit(Event("LEG_END", trip, "${trip.legs} done, ${Traveler.fmt(distance)} blocks to go"))
 	}
 
-	/** No way leads on from here to the goal, [distance] blocks away. False: the last time; the world beyond may still have been loading. */
+	/** The goal is in the loaded world now. */
+	fun seesGoal() {
+		knowsGoal = true
+	}
+
+	/**
+	 * The best way to a goal in the loaded world leads out of that, by what is known in [whole] blocks from the start of the trip.
+	 * It is worth one look: true until such a way costs more than the first one promised. Then what lay there leads nowhere.
+	 */
+	fun looksOn(whole: Double): Boolean {
+		if (promised.isNaN()) promised = whole
+		if (whole > promised + LOOK_BLOCKS) looked = true
+		return !looked
+	}
+
+	/** No way leads on from here to the goal, [distance] blocks away. False: the last time, or it [looked]; the world beyond may still have been loading. */
 	fun nowhereToGo(tick: Long, distance: Double): Boolean {
-		if (++emptyLegs < MAX_EMPTY_LEGS) return true
+		if (!looked && ++emptyLegs < MAX_EMPTY_LEGS) return true
 		fail(Failure.NO_WAY, "no way leads closer than ${Traveler.fmt(distance)} blocks to $label", tick)
 		return false
 	}
@@ -261,6 +287,8 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 		/** Held up by another player within this of the last time (blocks): the same place ([heldUp]). */
 		const val SAME_PLACE = 1.0
 		const val MAX_EMPTY_LEGS = 3
+		/** A look at the world that is not loaded may cost so much more than it promised: a detour round a mob or a stall. */
+		const val LOOK_BLOCKS = 16.0
 		/** So much way without getting nearer is lost: a detour may be long, more so with a far goal. */
 		const val LOST_BLOCKS = 1000.0
 		const val LOST_FACTOR = 4.0
