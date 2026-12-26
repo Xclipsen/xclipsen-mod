@@ -218,6 +218,22 @@ class WalkRescueTest {
 		var pressed = 0
 		drive(rescue, world, body) { if (rescue.forward != 0 || rescue.left != 0) pressed++ }
 		assertTrue(pressed >= 5, "$pressed ticks of keys")
+		assertFalse(WalkRescue.held(world.cells, body.x, body.y, body.z), "still in the web at ${body.x},${body.y},${body.z}")
+	}
+
+	@Test
+	fun `out of the edge of a cobweb the shortest way`() {
+		// Fallen past a web with the head in it: from there a tenth of a block to the side is out, straight on two whole ones.
+		for (side in listOf(-1, 1)) {
+			val world = BlockWorld().box(-12, 96, -12, 12, 96, 12, Blocks.STONE.defaultBlockState())
+			for (x in 0..2) for (y in 100..102) world.with(Blocks.COBWEB, x, y, side)
+			val body = BlockBody(world, 0.5, 99.9, 0.5 + side * 0.3, 0.4, 1.2).also { it.yaw = EAST }
+			val rescue = WalkRescue()
+			assertEquals(Step.BACK_OFF, rescue.stall(world, y = body.y, z = body.z))
+			val ticks = drive(rescue, world, body)
+			assertFalse(WalkRescue.held(world.cells, body.x, body.y, body.z), "still in the web at ${body.x},${body.y},${body.z}")
+			assertTrue(ticks < 60, "$ticks ticks")
+		}
 	}
 
 	@Test

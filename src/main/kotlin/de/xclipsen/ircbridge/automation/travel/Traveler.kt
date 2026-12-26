@@ -1193,9 +1193,21 @@ internal class Traveler(
 			is EtherwarpStep.Result.Landed -> {
 				flightTicks += (flight - flightTicks) * FLIGHT_SMOOTHING
 				landed(player, trip, current, result.ticks)
+				steerOn(player, friction)
 			}
-			is EtherwarpStep.Result.Failed -> failed(player, trip, current, result)
+			is EtherwarpStep.Result.Failed -> {
+				failed(player, trip, current, result)
+				steerOn(player, friction)
+			}
 		}
+	}
+
+	/** The keys for where a warp set the feet down: with those of the flight they would run on, off a narrow landing. */
+	private fun steerOn(player: LocalPlayer, friction: Double) {
+		if (phase != Phase.WALKING && phase != Phase.WARPING) return
+		val follower = follower ?: return
+		val motion = player.deltaMovement
+		steerKeys(player, follower.update(player.x, player.y, player.z, motion.x, motion.z, player.onGround(), friction), friction)
 	}
 
 	/**
