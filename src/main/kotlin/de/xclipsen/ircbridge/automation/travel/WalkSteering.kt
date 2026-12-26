@@ -108,6 +108,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	 * after the other, so it catches a stair or block beside a corner that a straight line there misses.
 	 */
 	private var climbs = false
+	/** They push against a block. */
+	private var blocked = false
 	/** How far the target is away after them. */
 	private var away = 0.0
 	/** The keys of the tick before. */
@@ -228,7 +230,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 			abs(Mth.wrapDegrees(TravelKeys.keyDirection(yaw, lastForward, lastLeft) - EtherwarpRays.yawOf(dx, dz))) < KEEP_ANGLE
 		) {
 			val ending = take(steer, body, yaw, lastForward, lastLeft)
-			if (holds(ending) && !climbs && !ahead.collided) return ending
+			if (holds(ending) && !climbs && !blocked) return ending
 		}
 		return press(steer, body, yaw, dx, dz)
 	}
@@ -271,6 +273,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 			// Vanilla keeps sprinting as long as the forward key is down.
 			ahead.sprinting = forward > 0 && (sprint || body.sprinting)
 			ahead.tick(input[0], input[1], jump, yaw)
+			blocked = ahead.collided
 			away = hypot(steer.targetX - ahead.x, steer.targetZ - ahead.z)
 			climbs = !jump && body.vy <= 0.0 && ahead.y > maxOf(body.y, steer.highest) + STEP_UP
 		}
