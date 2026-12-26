@@ -17,10 +17,6 @@ import net.minecraft.core.BlockPos
 internal class WalkClimb(
 	private val cells: WarpCells,
 	private val physics: WalkPhysics = WalkPhysics.VANILLA,
-	/** The movement-speed attribute: a fast body does not get onto every ladder from above. */
-	private val speed: Double = 0.1,
-	/** Blocks of flat run in a tick, to compare a climb's ticks with the search's prices. */
-	private val blocksPerTick: Double = speed * RUN_PER_SPEED,
 ) {
 	/** A climb from the standing cell [from] to [to] through the column ([x], [z]). */
 	class Climb(
@@ -44,7 +40,7 @@ internal class WalkClimb(
 		val ticks: Double get() = ticks(fromY, toY)
 	}
 
-	/** Every climb from the standing cell ([x], [y], [z]), with its price in blocks. */
+	/** Every climb from the standing cell ([x], [y], [z]), with its price: the blocks of a flat run in its time, as in [WalkSearch]. */
 	fun from(x: Int, y: Int, z: Int, visit: (Climb, Double) -> Unit) {
 		// Vines at the floor, or down to a block above it, over the cell itself.
 		if (climbs(x, y, z)) up(x, y, z, x, z, y, visit) else if (climbs(x, y + 1, z)) up(x, y, z, x, z, y + 1, visit)
@@ -148,7 +144,7 @@ internal class WalkClimb(
 	): Boolean {
 		if (!WalkCells.standable(cells, tx, ty, tz)) return false
 		val climb = Climb(BlockPos.asLong(x, y, z), BlockPos.asLong(tx, ty, tz), cx, cz, wall, rungs.first, rungs.second, ladder)
-		visit(climb, climb.ticks * blocksPerTick)
+		visit(climb, climb.ticks * physics.runSpeed)
 		return true
 	}
 
@@ -158,7 +154,7 @@ internal class WalkClimb(
 	 */
 	private fun mayGoOver(x: Int, y: Int, z: Int): Boolean {
 		val wall = wallOf(x, y - 1, z)
-		return wall < 0 || speed <= NARROW || WalkCells.passable(cells.flags(x - WalkCells.DIRECTIONS_X[wall], y - 1, z - WalkCells.DIRECTIONS_Z[wall]))
+		return wall < 0 || physics.speed <= NARROW || WalkCells.passable(cells.flags(x - WalkCells.DIRECTIONS_X[wall], y - 1, z - WalkCells.DIRECTIONS_Z[wall]))
 	}
 
 	private fun fits(x: Int, y: Int, z: Int): Boolean = Transmission.noCollision(cells, x + 0.5, y.toDouble(), z + 0.5)
@@ -183,8 +179,6 @@ internal class WalkClimb(
 		const val DOWN_TICKS = 25.0
 		const val DOWN_TICKS_PER_BLOCK = 6.7
 
-		/** Blocks a sprinting body goes in a tick per point of the movement-speed attribute. */
-		private const val RUN_PER_SPEED = 2.8
 		/** Lower steps and falls are the walk's own. */
 		private const val MIN_HEIGHT = 2
 		private const val MAX_HEIGHT = 64

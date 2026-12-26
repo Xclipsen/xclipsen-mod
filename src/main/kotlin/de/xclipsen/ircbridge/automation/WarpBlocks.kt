@@ -260,7 +260,7 @@ internal object WarpBlocks {
 			if (boxes[index] > 1.0) aotv = aotv or TransmissionFlags.TALL
 			index += 6
 		}
-		return WarpBlockInfo(flags, aotv, boxes, BuiltInRegistries.BLOCK.getKey(block).path, fluid.ownHeight.toDouble())
+		return WarpBlockInfo(flags, aotv, boxes, BuiltInRegistries.BLOCK.getKey(block).path, fluid.ownHeight.toDouble(), block.friction.toDouble())
 	}
 
 	/**
@@ -340,11 +340,13 @@ internal object WarpBlocks {
 
 /**
  * Classification of one block state: movement/etherwarp [flags], transmission [aotv] flags, real collision boxes
- * (empty collision context), their highest [top], the block id [name] for debug output and the liquid's own height in
- * the cell ([fluidHeight]: 0 without one, 8/9 for a source or a falling column, less for flowing liquid; a cell with the
- * same liquid above it is full whatever this says).
+ * (empty collision context), their highest [top], the block id [name] for debug output, the liquid's own height in the
+ * cell ([fluidHeight]: 0 without one, 8/9 for a source or a falling column, less for flowing liquid; a cell with the same
+ * liquid above it is full whatever this says) and the [friction] of a floor of it.
  */
-internal class WarpBlockInfo(val flags: Int, val aotv: Int, val boxes: DoubleArray, val name: String = "?", val fluidHeight: Double = 0.0) {
+internal class WarpBlockInfo(
+	val flags: Int, val aotv: Int, val boxes: DoubleArray, val name: String = "?", val fluidHeight: Double = 0.0, val friction: Double = 0.6,
+) {
 	/** Highest collision box top (0 without collision): where feet rest on this block, relative to its cell. */
 	val top: Double = run {
 		var max = 0.0
@@ -362,17 +364,32 @@ internal class WarpBlockInfo(val flags: Int, val aotv: Int, val boxes: DoubleArr
 	 */
 	val floor: Double = floorOf(boxes)
 
-	companion object {
-		/** The 0.6 wide body in the middle of a cell. */
-		private const val BODY_MIN = 0.2
-		private const val BODY_MAX = 0.8
+	/**
+	 * A stair: a floor over the whole cell with a higher part on it that a body in the middle of the cell stands on ([top]).
+	 * Elsewhere in the cell the feet may rest lower ([topUnder]).
+	 */
+	val stepped: Boolean = floor == top && topUnder(0.0, 0.0, 1.0, 1.0, whole = true).let { it > 0.0 && it < top }
 
-		/** [floor] of a block with these collision boxes. */
-		fun floorOf(boxes: DoubleArray): Double {
+	/**
+	 * Highest collision top under the part [minX]..[maxX], [minZ]..[maxZ] (0..1) of the cell, 0 without any there; with
+	 * [whole] only boxes that cover all of that part count.
+	 */
+	fun topUnder(minX: Double, minZ: Double, maxX: Double, maxZ: Double, whole: Boolean = false): Double =
+		topUnder(boxes, minX, minZ, maxX, maxZ, whole)
+
+	companion object {
+		/** [floor] of a block with these collision boxes: under the 0.6 wide body in the middle of its cell. */
+		fun floorOf(boxes: DoubleArray): Double = topUnder(boxes, 0.2, 0.2, 0.8, 0.8, whole = false)
+
+		private fun topUnder(boxes: DoubleArray, minX: Double, minZ: Double, maxX: Double, maxZ: Double, whole: Boolean): Double {
 			var best = 0.0
 			var index = 0
 			while (index + 5 < boxes.size) {
-				val under = boxes[index] < BODY_MAX && boxes[index + 2] < BODY_MAX && boxes[index + 3] > BODY_MIN && boxes[index + 5] > BODY_MIN
+				val under = if (whole) {
+					boxes[index] <= minX && boxes[index + 2] <= minZ && boxes[index + 3] >= maxX && boxes[index + 5] >= maxZ
+				} else {
+					boxes[index] < maxX && boxes[index + 2] < maxZ && boxes[index + 3] > minX && boxes[index + 5] > minZ
+				}
 				if (under && boxes[index + 4] > best) best = boxes[index + 4]
 				index += 6
 			}

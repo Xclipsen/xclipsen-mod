@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge.automation.travel
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
+import it.unimi.dsi.fastutil.doubles.DoubleArrayList
 import net.minecraft.core.BlockPos
 import kotlin.math.floor
 import kotlin.math.max
@@ -16,12 +17,15 @@ import kotlin.math.max
  * A standing cell is the feet cell: feet and head passable, a block below that holds the player ([holds]: collision top
  * 0.5..1, so slabs count, or a low block such as three or four snow layers, top 0.2..0.5), nothing harmful (lava, fire, magma, powder snow, cobwebs, cactus, ...) and no water in the body. Unknown
  * (unloaded) cells never count. Moves go to the eight neighbour columns:
- * - [WALK]: feet at most the step height apart ([WalkPhysics.stepHeight]: vanilla steps up slabs by itself, the Autostep
- *   talisman a full block, with room above the head before the step);
- * - [JUMP]: a higher rise up to [WalkPhysics.jumpReach] (one block with vanilla gravity, none with the Gravity
- *   Talisman's), orthogonal only, with room above the head before the jump;
- * - [DROP]: walking off an edge onto the first floor below in the next column, at most [WalkPhysics.maxDrop] - 1 blocks
- *   lower (2 with vanilla's safe fall distance), orthogonal only, the column free from the head height down;
+ * - [WALK]: the body walks there by itself: up as long as no single rise on the way is higher than the step height
+ *   ([WalkPhysics.stepHeight]: vanilla 0.6, a full block with the Autostep talisman), with room above the head. A stair
+ *   entered from its low side is two rises of half a block, from any other side one of a whole block ([floorUnder]).
+ *   Down as deep as one block ([SLOPE_STEP]): stairs and slopes are run down;
+ * - [JUMP]: a rise the body does not step up, at most [WalkPhysics.jumpReach] (one block with vanilla gravity, none with
+ *   the Gravity Talisman's), orthogonal only, with room above the head before the jump;
+ * - [DROP]: off an edge onto the first floor below in the next column, deeper than a slope's step and at most
+ *   [WalkPhysics.maxDrop] - 1 blocks lower (2 with vanilla's safe fall distance), orthogonal only, the column free from the
+ *   head height down;
  * - diagonal steps only on level ground (within vanilla's step) with both cells they cut past standable at the same
  *   height, so the body never clips a corner or drifts over a hole there.
  *
@@ -40,6 +44,9 @@ internal object WalkCells {
 
 	/** Vanilla step height: feet heights within this count as level for diagonals and straight body lines ([lineClear]). */
 	const val STEP_HEIGHT = WalkPhysics.VANILLA_STEP_HEIGHT
+
+	/** A floor up to this much lower is the next step of a slope, run down without a stop; a deeper one is a [DROP]. */
+	const val SLOPE_STEP = 1.0
 
 	/** Eye height of a standing player. */
 	const val EYE_HEIGHT = 1.62
@@ -87,7 +94,55 @@ internal object WalkCells {
 		return if (below.flags and WarpBlocks.SUPPORT == 0 && lowFloor(below)) y - 1 + below.top else TravelRays.feetY(cells, x, y, z)
 	}
 
+	/** The floor of standing cell [cell] is a stair. */
+	fun stair(cells: WarpCells, cell: Long): Boolean = cells.info(BlockPos.getX(cell), BlockPos.getY(cell) - 1, BlockPos.getZ(cell)).stepped
+
 	fun feetY(cells: WarpCells, cell: Long): Double = feetY(cells, BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell))
+
+	/**
+	 * Floor height of standing cell (x, y, z) under a body whose middle is at ([px], [pz]): [feetY], but on a stair only as
+	 * high as the part of it the body stands over (or is nearest to).
+	 */
+	private fun floorUnder(cells: WarpCells, x: Int, y: Int, z: Int, px: Double, pz: Double): Double {
+		val below = cells.info(x, y - 1, z)
+		if (!below.stepped) return feetY(cells, x, y, z)
+		return y - 1 + below.topUnder(
+			(px - BODY_HALF_WIDTH - x).coerceAtMost(1.0 - TOUCH), (pz - BODY_HALF_WIDTH - z).coerceAtMost(1.0 - TOUCH),
+			(px + BODY_HALF_WIDTH - x).coerceAtLeast(TOUCH), (pz + BODY_HALF_WIDTH - z).coerceAtLeast(TOUCH),
+		)
+	}
+
+	/**
+	 * The highest single rise of a body that walks straight from the middle of standing cell (x, [y], z) to the middle of the
+	 * one at (x + [dx], [ty], z + [dz]) beside it: half a block onto a stair from its low side.
+	 */
+	private fun riser(cells: WarpCells, x: Int, y: Int, z: Int, dx: Int, dz: Int, ty: Int): Double {
+		var highest = 0.0
+		var level = feetY(cells, x, y, z)
+		for (sample in 1..RISER_SAMPLES) {
+			val along = sample.toDouble() / RISER_SAMPLES
+			val px = x + 0.5 + dx * along
+			val pz = z + 0.5 + dz * along
+			var floor = Double.NEGATIVE_INFINITY
+			if (along < 0.5 + BODY_HALF_WIDTH) floor = floorUnder(cells, x, y, z, px, pz)
+			if (along > 0.5 - BODY_HALF_WIDTH) floor = max(floor, floorUnder(cells, x + dx, ty, z + dz, px, pz))
+			highest = max(highest, floor - level)
+			level = floor
+		}
+		return highest
+	}
+
+	/**
+	 * The kind of the step up from standing cell (x, y, z) onto the one at height [ty] beside it, [rise] blocks higher: walked
+	 * where every single rise on it is within the step height, else jumped, or neither.
+	 */
+	private fun stepUp(cells: WarpCells, x: Int, y: Int, z: Int, dx: Int, dz: Int, ty: Int, rise: Double, physics: WalkPhysics): Int {
+		if (!passable(cells.flags(x, y + 2, z))) return NONE
+		if (rise <= physics.stepHeight + EPSILON) return WALK
+		val stairs = cells.info(x + dx, ty - 1, z + dz).stepped || cells.info(x, y - 1, z).stepped
+		if (stairs && riser(cells, x, y, z, dx, dz, ty) <= physics.stepHeight + EPSILON) return WALK
+		return if (rise <= physics.jumpReach) JUMP else NONE
+	}
 
 	/**
 	 * The move from standing cell (x, y, z) towards direction [direction] (index into [DIRECTIONS_X]) for a player with
@@ -108,17 +163,19 @@ internal object WalkCells {
 		}
 		if (standable(cells, tx, y, tz)) {
 			val rise = feetY(cells, tx, y, tz) - feet
-			if (rise > STEP_HEIGHT && (rise > max(physics.stepHeight, physics.jumpReach) || !passable(cells.flags(x, y + 2, z)))) return NONE
-			out[0] = BlockPos.asLong(tx, y, tz)
-			// A low floor (snow) next to a full block lies deeper than a step: the feet leave the ground there.
-			return if (rise > physics.stepHeight) JUMP else if (rise < -STEP_HEIGHT) DROP else WALK
+			val kind = when {
+				rise > STEP_HEIGHT + EPSILON -> stepUp(cells, x, y, z, dx, dz, y, rise, physics)
+				rise < -SLOPE_STEP - EPSILON -> DROP
+				else -> WALK
+			}
+			if (kind != NONE) out[0] = BlockPos.asLong(tx, y, tz)
+			return kind
 		}
-		// One up: jump (or, with the Autostep talisman, step) onto the block in front, with room above the head here.
+		// One up onto the block in front, with room above the head here.
 		if (standable(cells, tx, y + 1, tz)) {
-			val rise = feetY(cells, tx, y + 1, tz) - feet
-			if (rise > max(physics.stepHeight, physics.jumpReach) || !passable(cells.flags(x, y + 2, z))) return NONE
-			out[0] = BlockPos.asLong(tx, y + 1, tz)
-			return if (rise > physics.stepHeight) JUMP else WALK
+			val kind = stepUp(cells, x, y, z, dx, dz, y + 1, feetY(cells, tx, y + 1, tz) - feet, physics)
+			if (kind != NONE) out[0] = BlockPos.asLong(tx, y + 1, tz)
+			return kind
 		}
 		// Down: the column in front is free at feet and head height and the fall stops on the first support below.
 		if (!passable(cells.flags(tx, y, tz)) || !passable(cells.flags(tx, y + 1, tz))) return NONE
@@ -131,7 +188,7 @@ internal object WalkCells {
 			val landing = ty + 1
 			if (!standable(cells, tx, landing, tz)) return NONE
 			out[0] = BlockPos.asLong(tx, landing, tz)
-			return DROP
+			return if (feet - feetY(cells, tx, landing, tz) > SLOPE_STEP + EPSILON) DROP else WALK
 		}
 		return NONE
 	}
@@ -194,8 +251,8 @@ internal object WalkCells {
 			val px = ax + dx * t
 			val pz = az + dz * t
 			for (corner in 0 until 4) {
-				val cx = kotlin.math.floor(px + if (corner and 1 == 0) -half else half).toInt()
-				val cz = kotlin.math.floor(pz + if (corner and 2 == 0) -half else half).toInt()
+				val cx = floor(px + if (corner and 1 == 0) -half else half).toInt()
+				val cz = floor(pz + if (corner and 2 == 0) -half else half).toInt()
 				val column = BlockPos.asLong(cx, y, cz)
 				if (column == lastColumn) continue
 				lastColumn = column
@@ -207,15 +264,18 @@ internal object WalkCells {
 
 	/**
 	 * Whether a body walks the straight line from the feet at ([ax], [feet], [az]) in cell height [y] to ([bx], [bz]) by
-	 * itself: like [lineClear], but the feet follow the ground up and down steps within [STEP_HEIGHT] (slabs, snow), with
-	 * head room where it rises. Every column under the body (plus [LINE_MARGIN]) must hold it that close to the feet, so
-	 * the line never runs over an edge, a jump or something harmful. With [endY] the line must end on that cell height.
-	 * [stepUp] is the step height in force (the Autostep talisman walks up a full block); [moving]: the line starts at a
-	 * body under way, which may touch a wall there, so its first blocks are checked without the margin.
+	 * itself: like [lineClear], but the feet follow the ground up steps within [stepUp] (slabs, snow, stairs from their low
+	 * side; the Autostep talisman's full blocks) with head room where it rises, and down steps within [stepDown]
+	 * ([SLOPE_STEP] runs down stairs and slopes). Every column under the body (plus [LINE_MARGIN]) must hold it that close to
+	 * the feet, and a floor deeper than a step beside it only for as long as the body crosses its edge ([EDGE_CROSSING]): the
+	 * line never runs along an edge, over a jump or something harmful. With [endY] it must end on that cell height.
+	 * [moving]: the line starts at a body under way, which may touch a wall there, so its first blocks are checked without the
+	 * margin. [ground] gets the feet height at even distances, both ends included.
 	 */
 	fun lineWalkable(
 		cells: WarpCells, ax: Double, az: Double, bx: Double, bz: Double, y: Int, feet: Double,
-		endY: Int = Int.MIN_VALUE, stepUp: Double = STEP_HEIGHT, moving: Boolean = false,
+		endY: Int = Int.MIN_VALUE, stepUp: Double = STEP_HEIGHT, moving: Boolean = false, stepDown: Double = STEP_HEIGHT,
+		ground: DoubleArrayList? = null,
 	): Boolean {
 		val dx = bx - ax
 		val dz = bz - az
@@ -225,45 +285,65 @@ internal object WalkCells {
 		var cellY = y
 		var lastMin = Long.MIN_VALUE
 		var lastMax = Long.MIN_VALUE
+		var stairs = false
+		var edge = false
+		var beside = 0.0
 		for (sample in 0..samples) {
 			val t = sample.toDouble() / samples
 			val px = ax + dx * t
 			val pz = az + dz * t
 			val half = if (moving && length * t < MOVING_START) MOVING_HALF_WIDTH else BODY_HALF_WIDTH + LINE_MARGIN
-			val minX = kotlin.math.floor(px - half).toInt()
-			val maxX = kotlin.math.floor(px + half).toInt()
-			val minZ = kotlin.math.floor(pz - half).toInt()
-			val maxZ = kotlin.math.floor(pz + half).toInt()
+			val minX = floor(px - half).toInt()
+			val maxX = floor(px + half).toInt()
+			val minZ = floor(pz - half).toInt()
+			val maxZ = floor(pz + half).toInt()
 			val min = BlockPos.asLong(minX, 0, minZ)
 			val max = BlockPos.asLong(maxX, 0, maxZ)
-			if (min == lastMin && max == lastMax) continue
-			lastMin = min
-			lastMax = max
-			var top = Double.NEGATIVE_INFINITY
-			var topY = cellY
-			for (x in minX..maxX) for (z in minZ..maxZ) {
-				val columnY = levelFloor(cells, x, z, cellY, level, stepUp) ?: return false
-				val floor = feetY(cells, x, columnY, z)
-				if (floor > top) {
-					top = floor
-					topY = columnY
+			// The same columns hold the body as high as before, except on stairs.
+			if (stairs || min != lastMin || max != lastMax) {
+				lastMin = min
+				lastMax = max
+				stairs = false
+				var top = Double.NEGATIVE_INFINITY
+				var low = Double.POSITIVE_INFINITY
+				var topY = cellY
+				for (x in minX..maxX) for (z in minZ..maxZ) {
+					val columnY = levelFloor(cells, x, z, cellY, level, stepUp, stepDown, px, pz)
+					if (columnY == NO_FLOOR) return false
+					val floor = floorUnder(cells, x, columnY, z, px, pz)
+					if (cells.info(x, columnY - 1, z).stepped) stairs = true
+					if (floor > top) {
+						top = floor
+						topY = columnY
+					}
+					if (floor < low) low = floor
 				}
+				// The body rests on the highest floor under it: its head needs room over the lower columns too.
+				val head = floor(top + BODY_HEIGHT).toInt()
+				for (x in minX..maxX) for (z in minZ..maxZ) for (y in topY + 1..head) if (!passable(cells.flags(x, y, z))) return false
+				if (low >= top - STEP_HEIGHT || top < level - STEP_HEIGHT) beside = 0.0
+				edge = low < top - STEP_HEIGHT
+				level = top
+				cellY = topY
 			}
-			// The body rests on the highest floor under it: its head needs room over the lower columns too.
-			val head = kotlin.math.floor(top + BODY_HEIGHT).toInt()
-			for (x in minX..maxX) for (z in minZ..maxZ) for (y in topY + 1..head) if (!passable(cells.flags(x, y, z))) return false
-			level = top
-			cellY = topY
+			if (edge) {
+				beside += length / samples
+				if (beside > EDGE_CROSSING) return false
+			}
+			ground?.add(level)
 		}
-		return endY == Int.MIN_VALUE || levelFloor(cells, kotlin.math.floor(bx).toInt(), kotlin.math.floor(bz).toInt(), cellY, level, stepUp) == endY
+		return endY == Int.MIN_VALUE || levelFloor(cells, floor(bx).toInt(), floor(bz).toInt(), cellY, level, stepUp, stepDown, bx, bz) == endY
 	}
 
-	/** The standing cell height of column ([x], [z]) at most [stepUp] above and [STEP_HEIGHT] below [feet], nearest [y]; null without one. */
-	private fun levelFloor(cells: WarpCells, x: Int, z: Int, y: Int, feet: Double, stepUp: Double): Int? {
-		for (offset in LEVEL_OFFSETS) {
-			if (standable(cells, x, y + offset, z) && feetY(cells, x, y + offset, z) - feet in -STEP_HEIGHT..stepUp) return y + offset
+	/**
+	 * The standing cell height of column ([x], [z]) whose floor under a body in the middle of ([px], [pz]) lies at most
+	 * [stepUp] above and [stepDown] below [feet], near [y]; [NO_FLOOR] without one.
+	 */
+	private fun levelFloor(cells: WarpCells, x: Int, z: Int, y: Int, feet: Double, stepUp: Double, stepDown: Double, px: Double, pz: Double): Int {
+		for (columnY in y - 1..y + 2) {
+			if (standable(cells, x, columnY, z) && floorUnder(cells, x, columnY, z, px, pz) - feet in -stepDown - EPSILON..stepUp + EPSILON) return columnY
 		}
-		return null
+		return NO_FLOOR
 	}
 
 	/**
@@ -277,8 +357,8 @@ internal object WalkCells {
 		val cellY = BlockPos.getY(feet)
 		var best: Long? = null
 		var bestDistance = Double.MAX_VALUE
-		for (cx in kotlin.math.floor(x - BODY_HALF_WIDTH).toInt()..kotlin.math.floor(x + BODY_HALF_WIDTH).toInt()) {
-			for (cz in kotlin.math.floor(z - BODY_HALF_WIDTH).toInt()..kotlin.math.floor(z + BODY_HALF_WIDTH).toInt()) {
+		for (cx in floor(x - BODY_HALF_WIDTH).toInt()..floor(x + BODY_HALF_WIDTH).toInt()) {
+			for (cz in floor(z - BODY_HALF_WIDTH).toInt()..floor(z + BODY_HALF_WIDTH).toInt()) {
 				for (cy in cellY - 1..cellY) {
 					if (!standable(cells, cx, cy, cz)) continue
 					val carries = kotlin.math.abs(feetY(cells, cx, cy, cz) - y) < CARRIES
@@ -301,7 +381,14 @@ internal object WalkCells {
 	private const val CARRIES = 0.1
 	private const val NOT_CARRYING = 100.0
 
-	private val LEVEL_OFFSETS = intArrayOf(0, 1, -1)
+	private const val NO_FLOOR = Int.MIN_VALUE
+
+	/** Blocks along a line on which a floor deeper than a step may lie under the body beside the one that holds it. */
+	private const val EDGE_CROSSING = 1.2
+	private const val RISER_SAMPLES = 20
+	private const val EPSILON = 1.0E-6
+	/** A body beside a stair counts as standing over this much of it. */
+	private const val TOUCH = 0.01
 	/** The standing body's height, a hair less so a touching ceiling leaves room. */
 	private const val BODY_HEIGHT = 1.799
 

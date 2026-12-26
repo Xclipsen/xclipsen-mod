@@ -22,7 +22,6 @@ internal object PathStatus {
 	/** `key=value, key=value` as [de.xclipsen.ircbridge.DevStatusFormatter] shows it. */
 	fun line(client: Minecraft, player: LocalPlayer): String {
 		val body = WalkPhysics.read(player)
-		val boost = jumpBoost(player)
 		val block = player.level().getBlockState(player.blockPosBelowThatAffectsMyMovement).block
 		val sidebar = LocationTracker.sidebarLines(client)
 		val zone = sidebar.firstNotNullOfOrNull(LocationTracker::zoneFromSidebarLine)
@@ -35,10 +34,10 @@ internal object PathStatus {
 			"ground" to onOff(player.onGround()),
 			"step" to number(body.stepHeight, 2),
 			"gravity" to number(body.gravity, 4),
-			"jump" to number(body.jumpStrength, 3),
-			"jumpBoost" to boost,
-			"jumpHeight" to number(WalkPhysics.jumpApex(body.jumpStrength + JUMP_BOOST_PER_LEVEL * boost, body.gravity), 2),
-			"safeFall" to number(body.safeFallDistance, 1),
+			"jump" to number(player.getAttributeValue(Attributes.JUMP_STRENGTH), 3),
+			"jumpBoost" to jumpBoost(player),
+			"jumpHeight" to number(body.jumpHeight, 2),
+			"safeFall" to number(player.getAttributeValue(Attributes.SAFE_FALL_DISTANCE), 1),
 			"fallDamage" to number(body.fallDamageMultiplier, 2),
 			"featherFalling" to featherFalling(player),
 			"sneakSpeed" to number(player.getAttributeValue(Attributes.SNEAKING_SPEED), 2),
@@ -115,7 +114,6 @@ internal object PathStatus {
 		Attributes.MOVEMENT_EFFICIENCY, Attributes.WATER_MOVEMENT_EFFICIENCY, Attributes.FRICTION_MODIFIER, Attributes.AIR_DRAG_MODIFIER,
 		Attributes.BOUNCINESS, Attributes.SCALE, Attributes.KNOCKBACK_RESISTANCE,
 	)
-	private const val JUMP_BOOST_PER_LEVEL = 0.1
 }
 
 /** The parts of [PathStatus] that are only arithmetic and names (unit-tested). */

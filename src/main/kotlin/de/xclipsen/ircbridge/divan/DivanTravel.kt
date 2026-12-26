@@ -1,9 +1,11 @@
 package de.xclipsen.ircbridge.divan
 
 import de.xclipsen.ircbridge.automation.AutomationDebug
+import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.automation.travel.Autostep
 import de.xclipsen.ircbridge.automation.travel.EtherwarpHops
 import de.xclipsen.ircbridge.automation.travel.EtherwarpStep
 import de.xclipsen.ircbridge.automation.travel.TravelKeys
@@ -14,6 +16,7 @@ import de.xclipsen.ircbridge.automation.travel.WalkKeys
 import de.xclipsen.ircbridge.automation.travel.WalkPath
 import de.xclipsen.ircbridge.automation.travel.WalkPhysics
 import de.xclipsen.ircbridge.automation.travel.WalkSearch
+import de.xclipsen.ircbridge.automation.travel.WalkSteering
 import de.xclipsen.ircbridge.hideonleaf.HideonleafWalkLook
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.client.Minecraft
@@ -27,7 +30,7 @@ import kotlin.math.sqrt
 
 /**
  * The Divan Treasure Macro's way to a feet cell ([start]): an etherwarp straight onto it when its floor block is in sight
- * and range, else a walk ([WalkSearch] in slices over the loaded world, [WalkFollower] on [WalkKeys] and [HumanRotation])
+ * and range, else a walk ([WalkSearch] in slices over the loaded world, [WalkFollower] and [WalkSteering] on [WalkKeys] and [HumanRotation])
  * with etherwarp hops along the path ([EtherwarpHops]) and a check for the direct warp every [HOP_CHECK_TICKS]. A goal
  * in chunks the client has not loaded yet is reached leg by leg: each plan walks to the loaded cell nearest it.
  * Hypixel turning a warp down for want of mana waits [MANA_WAIT_TICKS] and tries again; other refusals skip that target.
@@ -61,6 +64,13 @@ internal class DivanTravel(private val log: (String) -> Unit) {
 	private var aimYaw = Float.NaN
 	private var aimPitch = Float.NaN
 	private var cells: WarpCells = UNKNOWN_CELLS
+	private val steering = WalkSteering { x, y, z -> cells.info(x, y, z) }
+	private val body = WalkSteering.Body()
+	/** The Autostep talisman through every sneak, and the body the way is planned with. */
+	private val autostep = Autostep.Tracker()
+	private var physics = WalkPhysics.VANILLA
+	/** Height of the last ground under the feet. */
+	private var groundY = 0.0
 
 	/** Why the last trip failed ([Status.FAILED]). */
 	var failure = ""
@@ -109,7 +119,7 @@ internal class DivanTravel(private val log: (String) -> Unit) {
 		HumanRotation.clear()
 		search = null
 		follower = null
-		phase = Phase.IDLE
+		setPhase(Phase.IDLE)
 	}
 
 	fun onMessage(text: String) {
@@ -123,7 +133,11 @@ internal class DivanTravel(private val log: (String) -> Unit) {
 		ticks++
 		phaseTicks++
 		cells = EtherwarpRays.levelCells(level)
+		if (player.onGround()) groundY = player.y
+		autostep.sample(player.maxUpStep().toDouble(), player.lastSentInput.shift())
+		physics = WalkPhysics.read(player, autostep.planned(player.maxUpStep().toDouble()))
 		if (phase != Phase.WARP && arrived(player)) return arrive("arrived")
+		if (phase == Phase.WALK && follower?.physics?.movesDiffer(physics) == true) return replan("attributes changed", setback = false)
 		return when (phase) {
 			Phase.IDLE -> Status.FAILED
 			Phase.SEARCH -> tickSearch(player, slot, range)
@@ -148,13 +162,13 @@ internal class DivanTravel(private val log: (String) -> Unit) {
 				return Status.RUNNING
 			}
 			noStandTicks = 0
-			WalkSearch(cells, start, goal, maxNodes = SEARCH_NODES, bannedEdges = banned, physics = WalkPhysics.read(player)).also { search = it }
+			WalkSearch(cells, start, goal, maxNodes = SEARCH_NODES, bannedEdges = banned, physics = physics).also { search = it }
 		}
 		if (planner.run(SEARCH_SLICE) == WalkSearch.Status.RUNNING) return Status.RUNNING
 		search = null
 		val raw = planner.partialPath()?.takeIf { it.cells.size > 1 } ?: return fail("no path from ${short(planner.start)} to ${short(goal)}")
 		val path = WalkPath.smooth(cells, raw)
-		follower = WalkFollower(cells, path)
+		follower = WalkFollower(cells, path, physics = planner.physics)
 		bestProgress = 0.0
 		stallTicks = 0
 		aimYaw = Float.NaN
@@ -168,9 +182,7 @@ internal class DivanTravel(private val log: (String) -> Unit) {
 		val follower = follower ?: return replan("no path")
 		val motion = player.deltaMovement
 		val friction = frictionUnder(player)
-		val steer = follower.update(
-			player.x, player.y, player.z, motion.x, motion.z, player.onGround(), friction, player.maxUpStep().toDouble(), player.lastSentInput.shift(),
-		)
+		val steer = follower.update(player.x, player.y, player.z, motion.x, motion.z, player.onGround(), friction)
 		// The end of a leg towards an unloaded goal: plan the next one from here.
 		if (steer.arrived) return replan("leg done", setback = false)
 		if (steer.offPath > OFF_PATH && player.onGround()) return replan("off the path by ${AutomationDebug.d2(steer.offPath)}")
@@ -189,7 +201,7 @@ internal class DivanTravel(private val log: (String) -> Unit) {
 			if (slot >= 0 && (tryDirectWarp(player, slot, range) || tryHop(player, follower, slot, range))) return Status.RUNNING
 		}
 		steerCamera(player, steer)
-		steerKeys(player, steer)
+		steerKeys(player, steer, friction)
 		return Status.RUNNING
 	}
 
@@ -326,19 +338,14 @@ internal class DivanTravel(private val log: (String) -> Unit) {
 		}
 	}
 
-	private fun steerKeys(player: LocalPlayer, steer: WalkFollower.Steer) {
-		val dx = steer.targetX - player.x
-		val dz = steer.targetZ - player.z
-		val distance = sqrt(dx * dx + dz * dz)
-		WalkKeys.release()
-		if (steer.brake || distance < 0.05) {
-			WalkKeys.jump = steer.jump
-			return
-		}
-		val keyYaw = if (aimYaw.isNaN()) player.yRot else TravelKeys.keyYaw(player.yRot, HumanRotation.yawSpeed, aimYaw)
-		setKeys(TravelKeys.keyAxes(keyYaw, dx, dz, distance * TravelKeys.KEY_DEADZONE))
-		WalkKeys.sprint = steer.sprint && WalkKeys.forward
-		WalkKeys.jump = steer.jump || (player.horizontalCollision && player.onGround() && stallTicks > BUMP_JUMP_TICKS)
+	private fun steerKeys(player: LocalPlayer, steer: WalkFollower.Steer, friction: Double) {
+		body.read(player, physics, friction, (groundY - player.y).coerceAtLeast(0.0), HumanRotation.yawSpeed, aimYaw)
+		steering.update(steer, body)
+		setKeys(intArrayOf(steering.forward, steering.left))
+		AutomationInput.sneak = steering.sneak
+		WalkKeys.sprint = steering.sprint
+		WalkKeys.jump = steering.jump ||
+			(!steering.sneak && player.horizontalCollision && player.onGround() && stallTicks > BUMP_JUMP_TICKS && !body.waitsForAutostep)
 	}
 
 	private fun setKeys(keys: IntArray) {
@@ -386,6 +393,8 @@ internal class DivanTravel(private val log: (String) -> Unit) {
 		player.level().getBlockState(player.blockPosBelowThatAffectsMyMovement).block.friction.toDouble()
 
 	private fun setPhase(next: Phase) {
+		// The sneak that held the feet at an edge; a warp holds its own.
+		if (phase == Phase.WALK && next != Phase.WARP) AutomationInput.sneak = false
 		phase = next
 		phaseTicks = 0
 	}

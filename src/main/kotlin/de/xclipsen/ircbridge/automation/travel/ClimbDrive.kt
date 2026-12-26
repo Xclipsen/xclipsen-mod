@@ -230,7 +230,8 @@ internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkC
 		}
 		val atEdge = y > climb.toY - 1.1
 		if (!atEdge && offColumn(y, x, z, onGround)) return
-		if (y > bestY + GAIN) {
+		// Off an edge the body sinks before it climbs.
+		if (y > bestY + GAIN || phaseTicks <= SINK_TICKS) {
 			bestY = y
 			bestTick = phaseTicks
 		} else if (phaseTicks - bestTick > if (atEdge || y < climb.lowest) SLOW_STUCK_TICKS else STUCK_TICKS) {
@@ -389,6 +390,7 @@ internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkC
 		private const val OVER_LAST_RUNG = 0.15
 
 		private const val GAIN = 0.5
+		private const val SINK_TICKS = 6
 		private const val STUCK_TICKS = 10
 		private const val SLOW_STUCK_TICKS = 24
 		private const val LET_GO_TICKS = 4

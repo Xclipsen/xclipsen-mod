@@ -90,7 +90,7 @@ class WalkPlannerTest {
 		assertEquals(cell(2, 101, 0), TravelRays.feetCell(grid, 2.5, 100.375, 0.5))
 		assertEquals(WalkCells.WALK to cell(1, 101, 0), move(grid, 0, 100, 0, 1, 0))
 		assertEquals(WalkCells.WALK to cell(3, 101, 0), move(grid, 2, 101, 0, 1, 0))
-		assertEquals(WalkCells.DROP to cell(4, 100, 0), move(grid, 3, 101, 0, 1, 0))
+		assertEquals(WalkCells.WALK to cell(4, 100, 0), move(grid, 3, 101, 0, 1, 0))
 		val search = WalkSearch(grid, cell(2, 101, 0), cell(8, 100, 0))
 		assertEquals(WalkSearch.Status.FOUND, search.runAll())
 	}
@@ -165,9 +165,24 @@ class WalkPlannerTest {
 	}
 
 	@Test
+	fun `the flood reaches as far at every speed, up jumps and stairs too`() {
+		// Ten blocks away, up nine blocks: a jump costs a run at Speed 400 about nine blocks, the way stays as long.
+		val grid = WalkGrid.floor(-3, 0, 0, 0)
+		for (step in 1..9) grid.set(step, 99 + step, 0)
+		grid.set(10, 108, 0)
+		val reached = listOf(0.1, 0.4, 0.5).map { speed ->
+			val search = WalkSearch(grid, cell(0, 100, 0), maxBlocks = 40.0, physics = WalkPhysics(speed = speed)).also { it.runAll() }
+			assertFalse(search.costOf(cell(10, 109, 0)).isNaN(), "speed $speed")
+			search.settled
+		}
+		assertEquals(1, reached.toSet().size)
+		assertTrue(WalkSearch(grid, cell(0, 100, 0), maxBlocks = 9.9).also { it.runAll() }.costOf(cell(10, 109, 0)).isNaN())
+	}
+
+	@Test
 	fun `the Dijkstra flood settles every cell within its cost`() {
 		val grid = wallWithGaps()
-		val search = WalkSearch(grid, cell(0, 100, 0), maxCost = 16.0)
+		val search = WalkSearch(grid, cell(0, 100, 0), maxBlocks = 16.0)
 		assertEquals(WalkSearch.Status.EXHAUSTED, search.runAll())
 		var count = 0
 		search.forEachSettled { cell, cost ->

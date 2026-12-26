@@ -47,14 +47,14 @@ class WalkClimbTest {
 
 	private fun cell(x: Int, y: Int, z: Int = 0): Long = BlockPos.asLong(x, y, z)
 
-	private fun physics(step: Double = AUTOSTEP, safeFall: Double = 3.0, gravity: Double = WalkPhysics.VANILLA_GRAVITY) =
-		WalkPhysics(stepHeight = step, safeFallDistance = safeFall, gravity = gravity)
+	private fun physics(step: Double = AUTOSTEP, safeFall: Double = 3.0, gravity: Double = WalkPhysics.VANILLA_GRAVITY, speed: Double = 0.4) =
+		WalkPhysics(stepHeight = step, safeFallDistance = safeFall, gravity = gravity, speed = speed)
 
-	private fun climbs(world: BlockWorld, from: Long, speed: Double = 0.4, physics: WalkPhysics = physics()): Map<Long, Climb> {
+	private fun climbs(world: BlockWorld, from: Long, speed: Double = 0.4, physics: WalkPhysics = physics(speed = speed)): Map<Long, Climb> {
 		val found = LinkedHashMap<Long, Climb>()
-		WalkClimb(world.cells, physics, speed).from(BlockPos.getX(from), BlockPos.getY(from), BlockPos.getZ(from)) { climb, price ->
+		WalkClimb(world.cells, physics).from(BlockPos.getX(from), BlockPos.getY(from), BlockPos.getZ(from)) { climb, price ->
 			assertEquals(from, climb.from)
-			assertEquals(climb.ticks * 2.8 * speed, price, 1.0E-6)
+			assertEquals(climb.ticks * physics.runSpeed, price, 1.0E-6)
 			assertTrue(WalkCells.standable(world.cells, climb.to))
 			assertNull(found.put(climb.to, climb), "twice to ${climb.toY}")
 		}
@@ -187,7 +187,7 @@ class WalkClimbTest {
 		for ((name, world) in worlds) for (speed in SPEEDS) for (step in listOf(WalkPhysics.VANILLA_STEP_HEIGHT, AUTOSTEP)) {
 			val starts = listOf(foot, cell(0, FLOOR), cell(0, FLOOR, 1), top, cell(-1, TOP), cell(0, TOP, 1), cell(0, FLOOR + 5, 1), cell(-1, FLOOR + 5)).filter { WalkCells.standable(world.cells, it) }
 			var climbed = 0
-			for (start in starts) for (climb in climbs(world, start, speed, physics(step = step)).values) for (seed in 0L until 6) {
+			for (start in starts) for (climb in climbs(world, start, speed, physics(step = step, speed = speed)).values) for (seed in 0L until 6) {
 				val random = Random(seed + 77)
 				val body = bodyAt(world, start, speed, step, random.nextDouble() * 0.36 - 0.18, random.nextDouble() * 0.36 - 0.18)
 				body.yaw = random.nextFloat() * 360
