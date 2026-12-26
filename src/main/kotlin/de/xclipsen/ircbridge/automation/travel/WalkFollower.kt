@@ -63,7 +63,7 @@ internal class WalkFollower(
 		/** From the body to the side of the block it climbs out onto there, or to the end of a way that ends in the water; and that block's top. */
 		var bank = 0.0
 		var bankTop = 0.0
-		/** The way goes over a gap or a corner here or right ahead: held keys take the feet over it, let go half way they fall. */
+		/** The way goes over a gap in the floor here or right ahead: held keys take the feet over it, let go half way they fall. */
 		var crosses = false
 		/** The walk this steers along; null for keys without one. */
 		var way: WalkFollower? = null
@@ -170,7 +170,7 @@ internal class WalkFollower(
 		val kind = path.segmentKind(segment)
 		if (kind != WalkCells.WALK) returns = false
 		val stops = stopIndex(segment)
-		result.crosses = kind == WalkCells.CORNER || stops in segment until last && path.segmentKind(stops + 1) == WalkCells.CORNER && path.arcs[stops] - result.progress < CROSS_LOOK
+		result.crosses = overGap(segment) || stops in segment until last && overGap(stops + 1) && path.arcs[stops] - result.progress < CROSS_LOOK
 		if (kind == LiquidCells.SWIM) {
 			swim(result, x, z)
 		} else if (kind != WalkCells.WALK) {
@@ -189,6 +189,7 @@ internal class WalkFollower(
 				}
 			}
 			reach = MIN_LOOK
+			result.sprint = result.crosses && !beside
 			result.jump = kind == WalkCells.JUMP && onGround && !beside && path.pointFeet(segment) - y > JUMP_RISE && horizontal(x, z, bx, bz) < JUMP_DISTANCE &&
 				axisOffset(segment, path.pointX(segment) + vx, path.pointZ(segment) + vz) < JUMP_SIDEWAYS
 		} else {
@@ -209,7 +210,7 @@ internal class WalkFollower(
 				pursue(result, x, y, z, minOf(ahead, room), flying, over)
 			}
 			result.clear = clear
-			result.sprint = !ice && speed > SPRINT_MIN_SPEED && clear && (reach >= SPRINT_REACH || straightAhead(segment, result.progress) > SPRINT_STRAIGHT)
+			result.sprint = !ice && speed > SPRINT_MIN_SPEED && clear && (result.crosses || reach >= SPRINT_REACH || straightAhead(segment, result.progress) > SPRINT_STRAIGHT)
 			// Coasting in: a released run still slides speed · coast factor blocks; brake only while the feet move towards the
 			// end (past it or drifting off, the keys steer back).
 			if (stop == last) {
@@ -233,6 +234,10 @@ internal class WalkFollower(
 		look(result, x, z, speed, result.progress + ahead)
 		return result
 	}
+
+	/** Segment [index] is a step over a gap in the floor: straight, and not over a corner. */
+	private fun overGap(index: Int): Boolean = path.segmentKind(index) == WalkCells.CORNER &&
+		(path.pointX(index) == path.pointX(index - 1) || path.pointZ(index) == path.pointZ(index - 1))
 
 	/** Through the water, or from its bank into it, straight to where the body climbs out or as far as [ahead]. */
 	private fun swim(result: Steer, x: Double, z: Double) {
@@ -583,7 +588,7 @@ internal class WalkFollower(
 		private const val BESIDE_PATH = 0.3
 		/** Feet this close to the path over its lower ground take off along it, not over an edge beside it. */
 		private const val OVER_WAY = 0.5
-		/** A gap or corner this close along the way (blocks): a tick of a run and its coast reach it. */
+		/** A gap this close along the way (blocks): a tick of a run and its coast reach it. */
 		private const val CROSS_LOOK = 3.0
 		/** How far over its landing (in lengths of the drop) the run heads off a drop. */
 		private const val FLY_OVER = 3.0
