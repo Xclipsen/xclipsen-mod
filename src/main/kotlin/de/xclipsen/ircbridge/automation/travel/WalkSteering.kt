@@ -146,6 +146,9 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	private var drops = false
 	/** The body of the last [rest] only lands there with the keys through the fall. */
 	private var steered = false
+	/** In the air off a planned drop, and it comes down on the way: whatever lies below on the way there is passed. */
+	var landsBelow = false
+		private set
 
 	/**
 	 * The keys along [steer] ([release]: none of them, the body only slides on); [aims]: the camera is on a warp's target, not on
@@ -158,6 +161,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		if (asideTicks > 0) asideTicks--
 		jump = steer.jump && !release
 		drops = !release && steer.way?.landing(body, landing) == true
+		landsBelow = false
 		val slippery = body.friction > WalkFollower.NORMAL_FRICTION + 0.01
 		// On ice the feet slide on: the keys push towards the target from where the slide takes them.
 		val lead = if (slippery) ICE_LEAD_TICKS else 0.0
@@ -207,6 +211,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		val pressedY = ahead.y
 		val needsKeys = steered
 		val coasting = rest(steer, body, null)
+		landsBelow = drops && !body.onGround && (holds(coasting) || pressed && holds(ending))
 		if (drops && !body.onGround && !(pressed && holds(ending)) && (steered || !holds(coasting))) return steerFall(body, keyYaw)
 		// Creeping off an edge the keys would carry it past the ground right below, onto the way far further down. At a planned drop
 		// they are to, unless that ground is on the way as well.

@@ -1,5 +1,7 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.WarpBlockInfo
+import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
@@ -145,7 +147,8 @@ class WalkPlannerTest {
 	@Test
 	fun `a leg ends away from anything harmful`() {
 		// The way to the closed room ends beside its wall at x 13; fire burns beside the last two cells.
-		val grid = WalkGrid.floor().box(14, 100, -3, 20, 102, 3).carve(15, 100, -2, 19, 101, 2).set(13, 100, 1, WalkGrid.LAVA)
+		val fire = WarpBlockInfo(WarpBlocks.AIR or WarpBlocks.HARMFUL, WalkGrid.LAVA.aotv, DoubleArray(0), "fire")
+		val grid = WalkGrid.floor().box(14, 100, -3, 20, 102, 3).carve(15, 100, -2, 19, 101, 2).set(13, 100, 1, fire)
 		val raw = assertNotNull(WalkSearch(grid, cell(0, 100, 0), cell(17, 100, 0), maxNodes = 5_000).also { it.runAll() }.partialPath())
 		assertTrue(WalkCells.nearHarm(grid, raw.cells.last()))
 		val leg = assertNotNull(raw.endAwayFromHarm(grid))

@@ -3,9 +3,10 @@ package de.xclipsen.ircbridge.automation.travel
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
-import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
 import net.minecraft.core.BlockPos
+import net.minecraft.world.level.ChunkPos
 import kotlin.math.abs
 import kotlin.math.floor
 
@@ -159,6 +160,19 @@ internal object LiquidCells {
 		return false
 	}
 
+	/** From cell (x, y, z) down to lava within [MAX_FALL] blocks there is nothing a body would stand or land on. */
+	fun overLava(cells: WarpCells, x: Int, y: Int, z: Int): Boolean =
+		fallEnd(cells, x, y, z)?.let { cells.flags(x, it, z) and WarpBlocks.LAVA != 0 } == true
+
+	/** The height of the first block that ends a fall from cell (x, y, z) on, liquid or solid; null: none within [MAX_FALL] blocks. */
+	fun fallEnd(cells: WarpCells, x: Int, y: Int, z: Int): Int? {
+		for (height in y downTo y - MAX_FALL) {
+			val flags = cells.flags(x, height, z)
+			if (!WalkCells.passable(flags) || flags and (WarpBlocks.LAVA or WarpBlocks.WATER) != 0) return height
+		}
+		return null
+	}
+
 	/** Free and dry, and no lily pad that would hold a body down. */
 	private fun open(flags: Int): Boolean = WalkCells.passable(flags) && flags and (WarpBlocks.WATER or WarpBlocks.SWIM_LID) == 0
 
@@ -234,6 +248,8 @@ internal object LiquidCells {
 	private const val MAX_DIVE = 8
 	/** The deepest fall into water that is looked for ([below]). */
 	private const val MAX_PLUNGE = 60
+	/** The deepest fall into lava that is looked for ([overLava]). */
+	private const val MAX_FALL = 30
 	private const val CARRIES = 0.1
 
 	/** How far over the surface the top of a bank may lie: 0.75 above a shore level with the water's block, 0.875 is too high. */
@@ -251,16 +267,43 @@ internal object LiquidCells {
 
 /** How near the lava is that a push or a slip ends in; remembers the columns, so one of these goes with one search. */
 internal class LavaEdges(private val cells: WarpCells) {
-	private val columns = Long2ByteOpenHashMap()
+	/** Per chunk, what the last look down each column found. */
+	private val chunks = Long2ObjectOpenHashMap<Columns>()
+	private var chunk = Columns(Long.MIN_VALUE)
+
+	/** Seen from any height with the head up to [top] and the feet down to [end], a fall in the column ends in the same place. */
+	private class Columns(val key: Long) {
+		val lava = BooleanArray(256)
+		val top = IntArray(256) { Int.MIN_VALUE }
+		val end = IntArray(256)
+	}
 
 	/** 1 or 2: a body standing in (x, y, z) falls into lava that many columns beside it, with nothing in between; 0: neither. */
 	fun ring(x: Int, y: Int, z: Int): Int {
-		for (dx in -1..1) for (dz in -1..1) if ((dx != 0 || dz != 0) && endsInLava(x + dx, y, z + dz)) return 1
+		if (!mayBeNear(x, z)) return 0
+		if (beside(x, y, z)) return 1
 		for (dx in -2..2) for (dz in -2..2) if (maxOf(abs(dx), abs(dz)) == 2 && endsInLava(x + dx, y, z + dz) && reaches(x, y, z, dx, dz)) return 2
 		return 0
 	}
 
 	fun ring(cell: Long): Int = ring(BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell))
+
+	private fun mayBeNear(x: Int, z: Int): Boolean {
+		for (chunkX in (x - 2 shr 4)..(x + 2 shr 4)) for (chunkZ in (z - 2 shr 4)..(z + 2 shr 4)) if (cells.mayHaveLava(chunkX, chunkZ)) return true
+		return false
+	}
+
+	private fun beside(x: Int, y: Int, z: Int): Boolean {
+		for (dx in -1..1) for (dz in -1..1) if ((dx != 0 || dz != 0) && endsInLava(x + dx, y, z + dz)) return true
+		return false
+	}
+
+	/** Nowhere to stop or to land by a warp: feet in [cell] have something harmful beside them ([WalkCells.nearHarm]) or lava to fall into. */
+	fun harms(cell: Long): Boolean {
+		val x = BlockPos.getX(cell)
+		val z = BlockPos.getZ(cell)
+		return WalkCells.nearHarm(cells, cell) || mayBeNear(x, z) && beside(x, BlockPos.getY(cell), z)
+	}
 
 	/** A body gets to the column two away through one of those between. */
 	private fun reaches(x: Int, y: Int, z: Int, dx: Int, dz: Int): Boolean {
@@ -273,30 +316,18 @@ internal class LavaEdges(private val cells: WarpCells) {
 	private fun free(x: Int, y: Int, z: Int): Boolean = WalkCells.passable(cells.flags(x, y, z)) && WalkCells.passable(cells.flags(x, y + 1, z))
 
 	private fun endsInLava(x: Int, y: Int, z: Int): Boolean {
-		val key = BlockPos.asLong(x, y, z)
-		val known = columns.get(key)
-		if (known != UNSEEN) return known == LAVA
-		val found = look(x, y, z)
-		columns.put(key, if (found) LAVA else SAFE)
-		return found
+		val key = ChunkPos.pack(x shr 4, z shr 4)
+		if (key != chunk.key) chunk = chunks.computeIfAbsent(key, ::Columns)
+		val column = (z and 15 shl 4) or (x and 15)
+		if (y >= chunk.top[column] || y < chunk.end[column]) look(chunk, column, x, y, z)
+		return chunk.lava[column]
 	}
 
-	private fun look(x: Int, y: Int, z: Int): Boolean {
+	private fun look(chunk: Columns, column: Int, x: Int, y: Int, z: Int) {
 		val head = cells.flags(x, y + 1, z)
-		if (head and WarpBlocks.LAVA != 0) return true
-		if (!WalkCells.passable(head)) return false
-		for (depth in 0..MAX_FALL) {
-			val flags = cells.flags(x, y - depth, z)
-			if (flags and WarpBlocks.LAVA != 0) return true
-			if (!WalkCells.passable(flags) || flags and WarpBlocks.WATER != 0) return false
-		}
-		return false
-	}
-
-	private companion object {
-		const val UNSEEN: Byte = 0
-		const val SAFE: Byte = 1
-		const val LAVA: Byte = 2
-		const val MAX_FALL = 30
+		val end = if (WalkCells.passable(head) && head and WarpBlocks.LAVA == 0) LiquidCells.fallEnd(cells, x, y, z) else y
+		chunk.top[column] = y + 1
+		chunk.end[column] = end ?: y
+		chunk.lava[column] = head and WarpBlocks.LAVA != 0 || end != null && cells.flags(x, end, z) and WarpBlocks.LAVA != 0
 	}
 }

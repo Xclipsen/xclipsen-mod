@@ -8,12 +8,13 @@ import net.minecraft.util.Mth
 import kotlin.math.hypot
 
 /**
- * How a run takes a bend or a step behind a drop (pure, unit-tested): before the keys go down it runs the next [LOOK] ticks
- * ahead, with the body itself ([WalkMotion]), the steering of the walk (a second [WalkFollower] and the keys of
- * [WalkSteering.head]) and a camera that turns after the way. Where that run bumps into something, is lifted onto something
- * beside the way or drops off it, a player lets go of W for a moment or takes the bend wider; so does this: no keys for up to
- * [MOST_FREE] ticks, or one key direction to a side for up to [MOST_ASIDE]. What gets furthest along the way counts, bumps
- * and drops taken off, when it is worth [GAIN] and the next tick would be too late for it. Never backwards and never a stop.
+ * How a run takes a bend, a step behind a drop or a corner of stairs down (pure, unit-tested): before the keys go down it runs
+ * the next [LOOK] ticks ahead, and a flight it is in then down to its landing, with the body itself ([WalkMotion]), the
+ * steering of the walk (a second [WalkFollower] and the keys of [WalkSteering.head]) and a camera that turns after the way.
+ * Where that run bumps into something, is lifted onto something beside the way, drops off it or lands beside it, a player lets
+ * go of W for a moment or takes the bend wider; so does this: no keys for up to [MOST_FREE] ticks, or one key direction to a
+ * side for up to [MOST_ASIDE]. What gets furthest along the way counts, bumps, drops and landings beside it taken off, when it
+ * is worth [GAIN] and the next tick would be too late for it. Never backwards and never a stop.
  */
 internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 	private val seen = Seen(cells)
@@ -85,10 +86,15 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		var lost = 0.0
 		var steer = ghost.update(sim.x, sim.y, sim.z, sim.vx, sim.vz, sim.onGround, sim.friction)
 		val start = steer.progress
+		worth = worth(steer, start)
 		// Only the last tick's keys are known to have missed the way.
 		steer.held = false
-		for (tick in 0 until LOOK) {
-			if (steer.arrived) break
+		var edge = 0
+		var drops = false
+		for (tick in 0 until LOOK + FLIGHT) {
+			// Off a planned drop the walk steers to its landing itself ([WalkSteering]).
+			if (path.segmentKind(steer.segment) == WalkCells.DROP) drops = true else if (sim.onGround) drops = false
+			if (steer.arrived || (tick >= LOOK && (sim.onGround || drops))) break
 			if (path.segmentKind(steer.segment) == WalkCells.JUMP || steer.water > 0.0) leaves = true
 			val aim = EtherwarpRays.yawOf(steer.lookX - sim.x, steer.lookZ - sim.z)
 			body.x = sim.x
@@ -105,6 +111,8 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 			val x = sim.x
 			val y = sim.y
 			val z = sim.z
+			val flew = !sim.onGround
+			if (!flew) edge = tick
 			val push = TravelKeys.keyPush(yaw.toFloat(), keys.forward, keys.left, TravelKeys.keyInputScale(keys.forward, keys.left, sneaking = false, 1.0))
 			sim.sprinting = keys.forward > 0 && (keys.sprint || sim.sprinting)
 			sim.tick(push[0], push[1], steer.jump, yaw.toFloat())
@@ -115,6 +123,8 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 			val wet = falls && ghost.throughWater(sim.x, sim.y, sim.z)
 			if (wet) leaves = true
 			val price = when {
+				// From there on only the landing counts.
+				tick >= LOOK -> 0.0
 				falls && !wet -> DROP
 				(sim.onGround || sim.y > y + RISE) && sim.y > path.highestGround(back, on) + RISE -> LIFT
 				sim.collided && sim.y < y + RISE && fast > MIN_SPEED * pace && moved < SLOWED * fast -> BUMP
@@ -125,10 +135,18 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 				if (trouble == LOOK) trouble = tick
 			}
 			steer = ghost.update(sim.x, sim.y, sim.z, sim.vx, sim.vz, sim.onGround, sim.friction)
+			// The flight is decided at the edge it began at.
+			if (flew && sim.onGround && !drops && steer.offPath > LANDING) {
+				lost += WIDE * pace
+				trouble = minOf(trouble, edge)
+			}
+			if (tick < LOOK) worth = worth(steer, start)
 			if (price == DROP) break
 		}
-		worth = steer.progress - start - steer.offPath * OFF + hypot(sim.vx, sim.vz) * SLIDE - lost
+		worth -= lost
 	}
+
+	private fun worth(steer: WalkFollower.Steer, start: Double) = steer.progress - start - steer.offPath * OFF + hypot(sim.vx, sim.vz) * SLIDE
 
 	/** One tick of the camera towards [aim]. */
 	private fun look(aim: Float) {
@@ -168,10 +186,12 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		/** Ticks looked ahead, and up to which of them the first trouble has to come. */
 		private const val LOOK = 8
 		private const val NEAR = 6
+		/** A flight is followed down to its landing, for so many ticks more. */
+		private const val FLIGHT = 24
 		private const val MOST_FREE = 3
 		private const val MOST_ASIDE = 2
 		/** Slower than this (share of the run speed) nothing is worth a detour. */
-		private const val MIN_SPEED = 0.3
+		private const val MIN_SPEED = 0.2
 		/** The share of a tick's way kept as motion on normal ground, and how much further that slides (blocks per block/tick). */
 		private const val KEEP = 0.546
 		private const val SLIDE = 2.2
@@ -180,6 +200,9 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		private const val BUMP = 1.0
 		private const val LIFT = 1.0
 		private const val DROP = 4.0
+		/** A flight that lands further than [LANDING] beside the way (blocks): it goes on along the way only by luck, or not at all. */
+		private const val WIDE = 4.0
+		private const val LANDING = WalkFollower.OFF_PATH - 0.3
 		private const val SLOWED = 0.92
 		/** What a turn has to bring, letting go more than that, and what may be lost by waiting for the next tick (ticks of the run). */
 		private const val GAIN = 0.3
