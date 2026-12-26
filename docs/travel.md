@@ -63,13 +63,13 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
      dead ends, because each is forgotten as soon as it is unloaded.
      A trip on a known way (from a survey) goes on in legs once a new plan ends at the border.
      A cell within the goal's radius will do when the exact one costs a long detour or cannot be reached (`TravelGoal.detour`).
-   - **The guide.** Most ways are found within 6,000 cells. A search that takes longer (`WalkSearch.GUIDE_FROM`) asks what the rest of a
+   - **The guide.** Many ways are found within 3,000 cells. A search that takes longer (`WalkSearch.GUIDE_FROM`) asks what the rest of a
      way costs at least from everywhere (`GoalField`): searched backwards from the goal, the cells that do instead of it and the borders of
-     the known world, over the floors of all known chunks (`StandMap`). For that every chunk is boiled down once to its places to stand and
+     the known world, towards the feet and over the floors of all known chunks (`StandMap`). For that every chunk is boiled down once to its places to stand and
      how far it is open over them (`ChunkStands`), and looked through for climbs and leaps. That is done ahead, a few chunks at a time while a
      bot is on (`StandCache.warm`), and kept until one of the chunk's blocks changes. A plan that comes before it is through goes on without
-     the guide until it has searched as long as the rest of the looking up would take (`StandSource.work`), so it is never much slower
-     than without a guide.
+     the guide until it has searched twice as long as the rest of the looking up would take (`StandSource.work`), so it is never much
+     slower than without a guide.
      A place of the field takes about a microsecond, a cell of the search ten, and what is left to the search is little more than the way
      itself. The field may take a move for possible that is none, but never one for dearer than the search does, whose prices it uses
      (`WalkSearch.stepCost`, `standCost`, `LeapRules.price`): it only leads, every step is still the search's, and the way is as good as

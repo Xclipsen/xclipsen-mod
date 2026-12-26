@@ -101,6 +101,28 @@ class GoalFieldTest {
 	}
 
 	@Test
+	fun `a field that runs towards a cell knows its way and takes none for dearer than it is`() {
+		val random = SplittableRandom(6)
+		var alike = 0
+		repeat(40) { round ->
+			val cells = known(heap(random))
+			val physics = bodies[round % bodies.size]
+			val map = map(cells, physics)
+			val places = cells(cells, swims = false)
+			val goal = places[random.nextInt(places.size)]
+			val start = places[random.nextInt(places.size)]
+			val whole = GoalField(map, physics, null, 1.0, climbs = true, leaps = true).also { it.begin(goal, 0.0) }
+			val led = GoalField(map, physics, null, 1.0, climbs = true, leaps = true, towards = start).also { it.begin(goal, 0.0) }
+			whole.run()
+			led.runTo(start)
+			assertEquals(whole.least(start), led.least(start), 0.01, "round $round")
+			if (whole.least(start) < Double.POSITIVE_INFINITY) alike++
+			for (cell in places) assertTrue(led.least(cell) <= whole.least(cell) + 0.01, "round $round: ${describe(cells, cell)} costs ${whole.least(cell)}, led ${led.least(cell)}")
+		}
+		assertTrue(alike > 10, "only $alike with a way")
+	}
+
+	@Test
 	fun `no leap costs less than the field takes it for`() {
 		val random = SplittableRandom(4)
 		var flown = 0

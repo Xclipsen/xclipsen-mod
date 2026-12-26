@@ -296,7 +296,7 @@ internal class WalkSearch(
 		asksAt = Int.MAX_VALUE
 		val stands = stands?.takeIf { hasGoal } ?: return
 		// What takes longer than the search has so far may well take longer than all of it.
-		val work = stands.work()
+		val work = stands.work() * LOOK_ODDS
 		if (work > settled) {
 			asksAt = work
 			return
@@ -339,7 +339,7 @@ internal class WalkSearch(
 
 	/** What the way to the goals, to a cell that does [instead] or to the border of the known world costs at least from everywhere. */
 	private fun field(map: StandMap, moveCost: Double, leaping: Boolean): GoalField {
-		val field = GoalField(map, physics, water?.least(physics.runSpeed), moveCost, climbs != null, leaping)
+		val field = GoalField(map, physics, water?.least(physics.runSpeed), moveCost, climbs != null, leaping, towards = start)
 		for (goal in goalCells) {
 			field.begin(goal, 0.0)
 			if (instead != null) map.forEachNear(goal, insteadWithin) { cell -> instead.invoke(cell).let { if (it < Double.MAX_VALUE) field.begin(cell, it) } }
@@ -644,8 +644,10 @@ internal class WalkSearch(
 	companion object {
 		const val NO_GOAL = Long.MIN_VALUE
 		const val DEFAULT_MAX_NODES = 20_000
-		/** So many cells are looked at before the [GoalGuide] is asked, which takes as long as this: most ways are found before. */
-		const val GUIDE_FROM = 6_000
+		/** So many cells are looked at before the [GoalGuide] is asked, which takes about as long as this: many ways are found before. */
+		const val GUIDE_FROM = 3_000
+		/** A search has to have taken so many times as long as what is still to be looked up for the guide. */
+		private const val LOOK_ODDS = 2
 
 		/** Ticks a jump takes longer than running on. */
 		private const val JUMP_TICKS = 8.0

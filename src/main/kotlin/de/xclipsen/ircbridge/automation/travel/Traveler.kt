@@ -460,7 +460,7 @@ internal class Traveler(
 		val player = client.player ?: return status
 		val level = client.level ?: return status
 		tick++
-		if (tick % LOOK_TICKS == 0L) lookAround(player, level)
+		lookAround(player, level)
 		if (status != Status.RUNNING) return status
 		cells = EtherwarpRays.levelCells(level)
 		trackWater(player)
@@ -507,7 +507,7 @@ internal class Traveler(
 	/** While nothing is planned the chunks around are looked up for the next plan, a few at a time ([StandCache]): it is there sooner then. */
 	private fun lookAround(player: LocalPlayer, level: ClientLevel) {
 		if (plan != null || survey != null || looks?.isDone == false) return
-		val body = if (status == Status.RUNNING) physics else WalkPhysics.read(player, autostep.planned(player.maxUpStep().toDouble()))
+		val body = WalkPhysics.read(player, autostep.planned(player.maxUpStep().toDouble()))
 		if (!StandCache.isBehind(player.blockX shr 4, player.blockZ shr 4, body)) return
 		val world = ChunkCells.around(level, player.blockX, player.blockZ)
 		looks = TravelPlanner.submit { StandCache.warm(world, body) }
@@ -2097,8 +2097,6 @@ internal class Traveler(
 		const val FALL_DEPTH = 1.5
 		const val TRIP_SLACK_TICKS = 100.0
 		const val PLAN_NODES = 150_000
-		/** Every so many ticks the chunks around are looked up a little further ([lookAround]). */
-		private const val LOOK_TICKS = 2
 		/** Feet that left the way go back onto it when that takes no more than this. */
 		private const val BACK_BLOCKS = 24.0
 

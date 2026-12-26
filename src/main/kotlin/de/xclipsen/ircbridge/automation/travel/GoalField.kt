@@ -2,7 +2,9 @@ package de.xclipsen.ircbridge.automation.travel
 
 import it.unimi.dsi.fastutil.ints.IntArrayList
 import net.minecraft.core.BlockPos
+import java.util.BitSet
 import kotlin.math.ceil
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
@@ -33,8 +35,12 @@ internal class GoalGuide(moveCost: Double, private val hasLeaps: Boolean, privat
  * [WalkLeap], each one judged only by the heights of the floors and the open air over them, never by what it does not know: it
  * may take a move for possible that is none, but not the other way round, and it never takes one for dearer than the search
  * does. So the search with it finds what it finds without it. What it has not reached is infinitely far away.
+ *
+ * With a cell to run [towards] it looks that way first (an A* backwards) and leaves out what lies on no short way from there.
  */
-internal class GoalField(private val map: StandMap, private val physics: WalkPhysics, water: Water?, moveCost: Double, climbs: Boolean, leaps: Boolean) {
+internal class GoalField(
+	private val map: StandMap, private val physics: WalkPhysics, water: Water?, moveCost: Double, climbs: Boolean, leaps: Boolean, private val towards: Long = NOWHERE,
+) {
 	/** What water costs at least, in blocks of running: a block through it, going in, and coming out. */
 	class Water(val block: Double, val into: Double, val out: Double)
 
@@ -56,7 +62,8 @@ internal class GoalField(private val map: StandMap, private val physics: WalkPhy
 	private val corner = Array(4) { stairs -> prices(SQRT2, stairs, WalkSearch.CORNER_COST) }
 
 	private val costs = arrayOfNulls<IntArray>(map.size)
-	/** Places by what they cost, a block apart: no move is shorter, so what lies in one row is final once it is its turn. */
+	private val done = arrayOfNulls<BitSet>(map.size)
+	/** Places by what a whole way over them costs, a block apart. */
 	private val rows = ArrayList<IntArrayList?>()
 	private var row = 0
 	/** What a climb or a leap costs, in parts of its price: how often it is counted. */
@@ -87,7 +94,7 @@ internal class GoalField(private val map: StandMap, private val physics: WalkPhy
 		if (stand >= 0) offer(index, chunk, stand, units(cost))
 	}
 
-	/** Runs until everything is reached that costs less than [most] blocks. */
+	/** Runs until everything is reached over which a whole way costs less than [most] blocks. */
 	fun run(most: Double = Double.MAX_VALUE) {
 		while (row < rows.size && row <= most) {
 			val places = rows[row]
@@ -97,11 +104,12 @@ internal class GoalField(private val map: StandMap, private val physics: WalkPhy
 					val place = places.getInt(at++)
 					val index = StandMap.chunkOf(place)
 					val stand = StandMap.standOf(place)
-					val cost = costs[index]!![stand]
+					val done = done[index]!!
 					// It was cheaper by another way and had its turn.
-					if (cost shr UNIT_BITS != row) continue
+					if (done.get(stand)) continue
+					done.set(stand)
 					settled++
-					expand(index, stand, cost)
+					expand(index, stand, costs[index]!![stand])
 				}
 				rows[row] = null
 			}
@@ -115,7 +123,7 @@ internal class GoalField(private val map: StandMap, private val physics: WalkPhy
 		val stand = (if (index < 0) null else map.chunk(index))?.find(column(BlockPos.getX(cell), BlockPos.getZ(cell)), BlockPos.getY(cell)) ?: -1
 		// Nobody knows this place: everything is looked at.
 		if (stand < 0) return run()
-		while (row < rows.size && (costs[index]?.get(stand) ?: NONE) shr UNIT_BITS >= row) run(row.toDouble())
+		while (row < rows.size && done[index]?.get(stand) != true) run(row.toDouble())
 		run(row * BEYOND_START + 32.0)
 	}
 
@@ -125,8 +133,8 @@ internal class GoalField(private val map: StandMap, private val physics: WalkPhy
 		val chunk = (if (index < 0) null else map.chunk(index)) ?: return 0.0
 		val stand = chunk.find(column(BlockPos.getX(cell), BlockPos.getZ(cell)), BlockPos.getY(cell))
 		if (stand < 0) return 0.0
-		val cost = costs[index]?.get(stand) ?: NONE
-		return if (cost shr UNIT_BITS < row) cost / BLOCK.toDouble() else if (row < rows.size) row.toDouble() else Double.POSITIVE_INFINITY
+		if (done[index]?.get(stand) == true) return costs[index]!![stand] / BLOCK.toDouble()
+		return if (row < rows.size) max(0.0, row - ahead(BlockPos.getX(cell), BlockPos.getZ(cell)) / BLOCK.toDouble()) else Double.POSITIVE_INFINITY
 	}
 
 	private fun expand(index: Int, stand: Int, cost: Int) {
@@ -204,6 +212,10 @@ internal class GoalField(private val map: StandMap, private val physics: WalkPhy
 		return (if (index < 0) null else map.chunk(index))?.isOpen(column(x, z), y) == true
 	}
 
+	/** What the way on from there to where the field runs [towards] costs at least. */
+	private fun ahead(x: Int, z: Int): Int =
+		if (towards == NOWHERE) 0 else units(hypot((x - BlockPos.getX(towards)).toDouble(), (z - BlockPos.getZ(towards)).toDouble()))
+
 	private fun index(x: Int, z: Int): Int = map.index(x shr 4, z shr 4)
 
 	private fun column(x: Int, z: Int): Int = StandMap.column(x, z)
@@ -212,19 +224,26 @@ internal class GoalField(private val map: StandMap, private val physics: WalkPhy
 		val costs = costs[index] ?: IntArray(chunk.size).also {
 			it.fill(NONE)
 			this.costs[index] = it
+			done[index] = BitSet(chunk.size)
 		}
 		val before = costs[stand]
 		if (cost >= before) return
 		costs[stand] = cost
-		val row = cost shr UNIT_BITS
+		val column = chunk.column(stand)
+		val ahead = ahead((chunk.chunkX shl 4) + (column and 15), (chunk.chunkZ shl 4) + (column shr 4))
+		val row = max(row, cost + ahead shr UNIT_BITS)
+		val done = done[index]!!
+		// It had its turn too soon: within a row they come in any order.
+		if (done.get(stand)) done.clear(stand)
 		// Cheaper by less than a row: it is in there already.
-		if (before != NONE && before shr UNIT_BITS == row) return
+		else if (before != NONE && max(this.row, before + ahead shr UNIT_BITS) == row) return
 		while (rows.size <= row) rows.add(null)
 		(rows[row] ?: IntArrayList().also { rows[row] = it }).add(StandMap.place(index, stand))
 	}
 
 	companion object {
 		private const val NONE = Int.MAX_VALUE
+		private const val NOWHERE = Long.MIN_VALUE
 		private const val SQRT2 = 1.4142135623730951
 		/** Costs are counted in these parts of a block. */
 		private const val UNIT_BITS = 8

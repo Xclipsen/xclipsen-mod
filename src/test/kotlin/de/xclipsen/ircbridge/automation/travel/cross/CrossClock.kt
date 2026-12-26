@@ -17,7 +17,7 @@ internal object CrossClock {
 	/** The planner looks at about 100 cells per millisecond (as in the simulation's client). */
 	private const val NANOS_PER_CELL = 10_000L
 	/** Places of the search's guide looked at in the time of one cell. */
-	private const val PLACES_PER_CELL = 8
+	private const val PLACES_PER_CELL = 12
 	private var nanos = START
 	private var seed = 1L
 	/** One for each class that draws: another class with luck of its own does not change what the others get. */
