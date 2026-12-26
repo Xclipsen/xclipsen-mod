@@ -38,12 +38,11 @@ class CrossWalkTest {
 		return scenes.apply("$name\t$folder").split('\t')
 	}
 
-	private fun walk(profile: String, from: String = "8,${60 + FLOOR},20"): List<String> {
+	private fun walk(profile: String, from: String = "8,${60 + FLOOR},20", to: String = "100,${60 + FLOOR + STEPS},40"): List<String> {
 		@Suppress("UNCHECKED_CAST")
 		val worker = CrossLoader(javaClass.classLoader).loadClass(CrossWorker::class.java.name).getConstructor().newInstance() as Function<String, String>
-		val up = 60 + FLOOR + STEPS
 		val job = "folder=$folder\tterrain=test\tisland=test\tdimension=overworld\tpads=$folder/pads.csv\tid=1a\tprofile=$profile\tseed=1\t" +
-			"places=$from;100,$up,40;10,${60 + FLOOR},50\tlimits=600;600"
+			"places=$from;$to;10,${60 + FLOOR},50\tlimits=600;600"
 		return worker.apply(job).lines()
 	}
 
@@ -63,6 +62,17 @@ class CrossWalkTest {
 		val legs = walk("p1w").filter { it.startsWith("W\t") }.map { it.split('\t') }
 		assertEquals(listOf("arrived", "arrived"), legs.map { it[6] })
 		assertTrue(legs.sumOf { it[13].toInt() } > 0, "95 blocks are long enough for a warp")
+	}
+
+	@Test
+	fun `a warp that is begun lands, around corners too`() {
+		// To and fro through tunnels: every long stretch shows only once the feet are around the corner.
+		tunnels(WIDTH) { x, z -> (z - 4) % 12 in 0..3 && z >= 4 && x in 3..104 || x in 100..104 && z in 4..40 && z !in 20..27 || x in 3..7 && z in 16..60 && z !in 32..39 }
+		val lines = walk("p1w", from = "50,${60 + FLOOR},5", to = "50,${60 + FLOOR},41")
+		val legs = lines.filter { it.startsWith("W\t") }.map { it.split('\t') }
+		assertEquals(listOf("arrived", "arrived"), legs.map { it[6] }, lines.joinToString("\n"))
+		val warps = lines.filter { it.startsWith("H\t") }.map { it.split('\t')[6] }
+		assertTrue(warps.size >= 6 && warps.count { !it.startsWith("landed") } <= warps.size / 10, "$warps")
 	}
 
 	@Test

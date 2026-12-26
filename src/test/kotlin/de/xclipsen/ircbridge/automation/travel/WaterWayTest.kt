@@ -148,7 +148,7 @@ class WaterWayTest {
 		repeat(4) { scan.step(2.0, 0.0, WarpGear(slot = -1, range = 0.0), pace) { false } }
 		scan.step(2.0, 0.0, far, pace) { false }
 		assertEquals(2.0, scan.best(2.0, pace, far)?.arc)
-		val later = assertNotNull(scan.best(2.0, pace, far) { it.arc > 2.0 })
+		val later = assertNotNull(scan.best(2.0, pace, far) { if (it.arc > 2.0) 0.0 else null })
 		assertTrue(later.arc == 7.0 && later.landingArc > 25.0, "from ${later.arc} to ${later.landingArc}")
 	}
 

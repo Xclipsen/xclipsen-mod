@@ -1122,8 +1122,12 @@ internal class Traveler(
 		/** The blocks they cover in the next [ticks], in the last [slow] of them at [creep] of the full speed. */
 		fun covers(ticks: Double, slow: Double = 0.0, creep: Double = 0.0): Double = HopScan.covers(ticks, now, full, keep, slow, creep)
 
-		/** Further than this they do not get once the keys are up. */
-		val slide: Double get() = now * keep / (1.0 - keep)
+		/** So many ticks of their speed they slide on once the keys are up, and so many blocks. */
+		val slideTicks: Double get() = keep / (1.0 - keep)
+		val slide: Double get() = now * slideTicks
+
+		/** Blocks until they stand when the keys go up after one more tick. */
+		val stop: Double get() = covers(1.0 + SLIDE_TICKS, slow = SLIDE_TICKS)
 		val ticksPerBlock: Double get() = 1.0 / maxOf(now, full)
 	}
 
@@ -1189,10 +1193,29 @@ internal class Traveler(
 		val path = follower?.path ?: return
 		launch = found
 		val range = if (hop.isTransmission) gear.transmissionRange else gear.range
-		step.beginRunning(gear.slotFor(hop), hop.target, hop.landing, range, aim, hop.isTransmission, TURN_PACE_MIN + random.nextFloat() * TURN_PACE_SPREAD) { cell ->
+		step.beginRunning(gear.slotFor(hop), hop.target, hop.landing, range, aim, hop.isTransmission, TURN_PACE_MIN + random.nextFloat() * TURN_PACE_SPREAD, ::insteadOfHop) { cell ->
 			!WalkCells.nearHarm(liveCells, cell) && landingIndex(path, cell)?.let { path.cellArc(it) - rescue.progress >= HopScan.MIN_LANDING_GAIN } == true
 		}
 		beganHop(found, note)
+	}
+
+	/** What the walk warps to from the feet at ([x], [y], [z]), which do not get [launch] from there: the camera is about there already. */
+	private fun insteadOfHop(x: Double, y: Double, z: Double): EtherwarpHops.Hop? {
+		val current = launch ?: return null
+		val path = follower?.path ?: return null
+		val gear = currentGear() ?: return null
+		val progress = rescue.progress
+		val from = path.cellAt(progress)
+		val hop = if (current.hop.isTransmission) {
+			EtherwarpHops.findTransmission(liveCells, x, y, z, path, from, gear.transmissionRange, HopScan.MIN_TRANSMISSION_BLOCKS, skip = ::noWarpTarget)
+		} else {
+			badWarpTargets.add(current.hop.target)
+			EtherwarpHops.find(liveCells, x, y + EtherwarpRays.SNEAK_EYE_HEIGHT, z, path, from, gear.range, HopScan.MIN_ETHERWARP_BLOCKS, skip = ::noWarpTarget)
+		}
+		// One over water has to get over it.
+		if (hop == null || gear.slotFor(hop) < 0 || (current.extra > 0.0 && hop.pathIndex < current.hop.pathIndex)) return null
+		launch = HopScan.Launch(hop, progress, path.cellArc(hop.pathIndex), current.extra, last = progress)
+		return hop
 	}
 
 	private fun beganHop(found: HopScan.Launch, note: String) {
@@ -1255,25 +1278,13 @@ internal class Traveler(
 	/** The feet stand for the warp: it is clicked standing, or the creep did not get it into sight. */
 	private val standsForHop: Boolean get() = hopsOut || step.wantsStand
 
-	/** The warp before its click ([EtherwarpStep] turns and clicks); passed its launch point without one, it is dropped. */
+	/** The warp before its click: [EtherwarpStep] turns and clicks. */
 	private fun prepareHop(client: Minecraft, player: LocalPlayer, trip: Trip, steer: WalkFollower.Steer) {
 		val current = launch ?: return
-		if (if (current.hop.isTransmission) step.late > LATE_TICKS else steer.progress > current.last + 1.0) {
-			// Never in sight on the way: another target next time. A transmission only came too late for this one.
-			if (!current.hop.isTransmission) badWarpTargets.add(current.hop.target)
-			cancelHop("missed ${fmt(steer.progress - current.arc)} blocks past its launch point (${step.statusLine()})")
-			return missesWaterWarp(player, current)
-		}
-		if (step.misses > NO_HIT_TICKS) {
-			badWarpTargets.add(current.hop.target)
-			// The feet go on first, or they would stand here for one target after the other.
-			nextHopCheck = tick + HOP_FAILED_PAUSE_TICKS
-			cancelHop("no hit from where the feet stand (${step.statusLine()})")
-			return missesWaterWarp(player, current)
-		}
 		val stride = stride(player)
-		step.atLaunch = steer.progress > current.arc - LAUNCH_SLOWDOWN || waits
-		step.atLast = !current.hop.isTransmission && steer.progress + stride.slide > current.last
+		step.atLaunch = steer.progress > current.arc - LAUNCH_SLOWDOWN
+		step.atLast = !current.hop.isTransmission && steer.progress + stride.stop > current.last
+		step.slide = 1.0 + stride.slideTicks
 		// Until the feet get to the launch point the view does not leave their way: they would stop short of it.
 		val way = EtherwarpRays.yawOf(steer.targetX - player.x, steer.targetZ - player.z)
 		val left = if (abs(Mth.wrapDegrees(current.hop.yaw - way)) > WalkSteering.BESIDE) {
@@ -1281,7 +1292,7 @@ internal class Traveler(
 		} else {
 			runsOn(current, gear?.let { untilClick(current, player, it) } ?: 0.0, stride)
 		}
-		step.along = if (steer.progress + left < current.arc) way else Float.NaN
+		step.along = if (!step.wantsStand && steer.progress + left < current.arc) way else Float.NaN
 		when (val result = step.tick(client)) {
 			is EtherwarpStep.Result.Failed -> failed(player, trip, current, result)
 			else -> Unit
@@ -1295,7 +1306,7 @@ internal class Traveler(
 		when (val result = step.tick(client)) {
 			EtherwarpStep.Result.Running -> {
 				if (step.isLanding && step.isClickSent) planNext(player, trip)
-				if (steer.arrived) coast(player) else steerKeys(player, steer, friction)
+				if (steer.arrived || next?.launch?.let(::standsAfter) == true) coast(player) else steerKeys(player, steer, friction)
 			}
 			is EtherwarpStep.Result.Landed -> {
 				flightTicks += (flight - flightTicks) * FLIGHT_SMOOTHING
@@ -1308,6 +1319,10 @@ internal class Traveler(
 			}
 		}
 	}
+
+	/** An etherwarp [next] whose target is out of sight after a step from the landing: the feet land standing for it. */
+	private fun standsAfter(next: HopScan.Launch): Boolean =
+		!next.hop.isTransmission && Stride(0.0, physics.runSpeed, WalkFollower.NORMAL_FRICTION * WalkFollower.GROUND_KEEP).stop > next.last
 
 	/**
 	 * The keys for where a warp set the feet down, in the same tick: with those of the flight they would run on, off a narrow
@@ -1391,7 +1406,9 @@ internal class Traveler(
 		beginWalk(rest, after?.follower)
 		rescue.landed()
 		scan = after?.scan
-		if (chained) startHop(follow, aim, gear, "chained")
+		if (!chained) return
+		startHop(follow, aim, gear, "chained")
+		step.atLast = standsAfter(follow)
 	}
 
 	private fun failed(player: LocalPlayer, trip: Trip, current: HopScan.Launch, result: EtherwarpStep.Result.Failed) {
@@ -1852,12 +1869,8 @@ internal class Traveler(
 		private const val SLOW_START_TICKS = 3.0
 		/** The way before a launch point that says where the feet come from. */
 		private const val APPROACH_BLOCKS = 2.5
-		/** After this many [EtherwarpStep.misses] a warp will not hit from where the feet stand. */
-		private const val NO_HIT_TICKS = 10
 		/** An etherwarp slows down this close to its launch point. */
 		private const val LAUNCH_SLOWDOWN = 1.0
-		/** A transmission is dropped after this many [EtherwarpStep.late]. */
-		private const val LATE_TICKS = 2
 		/** In flight the next hop is taken up when it launches from this close to the landing. */
 		private const val CHAIN_ARC = 1.0
 		private const val GEAR_TICKS = 5L

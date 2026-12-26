@@ -109,7 +109,7 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 | `WalkPace` | `WalkPace(cells, way)`; `turn(body, walk)` → degrees, 0 or `LET_GO` | Bends and steps behind a drop. Before the keys go down it runs the next 8 ticks ahead: the body (`WalkMotion`), a second `WalkFollower`, the keys (`WalkSteering.head`, those of the tick before kept as on the walk) and a camera turning after the way. Where that run bumps into something, is lifted onto something beside the way or drops off it within 6 ticks, it tries no keys for 1 to 3 ticks and the keys 45° to a side for 1 or 2, and takes what gets furthest, bumps and drops taken off: a player lets go of W for a moment or takes the bend wider. Never backwards, never a stop. It waits as long as the next tick is early enough, and leaves the run up to a planned jump or into water alone. All prices are in ticks of the run, so it holds for every Speed. In full it runs only while something is ahead (about 1 tick in 8). |
 | `WalkFalls` | `update(…)`, `depth`, `stopReason(blocks, harmful, sinceLast)` | An unplanned fall: depth from the last ground, and whether it ends the run (below). |
 | `WalkRescue` | `stands(…)`, `next(…)` → `Step`, `tick(…)` → `forward/left/jump/sneak`, `toKnownCell`, `toWay`, `ban`, `giveIn`, `price` | The way out of a stall (below). |
-| `HopScan` | `HopScan(cells, path)`; `step(…)`, `best(progress, pace, usable)`, `prepareTicks` | Looks ahead along the path (20 blocks, a launch point every 2.5, every block right before water and in it) for the warp that covers the most path per tick, a few tries per tick. |
+| `HopScan` | `HopScan(cells, path)`; `step(…)`, `best(progress, pace, gear, late)`, `prepareTicks`, `covers` | Looks ahead along the path (20 blocks, a launch point every 2.5, every block right before water and in it) for the warp that covers the most path per tick, a few tries per tick; for each how far past its launch point the target stays in sight (`Launch.last`). |
 | `EtherwarpHops`, `EtherwarpStep` | `find`, `findTransmission`; `beginRunning`, `tick` → `Landed`/`Failed` | Which path cell a warp reaches from a point; one warp from the hotbar key to the landing. |
 | `TravelRays`, `Transmission`, `Autostep`, `TravelKeys`, `PlayerCells` | | Where feet stand, where a transmission lands, the talisman's full-block step, which keys push the feet a way, other players as walls. |
 | `WalkKeys` | `activate`, `deactivate`, `forward/back/left/right/jump/sprint`, `playerPressing()` | The movement key states while a bot walks (also the Auto Miner's short steps while it mines, `AutoMinerBodyMoves`, never while a walk searches or runs) (`KeyMappingMixin`, after the Hideonleaf bot, before `AutomationInput`); `playerPressing` reads the player's real keys (`KeyMappingAccessor.xclipsenRawDown`). |
@@ -203,20 +203,26 @@ over the surface of still water. So a pool with higher walls all around is no wa
 1. `HopScan` looks along the path ahead for launch points: an etherwarp (`EtherwarpHops.find`, sneaking eye) that saves
    at least 12 blocks, or an instant transmission (`EtherwarpHops.findTransmission`, 8 + Tuned Transmission blocks, a
    landing under both of Hypixel's close-floor outcomes) that saves at least 7, each only when faster than running.
-2. `EtherwarpStep.beginRunning` starts as many ticks before the launch point as hand, turn and sneak need
-   (`HopScan.prepareTicks`). The keys go on along the path; the camera follows the aim, a random robust point drawn per
-   warp. A transmission clicks at full run without sneak; an etherwarp sneaks at the end and clicks while creeping. A target
-   more than 67.5 degrees off the way is turned to only right before the launch point, with the run let go: nobody runs
-   along beside the view.
+2. `EtherwarpStep.beginRunning` starts as many ticks before the launch point as hand and turn need (`HopScan.prepareTicks`,
+   `HumanRotation.ticksFor`), at the blocks the feet really cover per tick by then (`HopScan.covers`). The motion a body keeps
+   for the next tick (`deltaMovement`) is only 0.546 of that: planned with it, every warp began half a turn too late. The keys go
+   on along the path; the camera follows the aim, a random robust point drawn per warp, but until the feet will be at the
+   launch point it stays within 45 degrees of the way (`EtherwarpStep.along`): with the view further off the run would stop short
+   of it, the target still behind the corner. A transmission clicks at full run without sneak; an etherwarp sneaks at the end
+   and clicks while creeping.
 3. It clicks once the ray from the exact eye hits robustly with both the rotation the server has and the camera's, after
    0 to 3 ticks (`clickDelay`) and at least 5 to 8 ticks after the last warp's click (`clickGap`). The crosshair guard
-   checks once more when vanilla consumes the click. The feet stand only when the creep does not get there: 10 ticks
-   without a hit, a dropped click, or the next steps would lose sight of the target.
-4. In flight the rest of the way is planned from the landing cell, and the next warp on it. The camera turns there at once, to
+   checks once more when vanilla consumes the click. The feet stand for an etherwarp only where another step would lose sight of
+   its target (`Launch.last`, and every tick from the eye itself), when the creep does not get there (10 ticks without a
+   hit), and after a dropped click.
+4. When the target is not to be had from where the feet are, the same turn goes on to what they reach from there
+   (`Traveler.insteadOfHop`): for a transmission from the launch point on with every step (a run covers up to four blocks until
+   the click may follow the last one), for an etherwarp when the feet stand and do not see it, or see it and 6 ticks that could click
+   hit nothing. Without another one the warp is dropped.
+5. In flight the rest of the way is planned from the landing cell, and the next warp on it. The camera turns there at once, to
    the warp's target or to where the walk goes on, and sneak stays down between two etherwarps. The keys stay down through the
-   landing: the tick that sees it steers along the rest of the way already. Passed its launch point (2.5
-   blocks for a transmission, 4 for an etherwarp), or when the feet stand, the camera is on the target and 10 ticks that
-   could click hit nothing (`misses`), a warp is dropped.
+   landing: the tick that sees it steers along the rest of the way already. Only for an etherwarp whose target is gone a
+   step further the feet land standing.
 
 A landing on another path cell is fine for a transmission; one off its cell but within its range + 2 blocks plans the
 walk on from there (`elsewhere`), and so does an etherwarp that lands on another block along its click's ray

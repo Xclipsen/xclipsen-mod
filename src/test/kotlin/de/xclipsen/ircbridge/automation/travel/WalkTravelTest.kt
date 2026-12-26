@@ -313,9 +313,40 @@ class WalkTravelTest {
 
 	@Test
 	fun `a warp is prepared earlier for a bigger turn and an item switch`() {
-		val still = HopScan.prepareTicks(held = true, degrees = 0.0, etherwarp = false)
-		assertTrue(HopScan.prepareTicks(held = false, degrees = 90.0, etherwarp = true) > still + 6.0)
+		val still = HopScan.prepareTicks(held = true, turning = 0.0)
+		assertTrue(HopScan.prepareTicks(held = false, turning = 0.0) > still)
+		assertEquals(still + 8.0, HopScan.prepareTicks(held = false, turning = 8.0), 1e-9, "the key is pressed during the turn")
 		assertEquals(10.0, HopScan.turn(175.0f, 0.0f, -175.0f, 0.0f), 1e-4)
+	}
+
+	@Test
+	fun `the feet cover less while they run up, sneak or slide`() {
+		val run = HopScan.covers(6.0, now = 1.0, run = 1.0, keep = KEEP, slow = 0.0)
+		assertEquals(6.0, run, 1e-9)
+		assertEquals(5.5, HopScan.covers(5.5, now = 1.0, run = 1.0, keep = KEEP, slow = 0.0), 1e-9)
+		assertTrue(HopScan.covers(6.0, now = 0.0, run = 1.0, keep = KEEP, slow = 0.0) in 4.5..5.0, "from a stand")
+		val creeps = HopScan.covers(6.0, now = 1.0, run = 1.0, keep = KEEP, slow = 3.0, creep = 0.3)
+		assertTrue(creeps in 4.4..5.2, "the last three sneaking: $creeps")
+		assertEquals(KEEP / (1.0 - KEEP), HopScan.covers(20.0, now = 1.0, run = 1.0, keep = KEEP, slow = 20.0), 1e-3, "the whole slide without the keys")
+	}
+
+	@Test
+	fun `a launch lasts as long as its target stays in sight`() {
+		// Down into a trench two deep, from where the far end is hidden, and up again.
+		val grid = WalkGrid(80).box(-3, 90, -2, 60, 99, 2).carve(6, 98, -1, 28, 99, 1).carve(29, 99, -1, 29, 99, 1)
+		val scan = HopScan(grid, plan(grid, cell(0, 100, 0), cell(50, 100, 0)))
+		repeat(3) { scan.step(0.0, 0.0, WarpGear(0, 57.0), pace) { false } }
+		val launches = ArrayList<HopScan.Launch>()
+		scan.best(0.0, pace, WarpGear(0, 57.0)) {
+			launches += it
+			0.0
+		}
+		val edge = launches.last { it.arc < 5.0 }
+		assertTrue(edge.last in edge.arc..6.0, "from ${edge.arc} until ${edge.last}, the edge is at 5.5")
+		assertTrue(launches.first().last > launches.first().arc + 2.0, "and from the start a while: ${launches.first().last}")
+		// Feet that would have to stand for one take another, or none that they get past.
+		assertNull(scan.best(0.0, pace, WarpGear(0, 57.0)) { null })
+		assertTrue(scan.best(0.0, pace, WarpGear(0, 57.0)) { if (it === edge) 0.0 else 40.0 } === edge)
 	}
 
 	private companion object {

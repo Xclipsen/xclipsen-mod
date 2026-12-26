@@ -180,9 +180,9 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 		private const val STEP_BEHIND_LANDING = 2.5
 		private const val AUTOSTEP_BACK_TICKS = 4.0
 
-		/** An etherwarp's target is looked for this far (blocks) past its launch point; a transmission is clicked this far behind its own. */
+		/** An etherwarp's target is looked for this far (blocks) past its launch point; a transmission's landing moves on with the feet up to here. */
 		private const val SIGHT_BLOCKS = 4.0
-		private const val LATE_BLOCKS = 0.8
+		private const val LATE_BLOCKS = SPACING
 
 		/** Ticks from the start of a warp's preparation until its click: the hotbar key ([held] skips it) beside a turn that takes [turning]. */
 		fun prepareTicks(held: Boolean, turning: Double): Double = maxOf(turning, if (held) 0.0 else HOTBAR_TICKS) + CLICK_TICKS
