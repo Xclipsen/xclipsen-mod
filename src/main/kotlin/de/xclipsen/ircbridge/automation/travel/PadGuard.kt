@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.LoadedChunks
+import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap
@@ -158,10 +159,14 @@ internal class PadGuard(listed: List<TravelPad>?, private val blocks: PadBlocks 
 
 	private fun over(cells: WarpCells, stands: List<Stand>): WarpCells {
 		val inside = stands.filter { it.inside }
-		return WarpCells { x, y, z ->
-			val info = cells.info(x, y, z)
-			// Floors and walls near a pad stay what they are: only a body must not go there.
-			if (info.flags and WarpBlocks.PASSABLE == 0 || !closed(x, y, z) || inside.any { it.opens(x, y, z) }) info else WarpBlocks.UNKNOWN_INFO
+		return object : WarpCells {
+			override fun info(x: Int, y: Int, z: Int): WarpBlockInfo {
+				val info = cells.info(x, y, z)
+				// Floors and walls near a pad stay what they are: only a body must not go there.
+				return if (info.flags and WarpBlocks.PASSABLE == 0 || !closed(x, y, z) || inside.any { it.opens(x, y, z) }) info else WarpBlocks.UNKNOWN_INFO
+			}
+
+			override fun mayHaveLava(chunkX: Int, chunkZ: Int): Boolean = cells.mayHaveLava(chunkX, chunkZ)
 		}
 	}
 

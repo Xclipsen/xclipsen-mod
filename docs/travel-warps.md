@@ -27,9 +27,9 @@ It never moves the player; it says when to.
   with what the water on it takes), null when it ends at the border of the loaded world; then it is guessed.
 - **Every tick** before the feet move (`tickScroll`): `WALK` changes nothing, the walk goes on under the choice and the command.
   `STAND` comes as soon as Hypixel says "Warping...": it lets go of the keys (in water it stays at the surface), drops a warp in preparation and plans nothing. `LANDED` forgets the way, what was seen and all trouble (`TravelState.warped`, event `SCROLL`) and
-  plans from the feet for the same trip. `FAILED` ends the trip as `STUCK`.
+  plans from the feet for the same trip. `FAILED` ends the trip as `STUCK`, out of lava as `LAVA`.
 - No etherwarp or transmission starts while a warp `isSent`.
-- **Nothing works any more** (`scrollOut`: the last step of `WalkRescue` before its alarm, no way, too many replans): `stuck(within)`
+- **Nothing works any more** (`scrollOut`: the last step of `WalkRescue` before its alarm, no way, too many replans, lava nothing leads out of): `stuck(within)`
   may take a warp out of it, one a trip, before that is given up. After no way on, only one that lands nearer to the goal than the
   feet are now counts.
 - Chat lines go to `onMessage`, the check for foreign teleports asks `ownTeleport`, and a pause or a stop calls `cancel`.
@@ -70,7 +70,8 @@ found belongs to the server.
   well; two arrivals in a row at the same place replace the list's landing. Another island, a lobby or limbo ends the trip.
 - **Stuck for good**: the usable destination with the shortest guessed way to the goal, whatever it saves, but never the one that led
   this trip here. It keeps every limit but the 30 s and waits at
-  most 15 s for them, standing. The second time on a trip or within 60 s, and without a usable destination, it is the alarm.
+  most 15 s for them, standing. In lava (`urgent`) it goes without the pause, and after 2 s of waiting it is the alarm; the hits of
+  the lava itself are no fight. The second time on a trip or within 60 s, and without a usable destination, it is the alarm.
 - **Locked** destinations are kept in `players/<uuid>.json` (`travelWarpsLocked`) until the Fast Travel menu shows them as
   unlocked, a warp there works, or a week is over. The menu also marks locked ones before a bot tries them.
 - **Measured** values (landing, view, times, whether the server stayed the same) are the same for every account:

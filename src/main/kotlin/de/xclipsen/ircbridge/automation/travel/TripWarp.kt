@@ -95,15 +95,17 @@ internal class TripWarp(
 	 * The trip is stuck for good: true when a warp gets the player out (then keep calling [tick]), false for the alarm at
 	 * once: no usable warp here that lands [within] this many blocks of the goal (any other one when the trip's own warp led
 	 * into this or no way on foot leads to the goal), the way out was already taken on this trip or in the last
-	 * [STUCK_AGAIN_MS], or the limits would not let one go in time.
+	 * [STUCK_AGAIN_MS], or the limits would not let one go in time. [urgent]: something hurts there, it goes at once or not at all.
 	 */
-	fun stuck(now: Long = System.currentTimeMillis(), within: Double = Double.MAX_VALUE): Boolean {
+	fun stuck(now: Long = System.currentTimeMillis(), within: Double = Double.MAX_VALUE, urgent: Boolean = false): Boolean {
 		if (isStuck) return true
 		if (tookWayOut || now < limits.lastStuckMs + STUCK_AGAIN_MS) return false
 		this.within = within
-		if (!isSent && (limits.waitMs(now, WarpLimits.Kind.STUCK) > STUCK_WAIT_MS || !chooseWayOut(now))) return false
+		val wait = if (urgent) URGENT_WAIT_MS else STUCK_WAIT_MS
+		if (!isSent && (limits.waitMs(now, WarpLimits.Kind.STUCK) > wait || !chooseWayOut(now))) return false
+		if (urgent) pause = 0
 		tookWayOut = true
-		stuckUntilMs = now + STUCK_WAIT_MS
+		stuckUntilMs = now + wait
 		return true
 	}
 
@@ -307,6 +309,8 @@ internal class TripWarp(
 		const val STUCK_AGAIN_MS = 60_000L
 		/** How long a stuck player waits for the limits to let the warp go: longer than the 5 s and a fight just over. */
 		const val STUCK_WAIT_MS = 15_000L
+		/** The same in lava, where five seconds are the whole health: long enough for the gap after the last command. */
+		const val URGENT_WAIT_MS = 2_000L
 		/** So long after the command its teleport may still come. */
 		private const val LATE_MS = 10_000L
 	}

@@ -78,7 +78,8 @@ internal class Traveler(
 ) {
 	enum class Status { IDLE, RUNNING, ARRIVED, FAILED }
 
-	enum class Failure { NO_WAY, STUCK, FOREIGN_TELEPORT, FALL }
+	/** Why a goal was given up; [isFailsafe]: a reason for a bot to stop with its alarm, not only to try another goal. */
+	enum class Failure(val isFailsafe: Boolean = false) { NO_WAY, STUCK, FOREIGN_TELEPORT(true), FALL(true), LAVA(true) }
 
 	enum class Phase(val status: Status) {
 		IDLE(Status.IDLE),
@@ -90,6 +91,8 @@ internal class Traveler(
 		/** Freeing itself from a stall ([WalkRescue]): back, aside, a jump, or onto the next walkable cell. */
 		RESCUING(Status.RUNNING),
 		WARPING(Status.RUNNING),
+		/** Out of lava ([LavaEscape]), or standing right after that until nothing hurts any more. */
+		LAVA(Status.RUNNING),
 		ARRIVED(Status.ARRIVED),
 		FAILED(Status.FAILED),
 	}
@@ -160,7 +163,7 @@ internal class Traveler(
 	 * landed at most [TravelState.OWN_TELEPORT_GRACE_TICKS] ago. Any other jump stays the caller's failsafe's business.
 	 */
 	fun ownTeleport(tick: Long): Boolean =
-		(phase == Phase.WARPING && step.isLanding) || tick - lastWarpLandTick <= TravelState.OWN_TELEPORT_GRACE_TICKS ||
+		((phase == Phase.WARPING || phase == Phase.LAVA) && step.isLanding) || tick - lastWarpLandTick <= TravelState.OWN_TELEPORT_GRACE_TICKS ||
 			(step.teleportsSinceClick <= 1 && TravelState.lateWarp(tick, step.clickTick, landedClickTick)) ||
 			Minecraft.getInstance().player?.let { tripWarp.ownTeleport(it.x, it.y, it.z) } == true
 
@@ -218,8 +221,9 @@ internal class Traveler(
 	/** The walk is planned around other players, once one held it up, until the next [hold]. */
 	private var aroundPlayers = false
 
-	/** The pads and portals of the world the feet are in, for the client's thread ([Sight] has its own). */
+	/** The pads and portals of the world the feet are in, for the client's thread ([Sight] has its own), and that world with them as walls. */
 	private var pads = PadGuard(null)
+	private var offPads: WarpCells = liveCells
 	private var padsLevel: ClientLevel? = null
 	private var padsIsland = IslandType.NONE
 
@@ -249,6 +253,13 @@ internal class Traveler(
 	val isScrolling: Boolean get() = tripWarp.isSent
 
 	private val step = EtherwarpStep { line -> log("WARP $line") }
+
+	/** The way out of lava, since when it is on (-1 on dry ground), what it interrupted, and whether the trip goes on after it. */
+	private val escape = LavaEscape({ x, y, z -> offPads.info(x, y, z) }, step, { warpLanded(HotbarSwapGuard.currentTick()) }, log)
+	private var lavaTick = -1L
+	private var interrupted: Phase? = null
+	private val lavaGuard = LavaGuard()
+
 	/** The warp being prepared or in flight, the search for the next one along the path, and the way after the landing. */
 	private var launch: HopScan.Launch? = null
 	/** [launch] is the way out of a stall: aimed and clicked standing. */
@@ -424,6 +435,7 @@ internal class Traveler(
 		follower = null
 		falls.reset()
 		lastX = Double.NaN
+		lavaTick = -1L
 	}
 
 	/** The feet are on a way that is good for the next blocks, whatever is planned meanwhile. */
@@ -432,19 +444,19 @@ internal class Traveler(
 	val isWalking: Boolean get() = phase == Phase.WALKING || phase == Phase.RESCUING || phase == Phase.REPLANNING
 
 	/** On the way: walking or in a warp (prepared on the run, or in flight). */
-	private val isTravelling: Boolean get() = isWalking || phase == Phase.WARPING
+	private val isTravelling: Boolean get() = isWalking || phase == Phase.WARPING || phase == Phase.LAVA
 
 	/** The camera is the traveler's: on the way, or on the one up from under water. */
 	private val turnsCamera: Boolean get() = isTravelling || riseTicks > 0
 
 	/** The AOTV stays in hand: a warp is under way, or the way is long enough for another one soon. */
 	val keepsAotv: Boolean
-		get() = phase == Phase.WARPING || (phase == Phase.WALKING && gear != null && tick >= nextHopCheck && remaining > KEEP_AOTV_BLOCKS)
+		get() = phase == Phase.WARPING || phase == Phase.LAVA || (phase == Phase.WALKING && gear != null && tick >= nextHopCheck && remaining > KEEP_AOTV_BLOCKS)
 	private var remaining = 0.0
 
 	/** A chat or action-bar line: Hypixel's refusal of the warp ends its wait early ([EtherwarpStep.onMessage]), and what it says to a `/warp`. */
 	fun onMessage(text: String) {
-		if (phase == Phase.WARPING) step.onMessage(text)
+		if (phase == Phase.WARPING || phase == Phase.LAVA) step.onMessage(text)
 		tripWarp.onMessage(text)
 	}
 
@@ -467,8 +479,9 @@ internal class Traveler(
 		cells = EtherwarpRays.levelCells(level)
 		refreshPads(level)
 		trackWater(player)
+		if (meetsLava(player)) beginEscape(player)
 		if (!tickScroll(player)) return status
-		if (trackFall(player)) return status
+		if (!escapes && trackFall(player)) return status
 		if (refreshPhysics(player)) onMovesChanged(player)
 		if (turnsCamera && stepsRotation) HumanRotation.onTick(player)
 		if (!lastX.isNaN() && isTravelling && !step.isLanding) {
@@ -478,6 +491,10 @@ internal class Traveler(
 		}
 		lastX = player.x
 		lastZ = player.z
+		if (escapes || phase == Phase.LAVA) {
+			tickEscape(client, player)
+			return status
+		}
 		// Nothing is planned on the way up from under something in the water: no way begins there.
 		if (rises(player)) return status
 		takeSurvey(player, level)
@@ -501,7 +518,7 @@ internal class Traveler(
 	/** The trip's `/warp` ([TripWarp]): false while the feet stand for it, or when it ended the trip. */
 	private fun tickScroll(player: LocalPlayer?): Boolean {
 		if (choosesScroll && onWay && !newGoal && plan?.required != true) beginScroll(if (endsShort) null else remaining + swims())
-		when (tripWarp.tick(hopping = step.isLanding)) {
+		when (tripWarp.tick(hopping = step.isLanding || escapes && step.isActive)) {
 			TripWarp.Step.WALK -> return true
 			TripWarp.Step.STAND -> if (player != null) {
 				cancelHop("a /warp")
@@ -509,9 +526,10 @@ internal class Traveler(
 				falls.reset()
 				lastX = Double.NaN
 				coast(player)
+				if (escapes && player.isInLava) floatInLava()
 			}
 			TripWarp.Step.LANDED -> if (player != null) scrolled(player)
-			TripWarp.Step.FAILED -> fail(Failure.STUCK, listOf(trouble, tripWarp.failure).filter { it.isNotEmpty() }.joinToString(", and "), "stuck")
+			TripWarp.Step.FAILED -> fail(if (escapes) Failure.LAVA else Failure.STUCK, listOf(trouble, tripWarp.failure).filter { it.isNotEmpty() }.joinToString(", and "), "stuck")
 		}
 		return false
 	}
@@ -532,6 +550,11 @@ internal class Traveler(
 
 	/** A `/warp` set the feet down elsewhere: whatever was searched and seen before counts no more, and the trip goes on from here. */
 	private fun scrolled(player: LocalPlayer) {
+		if (escapes) {
+			// It burns on: first it stands, as after any way out of lava.
+			interrupt()
+			leaveLava(player)
+		}
 		letGo()
 		dropPlan()
 		survey?.let {
@@ -561,19 +584,19 @@ internal class Traveler(
 	}
 
 	/**
-	 * The one `/warp` out of [trouble], to a place nearer to the goal than [within] ([TripWarp.stuck]): the feet stand until it
-	 * lands. False when there is none.
+	 * The one `/warp` out of [trouble], to a place nearer to the goal than [within], or [urgent] ([TripWarp.stuck]): the feet
+	 * stand until it lands. False when there is none.
 	 */
-	private fun scrollOut(trouble: String, within: Double = Double.MAX_VALUE): Boolean {
+	private fun scrollOut(trouble: String, within: Double = Double.MAX_VALUE, urgent: Boolean = false): Boolean {
 		if (choosesScroll) beginScroll(null)
-		if (!options.scrolls || !tripWarp.stuck(within = within)) return false
+		if (!options.scrolls || !tripWarp.stuck(within = within, urgent = urgent)) return false
 		log("STUCK: $trouble")
 		this.trouble = trouble
 		letGo()
 		dropPlan()
 		// Nothing is planned until it landed.
 		replanWaitUntil = Long.MAX_VALUE
-		state.phase = Phase.REPLANNING
+		if (!escapes) state.phase = Phase.REPLANNING
 		return true
 	}
 
@@ -620,12 +643,11 @@ internal class Traveler(
 		return reason != null
 	}
 
-	/** The feet landed in, or are falling into, something harmful. */
+	/** The feet landed in, or are falling into, something harmful; lava has its own way out ([LavaEscape]), and the fire after it burns on for a while. */
 	private fun inHarm(player: LocalPlayer): Boolean {
-		if (player.isInLava || player.isOnFire) return true
 		val feet = TravelRays.feetCell(liveCells, player.x, player.y, player.z)
 		return (liveCells.flags(BlockPos.getX(feet), BlockPos.getY(feet), BlockPos.getZ(feet)) or
-			liveCells.flags(BlockPos.getX(feet), BlockPos.getY(feet) - 1, BlockPos.getZ(feet))) and WarpBlocks.HARMFUL != 0
+			liveCells.flags(BlockPos.getX(feet), BlockPos.getY(feet) - 1, BlockPos.getZ(feet))) and (WarpBlocks.HARMFUL or WarpBlocks.LAVA) == WarpBlocks.HARMFUL
 	}
 
 	/** Where a fall began, on which part of which path, and where it ended: one log line explains it without a trace. */
@@ -816,6 +838,7 @@ internal class Traveler(
 		private val seen = LongOpenHashSet(state.seen)
 		private val physics = this@Traveler.physics
 		private val floorCost = floorCost(world)
+		private val lava = LavaEdges(cells)
 
 		/** A search from [start] with the prices of [water], to be made on the planner's thread; it reads the pads as walls ([PadGuard.plan]). */
 		fun search(start: Long, maxNodes: Int, maxBlocks: Double, water: WaterWay, goals: LongSet = LongSets.EMPTY_SET, goal: TravelGoal? = null) = WalkSearch(
@@ -824,7 +847,7 @@ internal class Traveler(
 		)
 
 		/** No warp to [target] ([noWarpTarget]). */
-		fun landsBadly(target: Long): Boolean = landsBadly(cells, pads, target)
+		fun landsBadly(target: Long): Boolean = landsBadly(cells, pads, lava, target)
 	}
 
 	/** The pads and portals of [level], read anew in another world and once the island is known. */
@@ -834,6 +857,7 @@ internal class Traveler(
 		padsLevel = level
 		padsIsland = island
 		pads = TravelPads.guard(island, PadBlocks.of(level))
+		offPads = pads.along(liveCells)
 	}
 
 	/** The world for feet on [ways], and for pulling those taut: pads are walls, and players once they held the walk up. */
@@ -1032,6 +1056,82 @@ internal class Traveler(
 		return level.players().any { it !== player && !it.isSpectator && it.boundingBox.intersects(way) }
 	}
 
+	// ── Lava ────────────────────────────────────────────────────────────
+
+	private val escapes: Boolean get() = lavaTick >= 0L
+
+	/** In lava, or off the way and falling with nothing but lava below. A warp that is about to land comes first. */
+	private fun meetsLava(player: LocalPlayer): Boolean {
+		if (escapes || step.isLanding && step.flightTicks <= LavaEscape.ANSWER_TICKS) return false
+		return player.isInLava || !player.onGround() && falls.depth > WalkCells.SLOPE_STEP &&
+			LiquidCells.overLava(liveCells, player.blockX, player.blockY, player.blockZ) && follower?.onWay(player.x, player.y, player.z) != true
+	}
+
+	/** Everything else is dropped. The AOTV gets the body out of here also where the way is on foot ([TravelOptions.warps]). */
+	private fun beginEscape(player: LocalPlayer) {
+		dropHop(keepCamera = true)
+		dropPlan()
+		holdEdge(false)
+		lavaTick = tick
+		// No click into a `/warp` that is on its way.
+		escape.begin(player, if (isScrolling) null else readAotv())
+		listener?.invoke(Event("LAVA_IN", trip, "${fmt(player.x)},${fmt(player.y)},${fmt(player.z)}"))
+	}
+
+	/** Out of the lava, then a moment on dry ground, and on with what it interrupted: also a goal or a hold the caller asked for meanwhile. */
+	private fun tickEscape(client: Minecraft, player: LocalPlayer) {
+		interrupt()
+		if (!WalkKeys.active) WalkKeys.activate()
+		val now = HotbarSwapGuard.currentTick()
+		if (escapes) {
+			when (escape.tick(client, player, physics)) {
+				LavaEscape.State.IN -> return lavaGuard.inLava(now)
+				LavaEscape.State.LOST -> {
+					val lost = "in lava with no way out"
+					if (!scrollOut(lost, urgent = true)) fail(Failure.LAVA, lost)
+					return
+				}
+				LavaEscape.State.ELSEWHERE -> return fail(Failure.FOREIGN_TELEPORT, "a teleport out of the lava went somewhere else", "teleported")
+				LavaEscape.State.OUT -> Unit
+			}
+			leaveLava(player)
+			releaseKeys()
+		}
+		val health = player.health / player.maxHealth.toDouble()
+		when (lavaGuard.stands(now, health)) {
+			LavaGuard.Verdict.WAIT -> coast(player)
+			LavaGuard.Verdict.STOP -> fail(
+				Failure.LAVA,
+				if (health < LavaGuard.LOW_HEALTH) "fell into lava and has ${(health * 100).toInt()} % health left" else "fell into lava twice within ${LavaGuard.AGAIN_TICKS / 1200} minutes",
+			)
+			LavaGuard.Verdict.GO_ON -> {
+				state.phase = interrupted ?: Phase.REPLANNING
+				if (interrupted == null && state.hasOpenTrip) replan(player, "out of the lava", From.FEET, back = true)
+			}
+		}
+	}
+
+	private fun interrupt() {
+		if (phase == Phase.LAVA) return
+		interrupted = beganFrom ?: phase.takeIf { it == Phase.HOLDING || it == Phase.SURVEYING }
+		beganFrom = null
+		state.phase = Phase.LAVA
+	}
+
+	private fun leaveLava(player: LocalPlayer) {
+		listener?.invoke(Event("LAVA_OUT", trip, "${fmt(player.x)},${fmt(player.y)},${fmt(player.z)} after ${tick - lavaTick}t"))
+		lavaTick = -1L
+		falls.reset()
+		swimming.reset()
+	}
+
+	/** Nothing but the jump key until the `/warp` out of here comes: the body stays at the surface. */
+	private fun floatInLava() {
+		if (step.isActive && !step.isLanding) step.finish()
+		if (!WalkKeys.active) WalkKeys.activate()
+		WalkKeys.jump = true
+	}
+
 	// ── Walk ────────────────────────────────────────────────────────────
 
 	/**
@@ -1135,7 +1235,7 @@ internal class Traveler(
 			val offLimit = when {
 				steer.clear -> OFF_PATH_CLEAR
 				friction > WalkFollower.NORMAL_FRICTION + 0.01 -> OFF_PATH_SLIPPERY
-				else -> OFF_PATH
+				else -> WalkFollower.OFF_PATH
 			}
 			if (steer.offPath > offLimit && carried(player)) {
 				trip.offPaths++
@@ -1185,8 +1285,9 @@ internal class Traveler(
 		return gear
 	}
 
-	private fun readGear(): WarpGear? {
-		if (!options.warps) return noGear("warps are off: walking")
+	private fun readGear(): WarpGear? = if (options.warps) readAotv() else noGear("warps are off: walking")
+
+	private fun readAotv(): WarpGear? {
 		val aotv = Minecraft.getInstance().player?.let(AotvItems::findAotv) ?: return noGear("no Aspect of the Void or End in the hotbar: walking")
 		val client = Minecraft.getInstance()
 		val place = LocationTracker.sidebarLines(client).firstNotNullOfOrNull(LocationTracker::zoneFromSidebarLine)
@@ -1231,7 +1332,7 @@ internal class Traveler(
 		val pace = pace()
 		val scan = scan ?: HopScan(liveCells, path).also { scan = it }
 		val speed = player.deltaMovement.horizontalDistance()
-		scan.step(steer.progress, 1.0 + speed * SCAN_LEAD_TICKS, gear, pace, ::noWarpTarget)
+		scan.step(steer.progress, 1.0 + speed * SCAN_LEAD_TICKS, gear, pace) { noWarpTarget(it, scan.lava) }
 		if (!scan.isReady) return
 		val best = scan.best(steer.progress, pace, gear) { scan.leadsOn(it, endsShort) && inTime(it, path, player, gear, steer.progress, speed) } ?: return
 		path.pointAt(best.arc, point)
@@ -1283,8 +1384,9 @@ internal class Traveler(
 		val path = follower?.path ?: return
 		launch = found
 		val range = if (hop.isTransmission) gear.transmissionRange else gear.range
+		val lava = LavaEdges(liveCells)
 		step.beginRunning(gear.slotFor(hop), hop.target, hop.landing, range, aim, hop.isTransmission, TURN_PACE_MIN + random.nextFloat() * TURN_PACE_SPREAD) { cell ->
-			!WalkCells.nearHarm(liveCells, cell) && landingIndex(path, cell)?.let { path.cellArc(it) - rescue.progress >= HopScan.MIN_LANDING_GAIN } == true
+			!lava.harms(cell) && landingIndex(path, cell)?.let { path.cellArc(it) - rescue.progress >= HopScan.MIN_LANDING_GAIN } == true
 		}
 		beganHop(found, note)
 	}
@@ -1305,10 +1407,10 @@ internal class Traveler(
 	 * No warp goes to [target] (the floor block of an etherwarp, the feet cell of a transmission): it was turned down on this
 	 * trip, or the feet would land beside a pad or in or beside something harmful.
 	 */
-	private fun noWarpTarget(target: Long): Boolean {
+	private fun noWarpTarget(target: Long, lava: LavaEdges): Boolean {
 		if (badWarpTargets.contains(target)) return true
 		if (safeWarpTargets.contains(target)) return false
-		val bad = landsBadly(liveCells, pads, target)
+		val bad = landsBadly(liveCells, pads, lava, target)
 		(if (bad) badWarpTargets else safeWarpTargets).add(target)
 		return bad
 	}
@@ -1425,7 +1527,7 @@ internal class Traveler(
 		if (next.launch == null && gear != null && tick >= nextHopCheck) {
 			val pace = pace()
 			// Two looks per tick: the camera is to turn on well before the landing.
-			repeat(2) { next.scan.step(0.0, 0.0, gear, pace, ::noWarpTarget) }
+			repeat(2) { next.scan.step(0.0, 0.0, gear, pace) { noWarpTarget(it, next.scan.lava) } }
 			val best = if (next.scan.isReady) next.scan.best(0.0, pace, gear) { next.scan.leadsOn(it, endsShort) } else null
 			if (best != null && best.arc <= CHAIN_ARC) {
 				next.aim = aimPoint(best.hop, rest, best.arc)
@@ -1735,7 +1837,8 @@ internal class Traveler(
 		val progress = steer?.progress ?: return false
 		val from = path.cellAt(progress)
 		val eyeY = player.y + EtherwarpRays.SNEAK_EYE_HEIGHT
-		val skip = ::noWarpTarget
+		val lava = LavaEdges(liveCells)
+		val skip = { target: Long -> noWarpTarget(target, lava) }
 		val hop = (if (gear.slot >= 0) EtherwarpHops.find(liveCells, player.x, eyeY, player.z, path, from, gear.range, HOP_OUT_BLOCKS, skip = skip) else null)
 			?: (if (gear.transmissionSlot >= 0) EtherwarpHops.findTransmission(liveCells, player.x, player.y, player.z, path, from, gear.transmissionRange, HOP_OUT_BLOCKS, skip = skip) else null)
 			?: return false
@@ -1824,7 +1927,7 @@ internal class Traveler(
 	private fun failed() {
 		letGo(travelling = true)
 		rest()
-		log("${if (failure == Failure.NO_WAY || failure == Failure.STUCK) "GIVE UP" else "STOP"}: $failureText")
+		log("${if (failure?.isFailsafe == true) "STOP" else "GIVE UP"}: $failureText")
 	}
 
 	private fun arrive(reason: String) {
@@ -1891,7 +1994,6 @@ internal class Traveler(
 		private const val HOP_OUT_BLOCKS = 4.0
 		/** Where the way goes from a stall: its point this far on. */
 		private const val STALL_LOOK = 1.5
-		const val OFF_PATH = 1.6
 		const val OFF_PATH_SLIPPERY = 2.6
 		/** With a straight walkable line onto the path ahead (a cut corner, a landing beside it). */
 		const val OFF_PATH_CLEAR = 4.0
@@ -1981,9 +2083,11 @@ internal class Traveler(
 
 		private val UNKNOWN_CELLS = WarpCells { _, _, _ -> WarpBlocks.UNKNOWN_INFO }
 
-		/** The feet of a warp to [target] (floor block or feet cell) would land on or beside a pad, or in or beside something harmful. */
-		private fun landsBadly(cells: WarpCells, pads: PadGuard, target: Long): Boolean =
-			longArrayOf(target, BlockPos.offset(target, 0, 1, 0)).any { pads.closed(it) || WalkCells.nearHarm(cells, it) }
+		/** The feet of a warp to [target] (floor block or feet cell) would land on or beside a pad, in or beside something harmful, or beside lava to fall into. */
+		private fun landsBadly(cells: WarpCells, pads: PadGuard, lava: LavaEdges, target: Long): Boolean {
+			val above = BlockPos.offset(target, 0, 1, 0)
+			return pads.closed(target) || pads.closed(above) || WalkCells.nearHarm(cells, target) || lava.harms(above)
+		}
 
 		fun short(cell: Long): String = "${BlockPos.getX(cell)},${BlockPos.getY(cell)},${BlockPos.getZ(cell)}"
 

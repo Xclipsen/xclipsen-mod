@@ -58,13 +58,13 @@ internal object WarpWatch {
 		memory.onDisconnect()
 	}
 
-	/** A new hit on the player (falls aside) or one of the player on a mob. */
+	/** A new hit on the player (falls and lava aside) or one of the player on a mob. */
 	private fun watchFight(client: Minecraft) {
 		val player = client.player ?: return
 		val hit = player.lastDamageSource
 		if (hit !== lastHit) {
 			lastHit = hit
-			if (hit != null && !hit.`is`(DamageTypeTags.IS_FALL)) lastFightMs = System.currentTimeMillis()
+			if (hit != null && !hit.`is`(DamageTypeTags.IS_FALL) && !player.isInLava) lastFightMs = System.currentTimeMillis()
 		}
 		val dealt = player.lastHurtMobTimestamp
 		if (dealt != lastDealt) {

@@ -6,6 +6,7 @@ import de.xclipsen.ircbridge.automation.travel.TravelGoal
 import de.xclipsen.ircbridge.automation.travel.Traveler
 import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.ai.attributes.Attributes
+import net.minecraft.world.item.ItemStack
 import java.io.File
 import java.util.function.Function
 import kotlin.math.sqrt
@@ -33,6 +34,24 @@ class CrossScenes : Function<String, String> {
 			"leg" -> play(terrain, "p1", BlockPos(8, FLOOR, 3), BlockPos(100, FLOOR, 3), BlockPos(100, FLOOR, 3)) { walk, _, _ ->
 				(walk.player.x > 57.7).also { if (it) jumpHigher(walk) }
 			}
+			"lava", "lava again" -> {
+				var next = 40.0
+				play(terrain, "p1", BlockPos(8, FLOOR, 30), BlockPos(100, FLOOR, 30), BlockPos(100, FLOOR, 30)) { walk, _, _ ->
+					if (walk.player.x > next) {
+						walk.push(0.0, 0.36, 0.6)
+						next = if (scene == "lava") Double.MAX_VALUE else next + 20.0
+					}
+					false
+				}
+			}
+			"lava without wand" -> play(terrain, "p1", BlockPos(8, FLOOR, 30), BlockPos(100, FLOOR, 30), BlockPos(100, FLOOR, 30)) { walk, _, _ ->
+				(walk.player.x > 40.0).also {
+					if (it) {
+						for (slot in 0 until 9) walk.player.inventory.setItem(slot, ItemStack.EMPTY)
+						walk.push(0.0, 0.36, 0.6)
+					}
+				}
+			}
 			// The middle of the body falls beside the rim, over the water.
 			"rim" -> play(terrain, "p1", BlockPos(20, FLOOR, 6), BlockPos(20, FLOOR, 58), BlockPos(20, FLOOR, 58)) { walk, traveler, _ ->
 				(walk.player.z > 20.0).also { if (it) {
@@ -59,6 +78,18 @@ class CrossScenes : Function<String, String> {
 			"held", "stuck" -> play(terrain, "p1s", BlockPos(-10, 70, -80), BlockPos(70, 70, -80), BlockPos(70, 70, -80), island = IslandType.HUB) { walk, traveler, _ ->
 				if (walk.player.x > 40.0) walk.place(40.0, 70.0, walk.player.z)
 				scene == "held" && (traveler.trip?.scrolls ?: 0) > 0
+			}
+			// In the middle of a lake of lava without a wand, too far to swim: once, or again after the `/warp` out of it.
+			"lake", "lake again" -> {
+				var falls = 0
+				play(terrain, "p1s", BlockPos(0, 70, -45), BlockPos(40, 70, -45), BlockPos(40, 70, -45), island = IslandType.HUB) { walk, traveler, _ ->
+					if (falls == traveler.trip?.scrolls && traveler.phase == Traveler.Phase.WALKING && walk.player.x > 20.0) {
+						falls++
+						for (slot in 0 until 9) walk.player.inventory.setItem(slot, ItemStack.EMPTY)
+						walk.place(76.0, 69.0, -76.0)
+					}
+					scene == "lake" && falls == 1
+				}
 			}
 			else -> error("no scene $scene")
 		}

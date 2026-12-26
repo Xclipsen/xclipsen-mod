@@ -162,7 +162,7 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 		forgetTrouble()
 		banned.clear()
 		if (otherServer) seen.clear()
-		if (phase != Phase.HOLDING && phase != Phase.SURVEYING) phase = Phase.REPLANNING
+		if (phase != Phase.HOLDING && phase != Phase.SURVEYING && phase != Phase.LAVA) phase = Phase.REPLANNING
 		emit(Event("SCROLL", trip, "landed ${Traveler.fmt(distance)} blocks from the goal${if (otherServer) " on another server" else ""}"))
 	}
 

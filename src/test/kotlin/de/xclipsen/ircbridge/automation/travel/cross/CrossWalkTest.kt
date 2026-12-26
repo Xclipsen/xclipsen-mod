@@ -13,9 +13,9 @@ class CrossWalkTest {
 	@TempDir
 	lateinit var folder: File
 
-	/** Writes an island of [width] by [DEPTH] blocks whose corner is at [west], 60, [north]; [block]: 1 air, 2 stone, 3 stairs, 4 slime, 5 water. */
+	/** Writes an island of [width] by [DEPTH] blocks whose corner is at [west], 60, [north]; [block]: 1 air, 2 stone, 3 stairs, 4 slime, 5 water, 6 lava. */
 	private fun island(width: Int = WIDTH, west: Int = 0, north: Int = 0, block: (x: Int, y: Int, z: Int) -> Int) {
-		val names = listOf("void", "air", "stone", "oak_stairs[facing=east]", "slime_block", "water")
+		val names = listOf("void", "air", "stone", "oak_stairs[facing=east]", "slime_block", "water", "lava")
 		val states = ByteArray(HEIGHT * DEPTH * width * 2)
 		for (y in 0 until HEIGHT) for (z in 0 until DEPTH) for (x in 0 until width) states[((y * DEPTH + z) * width + x) * 2] = block(x, y, z).toByte()
 		File(folder, "test.bin").writeBytes(states)
@@ -150,6 +150,50 @@ class CrossWalkTest {
 		val legs = legs(lines)
 		assertEquals(listOf("arrived", "arrived"), legs.map { it[6] }, lines.joinToString("\n"))
 		assertTrue(legs.all { it[7].toInt() < 400 }, "through ten blocks of water: ${legs.map { it[7] }}")
+	}
+
+	/** A path of three blocks between two lakes of lava. */
+	private fun causeway() = island { _, y, z -> if (y >= FLOOR) 1 else if (y == 0 || z in 29..31) 2 else 6 }
+
+	@Test
+	fun `pushed into lava it warps out, on a way on foot too, and goes on`() {
+		causeway()
+		val (status, reason, _, events) = scene("lava")
+		assertEquals("ARRIVED", status, "$reason $events")
+		val ticks = Regex("LAVA_OUT \\S+ after (\\d+)t").find(events)?.groupValues?.get(1)?.toInt()
+		assertTrue("LAVA_IN" in events && ticks != null && ticks <= 25, events)
+	}
+
+	@Test
+	fun `pushed into lava twice it stops`() {
+		causeway()
+		val (status, reason, _, events) = scene("lava again")
+		assertEquals("LAVA", status, "$reason $events")
+		assertTrue("twice within 2 minutes" in reason, reason)
+	}
+
+	@Test
+	fun `without an AOTV it swims out of the lava`() {
+		causeway()
+		val (status, reason, _, events) = scene("lava without wand")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue("LAVA_OUT" in events, events)
+	}
+
+	@Test
+	fun `with no way out of the lava a trip takes one warp command, and the second time it ends`() {
+		// A lake of 40 by 40 blocks in the Hub's place; `/warp taylor` lands beside it, on a platform.
+		island(width = 200, west = -64, north = -96) { x, y, z ->
+			if (x in 120..159 && z in 0..39 && y in 1 until 10) 6 else if (y < 10 || y < 12 && x in 88..98 && z in 50..58) 2 else 1
+		}
+		for ((name, end) in listOf("lake" to "ARRIVED", "lake again" to "LAVA")) {
+			val (status, reason, _, events) = scene(name)
+			assertEquals(end, status, "$name: $reason $events")
+			assertEquals(1, Regex("SCROLL landed").findAll(events).count(), "$name: $events")
+			// Ten ticks of looking, thirty until the teleport, a jump with the key still down, and a moment on the ground.
+			val ticks = Regex("LAVA_OUT \\S+ after (\\d+)t").find(events)?.groupValues?.get(1)?.toInt()
+			assertTrue("LAVA_IN" in events && ticks != null && ticks <= 80, "$name: $events")
+		}
 	}
 
 	@Test

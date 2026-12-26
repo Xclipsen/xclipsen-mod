@@ -155,7 +155,7 @@ internal object PathGoto {
 		when (traveler.tick(client)) {
 			Traveler.Status.ARRIVED -> arrived()
 			Traveler.Status.FAILED -> when (traveler.failure) {
-				Traveler.Failure.FALL -> failsafeStop("walk", traveler.failureText)
+				Traveler.Failure.FALL, Traveler.Failure.LAVA -> failsafeStop("walk", traveler.failureText)
 				Traveler.Failure.FOREIGN_TELEPORT -> failsafeStop("teleport", traveler.failureText)
 				Traveler.Failure.STUCK -> failsafeStop("walk", traveler.failureText)
 				else -> stop(traveler.failureText, BotStopCause.END)

@@ -403,6 +403,23 @@ class TripWarpTest {
 	}
 
 	@Test
+	fun `out of lava a warp goes at once or not at all`() {
+		begin(wayTicks = 100.0)
+		run(50)
+		assertTrue(trip.stuck(world.now, urgent = true))
+		tick()
+		assertEquals(1, world.commands.size, "no pause to look around first")
+
+		world.now += 60_000
+		begin(wayTicks = 100.0)
+		world.state = WarpLimits.Situation(hostileNear = true)
+		assertTrue(trip.stuck(world.now, urgent = true))
+		assertTrue(standing() in 35..45)
+		assertEquals(Step.FAILED, step)
+		assertEquals(1, world.commands.size)
+	}
+
+	@Test
 	fun `stuck without a usable warp is the alarm at once`() {
 		for (warp in Warps.on(IslandType.DWARVEN_MINES)) fake.memory.lock(warp, world.now)
 		begin()
