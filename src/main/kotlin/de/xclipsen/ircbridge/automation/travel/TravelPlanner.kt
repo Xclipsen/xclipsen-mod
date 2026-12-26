@@ -14,6 +14,7 @@ import java.util.concurrent.CancellationException
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 
 /**
  * Runs the searches of every [Traveler] on a thread of its own, so that they cost the client no time and a new way is there
@@ -117,20 +118,24 @@ internal class ChunkCells private constructor(
 	override fun info(x: Int, y: Int, z: Int): WarpBlockInfo = when {
 		y < minY -> WarpBlocks.UNKNOWN_INFO
 		y > maxY -> WarpBlocks.info(0)
-		else -> state(x, y, z)?.let(::classOf) ?: WarpBlocks.UNKNOWN_INFO
-	}
-
-	private fun state(x: Int, y: Int, z: Int): BlockState? {
-		val column = (x shr 4) - fromX
-		val row = (z shr 4) - fromZ
-		if (column !in 0 until SIZE || row !in 0 until SIZE) return null
-		return chunks[row * SIZE + column]?.getSection((y - minY) shr 4)?.getBlockState(x and 15, y and 15, z and 15)
+		else -> {
+			val column = (x shr 4) - fromX
+			val row = (z shr 4) - fromZ
+			val chunk = if (column in 0 until SIZE && row in 0 until SIZE) chunks[row * SIZE + column] else null
+			when {
+				chunk != null -> classOf(chunk.getSection((y - minY) shr 4).getBlockState(x and 15, y and 15, z and 15))
+				maxOf(abs(column - RADIUS), abs(row - RADIUS)) <= NO_WORLD_CHUNKS -> WarpBlocks.info(0)
+				else -> WarpBlocks.UNKNOWN_INFO
+			}
+		}
 	}
 
 	companion object {
 		/** Chunks in every direction: more than Hypixel sends. */
 		private const val RADIUS = 16
 		private const val SIZE = 2 * RADIUS + 1
+		/** A chunk this close that is not loaded will not be: there is nothing there, and no way goes on in it. */
+		private const val NO_WORLD_CHUNKS = 3
 
 		/** [WarpBlocks.classify] by state, for the planner's thread only ([WarpBlocks.info] keeps its table for the client's). */
 		private val classes = IdentityHashMap<BlockState, WarpBlockInfo>()
