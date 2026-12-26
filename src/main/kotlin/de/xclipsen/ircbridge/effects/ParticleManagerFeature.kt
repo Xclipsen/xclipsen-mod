@@ -30,6 +30,7 @@ object ParticleManagerFeature {
 	private val blockHit = Entry(ParticleGroups.BLOCK_HIT)
 	private val blockBreak = Entry(ParticleGroups.BLOCK_BREAK)
 	private var enabled = false
+	private var setName: String? = null
 	private var hidden = 0L
 	private var added = 0L
 
@@ -47,15 +48,17 @@ object ParticleManagerFeature {
 
 	fun onConfigChanged(config: BridgeConfig) {
 		enabled = config.particleManagerModuleEnabled
-		val layers = listOf(config.effectLevels.particles)
+		setName = EffectSets.active(config)?.name
+		val layers = EffectSets.layers(config).map(EffectLevels::particles)
 		for (entry in entries()) entry.percent = percent(layers, entry.id, entry.group)
 	}
 
 	/** The level of a particle; a group's level must not count twice for the ones that only make others of their group. */
 	internal fun percent(layers: List<LevelMap>, id: String, group: String): Int {
 		val percent = LevelRules.entry(layers, id, group)
-		val follows = id in ParticleGroups.EMITTERS && layers.none { id in it.entries }
-		return if (follows && percent > 0) EffectLevels.NORMAL else percent
+		if (percent == 0 || id !in ParticleGroups.EMITTERS) return percent
+		val own = layers.firstOrNull { id in it.entries || group in it.groups }?.entries?.containsKey(id) == true
+		return if (own) percent else EffectLevels.NORMAL
 	}
 
 	/** How often a particle of [type] that is about to appear does: not at all, once or twice. */
@@ -124,7 +127,7 @@ object ParticleManagerFeature {
 	internal fun ids(): List<String> = entries().map { it.id }
 
 	fun statusLine(): String =
-		"enabled=$enabled, changed=${entries().count { it.percent != EffectLevels.NORMAL }}, seen=${entries().count { it.seen > 0 }}, " +
+		"enabled=$enabled, set=${setName ?: EffectSets.DEFAULT_NAME}, changed=${entries().count { it.percent != EffectLevels.NORMAL }}, seen=${entries().count { it.seen > 0 }}, " +
 			"hidden=$hidden, added=$added"
 
 	/** [percent] as a number of copies; [roll] in 0..1 decides about the part below a whole 100 %. */
