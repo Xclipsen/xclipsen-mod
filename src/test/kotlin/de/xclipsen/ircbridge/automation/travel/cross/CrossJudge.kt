@@ -1,9 +1,13 @@
 package de.xclipsen.ircbridge.automation.travel.cross
 
 import de.xclipsen.ircbridge.automation.travel.BlockWorld
+import de.xclipsen.ircbridge.automation.travel.WalkCells
+import net.minecraft.core.BlockPos
 import net.minecraft.util.Mth
+import net.minecraft.world.entity.player.Input
 import kotlin.math.abs
 import kotlin.math.acos
+import kotlin.math.atan2
 import kotlin.math.hypot
 
 /** Something a player would not do: [kind] (what it looks like), [cause] (why, as far as the walk shows it), [place] (what the way does there). */
@@ -123,7 +127,14 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 		val way = ticks[top].way ?: return
 		val s0 = ticks[from].takeIf { it.way === way }?.along ?: (ticks[top].along - 1.0)
 		val s1 = ticks[now].takeIf { it.way === way }?.along ?: (ticks[top].along + 1.0)
-		val asked = way.asks(up, minOf(s0, s1) - ROOM, maxOf(s0, s1) + ROOM, SWING - 0.05)
+		var asked = way.asks(up, minOf(s0, s1) - ROOM, maxOf(s0, s1) + ROOM, SWING - 0.05)
+		// A new goal or plan in between: each half belongs to the way of its time.
+		val next = ticks[now].way
+		if (!asked && next != null && next !== way) {
+			val first = way.swings(s0 - ROOM, ticks[top].along + ROOM)
+			val second = next.swings(ticks[now].along - 2 * ROOM, ticks[now].along + ROOM)
+			asked = (if (up) first.first else first.second) >= SWING - 0.05 && (if (up) second.second else second.first) >= SWING - 0.05
+		}
 		val jumped = (maxOf(begin, from - 1)..top).any { ticks[it].keys.jump() }
 		val size = abs(ticks[top].y - ticks[now].y)
 		if (asked && !(jumped && autostep)) return
@@ -140,7 +151,7 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 			jumped -> if (ticks[top].step < 1.0 && autostep) "jumps, the talisman is off after a sneak" else "jumps"
 			afterWarp(from, 6) -> "lands from a warp beside the way's height"
 			lifted && line && beside < 0.6 -> "the straightened line runs over a bump the planned cells go around"
-			!up && line && beside < 0.6 -> "the straightened line runs through a pit the planned cells go around"
+			!up && line && beside < 0.6 -> "the straightened line climbs an edge beside the planned cells"
 			lifted -> if (beside > 0.45) "lifted onto an edge beside the way" else "lifted onto an edge it brushes"
 			beside > 0.6 -> "drops off beside the way and climbs back"
 			else -> "drops where the way does not"
@@ -220,8 +231,8 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 		val plan = event(to, to - from + 4, "REPLAN", "LEG")
 		val bend = way.bend(ticks[from].along - 1.5, ticks[from].along + 3.0)
 		val sneaks = (from - 2..to).any { ticks[it].keys.shift() }
-		val nothing = most { it.keys == net.minecraft.world.entity.player.Input.EMPTY || !it.keys.forward() && !it.keys.backward() && !it.keys.left() && !it.keys.right() }
-		val stop = way.range(at.along - 1.5, at.along + 3.0).any { way.kinds[it].toInt() != 1 }
+		val nothing = most { it.keys == Input.EMPTY || !it.keys.forward() && !it.keys.backward() && !it.keys.left() && !it.keys.right() }
+		val stop = way.range(at.along - 1.5, at.along + 3.0).any { way.kinds[it].toInt() != WalkCells.WALK }
 		val rising = way.swings(ticks[from].along - 1.0, ticks[from].along + 2.5).first >= 0.9
 		val cause = when {
 			planning != null -> "keys up while it plans (${plan?.let { if (it.kind == "LEG") "next leg" else reason(it.detail) } ?: "?"})"
@@ -232,7 +243,7 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 			at.floor in STICKY -> "sticky floor (${at.floor})"
 			most { !it.ground } -> when {
 				(from - 2..to).any { ticks[it].pushes } -> "hits the next step while still in the air"
-				way.swings(ticks[from].along - 3.0, ticks[from].along + 3.0).second >= 0.45 -> "in the air on the way down"
+				askedDown(from, to) -> "in the air on the way down"
 				else -> "in the air after a bump"
 			}
 			sneaks -> if (bend > 50.0) "sneaks at an edge in a corner" else if (stop) "sneaks before a drop" else "sneaks at an edge"
@@ -247,6 +258,17 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 		// A sharp corner, a step or a drop costs everyone some speed: these are kept apart.
 		val fair = cause == "corner" || cause == "water" || cause == "in the air on the way down" || cause == "more than one step in a tick" || cause.startsWith("sticky")
 		add(if (fair) "slower" else "dip", cause, from, lost)
+	}
+
+	/** The body is in the air between these ticks because the way itself goes down from where it left the ground. */
+	private fun askedDown(from: Int, to: Int): Boolean {
+		// The last flight at or before [from] (which may be the landing), and the ground it left.
+		var ground = from
+		while (ground > begin && ground > from - 8 && ticks[ground].ground) ground--
+		while (ground > begin && !ticks[ground].ground) ground--
+		val way = ticks[ground].way ?: return false
+		val until = ticks[to].takeIf { it.way === way }?.along ?: (ticks[ground].along + 6.0)
+		return way.swings(ticks[ground].along - 1.5, until + 1.5).second >= 0.4
 	}
 
 	// ── Up and down ─────────────────────────────────────────────────────
@@ -289,7 +311,7 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 			val way = at.way
 			val rise = way?.let { it.ground(at.along + 1.2) - at.y } ?: 0.0
 			val cause = when {
-				way != null && way.range(at.along - 0.5, at.along + 1.6).any { it > 0 && way.kinds[it].toInt() == 2 } -> "a planned jump"
+				way != null && way.range(at.along - 0.5, at.along + 1.6).any { it > 0 && way.kinds[it].toInt() == WalkCells.JUMP } -> "a planned jump"
 				at.step < 1.0 -> "the talisman is off after a sneak"
 				rise > 0.5 -> "a step the talisman takes"
 				at.pushes || ticks[i - 1].pushes -> "pushes against something"
@@ -313,7 +335,7 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 				val way = before.way
 				// The way comes down to here within reach of the flight.
 				val planned = way != null && way.range(before.along - 1.0, before.along + maxOf(4.0, (i - from) * run + 2.0)).any { cell ->
-					abs(way.feet[cell] - ticks[i].y) < 1.3 && hypot(net.minecraft.core.BlockPos.getX(way.cells[cell]) + 0.5 - ticks[i].x, net.minecraft.core.BlockPos.getZ(way.cells[cell]) + 0.5 - ticks[i].z) < 2.5
+					abs(way.feet[cell] - ticks[i].y) < 1.3 && hypot(BlockPos.getX(way.cells[cell]) + 0.5 - ticks[i].x, BlockPos.getZ(way.cells[cell]) + 0.5 - ticks[i].z) < 2.5
 				}
 				if (!planned) {
 					val sneaks = (maxOf(begin, from - 4)..from).any { ticks[it].keys.shift() }
@@ -357,7 +379,7 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 					phases == "BACKING_OFF" -> "backs off"
 					ticks[(i + to) / 2].keys.shift() -> "sneaks at an edge and gets nowhere"
 					ticks[(i + to) / 2].pushes -> "pushes against something"
-					ticks[(i + to) / 2].keys == net.minecraft.world.entity.player.Input.EMPTY -> "keys up"
+					ticks[(i + to) / 2].keys == Input.EMPTY -> "keys up"
 					else -> "keys down, does not move"
 				}
 				val burns = (i until to).any { ticks[it].hurt } || ticks[i].harm < 0.35
@@ -444,13 +466,13 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 			while (i <= end && aside(i) > ASIDE) i++
 			if (i - from > ASIDE_TICKS) {
 				val leg = track.legs.lastOrNull { it.from <= from }
-				val plan = event(from + 2, 12, "REPLAN", "LEG")
+				val plan = event(from + 2, PLAN_TICKS, "REPLAN", "LEG")
 				val cause = when {
 					leg != null && from - leg.from < 12 -> "at the start, before it has turned"
 					afterWarp(from, 8) -> "after a warp"
 					(from until i).any { warping(it) } -> "while it aims a warp"
 					ticks[from].phase == "BACKING_OFF" -> "backs off"
-					plan != null -> "after a new plan"
+					plan != null -> "after a new plan or leg, before it has turned"
 					ticks[from].way != null && ticks[from].way!!.bend(ticks[from].along - 2.0, ticks[from].along + 3.0) > 50.0 -> "in a corner"
 					ticks[from].way != null && ticks[from].way!!.length - ticks[from].along < 3.0 -> "at the end"
 					else -> "on the way"
@@ -481,7 +503,7 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 		val at = ticks[tick]
 		if (at.speed.isNaN() || at.speed < 0.1 || !at.ground) return 0.0
 		val before = ticks[tick - 1]
-		val heading = Math.toDegrees(kotlin.math.atan2(-(at.x - before.x), at.z - before.z)).toFloat()
+		val heading = Math.toDegrees(atan2(-(at.x - before.x), at.z - before.z)).toFloat()
 		return abs(Mth.wrapDegrees(heading - at.yaw)).toDouble()
 	}
 
@@ -504,6 +526,8 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 		private const val ASIDE = 45.0
 		private const val ASIDE_TICKS = 3
 		private const val FLICK = 40.0
+		/** Planning a leg takes up to seven ticks, and the first steps come after it. */
+		private const val PLAN_TICKS = 30
 		private val STICKY = setOf("soul sand", "honey", "web", "slime")
 	}
 }

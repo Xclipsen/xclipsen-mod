@@ -43,9 +43,22 @@ class State:
         return other
 
 
+def verdict(walk):
+    """What the walker's own search says about the same goal with the whole map in view."""
+    whole = walk["outcome"].partition(" | whole map: ")[2]
+    start, _, end = re.sub(r", \d+k cells looked at", "", whole).partition(", from the end ")
+    if "nothing to stand on" in whole:
+        return "the goal is on a block it does not know as a floor"
+    if start.endswith("not on a cell"):
+        return "the start is on a block it does not know as a floor"
+    if not start.endswith("a way"):
+        return "no way with its moves (drops over 3 blocks, gaps, ladders, water)"
+    return {"a way": "there is a way, also from where it gave up", "no way": "there was a way, but it went where none leads out"}.get(end, "there was a way; it ended in the air or on an odd block")
+
+
 def outcome(walk):
     """How it ended, without places."""
-    text = re.sub(r"-?\d+(\.\d+)?(,-?\d+(\.\d+)?)*", "", walk["outcome"])
+    text = re.sub(r"-?\d+(\.\d+)?(,-?\d+(\.\d+)?)*", "", walk["outcome"].partition(" | whole map: ")[0])
     text = re.sub(r"(no way to the goal).*", r"\1", text)
     text = re.sub(r"(stalled).*", r"\1", text)
     return re.sub(r"\s+", " ", re.sub(r"\bfrom\b.*|\bblocks away\b", "", text)).strip(" :")
@@ -146,13 +159,24 @@ def main():
         table.append([island, int(group[-1]["walks"]), *(" / ".join(text(value[name]) for value in group) for name in ("arrived %", "ticks / best", "incidents per 100", "up-down stutter per 100", "falls per 1000")), top[0][0] if top else "-"])
     show("By island, P1 on foot", ["Island", "Walks", "Arrived %", "Ticks / best", "Incidents per 100", "Up-down per 100", "Falls per 1000", "Most frequent cause now"], table)
     table = []
+    texts = collections.Counter(verdict(walk) for walk in foot[-1].walks + warps[-1].walks if walk["outcome"] != "arrived")
+    for text_, _ in texts.most_common():
+        row = [text_]
+        for group in (foot, warps):
+            for state in group:
+                row.append(sum(1 for walk in state.walks if walk["outcome"] != "arrived" and verdict(walk) == text_))
+        table.append(row)
+    names = [state.name for state in states]
+    show("Walks that did not arrive, by what the walker's own search says with the whole map in view",
+         ["", *(f"{name} on foot" for name in names), *(f"{name} with warps" for name in names)], table)
+    table = []
     for state in (foot[-1], warps[-1]):
         groups = collections.defaultdict(list)
         for walk in state.walks:
             if walk["outcome"] != "arrived":
                 groups[outcome(walk)].append(walk)
         for how, group in sorted(groups.items(), key=lambda item: -len(item[1]))[:8]:
-            samples = {w["island"]: f"{w['island']} {w['id']} leg {w['leg']} ({w['start']} -> {w['goal']}): {w['outcome'][:110]}" for w in group}
+            samples = {w["island"]: f"{w['island']} {w['id']} leg {w['leg']} ({w['start']} -> {w['goal']}): {w['outcome'][:170]}" for w in group}
             table.append([group[0]["profile"], how, len(group), len(samples), "; ".join(list(samples.values())[:3])])
     show(f"Walks that did not arrive in {states[-1].name}", ["Player", "How", "Count", "Islands", "Samples"], table)
     if options.history:

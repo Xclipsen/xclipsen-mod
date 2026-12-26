@@ -123,7 +123,8 @@ object CrossMain {
 				val (b, other) = places[draw.nextInt(places.size)]
 				val far = hypot((a.x - b.x).toDouble(), (a.z - b.z).toDouble())
 				if (part != other || far < minOf(FAR, size * 0.4)) continue
-				ways += Way(island, key, list.dimension, "r${++made}", listOf(a, b), drawn = true)
+				made++
+				if (wanted.isEmpty() || "r$made" in wanted) ways += Way(island, key, list.dimension, "r$made", listOf(a, b), drawn = true)
 			}
 		}
 		return ways
