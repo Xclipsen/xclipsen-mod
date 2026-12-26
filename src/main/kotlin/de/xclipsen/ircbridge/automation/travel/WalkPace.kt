@@ -29,6 +29,8 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 	private var trouble = LOOK
 	/** The way jumps within the last [run]: its take-off needs the speed and the line it has. */
 	private var jumps = false
+	/** How far beside the way its first flight landed. */
+	private var landing = Double.MAX_VALUE
 
 	/** The side to turn the keys to for this tick (degrees, 0: straight on), [LET_GO] for none of them. */
 	fun turn(from: WalkSteering.Body): Float {
@@ -74,7 +76,7 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		var best: Float? = null
 		for (keys in LEAPS) {
 			run(from, keys, 1, 0, leap = 0)
-			if (worth <= most) continue
+			if (landing > LEAP_LANDING || worth <= most) continue
 			most = worth
 			best = keys
 		}
@@ -106,6 +108,7 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		yawSpeed = from.yawSpeed
 		trouble = LOOK
 		jumps = false
+		landing = Double.MAX_VALUE
 		val pace = from.physics.runSpeed
 		val path = way.path
 		var lost = 0.0
@@ -159,9 +162,12 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 			}
 			steer = ghost.update(sim.x, sim.y, sim.z, sim.vx, sim.vz, sim.onGround, sim.friction)
 			// The flight is decided at the edge it began at.
-			if (flew && sim.onGround && steer.offPath > LANDING) {
-				lost += WIDE * pace
-				trouble = minOf(trouble, edge)
+			if (flew && sim.onGround) {
+				if (landing == Double.MAX_VALUE) landing = steer.offPath
+				if (steer.offPath > LANDING) {
+					lost += WIDE * pace
+					trouble = minOf(trouble, edge)
+				}
 			}
 			if (tick < LOOK) worth = worth(steer, start)
 			if (price == DROP) break
@@ -227,6 +233,8 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		/** A flight that lands further than [LANDING] beside the way (blocks): it goes on along the way only by luck, or not at all. */
 		private const val WIDE = 4.0
 		private const val LANDING = WalkFollower.OFF_PATH - 0.3
+		/** A jump taken early has to land this close to the way. */
+		private const val LEAP_LANDING = 0.45
 		private const val SLOWED = 0.92
 		/** What a turn has to bring, letting go more than that, and what may be lost by waiting for the next tick (ticks of the run). */
 		private const val GAIN = 0.3

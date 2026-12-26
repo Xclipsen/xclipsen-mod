@@ -47,7 +47,7 @@ internal class WalkFollower(
 		var lookDistance = 0.0
 		var groundY = 0.0
 		var jump = false
-		/** The way jumps within the next few blocks: a run may take off for it before the feet are there ([WalkPace.leaps]). */
+		/** The way jumps within the next few blocks: a run may take off for it before the feet are there ([WalkPace.leap]). */
 		var leaps = false
 		var sprint = false
 		var brake = false
@@ -137,9 +137,6 @@ internal class WalkFollower(
 		corrects = false
 		landed = onGround && groundY - y > WalkCells.STEP_HEIGHT
 		if (onGround) groundY = y
-		// Risen since the ground: a jump, and it gets this high.
-		val leaps = !onGround && y > groundY
-		val high = groundY + physics.jumpReach
 		if (last == 0) {
 			result.arrived = true
 			fillTarget(result, path.pointX(0), path.pointZ(0))
@@ -173,11 +170,11 @@ internal class WalkFollower(
 			corrects = beside
 			when {
 				beside -> fillTarget(result, path.pointX(segment - 1), path.pointZ(segment - 1))
-				kind == WalkCells.JUMP && !(leaps && high >= path.pointFeet(segment)) || segment == last -> fillTarget(result, bx, bz)
+				kind == WalkCells.JUMP || segment == last -> fillTarget(result, bx, bz)
 				// The run goes off a drop straight over its landing and turns after the way in the air ([WalkSteering] looks where it lands).
 				onGround -> fillTarget(result, bx + (bx - path.pointX(segment - 1)) * FLY_OVER, bz + (bz - path.pointZ(segment - 1)) * FLY_OVER)
 				else -> {
-					path.pointAt(result.progress + minOf(ahead, path.arcs[if (leaps) leapIndex(segment, high) else stopIndex(segment + 1)] - result.progress), point)
+					path.pointAt(result.progress + minOf(ahead, path.arcs[stopIndex(segment + 1)] - result.progress), point)
 					fillTarget(result, point[0], point[2])
 				}
 			}
@@ -186,7 +183,7 @@ internal class WalkFollower(
 			result.jump = kind == WalkCells.JUMP && onGround && !beside && path.pointFeet(segment) - y > JUMP_RISE && horizontal(x, z, bx, bz) < JUMP_DISTANCE &&
 				axisOffset(segment, path.pointX(segment) + vx, path.pointZ(segment) + vz) < JUMP_SIDEWAYS
 		} else {
-			val stop = if (leaps) leapIndex(segment, high) else stopIndex(segment)
+			val stop = stopIndex(segment)
 			val room = path.arcs[stop] - result.progress
 			result.leaps = onGround && stop < last && path.segmentKind(stop + 1) == WalkCells.JUMP && room < LEAP_LOOK
 			val over = onGround && !WalkEdges.centred(cells, x, y, z)
@@ -412,16 +409,6 @@ internal class WalkFollower(
 	/** The last waypoint the pursuit may reach from [index]: the start of the next jump or drop, or the end. */
 	private fun stopIndex(index: Int): Int {
 		for (i in index..last) if (path.segmentKind(i) != WalkCells.WALK) return i - 1
-		return last
-	}
-
-	/** The same up in a jump that gets as [high] as this: over the edges below that, but around no corner, it comes down before it. */
-	private fun leapIndex(index: Int, high: Double): Int {
-		for (i in index until last) {
-			if (turnAngle(i) > SHARP_TURN) return i
-			val kind = path.segmentKind(i + 1)
-			if (kind == WalkCells.DROP || kind == WalkCells.JUMP && path.pointFeet(i + 1) > high) return i
-		}
 		return last
 	}
 
