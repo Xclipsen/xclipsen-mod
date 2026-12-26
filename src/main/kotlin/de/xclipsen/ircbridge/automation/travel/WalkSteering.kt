@@ -245,12 +245,6 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 			// Over the edge already no sneak holds it any more, right above the ground (a warp set it down) it does.
 			!holds(coasting) && ((!body.onGround && body.vy > 0.0) || !WalkEdges.supported(cells, body.x, body.y + body.fallen, body.z)) -> {
 				lost = true
-				// Beside the way in any case: down on the ground below rather than past that too.
-				if (pressed && coasting != WalkEdges.Rest.HARMS && ahead.y > pressedY + PAST_LEDGE) {
-					forward = 0
-					left = 0
-					sprint = false
-				}
 				return
 			}
 			!holds(coasting) || (pressed && slow && coasting == WalkEdges.Rest.STAYS) -> {
