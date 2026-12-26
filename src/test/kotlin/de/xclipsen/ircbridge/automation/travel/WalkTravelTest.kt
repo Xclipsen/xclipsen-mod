@@ -332,18 +332,17 @@ class WalkTravelTest {
 
 	@Test
 	fun `a launch lasts as long as its target stays in sight`() {
-		// Down into a trench two deep, from where the far end is hidden, and up again.
-		val grid = WalkGrid(80).box(-3, 90, -2, 60, 99, 2).carve(6, 98, -1, 28, 99, 1).carve(29, 99, -1, 29, 99, 1)
-		val scan = HopScan(grid, plan(grid, cell(0, 100, 0), cell(50, 100, 0)))
-		repeat(3) { scan.step(0.0, 0.0, WarpGear(0, 57.0), pace) { false } }
+		// Along a wall and back behind it; a slit in it shows the end of the way for three blocks.
+		val grid = WalkGrid().box(-5, 99, -3, 25, 99, 45).box(-5, 100, 2, 20, 102, 3).carve(3, 101, 2, 5, 101, 3)
+		val scan = HopScan(grid, plan(grid, cell(0, 100, 0), cell(4, 100, 40)))
+		repeat(4) { scan.step(0.0, 0.0, WarpGear(0, 57.0), pace) { false } }
 		val launches = ArrayList<HopScan.Launch>()
 		scan.best(0.0, pace, WarpGear(0, 57.0)) {
 			launches += it
 			0.0
 		}
-		val edge = launches.last { it.arc < 5.5 }
-		assertTrue(edge.last in edge.arc..edge.arc + 2.5, "from ${edge.arc} until ${edge.last}, the edge is at 5.5")
-		assertTrue(launches.first().last > launches.first().arc + 2.0, "and from the start a while: ${launches.first().last}")
+		val edge = launches.first { BlockPos.getZ(it.hop.target) > 10 }
+		assertTrue(edge.last in 3.5..5.5, "from ${edge.arc} until ${edge.last}, the slit ends at 5.5")
 		// Feet that would have to stand for one take another, or none that they get past.
 		assertNull(scan.best(0.0, pace, WarpGear(0, 57.0)) { null })
 		assertTrue(scan.best(0.0, pace, WarpGear(0, 57.0)) { if (it === edge) 0.0 else 40.0 } === edge)

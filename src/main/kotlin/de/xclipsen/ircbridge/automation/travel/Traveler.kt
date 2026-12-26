@@ -1151,7 +1151,7 @@ internal class Traveler(
 
 	/** Blocks the feet run on while the view, [off] degrees off the way, turns so far that the keys go up, and slide after that. */
 	private fun slidesOn(off: Double, stride: Stride): Double {
-		val ticks = VIEW_LEAVES_TICKS * (1.0 - off / WalkSteering.BESIDE).coerceIn(0.0, 1.0)
+		val ticks = VIEW_LEAVES_TICKS * (1.0 - off / WalkSteering.AIMS_BESIDE).coerceIn(0.0, 1.0)
 		return stride.covers(ticks + SLIDE_TICKS, slow = SLIDE_TICKS)
 	}
 
@@ -1162,12 +1162,14 @@ internal class Traveler(
 	 */
 	private fun standing(launch: HopScan.Launch, path: WalkPath, player: LocalPlayer, gear: WarpGear, progress: Double, stride: Stride): Double? {
 		val ticks = untilClick(launch, player, gear)
+		val transmission = launch.hop.isTransmission
+		// The feet stop for an etherwarp's target, for a transmission only where the view leaves the way.
+		if (!transmission && progress + stride.slide > launch.last) return null
 		if (aside(path, launch.arc, launch.hop.yaw)) {
-			return if (progress + slidesOn(0.0, stride) > launch.last) null else maxOf(0.0, ticks - VIEW_LEAVES_TICKS) + SLOW_START_TICKS
+			return if (transmission && progress + slidesOn(0.0, stride) > launch.last) null else maxOf(0.0, ticks - VIEW_LEAVES_TICKS) + SLOW_START_TICKS
 		}
 		val past = progress + runsOn(launch, ticks, stride) - launch.last
-		if (past <= 0.0) return 0.0
-		return if (launch.hop.isTransmission || progress + stride.slide > launch.last) null else past * stride.ticksPerBlock + SLOW_START_TICKS
+		return if (past <= 0.0) 0.0 else if (transmission) null else past * stride.ticksPerBlock + SLOW_START_TICKS
 	}
 
 	/** From arc length [arc] of [path] a view of [yaw] is so far off the way that nobody runs on along it ([WalkSteering]). */
@@ -1177,7 +1179,7 @@ internal class Traveler(
 		val x = point[0]
 		val z = point[2]
 		path.pointAt(from + APPROACH_BLOCKS, point)
-		return abs(Mth.wrapDegrees(yaw - EtherwarpRays.yawOf(point[0] - x, point[2] - z))) > WalkSteering.BESIDE
+		return abs(Mth.wrapDegrees(yaw - EtherwarpRays.yawOf(point[0] - x, point[2] - z))) > WalkSteering.AIMS_BESIDE
 	}
 
 	/** The point a hop from arc length [arc] of [path] aims at: a transmission's own, a random robust one of an etherwarp's target. */
@@ -1287,7 +1289,7 @@ internal class Traveler(
 		step.slide = 1.0 + stride.slideTicks
 		// Until the feet get to the launch point the view does not leave their way: they would stop short of it.
 		val way = EtherwarpRays.yawOf(steer.targetX - player.x, steer.targetZ - player.z)
-		val left = if (abs(Mth.wrapDegrees(current.hop.yaw - way)) > WalkSteering.BESIDE) {
+		val left = if (abs(Mth.wrapDegrees(current.hop.yaw - way)) > WalkSteering.AIMS_BESIDE) {
 			slidesOn(abs(Mth.wrapDegrees(player.yRot - way)).toDouble(), stride)
 		} else {
 			runsOn(current, gear?.let { untilClick(current, player, it) } ?: 0.0, stride)
@@ -1863,7 +1865,7 @@ internal class Traveler(
 		/** Weight of each tick in [recent]. */
 		private const val RECENT_SHARE = 0.25
 		/** After this many ticks of a turn to a target beside or behind the way the view is so far off it that the keys go up. */
-		private const val VIEW_LEAVES_TICKS = 4.5
+		private const val VIEW_LEAVES_TICKS = 3.5
 		private const val SLIDE_TICKS = 5.0
 		/** What it costs to run up again from a stand. */
 		private const val SLOW_START_TICKS = 3.0

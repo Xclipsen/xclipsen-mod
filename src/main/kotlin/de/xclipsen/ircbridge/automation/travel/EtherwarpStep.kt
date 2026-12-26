@@ -731,7 +731,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		private const val SNEAK_RELEASE_TICKS = 3
 		/** A running etherwarp checks its aim point's sight this often ([keepSight]). */
 		private const val SIGHT_TICKS = 3
-		private const val VIEW_ASIDE = 45.0f
+		private const val VIEW_ASIDE = 40.0f
 		/** After this many ticks without a target in sight, without a landing on the way, or without a hit from where the feet stand it is another one or none. */
 		private const val MAX_HIDDEN_TICKS = 2
 		private const val MAX_BESIDE_TICKS = 5
