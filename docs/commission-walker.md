@@ -40,8 +40,8 @@ other failsafe stays on while walking (forced rotation, teleport, held slot, isl
 - Far trips (`Settings.farSpots`, on in the macro): when even the wide search finds none of the goal in the loaded
   area, the walk goes to the best listed spot of it (`GlaciteSpots.best`: ores over the way there plus their
   mining, at least 48 blocks away, not excluded or by another player, z ≥ 208), leg by leg as the world loads
-  ([travel.md](travel.md#how-a-trip-works)). At each leg's end (`LEG_END`) a normal spot search runs first: ore that came
-  into the loaded area on the way ends the far trip (outcome "new goal"), else the next leg goes on. Within 3 blocks of the
+  ([travel.md](travel.md#how-a-trip-works)). On the run a normal spot search looks every 40 ticks for ore that came into the
+  loaded area; the feet turn to it and the far trip ends (outcome "new goal"). Within 3 blocks of the
   spot it arrives (that listed spot then rests for 6000 ticks, so two mined-out ones never send it to and fro).
 - `GlaciteSpots` loads `assets/xclipsen/data/glacite-spots.json` once (`[x, y, z, ores]` per ore family, best first).
   `scripts/glacite-spots.py` builds it from a Bobby cache of the tunnels (`python3 -I scripts/glacite-spots.py

@@ -1,8 +1,12 @@
 package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.EtherwarpRays
+import de.xclipsen.ircbridge.automation.WarpBlocks
+import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
+import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.AABB
+import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -22,7 +26,12 @@ class PlanAheadTest {
 	private val start = cell(0, 100, 0)
 	private val goal = cell(64, 100, 0)
 
-	private fun way(from: Long, to: Long): WalkPath.Raw = assertNotNull(WalkSearch(grid, from, to).also { it.runAll() }.partialPath())
+	private fun raw(grid: WalkGrid, from: Long, to: Long): WalkPath.Raw = assertNotNull(WalkSearch(grid, from, to).also { it.runAll() }.partialPath())
+
+	private fun way(from: Long, to: Long): WalkPath = WalkPath.smooth(grid, raw(grid, from, to))
+
+	/** The first [size] cells of [raw], as a leg knows them. */
+	private fun leg(grid: WalkGrid, raw: WalkPath.Raw, size: Int): WalkPath = WalkPath.smooth(grid, WalkPath.Raw(raw.cells.copyOf(size), raw.kinds.copyOf(size), raw.cost))
 
 	private class Tick(val x: Double, val y: Double, val z: Double, val yaw: Float, val keys: List<Any>)
 
@@ -55,9 +64,8 @@ class PlanAheadTest {
 
 	@Test
 	fun `a joined way keeps the old one up to shortly before the seam`() {
-		val whole = way(start, goal)
 		val seam = 40
-		val leg = WalkPath.smooth(grid, WalkPath.Raw(whole.cells.copyOf(seam + 6), whole.kinds.copyOf(seam + 6), whole.cost))
+		val leg = leg(grid, raw(grid, start, goal), seam + 6)
 		val rest = way(leg.cells[seam], goal)
 		val joined = WalkPath.joined(grid, leg, seam, rest)
 		assertEquals(goal, joined.cells.last())
@@ -67,15 +75,64 @@ class PlanAheadTest {
 		assertTrue(kept >= 3, "only $kept waypoints before the seam")
 		assertContentEquals(leg.waypoints.copyOf(kept), joined.waypoints.copyOf(kept))
 		for (i in 0 until kept) assertEquals(leg.arcs[i], joined.arcs[i], 1e-9)
+		// Only around the seam it is smoothed again, with the same result as all of it.
+		val whole = WalkPath.smooth(grid, WalkPath.Raw(joined.cells, joined.kinds, joined.cost))
+		assertContentEquals(whole.waypoints, joined.waypoints)
+		assertContentEquals(whole.feet, joined.feet)
 		// Nothing more to add: the goal lay on the old way.
 		assertEquals(seam + 1, WalkPath.joined(grid, leg, seam, way(leg.cells[seam], leg.cells[seam])).cells.size)
 	}
 
 	@Test
+	fun `the rest of a way is the same as smoothed anew`() {
+		val path = way(start, goal)
+		for (from in 0 until path.cells.size) {
+			val rest = path.cells.copyOfRange(from, path.cells.size)
+			val kinds = path.kinds.copyOfRange(from, path.cells.size).also { it[0] = WalkCells.WALK.toByte() }
+			assertContentEquals(WalkPath.smooth(grid, WalkPath.Raw(rest, kinds, 0.0)).waypoints, path.tail(grid, from).waypoints, "from cell $from")
+		}
+	}
+
+	/** Nothing is known from x [border] on, as behind the last loaded chunk. */
+	private fun knownUpTo(grid: WalkGrid, border: Int) = WarpCells { x, y, z ->
+		if (x >= border) WarpBlocks.UNKNOWN_INFO else grid.info(x, y, z)
+	}
+
+	@Test
+	fun `a leg ends where the whole way looks shortest, not where the goal is nearest`() {
+		// The straight line to the goal runs into a dead end whose back wall stands just before the border; a way round leaves at z -12.
+		val pocket = WalkGrid.floor(x0 = -5, x1 = 80, z0 = -20, z1 = 20).box(4, 100, 3, 30, 103, 3).box(4, 100, -3, 30, 103, -3).box(30, 100, -3, 30, 103, 20)
+		val far = cell(70, 100, 0)
+		val search = WalkSearch(knownUpTo(pocket, 32), cell(0, 100, 0), far)
+		assertEquals(WalkSearch.Status.EXHAUSTED, search.runAll())
+		assertTrue(search.leadsOn)
+		val leg = assertNotNull(search.partialPath())
+		assertEquals(31, BlockPos.getX(leg.cells.last()), "ends at the border")
+		assertTrue(BlockPos.getZ(leg.cells.last()) <= -4, "outside the pocket")
+		// Nothing leads on from a closed room: as near to the goal as it goes.
+		val room = WalkGrid.floor().box(-4, 100, -4, 20, 102, 4).carve(-3, 100, -3, 19, 102, 3)
+		val shut = WalkSearch(knownUpTo(room, 32), cell(0, 100, 0), far).also { it.runAll() }
+		assertFalse(shut.leadsOn)
+		assertEquals(cell(19, 100, 0), assertNotNull(shut.partialPath()).cells.last())
+	}
+
+	@Test
+	fun `a cell near the goal will do when no way leads onto it`() {
+		val pillar = WalkGrid.floor().box(20, 100, 0, 20, 102, 0)
+		val top = TravelGoal.Near(20.5, 103.0, 0.5, 4.0)
+		fun search(goal: TravelGoal) = WalkSearch(pillar, start, goals = goal.cells, instead = goal::detour).also { it.runAll() }
+		val near = search(top)
+		assertTrue(near.found)
+		assertTrue(top.contains(assertNotNull(near.partialPath()).cells.last()))
+		assertFalse(search(TravelGoal.Near(20.5, 103.0, 0.5, 1.0)).found, "nothing within a block")
+		// Where a way leads onto it, it goes there and does not stop beside it.
+		val open = TravelGoal.Near(12.5, 100.0, 0.5, 4.0)
+		assertEquals(cell(12, 100, 0), assertNotNull(search(open).partialPath()).cells.last())
+	}
+
+	@Test
 	fun `neither feet nor view notice a way that is joined ahead of them`() {
-		val whole = way(start, goal)
-		val cut = 50
-		val leg = WalkPath.smooth(grid, WalkPath.Raw(whole.cells.copyOf(cut), whole.kinds.copyOf(cut), whole.cost))
+		val leg = leg(grid, raw(grid, start, goal), 50)
 		// How the feet go along the leg until its end comes near.
 		val alone = walk(leg, 200)
 		val near = alone.indexOfFirst { (it.keys.last() as Double) > leg.length - 12.0 }
@@ -100,16 +157,16 @@ class PlanAheadTest {
 
 	@Test
 	fun `a way that begins a little behind the feet is walked on from where they are`() {
-		val path = WalkPath.smooth(grid, way(start, goal))
+		val path = way(start, goal)
 		val before = walk(path, 60)
 		val run = walk(path, 60, swapAt = 14) { old ->
 			val at = before[11]
 			val from = assertNotNull(WalkCells.standingCell(grid, at.x, at.y, at.z))
-			old.goOn(grid, WalkPath.smooth(grid, way(from, goal)), WalkPhysics.VANILLA, shared = false)
+			old.goOn(grid, way(from, goal), WalkPhysics.VANILLA, shared = false)
 		}
 		for (tick in 1 until 60) {
-			val step = kotlin.math.hypot(run[tick].x - run[tick - 1].x, run[tick].z - run[tick - 1].z)
-			val usual = kotlin.math.hypot(before[tick].x - before[tick - 1].x, before[tick].z - before[tick - 1].z)
+			val step = hypot(run[tick].x - run[tick - 1].x, run[tick].z - run[tick - 1].z)
+			val usual = hypot(before[tick].x - before[tick - 1].x, before[tick].z - before[tick - 1].z)
 			if (tick in 14..20) assertTrue(step > usual * 0.8, "slows down to $step in tick $tick, else $usual")
 		}
 		assertTrue((run.last().keys.last() as Double) > 20.0)
@@ -121,19 +178,18 @@ class PlanAheadTest {
 		val tunnel = WalkGrid().box(-1, 99, -2, 61, 103, 2).carve(0, 100, -1, 60, 102, 1)
 		val pace = HopScan.Pace(ticksPerBlock = 1.2, etherwarpTicks = 11.0, transmissionTicks = 8.0)
 		val gear = WarpGear(-1, 0.0, 0, 12.0)
-		val whole = assertNotNull(WalkSearch(tunnel, cell(0, 100, 0), cell(60, 100, 0)).also { it.runAll() }.partialPath())
-		val leg = WalkPath.smooth(tunnel, WalkPath.Raw(whole.cells.copyOf(36), whole.kinds.copyOf(36), whole.cost))
+		val leg = leg(tunnel, raw(tunnel, cell(0, 100, 0), cell(60, 100, 0)), 36)
 		val scan = HopScan(tunnel, leg)
 		repeat(6) { scan.step(0.0, 0.0, gear, pace) { false } }
 		val found = assertNotNull(scan.best(0.0, pace))
-		val joined = WalkPath.joined(tunnel, leg, 30, assertNotNull(WalkSearch(tunnel, leg.cells[30], cell(60, 100, 0)).also { it.runAll() }.partialPath()))
+		val joined = WalkPath.joined(tunnel, leg, 30, WalkPath.smooth(tunnel, raw(tunnel, leg.cells[30], cell(60, 100, 0))))
 		val next = scan.goOn(joined, 30)
 		assertTrue(next.isReady, "no need to look again")
 		assertSame(found, next.best(0.0, pace))
 		assertNull(scan.goOn(joined, found.hop.pathIndex - 1).best(0.0, pace) { it === found })
 	}
 
-	private fun await(job: TravelPlanner.Job): TravelPlanner.Job {
+	private fun <T : Any> await(job: TravelPlanner.Job<T>): TravelPlanner.Job<T> {
 		val end = System.nanoTime() + 10_000_000_000L
 		while (!job.isDone && System.nanoTime() < end) Thread.sleep(1)
 		return job
@@ -143,9 +199,9 @@ class PlanAheadTest {
 	fun `the planner searches off the caller's thread`() {
 		var thread = ""
 		val job = await(
-			TravelPlanner.submit {
+			TravelPlanner.submit<WalkSearch> {
 				thread = Thread.currentThread().name
-				WalkSearch(grid, start, goal)
+				search(WalkSearch(grid, start, goal))
 			},
 		)
 		assertEquals("xclipsen-travel-planner", thread)
@@ -158,17 +214,17 @@ class PlanAheadTest {
 	fun `a search that trips over a changing block is tried again, and one nobody wants ends`() {
 		var tries = 0
 		val job = await(
-			TravelPlanner.submit {
+			TravelPlanner.submit<WalkSearch> {
 				if (++tries < 3) throw IllegalStateException("palette changed")
-				WalkSearch(grid, start, goal)
+				search(WalkSearch(grid, start, goal))
 			},
 		)
 		assertNotNull(job.result)
-		assertTrue(await(TravelPlanner.submit { throw IllegalStateException("always") }).failed)
+		assertTrue(await(TravelPlanner.submit<WalkSearch> { throw IllegalStateException("always") }).failed)
 		// One that would never end.
-		val endless = TravelPlanner.submit { WalkSearch({ _, _, _ -> Thread.sleep(1).let { WalkGrid.AIR } }, start, goal) }
+		val endless = TravelPlanner.submit<WalkSearch> { search(WalkSearch({ x, y, z -> grid.info(x, y, z).also { Thread.sleep(1) } }, start, goal)) }
 		endless.cancel()
-		assertTrue(await(TravelPlanner.submit { WalkSearch(grid, start, goal) }).isDone, "the next one gets its turn")
+		assertTrue(await(TravelPlanner.submit<WalkSearch> { search(WalkSearch(grid, start, goal)) }).isDone, "the next one gets its turn")
 		assertNull(endless.result)
 	}
 

@@ -105,28 +105,31 @@ internal class WalkPath private constructor(
 		return Math.round(waypoints[segment - 1] + (waypoints[segment] - waypoints[segment - 1]) * t).toInt()
 	}
 
-	/** The rest of this path from cell [from] on (smoothed again), e.g. after an etherwarp onto that cell. */
+	/** The rest of this path from cell [from] on, e.g. after an etherwarp onto that cell. */
 	fun tail(cells: WarpCells, from: Int): WalkPath {
 		val index = from.coerceIn(0, this.cells.size - 1)
 		val kinds = kinds.copyOfRange(index, this.cells.size)
 		kinds[0] = WalkCells.WALK.toByte()
 		val share = if (this.cells.size > 1) (this.cells.size - index).toDouble() / this.cells.size else 1.0
-		return smooth(cells, Raw(this.cells.copyOfRange(index, this.cells.size), kinds, cost * share))
+		val path = this.cells.copyOfRange(index, this.cells.size)
+		val feet = feet.copyOfRange(index, this.cells.size)
+		return WalkPath(path, kinds, feet, waypoints(cells, path, kinds, feet, arrayListOf(0), this, -index), cost * share)
 	}
 
 	companion object {
 		/**
-		 * [way] up to its cell [index] and then [rest], which begins on that cell. Smoothed from the same first cell on, it keeps
-		 * the waypoints and arc lengths of [way] up to shortly before the seam.
+		 * [way] up to its cell [index] and then [rest], which begins on that cell. The waypoints and arc lengths of [way] stay up
+		 * to shortly before the seam; only around it the line is pulled taut again.
 		 */
-		fun joined(cells: WarpCells, way: WalkPath, index: Int, rest: Raw): WalkPath = smooth(
-			cells,
-			Raw(
-				way.cells.copyOf(index + 1) + rest.cells.copyOfRange(1, rest.cells.size),
-				way.kinds.copyOf(index + 1) + rest.kinds.copyOfRange(1, rest.kinds.size),
-				way.cost * (index + 1) / way.cells.size + rest.cost,
-			),
-		)
+		fun joined(cells: WarpCells, way: WalkPath, index: Int, rest: WalkPath): WalkPath {
+			val path = way.cells.copyOf(index + 1) + rest.cells.copyOfRange(1, rest.cells.size)
+			val kinds = way.kinds.copyOf(index + 1) + rest.kinds.copyOfRange(1, rest.kinds.size)
+			val feet = way.feet.copyOf(index + 1) + rest.feet.copyOfRange(1, rest.feet.size)
+			// A segment that could not have reached beyond the seam is what it was.
+			val kept = arrayListOf(0)
+			for (i in 1 until way.waypoints.size) if (way.waypoints[i - 1] + MAX_SEGMENT <= index) kept += way.waypoints[i]
+			return WalkPath(path, kinds, feet, waypoints(cells, path, kinds, feet, kept, rest, index), way.cost * (index + 1) / way.cells.size + rest.cost)
+		}
 
 		/** Longest straight segment kept: the walker re-checks its line at every waypoint. */
 		const val MAX_SEGMENT = 16
@@ -139,10 +142,23 @@ internal class WalkPath private constructor(
 			for (i in 1 until path.size) {
 				if (kinds[i].toInt() == WalkCells.DROP && feet[i - 1] - feet[i] <= WalkCells.STEP_HEIGHT) kinds[i] = WalkCells.WALK.toByte()
 			}
-			val points = ArrayList<Int>()
-			points += 0
-			var at = 0
+			return WalkPath(path, kinds, feet, waypoints(cells, path, kinds, feet, arrayListOf(0)), raw.cost)
+		}
+
+		/**
+		 * Goes on from the last of [points] to the end of [path]. Each waypoint follows from the one before it alone, so once one
+		 * falls on a waypoint of the smooth way [known] (whose cells are [shift] further on here) the rest of those are taken.
+		 */
+		private fun waypoints(
+			cells: WarpCells, path: LongArray, kinds: ByteArray, feet: DoubleArray, points: ArrayList<Int>, known: WalkPath? = null, shift: Int = 0,
+		): IntArray {
+			var at = points.last()
 			while (at < path.size - 1) {
+				val same = known?.waypoints?.binarySearch(at - shift) ?: -1
+				if (known != null && same >= 0) {
+					for (i in same + 1 until known.waypoints.size) points += known.waypoints[i] + shift
+					break
+				}
 				var next = at + 1
 				// A jump or a drop out of the current point is its own segment.
 				if (kinds[next].toInt() == WalkCells.WALK) {
@@ -163,7 +179,7 @@ internal class WalkPath private constructor(
 				points += next
 				at = next
 			}
-			return WalkPath(path, kinds, feet, points.toIntArray(), raw.cost)
+			return points.toIntArray()
 		}
 
 		/** The straight body line between the cells [from] and [to] stays on ground the feet walk by themselves. */

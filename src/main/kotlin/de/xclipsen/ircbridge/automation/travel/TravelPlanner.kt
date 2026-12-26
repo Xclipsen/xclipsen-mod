@@ -10,6 +10,7 @@ import net.minecraft.world.level.chunk.LevelChunk
 import org.slf4j.LoggerFactory
 import java.util.IdentityHashMap
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.CancellationException
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -21,14 +22,14 @@ import java.util.concurrent.TimeUnit
 internal object TravelPlanner {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/travel")
 
-	/** One search, made by [prepare] on the planner's thread and run to its end there. */
-	class Job(private val prepare: () -> WalkSearch) : Runnable {
+	/** A piece of [work] with a search in it, done on the planner's thread. */
+	class Job<T : Any>(private val work: Job<T>.() -> T) : Runnable {
 		@Volatile
 		private var cancelled = false
 
-		/** The search once it ended; the client thread may read it from then on. */
+		/** What came of it once it is done; the client thread may read it from then on. */
 		@Volatile
-		var result: WalkSearch? = null
+		var result: T? = null
 			private set
 
 		/** It failed [TRIES] times, or the planner has shut down: there will be no [result]. */
@@ -36,7 +37,7 @@ internal object TravelPlanner {
 		var failed = false
 			private set
 
-		/** How long the search took. */
+		/** How long it took. */
 		@Volatile
 		var millis = 0.0
 			private set
@@ -47,15 +48,22 @@ internal object TravelPlanner {
 			cancelled = true
 		}
 
+		/** Runs [search] to its end, for [work]. */
+		fun search(search: WalkSearch): WalkSearch {
+			while (search.run(SLICE) == WalkSearch.Status.RUNNING) if (cancelled) throw CancellationException()
+			return search
+		}
+
 		override fun run() {
 			val began = System.nanoTime()
 			repeat(TRIES) {
+				if (cancelled) return
 				try {
-					if (cancelled) return
-					val search = prepare()
-					while (search.run(SLICE) == WalkSearch.Status.RUNNING) if (cancelled) return
+					val done = work()
 					millis = (System.nanoTime() - began) / 1.0E6
-					result = search
+					result = done
+					return
+				} catch (_: CancellationException) {
 					return
 				} catch (error: RuntimeException) {
 					// A chunk section can change its palette while it is read ([ChunkCells]); the next try reads it whole.
@@ -75,8 +83,8 @@ internal object TravelPlanner {
 		{ runnable -> Thread(runnable, "xclipsen-travel-planner").apply { isDaemon = true } },
 	)
 
-	fun submit(prepare: () -> WalkSearch): Job {
-		val job = Job(prepare)
+	fun <T : Any> submit(work: Job<T>.() -> T): Job<T> {
+		val job = Job(work)
 		try {
 			executor.execute(job)
 		} catch (_: RejectedExecutionException) {

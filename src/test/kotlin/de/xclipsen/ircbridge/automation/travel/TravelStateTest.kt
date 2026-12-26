@@ -97,17 +97,36 @@ class TravelStateTest {
 	}
 
 	@Test
-	fun `a trip in legs goes on while it gets closer and is given up when it does not`() {
+	fun `a trip in legs goes on, also for a detour, until it goes round in circles`() {
+		state.goTo(near(400), "far", 0)
+		beginInLegs(distance = 400.0)
+		walk(5)
+		state.endOfWay(10, 395.0)
+		assertEquals(Phase.REPLANNING, state.phase)
+		assertFalse(state.isLost(395.0, 5.0))
+		// Away from the goal for a while, as a way round something needs it.
+		assertFalse(state.isLost(600.0, 900.0))
+		assertFalse(state.isLost(390.0, 1_500.0))
+		// Four times the way that is left, and still no nearer.
+		assertFalse(state.isLost(391.0, 3_000.0))
+		assertTrue(state.isLost(400.0, 3_100.0))
+		// Close to the goal the least detour counts.
+		assertFalse(state.isLost(20.0, 3_200.0))
+		assertFalse(state.isLost(25.0, 3_690.0))
+		assertTrue(state.isLost(25.0, 3_710.0))
+	}
+
+	@Test
+	fun `with nothing leading on it looks again a few times and gives up`() {
 		state.goTo(near(40), "far", 0)
 		beginInLegs(distance = 40.0)
-		walk(5)
-		state.endOfWay(10, 35.0)
-		assertEquals(Phase.REPLANNING, state.phase)
-		walk(6)
-		state.endOfWay(20, 34.0)
-		assertEquals(Phase.REPLANNING, state.phase)
-		walk(7)
-		state.endOfWay(30, 33.0)
+		assertTrue(state.nowhereToGo(5, 40.0))
+		assertTrue(state.nowhereToGo(25, 40.0))
+		// The world has loaded and a way was found: it starts over.
+		assertFalse(state.isLost(40.0, 0.0))
+		assertTrue(state.nowhereToGo(100, 40.0))
+		assertTrue(state.nowhereToGo(120, 40.0))
+		assertFalse(state.nowhereToGo(140, 40.0))
 		assertEquals(Failure.NO_WAY, state.failure)
 		assertEquals("gave up", state.trip?.outcome)
 	}
@@ -153,19 +172,6 @@ class TravelStateTest {
 		assertEquals(0L, state.trip?.heldTicks)
 		state.goTo(near(-10), "goal", 500)
 		assertEquals(0L, state.trip?.heldTicks)
-	}
-
-	@Test
-	fun `a leg that stays where it is counts as stuck`() {
-		state.goTo(near(40), "far", 0)
-		beginInLegs(distance = 40.0)
-		repeat(2) {
-			assertEquals(Phase.REPLANNING, state.phase)
-			state.leg("leg")
-			state.trip!!.path = way(0)
-			state.endOfWay(10L + it, 40.0)
-		}
-		assertEquals(Failure.NO_WAY, state.failure)
 	}
 
 	@Test
