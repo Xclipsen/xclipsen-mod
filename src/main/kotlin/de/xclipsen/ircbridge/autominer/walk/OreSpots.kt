@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.autominer.walk
 
 import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.automation.travel.LiquidCells
 import de.xclipsen.ircbridge.automation.travel.WalkCells
 import de.xclipsen.ircbridge.automation.travel.WalkSearch
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
@@ -19,7 +20,7 @@ import kotlin.math.sqrt
  * Every cell first gets an upper bound from a prefix-sum count of the [ores] in the box its reach can cover (the rate
  * grows with the ore count, so the bound holds); cells are then scored exactly in bound order (ores within [reach] of
  * the eye whose open face the eye sees, [visibleFrom]) until no bound can beat the best exact rate or [maxEvaluated]
- * cells were scored. [excluded] cells (a stalled spot, another player near) are skipped.
+ * cells were scored. [excluded] cells (a stalled spot, another player near) and those in water are skipped.
  */
 internal object OreSpots {
 	/** Vanilla block reach, eye to the block's centre, as the miner stand-in counts it. */
@@ -83,7 +84,7 @@ internal object OreSpots {
 			if (evaluated >= request.maxEvaluated) break
 			index++
 			val cell = cells.cellAt(node)
-			if (request.excluded(cell)) continue
+			if (request.excluded(cell) || LiquidCells.wet(request.cells, cell)) continue
 			evaluated++
 			val visible = visibleOres(request, grid, cell)
 			if (visible == 0) continue

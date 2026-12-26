@@ -60,14 +60,15 @@ internal object WalkCells {
 
 	fun passable(flags: Int): Boolean = flags and (WarpBlocks.PASSABLE or WarpBlocks.UNKNOWN) == WarpBlocks.PASSABLE
 
-	/** Feet and head at (x, y, z) are free, dry and harmless, and the block below holds the player. */
+	/** Feet and head at (x, y, z) are free, dry and harmless, and the block below or a lily pad holds the player. */
 	fun standable(cells: WarpCells, x: Int, y: Int, z: Int): Boolean {
 		val feet = cells.flags(x, y, z)
 		val head = cells.flags(x, y + 1, z)
 		val below = cells.flags(x, y - 1, z)
 		if ((feet or head or below) and (WarpBlocks.UNKNOWN or WarpBlocks.HARMFUL) != 0) return false
 		if ((feet or head) and WarpBlocks.WATER != 0) return false
-		return feet and WarpBlocks.PASSABLE != 0 && head and WarpBlocks.PASSABLE != 0 && holds(cells, x, y - 1, z)
+		if (feet and WarpBlocks.PASSABLE == 0 || head and WarpBlocks.PASSABLE == 0) return false
+		return holds(cells, x, y - 1, z) || feet and WarpBlocks.SWIM_LID != 0 && below and WarpBlocks.WATER != 0
 	}
 
 	/**
@@ -198,9 +199,9 @@ internal object WalkCells {
 	/**
 	 * Extra cost (blocks) of standing in (x, y, z) beyond the distance: next to a wall (the run scrapes it), next to an
 	 * edge (a column without ground within a block below: a corner cut or a push drops the player), next to something
-	 * harmful. Keeps paths in the middle of a tunnel.
+	 * harmful. Keeps paths in the middle of a tunnel. A body that [swims] falls off no edge.
 	 */
-	fun penalty(cells: WarpCells, x: Int, y: Int, z: Int): Double {
+	fun penalty(cells: WarpCells, x: Int, y: Int, z: Int, swims: Boolean = false): Double {
 		var penalty = 0.0
 		for (direction in 0 until 4) {
 			val nx = x + DIRECTIONS_X[direction]
@@ -215,7 +216,7 @@ internal object WalkCells {
 				penalty += WALL_PENALTY
 				continue
 			}
-			if (!passable(cells.flags(nx, y - 1, nz))) continue
+			if (swims || !passable(cells.flags(nx, y - 1, nz))) continue
 			// Open above and below: ground within one more block, else an edge.
 			if (passable(cells.flags(nx, y - 2, nz))) penalty += EDGE_PENALTY
 		}
@@ -239,7 +240,11 @@ internal object WalkCells {
 	 * covers standable columns whose feet lie within [STEP_HEIGHT] of [feet]: the 0.6-wide body plus [LINE_MARGIN] is
 	 * sampled every [LINE_STEP] blocks.
 	 */
-	fun lineClear(cells: WarpCells, ax: Double, az: Double, bx: Double, bz: Double, y: Int, feet: Double): Boolean {
+	fun lineClear(cells: WarpCells, ax: Double, az: Double, bx: Double, bz: Double, y: Int, feet: Double): Boolean =
+		lineOver(ax, az, bx, bz) { x, z -> standable(cells, x, y, z) && level(feet, feetY(cells, x, y, z)) }
+
+	/** [covers] holds for every column a body walking the straight line between ([ax], [az]) and ([bx], [bz]) covers, [LINE_MARGIN] included. */
+	inline fun lineOver(ax: Double, az: Double, bx: Double, bz: Double, covers: (x: Int, z: Int) -> Boolean): Boolean {
 		val dx = bx - ax
 		val dz = bz - az
 		val length = kotlin.math.sqrt(dx * dx + dz * dz)
@@ -253,10 +258,10 @@ internal object WalkCells {
 			for (corner in 0 until 4) {
 				val cx = floor(px + if (corner and 1 == 0) -half else half).toInt()
 				val cz = floor(pz + if (corner and 2 == 0) -half else half).toInt()
-				val column = BlockPos.asLong(cx, y, cz)
+				val column = BlockPos.asLong(cx, 0, cz)
 				if (column == lastColumn) continue
 				lastColumn = column
-				if (!standable(cells, cx, y, cz) || !level(feet, feetY(cells, cx, y, cz))) return false
+				if (!covers(cx, cz)) return false
 			}
 		}
 		return true
