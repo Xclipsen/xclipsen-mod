@@ -7,6 +7,7 @@ import net.minecraft.client.CameraType
 import net.minecraft.client.Minecraft
 import net.minecraft.client.Screenshot
 import net.minecraft.client.player.LocalPlayer
+import net.minecraft.client.renderer.LevelRenderer
 import net.minecraft.core.BlockPos
 import net.minecraft.gizmos.Gizmos
 import net.minecraft.world.entity.Pose
@@ -47,14 +48,17 @@ import kotlin.io.path.name
 object SimVideo {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_testmod/video")
 
-	/** The most pictures drawn while waiting for chunks and meshes. */
-	private const val MAX_WAIT_FRAMES = 400
+	/** How often the game looks for the chunks around a picture before it draws without them. */
+	private const val MAX_WAITS = 6_000
+	private const val CHUNKS_WAIT_MS = 5L
 	/** The chunks a client gets lie in a circle: so much of the view distance is there to all corners. */
 	private const val SEEN_SHARE = 0.7
-	/** A step longer than this shows another place: several pictures until the visible sections are found again. */
+	/** A step longer than this shows another place: several pictures until the visible sections are found again, at most [NEW_PLACE_FRAMES]. */
 	private const val NEW_PLACE = 2.0
 	private const val NEW_PLACE_FRAMES = 8
+	private const val SETTLED_FRAMES = 2
 	private const val NEW_SIZE_FRAMES = 2
+	private const val MESHES_WAIT_NANOS = 2_000_000_000L
 	/** The server's player hangs above the way: chunks load around him, and lava, fire and falls do not reach him. */
 	private const val PARKED_Y = 230.0
 	private const val PARKED_STEP = 16.0
@@ -113,6 +117,11 @@ object SimVideo {
 	/** Pictures that are still on their way back from the graphics card: they only arrive in later frames. */
 	private var inFlight = 0
 	private var frames = 0
+	/** As many as there are while no section is worked on. */
+	private var idleBuffers = 0
+	private var seenSections = 0
+	/** Frames in a row that showed the same sections as the one before and asked for no mesh. */
+	private var settled = 0
 	private var ticked = false
 	private var size: Pair<Int, Int>? = null
 	private var parkedAt: Vec3? = null
@@ -217,6 +226,7 @@ object SimVideo {
 	/** The next picture shows another place than the last one: chunks around it, and more pictures until it is saved. */
 	private fun newPlace(client: Minecraft) {
 		needed = NEW_PLACE_FRAMES
+		settled = 0
 		distance = BEHIND_BLOCKS
 		job?.shots?.getOrNull(index)?.let { park(client, it.at) }
 	}
@@ -251,6 +261,11 @@ object SimVideo {
 			Thread.sleep(IDLE_WAIT_MS)
 			return false
 		}
+		// Drawing without them would only take the time they need to come.
+		if (!chunksAround(client, shot) && waited++ < MAX_WAITS) {
+			Thread.sleep(CHUNKS_WAIT_MS)
+			return false
+		}
 		openCut(client, shot.cut)
 		job?.sizes?.get(shot.view)?.takeIf { it != size }?.let { resize(client, it) }
 		player.setPos(shot.at)
@@ -275,6 +290,7 @@ object SimVideo {
 		client.gameRenderer.resize(wanted.first, wanted.second)
 		client.resizeGui()
 		needed = maxOf(needed, NEW_SIZE_FRAMES)
+		settled = 0
 	}
 
 	/** Takes the blocks of [wanted] out of the client's world, and puts those of the last cut back. */
@@ -287,6 +303,7 @@ object SimVideo {
 		taken.keys.forEach { level.setBlock(it, Blocks.AIR.defaultBlockState(), flags) }
 		cut = wanted
 		needed = NEW_PLACE_FRAMES
+		settled = 0
 	}
 
 	private fun pose(player: LocalPlayer, shot: Shot) {
@@ -344,6 +361,24 @@ object SimVideo {
 		}
 	}
 
+	/**
+	 * At the end of a frame, once the meshes it lacked are asked for: waits for them here, so the next picture has them. A
+	 * section that comes into view is late by one picture, which costs nothing; drawing every picture twice would.
+	 */
+	fun awaitMeshes(level: LevelRenderer) {
+		val meshes = level.sectionRenderDispatcher()
+		if (job == null || meshes == null) return
+		fun working(): Boolean {
+			idleBuffers = maxOf(idleBuffers, meshes.freeBufferCount)
+			return !meshes.isQueueEmpty || meshes.freeBufferCount < idleBuffers
+		}
+		val sections = level.visibleSections().size
+		settled = if (sections == seenSections && !working()) settled + 1 else 0
+		seenSections = sections
+		val until = System.nanoTime() + MESHES_WAIT_NANOS
+		while (working() && System.nanoTime() < until) Thread.sleep(1)
+	}
+
 	/** After a picture: saves it once every chunk in it is there. */
 	fun afterFrame() {
 		if (!running) return
@@ -352,9 +387,8 @@ object SimVideo {
 		val last = job.shots.getOrNull(index)
 		frames++
 		if (last != null) {
-			ready = if (client.levelRenderer.hasRenderedAllSections() && chunksAround(client, last)) ready + 1 else 0
-			if (ready < needed && ++waited < MAX_WAIT_FRAMES) return
-			if (waited >= MAX_WAIT_FRAMES) LOGGER.warn("[Video] {} shot {} drawn with chunks missing", job.name, last.number)
+			if (++ready < needed && settled < SETTLED_FRAMES) return
+			if (waited > MAX_WAITS) LOGGER.warn("[Video] {} shot {} drawn with chunks missing", job.name, last.number)
 			save(client, job, last)
 			waited = 0
 			ready = 0

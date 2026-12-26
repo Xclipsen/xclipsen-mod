@@ -17,6 +17,8 @@ fi
 # earlyoom acts below 15 % free; the client takes 2.5 GB.
 read -r total free < <(awk '/^MemTotal/ { t = $2 } /^MemAvailable/ { f = $2 } END { print int(t / 1024), int(f / 1024) }' /proc/meminfo)
 if (( free < total * 15 / 100 + ${XCLIPSEN_DRAW_MB:-2600} )); then echo "full ($free MB free)"; exit 0; fi
+# Two installations stay: the one of another branch may still draw.
+touch "$home"; ls -dt "$1"/show-trip/install/*[^w] | tail -n +3 | xargs -r rm -rf --
 rm -rf -- "$work/jobs" "$work/run/saves" "$work/run/logs"; mkdir -p "$work/jobs" "$work/run/saves"
 cat > "$work/run/options.txt" <<-EOF
 	onboardAccessibility:false

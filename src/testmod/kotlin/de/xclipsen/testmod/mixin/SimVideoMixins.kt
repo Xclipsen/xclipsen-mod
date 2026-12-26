@@ -3,6 +3,8 @@ package de.xclipsen.testmod.mixin
 import de.xclipsen.testmod.SimVideo
 import net.minecraft.client.Camera
 import net.minecraft.client.player.LocalPlayer
+import net.minecraft.client.renderer.LevelRenderer
+import net.minecraft.client.renderer.state.level.CameraRenderState
 import net.minecraft.world.entity.WalkAnimationState
 import net.minecraft.world.phys.Vec3
 import org.spongepowered.asm.mixin.Mixin
@@ -37,6 +39,12 @@ abstract class LocalPlayerSendPositionMixin {
 	private fun xclipsenSimVideoStay(info: CallbackInfo) {
 		if (SimVideo.running) info.cancel()
 	}
+}
+
+@Mixin(LevelRenderer::class)
+abstract class LevelRendererMeshesMixin {
+	@Inject(method = ["compileSections"], at = [At("TAIL")])
+	private fun xclipsenSimVideoMeshes(camera: CameraRenderState, info: CallbackInfo) = SimVideo.awaitMeshes(this as LevelRenderer)
 }
 
 @Mixin(LocalPlayer::class)

@@ -17,6 +17,7 @@
     "ClientLevelSkipLightMixin",
     "ClientPacketListenerPositionMixin",
     "GameRendererSkipLevelMixin",
+    "LevelRendererMeshesMixin",
     "LocalPlayerCrouchAccessor",
     "LocalPlayerSendPositionMixin",
     "MinecraftRenderFrameMixin",

@@ -19,6 +19,7 @@ NARROW = 3.5  # blocks behind the player: closer shows only his back
 CLOSED, APART = 2 * TICKS, 3 * TICKS  # shorter is not worth a cut; closer together is one
 BACK, UP, TILT = 10.0, 2.2, 9.0  # of the camera outside
 HEADROOM = 9  # blocks taken off above a passage
+HIDDEN = 5000  # blocks cut away are as bad as all of the way hidden
 WIDE, HIGH = 1.25, 0.7  # of a picture, per block in front of the camera
 
 
@@ -40,6 +41,7 @@ class Camera:
     def __init__(self, terrain, trip):
         self.terrain, self.trip = terrain, trip
         self.solid = (~terrain.thin & ~numpy.array([any(word in name for word in OPEN) for name in terrain.names]))[terrain.blocks]
+        self.fire = numpy.array(["fire" in name for name in terrain.names])[terrain.blocks]
         self.cuts = []
         self.plan()
         for first, last in self.closed():
@@ -76,11 +78,11 @@ class Camera:
         return [(first, last) for first, last in spans if last - first >= CLOSED and numpy.mean(self.room[first:last + 1] < NARROW) > 0.4]
 
     def walked(self, first, last):
-        """Every place of the span once, half a block apart."""
+        """Every place of the span once, half a block apart, and whether he stood there."""
         kept = []
         for row in self.trip.rows[first:last + 1]:
-            if not kept or math.dist(kept[-1], row["at"]) >= 0.5:
-                kept.append(row["at"])
+            if not kept or math.dist(kept[-1][0], row["at"]) >= 0.5:
+                kept.append((row["at"], row["ground"]))
         return kept
 
     def box(self, gone, low, high):
@@ -90,16 +92,17 @@ class Camera:
         gone[max(0, a[1]):max(0, b[1] + 1), max(0, a[2]):max(0, b[2] + 1), max(0, a[0]):max(0, b[0] + 1)] = True
 
     def standing(self, gone, points):
-        """What he walks on and climbs stays."""
+        """What he stands on and climbs stays."""
         keep = numpy.zeros_like(gone)
-        for x, y, z in points:
-            self.box(keep, (x - 1.0, y - 1.01, z - 1.0), (x + 1.0, y - 0.01, z + 1.0))
+        for (x, y, z), ground in points:
+            wide = 1.0 if ground else 0.0
+            self.box(keep, (x - wide, y - 1.01, z - wide), (x + wide, y - 0.01, z + wide))
             self.box(keep, (x, y, z), (x, y, z))
         return gone & ~keep
 
     def roof(self, first, last):
         gone, points = numpy.zeros_like(self.solid), self.walked(first, last)
-        for x, y, z in points:
+        for (x, y, z), _ in points:
             for k in range(HEADROOM):
                 wide = min(7.0, HEADROOM - k + 1.0)
                 self.box(gone, (x - wide, y + 2.2 + k, z - wide), (x + wide, y + 2.2 + k, z + wide))
@@ -111,20 +114,29 @@ class Camera:
         for yaw in (0.0, 90.0, 180.0, 270.0):
             look = (-round(math.sin(math.radians(yaw))), round(math.cos(math.radians(yaw))))
             gone = numpy.zeros_like(self.solid)
-            for x, y, z in points:
+            for (x, y, z), _ in points:
                 for k in range(1, int(BACK) + 1):
                     wide, high = min(9.0, WIDE * (BACK - k) + 1.5), min(7.0, HIGH * (BACK - k) + 3.0)
                     cx, cz = x - look[0] * k, z - look[1] * k
                     self.box(gone, (cx - wide * abs(look[1]), y, cz - wide * abs(look[0])), (cx + wide * abs(look[1]), y + high, cz + wide * abs(look[0])))
             gone = self.standing(gone, points)
-            depth = [x * look[0] + z * look[1] for x, _, z in points]
-            cost = int((gone & self.solid).sum()) + 150 * (max(depth) - min(depth))
+            depth = [x * look[0] + z * look[1] for (x, _, z), _ in points]
+            cost = int((gone & self.solid).sum()) + 150 * (max(depth) - min(depth)) + HIDDEN * self.hidden(gone, points, look)
             if best is None or cost < best[0]:
                 best = cost, yaw, look, gone
         _, yaw, look, gone = best
         at = numpy.array([row["at"] for row in self.trip.rows[first:last + 1]])
         places = numpy.stack([smooth(at[:, n], 12.0) for n in range(3)], 1) + numpy.array((-look[0] * BACK, 1.0 + UP, -look[1] * BACK))
         return Cut(first, last, gone, yaw, places)
+
+    def hidden(self, gone, points, look):
+        """The share of the way that something still stands in front of."""
+        body = numpy.array([(x, y + high, z) for (x, y, z), _ in points for high in (0.5, 1.5)])
+        shares = numpy.linspace(0.0, 1.0, 41)[None, :, None]
+        spots = numpy.floor(body[:, None, :] + (numpy.array((-look[0] * BACK, 1.0 + UP, -look[1] * BACK)) - (0, 1.0, 0)) * shares).astype(int)
+        own = (spots == spots[:, :1]).all(-1)
+        index = numpy.clip(spots[..., 1], 0, 255), spots[..., 2] - self.terrain.z0, spots[..., 0] - self.terrain.x0
+        return float((self.solid[index] & ~gone[index] & ~own).any(-1).mean())
 
     def free(self, tick, yaw, pitches):
         """Free blocks between head and camera, for yaws x pitches."""
@@ -138,7 +150,8 @@ class Camera:
             shift = numpy.array([(corner >> n & 1) * 0.4 - 0.2 for n in range(3)])
             spots = numpy.floor(head + shift + (end - head)[:, :, None, :] * shares[:, None]).astype(int)
             index = numpy.clip(spots[..., 1], 0, 255), spots[..., 2] - terrain.z0, spots[..., 0] - terrain.x0
-            hit = self.solid[index]
+            # The game's own test looks through fire: not into it with the camera.
+            hit = self.solid[index] | self.fire[index] & (shares > 0.6)
             if cut:
                 hit = hit & ~cut.gone[index]
             first = numpy.where(hit.any(-1), hit.argmax(-1), len(shares) - 1)

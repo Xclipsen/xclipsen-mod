@@ -16,7 +16,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 TRAVEL = "src/test/kotlin/de/xclipsen/ircbridge/automation/travel/"
 TESTMOD = "src/testmod/kotlin/de/xclipsen/testmod/"
 # What the pictures depend on. The rest of the mod may be older: it is only there because the game starts with it.
-DRAWING = [TESTMOD + name for name in ("SimVideo.kt", "AutoTest.kt", "mixin/SimVideoMixins.kt", "mixin/MinecraftRenderFrameMixin.kt", "mixin/SkipWorldRenderingMixins.kt")]
+DRAWING = [TESTMOD + name for name in ("SimVideo.kt", "AutoTest.kt", "mixin/SimVideoMixins.kt", "mixin/MinecraftRenderFrameMixin.kt", "mixin/SkipWorldRenderingMixins.kt")] + ["src/testmod/resources/xclipsen_testmod.mixins.json", "tools/sim-video/draw.sh"]
 GRADLE_LOCK = "/tmp/xclipsen-gradle.lock"
 KOTLIN_LOCK = "/tmp/xclipsen-kotlinc.lock"
 KOTLIN_MB = 1700
