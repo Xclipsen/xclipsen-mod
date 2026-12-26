@@ -22,11 +22,17 @@ internal class LavaRescue(
 	private val etherwarp: Double,
 	private val nanosPerTick: Long = NANOS_PER_TICK,
 ) {
-	/** A look and the click there; [sneak] for an etherwarp, [up] for a transmission into the air above, to aim again from there. */
-	class Aim(val yaw: Float, val pitch: Float, val landing: Long, val sneak: Boolean, val ticks: Double, val up: Boolean = false)
+	/**
+	 * A look and the click there: an etherwarp onto the block [target] with [sneak], else a transmission; [up] for one into the air
+	 * above, to aim again from there. [landing] is the feet cell after it.
+	 */
+	class Aim(val yaw: Float, val pitch: Float, val landing: Long, val sneak: Boolean, val ticks: Double, val up: Boolean = false, val target: Long = landing)
 
 	private val edges = LavaEdges(cells)
 	private val refused = LongOpenHashSet()
+	/** Stands the feet get somewhere from, and those on a rock in the lava, as far as they were looked at. */
+	private val roomy = LongOpenHashSet()
+	private val rocks = LongOpenHashSet()
 	private var upRefused = false
 	/** Every look of this search, the cheapest first, and the one to try next; null before a search. */
 	private var looks: List<Look>? = null
@@ -77,8 +83,19 @@ internal class LavaRescue(
 	private fun consider(x: Double, y: Double, z: Double, look: Look): Boolean {
 		val landing = landing(x, y, z, look)
 		if (landing == EtherwarpRays.NONE || refused.contains(landing)) return false
-		val ticks = look.ticks + if (edges.ring(landing) == 1) EDGE_TICKS else 0.0
-		return aims.add(Found(look, Aim(look.yaw, look.pitch, landing, look.sneak, ticks)))
+		val ticks = look.ticks + (if (edges.ring(landing) == 1) EDGE_TICKS else 0.0) + if (leadsOn(landing)) 0.0 else ROCK_TICKS
+		val target = if (look.sneak) etherwarpTarget(x, y, z, look.yaw, look.pitch) else landing
+		return aims.add(Found(look, Aim(look.yaw, look.pitch, landing, look.sneak, ticks, target = target)))
+	}
+
+	/** From [landing] on there is more ground than a rock in the lava, where the trip would end. */
+	private fun leadsOn(landing: Long): Boolean {
+		if (roomy.contains(landing)) return true
+		if (rocks.contains(landing)) return false
+		val around = WalkSearch(cells, landing, maxNodes = ROOM).apply { runAll() }
+		val room = around.settled >= ROOM
+		around.forEachSettled { cell, _ -> (if (room) roomy else rocks).add(cell) }
+		return room
 	}
 
 	private fun landing(x: Double, y: Double, z: Double, look: Look): Long = landing(x, y, z, look.yaw, look.pitch, look.sneak)
@@ -86,20 +103,19 @@ internal class LavaRescue(
 	/** The dry stand a click with the camera at [yaw] and [pitch] leads to from here, or [EtherwarpRays.NONE]. */
 	fun landing(x: Double, y: Double, z: Double, yaw: Float, pitch: Float, sneak: Boolean): Long {
 		val landing = when {
-			sneak -> etherwarpLanding(x, y, z, yaw, pitch)
+			sneak -> etherwarpTarget(x, y, z, yaw, pitch).let { if (it == EtherwarpRays.NONE) it else EtherwarpRays.etherwarpLanding(cells, it) }
 			transmission > 0.0 -> Transmission.landingCell(cells, x, y, z, yaw, pitch, transmission)
 			else -> EtherwarpRays.NONE
 		}
 		return if (landing != EtherwarpRays.NONE && LiquidCells.kind(cells, landing) == LiquidCells.DRY) landing else EtherwarpRays.NONE
 	}
 
-	private fun etherwarpLanding(x: Double, y: Double, z: Double, yaw: Float, pitch: Float): Long {
+	private fun etherwarpTarget(x: Double, y: Double, z: Double, yaw: Float, pitch: Float): Long {
 		if (etherwarp <= 0.0) return EtherwarpRays.NONE
 		val eye = y + EtherwarpRays.SNEAK_EYE_HEIGHT
 		val look = EtherwarpRays.look(yaw, pitch)
 		val target = EtherwarpRays.etherwarpTarget(cells, x, eye, z, look[0], look[1], look[2], etherwarp)
-		if (target == EtherwarpRays.NONE || !EtherwarpRays.hitsRobustly(cells, x, eye, z, yaw, pitch, target, etherwarp)) return EtherwarpRays.NONE
-		return EtherwarpRays.etherwarpLanding(cells, target)
+		return if (target != EtherwarpRays.NONE && EtherwarpRays.hitsRobustly(cells, x, eye, z, yaw, pitch, target, etherwarp)) target else EtherwarpRays.NONE
 	}
 
 	/** Out of the lava at least, when a transmission straight up gets high enough to aim again while the body falls. */
@@ -167,10 +183,14 @@ internal class LavaRescue(
 		private val PITCHES = floatArrayOf(-80.0f, -60.0f, -45.0f, -30.0f, -20.0f, -10.0f, 0.0f, 10.0f, 25.0f, 45.0f, 65.0f)
 		private const val STRAIGHT_UP = -90.0f
 
-		/** Degrees the camera turns in one tick of haste; what a sneak and a landing beside the lava cost in ticks. */
+		/** So many cells around a stand are no rock. */
+		private const val ROOM = 40
+
+		/** Degrees the camera turns in one tick of haste; what a sneak, a landing beside the lava and one on a rock in it cost in ticks. */
 		private const val TURN_PER_TICK = 16.0
 		private const val SNEAK_TICKS = 2.0
 		private const val EDGE_TICKS = 10.0
+		private const val ROCK_TICKS = 10.0
 
 		/**
 		 * How far the body is from where a search began before the next one does: after one without a result, and when the last
@@ -194,39 +214,35 @@ internal class LavaGuard {
 	private var fellTick = NEVER
 	private var again = false
 	private var stoodTick = NEVER
+	private var hurtTick = NEVER
+	private var lastHealth = 0.0
 
-	/**
-	 * Every tick of a rescue: true when the player is called at once, because it takes too long, or [refusals] clicks were
-	 * turned down and the bank is further than a short swim ([toShore] blocks of lava, [NO_SHORE] without one in reach).
-	 * The rescue goes on all the same.
-	 */
-	fun inLava(tick: Long, refusals: Int, toShore: Int): Boolean {
-		if (!inside) {
-			again = tick - fellTick < AGAIN_TICKS
-			fellTick = tick
-			inside = true
-		}
-		return tick - fellTick >= MAX_RESCUE_TICKS || refusals >= MAX_REFUSALS && toShore > SHORE_NEAR
+	/** Every tick of a rescue. */
+	fun inLava(tick: Long) {
+		if (inside) return
+		again = tick - fellTick < AGAIN_TICKS
+		fellTick = tick
+		inside = true
 	}
 
-	/** Every tick on a safe stand after a rescue until it is no longer [Verdict.WAIT]; [health] is the share left (0..1). */
+	/**
+	 * Every tick on a safe stand after a rescue until it is no longer [Verdict.WAIT]: for the health ([health]: the share left,
+	 * 0..1) to stop falling, whatever the body burns with, but not for long, as nobody knows how much of that is still to come.
+	 */
 	fun stands(tick: Long, health: Double): Verdict {
 		if (inside) {
 			inside = false
 			stoodTick = tick
+			lastHealth = health
+			hurtTick = tick
 		}
+		if (health < lastHealth) hurtTick = tick
+		lastHealth = health
 		return when {
 			again || health < LOW_HEALTH -> Verdict.STOP
-			health < ENOUGH_HEALTH && tick - stoodTick < MAX_WAIT_TICKS -> Verdict.WAIT
+			tick - hurtTick < QUIET_TICKS && tick - stoodTick < MAX_WAIT_TICKS -> Verdict.WAIT
 			else -> Verdict.GO_ON
 		}
-	}
-
-	/** Another world or a new life: the falls before no longer count. */
-	fun reset() {
-		inside = false
-		again = false
-		fellTick = NEVER
 	}
 
 	companion object {
@@ -234,12 +250,9 @@ internal class LavaGuard {
 		const val AGAIN_TICKS = 2_400L
 		/** The next fall costs up to three hits of a fifth of the health each. */
 		const val LOW_HEALTH = 0.5
-		const val ENOUGH_HEALTH = 0.8
-		const val MAX_WAIT_TICKS = 300L
-		const val MAX_RESCUE_TICKS = 60L
-		const val MAX_REFUSALS = 2
-		const val SHORE_NEAR = 3
-		const val NO_SHORE = Int.MAX_VALUE
+		/** Lava hits every 10 ticks and fire every 20: without a hit for so long there is none to come. */
+		const val QUIET_TICKS = 25L
+		const val MAX_WAIT_TICKS = 100L
 		private const val NEVER = Long.MIN_VALUE / 2
 	}
 }

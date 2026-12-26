@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.automation.travel.TravelGoal
 import de.xclipsen.ircbridge.automation.travel.Traveler
 import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.ai.attributes.Attributes
+import net.minecraft.world.item.ItemStack
 import java.io.File
 import java.util.function.Function
 import kotlin.math.sqrt
@@ -32,6 +33,24 @@ class CrossScenes : Function<String, String> {
 			"leg" -> play(terrain, "p1", BlockPos(8, FLOOR, 3), BlockPos(100, FLOOR, 3), BlockPos(100, FLOOR, 3)) { walk, _, _ ->
 				(walk.player.x > 57.7).also { if (it) jumpHigher(walk) }
 			}
+			"lava", "lava again" -> {
+				var next = 40.0
+				play(terrain, "p1", BlockPos(8, FLOOR, 30), BlockPos(100, FLOOR, 30), BlockPos(100, FLOOR, 30)) { walk, _, _ ->
+					if (walk.player.x > next) {
+						walk.push(0.0, 0.36, 0.6)
+						next = if (scene == "lava") Double.MAX_VALUE else next + 20.0
+					}
+					false
+				}
+			}
+			"lava without wand" -> play(terrain, "p1", BlockPos(8, FLOOR, 30), BlockPos(100, FLOOR, 30), BlockPos(100, FLOOR, 30)) { walk, _, _ ->
+				(walk.player.x > 40.0).also {
+					if (it) {
+						for (slot in 0 until 9) walk.player.inventory.setItem(slot, ItemStack.EMPTY)
+						walk.push(0.0, 0.36, 0.6)
+					}
+				}
+			}
 			// The middle of the body falls beside the rim, over the water.
 			"rim" -> play(terrain, "p1", BlockPos(20, FLOOR, 6), BlockPos(20, FLOOR, 58), BlockPos(20, FLOOR, 58)) { walk, traveler, _ ->
 				(walk.player.z > 20.0).also { if (it) {
@@ -53,6 +72,10 @@ class CrossScenes : Function<String, String> {
 					traveler.hold()
 					survey(traveler, goal)
 				} }
+			}
+			// The feet get nowhere until the traveler warps them out, which it does standing.
+			"stuck" -> play(terrain, "p1w", BlockPos(8, FLOOR, 10), BlockPos(16, FLOOR, 10), BlockPos(16, FLOOR, 10)) { walk, traveler, _ ->
+				(traveler.phase == Traveler.Phase.WARPING).also { if (!it) walk.place(8.5, FLOOR.toDouble(), 10.5) }
 			}
 			else -> error("no scene $scene")
 		}
