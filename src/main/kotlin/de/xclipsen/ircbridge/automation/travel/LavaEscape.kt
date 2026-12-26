@@ -170,7 +170,7 @@ internal class LavaEscape(
 		/** Without an answer for so many ticks after a click another one is aimed: 5 to 6 are usual. */
 		const val ANSWER_TICKS = 12
 		private const val WAY_TICKS = 5
-		/** Two hits of the lava: a `/warp` takes 30 to 50 ticks more, and nobody takes many. */
+		/** Two hits of the lava; a `/warp` out of it takes 30 to 50 ticks more. */
 		private const val LOST_TICKS = 10
 		/** The longest swim ([LavaRescue.shore]) takes about 300. */
 		private const val MAX_TICKS = 400

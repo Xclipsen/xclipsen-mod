@@ -173,7 +173,7 @@ internal object PathGoto {
 		val trip = traveler.trip
 		val message = String.format(
 			Locale.ROOT, "Arrived at %s after %.1f s: %.0f blocks on foot, %d warps%s.", label, ticks / 20.0, trip?.walked ?: 0.0, trip?.warps ?: 0,
-			if ((trip?.scrolls ?: 0) > 0) ", one /warp" else "",
+			trip?.scrolls?.takeIf { it > 0 }?.let { ", $it by /warp" }.orEmpty(),
 		)
 		stop("arrived", BotStopCause.END, message = message)
 	}
