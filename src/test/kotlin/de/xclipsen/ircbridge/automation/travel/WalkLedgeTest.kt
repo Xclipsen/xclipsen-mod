@@ -66,10 +66,11 @@ class WalkLedgeTest {
 
 	@Test
 	fun `a winding ledge through lava is never the end of the walk`() {
-		// Every full tap of a key slides on past the edge here, so in front of lava the body has to creep.
-		for (speed in listOf(0.25, 0.4, 0.5)) {
+		// Every full tap of a key slides on past the edge here, so in front of lava the body has to creep, not go to and fro.
+		for (speed in listOf(0.1, 0.25, 0.4, 0.5)) {
 			val random = Random(11)
 			var runs = 0
+			var ticks = 0
 			repeat(60) {
 				val grid = ledge(random)
 				for (x in -14..14) for (z in -14..14) if (grid.info(x, 99, z) === WalkGrid.AIR) grid.set(x, 99, z, WalkGrid.LAVA)
@@ -83,11 +84,13 @@ class WalkLedgeTest {
 					body.yaw = random.nextFloat() * 360.0f
 					val outcome = walk(grid, body, BlockPos.asLong(gx, 100, gz)) ?: return@trial
 					runs++
+					ticks += outcome.ticks
 					assertTrue(outcome.deepest < 0.1, "into the lava from $cx,$cz to $gx,$gz at speed $speed")
 					assertTrue(outcome.arrived, "stands for ever at ${outcome.at}, from $cx,$cz to $gx,$gz at speed $speed")
 				}
 			}
 			assertTrue(runs > 200, "only $runs walks")
+			assertTrue(ticks < runs * 25, "$ticks ticks for $runs walks at speed $speed")
 		}
 	}
 
