@@ -120,9 +120,12 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		// Only the last tick's keys are known to have missed the way.
 		steer.held = false
 		var edge = 0
+		var drops = false
 		var leapt = false
 		for (tick in 0 until LOOK + FLIGHT) {
-			if (steer.arrived || (tick >= LOOK && sim.onGround)) break
+			// Off a planned drop the walk steers to its landing itself ([WalkSteering]).
+			if (path.segmentKind(steer.segment) == WalkCells.DROP) drops = true else if (sim.onGround) drops = false
+			if (steer.arrived || (tick >= LOOK && (sim.onGround || drops))) break
 			if (path.segmentKind(steer.segment) == WalkCells.JUMP || steer.water > 0.0) leaves = true
 			val aim = EtherwarpRays.yawOf(steer.lookX - sim.x, steer.lookZ - sim.z)
 			body.x = sim.x
@@ -169,7 +172,7 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 			// The flight is decided at the edge it began at.
 			if (flew && sim.onGround) {
 				if (landing == Double.MAX_VALUE) landing = steer.offPath
-				if (steer.offPath > LANDING) {
+				if (!drops && steer.offPath > LANDING) {
 					lost += WIDE * pace
 					trouble = minOf(trouble, edge)
 				}

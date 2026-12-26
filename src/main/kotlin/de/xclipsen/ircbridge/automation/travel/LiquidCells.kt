@@ -85,13 +85,20 @@ internal object LiquidCells {
 		val tx = x + WalkCells.DIRECTIONS_X[direction]
 		val tz = z + WalkCells.DIRECTIONS_Z[direction]
 		if (!open(cells.flags(tx, y + 1, tz))) return NONE
+		var vines = 0
 		for (ty in y downTo y - physics.maxDrop) {
 			val flags = cells.flags(tx, ty, tz)
 			if (!WalkCells.passable(flags) || flags and WarpBlocks.SWIM_LID != 0) return NONE
+			vines = vines or (flags and WarpBlocks.CLIMB)
 			if (flags and WarpBlocks.WATER == 0) continue
 			if (kind(cells, tx, ty, tz) == NONE) return NONE
 			out[0] = BlockPos.asLong(tx, ty, tz)
-			return if (WalkCells.feetY(cells, x, y, z) - ty - cells.info(tx, ty, tz).fluidHeight > WalkCells.SLOPE_STEP) WalkCells.DROP else SWIM
+			if (WalkCells.feetY(cells, x, y, z) - ty - cells.info(tx, ty, tz).fluidHeight <= WalkCells.SLOPE_STEP) return SWIM
+			// As off any edge: vines hold a falling body, and beside a deep fall nothing may hurt.
+			val dx = WalkCells.DIRECTIONS_X[direction]
+			val dz = WalkCells.DIRECTIONS_Z[direction]
+			if (vines != 0 || y - ty > WalkPhysics.SHORT_DROP && !WalkCells.missHarmless(cells, tx, y, tz, dx, dz, physics.maxDrop)) return NONE
+			return WalkCells.DROP
 		}
 		return NONE
 	}

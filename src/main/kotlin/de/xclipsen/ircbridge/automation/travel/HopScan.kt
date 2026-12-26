@@ -120,8 +120,12 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 		return false
 	}
 
-	/** Beyond the landing of [launch] there is some way left: it does not end a leg nothing follows yet, one that [endsShort] of the goal. */
-	fun leadsOn(launch: Launch, endsShort: Boolean): Boolean = !endsShort || path.length - launch.landingArc >= LEG_END_BLOCKS
+	/**
+	 * Beyond the landing of [launch] there is some way left: it does not end a leg nothing follows yet, one that [endsShort] of the
+	 * goal, nor does it take the feet past the last place on it they could still turn back from ([WalkPath.returnsUntil]).
+	 */
+	fun leadsOn(launch: Launch, endsShort: Boolean): Boolean =
+		!endsShort || (path.length - launch.landingArc >= LEG_END_BLOCKS && path.returnsUntil(path.cellAt(launch.arc)) >= launch.hop.pathIndex)
 
 	/**
 	 * The launch that covers the most path per tick from [progress] on among those [usable], or null when none found is worth it.

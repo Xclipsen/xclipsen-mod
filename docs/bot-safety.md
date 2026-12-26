@@ -82,9 +82,10 @@ own failsafe settings and `BotFailsafe` (one per module label). Its only moves o
 (`docs/travel.md`) presses the vanilla movement keys through `WalkKeys` (no packets); the walk yields at once to the
 player's own movement keys (`WalkKeys.playerPressing`, their real key state) or their camera turns while it waits (free
 mouse), and walks on 2 s after the last one; it never walks during a claim trip; three walks given up in a row, 15 s
-without moving while walking, a bad fall (12 blocks or more, into something harmful, no way back, or a second one
-within 60 s; `Traveler.Failure.FALL`) or lava it does not get out of, falls into twice within 2 minutes or leaves with less
-than half the health (`Failure.LAVA`) stop it as a failsafe (recorded as guard `walk`). Otherwise the player may walk,
+without moving while walking, a bad fall nobody planned (9 half hearts or more, 12 blocks with vanilla's body; into something
+harmful, no way back, or a second one with damage within 60 s; `Traveler.Failure.FALL`) or lava it does not get out of, falls
+into twice within 2 minutes or leaves with less than half the health (`Failure.LAVA`) stop it as a failsafe (recorded as guard
+`walk`). Otherwise the player may walk,
 sneak, sprint and jump meanwhile (`AutomationInput.playerMovement`); both stay far below the teleport jump, so every
 position jump is still a teleport. Its attack key stays down the whole time it mines (la: like a held left click, also
 between blocks and while the camera turns); its `holdAttack` guard lets it up only over an entity, so neither the hold

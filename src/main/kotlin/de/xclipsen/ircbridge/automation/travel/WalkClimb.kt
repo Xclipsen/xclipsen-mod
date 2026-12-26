@@ -113,7 +113,7 @@ internal class WalkClimb(
 			height--
 		}
 		// Off the lower end onto the floor below it.
-		for (feet in height downTo height + 2 - physics.maxDrop.coerceAtLeast(2)) {
+		for (feet in height downTo height + 1 - minOf(physics.maxDrop, WalkPhysics.SHORT_DROP)) {
 			if (!fits(cx, feet, cz) || land(x, y, z, cx, feet, cz, wall, height + 1 to highest, ladder >= 0, visit)) return
 		}
 	}

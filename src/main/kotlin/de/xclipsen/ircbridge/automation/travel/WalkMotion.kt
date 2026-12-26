@@ -262,7 +262,7 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		private const val HEIGHT = 1.8
 
 		/** Vanilla in the air: the run keeps this share per tick (times the friction on the ground), the keys push this much, the fall keeps this share. */
-		private const val AIR_KEEP = 0.91
+		const val AIR_KEEP = 0.91
 		private const val GROUND_ACCELERATION = 0.21600002
 		private const val AIR_PUSH = 0.02
 		private const val SPRINT_AIR_PUSH = 0.026

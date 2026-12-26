@@ -43,7 +43,7 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 	private val columns = LeapColumns(cells)
 	private val out = LongArray(1)
 	/** The lowest landing the fall from the top of the jump does no damage onto: the first block over the safe distance is free. */
-	private val lowestRise = if (physics.fallDamageMultiplier <= 0.0) -LANDING_DEPTH.toDouble() else physics.jumpHeight - physics.safeFallDistance - 1.0 + FALL_MARGIN
+	private val lowestRise = if (physics.fallDamageMultiplier <= 0.0) -LANDING_DEPTH.toDouble() else physics.jumpHeight - physics.freeFall - 1.0 + FALL_MARGIN
 	private val grounds = Long2ObjectOpenHashMap<Ground>()
 
 	/**
@@ -138,7 +138,7 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 		val y = max(BlockPos.getY(leap.from), BlockPos.getY(leap.to))
 		val z = BlockPos.getZ(leap.from) + leap.dz * leap.run
 		val length = max(abs(BlockPos.getX(leap.to) - x), abs(BlockPos.getZ(leap.to) - z))
-		val lowest = BlockPos.getY(leap.from) - if (physics.fallDamageMultiplier <= 0.0) MISS_DEPTH else minOf(MISS_DEPTH, floor(physics.safeFallDistance).toInt())
+		val lowest = BlockPos.getY(leap.from) - if (physics.fallDamageMultiplier <= 0.0) MISS_DEPTH else minOf(MISS_DEPTH, floor(physics.freeFall).toInt())
 		for (ahead in 1..length + if (length > 1) 1 else 0) for (side in -1..1) {
 			val cx = x + leap.dx * ahead + if (leap.dx == 0 || leap.dz != 0) side else 0
 			val cz = z + leap.dz * ahead + if (leap.dx != 0 && leap.dz == 0) side else 0
@@ -412,13 +412,15 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 		attributes(sprint)
 		val feet = WalkCells.feetY(cells, leap.to)
 		val lowest = minOf(body.y, feet) - WalkCells.STEP_HEIGHT
+		var before = body.y
 		push(yaw, 1, 0, sprint, jump = true)
 		ticks = 1
 		while (!body.onGround) {
 			if (++ticks > MAX_TICKS || body.y < lowest) return false
-			if (WalkEdges.harmful(cells, body, falling = true)) return false
+			if (WalkEdges.harmful(cells, body, before, falling = true)) return false
 			// Vines and ladders catch it: there it hangs.
 			if (WalkClimb.climbs(cells, floor(body.x).toInt(), floor(body.y).toInt(), floor(body.z).toInt())) return false
+			before = body.y
 			keys.towards(body.x, body.y, body.z, body.vx, body.vy, body.vz, physics.gravity, leap.toX, feet, leap.toZ, yaw)
 			push(yaw, keys.forward, keys.left, sprint, jump = false)
 		}

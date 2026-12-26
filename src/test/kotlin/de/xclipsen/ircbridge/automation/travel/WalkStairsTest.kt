@@ -75,6 +75,9 @@ class WalkStairsTest {
 		return Slope(name, grid, cell(from, 100 + height(from, from), from), cell(to, 100 + height(to, to), to))
 	}
 
+	/** A body that a flight down a few steps does not hurt. */
+	private fun boots(stepHeight: Double, speed: Double) = WalkPhysics(stepHeight = stepHeight, speed = speed, featherFalling = 10)
+
 	private fun body(slope: Slope, from: Long, to: Long, speed: Double, stepHeight: Double): WalkBody {
 		val body = WalkBody(slope.grid, BlockPos.getX(from) + 0.5, BlockPos.getY(from).toDouble(), BlockPos.getZ(from) + 0.5, speed)
 		body.stepHeight = stepHeight
@@ -88,7 +91,7 @@ class WalkStairsTest {
 		val to = if (up) slope.high else slope.low
 		val body = body(slope, from, to, speed, stepHeight)
 		val name = "$slope ${if (up) "up" else "down"} speed $speed step $stepHeight"
-		val outcome = assertNotNull(walk(slope.grid, body, to, 900, WalkPhysics(stepHeight = stepHeight, speed = speed)), name)
+		val outcome = assertNotNull(walk(slope.grid, body, to, 900, boots(stepHeight, speed)), name)
 		assertTrue(outcome.arrived, "$name: stuck at ${outcome.at}")
 		assertEquals(BlockPos.getY(to).toDouble(), body.y, 0.01, name)
 		return outcome
@@ -260,7 +263,7 @@ class WalkStairsTest {
 		for (step in 0 until 5) grid.set(1 + step, 100 + step, 0, WalkGrid.STAIRS[0]).box(1 + step, 100 + step, 8, 1 + step, 100 + step, 8)
 		grid.box(1, 99, -20, 5, 99, 20)
 		fun way(speed: Double, stepHeight: Double): Int {
-			val search = WalkSearch(grid, cell(-6, 100, 4), cell(12, 105, 4), physics = WalkPhysics(stepHeight = stepHeight, speed = speed))
+			val search = WalkSearch(grid, cell(-6, 100, 4), cell(12, 105, 4), physics = boots(stepHeight, speed))
 			assertEquals(WalkSearch.Status.FOUND, search.runAll())
 			return assertNotNull(search.partialPath()).cells.map(BlockPos::getZ).let { z -> if (z.min() <= 0) 0 else z.max() }
 		}
@@ -347,7 +350,7 @@ class WalkStairsTest {
 			body.yaw = 90.0f
 			var y = body.y
 			val name = "speed $speed from $z to ${BlockPos.of(goal)}"
-			val outcome = assertNotNull(walk(grid, body, goal, planned = WalkPhysics(stepHeight = 1.2, speed = speed)) { tick, keys ->
+			val outcome = assertNotNull(walk(grid, body, goal, planned = boots(1.2, speed)) { tick, keys ->
 				assertTrue(body.y <= y + 1.0E-6, "$name: up from $y to ${body.y} at ${body.x} ${body.z} in tick $tick")
 				assertTrue(keys.forward >= 0 || body.y < 101.5, "$name: back at ${body.x} ${body.y} ${body.z} in tick $tick")
 				y = body.y
