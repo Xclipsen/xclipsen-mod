@@ -98,6 +98,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		private set
 
 	private val ahead = WalkMotion(cells)
+	var debug = ""
 	private var pace: WalkPace? = null
 
 	/** How far (degrees) the way may be off the camera for the first step and for the sprint; drawn for every start. */
@@ -184,6 +185,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		// Right before a gap in the floor nobody lets go of W: the slide would end in it.
 		if (bend.isNaN() && steer.crosses && !holds(rest(steer, body, null))) bend = 0.0f
 		val moves = wanted && !waits && !bend.isNaN()
+		debug = "crosses ${steer.crosses} ${steer.crossX},${steer.crossZ} seg ${steer.segment} target %.2f,%.2f bend $bend moves $moves clear ${steer.clear} brake ${steer.brake} keyYaw $keyYaw".format(steer.targetX, steer.targetZ)
 		var ending = if (moves) set(steer, body, keyYaw, dx, dz, bend) else if (jump) rest(steer, body, keyYaw) else WalkEdges.Rest.STAYS
 		// A bend taken wider is no reason to stop, to let go of W, to step up beside the way or to touch harm.
 		if (moves && bend != 0.0f && (forward <= 0 || grazes || !holds(ending))) ending = set(steer, body, keyYaw, dx, dz, 0.0f)
@@ -210,6 +212,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		} else if (asideTicks == 0) {
 			turnsBack = 0
 		}
+		debug += " set $forward $left $ending"
 		val pressed = jump || forward != 0 || left != 0
 		steer.held = pressed && !holds(ending)
 		if (jump && slow) {
