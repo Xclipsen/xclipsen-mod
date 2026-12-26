@@ -1,0 +1,19 @@
+# Trips of the travel simulation. The columns: README.md in this folder.
+# The hall at the landing (x -96 to -18, z -30 to 45) is not recorded yet. The races (30d, 30e) run with a plain body.
+
+island | dungeon_hub | DUNGEON_HUB | -25,121,0 | overworld
+
+pad | exit | 20,125,-3 | 20,141,3 | HUB
+
+dungeon_hub | 4a | Stairs up | 2,73,-48 | -1,86,-45 | real cost of stairs | foot | time<=1.15
+dungeon_hub | 4b | Stairs down | -3,83,3 | 11,74,6 | real cost of stairs | foot | time<=1.15
+dungeon_hub | 5 | Slope of full blocks | -18,91,-43 | -3,107,-27 | Autostep steps, jumps without it | foot | autostepjumps=0
+dungeon_hub | 7 | Low ceiling | 2,4,92 | 3,4,80 | passage two blocks high | foot | jumps=0
+dungeon_hub | 30d | Race to the Crystal Core | -14,83,1 | 5,11,-3 | a real race route, down through the cave | foot jumpBoost=0 stepHeight=0.6 speed=100 | still<=10
+dungeon_hub | 30e | Race to the Giant Mushroom | -14,83,1 | -1,23,101 | a real race route | foot jumpBoost=0 stepHeight=0.6 speed=100 | still<=10
+dungeon_hub | 32 | Cave under the hub | 3,81,45 | 9,46,-28 | a long cave down | foot | stalls=0
+dungeon_hub | 33 | Up from the core | 5,55,2 | 10,81,-59 | a mountain up inside a cave | foot | way<=1.3
+dungeon_hub | 34 | Down to the bottom | -14,93,17 | -5,5,17 | a mountain down, planned falls | foot | falls=0
+dungeon_hub | 35 | Rim over the void | -9,64,-37 | -16,52,-28 | an edge with nothing below | foot | falls=0
+dungeon_hub | 37 | White glass floor | -6,50,-26 | 12,45,-46 | stained glass as floor | foot | stalls=0
+dungeon_hub | 39 | Ledge of the outer wall | 3,108,10 | 2,81,48 | an edge two blocks wide | foot | falls=0

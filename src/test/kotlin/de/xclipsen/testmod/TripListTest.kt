@@ -6,6 +6,7 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -27,6 +28,29 @@ class TripListTest {
 		assertFailsWith<IllegalArgumentException>("no island line") { TripList.parse("hub", listOf("hub | 1 | Name | 0,1,2 | 3,4,5 | x | - | -")) }
 		assertFailsWith<IllegalArgumentException>("two") { parse(hub) }
 		assertFailsWith<IllegalArgumentException>("dimension") { TripList.parse("hub", listOf("island | hub | HUB | 0,1,2 | nether")) }
+	}
+
+	@Test
+	fun `what the island line sets holds for all its trips, before the trip's own settings`() {
+		val rift = TripList.parse("rift", listOf("island | rift | THE_RIFT | 0,1,2 | the_end | foot jumpBoost=0", "rift | 1 | Name | 0,1,2 | 3,4,5 | x | jumpBoost=2 | -", "rift | 2 | Name | 0,1,2 | 3,4,5 | x | - | -"))
+		assertTrue(rift.trips.all { it.foot })
+		assertEquals(listOf(listOf("jumpBoost" to "0", "jumpBoost" to "2"), listOf("jumpBoost" to "0")), rift.trips.map { it.settings })
+		assertFailsWith<IllegalArgumentException>("the island line comes first") { TripList.parse("hub", listOf("hub | 1 | Name | 0,1,2 | 3,4,5 | x | - | -", hub)) }
+	}
+
+	@Test
+	fun `a pad is touched by a body that stands on it or in it`() {
+		val pad = TripList.parse("hub", listOf(hub, "pad | exit | 85,71,-155 | 88,71,-152 | THE_FARMING_ISLANDS")).pads.single()
+		assertEquals("exit", pad.kind)
+		assertEquals("THE_FARMING_ISLANDS", pad.leadsTo)
+		assertTrue(pad.touches(87.0, 72.0, -153.0))
+		assertTrue(pad.touches(89.2, 72.0, -153.0), "with one side of the body")
+		assertTrue(pad.touches(87.0, 71.0, -153.0), "in it, like a portal")
+		assertFalse(pad.touches(89.4, 72.0, -153.0), "beside it")
+		assertFalse(pad.touches(87.0, 72.5, -153.0), "in the air above it")
+		assertFalse(pad.touches(87.0, 69.1, -153.0), "below it")
+		assertFailsWith<IllegalArgumentException> { parse("pad | exit | 88,71,-155 | 85,71,-152 | X") }
+		assertFailsWith<IllegalArgumentException> { parse("pad | door | 85,71,-155 | 88,71,-152 | X") }
 	}
 
 	@Test
@@ -73,15 +97,22 @@ class TripListTest {
 	}
 
 	@Test
-	fun `every checked-in list reads, with an island and settings that exist`() {
-		val names = File("src/testmod/resources/xclipsen_testmod_trips").list()!!.filter { it.endsWith(".txt") }.map { it.removeSuffix(".txt") }
-		assertTrue(names.containsAll(listOf("hub", "glacite", "galatea", "crimson")), "$names")
-		for (name in names) {
-			val island = assertNotNull(TripList.load(name), name)
+	fun `every checked-in list reads, with an island and settings that exist and no trip that begins or ends on a pad`() {
+		val folder = File("src/testmod/resources/xclipsen_testmod_trips")
+		val lists = (folder.listFiles()!! + File(folder, "waiting").listFiles()!!).filter { it.name.endsWith(".txt") }
+		assertTrue(lists.map { it.name }.containsAll(listOf("hub.txt", "glacite.txt", "galatea.txt", "crimson.txt", "rift.txt")), "$lists")
+		for (list in lists) {
+			val name = list.name.removeSuffix(".txt")
+			val island = TripList.parse(name, list.readLines())
 			assertTrue(IslandType.entries.any { it.name == island.type }, "$name: ${island.type}")
 			assertTrue(island.trips.isNotEmpty(), name)
-			for (trip in island.trips) for ((key, _) in trip.settings) assertNotNull(SimSettings.byKey(key), "$name ${trip.id}: $key")
+			for (trip in island.trips) {
+				for ((key, _) in trip.settings) assertNotNull(SimSettings.byKey(key), "$name ${trip.id}: $key")
+				for (place in listOf(trip.start, trip.goal)) assertNull(island.pads.firstOrNull { it.touches(place.x + 0.5, place.y.toDouble(), place.z + 0.5) }?.leadsTo, "$name ${trip.id}: $place")
+			}
 		}
+		assertNotNull(TripList.load("hub"))
+		assertNull(TripList.load("lotus_atoll"), "waits for its terrain")
 		assertNull(TripList.load("atlantis"))
 		assertNull(TripList.load("../hub"))
 	}

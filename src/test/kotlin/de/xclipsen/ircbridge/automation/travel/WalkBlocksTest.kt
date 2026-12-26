@@ -8,6 +8,7 @@ import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.FenceGateBlock
 import net.minecraft.world.level.block.LadderBlock
 import net.minecraft.world.level.block.ScaffoldingBlock
+import net.minecraft.world.level.block.SnowLayerBlock
 import net.minecraft.world.level.block.TrapDoorBlock
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.block.state.properties.Property
@@ -187,7 +188,7 @@ class WalkBlocksTest {
 
 	private val plainSpeed by lazy { speed(floor()) }
 
-	/** NaN: the body does not get along the row at one height. */
+	/** NaN: the body does not get along the row at one height, or it wades (the walker takes no water for a floor). */
 	private fun speed(world: BlockWorld): Double {
 		val body = BlockBody(world, 0.5, 100.0, 0.5, SPEED, 1.2)
 		body.yaw = EAST
@@ -200,7 +201,7 @@ class WalkBlocksTest {
 			body.tick(1, 0, false, true, false)
 			idle = if (body.x > far + 0.01) 0 else idle + 1
 			far = maxOf(far, body.x)
-			if (idle > IDLE_TICKS) return Double.NaN
+			if (idle > IDLE_TICKS || body.wet) return Double.NaN
 			if (body.x < 7.0) continue
 			if (height.isNaN()) {
 				from = body.x
@@ -227,6 +228,24 @@ class WalkBlocksTest {
 	fun `every block class that does something to a body is known`() {
 		val found = BuiltInRegistries.BLOCK.flatMap { BlockEffects.overriders(it) }.toSortedSet()
 		assertEquals(BlockEffects.RULES.keys.toSortedSet(), found)
+	}
+
+	@Test
+	fun `the blocks of the small test grid are the game's`() {
+		val blocks = listOf(
+			WalkGrid.AIR to Blocks.AIR.defaultBlockState(), WalkGrid.STONE to stone, WalkGrid.SLAB to Blocks.STONE_SLAB.defaultBlockState(),
+			WalkGrid.SNOW_4 to Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, 4),
+			WalkGrid.LAVA to Blocks.LAVA.defaultBlockState(), WalkGrid.WATER to Blocks.WATER.defaultBlockState(),
+			WalkGrid.ICE to Blocks.PACKED_ICE.defaultBlockState(),
+		)
+		for ((ours, state) in blocks) {
+			val real = BlockWorld.info(state)
+			assertEquals(real.flags, ours.flags, "flags of $state")
+			assertEquals(real.aotv, ours.aotv, "transmission flags of $state")
+			assertEquals(real.boxes.toList(), ours.boxes.toList(), "boxes of $state")
+			assertEquals(real.fluidHeight, ours.fluidHeight, "liquid in $state")
+			assertEquals(real.friction, ours.friction, 1.0E-6, "friction of $state")
+		}
 	}
 
 	@Test
