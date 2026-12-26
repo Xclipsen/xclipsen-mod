@@ -15,6 +15,7 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
+import net.minecraft.util.Mth
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.sqrt
@@ -181,8 +182,6 @@ internal class Traveler(
 
 	private var bestProgress = 0.0
 	private var stallTicks = 0
-	/** Ticks the feet stood for the warp being prepared. */
-	private var standTicks = 0
 	private var backOffTicks = 0
 	private var lastX = Double.NaN
 	private var lastZ = Double.NaN
@@ -270,7 +269,7 @@ internal class Traveler(
 	}
 
 	/** What comes after the warp in flight: the rest of the path from its landing cell, and the hop onto that. */
-	private class Next(val rest: WalkPath, val scan: HopScan) {
+	private class Next(val rest: WalkPath, val scan: HopScan, val follower: WalkFollower) {
 		var launch: HopScan.Launch? = null
 		var aim: DoubleArray? = null
 	}
@@ -822,10 +821,9 @@ internal class Traveler(
 		log("ON ${fmt(remaining)} blocks${if (seam == null) "" else ", new from ${fmt(path.cellArc(seam) - behind)} ahead"}, jumps=${path.jumps} drops=${path.drops}")
 	}
 
-	private fun beginWalk(path: WalkPath) {
-		lookAhead = WalkFollower.MIN_AHEAD + random.nextDouble() * (WalkFollower.MAX_AHEAD - WalkFollower.MIN_AHEAD)
-		lookHeight = LOOK_POINT_MIN_HEIGHT + random.nextDouble() * LOOK_POINT_HEIGHTS
-		follower = WalkFollower(planCells, path, lookAhead, physics)
+	/** Starts along [path], or goes on with the [prepared] follower the camera already looks along ([planNext]). */
+	private fun beginWalk(path: WalkPath, prepared: WalkFollower? = null) {
+		follower = prepared ?: follow(path)
 		remaining = path.length
 		bestProgress = 0.0
 		stallTicks = 0
@@ -836,6 +834,13 @@ internal class Traveler(
 		nextHopCheck = minOf(nextHopCheck, tick + HOP_REFUSED_PAUSE_TICKS)
 		scan = null
 		log("WALK ${path.cells.size} cells, ${path.waypoints.size - 1} segments, ${fmt(path.length)} blocks (grid ${fmt(path.gridLength)}), jumps=${path.jumps} drops=${path.drops}")
+	}
+
+	/** A follower along [path], with how far ahead and how high the camera looks drawn anew. */
+	private fun follow(path: WalkPath): WalkFollower {
+		lookAhead = WalkFollower.MIN_AHEAD + random.nextDouble() * (WalkFollower.MAX_AHEAD - WalkFollower.MIN_AHEAD)
+		lookHeight = LOOK_POINT_MIN_HEIGHT + random.nextDouble() * LOOK_POINT_HEIGHTS
+		return WalkFollower(planCells, path, lookAhead, physics)
 	}
 
 	/** One tick along the path, on foot and through a warp's preparation and flight. */
@@ -902,10 +907,10 @@ internal class Traveler(
 				return onWay
 			}
 		}
-		if (steer.progress > bestProgress + PROGRESS_STEP || step.wantsStand || falls.depth > physics.maxDrop) {
+		if (steer.progress > bestProgress + PROGRESS_STEP || falls.depth > physics.maxDrop) {
 			bestProgress = maxOf(bestProgress, steer.progress)
 			stallTicks = 0
-		} else if (++stallTicks > STALL_TICKS) {
+		} else if (!steering.waits && !step.wantsStand && ++stallTicks > STALL_TICKS) { // Feet that stand for the camera or a warp's aim do not stall.
 			cancelHop("stalled")
 			stalled(player, steer)
 			return false
@@ -987,7 +992,8 @@ internal class Traveler(
 		}
 		val rotation = EtherwarpRays.rotationTo(point[0], point[1] + EtherwarpRays.STAND_EYE_HEIGHT, point[2], aim[0], aim[1], aim[2])
 		val held = player.inventory.selectedSlot == (if (best.hop.isTransmission) gear.transmissionSlot else gear.slot)
-		val prepare = HopScan.prepareTicks(held, HopScan.turn(player.yRot, player.xRot, rotation[0], rotation[1]), !best.hop.isTransmission)
+		// With a target beside or behind the way the feet run up to its launch point and slide to a stop there while the view turns.
+		val prepare = if (aside(path, best.arc, rotation[0])) SLIDE_TICKS else HopScan.prepareTicks(held, HopScan.turn(player.yRot, player.xRot, rotation[0], rotation[1]), !best.hop.isTransmission)
 		if (best.arc - steer.progress > prepare * maxOf(speed, MIN_PREPARE_SPEED)) return
 		startHop(best, aim, gear, "speed ${fmt(speed)}")
 	}
@@ -1004,8 +1010,18 @@ internal class Traveler(
 		path.pointAt(launch.arc, point)
 		val rotation = EtherwarpRays.rotationTo(point[0], point[1] + EtherwarpRays.STAND_EYE_HEIGHT, point[2], aim[0], aim[1], aim[2])
 		val held = player.inventory.selectedSlot == gear.transmissionSlot
-		val ticks = HopScan.prepareTicks(held, HopScan.turn(player.yRot, player.xRot, rotation[0], rotation[1]), etherwarp = false)
+		val ticks = if (aside(path, launch.arc, rotation[0])) 0.0 else HopScan.prepareTicks(held, HopScan.turn(player.yRot, player.xRot, rotation[0], rotation[1]), etherwarp = false)
 		return launch.arc - progress >= ticks * speed - LATE_BLOCKS
+	}
+
+	/** From arc length [arc] of [path] a view of [yaw] is so far off the way that nobody runs on along it ([WalkSteering]). */
+	private fun aside(path: WalkPath, arc: Double, yaw: Float): Boolean {
+		val from = (arc - APPROACH_BLOCKS).coerceAtLeast(0.0)
+		path.pointAt(from, point)
+		val x = point[0]
+		val z = point[2]
+		path.pointAt(from + APPROACH_BLOCKS, point)
+		return abs(Mth.wrapDegrees(yaw - EtherwarpRays.yawOf(point[0] - x, point[2] - z))) > WalkSteering.BESIDE
 	}
 
 	/** The point a hop from arc length [arc] of [path] aims at: a transmission's own, a random robust one of an etherwarp's target. */
@@ -1087,12 +1103,13 @@ internal class Traveler(
 			if (!current.hop.isTransmission) badWarpTargets.add(current.hop.target)
 			return cancelHop("missed ${fmt(steer.progress - current.arc)} blocks past its launch point (${step.statusLine()})")
 		}
-		standTicks = if (step.wantsStand && player.deltaMovement.horizontalDistance() < STILL_SPEED) standTicks + 1 else 0
-		if (standTicks > MAX_WARP_STAND_TICKS) {
+		if (step.misses > NO_HIT_TICKS) {
 			badWarpTargets.add(current.hop.target)
-			return cancelHop("no sight of its target (${step.statusLine()})")
+			// The feet go on first, or they would stand here for one target after the other.
+			nextHopCheck = tick + HOP_FAILED_PAUSE_TICKS
+			return cancelHop("no hit from where the feet stand (${step.statusLine()})")
 		}
-		step.atLaunch = steer.progress > current.arc - LAUNCH_SLOWDOWN
+		step.atLaunch = steer.progress > current.arc - LAUNCH_SLOWDOWN || steering.waits
 		when (val result = step.tick(client)) {
 			is EtherwarpStep.Result.Failed -> failed(player, trip, current, result)
 			else -> Unit
@@ -1124,7 +1141,7 @@ internal class Traveler(
 		val next = next ?: run {
 			val index = landingIndex(trip.path, step.landingCell) ?: launch?.hop?.pathIndex ?: return
 			val rest = trip.path.tail(liveCells, index)
-			Next(rest, HopScan(liveCells, rest)).also { next = it }
+			Next(rest, HopScan(liveCells, rest), follow(rest)).also { next = it }
 		}
 		val rest = next.rest
 		if (rest.cells.size < 2) return
@@ -1142,16 +1159,16 @@ internal class Traveler(
 		step.staySneaking = next.launch?.let { !it.hop.isTransmission } ?: !next.scan.isReady
 		val aim = next.aim
 		rest.pointAt(next.launch?.arc ?: 0.0, point)
-		val eyeY = point[1] + if (next.launch?.hop?.isTransmission == false) EtherwarpRays.SNEAK_EYE_HEIGHT else EtherwarpRays.STAND_EYE_HEIGHT
-		val eyeX = point[0]
-		val eyeZ = point[2]
+		val x = point[0]
+		val y = point[1]
+		val z = point[2]
 		if (aim != null) {
-			val rotation = EtherwarpRays.rotationTo(eyeX, eyeY, eyeZ, aim[0], aim[1], aim[2])
+			val eyeHeight = if (next.launch?.hop?.isTransmission == false) EtherwarpRays.SNEAK_EYE_HEIGHT else EtherwarpRays.STAND_EYE_HEIGHT
+			val rotation = EtherwarpRays.rotationTo(x, y + eyeHeight, z, aim[0], aim[1], aim[2])
 			HumanRotation.setTarget(player, rotation[0], rotation[1], pace = TURN_PACE_MIN)
 		} else {
-			rest.pointAt(lookAhead, point)
-			val rotation = EtherwarpRays.rotationTo(eyeX, eyeY, eyeZ, point[0], point[1] + lookHeight, point[2])
-			aimCamera(player, rotation[0], rotation[1])
+			// Where the walk from the landing cell looks: it goes on at once then.
+			steerCamera(player, next.follower.update(x, y, z, 0.0, 0.0, onGround = true), x, z)
 		}
 	}
 
@@ -1178,7 +1195,7 @@ internal class Traveler(
 		if (rest.cells.size == 1) {
 			return endOfWay(player, "warped onto the spot")
 		}
-		beginWalk(rest)
+		beginWalk(rest, after?.follower)
 		scan = after?.scan
 		if (chained) startHop(follow, aim, gear, "chained")
 	}
@@ -1232,10 +1249,10 @@ internal class Traveler(
 		next = null
 	}
 
-	/** The camera at the point ahead on the path the feet head for, looking slightly down at the ground beyond it. */
-	private fun steerCamera(player: LocalPlayer, steer: WalkFollower.Steer) {
-		val dx = steer.lookX - player.x
-		val dz = steer.lookZ - player.z
+	/** The camera at the point ahead on the path the feet at ([x], [z]) head for, looking slightly down at the ground beyond it. */
+	private fun steerCamera(player: LocalPlayer, steer: WalkFollower.Steer, x: Double = player.x, z: Double = player.z) {
+		val dx = steer.lookX - x
+		val dz = steer.lookZ - z
 		// Close to the end the direction to it means nothing any more: the camera keeps the last one.
 		val yaw = if (sqrt(dx * dx + dz * dz) > MIN_LOOK_DISTANCE || aimYaw.isNaN()) EtherwarpRays.yawOf(dx, dz) else aimYaw
 		val down = steer.groundY + WalkCells.EYE_HEIGHT - (steer.lookY + lookHeight)
@@ -1244,21 +1261,22 @@ internal class Traveler(
 
 	private fun aimCamera(player: LocalPlayer, yaw: Float, pitch: Float) {
 		aimYaw = yaw
-		HumanRotation.setTarget(
-			player, yaw, pitch.coerceIn(MIN_WALK_PITCH, MAX_WALK_PITCH), track = true, slack = HumanRotation.WALK_SLACK, pace = WALK_PACE,
-		)
+		// The feet wait for a turn onto another way ([WalkSteering]): it is a quick one.
+		val turn = abs(Mth.wrapDegrees(yaw - player.yRot))
+		val pace = if (turn > QUICK_TURN) QUICK_PACE + random.nextFloat() * QUICK_PACE_SPREAD else WALK_PACE
+		HumanRotation.setTarget(player, yaw, pitch.coerceIn(MIN_WALK_PITCH, MAX_WALK_PITCH), track = true, slack = HumanRotation.WALK_SLACK, pace = pace)
 	}
 
 	private fun steerKeys(player: LocalPlayer, steer: WalkFollower.Steer, friction: Double = frictionUnder(player), release: Boolean = step.wantsStand) {
 		body.read(player, physics, friction, falls.depth, HumanRotation.yawSpeed, if (HumanRotation.isActive) HumanRotation.targetYaw else Float.NaN)
-		steering.update(steer, body, release)
+		steering.update(steer, body, release, aims = launch != null)
 		WalkKeys.forward = steering.forward > 0
 		WalkKeys.back = steering.forward < 0
 		WalkKeys.left = steering.left > 0
 		WalkKeys.right = steering.left < 0
 		WalkKeys.sprint = steering.sprint
 		// Jump at a planned step, or when the feet push against something for a few ticks (an unplanned lip).
-		WalkKeys.jump = steering.jump || (!release && !steering.sneak && player.horizontalCollision && player.onGround() &&
+		WalkKeys.jump = steering.jump || (!release && !steering.sneak && !steering.waits && player.horizontalCollision && player.onGround() &&
 			stallTicks > BUMP_JUMP_TICKS && !body.waitsForAutostep)
 		holdEdge(steering.sneak)
 	}
@@ -1475,12 +1493,16 @@ internal class Traveler(
 		private const val MAX_LANDING_DROP = 2
 		/** A warp that landed off its cell goes on along the way when that is so close. */
 		private const val ELSEWHERE_REACH = 3
-		/** An etherwarp whose target does not come into sight is dropped after the feet stood so long for it. */
-		private const val MAX_WARP_STAND_TICKS = 12
 		/** The hop search starts this many ticks of running ahead of the feet. */
 		private const val SCAN_LEAD_TICKS = 4.0
 		/** Running up from standing covers the way to a launch point at about this speed. */
 		private const val MIN_PREPARE_SPEED = 0.3
+		/** Before a launch with the target beside the way: the run until the view has left the way, and its slide. */
+		private const val SLIDE_TICKS = 4.5
+		/** The way before a launch point that says where the feet come from. */
+		private const val APPROACH_BLOCKS = 2.5
+		/** After this many [EtherwarpStep.misses] a warp will not hit from where the feet stand. */
+		private const val NO_HIT_TICKS = 10
 		/** An etherwarp slows down this close to its launch point, and is dropped this far past it. */
 		private const val LAUNCH_SLOWDOWN = 1.0
 		private const val MISSED_BLOCKS = 4.0
@@ -1493,9 +1515,13 @@ internal class Traveler(
 		/** With less way than this left the tool may come back in hand. */
 		private const val KEEP_AOTV_BLOCKS = 12.0
 		/** Turns to a warp's target run this much slower than a deliberate flick, drawn per warp. */
-		private const val TURN_PACE_MIN = 1.0f
+		private const val TURN_PACE_MIN = 1.1f
 		private const val TURN_PACE_SPREAD = 0.35f
 		private const val WALK_PACE = 2.0f
+		/** A turn beyond this (degrees) goes at a pace of its own, drawn from [QUICK_PACE] on. */
+		private const val QUICK_TURN = 60.0f
+		private const val QUICK_PACE = 1.5f
+		private const val QUICK_PACE_SPREAD = 0.3f
 		/** A move beyond this in one tick is a teleport, not walked. */
 		private const val TELEPORT_STEP = 3.0
 		/** Slower than this (blocks per tick) released feet stand. */

@@ -112,6 +112,20 @@ class PlanAheadTest {
 	}
 
 	@Test
+	fun `feet beside their way go back onto it further on`() {
+		val old = way(start, goal)
+		val feet = cell(20, 100, -6)
+		val back = WalkSearch(grid, feet, goals = LongOpenHashSet(old.cells, 22, old.cells.size - 22), maxBlocks = 24.0).also { it.runAll() }
+		assertTrue(back.found)
+		val short = WalkPath.smooth(grid, assertNotNull(back.partialPath()))
+		val onto = old.cells.indexOf(short.cells.last())
+		assertTrue(onto >= 22 && short.cells.size < 12, "onto cell $onto in ${short.cells.size} cells")
+		val joined = WalkPath.joined(grid, short, short.cells.size - 1, old)
+		assertEquals(feet, joined.cells.first())
+		assertContentEquals(old.cells.copyOfRange(onto, old.cells.size), joined.cells.copyOfRange(short.cells.size - 1, joined.cells.size))
+	}
+
+	@Test
 	fun `the rest of a way is the same as smoothed anew`() {
 		val path = way(start, goal)
 		for (from in 0 until path.cells.size) {
