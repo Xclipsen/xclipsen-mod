@@ -8,7 +8,8 @@ and the best time of the travel trips).
 `WalkBlocksTest` compares what the walker believes of every block state of the game with a body on the block's real shape
 (`BlockBody`). Its list `KNOWN` holds what the walker still gets wrong; it may only get shorter.
 `BlockClimbTest` holds the speeds and key rules for ladders, vines and scaffolding.
-`BlockLiquidTest` does the same for water and lava: speeds, banks, falls and the edge of a lava lake.
+`BlockLiquidTest` does the same for water and lava: speeds, banks, falls and the edge of a lava lake; `LiquidCellsTest` and
+`LiquidSteeringTest` check the planned prices, ways out and keys against that body for every speed, step height and Jump Boost.
 
 ## Headless client screenshots
 
@@ -288,7 +289,8 @@ the Glacite part; other Dwarven Mines zones are empty.
 ## Travel simulation (fixed trips per island)
 
 `scripts/sim-travel.sh [islands] [trips]` sends the mod's walker over fixed trips on SkyBlock's islands and judges how it got
-there. One client start per island runs all its trips; nothing is drawn, so a trip takes its real time plus about 5 s.
+there. One client start per island runs all its trips, nothing is drawn, and the trips run on game time, about 9 times as fast
+as on the wall clock ("Game time" below).
 
 ```bash
 scripts/sim-travel.sh                                       # every island and trip, as la plays (profile P1)
@@ -315,6 +317,16 @@ python3 -I scripts/sim-travel-report.py [--compare <logs>] <client.log> ...
   `noWarpRadius`, `lagBackBlocks` with `lagBackAfter`, `lagBackTimes` and `lagBackEvery`, `pushSpeed`, `serverTps`; for
   the player `jumpBoost`, `autostepReturnDelay`, `safeFall`, `maxMana`. A trip line can set them, and
   `XCLIPSEN_TRIP_SET=key=value,...` sets them for every trip.
+- **Game time** (`SimClock`): the clock of both Minecraft's timers and the mod's own code goes on by one frame (60 per second)
+  whenever the client has done one, and client and server tick in turn: every packet has arrived before the other side ticks.
+  Ticks, keys and camera are those of 20 ticks per second, however fast or busy the machine is. The mod's clocks come from
+  `SimClockMixin`; a class of the walker or the camera that reads `System.nanoTime` or `currentTimeMillis` must be one of its
+  targets (`SimClockTargetsTest` finds the missing ones). Two things still take their real time: chunks, a server tick waits
+  for them, at most the 50 ms it would last, and searches on the walker's planner thread, where a frame lasts 1/60 s meanwhile.
+  `[Trips] CLOCK` in the log says how fast it went; `XCLIPSEN_TRIP_REALTIME=1` runs the trips on the wall clock.
+- **Two clients at once:** with `XCLIPSEN_SECOND_LOCK=<flock file of the machine's second heavy job>` a run takes whichever of
+  the two locks is free, if two clients leave 4 GB, and `sim-travel.sh` starts two islands at a time (`XCLIPSEN_TRIP_JOBS`).
+  Both have their own run directory (`run`, `run-2`) and display. One client takes about 2.4 GB (heap 1200 MB).
 - **Best time:** `TripReference` searches the terrain on its own (no code shared with the walker) for about the fewest ticks
   a body needs on foot with this Speed, step and jump height. A trip with warps is compared with the same warps: the best
   time of every walked part plus the ticks the warps took to answer.
@@ -333,7 +345,8 @@ The run prints a checksum of the terrain, so two runs on different maps are not 
 
 **What it cannot show.** Hypixel's own movement checks and real lag backs, mobs and players that walk about, blocks only
 one side sees, other players' warps, the +50 Speed for 3 s after each AOTV use, whether Feather Falling is in the
-attribute, and how the way looks to a person. A refused warp is silent here everywhere, also in areas without warps. The
+attribute, how long planning on the client's own thread takes (time stands still meanwhile, a real player loses frames),
+and how the way looks to a person. A refused warp is silent here everywhere, also in areas without warps. The
 best time knows no corners and lands a fall within 4 blocks of its edge, so it is a yardstick, not a record. A portal block
 takes the player to Minecraft's own Nether or End instead of another island.
 

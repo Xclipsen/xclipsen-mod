@@ -14,7 +14,7 @@ class ParticleManagerScreen(
 		start(recentFirst)
 	}
 
-	override fun map(): LevelMap = levels.particles
+	override fun mapOf(levels: EffectLevels): LevelMap = levels.particles
 
 	override fun recent(): List<Pair<String, String>> {
 		val now = System.currentTimeMillis()
