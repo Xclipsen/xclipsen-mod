@@ -689,7 +689,8 @@ internal class Traveler(
 			search(player, level, start, PLAN_NODES, BACK_BLOCKS, rest).first
 		}
 		val water = water
-		val gear = if (tick < nextHopCheck) null else currentGear()
+		// After a refused warp none is tried for a while; the few ticks after any other are over when the way is there.
+		val gear = if (nextHopCheck - tick > HOP_FAILED_PAUSE_TICKS) null else currentGear()
 		val refused = LongOpenHashSet(badWarpTargets)
 		val job = TravelPlanner.submit {
 			val short = near?.let { search(it(WaterWay(water))) }?.takeIf { it.found }
@@ -1167,13 +1168,15 @@ internal class Traveler(
 		if (steer.progress > current.arc + if (current.hop.isTransmission) TRANSMISSION_MISSED_BLOCKS else MISSED_BLOCKS) {
 			// Never in sight on the way: another target next time. A transmission only came too late for this one.
 			if (!current.hop.isTransmission) badWarpTargets.add(current.hop.target)
-			return cancelHop("missed ${fmt(steer.progress - current.arc)} blocks past its launch point (${step.statusLine()})")
+			cancelHop("missed ${fmt(steer.progress - current.arc)} blocks past its launch point (${step.statusLine()})")
+			return missesWaterWarp(player, current)
 		}
 		if (step.misses > NO_HIT_TICKS) {
 			badWarpTargets.add(current.hop.target)
 			// The feet go on first, or they would stand here for one target after the other.
 			nextHopCheck = tick + HOP_FAILED_PAUSE_TICKS
-			return cancelHop("no hit from where the feet stand (${step.statusLine()})")
+			cancelHop("no hit from where the feet stand (${step.statusLine()})")
+			return missesWaterWarp(player, current)
 		}
 		step.atLaunch = steer.progress > current.arc - LAUNCH_SLOWDOWN || waits
 		when (val result = step.tick(client)) {
@@ -1297,6 +1300,12 @@ internal class Traveler(
 		// On foot along the same path (leaving it replans as usual).
 		stallTicks = 0
 		nextHopCheck = tick + if (result.refused) HOP_REFUSED_PAUSE_TICKS else HOP_FAILED_PAUSE_TICKS
+		missesWaterWarp(player, current)
+	}
+
+	/** The way counted on [launch] to get over the water ([WaterWay]): without it another warp or a way around is quicker than the swim. */
+	private fun missesWaterWarp(player: LocalPlayer, launch: HopScan.Launch) {
+		if (launch.extra > 0.0 && state.replansHere < MAX_WATER_REPLANS) replan(player, "no warp over the water", From.FEET)
 	}
 
 	/** Gives a warp up before its click (another plan, an arrival, never in sight); one in flight stays. */
@@ -1648,6 +1657,8 @@ internal class Traveler(
 		private const val HOP_FAILED_PAUSE_TICKS = 5L
 		/** After a refused warp (no mana, blocks in the way) no new one for a while. */
 		const val HOP_REFUSED_PAUSE_TICKS = 100L
+		/** So many plans around here for one warp over water after the other; then the feet swim. */
+		private const val MAX_WATER_REPLANS = 3
 		/** The camera looks at a point this high over the ground ahead (drawn per walk), at least this far down. */
 		private const val LOOK_POINT_MIN_HEIGHT = 0.4
 		private const val LOOK_POINT_HEIGHTS = 0.5
