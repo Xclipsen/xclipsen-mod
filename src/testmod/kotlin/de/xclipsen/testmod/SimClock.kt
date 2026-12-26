@@ -46,6 +46,8 @@ object SimClock {
 	/** Wall clock to this clock while not [running]. */
 	@Volatile
 	private var offset = 0L
+	/** Unix time at this clock's zero; 0 until [install]. */
+	@Volatile
 	private var epoch = 0L
 
 	private var start = 0L
@@ -72,9 +74,12 @@ object SimClock {
 	@JvmStatic
 	fun nanos(): Long = if (running) now else System.nanoTime() + offset
 
-	/** What `System.currentTimeMillis` would say. */
+	/** What `System.currentTimeMillis` would say, and what it says as long as the clock is not installed. */
 	@JvmStatic
-	fun millis(): Long = epoch + nanos() / 1_000_000L
+	fun millis(): Long {
+		val epoch = epoch
+		return if (epoch == 0L) System.currentTimeMillis() else epoch + nanos() / 1_000_000L
+	}
 
 	/** Once, before the world opens: the threads that start later see it from their first tick on. */
 	fun install() {
