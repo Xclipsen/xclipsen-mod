@@ -67,9 +67,6 @@ internal class ClimbDrive(private val cells: WarpCells, val climb: WalkClimb.Cli
 		isOffWall = climb.isUp
 	}
 
-	/** It put the body into the middle of the column: until W has it at the wall the jump key climbs, else the body slides down again. */
-	private var isOffWall = false
-
 	/** From the first cell into the column, 0 when the climb is over that cell itself. */
 	private val intoX = Integer.signum(climb.x - BlockPos.getX(climb.from))
 	private val intoZ = Integer.signum(climb.z - BlockPos.getZ(climb.from))
@@ -122,6 +119,8 @@ internal class ClimbDrive(private val cells: WarpCells, val climb: WalkClimb.Cli
 	private var letGoOnce = false
 	private var offTicks = 0
 	private var sideKey = 0
+	/** A transmission put the body into the middle of the column: until W has it at the wall the jump key climbs, else it slides down again. */
+	private var isOffWall = false
 	/** The height at which the camera began to turn away. */
 	private var leftAt = 0.0
 
