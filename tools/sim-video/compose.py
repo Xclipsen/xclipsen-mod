@@ -96,10 +96,8 @@ def marks(trip, terrain):
             found.append((i + 1, text, RED))
         if "J" in b["keys"] and "J" not in a["keys"] and a["ground"]:
             found.append((i + 1, "Sprung", BLUE))
-    if trip.outcome == "arrived":
-        found.append((trip.length, "angekommen", GREEN))
-    elif trip.outcome == "gave_up":
-        found.append((trip.length, "gibt auf", RED))
+    if trip.outcome in ENDS:
+        found.append((trip.length, *ENDS[trip.outcome]))
     # The landing says more than the plan it causes; damage in a row is one mark.
     found.sort(key=lambda mark: mark[0])
     kept = []
@@ -250,14 +248,15 @@ def keys(draw, x, y, pressed):
     key(x + 3 * (side + gap) + 14, y + side + gap, 146, "Schleichen", "C" in pressed)
 
 
-ENDS = {"arrived": ("angekommen", GREEN), "gave_up": ("gibt auf", RED)}
+ENDS = {"arrived": ("angekommen", GREEN), "gave_up": ("gibt auf", RED), "no_way": ("findet keinen Weg", RED), "stuck": ("hängt fest", RED), "fall": ("abgestürzt", RED), "lava": ("in der Lava", RED),
+        "timeout": ("braucht zu lange", RED)}
 
 
 class Page:
     """Every picture of the video of one trip. `title` and `source` stand in it: what way it is, and what drove him there."""
 
-    def __init__(self, trip, terrain, camera, title, source):
-        self.trip, self.title, self.source = trip, title, source
+    def __init__(self, trip, terrain, camera, title, source, pace):
+        self.trip, self.title, self.source, self.pace = trip, title, source, pace
         self.cuts = [(cut.first, cut.last + 1, "aufgeschnitten, ohne Decke" if cut.yaw is None else "aufgeschnitten, von außen") for cut in camera.cuts]
         self.map, self.heights = WayMap(terrain, trip), HeightLine(trip)
         self.marks = marks(trip, terrain)
@@ -275,7 +274,7 @@ class Page:
         happened = [mark for mark in self.marks if mark[0] <= tick]
         # The newest marks also in the picture, where one looks.
         y = 48
-        for _, text, color, _ in [mark for mark in happened if tick - mark[0] < mark[3]][-2:]:
+        for _, text, color, _ in [mark for mark in happened if tick - mark[0] < mark[3] * self.pace][-2:]:
             pill(draw, 12, y, text, color)
             y += 44
         self.panel(draw, tick, moment, happened)
@@ -291,8 +290,8 @@ class Page:
         draw.text((24, top + 14), self.title, font=F["title"], fill=WHITE)
         draw.text((24, top + 54), self.source, font=F["small"], fill=GRAY)
         done = tick >= trip.length
-        for left, label, value, color in ((24, "Zeit", number(min(tick, trip.length) / TICKS) + " s", ENDS.get(trip.outcome, ("", ORANGE))[1] if done else WHITE), (190, "Höhe", f"{moment['at'][1]:.0f}", WHITE),
-                                          (310, "Blöcke pro s", number(moment["speed"]), WHITE)):
+        for left, label, value, color in ((24, "Zeit", number(min(tick, trip.length) / TICKS) + " s", ENDS.get(trip.outcome, ("", ORANGE))[1] if done else WHITE), (202, "Höhe", f"{moment['at'][1]:.0f}", WHITE),
+                                          (316, "Blöcke pro s", number(moment["speed"]), WHITE)):
             draw.text((left, top + 106), label, font=F["small"], fill=GRAY)
             draw.text((left, top + 128), value, font=F["big"], fill=color)
         if done:

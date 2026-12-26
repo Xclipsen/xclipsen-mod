@@ -8,6 +8,7 @@ import threading
 import time
 
 OPENS_WITHIN = 240  # seconds
+REOPENED = 4
 AHEAD = 2  # pieces at a machine at the same time: one is drawn, one waits
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ControlMaster=auto", "-o", "ControlPath=/tmp/xclipsen-show-%C", "-o", "ControlPersist=60"]
 
@@ -21,12 +22,14 @@ class Machine:
         self.name, self.host, self.data, self.say = name, host, data, say
         self.jobs = os.path.join(data, "show-trip/client/jobs")
         self.opened, self.failed, self.drawn = threading.Event(), False, 0
+        self.lock, self.again = threading.Lock(), REOPENED
 
     def run(self, script, **options):
         return subprocess.run([*SSH, self.host, "bash -c " + shlex.quote(script)] if self.host else ["bash", "-c", script], capture_output=True, **options)
 
     def open(self, installation, island):
         """Starts the client, or finds it still open; the pieces wait for it."""
+        self.wanted = installation, island
         try:
             self.start(installation, island)
         except (Lost, OSError, subprocess.SubprocessError) as error:
@@ -58,12 +61,26 @@ class Machine:
             time.sleep(0 if state == "warm" else 3)
         raise Lost("the client does not open")
 
+    def clear(self):
+        """Takes back what this process still has in the queue."""
+        self.run(f"rm -f {self.jobs}/*-{os.getpid()}-*.job")
+
+    def reopen(self, error):
+        """The client is gone, mostly because the machine ran out of memory: a new one, or the one that the other piece has already asked for."""
+        with self.lock:
+            self.again -= 1
+            if self.again < 0:
+                self.failed = True
+            if not self.failed:
+                self.say(f"{self.name}: {error}, opens a new one")
+                self.open(*self.wanted)
+
     def draw(self, name, job, folder):
         """The pictures of one piece, unpacked into `folder`."""
         sent = self.run(f"cat > {self.jobs}/{name}.tmp && mv {self.jobs}/{name}.tmp {self.jobs}/{name}.job", input=job.encode())
         if sent.returncode:
             raise Lost("the client is gone")
-        done = self.run(f"cd {self.jobs} && while [ ! -e {name}.done ]; do kill -0 $(cat ../pid) || exit 1; sleep 0.1; done && tar -cf - -C {name}.frames . && rm -rf {name}.*")
+        done = self.run(f"cd {self.jobs} && while [ ! -e {name}.done ]; do [ -e {name}.job ] || [ -e {name}.taken ] || exit 1; kill -0 $(cat ../pid) || exit 1; sleep 0.1; done && tar -cf - -C {name}.frames . && rm -rf {name}.*")
         if done.returncode:
             raise Lost("the client is gone")
         packed = os.path.join(folder, name + ".tar")
@@ -102,8 +119,9 @@ class Drawing:
                     done(None)
                     continue
             except (Lost, OSError, tarfile.TarError) as error:
-                machine.failed = True
-                self.say(f"{machine.name} stopped drawing: {error}")
+                self.waiting.put(piece)
+                machine.reopen(error)
+                continue
             self.waiting.put(piece)
         if all(other.failed for other in self.machines):
             self.give_up()

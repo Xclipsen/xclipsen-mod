@@ -12,7 +12,6 @@ import net.minecraft.client.renderer.LevelRenderer
 import net.minecraft.core.BlockPos
 import net.minecraft.core.SectionPos
 import net.minecraft.gizmos.Gizmos
-import net.minecraft.util.Util
 import net.minecraft.world.effect.MobEffectInstance
 import net.minecraft.world.effect.MobEffects
 import net.minecraft.world.entity.Pose
@@ -34,6 +33,7 @@ import javax.imageio.IIOImage
 import javax.imageio.ImageIO
 import javax.imageio.ImageWriteParam
 import kotlin.io.path.name
+import kotlin.math.abs
 
 /**
  * Draws recorded trips picture by picture for a video (scripts/show-trip.sh). The client stays open and draws one job after
@@ -58,7 +58,7 @@ object SimVideo {
 	private const val CHUNKS_WAIT_MS = 5L
 	/** The chunks a client gets lie in a circle: so much of the view distance is there to all corners. */
 	private const val SEEN_SHARE = 0.7
-	/** A step longer than this shows another place: several pictures until the visible sections are found again, at most [NEW_PLACE_FRAMES]. */
+	/** A tick with a step longer than this leads to another place: several pictures until the visible sections are found again, at most [NEW_PLACE_FRAMES]. */
 	private const val NEW_PLACE = 2.0
 	private const val NEW_PLACE_FRAMES = 8
 	private const val SETTLED_FRAMES = 2
@@ -196,6 +196,7 @@ object SimVideo {
 		return read(taken).also {
 			job = it
 			index = 0
+			expendable(false)
 			newPlace(client)
 			LOGGER.info("[Video] JOB {} shots={}", it.name, it.shots.size)
 		}
@@ -383,7 +384,7 @@ object SimVideo {
 			return !meshes.isQueueEmpty || meshes.freeBufferCount < idleBuffers || seen.xclipsenSimFullUpdate()?.isDone == false
 		}
 		val sections = level.visibleSections().size
-		val still = sections == seenSections && !seen.xclipsenSimNeedsFullUpdate() && !working() && level.isSectionCompiledAndVisible(BlockPos.containing(shot.at), Util.getMillis())
+		val still = sections == seenSections && !seen.xclipsenSimNeedsFullUpdate() && !working() && level.isSectionCompiledAndVisible(BlockPos.containing(shot.at), 0)
 		settled = if (still) settled + 1 else 0
 		seenSections = sections
 		val until = System.nanoTime() + MESHES_WAIT_NANOS
@@ -407,7 +408,7 @@ object SimVideo {
 			distance = minOf(BEHIND_BLOCKS, distance + BEHIND_GROWTH)
 			index++
 			val next = job.shots.getOrNull(index)
-			if (next != null) return if (next.cut != last.cut || next.at.distanceTo(last.at) > NEW_PLACE) newPlace(client) else park(client, next.at)
+			if (next != null) return if (next.cut != last.cut || next.at.distanceTo(last.at) > NEW_PLACE * maxOf(1.0, abs(next.tick - last.tick))) newPlace(client) else park(client, next.at)
 		}
 		val drawn = frames
 		frames = 0
@@ -417,7 +418,13 @@ object SimVideo {
 			LOGGER.info("[Video] DONE {} after {} frames", job.name, drawn)
 		}
 		this.job = null
+		expendable(true)
 		idleSince = System.nanoTime()
+	}
+
+	/** While it only waits, this process is the first to go when the machine runs out of memory. */
+	private fun expendable(yes: Boolean) {
+		runCatching { Files.writeString(Path.of("/proc/self/oom_score_adj"), if (yes) "800" else "0") }
 	}
 
 	private fun save(client: Minecraft, job: Job, shot: Shot) {

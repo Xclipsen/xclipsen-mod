@@ -1,17 +1,21 @@
 """One way through an island as a video: walked by the mod of any commit, drawn by the real game. Started by scripts/show-trip.sh, which says how."""
 import argparse
 import concurrent.futures
+import contextlib
 import glob
+import math
 import multiprocessing
 import os
 import re
 import shutil
+import signal
 import socket
 import statistics
 import subprocess
 import sys
 import threading
 import time
+import traceback
 
 import build
 import compose
@@ -29,12 +33,14 @@ REPO_LISTS = "src/testmod/resources/xclipsen_testmod_trips"
 HELPER = "onecom"
 PIECE = 40  # pictures of a piece: small enough to share out, long enough for the jump at its start not to matter
 LOOKS = 8
+LONGEST = 45  # seconds of a video, unless --speed says otherwise: the pictures are what takes the time
 WALK_MB = 1500
 COMPOSERS = 4
 BROKEN = re.compile(r"NoSuch(Method|Field)Error|NoClassDefFoundError|AbstractMethodError|IncompatibleClassChangeError|ClassNotFoundException")
 
 began = time.monotonic()
 steps, told = [], threading.Lock()
+at_end = []  # what to do when it ends, however it ends
 
 
 def say(text):
@@ -64,6 +70,7 @@ def options():
     parser.add_argument("--ref", default="origin/main", help="branch or commit whose walker walks; . is the working tree (default origin/main)")
     parser.add_argument("--runs", type=int, default=5, help="so many walks, each with other disturbances; the median one is shown (default 5)")
     parser.add_argument("--profile", default="p1", help="the player: p1 (default), p1b, p2, p4 to p8 (docs/testing.md)")
+    parser.add_argument("--speed", type=float, help=f"the video runs so many times as fast as the trip (default 1, more for a trip over {LONGEST} s)")
     parser.add_argument("--client", action="store_true", help="record in the real game instead of offline: slow, waits for the Gradle lock, only with --ref .")
     parser.add_argument("--log", help="draw what this log of the simulation holds instead of walking")
     parser.add_argument("--alone", action="store_true", help="draw on this machine only")
@@ -147,6 +154,7 @@ def walk(chosen, places, profiles, installation, work, ready):
         slot = os.path.join(DATA, "tools/slot.sh")  # la's requests do not stand in line, and there is a third place that only they use; the memory must be there all the same
         with Step("walk"):
             process = subprocess.Popen(([slot] if os.path.exists(slot) else []) + command, env={**os.environ, "SLOT_FIRST": "1", "SLOTS": "3", "SLOT_MB": str(WALK_MB + 4800)}, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            at_end.append(process.terminate)
             errors = concurrent.futures.ThreadPoolExecutor(1).submit(heard, process.stderr)
             current, count, logs, failed = None, {}, {}, []
             finished = lambda: current and count[current] == chosen.runs and (logs[current].flush(), ready(current, logs[current].name))
@@ -206,12 +214,15 @@ class Video:
         os.makedirs(os.path.dirname(self.out), exist_ok=True)
         many, place = len(self.runs.trips), self.runs.trips.index(trip) + 1
         which = f"Lauf {place} von {many}" + (" (der mittlere)" if len(self.runs.arrived) > 2 else "" if self.runs.arrived else " (kam am nächsten heran)")
+        self.pace = chosen.speed or max(1.0, math.ceil(2 * trip.length / trips.TICKS / LONGEST) / 2)
+        fast = "" if self.pace == 1 else f"  ·  {self.pace:g}-mal so schnell".replace(".", ",")
         drove = "offline gerechnet, nicht im Spiel gelaufen" if trip.offline else "im Spiel aufgenommen"
-        self.page = compose.Page(trip, self.terrain, self.camera, f"{chosen.island.replace('_', ' ').title()}: {ends[0]} nach {ends[1]}, {'zu Fuß' if self.foot else 'mit AOTV'}", f"{which}  ·  {drove}  ·  Stand {commit}")
+        self.page = compose.Page(trip, self.terrain, self.camera, f"{chosen.island.replace('_', ' ').title()}: {ends[0]} nach {ends[1]}, {'zu Fuß' if self.foot else 'mit AOTV'}", f"{which}  ·  {drove}  ·  Stand {commit}{fast}", self.pace)
 
     def make(self):
         self.look()
-        pictures = [(n, n * trips.TICKS / shots.FPS) for n in range(int((len(self.trip.rows) - 1) * shots.FPS / trips.TICKS) + 1)]
+        step, last = self.pace * trips.TICKS / shots.FPS, len(self.trip.rows) - 1
+        pictures = [(n, min(n * step, last)) for n in range(math.ceil(last / step) + 1)]
         pieces = [pictures[start:start + PIECE] for start in range(0, len(pictures), PIECE)]
         self.megabytes = compose.MEGABYTES / ((len(pictures) + 2 * compose.STANDS) / shots.FPS)
         with Step(f"draw and lay out {len(pictures)} pictures"):
@@ -258,7 +269,26 @@ class Video:
 
 
 def main():
-    chosen = options()
+    """Leaves nothing behind that still works, whatever ends it."""
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit("ended from outside"))
+    code = 1
+    try:
+        show(options())
+        code = 0
+    except SystemExit as end:
+        code = end.code if isinstance(end.code, int) else 1
+        if code == 1:
+            print(end.code, file=sys.stderr)
+    except BaseException:
+        traceback.print_exc()
+    for tidy in at_end:
+        with contextlib.suppress(Exception):
+            tidy()
+    sys.stdout.flush()
+    os._exit(code)
+
+
+def show(chosen):
     os.makedirs(STORE, exist_ok=True)
     if chosen.ref != ".":
         subprocess.run(["git", "-C", build.ROOT, "fetch", "-q"], check=False)
@@ -277,9 +307,12 @@ def main():
     profiles = {"no": [chosen.profile], "yes": [chosen.profile + "w"], "both": [chosen.profile, chosen.profile + "w"]}[aotv]
     work = os.path.join(STORE, "work", f"{int(time.time())}-{os.getpid()}")
     os.makedirs(work)
+    if not chosen.keep:
+        at_end.append(lambda: shutil.rmtree(work))
     installation = build.installation(STORE, say)
     here = socket.gethostname()
     machines = [Machine(here, None, DATA, say)] + ([Machine(HELPER, HELPER, DATA, say)] if here != HELPER and not chosen.alone else [])
+    at_end.extend(machine.clear for machine in machines)
 
     def open_all():
         with Step("open the drawing clients"):
@@ -312,8 +345,6 @@ def main():
     for name, start, end in sorted(steps, key=lambda step: step[1]):
         say(f"  {name:34} {start:4.0f} to {end:4.0f} s")
     say(f"  drawn: {', '.join(f'{machine.name} {machine.drawn}' for machine in machines)}")
-    if not chosen.keep:
-        shutil.rmtree(work)
 
 
 if __name__ == "__main__":

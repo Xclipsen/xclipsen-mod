@@ -9,7 +9,9 @@ pid="$(cat "$work/pid" 2>/dev/null || true)"
 if [[ -n "$pid" ]] && grep -qs -- "$work/arguments" "/proc/$pid/cmdline"; then
 	if [[ "$(cat "$work/on")" == "$2 $island" && ! -e "$work/jobs/stop" ]]; then echo warm; exit 0; fi
 	# Another island: once its last job is done.
-	if compgen -G "$work/jobs/*.job" > /dev/null || compgen -G "$work/jobs/*.taken" > /dev/null; then echo busy; exit 0; fi
+	for job in "$work"/jobs/*.job "$work"/jobs/*.taken; do
+		if [[ -e "$job" && ! -e "${job%.*}.done" ]]; then echo busy; exit 0; fi
+	done
 	touch "$work/jobs/stop"
 	for (( i = 0; i < 100; i++ )); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
 	kill -9 "$pid" 2>/dev/null || true
