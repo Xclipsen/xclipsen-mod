@@ -352,6 +352,40 @@ and how the way looks to a person. A refused warp is silent here everywhere, als
 best time knows no corners and lands a fall within 4 blocks of its edge, so it is a yardstick, not a record. A portal block
 takes the player to Minecraft's own Nether or End instead of another island.
 
+## Crossings without the game (whole islands, thousands of walks)
+
+`scripts/cross-walks.sh` sends the shared `Traveler` over whole crossings of every stored island without a client: about 6,000
+walks (1,500 km of way) take five minutes on six cores. It is the quick first look before and after every change of the
+walker; the travel simulation above and the game stay the proof.
+
+```bash
+scripts/cross-walks.sh                              # every island and player, 60 drawn ways an island on top of the lists
+scripts/cross-walks.sh hub,crimson                  # two islands
+scripts/cross-walks.sh hub 40,60 p1,p1w             # trips and players: p1, p1b, p2, p4 to p8 as above, on foot; w = with warps
+scripts/cross-walks.sh trace hub 40a p1             # every tick of one walk, with the walker's own log lines
+XCLIPSEN_CROSS_COMPARE="before=<out folder>" scripts/cross-walks.sh     # both side by side
+```
+
+- **What walks:** the real `Traveler` with its search, path, follower, steering, camera and warps. `CrossGame` stands in for the
+  client: objects of the game's classes that were never constructed, with the few methods the walker reads. The keys move
+  `BlockBody` on the island's real block shapes; only the chunks within 10 chunks of the player are loaded. `CrossLoader`
+  loads the mod once per thread and gives it a clock and random seeds of its own, so a walk is the same every time.
+  When the walker reads something new from the game, the walks fail with a `NullPointerException` in the game's method: override
+  that one in `CrossGame`.
+- **The server's part** (`CrossWalk`): a warp lands 4 to 5 ticks after its click where the mod's own rays say, 1,362 mana with 38 a
+  second, the Autostep talisman is off from 2 ticks after a sneak begins until 3 to 4 after it ends.
+- **Lists:** `data/research/pathfinding/islands/cross/<island>.txt` in the format of the travel simulation's trip lists, so both can
+  use them (`XCLIPSEN_TRIP_DIR` there). Trips named `Tour n` belong together: goals in a row without a new start.
+  `places/<island>.tsv` beside them holds the places between which more ways are drawn.
+- **What it judges** (`CrossJudge`): stutter up and down that the planned way does not ask for, to and fro, speed dips, going up or
+  back on the way down, jumps with Autostep, standing, stalls, late and frequent plans, unplanned falls, harm, key changes, view
+  against movement, time and length against the simulation's yardstick on dry feet. Findings close together are one incident,
+  named after its first one. `slower` is what vanilla's body does at that speed (a step down at Speed 400 costs half the speed
+  while the body is in the air) and counts as fine.
+- **Results** in `build/cross-walks/out`: `report.md` (causes with sample places), `walks.tsv`, `incidents.tsv`, `findings.tsv`.
+- **How true it is:** the eleven Crimson trips of the simulation took the same ticks here within the spread of repeats, on foot and
+  with warps. Not in here: other players and mobs, lag backs, Hypixel's movement checks, refused warps, launch pads that throw.
+
 ## Path recording (how a player really moves)
 
 Two developer commands measure the player's own movement, for the shared pathfinding. They only read: no key, no camera turn,
