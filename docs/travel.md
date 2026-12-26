@@ -108,6 +108,7 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 | `WaterSteering`, `LiquidSteering` | `look(body)`, `update(steer, body, physics)` → `forward/jump/sprint/pitch`, `afloat`, `waits` | The keys in the water instead of those of `WalkSteering`. |
 | `WalkPace` | `WalkPace(cells, way)`; `turn(body, walk)` → degrees, 0 or `LET_GO` | Bends and steps behind a drop. Before the keys go down it runs the next 8 ticks ahead: the body (`WalkMotion`), a second `WalkFollower`, the keys (`WalkSteering.head`, those of the tick before kept as on the walk) and a camera turning after the way. Where that run bumps into something, is lifted onto something beside the way or drops off it within 6 ticks, it tries no keys for 1 to 3 ticks and the keys 45° to a side for 1 or 2, and takes what gets furthest, bumps and drops taken off: a player lets go of W for a moment or takes the bend wider. Never backwards, never a stop. It waits as long as the next tick is early enough, and leaves the run up to a planned jump or into water alone. All prices are in ticks of the run, so it holds for every Speed. In full it runs only while something is ahead (about 1 tick in 8). |
 | `WalkFalls` | `update(…)`, `depth`, `stopReason(blocks, harmful, sinceLast)` | An unplanned fall: depth from the last ground, and whether it ends the run (below). |
+| `WalkRescue` | `stands(…)`, `next(…)` → `Step`, `tick(…)` → `forward/left/jump/sneak`, `toKnownCell`, `toWay`, `ban`, `giveIn`, `price` | The way out of a stall (below). |
 | `HopScan` | `HopScan(cells, path)`; `step(…)`, `best(progress, pace, usable)`, `prepareTicks` | Looks ahead along the path (20 blocks, a launch point every 2.5, every block right before water and in it) for the warp that covers the most path per tick, a few tries per tick. |
 | `EtherwarpHops`, `EtherwarpStep` | `find`, `findTransmission`; `beginRunning`, `tick` → `Landed`/`Failed` | Which path cell a warp reaches from a point; one warp from the hotbar key to the landing. |
 | `TravelRays`, `Transmission`, `Autostep`, `TravelKeys`, `PlayerCells` | | Where feet stand, where a transmission lands, the talisman's full-block step, which keys push the feet a way, other players as walls. |
@@ -134,23 +135,58 @@ over the surface of still water. So a pool with higher walls all around is no wa
 - **By accident.** Falling into water ends no trip and no fall counts, however deep (onto the rim beside it, it does); on the way down the keys are up as in every
   fall. The way is planned again from the water, at
   most every 10 ticks.
+- **Stuck in the water** the steps of the [recovery](#recovery-never-stuck) are the same but the jump: back or aside with the jump key held to stay at the
+  surface, never sneaking, and a hop from there.
 - A goal out of reach is approached on dry ground only, and `OreSpots` mines from no water. A leg may end in the water: the body
   floats there until the next one is planned.
 
 ### Recovery ("never stuck")
 
-- No progress along the path for 25 ticks is a stall; ticks the feet stand for the camera or a warp's aim do not count. Within 1.3 blocks of the end on the last walk segment it counts
-  as arrived. Otherwise: stall 1 backs off for 6 ticks and replans, stall 2 replans with the stalled step banned, stall 3
-  gives the goal up (`STUCK`).
+- No progress along the path (0.15 blocks) for 16 ticks is a stall, 60 in a cobweb, and after 8 already for feet that stand
+  with the keys up and nothing to wait for (not at an edge they sneak at before they creep on). Going to and fro on the spot is one too. A way that is only slow is none: a body
+  pushed back by 0.6 blocks that walks up again counts as getting on (once, the second time it goes to and fro), and ticks do
+  not count in which the body rises or falls, the feet stand for a turn of the camera (more than 20 degrees left), a warp is
+  being aimed standing or a teleport just came. 60 ticks without getting further than ever before are a stall in any case, also for feet
+  that hop on the spot; only a real fall does not count. A body that floats is slow and bobs: 40 and 150 ticks there, and none
+  count while it comes up or waits for the camera to come round. Within 1.3 blocks of the end on the last walk segment it counts as
+  arrived. Otherwise `WalkRescue` says what is tried, one after the other while the stalls are less than 3 blocks and 10 s
+  apart, each followed by a new plan:
+
+  | Step | What the keys do |
+  |---|---|
+  | `BACK_OFF` | 2 ticks nothing, then one step of about a block away from the way (a single tap at Speed 400, 6 ticks at Speed 100); not without room or into something harmful. In a cobweb the shortest way out of it, through up to 3 blocks of webs, on until the body is free; not where it would come down in something harmful or in nothing |
+  | `STEP_ASIDE` | 2 ticks nothing, then such a step sideways and a little back, to the side with more room |
+  | `HOP` | standing, an etherwarp or transmission onto the furthest cell of the way in reach (at least 4 blocks on) |
+  | `JUMP` | only when no teleport helped: a little back, then a jump forwards and to one side; not in water or cobwebs, under a low ceiling or towards a hole or something harmful |
+  | `WARP` | the place for a `/warp` on the same island (`Traveler.warpOut`, `TripWarp.stuck`); none is sent yet |
+  | `ALARM` | the goal is given up (`STUCK`); the bot stops with its alarm or chooses another goal |
+
+  Without a `/warp` the steps on the feet run once more, to the other side, before the alarm. The camera stays where it is;
+  lengths vary a little, sides are drawn. Near an edge the feet sneak.
+- Before any of that, after 6 ticks against a lip of at most 1.25 blocks that no step but a jump gets over, the feet jump once; not while they slide along it.
+- The step the feet stalled on costs 60 ticks more in the next plan (whatever is tried first), so a near way around it is taken and a far one is not; when
+  they stall there again it is banned for the trip. When no way leads around it, or only one that gets no nearer, it is allowed
+  again at that price. Back onto the way they go only behind that step. After 12 stalls without the way getting 8 blocks shorter only a warp is tried.
+- When such a step ends beside the way on a spot where no way begins (a ledge), the feet go straight to the nearest cell they
+  came through that a clear line leads to (floor all along, nothing harmful, no drop deeper than a planned one) and plan from
+  there. A cell they did not get to, or were held back from by something harmful, is not tried again.
+- Losing health twice within a second while standing asks for a teleport first; without one the steps on the feet follow in their
+  usual order.
+- Every tick of these steps looks ahead like the walk does (`WalkMotion`, until the feet stand again): keys that would end in
+  something harmful or in a fall deeper than the planned drops go up, or go on sneaking where that is safe. A jump that no longer
+  lands well is not begun.
 - A stall with another player's hitbox within 0.8 blocks ahead (event `PLAYER`) plans the way around them instead: their
-  body's cells count as walls (`PlayerCells`) until the next leg or goal, straight on when there is no way around. It is no
-  stall of the three above; a bot stops when a player stays in the way (`PlayerInWay`, `docs/bot-safety.md`).
+  body's cells count as walls (`PlayerCells`) until the next leg or goal, straight on when there is no way around. Held up
+  again within a block of there it is a stall like any other: a step back or aside, then around them. A bot stops when a player stays in
+  the way (`PlayerInWay`, `docs/bot-safety.md`).
 - Off the path by more than 1.6 (2.6 on ice, 4 with a clear line onto the path ahead: a cut corner), a fall more than 1.5
   below the path, or a trip far over its planned time replans, back onto the way when it is near ([above](#how-a-trip-works)). Off the path a second time within 16
   blocks they stand for it, and from the third time on the step they missed is banned (a drop into a hole one block wide, run
-  over again and again);
-  without a walkable cell under the feet it waits up to 8 × 10 ticks. More than 6 replans, or a third stall, within 16 blocks
-  give the goal up; further on the count starts over.
+  over again and again). Without a walkable cell under the feet (a fence, a head, inside a cauldron) they go straight to the
+  nearest one within 2 blocks, in the air it waits 10 ticks; after 8 such tries only a warp is tried. A trip or a survey that
+  begins on such a block (in an open trapdoor, at the foot of a ladder) starts the same way, from the cell they come to; in a
+  cobweb there is none in reach, and it fails with `NO_WAY`. More than 6 replans within 16 blocks, those after a stall not
+  counted, give the goal up; further on the count starts over.
 - Attributes: step height, gravity, jump strength, safe fall distance and fall damage multiplier are read every tick
   (`WalkPhysics`); the Autostep talisman's full step counts for planning through sneaks (`Autostep.Tracker`: Hypixel drops
   it while sneaking, so every etherwarp would otherwise switch it off). Right after a sneak the feet walk against such a

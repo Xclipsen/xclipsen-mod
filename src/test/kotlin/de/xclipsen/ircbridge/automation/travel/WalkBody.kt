@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge.automation.travel
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpCells
 import net.minecraft.util.Mth
+import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
@@ -92,8 +93,10 @@ internal class WalkBody(cells: WarpCells, x: Double, y: Double, z: Double, speed
 	}
 }
 
-/** What became of a walk of [WalkBody] ([walk]). */
-internal class WalkOutcome(val arrived: Boolean, val ticks: Int, val deepest: Double, val sneaked: Int, val jumps: Int, val at: String, val path: WalkPath)
+/** What became of a walk of [WalkBody] ([walk]); [stalls]: how often [WalkRescue] would have stepped in. */
+internal class WalkOutcome(
+	val arrived: Boolean, val ticks: Int, val deepest: Double, val sneaked: Int, val jumps: Int, val at: String, val path: WalkPath, val stalls: Int = 0,
+)
 
 /**
  * The walk from the feet of [body] to [goal] as the walker does it, planned with [planned] and with the camera turning on
@@ -110,16 +113,23 @@ internal fun walk(
 	if (path.waypoints.size < 2) return null
 	val follower = WalkFollower(grid, path, physics = planned)
 	val steering = WalkSteering(grid, random)
+	val net = WalkRescue()
 	val input = WalkSteering.Body()
 	var aim = Float.NaN
 	var sneaked = 0
 	var jumps = 0
+	var stalls = 0
 	for (tick in 1..maxTicks) {
 		val steer = follower.update(body.x, body.y, body.z, body.vx, body.vz, body.onGround, body.friction)
 		if (steer.arrived) {
 			// The keys are let go here: the feet must come to rest on the ground.
 			repeat(40) { body.tick(0, 0, jump = false, sprint = false, sneak = false) }
-			return WalkOutcome(true, tick, body.deepestFall, sneaked, jumps, "end", path)
+			return WalkOutcome(true, tick, body.deepestFall, sneaked, jumps, "end", path, stalls)
+		}
+		val turns = !aim.isNaN() && abs(Mth.wrapDegrees(aim - body.yaw)) > Traveler.TURNING || steering.waits
+		if (tick > 1 && net.stands(steer.progress, body.y, keys = steering.forward != 0 || steering.left != 0, turns = turns, sneaks = steering.sneak)) {
+			stalls++
+			net.waits()
 		}
 		aim = body.aim(steer, aim)
 		body.read(input, aim, planned)
@@ -130,5 +140,5 @@ internal fun walk(
 		body.turn(aim, 12.0)
 		body.tick(steering.forward, steering.left, steering.jump, steering.sprint, steering.sneak)
 	}
-	return WalkOutcome(false, maxTicks, body.deepestFall, sneaked, jumps, "%.2f,%.2f,%.2f segment %d".format(body.x, body.y, body.z, follower.segment), path)
+	return WalkOutcome(false, maxTicks, body.deepestFall, sneaked, jumps, "%.2f,%.2f,%.2f segment %d".format(body.x, body.y, body.z, follower.segment), path, stalls)
 }
