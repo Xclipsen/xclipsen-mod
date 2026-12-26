@@ -209,10 +209,10 @@ internal class LavaGuard {
 	}
 
 	/**
-	 * Every tick on a safe stand after a rescue until it is no longer [Verdict.WAIT]: for the fire to go out and the health
-	 * ([health]: the share left, 0..1) to stop falling, but not for long, as nobody knows how much of that is still to come.
+	 * Every tick on a safe stand after a rescue until it is no longer [Verdict.WAIT]: for the health ([health]: the share left,
+	 * 0..1) to stop falling, whatever the body burns with, but not for long, as nobody knows how much of that is still to come.
 	 */
-	fun stands(tick: Long, health: Double, burning: Boolean): Verdict {
+	fun stands(tick: Long, health: Double): Verdict {
 		if (inside) {
 			inside = false
 			stoodTick = tick
@@ -223,7 +223,7 @@ internal class LavaGuard {
 		lastHealth = health
 		return when {
 			again || health < LOW_HEALTH -> Verdict.STOP
-			(burning || tick - hurtTick < QUIET_TICKS) && tick - stoodTick < MAX_WAIT_TICKS -> Verdict.WAIT
+			tick - hurtTick < QUIET_TICKS && tick - stoodTick < MAX_WAIT_TICKS -> Verdict.WAIT
 			else -> Verdict.GO_ON
 		}
 	}
@@ -234,7 +234,7 @@ internal class LavaGuard {
 		/** The next fall costs up to three hits of a fifth of the health each. */
 		const val LOW_HEALTH = 0.5
 		/** Lava hits every 10 ticks and fire every 20: without a hit for so long there is none to come. */
-		const val QUIET_TICKS = 20L
+		const val QUIET_TICKS = 25L
 		const val MAX_WAIT_TICKS = 100L
 		private const val NEVER = Long.MIN_VALUE / 2
 	}

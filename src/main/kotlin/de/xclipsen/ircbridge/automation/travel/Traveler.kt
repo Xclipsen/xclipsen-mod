@@ -915,7 +915,7 @@ internal class Traveler(
 			swimming.reset()
 		}
 		val health = player.health / player.maxHealth.toDouble()
-		when (lavaGuard.stands(now, health, player.isOnFire)) {
+		when (lavaGuard.stands(now, health)) {
 			LavaGuard.Verdict.WAIT -> coast(player)
 			LavaGuard.Verdict.STOP -> fail(
 				Failure.LAVA,

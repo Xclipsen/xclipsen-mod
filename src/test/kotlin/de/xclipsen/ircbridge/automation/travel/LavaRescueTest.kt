@@ -155,33 +155,32 @@ class LavaRescueTest {
 		fun second(after: Long): LavaGuard.Verdict {
 			val guard = LavaGuard()
 			for (tick in 100L..120L) guard.inLava(tick)
-			assertEquals(LavaGuard.Verdict.WAIT, guard.stands(121, 0.85, burning = false))
-			assertEquals(LavaGuard.Verdict.GO_ON, guard.stands(141, 0.85, burning = false))
+			assertEquals(LavaGuard.Verdict.WAIT, guard.stands(121, 0.85))
+			assertEquals(LavaGuard.Verdict.GO_ON, guard.stands(146, 0.85))
 			guard.inLava(100 + after)
-			guard.stands(110 + after, 0.85, burning = false)
-			return guard.stands(130 + after, 0.85, burning = false)
+			guard.stands(110 + after, 0.85)
+			return guard.stands(135 + after, 0.85)
 		}
 		assertEquals(LavaGuard.Verdict.STOP, second(119 * 20))
 		assertEquals(LavaGuard.Verdict.GO_ON, second(121 * 20))
 	}
 
 	@Test
-	fun `it waits for the fire and for the last hit, but not for long, and with little health it stops`() {
-		assertEquals(LavaGuard.Verdict.STOP, LavaGuard().apply { inLava(0) }.stands(20, 0.45, burning = false))
+	fun `it waits for the last hit of the fire, but not for long, and with little health it stops`() {
+		assertEquals(LavaGuard.Verdict.STOP, LavaGuard().apply { inLava(0) }.stands(20, 0.45))
 		/** The tick it goes on in, and what it says then, with one hit of [loss] every 20 ticks while it burns. */
 		fun after(burns: Int, loss: Double): Pair<Long, LavaGuard.Verdict> {
 			val guard = LavaGuard().apply { inLava(0) }
 			var health = 0.8
 			for (tick in 20L..400L) {
-				val burning = tick < 20 + burns
-				if (burning && tick % 20 == 0L) health -= loss
-				val verdict = guard.stands(tick, health, burning)
+				if (tick < 20 + burns && tick % 20 == 0L) health -= loss
+				val verdict = guard.stands(tick, health)
 				if (verdict != LavaGuard.Verdict.WAIT) return tick to verdict
 			}
 			error("it waits for ever")
 		}
-		assertEquals(40L to LavaGuard.Verdict.GO_ON, after(burns = 0, loss = 0.0))
-		assertEquals(80L to LavaGuard.Verdict.GO_ON, after(burns = 50, loss = 0.02))
+		assertEquals(45L to LavaGuard.Verdict.GO_ON, after(burns = 0, loss = 0.0))
+		assertEquals(85L to LavaGuard.Verdict.GO_ON, after(burns = 50, loss = 0.02))
 		assertEquals(120L to LavaGuard.Verdict.GO_ON, after(burns = 300, loss = 0.02))
 		assertEquals(LavaGuard.Verdict.STOP, after(burns = 300, loss = 0.1).second)
 	}

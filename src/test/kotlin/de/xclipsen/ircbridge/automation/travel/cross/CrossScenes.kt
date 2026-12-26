@@ -47,7 +47,7 @@ class CrossScenes : Function<String, String> {
 				(walk.player.x > 40.0).also {
 					if (it) {
 						for (slot in 0 until 9) walk.player.inventory.setItem(slot, ItemStack.EMPTY)
-						walk.push(0.0, 0.3, 0.4)
+						walk.push(0.0, 0.36, 0.6)
 					}
 				}
 			}

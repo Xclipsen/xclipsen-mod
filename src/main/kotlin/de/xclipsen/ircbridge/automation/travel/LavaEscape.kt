@@ -76,22 +76,29 @@ internal class LavaEscape(
 			WalkKeys.release()
 			return State.OUT
 		}
-		if (!step.isLanding) aim(player)
-		swim(player, physics)
+		if (!step.isLanding) {
+			// A body on its way down onto a floor only has to come down.
+			if (inLava || LiquidCells.overLava(cells, player.blockX, player.blockY, player.blockZ)) aim(player) else drop()
+		}
+		// The click lands wherever the body is by then; a key still held would jump or run off the stand again.
+		if (step.isLanding) WalkKeys.release() else swim(player, physics)
 		lostTicks = if (inLava && way == null && !step.isActive && rescue.searched) lostTicks + 1 else 0
 		return if (lostTicks > LOST_TICKS || ticks > MAX_TICKS) State.LOST else State.IN
 	}
 
 	private fun landed() {
 		warped()
-		step.finish(keepCamera = true)
+		drop()
+	}
+
+	private fun drop() {
+		if (step.isActive) step.finish(keepCamera = true)
 		aim = null
 	}
 
 	private fun turnedDown(reason: String) {
-		step.finish(keepCamera = true)
 		aim?.let(rescue::refuse)
-		aim = null
+		drop()
 		log("LAVA click turned down: $reason")
 	}
 
