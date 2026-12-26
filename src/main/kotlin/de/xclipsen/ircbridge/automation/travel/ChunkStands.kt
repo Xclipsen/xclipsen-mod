@@ -41,6 +41,9 @@ internal class ChunkStands private constructor(
 	/** The highest block up to which the column is open over the place. */
 	fun top(stand: Int): Int = highs[gap[stand].toInt()].toInt()
 
+	/** A body that steps up or down between the place and one beside it, the higher of them in cell [high], has room for its head over the place. */
+	fun fits(stand: Int, high: Int): Boolean = top(stand) > high || top(stand) == high && has(stand, ROOM)
+
 	fun has(stand: Int, trait: Int): Boolean = traits[stand].toInt() and trait != 0
 
 	/** Nothing in here differs from [other], of the same chunk. */
@@ -95,6 +98,8 @@ internal class ChunkStands private constructor(
 		const val STAIR = 2
 		/** A ladder, a vine or a trapdoor is near enough that a climb may begin there ([WalkClimb.from]). */
 		const val CLIMB = 4
+		/** The block over the highest open one leaves some room under it, a top slab for one. */
+		const val ROOM = 8
 
 		/** Reads chunk ([chunkX], [chunkZ]) of [cells] between heights [low] and [high]: over it is only air, under it nothing. */
 		fun read(cells: WarpCells, chunkX: Int, chunkZ: Int, low: Int, high: Int): ChunkStands {
@@ -133,6 +138,8 @@ internal class ChunkStands private constructor(
 					while (harm <= minOf(top, high) && (if (harm < low) WarpBlocks.UNKNOWN else flags[harm - low]) and BAD == 0) harm++
 					harms.add(if (harm > minOf(top, high)) OPEN else harm)
 					if (top == bottom) continue
+					val roof = if (y > high) null else cells.info(x, y, z)
+					val room = if (roof != null && roof.flags and (WarpBlocks.UNKNOWN or WarpBlocks.HARMFUL) == 0 && roof.bottom > 0.0) ROOM else 0
 					for (at in bottom until minOf(top, high)) {
 						val here = flags[at - low]
 						// In the middle of the air nobody stands.
@@ -146,7 +153,7 @@ internal class ChunkStands private constructor(
 						gaps.add(lows.size - 1)
 						var trait = if (wet) WET else if (WalkCells.stair(cells, cell)) STAIR else 0
 						if (!wet && mayClimb(cells, x, at, z)) trait = trait or CLIMB
-						traits.add(trait)
+						traits.add(trait or room)
 						penalties.add(GoalField.units(WalkSearch.standCost(cells, lava, x, at, z, wet)).coerceAtMost(Short.MAX_VALUE.toInt()))
 					}
 				}

@@ -88,6 +88,7 @@ internal class GoalField(
 
 	/** The way goes on from [cell] at [cost] (blocks): the goal itself, one that will do instead, or one that leads on into the unknown. */
 	fun begin(cell: Long, cost: Double) {
+		if (cost == Double.POSITIVE_INFINITY) return
 		val index = index(BlockPos.getX(cell), BlockPos.getZ(cell))
 		val chunk = if (index < 0) null else map.chunk(index)
 		val stand = chunk?.find(column(BlockPos.getX(cell), BlockPos.getZ(cell)), BlockPos.getY(cell)) ?: return
@@ -150,7 +151,6 @@ internal class GoalField(
 		val z = (chunk.chunkZ shl 4) + (column shr 4)
 		val y = chunk.y(stand)
 		val feet = chunk.feet(stand)
-		val top = chunk.top(stand)
 		val wet = chunk.has(stand, ChunkStands.WET)
 		val stair = if (chunk.has(stand, ChunkStands.STAIR)) TO_STAIR else 0
 		for (direction in 0 until 8) {
@@ -161,17 +161,18 @@ internal class GoalField(
 			val col = column(fx, fz)
 			for (at in other.from(col) until other.from(col + 1)) {
 				val fy = other.y(at)
-				if (fy < y - 2) continue
+				val leaves = other.has(at, ChunkStands.WET)
+				// Out of the water a bank may be two blocks up; on land that takes a leap.
+				if (fy < y - if (leaves) 2 else 1) continue
 				if (fy > y + deepest) break
 				val high = max(y, fy)
-				if (top <= high || other.top(at) <= high) continue
-				val leaves = other.has(at, ChunkStands.WET)
+				if (!chunk.fits(stand, high) || !other.fits(at, high)) continue
 				val stairs = if (other.has(at, ChunkStands.STAIR)) stair or FROM_STAIR else stair
 				val rise = feet - other.feet(at)
 				if (rise > if (leaves) max(reach, LIFT) else if (stairs != 0) stairReach else reach) continue
 				if ((wet || leaves) && dry) continue
 				if (direction >= 4) {
-					if (fy > y + 1 || fy < y - 1) continue
+					if (fy > y + 1 || fy < y - 1 || chunk.top(stand) <= high || other.top(at) <= high) continue
 					if (wet != leaves) continue
 					// On level ground, or else over the corner between two gaps.
 					if (fy == y && isPlace(fx, y, z, wet) && isPlace(x, y, fz, wet)) visit(from, other, at, if (wet) wetDiagonal else diagonal[stairs][rise - lowest])

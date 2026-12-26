@@ -26,7 +26,9 @@ class GoalFieldTest {
 	private fun map(cells: WarpCells, physics: WalkPhysics, chunks: Int = 1): StandMap =
 		StandMap(cells, physics, -chunks, -chunks, 2 * chunks, Array(4 * chunks * chunks) { ChunkStands.read(cells, it % (2 * chunks) - chunks, it / (2 * chunks) - chunks, 90, 130) })
 
-	/** Hills, pits, walls, water, lava, stairs, slabs, snow and vines, all in a heap. */
+	private val topSlab = WarpBlockInfo(WalkGrid.STONE.flags, WalkGrid.SLAB.aotv, doubleArrayOf(0.0, 0.5, 0.0, 1.0, 1.0, 1.0), "slab")
+
+	/** Hills, pits, walls, water, lava, stairs, slabs, top slabs, snow and vines, all in a heap. */
 	private fun heap(random: SplittableRandom): WalkGrid {
 		val grid = WalkGrid(90)
 		val floors = listOf(WalkGrid.STONE, WalkGrid.STONE, WalkGrid.STONE, WalkGrid.SLAB, WalkGrid.SNOW_4, WalkGrid.WATER, WalkGrid.LAVA) + WalkGrid.STAIRS
@@ -40,7 +42,7 @@ class GoalFieldTest {
 			val x = random.nextInt(-16, 14)
 			val y = random.nextInt(97, 108)
 			val z = random.nextInt(-16, 14)
-			grid.box(x, y, z, x + random.nextInt(3), y + random.nextInt(2), z + random.nextInt(3), pick(random, WalkGrid.STONE, WalkGrid.STONE, WalkGrid.SLAB, WalkGrid.WATER))
+			grid.box(x, y, z, x + random.nextInt(3), y + random.nextInt(2), z + random.nextInt(3), pick(random, WalkGrid.STONE, topSlab, WalkGrid.SLAB, WalkGrid.WATER))
 		}
 		repeat(random.nextInt(20)) {
 			val x = random.nextInt(-16, 16)
