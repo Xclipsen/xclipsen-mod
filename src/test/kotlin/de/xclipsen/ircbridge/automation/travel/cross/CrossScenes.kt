@@ -75,7 +75,7 @@ class CrossScenes : Function<String, String> {
 				} }
 			}
 			// Something holds the feet up on the way: until the `/warp` out of it, or there every time.
-			"held", "stuck" -> play(terrain, "p1s", BlockPos(-10, 70, -80), BlockPos(70, 70, -80), BlockPos(70, 70, -80), island = IslandType.HUB) { walk, traveler, _ ->
+			"held", "held again" -> play(terrain, "p1s", BlockPos(-10, 70, -80), BlockPos(70, 70, -80), BlockPos(70, 70, -80), island = IslandType.HUB) { walk, traveler, _ ->
 				if (walk.player.x > 40.0) walk.place(40.0, 70.0, walk.player.z)
 				scene == "held" && (traveler.trip?.scrolls ?: 0) > 0
 			}
@@ -90,6 +90,10 @@ class CrossScenes : Function<String, String> {
 					}
 					scene == "lake" && falls == 1
 				}
+			}
+			// The feet get nowhere until the traveler warps them out, which it does standing.
+			"stuck" -> play(terrain, "p1w", BlockPos(8, FLOOR, 10), BlockPos(16, FLOOR, 10), BlockPos(16, FLOOR, 10)) { walk, traveler, _ ->
+				(traveler.phase == Traveler.Phase.WARPING).also { if (!it) walk.place(8.5, FLOOR.toDouble(), 10.5) }
 			}
 			else -> error("no scene $scene")
 		}

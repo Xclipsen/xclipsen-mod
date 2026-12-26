@@ -98,7 +98,7 @@ class CrossWalkTest {
 	fun `stuck for good a trip takes one warp command, and stuck again it ends`() {
 		// The feet get no further than x 40; `/warp taylor` lands behind that, on a platform.
 		island(width = 200, west = -64, north = -96) { x, y, z -> if (y < 10 || y < 12 && x in 88..98 && z in 50..58) 2 else 1 }
-		for ((name, end) in listOf("held" to "ARRIVED", "stuck" to "STUCK")) {
+		for ((name, end) in listOf("held" to "ARRIVED", "held again" to "STUCK")) {
 			val (status, reason, _, events) = scene(name)
 			assertEquals(end, status, "$name: $reason $events")
 			assertEquals(1, Regex("SCROLL landed").findAll(events).count(), "$name: $events")
@@ -114,6 +114,15 @@ class CrossWalkTest {
 		assertTrue(events.indexOf("TRIP new goal") in 0 until events.indexOf("landed"), "not in flight: $events")
 		assertEquals("ARRIVED", status, reason)
 		assertTrue(off.toDouble() < 1.5, "$off blocks from the new goal: $events")
+	}
+
+	@Test
+	fun `feet that get nowhere are warped out standing`() {
+		tunnels(WIDTH) { _, z -> z in 8..12 }
+		val (status, reason, off, events) = scene("stuck")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue(off.toDouble() < 1.5, "$off blocks from the goal: $events")
+		assertTrue("WARP landed" in events, events)
 	}
 
 	@Test
