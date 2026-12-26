@@ -111,8 +111,9 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 - Off the path by more than 1.6 (2.6 on ice, 4 with a clear line onto the path ahead: a cut corner), a fall more than 1.5
   below the path, or a trip far over its planned time replans from where the feet stand (A* in slices, 40000 nodes);
   without a walkable cell under the feet (a fence, a head, inside a cauldron) they go straight to the nearest one within 2
-  blocks, in the air it waits 10 ticks; after 8 such tries only a warp is tried. More than 6 replans, those after a stall not
-  counted, give the goal up.
+  blocks, in the air it waits 10 ticks; after 8 such tries only a warp is tried. A trip or a survey that begins on such a
+  block (in an open trapdoor, at the foot of a ladder) starts the same way, from the cell they come to; in a cobweb there is
+  none in reach, and it fails with `NO_WAY`. More than 6 replans, those after a stall not counted, give the goal up.
 - Attributes: step height, gravity, jump strength, safe fall distance and fall damage multiplier are read every tick
   (`WalkPhysics`); the Autostep talisman's full step counts for planning through sneaks (`Autostep.Tracker`: Hypixel drops
   it while sneaking, so every etherwarp would otherwise switch it off). Right after a sneak the feet walk against such a

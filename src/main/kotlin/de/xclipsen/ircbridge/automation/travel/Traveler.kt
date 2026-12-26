@@ -184,6 +184,8 @@ internal class Traveler(
 	private val rescue = WalkRescue(state.banned)
 	/** The step on the feet out of a stall is over; the body coasts out for this many ticks. */
 	private var rescueCoast = 0
+	/** Planning or surveying, which goes on once the feet are off the odd block it could not start from ([waitForGround]). */
+	private var beganFrom: Phase? = null
 	/** Out of the last stall no way went on, so the feet went back onto the one they came on ([WalkRescue.toWay]). */
 	private var backOnWay = false
 	private var lastHealth = 0f
@@ -306,6 +308,7 @@ internal class Traveler(
 		onSurvey = null
 		known = null
 		replanner = null
+		beganFrom = null
 	}
 
 	/** No trip runs on: what was measured from tick to tick starts over with the next one. */
@@ -449,7 +452,7 @@ internal class Traveler(
 
 	private fun tickSurvey(player: LocalPlayer, level: ClientLevel) {
 		val search = survey ?: run {
-			val start = standingCell(player) ?: return waitForGround()
+			val start = standingCell(player) ?: return waitForGround(player)
 			WalkSearch(liveCells, start, maxNodes = surveyNodes, maxBlocks = surveyBlocks, bannedEdges = state.banned, floorCost = floorCost(level), physics = physics)
 				.also { survey = it }
 		}
@@ -461,9 +464,18 @@ internal class Traveler(
 		done?.invoke(search)
 	}
 
-	/** Nothing starts without a walkable cell under the feet (sliding, in the air, an odd block). */
-	private fun waitForGround() {
-		if (++groundWaits > GROUND_WAIT_TICKS) fail(Failure.NO_WAY, "not standing on a walkable cell")
+	/**
+	 * Nothing starts without a walkable cell under the feet: sliding or in the air they come to one; from an odd block (in an
+	 * open trapdoor, at the foot of a ladder) they go to the nearest one, and then it starts.
+	 */
+	private fun waitForGround(player: LocalPlayer) {
+		if (++groundWaits > GROUND_WAIT_TICKS) return fail(Failure.NO_WAY, "not standing on a walkable cell")
+		if (groundWaits % ODD_BLOCK_WAITS != 0 || !player.onGround() || !rescue.toKnownCell(liveCells, player.x, player.y, player.z)) return
+		log("PLAN: not on a walkable cell, to the nearest one")
+		beganFrom = phase
+		WalkKeys.activate()
+		rescueCoast = 0
+		state.phase = Phase.RESCUING
 	}
 
 	/** A goal without a way: a new one, or the next leg of a trip. */
@@ -474,7 +486,7 @@ internal class Traveler(
 		val goal = state.goal ?: return
 		val survey = known
 		known = null
-		val start = survey?.start ?: standingCell(player) ?: return waitForGround()
+		val start = survey?.start ?: standingCell(player) ?: return waitForGround(player)
 		val way = survey?.let(goal::wayIn)
 		val path = way?.let { WalkPath.smooth(liveCells, it) } ?: standing(start)
 		val spot = if (way != null) path.cells.last() else goal.nearest(player.x, player.y, player.z)
@@ -1013,6 +1025,12 @@ internal class Traveler(
 		coast(player)
 		if (!player.onGround() && ++rescueCoast < RESCUE_COAST_TICKS) return
 		rescueCoast = 0
+		beganFrom?.let {
+			beganFrom = null
+			WalkKeys.release()
+			state.phase = it
+			return
+		}
 		// Without a way yet (the trip began beside any walkable cell) it is still to be planned.
 		state.phase = if (follower != null) Phase.WALKING else Phase.REPLANNING
 		replan(player, AFTER_STALL, leg = follower == null, rescued = true)
@@ -1192,6 +1210,8 @@ internal class Traveler(
 		const val SEARCH_SLICE = 3_000
 		/** Waited this long for a walkable cell under the feet before a survey or a trip begins. */
 		const val GROUND_WAIT_TICKS = 70
+		/** So many of them until the feet stand on an odd block for sure. */
+		private const val ODD_BLOCK_WAITS = 20
 
 		const val BUMP_JUMP_TICKS = 6
 		private const val AFTER_STALL = "after a stall"
