@@ -24,6 +24,8 @@ internal class CrossTick(
 	val along: Double, val off: Double,
 	/** A warp put the body here. */
 	val landed: Boolean, val hurt: Boolean, val wet: Boolean, val pushes: Boolean, val harm: Double, val floor: String, val leg: Int,
+	/** Hotbar slot in hand. */
+	val slot: Int = 0,
 ) {
 	/** Blocks moved across in this tick, NaN for a warp. */
 	var speed = Double.NaN
@@ -80,7 +82,7 @@ internal class CrossTrack(val run: Double) {
 	@Suppress("LongParameterList")
 	fun add(
 		x: Double, y: Double, z: Double, yaw: Float, pitch: Float, keys: Input, sprinting: Boolean, ground: Boolean, step: Double, phase: String, path: WalkPath?, landed: Boolean,
-		hurt: Boolean, wet: Boolean, pushes: Boolean, harm: Double, floor: String, fullStep: Double,
+		hurt: Boolean, wet: Boolean, pushes: Boolean, harm: Double, floor: String, fullStep: Double, slot: Int = 0,
 	) {
 		val before = ticks.lastOrNull()
 		val way = path?.let { ways.getOrPut(it) { CrossWay(it) } }
@@ -88,7 +90,7 @@ internal class CrossTrack(val run: Double) {
 		if (way != null) along = way.nearest(x, y, z, along)
 		ticks += CrossTick(
 			x, y, z, yaw, pitch, keys, sprinting, ground, if (step >= fullStep) fullStep else step, phase, way, if (way == null) Double.NaN else along, way?.distance ?: Double.NaN,
-			landed, hurt, wet, pushes, harm, floor, legs.size - 1,
+			landed, hurt, wet, pushes, harm, floor, legs.size - 1, slot,
 		).also { if (before != null && !landed) it.speed = hypot(x - before.x, z - before.z) }
 	}
 

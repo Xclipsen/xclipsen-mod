@@ -1,5 +1,6 @@
 package de.xclipsen.testmod.mixin
 
+import de.xclipsen.testmod.SimVideo
 import de.xclipsen.testmod.TravelTrips
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
@@ -11,15 +12,25 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo
 /**
  * The travel measurements draw nothing: software rendering in the tunnels runs at about 5 fps, so four ticks pass in one
  * go and the camera (which turns in real time) is far behind them. A short wait stands in for the frame instead.
+ * [SimVideo] is the opposite: it draws a recorded trip and saves the pictures.
  */
 @Mixin(Minecraft::class)
 abstract class MinecraftRenderFrameMixin {
 	@Inject(method = ["renderFrame"], at = [At("HEAD")], cancellable = true)
 	private fun xclipsenSkipFrame(advanceGameTime: Boolean, info: CallbackInfo) {
+		if (!SimVideo.beforeFrame()) return info.cancel()
 		if (!TravelTrips.drawsNothing) return
 		info.cancel()
 		TravelTrips.onFrame()
 	}
+
+	@Inject(method = ["tick"], at = [At("HEAD")], cancellable = true)
+	private fun xclipsenSkipTick(info: CallbackInfo) {
+		if (SimVideo.skipsTick()) info.cancel()
+	}
+
+	@Inject(method = ["renderFrame"], at = [At("TAIL")])
+	private fun xclipsenSaveFrame(advanceGameTime: Boolean, info: CallbackInfo) = SimVideo.afterFrame()
 }
 
 /** The light of every new chunk waits for the next frame (20 KB each): without frames it would fill the memory. */

@@ -59,6 +59,19 @@ class CrossWalkTest {
 	}
 
 	@Test
+	fun `a shown walk reads like a trip of the simulation, from and to the nearest places to stand`() {
+		stairs()
+		val lines = play("mode=show\tprofile=p1\tseed=1\tplaces=8,${60 + FLOOR},20;100,${60 + FLOOR + STEPS + 2},40\tlimits=600\treach=1.0")
+		assertTrue(lines.any { it.endsWith("PLACE goal asked=100,${60 + FLOOR + STEPS + 2},40 taken=100,${60 + FLOOR + STEPS},40") }, lines.take(5).joinToString("\n"))
+		assertTrue(lines.none { "PLACE start" in it })
+		val ticks = lines.single { " end arrived " in it }.substringAfter("ticks=").substringBefore(' ').toInt()
+		val walked = lines.filter { "TICK 1a#1 " in it && " COAST " !in it }
+		assertEquals(ticks, walked.size)
+		val (x, _, z) = walked.last().substringAfter("TICK 1a#1 ").split(' ').take(3).map(String::toDouble)
+		assertTrue(x in 99.0..102.0 && z in 39.0..42.0, walked.last())
+	}
+
+	@Test
 	fun `warps on the way`() {
 		stairs()
 		val legs = walk("p1w").filter { it.startsWith("W\t") }.map { it.split('\t') }

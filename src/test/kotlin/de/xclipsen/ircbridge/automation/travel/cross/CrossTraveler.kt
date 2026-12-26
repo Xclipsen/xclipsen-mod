@@ -10,15 +10,15 @@ import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
 
 /** The shared [Traveler]; [event] gets what it reports, [log] its lines. */
-internal fun newWalker(client: Minecraft, foot: Boolean, event: (String, String) -> Unit, log: (String) -> Unit): CrossWalker = CrossTraveler(foot, event, log)
+internal fun newWalker(client: Minecraft, foot: Boolean, reach: Double, event: (String, String) -> Unit, log: (String) -> Unit): CrossWalker = CrossTraveler(foot, reach, event, log)
 
-internal class CrossTraveler(foot: Boolean, event: (String, String) -> Unit, log: (String) -> Unit) : CrossWalker {
+internal class CrossTraveler(foot: Boolean, private val reach: Double, event: (String, String) -> Unit, log: (String) -> Unit) : CrossWalker {
 	val traveler = Traveler(log = log).also {
 		it.listener = { found -> event(found.kind, found.detail) }
 		it.options = TravelOptions(warps = !foot)
 	}
 
-	override fun goTo(client: Minecraft, goal: BlockPos) = traveler.goTo(near(goal), "the goal")
+	override fun goTo(client: Minecraft, goal: BlockPos) = traveler.goTo(near(goal, reach), "the goal")
 
 	override fun tick(client: Minecraft) {
 		traveler.tick(client)
@@ -45,8 +45,8 @@ internal class CrossTraveler(foot: Boolean, event: (String, String) -> Unit, log
 
 	companion object {
 		/** As in the simulation: a listed goal may lie a block or two off a cell the feet can stand on. */
-		private const val GOAL_REACHED = 3.0
+		const val GOAL_REACHED = 3.0
 
-		fun near(goal: BlockPos): TravelGoal = TravelGoal.Near(goal.x + 0.5, goal.y.toDouble(), goal.z + 0.5, GOAL_REACHED)
+		fun near(goal: BlockPos, reach: Double = GOAL_REACHED): TravelGoal = TravelGoal.Near(goal.x + 0.5, goal.y.toDouble(), goal.z + 0.5, reach)
 	}
 }
