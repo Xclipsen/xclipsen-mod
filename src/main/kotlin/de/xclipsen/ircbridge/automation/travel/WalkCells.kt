@@ -63,6 +63,12 @@ internal object WalkCells {
 
 	fun passable(flags: Int): Boolean = flags and (WarpBlocks.PASSABLE or WarpBlocks.UNKNOWN) == WarpBlocks.PASSABLE
 
+	/** The cell above a head that goes up to [height] there is free that far: under a top slab its lower half. */
+	private fun room(cells: WarpCells, x: Int, y: Int, z: Int, height: Double): Boolean {
+		val info = cells.info(x, y, z)
+		return passable(info.flags) || info.flags and (WarpBlocks.UNKNOWN or WarpBlocks.HARMFUL) == 0 && height <= y + info.bottom
+	}
+
 	/** Feet and head at (x, y, z) are free, dry and harmless, and the block below or a lily pad holds the player. */
 	fun standable(cells: WarpCells, x: Int, y: Int, z: Int): Boolean {
 		val feet = cells.flags(x, y, z)
@@ -141,11 +147,11 @@ internal object WalkCells {
 	 * where every single rise on it is within the step height, else jumped, or neither.
 	 */
 	private fun stepUp(cells: WarpCells, x: Int, y: Int, z: Int, dx: Int, dz: Int, ty: Int, rise: Double, physics: WalkPhysics): Int {
-		if (!passable(cells.flags(x, y + 2, z))) return NONE
+		if (!room(cells, x, y + 2, z, feetY(cells, x, y, z) + rise + BODY_HEIGHT)) return NONE
 		if (rise <= physics.stepHeight + EPSILON) return WALK
 		val stairs = cells.info(x + dx, ty - 1, z + dz).stepped || cells.info(x, y - 1, z).stepped
 		if (stairs && riser(cells, x, y, z, dx, dz, ty) <= physics.stepHeight + EPSILON) return WALK
-		return if (rise <= physics.jumpReach) JUMP else NONE
+		return if (rise <= physics.jumpReach && passable(cells.flags(x, y + 2, z))) JUMP else NONE
 	}
 
 	/**
@@ -182,7 +188,7 @@ internal object WalkCells {
 			return kind
 		}
 		// Down: the column in front is free at feet and head height and the fall stops on the first support below.
-		if (!passable(cells.flags(tx, y, tz)) || !passable(cells.flags(tx, y + 1, tz))) return NONE
+		if (!passable(cells.flags(tx, y, tz)) || !room(cells, tx, y + 1, tz, feet + BODY_HEIGHT)) return NONE
 		for (drop in 1..physics.maxDrop) {
 			val ty = y - drop
 			val flags = cells.flags(tx, ty, tz)
@@ -370,7 +376,7 @@ internal object WalkCells {
 				}
 				// The body rests on the highest floor under it: its head needs room over the lower columns too.
 				val head = floor(top + BODY_HEIGHT).toInt()
-				for (x in minX..maxX) for (z in minZ..maxZ) for (y in topY + 1..head) if (!passable(cells.flags(x, y, z))) return false
+				for (x in minX..maxX) for (z in minZ..maxZ) for (y in topY + 1..head) if (!room(cells, x, y, z, top + BODY_HEIGHT)) return false
 				if (low >= top - STEP_HEIGHT || top < level - STEP_HEIGHT) beside = 0.0
 				edge = low < top - STEP_HEIGHT
 				if (top > level) climbed += top - level

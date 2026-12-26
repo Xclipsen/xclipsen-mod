@@ -351,6 +351,9 @@ internal class WarpBlockInfo(
 		max
 	}
 
+	/** Lowest collision box bottom, 1 without collision: under a top slab the lower half of the cell is free. */
+	val bottom: Double = (1 until boxes.size step 6).minOfOrNull { boxes[it] } ?: 1.0
+
 	/**
 	 * Where the feet of a body in the middle of the cell rest on this block, relative to its cell: [top] for nearly all
 	 * blocks, lower inside a rim (a hopper's funnel), 0 where the body has nothing under it (an open trapdoor, a ladder).
