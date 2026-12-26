@@ -112,7 +112,7 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 			val on = minOf(path.length, steer.progress + moved + BESIDE)
 			val price = when {
 				sim.y < path.lowestGround(back, on) - WalkCells.STEP_HEIGHT -> DROP
-				sim.y > y + RISE && sim.y > path.highestGround(back, on) + RISE -> LIFT
+				(sim.onGround || sim.y > y + RISE) && sim.y > path.highestGround(back, on) + RISE -> LIFT
 				sim.collided && sim.y < y + RISE && fast > MIN_SPEED * pace && moved < SLOWED * fast -> BUMP
 				else -> 0.0
 			}
