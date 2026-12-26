@@ -29,8 +29,9 @@ import kotlin.math.sqrt
  * An A* also counts ways through the world that is not loaded: a cell at its border leads on to the goal at [BEYOND_COST]
  * per block of straight distance. Once nothing known can be shorter than the best of these the search ends there
  * ([leadsOn]), and [partialPath] is the way to that border. When neither is found (no way at all, or the cap) it is the way
- * to the settled cell nearest to a goal. [bannedEdges] holds edges ([edgeKey]) that stalled the walker. Pure apart from
- * reading [cells]; one instance per search, single thread.
+ * to the settled cell nearest to a goal, without a way at all not down where the feet could not come back up.
+ * [bannedEdges] holds edges ([edgeKey]) that stalled the walker. Pure apart from reading [cells]; one instance per search,
+ * single thread.
  */
 internal class WalkSearch(
 	private val cells: WarpCells,
@@ -310,8 +311,8 @@ internal class WalkSearch(
 
 	/**
 	 * A move over [length] blocks from [feet] height onto standing cell [target]: the body stops for a tick at every rise (two
-	 * of them on a stair), breaks its stride for a jump, and down it waits for the fall. Never less than the length, which
-	 * keeps the [heuristic] admissible.
+	 * of them on a stair), breaks its stride for a jump, and down it waits for the fall ([WalkPhysics.dropTicks] off an edge).
+	 * Never less than the length, which keeps the [heuristic] admissible.
 	 */
 	private fun stepCost(length: Double, moveKind: Int, feet: Double, target: Long): Double {
 		// In the water nothing is stepped up or fallen down; into it a fall takes its time.
@@ -319,8 +320,9 @@ internal class WalkSearch(
 		val rise = WalkCells.feetY(cells, target) - feet
 		return when {
 			moveKind == WalkCells.JUMP -> length + JUMP_TICKS * physics.runSpeed
+			moveKind == WalkCells.DROP -> length + physics.dropTicks(-rise) * physics.runSpeed
 			rise > LEVEL -> max(length, (if (WalkCells.stair(cells, target)) STAIR_TICKS else STEP_TICKS) * physics.runSpeed)
-			rise < -LEVEL -> length - rise * FALL_TICKS * physics.runSpeed
+			rise < -LEVEL -> length - rise * WalkPhysics.STEP_DOWN_TICKS * physics.runSpeed
 			else -> length
 		}
 	}
@@ -396,6 +398,9 @@ internal class WalkSearch(
 	/** No goal found, but [partialPath] ends at the border of the loaded world, where the way may go on. */
 	val leadsOn: Boolean get() = goalNode < 0 && borderNode >= 0 && borderCost <= closestCost
 
+	/** Every cell the feet get to is known, no goal is among them and no way leads out. */
+	private val nowhere: Boolean get() = status == Status.EXHAUSTED && settled < maxNodes && !leadsOn && goalNode < 0
+
 	/** What the way over the settled cell nearest to a goal would cost if it went straight on from there. */
 	private val closestCost: Double
 		get() = if (closestNode < 0 || status == Status.EXHAUSTED && settled < maxNodes) Double.MAX_VALUE else cost[closestNode] + closestDistance * BEYOND_COST
@@ -403,7 +408,23 @@ internal class WalkSearch(
 	/** The path to the goal, else as near to it as the search came (see the class doc); null before anything settled. */
 	fun partialPath(): WalkPath.Raw? {
 		val node = if (goalNode >= 0) goalNode else if (leadsOn) borderNode else closestNode
-		return if (node < 0) null else backtrack(node)
+		if (node < 0) return null
+		return backtrack(if (nowhere) aboveDrops(node) else node)
+	}
+
+	/**
+	 * [node], or where its way comes to the first [WalkCells.DROP] that the feet could not step back up: nothing leads to a goal
+	 * from down there either.
+	 */
+	private fun aboveDrops(node: Int): Int {
+		var end = node
+		var at = node
+		while (parent[at] >= 0) {
+			val from = parent[at]
+			if (WalkPath.oneWay(kind[at].toInt(), cellOf[from], cellOf[at])) end = from
+			at = from
+		}
+		return end
 	}
 
 	private fun backtrack(end: Int): WalkPath.Raw {
@@ -490,9 +511,8 @@ internal class WalkSearch(
 		const val NO_GOAL = Long.MIN_VALUE
 		const val DEFAULT_MAX_NODES = 20_000
 
-		/** Ticks a jump takes longer than running on, and a fall per block of it. */
+		/** Ticks a jump takes longer than running on. */
 		private const val JUMP_TICKS = 8.0
-		private const val FALL_TICKS = 1.5
 		/** Ticks up a full block or slab, and up a stair, at least. */
 		private const val STEP_TICKS = 1.0
 		private const val STAIR_TICKS = 2.0

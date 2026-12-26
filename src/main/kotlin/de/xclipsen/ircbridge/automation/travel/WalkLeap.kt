@@ -43,7 +43,7 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 	private val columns = LeapColumns(cells)
 	private val out = LongArray(1)
 	/** The lowest landing the fall from the top of the jump does no damage onto: the first block over the safe distance is free. */
-	private val lowestRise = if (physics.fallDamageMultiplier <= 0.0) -LANDING_DEPTH.toDouble() else physics.jumpHeight - physics.safeFallDistance - 1.0 + FALL_MARGIN
+	private val lowestRise = if (physics.fallDamageMultiplier <= 0.0) -LANDING_DEPTH.toDouble() else physics.jumpHeight - physics.freeFall - 1.0 + FALL_MARGIN
 	private val grounds = Long2ObjectOpenHashMap<Ground>()
 
 	/**
@@ -138,7 +138,7 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 		val y = max(BlockPos.getY(leap.from), BlockPos.getY(leap.to))
 		val z = BlockPos.getZ(leap.from) + leap.dz * leap.run
 		val length = max(abs(BlockPos.getX(leap.to) - x), abs(BlockPos.getZ(leap.to) - z))
-		val lowest = BlockPos.getY(leap.from) - if (physics.fallDamageMultiplier <= 0.0) MISS_DEPTH else minOf(MISS_DEPTH, floor(physics.safeFallDistance).toInt())
+		val lowest = BlockPos.getY(leap.from) - if (physics.fallDamageMultiplier <= 0.0) MISS_DEPTH else minOf(MISS_DEPTH, floor(physics.freeFall).toInt())
 		for (ahead in 1..length + if (length > 1) 1 else 0) for (side in -1..1) {
 			val cx = x + leap.dx * ahead + if (leap.dx == 0 || leap.dz != 0) side else 0
 			val cz = z + leap.dz * ahead + if (leap.dx != 0 && leap.dz == 0) side else 0
@@ -407,16 +407,20 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 		return true
 	}
 
-	/** It jumps now with the camera at [yaw] and comes to rest on the leap's last cell, or right beside it at its height. */
+	/** It jumps now with the camera at [yaw] and comes to rest on the leap's last cell, or right beside it at its height with nothing between. */
 	fun lands(leap: WalkLeap.Leap, yaw: Float, sprint: Boolean): Boolean {
 		attributes(sprint)
 		val feet = WalkCells.feetY(cells, leap.to)
 		val lowest = minOf(body.y, feet) - WalkCells.STEP_HEIGHT
+		var before = body.y
 		push(yaw, 1, 0, sprint, jump = true)
 		ticks = 1
 		while (!body.onGround) {
 			if (++ticks > MAX_TICKS || body.y < lowest) return false
-			if (WalkEdges.harmful(cells, body, falling = true)) return false
+			if (WalkEdges.harmful(cells, body, before, falling = true)) return false
+			// Vines and ladders catch it: there it hangs.
+			if (WalkClimb.climbs(cells, floor(body.x).toInt(), floor(body.y).toInt(), floor(body.z).toInt())) return false
+			before = body.y
 			keys.towards(body.x, body.y, body.z, body.vx, body.vy, body.vz, physics.gravity, leap.toX, feet, leap.toZ, yaw)
 			push(yaw, keys.forward, keys.left, sprint, jump = false)
 		}
@@ -424,7 +428,18 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 		if (abs(body.y - feet) >= WalkCells.STEP_HEIGHT) return false
 		miss = hypot(leap.toX - body.x, leap.toZ - body.z)
 		if (miss > MAX_MISS) return false
-		return WalkEdges.slide(cells, body, body.y, null) == WalkEdges.Rest.STAYS
+		return WalkEdges.slide(cells, body, body.y, null) == WalkEdges.Rest.STAYS && getsTo(leap)
+	}
+
+	/** From where the body stands it gets straight onto the leap's last cell, in short steps: full ones may go past it. */
+	fun getsTo(leap: WalkLeap.Leap): Boolean {
+		attributes(sprint = false)
+		val feet = WalkCells.feetY(cells, leap.to)
+		repeat(LAND_TICKS) {
+			if (floor(body.x).toInt() == BlockPos.getX(leap.to) && floor(body.z).toInt() == BlockPos.getZ(leap.to)) return abs(body.y - feet) < WalkCells.STEP_HEIGHT
+			push(EtherwarpRays.yawOf(leap.toX - body.x, leap.toZ - body.z), 1, 0, sprint = false, jump = false, short = true)
+		}
+		return false
 	}
 
 	private fun attributes(sprint: Boolean) {
@@ -435,18 +450,19 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 		body.sprinting = sprint
 	}
 
-	private fun push(yaw: Float, forward: Int, left: Int, sprint: Boolean, jump: Boolean) {
+	private fun push(yaw: Float, forward: Int, left: Int, sprint: Boolean, jump: Boolean, short: Boolean = false) {
 		body.sprinting = sprint && forward > 0
-		val input = TravelKeys.keyPush(yaw, forward, left, TravelKeys.keyInputScale(forward, left, sneaking = false, 1.0))
+		val input = TravelKeys.keyPush(yaw, forward, left, TravelKeys.keyInputScale(forward, left, short, 0.3))
 		body.tick(input[0], input[1], jump, yaw)
 	}
 
 	companion object {
 		val SPRINTS = booleanArrayOf(true, false)
-		val SPRINT = booleanArrayOf(true)
 		/** Ticks of a run-up looked at. */
 		const val MAX_WAIT = 12
-		private const val MAX_TICKS = 60
+		const val MAX_TICKS = 60
+		/** Ticks from a landing beside the last cell until the feet are on it. */
+		private const val LAND_TICKS = 20
 		/** A landing further than this from the middle of the cell is on another one. */
 		const val MAX_MISS = 1.3
 	}

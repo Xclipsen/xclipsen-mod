@@ -83,7 +83,7 @@ def numbers(state):
         "up-down stutter per 100": per(kinds["bob"]), "all ups and downs per 100": per(sum(w["swings"] for w in walks)), "to and fro per 100": per(kinds["to and fro"]), "speed dips per 100": per(kinds["dip"]),
         "down but up/back per 100": per(kinds["down, but up or back"]), "jumps with autostep per 100": per(kinds["jump with autostep"]),
         "standing % of ticks": 100.0 * sum(w["slow"] for w in walks) / ticks, "stalls per 100": per(kinds["stall"]), "new plans per 100": per(kinds["plan"] + kinds["late plan"]), "late plans per 100": per(kinds["late plan"]),
-        "falls per 1000": 10 * per(kinds["fall"]), "ticks in harm per 1000": 10 * per(sum(w["hurt"] for w in walks)), "keys per second": 20.0 * sum(w["keys"] for w in walks) / ticks,
+        "falls per 1000": 10 * per(kinds["fall"]), "ledges in a drop per 1000": 10 * per(kinds["ledge"]), "ticks in harm per 1000": 10 * per(sum(w["hurt"] for w in walks)), "keys per second": 20.0 * sum(w["keys"] for w in walks) / ticks,
         "looks away per 100": per(kinds["walks where it does not look"]), "view jumps per 100": per(kinds["view jumps"]), "camera at rest %": 100.0 * sum(w["rest"] for w in walks) / max(1.0, sum(w["moving"] for w in walks)),
     }
 

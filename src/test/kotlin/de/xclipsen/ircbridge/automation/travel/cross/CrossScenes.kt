@@ -58,10 +58,13 @@ class CrossScenes : Function<String, String> {
 					}
 				}
 			}
-			// The middle of the body falls beside the rim, over the water.
+			// Down a wall onto a lane along its foot, lava right beside it.
+			"lava below" -> play(terrain, "p1", BlockPos(8, FLOOR + 14, 10), BlockPos(41, FLOOR, 58), BlockPos(41, FLOOR, 58)) { _, _, _ -> true }
+			// The middle of the body falls beside the rim, over the water, without the boots that make it harmless.
 			"rim" -> play(terrain, "p1", BlockPos(20, FLOOR, 6), BlockPos(20, FLOOR, 58), BlockPos(20, FLOOR, 58)) { walk, traveler, _ ->
 				(walk.player.z > 20.0).also { if (it) {
-					walk.place(21.2, FLOOR + 13.5, walk.player.z)
+					walk.player.base(Attributes.SAFE_FALL_DISTANCE, 3.0)
+					walk.place(21.2, FLOOR + 17.0, walk.player.z)
 					traveler.hold()
 				} }
 			}

@@ -274,7 +274,7 @@ internal class VeinCells(private val cells: WarpCells, private val map: VeinMap,
 		private const val MAX_STEP = 1.01
 
 		/** Moves up to one full block up (a jump or Autostep) and one down. */
-		private val PHYSICS = WalkPhysics(stepHeight = 1.0, safeFallDistance = 2.0)
+		private val PHYSICS = WalkPhysics(stepHeight = 1.0, dropLimit = 1)
 
 		/** Cells this far around the vein's box can see some of it. */
 		private const val BESIDE = 5

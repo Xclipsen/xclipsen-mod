@@ -4,6 +4,7 @@ import de.xclipsen.ircbridge.automation.travel.WalkLeap.Leap
 import net.minecraft.core.BlockPos
 import net.minecraft.util.Mth
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.VineBlock
 import java.util.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -39,11 +40,11 @@ class WalkLeapTest {
 
 	private fun cell(x: Int, y: Int = FLOOR, z: Int = 0): Long = BlockPos.asLong(x, y, z)
 
-	/** The leaps off the cell at x 0 towards the east that are taken, by where they lead. */
-	private fun leaps(world: BlockWorld, physics: WalkPhysics): Map<Long, Leap> {
+	/** The leaps off the cell at x 0 towards the east, or another [direction], that are taken, by where they lead. */
+	private fun leaps(world: BlockWorld, physics: WalkPhysics, direction: Int = EAST): Map<Long, Leap> {
 		val leap = WalkLeap(world.cells, physics)
 		val found = LinkedHashMap<Long, Leap>()
-		leap.over(0, FLOOR, 0, EAST) { it, _ -> if (leap.flies(it)) found[it.to] = it }
+		leap.over(0, FLOOR, 0, direction) { it, _ -> if (leap.flies(it)) found[it.to] = it }
 		return found
 	}
 
@@ -124,6 +125,29 @@ class WalkLeapTest {
 	fun `no leap through a wall or under a low ceiling`() {
 		assertNull(leaps(gap(5).box(3, FLOOR, -4, 3, FLOOR + 6, 9, stone), physics())[cell(6)])
 		assertNull(leaps(ledge(3).box(0, FLOOR + 4, 0, 0, FLOOR + 4, 0, stone), physics(boost = 4))[cell(1, FLOOR + 3)])
+	}
+
+	@Test
+	fun `no leap into vines, where the body would hang`() {
+		// Hub, a tree at -227,94,85: it held on to them for ten seconds.
+		val vine = Blocks.VINE.defaultBlockState().setValue(VineBlock.EAST, true)
+		val physics = physics(boost = 4)
+		assertNotNull(leaps(ledge(4), physics)[cell(1, FLOOR + 4)])
+		assertNull(leaps(ledge(4).box(0, FLOOR, 0, 0, FLOOR + 3, 0, vine), physics)[cell(1, FLOOR + 4)], "vines up the ledge")
+		assertNull(leaps(gap(5).box(3, FLOOR, -4, 3, FLOOR + 6, 9, vine), physics)[cell(6)], "vines over the gap")
+	}
+
+	@Test
+	fun `no leap that comes down with a wall between it and its cell`() {
+		// Two floors touch at a corner of a wall: the body slides down it onto the first one, a block short of the other.
+		val southEast = (0 until 8).first { WalkCells.DIRECTIONS_X[it] == 1 && WalkCells.DIRECTIONS_Z[it] == 1 }
+		fun corner(wall: Boolean): BlockWorld {
+			val world = BlockWorld().box(-8, FLOOR - 1, -8, 0, FLOOR - 1, 0, stone).box(-8, FLOOR - 2, -8, 12, FLOOR - 2, 12, stone)
+				.box(3, FLOOR - 1, 3, 3, FLOOR - 1, 3, stone).box(4, FLOOR - 1, 4, 10, FLOOR - 1, 10, stone)
+			return if (wall) world.box(4, FLOOR, 3, 4, FLOOR + 4, 3, stone).box(3, FLOOR, 4, 3, FLOOR + 4, 4, stone) else world
+		}
+		assertNotNull(leaps(corner(wall = false), physics(), southEast)[cell(4, z = 4)])
+		assertNull(leaps(corner(wall = true), physics(), southEast)[cell(4, z = 4)])
 	}
 
 	@Test
