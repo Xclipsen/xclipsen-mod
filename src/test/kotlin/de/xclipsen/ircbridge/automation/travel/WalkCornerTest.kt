@@ -100,4 +100,23 @@ class WalkCornerTest {
 			if (!jumps) assertTrue(outcome.ticks < 26 / (speed * 2.16) * 2.0 + 40 + 10 * steps.count { it < 0 }, "${outcome.ticks} ticks: $what")
 		}
 	}
+
+	@Test
+	fun `off a drop onto a block that touches the next one only at its corner`() {
+		for (deep in listOf(2, 4, 12)) for (speed in listOf(0.1, 0.2, 0.3, 0.4, 0.5)) for (off in listOf(-0.25, 0.0, 0.25)) {
+			val foot = 99 - deep
+			val grid = WalkGrid(60).box(-30, 70, -30, 40, 70, 40).box(-10, 99, -1, 0, 99, 1)
+			// The landing with a step over a corner right behind it, twice.
+			grid.set(1, foot, 0).set(2, foot, 1).set(3, foot, 2).box(4, foot, 1, 10, foot, 3)
+			val planned = body(speed, steps = true)
+			val walker = WalkBody(grid, -8.5, 100.0, 0.5 + off, speed)
+			walker.yaw = -90.0f
+			walker.stepHeight = planned.stepHeight
+			walker.jumpStrength = planned.jumpStrength
+			val what = "$deep deep, speed $speed, $off off the middle"
+			val outcome = assertNotNull(walk(grid, walker, cell(8, foot + 1, 2), planned = planned), what)
+			assertTrue(outcome.arrived, "stands at ${outcome.at}: $what")
+			assertTrue(outcome.deepest < deep + 0.5, "fell ${outcome.deepest}: $what")
+		}
+	}
 }
