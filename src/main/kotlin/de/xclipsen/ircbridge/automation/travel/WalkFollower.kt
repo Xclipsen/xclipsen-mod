@@ -106,7 +106,7 @@ internal class WalkFollower(
 	/** Pursuit distance of the last tick; it grows back slowly after a corner cut it. */
 	private var reach = MIN_LOOK
 	private var lookReach = MIN_LOOK
-	private val view = WalkView(path)
+	private val view = WalkView(cells, path)
 	private val point = DoubleArray(3)
 	/** From this speed on the feet run and go off a drop from where they are instead of back to its start, below that one they stand. */
 	private val running = physics.runSpeed * RUN_SHARE
@@ -694,8 +694,8 @@ internal class WalkFollower(
 		 */
 		private const val LOOK_LEAD = 9.0
 		private const val LOOK_ASIDE = 35.0f
-		private val DOWN_LEAD = (System.getProperty("wv.down") ?: "1.5").toDouble()
-		private val AIR = System.getProperty("wv.air") == "1"
+		private val DOWN_LEAD = (System.getProperty("wv.down") ?: "-1").toDouble()
+		private val AIR = System.getProperty("wv.air") != "0"
 		private val REST_ASIDE = (System.getProperty("wv.aside") ?: "35").toFloat()
 		private const val MIN_HEADING = 0.6
 		private const val FEET_EPSILON = 0.01

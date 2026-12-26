@@ -1,7 +1,9 @@
 package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.EtherwarpRays
+import de.xclipsen.ircbridge.automation.WarpCells
 import net.minecraft.util.Mth
+import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -13,7 +15,7 @@ import kotlin.math.sin
  * the one along the next stretch at once: the longest straight line that stays close to it, from the feet or from the bend
  * they come to.
  */
-internal class WalkView(private val path: WalkPath) {
+internal class WalkView(private val cells: WarpCells, private val path: WalkPath) {
 	private var yaw = Float.NaN
 	private val point = DoubleArray(3)
 
@@ -51,7 +53,8 @@ internal class WalkView(private val path: WalkPath) {
 			val dx = point[0] - x
 			val dz = point[2] - z
 			val along = dx * ux + dz * uz
-			if (kotlin.math.abs(dx * uz - dz * ux) > CLOSE || along < 0.0 && hypot(dx, dz) > CLOSE) return false
+			if (abs(dx * uz - dz * ux) > CLOSE || along < 0.0 && hypot(dx, dz) > CLOSE) return false
+			if (FIRM && !WalkEdges.centred(cells, x + ux * along, path.groundAt(minOf(at, to, path.length)), z + uz * along)) return false
 			at += STEP
 		}
 		return true
@@ -92,6 +95,7 @@ internal class WalkView(private val path: WalkPath) {
 	private companion object {
 		/** How far beside the way (blocks) a run straight on may get before the view turns, and a new line along it lies. */
 		val CLOSE = (System.getProperty("wv.close") ?: "0.5").toDouble()
+		val FIRM = System.getProperty("wv.firm") != "0"
 		val STRAIGHT = (System.getProperty("wv.straight") ?: "0.25").toDouble()
 		/** The way is looked at in steps of [STEP] blocks, a line from [NEAR] to [FAR] blocks on. */
 		const val NEAR = 2.5
