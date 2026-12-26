@@ -5,7 +5,8 @@
 
 The maps come from `scripts/bobby-island-report.py --merge` (docs/testing.md); an island without a map is skipped. For every
 island it tells
-- BOX: a pad with a slime or portal box (`sure` names the terrain) whose blocks are not all there any more,
+- BOX: a pad with a slime or portal box (`sure` names the terrain) that does not hold as much of it as it should: every block
+  of the box, or `blocks` of them where the line says so (round pads). So a pad that moved by one block shows up too,
 - LANDS: a landing where nobody can stand (feet and head free, a block below), or which the map does not have,
 - UNLISTED: slime and portal blocks in no box, joined into patches: new pads, or decoration.
 Run it after an island changed or was mapped anew. Exit code 1 with a BOX or LANDS line.
@@ -88,9 +89,10 @@ def main():
             x0, y0, z0, x1, y1, z1 = pad['box']
             box = {(x, y, z) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1) for z in range(z0, z1 + 1)}
             listed |= box
-            if 'terrain' in pad['sure'] and not box & blocks:
+            there, wanted = len(box & blocks), pad.get('blocks', len(box))
+            if 'terrain' in pad['sure'] and there != wanted:
                 bad += 1
-                print(f'{island}: BOX {pad["box"]} has no slime or portal')
+                print(f'{island}: BOX {pad["box"]} holds {there} blocks of slime or portal, not {wanted}')
         for x, y, z in sorted(landings):
             below, feet, head = (names.get((x, y + dy, z)) for dy in (-1, 0, 1))
             if None in (below, feet, head):
