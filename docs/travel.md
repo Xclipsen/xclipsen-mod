@@ -147,18 +147,19 @@ Events: `CLIMB`, `LEAP` (start, done, failed).
     sneaking, no hop. The jump key only climbs on in the air, where nothing is in front of the feet to push against.
   - **With an AOTV and mana** a climb goes by transmission where that is quicker (`ClimbWarps`): up from 2 blocks, down from 3. From
     the floor in front of the ladder, from the edge over it (up to its middle, without sneak) or from a rung the camera turns once up or
-    down the column, 1 to 36 degrees beside the upright, and the click waits until it is there. The body lands in the column, the rung
-    holds it, and the next one follows without another turn; the last blocks and the way off go by hand. While a click is on its way the
-    keys climb on. Every landing is checked at the click, with both close-floor outcomes (`Transmission.landingCell`): in the column on
+    down the column, 1 to 36 degrees beside the upright, and the click waits until it is there. The body lands in the middle of the column,
+    the rung holds it, and the next one follows without another turn; the last blocks and the way off go by hand. While a click is on its
+    way the keys climb on, after a landing with the jump key until W has the body at the wall: before that it would slide down. Every landing is checked at the click, with both close-floor outcomes (`Transmission.landingCell`): in the column on
     a rung or on the floor at its end, about as far as planned, nothing else. Out of mana, refused or without such a landing, it goes on by hand.
     An open trapdoor within reach of the crosshair would take the click: past that by hand too.
   - The plan takes the cheaper of the two (`WalkClimb.price`, with the mana there is). Narrow shafts the feet cannot get into over the
     edge are open to it that way.
   - Assumed, not measured on Hypixel: a body put onto a rung in the air holds there at once. Whether an etherwarp's ray stops at a ladder is
     not known either, so the walk's etherwarps go past none (`LadderRays`).
-- **With an AOTV and mana** a climb or a leap costs three times that (`Traveler.WARPED_MOVES`), and a leap has to save three times as
-  much: warps go past most of a longer way round, not past a ladder. That only chooses between known ways. Against a way on through
-  the world that is not loaded, or an end beside the goal, they count with their plain time (`WalkSearch.dearer`).
+- **With an AOTV and mana** a leap costs three times that (`Traveler.WARPED_MOVES`) and has to save three times as much, because warps
+  go past most of a longer way round. A climb costs one and a half times that (`WARPED_CLIMBS`): its own warps are in its price
+  already. That only chooses between known ways. Against a way on through the world that is not loaded, or an end beside the goal,
+  they count with their plain time (`WalkSearch.dearer`).
 - **Leaps** go straight in one of the eight directions, as high and far as the body jumps now (`LeapReach`: Speed, Jump Boost,
   gravity): with Jump Boost IV up to four blocks up, at Speed 400 over gaps of 6 blocks, 10 with Jump Boost IV. What the feet can step up
   or walk down is never jumped.

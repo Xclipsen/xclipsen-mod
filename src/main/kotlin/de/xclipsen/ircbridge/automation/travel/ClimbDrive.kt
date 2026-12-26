@@ -58,10 +58,17 @@ internal class ClimbDrive(private val cells: WarpCells, val climb: WalkClimb.Cli
 	var isOver = false
 		private set
 
-	/** A transmission took the feet onto a rung. */
+	/** A transmission took the feet onto a rung: from there they climb anew. */
 	fun warped() {
-		if (phase == Phase.TURN || phase == Phase.ENTER) begin(Phase.CLIMB)
+		if (phase != Phase.TURN && phase != Phase.ENTER && phase != Phase.CLIMB) return
+		begin(Phase.CLIMB)
+		letGoTicks = 0
+		letGoOnce = false
+		isOffWall = climb.isUp
 	}
+
+	/** It put the body into the middle of the column: until W has it at the wall the jump key climbs, else the body slides down again. */
+	private var isOffWall = false
 
 	/** From the first cell into the column, 0 when the climb is over that cell itself. */
 	private val intoX = Integer.signum(climb.x - BlockPos.getX(climb.from))
@@ -293,7 +300,8 @@ internal class ClimbDrive(private val cells: WarpCells, val climb: WalkClimb.Cli
 			bestTick = phaseTicks + LET_GO_TICKS
 			return
 		}
-		jump = onGround && y < climb.lowest - 0.01
+		if (isOffWall) isOffWall = (x - middleX) * wallX + (z - middleZ) * wallZ < (if (climb.ladder) PLATE_ROOM else WALL_ROOM)
+		jump = if (onGround) y < climb.lowest - 0.01 else isOffWall && y < climb.toY - 1.0
 		forward = 1
 		// Held until the drift is gone, so the key does not flicker.
 		if (abs(aside) > SIDE) sideKey = if (aside > 0.0) -1 else 1 else if (sideKey * aside >= 0.0) sideKey = 0
@@ -451,7 +459,7 @@ internal class ClimbDrive(private val cells: WarpCells, val climb: WalkClimb.Cli
 		/** The body touches a ladder's plate this far beyond the middle, less a hair. */
 		private const val PLATE_ROOM = 0.01
 		private const val OFF_PLATE = 0.04
-		/** And a wall across from it this far. */
+		/** And a full wall this far: across from the ladder, or behind vines. */
 		private const val WALL_ROOM = 0.19
 		private const val ALIGNED = 0.18
 		private const val PLATE_MIDDLE = 0.14

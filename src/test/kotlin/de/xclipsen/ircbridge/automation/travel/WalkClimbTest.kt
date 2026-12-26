@@ -450,6 +450,40 @@ class WalkClimbTest {
 		assertTrue(run.ticks < 110, "${run.ticks} ticks")
 	}
 
+	@Test
+	fun `from the middle of the column, where a warp puts the body, it climbs on without sliding down`() {
+		for (state in listOf(vine, ladder)) for (speed in SPEEDS) for (seed in 0L until 6) {
+			val world = wall(state, 33)
+			val climb = climbs(world, cell(0, FLOOR), speed).getValue(cell(1, FLOOR + 33))
+			var landed = 0.0
+			var warps = 0
+			val run = drive(world, climb, bodyAt(world, cell(0, FLOOR), speed, AUTOSTEP, 0.0, 0.0), seed) { body, drive ->
+				assertTrue(warps == 0 || body.y > landed - 0.2, "slides down to ${body.y} from $landed at $speed, seed $seed")
+				if (warps == 3 || body.y < landed.coerceAtLeast(FLOOR + 0.0) + 1.5) return@drive
+				// Straight up from where it is, a few blocks further, with the speed gone.
+				landed = kotlin.math.floor(body.y) + 7
+				body.x = 0.5
+				body.y = landed
+				body.z = 0.5
+				body.vx = 0.0
+				body.vy = 0.0
+				body.vz = 0.0
+				drive.warped()
+				warps++
+			}
+			assertEquals(3, warps)
+			assertThere(world, climb, run, "at $speed, seed $seed")
+		}
+	}
+
+	@Test
+	fun `under the column the camera goes up along the wall it climbs`() {
+		val world = wall(vine, 20)
+		val warps = ClimbWarps(world.cells, climbs(world, cell(0, FLOOR)).getValue(cell(1, FLOOR + 20)))
+		assertEquals(EAST + 4.0f, checkNotNull(warps.findFrom(0.5, FLOOR + 0.0, 0.5, EAST + 4.0f, 12.0)).yaw)
+		assertEquals(EAST, checkNotNull(warps.findFrom(-0.2, FLOOR + 0.0, 0.5, EAST + 4.0f, 12.0)).yaw, 0.01f)
+	}
+
 	private companion object {
 		const val FLOOR = 100
 		const val HIGH = 10

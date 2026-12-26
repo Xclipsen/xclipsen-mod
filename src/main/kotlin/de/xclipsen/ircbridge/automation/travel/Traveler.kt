@@ -1271,7 +1271,7 @@ internal class Traveler(
 		}
 		if (!drive.onColumn && !drive.isOver && !(drive.isBefore && player.onGround())) return false
 		val find: (Double, Double, Double) -> EtherwarpHops.Hop? =
-			if (drive.isBefore) { x, y, z -> warps.findFrom(x, y, z, range) } else { x, y, z -> warps.find(x, y, z, yaw, range) }
+			if (drive.isBefore) { x, y, z -> warps.findFrom(x, y, z, yaw, range) } else { x, y, z -> warps.find(x, y, z, yaw, range) }
 		val hop = find(player.x, player.y, player.z)
 		val aim = hop?.aimPoint
 		if (aim == null) {
@@ -2188,7 +2188,8 @@ internal class Traveler(
 		 * times as long as round it, at 6 as long as at 3).
 		 */
 		private const val WARPED_MOVES = 3.0
-		private val WARPED_CLIMBS = System.getProperty("cc", "3").toDouble()
+		/** Less for a climb whose own warps are in its price already: the way round it still has some that are not. */
+		private const val WARPED_CLIMBS = 1.5
 		/** The run may go over into a leap this many blocks before its start. */
 		private const val LEAP_AHEAD = 6.0
 		/** Where the way goes from a stall: its point this far on. */

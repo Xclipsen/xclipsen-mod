@@ -68,9 +68,14 @@ internal class ClimbWarps(private val cells: WarpCells, private val climb: WalkC
 		return WalkClimb.climbs(cells, climb.x, y, climb.z) || y == climb.toY
 	}
 
-	/** From in front of the column, before the feet go into it and up: only when it gets about as far as one from there would. */
-	fun findFrom(x: Double, y: Double, z: Double, range: Double): EtherwarpHops.Hop? =
-		find(x, y, z, EtherwarpRays.yawOf(climb.x + 0.5 - x, climb.z + 0.5 - z), range)?.takeIf { it.saved >= minOf(climb.toY - 1 - y, range * SHARE) }
+	/**
+	 * Before the feet go up, from the floor under the column (with the camera at [yaw], the climb's) or in front of it: only when it
+	 * gets about as far as one from a rung would.
+	 */
+	fun findFrom(x: Double, y: Double, z: Double, yaw: Float, range: Double): EtherwarpHops.Hop? {
+		val isUnder = floor(x).toInt() == climb.x && floor(z).toInt() == climb.z
+		return find(x, y, z, if (isUnder) yaw else EtherwarpRays.yawOf(climb.x + 0.5 - x, climb.z + 0.5 - z), range)?.takeIf { it.saved >= minOf(climb.toY - 1 - y, range * SHARE) }
+	}
 
 	/** The first one once the feet are in the column, or stand at the edge over it, with the camera at [yaw]. */
 	fun first(yaw: Float, range: Double): EtherwarpHops.Hop? {
