@@ -421,7 +421,11 @@ object AutoTest {
 	/** `-Dxclipsen.autotest.scenario=travel`: the fixed trips; the run ends with the last one. */
 	private val TRAVEL = System.getProperty("xclipsen.autotest.scenario")?.trim()?.lowercase() == "travel"
 
+	/** When the trips began, [System.nanoTime]. */
+	private var travelSince = 0L
+
 	private fun tickTravel(client: Minecraft, total: Int) {
+		SimClock.install()
 		val island = TestWorld.world?.travel
 		if (client.player == null || client.level == null || island == null || LocationTracker.currentIsland.name != island.type) {
 			readyTicks = 0
@@ -431,11 +435,13 @@ object AutoTest {
 		if (!started) {
 			if (readyTicks < SETTLE_TICKS) return
 			started = true
+			travelSince = System.nanoTime()
 			TravelTrips.start(island)
 		}
 		runTicks++
 		TravelTrips.tick(client)
-		if (runTicks < total && !TravelTrips.finished) return
+		// On the wall clock: the trips' ticks are much shorter ([SimClock]).
+		if (System.nanoTime() - travelSince < total * 50_000_000L && !TravelTrips.finished) return
 		finished = true
 		LOGGER.info("[AutoTest t={}] {}; closing the game", runTicks, if (TravelTrips.finished) "every trip is over" else "time is up")
 	}
