@@ -69,5 +69,4 @@ hub | 45e | Wizard Tower with AOTV, lake shore to the floor below the top room |
 hub | 45f | Wizard Tower with AOTV, lake shore to the second floor | 42,70,106 | 45,97,94 | the next lower goal | - | -
 hub | 45g | Wizard Tower on foot, lake shore to the crystal over the Rift portal | 42,70,106 | 45,125,94 | the highest place jumps lead to | foot | -
 hub | 45h | Wizard Tower with AOTV, lake shore to the tip of the spire | 42,70,106 | 44,179,96 | the highest place of all | - | -
-hub | 45i | Wizard Tower with AOTV, floor below the top room to the window sill of the top room | 45,107,96 | 38,121,96 | the last ladder | - | -
 hub | 45j | Wizard Tower with AOTV, lake shore to /warp wizard | 42,70,106 | 44,119,93 | the top room itself | - | -

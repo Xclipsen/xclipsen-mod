@@ -1,0 +1,46 @@
+{
+ "fps": 30,
+ "island": "hub",
+ "terrain": "/root/workspace/xclipsen-mod/data/islands/hub",
+ "cut": {
+  "box": [
+   28,
+   77,
+   100,
+   66,
+   181,
+   122
+  ],
+  "inside": [
+   36,
+   76,
+   87,
+   53,
+   128,
+   103
+  ],
+  "back": 10,
+  "up": 2.2,
+  "pitch": 9
+ },
+ "clips": [
+  {
+   "log": "/root/workspace/xclipsen-mod/data/videos/wizard-tower-89a94a87.log",
+   "trip": "45b#6",
+   "way": 1,
+   "title": "AOTV: ganz nach oben"
+  },
+  {
+   "log": "/root/workspace/xclipsen-mod/data/videos/wizard-tower-89a94a87.log",
+   "trip": "45e#1",
+   "way": 2,
+   "title": "AOTV: nur bis Höhe 107"
+  },
+  {
+   "log": "/root/workspace/xclipsen-mod/data/videos/wizard-tower-89a94a87.log",
+   "trip": "45b#5",
+   "way": 3,
+   "title": "AOTV: oben, mit Umweg"
+  }
+ ]
+}
