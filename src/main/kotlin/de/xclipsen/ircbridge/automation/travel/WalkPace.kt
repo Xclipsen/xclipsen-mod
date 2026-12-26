@@ -55,7 +55,8 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		}
 		if (ticks == 0) return 0.0f
 		run(from, best, ticks, 1)
-		return if (worth >= most - LATER * pace) 0.0f else best
+		val later = if (best.isNaN()) worth - FREE * pace else worth
+		return if (later >= most - LATER * pace) 0.0f else best
 	}
 
 	/** Runs ahead from [from] with the keys turned by [turn] for [count] ticks after [delay] of them, and along the way before and after. */
