@@ -132,9 +132,9 @@ class WalkLedgeTest {
 
 	@Test
 	fun `the keys of a flight stay down only where they keep the feet on the landing`() {
-		// A warp ends on a two wide ledge or a block over it, the camera anywhere, W and the sprint still down from before.
+		// A warp ends on a two wide ledge or up to two blocks over it, the camera anywhere, W and the sprint still down from before.
 		val grid = WalkGrid(60).box(-12, 92, -12, 12, 92, 30).box(0, 99, 0, 1, 99, 20)
-		for (speed in listOf(0.1, 0.25, 0.4)) for (over in 0..1) {
+		for (speed in listOf(0.1, 0.25, 0.4)) for (over in 0..2) {
 			val physics = WalkPhysics(speed = speed)
 			val search = WalkSearch(grid, BlockPos.asLong(0, 100, 1), BlockPos.asLong(0, 100, 18), physics = physics)
 			assertEquals(WalkSearch.Status.FOUND, search.runAll())
