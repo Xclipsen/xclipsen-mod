@@ -29,8 +29,8 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
   as there; `AnyOf(cells)` to the one of several feet cells with the shortest way. Another goal while it walks begins a new
   trip, unless the way under the feet already ends at it.
 - A goal the traveler gives up (`Status.FAILED`, with `failure` and `failureText` for the player) is not tried again until
-  another one or `stop()`: `NO_WAY`, `STUCK`, `FALL` (a bad fall) and `FOREIGN_TELEPORT` (a teleport after its own warp that
-  went somewhere else). The last two are failsafe stops for a bot.
+  another one or `stop()`: `NO_WAY`, `STUCK`, `FALL` (a bad fall), `LAVA` ([below](#lava)) and `FOREIGN_TELEPORT` (a teleport after
+  its own warp that went somewhere else). The last three are failsafe stops for a bot (`Failure.isFailsafe`).
 - `options = TravelOptions(warps = false)` walks all the way. Otherwise the traveler reads the AOTV, its ranges and the
   mana itself (`gearNote` says what it may use and why not more).
 - A module that picks its goal by the way there: `survey(maxBlocks) { costs -> … }` settles the cells around the feet, the
@@ -40,7 +40,7 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
   the costs belongs in `look = { costs, cells -> … }`: it runs on the planner's thread, before the block with the costs.
   `autominer/walk/OreTrips` works like this, on far trips every 40 ticks on the run.
 - `listener` gets every trip and incident as an `Event(kind, trip, detail)`: `TRIP` (start, end, here), `LEG`, `LEG_END`,
-  `REPLAN`, `STALL`, `PLAYER`, `FALL`, `WATER_IN`, `WATER_OUT` (with the ticks between), `WARP` (etherwarp), `AOTV` (transmission). A module may `hold()` a trip to look around;
+  `REPLAN`, `STALL`, `PLAYER`, `FALL`, `WATER_IN`, `WATER_OUT` (with the ticks between), `LAVA_IN`, `LAVA_OUT` (likewise), `WARP` (etherwarp), `AOTV` (transmission). A module may `hold()` a trip to look around;
   the same goal again goes on.
 - With an engine that steps `HumanRotation` every tick itself: `Traveler(stepsRotation = false)`.
 
@@ -72,7 +72,7 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
      whole way is searched again. So a long way to the goal, once found, is not lost when the goal is unloaded by now.
    - **Waiting.** After 4 ticks without the way it needs the run slows down, and off the path it stops. The last 16 blocks of a leg nothing follows yet are
      walked, and no warp lands there. The feet stand only at the end of a leg, after a fall, a stall, or a warp that landed more than 3 blocks off the way.
-     A leg never ends in or beside something harmful (fire, lava). When nothing leads on from under the feet they look again every
+     A leg never ends in or beside something harmful (fire, lava), nor where one step leads down into lava, unless the whole way does. When nothing leads on from under the feet they look again every
      second as more of the world may load, and give the goal up after three times; so does a trip that goes round in circles (more
      than 1000 blocks, and more than 4 times the distance left, without coming 4 blocks closer or finding a way to the goal).
 2. The feet follow the smoothed way with the nearest of the eight WASD directions, and the camera looks 4 to 6 blocks ahead
@@ -83,7 +83,7 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
 3. On the run `HopScan` looks for warps onto cells further along ([Warps](#warps)).
 4. Every surprise (a shove, a fall, a blocked step, a warp that lands elsewhere) plans again from where the feet are
    ([Recovery](#recovery-never-stuck)).
-5. Water is ground too, with its own price and keys ([Water](#water)).
+5. Water is ground too, with its own price and keys ([Water](#water)). Lava never is, and there is a way out of it ([Lava](#lava)).
 
 ## Pieces
 
@@ -105,6 +105,9 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 | `LiquidPhysics` | `read(player, speed)`; `ticks(kind, length, before, flowing)`, `swims(stretch)` | How fast the player gets through water now (Depth Strider, Dolphin's Grace; Speed does nothing in it). |
 | `WaterWay` | `ticks(…)`, `extra(cells, path, …)`, `again(cells, path)` | What water costs one plan, on foot or with a warp over it. |
 | `WaterSteering`, `LiquidSteering` | `look(body)`, `update(steer, body, physics)` → `forward/jump/sprint/pitch`, `afloat`, `waits` | The keys in the water instead of those of `WalkSteering`. |
+| `LavaEdges` | `ring(cell)` → 1, 2 or 0; `harms(cell)` | How many columns away a body falls into lava, with nothing in between. |
+| `LavaRescue`, `LavaGuard` | `aim(x, y, z, yaw, pitch)`, `shore(…)`, `refuse`; `inLava(tick)`, `stands(tick, health)` | The quickest click of the AOTV out of the lava, the swim to its bank, and whether the trip goes on afterwards. No game in them. |
+| `LavaEscape` | `begin(player, gear)`, `tick(…)` → `IN`/`OUT`/`LOST`/`ELSEWHERE` | Does what `LavaRescue` says, with the walk's `EtherwarpStep` and `WalkKeys`. |
 | `WalkFalls` | `update(…)`, `depth`, `stopReason(blocks, harmful, sinceLast)` | An unplanned fall: depth from the last ground, and whether it ends the run (below). |
 | `HopScan` | `HopScan(cells, path)`; `step(…)`, `best(progress, pace, usable)`, `prepareTicks` | Looks ahead along the path (20 blocks, a launch point every 2.5, every block right before water and in it) for the warp that covers the most path per tick, a few tries per tick. |
 | `EtherwarpHops`, `EtherwarpStep` | `find`, `findTransmission`; `beginRunning`, `tick` → `Landed`/`Failed` | Which path cell a warp reaches from a point; one warp from the hotbar key to the landing. |
@@ -132,6 +135,25 @@ over the surface of still water. So a pool with higher walls all around is no wa
   most every 10 ticks.
 - A goal out of reach is approached on dry ground only, and `OreSpots` mines from no water. A leg may end in the water: the body
   floats there until the next one is planned.
+
+### Lava
+
+No way leads into lava, and none is planned over it. A body falls into it all the same: a mob or a player pushes, a ledge is
+missed. What counts is where a fall ends: a column beside the feet that is open down to lava, at most 30 blocks deep
+(`LavaEdges`), a lake at the feet's height as much as one under a bridge.
+
+- **Distance.** A cell right beside such a column costs 6 ticks more, one that is two away 2 (`WalkSearch`), so a way keeps off
+  the lava where there is room for a detour of a few blocks, and a rim that is all there is still is a way. No warp lands right
+  beside it, and no leg ends there.
+- **In it** (phase `LAVA`), or falling past every step with only lava below: everything else stops. An AOTV in the hotbar with
+  mana for it gets the body out, **also when the options say no warps**: those are about travelling, this is an emergency.
+  `LavaRescue.aim` looks for the click with the least turning (an etherwarp or a transmission onto dry ground, or straight up to
+  aim again from the air), about 10 ticks from the lava to the stand. Until then, or without an AOTV, the body swims to the next
+  bank (`shore`, up to 12 blocks): the keys lead there whatever the camera looks at, with the jump key held. A click that got no
+  answer within 12 ticks or was turned down is not tried again.
+- **Afterwards** the feet stand until nothing has hurt them for 25 ticks (fire hits every 20), at most 100, then go on with what
+  was interrupted, back onto the old way. The goal is given up (`LAVA`) with less than half the health, after a second fall within
+  2 minutes (the same trap), and when 20 ticks bring neither a click nor a bank.
 
 ### Recovery ("never stuck")
 
