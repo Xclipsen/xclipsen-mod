@@ -44,7 +44,7 @@ internal class CrossProfile(val name: String, val speed: Int = 400, val step: Do
  * its keys move a [BlockBody], and the server's part (chunks in view, warps, mana, the talisman that a sneak switches off)
  * comes as late as measured. One tick is one tick of the game, in its order: packets, clicks, movement, walker, frames.
  */
-internal class CrossWalk(private val terrain: CrossTerrain, dimension: String, private val profile: CrossProfile, private val pads: List<CrossPad>, private val seed: Long, view: Int = VIEW) {
+internal class CrossWalk(private val terrain: CrossTerrain, dimension: String, private val profile: CrossProfile, private val pads: List<CrossPad>, private val seed: Long, private val variant: Int, view: Int = VIEW) {
 	private val speed = profile.speed / 1000.0
 	val player = CrossPlayer.create()
 	private val level = CrossLevel.create(terrain, dimension, view, player)
@@ -65,6 +65,7 @@ internal class CrossWalk(private val terrain: CrossTerrain, dimension: String, p
 	/** Why the walker gave its goal up, in its own words. */
 	private var gaveUp = ""
 	var log: ((String) -> Unit)? = null
+	val plans = ArrayList<String>()
 	/** Called before every tick of the walker on its way. */
 	var onTick: (() -> Unit)? = null
 
@@ -98,6 +99,11 @@ internal class CrossWalk(private val terrain: CrossTerrain, dimension: String, p
 	fun run(start: BlockPos, goals: List<BlockPos>, limit: (Int) -> Int): Boolean {
 		CrossClock.restart(seed)
 		CrossClock.minecraft = client
+		// Experiment: 1 as it is, 2 to 4 the planner sees the whole island, 3 and 4 without its limit of cells, 4 without the time that takes.
+		de.xclipsen.ircbridge.automation.travel.ChunkCells.RADIUS = if (variant > 1) 70 else 16
+		de.xclipsen.ircbridge.automation.travel.Traveler.PLAN_NODES = if (variant > 2) 3_000_000 else 150_000
+		CrossClock.NANOS_PER_CELL = if (variant > 3) 0L else 10_000L
+		de.xclipsen.ircbridge.automation.travel.ChunkCells.whole = if (variant > 1) (level.chunkSource as CrossChunks)::whole else null
 		CrossMemory.forget()
 		body = settle(start) ?: return false
 		player.place(level, speed, profile.jumpBoost, SAFE_FALL)
@@ -113,6 +119,7 @@ internal class CrossWalk(private val terrain: CrossTerrain, dimension: String, p
 		showMana()
 		walker = newWalker(client, profile.foot, { kind, detail -> track.event(kind, detail); log?.invoke("$tick EVENT $kind $detail") }) { line ->
 			if (line.startsWith("GIVE UP") || line.startsWith("STOP")) gaveUp = line.substringAfter(": ")
+			if (line.startsWith("PLAN (")) plans += "$tick\t$line"
 			log?.invoke("$tick $line")
 		}
 		repeat(5) { step(false) }

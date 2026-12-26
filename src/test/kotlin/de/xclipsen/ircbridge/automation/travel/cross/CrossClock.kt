@@ -14,7 +14,9 @@ internal object CrossClock {
 	private const val START = 1_000_000_000_000L
 
 	/** The planner looks at about 100 cells per millisecond (as in the simulation's client). */
-	private const val NANOS_PER_CELL = 10_000L
+	var NANOS_PER_CELL = 10_000L
+	/** Cells and real milliseconds of every job since [restart]. */
+	val jobs = ArrayList<String>()
 	private var nanos = START
 	private var seed = 1L
 	/** One for each class that draws: another class with luck of its own does not change what the others get. */
@@ -33,6 +35,7 @@ internal object CrossClock {
 	fun restart(seed: Long) {
 		nanos = START
 		due.clear()
+		jobs.clear()
 		this.seed = seed
 		random.clear()
 	}
@@ -54,7 +57,9 @@ internal object CrossClock {
 	@JvmStatic
 	fun execute(@Suppress("UNUSED_PARAMETER") planner: Executor, work: Runnable) {
 		val before = cells
+		val began = System.nanoTime()
 		work.run()
+		jobs += "${(nanos - START) / 50_000_000L}\t${cells - before}\t${(System.nanoTime() - began) / 1000}"
 		if (work is TravelPlanner.Job<*>) due[work] = nanos + (cells - before) * NANOS_PER_CELL
 	}
 

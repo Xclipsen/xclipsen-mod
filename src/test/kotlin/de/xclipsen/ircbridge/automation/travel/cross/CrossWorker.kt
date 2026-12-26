@@ -52,13 +52,15 @@ class CrossWorker : Function<String, String> {
 		val island = fields.getValue("island")
 		val seed = fields.getValue("seed").toLong()
 		val limits = fields.getValue("limits").split(';').map(String::toInt)
-		val walk = CrossWalk(terrain, fields.getValue("dimension"), profile, pads.getOrPut(island) { pads(File(fields.getValue("pads")), island) }, seed, fields["view"]?.toInt() ?: CrossWalk.VIEW)
+		val walk = CrossWalk(terrain, fields.getValue("dimension"), profile, pads.getOrPut(island) { pads(File(fields.getValue("pads")), island) }, 1L, seed.toInt(), fields["view"]?.toInt() ?: CrossWalk.VIEW)
 		val out = StringBuilder()
 		val trace = fields["trace"] == "1"
 		if (trace) walk.log = { out.append("L\t").append(it).append('\n') }
 		val head = "$island\t${fields.getValue("id")}\t${profile.name}\t$seed"
 		if (!walk.run(places[0], places.drop(1)) { limits[it] }) return "W\t$head\t1\tno place to stand at the start" + "\t0".repeat(WALK_FIELDS) + "\t${fields.getValue("places").substringBefore(';')}\t${fields.getValue("places").split(';')[1]}"
 		val track = walk.track
+		CrossClock.jobs.forEach { out.append("J\t$head\t$it\n") }
+		walk.plans.forEach { out.append("P\t$head\t$it\n") }
 		track.legs.lastOrNull()?.takeIf { it.outcome != "arrived" }?.let { it.outcome += wholeMap(terrain, profile, track, it) }
 		val judge = CrossJudge(terrain, track, profile.step >= 1.0)
 		val findings = judge.judge()

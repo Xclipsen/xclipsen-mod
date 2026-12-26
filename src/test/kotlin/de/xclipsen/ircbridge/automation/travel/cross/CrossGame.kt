@@ -191,6 +191,12 @@ internal class CrossChunks private constructor() : ClientChunkCache(none(), 0) {
 		this.z = z
 	}
 
+	fun whole(chunkX: Int, chunkZ: Int): LevelChunk? {
+		val key = ChunkPos.pack(chunkX, chunkZ)
+		if (!known.containsKey(key)) known.put(key, if (terrain.hasChunk(chunkX, chunkZ)) CrossChunk.create(terrain, chunkX, chunkZ, level) else null)
+		return known.get(key)
+	}
+
 	override fun getChunk(chunkX: Int, chunkZ: Int, status: ChunkStatus, load: Boolean): LevelChunk? {
 		// ChunkTrackingView.isWithinDistance: a circle with the border row a client keeps.
 		val dx = max(0, abs(chunkX - x) - 2)

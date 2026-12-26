@@ -119,6 +119,7 @@ internal class ChunkCells private constructor(
 	private val maxY: Int,
 ) : WarpCells {
 	/** Per chunk: null until somebody asks ([mayHaveLava]). */
+	private val SIZE = 2 * RADIUS + 1
 	private val lava = arrayOfNulls<Boolean>(SIZE * SIZE)
 
 	override fun info(x: Int, y: Int, z: Int): WarpBlockInfo = when {
@@ -156,8 +157,10 @@ internal class ChunkCells private constructor(
 
 	companion object {
 		/** Chunks in every direction: more than Hypixel sends. */
-		private const val RADIUS = 16
-		private const val SIZE = 2 * RADIUS + 1
+		var RADIUS = 16
+		/** Experiment: the planner sees every chunk of the island. */
+		var whole: ((Int, Int) -> LevelChunk?)? = null
+		private val SIZE get() = 2 * RADIUS + 1
 		/** A chunk this close that is not loaded will not be: there is nothing there, and no way goes on in it. */
 		private const val NO_WORLD_CHUNKS = 3
 
@@ -171,7 +174,7 @@ internal class ChunkCells private constructor(
 		fun around(level: ClientLevel, x: Int, z: Int): ChunkCells {
 			val fromX = (x shr 4) - RADIUS
 			val fromZ = (z shr 4) - RADIUS
-			val chunks = Array(SIZE * SIZE) { LoadedChunks.get(level, fromX + it % SIZE, fromZ + it / SIZE) }
+			val chunks = Array(SIZE * SIZE) { whole?.invoke(fromX + it % SIZE, fromZ + it / SIZE) ?: LoadedChunks.get(level, fromX + it % SIZE, fromZ + it / SIZE) }
 			return ChunkCells(fromX, fromZ, chunks, level.minY, level.maxY)
 		}
 	}

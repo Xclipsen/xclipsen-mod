@@ -1985,7 +1985,7 @@ internal class Traveler(
 		const val REPLAN_WAIT_TICKS = 10L
 		const val FALL_DEPTH = 1.5
 		const val TRIP_SLACK_TICKS = 100.0
-		const val PLAN_NODES = 150_000
+		var PLAN_NODES = 150_000
 		/** Feet that left the way go back onto it when that takes no more than this. */
 		private const val BACK_BLOCKS = 24.0
 
