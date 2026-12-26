@@ -31,6 +31,7 @@ object SimClock {
 	/** The server's tick this long after the client's: before the last of its frames. */
 	private const val SERVER_AFTER_CLIENT = TICK * 2 / 3
 	private const val WAIT = 200_000L
+	private const val PLANNER_THREAD = "xclipsen-travel-planner"
 	/** A best time of a trip may keep the server busy for a while. */
 	private const val STUCK = 180_000_000_000L
 
@@ -64,6 +65,9 @@ object SimClock {
 	private var chunkWaitNanos = 0L
 	private var serverTicks = 0L
 	private var beganAt = 0L
+
+	private var planner: Thread? = null
+	private var frameSince = 0L
 
 	@JvmStatic
 	fun nanos(): Long = if (running) now else System.nanoTime() + offset
@@ -112,6 +116,7 @@ object SimClock {
 		val here = server?.getConnection()?.connections?.firstOrNull()
 		if (server == null || there == null || here == null || !server.isRunning) return end()
 		if (!awaitServer(server)) return end()
+		awaitPlanner()
 		if (!aligned && frame > 0) align(client, server)
 		val until = start + ++frame * TICK / FRAMES
 		while (nextServerTick <= until) {
@@ -125,6 +130,16 @@ object SimClock {
 			deliver(here, there)
 		}
 		now = until
+	}
+
+	/** Searches the walker runs on a thread of its own take their real time: while one runs, a frame lasts as long as on the wall clock. */
+	private fun awaitPlanner() {
+		if (planner?.isAlive != true) {
+			val threads = arrayOfNulls<Thread>(Thread.activeCount() * 2)
+			planner = threads.take(Thread.enumerate(threads)).firstOrNull { it?.name == PLANNER_THREAD }
+		}
+		while (planner?.state == Thread.State.RUNNABLE && System.nanoTime() - frameSince < TICK / FRAMES) LockSupport.parkNanos(this, WAIT)
+		frameSince = System.nanoTime()
 	}
 
 	/** Server thread, at the very end of a tick of [length] nanoseconds. */

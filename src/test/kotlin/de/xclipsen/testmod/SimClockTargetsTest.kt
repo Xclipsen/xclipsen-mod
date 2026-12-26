@@ -15,6 +15,9 @@ import kotlin.io.path.isDirectory
 
 /** The simulation's trips run many times faster than the wall clock, so the shared travel and bot code must not read it there. */
 class SimClockTargetsTest {
+	/** They measure how long they compute, which stays real time. */
+	private val ownTime = setOf("LavaRescue", "TravelPlanner\$Job").map { "de.xclipsen.ircbridge.automation.travel.$it" }.toSet()
+
 	@Test
 	fun `every class of the travel and bot code that reads the wall clock is a target of SimClockMixin`() {
 		val mixin = node(checkNotNull(javaClass.classLoader.getResourceAsStream("de/xclipsen/testmod/mixin/SimClockMixin.class")).use { it.readBytes() })
@@ -23,7 +26,7 @@ class SimClockTargetsTest {
 
 		val reading = classes("de/xclipsen/ircbridge/automation") + classes("de/xclipsen/ircbridge/autominer/walk")
 		assertTrue(reading.size > 3, "found only $reading")
-		assertEquals(emptySet<String>(), reading - targets, "add these to the targets of src/testmod/java/.../SimClockMixin.java")
+		assertEquals(emptySet<String>(), reading - targets - ownTime, "add these to the targets of src/testmod/java/.../SimClockMixin.java, or here if they only time their own work")
 	}
 
 	private fun classes(folder: String): Set<String> {
