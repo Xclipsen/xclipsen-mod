@@ -94,7 +94,7 @@ internal object EtherwarpHops {
 	/** The eye has a robust aim on the block [target] ([out]: its yaw and pitch). */
 	fun shows(
 		cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, target: Long, range: Double, out: FloatArray = FloatArray(2), look: DoubleArray = DoubleArray(3),
-	): Boolean = EtherwarpRays.aimAtInto(cells, eyeX, eyeY, eyeZ, target, range, 0L, out, look) &&
+	): Boolean = !EtherwarpRays.grazes(cells, eyeX, eyeY, eyeZ, target) && EtherwarpRays.aimAtInto(cells, eyeX, eyeY, eyeZ, target, range, 0L, out, look) &&
 		EtherwarpRays.hitsRobustly(cells, eyeX, eyeY, eyeZ, out[0], out[1], target, range)
 
 	/**
@@ -178,7 +178,7 @@ internal object EtherwarpHops {
 	fun remainingLengths(path: WalkPath): DoubleArray {
 		val size = path.cells.size
 		val remaining = DoubleArray(size)
-		for (index in size - 2 downTo 0) remaining[index] = remaining[index + 1] + WalkPath.horizontal(path.cells[index], path.cells[index + 1])
+		for (index in size - 2 downTo 0) remaining[index] = remaining[index + 1] + path.stepLength(index + 1)
 		return remaining
 	}
 
