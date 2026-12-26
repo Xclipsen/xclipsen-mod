@@ -13,7 +13,9 @@
 #   XCLIPSEN_TRIP_SEED      seed of the disturbances (default 1)
 #   XCLIPSEN_TRIP_REPEATS   how often every trip runs (default 1)
 #   XCLIPSEN_TRIP_SET       more sim settings for every trip, key=value[,key=value...]
-#   XCLIPSEN_TRIP_SECONDS   longest run per island (default 840; the client closes after the last trip)
+#   XCLIPSEN_TRIP_SECONDS   longest run per island in real seconds (default 840; the client closes after the last trip)
+#   XCLIPSEN_TRIP_REALTIME  1 = 20 ticks per second on the wall clock instead of as fast as the machine can (docs/testing.md)
+#   XCLIPSEN_TRIP_JOBS      islands at the same time, each with its own client (default 1, 2 where XCLIPSEN_SECOND_LOCK is set)
 #   XCLIPSEN_TRIP_LABEL     name of the run (default travel-<profile>-<time>): the logs go to build/sim-autotest/<label>-<island>
 #   XCLIPSEN_TRIP_DIR       a folder with more lists, before those of the repo
 #   XCLIPSEN_TRIP_COMPARE   log(s) of an earlier run to show beside this one, comma-separated
@@ -49,11 +51,19 @@ if ! [[ "$label" =~ ^[A-Za-z0-9._-]+$ ]]; then
 	exit 2
 fi
 
+run_island() {
+	# The killed client ends with an error now and then; the report says which trips are missing.
+	XCLIPSEN_SIM_SCENARIO=travel XCLIPSEN_SIM_ISLAND="$1" XCLIPSEN_SIM_LABEL="$label-$1" \
+		"$root/scripts/sim-autotest.sh" "${XCLIPSEN_TRIP_SECONDS:-840}" || echo "The $1 run ended with an error." >&2
+}
+jobs="${XCLIPSEN_TRIP_JOBS:-$([[ -n "${XCLIPSEN_SECOND_LOCK:-}" ]] && echo 2 || echo 1)}"
+for island in "${islands[@]}"; do
+	while (( $(jobs -rp | wc -l) >= jobs )); do wait -n || true; done
+	if (( jobs > 1 )); then run_island "$island" 2>&1 | sed -u "s/^/$island: /" & else run_island "$island"; fi
+done
+wait
 logs=()
 for island in "${islands[@]}"; do
-	# The killed client ends Gradle with an error now and then; the report says which trips are missing.
-	XCLIPSEN_SIM_SCENARIO=travel XCLIPSEN_SIM_ISLAND="$island" XCLIPSEN_SIM_LABEL="$label-$island" \
-		"$root/scripts/sim-autotest.sh" "${XCLIPSEN_TRIP_SECONDS:-840}" || echo "The $island run ended with an error." >&2
 	log="$root/build/sim-autotest/$label-$island/client.log"
 	[[ -f "$log" ]] && logs+=("$log")
 done
