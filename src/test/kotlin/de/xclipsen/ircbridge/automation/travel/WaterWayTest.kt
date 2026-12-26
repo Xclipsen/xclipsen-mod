@@ -51,20 +51,12 @@ class WaterWayTest {
 	}
 
 	@Test
-	fun `a fall into water may be as deep as it likes`() {
-		for (depth in listOf(2, 5, 14)) {
-			val grid = WalkGrid(bottom = 40).box(-20, 85, -20, -1, 99, 20).box(0, 70, -20, 20, 85 - depth + 14, 20).box(0, 96 - depth, -20, 20, 99 - depth, 20, WalkGrid.WATER)
-			assertEquals(WalkCells.DROP to cell(0, 99 - depth, 0), move(grid, -1, 100, 0, 0), "$depth blocks")
-		}
-	}
-
-	@Test
-	fun `no deep fall beside ground that hurts`() {
-		fun cliff(x: Int, z: Int) = WalkGrid(bottom = 40).box(-20, 85, -20, -1, 99, 20).box(0, 70, -20, 20, 80, 20).box(0, 78, -20, 20, 80, 20, WalkGrid.WATER).box(x, 78, z, x, 80, z)
-		assertNull(move(cliff(1, 0), -1, 100, 0, 0))
-		assertNull(move(cliff(0, 1), -1, 100, 0, 0))
-		assertNotNull(move(cliff(6, 0), -1, 100, 0, 0))
-		assertNull(move(cliff(6, 0).set(1, 80, 0, WalkGrid.LAVA), -1, 100, 0, 0))
+	fun `a fall into water is as deep as a drop onto the ground`() {
+		fun cliff(depth: Int) = WalkGrid(bottom = 40).box(-20, 85, -20, -1, 99, 20).box(0, 70, -20, 20, 99 - depth, 20).box(0, 97 - depth, -20, 20, 99 - depth, 20, WalkGrid.WATER)
+		assertEquals(WalkCells.DROP to cell(0, 97, 0), move(cliff(2), -1, 100, 0, 0))
+		assertNull(move(cliff(3), -1, 100, 0, 0))
+		assertTrue(LiquidCells.below(cliff(14), 0.5, 100.0, 0.5))
+		assertFalse(LiquidCells.below(cliff(14).set(0, 90, 0), 0.5, 100.0, 0.5))
 	}
 
 	@Test

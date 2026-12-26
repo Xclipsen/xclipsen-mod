@@ -70,7 +70,7 @@ internal object LiquidCells {
 	}
 
 	/**
-	 * [WalkCells.move] for a body that gets wet too: from the ground into water beside it or any fall below ([plunges]), through
+	 * [WalkCells.move] for a body that gets wet too: from the ground into water beside it or as far below as a drop may be, through
 	 * water at its height, and out of it where a body [climbs]. Nothing leads under water or off its edge down.
 	 */
 	fun move(cells: WarpCells, x: Int, y: Int, z: Int, direction: Int, out: LongArray, physics: WalkPhysics): Int {
@@ -84,35 +84,15 @@ internal object LiquidCells {
 		val tx = x + WalkCells.DIRECTIONS_X[direction]
 		val tz = z + WalkCells.DIRECTIONS_Z[direction]
 		if (!open(cells.flags(tx, y + 1, tz))) return NONE
-		for (ty in y downTo y - MAX_PLUNGE) {
+		for (ty in y downTo y - physics.maxDrop) {
 			val flags = cells.flags(tx, ty, tz)
 			if (!WalkCells.passable(flags) || flags and WarpBlocks.SWIM_LID != 0) return NONE
 			if (flags and WarpBlocks.WATER == 0) continue
-			if (kind(cells, tx, ty, tz) == NONE || !plunges(cells, tx, y, tz, direction, y - ty, physics)) return NONE
+			if (kind(cells, tx, ty, tz) == NONE) return NONE
 			out[0] = BlockPos.asLong(tx, ty, tz)
 			return if (WalkCells.feetY(cells, x, y, z) - ty - cells.info(tx, ty, tz).fluidHeight > WalkCells.SLOPE_STEP) WalkCells.DROP else SWIM
 		}
 		return NONE
-	}
-
-	/**
-	 * A fall [depth] blocks from height [y] into the water of column ([x], [z]) also ends in water, or on ground no deeper than a
-	 * drop the body stands, where it comes down up to [DRIFT] blocks further on or one beside.
-	 */
-	private fun plunges(cells: WarpCells, x: Int, y: Int, z: Int, direction: Int, depth: Int, physics: WalkPhysics): Boolean {
-		if (depth <= physics.maxDrop) return true
-		val dx = WalkCells.DIRECTIONS_X[direction]
-		val dz = WalkCells.DIRECTIONS_Z[direction]
-		for (side in -1..1) for (ahead in 0..DRIFT) {
-			val cx = x + dx * ahead + dz * side
-			val cz = z + dz * ahead + dx * side
-			var at = y
-			while (at >= y - depth && cells.flags(cx, at, cz).let { WalkCells.passable(it) && it and WarpBlocks.WATER == 0 }) at--
-			// A wall as high as the feet hides what is behind it.
-			if (at == y) break
-			if (cells.flags(cx, at, cz).let { !WalkCells.passable(it) && y - at > physics.maxDrop || it and (WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN) != 0 } || at < y - depth) return false
-		}
-		return true
 	}
 
 	private fun leave(cells: WarpCells, x: Int, y: Int, z: Int, direction: Int, out: LongArray, physics: WalkPhysics): Int {
@@ -245,9 +225,8 @@ internal object LiquidCells {
 	}
 
 	private const val MAX_DIVE = 8
-	/** The deepest fall into water that is looked for. */
+	/** The deepest fall into water that is looked for ([below]). */
 	private const val MAX_PLUNGE = 60
-	private const val DRIFT = 2
 	private const val CARRIES = 0.1
 
 	/** How far over the surface the top of a bank may lie: 0.75 above a shore level with the water's block, 0.875 is too high. */

@@ -380,9 +380,10 @@ internal class WalkFollower(
 		val distance = sqrt(dx * dx + dz * dz)
 		val kind = path.segmentKind(index)
 		if (wet(index)) {
-			// Flown over or swum past, whatever the height; off a drop once the body is in the water.
+			// Flown over or swum past, whatever the height; a fall into it ends in the water.
 			if (index == last) return y < feet + LEVEL_TOLERANCE && distance < END_STANDING_RADIUS
-			return distance < max(PASS_RADIUS, speed * 1.5) || along(index, x, z) >= 1.0 && distance < WAY_RADIUS || kind == WalkCells.DROP && y < feet && distance < WAY_RADIUS
+			if (kind == WalkCells.DROP) return y < feet + LEVEL_TOLERANCE && distance < WAY_RADIUS
+			return distance < max(PASS_RADIUS, speed * 1.5) || along(index, x, z) >= 1.0 && distance < WAY_RADIUS
 		}
 		if (index == last) {
 			// Down to the spot the run keeps its momentum through the fall: landed near it is there (the ore is in reach).

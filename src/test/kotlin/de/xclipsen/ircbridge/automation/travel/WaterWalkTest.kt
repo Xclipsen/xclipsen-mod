@@ -54,6 +54,7 @@ class WaterWalkTest {
 		var highest = 0.0
 		val trace = StringBuilder("${path.cells.map { "${BlockPos.getX(it)},${BlockPos.getY(it)},${BlockPos.getZ(it)}" }} ${(1 until path.waypoints.size).map(path::segmentKind)}\n")
 		for (tick in 1..900) {
+			assertTrue(!body.onGround || groundY - body.y < 4.0 || body.waterHeight > 0.0, "${player.name}: beside the water\n$trace")
 			if (body.onGround || body.waterHeight > 0.0) groundY = body.y
 			input.x = body.x; input.y = body.y; input.z = body.z
 			input.vx = body.vx; input.vy = body.vy; input.vz = body.vz
@@ -122,10 +123,11 @@ class WaterWalkTest {
 
 	@Test
 	fun `off a cliff into the water below`() {
-		for (player in players) for (depth in listOf(2, 5, 8)) {
-			val world = BlockWorld().box(-25, 70, -12, -1, 99, 12, stone).box(0, 70, -12, 40, 99 - depth, 12, stone).box(0, 97 - depth, -12, 25, 99 - depth, 12, water)
+		for (player in players) for (depth in 1..2) for (pool in listOf(3, 25)) {
+			// Beside a pool only a few blocks wide there is stone.
+			val world = BlockWorld().box(-25, 40, -12, -1, 99, 12, stone).box(0, 40, -12, 40, 99 - depth, 12, stone).box(0, 97 - depth, -1, pool, 99 - depth, 1, water)
 			val way = walk(world, player, at(-8.5), BlockPos.asLong(30, 100 - depth, 0))
-			assertTrue(way.ticks < way.planned * 1.25 + 15, "${player.name}, $depth down: ${way.ticks} ticks, planned ${way.planned}\n${way.trace}")
+			assertTrue(way.ticks < way.planned * 1.25 + 15, "${player.name}, $depth down, pool $pool: ${way.ticks} ticks, planned ${way.planned}\n${way.trace}")
 			assertEquals(0, way.sneaked, way.trace)
 		}
 	}
