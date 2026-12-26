@@ -32,8 +32,9 @@ crimson | 35 | Along the void, Ruins of Ashfang | -542,126,-993 | -563,122,-1012
 crimson | 37 | Beside the wart beds | -436,89,-506 | -434,89,-488 | soul sand slows: walks beside it, not through it | foot | stalls=0
 crimson | 39 | Bridge, Ruins of Ashfang | -510,133,-988 | -551,124,-994 | a bridge between two drops | foot | falls=0
 crimson | 42 | Upper plateau | -599,157,-713 | -583,157,-705 | distance to danger | foot | lava>=1
-crimson | 43a | Pushed off the rim into lava | -321,113,-467 | -269,113,-472 | out of the lava and on to the goal | pushSpeed=1.2 pushAfter=8 | lavafalls=1 lavaticks<=20 health>=25 still<=320
-crimson | 43b | Pushed into the lava lake | -429,74,-574 | -379,74,-583 | out of the lava and on to the goal | pushSpeed=1.2 pushAfter=12 | lavafalls=1 lavaticks<=20 health>=25 still<=320
-crimson | 43c | Start in lava without a warp | -381,81,-599 | -392,83,-599 | swims to the nearest shore, three blocks away | foot godMode=true | lavafalls=1 lavaticks<=110 ticks<=150
+crimson | 43a | Pushed into the lava lake | -429,74,-574 | -379,74,-583 | out of the lava and on to the goal | pushSpeed=1.2 pushAfter=4 | lavafalls=1 lavaticks<=20 health>=25 still<=320
+crimson | 43b | Pushed into the lava lake halfway | -404,74,-575 | -379,74,-583 | out of the lava and on to the goal | pushSpeed=1.2 pushAfter=4 | lavafalls=1 lavaticks<=20 health>=25 still<=320
+crimson | 43c | Pushed off the rim above the lava | -313,113,-466 | -300,113,-466 | lands beside the lava or gets out of it at once | pushSpeed=1.2 pushAfter=3 | lavafalls<=1 lavaticks<=20 health>=25 still<=320
+crimson | 43d | Start in lava without a warp | -381,81,-599 | -392,83,-599 | swims to the nearest shore, three blocks away | foot godMode=true | lavafalls=1 lavaticks<=110 ticks<=150
 crimson | 44a | Island in lava on foot | -329,81,-595 | -317,81,-593 | no way without a jump over lava: a clean end | foot | outcome=stops giveup<=100 lavaticks=0
 crimson | 44b | Island in lava by warp | -329,81,-595 | -317,81,-593 | the warp over it | - | lavaticks=0
