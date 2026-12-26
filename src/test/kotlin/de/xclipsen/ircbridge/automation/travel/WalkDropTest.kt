@@ -100,6 +100,20 @@ class WalkDropTest {
 		}
 	}
 
+	@Test
+	fun `from rest beside the edge the keys take the feet into a narrow drop, not onto what lies beside it`() {
+		// The way comes from the east and goes down at (0, 1) only; the feet came to rest one higher behind it, a ledge ten deep below them.
+		for (speed in listOf(0.3, 0.4, 0.5)) for (z in listOf(0.6, 0.73, 0.8)) {
+			val grid = WalkGrid(30).box(0, 98, -6, 20, 98, 0).box(-20, 99, -6, -1, 99, 0).box(-20, 69, -6, 20, 69, 20).box(-20, 89, 1, -1, 89, 20).box(1, 70, 1, 20, 104, 1)
+			val body = WalkBody(grid, -0.82, 100.0, z, speed)
+			body.yaw = 32.0f
+			val outcome = assertNotNull(walk(grid, body, cell(6, 70, 8), planned = boots(speed), from = cell(8, 99, 0)))
+			val where = "speed $speed from $z"
+			assertTrue(outcome.arrived, "stuck at ${outcome.at}, $where")
+			assertEquals(30.0, outcome.deepest, 0.01, where)
+		}
+	}
+
 	// ── The plan ────────────────────────────────────────────────────────
 
 	@Test

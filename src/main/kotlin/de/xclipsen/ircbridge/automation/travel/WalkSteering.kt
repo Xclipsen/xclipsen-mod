@@ -184,9 +184,10 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		val pressedY = ahead.y
 		val coasting = rest(steer, body, null)
 		if (drops && !body.onGround && !(pressed && holds(ending)) && (steered || !holds(coasting))) return steerFall(body, keyYaw)
-		// Creeping off an edge the keys would carry it past the ground right below, onto the way far further down.
+		// Creeping off an edge the keys would carry it past the ground right below, onto the way far further down. At a planned drop
+		// they are to, unless that ground is on the way as well.
 		val past = pressed && speed < 2.0 * CREEP_SPEED && coasting != WalkEdges.Rest.STAYS && coasting != WalkEdges.Rest.HARMS &&
-			ahead.y > pressedY + PAST_LEDGE
+			ahead.y > pressedY + PAST_LEDGE && (!drops || holds(coasting))
 		if (pressed && holds(ending) && !past) {
 			heldTicks = 0
 			return

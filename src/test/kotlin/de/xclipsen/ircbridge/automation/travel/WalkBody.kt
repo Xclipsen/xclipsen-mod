@@ -99,13 +99,13 @@ internal class WalkOutcome(val arrived: Boolean, val ticks: Int, val deepest: Do
 
 /**
  * The walk from the feet of [body] to [goal] as the walker does it, planned with [planned] and with the camera turning on
- * the way; null without a path. [each] sees every tick before the body moves.
+ * the way; null without a path. The way may start at another cell [from]. [each] sees every tick before the body moves.
  */
 internal fun walk(
 	grid: WalkGrid, body: WalkBody, goal: Long, maxTicks: Int = 600, planned: WalkPhysics = WalkPhysics(speed = body.speed),
-	random: java.util.Random = java.util.Random(1L), each: (Int, WalkSteering) -> Unit = { _, _ -> },
+	random: java.util.Random = java.util.Random(1L), from: Long? = null, each: (Int, WalkSteering) -> Unit = { _, _ -> },
 ): WalkOutcome? {
-	val start = WalkCells.standingCell(grid, body.x, body.y, body.z) ?: return null
+	val start = from ?: WalkCells.standingCell(grid, body.x, body.y, body.z) ?: return null
 	val search = WalkSearch(grid, start, goal, physics = planned)
 	if (search.runAll() != WalkSearch.Status.FOUND) return null
 	val path = WalkPath.smooth(grid, search.partialPath() ?: return null)
