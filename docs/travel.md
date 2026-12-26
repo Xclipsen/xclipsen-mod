@@ -44,21 +44,25 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
 
 ## How a trip works
 
-1. The way is searched on foot (`WalkSearch`, up to 40000 cells) on a thread of its own (`TravelPlanner`), so it is there within a
+1. The way is searched on foot (`WalkSearch`, up to 100000 cells) on a thread of its own (`TravelPlanner`), so it is there within a
    tick or two and costs the client nothing. Only a trip that begins at rest waits for it. The planner reads the loaded chunks
    as they are (`ChunkCells`, nothing is copied); a block that changes meanwhile does no harm, as the feet check every step
    against the live world.
-   - **Legs.** A goal outside the loaded world, or one no way leads to exactly, is walked in legs: as near as the search came. With
+   - **Legs.** The search also counts ways through the world that is not loaded: from a cell at its border on to the goal, with 1.3
+     blocks of way for each block of distance and 2 for each block of height. It ends at the border cell where the whole way is
+     shortest (`WalkSearch.leadsOn`), not at the cell nearest to the goal, which may be a dead end or lie on the wrong level. With
      110 blocks of a leg left the way beyond it is searched from a cell at least 30 blocks ahead of the feet, again every 10
-     ticks, and taken when it ends 4 blocks nearer to the goal. So the way grows with the world and the feet never see its end.
+     ticks, and taken when it leads somewhere else than the old one. So the way grows with the world and the feet never see its end.
+     A cell within the goal's radius will do when the exact one costs a long detour or cannot be reached (`TravelGoal.detour`).
    - **On the run.** A new piece begins on a cell ahead of the feet (past the landing of a warp that is under way) and is joined to
      the old way there (`WalkPath.joined`). The waypoints before it stay the same, the follower and the look ahead for warps go on
      (`goOn`), so neither keys nor view change. A new goal, changed attributes and a trip over its time go the same way; off the
      path the new way begins under the feet, which keep to the old one until it is there.
    - **Waiting.** After 4 ticks without the way it needs the run slows down. The last 16 blocks of a leg nothing follows yet are
      walked, without warps. The feet stand only at the end of a leg, after a fall, a stall, or a warp that landed off the way.
-     A leg never ends in or beside something harmful (fire, lava); when only the start is safe, they stay there and the leg
-     got nowhere. Then they wait a second for the world to load; two such legs in a row give the goal up.
+     A leg never ends in or beside something harmful (fire, lava). When nothing leads on from under the feet they look again every
+     second as more of the world may load, and give the goal up after three times; so does a trip that goes round in circles (more
+     than 500 blocks, and more than 4 times the distance left, without coming 4 blocks closer).
 2. The feet follow the smoothed way, the camera looks 4 to 6 blocks ahead on it, the nearest of the eight WASD directions
    goes there.
 3. On the run `HopScan` looks for warps onto cells further along ([Warps](#warps)).
@@ -95,7 +99,7 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
   body's cells count as walls (`PlayerCells`) until the next leg or goal, straight on when there is no way around. It is no
   stall of the three above; a bot stops when a player stays in the way (`PlayerInWay`, `docs/bot-safety.md`).
 - Off the path by more than 1.6 (2.6 on ice, 4 with a clear line onto the path ahead: a cut corner), a fall more than 1.5
-  below the path, or a trip far over its planned time replans from where the feet stand (A*, 40000 nodes);
+  below the path, or a trip far over its planned time replans from where the feet stand;
   without a walkable cell under the feet it waits up to 8 × 10 ticks. More than 6 replans, or a third stall, within 16 blocks
   give the goal up; further on the count starts over.
 - Attributes: step height, gravity, jump strength, safe fall distance and fall damage multiplier are read every tick

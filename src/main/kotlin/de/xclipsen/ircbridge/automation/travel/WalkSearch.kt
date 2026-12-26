@@ -381,7 +381,8 @@ internal class WalkSearch(
 
 		/** Cost of a block of straight distance through the world that is not loaded: a real way there winds. */
 		const val BEYOND_COST = 1.3
-		private const val HEIGHT_COST = 0.7
+		/** Blocks of way for each block up or down: stairs and slopes seldom lead towards the goal themselves (1.5 lost trips, 3.5 too). */
+		private const val HEIGHT_COST = 2.0
 		private const val BEYOND_CHECK = 8
 
 		private const val SQRT2 = 1.4142135623730951
