@@ -101,8 +101,8 @@ class DiveTest {
 	private val players = listOf(Player(0.1), Player(0.4), Player(0.5), Player(0.4, 1), Player(0.4, 3), Player(0.1, 3))
 
 	/** Where a swim to the cell over the ground ends: up to 0.6 beside its middle, still with its speed. */
-	private fun diver(world: BlockWorld, player: Player, x: Double = 0.95, z: Double = 0.2, yaw: Float = -70f): Diver {
-		val body = BlockBody(world, x, 99.5, z, player.speed, waterEfficiency = player.depthStrider / 3.0).apply { this.yaw = yaw; vx = 0.05 }
+	private fun diver(world: BlockWorld, player: Player, x: Double = 0.95, z: Double = 0.2, yaw: Float = -70f, y: Double = 99.5): Diver {
+		val body = BlockBody(world, x, y, z, player.speed, waterEfficiency = player.depthStrider / 3.0).apply { this.yaw = yaw; vx = 0.05 }
 		return Diver(world, body, LiquidPhysics(player.speed, player.depthStrider / 3.0), checkNotNull(world.ground()))
 	}
 
@@ -121,6 +121,31 @@ class DiveTest {
 	fun `down a shaft as narrow as the cell and past a ledge beside it`() {
 		val shaft = lake(6).box(-6, 94, -6, 6, 97, 6, stone).box(0, 94, 0, 0, 97, 0, water)
 		for (player in players) diver(shaft, player).let { it.untilStands(); assertEquals(94.0, it.body.y, 0.1, player.name) }
+	}
+
+	@Test
+	fun `off a lily pad or a rim beside the cell it gets into the water however fast it is`() {
+		val pad = Blocks.LILY_PAD.defaultBlockState()
+		val worlds = mapOf(
+			"pads all around" to lake(4).box(-1, 100, -1, 1, 100, 1, pad).set(0, 100, 0, Blocks.AIR.defaultBlockState()),
+			"pads on one side" to lake(4).box(1, 100, -2, 2, 100, 2, pad),
+			"a hole in stone" to lake(4).box(-1, 96, -1, 1, 99, 1, stone).box(0, 96, 0, 0, 99, 0, water),
+		)
+		for ((name, world) in worlds) for (speed in listOf(0.1, 0.25, 0.4, 0.5)) for (x in listOf(-0.4, 0.1, 0.6, 1.1, 1.4)) for (z in listOf(-0.2, 0.3, 0.8, 1.3)) for (yaw in -170..150 step 40) {
+			val diver = diver(world, Player(speed), x, z, yaw.toFloat(), y = 101.0)
+			// Slid into the open water too far from the cell the walk brings it back.
+			val ends = (1..200).firstNotNullOfOrNull { diver.tick().takeIf { it == Dive.State.STANDS || it == Dive.State.OFF && diver.body.y < 100.0 } }
+			assertNotNull(ends, "$name, speed $speed, from $x,$z, yaw $yaw\n${diver.trace}")
+		}
+	}
+
+	@Test
+	fun `held under on its way up it lets go in time for other air`() {
+		// A wall between the shaft it is to stand in and the one it is in, which is shut.
+		val world = lake(6).box(-6, 94, -6, 6, 99, 6, stone).box(0, 94, 0, 0, 99, 0, water).box(2, 94, 0, 2, 98, 0, water)
+		val diver = diver(world, players[1], x = 2.3, z = 0.5, y = 95.0)
+		assertTrue((1..400).any { diver.tick() == Dive.State.OFF }, "${diver.trace}")
+		assertTrue(diver.body.air in 1..30, "${diver.body.air} of air left")
 	}
 
 	@Test

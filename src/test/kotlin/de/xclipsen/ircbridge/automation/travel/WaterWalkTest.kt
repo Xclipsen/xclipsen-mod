@@ -268,4 +268,14 @@ class WaterWalkTest {
 		assertTrue(follower.update(2.5, 99.3, 0.5, 0.0, 0.0, false).targetX > 2.5)
 		assertTrue(follower.update(5.5, 98.6, 0.5, 0.0, 0.0, false).targetX > 5.6)
 	}
+
+	@Test
+	fun `fallen into the last water cell past the first one it is there`() {
+		val world = BlockWorld().box(-5, 90, -5, 9, 99, 9, stone).box(0, 97, 0, 5, 99, 5, water)
+		val cells = longArrayOf(BlockPos.asLong(-1, 100, 0), BlockPos.asLong(0, 99, 0), BlockPos.asLong(0, 99, 1), BlockPos.asLong(1, 99, 1))
+		val kinds = byteArrayOf(WalkCells.WALK.toByte(), LiquidCells.SWIM.toByte(), LiquidCells.SWIM.toByte(), LiquidCells.SWIM.toByte())
+		val path = WalkPath.smooth(world.cells, WalkPath.Raw(cells, kinds, 3.0, 1.2))
+		assertTrue(path.waypoints.size > 2, "${path.waypoints.toList()}")
+		assertTrue(WalkFollower(world.cells, path, 5.0).update(1.6, 99.4, 1.5, 0.0, 0.0, false).arrived)
+	}
 }

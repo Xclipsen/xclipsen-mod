@@ -504,8 +504,8 @@ internal class Traveler(
 		if (escapes || phase == Phase.LAVA) {
 			return tickEscape(client, player)
 		}
-		// Nothing is planned on the way up from under something in the water: no way begins there.
-		if (rises(player)) return
+		// Nothing is planned on the way up from under something in the water: no way begins there. A [Dive] has its own way up.
+		if (phase != Phase.DIVING && rises(player)) return
 		takeSurvey(player, level)
 		takePlan(player)
 		if (needsPlan) plan(player)

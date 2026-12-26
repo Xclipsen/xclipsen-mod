@@ -92,6 +92,10 @@ class CrossScenes : Function<String, String> {
 			"seabed pushed" -> play(terrain, "p1", BlockPos(4, SHORE, 32), BlockPos(26, SHORE - 8, 32), BlockPos(26, SHORE - 8, 32), stay = 400) { walk, traveler, _ ->
 				(traveler.status == Traveler.Status.ARRIVED).also { if (it) walk.place(30.5, SHORE - 8.0, 32.5) }
 			}
+			// Pushed under a ledge beside the cell on its way down, with open water behind it as near as the cell.
+			"seabed ledge" -> play(terrain, "p1", BlockPos(4, SHORE, 32), BlockPos(26, SHORE - 8, 32), BlockPos(26, SHORE - 8, 32), stay = 100) { walk, traveler, _ ->
+				(traveler.phase == Traveler.Phase.DIVING && walk.player.y < SHORE - 3.0).also { if (it) walk.place(27.5, SHORE - 3.0, 32.5) }
+			}
 			// Arrived on the shore it is carried off to the bottom, where nobody presses a key.
 			"seabed drifted" -> play(terrain, "p1", BlockPos(4, SHORE, 32), BlockPos(9, SHORE, 32), BlockPos(9, SHORE, 32), stay = 600) { walk, traveler, _ ->
 				(traveler.status == Traveler.Status.ARRIVED).also { if (it) walk.place(26.5, SHORE - 8.0, 32.5) }

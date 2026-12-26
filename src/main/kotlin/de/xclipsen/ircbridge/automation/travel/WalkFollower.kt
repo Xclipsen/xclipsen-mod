@@ -172,7 +172,7 @@ internal class WalkFollower(
 		if (onGround) {
 			skipAhead(x, y, z)
 			takeoff = segment
-		} else if (segment < last && wet(segment - 1)) {
+		} else if (segment < last && (wet(segment - 1) || wet(segment))) {
 			swimAhead(x, y, z)
 		}
 		if (segment > last) {
@@ -492,7 +492,7 @@ internal class WalkFollower(
 		segment = best
 	}
 
-	/** The body swam past or under what the way goes over (a lily pad): on from the water cell of the way it is in. Water carries it like ground. */
+	/** The body swam past or under what the way goes over (a lily pad), or fell in past where the way does: on from the water cell of the way it is in. Water carries it like ground. */
 	private fun swimAhead(x: Double, y: Double, z: Double) {
 		val cell = LiquidCells.standingCell(cells, x, y, z)?.takeIf { LiquidCells.wet(cells, it) } ?: return
 		segment = (segment + 1..minOf(last, segment + SKIP_SEGMENTS)).lastOrNull { path.cells[path.waypoints[it]] == cell } ?: segment

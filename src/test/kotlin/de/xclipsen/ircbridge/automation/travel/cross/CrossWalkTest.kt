@@ -296,6 +296,14 @@ class CrossWalkTest {
 	}
 
 	@Test
+	fun `pushed under a ledge on its way down it still goes to the cell, not to other water`() {
+		island { x, y, _ -> if (y > 10 || y == 10 && x != 27) 1 else if (x in 12..40 && y in 2..9) 4 else 2 }
+		val (status, reason, off, events) = scene("seabed ledge")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue("DIVE rises" !in events.substringBefore("DIVE stands") && "DIVE off" !in events && off.toDouble() < 0.5, "$off blocks off: $events")
+	}
+
+	@Test
 	fun `carried off into deep water after it arrived it goes back before its air is up`() {
 		island { x, y, _ -> if (y >= 10) 1 else if (x in 12..40 && y in 2..9) 4 else 2 }
 		val (status, reason, off, events) = scene("seabed drifted")
