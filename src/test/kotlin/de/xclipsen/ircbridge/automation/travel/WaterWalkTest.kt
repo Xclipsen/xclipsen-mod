@@ -271,11 +271,13 @@ class WaterWalkTest {
 
 	@Test
 	fun `fallen into the last water cell past the first one it is there`() {
-		val world = BlockWorld().box(-5, 90, -5, 9, 99, 9, stone).box(0, 97, 0, 5, 99, 5, water)
-		val cells = longArrayOf(BlockPos.asLong(-1, 100, 0), BlockPos.asLong(0, 99, 0), BlockPos.asLong(0, 99, 1), BlockPos.asLong(1, 99, 1))
-		val kinds = byteArrayOf(WalkCells.WALK.toByte(), LiquidCells.SWIM.toByte(), LiquidCells.SWIM.toByte(), LiquidCells.SWIM.toByte())
-		val path = WalkPath.smooth(world.cells, WalkPath.Raw(cells, kinds, 3.0, 1.2))
-		assertTrue(path.waypoints.size > 2, "${path.waypoints.toList()}")
-		assertTrue(WalkFollower(world.cells, path, 5.0).update(1.6, 99.4, 1.5, 0.0, 0.0, false).arrived)
+		// The way goes in beside the shore and along it; the run went straight on over the shore to the same cell.
+		val world = BlockWorld().box(-5, 90, -5, 9, 99, 9, stone).box(1, 97, 0, 1, 99, 2, water).box(0, 97, 3, 1, 99, 3, water)
+		val cells = longArrayOf(BlockPos.asLong(0, 100, 0), BlockPos.asLong(1, 99, 0), BlockPos.asLong(1, 99, 1), BlockPos.asLong(1, 99, 2), BlockPos.asLong(0, 99, 3))
+		val path = WalkPath.smooth(world.cells, WalkPath.Raw(cells, ByteArray(5) { if (it == 0) WalkCells.WALK.toByte() else LiquidCells.SWIM.toByte() }, 4.4, 1.2))
+		val follower = WalkFollower(world.cells, path, 5.0)
+		follower.update(0.6, 100.0, 1.5, 0.0, 0.5, true)
+		follower.update(0.6, 99.4, 3.3, 0.0, 0.1, false)
+		assertTrue(follower.update(0.6, 99.3, 3.4, 0.0, 0.1, false).arrived, "at waypoint ${follower.segment} of ${path.waypoints.toList()}")
 	}
 }
