@@ -61,3 +61,4 @@ hub | 40d | Water one deep | 66,14,60 | 72,14,60 | through or round it, wading w
 hub | 40e | Over the lake by warp | -96,67,-84 | -81,67,-47 | shore to shore without getting wet, 40 blocks | - | water<=10
 hub | 41a | Start on the bottom of a lake | -93,64,-70 | -80,67,-59 | gets out by itself | foot | stalls=0 time<=2.5
 hub | 41b | Pushed into the lake | -96,67,-84 | -81,67,-47 | goes on from the water | foot pushSpeed=1 pushAfter=12 | replan<=10 stalls=0
+hub | 48 | Fish on the bottom | 130,65,131 | 116,60,131 | down through the water, stands still, comes up for air | stand=0 | held>=60 air>=40 ahead>=1 ahead<=1.6

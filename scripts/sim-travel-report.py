@@ -41,6 +41,7 @@ RULES = {
     "giveup": "ticks until it gives up", "resume": "ticks until it moves again after a refusal or lag back",
     "replan": "ticks from the push to the new plan", "chain": "median ticks between chained clicks", "walk": "walked share, %",
     "elsewhere": "warps that landed elsewhere", "samewarp": "refused warps tried again",
+    "held": "share of the stay on the stand's ground, %", "air": "lowest air on a stand, ticks", "ahead": "blocks from the feet to the bobber",
 }
 
 STAMP = r"\[Trips t=(\d+)\] "
@@ -56,6 +57,7 @@ WARPED = re.compile(STAMP + r"WARPED (\S+) (.*)")
 FELL = re.compile(STAMP + r"FELL (\S+) (\S+) planned=(\d)")
 SIM = re.compile(STAMP + r"SIM (\S+)")
 PAD = re.compile(STAMP + r"PAD (\S+) (\S+) at=\S+ to=(.*)")
+STAND = re.compile(STAMP + r"(?:STOOD|BOBBER) (\S+) (.*)")
 EVENT = re.compile(STAMP + r"EVENT (\S+) ?(\S*)")
 
 
@@ -81,7 +83,7 @@ class Run:
         self.rules, self.ticks, self.warps, self.falls, self.sims, self.events = [], [], [], [], [], []
         self.foot = False
         self.outcome, self.length, self.walked, self.counts = None, 0, 0.0, {}
-        self.ref, self.best, self.rest = {}, {}, {}
+        self.ref, self.best, self.rest, self.stand = {}, {}, {}, {}
         self.has_warps = False
         self.pad = None  # an exit or lift it touched, as text
 
@@ -124,6 +126,8 @@ def read(paths):
                     run(match[1]).best = fields(match[2])
                 elif match := REST.search(line):
                     run(match[2]).rest = fields(match[3])
+                elif match := STAND.search(line):
+                    run(match[2]).stand.update(fields(match[3]))
                 elif match := WARPED.search(line):
                     run(match[2]).warps.append(fields(match[3]))
                 elif match := FELL.search(line):
@@ -159,7 +163,7 @@ def read(paths):
 
 def measure(run):
     """The pass numbers of one run; None where the log does not tell."""
-    rows = [row for row in run.ticks if row["phase"] != "COAST"]
+    rows = [row for row in run.ticks if row["phase"] not in ("COAST", "STAND")]
     result = dict(arrived=run.outcome == "arrived", ticks=run.length, outcome=run.outcome or "missing", walked=run.walked)
     steps = []
     before = None
@@ -239,6 +243,8 @@ def measure(run):
     result["resume"] = resume(run, rows, speeds)
     # Without a new plan the old one still held (a trip that did not arrive has failed already): 0 ticks.
     result["replan"] = max((min((tick - push for tick, kind, _ in run.events if kind == "REPLAN" and tick >= push), default=0) for push in pushes), default=0)
+    # A stay that never came to its end is one that failed.
+    result.update((name, float(run.stand.get(name, -1))) for name in ("held", "air", "ahead"))
     result["autostep"] = float(run.ref.get("step", 0)) >= 1.0
     return result
 

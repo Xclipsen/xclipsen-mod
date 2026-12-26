@@ -16,7 +16,7 @@ import kotlin.math.hypot
  * What a fishing module does once a trip with `stand=` has brought it to its cell: it looks down towards [yaw], casts once and stays,
  * while the walker holds the body there and takes it up for air. Client thread only.
  */
-internal class TripStand(private val yaw: Float, private val log: (String) -> Unit) {
+internal class TripStand(private val yaw: Float, private val log: (kind: String, text: String) -> Unit) {
 	private var ticks = 0
 	private var held = 0
 	private var lowestAir = Int.MAX_VALUE
@@ -37,15 +37,16 @@ internal class TripStand(private val yaw: Float, private val log: (String) -> Un
 		if (castAt >= 0 && ticks == castAt + REST_TICKS) {
 			val hook = player.fishing
 			log(
-				if (hook == null) "BOBBER none"
-				else "BOBBER at=%.2f,%.2f,%.2f ahead=%.2f over=%.2f speed=%.3f".format(
-					Locale.ROOT, hook.x, hook.y, hook.z, hypot(hook.x - player.x, hook.z - player.z), hook.y - player.eyeY, hook.deltaMovement.length(),
+				"BOBBER",
+				if (hook == null) "ahead=-1"
+				else "ahead=%.2f over=%.2f speed=%.3f at=%.2f,%.2f,%.2f".format(
+					Locale.ROOT, hypot(hook.x - player.x, hook.z - player.z), hook.y - player.eyeY, hook.deltaMovement.length(), hook.x, hook.y, hook.z,
 				),
 			)
 			AutoTest.screenshot(client)
 		}
 		if (ticks < STAY_TICKS) return false
-		log("STOOD held=$held of=$ticks air=$lowestAir at=%.2f,%.2f,%.2f".format(Locale.ROOT, player.x, player.y, player.z))
+		log("STOOD", "held=%.0f air=%d at=%.2f,%.2f,%.2f".format(Locale.ROOT, 100.0 * held / ticks, lowestAir, player.x, player.y, player.z))
 		return true
 	}
 

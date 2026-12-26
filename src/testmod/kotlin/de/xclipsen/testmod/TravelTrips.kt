@@ -312,7 +312,7 @@ object TravelTrips {
 		LOGGER.info(
 			"[Trips t={}] TICK {} {} {} {} {} {} {} {} slot={} ground={} fall={} click={} wall={} water={} lava={} hp={} inlava={}",
 			now(), run.id, fmt(at.x), fmt(at.y), fmt(at.z), fmt(player.yRot.toDouble()), fmt(player.xRot.toDouble()),
-			(walker.keys + if (player.isSprinting) "R" else "").ifEmpty { "-" }, if (step == Step.COAST) "COAST" else walker.phase, player.inventory.selectedSlot,
+			(walker.keys + if (player.isSprinting) "R" else "").ifEmpty { "-" }, if (step == Step.TRAVEL) walker.phase else step.name, player.inventory.selectedSlot,
 			if (player.onGround()) 1 else 0, fmt(lastGround.y - at.y), walker.warpClickTick, if (player.horizontalCollision) 1 else 0,
 			if (level.getFluidState(player.blockPosition()).`is`(FluidTags.WATER)) 1 else 0, fmt(lavaDistance(level, at)), fmt(player.health.toDouble()),
 			if (player.isInLava) 1 else 0,
@@ -392,7 +392,7 @@ object TravelTrips {
 		)
 		val yaw = run.trip.stand
 		if (how != "arrived" || yaw == null) return rest()
-		stand = TripStand(yaw) { LOGGER.info("[Trips t={}] {} {}", now(), run.id, it) }
+		stand = TripStand(yaw) { kind, text -> LOGGER.info("[Trips t={}] {} {} {}", now(), kind, run.id, text) }
 		setStep(Step.STAND)
 	}
 

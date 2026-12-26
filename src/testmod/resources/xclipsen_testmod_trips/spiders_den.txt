@@ -23,3 +23,4 @@ spiders_den | 34 | Down from the nest | -201,174,-314 | -214,83,-241 | a mountai
 spiders_den | 35 | Invisible path over the void | -391,108,-218 | -423,107,-215 | barrier blocks: a floor that cannot be seen | foot | falls=0
 spiders_den | 36 | Wet meadow | -204,94,-242 | -239,82,-242 | dense plants and mud | foot | stalls=0
 spiders_den | 40 | Pond by warp | -270,84,-304 | -281,84,-295 | shore to shore without getting wet | - | water<=5 time<=2
+spiders_den | 48 | Fish on the bottom | -266,84,-297 | -280,81,-297 | down through the water, stands still, comes up for air | stand=0 | held>=60 air>=40 ahead>=1 ahead<=1.6
