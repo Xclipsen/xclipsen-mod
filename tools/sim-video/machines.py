@@ -52,9 +52,9 @@ class Machine:
                 raise Lost(answer.stderr.strip() or "draw.sh failed")
             if state == "started":
                 began = time.monotonic()
-            if state != told and state != "warm":
+            if state.split()[0] != told and state != "warm":
                 self.say(f"{self.name}: drawing client {state}")
-            told = state
+            told = state.split()[0]
             if state in ("started", "warm") and self.run(f"for i in $(seq 100); do [ -e {self.jobs}/ready ] && exit 0; sleep 0.2; done; exit 1").returncode == 0:
                 self.say(f"{self.name}: drawing client open")
                 return
