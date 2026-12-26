@@ -308,7 +308,9 @@ python3 -I scripts/sim-travel-report.py [--compare <logs>] <client.log> ...
   dimension), where its exits, pads and lifts are, and lists its trips with start, goal, what each proves, its disturbance and
   its extra pass rules (format: `README.md` there). A new island needs that file and its terrain, no code; `XCLIPSEN_TRIP_DIR=<folder>` tries lists that are
   not in the repo. Every start and goal was checked in the terrain. Trips 40 to 44 are about water (40, 41) and lava (42 to
-  44); a fast body flies further into both, so run them with P4 to P7 too. Trip 23 (`/warp` as a step of the way) is missing until
+  44); a fast body flies further into both, so run them with P4 to P7 too. Trip 48 ends on the ground under water, casts a rod
+  there and stays 25 s; with `XCLIPSEN_SIM_RENDER=1` it leaves a picture of the bobber in `build/sim-autotest/run/screenshots`. The best time knows
+  no water, so its limit there is a wide one. Trip 23 (`/warp` as a step of the way) is missing until
   the walker can do it.
 - **Profiles** (`XCLIPSEN_TRIP_PROFILE`, presets `p0` to `p12` of `SimSettings`, also `/hlt preset p1`): P1 is la's normal body
   (Speed 400, Autostep, Jump Boost IV of the God Potion, 4 to 5 ticks from a warp click to the new position). Each other one
@@ -392,7 +394,8 @@ XCLIPSEN_CROSS_COMPARE="before=<out folder>" scripts/cross-walks.sh     # both s
   named after its first one. `slower` is what vanilla's body does at that speed (a step down at Speed 400 costs half the speed
   while the body is in the air) and counts as fine.
 - **Results** in `build/cross-walks/out`: `report.md` (causes with sample places), `walks.tsv`, `incidents.tsv`, `findings.tsv`, `warps.tsv`
-  (every warp that was begun: kind, how it ended, ticks and blocks until its click, ticks the feet stood for it).
+  (every warp that was begun: kind, how it ended, ticks and blocks until its click, ticks the feet stood for it, where they were
+  then, the cell the server put them in, blocks down to a floor there (-1: none within 6) and blocks they fell until they stood).
 - **How true it is:** the eleven Crimson trips of the simulation took the same ticks here within the spread of repeats, on foot and
   with warps. Not in here: other players and mobs, lag backs, Hypixel's movement checks, refused warps, launch pads that throw.
 

@@ -45,6 +45,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		var water = 0.0
 		var eyesUnder = false
 		var swimming = false
+		/** Ticks the air lasts under water ([AirGauge]). */
+		var air = Double.MAX_VALUE
 		/** Camera yaw now, its speed (degrees per second) and where it turns to. */
 		var yaw = 0.0f
 		var yawSpeed = 0.0
@@ -147,11 +149,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	private var drops = false
 	/** The body of the last [rest] only lands there with the keys through the fall. */
 	private var steered = false
-	/**
-	 * The height at which the body comes down on the way with the keys as they are, off a planned drop or right before it: whatever
-	 * lies above that is passed or only touched. NaN without such a drop or where it misses the way.
-	 */
-	var landsAt = Double.NaN
+	/** In the air off a planned drop, and it comes down on the way: whatever lies below on the way there is passed. */
+	var landsBelow = false
 		private set
 
 	/**
@@ -165,8 +164,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		if (asideTicks > 0) asideTicks--
 		jump = steer.jump && !release
 		drops = !release && steer.way?.landing(body, landing) == true
-		val falling = landsAt
-		landsAt = Double.NaN
+		landsBelow = false
 		val slippery = body.friction > WalkFollower.NORMAL_FRICTION + 0.01
 		// On ice the feet slide on: the keys push towards the target from where the slide takes them.
 		val lead = if (slippery) ICE_LEAD_TICKS else 0.0
@@ -233,15 +231,14 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		val coasting = rest(steer, body, null)
 		val restY = ahead.y
 		val rests = ahead.onGround
-		if (drops) landsAt = if (pressed && holds(ending)) pressedY else if (holds(coasting)) restY else Double.NaN
+		landsBelow = drops && !body.onGround && (holds(coasting) || pressed && holds(ending))
 		if (drops && !body.onGround && !(pressed && holds(ending)) && (steered || !holds(coasting))) return steerFall(body, keyYaw)
 		// Creeping off an edge the keys would carry it past the ground right below, onto the way far further down. At a planned drop
 		// they are to, unless that ground is on the way as well.
 		val past = pressed && speed < 2.0 * CREEP_SPEED && coasting != WalkEdges.Rest.STAYS && coasting != WalkEdges.Rest.HARMS &&
 			restY > pressedY + PAST_LEDGE && (!drops || holds(coasting))
-		// Nor pushed off so that only keys in the air bring it to a landing it falls onto by itself without them, nor held on a
-		// ledge that it only touches on its way down there.
-		val lets = pressed && body.onGround && coasting == WalkEdges.Rest.LANDS && (needsKeys && !steered || falling < body.y - WalkCells.STEP_HEIGHT)
+		// Nor pushed off so that only keys in the air bring it to a landing it falls onto by itself without them.
+		val lets = pressed && needsKeys && !steered && coasting == WalkEdges.Rest.LANDS && body.onGround
 		if (pressed && holds(ending) && !past && !lets) {
 			heldTicks = 0
 			return
@@ -568,6 +565,28 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		return if (steered) WalkEdges.Rest.LANDS else free
 	}
 
+	/**
+	 * A warp that puts the feet down at ([x], [y], [z]) in the next tick leaves them on the ground along [way]: the keys set last
+	 * push once more there, from rest, before the walk steers, and with a floor only a little below nothing brakes that push
+	 * until they are down on it. [sneaks]: with the sneak key.
+	 */
+	fun landsOn(x: Double, y: Double, z: Double, way: WalkFollower, body: Body, sneaks: Boolean): Boolean {
+		fun stays(yaw: Float): Boolean {
+			ahead.place(x, y, z)
+			ahead.vx = 0.0
+			ahead.vy = 0.0
+			ahead.vz = 0.0
+			ahead.onGround = true
+			ahead.fallen = 0.0
+			ahead.friction = WalkFollower.NORMAL_FRICTION
+			moves(body)
+			push(body, yaw, creeps = sneaks, held = sneaks)
+			return holds(WalkEdges.slide(cells, ahead, y, way))
+		}
+		// The camera may turn a good way in a tick.
+		return stays(body.yaw) && stays(TravelKeys.keyYaw(body.yaw, body.yawSpeed, body.targetYaw))
+	}
+
 	/** [ahead] is the body after one more tick of the keys read at [yaw] as in [rest], or as it is now (null). */
 	private fun move(steer: WalkFollower.Steer, body: Body, yaw: Float?, creeps: Boolean, held: Boolean, later: Boolean) {
 		ahead.place(body.x, body.y, body.z)
@@ -577,22 +596,32 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		ahead.onGround = body.onGround
 		ahead.fallen = body.fallen
 		ahead.friction = body.friction
-		ahead.stepHeight = body.stepHeight
-		ahead.gravity = body.physics.gravity
-		ahead.jumpStrength = body.physics.jumpStrength
-		ahead.speed = body.physics.speed
+		moves(body)
 		if (later) ahead.tick(0.0, 0.0)
 		if (yaw != null) {
 			touchesHarm = false
-			val input = TravelKeys.keyPush(yaw, forward, left, TravelKeys.keyInputScale(forward, left, creeps, 0.3))
-			// Vanilla keeps sprinting as long as the forward key is down.
-			ahead.sprinting = !creeps && forward > 0 && (sprint || body.sprinting)
-			ahead.tick(input[0], input[1], jump, yaw, held)
+			push(body, yaw, creeps, held)
 			blocked = ahead.collided
 			away = hypot(steer.targetX - ahead.x, steer.targetZ - ahead.z)
 			grazes = !jump && body.vy <= 0.0 && ahead.y > body.y + WalkEdges.RISE && steer.way?.above(ahead.y, ahead.gone) == true
 		}
 		ahead.sprinting = false
+	}
+
+	/** What moves [ahead] is what moves [body]. */
+	private fun moves(body: Body) {
+		ahead.stepHeight = body.stepHeight
+		ahead.gravity = body.physics.gravity
+		ahead.jumpStrength = body.physics.jumpStrength
+		ahead.speed = body.physics.speed
+	}
+
+	/** One tick of [ahead] with the keys read at [yaw]. */
+	private fun push(body: Body, yaw: Float, creeps: Boolean, held: Boolean) {
+		val input = TravelKeys.keyPush(yaw, forward, left, TravelKeys.keyInputScale(forward, left, creeps, 0.3))
+		// Vanilla keeps sprinting as long as the forward key is down.
+		ahead.sprinting = !creeps && forward > 0 && (sprint || body.sprinting)
+		ahead.tick(input[0], input[1], jump, yaw, held)
 	}
 
 	companion object {
