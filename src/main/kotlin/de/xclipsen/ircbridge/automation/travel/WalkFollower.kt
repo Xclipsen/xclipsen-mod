@@ -245,7 +245,7 @@ internal class WalkFollower(
 			val flying = !onGround || (over && result.offPath < OVER_WAY && path.groundAt(result.progress) < y - WalkCells.STEP_HEIGHT)
 			// Hanging over an edge at rest, or where the keys miss the way: back onto its ground first.
 			// Beside the step over a gap there is nothing under the feet either: they go on where they go, there is ground on both sides.
-			val between = over && result.crosses && speed > 0.0 && !WalkEdges.supported(cells, x, y, z)
+			val between = onGround && result.crosses && speed > 0.0 && !WalkEdges.supported(cells, x, y, z)
 			returns = over && !flying && !between && (returns || result.held || speed < standing)
 			val clear = if (between) {
 				reach = MIN_REACH
