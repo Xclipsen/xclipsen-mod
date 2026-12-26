@@ -116,6 +116,24 @@ internal object WalkCells {
 		)
 	}
 
+	/** A body whose middle is at ([px], [pz]) has the floor of standing cell (x, y, z) under it: everywhere over a whole one, else only over its own box. */
+	private fun carries(cells: WarpCells, x: Int, y: Int, z: Int, px: Double, pz: Double): Boolean =
+		cells.info(x, y - 1, z).topUnder(px - BODY_HALF_WIDTH - x, pz - BODY_HALF_WIDTH - z, px + BODY_HALF_WIDTH - x, pz + BODY_HALF_WIDTH - z) > 0.0
+
+	/**
+	 * A body that walks straight from the middle of standing cell (x, [y], z) to the middle of the one at (x + [dx], [ty], z + [dz])
+	 * has nothing under it on the way: both floors are narrow ([WarpBlockInfo.narrow]) and end too far from each other, as two
+	 * cocoa pods that face each other do.
+	 */
+	private fun gap(cells: WarpCells, x: Int, y: Int, z: Int, dx: Int, dz: Int, ty: Int): Boolean {
+		if (!cells.info(x, y - 1, z).narrow || !cells.info(x + dx, ty - 1, z + dz).narrow) return false
+		return (1 until GAP_SAMPLES).any { sample ->
+			val px = x + 0.5 + dx * sample.toDouble() / GAP_SAMPLES
+			val pz = z + 0.5 + dz * sample.toDouble() / GAP_SAMPLES
+			!carries(cells, x, y, z, px, pz) && !carries(cells, x + dx, ty, z + dz, px, pz)
+		}
+	}
+
 	/**
 	 * The highest single rise of a body that walks straight from the middle of standing cell (x, [y], z) to the middle of the
 	 * one at (x + [dx], [ty], z + [dz]) beside it: half a block onto a stair from its low side.
@@ -162,6 +180,7 @@ internal object WalkCells {
 		if (dx != 0 && dz != 0) {
 			if (!standable(cells, tx, y, tz) || !standable(cells, tx, y, z) || !standable(cells, x, y, tz)) return NONE
 			if (!level(feet, feetY(cells, tx, y, tz)) || !level(feet, feetY(cells, tx, y, z)) || !level(feet, feetY(cells, x, y, tz))) return NONE
+			if (gap(cells, x, y, z, dx, 0, y) || gap(cells, x, y, z, 0, dz, y) || gap(cells, tx, y, z, 0, dz, y) || gap(cells, x, y, tz, dx, 0, y)) return NONE
 			out[0] = BlockPos.asLong(tx, y, tz)
 			return WALK
 		}
@@ -170,6 +189,7 @@ internal object WalkCells {
 			val kind = when {
 				rise > STEP_HEIGHT + EPSILON -> stepUp(cells, x, y, z, dx, dz, y, rise, physics)
 				rise < -SLOPE_STEP - EPSILON -> DROP
+				gap(cells, x, y, z, dx, dz, y) -> NONE
 				else -> WALK
 			}
 			if (kind != NONE) out[0] = BlockPos.asLong(tx, y, tz)
@@ -242,11 +262,12 @@ internal object WalkCells {
 
 	/**
 	 * Extra cost (blocks) of standing in (x, y, z) beyond the distance: next to a wall (the run scrapes it), next to an
-	 * edge (a column without ground within a block below: a corner cut or a push drops the player), next to something
+	 * edge (a column without ground within a block below, or a [gap]: a corner cut or a push drops the player), next to something
 	 * harmful. Keeps paths in the middle of a tunnel. A body that [swims] falls off no edge.
 	 */
 	fun penalty(cells: WarpCells, x: Int, y: Int, z: Int, swims: Boolean = false): Double {
 		var penalty = 0.0
+		val narrow = !swims && cells.info(x, y - 1, z).narrow
 		for (direction in 0 until 4) {
 			val nx = x + DIRECTIONS_X[direction]
 			val nz = z + DIRECTIONS_Z[direction]
@@ -260,6 +281,7 @@ internal object WalkCells {
 				penalty += WALL_PENALTY
 				continue
 			}
+			if (narrow && gap(cells, x, y, z, DIRECTIONS_X[direction], DIRECTIONS_Z[direction], y)) penalty += EDGE_PENALTY
 			if (swims || !passable(cells.flags(nx, y - 1, nz))) continue
 			// Open above and below: ground within one more block, else an edge.
 			if (passable(cells.flags(nx, y - 2, nz))) penalty += EDGE_PENALTY
@@ -334,7 +356,8 @@ internal object WalkCells {
 		var cellY = y
 		var lastMin = Long.MIN_VALUE
 		var lastMax = Long.MIN_VALUE
-		var stairs = false
+		// Stairs or a narrow floor under the body: what holds it changes within a cell.
+		var parts = false
 		var edge = false
 		var beside = 0.0
 		var climbed = 0.0
@@ -349,11 +372,13 @@ internal object WalkCells {
 			val maxZ = floor(pz + half).toInt()
 			val min = BlockPos.asLong(minX, 0, minZ)
 			val max = BlockPos.asLong(maxX, 0, maxZ)
-			// The same columns hold the body as high as before, except on stairs.
-			if (stairs || min != lastMin || max != lastMax) {
+			// The same columns hold the body as high as before, except on stairs and narrow floors.
+			if (parts || min != lastMin || max != lastMax) {
 				lastMin = min
 				lastMax = max
-				stairs = false
+				parts = false
+				var narrow = false
+				var carried = false
 				var top = Double.NEGATIVE_INFINITY
 				var low = Double.POSITIVE_INFINITY
 				var topY = cellY
@@ -361,13 +386,17 @@ internal object WalkCells {
 					val columnY = levelFloor(cells, x, z, cellY, level, stepUp, stepDown, px, pz)
 					if (columnY == NO_FLOOR) return false
 					val floor = floorUnder(cells, x, columnY, z, px, pz)
-					if (cells.info(x, columnY - 1, z).stepped) stairs = true
+					val below = cells.info(x, columnY - 1, z)
+					if (below.stepped || below.narrow) parts = true
+					if (below.narrow) narrow = true
+					if (carries(cells, x, columnY, z, px, pz)) carried = true
 					if (floor > top) {
 						top = floor
 						topY = columnY
 					}
 					if (floor < low) low = floor
 				}
+				if (narrow && !carried) return false
 				// The body rests on the highest floor under it: its head needs room over the lower columns too.
 				val head = floor(top + BODY_HEIGHT).toInt()
 				for (x in minX..maxX) for (z in minZ..maxZ) for (y in topY + 1..head) if (!passable(cells.flags(x, y, z))) return false
@@ -438,6 +467,7 @@ internal object WalkCells {
 	/** Blocks along a line on which a floor deeper than a step may lie under the body beside the one that holds it. */
 	private const val EDGE_CROSSING = 1.2
 	private const val RISER_SAMPLES = 20
+	private const val GAP_SAMPLES = 10
 	private const val EPSILON = 1.0E-6
 	/** A body beside a stair counts as standing over this much of it. */
 	private const val TOUCH = 0.01

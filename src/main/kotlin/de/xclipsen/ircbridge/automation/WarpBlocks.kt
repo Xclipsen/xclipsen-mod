@@ -364,6 +364,12 @@ internal class WarpBlockInfo(
 	val stepped: Boolean = floor == top && topUnder(0.0, 0.0, 1.0, 1.0, whole = true).let { it > 0.0 && it < top }
 
 	/**
+	 * A floor that does not reach over the whole cell (a cocoa pod, a skull, a lantern): it holds a body only where the body is
+	 * over it, and between two of them there may be nothing under it ([topUnder]).
+	 */
+	val narrow: Boolean = floor > 0.0 && topUnder(0.0, 0.0, 1.0, 1.0, whole = true) == 0.0
+
+	/**
 	 * Highest collision top under the part [minX]..[maxX], [minZ]..[maxZ] (0..1) of the cell, 0 without any there; with
 	 * [whole] only boxes that cover all of that part count.
 	 */
