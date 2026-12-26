@@ -88,6 +88,13 @@ class WarpsTest {
 	}
 
 	@Test
+	fun `the upper floor beside the base camp is far from its landing`() {
+		val camp = assertNotNull(Warps.byName("camp"))
+		assertTrue(camp.leadsAround(-0.5, 149.0, 244.5) && camp.leadsAround(67.5, 144.0, 285.5))
+		assertFalse(camp.leadsAround(4.5, 128.0, 191.5) || camp.leadsAround(91.5, 122.0, 397.5))
+	}
+
+	@Test
 	fun `drawn, movable and event destinations are never taken`() {
 		val memory = FakeWarpMemory().memory
 		val offered = IslandType.entries.flatMap { memory.usable(it, FakeWarpWorld.START_MS) }.map { it.id }.toSet()
