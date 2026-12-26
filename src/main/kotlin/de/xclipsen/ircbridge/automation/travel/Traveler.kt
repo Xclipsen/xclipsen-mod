@@ -1209,6 +1209,14 @@ internal class Traveler(
 			is EtherwarpStep.Result.Landed -> {
 				flightTicks += (flight - flightTicks) * FLIGHT_SMOOTHING
 				landed(player, trip, current, result.ticks)
+				// On along the rest of the way at once: the keys would go up for a tick at every warp.
+				val motion = player.deltaMovement
+				val on = follower?.takeIf { phase == Phase.WALKING || phase == Phase.WARPING }
+					?.update(player.x, player.y, player.z, motion.x, motion.z, player.onGround(), friction)
+				if (on != null && !on.arrived) {
+					swimming.look(body)
+					steerKeys(player, on, friction)
+				}
 			}
 			is EtherwarpStep.Result.Failed -> failed(player, trip, current, result)
 		}
@@ -1379,6 +1387,7 @@ internal class Traveler(
 	private fun swimKeys(steer: WalkFollower.Steer?) {
 		if (!WalkKeys.active) WalkKeys.activate()
 		swimming.update(steer, body, water, upright = launch != null)
+		steering.takeOver(swimming.forward, swimming.sprint)
 		WalkKeys.release()
 		WalkKeys.forward = swimming.forward
 		// The view stays on the way.

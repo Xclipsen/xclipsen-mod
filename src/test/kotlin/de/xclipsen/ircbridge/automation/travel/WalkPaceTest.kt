@@ -88,7 +88,7 @@ class WalkPaceTest {
 			body.targetYaw = body.yaw
 			// Once for each waypoint on the way here.
 			repeat(path.waypoints.size) { follower.update(x, y, 0.5, body.vx, 0.0, onGround = true) }
-			if (WalkPace(grid, follower).turn(body) != 0.0f) turned++
+			if (WalkPace(grid, follower).turn(body, WalkSteering(grid)) != 0.0f) turned++
 			x += 0.1
 		}
 		return turned
