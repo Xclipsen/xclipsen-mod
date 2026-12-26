@@ -14,7 +14,7 @@ pad | exit | -11,69,-236 | -9,69,-234 | HUB
 
 golemforge | 2 | Spawn to the blacksmith | -7,71,-240 | 12,70,-267 | rounded corners at speed | foot | corner>=50 wall<=3
 golemforge | 4a | Stairs up | 16,80,-249 | 21,94,-276 | real cost of stairs | foot | time<=1.15
-golemforge | 4b | Stairs down | -8,78,-288 | -8,56,-270 | real cost of stairs | foot | time<=1.15
+golemforge | 4b | Stairs down | 21,94,-276 | 16,80,-249 | real cost of stairs | foot | time<=1.15
 golemforge | 5 | Slope of full blocks | -14,72,-308 | 12,96,-307 | Autostep steps, jumps without it | foot | autostepjumps=0
 golemforge | 18 | Forge lava | -21,57,-299 | -11,59,-281 | distance to danger | foot | lava>=1
 golemforge | 30a | Spawn to the Deep Caverns pad | -7,71,-240 | -11,90,-311 | a daily way that ends beside a launch pad | - | still<=10

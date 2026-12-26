@@ -156,9 +156,10 @@ auth_file="$base/Xauthority$suffix"
 window_size="${XCLIPSEN_WINDOW_SIZE:-854x480}"
 timeout_s="${XCLIPSEN_TIMEOUT:-$(( seconds + 420 ))}"
 
-# Only processes this script started for this worktree: our Xvfb (its auth file) and the client (its run dir).
+# Only processes this script started for this worktree: our Xvfb (its auth file, up to the end: the other slot's begins the same)
+# and the client (its run dir).
 kill_leftovers() {
-	pkill -f -- "Xvfb .*-auth $auth_file" 2>/dev/null || true
+	pkill -f -- "Xvfb .*-auth $auth_file\$" 2>/dev/null || true
 	local pid
 	for pid in $(pgrep -f -- "fabric.dli.config=$root/" 2>/dev/null || true); do
 		if [[ "$(readlink "/proc/$pid/cwd" 2>/dev/null)" == "$run_dir" ]]; then
