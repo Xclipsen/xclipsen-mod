@@ -37,7 +37,7 @@ object TravelTrips {
 	private const val FRAME_MS = 15L
 	private const val STILL = 0.03
 	private const val LIMIT_FACTOR = 4.0
-	private const val LIMIT_EXTRA = 300
+	private const val LIMIT_EXTRA = 1500
 	private const val LIMIT_MAX = 2400
 	private const val DEEP_FALL = 2.0
 	private const val DANGER_RADIUS = 3

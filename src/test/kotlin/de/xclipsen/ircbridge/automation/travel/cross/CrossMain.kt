@@ -58,7 +58,7 @@ object CrossMain {
 		var skipped = 0
 		for (way in ways) for (profile in walked(way)) {
 			val best = way.places.zipWithNext().map { (a, b) -> references[References.Key(way.terrain, body(profile), a, b)] }
-			if (!profile.endsWith("w") && best.any { it.ticks < 0 }) {
+			if (System.getenv("XCLIPSEN_CROSS_ALL") == null && !profile.endsWith("w") && best.any { it.ticks < 0 }) {
 				skipped++
 				continue
 			}
