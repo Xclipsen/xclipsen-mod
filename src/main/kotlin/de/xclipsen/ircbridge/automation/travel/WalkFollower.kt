@@ -171,11 +171,11 @@ internal class WalkFollower(
 		} else if (kind != WalkCells.WALK) {
 			// A jump or drop heads straight for its landing cell, from its start on: beside that the edge may be another one. A run
 			// goes off a drop from there too, [WalkSteering] knows whether it lands on the way.
-			val beside = onGround && (kind == WalkCells.JUMP || speed < running) && abs(y - path.pointFeet(segment - 1)) < 0.3 && t < 0.5 && axisOffset(segment, x, z) > AXIS_TOLERANCE
+			val beside = onGround && (kind != WalkCells.DROP || speed < running) && abs(y - path.pointFeet(segment - 1)) < 0.3 && t < 0.5 && axisOffset(segment, x, z) > AXIS_TOLERANCE
 			corrects = beside
 			when {
 				beside -> fillTarget(result, path.pointX(segment - 1), path.pointZ(segment - 1))
-				kind == WalkCells.JUMP || segment == last -> fillTarget(result, bx, bz)
+				kind != WalkCells.DROP || segment == last -> fillTarget(result, bx, bz)
 				// The run goes off a drop straight over its landing and turns after the way in the air ([WalkSteering] looks where it lands).
 				onGround -> fillTarget(result, bx + (bx - path.pointX(segment - 1)) * FLY_OVER, bz + (bz - path.pointZ(segment - 1)) * FLY_OVER)
 				else -> {
@@ -431,7 +431,7 @@ internal class WalkFollower(
 		return when (kind) {
 			// Landed on the higher or lower cell, near its centre line; a run flies on over the lower one.
 			WalkCells.JUMP, LiquidCells.SWIM -> y >= feet - 0.05 && onGround && distance < LANDED_RADIUS
-			WalkCells.DROP -> if (onGround) abs(y - feet) < 0.3 && (distance < LANDED_RADIUS || distance < WAY_RADIUS && along(index, x, z) >= 1.0) else y > feet && along(index, x, z) >= 1.0 && axisOffset(index, x, z) < LANDED_RADIUS
+			WalkCells.DROP, WalkCells.CORNER -> if (onGround) abs(y - feet) < 0.3 && (distance < LANDED_RADIUS || distance < WAY_RADIUS && along(index, x, z) >= 1.0) else y > feet && along(index, x, z) >= 1.0 && axisOffset(index, x, z) < LANDED_RADIUS
 			else -> {
 				// In the air over it the feet pass it as well: they come down a slope behind it.
 				if (y < feet - LEVEL_TOLERANCE || (onGround && y > feet + SLOPE_TOLERANCE)) return false
