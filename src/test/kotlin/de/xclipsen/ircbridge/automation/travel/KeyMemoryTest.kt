@@ -63,4 +63,12 @@ class KeyMemoryTest {
 		steering.update(way(0.0, sprint = false), body)
 		assertFalse(steering.sprint, "a new start asks the way again")
 	}
+
+	@Test
+	fun `out of the water the keys of the swim count, not those from before it`() {
+		val steering = WalkSteering(grid)
+		assertEquals(1 to -1, steering.keys(27.0))
+		steering.takeOver(run = true, sprints = false)
+		assertEquals(1 to 0, steering.keys(25.0))
+	}
 }

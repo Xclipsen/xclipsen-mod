@@ -58,6 +58,12 @@ class LiquidCellsTest {
 	}
 
 	@Test
+	fun `a body on mud under water stands in the water over it`() {
+		val cells = pool(1).box(0, 98, -3, 5, 98, 3, Blocks.MUD.defaultBlockState()).cells
+		for (y in listOf(98.875, 98.95, 99.0, 99.4, 99.9, 100.1)) assertEquals(BlockPos.asLong(2, 99, 0), LiquidCells.standingCell(cells, 2.5, y, 0.5), "at $y")
+	}
+
+	@Test
 	fun `a stair under water is as good as dry`() {
 		fun climb(stair: BlockState, speed: Double): Int {
 			val world = BlockWorld().box(-9, 90, -3, 20, 99, 3, stone)
@@ -157,11 +163,12 @@ class LiquidCellsTest {
 	@Test
 	fun `a long stretch is priced as a swim, a current twice`() {
 		val physics = LiquidPhysics(0.4)
-		assertEquals(10.2, physics.ticks(LiquidCells.WADE, 30.0), 0.05)
-		assertEquals(8.6, physics.ticks(LiquidCells.FLOAT, 10.0), 0.1)
+		assertEquals(10.2, physics.ticks(LiquidCells.WADE, 1.0, before = 30.0), 0.05)
+		assertEquals(8.6, physics.ticks(LiquidCells.FLOAT, 1.0), 0.1)
 		assertFalse(physics.swims(10.0))
 		assertTrue(physics.swims(12.0))
-		assertEquals(5.1 + 36.0 / 40, physics.ticks(LiquidCells.FLOAT, 40.0), 0.05)
+		assertEquals(5.1 * 40 + 36.0, physics.ticks(LiquidCells.FLOAT, 40.0), 0.5)
+		assertEquals(5.1, physics.ticks(LiquidCells.FLOAT, 1.0, before = 20.0), 0.05)
 		// Depth Strider III floats fast enough for all but the longest way.
 		assertFalse(LiquidPhysics(0.4, waterEfficiency = 1.0).swims(30.0))
 		assertEquals(20.4, physics.ticks(LiquidCells.WADE, 1.0, flowing = true), 0.1)

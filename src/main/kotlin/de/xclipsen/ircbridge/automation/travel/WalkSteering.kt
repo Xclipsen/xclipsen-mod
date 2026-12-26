@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge.automation.travel
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpCells
 import net.minecraft.client.player.LocalPlayer
+import net.minecraft.tags.FluidTags
 import net.minecraft.util.Mth
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -39,6 +40,10 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		/** The step height in force now: the Autostep talisman's is gone for a sneak and a few ticks after it. */
 		var stepHeight = WalkPhysics.VANILLA_STEP_HEIGHT
 		var physics = WalkPhysics.VANILLA
+		/** Water over the feet (blocks), the eyes under it, and the game's swimming pose. */
+		var water = 0.0
+		var eyesUnder = false
+		var swimming = false
 		/** Camera yaw now, its speed (degrees per second) and where it turns to. */
 		var yaw = 0.0f
 		var yawSpeed = 0.0
@@ -56,6 +61,9 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 			onGround = player.onGround()
 			sprinting = player.isSprinting
 			stepHeight = player.maxUpStep().toDouble()
+			water = player.getFluidHeight(FluidTags.WATER)
+			eyesUnder = player.isEyeInFluid(FluidTags.WATER)
+			swimming = player.isSwimming
 			yaw = player.yRot
 			this.physics = physics
 			this.friction = friction
@@ -290,6 +298,13 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		forward = other.lastForward
 		left = other.lastLeft
 		sprint = other.lastSprint
+	}
+
+	/** The keys of a tick others steered ([WaterSteering]): the walk goes on from them. */
+	fun takeOver(run: Boolean, sprints: Boolean) {
+		forward = if (run) 1 else 0
+		left = 0
+		sprint = sprints
 	}
 
 	/** A new tick: the keys are those of the one before, and none so far. */
