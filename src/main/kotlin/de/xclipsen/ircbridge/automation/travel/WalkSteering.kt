@@ -163,9 +163,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		val wanted = !release && !steer.brake && distance > MIN_DISTANCE
 		waits = wanted && looksFirst(steer, body, speed, slippery, aims)
 		if (waits) jump = false
-		val leap = if (!jump && wanted && !waits && !starts && !aims && steer.leaps) pace(steer)?.leap(body, this) else null
-		if (leap != null) jump = true
-		val bend = leap ?: if (!wanted || waits || starts || jump || aims) 0.0f else pace(steer)?.turn(body, this) ?: 0.0f
+		if (!jump && wanted && !waits && !starts && !aims && steer.leaps && leap(steer, body, keyYaw, dx, dz)) return
+		val bend = if (!wanted || waits || starts || jump || aims) 0.0f else pace(steer)?.turn(body, this) ?: 0.0f
 		val moves = wanted && !waits && !bend.isNaN()
 		var ending = if (moves) set(steer, body, keyYaw, dx, dz, bend) else if (jump) rest(steer, body, keyYaw) else WalkEdges.Rest.STAYS
 		// A bend taken wider is no reason to stop, to let go of W, to step up beside the way or to touch harm.
@@ -288,6 +287,27 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	}
 
 	/**
+	 * Takes off for the next jump of the way where [WalkPace.leap] says so, with exactly the keys it ran ahead with: other ones
+	 * land where nobody looked. Where those miss the way or touch harm there is no jump in this tick.
+	 */
+	private fun leap(steer: WalkFollower.Steer, body: Body, yaw: Float, dx: Double, dz: Double): Boolean {
+		val turn = pace(steer)?.leap(body, this) ?: return false
+		jump = true
+		runKeys(steer, yaw, dx, dz, turn)
+		if (holds(rest(steer, body, yaw)) && (yaw == body.yaw || holds(rest(steer, body, body.yaw)))) {
+			steer.held = false
+			turnsBack = 0
+			heldTicks = 0
+			return true
+		}
+		jump = false
+		forward = 0
+		left = 0
+		sprint = false
+		return false
+	}
+
+	/**
 	 * Only the keys of a run along [steer], without a look at where they lead ([WalkPace] runs ahead with them): turned by [turn]
 	 * degrees where the forward key stays among them, none for [WalkPace.LET_GO] and until the camera is round.
 	 */
@@ -297,7 +317,11 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		val dx = steer.targetX - body.x - body.vx * lead
 		val dz = steer.targetZ - body.z - body.vz * lead
 		val yaw = TravelKeys.keyYaw(body.yaw, body.yawSpeed, body.targetYaw)
-		if (steer.brake || turn.isNaN() || hypot(dx, dz) <= MIN_DISTANCE || abs(Mth.wrapDegrees(EtherwarpRays.yawOf(dx, dz) - yaw)) > BESIDE) return
+		if (!steer.brake) runKeys(steer, yaw, dx, dz, turn)
+	}
+
+	private fun runKeys(steer: WalkFollower.Steer, yaw: Float, dx: Double, dz: Double, turn: Float) {
+		if (turn.isNaN() || hypot(dx, dz) <= MIN_DISTANCE || abs(Mth.wrapDegrees(EtherwarpRays.yawOf(dx, dz) - yaw)) > BESIDE) return
 		if (turn != 0.0f || !keep(yaw, dx, dz)) turnKeys(yaw + turn, dx, dz)
 		if (forward <= 0) turnKeys(yaw, dx, dz)
 		sprint = sprints(steer)

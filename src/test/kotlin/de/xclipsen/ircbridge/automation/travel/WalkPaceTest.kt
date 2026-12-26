@@ -1,6 +1,9 @@
 package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.EtherwarpRays
+import de.xclipsen.ircbridge.automation.TransmissionFlags
+import de.xclipsen.ircbridge.automation.WarpBlockInfo
+import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
 import net.minecraft.core.BlockPos
 import kotlin.math.hypot
@@ -91,6 +94,54 @@ class WalkPaceTest {
 			val ticks = jumps(course, speed, boost = 4).ticks
 			val free = course.length / WalkPhysics(speed = speed).runSpeed
 			assertTrue(ticks <= free + 120.0, "speed $speed: $ticks ticks, $free on level ground")
+		}
+	}
+
+	@Test
+	fun `a run takes off with the keys it was priced with or not at all`() {
+		val fire = WarpBlockInfo(WarpBlocks.HARMFUL, TransmissionFlags.PASSABLE, DoubleArray(0), "fire")
+		// Up a block at x 10, beside it a fire, harm on the ground or nothing.
+		val beside = listOf<Pair<String, WalkGrid.() -> Unit>>(
+			"a fire" to { box(10, 100, -1, 20, 100, -1).box(10, 101, -1, 20, 101, -1, fire) },
+			"magma" to { box(10, 100, -1, 20, 100, -1, WalkGrid.MAGMA) },
+			"an edge" to {},
+		)
+		for ((name, add) in beside) {
+			val grid = WalkGrid(80).box(-5, 99, 0, 9, 99, 0).box(10, 100, 0, 30, 100, 0).apply(add)
+			var leaps = 0
+			for (speed in SPEEDS) for (boost in listOf(0, 4)) {
+				val physics = WalkPhysics(speed = speed, jumpStrength = 0.42 + 0.1 * boost, safeFallDistance = 3.0 + boost)
+				val search = WalkSearch(grid, cell(-3, 100, 0), cell(28, 101, 0), physics = physics)
+				assertEquals(WalkSearch.Status.FOUND, search.runAll())
+				val path = WalkPath.smooth(grid, assertNotNull(search.partialPath()))
+				for (step in 0 until 200) for (side in -2..2) {
+					val follower = WalkFollower(grid, path, physics = physics)
+					val body = WalkSteering.Body()
+					body.x = 5.0 + step * 0.025
+					body.y = 100.0
+					body.z = 0.5 + side * 0.12
+					body.vx = physics.runSpeed * WalkFollower.NORMAL_FRICTION * 0.91
+					body.onGround = true
+					body.sprinting = true
+					body.stepHeight = VANILLA_STEP
+					body.physics = physics
+					body.yaw = EtherwarpRays.yawOf(1.0, 0.0)
+					body.targetYaw = body.yaw
+					repeat(path.waypoints.size) { follower.update(body.x, body.y, body.z, body.vx, 0.0, onGround = true) }
+					val steer = follower.update(body.x, body.y, body.z, body.vx, 0.0, onGround = true)
+					if (steer.jump) continue
+					val priced = WalkPace(grid, follower).leap(body, WalkSteering(grid))
+					val steering = WalkSteering(grid)
+					steering.update(steer, body)
+					if (!steering.jump) continue
+					leaps++
+					val at = "$name, speed $speed, Jump Boost $boost, at ${body.x} ${body.z}"
+					val keys = WalkSteering(grid)
+					keys.head(steer, body, assertNotNull(priced, at))
+					assertEquals(keys.forward to keys.left, steering.forward to steering.left, at)
+				}
+			}
+			assertTrue(leaps > 1000, "$name: $leaps leaps")
 		}
 	}
 
