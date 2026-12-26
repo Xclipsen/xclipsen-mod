@@ -1206,7 +1206,8 @@ abstract class XclipsenNebulaSubScreen internal constructor(
  * [Item.depth], a chevron for [Item.expanded]), carry a checkbox ([Item.check]) and a colour swatch, and rows sharing an
  * [Item.dragScope] can be reordered by dragging; [Item.freeDrag] rows can be dropped between any two rows. A search keeps
  * the tree readable: a top-level row stays while one of its children matches, and a matching top-level row shows all of
- * its children. Texts are trimmed once per width or item change ([invalidateText]); the search filters only when its
+ * its children. A row's texts are trimmed when it is first drawn after a width or item change ([invalidateText]), so long
+ * lists (every sound of the game) stay cheap; the search filters only when its
  * query changes.
  */
 class XclipsenNebulaList(private val font: Font, searchHint: String?) {
@@ -1242,6 +1243,8 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?) {
 		var keywords = ""
 		internal var shownTitle = ""
 		internal var shownSubtitle = ""
+		/** The list's text generation the shown texts were trimmed for. */
+		internal var textGeneration = -1
 	}
 
 	/** Where on a row a click landed. */
@@ -1274,6 +1277,7 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?) {
 	private var visible: List<Item> = emptyList()
 	private var scroll = 0
 	private var textWidth = -1
+	private var textGeneration = 0
 	private var viewHeight = 0
 
 	// A pressed row of a drag scope; it becomes a drag once the pointer moved past DRAG_THRESHOLD.
@@ -1321,7 +1325,7 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?) {
 	}
 
 	fun invalidateText() {
-		textWidth = -1
+		textGeneration++
 	}
 
 	fun scrollBy(amount: Int) {
@@ -1337,17 +1341,21 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?) {
 		scroll = scroll.coerceIn(0, maxScroll())
 	}
 
-	/** Trims the row texts for [width] when the width or the items changed. */
+	/** The width the row texts are trimmed for. */
 	fun ensureText(width: Int) {
 		if (width == textWidth) return
 		textWidth = width
-		for (item in items) {
-			val markerWidth = if (item.marker.isEmpty()) 0 else font.width(item.marker) + 6
-			val swatchWidth = if (item.swatch < 0) 0 else XclipsenNebulaControls.SWATCH_SIZE + 6
-			val textLeft = textOffset(item)
-			item.shownTitle = XclipsenNebulaChrome.trim(font, item.title, width - textLeft - 4 - markerWidth)
-			item.shownSubtitle = XclipsenNebulaChrome.trim(font, item.subtitle, width - textLeft - 4 - swatchWidth)
-		}
+		invalidateText()
+	}
+
+	private fun trimTexts(item: Item) {
+		if (item.textGeneration == textGeneration) return
+		item.textGeneration = textGeneration
+		val markerWidth = if (item.marker.isEmpty()) 0 else font.width(item.marker) + 6
+		val swatchWidth = if (item.swatch < 0) 0 else XclipsenNebulaControls.SWATCH_SIZE + 6
+		val textLeft = textOffset(item)
+		item.shownTitle = XclipsenNebulaChrome.trim(font, item.title, textWidth - textLeft - 4 - markerWidth)
+		item.shownSubtitle = XclipsenNebulaChrome.trim(font, item.subtitle, textWidth - textLeft - 4 - swatchWidth)
 	}
 
 	fun draw(
@@ -1375,6 +1383,7 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?) {
 			val rowTop = top + index * (ROW_HEIGHT + ROW_GAP) - scroll
 			if (rowTop + ROW_HEIGHT < top || rowTop > bottom) continue
 			val item = visible[index]
+			trimTexts(item)
 			val isSelected = item === selected
 			val hoverAmount = if (dragged != null) 0f else hover.amount(item)
 			XclipsenNebulaChrome.drawNavRow(context, left, rowTop, rowRight, rowTop + ROW_HEIGHT, isSelected, hoverAmount, accent)
