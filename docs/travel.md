@@ -139,10 +139,8 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
   3 + 5 blocks per level of Feather Falling on the boots, whichever is more. Below that every block costs the fall damage multiplier, less 5 % a
   level (wiki). A planned drop may cost 2 half hearts of vanilla's 20, with less than half of the health left none. 53 blocks (Feather Falling X) are
   the most in any case. So: 53 with la's boots; 5 with vanilla's body, as in the Rift, 3 when hurt.
-- **Where.** See `WalkCells` above; never through water. The way to a far goal never ends below a drop in a place without a way on
-  (`WalkSearch.partialPath`: ground without a way back up, out of the loaded world or to enough other ground), and below any
-  drop the feet cannot step back up only when that is 24 blocks nearer to the goal than every end above it (`ONE_WAY`): down there
-  the ways on from above are gone.
+- **Where.** See `WalkCells` above; never through water or vines. Without any way to the goal the walk does not go down where
+  the feet could not come back up (`WalkSearch.partialPath`).
 - **When.** The price is the flight in ticks less what the body flies on meanwhile (at Speed 400 a drop of 3 costs 4 ticks, one of
   50 about 30), and 15 ticks per half heart. So stairs beside a small drop are taken where they are quicker.
 - **How.** The run goes over the edge without stopping. The look ahead (`WalkEdges.slide`) decides how fast: the keys stay down as long as the flight, without keys

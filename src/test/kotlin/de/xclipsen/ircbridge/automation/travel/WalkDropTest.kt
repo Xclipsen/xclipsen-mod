@@ -183,16 +183,6 @@ class WalkDropTest {
 	}
 
 	@Test
-	fun `a leg ends above a drop rather than a little nearer below it`() {
-		// Without a goal in reach: the ground below leads on for 40 blocks or for 10, the plateau for 6.
-		for ((far, below) in listOf(40 to true, 10 to false)) {
-			val grid = WalkGrid(30).box(-20, 99, -6, 0, 99, 6).box(1, 91, -40, far, 91, 40).box(1, 99, -6, 6, 99, -6)
-			val path = assertNotNull(plan(grid, cell(-6, 100, 0), cell(80, 100, 0)).partialPath()).cells
-			assertEquals(below, BlockPos.getY(path.last()) == 92, "ground below up to $far")
-		}
-	}
-
-	@Test
 	fun `the deepest drop is what the body takes`() {
 		assertEquals(WalkSearch.Status.FOUND, plan(cliff(53), cell(-3, 100, 0), cell(8, 47, 0)).status)
 		assertEquals(WalkSearch.Status.EXHAUSTED, plan(cliff(54), cell(-3, 100, 0), cell(8, 46, 0)).status)
