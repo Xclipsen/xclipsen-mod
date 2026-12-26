@@ -65,7 +65,7 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
      (`WalkPath.meeting`, `joined`): that one, one before it when the new way leads back, or one behind it when a warp was quicker
      than the search. The waypoints before it stay the same, the follower and the look ahead for warps go on
      (`goOn`), so neither keys nor view change. When the new way leads back, the segment under the feet still goes on to where it
-     turns off (`joined(ahead)`). A new goal, changed attributes and a trip over its time go the same way. A goal named while a
+     turns off (`joined(ahead)`), but feet that the way passes again at the same height go on from there (`WalkFollower.skipAhead`). A new goal, changed attributes and a trip over its time go the same way. A goal named while a
      warp flies waits for the landing. When nothing leads on from that cell, the feet go on to the end of their leg and look again.
    - **Back onto the way.** Off the path, after a fall, a stall or a warp off its cell the old way still holds: a search of at most
      24 blocks from under the feet leads back onto it, ahead of where it was left, and is there in a tick. Only without one the
