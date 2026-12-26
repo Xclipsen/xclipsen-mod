@@ -4,7 +4,7 @@
 #
 #   scripts/cross-walks.sh                                   all islands and players, 60 drawn ways an island on top
 #   scripts/cross-walks.sh hub,crimson                       two islands
-#   scripts/cross-walks.sh hub 40,60a p1,p1w                 trips and players (p1 la, p1b, p2, p4 to p8 as in the simulation; w = with warps)
+#   scripts/cross-walks.sh hub 40,60,r3 p1,p1w              trips (r3: the third drawn one) and players (p1 la, p1b, p2, p4 to p8 as in the simulation; w = with warps)
 #   scripts/cross-walks.sh trace hub 40a p1                  every tick of one walk
 #   XCLIPSEN_CROSS_COMPARE="before=<folder>,..." scripts/cross-walks.sh     the report with earlier results beside it
 #
@@ -44,7 +44,8 @@ flock -w 7200 "$lock" ./gradlew -q -I "$work/classpath.gradle" -DcrossClasspath=
 arguments=(maps="$data/islands" terrain="$store" lists="$lists" pads="$pads" out="$out" profiles="$profiles" threads="${XCLIPSEN_CROSS_THREADS:-$(( ($(nproc) + 1) / 2 ))}" seeds="${XCLIPSEN_CROSS_SEEDS:-1}")
 [[ -z "$islands" ]] || arguments+=(islands="$islands")
 [[ -z "$trips" ]] || arguments+=(trips="$trips")
-if [[ "$trace" == 1 ]]; then arguments+=(trace=1 threads=1); elif [[ -z "$trips" ]]; then arguments+=(random="${XCLIPSEN_CROSS_RANDOM:-60}"); fi
+arguments+=(random="${XCLIPSEN_CROSS_RANDOM:-60}")
+[[ "$trace" == 0 ]] || arguments+=(trace=1 threads=1)
 nice -n 10 java "-Xmx${XCLIPSEN_CROSS_XMX:-3g}" --sun-misc-unsafe-memory-access=allow -cp "$(cat "$work/classpath")" \
 	de.xclipsen.ircbridge.automation.travel.cross.CrossMain "${arguments[@]}" 2>&1 | grep --line-buffered -v '^WARNING'
 [[ "$trace" == 0 ]] || exit 0
