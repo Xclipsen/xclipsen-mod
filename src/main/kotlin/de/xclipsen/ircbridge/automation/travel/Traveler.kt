@@ -994,7 +994,7 @@ internal class Traveler(
 		if (falls.depth > physics.maxDrop && steering.lost) {
 			// Falling where the path does not: keys up until the feet land (then [onTheWay] plans again).
 			cancelHop("falling")
-			WalkKeys.release()
+			releaseKeys()
 			return steerCamera(player, steer)
 		}
 		val waits = plan?.required == true
@@ -1137,6 +1137,7 @@ internal class Traveler(
 		WalkKeys.right = drive.left < 0
 		WalkKeys.sprint = drive.sprint
 		WalkKeys.jump = drive.jump
+		steering.takeOver(drive.forward, drive.left, drive.sprint)
 		holdEdge(drive.sneak)
 		HumanRotation.setTarget(player, drive.yaw, drive.pitch, pace = WALK_PACE)
 	}
@@ -1385,12 +1386,18 @@ internal class Traveler(
 		}
 	}
 
-	/** The keys for where a warp set the feet down: with those of the flight they would run on, off a narrow landing. */
+	/**
+	 * The keys for where a warp set the feet down, in the same tick: with those of the flight they would run on, off a narrow
+	 * landing, and up they would go for a tick at every warp.
+	 */
 	private fun steerOn(player: LocalPlayer, friction: Double) {
 		if (phase != Phase.WALKING && phase != Phase.WARPING) return
 		val follower = follower ?: return
 		val motion = player.deltaMovement
-		steerKeys(player, follower.update(player.x, player.y, player.z, motion.x, motion.z, player.onGround(), friction), friction)
+		val steer = follower.update(player.x, player.y, player.z, motion.x, motion.z, player.onGround(), friction)
+		readBody(player, friction)
+		swimming.look(body)
+		if (steer.arrived) coast(player) else steerKeys(player, steer, friction)
 	}
 
 	/**
@@ -1564,6 +1571,7 @@ internal class Traveler(
 	private fun swimKeys(steer: WalkFollower.Steer?) {
 		if (!WalkKeys.active) WalkKeys.activate()
 		swimming.update(steer, body, water, upright = launch != null)
+		steering.takeOver(if (swimming.forward) 1 else 0, sprint = swimming.sprint)
 		WalkKeys.release()
 		WalkKeys.forward = swimming.forward
 		WalkKeys.sprint = swimming.sprint
@@ -1571,10 +1579,16 @@ internal class Traveler(
 		holdEdge(false)
 	}
 
+	/** Keys up: the walk goes on from none later. */
+	private fun releaseKeys() {
+		WalkKeys.release()
+		steering.takeOver(0)
+	}
+
 	/** Keys up while the way is planned: the run slides on, held at an edge as on the walk. In the water it stays at the surface. */
 	private fun coast(player: LocalPlayer) {
 		if (swimming.afloat) return swimKeys(null)
-		WalkKeys.release()
+		releaseKeys()
 		val speed = player.deltaMovement.horizontalDistance()
 		if (speed < STILL_SPEED) {
 			// Feet that sneak at an edge hold it to the very end of the slide: its last hundredth of a block may lead over it.
@@ -1657,7 +1671,7 @@ internal class Traveler(
 		path?.pointAt((steer?.progress ?: 0.0) + STALL_LOOK, point)
 		val dx = if (path != null) point[0] - player.x else 0.0
 		val dz = if (path != null) point[2] - player.z else 0.0
-		WalkKeys.release()
+		releaseKeys()
 		backOnWay = false
 		val way = rescue.next(liveCells, tick, player.x, player.y, player.z, dx, dz, left, { steer != null && hopPast(player, steer.progress, "out of a stall") }, ::warpOut, hurts, onlyWarps)
 		if (steer != null) follower?.let { rescue.ban(it.path, steer.segment, player.x, player.z, standingCell(player)) }
@@ -1684,6 +1698,7 @@ internal class Traveler(
 			WalkKeys.back = rescue.forward < 0
 			WalkKeys.left = rescue.left > 0
 			WalkKeys.right = rescue.left < 0
+			steering.takeOver(rescue.forward, rescue.left)
 			if (afloat) return
 			WalkKeys.sprint = false
 			WalkKeys.jump = rescue.jump
@@ -1694,7 +1709,7 @@ internal class Traveler(
 		rescueCoast = 0
 		beganFrom?.let {
 			beganFrom = null
-			WalkKeys.release()
+			releaseKeys()
 			state.phase = it
 			return
 		}
@@ -1791,7 +1806,7 @@ internal class Traveler(
 
 	/** The feet stop until a way from where they are is found. */
 	private fun stand() {
-		WalkKeys.release()
+		releaseKeys()
 		state.phase = Phase.REPLANNING
 	}
 
