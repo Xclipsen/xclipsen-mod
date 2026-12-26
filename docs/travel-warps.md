@@ -47,7 +47,7 @@ found belongs to the server.
 - **Choosing**, once when the trip starts: a way under 150 ticks is walked. Else each usable destination of the island costs 50
   ticks (after 5 own measurements their median) plus the way from its landing; the best one is taken if it saves at least 100
   ticks and a quarter of the way alone. How long a way is without a map is [guessed](#guessed-ways).
-- **Waiting**: the player walks on the normal way until the teleport comes. The command goes out after a drawn pause of 6 to 18
+- **Waiting**: the player walks on the normal way until Hypixel says "Warping...". The command goes out after a drawn pause of 6 to 18
   ticks in which nothing holds it back, and not at all once the rest of the way is no longer worth it.
 - **Limits**: no damage taken or dealt for 8 s, no monster and no mob's name tag (the one with health) within 8 blocks (Goblins and
   Glacite Walkers are player entities, as peaceful NPCs are), no open screen, no item on the cursor, not
