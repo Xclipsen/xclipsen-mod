@@ -143,8 +143,9 @@ class TravelStateTest {
 		// Nearer to the goal the way gets cheaper, a mob on it a little dearer again.
 		assertTrue(state.looksOn(150.0))
 		assertTrue(state.looksOn(210.0))
+		assertTrue(state.looksOn(295.0), "the way out there bends round what nobody saw from here")
 		assertFalse(state.looked)
-		assertFalse(state.looksOn(230.0))
+		assertFalse(state.looksOn(305.0))
 		assertTrue(state.looked)
 		assertFalse(state.looksOn(100.0), "that was the look")
 		// What there is to see was seen: no use in waiting for more of the world.
@@ -154,6 +155,10 @@ class TravelStateTest {
 		state.goTo(near(-40), "other", 101)
 		beginInLegs(distance = 40.0)
 		assertFalse(state.looked || state.knowsGoal)
+		// A short look has room for a detour round a mob all the same.
+		assertTrue(state.looksOn(20.0))
+		assertTrue(state.looksOn(35.0))
+		assertFalse(state.looksOn(37.0))
 	}
 
 	@Test

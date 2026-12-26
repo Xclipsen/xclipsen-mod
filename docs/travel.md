@@ -64,7 +64,7 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
      **A goal in the loaded world** (now or earlier in the trip, `TravelState.knowsGoal`): what lies between is known, so a way out of the
      loaded world leads round all of that. Measured over the 1,546 borders that legs on eight islands ended at, such a way cost 2.3 blocks for each block of distance in the median
      and 2.9 in the upper quarter (`AROUND_COST` is 2.4), 1.2 and 1.5 where the goal is not loaded. So a known way wins unless the unknown would be shorter even at that price. The unknown gets one look: once a new
-     plan shows that the way out there costs over 16 blocks more than the first one promised (`TravelState.looksOn`), only a known way will do, and without one
+     plan shows that the way out there costs half as much again as the first one promised, at least 16 blocks more (`TravelState.looksOn`), only a known way will do, and without one
      the trip ends at once with `NO_WAY`. It does not go and stand as near to the goal as it gets either.
      A search that comes to its 150,000 cells before it knows (caves of the Crystal Hollows) goes on from the edge of what it looked at (`WalkSearch.endOpen`);
      the cell nearest to the goal is a dead end there, as everything around it was looked at.
