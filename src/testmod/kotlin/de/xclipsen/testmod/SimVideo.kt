@@ -80,7 +80,7 @@ object SimVideo {
 	private const val BEHIND_BLOCKS = 7.5
 	private const val BEHIND_PIVOT = 2.1
 	private const val BEHIND_MARGIN = 0.25
-	private const val BEHIND_GROWTH = 0.12
+	private const val BEHIND_GROWTH = 0.2
 	private const val LINE_HEIGHT = 0.12
 	private const val LINE_WIDTH = 5f
 	private const val WALKED = 0xFFFFE600.toInt()
@@ -336,7 +336,7 @@ object SimVideo {
 		val head = shot.at.add(0.0, shot.eye, 0.0)
 		var free = BEHIND_BLOCKS
 		for (corner in 0 until 8) {
-			val shift = Vec3((corner and 1) * 0.4 - 0.2, (corner shr 1 and 1) * 0.4 - 0.2, (corner shr 2 and 1) * 0.4 - 0.2)
+			val shift = Vec3((corner and 1) * 0.2 - 0.1, (corner shr 1 and 1) * 0.2 - 0.1, (corner shr 2 and 1) * 0.2 - 0.1)
 			val from = head.add(shift)
 			val hit = client.level!!.clip(ClipContext(from, pivot.add(back.scale(BEHIND_BLOCKS)).add(shift), ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, player))
 			if (hit.type != HitResult.Type.MISS) free = minOf(free, hit.location.distanceTo(from) - BEHIND_MARGIN)

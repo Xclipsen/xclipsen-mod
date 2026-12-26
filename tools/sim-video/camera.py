@@ -146,7 +146,7 @@ class Camera:
         head, end = at + (0, 1.62, 0), at + (0, PIVOT, 0) + back * BLOCKS
         shares = numpy.linspace(0.0, 1.0, 38)
         result = numpy.full(back.shape[:2], BLOCKS)
-        for corner in range(8):
+        for corner in range(8):  # further out than the game's: the steps along a ray are coarse
             shift = numpy.array([(corner >> n & 1) * 0.4 - 0.2 for n in range(3)])
             spots = numpy.floor(head + shift + (end - head)[:, :, None, :] * shares[:, None]).astype(int)
             index = numpy.clip(spots[..., 1], 0, 255), spots[..., 2] - terrain.z0, spots[..., 0] - terrain.x0

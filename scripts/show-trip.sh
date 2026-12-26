@@ -7,4 +7,5 @@
 #
 # Prints the result and the path of the video; how far it is, and a first look after a minute or two, on stderr.
 set -euo pipefail
+export OPENBLAS_NUM_THREADS=1  # nothing here needs more, and 16 for each of its processes can be more than the machine has left
 exec uv run -q --no-project --with pillow --with numpy python "$(dirname "$0")/../tools/sim-video/show.py" "$@"
