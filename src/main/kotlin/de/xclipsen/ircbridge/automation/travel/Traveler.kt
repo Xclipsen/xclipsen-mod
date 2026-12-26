@@ -1326,6 +1326,14 @@ internal class Traveler(
 			is EtherwarpStep.Result.Landed -> {
 				flightTicks += (flight - flightTicks) * FLIGHT_SMOOTHING
 				landed(player, trip, current, result.ticks)
+				// On along the rest of the way at once: the keys would go up for a tick at every warp.
+				val motion = player.deltaMovement
+				val on = follower?.takeIf { phase == Phase.WALKING || phase == Phase.WARPING }
+					?.update(player.x, player.y, player.z, motion.x, motion.z, player.onGround(), friction)
+				if (on != null && !on.arrived) {
+					swimming.look(body)
+					steerKeys(player, on, friction)
+				}
 			}
 			is EtherwarpStep.Result.Failed -> failed(player, trip, current, result)
 		}
@@ -1482,7 +1490,7 @@ internal class Traveler(
 		val jump = steering.jump || (!release && !steering.sneak && !steering.waits && player.horizontalCollision && player.onGround() &&
 			stallTicks > BUMP_JUMP_TICKS && !body.waitsForAutostep)
 		val wanted = PadKeys.Keys(steering.forward, steering.left, steering.sprint, steering.sneak, jump)
-		val keys = pads.keys(liveCells, body, wanted) ?: wanted
+		val keys = pads.keys(liveCells, body, wanted)?.also { steering.takeOver(it.forward, it.left, it.sprint) } ?: wanted
 		WalkKeys.forward = keys.forward > 0
 		WalkKeys.back = keys.forward < 0
 		WalkKeys.left = keys.left > 0
@@ -1499,6 +1507,7 @@ internal class Traveler(
 	private fun swimKeys(steer: WalkFollower.Steer?) {
 		if (!WalkKeys.active) WalkKeys.activate()
 		swimming.update(steer, body, water, upright = launch != null)
+		steering.takeOver(if (swimming.forward) 1 else 0, 0, swimming.sprint)
 		WalkKeys.release()
 		WalkKeys.forward = swimming.forward
 		// The view stays on the way.

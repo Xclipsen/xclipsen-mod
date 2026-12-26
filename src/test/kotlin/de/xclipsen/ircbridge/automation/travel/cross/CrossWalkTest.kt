@@ -83,13 +83,13 @@ class CrossWalkTest {
 	@Test
 	fun `a warp command is sent where it saves time and not for a short way`() {
 		// A plain in the Hub's place; `/warp stonks` lands on it at -36.5 70 -81.5.
-		island(width = 320, west = -64, north = -112) { _, y, _ -> if (y < 10) 2 else 1 }
-		val places = "240,70,-80;-20,70,-80;60,70,-80"
+		island(width = 420, west = -64, north = -112) { _, y, _ -> if (y < 10) 2 else 1 }
+		val places = "340,70,-80;-20,70,-80;60,70,-80"
 		for (profile in listOf("p1s", "p1ws")) {
 			val legs = legs(walk(profile, IslandType.HUB, places = places))
 			assertEquals(listOf("arrived", "arrived"), legs.map { it[6] }, profile)
 			assertTrue(legs[0][9].toDouble() > 100.0, "$profile: flown ${legs[0][9]}")
-			assertTrue(legs[0][7].toInt() < 150, "$profile: 260 blocks at a run take about 230 ticks, not ${legs[0][7]}")
+			assertTrue(legs[0][7].toInt() < 150, "$profile: 360 blocks take about 310 ticks at a run and 200 with the AOTV, not ${legs[0][7]}")
 			if (profile == "p1s") assertEquals("0", legs[1][13], "80 blocks are walked")
 		}
 	}
