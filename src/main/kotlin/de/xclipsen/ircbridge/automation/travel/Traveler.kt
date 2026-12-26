@@ -475,7 +475,11 @@ internal class Traveler(
 		takePlan(player)
 		if (needsPlan) plan(player)
 		when (phase) {
-			Phase.HOLDING, Phase.SURVEYING, Phase.REPLANNING -> coast(player)
+			Phase.HOLDING, Phase.SURVEYING -> coast(player)
+			Phase.REPLANNING -> {
+				coast(player)
+				lookToGoal(player)
+			}
 			Phase.WALKING, Phase.WARPING -> {
 				tickTravel(client, player)
 				// The way ended under the run: held at an edge from this very tick on, it may have been about to run off a planned one.
@@ -1590,6 +1594,16 @@ internal class Traveler(
 		aimCamera(player, yaw, if (swimming.afloat && !swimming.pitch.isNaN()) swimming.pitch else pitch)
 	}
 
+	/** While feet without a way wait for one the camera turns to where they want to go: most ways begin about there. */
+	private fun lookToGoal(player: LocalPlayer) {
+		val goal = state.goal?.nearest(player.x, player.y, player.z) ?: return
+		val dx = BlockPos.getX(goal) + 0.5 - player.x
+		val dz = BlockPos.getZ(goal) + 0.5 - player.z
+		val yaw = EtherwarpRays.yawOf(dx, dz)
+		if (sqrt(dx * dx + dz * dz) < GOAL_IN_SIGHT || abs(Mth.wrapDegrees(yaw - player.yRot)) < GOAL_ASIDE) return
+		aimCamera(player, yaw, player.xRot.coerceIn(MIN_WALK_PITCH, MAX_WALK_PITCH))
+	}
+
 	private fun aimCamera(player: LocalPlayer, yaw: Float, pitch: Float) {
 		aimYaw = yaw
 		// The feet wait for a turn onto another way ([WalkSteering]): it is a quick one.
@@ -2009,6 +2023,9 @@ internal class Traveler(
 		/** The camera looks at a point this high over the ground ahead (drawn per walk), at least this far down. */
 		private const val LOOK_POINT_MIN_HEIGHT = 0.4
 		private const val LOOK_POINT_HEIGHTS = 0.5
+		/** [lookToGoal] at one at least this far (blocks) and this many degrees beside the view. */
+		private const val GOAL_IN_SIGHT = 6.0
+		private const val GOAL_ASIDE = 30.0f
 		private const val MIN_WALK_PITCH = 4.0f
 		private const val MAX_WALK_PITCH = 50.0f
 		private const val MIN_LOOK_DISTANCE = 1.2
