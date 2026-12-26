@@ -93,4 +93,9 @@ internal sealed interface TravelGoal {
 internal class TravelOptions(
 	/** Etherwarps and instant transmissions with the hotbar's AOTV; false walks all the way. */
 	val warps: Boolean = true,
+	/**
+	 * `/warp` to another place of the island ([TripWarp]) where that shortens the trip, and out of being stuck. It may change
+	 * the server: only for a caller that lets it ([Traveler.isScrolling]) and finds nothing there it would miss after it.
+	 */
+	val scrolls: Boolean = false,
 )

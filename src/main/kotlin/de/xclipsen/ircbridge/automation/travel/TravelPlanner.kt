@@ -116,20 +116,27 @@ internal class ChunkCells private constructor(
 	private val chunks: Array<LevelChunk?>,
 	private val minY: Int,
 	private val maxY: Int,
-) : WarpCells {
+) : WarpCells, PadBlocks {
 	override fun info(x: Int, y: Int, z: Int): WarpBlockInfo = when {
 		y < minY -> WarpBlocks.UNKNOWN_INFO
 		y > maxY -> WarpBlocks.info(0)
 		else -> {
-			val column = (x shr 4) - fromX
-			val row = (z shr 4) - fromZ
-			val chunk = if (column in 0 until SIZE && row in 0 until SIZE) chunks[row * SIZE + column] else null
+			val chunk = chunk(x shr 4, z shr 4)
 			when {
 				chunk != null -> classOf(chunk.getSection((y - minY) shr 4).getBlockState(x and 15, y and 15, z and 15))
-				missing(column, row) -> WarpBlocks.info(0)
+				missing((x shr 4) - fromX, (z shr 4) - fromZ) -> WarpBlocks.info(0)
 				else -> WarpBlocks.UNKNOWN_INFO
 			}
 		}
+	}
+
+	/** None in a chunk that is not loaded: there will not be one here. */
+	override fun inSection(x: Int, y: Int, z: Int): LongArray = PadBlocks.read(chunk(x, z), x, y, z)
+
+	private fun chunk(x: Int, z: Int): LevelChunk? {
+		val column = x - fromX
+		val row = z - fromZ
+		return if (column in 0 until SIZE && row in 0 until SIZE) chunks[row * SIZE + column] else null
 	}
 
 	/** Adds the chunks that are known, loaded or not there at all, to [seen] (`ChunkPos.pack`). */

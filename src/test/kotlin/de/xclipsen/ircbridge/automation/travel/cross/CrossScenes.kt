@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation.travel.cross
 
+import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.automation.travel.BlockWorld
 import de.xclipsen.ircbridge.automation.travel.TravelGoal
 import de.xclipsen.ircbridge.automation.travel.Traveler
@@ -41,7 +42,7 @@ class CrossScenes : Function<String, String> {
 		terrain: CrossTerrain, profile: String, start: BlockPos, first: BlockPos, last: BlockPos, view: Int = CrossWalk.VIEW, known: Boolean = false,
 		act: (CrossWalk, Traveler, BlockPos) -> Boolean,
 	): String {
-		val walk = CrossWalk(terrain, "overworld", CrossProfile.of(profile), emptyList(), 1L, view)
+		val walk = CrossWalk(terrain, "overworld", IslandType.NONE, CrossProfile.of(profile), emptyList(), 1L, view)
 		val events = ArrayList<String>()
 		var asked = !known
 		var acted = false

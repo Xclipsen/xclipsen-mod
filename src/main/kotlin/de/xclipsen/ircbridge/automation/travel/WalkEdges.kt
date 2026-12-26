@@ -69,11 +69,14 @@ internal object WalkEdges {
 		return if (fell || !body.onGround) Rest.FALLS else Rest.STAYS
 	}
 
-	/** The body is in or on something harmful or unloaded, or [falling] into water. */
-	private fun harmful(cells: WarpCells, body: WalkMotion, falling: Boolean): Boolean {
+	/** The body is in or on something harmful or unloaded, or [falling] into water; [over]: right above it is as bad (the surface of lava beside a floor). */
+	fun harmful(cells: WarpCells, body: WalkMotion, falling: Boolean, over: Boolean = true): Boolean {
 		val bad = WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN or if (falling) WarpBlocks.WATER else 0
 		return overColumns(body.x, body.z, WalkCells.BODY_HALF_WIDTH - EPSILON) { cx, cz ->
-			(floor(body.y - EPSILON).toInt()..floor(body.y + 1.0).toInt()).any { cells.flags(cx, it, cz) and bad != 0 }
+			(floor(body.y - EPSILON).toInt()..floor(body.y + 1.0).toInt()).any {
+				val info = cells.info(cx, it, cz)
+				info.flags and bad != 0 && (over || it + 1 > body.y + EPSILON || it + info.top > body.y - EPSILON)
+			}
 		}
 	}
 
@@ -91,5 +94,5 @@ internal object WalkEdges {
 	private const val SAMPLE = 0.25
 	private const val MAX_TICKS = 60
 	/** A slide this short is over. */
-	private const val AT_REST = 0.02
+	const val AT_REST = 0.02
 }

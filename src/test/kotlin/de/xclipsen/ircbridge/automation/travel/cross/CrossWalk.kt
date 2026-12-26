@@ -1,6 +1,8 @@
 package de.xclipsen.ircbridge.automation.travel.cross
 
 import de.xclipsen.ircbridge.HotbarSwapGuard
+import de.xclipsen.ircbridge.IslandType
+import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.automation.AotvMana
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.EtherwarpRays
@@ -11,6 +13,11 @@ import de.xclipsen.ircbridge.automation.travel.EtherwarpStep
 import de.xclipsen.ircbridge.automation.travel.Transmission
 import de.xclipsen.ircbridge.automation.travel.WalkCells
 import de.xclipsen.ircbridge.automation.travel.WalkKeys
+import de.xclipsen.ircbridge.automation.travel.WarpLimits
+import de.xclipsen.ircbridge.automation.travel.WarpView
+import de.xclipsen.ircbridge.automation.travel.WarpWatch
+import de.xclipsen.ircbridge.automation.travel.WarpWorld
+import de.xclipsen.ircbridge.automation.travel.Warps
 import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket
@@ -19,23 +26,28 @@ import java.util.SplittableRandom
 import kotlin.math.floor
 
 /** The player of a walk, as the simulation's profiles (docs/testing.md): P1 is la, each other one changes one thing. */
-internal class CrossProfile(val name: String, val speed: Int = 400, val step: Double = 1.2, val jumpBoost: Int = 4, val foot: Boolean = true) {
+internal class CrossProfile(val name: String, val speed: Int = 400, val step: Double = 1.2, val jumpBoost: Int = 4) {
+	/** Walks all the way: no AOTV. */
+	val foot: Boolean get() = !name.removeSuffix("s").endsWith("w")
+	/** Takes a `/warp` where it is quicker. */
+	val scrolls: Boolean get() = name.endsWith("s")
+
 	companion object {
-		/** `p1` to `p8` as in the simulation, on foot; with a `w` behind it with warps. */
-		fun of(name: String): CrossProfile {
-			val foot = !name.endsWith("w")
-			return when (name.removeSuffix("w")) {
-				"p1" -> CrossProfile(name, foot = foot)
-				"p1b" -> CrossProfile(name, jumpBoost = 0, foot = foot)
-				"p2" -> CrossProfile(name, step = 0.6, foot = foot)
-				"p4" -> CrossProfile(name, speed = 100, foot = foot)
-				"p5" -> CrossProfile(name, speed = 200, foot = foot)
-				"p6" -> CrossProfile(name, speed = 300, foot = foot)
-				"p7" -> CrossProfile(name, speed = 500, foot = foot)
-				"p8" -> CrossProfile(name, step = 0.6, jumpBoost = 0, foot = foot)
-				else -> error("no profile $name")
-			}
+		/** `p1` to `p8` as in the simulation, on foot; with a `w` behind it with warps, with an `s` with `/warp` (`p1s`, `p1ws`). */
+		fun of(name: String): CrossProfile = when (body(name)) {
+			"p1" -> CrossProfile(name)
+			"p1b" -> CrossProfile(name, jumpBoost = 0)
+			"p2" -> CrossProfile(name, step = 0.6)
+			"p4" -> CrossProfile(name, speed = 100)
+			"p5" -> CrossProfile(name, speed = 200)
+			"p6" -> CrossProfile(name, speed = 300)
+			"p7" -> CrossProfile(name, speed = 500)
+			"p8" -> CrossProfile(name, step = 0.6, jumpBoost = 0)
+			else -> error("no profile $name")
 		}
+
+		/** The same player on foot. */
+		fun body(name: String): String = name.removeSuffix("s").removeSuffix("w")
 	}
 }
 
@@ -44,7 +56,10 @@ internal class CrossProfile(val name: String, val speed: Int = 400, val step: Do
  * its keys move a [BlockBody], and the server's part (chunks in view, warps, mana, the talisman that a sneak switches off)
  * comes as late as measured. One tick is one tick of the game, in its order: packets, clicks, movement, walker, frames.
  */
-internal class CrossWalk(private val terrain: CrossTerrain, dimension: String, private val profile: CrossProfile, private val pads: List<CrossPad>, private val seed: Long, view: Int = VIEW) {
+internal class CrossWalk(
+	private val terrain: CrossTerrain, dimension: String, private val island: IslandType, private val profile: CrossProfile, private val pads: List<CrossPad>, private val seed: Long,
+	view: Int = VIEW,
+) {
 	private val speed = profile.speed / 1000.0
 	val player = CrossPlayer.create()
 	private val level = CrossLevel.create(terrain, dimension, view, player)
@@ -92,6 +107,7 @@ internal class CrossWalk(private val terrain: CrossTerrain, dimension: String, p
 		CrossClock.restart(seed)
 		CrossClock.minecraft = client
 		CrossMemory.forget()
+		LocationTracker.javaClass.getDeclaredField("currentIsland").apply { isAccessible = true }.set(null, island)
 		body = settle(start) ?: return false
 		player.place(level, speed, profile.jumpBoost, SAFE_FALL)
 		// People do not stand with their back to where they came from; the first turn may be any.
@@ -104,7 +120,7 @@ internal class CrossWalk(private val terrain: CrossTerrain, dimension: String, p
 		AutomationInput.activate()
 		AutomationInput.playerMovement = true
 		showMana()
-		walker = newWalker(client, profile.foot, { kind, detail -> track.event(kind, detail); log?.invoke("$tick EVENT $kind $detail") }) { line ->
+		walker = newWalker(client, profile, Scrolls(), { kind, detail -> track.event(kind, detail); log?.invoke("$tick EVENT $kind $detail") }) { line ->
 			if (line.startsWith("GIVE UP") || line.startsWith("STOP")) gaveUp = line.substringAfter(": ")
 			log?.invoke("$tick $line")
 		}
@@ -237,15 +253,40 @@ internal class CrossWalk(private val terrain: CrossTerrain, dimension: String, p
 		}
 		mana -= cost
 		track.warp(if (etherwarp) "etherwarp" else "transmission")
-		send(delay) {
-			val step = body.stepHeight
-			body = newBody(tx + 0.5, ty.toDouble(), tz + 0.5)
-			body.stepHeight = step
-			body.yaw = player.yRot
-			player.follow(body, speed, player.lastSentInput)
-			level.look(body.x, body.z)
-			EtherwarpStep.onServerTeleport()
-			HumanRotation.onRotationSent(player.yRot, player.xRot)
+		send(delay) { teleport(tx + 0.5, ty.toDouble(), tz + 0.5) }
+	}
+
+	private fun teleport(x: Double, y: Double, z: Double) {
+		val step = body.stepHeight
+		body = newBody(x, y, z)
+		body.stepHeight = step
+		body.yaw = player.yRot
+		player.follow(body, speed, player.lastSentInput)
+		level.look(body.x, body.z)
+		EtherwarpStep.onServerTeleport()
+		HumanRotation.onRotationSent(player.yRot, player.xRot)
+	}
+
+	/** The server takes every `/warp` to a landing it knows, on the same server: "Warping...", and the teleport after a guessed time. */
+	private inner class Scrolls : WarpWorld {
+		override val screenOpen = false
+
+		override fun view() = WarpView(player.x, player.y, player.z, player.yRot, player.xRot, level, player.onGround(), island, "offline")
+
+		override fun maySend(now: Long): Boolean = true
+
+		override fun situation() = WarpLimits.Situation()
+
+		override fun send(command: String, now: Long) {
+			WarpWatch.limits.onBotSent(now)
+			val landing = Warps.byName(command.removePrefix("warp "))?.landing ?: return
+			log?.invoke("$tick /$command")
+			send(ANSWER_TICKS) { walker.onMessage("Warping...") }
+			send(SCROLL_TICKS) {
+				track.warp("scroll")
+				player.setYRot((random.nextDouble() * 360.0 - 180.0).toFloat())
+				teleport(landing.x, landing.y, landing.z)
+			}
 		}
 	}
 
@@ -306,6 +347,8 @@ internal class CrossWalk(private val terrain: CrossTerrain, dimension: String, p
 		private const val TRANSMISSION_MANA = 21
 		private const val ETHERWARP_RANGE = 61.0
 		private const val TRANSMISSION_RANGE = 12.0
+		private const val ANSWER_TICKS = 4
+		private const val SCROLL_TICKS = 30
 	}
 }
 

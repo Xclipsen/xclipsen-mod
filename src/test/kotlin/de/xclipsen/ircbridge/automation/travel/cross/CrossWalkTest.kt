@@ -42,7 +42,7 @@ class CrossWalkTest {
 		@Suppress("UNCHECKED_CAST")
 		val worker = CrossLoader(javaClass.classLoader).loadClass(CrossWorker::class.java.name).getConstructor().newInstance() as Function<String, String>
 		val up = 60 + FLOOR + STEPS
-		val job = "folder=$folder\tterrain=test\tisland=test\tdimension=overworld\tpads=$folder/pads.csv\tid=1a\tprofile=$profile\tseed=1\t" +
+		val job = "folder=$folder\tterrain=test\tisland=test\tdimension=overworld\ttype=NONE\tpads=$folder/pads.csv\tid=1a\tprofile=$profile\tseed=1\t" +
 			"places=8,${60 + FLOOR},20;100,$up,40;10,${60 + FLOOR},50\tlimits=600;600"
 		return worker.apply(job).lines()
 	}

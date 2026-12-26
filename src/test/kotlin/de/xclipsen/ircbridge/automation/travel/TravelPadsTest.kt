@@ -59,12 +59,13 @@ class TravelPadsTest {
 	@Test
 	fun `exits are closed with two blocks around them, only on their island`() {
 		// Hub to the Farming Islands: slime 85..88, 71, -155..-152, the feet at y 72.
-		for (x in 83..90) assertTrue(TravelPads.closed(IslandType.HUB, x, 72, -153), "x $x")
-		assertFalse(TravelPads.closed(IslandType.HUB, 82, 72, -153))
-		assertFalse(TravelPads.closed(IslandType.HUB, 91, 72, -153))
-		assertFalse(TravelPads.closed(IslandType.HUB, 86, 80, -153), "a warp over it")
-		assertFalse(TravelPads.closed(IslandType.THE_PARK, 86, 72, -153))
-		assertFalse(TravelPads.closed(IslandType.UNKNOWN, 86, 72, -153))
+		val hub = TravelPads.guard(IslandType.HUB)
+		for (x in 83..90) assertTrue(hub.closed(x, 72, -153), "x $x")
+		assertFalse(hub.closed(82, 72, -153))
+		assertFalse(hub.closed(91, 72, -153))
+		assertFalse(hub.closed(86, 80, -153), "a warp over it")
+		assertFalse(TravelPads.guard(IslandType.THE_PARK).closed(86, 72, -153))
+		assertFalse(TravelPads.guard(IslandType.UNKNOWN).closed(86, 72, -153))
 	}
 
 	@Test

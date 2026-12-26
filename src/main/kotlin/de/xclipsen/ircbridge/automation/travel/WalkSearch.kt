@@ -33,7 +33,7 @@ import kotlin.math.sqrt
  * reading [cells]; one instance per search, single thread.
  */
 internal class WalkSearch(
-	private val cells: WarpCells,
+	val cells: WarpCells,
 	val start: Long,
 	goal: Long = NO_GOAL,
 	private val maxNodes: Int = DEFAULT_MAX_NODES,

@@ -4,6 +4,7 @@ import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpCells
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.util.Mth
+import net.minecraft.world.entity.ai.attributes.Attributes
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -35,6 +36,9 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		/** Blocks the feet are below the last ground they stood on, in the air ([WalkFalls.depth]). */
 		var fallen = 0.0
 		var sprinting = false
+		/** It crouches now, and the share of their push the keys have then. */
+		var sneaking = false
+		var sneakSpeed = 0.3
 		var friction = WalkFollower.NORMAL_FRICTION
 		/** The step height in force now: the Autostep talisman's is gone for a sneak and a few ticks after it. */
 		var stepHeight = WalkPhysics.VANILLA_STEP_HEIGHT
@@ -55,6 +59,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 			vz = motion.z
 			onGround = player.onGround()
 			sprinting = player.isSprinting
+			sneaking = player.isCrouching
+			sneakSpeed = player.getAttributeValue(Attributes.SNEAKING_SPEED)
 			stepHeight = player.maxUpStep().toDouble()
 			yaw = player.yRot
 			this.physics = physics
@@ -232,18 +238,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 
 	/** Where the body comes to rest with one more tick of the keys read at [yaw] (null: without it) and none after it. */
 	private fun rest(steer: WalkFollower.Steer, body: Body, yaw: Float?): WalkEdges.Rest {
-		ahead.x = body.x
-		ahead.y = body.y
-		ahead.z = body.z
-		ahead.vx = body.vx
-		ahead.vy = body.vy
-		ahead.vz = body.vz
-		ahead.onGround = body.onGround
-		ahead.friction = body.friction
-		ahead.stepHeight = body.stepHeight
-		ahead.gravity = body.physics.gravity
-		ahead.jumpStrength = body.physics.jumpStrength
-		ahead.speed = body.physics.speed
+		ahead.place(body)
 		if (yaw != null) {
 			val input = TravelKeys.keyPush(yaw, forward, left, TravelKeys.keyInputScale(forward, left, sneaking = false, 1.0))
 			// Vanilla keeps sprinting as long as the forward key is down.

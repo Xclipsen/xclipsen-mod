@@ -1,10 +1,11 @@
 package de.xclipsen.ircbridge.debug
 
-import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.ServerTickTracker
+import de.xclipsen.ircbridge.SkyBlockItemIds
 import de.xclipsen.ircbridge.automation.AotvItems
 import de.xclipsen.ircbridge.automation.AotvMana
+import de.xclipsen.ircbridge.automation.travel.TravelPads
 import de.xclipsen.ircbridge.automation.travel.WalkPhysics
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
@@ -56,7 +57,10 @@ internal object PathStatus {
 			"area" to LocationTracker.currentArea.ifEmpty { "?" },
 			"zone" to (zone ?: "?"),
 			"cold" to (sidebar.firstNotNullOfOrNull(LocationTracker::coldFromSidebarLine) ?: "-"),
-			"warp" to PathValues.warpAllowed(LocationTracker.isOnHypixelSkyBlock, LocationTracker.currentIsland, zone),
+			"warp" to when {
+				!LocationTracker.isOnHypixelSkyBlock -> "?"
+				else -> TravelPads.noAbilities(LocationTracker.currentIsland, zone, SkyBlockItemIds.of(player.inventory.getItem(8)))?.let { "no ($it)" } ?: "no ban known"
+			},
 		).joinToString(", ") { (key, value) -> "$key=$value" }
 	}
 
@@ -119,14 +123,6 @@ internal object PathStatus {
 /** The parts of [PathStatus] that are only arithmetic and names (unit-tested). */
 internal object PathValues {
 	fun speedStat(attribute: Double, sprintBonus: Double): Double = attribute / (1.0 + sprintBonus) * 1000.0
-
-	/** Whether AOTV warps work here, as far as anyone wrote it down; only a click tells for sure. */
-	fun warpAllowed(onSkyBlock: Boolean, island: IslandType, zone: String?): String = when {
-		!onSkyBlock -> "?"
-		island == IslandType.MINESHAFT -> "no (Glacite Mineshaft)"
-		zone != null && zone.contains("Jungle Temple", ignoreCase = true) -> "no (Jungle Temple)"
-		else -> "no ban known"
-	}
 }
 
 /**

@@ -100,9 +100,7 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 		this.trip = trip
 		banned.clear()
 		seen.clear()
-		replansHere = 0
-		stalls = 0
-		waits = 0
+		forgetTrouble()
 		troubleAt = distance
 		closest = distance
 		wayAtClosest = 0.0
@@ -133,11 +131,28 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 		emit(Event("LEG_END", trip, "${trip.legs} done, ${Traveler.fmt(distance)} blocks to go"))
 	}
 
-	/** No way leads on from here to the goal, [distance] blocks away. False: the last time; the world beyond may still have been loading. */
-	fun nowhereToGo(tick: Long, distance: Double): Boolean {
-		if (++emptyLegs < MAX_EMPTY_LEGS) return true
-		fail(Failure.NO_WAY, "no way leads closer than ${Traveler.fmt(distance)} blocks to $label", tick)
-		return false
+	/** No way leads on from here to the goal. False: the last time; the world beyond may still have been loading. */
+	fun nowhereToGo(): Boolean = ++emptyLegs < MAX_EMPTY_LEGS
+
+	/**
+	 * A `/warp` brought the trip to a place [distance] blocks from the goal, from where the next leg is planned. What went wrong
+	 * before counts no more, and on [otherServer] of the island neither does what was found there.
+	 */
+	fun warped(distance: Double, otherServer: Boolean) {
+		val trip = trip ?: return
+		trip.scrolls++
+		trip.inLegs = true
+		troubleAt = distance
+		closest = distance
+		wayAtClosest = trip.walked + trip.warpSaved
+		emptyLegs = 0
+		forgetTrouble()
+		if (otherServer) {
+			banned.clear()
+			seen.clear()
+		}
+		if (phase != Phase.HOLDING && phase != Phase.SURVEYING) phase = Phase.REPLANNING
+		emit(Event("SCROLL", trip, "landed ${Traveler.fmt(distance)} blocks from the goal${if (otherServer) " on another server" else ""}"))
 	}
 
 	/**
@@ -165,23 +180,23 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 	private fun gotOn(distance: Double) {
 		if (distance > troubleAt - TROUBLE_PROGRESS) return
 		troubleAt = distance
+		forgetTrouble()
+	}
+
+	private fun forgetTrouble() {
 		replansHere = 0
 		stalls = 0
 		waits = 0
 	}
 
-	/** The way is planned again for [reason]; false when that happened too often around here and the trip is given up. */
-	fun replan(reason: String, tick: Long, distance: Double): Boolean {
+	/** The way is planned again for [reason]; false when that happened too often around here. */
+	fun replan(reason: String, distance: Double): Boolean {
 		val trip = trip ?: return false
 		gotOn(distance)
 		trip.replans++
 		replansHere++
 		emit(Event("REPLAN", trip, reason))
-		if (replansHere > MAX_REPLANS) {
-			fail(Failure.STUCK, "too many replans ($reason)", tick)
-			return false
-		}
-		return true
+		return replansHere <= MAX_REPLANS
 	}
 
 	/** No plan can start here (the feet stand on no walkable cell): false when that lasted too long. */

@@ -2,6 +2,8 @@ package de.xclipsen.ircbridge.automation.travel.cross
 
 import com.google.gson.JsonParser
 import de.xclipsen.ircbridge.automation.travel.BlockWorld
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet
+import net.minecraft.core.SectionPos
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.resources.Identifier
 import net.minecraft.world.level.block.Blocks
@@ -29,6 +31,8 @@ internal class CrossTerrain(dir: File, val key: String) : BlockWorld() {
 		it.channel.map(FileChannel.MapMode.READ_ONLY, 0, it.length()).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
 	}
 
+	private val palettes = HashMap<Long, Set<BlockState>>()
+
 	val lowest: Int get() = y0
 
 	/** The block, air over and under the stored heights, bedrock where nobody ever saw a chunk. */
@@ -40,6 +44,13 @@ internal class CrossTerrain(dir: File, val key: String) : BlockWorld() {
 		if (a !in 0 until sizeY) return air
 		val id = ids.get((a * sizeZ + b) * sizeX + c).toInt() and 0xFFFF
 		return if (id == 0) wall else states[id]
+	}
+
+	/** The different blocks of the 16³ section around the block, as a section's palette names them. */
+	fun palette(x: Int, y: Int, z: Int): Set<BlockState> = palettes.getOrPut(SectionPos.asLong(x shr 4, y shr 4, z shr 4)) {
+		val found = ReferenceOpenHashSet<BlockState>()
+		for (by in 0 until 16) for (bz in 0 until 16) for (bx in 0 until 16) found.add(state((x and -16) + bx, (y and -16) + by, (z and -16) + bz))
+		found
 	}
 
 	/** The chunk was seen by someone (also an empty one). */
