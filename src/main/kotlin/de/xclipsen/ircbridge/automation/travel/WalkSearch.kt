@@ -51,10 +51,6 @@ internal class WalkSearch(
 	private val instead: ((cell: Long) -> Double)? = null,
 	/** Chunks (`ChunkPos.pack`) that were loaded when the trip turned back from them: no border of the world but for want of another ([SEEN_COST]). */
 	private val seen: LongSet = LongSets.EMPTY_SET,
-	/** What a border of the loaded world costs more behind a drop the feet could not step back up. */
-	private val oneWayCost: Double = 0.0,
-	/** Ways on through the world that is not loaded count as well. */
-	private val beyond: Boolean = true,
 	/** Ways through water as well, at its prices; null keeps to dry ground. */
 	private val water: WaterWay? = null,
 ) {
@@ -192,7 +188,7 @@ internal class WalkSearch(
 			var moveKind = if (water == null) WalkCells.move(cells, x, y, z, direction, scratch, physics) else LiquidCells.move(cells, x, y, z, direction, scratch, physics)
 			if (moveKind == WalkCells.NONE && direction >= 4) moveKind = WalkCells.corner(cells, x, y, z, direction, scratch, physics)
 			if (moveKind == WalkCells.NONE) {
-				if (hasGoal && beyond) lookBeyond(node, x, y, z, direction)
+				if (hasGoal) lookBeyond(node, x, y, z, direction)
 				continue
 			}
 			val target = scratch[0]
@@ -232,16 +228,11 @@ internal class WalkSearch(
 		if (nx shr 4 == x shr 4 && nz shr 4 == z shr 4) return
 		// Well above the feet too: a player in the way reads as unknown as well.
 		if (cells.flags(nx, y, nz) and WarpBlocks.UNKNOWN == 0 || cells.flags(nx, y + BEYOND_CHECK, nz) and WarpBlocks.UNKNOWN == 0) return
-		var whole = cost[node] + beyondCost(cellOf[node], ChunkPos.pack(nx shr 4, nz shr 4))
-		if (whole >= borderCost) return
-		if (oneWayCost > 0.0 && aboveDrops(node) != node) whole += oneWayCost
+		val whole = cost[node] + nearestGoal(cellOf[node]) * BEYOND_COST + if (seen.contains(ChunkPos.pack(nx shr 4, nz shr 4))) SEEN_COST else 0.0
 		if (whole >= borderCost) return
 		borderCost = whole
 		borderNode = node
 	}
-
-	/** What the way costs from [cell] at the border of the loaded world on through [chunk], wherever it came from. */
-	private fun beyondCost(cell: Long, chunk: Long): Double = nearestGoal(cell) * BEYOND_COST + if (seen.contains(chunk)) SEEN_COST else 0.0
 
 	/**
 	 * A move over [length] blocks from [feet] height onto standing cell [target]: the body stops for a tick at every rise (two
@@ -332,18 +323,8 @@ internal class WalkSearch(
 	/** No goal found, but [partialPath] ends at the border of the loaded world, where the way may go on. */
 	val leadsOn: Boolean get() = goalNode < 0 && borderNode >= 0 && borderCost <= closestCost
 
-	/** The way on into the unknown goes down a drop the feet could not step back up: the cell above the first one and the way's end. */
-	val oneWay: Pair<Long, Long>?
-		get() = if (!leadsOn) null else aboveDrops(borderNode).takeIf { it != borderNode }?.let { cellOf[it] to cellOf[borderNode] }
-
-	/** Every cell the feet get to was looked at, and no goal is among them; with [beyond] there may be one behind the border. */
-	private val closedOff: Boolean get() = status == Status.EXHAUSTED && settled in 1 until maxNodes && goalNode < 0
-
-	/** Of a search back up from the end of a [oneWay]: what the way to [cell] costs, [NO_WAY_BACK] without one, NaN when it was cut off. */
-	fun wayBack(cell: Long): Double = if (closedOff) NO_WAY_BACK else costOf(cell)
-
-	/** Nor does a way lead on. */
-	private val nowhere: Boolean get() = closedOff && !leadsOn
+	/** Every cell the feet get to is known, no goal is among them and no way leads out. */
+	private val nowhere: Boolean get() = status == Status.EXHAUSTED && settled < maxNodes && !leadsOn && goalNode < 0
 
 	/** What the way over the settled cell nearest to a goal would cost if it went straight on from there. */
 	private val closestCost: Double
@@ -356,7 +337,10 @@ internal class WalkSearch(
 		return backtrack(if (nowhere) aboveDrops(node) else node)
 	}
 
-	/** [node], or where its way comes to the first [WalkCells.DROP] that the feet could not step back up. */
+	/**
+	 * [node], or where its way comes to the first [WalkCells.DROP] that the feet could not step back up: nothing leads to a goal
+	 * from down there either.
+	 */
 	private fun aboveDrops(node: Int): Int {
 		var end = node
 		var at = node
@@ -477,8 +461,6 @@ internal class WalkSearch(
 		private const val WET_END = 30.0
 		/** Way (blocks) worth going instead of back to where the trip turned round. */
 		private const val SEEN_COST = 1000.0
-		/** Way (blocks) worth going round a drop into the unknown that no known way leads back up from. */
-		private const val NO_WAY_BACK = 1000.0
 
 		private const val SQRT2 = 1.4142135623730951
 		private const val INITIAL = 1024

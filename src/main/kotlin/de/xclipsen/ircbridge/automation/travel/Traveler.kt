@@ -599,7 +599,7 @@ internal class Traveler(
 			val start = if (way != null) way.cells[cellAhead(AHEAD_TICKS)] else standingCell(player) ?: return waitForGround(player)
 			val (make, cells) = search(player, level, start, survey.maxNodes, survey.maxBlocks, physics = physics.withDrops(WalkPhysics.SHORT_DROP))
 			val water = water
-			survey.job = TravelPlanner.submit { search(make(WaterWay(water), 0.0)).also { survey.look(it, cells) } }
+			survey.job = TravelPlanner.submit { search(make(WaterWay(water))).also { survey.look(it, cells) } }
 			return
 		}
 		if (!job.isDone) return
@@ -721,21 +721,21 @@ internal class Traveler(
 
 	/**
 	 * A search from [start] and the world it reads, with everything it needs from the client as it is now; made on the planner's
-	 * thread with the prices of water ([waterWay]) and of a border behind a drop without a way back.
+	 * thread with the prices of water ([waterWay]).
 	 */
 	private fun search(
 		player: LocalPlayer, level: ClientLevel, start: Long, maxNodes: Int, maxBlocks: Double, goals: LongSet = LongSets.EMPTY_SET, goal: TravelGoal? = null,
 		physics: WalkPhysics = this.physics,
-	): Pair<(WaterWay, Double) -> WalkSearch, WarpCells> {
+	): Pair<(WaterWay) -> WalkSearch, WarpCells> {
 		val world = ChunkCells.around(level, player.blockX, player.blockZ)
 		val cells = if (planCells === cellsAroundPlayers) playerCells.copy().over(world) else world
 		val banned = LongOpenHashSet(state.banned)
 		val seen = LongOpenHashSet(state.seen)
 		val floorCost = floorCost(world)
-		val make = { water: WaterWay, oneWayCost: Double ->
+		val make = { water: WaterWay ->
 			WalkSearch(
 				cells, start, maxNodes = maxNodes, maxBlocks = maxBlocks, bannedEdges = banned, floorCost = floorCost, physics = physics,
-				goals = goals, instead = goal?.let { it::detour }, seen = seen, oneWayCost = oneWayCost, water = water,
+				goals = goals, instead = goal?.let { it::detour }, seen = seen, water = water,
 			)
 		}
 		return make to cells
@@ -745,7 +745,6 @@ internal class Traveler(
 	private fun searchWay(player: LocalPlayer, start: Long, reason: String, ahead: Boolean, required: Boolean, back: Int? = null) {
 		val level = Minecraft.getInstance().level ?: return
 		val goal = state.goal ?: return
-		val body = physics
 		dropPlan()
 		val (make, cells) = search(player, level, start, PLAN_NODES, Double.MAX_VALUE, goal.cells, goal)
 		val old = follower?.path
@@ -759,7 +758,7 @@ internal class Traveler(
 		val pace = pace()
 		val refused = LongOpenHashSet(badWarpTargets)
 		val job = TravelPlanner.submit {
-			val short = near?.let { search(it(WaterWay(water), 0.0)) }?.takeIf { it.found }
+			val short = near?.let { search(it(WaterWay(water))) }?.takeIf { it.found }
 			if (short != null && old != null) {
 				val way = WalkPath.smooth(cells, checkNotNull(short.partialPath()))
 				val found = goal.contains(old.cells.last())
@@ -768,12 +767,7 @@ internal class Traveler(
 			val lava = LavaEdges(cells)
 			val prices = WaterWay(water, gear?.let { WaterWay.Warps(it, pace) { cell -> refused.contains(cell) || landsAtHarm(cells, lava, cell) } })
 			while (true) {
-				var search = search(make(prices, 0.0))
-				// Down into the unknown where the feet could not step back up: it may be the wrong way, so the way back up counts too.
-				search.oneWay?.let { (above, end) ->
-					val back = search(WalkSearch(cells, end, above, maxNodes = PLAN_NODES, physics = body, beyond = false, water = prices)).wayBack(above)
-					if (back > 0.0) search(make(prices, back)).let { if (it.found || it.leadsOn) search = it }
-				}
+				val search = search(make(prices))
 				val raw = search.partialPath()?.takeIf { search.found || it.cells.size > 1 }
 				// The feet stand and coast at the end of a leg if the next one is late: not in or beside fire or lava.
 				val end = if (search.found) raw else raw?.endAwayFromHarm(cells)

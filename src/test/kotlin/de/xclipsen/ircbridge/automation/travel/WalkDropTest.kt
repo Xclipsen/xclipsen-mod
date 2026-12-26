@@ -169,32 +169,6 @@ class WalkDropTest {
 		}
 	}
 
-	@Test
-	fun `a border of the world behind a drop without a known way back is the last choice`() {
-		// East of the plateau a canyon twelve deep leads on out of sight; a lane along z 20 stays up and does as well.
-		fun world(lane: Boolean) = WalkGrid(30).box(-20, 99, -6, 0, 99, 20).box(1, 87, -6, 60, 87, 6).also { if (lane) it.box(1, 99, 18, 60, 99, 20) }
-		fun loaded(grid: WalkGrid) = WarpCells { x, y, z -> if (x >= 32) WarpBlocks.UNKNOWN_INFO else grid.info(x, y, z) }
-		fun search(grid: WalkGrid, cost: Double) = WalkSearch(loaded(grid), cell(-6, 100, 0), cell(58, 88, 0), physics = boots(), oneWayCost = cost).also { it.runAll() }
-		fun back(grid: WalkGrid, from: Long, to: Long) = WalkSearch(loaded(grid), from, to, physics = boots(), beyond = false).also { it.runAll() }
-		val down = search(world(lane = true), 0.0)
-		val (above, end) = assertNotNull(down.oneWay)
-		assertEquals(cell(0, 100, BlockPos.getZ(above)), above)
-		assertEquals(88, BlockPos.getY(end))
-		val none = back(world(lane = true), end, above).wayBack(above)
-		assertEquals(1000.0, none)
-		val round = search(world(lane = true), none)
-		assertNull(round.oneWay)
-		assertEquals(100, BlockPos.getY(assertNotNull(round.partialPath()).cells.last()))
-		assertEquals(end, assertNotNull(search(world(lane = false), none).partialPath()).cells.last(), "the only way on")
-		// With stairs back up out of the canyon it is what they cost that counts.
-		val stairs = world(lane = true).box(1, 99, 7, 16, 99, 9).box(27, 87, 6, 29, 87, 9)
-		for (step in 0..11) stairs.box(16 + step, 99 - step, 7, 16 + step, 99 - step, 9)
-		val (top, foot) = assertNotNull(search(stairs, 0.0).oneWay)
-		val price = back(stairs, foot, top).wayBack(top)
-		assertTrue(price in 50.0..300.0, "$price")
-		assertEquals(100, BlockPos.getY(assertNotNull(search(stairs, price).partialPath()).cells.last()))
-	}
-
 	// ── The plan ────────────────────────────────────────────────────────
 
 	@Test
