@@ -315,6 +315,8 @@ python3 -I scripts/sim-travel-report.py [--compare <logs>] <client.log> ...
   `noWarpRadius`, `lagBackBlocks` with `lagBackAfter`, `lagBackTimes` and `lagBackEvery`, `pushSpeed`, `serverTps`; for
   the player `jumpBoost`, `autostepReturnDelay`, `safeFall`, `maxMana`. A trip line can set them, and
   `XCLIPSEN_TRIP_SET=key=value,...` sets them for every trip.
+- **View:** column `aside` counts the ticks a trip moves more than 45 degrees off the view, `start` the ticks to its first step;
+  the line below the table adds how many of them come right after a first step and the longest stretch in one go.
 - **Best time:** `TripReference` searches the terrain on its own (no code shared with the walker) for about the fewest ticks
   a body needs on foot with this Speed, step and jump height. A trip with warps is compared with the same warps: the best
   time of every walked part plus the ticks the warps took to answer.
