@@ -113,7 +113,7 @@ internal class TripWalker(private val log: (String) -> Unit) {
 
 	private companion object {
 		/** A listed goal may lie a block or two off a cell the feet can stand on. */
-		const val GOAL_REACHED = 3.0
+		val GOAL_REACHED = System.getenv("XCLIPSEN_TRIP_REACH")?.toDoubleOrNull() ?: 3.0
 		const val FALL_NEAR = 2.5
 		const val FALL_HEIGHT = 1.25
 		/** Squared length of the one-cell segment a drop is. */

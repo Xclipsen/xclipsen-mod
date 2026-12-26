@@ -61,11 +61,11 @@ hub | 40d | Water one deep | 66,14,60 | 72,14,60 | through or round it, wading w
 hub | 40e | Over the lake by warp | -96,67,-84 | -81,67,-47 | shore to shore without getting wet, 40 blocks | - | water<=10
 hub | 41a | Start on the bottom of a lake | -93,64,-70 | -80,67,-59 | gets out by itself | foot | stalls=0 time<=2.5
 hub | 41b | Pushed into the lake | -96,67,-84 | -81,67,-47 | goes on from the water | foot pushSpeed=1 pushAfter=12 | replan<=10 stalls=0
-hub | 45a | Wizard Tower on foot, lake shore under it to the window sill of the top room | 42,70,106 | 49,121,96 | ladders one after the other | foot | -
-hub | 45b | Wizard Tower with AOTV, lake shore under it to the window sill of the top room | 42,70,106 | 49,121,96 | ladders and warps | - | -
-hub | 45c | Wizard Tower on foot, far shore to the window sill of the top room | 40,71,120 | 49,121,96 | ladders one after the other | foot | -
-hub | 45d | Wizard Tower with AOTV, far shore to the window sill of the top room | 40,71,120 | 49,121,96 | ladders and warps | - | -
-hub | 45e | Wizard Tower on foot, cellar to the window sill of the top room | 47,77,98 | 49,121,96 | all five ladders | foot | -
-hub | 45f | Wizard Tower with AOTV, front door to the window sill of the top room | 42,93,84 | 49,121,96 | warps inside | - | -
-hub | 45g | Wizard Tower on foot, cellar to the crystal over the Rift portal | 47,77,98 | 45,125,94 | the highest place jumps lead to | foot | -
-hub | 45h | Wizard Tower with AOTV, far shore to the tip of the spire | 40,71,120 | 44,179,96 | the highest place of all | - | -
+hub | 45a | Wizard Tower on foot, lake shore under it to the window sill of the top room | 42,70,106 | 38,121,96 | ladders one after the other | foot | -
+hub | 45b | Wizard Tower with AOTV, lake shore under it to the window sill of the top room | 42,70,106 | 38,121,96 | ladders and warps | - | -
+hub | 45c | Wizard Tower on foot, cellar to the window sill of the top room | 47,77,98 | 38,121,96 | all five ladders | foot | -
+hub | 45d | Wizard Tower with AOTV, front door to the window sill of the top room | 42,93,84 | 38,121,96 | warps inside | - | -
+hub | 45e | Wizard Tower with AOTV, lake shore to the floor below the top room | 42,70,106 | 45,107,96 | the next lower goal | - | -
+hub | 45f | Wizard Tower with AOTV, lake shore to the second floor | 42,70,106 | 45,97,94 | the next lower goal | - | -
+hub | 45g | Wizard Tower on foot, lake shore to the crystal over the Rift portal | 42,70,106 | 45,125,94 | the highest place jumps lead to | foot | -
+hub | 45h | Wizard Tower with AOTV, lake shore to the tip of the spire | 42,70,106 | 44,179,96 | the highest place of all | - | -

@@ -7,10 +7,11 @@ import re
 import subprocess
 import sys
 
+import numpy
 from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from shots import pictures
+from shots import inside, pictures
 from terrain import Terrain
 from trips import JUMP, TICKS, Trip
 
@@ -18,6 +19,7 @@ W, H = 1920, 1080
 VIEW = (960, 540)
 MAP = (0, 544, 1180, 536)
 TOP = 60  # of the map: its legend
+SIDE = 520  # width of the building seen from the side, beside the map
 PANEL = 1184
 MEGABYTES = 23.5
 BEFORE, AFTER = 1.1, 0.9  # seconds each trip stands still at its start and at its end
@@ -66,10 +68,19 @@ def marks(trip, terrain):
             found.append((tick, "Warp abgebrochen", RED))
         elif kind == "EVENT" and re.match(r"(WARP|AOTV) elsewhere", text):
             found.append((tick, "Warp landet daneben", RED))
-        elif kind == "EVENT" and text.startswith("REPLAN") and tick > 2 and "elsewhere" not in text:
+        elif kind == "EVENT" and text.startswith("REPLAN") and tick > 2 and "elsewhere" not in text and "leap failed" not in text:
             found.append((tick, "plant neu", ORANGE))
         elif kind == "EVENT" and text.startswith("STALL"):
             found.append((tick, "hängt fest", RED))
+        elif kind == "EVENT" and (match := re.match(r"CLIMB start (-?\d+),(-?\d+),(-?\d+)", text)):
+            rise = int(match[2]) - rows[min(len(rows) - 1, tick)]["at"][1]
+            found.append((tick, f"Leiter {'hoch' if rise > 0 else 'runter'}, {abs(rise):.0f} Blöcke", BLUE))
+        elif kind == "EVENT" and text.startswith("CLIMB failed"):
+            found.append((tick, "Leiter klappt nicht", RED))
+        elif kind == "EVENT" and text.startswith("LEAP start"):
+            found.append((tick, "will springen", BLUE))
+        elif kind == "EVENT" and text.startswith("LEAP failed"):
+            found.append((tick, "springt doch nicht", RED))
         elif kind == "SETBACK":
             found.append((tick, "Server setzt ihn zurück", RED))
     still = 0
@@ -88,7 +99,7 @@ def marks(trip, terrain):
         if b["hp"] < a["hp"]:
             text = "Schaden, steht im Feuer" if place == "Feuer" else "Schaden, steht in Lava" if place else "Schaden, brennt noch" if i + 1 - lit < BURNS else "Schaden"
             found.append((i + 1, text, RED))
-        if "J" in b["keys"] and "J" not in a["keys"]:
+        if "J" in b["keys"] and "J" not in a["keys"] and a["ground"]:
             found.append((i + 1, "Sprung", BLUE))
     if trip.outcome == "arrived":
         found.append((trip.length, "angekommen", GREEN))
@@ -106,11 +117,12 @@ def marks(trip, terrain):
 class WayMap:
     """The whole way from the top, turned in quarter turns so that it runs along the long side."""
 
-    def __init__(self, terrain, trip):
+    def __init__(self, terrain, trip, width=MAP[2]):
+        self.width = width
         points = [row["at"] for row in trip.rows]
         ground = Image.fromarray(terrain.map(points))
         xs, zs = [p[0] - terrain.x0 for p in points], [p[2] - terrain.z0 for p in points]
-        left, top, width, height = MAP
+        height = MAP[3]
         pad = 6
         low, high = (min(xs) - pad, min(zs) - pad), (max(xs) + pad, max(zs) + pad)
         self.turned = high[1] - low[1] > high[0] - low[0]
@@ -156,11 +168,10 @@ class WayMap:
             p, q = (min(1.0, (n * 14 + d) / max(1.0, length)) for d in (0, 6))
             draw.line((a[0] + (b[0] - a[0]) * p, a[1] + (b[1] - a[1]) * p, a[0] + (b[0] - a[0]) * q, a[1] + (b[1] - a[1]) * q), fill=color, width=2)
 
-    @staticmethod
-    def flag(draw, at, text, color, other):
+    def flag(self, draw, at, text, color, other):
         draw.ellipse((at[0] - 8, at[1] - 8, at[0] + 8, at[1] + 8), fill=color, outline=BACK, width=2)
         width = draw.textlength(text, font=F["mid"])
-        x = max(8, min(MAP[2] - width - 8, at[0] - width / 2))
+        x = max(8, min(self.width - width - 8, at[0] - width / 2))
         above = at[1] <= other[1] and at[1] > TOP + 50 or at[1] > MAP[3] - 60
         draw.text((x, at[1] + (-46 if above else 14)), text, font=F["mid"], fill=color, stroke_width=4, stroke_fill=BACK)
 
@@ -174,12 +185,57 @@ class WayMap:
         at = self.spot(moment["at"])
         if not self.jumps[min(len(self.points) - 1, self.done + 1)]:
             draw.line((*self.points[self.done], *at), fill=YELLOW, width=5)
+        if isinstance(self, SideMap):
+            draw.ellipse((at[0] - 9, at[1] - 9, at[0] + 9, at[1] + 9), fill=WHITE, outline=BACK, width=2)
+            return page
         yaw = math.radians(moment["yaw"])
         ahead = self.spot((moment["at"][0] - math.sin(yaw), 0, moment["at"][2] + math.cos(yaw)))
         angle = math.atan2(ahead[1] - at[1], ahead[0] - at[0])
         shape = [(at[0] + r * math.cos(angle + a), at[1] + r * math.sin(angle + a)) for r, a in ((20, 0.0), (15, 2.5), (6, math.pi), (15, -2.5))]
         draw.polygon(shape, fill=WHITE, outline=BACK, width=2)
         return page
+
+
+class SideMap(WayMap):
+    """The building from the south, cut open where the box of the video begins, with the way inside: east is to the right."""
+
+    def __init__(self, terrain, trip, cut):
+        self.width, height = SIDE, MAP[3]
+        a, points = cut["inside"], [row["at"] for row in trip.rows]
+        low, high = min(p[1] for p in points) - 4, max(p[1] for p in points) + 6
+        self.scale = (height - TOP) / (high - low)
+        self.x0, self.top, middle = 0.0, high, (a[0] + a[3]) / 2
+        self.x0 = middle - self.width / 2 / self.scale
+        xs = numpy.arange(math.floor(self.x0), math.ceil(self.x0 + self.width / self.scale) + 1)
+        ys = numpy.arange(math.floor(low), math.ceil(high) + 1)[::-1]
+        front = cut["box"][2] - terrain.z0
+        depth = 26
+        slab = terrain.blocks[ys[:, None, None], numpy.arange(front - 1, front - 1 - depth, -1)[None, :, None], (xs - terrain.x0)[None, None, :]]
+        solid = ~terrain.thin[slab] | numpy.array(["ladder" in name for name in terrain.names])[slab]
+        first = solid.argmax(1)
+        ids = numpy.take_along_axis(slab, first[:, None, :], 1)[:, 0]
+        palette = terrain.palette.copy()
+        palette[[n for n, name in enumerate(terrain.names) if "ladder" in name]] = (255, 214, 120)
+        color = palette[ids] * numpy.clip(0.95 - first * 0.045, 0.2, 1.0)[..., None]
+        color[~solid.any(1)] = (14, 14, 20)
+        ground = Image.fromarray(color.clip(0, 255).astype(numpy.uint8))
+        inverse = 1.0 / self.scale
+        self.ground = ground.transform((self.width, height), Image.Transform.AFFINE, (inverse, 0, self.x0 - xs[0], 0, inverse, (ys[0] + 1 - high) - TOP * inverse), Image.Resampling.NEAREST, fillcolor=(14, 14, 20))
+        self.points = [self.spot(p) for p in points]
+        self.trip, self.done = trip, 0
+        self.jumps = [step > JUMP for step in trip.step]
+        self.walked = self.ground.copy()
+        draw = ImageDraw.Draw(self.walked)
+        for i in range(1, len(points)):
+            if self.jumps[i]:
+                self.dashes(draw, self.points[i - 1], self.points[i], (190, 170, 205))
+            else:
+                draw.line((*self.points[i - 1], *self.points[i]), fill=(236, 236, 240), width=2)
+        self.flag(draw, self.points[0], "Start", GREEN, self.points[-1])
+        self.flag(draw, self.points[-1], "Ziel", ORANGE, self.points[0])
+
+    def spot(self, point):
+        return (point[0] - self.x0) * self.scale, TOP + (self.top - point[1]) * self.scale
 
 
 def pill(draw, x, y, text, color, right=False, size="pill"):
@@ -213,14 +269,17 @@ def panel(draw, clip, trip, tick, moment, happened, count):
     draw.text((x, 560), f"Weg {clip['way']} von {count}", font=F["mid"], fill=GRAY)
     draw.text((x, 594), clip["title"], font=F["title"], fill=WHITE)
     done = tick >= trip.length
-    now, best = min(tick, trip.length) / TICKS, trip.best / TICKS
-    for left, name, value, color in ((0, "Zeit", number(now) + " s", GREEN if done else WHITE), (212, "beste Zeit", number(best) + " s", GRAY),
+    now, best = min(tick, trip.length) / TICKS, trip.best / TICKS if trip.best and trip.best > 0 else None
+    for left, name, value, color in ((0, "Zeit", number(now) + " s", GREEN if done else WHITE), (212, "beste Zeit" if best else "Höhe", number(best) + " s" if best else f"{moment['at'][1]:.0f}", GRAY),
                                      (440, "Blöcke pro s", number(moment["speed"]), WHITE)):
         draw.text((x + left, 664), name, font=F["small"], fill=GRAY)
         draw.text((x + left, 688), value, font=F["big"], fill=color)
     keys(draw, x, 772, moment["keys"] if not done else "")
     y = 932
-    if done:
+    if done and not best:
+        draw.text((x, y), f"{'oben' if trip.outcome == 'arrived' else 'gibt auf'} nach {number(now)} s", font=F["mid"], fill=GREEN if trip.outcome == "arrived" else RED)
+        y += 40
+    elif done:
         factor = trip.length / trip.best
         text = f"{number(now)} s statt {number(best)} s: {number(factor)}-mal so lang" if factor >= 1.1 else "fast so schnell wie möglich"
         draw.text((x, y), text, font=F["mid"], fill=RED if factor >= 1.5 else ORANGE if factor >= 1.25 else GREEN)
@@ -231,24 +290,29 @@ def panel(draw, clip, trip, tick, moment, happened, count):
         y += 35
 
 
-def compose(clip, trip, way, views, tick, count, all_marks, intro):
+def compose(clip, trip, way, side, span, views, tick, count, all_marks, intro):
     page = Image.new("RGB", (W, H), BACK)
     for n, view in enumerate(views):
         page.paste(view, (n * VIEW[0] + (2 if n else 0), 0))
     moment = trip.moment(tick)
     page.paste(way.picture(moment, tick), MAP[:2])
+    if side:
+        page.paste(side.picture(moment, tick), (MAP[2] - SIDE, MAP[1]))
     draw = ImageDraw.Draw(page, "RGBA")
     draw.rectangle((VIEW[0] - 2, 0, VIEW[0] + 1, VIEW[1]), fill=BACK)
     pill(draw, 16, 14, "Sicht des Spielers", GRAY, size="small")
-    pill(draw, VIEW[0] + 18, 14, "von hinten oben", GRAY, size="small")
+    pill(draw, VIEW[0] + 18, 14, "Turm aufgeschnitten, von Süden" if span and span[0] <= tick <= span[1] else "von hinten oben", GRAY, size="small")
     pill(draw, 12, MAP[1] + 10, "Karte von oben", GRAY, size="small")
     legend = 224
-    for text, color in (("gelaufen", YELLOW), ("Warp", VIOLET), ("noch vor ihm", WHITE)):
+    for text, color in (("gelaufen", YELLOW), ("Warp", VIOLET), ("noch vor ihm", WHITE))[:2 if side else 3]:
         width = draw.textlength(text, font=F["small"]) + 58
         draw.rounded_rectangle((legend, MAP[1] + 10, legend + width, MAP[1] + 49), 8, fill=(12, 12, 18, 205))
         draw.line((legend + 12, MAP[1] + 30, legend + 36, MAP[1] + 30), fill=color, width=5)
         draw.text((legend + 46, MAP[1] + 16), text, font=F["small"], fill=GRAY)
         legend += width + 8
+    if side:
+        draw.rectangle((MAP[2] - SIDE - 2, MAP[1], MAP[2] - SIDE + 1, H), fill=BACK)
+        pill(draw, MAP[2] - SIDE + 12, MAP[1] + 10, "Turm von der Seite", GRAY, size="small")
     happened = [mark for mark in all_marks if mark[0] <= tick]
     panel(draw, clip, trip, tick, moment, happened, count)
     # The newest marks also in the picture, where one looks.
@@ -281,7 +345,9 @@ def main():
     for number_, (clip, trip) in enumerate(zip(clips, trips)):
         ticks = pictures(trip, fps)
         terrain = Terrain(video["terrain"], [row["at"] for row in trip.rows])
-        way = WayMap(terrain, trip)
+        cut = video.get("cut")
+        way = WayMap(terrain, trip, MAP[2] - SIDE if cut else MAP[2])
+        side, span = (SideMap(terrain, trip, cut), inside(cut, trip)) if cut else (None, None)
         found = marks(trip, terrain)
         index.append((frame / fps, clip, trip, found))
         order = [0] * int(BEFORE * fps) + list(range(len(ticks))) + [len(ticks) - 1] * int(AFTER * fps)
@@ -289,7 +355,7 @@ def main():
             if only is None or frame in only:
                 views = [Image.open(f"{shots}.frames/{first + view * len(ticks) + n:05d}.png").convert("RGB") for view in (0, 1)]
                 views = [view if view.size == VIEW else view.resize(VIEW, Image.Resampling.LANCZOS) for view in views]
-                page = compose(clip, trip, way, views, ticks[n], count, found, place < BEFORE * fps)
+                page = compose(clip, trip, way, side, span, views, ticks[n], count, found, place < BEFORE * fps)
                 edge = min(1.0, (place + 1) / (FADE * fps), (len(order) - place) / (FADE * fps))
                 if edge < 1.0:
                     page = Image.blend(Image.new("RGB", page.size, BACK), page, edge)
@@ -300,7 +366,7 @@ def main():
             frame += 1
         first += 2 * len(ticks)
     for start, clip, trip, found in index:
-        print(f"{int(start // 60)}:{start % 60:04.1f}  Weg {clip['way']} {clip['title']} ({clip['trip']}): {trip.length / TICKS:.1f} s, best {trip.best / TICKS:.1f} s, starts moving at {start + BEFORE:.1f} s")
+        print(f"{int(start // 60)}:{start % 60:04.1f}  Weg {clip['way']} {clip['title']} ({clip['trip']}): {trip.length / TICKS:.1f} s, best {(trip.best or -20) / TICKS:.1f} s, starts moving at {start + BEFORE:.1f} s")
         for tick, text, _, _ in found:
             print(f"        tick {tick:3d}  {text}")
     if encoder:
