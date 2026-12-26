@@ -113,8 +113,9 @@ class PlanAheadTest {
 
 	@Test
 	fun `feet on a way that turns back over itself follow it back`() {
-		val open = WalkGrid.floor()
-		for (out in 1..6) for (speed in listOf(0.0, 0.3, 0.6)) {
+		// In the tunnel the look ahead ([WalkPace]) has walls to run into.
+		val tunnel = WalkGrid.floor().box(-20, 100, 1, 40, 102, 1).box(-20, 100, -1, 40, 102, -1)
+		for (open in listOf(WalkGrid.floor(), tunnel)) for (out in 1..6) for (speed in listOf(0.0, 0.3, 0.6)) {
 			val leg = WalkPath.smooth(open, raw(open, start, cell(30, 100, 0)))
 			val back = WalkPath.smooth(open, raw(open, leg.cells[out], cell(-20, 100, 0)))
 			val ticks = walk(WalkPath.joined(open, leg, out, back, out), 200, grid = open, speed = speed)
