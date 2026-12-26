@@ -54,7 +54,12 @@ class WaterWayTest {
 	fun `a fall into water is as deep as a drop onto the ground`() {
 		fun cliff(depth: Int) = WalkGrid(bottom = 40).box(-20, 85, -20, -1, 99, 20).box(0, 70, -20, 20, 99 - depth, 20).box(0, 97 - depth, -20, 20, 99 - depth, 20, WalkGrid.WATER)
 		assertEquals(WalkCells.DROP to cell(0, 97, 0), move(cliff(2), -1, 100, 0, 0))
-		assertNull(move(cliff(3), -1, 100, 0, 0))
+		assertEquals(WalkCells.DROP to cell(0, 95, 0), move(cliff(4), -1, 100, 0, 0))
+		assertNull(move(cliff(5), -1, 100, 0, 0))
+		val soft = WalkPhysics(featherFalling = 10)
+		assertEquals(WalkCells.DROP to cell(0, 79, 0), move(cliff(20), -1, 100, 0, 0, soft))
+		assertNull(move(cliff(20).set(0, 90, 0, WalkGrid.VINE), -1, 100, 0, 0, soft), "a vine holds the body on the way down")
+		assertNull(move(cliff(20).set(1, 79, 1, WalkGrid.LAVA), -1, 100, 0, 0, soft), "lava beside where it comes down")
 		assertTrue(LiquidCells.below(cliff(14), 0.5, 100.0, 0.5))
 		assertFalse(LiquidCells.below(cliff(14).set(0, 90, 0), 0.5, 100.0, 0.5))
 	}
