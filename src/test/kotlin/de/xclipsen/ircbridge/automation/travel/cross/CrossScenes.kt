@@ -35,7 +35,7 @@ class CrossScenes : Function<String, String> {
 			// The middle of the body falls beside the rim, over the water.
 			"rim" -> play(terrain, "p1", BlockPos(20, FLOOR, 6), BlockPos(20, FLOOR, 58), BlockPos(20, FLOOR, 58)) { walk, traveler, _ ->
 				(walk.player.z > 20.0).also { if (it) {
-					walk.place(21.2, FLOOR + 13.5, walk.player.z)
+					walk.place(21.2, FLOOR + 17.0, walk.player.z)
 					traveler.hold()
 				} }
 			}

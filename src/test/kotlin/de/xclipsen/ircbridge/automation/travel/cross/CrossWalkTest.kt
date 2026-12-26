@@ -116,7 +116,7 @@ class CrossWalkTest {
 		island { x, y, _ -> if (y >= FLOOR) 1 else if (x in 21..30 && y > 0) 4 else 2 }
 		val (status, reason, _, events) = scene("rim")
 		assertEquals("FALL", status, "$reason $events")
-		assertTrue("fell 13.5 blocks" in reason, reason)
+		assertTrue("fell 17.0 blocks" in reason, reason)
 	}
 
 	@Test
