@@ -225,10 +225,10 @@ internal class WalkFollower(
 		return walkable(x, y, z, point[0], point[2])
 	}
 
-	/** Feet at height [y], [blocks] further along than now, stand on something higher than the way around there. */
+	/** Feet at height [y], [blocks] further along than now, stand on something higher than the way from there on. */
 	fun above(y: Double, blocks: Double): Boolean {
-		val at = steer.progress + blocks
-		return y > path.highestGround((at - CLIMB_LOOK).coerceIn(0.0, path.length), minOf(path.length, at + CLIMB_LOOK)) + WalkPath.LEVEL
+		val at = minOf(path.length, steer.progress + blocks)
+		return y > path.highestGround(at, minOf(path.length, at + CLIMB_LOOK)) + LIFT
 	}
 
 	/** Clear ground (blocks, up to [ICE_LOOK]) a run coasts over in the direction it moves now. */
@@ -496,8 +496,10 @@ internal class WalkFollower(
 		/** A coast that ends this close to the end needs no more keys (within [END_STANDING_RADIUS] it has arrived). */
 		private const val COAST_RADIUS = 0.5
 
-		/** What the feet may step up onto lies this close on the way ([above]). */
-		private const val CLIMB_LOOK = 1.0
+		/** What the feet may step up onto lies this close ahead on the way ([above]). */
+		private const val CLIMB_LOOK = 2.0
+		/** Higher than the way by less than this is no step beside it: every half block is. */
+		private const val LIFT = 0.4
 
 		/** Forward is released when the coast reaches within this of the end. */
 		const val BRAKE_MARGIN = 0.15

@@ -96,7 +96,7 @@ internal object WalkEdges {
 	private const val EPSILON = 1.0E-3
 	private const val SAMPLE = 0.25
 	private const val MAX_TICKS = 60
-	/** Up by more than this in a tick is a step. */
+	/** Up by more than this in a tick is a step (into one while falling, less than its height). */
 	const val RISE = 0.05
 	/** A slide this short is over. */
 	private const val AT_REST = 0.02

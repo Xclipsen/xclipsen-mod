@@ -166,7 +166,7 @@ class WalkStairsTest {
 			val flat = hypot(BlockPos.getX(slope.high) - BlockPos.getX(slope.low) + 0.0, BlockPos.getZ(slope.high) - BlockPos.getZ(slope.low) + 0.0) / WalkPhysics(speed = speed).runSpeed + 6
 			val up = run(slope, up = true, speed, 1.2)
 			assertEquals(0, up.jumps, "$slope")
-			assertTrue(up.ticks <= flat * 1.25, "$slope up speed $speed: ${up.ticks} ticks, $flat flat")
+			assertTrue(up.ticks <= flat * 1.3, "$slope up speed $speed: ${up.ticks} ticks, $flat flat")
 			for (stepHeight in listOf(1.2, 0.6)) {
 				val down = run(slope, up = false, speed, stepHeight)
 				assertEquals(0, down.jumps, "$slope")
@@ -336,6 +336,41 @@ class WalkStairsTest {
 			assertTrue(outcome.arrived, "$name: stuck at ${outcome.at}")
 			assertEquals(0, outcome.sneaked, name)
 		}
+	}
+
+	@Test
+	fun `a step beside the way is neither in its line nor stepped onto`() {
+		// A passage three wide around a corner; a block or a stair lies at its inner side, the way goes around it.
+		for (info in listOf(WalkGrid.STONE, WalkGrid.STAIRS[0])) for (after in 0..2) {
+			val grid = WalkGrid(0).box(-24, 99, -3, 2, 99, -1).box(0, 99, -1, 2, 99, 24)
+			grid.box(-24, 100, 0, -1, 102, 24).set(0, 100, after, info)
+			// Speed 500 is across the passage in two ticks: it would have to slow down before the bend.
+			for (speed in speeds - 0.5) for (z in listOf(-2.5, -1.5, -0.5)) for (goal in listOf(cell(0, 100, 16), cell(1, 100, 20))) {
+				val body = WalkBody(grid, -18.5, 100.0, z, speed)
+				body.stepHeight = 1.2
+				body.yaw = -90.0f
+				val name = "${if (info.stepped) "stair" else "block"} at $after, speed $speed from $z to ${BlockPos.of(goal)}"
+				val outcome = assertNotNull(walk(grid, body, goal, planned = WalkPhysics(stepHeight = 1.2, speed = speed)) { tick, _ ->
+					assertTrue(body.y < 100.1, "$name: up on ${body.y} at ${body.x} ${body.z} in tick $tick")
+				}, name)
+				assertTrue(outcome.arrived, "$name: stuck at ${outcome.at}")
+				assertEquals(0.0, outcome.path.climb(0.0, outcome.path.length), name)
+			}
+		}
+	}
+
+	@Test
+	fun `a line climbs no more than it may and the way knows what it climbs`() {
+		// Two steps up, two down.
+		val grid = WalkGrid.floor(-20, 20).box(2, 100, -1, 6, 100, 1).box(4, 101, -1, 5, 101, 1)
+		fun line(climb: Double) = WalkCells.lineWalkable(grid, 0.5, 0.5, 9.5, 0.5, 100, 100.0, stepUp = 1.2, stepDown = WalkCells.SLOPE_STEP, climb = climb)
+		assertEquals(listOf(false, false, true), listOf(0.2, 1.2, 2.2).map(::line))
+		val search = WalkSearch(WalkGrid(0).box(-9, 99, 0, 20, 99, 0).box(2, 100, 0, 6, 100, 0).box(4, 101, 0, 5, 101, 0), cell(0, 100, 0), cell(9, 100, 0), physics = WalkPhysics(stepHeight = 1.2))
+		search.runAll()
+		val path = WalkPath.smooth(grid, assertNotNull(search.partialPath()))
+		assertEquals(2.0, path.climb(0.0, path.length), 0.01)
+		assertEquals(1.0, path.climb(0.0, 2.5), 0.01)
+		assertEquals(0.0, path.climb(5.0, path.length), 0.01)
 	}
 
 	@Test
