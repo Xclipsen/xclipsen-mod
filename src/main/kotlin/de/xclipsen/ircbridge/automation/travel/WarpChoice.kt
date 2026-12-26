@@ -17,6 +17,8 @@ internal object WarpChoice {
 	const val MIN_SAVED_SHARE = 0.25
 	/** In a way without a map a block of height takes as long as this many across: stairs and slopes wind, drops brake. */
 	const val HEIGHT_BLOCKS = 3.0
+	/** So many blocks more to a goal that only a long way around leads to from the landing beside it ([Warp.leadsAround]). */
+	const val AROUND_BLOCKS = 300.0
 	/** The unseen way from a landing is guessed this much longer, against wrong warps: three of four are shorter. */
 	const val ONWARD_FACTOR = 1.4
 

@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import de.xclipsen.ircbridge.IslandType
@@ -34,7 +35,11 @@ internal class Warp(
 	val usable: Boolean,
 	/** Pads and portals within [PAD_BLOCKS] blocks of [landing], nearest first: the way from there keeps off them. Null: nobody knows. */
 	val pads: List<TravelPad>?,
+	/** Boxes of blocks near [landing] that only a long way around leads to ([WarpChoice.AROUND_BLOCKS]). */
+	private val around: List<IntArray> = emptyList(),
 ) {
+	fun leadsAround(x: Double, y: Double, z: Double): Boolean = around.hold(x, y, z)
+
 	/** So close to a pad that a run would slide onto it after the landing: the player has to stand before it. */
 	val landsBesidePad: Boolean get() = pads == null || (landing != null && pads.any { it.distance(landing.x, landing.z) <= SLIDE_BLOCKS })
 
@@ -52,9 +57,11 @@ internal class Warp(
 
 /** A part of an island no way on foot leads out of or into: [boxes] of blocks (lowest x, y, z, highest x, y, z). */
 internal class WarpPocket(val island: IslandType, val name: String, private val boxes: List<IntArray>) {
-	fun contains(x: Double, y: Double, z: Double): Boolean =
-		boxes.any { x >= it[0] && x < it[3] + 1 && y >= it[1] && y < it[4] + 1 && z >= it[2] && z < it[5] + 1 }
+	fun contains(x: Double, y: Double, z: Double): Boolean = boxes.hold(x, y, z)
 }
+
+private fun List<IntArray>.hold(x: Double, y: Double, z: Double): Boolean =
+	any { x >= it[0] && x < it[3] + 1 && y >= it[1] && y < it[4] + 1 && z >= it[2] && z < it[5] + 1 }
 
 /**
  * Hypixel's `/warp` destinations (`assets/xclipsen/data/warps.json`): name, island, landing, what they need. The same for
@@ -107,10 +114,11 @@ internal object Warps {
 
 	private fun pocket(line: JsonObject): WarpPocket {
 		val name = line["name"].asString
-		val boxes = line["boxes"].asJsonArray.map { box -> box.asJsonArray.map { it.asInt }.toIntArray() }
-		require(boxes.isNotEmpty()) { "$name: no boxes" }
-		for (box in boxes) require(box.size == 6 && (0..2).all { box[it] < box[it + 3] }) { "$name: bad box ${box.toList()}" }
-		return WarpPocket(IslandType.valueOf(line["island"].asString), name, boxes)
+		return WarpPocket(IslandType.valueOf(line["island"].asString), name, boxes(name, line["boxes"]))
+	}
+
+	private fun boxes(name: String, list: JsonElement): List<IntArray> = list.asJsonArray.map { box -> box.asJsonArray.map { it.asInt }.toIntArray() }.onEach { box ->
+		require(box.size == 6 && (0..2).all { box[it] < box[it + 3] }) { "$name: bad box ${box.toList()}" }
 	}
 
 	private fun warp(line: JsonObject, padsOn: (IslandType) -> List<TravelPad>?): Warp {
@@ -128,7 +136,7 @@ internal object Warps {
 		val island = IslandType.valueOf(line["island"].asString)
 		val landing = at?.let { WarpPlace(it[0], it[1], it[2]) }
 		val pads = padsOn(island)?.let { padsNear(it, landing) }
-		return Warp(id, line["also"]?.asJsonArray?.map { it.asString }.orEmpty(), island, landing, radius, needs, usable && pads != null, pads)
+		return Warp(id, line["also"]?.asJsonArray?.map { it.asString }.orEmpty(), island, landing, radius, needs, usable && pads != null, pads, line["around"]?.let { boxes(id, it) }.orEmpty())
 	}
 
 	private fun padsNear(pads: List<TravelPad>, at: WarpPlace?): List<TravelPad> = if (at == null) emptyList() else pads

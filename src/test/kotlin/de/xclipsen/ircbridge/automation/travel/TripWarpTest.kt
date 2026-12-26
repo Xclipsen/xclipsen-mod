@@ -374,6 +374,14 @@ class TripWarpTest {
 	}
 
 	@Test
+	fun `a goal a long way around from a landing right under it takes another warp or none`() {
+		world.put(WarpPlace(-93.0, 142.0, 108.0))
+		trip.begin(near(WarpPlace(-64.0, 221.0, -131.0)), TICKS_PER_BLOCK, null, world.now)
+		run(100)
+		assertFalse("warp dwarves" in world.commands, "${world.commands}")
+	}
+
+	@Test
 	fun `no way from the warp's landing either, then the part of the island it is in was wrong`() {
 		val camp = WarpPlace(0.5, 128.0, 200.5)
 		world.put(WarpPlace(0.0, 128.0, 180.0))

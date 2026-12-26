@@ -188,16 +188,18 @@ internal class TripWarp(
 	// ── Choosing ────────────────────────────────────────────────────────
 
 	/**
-	 * Ticks from ([x], [y], [z]) to the [goal] without a map; infinite when no way on foot leads there because one of the two
-	 * is in a pocket of the island ([Warps.pocket]). Once the trip's own warp led nowhere, the pockets are in doubt too.
+	 * Ticks from ([x], [y], [z]), where [from] lands or without it the feet are, to the [goal] without a map; infinite when no
+	 * way on foot leads there because one of the two is in a pocket of the island ([Warps.pocket]). Once the trip's own warp
+	 * led nowhere, the pockets are in doubt too.
 	 */
-	private fun guess(goal: TravelGoal, island: IslandType, x: Double, y: Double, z: Double): Double {
+	private fun guess(goal: TravelGoal, island: IslandType, x: Double, y: Double, z: Double, from: Warp? = null): Double {
 		val cell = goal.nearest(x, y, z)
 		val gx = BlockPos.getX(cell) + 0.5
 		val gy = BlockPos.getY(cell).toDouble()
 		val gz = BlockPos.getZ(cell) + 0.5
 		if (took == null && Warps.pocket(island, x, y, z) !== Warps.pocket(island, gx, gy, gz)) return Double.POSITIVE_INFINITY
-		return WarpChoice.estimate(hypot(gx - x, gz - z), gy - y, ticksPerBlock)
+		val around = if (from?.leadsAround(gx, gy, gz) == true) WarpChoice.AROUND_BLOCKS else 0.0
+		return WarpChoice.estimate(hypot(gx - x, gz - z) + around, gy - y, ticksPerBlock)
 	}
 
 	private fun candidates(now: Long, within: Double = Double.MAX_VALUE): List<WarpChoice.Candidate> {
@@ -205,7 +207,7 @@ internal class TripWarp(
 		val goal = goal ?: return emptyList()
 		return memory.usable(island, now).mapNotNull { warp ->
 			val at = memory.landing(warp)?.takeIf { warp !== took && goal.distance(it.x, it.y, it.z) < within } ?: return@mapNotNull null
-			val onward = guess(goal, island, at.x, at.y, at.z).takeIf(Double::isFinite) ?: return@mapNotNull null
+			val onward = guess(goal, island, at.x, at.y, at.z, warp).takeIf(Double::isFinite) ?: return@mapNotNull null
 			WarpChoice.Candidate(warp, memory.warpTicks(warp), onward * WarpChoice.ONWARD_FACTOR)
 		}
 	}
