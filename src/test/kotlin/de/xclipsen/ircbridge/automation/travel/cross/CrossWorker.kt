@@ -21,7 +21,7 @@ import kotlin.math.hypot
 /**
  * One thread's walks, made inside its own [CrossLoader]; talks to [CrossMain] in lines only, since both sides have their own
  * copy of every class here. A job is `key=value` fields parted by tabs, the answer is lines of the result files:
- * `W` a walk to one goal, `F` a finding, `T` a tick (only with `trace=1`), `R` a reference.
+ * `W` a walk to one goal, `F` a finding, `H` a warp, `T` a tick (only with `trace=1`), `R` a reference.
  */
 class CrossWorker : Function<String, String> {
 	private val terrains = HashMap<String, CrossTerrain>()
@@ -95,6 +95,7 @@ class CrossWorker : Function<String, String> {
 			val at = it.root
 			out.append("I\t$head\t${at.kind}\t${at.cause}\t${at.place}\t${at.floor}\t${at.tick - track.legs.first().from}\t${fmt(at.x)},${fmt(at.y)},${fmt(at.z)}\t${fmt(it.lost)}\t${it.length}\t${it.kinds.joinToString("+")}\n")
 		}
+		out.append(warps(head, track))
 		if (trace) track.ticks.forEachIndexed { index, it ->
 			out.append("T\t${index - track.legs.first().from}\t%.2f\t%.2f\t%.2f\tv=%.2f\tyaw=%.0f/%.0f\t%s\t%s\t%s\tstep=%.1f\t%s\talong=%.1f off=%.2f floor=%.2f %s%s%s\n".format(
 				Locale.ROOT, it.x, it.y, it.z, it.speed, net.minecraft.util.Mth.wrapDegrees(it.yaw), it.pitch, it.pressed, if (it.ground) "ground" else "air", it.phase, it.step, it.floor, it.along, it.off,
@@ -142,6 +143,19 @@ class CrossWorker : Function<String, String> {
 			"$replans\t${events.count { it.kind == "LEG" }}\t${ticks.count { it.landed }}\t$slow\t$first\t$keys\t$rest\t$moving\t${ticks.count { it.hurt }}\t$swings\t${start.x},${start.y},${start.z}\t${leg.goal.x},${leg.goal.y},${leg.goal.z}\n"
 	}
 
+	/** One line for each warp that was begun: how it ended, after how many ticks, and how far the feet went and stood meanwhile. */
+	private fun warps(head: String, track: CrossTrack): String = buildString {
+		val events = track.events.filter { it.kind == "WARP" || it.kind == "AOTV" }
+		for ((start, end) in events.zipWithNext()) {
+			if (!start.detail.startsWith("start") || end.detail.startsWith("start") || start.tick >= track.ticks.size) continue
+			val until = track.events.lastOrNull { it.kind == "CLICK" && it.tick in start.tick..end.tick }?.tick ?: end.tick
+			val ticks = track.ticks.subList(start.tick, until.coerceIn(start.tick + 1, track.ticks.size))
+			val at = ticks.first()
+			append("H\t$head\t${start.kind}\t${end.detail.replace(NUMBER, "N").substringBefore(" (").substringBefore(" saved")}\t${start.tick - track.legs.first().from}\t${ticks.size}\t")
+			append("${fmt(ticks.sumOf { if (it.speed.isNaN()) 0.0 else it.speed })}\t${ticks.count { it.speed < CrossJudge.STILL }}\t${fmt(at.x)},${fmt(at.y)},${fmt(at.z)}\n")
+		}
+	}
+
 	private fun pads(file: File, island: String): List<CrossPad> = file.readLines().drop(1).map { it.split(',') }.filter { it[0] == island && it[1] in PADS }.map { p ->
 		// The name of the place it leads to may hold commas: the numbers are counted from the end.
 		val n = p.subList(p.size - 7, p.size - 1).map(String::toInt)
@@ -179,6 +193,7 @@ class CrossWorker : Function<String, String> {
 
 	private companion object {
 		const val WALK_FIELDS = 14
+		val NUMBER = Regex("-?\\d+(\\.\\d+)?")
 		const val REFERENCE_NODES = 2_500_000
 		const val WHOLE_MAP_NODES = 1_000_000
 		val PADS = setOf("exit", "pad_inside", "lift", "portal")

@@ -31,8 +31,11 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 		fun minSaved(ticks: Double, least: Double): Double = maxOf(least, (ticks + MIN_GAIN_TICKS) / ticksPerBlock)
 	}
 
-	/** [hop] from the point of the path at arc length [arc] to the one at [landingArc], over water that costs [extra] blocks of running more than land. */
-	class Launch(val hop: EtherwarpHops.Hop, val arc: Double, val landingArc: Double, val extra: Double = 0.0)
+	/**
+	 * [hop] from the point of the path at arc length [arc] to the one at [landingArc], over water that costs [extra] blocks of
+	 * running more than land. The feet may click it as far as [last]: up to there the target stays in sight.
+	 */
+	class Launch(val hop: EtherwarpHops.Hop, val arc: Double, val landingArc: Double, val extra: Double = 0.0, val last: Double = arc + LATE_BLOCKS)
 
 	/** For what the caller leaves out of a [step]: kept for the whole scan, so it looks at every column once. */
 	val lava = LavaEdges(cells)
@@ -62,7 +65,7 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 	 * before it). [skip] leaves targets out.
 	 */
 	fun step(progress: Double, first: Double, gear: WarpGear, pace: Pace, skip: (Long) -> Boolean) {
-		launches.removeAll { it.arc < progress - PASSED || skip(it.hop.target) }
+		launches.removeAll { it.last < progress || skip(it.hop.target) }
 		if (nextArc < progress + first) nextArc = progress + first
 		ended = nextArc > path.length - SPACING
 		if (ended || nextArc > progress + first + HORIZON) return
@@ -81,7 +84,7 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 			EtherwarpHops.find(
 				cells, point[0], point[1] + EtherwarpRays.SNEAK_EYE_HEIGHT, point[2], path, from, gear.range,
 				pace.minSaved(pace.etherwarpTicks, MIN_ETHERWARP_BLOCKS), extra = extra, skip = skip,
-			)?.let { add(it, arc, from, extra) }
+			)?.let { add(it, arc, from, extra, inSight(it.target, arc, gear.range)) }
 		}
 		if (gear.transmissionSlot >= 0) {
 			EtherwarpHops.findTransmission(
@@ -91,9 +94,20 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 		}
 	}
 
-	private fun add(hop: EtherwarpHops.Hop, arc: Double, from: Int, extra: DoubleArray?) {
+	private fun add(hop: EtherwarpHops.Hop, arc: Double, from: Int, extra: DoubleArray?, last: Double = arc + LATE_BLOCKS) {
 		val landing = path.cellArc(hop.pathIndex)
-		if (landing - arc >= MIN_LANDING_GAIN) launches += Launch(hop, arc, landing, extra?.let { it[from] - it[hop.pathIndex] } ?: 0.0)
+		if (landing - arc >= MIN_LANDING_GAIN) launches += Launch(hop, arc, landing, extra?.let { it[from] - it[hop.pathIndex] } ?: 0.0, last)
+	}
+
+	/** How far along the path the block [target], seen from arc length [arc], stays in sight, [SIGHT_BLOCKS] at most: down a step an edge may hide it. */
+	private fun inSight(target: Long, arc: Double, range: Double): Double {
+		var last = arc
+		while (last - arc < SIGHT_BLOCKS && last + 1.0 < path.length) {
+			path.pointAt(last + 1.0, point)
+			if (!EtherwarpHops.shows(cells, point[0], point[1] + EtherwarpRays.SNEAK_EYE_HEIGHT, point[2], target, range)) break
+			last += 1.0
+		}
+		return last
 	}
 
 	private fun water(pace: Pace): DoubleArray? {
@@ -126,19 +140,30 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 		!endsShort || (path.length - launch.landingArc >= LEG_END_BLOCKS && path.returnsUntil(path.cellAt(launch.arc)) >= launch.hop.pathIndex)
 
 	/**
-	 * The launch that covers the most path per tick from [progress] on among those [usable], or null when none found is worth it.
-	 * [gear] may have changed since they were found: none its mana or item is missing for by now.
+	 * The launch that covers the most path per tick from [progress] on, or null when none found is worth it. [late]: ticks the feet
+	 * would have to stand before the click of one, null when it is none for them. [gear] may have changed since they were found:
+	 * none its mana or item is missing for by now.
 	 */
-	fun best(progress: Double, pace: Pace, gear: WarpGear, usable: (Launch) -> Boolean = { true }): Launch? =
-		launches.filter { gear.slotFor(it.hop) >= 0 && usable(it) }.maxByOrNull { rate(it, progress, pace) }
+	fun best(progress: Double, pace: Pace, gear: WarpGear, late: (Launch) -> Double? = { 0.0 }): Launch? {
+		var best: Launch? = null
+		var most = 0.0
+		for (launch in launches) {
+			if (gear.slotFor(launch.hop) < 0) continue
+			val rate = rate(launch, progress, pace, late(launch) ?: continue)
+			if (rate <= most) continue
+			best = launch
+			most = rate
+		}
+		return best
+	}
 
-	private fun rate(launch: Launch, progress: Double, pace: Pace): Double {
+	private fun rate(launch: Launch, progress: Double, pace: Pace, late: Double): Double {
 		// Water the feet get through before the launch point counts on both sides, as what it is in blocks of running.
 		val swum = water(pace)?.let { it[path.cellAt(progress)] - it[path.cellAt(launch.arc)] }?.coerceAtLeast(0.0) ?: 0.0
 		// The sneak of an etherwarp has the Autostep talisman off a little longer: a full step right behind the landing waits for it.
 		val wait = if (!launch.hop.isTransmission && path.highStepWithin(launch.landingArc, STEP_BEHIND_LANDING)) AUTOSTEP_BACK_TICKS else 0.0
 		return (launch.landingArc - progress + swum + launch.extra) /
-			(((launch.arc - progress).coerceAtLeast(0.0) + swum) * pace.ticksPerBlock + pace.ticks(launch.hop) + wait)
+			(((launch.arc - progress).coerceAtLeast(0.0) + swum) * pace.ticksPerBlock + pace.ticks(launch.hop) + wait + late)
 	}
 
 	companion object {
@@ -148,8 +173,6 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 		const val MIN_TRIED = 4
 		/** This far onto a jump or drop the feet still stand on its first cell. */
 		private const val ON_EDGE = 0.3
-		/** A launch point this far behind the feet is passed. */
-		private const val PASSED = 1.0
 		/** A warp must bring the walk at least this much further than running in the same time. */
 		const val MIN_GAIN_TICKS = 3.0
 		/** Path blocks a warp saves at least, however slow the walk (its mana is worth more than a few steps). */
@@ -163,17 +186,32 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 		private const val STEP_BEHIND_LANDING = 2.5
 		private const val AUTOSTEP_BACK_TICKS = 4.0
 
-		/**
-		 * Ticks before the launch point the preparation starts: the hotbar key ([held] skips it), a turn of [degrees], and
-		 * for an etherwarp the sneak.
-		 */
-		fun prepareTicks(held: Boolean, degrees: Double, etherwarp: Boolean): Double =
-			BASE_TICKS + (if (held) 0.0 else HOTBAR_TICKS) + degrees / DEGREES_PER_TICK + (if (etherwarp) SNEAK_TICKS else 0.0)
+		/** An etherwarp's target is looked for this far (blocks) past its launch point; a transmission's landing moves on with the feet up to here. */
+		private const val SIGHT_BLOCKS = 4.0
+		private const val LATE_BLOCKS = SPACING
 
-		private const val BASE_TICKS = 2.0
+		/** Ticks from the start of a warp's preparation until its click: the hotbar key ([held] skips it) beside a turn that takes [turning]. */
+		fun prepareTicks(held: Boolean, turning: Double): Double = maxOf(turning, if (held) 0.0 else HOTBAR_TICKS) + CLICK_TICKS
+
 		private const val HOTBAR_TICKS = 2.0
-		private const val DEGREES_PER_TICK = 16.0
-		private const val SNEAK_TICKS = 2.0
+		/** The rotation goes out with the next movement packet, and a hand takes a moment. */
+		private const val CLICK_TICKS = 1.5
+
+		/**
+		 * Blocks the feet cover in [ticks] of a run that covered [now] blocks in the last one and [run] at full speed, when the last
+		 * [slow] of them are without the keys ([creep] 0) or sneaking; a body keeps [keep] of its motion each tick.
+		 */
+		fun covers(ticks: Double, now: Double, run: Double, keep: Double, slow: Double, creep: Double = 0.0): Double {
+			var blocks = 0.0
+			var step = now
+			var left = ticks
+			while (left > 0.0) {
+				step = keep * step + (1.0 - keep) * run * if (left > slow) 1.0 else creep
+				blocks += step * minOf(1.0, left)
+				left -= 1.0
+			}
+			return blocks
+		}
 
 		/** Camera turn (degrees) between two rotations. */
 		fun turn(fromYaw: Float, fromPitch: Float, toYaw: Float, toPitch: Float): Double =
