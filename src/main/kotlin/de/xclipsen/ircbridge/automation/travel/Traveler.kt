@@ -845,19 +845,18 @@ internal class Traveler(
 	private fun turnOff(other: WalkPath): Int? = way?.let { WalkPath.meeting(it, cellAhead(1.0), other) }
 
 	/**
-	 * On a leg: the way beyond its end is searched while there is still a good stretch of it left, from a cell well ahead. As the
-	 * world loads the way grows on like this and the feet never see its end. A drop without a way back up counts as such an end:
-	 * with more of the world loaded the way may not go down there any more.
+	 * On a leg: the way beyond its end is searched while there is still a good stretch of it left, from a cell well ahead, but
+	 * none behind a drop without a way back up: with more of the world loaded the way may not go down there any more. As the
+	 * world loads the way grows on like this and the feet never see its end.
 	 */
 	private fun planNextLeg(player: LocalPlayer) {
-		if (plan != null || newGoal || tick < nextLegCheck || !endsShort) return
+		if (plan != null || newGoal || tick < nextLegCheck || remaining > NEXT_LEG_BLOCKS || !endsShort) return
 		val path = way ?: return
-		val end = path.returnsUntil(cellAhead(AHEAD_TICKS))
-		if (path.cellArc(end) - progress > NEXT_LEG_BLOCKS) return
 		nextLegCheck = tick + NEXT_LEG_TICKS
 		// Players that were in the way are behind.
 		planCells = liveCells
-		searchWay(player, path.cells[minOf(cellAhead(AHEAD_TICKS, NEXT_LEG_LEAD), end)], "next leg", ahead = true, required = false)
+		val start = minOf(cellAhead(AHEAD_TICKS, NEXT_LEG_LEAD), path.returnsUntil(cellAhead(AHEAD_TICKS)))
+		searchWay(player, path.cells[start], "next leg", ahead = true, required = false)
 	}
 
 	/** The way under the feet does not lead to the goal yet. */

@@ -57,8 +57,7 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
      140 blocks of a leg left the way beyond it is searched from a cell at least 30 blocks ahead of the feet, again every 10
      ticks, and taken when it leads somewhere else than the old one. So the way grows with the world and the feet never see its end.
      No such search starts behind a drop that cannot be stepped back up, and no warp lands there before the way leads to the goal
-     (`WalkPath.returnsUntil`): with more of the world loaded the way may not go down there at all. For the same reason the 140
-     blocks count to the cell above such a drop.
+     (`WalkPath.returnsUntil`): with more of the world loaded the way may not go down there at all.
      A leg that ends further from the goal than the one before it turned back: the trip remembers the chunks known there
      (`TravelState.seen`), and a way into them counts only when nothing else leads on. Without that it runs to and fro between two
      dead ends, because each is forgotten as soon as it is unloaded.
