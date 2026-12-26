@@ -116,7 +116,8 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
    without a hit, a dropped click, or the next steps would lose sight of the target.
 4. In flight the rest of the way is planned from the landing cell, and the next warp on it. The camera turns there at once, to
    the warp's target or to where the walk goes on, and sneak stays down between two etherwarps. Passed its launch point (2.5
-   blocks for a transmission, 4 for an etherwarp), or after 15 ticks at rest without a hit, a warp is dropped.
+   blocks for a transmission, 4 for an etherwarp), or when the feet stand, the camera is on the target and 10 ticks hit
+   nothing, a warp is dropped.
 
 A landing on another path cell is fine for a transmission; one off its cell but within its range + 2 blocks plans the
 walk on from there (`elsewhere`), and so does an etherwarp that lands on another block along its click's ray

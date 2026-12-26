@@ -180,6 +180,8 @@ internal class Traveler(
 
 	private var bestProgress = 0.0
 	private var stallTicks = 0
+	/** Ticks of [stallTicks] in a row the camera has been on the target of the warp being prepared. */
+	private var aimedTicks = 0
 	private var backOffTicks = 0
 	private var lastX = Double.NaN
 	private var lastZ = Double.NaN
@@ -578,7 +580,7 @@ internal class Traveler(
 				return false
 			}
 		}
-		if (steer.progress > bestProgress + PROGRESS_STEP || step.wantsStand || falls.depth > physics.maxDrop) {
+		if (steer.progress > bestProgress + PROGRESS_STEP || falls.depth > physics.maxDrop) {
 			bestProgress = maxOf(bestProgress, steer.progress)
 			stallTicks = 0
 		} else if (!(steering.waits && phase == Phase.WALKING) && ++stallTicks > STALL_TICKS) {
@@ -753,7 +755,8 @@ internal class Traveler(
 			if (!current.hop.isTransmission) badWarpTargets.add(current.hop.target)
 			return cancelHop("missed ${fmt(steer.progress - current.arc)} blocks past its launch point (${step.statusLine()})")
 		}
-		if (stallTicks > NO_HIT_TICKS) {
+		aimedTicks = if (stallTicks > 0 && abs(Mth.wrapDegrees(HumanRotation.targetYaw - player.yRot)) < AIMED_ANGLE) aimedTicks + 1 else 0
+		if (aimedTicks > NO_HIT_TICKS) {
 			badWarpTargets.add(current.hop.target)
 			return cancelHop("no hit from where the feet stand (${step.statusLine()})")
 		}
@@ -1160,8 +1163,9 @@ internal class Traveler(
 		private const val SLIDE_TICKS = 4.5
 		/** The way before a launch point that says where the feet come from. */
 		private const val APPROACH_BLOCKS = 2.5
-		/** A warp that hits nothing for this many ticks at rest is given up. */
-		private const val NO_HIT_TICKS = 15
+		/** Feet that get no further with the camera this close (degrees) to a warp's target for this many ticks will not hit it from there. */
+		private const val NO_HIT_TICKS = 10
+		private const val AIMED_ANGLE = 3.0f
 		/** An etherwarp slows down this close to its launch point, and is dropped this far past it. */
 		private const val LAUNCH_SLOWDOWN = 1.0
 		private const val MISSED_BLOCKS = 4.0
