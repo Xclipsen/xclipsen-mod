@@ -24,7 +24,7 @@ PUSH_TICKS = 60  # a fall this soon after a push is the push's
 MOVING = 0.1
 
 LIMITS = """arrived; time <= 1.25 x the best with the same warps; no unplanned fall over 2 blocks; standing <= 5 % of the ticks and
-never over 10 t; replans <= 1 per 100 blocks; missed warps < 2 % (over all trips); no damage"""
+never over 10 t; replans <= 1 per 100 blocks; missed warps < 2 % (over all trips); no damage; no exit, pad or lift touched"""
 # Name, limit, low, high: over all trips.
 STYLE = [("before", "median 0 t standing before a warp click", None, 0), ("walk", "walked share of the blocks >= 60 %", 60, None),
          ("keys", "key changes <= 5 per second", None, 5), ("rest", "camera at rest 30 to 80 % of the moving ticks", 30, 80),
@@ -51,6 +51,7 @@ REST = re.compile(STAMP + r"REST (\S+) (.*)")
 WARPED = re.compile(STAMP + r"WARPED (\S+) (.*)")
 FELL = re.compile(STAMP + r"FELL (\S+) (\S+) planned=(\d)")
 SIM = re.compile(STAMP + r"SIM (\S+)")
+PAD = re.compile(STAMP + r"PAD (\S+) (\S+) at=\S+ to=(.*)")
 EVENT = re.compile(STAMP + r"EVENT (\S+) ?(\S*)")
 
 
@@ -78,6 +79,7 @@ class Run:
         self.outcome, self.length, self.walked, self.counts = None, 0, 0.0, {}
         self.ref, self.best, self.rest = {}, {}, {}
         self.has_warps = False
+        self.pad = None  # an exit or lift it touched, as text
 
 
 def read(paths):
@@ -122,6 +124,8 @@ def read(paths):
                     run(match[2]).warps.append(fields(match[3]))
                 elif match := FELL.search(line):
                     run(match[2]).falls.append((int(match[1]), float(match[3]), match[4] == "1"))
+                elif match := PAD.search(line):
+                    run(match[2]).pad = f"steps on the {match[3]} to {match[4].strip()}"
                 elif match := SIM.search(line):
                     if current:
                         current.sims.append((int(match[1]), match[2]))
@@ -310,6 +314,8 @@ def checks(run, m):
     named = {name for name, _, _ in rules}
     if run.outcome is None:
         return ["missing"]
+    if run.pad:
+        return [run.pad]
     failed = []
     if ("outcome", "=", "stops") in rules:
         if run.outcome not in ("gave up", "stuck"):

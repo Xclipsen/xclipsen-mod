@@ -1,0 +1,21 @@
+# Trips of the travel simulation. The columns: README.md in this folder.
+# The back half (z below -464) is not recorded yet.
+
+island | deep_caverns | DEEP_CAVERNS | -28,109,-387 | overworld
+
+pad | exit | -30,107,-379 | -27,108,-378 | GOLD_MINES
+
+deep_caverns | 4b | Stairs down | -67,110,-435 | -64,99,-436 | real cost of stairs | foot | time<=1.15
+deep_caverns | 5 | Slope of full blocks | -53,63,-416 | -36,73,-424 | Autostep steps, jumps without it | foot | autostepjumps=0
+deep_caverns | 7 | Low ceiling | -52,97,-418 | -44,101,-412 | passage two blocks high | foot | jumps=0
+deep_caverns | 11 | Redstone Caverns to the Smithmonger | -29,73,-427 | 14,43,-426 | a long way down through two caverns | - | still<=10
+deep_caverns | 15 | Pond in the Lapis Quarry | 6,108,-445 | 22,108,-449 | avoids water or gets out | foot | water<=20
+deep_caverns | 18 | Lava beside the way | -33,18,-449 | -40,12,-411 | distance to danger | foot | lava>=1
+deep_caverns | 30a | Landing to the lapis | -28,109,-387 | -67,110,-435 | a daily way ending at ore | - | still<=10
+deep_caverns | 30b | Lift to Rhys | -29,13,-426 | -40,12,-411 | a short way beside lava | foot | stalls=0 lava>=1
+deep_caverns | 32 | Piglin's Den to the Emerald Miner | -42,73,-424 | -65,52,-449 | a cave with height | foot | stalls=0
+deep_caverns | 33 | Up out of Slimehill | -51,46,-425 | -33,73,-421 | a mountain up inside a cave | foot | way<=1.3
+deep_caverns | 35 | Edge at the end of the known terrain | 2,106,-464 | -8,109,-459 | an edge with nothing below | foot | falls=0
+deep_caverns | 36 | Moss and plants | -46,45,-417 | -69,53,-449 | moss under dense plants | foot | stalls=0
+deep_caverns | 37 | Sponges beside lava | -68,18,-460 | -38,18,-456 | sponge as floor, lava below | foot | lava>=1 falls=0
+deep_caverns | 38 | Past the pad to Golemforge | -24,109,-384 | -33,109,-384 | keeps off a launch pad | foot | wall<=3
