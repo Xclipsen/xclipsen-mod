@@ -72,7 +72,7 @@ class CrossWorker : Function<String, String> {
 		}
 		out.append(warps(head, terrain, track))
 		if (trace) track.ticks.forEachIndexed { index, it ->
-			out.append("T\t${index - track.legs.first().from}\t%.2f\t%.2f\t%.2f\tv=%.2f\tyaw=%.0f/%.0f\t%s\t%s\t%s\tstep=%.1f\t%s\talong=%.1f off=%.2f floor=%.2f %s%s%s\n".format(
+			out.append("T\t${index - track.legs.first().from}\t%.2f\t%.2f\t%.2f\tv=%.2f\tyaw=%.2f/%.2f\t%s\t%s\t%s\tstep=%.1f\t%s\talong=%.1f off=%.2f floor=%.2f %s%s%s\n".format(
 				Locale.ROOT, it.x, it.y, it.z, it.speed, net.minecraft.util.Mth.wrapDegrees(it.yaw), it.pitch, it.pressed, if (it.ground) "ground" else "air", it.phase, it.step, it.floor, it.along, it.off,
 				it.way?.ground(it.along) ?: 0.0, it.way?.shape(terrain, it.along) ?: "", if (it.pushes) " PUSH" else "", if (it.landed) " LANDED" else "",
 			))
