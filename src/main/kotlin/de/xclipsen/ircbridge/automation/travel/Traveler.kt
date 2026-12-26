@@ -769,10 +769,10 @@ internal class Traveler(
 			val prices = WaterWay(water, gear?.let { WaterWay.Warps(it, pace) { cell -> refused.contains(cell) || landsAtHarm(cells, lava, cell) } })
 			while (true) {
 				var search = search(make(prices, 0.0))
-				// Down into a part of the world that no known way leads out of again only when none leads on elsewhere or that is much longer.
-				val down = search.oneWay
-				if (down != null && search(WalkSearch(cells, down.second, down.first, maxNodes = PLAN_NODES, physics = body, beyond = false, water = prices)).closedOff) {
-					search(make(prices, ONE_WAY_COST)).let { if (it.found || it.leadsOn) search = it }
+				// Down into the unknown where the feet could not step back up: it may be the wrong way, so the way back up counts too.
+				search.oneWay?.let { (above, end) ->
+					val back = search(WalkSearch(cells, end, above, maxNodes = PLAN_NODES, physics = body, beyond = false, water = prices)).wayBack(above)
+					if (back > 0.0) search(make(prices, back)).let { if (it.found || it.leadsOn) search = it }
 				}
 				val raw = search.partialPath()?.takeIf { search.found || it.cells.size > 1 }
 				// The feet stand and coast at the end of a leg if the next one is late: not in or beside fire or lava.
@@ -1935,8 +1935,6 @@ internal class Traveler(
 		const val PLAN_NODES = 150_000
 		/** Feet that left the way go back onto it when that takes no more than this. */
 		private const val BACK_BLOCKS = 24.0
-		/** So much longer (blocks) may the way be around a drop into the unknown without a known way back ([WalkSearch.oneWay]). */
-		private const val ONE_WAY_COST = 1000.0
 
 		/** A new piece of the way begins this far ahead of the running feet (ticks): the search is done by then. */
 		private const val AHEAD_TICKS = 5.0

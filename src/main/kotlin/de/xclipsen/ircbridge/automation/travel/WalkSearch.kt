@@ -337,7 +337,10 @@ internal class WalkSearch(
 		get() = if (!leadsOn) null else aboveDrops(borderNode).takeIf { it != borderNode }?.let { cellOf[it] to cellOf[borderNode] }
 
 	/** Every cell the feet get to was looked at, and no goal is among them; with [beyond] there may be one behind the border. */
-	val closedOff: Boolean get() = status == Status.EXHAUSTED && settled in 1 until maxNodes && goalNode < 0
+	private val closedOff: Boolean get() = status == Status.EXHAUSTED && settled in 1 until maxNodes && goalNode < 0
+
+	/** Of a search back up from the end of a [oneWay]: what the way to [cell] costs, [NO_WAY_BACK] without one, NaN when it was cut off. */
+	fun wayBack(cell: Long): Double = if (closedOff) NO_WAY_BACK else costOf(cell)
 
 	/** Nor does a way lead on. */
 	private val nowhere: Boolean get() = closedOff && !leadsOn
@@ -474,6 +477,8 @@ internal class WalkSearch(
 		private const val WET_END = 30.0
 		/** Way (blocks) worth going instead of back to where the trip turned round. */
 		private const val SEEN_COST = 1000.0
+		/** Way (blocks) worth going round a drop into the unknown that no known way leads back up from. */
+		private const val NO_WAY_BACK = 1000.0
 
 		private const val SQRT2 = 1.4142135623730951
 		private const val INITIAL = 1024

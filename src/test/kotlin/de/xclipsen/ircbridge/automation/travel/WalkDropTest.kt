@@ -180,17 +180,19 @@ class WalkDropTest {
 		val (above, end) = assertNotNull(down.oneWay)
 		assertEquals(cell(0, 100, BlockPos.getZ(above)), above)
 		assertEquals(88, BlockPos.getY(end))
-		assertTrue(back(world(lane = true), end, above).closedOff)
-		val round = search(world(lane = true), 1000.0)
+		val none = back(world(lane = true), end, above).wayBack(above)
+		assertEquals(1000.0, none)
+		val round = search(world(lane = true), none)
 		assertNull(round.oneWay)
 		assertEquals(100, BlockPos.getY(assertNotNull(round.partialPath()).cells.last()))
-		assertEquals(end, assertNotNull(search(world(lane = false), 1000.0).partialPath()).cells.last(), "the only way on")
-		// Stairs back up behind it: a way like any other.
-		val stairs = world(lane = true)
-		for (step in 0..11) stairs.box(1 + step, 99 - step, 7, 1 + step, 99 - step, 9)
-		stairs.box(12, 87, 6, 14, 87, 9)
+		assertEquals(end, assertNotNull(search(world(lane = false), none).partialPath()).cells.last(), "the only way on")
+		// With stairs back up out of the canyon it is what they cost that counts.
+		val stairs = world(lane = true).box(1, 99, 7, 16, 99, 9).box(27, 87, 6, 29, 87, 9)
+		for (step in 0..11) stairs.box(16 + step, 99 - step, 7, 16 + step, 99 - step, 9)
 		val (top, foot) = assertNotNull(search(stairs, 0.0).oneWay)
-		assertEquals(WalkSearch.Status.FOUND, back(stairs, foot, top).status)
+		val price = back(stairs, foot, top).wayBack(top)
+		assertTrue(price in 50.0..300.0, "$price")
+		assertEquals(100, BlockPos.getY(assertNotNull(search(stairs, price).partialPath()).cells.last()))
 	}
 
 	// ── The plan ────────────────────────────────────────────────────────
