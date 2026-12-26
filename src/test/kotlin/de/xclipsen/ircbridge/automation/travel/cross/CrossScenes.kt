@@ -32,6 +32,28 @@ class CrossScenes : Function<String, String> {
 			"leg" -> play(terrain, "p1", BlockPos(8, FLOOR, 3), BlockPos(100, FLOOR, 3), BlockPos(100, FLOOR, 3)) { walk, _, _ ->
 				(walk.player.x > 57.7).also { if (it) jumpHigher(walk) }
 			}
+			// The middle of the body falls beside the rim, over the water.
+			"rim" -> play(terrain, "p1", BlockPos(20, FLOOR, 6), BlockPos(20, FLOOR, 58), BlockPos(20, FLOOR, 58)) { walk, traveler, _ ->
+				(walk.player.z > 20.0).also { if (it) {
+					walk.place(21.2, FLOOR + 13.5, walk.player.z)
+					traveler.hold()
+				} }
+			}
+			// At the closed end under the pier, with the trip on hold for a moment or before it began.
+			"lid" -> play(terrain, "p1", BlockPos(4, FLOOR, 32), BlockPos(100, FLOOR, 32), BlockPos(100, FLOOR, 32)) { walk, traveler, goal ->
+				(walk.player.x > 6.0).also { if (it) {
+					walk.place(26.5, FLOOR - 3.0, 32.5)
+					traveler.hold()
+					traveler.goTo(CrossTraveler.near(goal), "the goal")
+				} }
+			}
+			"diver" -> play(terrain, "p1", BlockPos(4, FLOOR, 32), BlockPos(100, FLOOR, 32), BlockPos(100, FLOOR, 32)) { walk, traveler, goal ->
+				(walk.player.x > 6.0).also { if (it) {
+					walk.place(26.5, FLOOR - 3.0, 32.5)
+					traveler.hold()
+					survey(traveler, goal)
+				} }
+			}
 			else -> error("no scene $scene")
 		}
 	}

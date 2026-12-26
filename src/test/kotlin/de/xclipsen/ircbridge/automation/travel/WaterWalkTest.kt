@@ -1,0 +1,170 @@
+package de.xclipsen.ircbridge.automation.travel
+
+import de.xclipsen.ircbridge.automation.EtherwarpRays
+import net.minecraft.core.BlockPos
+import net.minecraft.util.Mth
+import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.LiquidBlock
+import java.util.Random
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+/** Whole walks into, through and out of water, with the walker's own search, follower and keys on the game's body ([BlockBody]). */
+class WaterWalkTest {
+	init {
+		BlockWorld.boot()
+	}
+
+	private val stone = Blocks.STONE.defaultBlockState()
+	private val water = Blocks.WATER.defaultBlockState()
+	private val air = Blocks.AIR.defaultBlockState()
+
+	private class Walk(val ticks: Int, val planned: Double, val wet: Int, val highest: Double, val sneaked: Int, val trace: String)
+
+	private class Player(val speed: Double, val step: Double = 1.2) {
+		val name = "Speed ${(speed * 1000).toInt()}, step $step"
+	}
+
+	private val players = listOf(Player(0.1), Player(0.1, 0.6), Player(0.2), Player(0.4), Player(0.5))
+
+	/** A river 6 wide and [depth] deep between two banks with their tops at y 100. */
+	private fun river(depth: Int = 3, width: Int = 6): BlockWorld =
+		BlockWorld().box(-25, 85, -12, 40, 99, 12, stone).box(0, 100 - depth, -12, width - 1, 99, 12, water)
+
+	/** The walk of a body at [from] to cell [goal]; it fails when it does not arrive, or when the net ([WalkRescue]) would take it for stuck. */
+	private fun walk(world: BlockWorld, player: Player, from: DoubleArray, goal: Long, yaw: Float = -90f, motion: Double = 0.0): Walk {
+		val physics = WalkPhysics(stepHeight = player.step, speed = player.speed)
+		val liquid = LiquidPhysics(player.speed)
+		val body = BlockBody(world, from[0], from[1], from[2], player.speed, player.step).apply { this.yaw = yaw; vx = motion }
+		val start = assertNotNull(LiquidCells.standingCell(world.cells, body.x, body.y, body.z), "nothing at ${from.toList()}")
+		val search = WalkSearch(world.cells, start, goal, physics = physics, water = WaterWay(liquid))
+		assertEquals(WalkSearch.Status.FOUND, search.runAll())
+		val path = WalkPath.smooth(world.cells, search.partialPath()!!)
+		val follower = WalkFollower(world.cells, path, physics = physics)
+		val steering = WalkSteering(world.cells, Random(1))
+		val swimming = WaterSteering(world.cells)
+		val net = WalkRescue()
+		var goes = false
+		val input = WalkSteering.Body()
+		var groundY = body.y
+		var aim = yaw
+		var yawSpeed = 0.0
+		var wet = 0
+		var sneaked = 0
+		var highest = 0.0
+		val trace = StringBuilder("${path.cells.map { "${BlockPos.getX(it)},${BlockPos.getY(it)},${BlockPos.getZ(it)}" }} ${(1 until path.waypoints.size).map(path::segmentKind)}\n")
+		for (tick in 1..900) {
+			assertTrue(!body.onGround || groundY - body.y < 4.0 || body.waterHeight > 0.0, "${player.name}: beside the water\n$trace")
+			if (body.onGround || body.waterHeight > 0.0) groundY = body.y
+			input.x = body.x; input.y = body.y; input.z = body.z
+			input.vx = body.vx; input.vy = body.vy; input.vz = body.vz
+			input.onGround = body.onGround
+			input.fallen = (groundY - body.y).coerceAtLeast(0.0)
+			input.sprinting = body.sprinting
+			input.friction = body.friction
+			input.stepHeight = body.stepHeight
+			input.physics = physics
+			input.water = body.waterHeight; input.eyesUnder = body.eyesInWater; input.swimming = body.swimming
+			input.yaw = body.yaw; input.yawSpeed = yawSpeed; input.targetYaw = aim
+			val afloat = swimming.look(input)
+			val steer = follower.update(body.x, body.y, body.z, body.vx, body.vz, body.onGround, body.friction)
+			trace.append("%d %.2f,%.2f,%.2f v %.2f water %.2f seg %d/%d yaw %.0f aim %.0f".format(tick, body.x, body.y, body.z, hypot(body.vx, body.vz), body.waterHeight, follower.segment, path.waypoints.size - 1, body.yaw, aim))
+			if (steer.arrived) return Walk(tick, search.costOf(goal) / physics.runSpeed, wet, highest, sneaked, trace.toString())
+			val turns = abs(Mth.wrapDegrees(aim - body.yaw)) > Traveler.TURNING || (if (afloat) swimming.waits else steering.waits)
+			if (net.stands(steer.progress, body.y, keys = goes, turns = turns, sneaks = steering.sneak, floats = afloat)) {
+				throw AssertionError("${player.name}: a stall for the net\n" + trace.lines().let { it.take(3) + it.takeLast(60) }.joinToString("\n"))
+			}
+			if (body.waterHeight > 0.0) wet++
+			highest = maxOf(highest, body.y)
+			if (hypot(steer.lookX - body.x, steer.lookZ - body.z) > 1.2) aim = EtherwarpRays.yawOf(steer.lookX - body.x, steer.lookZ - body.z)
+			input.targetYaw = aim
+			repeat(10) {
+				val error = Mth.wrapDegrees(aim - body.yaw).toDouble()
+				yawSpeed = (yawSpeed + (144.0 * error - 24.0 * yawSpeed) * 0.005).coerceIn(-900.0, 900.0)
+				body.yaw += (yawSpeed * 0.005).toFloat()
+			}
+			if (afloat) {
+				swimming.update(steer, input, liquid)
+				if (!swimming.pitch.isNaN()) body.pitch = swimming.pitch
+				goes = swimming.forward
+				trace.append(" S ${if (swimming.forward) "W" else "-"}${if (swimming.jump) "J" else "-"}${if (swimming.sprint) "R" else "-"}\n")
+				body.tick(if (swimming.forward) 1 else 0, 0, swimming.jump, swimming.sprint)
+			} else {
+				steering.update(steer, input)
+				if (steering.sneak) sneaked++
+				goes = steering.forward != 0 || steering.left != 0 || steering.jump
+				trace.append(" G ${steering.forward}${steering.left}${if (steering.jump) "J" else ""}${if (steering.sprint) "R" else ""}${if (steering.sneak) "N" else ""}\n")
+				body.tick(steering.forward, steering.left, steering.jump, steering.sprint, steering.sneak)
+			}
+		}
+		throw AssertionError("${player.name}: not there\n" + trace.lines().let { it.take(3) + it.takeLast(60) }.joinToString("\n"))
+	}
+
+	private fun at(x: Double, y: Double = 100.0, z: Double = 0.5) = doubleArrayOf(x, y, z)
+
+	@Test
+	fun `across a river from a run and out on the other side`() {
+		for (player in players) for (depth in 1..3) {
+			val way = walk(river(depth), player, at(-6.5), BlockPos.asLong(12, 100, 0))
+			assertTrue(way.ticks < way.planned * 1.15 + 12, "${player.name}, $depth deep: ${way.ticks} ticks, planned ${way.planned}\n${way.trace}")
+			assertTrue(way.highest < 101.3 && way.sneaked == 0, "${player.name}, $depth deep: ${way.highest}, sneaked ${way.sneaked}\n${way.trace}")
+		}
+	}
+
+	@Test
+	fun `out of the water it fell into, whichever way it looks`() {
+		for (player in players) for (depth in listOf(1, 3, 8)) for (yaw in listOf(-90f, 0f, 90f, 180f)) {
+			val way = walk(river(depth), player, at(3.0, 100.0 - depth), BlockPos.asLong(12, 100, 6), yaw)
+			assertTrue(way.ticks < way.planned + 45 + depth * 6, "${player.name}, $depth deep, yaw $yaw: ${way.ticks} ticks, planned ${way.planned}\n${way.trace}")
+		}
+	}
+
+	@Test
+	fun `a long way is swum`() {
+		for (player in players) {
+			val way = walk(river(4, width = 30), player, at(-6.5), BlockPos.asLong(33, 100, 0))
+			assertTrue(way.ticks < way.planned * 1.15 + 12, "${player.name}: ${way.ticks} ticks, planned ${way.planned}\n${way.trace}")
+		}
+	}
+
+	@Test
+	fun `off a cliff into the water below`() {
+		for (player in players) for (depth in 1..2) for (pool in listOf(3, 25)) {
+			// Beside a pool only a few blocks wide there is stone.
+			val world = BlockWorld().box(-25, 40, -12, -1, 99, 12, stone).box(0, 40, -12, 40, 99 - depth, 12, stone).box(0, 97 - depth, -1, pool, 99 - depth, 1, water)
+			val way = walk(world, player, at(-8.5), BlockPos.asLong(30, 100 - depth, 0))
+			assertTrue(way.ticks < way.planned * 1.25 + 15, "${player.name}, $depth down, pool $pool: ${way.ticks} ticks, planned ${way.planned}\n${way.trace}")
+			assertEquals(0, way.sneaked, way.trace)
+		}
+	}
+
+	@Test
+	fun `against a current it gets on slowly`() {
+		for (player in players) for (depth in 1..3) {
+			val world = river(depth, width = 7)
+			for (x in 0..6) world.box(x, 99, -12, x, 99, 12, water.setValue(LiquidBlock.LEVEL, 7 - x))
+			walk(world, player, at(-6.5), BlockPos.asLong(12, 100, 0))
+		}
+	}
+
+	@Test
+	fun `along the water it stays dry`() {
+		for (player in players) {
+			val world = river(3).box(0, 97, 6, 5, 99, 12, stone)
+			val way = walk(world, player, at(-10.5, z = 4.5), BlockPos.asLong(14, 100, 4))
+			if (player.speed > 0.1) assertEquals(0, way.wet, "${player.name}\n${way.trace}")
+		}
+	}
+
+	@Test
+	fun `a way may end in the water`() {
+		for (player in players) for (depth in 1..3) {
+			val way = walk(river(depth, width = 12), player, at(-6.5), BlockPos.asLong(6, 99, 2))
+			assertTrue(way.ticks < way.planned * 1.15 + 20, "${player.name}, $depth deep: ${way.ticks} ticks, planned ${way.planned}\n${way.trace}")
+		}
+	}
+}
