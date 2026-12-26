@@ -85,7 +85,6 @@ internal object WalkEdges {
 			if (body.onGround) {
 				if (fall > WalkCells.STEP_HEIGHT + EPSILON) fell = true
 				ground = body.y
-				if (!fell && glides(cells, body)) return Rest.STAYS
 				// The tick that leaves an edge still ends on the ground: only the next one falls.
 				if (hypot(body.vx, body.vz) * WalkFollower.coastFactor(body.friction) < AT_REST && supported(cells, body.x, body.y, body.z)) {
 					return if (!fell) Rest.STAYS else if (way?.onWay(body.x, body.y, body.z, from) == true) Rest.LANDS else Rest.FALLS
@@ -105,35 +104,6 @@ internal object WalkEdges {
 	/** The body is in or on something harmful or unloaded, or [falling] into water, on its way down from height [before] too. */
 	fun harmful(cells: WarpCells, body: WalkMotion, before: Double, falling: Boolean): Boolean =
 		touched(cells, body, before, 0.0) and (WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN or if (falling) WarpBlocks.WATER else 0) != 0
-
-	/**
-	 * All that [body] still slides over is level, whole and harmless ground, with nothing on it but walls of two blocks: it comes to
-	 * rest there, so nobody has to look at every tick of it.
-	 */
-	private fun glides(cells: WarpCells, body: WalkMotion): Boolean {
-		val feet = floor(body.y + EPSILON).toInt()
-		if (abs(body.y - feet) > EPSILON || body.friction > WalkFollower.NORMAL_FRICTION) return false
-		val reach = WalkFollower.coastFactor(WalkFollower.NORMAL_FRICTION)
-		val toX = body.x + body.vx * reach
-		val toZ = body.z + body.vz * reach
-		val half = WalkCells.BODY_HALF_WIDTH + BRUSH
-		for (cx in floor(minOf(body.x, toX) - half).toInt()..floor(maxOf(body.x, toX) + half).toInt()) {
-			for (cz in floor(minOf(body.z, toZ) - half).toInt()..floor(maxOf(body.z, toZ) + half).toInt()) {
-				val at = cells.info(cx, feet, cz)
-				val over = cells.info(cx, feet + 1, cz)
-				if (whole(at) && whole(over)) continue
-				val under = cells.info(cx, feet - 1, cz)
-				if (!whole(under) || under.friction > WalkFollower.NORMAL_FRICTION || !empty(at) || !empty(over)) return false
-			}
-		}
-		return true
-	}
-
-	private fun whole(info: WarpBlockInfo): Boolean =
-		info.aotv and TransmissionFlags.FULL_CUBE != 0 && info.flags and (WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN) == 0
-
-	private fun empty(info: WarpBlockInfo): Boolean =
-		info.boxes.isEmpty() && info.flags and (WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN or WarpBlocks.WATER) == 0
 
 	/**
 	 * How far a body in the air slides on across per block/tick of its motion until it rests on ground at height [to], keys up:
