@@ -404,8 +404,9 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 			turnKeys(yaw + turn, dx, dz)
 			return true
 		}
-		// Crouched already the feet creep nearer until one does.
-		sneak = if (crouched) creep(steer, body, yaw, dx, dz) else !stepDown(steer, way, body, yaw, dx, dz, slowly = true, later = true).isNaN()
+		// Nearer than a full step goes, or crouched already, the feet creep until one does.
+		val creeps = crouched || hypot(dx, dz) < body.physics.speed * WalkFollower.coastFactor(body.friction)
+		sneak = !crouched && !stepDown(steer, way, body, yaw, dx, dz, slowly = true, later = true).isNaN() || creeps && creep(steer, body, yaw, dx, dz)
 		if (!sneak || !crouched) {
 			forward = 0
 			left = 0
