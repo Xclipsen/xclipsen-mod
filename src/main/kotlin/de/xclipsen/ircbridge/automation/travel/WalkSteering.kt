@@ -205,19 +205,22 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		// The camera turns on until the keys are read: both the direction it has now and the one expected then count.
 		if (pressed && holds(ending) && keyYaw != body.yaw) ending = rest(steer, body, body.yaw)
 		val pressedY = ahead.y
+		val needsKeys = steered
 		val coasting = rest(steer, body, null)
 		if (drops && !body.onGround && !(pressed && holds(ending)) && (steered || !holds(coasting))) return steerFall(body, keyYaw)
 		// Creeping off an edge the keys would carry it past the ground right below, onto the way far further down. At a planned drop
 		// they are to, unless that ground is on the way as well.
 		val past = pressed && speed < 2.0 * CREEP_SPEED && coasting != WalkEdges.Rest.STAYS && coasting != WalkEdges.Rest.HARMS &&
 			ahead.y > pressedY + PAST_LEDGE && (!drops || holds(coasting))
-		if (pressed && holds(ending) && !past) {
+		// Nor pushed off so that only keys in the air bring it to a landing it falls onto by itself without them.
+		val lets = pressed && needsKeys && !steered && coasting == WalkEdges.Rest.LANDS && body.onGround
+		if (pressed && holds(ending) && !past && !lets) {
 			heldTicks = 0
 			return
 		}
 		if (moves) heldTicks++
 		when {
-			past -> Unit
+			past || lets -> Unit
 			// Over the edge already no sneak holds it any more.
 			!holds(coasting) && (!body.onGround || !WalkEdges.supported(cells, body.x, body.y, body.z)) -> {
 				lost = true
