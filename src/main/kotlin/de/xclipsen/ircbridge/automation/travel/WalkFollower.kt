@@ -558,7 +558,7 @@ internal class WalkFollower(
 		private const val COAST_RADIUS = 0.5
 
 		/** What the feet may step up onto lies this close ahead on the way ([above]). */
-		private const val CLIMB_LOOK = 2.0
+		private const val CLIMB_LOOK = 1.0
 		/** Higher than the way by less than this is no step beside it: every half block is. */
 		private const val LIFT = 0.4
 
