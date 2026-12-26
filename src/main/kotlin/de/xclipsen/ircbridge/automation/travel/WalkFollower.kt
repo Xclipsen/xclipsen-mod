@@ -117,6 +117,20 @@ internal class WalkFollower(
 	private var groundY = Double.NaN
 	private var landed = false
 
+	/** A second one on the same way, reading [cells], for a look ahead ([WalkPace]); [resume] takes it to where [other] is. */
+	fun copy(cells: WarpCells) = WalkFollower(cells, path, ahead, physics)
+
+	fun resume(other: WalkFollower) {
+		segment = other.segment
+		takeoff = other.takeoff
+		reach = other.reach
+		lookReach = other.lookReach
+		groundY = other.groundY
+		landed = other.landed
+		returns = other.returns
+		steer.held = other.steer.held
+	}
+
 	/**
 	 * One tick: feet at ([x], [y], [z]) moving at ([vx], [vz]) blocks per tick on ground of [friction] (the block under
 	 * the feet, [NORMAL_FRICTION] for most blocks, 0.98 for ice and packed ice).
