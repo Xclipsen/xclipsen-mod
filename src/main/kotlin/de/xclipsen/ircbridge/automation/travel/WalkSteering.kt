@@ -524,13 +524,14 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	 * one ([creeps]), [held] at edges by the sneak key or not, and [later] after a tick without. Over a gap of the way
 	 * ([WalkFollower.Steer.crosses]) they may stay down until it is behind the feet, as long as those go across it more than
 	 * along it: a run that still turns there ends in it. And they have to get over from up to [CROSS_SPARE] further back too: the
-	 * camera turns on until they are read, and a body that is short by a hair hangs in front of the next floor and falls.
+	 * camera turns on until they are read, and a body that is short by a hair hangs in front of the next floor and falls. Over the
+	 * gap already nothing else holds it.
 	 */
 	private fun rest(
 		steer: WalkFollower.Steer, body: Body, yaw: Float?, creeps: Boolean = false, held: Boolean = creeps, later: Boolean = false,
 	): WalkEdges.Rest {
 		if (yaw == null || creeps || !steer.crosses) return rest(steer, body, yaw, creeps, held, later, 1)
-		val spare = (body.physics.runSpeed - SLOW_RUN).coerceIn(0.0, CROSS_SPARE)
+		val spare = if (WalkEdges.supported(cells, body.x, body.y, body.z)) (body.physics.runSpeed - SLOW_RUN).coerceIn(0.0, CROSS_SPARE) else 0.0
 		for (ticks in 1..CROSS_TICKS) {
 			if (!holds(rest(steer, body, yaw, false, held, later, ticks, spare))) continue
 			val over = rest(steer, body, yaw, false, held, later, ticks)
