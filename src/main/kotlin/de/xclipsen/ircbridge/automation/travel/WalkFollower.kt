@@ -307,7 +307,8 @@ internal class WalkFollower(
 
 	/**
 	 * The feet cut a corner or landed further along: goes on from the segment ahead they are closer to than to the current
-	 * one, on its ground and in a clear line from it.
+	 * one, on its ground and in a clear line from it. A way that comes back over the ground under them ([SAME_GROUND]) goes on
+	 * there: the part before leads nowhere, and with the target past its turn the feet would stand still half way.
 	 */
 	private fun skipAhead(x: Double, y: Double, z: Double) {
 		if (segment >= last) return
@@ -323,7 +324,7 @@ internal class WalkFollower(
 			}
 			val t = along(index, x, z)
 			val distance = distanceTo(index, t, x, z)
-			if (t <= 0.0 || distance >= bestDistance) continue
+			if (t <= 0.0 || distance >= maxOf(bestDistance, SAME_GROUND)) continue
 			if (!levelWith(index, t, y)) continue
 			path.pointAt(path.arcs[index - 1] + t * path.segmentLength(index), point)
 			if (!walkable(x, y, z, point[0], point[2])) continue
@@ -524,6 +525,7 @@ internal class WalkFollower(
 		/** [skipAhead] looks at this many segments ahead, and from a jump or drop at ones this close to the feet. */
 		private const val SKIP_SEGMENTS = 6
 		private const val SKIP_DISTANCE = 1.5
+		private const val SAME_GROUND = 0.3
 
 		/**
 		 * Coast of a released run per unit of speed on ground of [friction]: vanilla keeps friction · 0.91 of the motion
