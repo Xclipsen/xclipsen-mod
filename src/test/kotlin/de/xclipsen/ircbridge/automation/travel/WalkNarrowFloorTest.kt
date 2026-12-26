@@ -81,7 +81,7 @@ class WalkNarrowFloorTest {
 	fun `a run across the rows on a slant never misses the next pod by a hair`() {
 		val grid = plot(70)
 		val fallen = ArrayList<String>()
-		for (speed in listOf(0.1, 0.2, 0.3, 0.4, 0.5)) for (across in listOf(8, 14, 20, 30)) for (start in 0 until 12) {
+		for (speed in listOf(0.1, 0.13, 0.16, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5)) for (across in listOf(2, 5, 8, 14, 20, 30, 45)) for (start in 0 until 24) {
 			val physics = player(speed)
 			val walker = WalkBody(grid, 12.0 + start * 0.09, 100.0, 60.0 - start * 0.4, speed)
 			walker.yaw = 90.0f
