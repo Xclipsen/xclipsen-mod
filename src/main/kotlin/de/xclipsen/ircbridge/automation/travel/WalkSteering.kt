@@ -160,11 +160,11 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		val keyYaw = TravelKeys.keyYaw(body.yaw, body.yawSpeed, body.targetYaw)
 		val speed = hypot(body.vx, body.vz)
 		val slow = speed < CREEP_SPEED
-		if (steer.endsBelow && speed < SETTLE_SPEED && !release && settles(steer, body, keyYaw)) return
 		aside = abs(Mth.wrapDegrees(EtherwarpRays.yawOf(dx, dz) - keyYaw)).toDouble()
 		val wanted = !release && !steer.brake && distance > MIN_DISTANCE
 		waits = wanted && looksFirst(steer, body, speed, slippery, aims)
 		if (waits) jump = false
+		if (steer.endsBelow && speed < SETTLE_SPEED && !release && !waits && settles(steer, body, keyYaw)) return
 		val bend = if (!wanted || waits || starts || jump || aims) 0.0f else pace(steer)?.turn(body, this) ?: 0.0f
 		val moves = wanted && !waits && !bend.isNaN()
 		var ending = if (moves) set(steer, body, keyYaw, dx, dz, bend) else if (jump) rest(steer, body, keyYaw) else WalkEdges.Rest.STAYS
@@ -392,20 +392,19 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	 * does. False without any.
 	 */
 	private fun settles(steer: WalkFollower.Steer, body: Body, yaw: Float): Boolean {
-		forward = 0
-		left = 0
-		sprint = false
+		jump = false
 		if (comesDown(steer, rest(steer, body, null))) return true
-		val dx = steer.way!!.endX - body.x
-		val dz = steer.way!!.endZ - body.z
+		val way = steer.way ?: return false
+		val dx = way.endX - body.x
+		val dz = way.endZ - body.z
 		// The body crouches and rises a tick after the key.
-		var turn = stepDown(steer, body, yaw, dx, dz, lastSneak, later = false)
+		var turn = stepDown(steer, way, body, yaw, dx, dz, lastSneak, later = false)
 		if (!turn.isNaN()) {
 			turnKeys(yaw + turn, dx, dz)
 			sneak = lastSneak
 			return true
 		}
-		turn = if (lastSneak) Float.NaN else stepDown(steer, body, yaw, dx, dz, creeps = true, later = true)
+		turn = if (lastSneak) Float.NaN else stepDown(steer, way, body, yaw, dx, dz, creeps = true, later = true)
 		forward = 0
 		left = 0
 		sneak = !turn.isNaN()
@@ -413,14 +412,16 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	}
 
 	/** The turn of the keys off ([dx], [dz]) whose step comes to rest nearest to the end of the way, NaN when none gets down there. */
-	private fun stepDown(steer: WalkFollower.Steer, body: Body, yaw: Float, dx: Double, dz: Double, creeps: Boolean, later: Boolean): Float {
+	private fun stepDown(
+		steer: WalkFollower.Steer, way: WalkFollower, body: Body, yaw: Float, dx: Double, dz: Double, creeps: Boolean, later: Boolean,
+	): Float {
 		var best = Float.NaN
 		var nearest = Double.MAX_VALUE
 		for (turn in SETTLES) {
 			turnKeys(yaw + turn, dx, dz)
 			if (yaw != body.yaw && !comesDown(steer, rest(steer, body, body.yaw, creeps, later))) continue
 			if (!comesDown(steer, rest(steer, body, yaw, creeps, later))) continue
-			val off = hypot(ahead.x - steer.way!!.endX, ahead.z - steer.way!!.endZ)
+			val off = hypot(ahead.x - way.endX, ahead.z - way.endZ)
 			if (off >= nearest) continue
 			nearest = off
 			best = turn
