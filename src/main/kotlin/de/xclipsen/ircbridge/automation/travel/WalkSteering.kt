@@ -294,7 +294,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 			starts = false
 			drawStart()
 		}
-		if (!free || !(turns || aims) || aside <= (if (stands) startAngle else BESIDE) || (slippery && speed >= STANDS)) return false
+		if (!free || !(turns || aims) || aside <= (if (stands) startAngle else if (aims) AIMS_BESIDE else BESIDE) || (slippery && speed >= STANDS)) return false
 		return rest(steer, body, null) != WalkEdges.Rest.HARMS
 	}
 
@@ -577,6 +577,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		private const val TURN_LEFT = 20.0
 		/** A way further off the camera than this (degrees) takes the side or back keys alone. */
 		const val BESIDE = 67.5
+		/** The same for a view on a warp's target: it stays there, so the feet would go on like that until the click. */
+		const val AIMS_BESIDE = 45.0
 		/**
 		 * Keys that lead less than this (degrees) past the way stay down; the nearest of the eight is never more than 22.5 off.
 		 * At 30 the slow feet of Speed 100 drift into the edges beside a narrow way.
