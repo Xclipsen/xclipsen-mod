@@ -242,7 +242,7 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 		const val LEG_PROGRESS = 4.0
 		const val MAX_EMPTY_LEGS = 3
 		/** So much way without getting nearer is lost: a detour may be long, more so with a far goal. */
-		const val LOST_BLOCKS = 500.0
+		const val LOST_BLOCKS = 1000.0
 		const val LOST_FACTOR = 4.0
 
 		/** At [tick] the teleport of the warp click at [clickTick] may still come: none did yet ([landedClickTick]). */

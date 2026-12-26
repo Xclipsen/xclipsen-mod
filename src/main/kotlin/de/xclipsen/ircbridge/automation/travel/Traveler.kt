@@ -52,8 +52,8 @@ import kotlin.math.sqrt
  *   the trip ([Failure.FOREIGN_TELEPORT]).
  * - Trouble: no progress along the path for [STALL_TICKS] is a stall. Within [CLOSE_ENOUGH] of the end it is an arrival.
  *   Otherwise the first backs off and replans, the second replans with the stalled step banned, the third gives the goal
- *   up ([Failure.STUCK]). Leaving the path (pushed, fell, slid) replans once the feet stand on a walkable cell; a trip far
- *   over its planned time replans too. A fall deeper than any planned drop ([falls]) goes to [listener] as FALL with a full
+ *   up ([Failure.STUCK]). Feet that left the path (pushed, fell, slid) go back onto it, or on a new one when it is too far
+ *   ([searchWay]); a trip far over its planned time replans too. A fall deeper than any planned drop ([falls]) goes to [listener] as FALL with a full
  *   report and the walk goes on from its landing, unless it is a bad one ([Failure.FALL], [WalkFalls.stopReason]).
  * - Other players count only when they are in the way: a stall against one plans the way around them ([PlayerCells]; event
  *   PLAYER), straight on when there is no way around.
@@ -618,7 +618,9 @@ internal class Traveler(
 	// ── Search ──────────────────────────────────────────────────────────
 
 	/** A search from [start] and the world it reads, with everything it needs from the client as it is now; made on the planner's thread. */
-	private fun search(player: LocalPlayer, level: ClientLevel, start: Long, maxNodes: Int, maxBlocks: Double, goals: LongSet = LongSets.EMPTY_SET, goal: TravelGoal? = null): Pair<() -> WalkSearch, WarpCells> {
+	private fun search(
+		player: LocalPlayer, level: ClientLevel, start: Long, maxNodes: Int, maxBlocks: Double, goals: LongSet = LongSets.EMPTY_SET, goal: TravelGoal? = null,
+	): Pair<() -> WalkSearch, WarpCells> {
 		val world = ChunkCells.around(level, player.blockX, player.blockZ)
 		val cells = if (planCells === cellsAroundPlayers) playerCells.copy().over(world) else world
 		val banned = LongOpenHashSet(state.banned)
@@ -633,14 +635,17 @@ internal class Traveler(
 		return make to cells
 	}
 
-	/** Searches the way to the goal from [start]; with [back] only a few blocks to the way under the feet, from that cell of it on, when there is one. */
+	/** Searches the way to the goal from [start]; with [back] first only the few blocks to the old way, from that cell of it on. */
 	private fun searchWay(player: LocalPlayer, start: Long, reason: String, ahead: Boolean, required: Boolean, back: Int? = null) {
 		val level = Minecraft.getInstance().level ?: return
 		val goal = state.goal ?: return
 		dropPlan()
 		val (make, cells) = search(player, level, start, PLAN_NODES, Double.MAX_VALUE, goal.cells, goal)
 		val old = follower?.path
-		val near = if (back == null || old == null) null else search(player, level, start, PLAN_NODES, BACK_BLOCKS, LongOpenHashSet(old.cells, back, old.cells.size - back)).first
+		val near = if (back == null || old == null) null else {
+			val rest = LongOpenHashSet(old.cells, back, old.cells.size - back)
+			search(player, level, start, PLAN_NODES, BACK_BLOCKS, rest).first
+		}
 		val job = TravelPlanner.submit {
 			val short = near?.let { search(it()) }?.takeIf { it.found }
 			if (short != null && old != null) {

@@ -116,8 +116,8 @@ class TravelStateTest {
 		assertTrue(state.isLost(400.0, 4_700.0, false))
 		// Close to the goal the least detour counts.
 		assertFalse(state.isLost(20.0, 4_800.0, false))
-		assertFalse(state.isLost(25.0, 5_290.0, false))
-		assertTrue(state.isLost(25.0, 5_310.0, false))
+		assertFalse(state.isLost(25.0, 5_790.0, false))
+		assertTrue(state.isLost(25.0, 5_810.0, false))
 	}
 
 	@Test
