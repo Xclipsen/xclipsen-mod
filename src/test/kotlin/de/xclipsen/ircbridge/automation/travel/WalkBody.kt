@@ -98,7 +98,8 @@ internal class WalkOutcome(val arrived: Boolean, val ticks: Int, val deepest: Do
  * the way; null without a path. [each] sees every tick before the body moves.
  */
 internal fun walk(
-	grid: WalkGrid, body: WalkBody, goal: Long, maxTicks: Int = 600, planned: WalkPhysics = WalkPhysics(speed = body.speed), each: (Int, WalkSteering) -> Unit = { _, _ -> },
+	grid: WalkGrid, body: WalkBody, goal: Long, maxTicks: Int = 600, planned: WalkPhysics = WalkPhysics(speed = body.speed),
+	random: java.util.Random = java.util.Random(1L), each: (Int, WalkSteering) -> Unit = { _, _ -> },
 ): WalkOutcome? {
 	val start = WalkCells.standingCell(grid, body.x, body.y, body.z) ?: return null
 	val search = WalkSearch(grid, start, goal, physics = planned)
@@ -106,7 +107,7 @@ internal fun walk(
 	val path = WalkPath.smooth(grid, search.partialPath() ?: return null)
 	if (path.waypoints.size < 2) return null
 	val follower = WalkFollower(grid, path, physics = planned)
-	val steering = WalkSteering(grid, java.util.Random(1L))
+	val steering = WalkSteering(grid, random)
 	val input = WalkSteering.Body()
 	var sneaked = 0
 	var jumps = 0
