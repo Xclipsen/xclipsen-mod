@@ -26,4 +26,4 @@ torrhus_canyon | 36 | Jungle leaves | -755,112,219 | -724,107,211 | leaves as fl
 torrhus_canyon | 38 | Past the Galatea launch pad | -727,96,139 | -713,94,137 | keeps off a launch pad | foot | wall<=3
 torrhus_canyon | 39 | Slab bridge | -687,142,147 | -714,121,172 | a bridge between two drops | foot | falls=0
 torrhus_canyon | 40 | River | -697,91,188 | -690,91,198 | the shorter of round and through | foot | falls=0 stalls=0 time<=2
-torrhus_canyon | 48 | Fish on a deep bottom | -639,159,174 | -639,145,190 | 12 blocks down, and up for air in time | stand=0 | ticks<=190 held>=40 air>=40 ahead>=1 ahead<=1.6
+torrhus_canyon | 48 | Fish on a deep bottom | -639,159,174 | -639,145,190 | 12 blocks down, and up for air in time | stand=0 | ticks<=190 held>=40 still<=10 air>=40 ahead>=1 ahead<=1.6

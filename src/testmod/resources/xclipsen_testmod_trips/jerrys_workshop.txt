@@ -21,4 +21,4 @@ jerrys_workshop | 34 | Down from Mount Jerry | -19,118,-89 | 0,65,-31 | a mounta
 jerrys_workshop | 35 | Ice rim over the void | -59,86,-22 | -66,76,19 | ice at an edge with nothing below | foot | falls=0
 jerrys_workshop | 36 | Under the Christmas Tree | 0,99,106 | -10,76,94 | leaves as floor with dense plants | foot | falls=0
 jerrys_workshop | 40 | Pond by warp | -53,76,33 | -63,76,37 | shore to shore without getting wet | - | water<=5 time<=2
-jerrys_workshop | 48 | Fish on the bottom | -30,78,44 | -44,73,44 | down through the water, stands still, comes up for air | stand=0 | ticks<=110 held>=60 air>=40 ahead>=1 ahead<=1.6
+jerrys_workshop | 48 | Fish on the bottom | -30,78,44 | -44,73,44 | down through the water, stands still, comes up for air | stand=0 | ticks<=110 held>=60 still<=10 air>=40 ahead>=1 ahead<=1.6
