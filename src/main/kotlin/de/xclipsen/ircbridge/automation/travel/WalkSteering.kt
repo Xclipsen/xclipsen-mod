@@ -308,7 +308,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 			drawStart()
 		}
 		if (!free || !(turns || aims) || aside <= (if (stands) startAngle else if (aims) AIMS_BESIDE else BESIDE) || (slippery && speed >= STANDS)) return false
-		return rest(steer, body, null) != WalkEdges.Rest.HARMS
+		val coasting = rest(steer, body, null)
+		return coasting != WalkEdges.Rest.HARMS && (coasting != WalkEdges.Rest.FALLS || !steer.crosses)
 	}
 
 	private fun drawStart() {

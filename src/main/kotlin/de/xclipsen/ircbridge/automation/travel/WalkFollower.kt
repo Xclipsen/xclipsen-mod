@@ -211,15 +211,13 @@ internal class WalkFollower(
 			result.crossX = (path.pointX(step) - path.pointX(step - 1)).toInt()
 			result.crossZ = (path.pointZ(step) - path.pointZ(step - 1)).toInt()
 		}
-		// On that step, or with nothing under the feet beside it already, they go straight on from where they are, as long as there is
-		// a floor on the other side.
-		val straight = result.crosses && (!walks(segment) || onGround && !WalkEdges.supported(cells, x, y, z)) &&
-			WalkEdges.supported(cells, x + result.crossX, y, z + result.crossZ)
 		if (kind == LiquidCells.SWIM) {
 			swim(result, x, z)
 		} else if (!walks(segment)) {
 			// A jump or drop heads straight for its landing cell, from its start on: beside that the edge may be another one. A run
 			// goes off a drop from there too, [WalkSteering] knows whether it lands on the way.
+			// Over a gap they go straight on from where they are, as long as there is a floor on the other side.
+			val straight = result.crosses && WalkEdges.supported(cells, x + result.crossX, y, z + result.crossZ)
 			val beside = !straight && onGround && (kind != WalkCells.DROP || speed < running) && abs(y - path.pointFeet(segment - 1)) < 0.3 && t < 0.5 && axisOffset(segment, x, z) > AXIS_TOLERANCE
 			corrects = beside
 			when {
@@ -246,10 +244,12 @@ internal class WalkFollower(
 			// Over the way itself, further down: the run takes off over the steps of a slope.
 			val flying = !onGround || (over && result.offPath < OVER_WAY && path.groundAt(result.progress) < y - WalkCells.STEP_HEIGHT)
 			// Hanging over an edge at rest, or where the keys miss the way: back onto its ground first.
-			returns = over && !flying && !straight && (returns || result.held || speed < standing)
-			val clear = if (straight) {
+			// Beside the step over a gap there is nothing under the feet either: they go on where they go, there is ground on both sides.
+			val between = over && result.crosses && speed > 0.0 && !WalkEdges.supported(cells, x, y, z)
+			returns = over && !flying && !between && (returns || result.held || speed < standing)
+			val clear = if (between) {
 				reach = MIN_REACH
-				fillTarget(result, x + result.crossX, z + result.crossZ)
+				fillTarget(result, x + vx / speed, z + vz / speed)
 				true
 			} else if (returns) {
 				reach = MIN_REACH
@@ -261,7 +261,7 @@ internal class WalkFollower(
 				pursue(result, x, y, z, minOf(ahead, room), flying, over)
 			}
 			result.clear = clear
-			result.sprint = straight || !ice && speed > SPRINT_MIN_SPEED && clear && (result.crosses || reach >= SPRINT_REACH || straightAhead(segment, result.progress) > SPRINT_STRAIGHT)
+			result.sprint = between || !ice && speed > SPRINT_MIN_SPEED && clear && (result.crosses || reach >= SPRINT_REACH || straightAhead(segment, result.progress) > SPRINT_STRAIGHT)
 			// Coasting in: a released run still slides speed · coast factor blocks; brake only while the feet move towards the
 			// end (past it or drifting off, the keys steer back).
 			if (stop == last) {
