@@ -42,6 +42,8 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 	private val flight = LeapFlight(cells, physics)
 	private val columns = LeapColumns(cells)
 	private val out = LongArray(1)
+	/** The lowest landing the fall from the top of the jump does no damage onto: the first block over the safe distance is free. */
+	private val lowestRise = if (physics.fallDamageMultiplier <= 0.0) -LANDING_DEPTH.toDouble() else physics.jumpHeight - physics.safeFallDistance - 1.0 + FALL_MARGIN
 	private val grounds = Long2ObjectOpenHashMap<Ground>()
 
 	/**
@@ -77,7 +79,7 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 				if (!WalkCells.standable(cells, cx, cy + 1, cz)) continue
 				val rise = WalkCells.feetY(cells, cx, cy + 1, cz) - feet
 				// What the feet reach by a step or a fall is no leap.
-				if (rise > physics.jumpReach || ahead == 1 && rise < MIN_RISE) continue
+				if (rise > physics.jumpReach || rise < lowestRise || ahead == 1 && rise < MIN_RISE) continue
 				val run = reach.runFor(ahead * stride - REACH_MARGIN, rise)
 				if (run < 0) continue
 				if (run > 0 && runs < 0) runs = runUp(x, y, z, direction)
@@ -231,6 +233,7 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 		private const val MIN_RISE = 1.3
 		/** A leap lands at most this far below its edge, and a miss at most this far (short of where a fall ends the run). */
 		private const val LANDING_DEPTH = 3
+		private const val FALL_MARGIN = 0.05
 		private const val MISS_DEPTH = 10
 		private const val BEYOND = 1
 		/** Ground this large is no pit. */

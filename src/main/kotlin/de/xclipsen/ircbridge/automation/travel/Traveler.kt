@@ -565,6 +565,8 @@ internal class Traveler(
 	 * open trapdoor, at the foot of a ladder) they go to the nearest one, and then it starts.
 	 */
 	private fun waitForGround(player: LocalPlayer) {
+		// Down a ladder the feet slide until they stand, however long that is.
+		if (!player.onGround() && onRung(player)) return
 		if (++groundWaits > GROUND_WAIT_TICKS) return fail(Failure.NO_WAY, "not standing on a walkable cell")
 		val rests = player.onGround() || WalkRescue.held(liveCells, player.x, player.y, player.z)
 		if (groundWaits % ODD_BLOCK_WAITS != 0 || !rests || !rescue.toKnownCell(liveCells, player.x, player.y, player.z, physics.maxDrop)) return

@@ -107,6 +107,21 @@ class WalkLeapTest {
 	}
 
 	@Test
+	fun `no leap comes down so deep that it hurts`() {
+		// Three blocks from the edge a stone [deep] - 1 blocks lower, the ground around it one lower still.
+		fun lands(deep: Int, physics: WalkPhysics): Boolean {
+			val world = BlockWorld().box(-12, FLOOR - 1, -4, 0, FLOOR - 1, 9, stone).box(1, FLOOR - 1 - deep, -4, 14, FLOOR - 1 - deep, 9, stone)
+				.box(4, FLOOR - deep, -4, 4, FLOOR - deep, 9, stone)
+			return leaps(world, physics)[cell(4, FLOOR - deep + 1)] != null
+		}
+		// From the top of a jump, 1.25 up, vanilla's body falls just under four blocks without damage.
+		assertTrue(lands(3, physics()))
+		assertTrue(!lands(4, physics()))
+		assertTrue(lands(4, physics(boost = 4)))
+		assertTrue(lands(4, WalkPhysics(stepHeight = 1.2, speed = 0.4, fallDamageMultiplier = 0.0)))
+	}
+
+	@Test
 	fun `no leap through a wall or under a low ceiling`() {
 		assertNull(leaps(gap(5).box(3, FLOOR, -4, 3, FLOOR + 6, 9, stone), physics())[cell(6)])
 		assertNull(leaps(ledge(3).box(0, FLOOR + 4, 0, 0, FLOOR + 4, 0, stone), physics(boost = 4))[cell(1, FLOOR + 3)])
