@@ -32,12 +32,12 @@ internal class WaterSteering(private val cells: WarpCells) {
 	/** Height of the feet when they were last in the water. */
 	private var wetY = 0.0
 
-	/** Every tick, whatever the walk does: whether [body] is [afloat]. On a stair under water it walks. */
+	/** Every tick, whatever the walk does: whether [body] is [afloat]. On a stair under water it walks and jumps. */
 	fun look(body: WalkSteering.Body): Boolean {
 		climbed = if (lastY.isNaN()) 0.0 else body.y - lastY
 		lastY = body.y
 		if (body.water > 0.0) wetY = body.y
-		afloat = if (body.water > 0.0) !body.onGround || cell(body)?.let { LiquidCells.wet(cells, it) } != false else afloat && !body.onGround && body.y > wetY - FALLS
+		afloat = if (body.water > 0.0) cell(body)?.let { LiquidCells.wet(cells, it) } != false else afloat && !body.onGround && body.y > wetY - FALLS
 		return afloat
 	}
 

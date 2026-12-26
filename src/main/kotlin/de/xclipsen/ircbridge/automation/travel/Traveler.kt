@@ -957,6 +957,7 @@ internal class Traveler(
 			}
 			if (swimming.afloat && steer.water <= 0.0 && !follower.throughWater(player.x, player.y, player.z)) {
 				replan(player, "in the water at ${fmt(player.y)} (path ${fmt(expectedFeet)})", From.FEET, back = true)
+				replanWaitUntil = tick + REPLAN_WAIT_TICKS
 				return false
 			}
 			val offLimit = when {

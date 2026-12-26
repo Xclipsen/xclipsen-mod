@@ -17,7 +17,7 @@ internal class WarpGear(val slot: Int, val range: Double, val transmissionSlot: 
 
 /**
  * Looks ahead along a [WalkPath] for the next warp while the feet run on (pure, unit-tested): every [step] tries one
- * launch point a little further along ([SPACING] blocks apart, up to [HORIZON] ahead of the first) with [EtherwarpHops],
+ * launch point a little further along ([SPACING] blocks apart, closer to each other before water and in it, up to [HORIZON] ahead of the first) with [EtherwarpHops],
  * so the search never costs more than one look per tick. [best] is the launch that brings the walk furthest per tick,
  * the run to the launch point and the warp's own time included ([Pace]): a long etherwarp from around the next corner
  * beats a short one from here.
@@ -64,18 +64,20 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 		if (nextArc < progress + first) nextArc = progress + first
 		ended = nextArc > path.length - SPACING
 		if (ended || nextArc > progress + first + HORIZON) return
-		val arc = nextArc
-		nextArc += SPACING
-		tried++
-		// Not on a jump or drop beyond its edge: the feet are in the air there.
-		val segment = path.segmentAt(arc)
-		val from = path.cellAt(arc)
-		if (path.segmentKind(segment) != WalkCells.WALK && arc - path.arcs[segment - 1] > ON_EDGE && !LiquidCells.wet(cells, path.cells[from])) return
-		path.pointAt(arc, point)
 		if (!weighed) {
 			weighed = true
 			extra = pace.water?.let { WaterWay(it).extra(cells, path, pace.ticksPerBlock) }
 		}
+		val arc = nextArc
+		val from = path.cellAt(arc)
+		// The way counts on a warp from the shore ([WaterWay.again]), which may lead over the water from one cell only.
+		val shore = extra?.let { it[from] > it[minOf(from + WaterWay.LAUNCHES, it.size - 1)] } == true
+		nextArc += if (shore) SHORE_SPACING else SPACING
+		tried++
+		// Not on a jump or drop beyond its edge: the feet are in the air there.
+		val segment = path.segmentAt(arc)
+		if (path.segmentKind(segment) != WalkCells.WALK && arc - path.arcs[segment - 1] > ON_EDGE && !LiquidCells.wet(cells, path.cells[from])) return
+		path.pointAt(arc, point)
 		if (gear.slot >= 0) {
 			EtherwarpHops.find(
 				cells, point[0], point[1] + EtherwarpRays.SNEAK_EYE_HEIGHT, point[2], path, from, gear.range,
@@ -109,6 +111,7 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 
 	companion object {
 		const val SPACING = 2.5
+		private const val SHORE_SPACING = 1.0
 		const val HORIZON = 20.0
 		const val MIN_TRIED = 4
 		/** This far onto a jump or drop the feet still stand on its first cell. */

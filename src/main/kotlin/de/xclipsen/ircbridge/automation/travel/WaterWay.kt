@@ -86,11 +86,12 @@ internal class WaterWay(private val water: LiquidPhysics, private val gear: Warp
 			gear.transmissionSlot >= 0 && EtherwarpHops.findTransmission(cells, x, y, z, path, index, gear.transmissionRange, over - SHORT) != null
 	}
 
-	private companion object {
-		const val TRIES = 3
-		const val BESIDE = 3
+	companion object {
+		/** This many cells before the water a warp over it may start. */
 		const val LAUNCHES = 6
-		const val CHECKS = 8
-		const val SHORT = 1.0E-6
+		private const val TRIES = 3
+		private const val BESIDE = 3
+		private const val CHECKS = 8
+		private const val SHORT = 1.0E-6
 	}
 }
