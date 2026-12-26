@@ -110,7 +110,7 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 ### Recovery ("never stuck")
 
 - No progress along the path (0.15 blocks) for 16 ticks is a stall, 60 in a cobweb, and after 8 already for feet that stand
-  with the keys up and nothing to wait for. Going to and fro on the spot is one too. A way that is only slow is none: a body
+  with the keys up and nothing to wait for (not at an edge they sneak at before they creep on). Going to and fro on the spot is one too. A way that is only slow is none: a body
   pushed back by 0.6 blocks that walks up again counts as getting on (once, the second time it goes to and fro), and ticks do
   not count in which the body rises or falls, the feet stand for a turn of the camera (more than 20 degrees left), a warp is
   being aimed standing or a teleport just came. 60 ticks without getting further than ever before are a stall in any case, also for feet
@@ -120,7 +120,7 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 
   | Step | What the keys do |
   |---|---|
-  | `BACK_OFF` | 2 ticks nothing, then one step of about a block away from the way (a single tap at Speed 400, 6 ticks at Speed 100); not without room or into something harmful |
+  | `BACK_OFF` | 2 ticks nothing, then one step of about a block away from the way (a single tap at Speed 400, 6 ticks at Speed 100); not without room or into something harmful. In a cobweb the shortest way out of it, through up to 3 blocks of webs, on until the body is free; not where it would come down in something harmful or in nothing |
   | `STEP_ASIDE` | 2 ticks nothing, then such a step sideways and a little back, to the side with more room |
   | `HOP` | standing, an etherwarp or transmission onto the furthest cell of the way in reach (at least 4 blocks on) |
   | `JUMP` | only when no teleport helped: a little back, then a jump forwards and to one side; not in water or cobwebs, under a low ceiling or towards a hole or something harmful |
@@ -130,12 +130,12 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
   Without a `/warp` the steps on the feet run once more, to the other side, before the alarm. The camera stays where it is;
   lengths vary a little, sides are drawn. Near an edge the feet sneak.
 - Before any of that, after 6 ticks against a lip of at most 1.25 blocks that no step but a jump gets over, the feet jump once; not while they slide along it.
-- The step the feet stalled on costs 60 ticks more in the next plan, so a near way around it is taken and a far one is not; when
+- The step the feet stalled on costs 60 ticks more in the next plan (whatever is tried first), so a near way around it is taken and a far one is not; when
   they stall there again it is banned for the trip. When no way leads around it, or only one that gets no nearer, it is allowed
-  again at that price. After 12 stalls without the way getting 8 blocks shorter only a warp is tried.
+  again at that price. Back onto the way they go only behind that step. After 12 stalls without the way getting 8 blocks shorter only a warp is tried.
 - When such a step ends beside the way on a spot where no way begins (a ledge), the feet go straight to the nearest cell they
   came through that a clear line leads to (floor all along, nothing harmful, no drop deeper than a planned one) and plan from
-  there. A cell they did not get to is not tried again.
+  there. A cell they did not get to, or were held back from by something harmful, is not tried again.
 - Losing health twice within a second while standing asks for a teleport first; without one the steps on the feet follow in their
   usual order.
 - Every tick of these steps looks ahead like the walk does (`WalkMotion`, until the feet stand again): keys that would end in

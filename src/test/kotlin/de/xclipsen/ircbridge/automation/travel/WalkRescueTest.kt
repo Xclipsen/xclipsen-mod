@@ -129,6 +129,10 @@ class WalkRescueTest {
 		still.begin()
 		still.stands(5.0, 100.0)
 		assertEquals(60, (1..200).first { still.stands(5.0, 100.0, keys = false, turns = true) })
+		// Held at an edge they are about to creep on, that is no quicker one.
+		still.begin()
+		still.stands(5.0, 100.0)
+		assertEquals(16, (1..200).first { still.stands(5.0, 100.0, keys = false, sneaks = true) })
 	}
 
 	@Test
@@ -234,6 +238,29 @@ class WalkRescueTest {
 			assertFalse(WalkRescue.held(world.cells, body.x, body.y, body.z), "still in the web at ${body.x},${body.y},${body.z}")
 			assertTrue(ticks < 60, "$ticks ticks")
 		}
+	}
+
+	@Test
+	fun `out of the middle of a patch of cobwebs, not into the lava beside it`() {
+		// On the floor in the middle of three by three it takes 1.8 blocks, of five by five 2.8.
+		for (half in 1..2) for (speed in listOf(0.1, 0.4)) for (lava in listOf(false, true)) {
+			val world = BlockWorld().box(-12, 99, -12, 12, 99, 12, Blocks.STONE.defaultBlockState())
+				.box(-half, 100, -half, half, 102, half, Blocks.COBWEB.defaultBlockState())
+			// Only to the north it is dry: neither where the feet want to go nor where a step back leads.
+			if (lava) for (x in -6..6) for (z in -6..6) if (z > -half - 1 && maxOf(abs(x), abs(z)) > half) world.with(Blocks.LAVA, x, 100, z)
+			val body = BlockBody(world, 0.5, 100.0, 0.5, speed, 1.2).also { it.yaw = EAST }
+			val rescue = WalkRescue()
+			assertEquals(Step.BACK_OFF, rescue.stall(world), "$half around, lava $lava")
+			val ticks = drive(rescue, world, body)
+			val where = "${body.x},${body.y},${body.z} after $ticks ticks, $half around at speed $speed, lava $lava"
+			assertFalse(WalkRescue.held(world.cells, body.x, body.y, body.z), "still in the web at $where")
+			assertEquals(100.0, body.y, 1.0E-6, where)
+			if (lava) assertTrue(body.z < -half.toDouble(), where)
+		}
+		// Lava all around: there no key helps.
+		val island = BlockWorld().box(-6, 99, -6, 6, 99, 6, Blocks.STONE.defaultBlockState()).box(-6, 100, -6, 6, 100, 6, Blocks.LAVA.defaultBlockState())
+			.box(-1, 100, -1, 1, 102, 1, Blocks.COBWEB.defaultBlockState())
+		assertEquals(Step.HOP, WalkRescue().stall(island, teleports = Teleports(hops = true)))
 	}
 
 	@Test
@@ -401,6 +428,40 @@ class WalkRescueTest {
 	}
 
 	@Test
+	fun `the first stall at a place bans nothing, whatever the first step is`() {
+		val path = path(0 to 0, 1 to 0, 2 to 0, 3 to 0)
+		val wall = BlockWorld().box(-12, 99, -12, 12, 99, 12, Blocks.STONE.defaultBlockState()).box(-1, 100, -12, -1, 102, 12, Blocks.STONE.defaultBlockState())
+		val banned = LongOpenHashSet()
+		val rescue = WalkRescue(banned)
+		assertEquals(Step.STEP_ASIDE, rescue.stall(wall, x = 0.3))
+		rescue.ban(path, 1, 0.3, 0.5, null)
+		assertTrue(banned.isEmpty())
+		assertTrue(rescue.prices()(1, 100, 0) > 0.0)
+		rescue.stall(wall, x = 0.3, tick = 30)
+		rescue.ban(path, 1, 0.3, 0.5, null)
+		assertEquals(1, banned.size)
+		// At another place it is the first one again.
+		rescue.stall(x = 8.5, tick = 60)
+		rescue.ban(path(8 to 0, 9 to 0, 10 to 0), 1, 8.5, 0.5, null)
+		assertEquals(1, banned.size)
+	}
+
+	@Test
+	fun `back onto the way only behind what the feet stalled on`() {
+		// Half over the corner the feet are as near to the cell behind it as the way they did says they are before it.
+		val path = path(0 to 0, 1 to 0, 2 to 0, 2 to 1, 2 to 2, 2 to 3)
+		val rescue = WalkRescue()
+		assertEquals(0, rescue.behindStall(path))
+		rescue.stall()
+		val next = rescue.ban(path, 1, 2.4, 1.2, null)
+		assertTrue(next > path.cellAt(0.9) + 1, "$next")
+		assertEquals(next, rescue.behindStall(path))
+		assertEquals(0, rescue.behindStall(path(0 to 0, 1 to 0, 2 to 0)))
+		rescue.reset()
+		assertEquals(0, rescue.behindStall(path))
+	}
+
+	@Test
 	fun `from the top of a fence to the nearest known floor`() {
 		for (block in listOf(Blocks.OAK_FENCE, Blocks.COBBLESTONE_WALL, Blocks.CAULDRON, Blocks.COMPOSTER, Blocks.OAK_FENCE_GATE)) for (step in listOf(0.6, 1.2)) {
 			val world = BlockWorld().box(-12, 99, -12, 12, 99, 12, Blocks.STONE.defaultBlockState()).with(block, 0, 100, 0)
@@ -457,6 +518,24 @@ class WalkRescueTest {
 		assertTrue(tries > 7 && cells.size > 6, "$tries tries, keys $cells")
 		rescue.reset()
 		assertTrue(rescue.toKnownCell(world.cells, 0.5, 101.5, 0.5, DROP))
+	}
+
+	@Test
+	fun `a cell harm holds the feet back from is not tried again either`() {
+		// From the fence to the only cell: the keys go eleven degrees off that way, into the lava the shoulder nearly touches.
+		val world = BlockWorld().with(Blocks.OAK_FENCE, 0, 100, 0).with(Blocks.STONE, 1, 100, 0).box(0, 101, 1, 2, 101, 1, Blocks.LAVA.defaultBlockState())
+		val body = WalkSteering.Body().also {
+			it.x = 0.5
+			it.y = 101.5
+			it.z = 0.69
+			it.yaw = EAST + 11.0f
+			it.onGround = true
+			it.physics = WalkPhysics(speed = 0.4)
+		}
+		val rescue = WalkRescue()
+		assertTrue(rescue.toKnownCell(world.cells, body.x, body.y, body.z, DROP))
+		assertTrue((1..40).first { !rescue.tick(world.cells, body) } < 5, "nothing holds the feet")
+		assertFalse(rescue.toKnownCell(world.cells, body.x, body.y, body.z, DROP))
 	}
 
 	@Test
