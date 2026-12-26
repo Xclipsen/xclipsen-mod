@@ -185,7 +185,7 @@ internal class WalkFollower(
 			result.progress = path.length
 			result.remaining = 0.0
 			result.offPath = 0.0
-			look(result, x, z, speed, path.length)
+			look(result, x, z, speed, path.length, onGround)
 			return result
 		}
 		val bx = path.pointX(segment)
@@ -259,7 +259,7 @@ internal class WalkFollower(
 				if (floor.friction > NORMAL_FRICTION + 0.01) result.brake = true
 			}
 		}
-		look(result, x, z, speed, result.progress + ahead)
+		look(result, x, z, speed, result.progress + ahead, onGround)
 		return result
 	}
 
@@ -612,7 +612,7 @@ internal class WalkFollower(
 	}
 
 	/** The look direction along the path (never closer than [MIN_LOOK]), and the floor height at arc length [at]. */
-	private fun look(result: Steer, x: Double, z: Double, speed: Double, at: Double) {
+	private fun look(result: Steer, x: Double, z: Double, speed: Double, at: Double, onGround: Boolean) {
 		val room = path.length - result.progress
 		val heading = EtherwarpRays.yawOf(result.targetX - x, result.targetZ - z)
 		// Past a jump or drop on, it looks further.
@@ -623,7 +623,7 @@ internal class WalkFollower(
 		result.lookX = point[0]
 		result.lookZ = point[2]
 		if (result.water > 0.0) {
-			view.forget()
+			view.follow(Float.NaN)
 			// A swimmer goes where the camera looks.
 			val distance = horizontal(x, z, result.targetX, result.targetZ)
 			if (distance > 1.0E-3) {
@@ -635,7 +635,11 @@ internal class WalkFollower(
 			val heads = !corrects && horizontal(x, z, result.targetX, result.targetZ) > MIN_HEADING
 			fun ahead(yaw: Float, most: Float) = if (heads) heading + Mth.wrapDegrees(yaw - heading).coerceIn(-most, most) else yaw
 			if (distance > MIN_LOOK_DISTANCE) {
-				val yaw = Math.toRadians(ahead(view.rest(x, z, result.progress, speed * LOOK_LEAD, ahead(EtherwarpRays.yawOf(point[0] - x, point[2] - z), LOOK_ASIDE)), REST_ASIDE).toDouble())
+				val wanted = ahead(EtherwarpRays.yawOf(point[0] - x, point[2] - z), LOOK_ASIDE)
+				val lead = speed * LOOK_LEAD
+				// Down a slope a run is in the air more than on the ground: it needs every degree there.
+				val steady = (onGround || AIR) && (DOWN_LEAD < 0 || path.lowestGround(result.progress, minOf(path.length, result.progress + DOWN_LEAD * lead)) > path.groundAt(result.progress) - WalkCells.STEP_HEIGHT)
+				val yaw = Math.toRadians(ahead(if (steady) view.rest(x, z, result.progress, lead) else view.follow(wanted), REST_ASIDE).toDouble())
 				result.lookX = x - sin(yaw) * distance
 				result.lookZ = z + cos(yaw) * distance
 			}
@@ -690,6 +694,8 @@ internal class WalkFollower(
 		 */
 		private const val LOOK_LEAD = 9.0
 		private const val LOOK_ASIDE = 35.0f
+		private val DOWN_LEAD = (System.getProperty("wv.down") ?: "1.5").toDouble()
+		private val AIR = System.getProperty("wv.air") == "1"
 		private val REST_ASIDE = (System.getProperty("wv.aside") ?: "35").toFloat()
 		private const val MIN_HEADING = 0.6
 		private const val FEET_EPSILON = 0.01
