@@ -2,6 +2,7 @@ package de.xclipsen.testmod
 
 import com.mojang.blaze3d.platform.NativeImage
 import de.xclipsen.testmod.mixin.LocalPlayerCrouchAccessor
+import de.xclipsen.testmod.mixin.SectionOcclusionGraphAccessor
 import de.xclipsen.testmod.mixin.WalkAnimationStateAccessor
 import net.minecraft.client.CameraType
 import net.minecraft.client.Minecraft
@@ -9,7 +10,11 @@ import net.minecraft.client.Screenshot
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.client.renderer.LevelRenderer
 import net.minecraft.core.BlockPos
+import net.minecraft.core.SectionPos
 import net.minecraft.gizmos.Gizmos
+import net.minecraft.util.Util
+import net.minecraft.world.effect.MobEffectInstance
+import net.minecraft.world.effect.MobEffects
 import net.minecraft.world.entity.Pose
 import net.minecraft.world.entity.player.ChatVisiblity
 import net.minecraft.world.level.ClipContext
@@ -161,6 +166,8 @@ object SimVideo {
 			SkyblockItems.giveKit(player)
 			player.abilities.invulnerable = true
 			player.isNoGravity = true
+			// Caves are dark, and the video is there to see him.
+			player.addEffect(MobEffectInstance(MobEffects.NIGHT_VISION, MobEffectInstance.INFINITE_DURATION, 0, false, false, false))
 		}
 		started = true
 		idleSince = System.nanoTime()
@@ -261,8 +268,9 @@ object SimVideo {
 			Thread.sleep(IDLE_WAIT_MS)
 			return false
 		}
-		// Drawing without them would only take the time they need to come.
+		// Drawing without them would only take the time they need to come. The light of a chunk comes last, a few chunks a call.
 		if (!chunksAround(client, shot) && waited++ < MAX_WAITS) {
+			client.level?.update()
 			Thread.sleep(CHUNKS_WAIT_MS)
 			return false
 		}
@@ -367,13 +375,16 @@ object SimVideo {
 	 */
 	fun awaitMeshes(level: LevelRenderer) {
 		val meshes = level.sectionRenderDispatcher()
-		if (job == null || meshes == null) return
+		val shot = job?.shots?.getOrNull(index)
+		if (shot == null || meshes == null) return
+		val seen = level.sectionOcclusionGraph() as SectionOcclusionGraphAccessor
 		fun working(): Boolean {
 			idleBuffers = maxOf(idleBuffers, meshes.freeBufferCount)
-			return !meshes.isQueueEmpty || meshes.freeBufferCount < idleBuffers
+			return !meshes.isQueueEmpty || meshes.freeBufferCount < idleBuffers || seen.xclipsenSimFullUpdate()?.isDone == false
 		}
 		val sections = level.visibleSections().size
-		settled = if (sections == seenSections && !working()) settled + 1 else 0
+		val still = sections == seenSections && !seen.xclipsenSimNeedsFullUpdate() && !working() && level.isSectionCompiledAndVisible(BlockPos.containing(shot.at), Util.getMillis())
+		settled = if (still) settled + 1 else 0
 		seenSections = sections
 		val until = System.nanoTime() + MESHES_WAIT_NANOS
 		while (working() && System.nanoTime() < until) Thread.sleep(1)
@@ -448,7 +459,7 @@ object SimVideo {
 		val x = BlockPos.containing(shot.at).x shr 4
 		val z = BlockPos.containing(shot.at).z shr 4
 		val seen = (client.options.renderDistance().get() * SEEN_SHARE).toInt() + 1
-		return (-seen..seen).all { dx -> (-seen..seen).all { dz -> level.chunkSource.hasChunk(x + dx, z + dz) } }
+		return (-seen..seen).all { dx -> (-seen..seen).all { dz -> level.chunkSource.hasChunk(x + dx, z + dz) && level.lightEngine.lightOnInColumn(SectionPos.getZeroNode(x + dx, z + dz)) } }
 	}
 
 	fun close() {

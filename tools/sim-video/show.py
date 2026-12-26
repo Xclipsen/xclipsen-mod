@@ -81,8 +81,7 @@ def listed(island, number, ref):
         texts.append(open(os.path.join(build.ROOT, REPO_LISTS, island + ".txt"), encoding="utf-8").read() if ref == "." else build.git("show", f"{ref}:{REPO_LISTS}/{island}.txt"))
     except (OSError, subprocess.CalledProcessError):
         pass
-    if os.path.exists(os.path.join(LISTS, island + ".txt")):
-        texts.append(open(os.path.join(LISTS, island + ".txt"), encoding="utf-8").read())
+    texts += [open(path, encoding="utf-8").read() for path in (os.path.join(LISTS, folder, island + ".txt") for folder in ("", "extra")) if os.path.exists(path)]
     for text in texts:
         for line in text.splitlines():
             cells = [cell.strip() for cell in line.split("|")]

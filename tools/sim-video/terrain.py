@@ -6,7 +6,8 @@ import numpy
 
 MARGIN = 48
 HEIGHT = 256
-AIR = ("air", "cave_air", "void_air", "void", "light", "barrier")
+AIR = ("air", "cave_air", "void_air", "void", "light")
+BARRIER = "barrier"  # not to be seen, but he stands on it
 # First match wins; anything else is stone.
 COLORS = [("lava", (255, 122, 24)), ("fire", (255, 190, 60)), ("magma", (190, 74, 28)), ("water", (60, 110, 200)), ("crimson", (134, 38, 48)),
           ("nether_wart", (150, 20, 26)), ("shroomlight", (240, 160, 90)), ("glowstone", (240, 200, 120)), ("netherrack", (112, 50, 50)),
@@ -35,7 +36,7 @@ class Terrain:
         for low, size, start, count in ((0, HEIGHT, meta["y0"], flat.shape[0]), (self.z0, depth, meta["z0"], flat.shape[1]), (self.x0, width, meta["x0"], flat.shape[2])):
             a, b = max(low, start), max(max(low, start), min(low + size, start + count))
             mine.append(slice(a - low, b - low)), theirs.append(slice(a - start, b - start))
-        self.names, index, ids = ["air"], {name: 0 for name in AIR}, []
+        self.names, index, ids = ["air", BARRIER], {name: 0 for name in AIR} | {BARRIER: 1}, []
         for state in meta["names"]:
             name = state.split("[")[0]
             if name not in index:
@@ -44,7 +45,7 @@ class Terrain:
             ids.append(index[name])
         self.blocks[tuple(mine)] = numpy.array(ids, numpy.uint16)[flat[tuple(theirs)]]
         self.palette = numpy.array([next((c for word, c in COLORS if word in name), STONE) for name in self.names], numpy.float32)
-        self.thin = numpy.array([name in AIR or any(word in name for word in THIN) for name in self.names])
+        self.thin = numpy.array([name in (*AIR, BARRIER) or any(word in name for word in THIN) for name in self.names])
 
     def at(self, x, y, z):
         return self.names[self.blocks[math.floor(y), math.floor(z) - self.z0, math.floor(x) - self.x0]]

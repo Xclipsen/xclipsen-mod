@@ -23,6 +23,7 @@
     "MinecraftRenderFrameMixin",
     "MinecraftSkipPresentMixin",
     "MouseHandlerGrabMixin",
+    "SectionOcclusionGraphAccessor",
     "SimClockMixin",
     "WalkAnimationStateAccessor"
   ],

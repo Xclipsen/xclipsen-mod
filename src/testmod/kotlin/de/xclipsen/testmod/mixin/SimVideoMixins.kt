@@ -4,6 +4,7 @@ import de.xclipsen.testmod.SimVideo
 import net.minecraft.client.Camera
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.client.renderer.LevelRenderer
+import net.minecraft.client.renderer.SectionOcclusionGraph
 import net.minecraft.client.renderer.state.level.CameraRenderState
 import net.minecraft.world.entity.WalkAnimationState
 import net.minecraft.world.phys.Vec3
@@ -13,6 +14,7 @@ import org.spongepowered.asm.mixin.gen.Accessor
 import org.spongepowered.asm.mixin.injection.At
 import org.spongepowered.asm.mixin.injection.Inject
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo
+import java.util.concurrent.Future
 
 /** The camera of [SimVideo] stands where the recording says, not where the ticks between two pictures left the player. */
 @Mixin(Camera::class)
@@ -45,6 +47,16 @@ abstract class LocalPlayerSendPositionMixin {
 abstract class LevelRendererMeshesMixin {
 	@Inject(method = ["compileSections"], at = [At("TAIL")])
 	private fun xclipsenSimVideoMeshes(camera: CameraRenderState, info: CallbackInfo) = SimVideo.awaitMeshes(this as LevelRenderer)
+}
+
+/** Which sections are in view is found out on another thread. */
+@Mixin(SectionOcclusionGraph::class)
+interface SectionOcclusionGraphAccessor {
+	@Accessor("fullUpdateTask")
+	fun xclipsenSimFullUpdate(): Future<*>?
+
+	@Accessor("needsFullUpdate")
+	fun xclipsenSimNeedsFullUpdate(): Boolean
 }
 
 @Mixin(LocalPlayer::class)

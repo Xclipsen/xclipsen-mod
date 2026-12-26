@@ -9,6 +9,7 @@ import numpy
 from PIL import Image, ImageDraw, ImageFont
 
 from shots import BIG, FPS, SMALL_EVERY, name
+from terrain import BARRIER
 from trips import JUMP, TICKS
 
 W, H = 1600, 900
@@ -81,11 +82,15 @@ def marks(trip, terrain):
         elif kind == "SETBACK":
             found.append((tick, "Server setzt ihn zurück", RED))
     found += [(tick, f"steht still, {number(ticks / TICKS)} s", RED) for tick, ticks in trip.stops()]
-    lit = -BURNS
+    lit, unseen = -BURNS, -BURNS
     for i, (a, b) in enumerate(zip(rows, rows[1:])):
         place = burning(terrain, b["at"])
         if place:
             lit = i + 1
+        if b["ground"] and terrain.at(b["at"][0], b["at"][1] - 0.05, b["at"][2]) == BARRIER:
+            if i - unseen > 2 * TICKS:
+                found.append((i + 1, "unsichtbarer Boden", GRAY))
+            unseen = i
         if b["hp"] < a["hp"]:
             text = "Schaden, steht im Feuer" if place == "Feuer" else "Schaden, steht in Lava" if place else "Schaden, brennt noch" if i + 1 - lit < BURNS else "Schaden"
             found.append((i + 1, text, RED))
@@ -275,9 +280,10 @@ class Page:
             y += 44
         self.panel(draw, tick, moment, happened)
         if intro:
-            width = draw.textlength(self.title, font=F["intro"])
-            draw.rounded_rectangle((BIG[0] / 2 - width / 2 - 30, 260, BIG[0] / 2 + width / 2 + 30, 350), 14, fill=(12, 12, 18, 225))
-            draw.text((BIG[0] / 2, 305), self.title, font=F["intro"], fill=WHITE, anchor="mm")
+            size = next((size for size in range(F["intro"].size, 16, -2) if draw.textlength(self.title, font=font(size, True)) < BIG[0] - 100), 16)
+            width = draw.textlength(self.title, font=font(size, True))
+            draw.rounded_rectangle((BIG[0] / 2 - width / 2 - 30, 440, BIG[0] / 2 + width / 2 + 30, 530), 14, fill=(12, 12, 18, 225))
+            draw.text((BIG[0] / 2, 485), self.title, font=font(size, True), fill=WHITE, anchor="mm")
         return page
 
     def panel(self, draw, tick, moment, happened):
