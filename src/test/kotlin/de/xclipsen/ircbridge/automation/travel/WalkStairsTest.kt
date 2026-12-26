@@ -374,6 +374,17 @@ class WalkStairsTest {
 	}
 
 	@Test
+	fun `a slow body gets off a ledge beside its way too`() {
+		// Up on a pillar that the way passes a block beside, two and three blocks further down.
+		for (height in 2..3) for (speed in speeds) {
+			val grid = WalkGrid.floor().box(3, 100, 2, 3, 99 + height, 2)
+			val outcome = assertNotNull(walk(grid, WalkBody(grid, 3.5, 100.0 + height, 2.5, speed), cell(10, 100, 0), from = cell(0, 100, 0)))
+			assertTrue(outcome.arrived, "speed $speed, $height up: stuck at ${outcome.at}")
+			assertTrue(outcome.ticks < 40, "speed $speed, $height up: ${outcome.ticks} ticks")
+		}
+	}
+
+	@Test
 	fun `harm beside the way is never crept into`() {
 		// A ledge one wide between lava, entered crosswise.
 		val grid = WalkGrid().box(-6, 99, -6, 0, 99, 6).box(1, 99, -6, 12, 99, 6, WalkGrid.LAVA).box(1, 99, 0, 12, 99, 0).box(13, 99, -6, 18, 99, 6)

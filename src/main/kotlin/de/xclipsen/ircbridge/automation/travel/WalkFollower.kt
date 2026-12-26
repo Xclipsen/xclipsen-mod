@@ -46,6 +46,8 @@ internal class WalkFollower(
 		var sprint = false
 		var brake = false
 		var arrived = false
+		/** The keys towards the target would have missed the way in the last tick ([WalkSteering]). */
+		var held = false
 		var progress = 0.0
 		var offPath = 0.0
 		var remaining = 0.0
@@ -66,6 +68,9 @@ internal class WalkFollower(
 	private var reach = MIN_LOOK
 	private var lookReach = MIN_LOOK
 	private val point = DoubleArray(3)
+	/** From this speed on the feet run and go off a drop from where they are instead of back to its start, below that one they stand. */
+	private val running = physics.runSpeed * RUN_SHARE
+	private val standing = physics.runSpeed * STAND_SHARE
 	/** The way comes down right to its end: the run carries on past it, over the last steps or off a drop. */
 	private val endsLower = path.groundAt(path.length - DROP_END_RADIUS) > path.pointFeet(last) + WalkCells.STEP_HEIGHT
 	/** Height of the last ground under the feet, and whether they landed on it just now from more than a step higher. */
@@ -115,7 +120,7 @@ internal class WalkFollower(
 		if (kind != WalkCells.WALK) {
 			// A jump or drop heads straight for its landing cell, from its start on: beside that the edge may be another one. A run
 			// goes off a drop from there too, [WalkSteering] knows whether it lands on the way.
-			val beside = onGround && (kind == WalkCells.JUMP || speed < RUN_SPEED) && abs(y - path.pointFeet(segment - 1)) < 0.3 && t < 0.5 && axisOffset(segment, x, z) > AXIS_TOLERANCE
+			val beside = onGround && (kind == WalkCells.JUMP || speed < running) && abs(y - path.pointFeet(segment - 1)) < 0.3 && t < 0.5 && axisOffset(segment, x, z) > AXIS_TOLERANCE
 			when {
 				beside -> fillTarget(result, path.pointX(segment - 1), path.pointZ(segment - 1))
 				kind == WalkCells.JUMP || segment == last -> fillTarget(result, bx, bz)
@@ -135,8 +140,8 @@ internal class WalkFollower(
 			val over = onGround && !WalkEdges.centred(cells, x, y, z)
 			// Over the way itself, further down: the run takes off over the steps of a slope.
 			val flying = !onGround || (over && result.offPath < OVER_WAY && path.groundAt(result.progress) < y - WalkCells.STEP_HEIGHT)
-			val clear = if (over && !flying && speed < RUN_SPEED) {
-				// Hanging over an edge (a step while mining goes right up to it): back onto its ground first.
+			val clear = if (over && !flying && (result.held || speed < standing)) {
+				// Hanging over an edge at rest, or where the keys miss the way: back onto its ground first.
 				reach = MIN_REACH
 				val cell = WalkCells.standingCell(cells, x, y, z) ?: path.cells[path.waypoints[segment - 1]]
 				fillTarget(result, BlockPos.getX(cell) + 0.5, BlockPos.getZ(cell) + 0.5)
@@ -490,8 +495,9 @@ internal class WalkFollower(
 		/** Turns sharper than this (degrees) end a straight stretch. */
 		const val SHARP_TURN = 40.0
 
-		/** Faster than this the feet run: they go off a drop or an edge from where they are instead of back to its start. */
-		private const val RUN_SPEED = 0.3
+		/** Shares of the body's run: from the first on the feet run (it is half of what a run keeps from tick to tick), below the second they stand. */
+		private const val RUN_SHARE = 0.267
+		private const val STAND_SHARE = 0.1
 
 		/** A coast that ends this close to the end needs no more keys (within [END_STANDING_RADIUS] it has arrived). */
 		private const val COAST_RADIUS = 0.5

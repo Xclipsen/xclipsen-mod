@@ -121,6 +121,7 @@ internal class WalkSteering(private val cells: WarpCells) {
 			ending = press(steer, body, keyYaw, dx, dz, best)
 		}
 		val pressed = jump || forward != 0 || left != 0
+		steer.held = pressed && !holds(ending)
 		if (jump && slow) return
 		// The camera turns on until the keys are read: both the direction it has now and the one expected then count.
 		if (pressed && holds(ending) && keyYaw != body.yaw) ending = rest(steer, body, body.yaw)
