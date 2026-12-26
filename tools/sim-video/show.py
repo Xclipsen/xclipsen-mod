@@ -127,23 +127,34 @@ def flat(island):
     return os.path.basename(os.path.realpath(os.path.join(DATA, "islands", island)))
 
 
+def heard(stream):
+    """What a process says besides its answers; what it waits for is worth knowing at once."""
+    lines = []
+    for line in stream:
+        lines.append(line.rstrip())
+        if line.startswith("waiting"):
+            say("walk: " + lines[-1])
+    return lines
+
+
 def walk(chosen, places, profiles, installation, work, ready):
     """Walks offline; calls `ready(profile, log)` as soon as all walks of a player are there."""
     for whole in (False, True):
         with Step("compile the walker"):
             classes = build.walker(STORE, installation, None if chosen.ref == "." else chosen.ref, say, whole)
-        command = ["java", "-Xmx1200m", "-XX:+UseSerialGC", "--add-opens", "java.base/java.lang=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow", "-cp",
-                   ":".join([os.path.join(classes, "classes"), *build.libraries(installation)]), "de.xclipsen.ircbridge.automation.travel.cross.CrossMain", f"maps={DATA}/islands", f"terrain={DATA}/cross-walks",
+        command = [*build.java(installation), "-cp", ":".join([*build.libraries(installation), os.path.join(classes, "classes")]), "de.xclipsen.ircbridge.automation.travel.cross.CrossMain", f"maps={DATA}/islands", f"terrain={DATA}/cross-walks",
                    f"lists={LISTS}", f"pads={DATA}/research/pathfinding/islands/pads.csv", f"out={work}", f"islands={chosen.island}", "places=" + ";".join(places), "profiles=" + ",".join(profiles),
                    f"seeds={chosen.runs}", f"threads={min(chosen.runs, 6)}", "trace=1"]
-        slot = os.path.join(DATA, "tools/slot.sh")  # la's requests before the line
+        slot = os.path.join(DATA, "tools/slot.sh")  # la's requests do not stand in line, and there is a third place that only they use; the memory must be there all the same
         with Step("walk"):
-            process = subprocess.Popen(([slot] if os.path.exists(slot) else []) + command, env={**os.environ, "SLOT_FIRST": "1", "SLOT_MB": str(WALK_MB + 4800)}, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-            errors = concurrent.futures.ThreadPoolExecutor(1).submit(process.stderr.read)
+            process = subprocess.Popen(([slot] if os.path.exists(slot) else []) + command, env={**os.environ, "SLOT_FIRST": "1", "SLOTS": "3", "SLOT_MB": str(WALK_MB + 4800)}, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            errors = concurrent.futures.ThreadPoolExecutor(1).submit(heard, process.stderr)
             current, count, logs, failed = None, {}, {}, []
             finished = lambda: current and count[current] == chosen.runs and (logs[current].flush(), ready(current, logs[current].name))
             for line in process.stdout:
                 if match := trips.START.search(line):
+                    if not current:
+                        say("walk: the first one is there")
                     if match[1] != current:
                         finished()
                         current = match[1]
@@ -157,7 +168,7 @@ def walk(chosen, places, profiles, installation, work, ready):
                 finished()
                 return
         if whole or not any(BROKEN.search(line) for line in failed):
-            raise SystemExit("\n".join(failed[:3] or errors.result().splitlines()[-5:]) or "the walks ended without a word")
+            raise SystemExit("\n".join(failed[:3] or errors.result()[-5:]) or "the walks ended without a word")
         say("the pieces of the compiled walker do not fit together, compiles all of it")
 
 

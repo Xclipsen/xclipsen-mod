@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import tarfile
+import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -134,6 +135,18 @@ def install(home, say):
         write(os.path.join(new, "main/files.json"), json.dumps({path: hashed(data) for path, data in sources(None).items() if path.startswith("src/main/")}))
     shutil.copy2(os.path.join(ROOT, "tools/sim-video/draw.sh"), new)
     os.rename(new, home)
+    train(home)
+
+
+def train(home):
+    """Leaves the game's classes ready to run beside the installation: a walk begins ten seconds earlier. The order of the class path must stay."""
+    with tempfile.TemporaryDirectory() as folder:
+        subprocess.run([*java(home), f"-XX:AOTCacheOutput={home}/walk.aot", "-cp", ":".join(libraries(home)), "net.minecraft.server.Main", "--initSettings"], cwd=folder, capture_output=True, check=False)
+
+
+def java(home):
+    cache = os.path.join(home, "walk.aot")
+    return ["java", "-Xmx1200m", "-XX:+UseSerialGC", "--add-opens", "java.base/java.lang=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow"] + ([f"-XX:AOTCache={cache}"] if os.path.exists(cache) else [])
 
 
 def compiler(home):

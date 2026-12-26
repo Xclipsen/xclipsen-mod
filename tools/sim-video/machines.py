@@ -38,7 +38,7 @@ class Machine:
         if self.host:
             regions = os.path.join(self.data, "islands", island)
             needed = [os.path.join(self.data, "show-trip/install", installation), regions, os.path.realpath(regions), os.path.join(self.data, "research/pathfinding/islands/cross", island + ".txt")]
-            sent = subprocess.run(["rsync", "-aR", "-e", shlex.join(SSH), *needed, f"{self.host}:/"], capture_output=True, text=True)
+            sent = subprocess.run(["rsync", "-aR", "--exclude", "walk.aot", "-e", shlex.join(SSH), *needed, f"{self.host}:/"], capture_output=True, text=True)
             if sent.returncode:
                 raise Lost(sent.stderr.strip().splitlines()[-1])
         began, told = time.monotonic(), None

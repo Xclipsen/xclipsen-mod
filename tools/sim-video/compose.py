@@ -295,8 +295,8 @@ class Page:
         keys(draw, 460, top + 112, "" if done else moment["keys"])
         for age, (at, text, color, _) in enumerate(happened[::-1][:6]):
             y = top + 96 + age * 27
-            draw.text((826, y), f"{number(at / TICKS)} s", font=F["text"], fill=DIM)
-            draw.text((900, y), text, font=F["text"], fill=color if age == 0 else tuple(int(c * (0.75 - 0.09 * age)) for c in color))
+            draw.text((812, y), f"{number(at / TICKS)} s", font=F["text"], fill=DIM)
+            draw.text((882, y), text, font=F["text"], fill=color if age == 0 else tuple(int(c * (0.75 - 0.09 * age)) for c in color))
 
     def part(self, folder, out, pictures, first, last, megabytes):
         """A piece of the video from the pictures (number, tick) in `folder`."""
