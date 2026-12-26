@@ -59,7 +59,7 @@ internal object WalkEdges {
 		var y = body.y
 		repeat(MAX_TICKS) {
 			// Nothing falls on a turn: harm below the feet counts only where a move ends.
-			if (grazes != null && (touches(cells, body.turnX, body.y + 2.0 * EPSILON, body.turnZ, WarpBlocks.HARMFUL) ||
+			if (grazes != null && (touches(cells, body.turnX, body.y + 2.0 * EPSILON, body.turnZ, WarpBlocks.HARMFUL, TURN_MARGIN) ||
 					body.y > y + RISE && way?.above(body.y, hypot(body.x - startX, body.z - startZ)) == true)) grazes()
 			y = body.y
 			val fall = ground - body.y
@@ -81,9 +81,10 @@ internal object WalkEdges {
 	private fun harmful(cells: WarpCells, body: WalkMotion, falling: Boolean): Boolean =
 		touches(cells, body.x, body.y, body.z, WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN or if (falling) WarpBlocks.WATER else 0)
 
-	private fun touches(cells: WarpCells, x: Double, y: Double, z: Double, bad: Int): Boolean = overColumns(x, z, WalkCells.BODY_HALF_WIDTH - EPSILON) { cx, cz ->
-		(floor(y - EPSILON).toInt()..floor(y + 1.0).toInt()).any { cells.flags(cx, it, cz) and bad != 0 }
-	}
+	private fun touches(cells: WarpCells, x: Double, y: Double, z: Double, bad: Int, margin: Double = -EPSILON): Boolean =
+		overColumns(x, z, WalkCells.BODY_HALF_WIDTH + margin) { cx, cz ->
+			(floor(y - EPSILON).toInt()..floor(y + 1.0).toInt()).any { cells.flags(cx, it, cz) and bad != 0 }
+		}
 
 	/** Whether [test] holds for a column under a body of [half] width around ([x], [z]). */
 	private inline fun overColumns(x: Double, z: Double, half: Double, test: (Int, Int) -> Boolean): Boolean {
@@ -96,6 +97,8 @@ internal object WalkEdges {
 	/** Deepest fall of a hop down a slope: short of where a fall stops the run. */
 	private const val MAX_HOP = WalkFalls.STOP_BLOCKS - 0.5
 	private const val EPSILON = 1.0E-3
+	/** The camera is not quite where the keys were looked at for: a turn keeps this far (blocks) from harm. */
+	private const val TURN_MARGIN = 0.05
 	private const val SAMPLE = 0.25
 	private const val MAX_TICKS = 60
 	/** Up by more than this in a tick is a step (into one while falling, less than its height). */
