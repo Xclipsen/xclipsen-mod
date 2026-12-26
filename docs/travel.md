@@ -317,8 +317,7 @@ missed. What counts is where a fall ends: a column beside the feet that is open 
 - **How.** The run goes over the edge without stopping. The look ahead (`WalkEdges.slide`) decides how fast: the keys stay down as long as the flight, without keys
   or steered (then within a block of its landing), ends on the way or up to 2 blocks beside it with a straight walk onto it, from a step or two higher ground too; else
   the run slows down before the edge, also where it would carry over a hole the way goes down. In the air the keys push back or aside to
-  the landing only where the feet would miss it (`WalkEdges.fallKeys`). `WalkSteering.landsAt` is the height the look ahead sees them come
-  down at: a ledge above that is only touched on the way, neither a landing nor a fall.
+  the landing only where the feet would miss it (`WalkEdges.fallKeys`).
 - The Divan Treasure Macro, the Auto Miner's steps inside a vein and `survey` plan no drops of more than 2 blocks (`withDrops`).
 
 ## Warps

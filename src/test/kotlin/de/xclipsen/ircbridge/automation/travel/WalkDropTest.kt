@@ -2,7 +2,6 @@ package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
-import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.TransmissionFlags
 import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
 import net.minecraft.core.BlockPos
@@ -144,28 +143,6 @@ class WalkDropTest {
 			follower.update(0.4, 100.0, 0.5, 0.5, 0.0, true)
 			val steer = follower.update(x, y, 0.5, 0.2, 0.0, false)
 			assertEquals(76.0, path.pointFeet(steer.segment), "from $x,$y")
-		}
-	}
-
-	@Test
-	fun `a ledge the feet only touch on their way down holds nobody`() {
-		// One block sticks out of the wall ten under the edge, the feet come down on its corner and slide on.
-		val grid = cliff(20).set(1, 89, 1)
-		for (z in listOf(0.85, 0.92)) for (speed in listOf(0.03, 0.08, 0.14)) {
-			val body = WalkBody(grid, 1.6, 91.5, z, 0.4)
-			body.yaw = -90.0f
-			body.vx = speed
-			body.vy = -0.7
-			body.vz = -0.06
-			body.onGround = false
-			val where = "from $z at $speed"
-			var touched = 0
-			val outcome = assertNotNull(walk(grid, body, cell(12, 80, 0), planned = boots(), from = cell(-1, 100, 0)) { _, steering ->
-				if (body.y == 90.0) touched++
-				if (body.y in 85.0..91.0) assertEquals(80.0, steering.landsAt, 0.01, where)
-			})
-			assertTrue(outcome.arrived, "stuck at ${outcome.at}, $where")
-			assertTrue(touched in 1..3, "$touched ticks on it, $where")
 		}
 	}
 

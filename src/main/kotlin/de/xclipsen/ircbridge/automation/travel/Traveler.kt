@@ -554,8 +554,6 @@ internal class Traveler(
 	 */
 	private fun trackFall(player: LocalPlayer): Boolean {
 		val wet = player.isInWater
-		// A ledge the feet slide off again on their way down is touched, not landed on.
-		val touches = onWay && falls.fromY - player.y > WalkPhysics.MAX_FALL && steering.landsAt < player.y - WalkCells.STEP_HEIGHT
 		if (player.onGround() || wet) {
 			leftSegment = follower?.segment ?: 0
 			leftYaw = player.yRot
@@ -565,7 +563,7 @@ internal class Traveler(
 		// A ladder or vines slow every fall down.
 		if (onRung(player)) falls.reset()
 		// Off a planned drop, and over the steps of a slope and onto it again, is no fall.
-		val landed = falls.update(player.x, player.y, player.z, player.onGround() && !touches || wet, WalkPhysics.MAX_FALL) && !wet &&
+		val landed = falls.update(player.x, player.y, player.z, player.onGround() || wet, WalkPhysics.MAX_FALL) && !wet &&
 			follower?.onWay(player.x, player.y, player.z, falls.fromY) != true
 		// Into water, planned or not, hurts nobody; onto its rim it does.
 		if (falls.depth > WalkFalls.DEEP && (wet || !player.onGround() && LiquidCells.below(liveCells, player.x, player.y, player.z))) return false
@@ -1086,7 +1084,7 @@ internal class Traveler(
 		if (escapes || step.isLanding && step.flightTicks <= LavaEscape.ANSWER_TICKS) return false
 		return player.isInLava || !player.onGround() && falls.depth > WalkCells.SLOPE_STEP &&
 			LiquidCells.overLava(liveCells, player.blockX, player.blockY, player.blockZ) &&
-			follower?.let { !steering.landsAt.isNaN() || it.onWay(player.x, player.y, player.z, falls.fromY) } != true
+			follower?.let { steering.landsBelow || it.onWay(player.x, player.y, player.z, falls.fromY) } != true
 	}
 
 	/** Everything else is dropped. The AOTV gets the body out of here also where the way is on foot ([TravelOptions.warps]). */
