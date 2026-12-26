@@ -126,6 +126,7 @@ the feet land. Events: `CLIMB`, `LEAP` (start, done, failed).
   or walk down is never jumped.
   - Only where a miss does no harm: under the flight and a block beside it lies a floor at most 10 blocks (and no deeper than the safe
     fall distance) below, without lava, fire, water or anything unloaded, from which the feet get on.
+    The landing itself is never so deep that the fall from the top of the jump does damage (2 blocks below the edge with vanilla's body).
   - The search looks for leaps off a cell only when nothing cheaper is left and the way on foot is over 1.5 times the
     straight distance, and a leap has to save 15 % of that distance and 20 ticks. Before one is taken the body flies it (`WalkMotion` with the keys the drive will press).
   - `LeapDrive` takes over on the run (`joins`), flies every tick of the run-up ahead, jumps at the one that comes down nearest to the
