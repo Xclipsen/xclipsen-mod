@@ -8,21 +8,29 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 
-/** Where the searches of one plan have their [StandMap] from: [work] is what is still to be looked up for it, in cells a search gets through meanwhile. */
-internal class StandSource(private val work: () -> Int = { 0 }, make: () -> StandMap) {
+/**
+ * Where the searches of one plan have their [StandMap] from: [work] is what is still to be looked up for it, in cells a search gets through
+ * meanwhile, unless others are at it already ([comes]).
+ */
+internal class StandSource(private val comes: () -> Boolean = { false }, private val work: () -> Int = { 0 }, make: () -> StandMap) {
 	private val made = lazy(LazyThreadSafetyMode.NONE, make)
 	val map: StandMap by made
 
 	/** An earlier search of the plan needed it: the next one will as well. */
 	val isMade: Boolean get() = made.isInitialized()
 
-	fun work(): Int = if (isMade) 0 else work.invoke()
+	fun work(): Int = if (isMade) 0 else if (comes()) NEVER else work.invoke()
+
+	companion object {
+		/** Much more than a search looks at. */
+		const val NEVER = Int.MAX_VALUE / 8
+	}
 }
 
 /**
  * The [ChunkStands] of a part of the world [cells], by chunk, with the climbs and leaps of a body between them: all a [GoalField] is
  * made of. A place is a number of its chunk and its own in there ([place]). [keep] hands out the climbs and leaps of a chunk that
- * an earlier map found. One thread.
+ * an earlier map found; the others are looked for in [near], if there is one: that is quicker. One thread.
  */
 internal class StandMap(
 	private val cells: WarpCells,
@@ -31,6 +39,7 @@ internal class StandMap(
 	private val fromZ: Int,
 	private val width: Int,
 	private val chunks: Array<ChunkStands?>,
+	private val near: NearCells? = null,
 	private val keep: (index: Int, make: () -> ChunkMoves) -> ChunkMoves = { _, make -> make() },
 ) {
 	/** The climbs and leaps that begin in one chunk, those by the edge they leave from; each a number ([pack]). */
@@ -79,7 +88,8 @@ internal class StandMap(
 	val leaps: Links by lazy(LazyThreadSafetyMode.NONE) { links(ChunkMoves::leaps) }
 
 	private val step = LongArray(1)
-	private val climbing by lazy(LazyThreadSafetyMode.NONE) { WalkClimb(cells, physics) }
+	private val beside: WarpCells get() = near ?: cells
+	private val climbing by lazy(LazyThreadSafetyMode.NONE) { WalkClimb(beside, physics) }
 	private val straight by lazy(LazyThreadSafetyMode.NONE) { LeapTable(physics, 1.0) }
 	private val diagonal by lazy(LazyThreadSafetyMode.NONE) { LeapTable(physics, SQRT2) }
 
@@ -166,6 +176,7 @@ internal class StandMap(
 	private fun number(index: Int, other: Int): Long = (other % width - index % width + 2 + (other / width - index / width + 2) * 5).toLong()
 
 	private fun movesFrom(index: Int, chunk: ChunkStands): ChunkMoves {
+		near?.moveTo(chunk.chunkX, chunk.chunkZ)
 		val climbs = LongArrayList()
 		chunk.forEach(ChunkStands.CLIMB) { x, y, z, stand ->
 			climbing.from(x, y, z) { climb, price ->
@@ -191,6 +202,7 @@ internal class StandMap(
 		val dz = WalkCells.DIRECTIONS_Z[direction]
 		var last = table.furthest
 		var ahead = 0
+		safeUpTo.fill(0)
 		while (++ahead <= last) {
 			val tx = x + dx * ahead
 			val tz = z + dz * ahead
@@ -223,23 +235,39 @@ internal class StandMap(
 		// Mostly it is level, and that is quickly told. What has no floor there leads nowhere.
 		if (if (direction < 4) isLevel(tx, y, tz, edge) else isLevel(tx, y, tz, edge) && isLevel(tx, y, z, edge) && isLevel(x, y, tz, edge)) return true
 		if (find(tx, y, tz) < 0 && find(tx, y - 1, tz) < 0 && find(tx, y + 1, tz) < 0) return false
-		var kind = WalkCells.move(cells, x, y, z, direction, step, physics)
-		if (kind == WalkCells.NONE && direction >= 4) kind = WalkCells.corner(cells, x, y, z, direction, step, physics)
+		var kind = WalkCells.move(beside, x, y, z, direction, step, physics)
+		if (kind == WalkCells.NONE && direction >= 4) kind = WalkCells.corner(beside, x, y, z, direction, step, physics)
 		return kind != WalkCells.NONE && BlockPos.getY(step[0]) >= y - 1
 	}
 
 	/** A dry place in cell ([x], [y], [z]) with its floor within half a block of [edge]. */
 	private fun isLevel(x: Int, y: Int, z: Int, edge: Int): Boolean = find(x, y, z).let { it >= 0 && feet(it) - edge in -8..8 }
 
-	/** Under a leap over [length] cells from the edge ([x], [y], [z]) to height [to], and beside it, is a floor everywhere, at most [depth] deep, that does no harm. */
+	/** By how much higher than its edge a leap flies: up to so many cells from there [isSafe], -1 - these where it is not any further. */
+	private var safeUpTo = IntArray(8)
+
+	/**
+	 * Under a leap over [length] cells from the edge ([x], [y], [z]) to height [to], and beside it, is a floor everywhere, at most [depth] deep, that does
+	 * no harm. All leaps off an edge in one direction fly over the same cells: [safeUpTo] knows them.
+	 */
 	private fun isSafe(x: Int, y: Int, z: Int, dx: Int, dz: Int, length: Int, to: Int, depth: Int): Boolean {
 		val high = max(y, to)
-		for (ahead in 1..length + if (length > 1) 1 else 0) for (side in -1..1) {
-			val cx = x + dx * ahead + if (dx == 0 || dz != 0) side else 0
-			val cz = z + dz * ahead + if (dx != 0 && dz == 0) side else 0
-			if (chunkAt(cx, cz)?.isFloored(column(cx, cz), high, y - depth) != true) return false
+		if (high - y >= safeUpTo.size) safeUpTo = safeUpTo.copyOf(high - y + 1)
+		val last = length + if (length > 1) 1 else 0
+		while (safeUpTo[high - y] in 0 until last) {
+			val ahead = safeUpTo[high - y] + 1
+			for (side in -1..1) {
+				val cx = x + dx * ahead + if (dx == 0 || dz != 0) side else 0
+				val cz = z + dz * ahead + if (dx != 0 && dz == 0) side else 0
+				if (chunkAt(cx, cz)?.isFloored(column(cx, cz), high, y - depth) != true) {
+					safeUpTo[high - y] = -ahead
+					return false
+				}
+			}
+			safeUpTo[high - y] = ahead
 		}
-		return true
+		// -1 - (ahead - 1): the last safe one is the cell before.
+		return safeUpTo[high - y].let { if (it < 0) -1 - it >= last else true }
 	}
 
 	/** [LeapRules] in numbers, for leaps over cells of [stride] blocks: rises in sixteenths of a block. */

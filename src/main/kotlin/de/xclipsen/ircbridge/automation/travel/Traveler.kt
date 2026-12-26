@@ -172,8 +172,6 @@ internal class Traveler(
 
 	/** The way and the survey being searched ([TravelPlanner]). */
 	private var plan: Plan? = null
-	/** The chunks that are looked up ahead of the next plan ([lookAround]). */
-	private var looks: TravelPlanner.Job<Unit>? = null
 	private var survey: Survey? = null
 	/** [goTo] named a goal nothing is planned to yet, and the finished survey its way comes from. */
 	private var newGoal = false
@@ -510,14 +508,11 @@ internal class Traveler(
 		return status
 	}
 
-	/** While nothing is planned the chunks around are looked up for the next plan, a few at a time ([StandCache]): it is there sooner then. */
-	private fun lookAround(player: LocalPlayer, level: ClientLevel) {
-		if (plan != null || survey != null || looks?.isDone == false) return
-		val body = WalkPhysics.read(player, autostep.planned(player.maxUpStep().toDouble()))
-		if (!StandCache.isBehind(player.blockX shr 4, player.blockZ shr 4, body)) return
-		val world = ChunkCells.around(level, player.blockX, player.blockZ)
-		looks = TravelPlanner.submit { StandCache.warm(world, body) }
-	}
+	/** The chunks around are looked up for the next plans ([StandCache]), by the body as it is right now: the first trip begins before [physics] is read. */
+	private fun lookAround(player: LocalPlayer, level: ClientLevel) =
+		StandCache.lookUp(player.blockX shr 4, player.blockZ shr 4, WalkPhysics.read(player, autostep.planned(player.maxUpStep().toDouble()))) {
+			ChunkCells.around(level, player.blockX, player.blockZ)
+		}
 
 	/** Whether the water carries the body now ([WaterSteering.afloat]); the caller's log has each time it got in and out. */
 	private fun trackWater(player: LocalPlayer) {

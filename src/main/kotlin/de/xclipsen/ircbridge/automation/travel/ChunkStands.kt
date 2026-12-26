@@ -1,9 +1,52 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import it.unimi.dsi.fastutil.ints.IntArrayList
 import net.minecraft.core.BlockPos
+
+/**
+ * [cells] in and right around one chunk at a time ([moveTo]), from height [low] on: every block is looked up once, while whoever reads the
+ * chunk asks for most of them again and again. One thread.
+ */
+internal class NearCells(private val cells: WarpCells, private val low: Int, high: Int) : WarpCells {
+	private val height = high - low + 1
+	private val known = arrayOfNulls<WarpBlockInfo>(WIDTH * WIDTH * height)
+	private var fromX = 0
+	private var fromZ = 0
+
+	/** From now on chunk ([chunkX], [chunkZ]). */
+	fun moveTo(chunkX: Int, chunkZ: Int) {
+		known.fill(null)
+		fromX = (chunkX shl 4) - BESIDE
+		fromZ = (chunkZ shl 4) - BESIDE
+	}
+
+	override fun info(x: Int, y: Int, z: Int): WarpBlockInfo {
+		val at = index(x, y, z)
+		return if (at < 0) cells.info(x, y, z) else known[at] ?: cells.info(x, y, z).also { known[at] = it }
+	}
+
+	override fun mayHaveLava(chunkX: Int, chunkZ: Int): Boolean = cells.mayHaveLava(chunkX, chunkZ)
+
+	/** The block there is known already. */
+	fun put(x: Int, y: Int, z: Int, info: WarpBlockInfo) {
+		val at = index(x, y, z)
+		if (at >= 0) known[at] = info
+	}
+
+	private fun index(x: Int, y: Int, z: Int): Int {
+		val column = x - fromX
+		val row = z - fromZ
+		return if (column in 0 until WIDTH && row in 0 until WIDTH && y - low in 0 until height) (row * WIDTH + column) * height + y - low else -1
+	}
+
+	private companion object {
+		const val BESIDE = 3
+		const val WIDTH = 16 + 2 * BESIDE
+	}
+}
 
 /**
  * Every place in one chunk where a body can be ([LiquidCells.kind]) and how far each column is open around it, in arrays of

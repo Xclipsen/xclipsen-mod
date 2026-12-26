@@ -16,7 +16,7 @@ import kotlin.io.path.isDirectory
 /** The simulation's trips run many times faster than the wall clock, so the shared travel and bot code must not read it there. */
 class SimClockTargetsTest {
 	/** They measure how long they compute, which stays real time. */
-	private val ownTime = setOf("LavaRescue", "TravelPlanner\$Job").map { "de.xclipsen.ircbridge.automation.travel.$it" }.toSet()
+	private val ownTime = setOf("LavaRescue", "TravelPlanner\$Job", "StandCache", "StandCache\$Looks").map { "de.xclipsen.ircbridge.automation.travel.$it" }.toSet()
 
 	@Test
 	fun `every class of the travel and bot code that reads the wall clock is a target of SimClockMixin`() {

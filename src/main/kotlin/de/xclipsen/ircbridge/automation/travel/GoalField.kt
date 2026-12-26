@@ -118,13 +118,13 @@ internal class GoalField(
 		}
 	}
 
-	/** Runs until the way from [cell] is known, and a little further: a real one winds more than this knows. */
-	fun runTo(cell: Long) {
+	/** Runs until the way from [cell] is known, and a little further: a real one winds more than this knows. Not past ways of [most] blocks. */
+	fun runTo(cell: Long, most: Double = Double.MAX_VALUE) {
 		val index = index(BlockPos.getX(cell), BlockPos.getZ(cell))
 		val stand = (if (index < 0) null else map.chunk(index))?.find(column(BlockPos.getX(cell), BlockPos.getZ(cell)), BlockPos.getY(cell)) ?: -1
 		// Nobody knows this place: everything is looked at.
-		if (stand < 0) return run()
-		while (row < rows.size && done[index]?.get(stand) != true) run(row.toDouble())
+		if (stand < 0) return run(most)
+		while (row < rows.size && done[index]?.get(stand) != true) if (row > most) return else run(row.toDouble())
 		run(row * BEYOND_START + 32.0)
 	}
 

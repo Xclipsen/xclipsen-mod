@@ -18,6 +18,8 @@ internal object CrossClock {
 	private const val NANOS_PER_CELL = 10_000L
 	/** Places of the search's guide looked at in the time of one cell. */
 	private const val PLACES_PER_CELL = 12
+	/** Threads that look up chunks for that guide, as on a processor with eight. */
+	private const val LOOKERS = 2
 	private var nanos = START
 	private var seed = 1L
 	/** One for each class that draws: another class with luck of its own does not change what the others get. */
@@ -29,6 +31,11 @@ internal object CrossClock {
 	private val due = IdentityHashMap<TravelPlanner.Job<*>, Long>()
 	/** Until then the planner has work: one job after the other. */
 	private var busy = START
+	/** Until then the threads beside it have chunks to look up; what they looked up so far, in cells. */
+	private var looking = START
+	private var looked = 0L
+	/** The clock in the job that is worked on. */
+	private var inJob: (() -> Long)? = null
 
 	fun forward(nanos: Long) {
 		this.nanos += nanos
@@ -38,6 +45,7 @@ internal object CrossClock {
 	fun restart(seed: Long) {
 		nanos = START
 		busy = START
+		looking = START
 		due.clear()
 		this.seed = seed
 		random.clear()
@@ -59,12 +67,25 @@ internal object CrossClock {
 	/** The planner's work is done at once, so that every run is the same, and shown when it would be done ([isDone]). */
 	@JvmStatic
 	fun execute(@Suppress("UNUSED_PARAMETER") planner: Executor, work: Runnable) {
+		if (work !is TravelPlanner.Job<*>) {
+			work.run()
+			looking = maxOf(nanos, looking) + (looks() - looked) * NANOS_PER_CELL / LOOKERS
+			looked = looks()
+			return
+		}
 		val before = cells + looks()
+		val begin = maxOf(nanos, busy)
+		inJob = { begin + (cells + looks() - before) * NANOS_PER_CELL }
 		work.run()
-		if (work !is TravelPlanner.Job<*>) return
-		busy = maxOf(nanos, busy) + (cells + looks() - before) * NANOS_PER_CELL
+		busy = checkNotNull(inJob)()
+		inJob = null
+		looked = looks()
 		due[work] = busy
 	}
+
+	/** The chunks are looked up at once too, and there when the threads would be through. */
+	@JvmStatic
+	fun isLooking(@Suppress("UNUSED_PARAMETER") chunks: StandCache): Boolean = (inJob?.invoke() ?: nanos) < looking
 
 	@JvmStatic
 	fun isDone(job: TravelPlanner.Job<*>): Boolean = job.isDone && nanos >= (due[job] ?: 0L)

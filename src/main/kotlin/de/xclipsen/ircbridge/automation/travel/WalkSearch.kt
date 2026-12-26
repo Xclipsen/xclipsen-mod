@@ -118,6 +118,8 @@ internal class WalkSearch(
 
 	/** What the rest of the way costs at least, once that is known better than by the straight line. */
 	private var guide: GoalGuide? = null
+	/** After so many cells it ends: no way leads to a goal from here on ([isHopeless]), and the place nearest to one is among the first. */
+	private var endsAt = maxNodes
 	private var asksAt = if (stands == null) Int.MAX_VALUE else if (stands.isMade) 0 else guideFrom
 
 	/** Cells settled (popped with their final cost) so far. */
@@ -173,7 +175,7 @@ internal class WalkSearch(
 			if (settled >= asksAt) askTheWay()
 			if (heapSize == 0 && !aside.isEmpty && borderNode < 0 && insteadNode < 0) goWithout()
 			if (heapSize == 0) {
-				if (hasGoal && borderNode < 0 && insteadNode < 0) isHopeless = true
+				if (hasGoal && borderNode < 0 && insteadNode < 0) giveUp()
 				if (insteadCost <= borderCost) goalNode = insteadNode
 				status = if (found) Status.FOUND else Status.EXHAUSTED
 				break
@@ -222,7 +224,7 @@ internal class WalkSearch(
 					}
 				}
 			}
-			if (settled >= maxNodes) {
+			if (settled >= endsAt) {
 				status = Status.EXHAUSTED
 				break
 			}
@@ -300,26 +302,29 @@ internal class WalkSearch(
 	private fun askTheWay() {
 		asksAt = Int.MAX_VALUE
 		val stands = stands?.takeIf { hasGoal } ?: return
-		// What takes longer than the search has so far may well take longer than all of it.
-		val work = stands.work() * LOOK_ODDS
-		if (work > settled) {
-			asksAt = work
+		// What takes longer than the search has so far may well take longer than all of it. Others may be at it as well: it is asked again soon.
+		if (stands.work() * LOOK_ODDS > settled) {
+			asksAt = settled + ASK_AGAIN
 			return
 		}
 		val map = stands.map
 		val guide = GoalGuide(moveCost, leaps != null) { times, leaping -> field(map, times, leaping) }
-		isHopeless = guide.onFoot(start) == Double.POSITIVE_INFINITY && guide.leaping(start) == Double.POSITIVE_INFINITY
-		if (isHopeless) return
+		if (guide.onFoot(start) == Double.POSITIVE_INFINITY && guide.leaping(start) == Double.POSITIVE_INFINITY) return giveUp()
 		this.guide = guide
 		val open = IntArrayList(heapNode, 0, heapSize)
 		heapSize = 0
 		takeUp(open)
 	}
 
+	private fun giveUp() {
+		isHopeless = true
+		endsAt = min(maxNodes, settled + HOPELESS_NODES)
+	}
+
 	/** Where the [guide] led there is no way: the rest is looked at without one, to come as near to a goal as it goes. */
 	private fun goWithout() {
 		guide = null
-		isHopeless = true
+		giveUp()
 		val open = IntArrayList(aside)
 		aside.clear()
 		takeUp(open)
@@ -350,7 +355,8 @@ internal class WalkSearch(
 			if (instead != null) map.forEachNear(goal, insteadWithin) { cell -> instead.invoke(cell).let { if (it < Double.MAX_VALUE) field.begin(cell, it) } }
 		}
 		map.forEachBorder { cell, chunk -> field.begin(cell, beyondCost(cell, chunk)) }
-		field.runTo(start)
+		// Leaps are looked for from there on ([remaining]), and with them the rest is no longer: that field says it then.
+		field.runTo(start, if (leaps != null && !leaping) leapsFrom else Double.MAX_VALUE)
 		guided += field.settled
 		return field
 	}
@@ -533,7 +539,7 @@ internal class WalkSearch(
 	val leadsOn: Boolean get() = goalNode < 0 && borderNode >= 0 && borderCost <= closestCost
 
 	/** The search came to [maxNodes] before a goal, or a border nearer by what is known. */
-	val isCut: Boolean get() = goalNode < 0 && settled >= maxNodes && !leadsOn
+	val isCut: Boolean get() = goalNode < 0 && settled >= maxNodes && !leadsOn && !isHopeless
 
 	/**
 	 * For a search that [isCut]: [partialPath] ends on the cell not settled yet over which the way to a goal looks shortest. From there
@@ -544,7 +550,7 @@ internal class WalkSearch(
 		for (entry in 0 until heapSize) {
 			val node = heapNode[entry]
 			if (node < 0 || closed[node]) continue
-			val whole = cost[node] - dearer[node] + nearestGoal(cellOf[node]) * AROUND_COST
+			val whole = cost[node] - dearer[node] + if (guide == null) nearestGoal(cellOf[node]) * AROUND_COST else plainly(cellOf[node])
 			if (whole >= borderCost) continue
 			borderCost = whole
 			borderNode = node
@@ -553,11 +559,11 @@ internal class WalkSearch(
 	}
 
 	/** Every cell the feet get to is known, no goal is among them and no way leads out. */
-	val nowhere: Boolean get() = status == Status.EXHAUSTED && settled < maxNodes && !leadsOn && goalNode < 0
+	val nowhere: Boolean get() = status == Status.EXHAUSTED && (settled < maxNodes || isHopeless) && !leadsOn && goalNode < 0
 
 	/** What the way over the settled cell nearest to a goal would cost if it went straight on from there. */
 	private val closestCost: Double
-		get() = if (closestNode < 0 || status == Status.EXHAUSTED && settled < maxNodes) Double.MAX_VALUE else cost[closestNode] - dearer[closestNode] + closestDistance * beyondPrice
+		get() = if (closestNode < 0 || status == Status.EXHAUSTED && (settled < maxNodes || isHopeless)) Double.MAX_VALUE else cost[closestNode] - dearer[closestNode] + closestDistance * beyondPrice
 
 	/** The path to the goal, else as near to it as the search came (see the class doc); null before anything settled. */
 	fun partialPath(): WalkPath.Raw? {
@@ -673,6 +679,10 @@ internal class WalkSearch(
 		const val GUIDE_FROM = 3_000
 		/** A search has to have taken so many times as long as what is still to be looked up for the guide. */
 		private const val LOOK_ODDS = 2
+		/** So many cells later it looks again whether that is done by now. */
+		private const val ASK_AGAIN = 1_000
+		/** So many cells are looked at for the place nearest to a goal once no way leads there. */
+		private const val HOPELESS_NODES = 10_000
 
 		/** Ticks a jump takes longer than running on. */
 		private const val JUMP_TICKS = 8.0

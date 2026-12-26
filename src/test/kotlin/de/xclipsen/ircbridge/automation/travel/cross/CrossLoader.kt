@@ -47,6 +47,7 @@ internal class CrossLoader(parent: ClassLoader) : ClassLoader(parent) {
 				"java/util/concurrent/ThreadPoolExecutor.execute(Ljava/lang/Runnable;)V" -> clock("execute", "(Ljava/util/concurrent/Executor;Ljava/lang/Runnable;)V")
 				"$TRAVEL/TravelPlanner\$Job.isDone()Z" -> clock("isDone", "(L$TRAVEL/TravelPlanner\$Job;)Z")
 				"$TRAVEL/WalkSearch.run(I)L$TRAVEL/WalkSearch\$Status;" -> clock("search", "(L$TRAVEL/WalkSearch;I)L$TRAVEL/WalkSearch\$Status;")
+				"$TRAVEL/StandCache.isLooking()Z" -> clock("isLooking", "(L$TRAVEL/StandCache;)Z")
 				"java/util/Random.<init>()V" -> {
 					super.visitLdcInsn(this.owner)
 					clock("seed", "(Ljava/lang/String;)J")

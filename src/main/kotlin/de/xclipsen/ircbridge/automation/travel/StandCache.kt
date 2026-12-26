@@ -1,34 +1,44 @@
 package de.xclipsen.ircbridge.automation.travel
 
-import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents
 import net.minecraft.core.BlockPos
 import net.minecraft.world.level.ChunkPos
+import net.minecraft.world.level.chunk.LevelChunk
+import org.slf4j.LoggerFactory
 import java.lang.ref.WeakReference
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
 
 /**
  * What the plans of the walk know of the chunks ([ChunkStands]) and of the climbs and leaps in them, kept from one plan to the next: a chunk
- * is looked up once and again when one of its blocks changed. That takes a few milliseconds each, too many for a plan the feet wait for, so
- * it is done ahead, a few chunks at a time ([warm]), and a plan that comes before it is through goes without them as long as that is
- * quicker ([source]). All of it on the planner's thread; [isBehind] and the changes come from the client's.
+ * is looked up once and again when one of its blocks changed. That takes about two milliseconds each, too many for a plan the feet wait
+ * for, so it is done ahead, on threads of its own ([lookUp]), and a plan that comes before it is through goes without them so long ([source]).
  */
 internal object StandCache {
-	private class Entry(chunk: Any, val stands: ChunkStands) {
-		/** What [stands] was read from; empty once a block of it changed. */
-		var chunk = WeakReference(chunk)
-		/** The climbs and leaps of [body], found with these chunks [around]. */
-		var moves: StandMap.ChunkMoves? = null
-		var body: WalkPhysics? = null
-		var around: Array<ChunkStands?> = emptyArray()
+	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/travel")
+
+	/** What was read from a [chunk], and the climbs and leaps in it once they are looked for. */
+	private class Entry(chunk: LevelChunk, val stands: ChunkStands, @Volatile var moves: Moves?) {
+		val chunk = WeakReference(chunk)
 	}
+
+	/** The climbs and leaps of [body], [found] with these chunks [around]. */
+	private class Moves(val found: StandMap.ChunkMoves, val body: WalkPhysics, val around: Array<ChunkStands?>)
 
 	/** Nothing is left to look up around chunk [column], [row] for [body]. */
 	private class Ready(val column: Int, val row: Int, val body: WalkPhysics)
 
-	@Volatile
-	private var entries = Long2ObjectOpenHashMap<Entry>()
+	private val entries = ConcurrentHashMap<Long, Entry>()
+	/** Chunks with a block that is another one since they were read. */
 	private val changed: MutableSet<Long> = ConcurrentHashMap.newKeySet()
+	/** How many changes there were (client thread). */
+	@Volatile
+	private var changes = 0
 
 	/** Nobody asked for a map since the last [clear]: changes need not be noted. */
 	@Volatile
@@ -36,31 +46,52 @@ internal object StandCache {
 
 	@Volatile
 	private var ready: Ready? = null
+	@Volatile
+	private var looks: Looks? = null
+	/** By [System.nanoTime]. */
+	@Volatile
+	private var restsUntil = Long.MIN_VALUE
 
 	/** Chunks read, and looked through for climbs and leaps, so far. */
-	var reads = 0
-		private set
-	var finds = 0
-		private set
+	val reads = AtomicInteger()
+	val finds = AtomicInteger()
 
-	/** The chunks of [world] as they are kept, for a body with [physics]. */
+	private val threads = AtomicInteger()
+	/** Two threads on a processor with eight: they are through in a few tenths of a second, and the game has the others. */
+	private val lookers = (Runtime.getRuntime().availableProcessors() / 4).coerceIn(1, MOST_LOOKERS)
+	private val executor = ThreadPoolExecutor(
+		lookers, lookers, 10L, TimeUnit.SECONDS, ArrayBlockingQueue(4 * MOST_LOOKERS),
+		{ runnable -> Thread(runnable, "xclipsen-travel-looks-${threads.incrementAndGet()}").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 2 } },
+	).apply { allowCoreThreadTimeOut(true) }
+
+	/** Chunks are being looked up. */
+	val isLooking: Boolean get() = looks?.isDone == false
+
+	private fun key(world: ChunkCells, index: Int): Long = ChunkPos.pack(world.chunkX(index), world.chunkZ(index))
+
+	/** Most blocks that change are none a body stands on or under: then all that hangs on what was read before stays. */
+	private fun read(world: ChunkCells, index: Int, near: NearCells): Entry {
+		val key = key(world, index)
+		// What changes from here on is read once more.
+		changed.remove(key)
+		reads.incrementAndGet()
+		val stands = world.stands(index, near)
+		val old = entries[key]
+		return Entry(checkNotNull(world.chunk(index)), if (old?.stands?.sameAs(stands) == true) old.stands else stands, old?.moves).also { entries[key] = it }
+	}
+
+	/** The chunks of [world] as they are kept, for a body with [physics]. One thread. */
 	private class View(val world: ChunkCells, val physics: WalkPhysics) {
-		val kept = arrayOfNulls<Entry>(world.size)
+		private val kept = arrayOfNulls<Entry>(world.size)
 		val stands = arrayOfNulls<ChunkStands>(world.size)
-		val map = StandMap(world, physics, world.chunkX(0), world.chunkZ(0), world.width, stands) { index, make -> moves(index, make) }
-
-		init {
-			val known = entries
-			changed.toList().forEach {
-				changed.remove(it)
-				known.get(it)?.chunk?.clear()
-			}
-			for (index in stands.indices) {
-				if (world.chunk(index) != null) known.get(key(index))?.let { keep(index, it) }
-			}
+		private val near by lazy(LazyThreadSafetyMode.NONE) { world.near() }
+		val map by lazy(LazyThreadSafetyMode.NONE) {
+			StandMap(world, physics, world.chunkX(0), world.chunkZ(0), world.width, stands, near) { index, make -> moves(index, make) }
 		}
 
-		private fun key(index: Int): Long = ChunkPos.pack(world.chunkX(index), world.chunkZ(index))
+		init {
+			for (index in stands.indices) if (world.chunk(index) != null) entries[key(world, index)]?.let { keep(index, it) }
+		}
 
 		private fun keep(index: Int, entry: Entry) {
 			kept[index] = entry
@@ -68,80 +99,139 @@ internal object StandCache {
 		}
 
 		/** The chunk at [index] is another one than was read: until it is, its old places stand for it. */
-		fun isUnread(index: Int): Boolean = world.chunk(index)?.let { kept[index]?.chunk?.get() !== it } == true
+		fun isUnread(index: Int): Boolean = world.chunk(index)?.let { kept[index]?.chunk?.get() !== it || changed.contains(key(world, index)) } == true
 
-		/** Most blocks that change are none a body stands on or under: then all that hangs on what was read before stays. */
-		fun read(index: Int) {
-			reads++
-			val chunk = checkNotNull(world.chunk(index))
-			val stands = world.stands(index)
-			val old = entries.get(key(index))?.takeIf { it.stands.sameAs(stands) }
-			val entry = old?.also { it.chunk = WeakReference(chunk) } ?: Entry(chunk, stands).also { entries.put(key(index), it) }
-			keep(index, entry)
-		}
+		fun read(index: Int) = keep(index, read(world, index, near))
 
-		private fun around(index: Int): Array<ChunkStands?> = Array(AROUND * AROUND) {
-			val column = index % world.width + it % AROUND - AROUND / 2
-			if (column in 0 until world.width) stands.getOrNull((index / world.width + it / AROUND - AROUND / 2) * world.width + column) else null
+		private fun around(index: Int): Array<ChunkStands?> = Array(AROUND * AROUND) { aroundAt(index, it) }
+
+		private fun aroundAt(index: Int, number: Int): ChunkStands? {
+			val column = index % world.width + number % AROUND - AROUND / 2
+			return if (column in 0 until world.width) stands.getOrNull((index / world.width + number / AROUND - AROUND / 2) * world.width + column) else null
 		}
 
 		/** The climbs and leaps in the chunk at [index] are not known, by the chunks that were read. */
 		fun isUnfound(index: Int): Boolean {
 			val entry = kept[index] ?: return false
-			return entry.moves == null || entry.body?.sameAs(physics) != true || around(index).let { now -> now.indices.any { now[it] !== entry.around[it] } }
+			val moves = entry.moves ?: return true
+			return !moves.body.sameAs(physics) || moves.around.indices.any { moves.around[it] !== aroundAt(index, it) }
 		}
 
 		private fun moves(index: Int, make: () -> StandMap.ChunkMoves): StandMap.ChunkMoves {
 			val entry = checkNotNull(kept[index])
-			if (!isUnfound(index)) return checkNotNull(entry.moves)
-			finds++
-			return make().also {
-				entry.moves = it
-				entry.body = physics
-				entry.around = around(index)
+			if (!isUnfound(index)) return checkNotNull(entry.moves).found
+			finds.incrementAndGet()
+			return make().also { entry.moves = Moves(it, physics, around(index)) }
+		}
+
+		/** What is still to be looked up, in cells of a search. */
+		fun work(): Int = stands.indices.sumOf { if (isUnread(it)) READ_CELLS + FIND_CELLS else if (isUnfound(it)) FIND_CELLS else 0 }
+	}
+
+	/** All of [world] that a plan for a body with [physics] would have to look up, by as many threads as there are: first the chunks, then the climbs and leaps between them. */
+	private class Looks(private val world: ChunkCells, private val physics: WalkPhysics) {
+		private val began = System.nanoTime()
+		private val changesBefore = changes
+		@Volatile
+		private var stopped = false
+		@Volatile
+		var isDone = false
+			private set
+
+		fun begin() {
+			val view = View(world, physics)
+			share(view.stands.indices.filter(view::isUnread), ::find) {
+				val near = world.near();
+				{ index -> read(world, index, near) }
 			}
 		}
 
-		/** Forgets the chunks that are far away by now. */
-		fun tidy() {
-			if (entries.size <= kept.count { it != null }) return
-			entries = Long2ObjectOpenHashMap<Entry>().also { for (index in kept.indices) kept[index]?.let { entry -> it.put(key(index), entry) } }
+		private fun find() {
+			val view = View(world, physics)
+			share(view.stands.indices.filter(view::isUnfound), ::end) {
+				val map = View(world, physics).map
+				map::find
+			}
+		}
+
+		private fun end() {
+			tidy(world)
+			restsUntil = System.nanoTime() + RESTS * (System.nanoTime() - began)
+			if (!stopped && changed.isEmpty()) {
+				ready = Ready(world.chunkX(world.size / 2), world.chunkZ(world.size / 2), physics)
+				if (changes != changesBefore) ready = null
+			}
+			isDone = true
+		}
+
+		fun stop() {
+			stopped = true
+			isDone = true
+		}
+
+		/** Every thread takes one of [chunks] after the other for what it gets from [make]; the last one through goes on with [then]. */
+		private fun share(chunks: List<Int>, then: () -> Unit, make: () -> (Int) -> Any?) {
+			if (chunks.isEmpty()) return then()
+			val next = AtomicInteger()
+			val left = AtomicInteger(chunks.size)
+			val work = Runnable {
+				var look: ((Int) -> Any?)? = null
+				while (!stopped) {
+					val index = chunks.getOrNull(next.getAndIncrement()) ?: break
+					try {
+						(look ?: make().also { look = it })(index)
+					} catch (error: Throwable) {
+						// A chunk section can change its palette while it is read ([ChunkCells]): it is read again with the next ones.
+						LOGGER.debug("A chunk was not looked up", error)
+						changed.add(key(world, index))
+					}
+					if (left.decrementAndGet() == 0) then()
+				}
+			}
+			try {
+				repeat(minOf(lookers, chunks.size)) { executor.execute(work) }
+			} catch (_: RejectedExecutionException) {
+				stop()
+			}
+		}
+	}
+
+	/** Client thread, every tick while a bot is on: looks up what is new around chunk [column], [row] for a body with [physics], unless somebody is at it. */
+	fun lookUp(column: Int, row: Int, physics: WalkPhysics, world: () -> ChunkCells) {
+		if (isLooking || System.nanoTime() < restsUntil) return
+		if (ready?.let { it.column == column && it.row == row && it.body.sameAs(physics) } == true) return
+		isIdle = false
+		val looks = Looks(world(), physics)
+		this.looks = looks
+		try {
+			executor.execute(looks::begin)
+		} catch (_: RejectedExecutionException) {
+			looks.stop()
 		}
 	}
 
 	/** The map of [world] for a plan of a body with [physics]. */
 	fun source(world: ChunkCells, physics: WalkPhysics): StandSource {
 		isIdle = false
-		val view by lazy(LazyThreadSafetyMode.NONE) { View(world, physics) }
-		return StandSource({ view.stands.indices.sumOf { if (view.isUnread(it)) READ_CELLS + FIND_CELLS else if (view.isUnfound(it)) FIND_CELLS else 0 } }) {
-			for (index in view.stands.indices) if (view.isUnread(index)) view.read(index)
-			view.tidy()
-			view.map
+		var view: View? = null
+		return StandSource({ isLooking }, { View(world, physics).also { view = it }.work() }) {
+			(view ?: View(world, physics)).run {
+				for (index in stands.indices) if (isUnread(index)) read(index)
+				map
+			}
 		}
 	}
 
-	/** Looks up the next [WARM_CHUNKS] chunks of [world] around the player that a plan would have to look up. */
-	fun warm(world: ChunkCells, physics: WalkPhysics) {
-		isIdle = false
-		val view = View(world, physics)
-		var left = WARM_CHUNKS
-		for (index in view.stands.indices) if (view.isUnread(index)) {
-			if (left-- == 0) return
-			view.read(index)
-		}
-		for (index in view.stands.indices) if (view.isUnfound(index)) {
-			if (left-- == 0) return
-			view.map.find(index)
-		}
-		view.tidy()
-		if (changed.isEmpty()) ready = Ready(world.chunkX(world.size / 2), world.chunkZ(world.size / 2), physics)
+	/** Forgets the chunks that are not in [world] any more. A change in one of them does not matter: it is another chunk when it comes back. */
+	private fun tidy(world: ChunkCells) {
+		val known = HashSet<Long>()
+		for (index in 0 until world.size) if (world.chunk(index) != null) known.add(key(world, index))
+		entries.keys.removeIf { it !in known }
+		changed.removeIf { it !in known }
 	}
-
-	/** Client thread: there may be something for [warm] to do around chunk [column], [row]. */
-	fun isBehind(column: Int, row: Int, physics: WalkPhysics): Boolean = ready?.let { it.column != column || it.row != row || !it.body.sameAs(physics) } ?: true
 
 	/** For `/xclipsen dev path status`: how many chunks are looked up, and whether that is all of them. */
-	fun statusText(): String = if (isIdle) "none" else "${entries.size}${if (ready == null) " (more to look up)" else ""}"
+	fun statusText(): String = if (isIdle) "none" else "${entries.size}${if (isLooking) " (at it)" else if (ready == null) " (more to look up)" else ""}"
 
 	/** Once, when the client starts. */
 	fun registerEvents() {
@@ -154,16 +244,28 @@ internal object StandCache {
 
 	private fun changed(fromX: Int, fromZ: Int, toX: Int, toZ: Int) {
 		if (isIdle) return
+		// Nobody has looked anything up for long: all of it begins anew when somebody does.
+		if (changed.size > MOST_CHANGED) return clear()
 		for (x in (fromX shr 4)..(toX shr 4)) for (z in (fromZ shr 4)..(toZ shr 4)) changed.add(ChunkPos.pack(x, z))
+		changes++
 		ready = null
 	}
 
 	/** Another world, or none: nothing here is of use there. */
 	fun clear() {
 		isIdle = true
+		looks?.stop()
+		looks = null
 		ready = null
-		entries = Long2ObjectOpenHashMap()
+		restsUntil = Long.MIN_VALUE
+		entries.clear()
 		changed.clear()
+	}
+
+	/** The client stops. */
+	fun shutdown() {
+		clear()
+		executor.shutdownNow()
 	}
 
 	/** Leaps end up to two chunks away: so many in a row matter for them. */
@@ -172,8 +274,10 @@ internal object StandCache {
 	private const val BESIDE = 2
 
 	/** How long a chunk takes to read, and to look through for climbs and leaps, in cells a search settles meanwhile. */
-	const val READ_CELLS = 200
+	const val READ_CELLS = 120
 	const val FIND_CELLS = 150
-	/** So many chunks take about as long as a plan may be late without anybody seeing it. */
-	private const val WARM_CHUNKS = 12
+	private const val MOST_LOOKERS = 3
+	/** So many times as long as the last look took nobody looks again: they are not to be at it all the time where blocks keep changing. */
+	private const val RESTS = 3
+	private const val MOST_CHANGED = 4_096
 }
