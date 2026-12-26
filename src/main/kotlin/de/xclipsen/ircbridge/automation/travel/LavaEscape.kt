@@ -102,24 +102,18 @@ internal class LavaEscape(
 		log("LAVA click turned down: $reason")
 	}
 
-	/** The best click from where the body is now, begun anew when another one is better. */
+	/** The best click from where the body is now; the camera stays on the one it turns to until that is out of reach ([LavaRescue.aim]). */
 	private fun aim(player: LocalPlayer) {
-		val best = rescue.aim(player.x, player.y, player.z, player.yRot, player.xRot)
-		if (best === aim) return
+		val before = aim
+		val best = rescue.aim(player.x, player.y, player.z, player.yRot, player.xRot, before)
 		aim = best
 		val gear = gear
 		if (best == null || gear == null) return step.finish(keepCamera = true)
-		val eye = player.y + if (best.sneak) EtherwarpRays.SNEAK_EYE_HEIGHT else EtherwarpRays.STAND_EYE_HEIGHT
-		val far = if (best.sneak) {
-			hypot(hypot(BlockPos.getX(best.target) + 0.5 - player.x, BlockPos.getZ(best.target) + 0.5 - player.z), BlockPos.getY(best.target) + 0.5 - eye)
-		} else {
-			gear.transmissionRange
-		}
-		val look = EtherwarpRays.look(best.yaw, best.pitch)
-		val point = doubleArrayOf(player.x + look[0] * far, eye + look[1] * far, player.z + look[2] * far)
+		// The stand beside on the same line: the step goes on with it by itself.
+		if (best.point === before?.point) return
 		step.beginRunning(
 			if (best.sneak) gear.slot else gear.transmissionSlot, best.target, best.landing, if (best.sneak) gear.range else gear.transmissionRange,
-			point, !best.sneak, TURN_PACE,
+			best.point, !best.sneak, TURN_PACE, { _, _, _ -> aim?.let { EtherwarpHops.Hop(it.target, it.landing, 0, it.yaw, it.pitch, 0.0, 0.0, it.point) } },
 		) { cell -> if (best.up) BlockPos.getY(cell) >= BlockPos.getY(best.landing) - 1 else LiquidCells.kind(cells, cell) == LiquidCells.DRY }
 		// It clicks as soon as it can, wherever the body is by then.
 		step.atLaunch = true
