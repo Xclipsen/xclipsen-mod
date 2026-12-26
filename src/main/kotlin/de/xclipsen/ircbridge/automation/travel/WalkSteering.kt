@@ -110,12 +110,19 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	private var climbs = false
 	/** How far the target is away after them. */
 	private var away = 0.0
+	/** The keys of the tick before. */
+	private var lastForward = 0
+	private var lastLeft = 0
+	private var lastSprint = false
 
 	/**
 	 * The keys along [steer] ([release]: none of them, the body only slides on); [aims]: the camera is on a warp's target, not on
 	 * its turn along the way.
 	 */
 	fun update(steer: WalkFollower.Steer, body: Body, release: Boolean = false, aims: Boolean = false) {
+		lastForward = forward
+		lastLeft = left
+		lastSprint = sprint
 		forward = 0
 		left = 0
 		sprint = false
@@ -207,24 +214,39 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		sprintAngle = SPRINT_ANGLE + (random.nextDouble() * 2.0 - 1.0) * SPRINT_SPREAD
 	}
 
-	/** The keys towards ([dx], [dz]): the forward key alone for the first steps, if the ground bears them, else the nearest direction. */
+	/**
+	 * The keys towards ([dx], [dz]): the forward key alone for the first steps, then those of the tick before as long as they
+	 * still lead about there ([KEEP_ANGLE]) and against nothing, else the nearest direction. A hand does not let go of a key for
+	 * a single tick because the camera went past the middle between two directions.
+	 */
 	private fun set(steer: WalkFollower.Steer, body: Body, yaw: Float, dx: Double, dz: Double): WalkEdges.Rest {
 		if (starts) {
-			forward = 1
-			left = 0
-			sprint = false
-			val ending = rest(steer, body, yaw)
+			val ending = take(steer, body, yaw, 1, 0)
 			if (holds(ending) && !climbs) return ending
+		}
+		if ((lastForward != 0 || lastLeft != 0) &&
+			abs(Mth.wrapDegrees(TravelKeys.keyDirection(yaw, lastForward, lastLeft) - EtherwarpRays.yawOf(dx, dz))) < KEEP_ANGLE
+		) {
+			val ending = take(steer, body, yaw, lastForward, lastLeft)
+			if (holds(ending) && !climbs && !ahead.collided) return ending
 		}
 		return press(steer, body, yaw, dx, dz)
 	}
 
-	/** Takes the keys towards ([dx], [dz]), [turn] degrees aside, and looks where one tick of them ends ([rest]). */
+	/** Takes the keys towards ([dx], [dz]), [turn] degrees aside ([take]). */
 	private fun press(steer: WalkFollower.Steer, body: Body, yaw: Float, dx: Double, dz: Double, turn: Float = 0.0f): WalkEdges.Rest {
 		val keys = TravelKeys.keyAxes(yaw + turn, dx, dz, hypot(dx, dz) * TravelKeys.KEY_DEADZONE)
-		forward = keys[0]
-		left = keys[1]
-		sprint = steer.sprint && forward > 0 && !starts
+		return take(steer, body, yaw, keys[0], keys[1])
+	}
+
+	/**
+	 * Takes the keys [forward] / [left] and looks where one tick of them ends ([rest]). The sprint key stays down until the
+	 * forward key goes up: vanilla runs on until then, so letting go of it earlier only flickers.
+	 */
+	private fun take(steer: WalkFollower.Steer, body: Body, yaw: Float, forward: Int, left: Int): WalkEdges.Rest {
+		this.forward = forward
+		this.left = left
+		sprint = forward > 0 && (lastSprint || (steer.sprint && !starts))
 		return rest(steer, body, yaw)
 	}
 
@@ -273,6 +295,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		private const val TURN_LEFT = 20.0
 		/** A way further off the camera than this (degrees) takes the side or back keys alone. */
 		const val BESIDE = 67.5
+		/** Keys that lead less than this (degrees) past the way stay down; the nearest of the eight is never more than 22.5 off. */
+		private const val KEEP_ANGLE = 30.0f
 		/** The other directions of the keys (degrees) where one steps up beside the way, and a rise that is one. */
 		private val ASIDE = floatArrayOf(45.0f, -45.0f, 90.0f, -90.0f)
 		private const val STEP_UP = 0.1
