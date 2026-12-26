@@ -4,6 +4,7 @@ import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
+import java.util.EnumSet
 import java.util.Random
 import kotlin.math.abs
 import kotlin.math.floor
@@ -15,12 +16,15 @@ import kotlin.math.hypot
  *
  * | Step | Keys |
  * |---|---|
- * | [Step.BACK_OFF] | a moment nothing, then one step away from where the feet were heading |
+ * | [Step.BACK_OFF] | a moment nothing, then one step away from where the feet were heading, where there is room for it |
  * | [Step.STEP_ASIDE] | a moment nothing, then one step sideways and a little back, to the side with more room |
  * | [Step.HOP] | the caller's etherwarp or transmission away from here |
  * | [Step.JUMP] | a little back, then a jump forwards and to one side: only where no teleport helps |
  * | [Step.WARP] | the caller's `/warp` on the same island |
  * | [Step.ALARM] | none: the trip is over, the player is called |
+ *
+ * Where something hurts the hop comes first, and the rest after it. No step goes into anything harmful: it is looked at before
+ * it begins, and every tick of its keys is walked ahead with the body ([safe]).
  *
  * After each of them the caller plans again. What the feet stalled on gets dear ([price]), so the next way goes around it
  * unless that is far; when they stall there again it is [banned] for the trip ([ban]), until nothing else leads on
@@ -44,6 +48,8 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 	var progress = 0.0
 		private set
 	private var lastY = Double.NaN
+	/** The lowest the feet were since they last got further. */
+	private var lowest = Double.NaN
 	/** Where the way is measured from again after the feet were pushed back, the ticks they get no further from there, and all ticks without a new best. */
 	private var mark = 0.0
 	/** They came up from there once since the last best: back again they go to and fro. */
@@ -61,6 +67,8 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 	/** The steps on the feet are tried a second time, with the other side: there is no `/warp` here. */
 	private var again = false
 	private var warped = false
+	/** The steps that were begun or left out at this place. */
+	private val passed = EnumSet.noneOf(Step::class.java)
 	/** Stalls since the way to go last got [GAIN] blocks shorter, and how long it was then. */
 	private var stalls = 0
 	private var shortest = Double.MAX_VALUE
@@ -85,6 +93,15 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 	private var cell = NO_CELL
 	/** That very cell, not just any the walker knows. */
 	private var exactly = false
+	/** The line to that cell goes up by more than a step, or down over an edge. */
+	private var lineJumps = false
+	private var lineDrops = false
+	/** Cells the feet did not get to from here. */
+	private val missed = LongOpenHashSet()
+	/** Sneak was down in the last tick: the body crouches a tick after the key, and pushes slowly for a tick after it. */
+	private var crouched = false
+	private var ahead: WalkMotion? = null
+	private var aheadCells: WarpCells? = null
 
 	private val bans = ArrayList<LongArray>()
 	private val dear = LongOpenHashSet()
@@ -99,13 +116,13 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		stillTicks = 0
 		slowTicks = 0
 		lastY = Double.NaN
+		lowest = Double.NaN
 	}
 
 	/** A new trip: nothing is banned, nothing was tried. */
 	fun reset() {
 		begin()
-		last = null
-		again = false
+		elsewhere()
 		warped = false
 		stalls = 0
 		shortest = Double.MAX_VALUE
@@ -133,25 +150,28 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 	 * fro on the spot; feet that stand with the [keys] up for no reason count double. A way that is only slow is no stall: a body
 	 * pushed back ([PUSHED]) that walks up again counts as getting on, ticks do not count while it rises or falls, stands for a
 	 * camera that [turns] or [waits] (a warp being aimed); in a cobweb ([held]) it takes longer. [SLOW_TICKS] without getting
-	 * further than ever before are a stall in any case.
+	 * further than ever before are a stall in any case, also up and down on the spot: only a real fall, deeper all the time, is none.
 	 */
 	fun stands(progress: Double, y: Double, held: Boolean = false, waits: Boolean = false, keys: Boolean = true, turns: Boolean = false): Boolean {
-		val risen = if (lastY.isNaN()) 0.0 else abs(y - lastY)
+		val risen = if (lastY.isNaN()) 0.0 else y - lastY
+		val falls = risen < -AIR_STEP && y < lowest
 		lastY = y
+		lowest = if (lowest.isNaN()) y else minOf(lowest, y)
 		if (progress > this.progress + PROGRESS_STEP || waits) {
 			this.progress = maxOf(this.progress, progress)
 			mark = progress
 			cameUp = false
 			stillTicks = 0
 			slowTicks = 0
+			lowest = y
 			return false
 		}
 		if (graceTicks > 0) {
 			graceTicks--
 			return false
 		}
-		if (risen > AIR_STEP) return false
-		slowTicks++
+		if (!falls) slowTicks++
+		if (abs(risen) > AIR_STEP) return slowTicks >= SLOW_TICKS
 		if (progress > mark + PROGRESS_STEP && progress < this.progress - PUSHED) {
 			mark = progress
 			cameUp = true
@@ -178,17 +198,13 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 	/**
 	 * What is tried now, for a body at ([x], [y], [z]) that wanted to go ([dx], [dz]) with [remaining] blocks of way left. [hop]
 	 * and [warp] start the caller's teleports and say whether there is one; the steps on the feet run through [tick].
-	 * [hurt]: something here hurts, only a teleport helps.
+	 * [hurt]: something here hurts, so the hop comes first. [onlyWarps]: the feet get nowhere from here.
 	 */
 	fun next(
 		cells: WarpCells, tick: Long, x: Double, y: Double, z: Double, dx: Double, dz: Double, remaining: Double,
-		hop: () -> Boolean, warp: () -> Boolean, hurt: Boolean = false,
+		hop: () -> Boolean, warp: () -> Boolean, hurt: Boolean = false, onlyWarps: Boolean = false,
 	): Step {
-		val same = last != null && tick - placeTick <= SAME_TICKS && hypot(hypot(x - placeX, z - placeZ), y - placeY) < SAME_PLACE
-		if (!same) {
-			last = null
-			again = false
-		}
+		if (last == null || tick - placeTick > SAME_TICKS || hypot(hypot(x - placeX, z - placeZ), y - placeY) >= SAME_PLACE) elsewhere()
 		placeX = x
 		placeY = y
 		placeZ = z
@@ -201,37 +217,45 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		val ux = dx / length
 		val uz = dz / length
 		stalls++
-		val least = when {
-			// Enough of a trip that stalls here and there without getting nearer: hops, and when they do not do it the warp.
-			stalls > MAX_STALLS + MAX_HOPS -> Step.WARP
-			stalls > MAX_STALLS || hurt -> Step.HOP
-			else -> Step.BACK_OFF
+		// Enough of a trip that stalls here and there without getting nearer: hops, and when they do not do it the warp.
+		val feet = !onlyWarps && stalls <= MAX_STALLS
+		val hops = stalls <= MAX_STALLS + MAX_HOPS
+		var step = begin(if (hurt) HURT_ORDER else ORDER, feet, hops, cells, x, y, z, ux, uz, hop, warp)
+		if (step == null && feet && !again && !warped && last != Step.WARP) {
+			again = true
+			passed.removeAll(ON_FOOT)
+			step = begin(ORDER, true, hops = false, cells, x, y, z, ux, uz, hop, warp)
 		}
-		var step = maxOf(least, last?.let { Step.entries[(it.ordinal + 1).coerceAtMost(Step.ALARM.ordinal)] } ?: least)
-		while (true) {
-			val begun = when (step) {
-				Step.BACK_OFF -> backOff(ux, uz)
-				Step.STEP_ASIDE -> stepAside(cells, x, y, z, ux, uz)
-				Step.HOP -> !again && hop()
-				Step.JUMP -> least == Step.BACK_OFF && jump(cells, x, y, z, ux, uz)
-				Step.WARP -> warp()
-				Step.ALARM -> true
-			}
-			if (begun) break
-			if (step == Step.WARP && !again && !warped && least == Step.BACK_OFF) {
-				again = true
-				step = Step.BACK_OFF
-			} else {
-				step = Step.entries[step.ordinal + 1]
-			}
-		}
-		last = step
 		stillTicks = 0
 		slowTicks = 0
-		return step
+		return (step ?: Step.ALARM).also { last = it }
 	}
 
-	private fun backOff(ux: Double, uz: Double): Boolean {
+	/** The first step of [order] that was not at this place yet and can be done; null when none is left. */
+	private fun begin(
+		order: Array<Step>, feet: Boolean, hops: Boolean, cells: WarpCells, x: Double, y: Double, z: Double, ux: Double, uz: Double, hop: () -> Boolean, warp: () -> Boolean,
+	): Step? = order.firstOrNull { step ->
+		(step !in ON_FOOT || feet) && (step != Step.HOP || hops) && passed.add(step) && when (step) {
+			Step.BACK_OFF -> backOff(cells, x, y, z, ux, uz)
+			Step.STEP_ASIDE -> stepAside(cells, x, y, z, ux, uz)
+			Step.HOP -> hop()
+			Step.JUMP -> jump(cells, x, y, z, ux, uz)
+			Step.WARP -> warp()
+			Step.ALARM -> true
+		}
+	}
+
+	/** Another place: every step may be tried again. */
+	private fun elsewhere() {
+		last = null
+		again = false
+		passed.clear()
+		missed.clear()
+	}
+
+	/** The second time also against a wall: one that is none, read wrongly, would leave no step at all. */
+	private fun backOff(cells: WarpCells, x: Double, y: Double, z: Double, ux: Double, uz: Double): Boolean {
+		if (room(cells, x, y, z, -ux, -uz) < MIN_ROOM && !(again && harmless(cells, x, y, z, -ux, -uz))) return false
 		move(REACTION + draw(), STEP_TICKS)
 		toX = -ux
 		toZ = -uz
@@ -267,8 +291,10 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 			move(REACTION + draw(), JUMP_TICKS)
 			toX = jumpX
 			toZ = jumpZ
-			backX = -ux
-			backZ = -uz
+			// A little run-up, unless something harmful is behind the feet.
+			val back = if (harmless(cells, x, y, z, -ux, -uz)) 1.0 else 0.0
+			backX = -ux * back
+			backZ = -uz * back
 			return true
 		}
 		return false
@@ -276,44 +302,73 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 
 	/**
 	 * The body at ([x], [y], [z]) stands on something no plan can start from (a fence, a head, the inside of a cauldron): straight
-	 * to the nearest cell the walker knows, at most one step up. False when there is none; [tick] ends once it is there.
+	 * to the nearest cell the walker knows that a clear [line] leads to, at most [maxDrop] down, and not to one it did not get to
+	 * before. False when there is none; [tick] ends once it is there.
 	 */
-	fun toKnownCell(cells: WarpCells, x: Double, y: Double, z: Double): Boolean {
-		var nearest = NO_CELL
-		var best = Double.MAX_VALUE
+	fun toKnownCell(cells: WarpCells, x: Double, y: Double, z: Double, maxDrop: Int): Boolean {
 		val bx = floor(x).toInt()
 		val by = floor(y).toInt()
 		val bz = floor(z).toInt()
-		for (cx in bx - CELL_REACH..bx + CELL_REACH) for (cz in bz - CELL_REACH..bz + CELL_REACH) for (cy in by - CELL_DEPTH..by + CELL_REACH) {
-			if (!WalkCells.standable(cells, cx, cy, cz)) continue
+		val near = ArrayList<Pair<Double, Long>>()
+		for (cx in bx - CELL_REACH..bx + CELL_REACH) for (cz in bz - CELL_REACH..bz + CELL_REACH) for (cy in by - maxDrop.coerceAtMost(CELL_DEPTH)..by + CELL_REACH) {
+			val cell = BlockPos.asLong(cx, cy, cz)
+			if (cell in missed || !WalkCells.standable(cells, cx, cy, cz)) continue
 			val rise = WalkCells.feetY(cells, cx, cy, cz) - y
-			if (rise > MAX_RISE) continue
-			val distance = hypot(cx + 0.5 - x, cz + 0.5 - z) + abs(rise) * 0.5
-			if (distance >= best) continue
-			best = distance
-			nearest = BlockPos.asLong(cx, cy, cz)
+			if (rise <= MAX_RISE) near += hypot(cx + 0.5 - x, cz + 0.5 - z) + abs(rise) * 0.5 to cell
 		}
-		if (nearest == NO_CELL) return false
-		move(0, if (sinks(cells, x, y, z)) HELD_STALL_TICKS else TO_CELL_TICKS, nearest)
+		near.sortBy { it.first }
+		val cell = near.firstOrNull { line(cells, x, y, z, it.second, maxDrop) }?.second ?: return false
+		move(0, if (sinks(cells, x, y, z)) HELD_STALL_TICKS else TO_CELL_TICKS, cell)
 		return true
 	}
 
 	/**
 	 * No way begins at [standing], where the feet at ([x], [y], [z]) came to rest out of a stall (a ledge beside it): straight
-	 * back to the last cell of [path] they came through on their first [progress] blocks. False when that is too far or high.
+	 * back to the last cell of [path] they came through on their first [progress] blocks. False when that is too far or high, or
+	 * no clear [line] leads there.
 	 */
-	fun toWay(cells: WarpCells, path: WalkPath, progress: Double, standing: Long, x: Double, y: Double, z: Double): Boolean {
+	fun toWay(cells: WarpCells, path: WalkPath, progress: Double, standing: Long, x: Double, y: Double, z: Double, maxDrop: Int): Boolean {
 		val at = path.cellAt(progress)
 		for (index in at downTo (at - WAY_BACK).coerceAtLeast(0)) {
 			val cell = path.cells[index]
 			val cx = BlockPos.getX(cell)
 			val cz = BlockPos.getZ(cell)
-			if (cell == standing || WalkCells.feetY(cells, cx, BlockPos.getY(cell), cz) - y > MAX_RISE || hypot(cx + 0.5 - x, cz + 0.5 - z) > SAME_PLACE) continue
+			if (cell == standing || cell in missed || WalkCells.feetY(cells, cx, BlockPos.getY(cell), cz) - y > MAX_RISE || hypot(cx + 0.5 - x, cz + 0.5 - z) > SAME_PLACE) continue
+			if (!line(cells, x, y, z, cell, maxDrop)) continue
 			move(0, TO_CELL_TICKS, cell)
 			exactly = true
 			return true
 		}
 		return false
+	}
+
+	/**
+	 * A body gets straight from ([x], [y], [z]) into [cell]: over a floor all the way, steps and jumps of up to [MAX_RISE] up and
+	 * falls of up to [maxDrop] down, past every wall and through nothing harmful. [lineJumps], [lineDrops]: what it takes.
+	 */
+	private fun line(cells: WarpCells, x: Double, y: Double, z: Double, cell: Long, maxDrop: Int): Boolean {
+		lineJumps = false
+		lineDrops = false
+		val dx = BlockPos.getX(cell) + 0.5 - x
+		val dz = BlockPos.getZ(cell) + 0.5 - z
+		val samples = (hypot(dx, dz) / LINE_STEP).toInt() + 1
+		var feet = y
+		for (sample in 1..samples) {
+			val px = x + dx * sample / samples
+			val pz = z + dz * sample / samples
+			var over = feet
+			while (!Transmission.noCollision(cells, px, over, pz)) {
+				over += RISE_STEP
+				if (over > feet + MAX_RISE) return false
+			}
+			if (over > feet + WalkCells.STEP_HEIGHT) lineJumps = true
+			if (harms(cells, px, over, pz, x, y, z)) return false
+			val ground = groundUnder(cells, px, over, pz, maxDrop) ?: return false
+			if (ground < y - maxDrop) return false
+			if (ground < feet - WalkCells.STEP_HEIGHT) lineDrops = true
+			feet = ground
+		}
+		return abs(feet - WalkCells.feetY(cells, cell)) < WalkCells.STEP_HEIGHT
 	}
 
 	private fun move(pause: Int, ticks: Int, cell: Long = NO_CELL) {
@@ -329,28 +384,62 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 
 	// ── Moving ──────────────────────────────────────────────────────────
 
-	/** The keys of the step under way for the next tick, for a camera at [yaw]; false once it is over and the next plan may come. */
-	fun tick(cells: WarpCells, x: Double, y: Double, z: Double, yaw: Float, onGround: Boolean): Boolean {
+	/** The keys of the step under way for the next tick of [body]; false once it is over and the next plan may come. */
+	fun tick(cells: WarpCells, body: WalkSteering.Body): Boolean {
 		forward = 0
 		left = 0
 		jump = false
 		sneak = false
-		if (cell != NO_CELL) {
-			val feet = if (onGround) WalkCells.standingCell(cells, x, y, z) else null
-			val there = !exactly || feet == cell && y - WalkCells.feetY(cells, BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell)) < WalkCells.STEP_HEIGHT
-			if (feet != null && there || moveTick >= length) return false
-			toX = BlockPos.getX(cell) + 0.5 - x
-			toZ = BlockPos.getZ(cell) + 0.5 - z
-			val slides = if (moveTick == 0) 0.0 else hypot(x - lastX, z - lastZ) * GLIDE
-			lastX = x
-			lastZ = z
-			jump = moveTick in CELL_JUMP && !sinks(cells, x, y, z)
-			// The slide goes the rest: on a narrow way the run must not end behind the cell.
-			if (slides < AT_REST || hypot(toX, toZ) > slides + TAP) press(yaw, toX, toZ)
-			moveTick++
-			return true
+		if (moveTick == 0) crouched = false
+		val goes = if (cell != NO_CELL) tickToCell(cells, body) else tickStep(cells, body)
+		if (!goes) return false
+		moveTick++
+		val goesOn = safe(cells, body) || creeps(cells, body)
+		crouched = sneak
+		return goesOn
+	}
+
+	/** Not into what harms and not off an edge: as far as a sneaking step goes, then no further. A jump that is none any more ends. */
+	private fun creeps(cells: WarpCells, body: WalkSteering.Body): Boolean {
+		val leaps = cell == NO_CELL && last == Step.JUMP && moveTick > pause
+		jump = false
+		sneak = true
+		if (!leaps && crouched && safe(cells, body)) return true
+		forward = 0
+		left = 0
+		return !crouched || hypot(body.vx, body.vz) > AT_REST
+	}
+
+	private fun tickToCell(cells: WarpCells, body: WalkSteering.Body): Boolean {
+		val feet = if (body.onGround) WalkCells.standingCell(cells, body.x, body.y, body.z) else null
+		val there = !exactly || feet == cell && body.y - WalkCells.feetY(cells, cell) < WalkCells.STEP_HEIGHT
+		if (feet != null && there) return false
+		if (moveTick >= length) {
+			missed.add(cell)
+			return false
 		}
+		toX = BlockPos.getX(cell) + 0.5 - body.x
+		toZ = BlockPos.getZ(cell) + 0.5 - body.z
+		if (moveTick == 0) {
+			fromX = body.x
+			fromZ = body.z
+		}
+		val slides = if (moveTick == 0) 0.0 else hypot(body.x - lastX, body.z - lastZ) * GLIDE
+		lastX = body.x
+		lastZ = body.z
+		// Up only over what no step gets over, or when the feet did not move: then something holds them that looks passable.
+		jump = moveTick in CELL_JUMP && !sinks(cells, body.x, body.y, body.z) && (lineJumps || hypot(body.x - fromX, body.z - fromZ) < STUCK)
+		val far = hypot(toX, toZ)
+		// The slide goes the rest: on a narrow way the run must not end behind the cell.
+		if (slides < AT_REST || far > slides + TAP) press(body.yaw, toX, toZ)
+		sneak = !lineDrops && !lineJumps && body.onGround && !stays(cells, body.x, body.y, body.z, toX, toZ, minOf(EDGE_LOOK, far))
+		return true
+	}
+
+	private fun tickStep(cells: WarpCells, body: WalkSteering.Body): Boolean {
 		if (moveTick >= length) return false
+		val x = body.x
+		val z = body.z
 		val jumps = last == Step.JUMP
 		val begins = moveTick <= if (jumps) 0 else pause
 		if (begins) {
@@ -365,13 +454,43 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		if (moveTick >= pause) {
 			jump = jumps && moveTick < pause + JUMP_KEY_TICKS
 			// A jump goes only as far as the floor was looked at ([hasFloor]), also at Speed 400.
-			if (!jumps || hypot(x - fromX, z - fromZ) < JUMP_FAR) press(yaw, toX, toZ)
+			if (!jumps || hypot(x - fromX, z - fromZ) < JUMP_FAR) press(body.yaw, toX, toZ)
 		} else if (jumps && !far) {
-			press(yaw, backX, backZ)
+			press(body.yaw, backX, backZ)
 		}
 		// Down already before the keys: the server takes the Autostep step away a few ticks after the sneak.
-		sneak = onGround && if (!jumps) !stays(cells, x, y, z, toX, toZ) else moveTick < pause && !stays(cells, x, y, z, backX, backZ)
-		moveTick++
+		sneak = body.onGround && if (!jumps) !stays(cells, x, body.y, z, toX, toZ) else moveTick < pause && !stays(cells, x, body.y, z, backX, backZ)
+		return true
+	}
+
+	/** A tick of the keys and the slide after it: the body touches nothing harmful and falls no deeper than [WalkPhysics.maxDrop]. In harm already it has to get out. */
+	private fun safe(cells: WarpCells, body: WalkSteering.Body): Boolean {
+		if (harms(cells, body.x, body.y, body.z)) return true
+		if (aheadCells !== cells) {
+			aheadCells = cells
+			ahead = WalkMotion(cells)
+		}
+		val ahead = ahead ?: return true
+		ahead.x = body.x
+		ahead.y = body.y
+		ahead.z = body.z
+		ahead.vx = body.vx
+		ahead.vy = body.vy
+		ahead.vz = body.vz
+		ahead.onGround = body.onGround
+		ahead.friction = body.friction
+		ahead.stepHeight = body.stepHeight
+		ahead.gravity = body.physics.gravity
+		ahead.jumpStrength = body.physics.jumpStrength
+		ahead.speed = body.physics.speed
+		ahead.sprinting = false
+		val push = TravelKeys.keyPush(body.yaw, forward, left, TravelKeys.keyInputScale(forward, left, crouched, 0.3))
+		ahead.tick(push[0], push[1], jump, body.yaw, sneak)
+		repeat(SAFE_TICKS) {
+			if (harms(cells, ahead.x, ahead.y, ahead.z) || body.y - ahead.y > body.physics.maxDrop) return false
+			if (ahead.onGround && hypot(ahead.vx, ahead.vz) < SLID) return true
+			ahead.tick(0.0, 0.0, sneak = sneak)
+		}
 		return true
 	}
 
@@ -381,9 +500,9 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		left = keys[1]
 	}
 
-	private fun stays(cells: WarpCells, x: Double, y: Double, z: Double, dx: Double, dz: Double): Boolean {
+	private fun stays(cells: WarpCells, x: Double, y: Double, z: Double, dx: Double, dz: Double, far: Double = EDGE_LOOK): Boolean {
 		val length = hypot(dx, dz).coerceAtLeast(1.0E-6)
-		return WalkEdges.staysOn(cells, x, y, z, dx / length * EDGE_LOOK, dz / length * EDGE_LOOK)
+		return WalkEdges.staysOn(cells, x, y, z, dx / length * far, dz / length * far)
 	}
 
 	// ── Ways ────────────────────────────────────────────────────────────
@@ -432,6 +551,10 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 
 	companion object {
 		private const val NO_CELL = Long.MIN_VALUE
+
+		private val ORDER = arrayOf(Step.BACK_OFF, Step.STEP_ASIDE, Step.HOP, Step.JUMP, Step.WARP)
+		private val HURT_ORDER = arrayOf(Step.HOP, Step.BACK_OFF, Step.STEP_ASIDE, Step.JUMP, Step.WARP)
+		private val ON_FOOT: Set<Step> = EnumSet.of(Step.BACK_OFF, Step.STEP_ASIDE, Step.JUMP)
 
 		/** The way along the path must grow by [PROGRESS_STEP] blocks in this many ticks. */
 		const val STALL_TICKS = 16
@@ -492,6 +615,21 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		private const val CELL_REACH = 2
 		private const val CELL_DEPTH = 3
 		private const val MAX_RISE = 1.2
+		/** Feet that moved less than this towards a cell are held by something. */
+		private const val STUCK = 0.3
+		/** The line to a cell is looked at this often, and what stands on it this fine. */
+		private const val LINE_STEP = 0.2
+		private const val RISE_STEP = 0.1
+		/** Room for less than half a step back is none. */
+		private const val MIN_ROOM = 0.25
+		private const val HARM_STEP = 0.2
+		private const val SAFE_TICKS = 40
+		private const val SLID = 0.003
+		private const val EPSILON = 1.0E-3
+		/** A body this deep in a block is in it (vanilla). */
+		private const val TOUCH = 1.0E-5
+		/** Deep enough for the flat blocks that burn or poke the feet on them (magma, a campfire). */
+		private const val UNDERFOOT = 0.2
 
 		/** Feet or head are in a cobweb. */
 		fun held(cells: WarpCells, x: Double, y: Double, z: Double): Boolean = inside(cells, x, y, z) and WarpBlocks.STICKY != 0
@@ -519,11 +657,51 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 				val px = x + ux * (room + ROOM_STEP)
 				val pz = z + uz * (room + ROOM_STEP)
 				if (!Transmission.noCollision(cells, px, y, pz) && !Transmission.noCollision(cells, px, y + WalkCells.STEP_HEIGHT, pz)) break
-				val own = floor(px) == floor(x) && floor(pz) == floor(z)
-				if (!WalkEdges.supported(cells, px, y, pz) || !own && inside(cells, px, y, pz) and WarpBlocks.HARMFUL != 0) break
+				if (!WalkEdges.supported(cells, px, y, pz) || harms(cells, px, y, pz, x, y, z)) break
 				room += ROOM_STEP
 			}
 			return room
+		}
+
+		/** As far as a step goes at most towards ([ux], [uz]) nothing harmful stands or lies. */
+		private fun harmless(cells: WarpCells, x: Double, y: Double, z: Double, ux: Double, uz: Double): Boolean =
+			(1..(EDGE_LOOK / HARM_STEP).toInt()).none { harms(cells, x + ux * it * HARM_STEP, y, z + uz * it * HARM_STEP, x, y, z) }
+
+		/** The body at ([x], [y], [z]) is in something harmful, or stands on it with the middle; not counted where it already is at ([fromX], [fromY], [fromZ]). */
+		private fun harms(cells: WarpCells, x: Double, y: Double, z: Double, fromX: Double = Double.NaN, fromY: Double = Double.NaN, fromZ: Double = Double.NaN): Boolean {
+			val half = WalkCells.BODY_HALF_WIDTH - TOUCH
+			for (cx in floor(x - half).toInt()..floor(x + half).toInt()) for (cz in floor(z - half).toInt()..floor(z + half).toInt()) {
+				for (cy in floor(y + EPSILON).toInt()..floor(y + 1.0).toInt()) {
+					if (cells.flags(cx, cy, cz) and WarpBlocks.HARMFUL == 0) continue
+					if (!covers(fromX, half, cx) || !covers(fromZ, half, cz) || fromY.isNaN() || cy !in floor(fromY).toInt()..floor(fromY + 1.0).toInt()) return true
+				}
+			}
+			val under = cells.info(floor(x).toInt(), floor(y - UNDERFOOT).toInt(), floor(z).toInt())
+			return under.flags and WarpBlocks.HARMFUL != 0 && under.boxes.isNotEmpty()
+		}
+
+		private fun covers(middle: Double, half: Double, cell: Int): Boolean = !middle.isNaN() && cell in floor(middle - half).toInt()..floor(middle + half).toInt()
+
+		/** Height of the highest thing under the whole body at ([x], [y], [z]) that carries it, at most [deep] blocks down; null over nothing, water or something harmful. */
+		private fun groundUnder(cells: WarpCells, x: Double, y: Double, z: Double, deep: Int): Double? {
+			val half = WalkCells.BODY_HALF_WIDTH - EPSILON
+			// Shapes taller than a block (a fence) reach up from the cell below.
+			for (cy in floor(y + EPSILON).toInt() downTo floor(y - deep).toInt() - 1) {
+				var top = Double.NEGATIVE_INFINITY
+				var bad = false
+				for (cx in floor(x - half).toInt()..floor(x + half).toInt()) for (cz in floor(z - half).toInt()..floor(z + half).toInt()) {
+					val info = cells.info(cx, cy, cz)
+					if (info.flags and (WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN or WarpBlocks.WATER) != 0) bad = true
+					val boxes = info.boxes
+					for (at in 0 until boxes.size - 5 step 6) {
+						if (cx + boxes[at] >= x + half || cx + boxes[at + 3] <= x - half || cz + boxes[at + 2] >= z + half || cz + boxes[at + 5] <= z - half) continue
+						if (cy + boxes[at + 4] <= y + RISE_STEP) top = maxOf(top, cy + boxes[at + 4])
+					}
+				}
+				if (top >= y - deep) return top
+				if (bad) return null
+			}
+			return null
 		}
 
 		/** Wherever a jump towards ([dx], [dz]) comes down there is a floor, not much lower. */

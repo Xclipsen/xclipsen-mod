@@ -228,13 +228,14 @@ class PadKeysTest {
 		val path = assertNotNull(path(cells, start, goal))
 		val physics = WalkPhysics(speed = body.speed)
 		val follower = WalkFollower(cells, path, physics = physics)
-		val steering = WalkSteering(grid)
+		val steering = WalkSteering(grid, Random(1L))
 		val input = WalkSteering.Body()
+		var aim = Float.NaN
 		var resting = 0
 		repeat(400) {
 			val steer = follower.update(body.x, body.y, body.z, body.vx, body.vz, body.onGround, body.friction)
 			if (steer.arrived && ++resting > 40) return End.ARRIVED
-			val aim = EtherwarpRays.yawOf(steer.lookX - body.x, steer.lookZ - body.z)
+			aim = body.aim(steer, aim)
 			body.read(input, aim, physics)
 			steering.update(steer, input, release = steer.arrived)
 			val wanted = PadKeys.Keys(steering.forward, steering.left, steering.sprint, steering.sneak, steering.jump)

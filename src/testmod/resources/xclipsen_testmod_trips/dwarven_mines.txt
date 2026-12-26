@@ -47,3 +47,4 @@ dwarven_mines | 37a | Floor of the Mist | -46,76,149 | -17,76,119 | white staine
 dwarven_mines | 37b | Carpets of the palace | 122,149,99 | 107,167,158 | carpets on stairs and smooth stone | foot | stalls=0
 dwarven_mines | 38 | Past the lift to the Deep Caverns | -72,200,-118 | -72,200,-126 | keeps off a launch pad | foot | wall<=3
 dwarven_mines | 39 | Palace Bridge | 103,187,81 | 109,187,42 | a bridge between two drops | foot | falls=0
+dwarven_mines | 40 | Great Glacite Lake by warp | -182,131,-35 | -200,131,-13 | shore to shore without getting wet, no way on foot | - | water<=10

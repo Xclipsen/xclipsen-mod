@@ -27,14 +27,15 @@ internal class CrossLoader(parent: ClassLoader) : ClassLoader(parent) {
 
 	private fun redirect(bytes: ByteArray): ByteArray {
 		val writer = ClassWriter(ClassWriter.COMPUTE_MAXS)
-		ClassReader(bytes).accept(object : ClassVisitor(Opcodes.ASM9, writer) {
+		val reader = ClassReader(bytes)
+		reader.accept(object : ClassVisitor(Opcodes.ASM9, writer) {
 			override fun visitMethod(access: Int, name: String, descriptor: String, signature: String?, exceptions: Array<String>?): MethodVisitor =
-				Redirect(super.visitMethod(access, name, descriptor, signature, exceptions))
+				Redirect(super.visitMethod(access, name, descriptor, signature, exceptions), reader.className)
 		}, 0)
 		return writer.toByteArray()
 	}
 
-	private class Redirect(next: MethodVisitor) : MethodVisitor(Opcodes.ASM9, next) {
+	private class Redirect(next: MethodVisitor, private val owner: String) : MethodVisitor(Opcodes.ASM9, next) {
 		override fun visitMethodInsn(opcode: Int, owner: String, name: String, descriptor: String, isInterface: Boolean) {
 			when ("$owner.$name$descriptor") {
 				"java/lang/System.nanoTime()J" -> clock("nanoTime", descriptor)
@@ -43,7 +44,8 @@ internal class CrossLoader(parent: ClassLoader) : ClassLoader(parent) {
 				"net/fabricmc/fabric/api/client/keymapping/v1/KeyMappingHelper.getBoundKeyOf(Lnet/minecraft/client/KeyMapping;)Lcom/mojang/blaze3d/platform/InputConstants\$Key;" ->
 					clock("boundKey", descriptor)
 				"java/util/Random.<init>()V" -> {
-					clock("seed", "()J")
+					super.visitLdcInsn(this.owner)
+					clock("seed", "(Ljava/lang/String;)J")
 					super.visitMethodInsn(opcode, owner, name, "(J)V", isInterface)
 				}
 				else -> super.visitMethodInsn(opcode, owner, name, descriptor, isInterface)

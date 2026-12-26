@@ -64,7 +64,7 @@ internal class DivanTravel(private val log: (String) -> Unit) {
 	private var aimYaw = Float.NaN
 	private var aimPitch = Float.NaN
 	private var cells: WarpCells = UNKNOWN_CELLS
-	private val steering = WalkSteering { x, y, z -> cells.info(x, y, z) }
+	private val steering = WalkSteering(WarpCells { x, y, z -> cells.info(x, y, z) })
 	private val body = WalkSteering.Body()
 	/** The Autostep talisman through every sneak, and the body the way is planned with. */
 	private val autostep = Autostep.Tracker()
@@ -189,7 +189,7 @@ internal class DivanTravel(private val log: (String) -> Unit) {
 		if (steer.progress > bestProgress + PROGRESS_STEP) {
 			bestProgress = steer.progress
 			stallTicks = 0
-		} else if (++stallTicks > STALL_TICKS) {
+		} else if (!steering.waits && ++stallTicks > STALL_TICKS) { // Feet that stand for the camera do not stall.
 			if (++stalls > MAX_STALLS) return fail("stuck at ${AutomationDebug.xyz(player.x, player.y, player.z)}")
 			banStalledStep(player, follower.path, steer.segment)
 			log("STALL $stalls at ${AutomationDebug.xyz(player.x, player.y, player.z)}: backing off")
@@ -345,7 +345,7 @@ internal class DivanTravel(private val log: (String) -> Unit) {
 		AutomationInput.sneak = steering.sneak
 		WalkKeys.sprint = steering.sprint
 		WalkKeys.jump = steering.jump ||
-			(!steering.sneak && player.horizontalCollision && player.onGround() && stallTicks > BUMP_JUMP_TICKS && !body.waitsForAutostep)
+			(!steering.sneak && !steering.waits && player.horizontalCollision && player.onGround() && stallTicks > BUMP_JUMP_TICKS && !body.waitsForAutostep)
 	}
 
 	private fun setKeys(keys: IntArray) {

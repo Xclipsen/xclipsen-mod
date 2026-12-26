@@ -65,6 +65,33 @@ class WalkLedgeTest {
 	}
 
 	@Test
+	fun `a slide that is to stay on the ground stays there`() {
+		// Around the edge of a floor, slow enough that the last hundredth of a block decides.
+		val grid = WalkGrid(60).box(-4, 99, -4, 0, 99, 0)
+		val random = Random(5)
+		var stays = 0
+		repeat(20_000) {
+			val body = WalkBody(grid, 1.3 - random.nextDouble() * 0.06, 100.0, 1.3 - random.nextDouble() * 0.06, 0.4)
+			body.vx = (random.nextDouble() - 0.5) * 0.05
+			body.vz = (random.nextDouble() - 0.5) * 0.05
+			val ahead = WalkMotion(grid).also {
+				it.x = body.x
+				it.y = body.y
+				it.z = body.z
+				it.vx = body.vx
+				it.vz = body.vz
+				it.speed = body.speed
+			}
+			if (WalkEdges.slide(grid, ahead, body.y, null) != WalkEdges.Rest.STAYS) return@repeat
+			stays++
+			val at = "%.4f,%.4f".format(body.x, body.z)
+			repeat(20) { body.tick(0, 0, jump = false, sprint = false, sneak = false) }
+			assertTrue(body.y > 99.9, "slid off from $at")
+		}
+		assertTrue(stays > 5_000, "only $stays stay")
+	}
+
+	@Test
 	fun `a drop onto a one wide landing never carries on into the hole behind it`() {
 		for (speed in listOf(0.1, 0.2, 0.25, 0.35)) for (runUp in listOf(1, 3, 8)) {
 			val grid = WalkGrid(60).box(-12, 92, -12, 20, 92, 20).box(-10, 99, -1, 0, 99, 1).box(1, 98, -1, 1, 98, 9)

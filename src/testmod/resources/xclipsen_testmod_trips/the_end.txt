@@ -23,7 +23,7 @@ the_end | 8 | Drops | -582,208,-274 | -515,100,-286 | planned falls, 108 blocks 
 the_end | 11 | Spawn to the Dragon's Nest | -504,101,-275 | -607,22,-276 | a long way down through caves | - | still<=10
 the_end | 12 | Pillar tops | -544,132,-257 | -517,101,-268 | glass and obsidian as warp targets | - | elsewhere=0
 the_end | 30a | Nest to the hideout portal | -607,22,-276 | -613,7,-264 | a daily way down that ends beside a portal | - | still<=10
-the_end | 30b | Through the Bruiser Hideout | -621,86,-205 | -515,38,-280 | a daily way between mobs, only reached through the portal | - | still<=10
+the_end | 30b | Through the Bruiser Hideout | -615,85,-204 | -515,38,-280 | a daily way between mobs, only reached through the portal | - | still<=10
 the_end | 30c | Void Sepulture, landing to the top | -570,7,-318 | -553,50,-339 | a daily way in the lowest part | - | still<=10
 the_end | 32 | Cave of the endermen | -538,73,-270 | -554,78,-299 | a cave with several exits | foot | stalls=0
 the_end | 33 | Up through the caves | -577,7,-229 | -539,66,-242 | 60 blocks up inside caves | foot | way<=1.3

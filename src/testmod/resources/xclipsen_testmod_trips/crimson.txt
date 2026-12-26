@@ -7,8 +7,8 @@ pad | exit | -373,114,-1041 | -371,115,-1039 | KUUDRA_ARENA
 
 crimson | 1 | Straight 40 blocks | -360,86,-584 | -360,86,-544 | full speed and stopping | foot | stop<=0.5 turnback=0
 crimson | 2 | Spawn to the bridge | -360,80,-430 | -376,87,-530 | rounded corners at speed | foot | corner>=50 wall<=3
-crimson | 4a | Stairs up | -408,101,-527 | -390,118,-530 | real cost of stairs | foot | time<=1.15
-crimson | 4b | Stairs down | -390,118,-530 | -408,101,-527 | real cost of stairs | foot | time<=1.15
+crimson | 4a | Stairs up | -408,101,-527 | -390,119,-530 | real cost of stairs | foot | time<=1.15
+crimson | 4b | Stairs down | -390,119,-530 | -408,101,-527 | real cost of stairs | foot | time<=1.15
 crimson | 5 | Slope of full blocks | -447,53,-711 | -438,59,-707 | Autostep steps, jumps without it | foot | autostepjumps=0
 crimson | 6 | Broken way over the lava | -408,113,-456 | -448,113,-455 | a gap over lava is never jumped at the edge of the reach | foot | lava>=1 falls=0
 crimson | 11 | Spawn to the far side | -360,80,-430 | -431,83,-847 | chunks loading on the way, a long search | - | still<=10
@@ -31,3 +31,10 @@ crimson | 34 | Down the volcano | -362,227,-804 | -372,178,-833 | a steep slope 
 crimson | 35 | Along the void, Ruins of Ashfang | -542,126,-993 | -563,122,-1012 | an edge with nothing below | foot | falls=0
 crimson | 37 | Beside the wart beds | -436,89,-506 | -434,89,-488 | soul sand slows: walks beside it, not through it | foot | stalls=0
 crimson | 39 | Bridge, Ruins of Ashfang | -510,133,-988 | -551,124,-994 | a bridge between two drops | foot | falls=0
+crimson | 42 | Upper plateau | -599,157,-713 | -583,157,-705 | distance to danger | foot | lava>=1
+crimson | 43a | Pushed into the lava lake | -429,74,-574 | -379,74,-583 | out of the lava and on to the goal | pushSpeed=1.2 pushAfter=4 | lavafalls=1 lavaticks<=20 health>=25 still<=320
+crimson | 43b | Pushed into the lava lake halfway | -404,74,-575 | -379,74,-583 | out of the lava and on to the goal | pushSpeed=1.2 pushAfter=4 | lavafalls<=1 lavaticks<=20 health>=25 still<=320
+crimson | 43c | Pushed off the rim above the lava | -313,113,-466 | -300,113,-466 | lands beside the lava or gets out of it at once | pushSpeed=1.2 pushAfter=3 | lavafalls<=1 lavaticks<=20 health>=25 still<=320
+crimson | 43d | Start in lava without a warp | -381,81,-599 | -392,83,-599 | swims to the nearest shore, three blocks away | foot godMode=true | lavafalls=1 lavaticks<=110 ticks<=150
+crimson | 44a | Island in lava on foot | -329,81,-595 | -317,81,-593 | no way without a jump over lava: a clean end | foot | outcome=stops giveup<=100 lavaticks=0
+crimson | 44b | Island in lava by warp | -329,81,-595 | -317,81,-593 | the warp over it | - | lavaticks=0
