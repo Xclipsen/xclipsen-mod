@@ -72,6 +72,8 @@ internal class WalkFollower(
 	private var reach = MIN_LOOK
 	private var lookReach = MIN_LOOK
 	private val point = DoubleArray(3)
+	/** The target is a short step back onto the way, not where it goes: the camera does not follow it. */
+	private var corrects = false
 	/** The way comes down right to its end: the run carries on past it, over the last steps or off a drop. */
 	private val endsLower = path.groundAt(path.length - DROP_END_RADIUS) > path.pointFeet(last) + WalkCells.STEP_HEIGHT
 	/** Height of the last ground under the feet, and whether they landed on it just now from more than a step higher. */
@@ -91,6 +93,7 @@ internal class WalkFollower(
 		result.brake = false
 		result.arrived = false
 		result.clear = false
+		corrects = false
 		landed = onGround && groundY - y > WalkCells.STEP_HEIGHT
 		if (onGround) groundY = y
 		if (last == 0) {
@@ -122,6 +125,7 @@ internal class WalkFollower(
 			// A jump or drop heads straight for its landing cell, from its start on: beside that the edge may be another one. A run
 			// goes off a drop from there too, [WalkSteering] knows whether it lands on the way.
 			val beside = onGround && (kind == WalkCells.JUMP || speed < RUN_SPEED) && abs(y - path.pointFeet(segment - 1)) < 0.3 && t < 0.5 && axisOffset(segment, x, z) > AXIS_TOLERANCE
+			corrects = beside
 			when {
 				beside -> fillTarget(result, path.pointX(segment - 1), path.pointZ(segment - 1))
 				kind == WalkCells.JUMP || segment == last -> fillTarget(result, bx, bz)
@@ -144,6 +148,7 @@ internal class WalkFollower(
 			val clear = if (over && !flying && speed < RUN_SPEED) {
 				// Hanging over an edge (a step while mining goes right up to it): back onto its ground first.
 				reach = MIN_REACH
+				corrects = true
 				val cell = WalkCells.standingCell(cells, x, y, z) ?: path.cells[path.waypoints[segment - 1]]
 				fillTarget(result, BlockPos.getX(cell) + 0.5, BlockPos.getZ(cell) + 0.5)
 				false
@@ -382,7 +387,7 @@ internal class WalkFollower(
 		result.lookX = point[0]
 		result.lookZ = point[2]
 		val aside = aside(x, z, heading)
-		if (abs(aside) > LOOK_ASIDE && horizontal(x, z, result.targetX, result.targetZ) > MIN_HEADING) {
+		if (!corrects && abs(aside) > LOOK_ASIDE && horizontal(x, z, result.targetX, result.targetZ) > MIN_HEADING) {
 			val yaw = Math.toRadians((heading + if (aside > 0.0f) LOOK_ASIDE else -LOOK_ASIDE).toDouble())
 			val distance = horizontal(x, z, point[0], point[2])
 			result.lookX = x - sin(yaw) * distance
@@ -431,7 +436,8 @@ internal class WalkFollower(
 		private const val LOOK_SHRINK = 0.8
 		/**
 		 * A run looks this many blocks per block/tick of its motion ahead (what it covers in about five ticks: 0.546 of the way of
-		 * a tick is kept as motion), at most [LOOK_ASIDE] degrees off its heading; a target closer than [MIN_HEADING] is none.
+		 * a tick is kept as motion), at most [LOOK_ASIDE] degrees off its heading; a target closer than [MIN_HEADING] is none, nor is a
+		 * step back ([corrects]).
 		 */
 		private const val LOOK_LEAD = 9.0
 		private const val LOOK_ASIDE = 35.0f

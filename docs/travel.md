@@ -80,7 +80,7 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 
 ### Recovery ("never stuck")
 
-- No progress along the path for 25 ticks is a stall. Within 1.3 blocks of the end on the last walk segment it counts
+- No progress along the path for 25 ticks is a stall; ticks the feet stand for the camera or a warp's aim do not count. Within 1.3 blocks of the end on the last walk segment it counts
   as arrived. Otherwise: stall 1 backs off for 6 ticks and replans, stall 2 replans with the stalled step banned, stall 3
   gives the goal up (`STUCK`).
 - A stall with another player's hitbox within 0.8 blocks ahead (event `PLAYER`) plans the way around them instead: their
@@ -116,8 +116,8 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
    without a hit, a dropped click, or the next steps would lose sight of the target.
 4. In flight the rest of the way is planned from the landing cell, and the next warp on it. The camera turns there at once, to
    the warp's target or to where the walk goes on, and sneak stays down between two etherwarps. Passed its launch point (2.5
-   blocks for a transmission, 4 for an etherwarp), or when the feet stand, the camera is on the target and 10 ticks hit
-   nothing, a warp is dropped.
+   blocks for a transmission, 4 for an etherwarp), or when the feet stand, the camera is on the target and 10 ticks that
+   could click hit nothing (`misses`), a warp is dropped.
 
 A landing on another path cell is fine for a transmission; one off its cell but within its range + 2 blocks plans the
 walk on from there (`elsewhere`), and so does an etherwarp that lands on another block along its click's ray

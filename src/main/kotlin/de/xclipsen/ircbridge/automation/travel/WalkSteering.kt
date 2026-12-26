@@ -96,7 +96,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	/** The feet stand and wait for the camera, or take their first steps while it still turns. */
 	private var starts = false
 	/** How far (degrees) the way is off the camera when the keys are read. */
-	private var aside = 0.0
+	var aside = 0.0
+		private set
 
 	init {
 		drawStart()
@@ -188,8 +189,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	 * them, and never for a camera that is about where it wants to be, unless that is where it [aims].
 	 */
 	private fun looksFirst(steer: WalkFollower.Steer, body: Body, speed: Double, slippery: Boolean, aims: Boolean): Boolean {
-		// A warp sets the feet down from a hair above the ground.
-		val free = steer.way != null && (body.onGround || (speed < STANDS && body.fallen < STEP_UP))
+		// A warp sets the feet down from a hair above the ground; on the way up a jump needs its keys, stopped by a block's side or not.
+		val free = steer.way != null && (body.onGround || (speed < STANDS && body.fallen < STEP_UP && body.vy <= 0.0))
 		val turns = free && !body.targetYaw.isNaN() && abs(Mth.wrapDegrees(body.targetYaw - body.yaw)) > TURN_LEFT
 		val stands = speed < STANDS && !aims
 		if (turns && stands && aside > startAngle) starts = true

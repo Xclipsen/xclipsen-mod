@@ -180,8 +180,6 @@ internal class Traveler(
 
 	private var bestProgress = 0.0
 	private var stallTicks = 0
-	/** Ticks of [stallTicks] in a row the camera has been on the target of the warp being prepared. */
-	private var aimedTicks = 0
 	private var backOffTicks = 0
 	private var lastX = Double.NaN
 	private var lastZ = Double.NaN
@@ -513,11 +511,7 @@ internal class Traveler(
 
 	/** Starts along [path], or goes on with the [prepared] follower the camera already looks along ([planNext]). */
 	private fun beginWalk(path: WalkPath, prepared: WalkFollower? = null) {
-		if (prepared == null) {
-			lookAhead = WalkFollower.MIN_AHEAD + random.nextDouble() * (WalkFollower.MAX_AHEAD - WalkFollower.MIN_AHEAD)
-			lookHeight = LOOK_POINT_MIN_HEIGHT + random.nextDouble() * LOOK_POINT_HEIGHTS
-		}
-		follower = prepared ?: WalkFollower(planCells, path, lookAhead, physics)
+		follower = prepared ?: follow(path)
 		remaining = path.length
 		bestProgress = 0.0
 		stallTicks = 0
@@ -528,6 +522,13 @@ internal class Traveler(
 		nextHopCheck = minOf(nextHopCheck, tick + HOP_REFUSED_PAUSE_TICKS)
 		scan = null
 		log("WALK ${path.cells.size} cells, ${path.waypoints.size - 1} segments, ${fmt(path.length)} blocks (grid ${fmt(path.gridLength)}), jumps=${path.jumps} drops=${path.drops}")
+	}
+
+	/** A follower along [path], with how far ahead and how high the camera looks drawn anew. */
+	private fun follow(path: WalkPath): WalkFollower {
+		lookAhead = WalkFollower.MIN_AHEAD + random.nextDouble() * (WalkFollower.MAX_AHEAD - WalkFollower.MIN_AHEAD)
+		lookHeight = LOOK_POINT_MIN_HEIGHT + random.nextDouble() * LOOK_POINT_HEIGHTS
+		return WalkFollower(planCells, path, lookAhead, physics)
 	}
 
 	/** One tick along the path, on foot and through a warp's preparation and flight. */
@@ -583,7 +584,7 @@ internal class Traveler(
 		if (steer.progress > bestProgress + PROGRESS_STEP || falls.depth > physics.maxDrop) {
 			bestProgress = maxOf(bestProgress, steer.progress)
 			stallTicks = 0
-		} else if (!(steering.waits && phase == Phase.WALKING) && ++stallTicks > STALL_TICKS) {
+		} else if (!steering.waits && !step.wantsStand && ++stallTicks > STALL_TICKS) { // Feet that stand for the camera or a warp's aim do not stall.
 			cancelHop("stalled")
 			stalled(player, steer)
 			return false
@@ -755,8 +756,7 @@ internal class Traveler(
 			if (!current.hop.isTransmission) badWarpTargets.add(current.hop.target)
 			return cancelHop("missed ${fmt(steer.progress - current.arc)} blocks past its launch point (${step.statusLine()})")
 		}
-		aimedTicks = if (stallTicks > 0 && abs(Mth.wrapDegrees(HumanRotation.targetYaw - player.yRot)) < AIMED_ANGLE) aimedTicks + 1 else 0
-		if (aimedTicks > NO_HIT_TICKS) {
+		if (step.misses > NO_HIT_TICKS) {
 			badWarpTargets.add(current.hop.target)
 			return cancelHop("no hit from where the feet stand (${step.statusLine()})")
 		}
@@ -792,7 +792,7 @@ internal class Traveler(
 		val next = next ?: run {
 			val index = landingIndex(trip.path, step.landingCell) ?: launch?.hop?.pathIndex ?: return
 			val rest = trip.path.tail(liveCells, index)
-			Next(rest, HopScan(liveCells, rest), WalkFollower(planCells, rest, lookAhead, physics)).also { next = it }
+			Next(rest, HopScan(liveCells, rest), follow(rest)).also { next = it }
 		}
 		val rest = next.rest
 		if (rest.cells.size < 2) return
@@ -1163,9 +1163,8 @@ internal class Traveler(
 		private const val SLIDE_TICKS = 4.5
 		/** The way before a launch point that says where the feet come from. */
 		private const val APPROACH_BLOCKS = 2.5
-		/** Feet that get no further with the camera this close (degrees) to a warp's target for this many ticks will not hit it from there. */
+		/** After this many [EtherwarpStep.misses] a warp will not hit from where the feet stand. */
 		private const val NO_HIT_TICKS = 10
-		private const val AIMED_ANGLE = 3.0f
 		/** An etherwarp slows down this close to its launch point, and is dropped this far past it. */
 		private const val LAUNCH_SLOWDOWN = 1.0
 		private const val MISSED_BLOCKS = 4.0

@@ -13,6 +13,7 @@ import de.xclipsen.ircbridge.automation.WarpCells
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
+import net.minecraft.util.Mth
 import kotlin.math.abs
 import kotlin.math.sqrt
 
@@ -90,6 +91,9 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	private var sightTicks = 0
 	private var hiddenLooks = 0
 	private var standForSight = false
+	/** Ticks in a row a running warp could have clicked from where the feet stand, the camera on the target, and its ray missed ([missed]). */
+	var misses = 0
+		private set
 	/** Least ticks between the last warp's click and this one's, drawn per warp ([clickGap]). */
 	private var gap = 0
 	private val sent = FloatArray(2)
@@ -205,6 +209,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		sightTicks = 0
 		hiddenLooks = 0
 		standForSight = false
+		misses = 0
 		staySneaking = false
 		atLaunch = false
 	}
@@ -344,18 +349,26 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		val point = aimPoint ?: return fail("no aim point")
 		val aim = EtherwarpRays.rotationTo(eyeX, eyeY, eyeZ, point[0], point[1], point[2])
 		HumanRotation.setTarget(player, aim[0], aim[1], track = phaseTicks > 1, pace = pace)
+		val ready = held && client.gui.screen() == null && AutomationInput.canClickThisTick() && (clickTick < 0 || HotbarSwapGuard.currentTick() - clickTick >= gap)
+		val still = stepX * stepX + stepZ * stepZ < STILL_SPEED_SQ
 		if (!transmission) {
-			if (!holdsSneak && held && (atLaunch || HumanRotation.remainingNanos() < SNEAK_LEAD_NANOS) &&
-				EtherwarpRays.hitsRobustly(cells, eyeX, eyeY, eyeZ, aim[0], aim[1], target, range)
-			) {
-				sneak(true)
+			if (!holdsSneak && held && (atLaunch || HumanRotation.remainingNanos() < SNEAK_LEAD_NANOS)) {
+				if (EtherwarpRays.hitsRobustly(cells, eyeX, eyeY, eyeZ, aim[0], aim[1], target, range)) {
+					sneak(true)
+				} else if (ready) {
+					// Not even the aim itself hits from here.
+					misses = missed(misses, still, player.yRot - aim[0], player.xRot - aim[1])
+				}
 			}
 			if (holdsSneak) sneakTicks++
 		}
 		// The server decides etherwarp or instant transmission by the sneak it has seen.
-		if (!held || holdsSneak == transmission || player.lastSentInput.shift() == transmission || client.gui.screen() != null || !AutomationInput.canClickThisTick()) return Result.Running
-		if (!runningHit(player)) return Result.Running
-		if (clickTick >= 0 && HotbarSwapGuard.currentTick() - clickTick < gap) return Result.Running
+		if (!ready || holdsSneak == transmission || player.lastSentInput.shift() == transmission) return Result.Running
+		if (!runningHit(player)) {
+			misses = missed(misses, still, player.yRot - aim[0], player.xRot - aim[1])
+			return Result.Running
+		}
+		misses = 0
 		if (clickWait < 0) clickWait = clickDelay(random.nextDouble())
 		if (clickWait-- > 0) return Result.Running
 		return click(client, player)
@@ -591,6 +604,13 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 			!pending && clickTick >= 0L && droppedTick == clickTick
 
 		/**
+		 * [misses] after one more tick that could have clicked and whose ray missed: only feet that stand [still] with the camera
+		 * on the aim ([yawOff], [pitchOff] degrees beside it) tell that it will not hit from there.
+		 */
+		internal fun missed(misses: Int, still: Boolean, yawOff: Float, pitchOff: Float): Int =
+			if (still && abs(Mth.wrapDegrees(yawOff)) < AIMED_ANGLE && abs(pitchOff) < AIMED_ANGLE) misses + 1 else 0
+
+		/**
 		 * Ticks between an aim that hits and its click for a random [roll] in 0..1: mostly none or one, now and then two or
 		 * three, like a player who clicks when the crosshair is there.
 		 */
@@ -621,6 +641,8 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		/** Dropped clicks retried before the warp gives up (not as a refusal: the target may be fine). */
 		private const val MAX_DROPPED_CLICKS = 3
 		private const val STILL_SPEED_SQ = 0.02 * 0.02
+		/** The camera is on the aim when it is this close to it (degrees). */
+		private const val AIMED_ANGLE = 3.0f
 		/** A move this far in one go after the click is the teleport. */
 		private const val JUMP_DISTANCE = 3.0
 		private const val LANDING_TOLERANCE = 0.6
