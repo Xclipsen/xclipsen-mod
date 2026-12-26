@@ -41,7 +41,7 @@ internal class WalkClimb(
 		val isUp: Boolean get() = toY > fromY
 
 		/** Ticks from the run up to it to the run on from its end. */
-		val ticks: Double get() = if (isUp) UP_TICKS + UP_TICKS_PER_BLOCK * (toY - fromY) else DOWN_TICKS + DOWN_TICKS_PER_BLOCK * (fromY - toY)
+		val ticks: Double get() = ticks(fromY, toY)
 	}
 
 	/** Every climb from the standing cell ([x], [y], [z]), with its price in blocks. */
@@ -51,15 +51,19 @@ internal class WalkClimb(
 		for (direction in 0 until 4) {
 			val cx = x + WalkCells.DIRECTIONS_X[direction]
 			val cz = z + WalkCells.DIRECTIONS_Z[direction]
+			if ((cells.flags(cx, y - 1, cz) or cells.flags(cx, y, cz) or cells.flags(cx, y + 1, cz)) and (WarpBlocks.CLIMB or WarpBlocks.HATCH) == 0) continue
 			// A cell one can stand in begins its own climbs.
 			if (!fits(cx, y, cz) || WalkCells.standable(cells, cx, y, cz)) continue
 			if (climbs(cx, y, cz)) {
 				// The plate of a ladder on this side is in the way.
 				if (wallOf(cx, y, cz) == direction xor 1) continue
 				up(x, y, z, cx, cz, y, visit)
-				if (climbs(cx, y - 1, cz) && wallOf(cx, y - 1, cz) == wallOf(cx, y, cz)) down(x, y, z, cx, cz, direction, visit)
+				// The plate behind it stops the feet, unless they step up onto it; a plate beside it does not.
+				val wall = wallOf(cx, y, cz)
+				val stops = wall == direction && (physics.stepHeight < 1.0 || climbs(cx, y + 1, cz))
+				if (climbs(cx, y - 1, cz) && wallOf(cx, y - 1, cz) == wall && (stops || mayGoOver(cx, y, cz))) down(x, y, z, cx, cz, direction, visit)
 			} else if (climbs(cx, y + 1, cz)) {
-				if (WalkCells.holds(cells, cx, y - 1, cz)) up(x, y, z, cx, cz, y + 1, visit)
+				if (WalkCells.holds(cells, cx, y - 1, cz) && wallOf(cx, y + 1, cz) != direction xor 1) up(x, y, z, cx, cz, y + 1, visit)
 			} else if (climbs(cx, y - 1, cz) && mayGoOver(cx, y, cz)) {
 				down(x, y, z, cx, cz, direction, visit)
 			}
@@ -77,7 +81,7 @@ internal class WalkClimb(
 
 	/** Up the column ([cx], [cz]) from the rung at [lowest]: at the floor, or a jump above it. */
 	private fun up(x: Int, y: Int, z: Int, cx: Int, cz: Int, lowest: Int, visit: (Climb, Double) -> Unit) {
-		if (lowest > y && (physics.jumpHeight < JUMP_TO_RUNG || !fits(cx, lowest, cz))) return
+		if (lowest > y && (physics.jumpHeight < lowest - WalkCells.feetY(cells, x, y, z) + JUMP_OVER || !fits(cx, lowest, cz))) return
 		val ladder = wallOf(cx, lowest, cz)
 		for (wall in 0 until 4) {
 			if (ladder >= 0 && wall != ladder) continue
@@ -184,11 +188,18 @@ internal class WalkClimb(
 		private const val MIN_HEIGHT = 2
 		private const val MAX_HEIGHT = 64
 		private const val LEVEL = 0.6
-		/** A jump this high brings the feet into the cell above. */
-		private const val JUMP_TO_RUNG = 1.05
+		/** A jump brings the feet this far over the lower edge of the first rung. */
+		private const val JUMP_OVER = 0.05
 		private const val PLATE = 0.7
 		private const val NARROW = 0.3
 
+		private fun ticks(fromY: Int, toY: Int): Double =
+			if (toY > fromY) UP_TICKS + UP_TICKS_PER_BLOCK * (toY - fromY) else DOWN_TICKS + DOWN_TICKS_PER_BLOCK * (fromY - toY)
+
+		/** Blocks of way a climb counts as in a [WalkPath]: a block a tick, as run at Speed 400. No warp past it saves less than it costs. */
+		fun length(fromY: Int, toY: Int): Double = ticks(fromY, toY)
+
+		/** A body with its feet in the cell climbs. */
 		fun climbs(cells: WarpCells, x: Int, y: Int, z: Int): Boolean {
 			val flags = cells.flags(x, y, z)
 			if (flags and (WarpBlocks.WATER or WarpBlocks.HARMFUL) != 0) return false

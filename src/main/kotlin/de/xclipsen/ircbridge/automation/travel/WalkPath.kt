@@ -9,7 +9,8 @@ import kotlin.math.sqrt
  * ([smooth]) keeps a cell as a waypoint only where the straight line from the previous waypoint would leave the ground a
  * body walks by itself ([WalkCells.lineWalkable], the whole body plus a margin, slabs and snow up and down included), and
  * keeps both ends of every jump and real drop, so a staircase of grid steps becomes one straight line and the walker never
- * zig-zags. Positions along the polyline are arc lengths ([arcs], [pointAt], [cellArc]). Pure.
+ * zig-zags. Positions along the polyline are arc lengths ([arcs], [pointAt], [cellArc]). A climb ([WalkClimb.CLIMB]) is a
+ * segment too, as long as what is run in its time; the feet walk [toClimb]. Pure.
  */
 internal class WalkPath private constructor(
 	/** The search's cells, start first, and the kind of the move into each ([WalkCells.WALK], [WalkCells.JUMP], ...). */
@@ -40,8 +41,22 @@ internal class WalkPath private constructor(
 
 	/** Arc length (horizontal blocks along the polyline) at every waypoint. */
 	val arcs = DoubleArray(waypoints.size).also {
-		for (i in 1 until it.size) it[i] = it[i - 1] + horizontal(cells[waypoints[i - 1]], cells[waypoints[i]])
+		for (i in 1 until it.size) it[i] = it[i - 1] + if (isClimb(waypoints[i])) stepLength(waypoints[i]) else horizontal(cells[waypoints[i - 1]], cells[waypoints[i]])
 	}
+
+	/** Index of the first cell a climb leads to; past the last one when there is none. */
+	val climbAt: Int = (1 until cells.size).firstOrNull(::isClimb) ?: cells.size
+
+	private fun isClimb(index: Int): Boolean = kinds[index].toInt() == WalkClimb.CLIMB
+
+	/** Length (blocks) of the move into cell [index]. */
+	fun stepLength(index: Int): Double =
+		if (isClimb(index)) WalkClimb.length(BlockPos.getY(cells[index - 1]), BlockPos.getY(cells[index])) else horizontal(cells[index - 1], cells[index])
+
+	/** The way up to where its first climb begins, with the same waypoints and arc lengths. */
+	fun toClimb(): WalkPath = if (climbAt == cells.size) this else WalkPath(
+		cells.copyOf(climbAt), kinds.copyOf(climbAt), feet.copyOf(climbAt), waypoints.filter { it < climbAt }.toIntArray(), cost * climbAt / cells.size,
+	)
 
 	/** Horizontal length of the polyline (blocks). */
 	val length: Double get() = arcs[arcs.size - 1]
@@ -49,7 +64,7 @@ internal class WalkPath private constructor(
 	/** Horizontal length of the raw cell path (blocks). */
 	val gridLength: Double by lazy {
 		var total = 0.0
-		for (i in 1 until cells.size) total += horizontal(cells[i - 1], cells[i])
+		for (i in 1 until cells.size) total += stepLength(i)
 		total
 	}
 

@@ -16,7 +16,7 @@ import kotlin.math.sqrt
  * Bounded best-first search over standing cells ([WalkCells]) from [start], run in slices ([run] with a node budget) so
  * the client thread never spends more than a slice per tick. Costs are in blocks: the step length (1 or √2), plus
  * [JUMP_COST] for a jump, [DROP_COST] and [DROP_PER_BLOCK] for a drop, and the target cell's [WalkCells.penalty] (walls,
- * edges, harm), so the cheapest way is short, flat and in the middle of the tunnel.
+ * edges, harm), so the cheapest way is short, flat and in the middle of the tunnel. A climb costs what [WalkClimb] says.
  *
  * With a [goal] (or several [goals]) it is A* (octile heuristic, admissible: every step costs at least its length);
  * without one ([NO_GOAL]) it is Dijkstra over everything within [maxCost], which a module's choice of its spot reads: every settled
@@ -37,6 +37,8 @@ internal class WalkSearch(
 	val physics: WalkPhysics = WalkPhysics.VANILLA,
 	/** Several goal cells instead of one [goal]: the way ends at the one that is cheapest to reach. */
 	private val goals: LongSet = if (goal == NO_GOAL) LongSets.EMPTY_SET else LongSets.singleton(goal),
+	/** Ladders and vines as moves of the way, null for a way on the ground only. */
+	private val climbs: WalkClimb? = null,
 ) {
 	enum class Status { RUNNING, FOUND, EXHAUSTED }
 
@@ -150,20 +152,27 @@ internal class WalkSearch(
 				WalkCells.JUMP -> step += JUMP_COST
 				WalkCells.DROP -> step += DROP_COST + DROP_PER_BLOCK * (y - BlockPos.getY(target))
 			}
-			step += penalty(target)
-			val total = base + step
-			if (total > maxCost) continue
-			val existing = index.get(target)
-			if (existing >= 0) {
-				if (closed[existing] || cost[existing] <= total) continue
-				cost[existing] = total
-				parent[existing] = node
-				kind[existing] = moveKind.toByte()
-				push(existing, total + heuristic(target))
-			} else {
-				val added = add(target, node, moveKind, total)
-				push(added, total + heuristic(target))
-			}
+			offer(node, target, moveKind, base + step)
+		}
+		climbs?.from(x, y, z) { climb, price ->
+			if (bannedEdges?.contains(edgeKey(cell, climb.to)) != true) offer(node, climb.to, WalkClimb.CLIMB, base + price)
+		}
+	}
+
+	/** From [node] to [target] for [way] blocks so far, the target's own [penalty] not yet counted. */
+	private fun offer(node: Int, target: Long, moveKind: Int, way: Double) {
+		val total = way + penalty(target)
+		if (total > maxCost) return
+		val existing = index.get(target)
+		if (existing >= 0) {
+			if (closed[existing] || cost[existing] <= total) return
+			cost[existing] = total
+			parent[existing] = node
+			kind[existing] = moveKind.toByte()
+			push(existing, total + heuristic(target))
+		} else {
+			val added = add(target, node, moveKind, total)
+			push(added, total + heuristic(target))
 		}
 	}
 
