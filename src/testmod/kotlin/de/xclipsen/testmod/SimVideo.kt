@@ -7,9 +7,12 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.Screenshot
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.gizmos.Gizmos
+import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.Pose
 import net.minecraft.world.entity.player.ChatVisiblity
 import net.minecraft.world.level.ClipContext
+import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
 import org.slf4j.LoggerFactory
@@ -28,6 +31,7 @@ import java.util.concurrent.TimeUnit
  *
  * Lines of the list: `F|B <group> <x> <y> <z> <yaw> <pitch> <slot> <sneak> <eye> <body yaw> <leg phase> <leg swing> <camera yaw> <camera pitch> <way> <tick>`
  * (from the eyes or from behind; the ways of the lines are in `<file>.ways`: `<way> <x> <y> <z>`, one line per tick).
+ * `C ... <camera x> <camera y> <camera z>` looks from outside into a building: the blocks of the box in `<file>.cut` are not there meanwhile.
  */
 object SimVideo {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_testmod/video")
@@ -63,6 +67,8 @@ object SimVideo {
 	private class Shot(
 		val behind: Boolean, val group: Int, val at: Vec3, val yaw: Float, val pitch: Float, val slot: Int, val sneak: Boolean, val eye: Double,
 		val body: Float, val legPhase: Float, val legSwing: Float, val cameraYaw: Float, val cameraPitch: Float, val way: Int, val tick: Double,
+		/** Set for a look into the building that is cut open. */
+		val outside: Vec3?,
 	)
 
 	/** Where the camera is instead of in the player's head. */
@@ -77,6 +83,9 @@ object SimVideo {
 	private var ready = 0
 	private var needed = 0
 	private var parkedAt: Vec3? = null
+	private var cut: List<BlockPos> = emptyList()
+	/** What stood in the [cut] while it is open. */
+	private var taken: Map<BlockPos, BlockState> = emptyMap()
 	/** How far behind the player the camera may be: shortened at once by a wall, given back slowly. */
 	private var distance = BEHIND_BLOCKS
 	/** Writing a PNG takes longer than drawing it; the game waits when too many are in memory. */
@@ -97,6 +106,11 @@ object SimVideo {
 		ways = Files.readAllLines(Path.of("$file.ways")).filter(String::isNotBlank).map { it.trim().split(' ') }
 			.groupBy({ it[0].toInt() }, { Vec3(it[1].toDouble(), it[2].toDouble() + LINE_HEIGHT, it[3].toDouble()) })
 		out = Files.createDirectories(Path.of("$file.frames"))
+		val box = Path.of("$file.cut")
+		if (Files.exists(box)) {
+			val (a, b) = Files.readString(box).trim().split(' ').map(String::toInt).chunked(3)
+			cut = BlockPos.betweenClosed(a[0], a[1], a[2], b[0], b[1], b[2]).map { it.immutable() }
+		}
 		client.options.bobView().set(false)
 		client.options.gamma().set(1.0)
 		client.options.fov().set(70)
@@ -117,8 +131,9 @@ object SimVideo {
 		val part = line.trim().split(' ')
 		fun number(index: Int) = part[index].toDouble()
 		return Shot(
-			part[0] == "B", part[1].toInt(), Vec3(number(2), number(3), number(4)), part[5].toFloat(), part[6].toFloat(), part[7].toInt(), part[8] == "1", number(9),
+			part[0] != "F", part[1].toInt(), Vec3(number(2), number(3), number(4)), part[5].toFloat(), part[6].toFloat(), part[7].toInt(), part[8] == "1", number(9),
 			part[10].toFloat(), part[11].toFloat(), part[12].toFloat(), part[13].toFloat(), part[14].toFloat(), part[15].toInt(), number(16),
+			if (part[0] == "C") Vec3(number(17), number(18), number(19)) else null,
 		)
 	}
 
@@ -153,6 +168,7 @@ object SimVideo {
 		val client = Minecraft.getInstance()
 		val player = client.player ?: return
 		val shot = shots[index]
+		openCut(client, shot.outside != null)
 		player.setPos(shot.at)
 		player.setDeltaMovement(Vec3.ZERO)
 		player.yRot = shot.yaw
@@ -163,7 +179,23 @@ object SimVideo {
 		client.options.cameraType = if (shot.behind) CameraType.THIRD_PERSON_BACK else CameraType.FIRST_PERSON
 		if (client.gui.hud.isHidden != shot.behind) client.gui.hud.toggle()
 		client.gui.toastManager().clear()
-		view = if (shot.behind) behind(client, player, shot) else View(shot.at.add(0.0, shot.eye, 0.0), shot.yaw, shot.pitch)
+		view = if (shot.outside != null) View(shot.outside, shot.cameraYaw, shot.cameraPitch) else if (shot.behind) behind(client, player, shot) else View(shot.at.add(0.0, shot.eye, 0.0), shot.yaw, shot.pitch)
+	}
+
+	/** Takes the blocks of the [cut] out of the client's world, or puts them back. */
+	private fun openCut(client: Minecraft, open: Boolean) {
+		if (open == taken.isNotEmpty()) return
+		val level = client.level ?: return
+		val flags = 2 or 16 or 32 // draw it again, no neighbours, no drops
+		if (open) {
+			taken = cut.associateWith(level::getBlockState).filterValues { !it.isAir }
+			taken.keys.forEach { level.setBlock(it, Blocks.AIR.defaultBlockState(), flags) }
+		} else {
+			taken.forEach { (pos, state) -> level.setBlock(pos, state, flags) }
+			taken = emptyMap()
+		}
+		needed = NEW_PLACE_FRAMES
+		LOGGER.info("[Video] cut {} at shot {}", if (open) "open, ${taken.size} blocks" else "closed", index)
 	}
 
 	private fun pose(player: LocalPlayer, shot: Shot) {
