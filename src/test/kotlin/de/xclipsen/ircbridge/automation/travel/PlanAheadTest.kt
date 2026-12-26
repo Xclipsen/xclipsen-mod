@@ -287,8 +287,8 @@ class PlanAheadTest {
 		)
 		assertNotNull(job.result)
 		assertTrue(await(TravelPlanner.submit<WalkSearch> { throw IllegalStateException("always") }).failed)
-		// One that would never end.
-		val endless = TravelPlanner.submit<WalkSearch> { search(WalkSearch({ x, y, z -> grid.info(x, y, z).also { Thread.sleep(1) } }, start, goal)) }
+		// One over an endless floor.
+		val endless = TravelPlanner.submit<WalkSearch> { search(WalkSearch({ _, y, _ -> grid.info(0, y, 0) }, start, cell(0, 200, 0), maxNodes = Int.MAX_VALUE)) }
 		endless.cancel()
 		assertTrue(await(TravelPlanner.submit<WalkSearch> { search(WalkSearch(grid, start, goal)) }).isDone, "the next one gets its turn")
 		assertNull(endless.result)

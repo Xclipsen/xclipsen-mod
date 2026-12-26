@@ -15,6 +15,9 @@ import net.minecraft.core.component.DataComponentMap
 import net.minecraft.core.component.DataComponents
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.network.chat.Component
+import net.minecraft.tags.FluidTags
+import net.minecraft.tags.TagKey
+import net.minecraft.world.effect.MobEffect
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EntityEquipment
 import net.minecraft.world.entity.LivingEntity
@@ -37,6 +40,7 @@ import net.minecraft.world.level.chunk.LevelChunkSection
 import net.minecraft.world.level.chunk.PalettedContainerFactory
 import net.minecraft.world.level.chunk.status.ChunkStatus
 import net.minecraft.world.level.entity.EntityInLevelCallback
+import net.minecraft.world.level.material.Fluid
 import net.minecraft.world.level.material.FluidState
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
@@ -210,6 +214,9 @@ internal class CrossChunks private constructor() : ClientChunkCache(none(), 0) {
 internal class CrossPlayer private constructor() : LocalPlayer(none(), none(), none(), none(), none(), none(), false, none(), none()) {
 	private var runs = false
 	private var sneaks = false
+	private var wet = false
+	private var water = 0.0
+	private var eyesUnder = false
 	private var swims = false
 	private var burning = 0
 	private var inLava = false
@@ -222,7 +229,11 @@ internal class CrossPlayer private constructor() : LocalPlayer(none(), none(), n
 	override fun isSprinting(): Boolean = runs
 	override fun isShiftKeyDown(): Boolean = sneaks
 	override fun isCrouching(): Boolean = sneaks
-	override fun isInWater(): Boolean = swims
+	override fun isInWater(): Boolean = wet
+	override fun getFluidHeight(type: TagKey<Fluid>): Double = if (type == FluidTags.WATER) water else 0.0
+	override fun isEyeInFluid(type: TagKey<Fluid>): Boolean = type == FluidTags.WATER && eyesUnder
+	override fun isSwimming(): Boolean = swims
+	override fun hasEffect(effect: net.minecraft.core.Holder<MobEffect>): Boolean = false
 	override fun isInLava(): Boolean = inLava
 	override fun isOnFire(): Boolean = burning > 0
 	override fun isFallFlying(): Boolean = false
@@ -241,6 +252,9 @@ internal class CrossPlayer private constructor() : LocalPlayer(none(), none(), n
 		sent = Input.EMPTY
 		runs = false
 		sneaks = false
+		wet = false
+		water = 0.0
+		eyesUnder = false
 		swims = false
 		inLava = false
 		burning = 0
@@ -260,7 +274,10 @@ internal class CrossPlayer private constructor() : LocalPlayer(none(), none(), n
 		horizontalCollision = body.pushes
 		runs = body.sprinting
 		sneaks = keys.shift()
-		swims = body.wet
+		wet = body.wet
+		water = body.waterHeight
+		eyesUnder = body.eyesInWater
+		swims = body.swimming
 		sent = keys
 		inLava = body.lavaHeight > 0.0
 		burning = if (body.hurt && (inLava || body.touched?.block is net.minecraft.world.level.block.BaseFireBlock)) BURN_TICKS else if (body.wet) 0 else max(0, burning - 1)

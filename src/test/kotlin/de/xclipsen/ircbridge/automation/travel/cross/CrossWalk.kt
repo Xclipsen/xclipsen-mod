@@ -257,12 +257,7 @@ internal class CrossWalk(
 	}
 
 	private fun teleport(x: Double, y: Double, z: Double) {
-		val step = body.stepHeight
-		body = newBody(x, y, z)
-		body.stepHeight = step
-		body.yaw = player.yRot
-		player.follow(body, speed, player.lastSentInput)
-		level.look(body.x, body.z)
+		place(x, y, z)
 		EtherwarpStep.onServerTeleport()
 		HumanRotation.onRotationSent(player.yRot, player.xRot)
 	}
@@ -288,6 +283,16 @@ internal class CrossWalk(
 				teleport(landing.x, landing.y, landing.z)
 			}
 		}
+	}
+
+	/** The body is at ([x], [y], [z]) from one tick to the next, at rest: a warp, or whatever a scene does to it. */
+	fun place(x: Double, y: Double, z: Double) {
+		val step = body.stepHeight
+		body = newBody(x, y, z)
+		body.stepHeight = step
+		body.yaw = player.yRot
+		player.follow(body, speed, player.lastSentInput)
+		level.look(x, z)
 	}
 
 	private fun showMana() = AotvMana.onActionBar(Component.literal("40/40❤     %,d/%,d✎ Mana".format(java.util.Locale.ROOT, mana, MAX_MANA)))

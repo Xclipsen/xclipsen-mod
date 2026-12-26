@@ -13,9 +13,9 @@ class CrossWalkTest {
 	@TempDir
 	lateinit var folder: File
 
-	/** Writes an island of [width] by [DEPTH] blocks whose corner is at [west], 60, [north]; [block]: 1 air, 2 stone, 3 stairs, 4 slime. */
+	/** Writes an island of [width] by [DEPTH] blocks whose corner is at [west], 60, [north]; [block]: 1 air, 2 stone, 3 stairs, 4 slime, 5 water. */
 	private fun island(width: Int = WIDTH, west: Int = 0, north: Int = 0, block: (x: Int, y: Int, z: Int) -> Int) {
-		val names = listOf("void", "air", "stone", "oak_stairs[facing=east]", "slime_block")
+		val names = listOf("void", "air", "stone", "oak_stairs[facing=east]", "slime_block", "water")
 		val states = ByteArray(HEIGHT * DEPTH * width * 2)
 		for (y in 0 until HEIGHT) for (z in 0 until DEPTH) for (x in 0 until width) states[((y * DEPTH + z) * width + x) * 2] = block(x, y, z).toByte()
 		File(folder, "test.bin").writeBytes(states)
@@ -39,8 +39,8 @@ class CrossWalkTest {
 		return scenes.apply("$name\t$folder").split('\t')
 	}
 
-	/** The result lines of one walk by [places] (the stairs up and down again) on an island of [type]. */
-	private fun walk(profile: String, type: IslandType = IslandType.NONE, places: String = "8,${60 + FLOOR},20;100,${60 + FLOOR + STEPS},40;10,${60 + FLOOR},50"): List<String> {
+	/** The result lines of one walk by [places] (the stairs up and down again [from] there) on an island of [type]. */
+	private fun walk(profile: String, type: IslandType = IslandType.NONE, from: String = "8,${60 + FLOOR},20", places: String = "$from;100,${60 + FLOOR + STEPS},40;10,${60 + FLOOR},50"): List<String> {
 		@Suppress("UNCHECKED_CAST")
 		val worker = CrossLoader(javaClass.classLoader).loadClass(CrossWorker::class.java.name).getConstructor().newInstance() as Function<String, String>
 		val job = "folder=$folder\tterrain=test\tisland=test\tdimension=overworld\ttype=$type\tpads=$folder/pads.csv\tid=1a\tprofile=$profile\tseed=1\t" +
@@ -86,7 +86,7 @@ class CrossWalkTest {
 		island(width = 320, west = -64, north = -112) { _, y, _ -> if (y < 10) 2 else 1 }
 		val places = "240,70,-80;-20,70,-80;60,70,-80"
 		for (profile in listOf("p1s", "p1ws")) {
-			val legs = legs(walk(profile, IslandType.HUB, places))
+			val legs = legs(walk(profile, IslandType.HUB, places = places))
 			assertEquals(listOf("arrived", "arrived"), legs.map { it[6] }, profile)
 			assertTrue(legs[0][9].toDouble() > 100.0, "$profile: flown ${legs[0][9]}")
 			assertTrue(legs[0][7].toInt() < 150, "$profile: 260 blocks at a run take about 230 ticks, not ${legs[0][7]}")
@@ -125,6 +125,38 @@ class CrossWalkTest {
 		assertEquals("NO_WAY", status)
 		assertTrue("no way leads closer" in reason, reason)
 		assertTrue(off.toDouble() < 41.5, "$off blocks from the goal, the wall is 41 away")
+	}
+
+	@Test
+	fun `comes up from under a pier and swims through a canal`() {
+		// Ten wide and three deep from one side of the island to the other, the pier low enough over it to hold a body down.
+		island { x, y, z ->
+			val top = FLOOR + (x - STAIRS).coerceIn(0, STEPS)
+			if (x in 20..29 && y in 1 until FLOOR) 5 else if (y < top || y == top && x in 20..29 && z in 16..22) 2 else if (y == top && x in STAIRS until STAIRS + STEPS) 3 else 1
+		}
+		val lines = walk("p1", from = "25,61,19")
+		val legs = legs(lines)
+		assertEquals(listOf("arrived", "arrived"), legs.map { it[6] }, lines.joinToString("\n"))
+		assertTrue(legs.all { it[7].toInt() < 400 }, "through ten blocks of water: ${legs.map { it[7] }}")
+	}
+
+	@Test
+	fun `a deep fall onto the rim of a pool is a fall`() {
+		island { x, y, _ -> if (y >= FLOOR) 1 else if (x in 21..30 && y > 0) 5 else 2 }
+		val (status, reason, _, events) = scene("rim")
+		assertEquals("FALL", status, "$reason $events")
+		assertTrue("fell 13.5 blocks" in reason, reason)
+	}
+
+	@Test
+	fun `nothing is planned on the way up from under a pier`() {
+		// Eight blocks back to its only open side: that takes longer than a trip waits for ground.
+		island { x, y, z -> if (z < 50 && x in 10..26 && y in 1 until FLOOR) 5 else if (y < FLOOR || y == FLOOR && z < 50 && x in 19..27) 2 else 1 }
+		for (name in listOf("lid", "diver")) {
+			val (status, reason, off, events) = scene(name)
+			assertEquals("ARRIVED", status, "$name: $reason $events")
+			assertTrue(off.toDouble() < 3.5, "$off blocks from the goal")
+		}
 	}
 
 	private companion object {

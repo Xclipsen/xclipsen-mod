@@ -1,0 +1,90 @@
+package de.xclipsen.ircbridge.automation.travel
+
+import de.xclipsen.ircbridge.automation.EtherwarpRays
+import de.xclipsen.ircbridge.automation.WarpCells
+import net.minecraft.util.Mth
+import kotlin.math.abs
+
+/**
+ * The keys of a walk while the body is in the water (pure, unit-tested), in place of [WalkSteering]'s: [WalkFollower] says
+ * where the way goes on and where the bank is, [LiquidSteering] what a swimmer presses for it. The body goes where the camera
+ * looks, so the forward key waits for it to come round.
+ */
+internal class WaterSteering(private val cells: WarpCells) {
+	var forward = false
+		private set
+	var jump = false
+		private set
+	var sprint = false
+		private set
+	/** Where the camera looks up or down for a swim; NaN when it stays as the walk has it. */
+	var pitch = Float.NaN
+		private set
+
+	/** The body is in water, or was a moment ago and comes down into it or onto the bank again: these keys count. */
+	var afloat = false
+		private set
+	/** On its way up, or until the camera has come round, the body gets no further. */
+	val waits: Boolean get() = afloat && !forward
+
+	private var lastY = Double.NaN
+	private var climbed = 0.0
+	/** Height of the feet when they were last in the water. */
+	private var wetY = 0.0
+
+	/** Every tick, whatever the walk does: whether [body] is [afloat]. On a stair under water it walks and jumps. */
+	fun look(body: WalkSteering.Body): Boolean {
+		climbed = if (lastY.isNaN()) 0.0 else body.y - lastY
+		lastY = body.y
+		if (body.water > 0.0) wetY = body.y
+		afloat = if (body.water > 0.0) cell(body)?.let { LiquidCells.wet(cells, it) } != false else afloat && !body.onGround && body.y > wetY - FALLS
+		return afloat
+	}
+
+	/** The body was somewhere else (a warp landed): it is in no water it does not feel. */
+	fun reset() {
+		afloat = false
+		lastY = Double.NaN
+	}
+
+	/** The keys along [steer] for the prices of [physics]; without it the body only stays at the surface. [upright]: it does not swim. */
+	fun update(steer: WalkFollower.Steer?, body: WalkSteering.Body, physics: LiquidPhysics, upright: Boolean = false) {
+		val along = steer != null && steer.water > 0.0
+		val cell = cell(body)
+		val wades = cell != null && LiquidCells.kind(cells, cell) == LiquidCells.WADE
+		val keys = LiquidSteering.keys(
+			LiquidSteering.State(
+				depth = body.water,
+				eyesUnder = body.eyesUnder,
+				lid = body.eyesUnder && cell == null,
+				climbed = climbed,
+				onGround = body.onGround,
+				swimming = body.swimming,
+				wades = wades,
+				long = along && !upright && (body.swimming || physics.swims(steer.water)),
+				left = if (along) steer.bank else Double.MAX_VALUE,
+				rise = if (along && wades) steer.bankTop - LiquidCells.feetY(cells, cell) else 0.0,
+				stepHeight = body.stepHeight,
+			),
+		)
+		jump = keys.jump
+		forward = steer != null && keys.forward && !steer.brake && aside(steer, body) < TURNS
+		sprint = keys.sprint && forward
+		pitch = if (steer != null) keys.pitch else Float.NaN
+	}
+
+	private fun cell(body: WalkSteering.Body): Long? = LiquidCells.standingCell(cells, body.x, body.y, body.z)
+
+	/** How far (degrees) the way is off the camera when the keys are read. */
+	private fun aside(steer: WalkFollower.Steer, body: WalkSteering.Body): Double {
+		val yaw = TravelKeys.keyYaw(body.yaw, body.yawSpeed, body.targetYaw)
+		return abs(Mth.wrapDegrees(EtherwarpRays.yawOf(steer.targetX - body.x, steer.targetZ - body.z) - yaw)).toDouble()
+	}
+
+	private companion object {
+		/** Further off the camera than this (degrees) the forward key leads away from the way. */
+		const val TURNS = 50.0
+		/** Below the place where it was in the water by this much (blocks) the body falls. */
+		const val FALLS = 1.0
+	}
+}

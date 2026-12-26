@@ -26,8 +26,8 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 	/** How far the last [run] got, bumps and drops taken off, and the tick of its first one ([LOOK]: none). */
 	private var worth = 0.0
 	private var trouble = LOOK
-	/** The way jumps within the last [run]: its take-off needs the speed and the line it has. */
-	private var jumps = false
+	/** The way jumps or gets into water within the last [run]: both need the speed and the line it has, and [sim] knows no water. */
+	private var leaves = false
 
 	/** The side to turn the keys to for this tick (degrees, 0: straight on), [LET_GO] for none of them. */
 	fun turn(from: WalkSteering.Body): Float {
@@ -35,7 +35,7 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		if (!from.onGround || hypot(from.vx, from.vz) < MIN_SPEED * pace * KEEP) return 0.0f
 		seen.forget()
 		run(from, 0.0f, 0, 0)
-		if (trouble > NEAR || jumps) return 0.0f
+		if (trouble > NEAR || leaves) return 0.0f
 		var best = 0.0f
 		var most = worth + GAIN * pace
 		var ticks = 0
@@ -69,7 +69,7 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		yaw = from.yaw.toDouble()
 		yawSpeed = from.yawSpeed
 		trouble = LOOK
-		jumps = false
+		leaves = false
 		val pace = from.physics.runSpeed
 		val path = way.path
 		var lost = 0.0
@@ -79,7 +79,7 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		steer.held = false
 		for (tick in 0 until LOOK) {
 			if (steer.arrived) break
-			if (path.segmentKind(steer.segment) == WalkCells.JUMP) jumps = true
+			if (path.segmentKind(steer.segment) == WalkCells.JUMP || steer.water > 0.0) leaves = true
 			val aim = EtherwarpRays.yawOf(steer.lookX - sim.x, steer.lookZ - sim.z)
 			body.x = sim.x
 			body.z = sim.z
@@ -101,8 +101,11 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 			val moved = hypot(sim.x - x, sim.z - z)
 			val back = (steer.progress - BESIDE).coerceAtLeast(0.0)
 			val on = minOf(path.length, steer.progress + moved + BESIDE)
+			val falls = sim.y < path.lowestGround(back, on) - WalkCells.STEP_HEIGHT
+			val wet = falls && ghost.throughWater(sim.x, sim.y, sim.z)
+			if (wet) leaves = true
 			val price = when {
-				sim.y < path.lowestGround(back, on) - WalkCells.STEP_HEIGHT -> DROP
+				falls && !wet -> DROP
 				(sim.onGround || sim.y > y + RISE) && sim.y > path.highestGround(back, on) + RISE -> LIFT
 				sim.collided && sim.y < y + RISE && fast > MIN_SPEED * pace && moved < SLOWED * fast -> BUMP
 				else -> 0.0

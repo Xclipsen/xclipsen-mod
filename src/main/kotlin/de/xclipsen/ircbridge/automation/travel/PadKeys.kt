@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import it.unimi.dsi.fastutil.longs.LongArrayList
 import net.minecraft.core.BlockPos
@@ -96,9 +97,10 @@ internal class PadKeys(private val guard: PadGuard) {
 			for (tick in 0 until MAX_TICKS) {
 				if (tick == 0) move(input[0], input[1], jumps, yaw, sneak) else move(0.0, 0.0, false, yaw, sneak)
 				motion.sprinting = false
-				if (WalkEdges.harmful(cells, motion, falling = false, over = false)) return meet(End.FALL)
+				val touched = WalkEdges.touched(cells, motion, over = false)
+				if (touched and (WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN) != 0) return meet(End.FALL)
 				if (!motion.onGround) {
-					if (WalkEdges.harmful(cells, motion, falling = true, over = false)) return meet(End.DROP)
+					if (touched and WarpBlocks.WATER != 0) return meet(End.DROP)
 					if (ground - motion.y > LOOK_DOWN) return meet(End.FALL)
 					continue
 				}
