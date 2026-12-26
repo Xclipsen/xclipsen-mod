@@ -132,6 +132,7 @@ internal object EtherwarpHops {
 			val dz = aimZ - feetZ
 			val distance = sqrt(dx * dx + dy * dy + dz * dz)
 			if (distance > range + 1.0) continue
+			if (LiquidCells.wet(cells, x, y, z)) continue
 			val floor = cells.info(x, y - 1, z)
 			if (floor.aotv and TransmissionFlags.PASSABLE != 0 || floor.aotv and TransmissionFlags.FULL_CUBE == 0) continue
 			if (++checks > maxChecks) return null
@@ -145,7 +146,7 @@ internal object EtherwarpHops {
 	 * The floor block an etherwarp onto walk cell [cell] targets: the block under an open feet cell when the warp lands
 	 * exactly on [cell] (not a fence or wall, which lands a block higher, nor a block a click would interact with), or the
 	 * thin cover (one or two snow layers, a carpet) in the feet cell itself: the warp lands on top of it and the feet drop
-	 * into [cell]. [EtherwarpRays.NONE] otherwise (a floor too high to stand in, an unknown cell, blocks in the way).
+	 * into [cell]. [EtherwarpRays.NONE] otherwise (a floor too high to stand in, an unknown cell, blocks in the way, water).
 	 */
 	fun floorTarget(cells: WarpCells, cell: Long): Long {
 		val x = BlockPos.getX(cell)
@@ -157,7 +158,7 @@ internal object EtherwarpHops {
 		}
 		val feet = cells.flags(x, y, z)
 		val head = cells.flags(x, y + 1, z)
-		if (feet and WarpBlocks.ETHER_PASS == 0 || (feet or head) and (WarpBlocks.CLEARANCE_BLOCK or WarpBlocks.UNKNOWN) != 0) return EtherwarpRays.NONE
+		if (LiquidCells.wet(cells, x, y, z) || feet and WarpBlocks.ETHER_PASS == 0 || (feet or head) and (WarpBlocks.CLEARANCE_BLOCK or WarpBlocks.UNKNOWN) != 0) return EtherwarpRays.NONE
 		val floor = cells.flags(x, y - 1, z)
 		if (floor and (WarpBlocks.ETHER_PASS or WarpBlocks.NO_TARGET or WarpBlocks.UNKNOWN or WarpBlocks.TALL) != 0) return EtherwarpRays.NONE
 		return BlockPos.asLong(x, y - 1, z)

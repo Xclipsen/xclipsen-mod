@@ -157,11 +157,12 @@ class LiquidCellsTest {
 	@Test
 	fun `a long stretch is priced as a swim, a current twice`() {
 		val physics = LiquidPhysics(0.4)
-		assertEquals(10.2, physics.ticks(LiquidCells.WADE, 30.0), 0.05)
-		assertEquals(8.6, physics.ticks(LiquidCells.FLOAT, 10.0), 0.1)
+		assertEquals(10.2, physics.ticks(LiquidCells.WADE, 1.0, before = 30.0), 0.05)
+		assertEquals(8.6, physics.ticks(LiquidCells.FLOAT, 1.0), 0.1)
 		assertFalse(physics.swims(10.0))
 		assertTrue(physics.swims(12.0))
-		assertEquals(5.1 + 36.0 / 40, physics.ticks(LiquidCells.FLOAT, 40.0), 0.05)
+		assertEquals(5.1 * 40 + 36.0, physics.ticks(LiquidCells.FLOAT, 40.0), 0.5)
+		assertEquals(5.1, physics.ticks(LiquidCells.FLOAT, 1.0, before = 20.0), 0.05)
 		// Depth Strider III floats fast enough for all but the longest way.
 		assertFalse(LiquidPhysics(0.4, waterEfficiency = 1.0).swims(30.0))
 		assertEquals(20.4, physics.ticks(LiquidCells.WADE, 1.0, flowing = true), 0.1)

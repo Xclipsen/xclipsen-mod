@@ -28,15 +28,18 @@ internal class LiquidPhysics(
 	}
 
 	/** Whether a stretch of deep water of so many blocks is swum: getting under water first has to pay off. */
-	fun swims(stretch: Double): Boolean = swimTicks(stretch) < 1.0 / float
+	fun swims(stretch: Double): Boolean = SWIM_START + stretch / swim < stretch / float
 
-	/** Ticks for one block through a water cell of [kind] ([LiquidCells.WADE], [LiquidCells.FLOAT]) in a stretch of water [stretch] blocks long. */
-	fun ticks(kind: Int, stretch: Double, flowing: Boolean = false): Double {
-		val ticks = if (kind == LiquidCells.WADE) 1.0 / wade else minOf(1.0 / float, swimTicks(stretch))
+	/**
+	 * Ticks for [length] blocks through water cells of [kind] ([LiquidCells.WADE], [LiquidCells.FLOAT]) after [before] blocks of
+	 * water: a long stretch gets cheaper as it goes on.
+	 */
+	fun ticks(kind: Int, length: Double, before: Double = 0.0, flowing: Boolean = false): Double {
+		val ticks = if (kind == LiquidCells.WADE) length / wade else deep(before + length) - deep(before)
 		return if (flowing) FLOWING * ticks else ticks
 	}
 
-	private fun swimTicks(stretch: Double): Double = 1.0 / swim + SWIM_START / stretch
+	private fun deep(stretch: Double): Double = minOf(stretch / float, SWIM_START + stretch / swim)
 
 	companion object {
 		/** Climbing out of water onto a bank, and a warp over it (besides its length at the price of land). */
