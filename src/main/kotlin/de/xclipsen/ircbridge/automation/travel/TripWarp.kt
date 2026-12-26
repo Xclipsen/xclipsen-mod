@@ -1,7 +1,10 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.IslandType
+import net.minecraft.core.BlockPos
 import java.util.Locale
 import java.util.Random
+import kotlin.math.hypot
 
 /**
  * The `/warp` of a trip, one instance per traveler: chosen once when the trip starts ([begin]), sent while the player
@@ -41,7 +44,7 @@ internal class TripWarp(
 	var lobbyChanged = false
 		private set
 
-	private var distance: (Double, Double, Double) -> Double = { _, _, _ -> 0.0 }
+	private var goal: TravelGoal? = null
 	private var ticksPerBlock = 0.0
 	private var wayTicks = 0.0
 	/** Ticks since [begin]: what the way alone would be shorter by now. */
@@ -55,6 +58,9 @@ internal class TripWarp(
 	private var stuckUntilMs = 0L
 	private val isStuck: Boolean get() = stuckUntilMs > 0L
 	private var tookWayOut = false
+	/** The warp that set this trip's feet down: stuck after it, it leads nowhere. */
+	private var took: Warp? = null
+	private var within = Double.MAX_VALUE
 	/** Ticks left of the drawn pause before the command. */
 	private var pause = 0
 	/** The caller's own teleport is in flight: no warp into it. */
@@ -66,35 +72,40 @@ internal class TripWarp(
 	val isSent: Boolean get() = (chosen != null && command.isSent) || flight?.let { it.accepted && it.state == WarpFlight.State.WAITING } ?: false
 
 	/**
-	 * A new trip. [distance] is the straight distance from a place to its goal, [ticksPerBlock] the player's pace on it and
-	 * [wayTicks] the time of the planned way alone, null when it is not known to the end (then it is guessed). Not to be
-	 * called again for the same trip, nor when the module does not want warps.
+	 * A new trip to [goal]. [ticksPerBlock] is the player's pace on it and [wayTicks] the time of the planned way alone, null
+	 * when it is not known to the end (then it is guessed). Not to be called again for the same trip, nor when the module
+	 * does not want warps.
 	 */
-	fun begin(distance: (Double, Double, Double) -> Double, ticksPerBlock: Double, wayTicks: Double? = null, now: Long = System.currentTimeMillis()) {
+	fun begin(goal: TravelGoal, ticksPerBlock: Double, wayTicks: Double? = null, now: Long = System.currentTimeMillis()) {
 		cancel()
 		tookWayOut = false
+		took = null
 		walked = 0
-		this.distance = distance
+		this.goal = goal
 		this.ticksPerBlock = ticksPerBlock
 		expire(now)
 		val view = world.view()
 		if (view == null || flight?.resume(view) == false) flight = null
 		view ?: return
-		this.wayTicks = wayTicks ?: WarpChoice.estimateWay(distance(view.x, view.y, view.z), ticksPerBlock)
+		this.wayTicks = wayTicks ?: guess(goal, view.island, view.x, view.y, view.z)
 		choose(now)
 	}
 
 	/**
 	 * The trip is stuck for good: true when a warp gets the player out (then keep calling [tick]), false for the alarm at
-	 * once: no usable warp here, the way out was already taken on this trip or in the last [STUCK_AGAIN_MS], or the
-	 * limits would not let one go in time.
+	 * once: no usable warp here that lands [within] this many blocks of the goal (any other one when the trip's own warp led
+	 * into this or no way on foot leads to the goal), the way out was already taken on this trip or in the last
+	 * [STUCK_AGAIN_MS], or the limits would not let one go in time. [urgent]: something hurts there, it goes at once or not at all.
 	 */
-	fun stuck(now: Long = System.currentTimeMillis()): Boolean {
+	fun stuck(now: Long = System.currentTimeMillis(), within: Double = Double.MAX_VALUE, urgent: Boolean = false): Boolean {
 		if (isStuck) return true
 		if (tookWayOut || now < limits.lastStuckMs + STUCK_AGAIN_MS) return false
-		if (!isSent && (limits.waitMs(now, WarpLimits.Kind.STUCK) > STUCK_WAIT_MS || !chooseWayOut(now))) return false
+		this.within = within
+		val wait = if (urgent) URGENT_WAIT_MS else STUCK_WAIT_MS
+		if (!isSent && (limits.waitMs(now, WarpLimits.Kind.STUCK) > wait || !chooseWayOut(now))) return false
+		if (urgent) pause = 0
 		tookWayOut = true
-		stuckUntilMs = now + STUCK_WAIT_MS
+		stuckUntilMs = now + wait
 		return true
 	}
 
@@ -113,8 +124,8 @@ internal class TripWarp(
 				WarpFlight.State.LOST -> return fail("the warp led to another island")
 				WarpFlight.State.WAITING -> Unit
 			}
-			// Beside a pad nobody may arrive running, so the keys go up as soon as the teleport is sure to come.
-			if (flying.changingServer || (flying.accepted && flying.warp.landsBesidePad)) return Step.STAND
+			// Whoever arrives running slides on, onto a pad or into a corner; steps before the teleport lead nowhere anyway.
+			if (flying.isSure) return Step.STAND
 		}
 		val target = chosen ?: return if (isStuck) Step.STAND else Step.WALK
 		if (!command.isSent) {
@@ -178,11 +189,28 @@ internal class TripWarp(
 
 	// ── Choosing ────────────────────────────────────────────────────────
 
-	private fun candidates(now: Long): List<WarpChoice.Candidate> {
+	/**
+	 * Ticks from ([x], [y], [z]), where [from] lands or without it the feet are, to the [goal] without a map; infinite when no
+	 * way on foot leads there because one of the two is in a pocket of the island ([Warps.pocket]). Once the trip's own warp
+	 * led nowhere, the pockets are in doubt too.
+	 */
+	private fun guess(goal: TravelGoal, island: IslandType, x: Double, y: Double, z: Double, from: Warp? = null): Double {
+		val cell = goal.nearest(x, y, z)
+		val gx = BlockPos.getX(cell) + 0.5
+		val gy = BlockPos.getY(cell).toDouble()
+		val gz = BlockPos.getZ(cell) + 0.5
+		if (took == null && Warps.pocket(island, x, y, z) !== Warps.pocket(island, gx, gy, gz)) return Double.POSITIVE_INFINITY
+		val around = if (from?.leadsAround(gx, gy, gz) == true) WarpChoice.AROUND_BLOCKS else 0.0
+		return WarpChoice.estimate(hypot(gx - x, gz - z) + around, gy - y, ticksPerBlock)
+	}
+
+	private fun candidates(now: Long, within: Double = Double.MAX_VALUE): List<WarpChoice.Candidate> {
 		val island = world.view()?.island ?: return emptyList()
+		val goal = goal ?: return emptyList()
 		return memory.usable(island, now).mapNotNull { warp ->
-			val at = memory.landing(warp) ?: return@mapNotNull null
-			WarpChoice.Candidate(warp, memory.warpTicks(warp), WarpChoice.estimateOnward(distance(at.x, at.y, at.z), ticksPerBlock))
+			val at = memory.landing(warp)?.takeIf { warp !== took && goal.distance(it.x, it.y, it.z) < within } ?: return@mapNotNull null
+			val onward = guess(goal, island, at.x, at.y, at.z, warp).takeIf(Double::isFinite) ?: return@mapNotNull null
+			WarpChoice.Candidate(warp, memory.warpTicks(warp), onward * WarpChoice.ONWARD_FACTOR)
 		}
 	}
 
@@ -193,7 +221,7 @@ internal class TripWarp(
 	}
 
 	private fun chooseWayOut(now: Long): Boolean {
-		val candidates = candidates(now)
+		val candidates = candidates(now, if (took == null && wayTicks.isFinite()) within else Double.MAX_VALUE)
 		val best = WarpChoice.shortest(candidates)
 		decided(WarpChoice.Decision(best, wayTicks, candidates, if (best == null) "stuck, no usable warp here" else "stuck, /warp ${best.warp.id} is the way out"))
 		take(best ?: return false, now)
@@ -223,6 +251,7 @@ internal class TripWarp(
 		// Also without a "Warping..." line (another mod may hide it).
 		limits.onTripWarp(now)
 		if (isStuck) limits.onStuckWarp(now)
+		took = flying.warp
 		cancel()
 		flight = null
 		lobbyChanged = flying.lobbyChanged == true
@@ -280,6 +309,8 @@ internal class TripWarp(
 		const val STUCK_AGAIN_MS = 60_000L
 		/** How long a stuck player waits for the limits to let the warp go: longer than the 5 s and a fight just over. */
 		const val STUCK_WAIT_MS = 15_000L
+		/** The same in lava, where five seconds are the whole health: long enough for the gap after the last command. */
+		const val URGENT_WAIT_MS = 2_000L
 		/** So long after the command its teleport may still come. */
 		private const val LATE_MS = 10_000L
 	}

@@ -47,6 +47,7 @@ import net.minecraft.world.level.material.FluidState
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import net.minecraft.world.phys.shapes.CollisionContext
+import net.minecraft.world.scores.Scoreboard
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
 import java.util.function.Predicate
 import kotlin.math.abs
@@ -102,6 +103,7 @@ internal class CrossLevel private constructor() : ClientLevel(none(), none(), no
 	private lateinit var terrain: CrossTerrain
 	private lateinit var chunks: CrossChunks
 	private lateinit var present: List<AbstractClientPlayer>
+	private lateinit var sidebar: Scoreboard
 	private var bottom = 0
 	private var tall = 0
 
@@ -109,6 +111,7 @@ internal class CrossLevel private constructor() : ClientLevel(none(), none(), no
 	override fun getBlockState(pos: BlockPos): BlockState = terrain.state(pos.x, pos.y, pos.z)
 	override fun getFluidState(pos: BlockPos): FluidState = getBlockState(pos).fluidState
 	override fun players(): List<AbstractClientPlayer> = present
+	override fun getScoreboard(): Scoreboard = sidebar
 	override fun getMinY(): Int = bottom
 	override fun getHeight(): Int = tall
 	override fun isClientSide(): Boolean = true
@@ -126,6 +129,7 @@ internal class CrossLevel private constructor() : ClientLevel(none(), none(), no
 			it.terrain = terrain
 			it.chunks = CrossChunks.create(terrain, view, it)
 			it.present = listOf(player)
+			it.sidebar = Scoreboard()
 			it.bottom = if (dimension == "overworld") -64 else 0
 			it.tall = if (dimension == "overworld") 384 else 256
 		}
@@ -134,16 +138,20 @@ internal class CrossLevel private constructor() : ClientLevel(none(), none(), no
 
 internal class CrossChunk private constructor() : LevelChunk(none<Level>(), none<ChunkPos>()) {
 	private lateinit var terrain: CrossTerrain
-	private lateinit var parts: Array<CrossSection>
+	private lateinit var parts: Array<LevelChunkSection>
+	private var bottom = 0
 
 	override fun getBlockState(pos: BlockPos): BlockState = terrain.state(pos.x, pos.y, pos.z)
 	override fun getFluidState(pos: BlockPos): FluidState = getBlockState(pos).fluidState
 	override fun getSection(index: Int): LevelChunkSection = parts[index]
-	override fun getSections(): Array<LevelChunkSection> = Array(parts.size) { parts[it] }
+	override fun getSections(): Array<LevelChunkSection> = parts
+	override fun getMinY(): Int = bottom
+	override fun getHeight(): Int = parts.size shl 4
 
 	companion object {
 		fun create(terrain: CrossTerrain, chunkX: Int, chunkZ: Int, level: CrossLevel): CrossChunk = blank<CrossChunk>().also {
 			it.terrain = terrain
+			it.bottom = level.minY
 			it.parts = Array(level.height shr 4) { index -> CrossSection.create(terrain, chunkX shl 4, level.minY + (index shl 4), chunkZ shl 4) }
 		}
 	}
@@ -155,18 +163,9 @@ internal class CrossSection private constructor() : LevelChunkSection(none<Palet
 	private var y = 0
 	private var z = 0
 
-	/** The section's palette, looked up once. */
-	private var kinds: Set<BlockState>? = null
-
 	override fun getBlockState(x: Int, y: Int, z: Int): BlockState = terrain.state(this.x + x, this.y + y, this.z + z)
-
-	override fun maybeHas(wanted: Predicate<BlockState>): Boolean {
-		val kinds = kinds ?: HashSet<BlockState>().also { all ->
-			for (y in 0..15) for (z in 0..15) for (x in 0..15) all.add(getBlockState(x, y, z))
-			kinds = all
-		}
-		return kinds.any(wanted::test)
-	}
+	override fun hasOnlyAir(): Boolean = terrain.palette(x, y, z).all { it.isAir }
+	override fun maybeHas(predicate: Predicate<BlockState>): Boolean = terrain.palette(x, y, z).any(predicate::test)
 
 	companion object {
 		fun create(terrain: CrossTerrain, x: Int, y: Int, z: Int): CrossSection = blank<CrossSection>().also {

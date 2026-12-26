@@ -543,18 +543,7 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		val ahead = ahead ?: return true
 		// In the air (over the edge, in a cobweb) it comes down there in any case.
 		val deepest = if (cell == NO_CELL && last != Step.JUMP && body.onGround) STEP_DOWN else body.physics.rescueDrop.toDouble()
-		ahead.place(body.x, body.y, body.z)
-		ahead.vx = body.vx
-		ahead.vy = body.vy
-		ahead.vz = body.vz
-		ahead.onGround = body.onGround
-		ahead.fallen = body.fallen
-		ahead.friction = body.friction
-		ahead.stepHeight = body.stepHeight
-		ahead.gravity = body.physics.gravity
-		ahead.jumpStrength = body.physics.jumpStrength
-		ahead.speed = body.physics.speed
-		ahead.sprinting = false
+		ahead.place(body)
 		val push = TravelKeys.keyPush(body.yaw, forward, left, TravelKeys.keyInputScale(forward, left, crouched, 0.3))
 		ahead.tick(push[0], push[1], jump, body.yaw, sneak)
 		repeat(SAFE_TICKS) {

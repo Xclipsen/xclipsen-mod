@@ -4,6 +4,7 @@ import de.xclipsen.ircbridge.automation.AotvMana
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.automation.travel.WalkKeys
+import de.xclipsen.ircbridge.automation.travel.WarpWatch
 import java.lang.reflect.Field
 import java.lang.reflect.Modifier
 
@@ -11,7 +12,7 @@ import java.lang.reflect.Modifier
 internal object CrossMemory {
 	private class Kept(val field: Field, val owner: Any, val value: Any?)
 
-	private val objects = listOf(HumanRotation, AotvMana, AutomationInput, WalkKeys)
+	private val objects = listOf(HumanRotation, AotvMana, AutomationInput, WalkKeys, WarpWatch.limits, WarpWatch.memory)
 	private val kept: List<Kept> = objects.flatMap { owner ->
 		owner.javaClass.declaredFields.filter { it.name != "INSTANCE" && it.name.first().isLowerCase() }.map { field ->
 			field.isAccessible = true

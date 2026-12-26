@@ -5,7 +5,7 @@ player could type. Nothing else is sent, never more often than the limits below,
 
 | Piece | What it does |
 |---|---|
-| `Warps` (`assets/xclipsen/data/warps.json`) | the destinations: id, other names, island, landing, radius, what they need, `usable` (false: `crystals`, `garden`, `home`, `carnival`); `Warp.pads`: the pads and portals of `TravelPads` (`docs/travel-pads.md`) within 10 blocks of the landing, nearest first |
+| `Warps` (`assets/xclipsen/data/warps.json`) | the destinations: id, other names, island, landing, radius, what they need, `usable` (false: `crystals`, `garden`, `home`, `carnival`) |
 | `WarpChoice` | pure: whether and which one shortens a way |
 | `WarpLimits` | pure, one for the client: when one may be sent |
 | `WarpReply` | pure: Hypixel's answer in a chat line; another player's line never counts |
@@ -17,50 +17,38 @@ player could type. Nothing else is sent, never more often than the limits below,
 | `WarpWatch` | the client's side of it: the observer, the open Fast Travel menu, the last fight. Sends nothing |
 | `WarpWorld` | what they see of the game, so the rules can be tested without it |
 
-## Use it in a traveler
+## In the traveler
 
-One `TripWarp` per traveler. It never moves the player; it says when to.
+`Traveler` has one `TripWarp`, used when the module says `TravelOptions(scrolls = true)`; so far only `/xclipsen dev path goto` does.
+It never moves the player; it says when to.
 
-```kotlin
-// A trip starts and its way is planned (once per trip, not after a new plan; not at all when the module wants no warps).
-// wayTicks: the time of the planned way alone; null when the plan does not reach the goal, then it is guessed.
-tripWarp.begin(goal::distance, ticksPerBlock(), wayTicks)
+- **A trip begins** (`Traveler.beginScroll`, once per trip): `begin(goal, ticksPerBlock, wayTicks)` as soon as the feet are on their
+  first way, so choosing costs no time. `wayTicks` is that way's time when it leads to the goal (without the AOTV
+  with what the water on it takes), null when it ends at the border of the loaded world; then it is guessed.
+- **Every tick** before the feet move (`tickScroll`): `WALK` changes nothing, the walk goes on under the choice and the command.
+  `STAND` comes as soon as Hypixel says "Warping...": it lets go of the keys (in water it stays at the surface), drops a warp in preparation and plans nothing. `LANDED` forgets the way, what was seen and all trouble (`TravelState.warped`, event `SCROLL`) and
+  plans from the feet for the same trip. `FAILED` ends the trip as `STUCK`, out of lava as `LAVA`.
+- No etherwarp or transmission starts while a warp `isSent`.
+- **Nothing works any more** (`scrollOut`: the last step of `WalkRescue` before its alarm, no way, too many replans, lava nothing leads out of): `stuck(within)`
+  may take a warp out of it, one a trip, before that is given up. After no way on, only one that lands nearer to the goal than the
+  feet are now counts.
+- Chat lines go to `onMessage`, the check for foreign teleports asks `ownTeleport`, and a pause or a stop calls `cancel`.
 
-// Every tick, before the feet are moved.
-when (tripWarp.tick(hopping = step.isLanding)) {
-	WALK -> Unit                                    // go on as if it was not there
-	STAND -> return letGoOfKeys()                   // keys up, no planning; WALK after it: go on as after a pause
-	LANDED -> replan(from = feet)                   // same trip; tripWarp.lobbyChanged: another server of the island
-	FAILED -> fail(Failure.STUCK, tripWarp.failure) // the alarm
-}
+**Landing at rest.** At Speed 500 one more tick of running and the slide after it are 1.4 blocks, and many warps land beside
+something: `void` 0.7 blocks from a pad that leaves the island, `wizard` 1.5, `rift` 2.1, `barn` 2.5, `glowing` one block from a
+ladder no way leads out of. So the keys are up before the teleport. The way from a landing keeps off the pads with `PadGuard`
+(`docs/travel-pads.md`). If the pad list does not load, no warp is usable.
 
-// No new etherwarp or transmission while it is out.
-if (!tripWarp.isSent) planNextHop()
-
-// Before the trip is given up as stuck: true = keep ticking, a warp is on its way; false = the alarm at once.
-if (tripWarp.stuck()) return
-
-// Chat lines, the check for foreign teleports, and the end of the trip (pause, stop).
-tripWarp.onMessage(text)
-tripWarp.ownTeleport(player.x, player.y, player.z)
-tripWarp.cancel()
-```
-
-**Pads.** Many warps land beside a pad or portal that leaves the island: `void` 0.7 blocks, `wizard` 1.5, `rift` 2.1, `barn` 2.5,
-`park` 3.5, `golem` 3.8, `spider` 4.3, `torrhus` 4.5. At Speed 500 one more tick of running and the slide after it are 1.4 blocks, so for the
-four within 3 blocks (`Warp.landsBesidePad`) `STAND` comes as soon as Hypixel says "Warping...", before the teleport. The way from a
-landing keeps off them with `PadGuard` (`docs/travel-pads.md`), once the traveler uses it: before that no trip may use these warps.
-If the pad list does not load, no warp is usable.
-
-A module whose failsafe stops on a teleport or a server change opens its window while `isSent` (`allowTeleports`) and calls
-`adoptLocation` after a `lobbyChanged`. In the Crystal Hollows it stops then, as what it found belongs to the server.
+A module whose failsafe stops on a teleport or a server change opens its window while `Traveler.isScrolling` (`allowTeleports`) and
+calls `adoptLocation` after the event `SCROLL`, as `PathGoto` does. In the Crystal Hollows it stops when the server changed, as what it
+found belongs to the server.
 
 ## Rules
 
 - **Choosing**, once when the trip starts: a way under 150 ticks is walked. Else each usable destination of the island costs 50
   ticks (after 5 own measurements their median) plus the way from its landing; the best one is taken if it saves at least 100
-  ticks and a quarter of the way alone. Ways without a map are guessed: 1.25 × the straight line, from a landing 1.6 ×.
-- **Waiting**: the player walks on the normal way until the teleport comes. The command goes out after a drawn pause of 6 to 18
+  ticks and a quarter of the way alone. How long a way is without a map is [guessed](#guessed-ways).
+- **Waiting**: the player walks on the normal way until Hypixel says "Warping...". The command goes out after a drawn pause of 6 to 18
   ticks in which nothing holds it back, and not at all once the rest of the way is no longer worth it.
 - **Limits**: no damage taken or dealt for 8 s, no monster and no mob's name tag (the one with health) within 8 blocks (Goblins and
   Glacite Walkers are player entities, as peaceful NPCs are), no open screen, no item on the cursor, not
@@ -80,19 +68,45 @@ A module whose failsafe stops on a teleport or a server change opens its window 
 - **Arrival**: a jump of more than 8 blocks in one tick to within the radius and 4 blocks of height of the landing, then 3 ticks
   on loaded ground without a screen, then 4 to 10 ticks (drawn) of standing. After "Warping..." a jump to another place counts as
   well; two arrivals in a row at the same place replace the list's landing. Another island, a lobby or limbo ends the trip.
-- **Stuck for good**: the usable destination nearest to the goal, whatever it saves. It keeps every limit but the 30 s and waits at
-  most 15 s for them, standing. The second time on a trip or within 60 s, and without a usable destination, it is the alarm.
+- **Stuck for good**: the usable destination with the shortest guessed way to the goal, whatever it saves, but never the one that led
+  this trip here. It keeps every limit but the 30 s and waits at
+  most 15 s for them, standing. In lava (`urgent`) it goes without the pause, and after 2 s of waiting it is the alarm; the hits of
+  the lava itself are no fight. The second time on a trip or within 60 s, and without a usable destination, it is the alarm.
 - **Locked** destinations are kept in `players/<uuid>.json` (`travelWarpsLocked`) until the Fast Travel menu shows them as
   unlocked, a warp there works, or a week is over. The menu also marks locked ones before a bot tries them.
 - **Measured** values (landing, view, times, whether the server stayed the same) are the same for every account:
   `travelWarpsLearned` in `config.json`.
+
+## Guessed ways
+
+From the feet or a landing to a goal nobody has a map for: (blocks across + 3 × blocks of height) × time per block, from a landing 1.4 ×
+that. The time per block is the straight run plus 0.3 ticks for bends, and 0.57 of it with the AOTV. The numbers are fitted to 7,700 offline
+crossings (`scripts/cross-walks.sh`) at Speed 100 to 500. Two things no formula knows are in `warps.json`:
+
+- `pockets`: 12 parts of an island no way on foot or through water leads out of or into, as boxes (the Glacite Tunnels, The Barn, the top of the Wizard Tower, the Void Sepulture, the parts of
+  The Park, …). To the other side of one the way is infinite: any warp that lands on the goal's side is worth it, and none that
+  does not is taken. After a warp that led nowhere the boxes are not believed any more. They are fitted to a flood of the
+  island maps from every landing; the boxes miss 9 % of the Restless Cave and at most 1 % of every other part.
+- `around` of a warp: places close to its landing that only a long way around leads to, counted as 300 blocks more. The peaks beside
+  the village of the Dwarven Mines (`dwarves`) and the upper floor beside the base camp (`camp`).
+
+Checked with 2,097 crossings on 17 islands and the real walks from every landing to 36 goals each (Speed 400, way guessed):
+
+| | Trips | Warps | Saved | Longer | No way from the landing | Not taken, though it had saved 100 ticks |
+|---|---|---|---|---|---|---|
+| on foot | 1,046 | 159 | 378 ticks each | 1 (159 ticks) | 2 | 133 |
+| on foot, rule before | 1,046 | 153 | 321 ticks each | 7 (881 ticks) | 22 | 154 |
+| with the AOTV | 1,051 | 83 | 265 ticks each | 0 | 0 | 96 |
+| with the AOTV, rule before | 1,051 | 35 | 255 ticks each | 2 (66 ticks) | 2 | 137 |
+
+The rule before guessed the straight line × 1.25, from a landing × 1.6, and knew no boxes.
 
 `/xclipsen dev path warps` lists every destination with these values, what holds a warp back right now, and the last trip's
 choice with its numbers and its end. It needs developer mode and sends nothing.
 
 ## Not verified in game
 
-No trip has used a warp on Hypixel yet. Open: how far the body slides after a landing (the last choice says it), the 50 ticks a
-warp takes, the wording of a refusal in a fight (the line is logged), whether a warp on the same island ever changes the server,
+No trip has used a warp on Hypixel yet, only in the offline crossings (players `p1s`, `p1ws`: `docs/testing.md`). Open: whether the body
+still moves after a landing (the last choice says it), the 50 ticks a warp takes, the wording of a refusal in a fight (the line is logged), whether a warp on the same island ever changes the server,
 and whether the list's landings are right where only one source gave them.
 The Commission Macro's `/warp camp` runs through the same `WarpCommand` as before.

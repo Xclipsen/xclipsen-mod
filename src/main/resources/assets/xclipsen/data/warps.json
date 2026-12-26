@@ -1,5 +1,19 @@
 {
 	"format": 1,
+	"pockets": [
+		{"island": "HUB", "name": "Wizard Tower", "boxes": [[38, 119, 92, 49, 122, 102]]},
+		{"island": "THE_RIFT", "name": "Wizard Tower", "boxes": [[-54, 122, 66, -41, 126, 79]]},
+		{"island": "DWARVEN_MINES", "name": "Glacite Tunnels", "boxes": [[-126, 114, 191, 123, 161, 476]]},
+		{"island": "THE_FARMING_ISLANDS", "name": "The Barn", "boxes": [[88, 40, -323, 215, 114, -196]]},
+		{"island": "THE_END", "name": "Void Sepulture", "boxes": [[-619, 10, -368, -539, 54, -299], [-573, 21, -338, -529, 43, -294], [-594, 7, -323, -569, 12, -289], [-601, 7, -372, -565, 55, -318]]},
+		{"island": "DEEP_CAVERNS", "name": "the mines at the top", "boxes": [[-112, 91, -475, 40, 167, -378], [29, 82, -449, 48, 98, -407]]},
+		{"island": "THE_PARK", "name": "Birch Park", "boxes": [[-329, 67, -84, -259, 85, 16]]},
+		{"island": "THE_PARK", "name": "Howling Cave", "boxes": [[-405, 78, -94, -364, 97, -41]]},
+		{"island": "THE_PARK", "name": "Spirit Cave", "boxes": [[-484, 96, -98, -442, 114, -34], [-473, 115, -96, -465, 119, -77]]},
+		{"island": "THE_PARK", "name": "Jungle Island", "boxes": [[-494, 116, -126, -408, 131, -25], [-435, 113, -93, -426, 115, -66]]},
+		{"island": "THE_PARK", "name": "Soul Cave", "boxes": [[-450, 88, -3, -403, 106, 55], [-435, 95, -8, -421, 96, -4]]},
+		{"island": "GALATEA", "name": "Restless Cave", "boxes": [[-736, 72, -11, -680, 79, 59], [-749, 75, -43, -695, 90, 14], [-660, 74, 65, -586, 77, 87], [-679, 74, 38, -654, 77, 64]]}
+	],
 	"warps": [
 		{"id": "hub", "also": ["village"], "island": "HUB", "at": [0.5, 77.0, -1.5], "radius": 5, "needs": "nothing", "usable": true},
 		{"id": "museum", "island": "HUB", "at": [29.5, 72.0, 1.5], "radius": 5, "needs": "scroll", "usable": true},
@@ -11,9 +25,9 @@
 		{"id": "crypts", "also": ["crypt"], "island": "HUB", "at": [-160.5, 62.0, -106.5], "radius": 5, "needs": "scroll+mvp_plus", "usable": true},
 		{"id": "da", "island": "HUB", "at": [91.5, 75.0, 173.5], "radius": 5, "needs": "scroll+mvp_plus", "usable": true},
 		{"id": "carnival", "island": "HUB", "at": [-86.5, 71.0, -1.5], "radius": 5, "needs": "event", "usable": false},
-		{"id": "dwarves", "also": ["mines", "dmines", "deeper"], "island": "DWARVEN_MINES", "at": [-48.5, 200.0, -121.5], "radius": 5, "needs": "scroll", "usable": true},
+		{"id": "dwarves", "also": ["mines", "dmines", "deeper"], "island": "DWARVEN_MINES", "at": [-48.5, 200.0, -121.5], "radius": 5, "needs": "scroll", "usable": true, "around": [[-135, 205, -140, -55, 230, 85], [-135, 185, -100, -90, 230, 0]]},
 		{"id": "forge", "island": "DWARVEN_MINES", "at": [0.5, 149.0, -67.5], "radius": 5, "needs": "scroll", "usable": true},
-		{"id": "camp", "also": ["basecamp", "base", "glacite", "tunnel", "tunnels", "gt"], "island": "DWARVEN_MINES", "at": [0.5, 128.0, 200.5], "radius": 5, "needs": "scroll", "usable": true},
+		{"id": "camp", "also": ["basecamp", "base", "glacite", "tunnel", "tunnels", "gt"], "island": "DWARVEN_MINES", "at": [0.5, 128.0, 200.5], "radius": 5, "needs": "scroll", "usable": true, "around": [[-130, 140, 220, -5, 155, 310]]},
 		{"id": "nucleus", "also": ["cn", "nuc"], "island": "CRYSTAL_HOLLOWS", "at": [513.5, 106.0, 526.5], "radius": 5, "needs": "scroll", "usable": true},
 		{"id": "crystals", "also": ["hollows", "ch"], "island": "CRYSTAL_HOLLOWS", "at": null, "radius": 0, "needs": "scroll", "usable": false},
 		{"id": "golem", "also": ["golemforge", "gold"], "island": "GOLD_MINES", "at": [-6.5, 71.0, -239.5], "radius": 5, "needs": "scroll", "usable": true},

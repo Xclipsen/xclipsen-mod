@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.LoadedChunks
+import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap
@@ -11,6 +12,7 @@ import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.core.BlockPos
 import net.minecraft.core.SectionPos
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.chunk.LevelChunk
 import kotlin.math.abs
 
 /** Where slime and portal blocks are, listed as a pad or not. */
@@ -23,16 +25,18 @@ internal fun interface PadBlocks {
 
 		val NONE = PadBlocks { _, _, _ -> EMPTY }
 
-		/** The loaded [level], client thread only: one palette check for nearly every section. */
-		fun of(level: ClientLevel): PadBlocks = PadBlocks { x, y, z ->
-			val chunk = LoadedChunks.get(level, x, z) ?: return@PadBlocks null
-			val section = chunk.sections.getOrNull(level.getSectionIndexFromSectionY(y))
-			if (section == null || section.hasOnlyAir() || !section.maybeHas { it.block in PadBlockTypes.all }) return@PadBlocks EMPTY
+		/** The loaded [level], client thread only. */
+		fun of(level: ClientLevel): PadBlocks = PadBlocks { x, y, z -> LoadedChunks.get(level, x, z)?.let { read(it, x, y, z) } }
+
+		/** Section ([x], [y], [z]) of its [chunk], none without one: one palette check for nearly every section. */
+		fun read(chunk: LevelChunk?, x: Int, y: Int, z: Int): LongArray {
+			val section = chunk?.sections?.getOrNull(chunk.getSectionIndexFromSectionY(y))
+			if (section == null || section.hasOnlyAir() || !section.maybeHas { it.block in PadBlockTypes.all }) return EMPTY
 			val found = LongArrayList()
 			for (by in 0 until 16) for (bz in 0 until 16) for (bx in 0 until 16) {
 				if (section.getBlockState(bx, by, bz).block in PadBlockTypes.all) found.add(BlockPos.asLong((x shl 4) + bx, (y shl 4) + by, (z shl 4) + bz))
 			}
-			found.toLongArray()
+			return found.toLongArray()
 		}
 	}
 }
@@ -43,12 +47,12 @@ private object PadBlockTypes {
 }
 
 /**
- * Keeps a trip off the pads and portals of one level (pure apart from [blocks], client thread only): the [listed] ones and
+ * Keeps a trip off the pads and portals of one level (pure apart from [blocks], one thread each): the [listed] ones and
  * every slime or portal block besides, which is all there is on an island nobody mapped. [closed] cells are the pad's own
  * columns and [MARGIN] cells around: a body at Speed 500 glides 1.7 blocks once the keys are up, and a warp may land a
  * little beside its cell. Without a list ([listed] null: it did not load) every cell is closed and no trip begins.
  *
- * - [plan] shows closed cells as walls, for the search, the smoothing and the choice of a warp's landing;
+ * - [plan] shows closed cells as walls to a search and the smoothing of what it found, [along] to feet on such a way;
  * - [keys] has the last word on the keys of every tick: no slide ends on a pad ([PadKeys]).
  */
 internal class PadGuard(listed: List<TravelPad>?, private val blocks: PadBlocks = PadBlocks.NONE) {
@@ -147,17 +151,27 @@ internal class PadGuard(listed: List<TravelPad>?, private val blocks: PadBlocks 
 	 * the rides a search may take, [PadLink.to]) the nearest pad gives way as far as the feet or the goal are from it, never
 	 * more ([Stand]).
 	 */
-	fun plan(cells: WarpCells, start: Long? = null, vararg goals: Long): WarpCells {
-		val stands = (listOfNotNull(start?.let { Stand(it, feet = true) }) + goals.map { Stand(it, feet = false) }).filter { it.inside }
-		return WarpCells { x, y, z ->
-			val info = cells.info(x, y, z)
-			// Floors and walls near a pad stay what they are: only a body must not go there.
-			if (info.flags and WarpBlocks.PASSABLE == 0 || !closed(x, y, z) || stands.any { it.opens(x, y, z) }) info else WarpBlocks.UNKNOWN_INFO
+	fun plan(cells: WarpCells, start: Long? = null, vararg goals: Long): WarpCells =
+		over(cells, listOfNotNull(start?.let { Stand(it, feet = true) }) + goals.map { Stand(it, feet = false) })
+
+	/** [cells] for feet on one of [ways], each planned through [plan]: around their cells inside the margin what those open stays open. */
+	fun along(cells: WarpCells, vararg ways: LongArray): WarpCells = over(cells, ways.flatMap { way -> way.map { Stand(it, feet = true) } })
+
+	private fun over(cells: WarpCells, stands: List<Stand>): WarpCells {
+		val inside = stands.filter { it.inside }
+		return object : WarpCells {
+			override fun info(x: Int, y: Int, z: Int): WarpBlockInfo {
+				val info = cells.info(x, y, z)
+				// Floors and walls near a pad stay what they are: only a body must not go there.
+				return if (info.flags and WarpBlocks.PASSABLE == 0 || !closed(x, y, z) || inside.any { it.opens(x, y, z) }) info else WarpBlocks.UNKNOWN_INFO
+			}
+
+			override fun mayHaveLava(chunkX: Int, chunkZ: Int): Boolean = cells.mayHaveLava(chunkX, chunkZ)
 		}
 	}
 
 	/** The keys that go down instead of the [wanted] ones so that [body] does not slide onto a pad; null when those may ([PadKeys]). */
-	fun keys(cells: WarpCells, body: PadKeys.Body, wanted: PadKeys.Keys): PadKeys.Keys? = slides.keys(cells, body, wanted)
+	fun keys(cells: WarpCells, body: WalkSteering.Body, wanted: PadKeys.Keys): PadKeys.Keys? = slides.keys(cells, body, wanted)
 
 	/** The columns with a pad within [reach] blocks of a body at ([x], [y], [z]), at its height or below it, into [found] ([column]). */
 	fun columns(x: Int, y: Int, z: Int, reach: Int, found: LongArrayList) {
@@ -193,7 +207,7 @@ internal class PadGuard(listed: List<TravelPad>?, private val blocks: PadBlocks 
 	 * - only its own pad gives way, the one nearest to it; to every other pad the full [MARGIN] stays;
 	 * - of that pad the cells at least as far away as the stand, so the way leads along it or off it, never closer;
 	 * - the pad's own columns only when the stand is on it already, no lower than the stand, and never an exit's. Slime in no
-	 *   list counts as an exit, unless feet stand on it now and nothing happened;
+	 *   list counts as an exit, unless feet are on it now, or on a floor over it, and nothing happened;
 	 * - the cell the feet are in, whatever is under it.
 	 */
 	private inner class Stand(cell: Long, private val feet: Boolean) {
@@ -205,15 +219,14 @@ internal class PadGuard(listed: List<TravelPad>?, private val blocks: PadBlocks 
 		private val onto: Boolean
 
 		init {
-			look(x, y, z)
-			for (height in y..y + 1) near(x, height, z) { distance, pad ->
+			for (height in y..y + 1) if (closed(x, height, z)) near(x, height, z) { distance, pad ->
 				if (distance < gap) {
 					gap = distance
 					own = pad
 				}
 			}
 			val pad = own
-			val on = feet && (y - 1..y + 1).any { pads.get(BlockPos.asLong(x, it, z)) != null }
+			val on = feet && (y - ABOVE..y + BELOW).any { pads.get(BlockPos.asLong(x, it, z)) != null }
 			onto = gap == 0 && pad != null && if (pad.listed) !pad.leaves else on
 		}
 

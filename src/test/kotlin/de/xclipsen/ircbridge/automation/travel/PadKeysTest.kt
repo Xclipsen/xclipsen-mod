@@ -196,26 +196,22 @@ class PadKeysTest {
 
 	private fun body(
 		x: Double, y: Double, z: Double, vx: Double = 0.0, vz: Double = 0.0, yaw: Float = 0.0f, speed: Double = 0.4, sneaking: Boolean = false,
-	) = PadKeys.Body().also {
+	) = WalkSteering.Body().also {
 		it.x = x
 		it.y = y
 		it.z = z
 		it.vx = vx
+		it.vy = -0.0784
 		it.vz = vz
 		it.yaw = yaw
-		it.speed = speed
+		it.physics = WalkPhysics(speed = speed)
 		it.sneaking = sneaking
 	}
 
 	/** What the rule reads from a simulated player. */
-	private fun feet(body: WalkBody, aim: Float = Float.NaN, sneaking: Boolean = false) = body(
-		body.x, body.y, body.z, body.vx, body.vz, body.yaw, body.speed, sneaking,
-	).also {
-		it.sprinting = body.sprinting
-		it.friction = body.friction
-		it.vy = body.vy
-		it.onGround = body.onGround
-		it.aim = aim
+	private fun feet(body: WalkBody, sneaking: Boolean = false) = WalkSteering.Body().also {
+		body.read(it, Float.NaN, WalkPhysics(speed = body.speed))
+		it.sneaking = sneaking
 	}
 
 	private fun press(body: WalkBody, keys: PadKeys.Keys) = body.tick(keys.forward, keys.left, jump = false, sprint = keys.sprint, sneak = keys.sneak)
@@ -239,7 +235,7 @@ class PadKeysTest {
 			body.read(input, aim, physics)
 			steering.update(steer, input, release = steer.arrived)
 			val wanted = PadKeys.Keys(steering.forward, steering.left, steering.sprint, steering.sneak, steering.jump)
-			val keys = if (guarded) guard.keys(grid, feet(body, aim), wanted) else null
+			val keys = if (guarded) guard.keys(grid, input, wanted) else null
 			body.turn(aim, 12.0)
 			if (keys != null) press(body, keys) else body.tick(steering.forward, steering.left, steering.jump, steering.sprint, steering.sneak)
 			if (distance(body.x, body.z) <= 0.3) return End.TOUCHED

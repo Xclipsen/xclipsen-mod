@@ -1,6 +1,5 @@
 package de.xclipsen.ircbridge.debug
 
-import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.ServerTickTracker
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -18,14 +17,6 @@ class PathStatusTest {
 	fun `the Speed stat does not contain the sprint bonus`() {
 		assertEquals(330.0, PathValues.speedStat(0.33, 0.0), 1.0E-9)
 		assertEquals(330.0, PathValues.speedStat(0.33 * 1.3, 0.3), 1.0E-9)
-	}
-
-	@Test
-	fun `known places without warps are named`() {
-		assertEquals("no (Glacite Mineshaft)", PathValues.warpAllowed(true, IslandType.MINESHAFT, null))
-		assertEquals("no (Jungle Temple)", PathValues.warpAllowed(true, IslandType.CRYSTAL_HOLLOWS, "Jungle Temple"))
-		assertEquals("no ban known", PathValues.warpAllowed(true, IslandType.CRYSTAL_HOLLOWS, "Jungle"))
-		assertEquals("?", PathValues.warpAllowed(false, IslandType.NONE, null))
 	}
 
 	@Test

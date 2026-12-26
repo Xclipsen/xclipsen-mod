@@ -69,7 +69,7 @@ internal object WalkEdges {
 				if (harms || body.y > before + RISE && way?.above(body.y, body.gone) == true) grazes(harms)
 			}
 			val fall = ground - body.y
-			val touched = touched(cells, body, before, 0.0)
+			val touched = touched(cells, body, before)
 			val near = if (fall > WalkPhysics.SHORT_DROP) touched(cells, body, before, HARM_MARGIN) else touched
 			if (near and (WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN) != 0) return Rest.HARMS
 			if (touched and WarpBlocks.WATER != 0 && (fell || !body.onGround)) return if (way?.throughWater(body.x, body.y, body.z) == true) Rest.LANDS else Rest.HARMS
@@ -126,11 +126,17 @@ internal object WalkEdges {
 		return if (distance < LANDING_NEAR) null else TravelKeys.keyAxes(yaw, dx, dz, distance * TravelKeys.KEY_DEADZONE)
 	}
 
-	/** The flags of all blocks the body is in or on or within [margin] of, on its way down from height [before] too. */
-	private fun touched(cells: WarpCells, body: WalkMotion, before: Double, margin: Double): Int {
+	/**
+	 * The flags of all blocks the body is in or on or within [margin] of, on its way down from height [before] too; [over]: also
+	 * of those it is right above (the surface of lava beside a floor).
+	 */
+	fun touched(cells: WarpCells, body: WalkMotion, before: Double = body.y, margin: Double = 0.0, over: Boolean = true): Int {
 		var flags = 0
 		overColumns(body.x, body.z, WalkCells.BODY_HALF_WIDTH - EPSILON + margin) { cx, cz ->
-			for (cy in floor(body.y - EPSILON).toInt()..floor(maxOf(body.y, before) + 1.0).toInt()) flags = flags or cells.flags(cx, cy, cz)
+			for (cy in floor(body.y - EPSILON).toInt()..floor(maxOf(body.y, before) + 1.0).toInt()) {
+				val info = cells.info(cx, cy, cz)
+				if (over || cy + 1 > body.y + EPSILON || cy + info.top > body.y - EPSILON) flags = flags or info.flags
+			}
 			false
 		}
 		return flags
@@ -169,5 +175,5 @@ internal object WalkEdges {
 	/** Up by more than this in a tick is a step (into one while falling, less than its height). */
 	const val RISE = 0.05
 	/** A slide this short is over: vanilla drops the motion. On an edge the last hundredth of a block decides. */
-	private const val AT_REST = 0.005
+	const val AT_REST = 0.005
 }

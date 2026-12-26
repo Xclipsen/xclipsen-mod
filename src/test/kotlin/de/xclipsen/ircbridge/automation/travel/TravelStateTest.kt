@@ -134,18 +134,64 @@ class TravelStateTest {
 	}
 
 	@Test
+	fun `a trip that turns back from the same place twice is lost, unless it got nearer in between`() {
+		state.goTo(near(400), "far", 0)
+		beginInLegs(distance = 400.0)
+		assertFalse(state.turnsAgain(cell(30, 100, 0)))
+		assertFalse(state.turnsAgain(cell(-20, 100, 0)), "another dead end")
+		assertFalse(state.isLost(398.0, 200.0, false))
+		assertTrue(state.turnsAgain(cell(30, 100, 0)))
+		// More of the world is in reach from nearer by.
+		assertFalse(state.isLost(390.0, 300.0, false))
+		assertFalse(state.turnsAgain(cell(30, 100, 0)))
+		// A new trip knows nothing of it.
+		state.goTo(near(300), "other", 20)
+		beginInLegs(tick = 20, distance = 300.0)
+		assertFalse(state.turnsAgain(cell(30, 100, 0)))
+	}
+
+	@Test
 	fun `with nothing leading on it looks again a few times and gives up`() {
 		state.goTo(near(40), "far", 0)
 		beginInLegs(distance = 40.0)
-		assertTrue(state.nowhereToGo(5, 40.0))
-		assertTrue(state.nowhereToGo(25, 40.0))
+		assertTrue(state.nowhereToGo(0.0))
+		assertTrue(state.nowhereToGo(0.0))
 		// The world has loaded and a way was found: it starts over.
-		assertFalse(state.isLost(40.0, 0.0, false))
-		assertTrue(state.nowhereToGo(100, 40.0))
-		assertTrue(state.nowhereToGo(120, 40.0))
-		assertFalse(state.nowhereToGo(140, 40.0))
-		assertEquals(Failure.NO_WAY, state.failure)
-		assertEquals("gave up", state.trip?.outcome)
+		assertTrue(state.nowhereToGo(12.0))
+		// To and fro between two cells is none.
+		assertFalse(state.isLost(40.0, 12.0, false))
+		assertTrue(state.nowhereToGo(13.0))
+		assertFalse(state.nowhereToGo(14.0))
+	}
+
+	@Test
+	fun `a warp starts the counting anew, and another server also what was seen`() {
+		state.goTo(near(400), "far", 0)
+		beginInLegs(distance = 400.0)
+		walk(5)
+		for (otherServer in listOf(false, true)) {
+			repeat(TravelState.MAX_REPLANS) { state.replan("pushed", 400.0) }
+			assertFalse(state.replan("pushed", 400.0))
+			state.stalled("here", 400.0)
+			state.nowhereToGo(5.0)
+			state.turnsAgain(cell(9, 100, 0))
+			state.banned.add(WalkSearch.edgeKey(start, cell(1, 100, 0)))
+			state.seen.add(1L)
+			state.warped(300.0, otherServer)
+			assertEquals(Phase.REPLANNING, state.phase)
+			assertTrue(state.banned.isEmpty())
+			assertEquals(otherServer, state.seen.isEmpty())
+			assertTrue(state.replan("pushed", 300.0))
+			assertEquals(1, state.stalled("there", 300.0))
+			assertTrue(state.nowhereToGo(5.0))
+			assertFalse(state.turnsAgain(cell(9, 100, 0)))
+		}
+		assertTrue(state.hasOpenTrip)
+		assertEquals(2, state.trip?.scrolls)
+		// One that comes while the caller holds the feet does not set them going.
+		state.hold(10)
+		state.warped(300.0, false)
+		assertEquals(Phase.HOLDING, state.phase)
 	}
 
 	@Test
@@ -192,22 +238,20 @@ class TravelStateTest {
 	}
 
 	@Test
-	fun `too many replans give the goal up`() {
+	fun `too many replans at one place are the last`() {
 		state.goTo(goal, "goal", 0)
 		beginInLegs()
-		repeat(TravelState.MAX_REPLANS) { assertTrue(state.replan("pushed", 5, 10.0)) }
-		assertFalse(state.replan("pushed", 6, 9.0))
-		assertEquals(Failure.STUCK, state.failure)
-		assertEquals(Status.FAILED, state.status)
+		repeat(TravelState.MAX_REPLANS) { assertTrue(state.replan("pushed", 10.0)) }
+		assertFalse(state.replan("pushed", 9.0))
 	}
 
 	@Test
 	fun `plans after a step out of a stall do not count`() {
 		state.goTo(goal, "goal", 0)
 		beginInLegs()
-		repeat(TravelState.MAX_REPLANS * 3) { assertTrue(state.replan("stalled", 5, 100.0, rescued = true)) }
-		repeat(TravelState.MAX_REPLANS) { assertTrue(state.replan("pushed", 5, 100.0)) }
-		assertFalse(state.replan("pushed", 6, 100.0))
+		repeat(TravelState.MAX_REPLANS * 3) { assertTrue(state.replan("stalled", 100.0, rescued = true)) }
+		repeat(TravelState.MAX_REPLANS) { assertTrue(state.replan("pushed", 100.0)) }
+		assertFalse(state.replan("pushed", 100.0))
 		assertEquals(TravelState.MAX_REPLANS * 4 + 1, state.trip?.replans)
 	}
 
@@ -217,13 +261,12 @@ class TravelStateTest {
 		beginInLegs(distance = 400.0)
 		repeat(4) { stretch ->
 			val distance = 400.0 - 20.0 * stretch
-			repeat(TravelState.MAX_REPLANS) { assertTrue(state.replan("pushed", 5, distance - it)) }
+			repeat(TravelState.MAX_REPLANS) { assertTrue(state.replan("pushed", distance - it)) }
 			assertEquals(1, state.stalled("here", distance - 8.0))
 			assertEquals(2, state.stalled("here", distance - 8.0))
 		}
 		assertEquals(4 * TravelState.MAX_REPLANS, state.trip?.replans)
-		assertFalse(state.replan("pushed", 6, 332.0))
-		assertEquals(Failure.STUCK, state.failure)
+		assertFalse(state.replan("pushed", 332.0))
 	}
 
 	@Test

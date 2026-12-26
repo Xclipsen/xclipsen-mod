@@ -58,8 +58,11 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 	/** The closest the trip ever was to the goal (straight distance), and how much way it had behind it then ([isLost]). */
 	private var closest = 0.0
 	private var wayAtClosest = 0.0
-	/** Searches in a row from the same place that led nowhere. */
+	/** The ends of legs the trip turned back from since then ([turnsAgain]). */
+	private val turns = LongOpenHashSet()
+	/** Searches around the same place that led nowhere, and the way behind the trip at the last one. */
 	private var emptyLegs = 0
+	private var wayAtEmpty = 0.0
 	/** Since when the open trip waits ([hold]), -1 while it does not. */
 	private var heldSince = -1L
 
@@ -104,14 +107,11 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 		this.trip = trip
 		banned.clear()
 		seen.clear()
-		replansHere = 0
-		stalls = 0
-		waits = 0
-		heldUpX = Double.NaN
+		forgetTrouble()
 		troubleAt = distance
-		closest = distance
-		wayAtClosest = 0.0
+		nearest(distance, 0.0)
 		emptyLegs = 0
+		wayAtEmpty = 0.0
 		val here = if (inLegs) goal?.contains(start) == true else path.cells.size == 1
 		if (here) {
 			trip.endTick = tick
@@ -138,11 +138,32 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 		emit(Event("LEG_END", trip, "${trip.legs} done, ${Traveler.fmt(distance)} blocks to go"))
 	}
 
-	/** No way leads on from here to the goal, [distance] blocks away. False: the last time; the world beyond may still have been loading. */
-	fun nowhereToGo(tick: Long, distance: Double): Boolean {
-		if (++emptyLegs < MAX_EMPTY_LEGS) return true
-		fail(Failure.NO_WAY, "no way leads closer than ${Traveler.fmt(distance)} blocks to $label", tick)
-		return false
+	/**
+	 * No way leads on from here to the goal, with [way] blocks behind the trip. False: the last time; the world beyond may
+	 * still have been loading. A step or two between such searches, to a cell a little nearer to the goal, starts nothing over.
+	 */
+	fun nowhereToGo(way: Double): Boolean {
+		if (way > wayAtEmpty + LEG_PROGRESS) emptyLegs = 0
+		wayAtEmpty = way
+		return ++emptyLegs < MAX_EMPTY_LEGS
+	}
+
+	/**
+	 * A `/warp` brought the trip to a place [distance] blocks from the goal, from where the next leg is planned. What went wrong
+	 * before counts no more, and on [otherServer] of the island neither does what was found there.
+	 */
+	fun warped(distance: Double, otherServer: Boolean) {
+		val trip = trip ?: return
+		trip.scrolls++
+		trip.inLegs = true
+		troubleAt = distance
+		nearest(distance, trip.walked + trip.warpSaved)
+		emptyLegs = 0
+		forgetTrouble()
+		banned.clear()
+		if (otherServer) seen.clear()
+		if (phase != Phase.HOLDING && phase != Phase.SURVEYING && phase != Phase.LAVA) phase = Phase.REPLANNING
+		emit(Event("SCROLL", trip, "landed ${Traveler.fmt(distance)} blocks from the goal${if (otherServer) " on another server" else ""}"))
 	}
 
 	/**
@@ -151,13 +172,21 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 	 * that leads [toGoal] may go round as far as it wants.
 	 */
 	fun isLost(distance: Double, way: Double, toGoal: Boolean): Boolean {
-		emptyLegs = 0
-		if (toGoal || distance < closest - LEG_PROGRESS) {
-			closest = minOf(closest, distance)
-			wayAtClosest = way
-		}
+		if (toGoal || distance < closest - LEG_PROGRESS) nearest(minOf(closest, distance), way)
 		return way - wayAtClosest > maxOf(LOST_BLOCKS, LOST_FACTOR * closest)
 	}
+
+	private fun nearest(distance: Double, way: Double) {
+		closest = distance
+		wayAtClosest = way
+		turns.clear()
+	}
+
+	/**
+	 * Nothing leads on at [end], where a leg ended, and the next one turns back. True the second time without getting nearer in
+	 * between: what lies behind the other ways was looked at by then, and the trip would only run to and fro.
+	 */
+	fun turnsAgain(end: Long): Boolean = !turns.add(end)
 
 	/** The next leg is planned, or found while the feet are still on the one before it. */
 	fun leg(reason: String) {
@@ -170,23 +199,27 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 	private fun gotOn(distance: Double) {
 		if (distance > troubleAt - TROUBLE_PROGRESS) return
 		troubleAt = distance
+		forgetTrouble()
+	}
+
+	private fun forgetTrouble() {
 		replansHere = 0
 		stalls = 0
 		waits = 0
+		heldUpX = Double.NaN
 	}
 
-	/** The way is planned again for [reason]; false when that happened too often around here and the trip is given up ([rescued]: after a [WalkRescue] step, which has its own end, it does not count). */
-	fun replan(reason: String, tick: Long, distance: Double, rescued: Boolean = false): Boolean {
+	/**
+	 * The way is planned again for [reason]; false when that happened too often around here ([rescued]: after a [WalkRescue]
+	 * step, which has its own end, it does not count).
+	 */
+	fun replan(reason: String, distance: Double, rescued: Boolean = false): Boolean {
 		val trip = trip ?: return false
 		gotOn(distance)
 		trip.replans++
 		if (!rescued) replansHere++
 		emit(Event("REPLAN", trip, reason))
-		if (replansHere > MAX_REPLANS) {
-			fail(Failure.STUCK, "too many replans ($reason)", tick)
-			return false
-		}
-		return true
+		return replansHere <= MAX_REPLANS
 	}
 
 	/** No plan can start here (the feet stand on no walkable cell): false when that lasted too long. */

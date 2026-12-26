@@ -81,6 +81,17 @@ class PadGuardTest {
 	}
 
 	@Test
+	fun `feet on a way beside a pad keep what the way opened, and nothing more`() {
+		val guard = PadGuard(listOf(pad()))
+		val way = longArrayOf(cell(9, 100, 0), cell(8, 100, 0), cell(7, 100, 0), cell(0, 100, 0))
+		// The feet are out of the margin by now: the way behind and before them is still one.
+		val cells = guard.along(field(), way)
+		for (x in 7..9) assertTrue(WalkCells.standable(cells, x, 100, 0), "x $x")
+		for (x in 10..12) assertFalse(WalkCells.standable(cells, x, 100, 0), "x $x")
+		assertFalse(WalkCells.standable(guard.along(field(), longArrayOf(cell(0, 100, 0))), 9, 100, 0), "no way leads there")
+	}
+
+	@Test
 	fun `a goal beside a pad is reached`() {
 		val grid = field()
 		val guard = PadGuard(listOf(pad()))
@@ -161,6 +172,11 @@ class PadGuardTest {
 		assertNull(path(guard.plan(grid, cell(24, 100, 0), cell(11, 100, 0)), cell(24, 100, 0), cell(11, 100, 0)), "a goal on it")
 		// The patch is one pad although every block came alone.
 		assertNotNull(path(guard.plan(grid, cell(9, 100, 0)), cell(9, 100, 0), cell(24, 100, 0)))
+		// A floor over it, as over a square in the Rift.
+		val covered = field().box(-20, 100, -20, 40, 100, 20)
+		val under = PadGuard(emptyList(), blocksOf(covered))
+		assertNotNull(path(under.plan(covered, cell(11, 101, 0)), cell(11, 101, 0), cell(24, 101, 0)), "over it")
+		assertNull(path(under.plan(covered, cell(24, 101, 0), cell(11, 101, 0)), cell(24, 101, 0), cell(11, 101, 0)), "a goal over it")
 	}
 
 	@Test

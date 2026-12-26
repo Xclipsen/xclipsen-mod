@@ -22,8 +22,10 @@ class TripWarpTest {
 	/** A long way on foot from the Mist to the Forge. */
 	private fun begin(goal: WarpPlace = forge, wayTicks: Double? = 800.0) {
 		world.put(mist)
-		trip.begin(goal::distance, TICKS_PER_BLOCK, wayTicks, world.now)
+		trip.begin(near(goal), TICKS_PER_BLOCK, wayTicks, world.now)
 	}
+
+	private fun near(place: WarpPlace) = TravelGoal.Near(place.x, place.y, place.z, 1.0)
 
 	private fun tick(): Step = trip.tick(now = world.now).also { world.now += FakeWarpWorld.TICK_MS }
 
@@ -51,13 +53,14 @@ class TripWarpTest {
 	private var step = Step.WALK
 
 	@Test
-	fun `walks on until the teleport, stands, then plans from there`() {
+	fun `walks on until the warp is sure, stands, then plans from there`() {
 		begin()
 		runToSend()
 		assertEquals(listOf("warp forge"), world.commands)
 		assertTrue(trip.isSent)
+		assertEquals(Step.WALK, run(5))
 		say("§7Warping...")
-		assertEquals(Step.WALK, run(20))
+		assertEquals(Step.STAND, run(20))
 		world.put(forge)
 		assertTrue(trip.ownTeleport(world.x, world.y, world.z))
 		// 3 ticks on the ground and 4 to 10 of looking around.
@@ -75,7 +78,7 @@ class TripWarpTest {
 			val world = FakeWarpWorld()
 			world.put(mist)
 			val trip = TripWarp(world, FakeWarpMemory().memory, WarpLimits(), Random(seed.toLong()))
-			trip.begin(forge::distance, TICKS_PER_BLOCK, 800.0, world.now)
+			trip.begin(near(forge), TICKS_PER_BLOCK, 800.0, world.now)
 			var ticks = 0
 			while (world.commands.isEmpty()) {
 				trip.tick(now = world.now)
@@ -94,13 +97,13 @@ class TripWarpTest {
 
 	@Test
 	fun `a locked warp is remembered and the second best is taken`() {
-		// Between the Forge and the camp: the Forge is nearer, the camp still worth it.
+		// Between the Forge and the camp: the Forge is nearer, the village still worth it; no way leads out of the camp.
 		begin(goal = WarpPlace(0.5, 149.0, 40.0), wayTicks = 1_500.0)
 		runToSend()
 		assertEquals("warp forge", world.commands.last())
 		say("You haven't unlocked this fast travel destination!")
 		runToSend(2)
-		assertEquals("warp camp", world.commands.last())
+		assertEquals("warp dwarves", world.commands.last())
 		assertEquals(setOf("forge"), fake.locked.keys)
 
 		begin()
@@ -198,7 +201,7 @@ class TripWarpTest {
 				trip.cancel()
 				world.now += waited
 				move()
-				trip.begin(forge::distance, TICKS_PER_BLOCK, 100.0, world.now)
+				trip.begin(near(forge), TICKS_PER_BLOCK, 100.0, world.now)
 				assertEquals(Step.WALK, run(300))
 				world.now += 300_000
 			}
@@ -206,17 +209,10 @@ class TripWarpTest {
 	}
 
 	@Test
-	fun `keys go up before the teleport when it lands beside a pad`() {
-		world.island = IslandType.HUB
-		val wizard = assertNotNull(Warps.byName("wizard")?.landing)
-		world.put(WarpPlace(0.5, 77.0, -160.0))
-		trip.begin(wizard::distance, TICKS_PER_BLOCK, 800.0, world.now)
+	fun `a warp that never comes lets the walk go on`() {
+		begin()
 		runToSend()
-		assertEquals("warp wizard", world.commands.last())
-		assertEquals(Step.WALK, tick())
 		say("Warping...")
-		assertEquals(Step.STAND, tick())
-		// It never comes: on with the walk.
 		assertTrue(standing() in 190..205)
 		assertEquals(Step.WALK, step)
 	}
@@ -317,7 +313,7 @@ class TripWarpTest {
 
 	@Test
 	fun `stuck, the nearest warp is taken though it saves nothing, the second time is the alarm`() {
-		begin(goal = WarpPlace(0.5, 128.0, 190.0), wayTicks = 100.0)
+		begin(goal = WarpPlace(0.5, 128.0, 210.0), wayTicks = 100.0)
 		run(50)
 		assertTrue(trip.stuck(world.now))
 		while (world.commands.isEmpty()) assertEquals(Step.STAND, tick())
@@ -328,10 +324,71 @@ class TripWarpTest {
 		assertEquals(Step.LANDED, step)
 		assertFalse(trip.stuck(world.now), "the same trip")
 
-		begin(goal = WarpPlace(0.5, 128.0, 190.0), wayTicks = 100.0)
+		begin(goal = WarpPlace(0.5, 128.0, 210.0), wayTicks = 100.0)
 		assertFalse(trip.stuck(world.now), "within a minute")
 		world.now += 60_000
 		assertTrue(trip.stuck(world.now))
+	}
+
+	@Test
+	fun `stuck nearer to the goal than any warp lands is the alarm at once`() {
+		begin(goal = WarpPlace(0.5, 128.0, 210.0), wayTicks = 100.0)
+		assertFalse(trip.stuck(world.now, within = 8.0), "/warp camp lands ten blocks away")
+		assertTrue(trip.stuck(world.now, within = 40.0))
+	}
+
+	@Test
+	fun `stuck where its own warp led, the trip takes another one, also one further from the goal`() {
+		begin()
+		runToSend()
+		say("Warping...")
+		world.put(forge)
+		standing()
+		assertEquals(Step.LANDED, step)
+		world.now += 60_000
+		assertTrue(trip.stuck(world.now, within = 10.0))
+		runToSend(2)
+		assertEquals(listOf("warp forge", "warp dwarves"), world.commands)
+	}
+
+	@Test
+	fun `a goal no way on foot leads to is worth a warp from anywhere, and no warp leads elsewhere`() {
+		// Beside the wall between the mines and the Glacite Tunnels, a short way through it.
+		world.put(WarpPlace(0.0, 128.0, 180.0))
+		trip.begin(near(WarpPlace(0.5, 128.0, 195.0)), TICKS_PER_BLOCK, null, world.now)
+		runToSend()
+		assertEquals(listOf("warp camp"), world.commands)
+		// From the village to the other side of that wall: never to the base camp, though it is the nearest.
+		trip.cancel()
+		world.now += 60_000
+		world.put(WarpPlace(0.0, 200.0, -140.0))
+		trip.begin(near(WarpPlace(0.0, 128.0, 180.0)), TICKS_PER_BLOCK, null, world.now)
+		run(100)
+		assertFalse("warp camp" in world.commands.drop(1))
+	}
+
+	@Test
+	fun `a goal a long way around from a landing right under it takes another warp or none`() {
+		world.put(WarpPlace(-93.0, 142.0, 108.0))
+		trip.begin(near(WarpPlace(-64.0, 221.0, -131.0)), TICKS_PER_BLOCK, null, world.now)
+		run(100)
+		assertFalse("warp dwarves" in world.commands, "${world.commands}")
+	}
+
+	@Test
+	fun `no way from the warp's landing either, then the part of the island it is in was wrong`() {
+		val camp = WarpPlace(0.5, 128.0, 200.5)
+		world.put(WarpPlace(0.0, 128.0, 180.0))
+		trip.begin(near(WarpPlace(0.5, 128.0, 195.0)), TICKS_PER_BLOCK, null, world.now)
+		runToSend()
+		say("Warping...")
+		world.put(camp)
+		standing()
+		assertEquals(Step.LANDED, step)
+		world.now += 60_000
+		assertTrue(trip.stuck(world.now))
+		runToSend(2)
+		assertEquals(listOf("warp camp", "warp forge"), world.commands)
 	}
 
 	@Test
@@ -343,6 +400,23 @@ class TripWarpTest {
 		assertEquals(Step.FAILED, step)
 		assertTrue("hostile" in trip.failure)
 		assertTrue(world.commands.isEmpty())
+	}
+
+	@Test
+	fun `out of lava a warp goes at once or not at all`() {
+		begin(wayTicks = 100.0)
+		run(50)
+		assertTrue(trip.stuck(world.now, urgent = true))
+		tick()
+		assertEquals(1, world.commands.size, "no pause to look around first")
+
+		world.now += 60_000
+		begin(wayTicks = 100.0)
+		world.state = WarpLimits.Situation(hostileNear = true)
+		assertTrue(trip.stuck(world.now, urgent = true))
+		assertTrue(standing() in 35..45)
+		assertEquals(Step.FAILED, step)
+		assertEquals(1, world.commands.size)
 	}
 
 	@Test
