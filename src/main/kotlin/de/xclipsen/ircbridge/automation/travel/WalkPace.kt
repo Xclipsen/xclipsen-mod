@@ -100,16 +100,7 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 	) {
 		ghost.resume(way)
 		keys.resume(walk)
-		sim.place(from.x, from.y, from.z)
-		sim.vx = from.vx
-		sim.vy = from.vy
-		sim.vz = from.vz
-		sim.onGround = from.onGround
-		sim.friction = from.friction
-		sim.stepHeight = from.stepHeight
-		sim.gravity = from.physics.gravity
-		sim.jumpStrength = from.physics.jumpStrength
-		sim.speed = from.physics.speed
+		sim.place(from)
 		sim.sprinting = from.sprinting
 		sim.fallen = from.fallen
 		body.stepHeight = from.stepHeight
