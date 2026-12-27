@@ -424,9 +424,10 @@ missed (on Hypixel neither mobs nor players push it). What counts is where a fal
   goes on over it, straight over the landing until the whole body is past the edge. Too fast for the landing at the edge already, the back key
   brakes on the last ground. In the air the keys push back or aside to
   the landing only where the feet would miss it (`WalkEdges.fallKeys`). Where a ledge sticks out over the way below, the aim is up to a block in
-  front of it, and never at a point with a ledge beside it (`WalkFollower.landing`). In front of a hole
-  or a shaft one block wide (`WalkFollower.hole`) slow feet aim at the middle of its landing, not over it, and first across to its middle where its
-  sides would hold the body. Where the slide alone goes down it the keys go up: one more step would lead past it, to and fro.
+  front of it, and never at a point with a ledge beside it (`WalkFollower.landing`). Where a block beside the
+  landing would hold slow feet, they go across to its middle first, and against a wall right behind it down beside them. In front of a hole one
+  block wide (`WalkFollower.hole`) they aim at the middle of its landing, not over it, and where the slide alone goes down it the keys go up: one
+  more step would lead past it, to and fro.
 - The Auto Miner's steps inside a vein and `survey` plan no drops of more than 2 blocks (`withDrops`).
 
 ## Warps

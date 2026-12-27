@@ -124,6 +124,22 @@ class WalkDropTest {
 	}
 
 	@Test
+	fun `feet against the wall behind a drop go sideways into it`() {
+		// The floor goes on beside the drop as far as the wall right behind it, and that holds the feet exactly at the far edge of its
+		// column (Farming Islands at 263.0,81,-477.7): not on against the wall, down beside the feet.
+		for (speed in listOf(0.3, 0.4, 0.5)) for (yaw in listOf(-150, -135, -120)) for (step in 0..6) {
+			val x = -0.25 + step * 0.05
+			val grid = WalkGrid(50).box(-6, 99, 0, 6, 99, 6).box(1, 100, 0, 6, 100, 6).box(-1, 99, -1, -1, 99, -1).box(-6, 94, -1, -2, 104, -1).box(-6, 94, -8, 0, 104, -2).box(-20, 78, -20, 20, 78, 20)
+			val body = WalkBody(grid, x, 100.0, -0.7, speed)
+			body.yaw = yaw.toFloat()
+			val outcome = assertNotNull(walk(grid, body, cell(12, 79, -12), planned = boots(speed), from = cell(0, 100, 0)))
+			val where = "speed $speed, view $yaw from $x"
+			assertTrue(outcome.arrived, "stuck at ${outcome.at}, $where")
+			assertEquals(0, outcome.stalls, where)
+		}
+	}
+
+	@Test
 	fun `a landing on a step beside the foot of the drop goes on down to the way`() {
 		// Two down at the edge, a ledge half way behind it that a run lands on.
 		for (speed in SPEEDS) for (runUp in listOf(1, 4, 12)) {
