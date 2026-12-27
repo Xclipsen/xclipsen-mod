@@ -358,8 +358,8 @@ internal class LeapRules(private val physics: WalkPhysics) {
 		const val RUN_TICKS = 1.4
 		const val LAND_TICKS = 2.0
 		const val GAP_TICKS = 6.0
-		/** Up onto a ledge one stops, looks up and jumps. */
-		const val STAND_TICKS = 10.0
+		/** Up onto a ledge one slows down, looks up and jumps (measured offline on four islands). */
+		const val STAND_TICKS = 7.0
 		/** The body jumps off up to 0.8 beyond the middle of the edge cell and lands up to 0.8 before the middle of the other one: this much of it is counted on. */
 		const val REACH_MARGIN = 0.9
 		const val FALL_MARGIN = 0.05

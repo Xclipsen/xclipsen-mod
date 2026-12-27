@@ -59,7 +59,7 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 	private var again = false
 	private var stands = false
 	private var sprints = true
-	/** The tick [bestWait] found is good for a body a little [BEHIND] as well. */
+	/** The tick [bestWait] found is good for a body a little further back or aside as well ([holdsFor]). */
 	private var isSure = false
 	/** On the way back: how far off the start the feet were in the last tick, and for how many ticks sneak has held them against the keys. */
 	private var lastOff = 0.0
@@ -183,12 +183,12 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 	 * -1 without a good one. One that only just clears an edge on its way is taken when there is no other.
 	 */
 	private fun bestWait(x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, bodyYaw: Float, friction: Double): Int {
-		val behind = BEHIND / hypot(leap.toX - x, leap.toZ - z).coerceAtLeast(BEHIND)
 		var best = -1
 		var nearest = Double.MAX_VALUE
 		// A run begun without sprint is looked at without it until the jump.
 		for (sprint in if (hypot(vx, vz) < STILL) LeapFlight.SPRINTS else booleanArrayOf(sprints)) {
 			for (wait in 0..LeapFlight.MAX_WAIT) {
+				if (wait * WAIT_PRICE >= nearest) break
 				var off = 0.0
 				var runs = true
 				var good = true
@@ -204,8 +204,7 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 				// A little off the middle is as good: sooner off, not to the edge every time.
 				var miss = off + wait * WAIT_PRICE
 				if (!good || miss >= nearest) continue
-				flight.begin(x - (leap.toX - x) * behind, y, z - (leap.toZ - z) * behind, vx, vy, vz, friction, bodyYaw, yaw)
-				val sure = flight.runs(leap, wait, sprint) && flight.lands(leap, sprint)
+				val sure = holdsFor(wait, sprint, x, y, z, vx, vy, vz, bodyYaw, friction)
 				if (!sure) miss += UNSURE
 				if (miss >= nearest) continue
 				nearest = miss
@@ -216,6 +215,22 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 			if (best >= 0 && isSure) break
 		}
 		return best
+	}
+
+	/** The jump after [wait] ticks also gets a body there that is [SPREAD] further back or to either side: it never moves quite as it is flown ahead. */
+	private fun holdsFor(wait: Int, sprint: Boolean, x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, bodyYaw: Float, friction: Double): Boolean {
+		val share = SPREAD / hypot(leap.toX - x, leap.toZ - z).coerceAtLeast(SPREAD)
+		val dx = (leap.toX - x) * share
+		val dz = (leap.toZ - z) * share
+		for (side in -1..1) {
+			val atX = if (side == 0) x - dx else x - dz * side
+			val atZ = if (side == 0) z - dz else z + dx * side
+			// Nothing stands in a wall.
+			if (!Transmission.noCollision(cells, atX, y, atZ)) continue
+			flight.begin(atX, y, atZ, vx, vy, vz, friction, bodyYaw, yaw)
+			if (!flight.runs(leap, wait, sprint) || !flight.lands(leap, sprint)) return false
+		}
+		return true
 	}
 
 	/** Stops, held at the edge, and back to where the leap begins; there it looks at it again from a stand. */
@@ -308,8 +323,8 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 
 		/** What a tick more of the run is worth in blocks beside the middle of the landing. */
 		private const val WAIT_PRICE = 0.05
-		/** The body never moves quite as it is flown ahead: so many blocks further back it should come down as well, and more than any miss is what it costs when it does not. */
-		private const val BEHIND = 0.1
+		/** Nine of ten flights stay this near to the one flown ahead (blocks); a tick that is not good for all of that costs more than any miss. */
+		private const val SPREAD = 0.1
 		private const val UNSURE = 2.0
 
 		/** Shares of the rest of its turn the camera may do in a tick ([LeapFlight.begin]): nearly there, and on its way. */
