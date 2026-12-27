@@ -11,7 +11,9 @@ import net.minecraft.client.player.LocalPlayer
 import net.minecraft.client.renderer.LevelRenderer
 import net.minecraft.core.BlockPos
 import net.minecraft.core.SectionPos
+import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.gizmos.Gizmos
+import net.minecraft.resources.Identifier
 import net.minecraft.world.effect.MobEffectInstance
 import net.minecraft.world.effect.MobEffects
 import net.minecraft.world.entity.Pose
@@ -47,6 +49,7 @@ import kotlin.math.abs
  *   into a cave or building that is cut open. `B` and `C` show the way he walked and will walk as lines in the world.
  * - `way <way> <x> <y> <z>`: one line per tick.
  * - `cut <cut> <x> <y> <z> <x> <y> <z>`: blocks that are not there in the pictures of this cut.
+ * - `block <tick> <x> <y> <z> <block>`, in the order of the ticks: what stands there from then on (mined and grown back).
  * - `shot <number> <view> <x> <y> <z> <yaw> <pitch> <slot> <sneak> <eye> <body yaw> <leg phase> <leg swing> <camera yaw>
  *   <camera pitch> <way> <tick> <cut> [<camera x> <y> <z>]`
  */
@@ -67,6 +70,12 @@ object SimVideo {
 	/** The server's player hangs above the way: chunks load around him, and lava, fire and falls do not reach him. */
 	private const val PARKED_Y = 230.0
 	private const val PARKED_STEP = 16.0
+
+	/** Beside what the kit already has: for the pictures of a miner. */
+	private const val DRILL_SLOT = 1
+
+	/** Draw it again, no neighbours, no drops. */
+	private const val SET_BLOCK = 2 or 16 or 32
 
 	private const val WRITERS = 3
 	private const val MAX_IN_MEMORY = 40
@@ -99,7 +108,14 @@ object SimVideo {
 		val behind: Boolean get() = view != 'F'
 	}
 
-	private class Job(val name: String, val out: Path, val shots: List<Shot>, val sizes: Map<Char, Pair<Int, Int>>, val ways: Map<Int, List<Vec3>>, val cuts: Map<Int, List<BlockPos>>) {
+	private class Change(val tick: Double, val pos: BlockPos, val state: BlockState) {
+		lateinit var before: BlockState
+	}
+
+	private class Job(
+		val name: String, val out: Path, val shots: List<Shot>, val sizes: Map<Char, Pair<Int, Int>>, val ways: Map<Int, List<Vec3>>, val cuts: Map<Int, List<BlockPos>>,
+		val changes: List<Change>,
+	) {
 		/** Pictures that are not saved yet. */
 		val open = Semaphore(0)
 	}
@@ -133,6 +149,8 @@ object SimVideo {
 	private var cut = 0
 	/** What stood in the blocks of the open [cut]. */
 	private var taken: Map<BlockPos, BlockState> = emptyMap()
+	/** So many of the job's changes are in the world. */
+	private var changed = 0
 	/** How far behind the player the camera may be: shortened at once by a wall, given back slowly. */
 	private var distance = BEHIND_BLOCKS
 	/** Writing a picture takes longer than drawing it; the game waits when too many are in memory. */
@@ -164,6 +182,7 @@ object SimVideo {
 			SimSettings.TIME_LOCK.set(SimSettings.TimeLock.NOON)
 			client.singleplayerServer?.let(TestWorld::applySettings)
 			SkyblockItems.giveKit(player)
+			player.inventory.setItem(DRILL_SLOT, SkyblockItems.miningDrill())
 			player.abilities.invulnerable = true
 			player.isNoGravity = true
 			// Caves are dark, and the video is there to see him.
@@ -207,6 +226,7 @@ object SimVideo {
 		val sizes = HashMap<Char, Pair<Int, Int>>()
 		val ways = HashMap<Int, ArrayList<Vec3>>()
 		val cuts = HashMap<Int, ArrayList<BlockPos>>()
+		val changes = ArrayList<Change>()
 		for (line in Files.readAllLines(file)) {
 			val part = line.trim().split(' ')
 			fun number(index: Int) = part[index].toDouble()
@@ -214,6 +234,7 @@ object SimVideo {
 				"size" -> sizes[part[1][0]] = part[2].toInt() to part[3].toInt()
 				"way" -> ways.getOrPut(part[1].toInt()) { ArrayList() } += Vec3(number(2), number(3) + LINE_HEIGHT, number(4))
 				"cut" -> part.drop(2).map(String::toInt).let { b -> BlockPos.betweenClosed(b[0], b[1], b[2], b[3], b[4], b[5]).mapTo(cuts.getOrPut(part[1].toInt()) { ArrayList() }) { it.immutable() } }
+				"block" -> changes += Change(number(1), BlockPos(part[2].toInt(), part[3].toInt(), part[4].toInt()), BuiltInRegistries.BLOCK.getValue(Identifier.withDefaultNamespace(part[5])).defaultBlockState())
 				"shot" -> shots += Shot(
 					part[1].toInt(), part[2][0], Vec3(number(3), number(4), number(5)), part[6].toFloat(), part[7].toFloat(), part[8].toInt(), part[9] == "1", number(10),
 					part[11].toFloat(), part[12].toFloat(), part[13].toFloat(), part[14].toFloat(), part[15].toFloat(), part[16].toInt(), number(17), part[18].toInt(),
@@ -222,7 +243,7 @@ object SimVideo {
 			}
 		}
 		val name = file.name.removeSuffix(".taken")
-		return Job(name, Files.createDirectories(file.resolveSibling("$name.frames")), shots, sizes, ways, cuts)
+		return Job(name, Files.createDirectories(file.resolveSibling("$name.frames")), shots, sizes, ways, cuts, changes)
 	}
 
 	private fun onServer(client: Minecraft, work: (net.minecraft.server.level.ServerPlayer) -> Unit) {
@@ -275,6 +296,7 @@ object SimVideo {
 			Thread.sleep(CHUNKS_WAIT_MS)
 			return false
 		}
+		turnTo(client, shot.tick)
 		openCut(client, shot.cut)
 		job?.sizes?.get(shot.view)?.takeIf { it != size }?.let { resize(client, it) }
 		player.setPos(shot.at)
@@ -306,11 +328,25 @@ object SimVideo {
 	private fun openCut(client: Minecraft, wanted: Int) {
 		if (wanted == cut) return
 		val level = client.level ?: return
-		val flags = 2 or 16 or 32 // draw it again, no neighbours, no drops
-		taken.forEach { (pos, state) -> level.setBlock(pos, state, flags) }
+		taken.forEach { (pos, state) -> level.setBlock(pos, state, SET_BLOCK) }
 		taken = job?.cuts?.get(wanted).orEmpty().associateWith(level::getBlockState).filterValues { !it.isAir }
-		taken.keys.forEach { level.setBlock(it, Blocks.AIR.defaultBlockState(), flags) }
+		taken.keys.forEach { level.setBlock(it, Blocks.AIR.defaultBlockState(), SET_BLOCK) }
 		cut = wanted
+		needed = NEW_PLACE_FRAMES
+		settled = 0
+	}
+
+	/** The world at [tick]: forwards the job's changes come in, backwards they go out again. A cut is closed first: they belong to the whole world. */
+	private fun turnTo(client: Minecraft, tick: Double) {
+		val level = client.level ?: return
+		val changes = job?.changes ?: return
+		if ((changed == changes.size || changes[changed].tick > tick) && (changed == 0 || changes[changed - 1].tick <= tick)) return
+		openCut(client, 0)
+		while (changed < changes.size && changes[changed].tick <= tick) changes[changed++].let {
+			it.before = level.getBlockState(it.pos)
+			level.setBlock(it.pos, it.state, SET_BLOCK)
+		}
+		while (changed > 0 && changes[changed - 1].tick > tick) changes[--changed].let { level.setBlock(it.pos, it.before, SET_BLOCK) }
 		needed = NEW_PLACE_FRAMES
 		settled = 0
 	}
@@ -410,6 +446,7 @@ object SimVideo {
 			val next = job.shots.getOrNull(index)
 			if (next != null) return if (next.cut != last.cut || next.at.distanceTo(last.at) > NEW_PLACE * maxOf(1.0, abs(next.tick - last.tick))) newPlace(client) else park(client, next.at)
 		}
+		turnTo(client, Double.NEGATIVE_INFINITY)
 		val drawn = frames
 		frames = 0
 		finisher.execute {
