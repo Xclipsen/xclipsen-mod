@@ -447,11 +447,11 @@ object AutoTest {
 			started = true
 			travelSince = System.nanoTime()
 			// Recorded trips to draw instead of trips to walk.
-			if (!SimVideo.start(client)) TravelTrips.start(island)
+			if (!SimVideo.start(client)) if (TravelCourse.enabled) TravelCourse.start(island) else TravelTrips.start(island)
 		}
 		runTicks++
-		TravelTrips.tick(client)
-		val over = TravelTrips.finished || SimVideo.finished
+		if (TravelCourse.enabled) TravelCourse.tick(client) else TravelTrips.tick(client)
+		val over = TravelTrips.finished || TravelCourse.finished || SimVideo.finished
 		// On the wall clock: the trips' ticks are much shorter ([SimClock]).
 		if (!over && (SimVideo.enabled || System.nanoTime() - travelSince < total * 50_000_000L)) return
 		finished = true
