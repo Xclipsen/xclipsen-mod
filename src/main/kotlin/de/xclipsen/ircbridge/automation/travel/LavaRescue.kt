@@ -9,6 +9,7 @@ import net.minecraft.util.Mth
 import java.util.PriorityQueue
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.hypot
 
 /**
  * The way out for a body in lava (pure; needs no trip, so a module that only stands beside lava uses it too): [aim], tick by
@@ -24,9 +25,12 @@ internal class LavaRescue(
 ) {
 	/**
 	 * A look and the click there: an etherwarp onto the block [target] with [sneak], else a transmission; [up] for one into the air
-	 * above, to aim again from there. [landing] is the feet cell after it.
+	 * above, to aim again from there. [landing] is the feet cell after it, [point] what the camera turns to, however the body drifts.
 	 */
-	class Aim(val yaw: Float, val pitch: Float, val landing: Long, val sneak: Boolean, val ticks: Double, val up: Boolean = false, val target: Long = landing)
+	class Aim(
+		val yaw: Float, val pitch: Float, val landing: Long, val sneak: Boolean, val ticks: Double, val point: DoubleArray, val up: Boolean = false,
+		val target: Long = landing,
+	)
 
 	private val edges = LavaEdges(cells)
 	private val rays = LadderRays.of(cells)
@@ -35,11 +39,12 @@ internal class LavaRescue(
 	private val roomy = LongOpenHashSet()
 	private val rocks = LongOpenHashSet()
 	private var upRefused = false
+	private var rose = false
 	/** Every look of this search, the cheapest first, and the one to try next; null before a search. */
 	private var looks: List<Look>? = null
 	private var next = 0
 	/** What was found, the cheapest first. */
-	private val aims = PriorityQueue<Found>(compareBy { it.aim.ticks })
+	private val aims = PriorityQueue<Found>(compareBy { it.ticks })
 	private var dropped = false
 	private var fromX = 0.0
 	private var fromY = 0.0
@@ -47,7 +52,8 @@ internal class LavaRescue(
 
 	private class Look(val yaw: Float, val pitch: Float, val sneak: Boolean, val ticks: Double)
 
-	private class Found(val look: Look, val aim: Aim)
+	/** [checked]: it is known by now whether [landing] is a rock in the lava. */
+	private class Found(val look: Look, val landing: Long, val ticks: Double, val checked: Boolean = false)
 
 	/** Every look was tried from about here and there is nothing. */
 	val searched: Boolean get() = aims.isEmpty() && looks?.let { next >= it.size } == true
@@ -55,38 +61,82 @@ internal class LavaRescue(
 	/**
 	 * The best click for a body with its feet at ([x], [y], [z]) whose camera looks at [yaw] and [pitch], or null: not found yet
 	 * (a call looks for [nanosPerTick] and the next one goes on, the least turning first), or none ([searched]). Called on
-	 * every tick until the click: when the body has drifted off the line of an aim, the next best one takes its place, and a
-	 * search that is over begins again from where the body is by then.
+	 * every tick until the click, with the aim the camera is turning to by now as [held]: it stays at that one as long as it leads
+	 * out from here ([stays]), and only a stand takes the place of the way up. Once it does not, the search begins again from here
+	 * and from where the camera is by then; so does one that is over.
 	 */
-	fun aim(x: Double, y: Double, z: Double, yaw: Float, pitch: Float): Aim? {
+	fun aim(x: Double, y: Double, z: Double, yaw: Float, pitch: Float, held: Aim? = null): Aim? {
 		val start = System.nanoTime()
+		val kept = held?.let { stays(x, y, z, it) }
+		if (kept != null && !kept.up) return kept
+		if (held != null && kept == null) looks = null
 		while (true) {
 			// Looks that gave nothing from where the body was may do so by now: nothing was found, or what was found is lost.
 			val drift = abs(x - fromX) + abs(y - fromY) + abs(z - fromZ)
 			if (if (dropped) searched || aims.isEmpty() && drift >= DRIFTED else searched && drift >= SEARCH_AGAIN) looks = null
 			val looks = looks ?: fan(x, y, z, yaw, pitch)
-			if (searched) return upwards(x, y, z, yaw, pitch)
+			if (searched) return kept ?: upwards(x, y, z, yaw, pitch)
 			val best = aims.peek()
-			if (best == null || next < looks.size && looks[next].ticks < best.aim.ticks) {
+			if (best == null || next < looks.size && looks[next].ticks < best.ticks) {
 				consider(x, y, z, looks[next++])
-			} else if (landing(x, y, z, best.look) == best.aim.landing) {
-				return best.aim
-			} else {
+			} else if (landing(x, y, z, best.look) != best.landing) {
 				aims.poll()
 				// The stand beside may be as good, for a body that only drifted a little.
 				if (!consider(x, y, z, best.look)) dropped = true
+			} else if (!best.checked) {
+				// Only for the best one: looking around a stand costs as much as ten looks.
+				aims.poll()
+				aims.add(Found(best.look, best.landing, best.ticks + if (leadsOn(best.landing)) 0.0 else ROCK_TICKS, checked = true))
+			} else {
+				return aimAt(x, y, z, best)
 			}
-			if (!searched && System.nanoTime() - start > nanosPerTick) return null
+			if (!searched && System.nanoTime() - start > nanosPerTick) return kept
 		}
+	}
+
+	/** [held] from where the body is now: itself, the stand the same line leads to by now, or null when there is none any more. */
+	private fun stays(x: Double, y: Double, z: Double, held: Aim): Aim? {
+		val point = held.point
+		val eye = y + if (held.sneak) EtherwarpRays.SNEAK_EYE_HEIGHT else EtherwarpRays.STAND_EYE_HEIGHT
+		// Right over the head every bit of drift would turn the camera all the way around.
+		val (yaw, pitch) = if (held.up) floatArrayOf(held.yaw, held.pitch) else EtherwarpRays.rotationTo(x, eye, z, point[0], point[1], point[2])
+		if (held.sneak) return held.takeIf { etherwarpTarget(x, y, z, yaw, pitch) == held.target }
+		val landing = if (held.up) Transmission.landingCell(cells, x, y, z, yaw, pitch, transmission) else landing(x, y, z, yaw, pitch, sneak = false)
+		if (landing == EtherwarpRays.NONE || refused.contains(landing) || held.up && !rises(y, landing)) return null
+		return if (landing == held.landing) held else Aim(held.yaw, held.pitch, landing, false, held.ticks, point, held.up)
 	}
 
 	/** Puts what a click with this [look] gives into [aims]; false when it leads to no stand. */
 	private fun consider(x: Double, y: Double, z: Double, look: Look): Boolean {
 		val landing = landing(x, y, z, look)
 		if (landing == EtherwarpRays.NONE || refused.contains(landing)) return false
-		val ticks = look.ticks + (if (edges.ring(landing) == 1) EDGE_TICKS else 0.0) + if (leadsOn(landing)) 0.0 else ROCK_TICKS
-		val target = if (look.sneak) etherwarpTarget(x, y, z, look.yaw, look.pitch) else landing
-		return aims.add(Found(look, Aim(look.yaw, look.pitch, landing, look.sneak, ticks, target = target)))
+		return aims.add(Found(look, landing, look.ticks + if (atEdge(landing)) EDGE_TICKS else 0.0))
+	}
+
+	private fun atEdge(landing: Long): Boolean = edges.ring(landing) == 1
+
+	/**
+	 * The aim for what was [found]. For a transmission the camera turns to the middle of the angles above and below the look that
+	 * lead to a stand too, if they can not right beside the lava: at the rim of them the body bobs out of them again before the
+	 * camera is there.
+	 */
+	private fun aimAt(x: Double, y: Double, z: Double, found: Found): Aim {
+		val look = found.look
+		val target = if (look.sneak) etherwarpTarget(x, y, z, look.yaw, look.pitch) else found.landing
+		var pitch = look.pitch
+		if (!look.sneak) {
+			val edge = atEdge(target)
+			fun beside(way: Int) = (1..BESIDE).takeWhile { step ->
+				val landing = landing(x, y, z, look.yaw, look.pitch + way * step * BESIDE_DEGREES, sneak = false)
+				landing != EtherwarpRays.NONE && !refused.contains(landing) && (edge || !atEdge(landing))
+			}.size
+			pitch += (beside(1) - beside(-1)) * BESIDE_DEGREES / 2
+		}
+		val eye = y + if (look.sneak) EtherwarpRays.SNEAK_EYE_HEIGHT else EtherwarpRays.STAND_EYE_HEIGHT
+		val far = hypot(hypot(BlockPos.getX(target) + 0.5 - x, BlockPos.getZ(target) + 0.5 - z), BlockPos.getY(target) + 0.5 - eye)
+		val direction = EtherwarpRays.look(look.yaw, pitch)
+		val point = doubleArrayOf(x + direction[0] * far, eye + direction[1] * far, z + direction[2] * far)
+		return Aim(look.yaw, look.pitch, found.landing, look.sneak, found.ticks, point, target = target)
 	}
 
 	/** From [landing] on there is more ground than a rock in the lava, where the trip would end. */
@@ -122,10 +172,24 @@ internal class LavaRescue(
 	/** Out of the lava at least, when a transmission straight up gets high enough to aim again while the body falls. */
 	private fun upwards(x: Double, y: Double, z: Double, yaw: Float, pitch: Float): Aim? {
 		if (transmission <= 0.0 || upRefused) return null
-		val end = Transmission.predict(cells, x, y, z, EtherwarpRays.STAND_EYE_HEIGHT, 0.0, 1.0, 0.0, transmission) ?: return null
-		val landing = BlockPos.asLong(floor(end[0]).toInt(), floor(end[1]).toInt(), floor(end[2]).toInt())
+		// From up there was nothing in reach the last time: leans out from under what is above, if there is room beside it.
+		if (rose) for (turn in LEAN_TURNS) up(x, y, z, Mth.wrapDegrees(yaw + turn), LEANING, maxOf(abs(turn), abs(LEANING - pitch)))?.let { return it }
+		return up(x, y, z, yaw, STRAIGHT_UP, abs(STRAIGHT_UP - pitch))
+	}
+
+	private fun up(x: Double, y: Double, z: Double, yaw: Float, pitch: Float, turn: Float): Aim? {
+		val eye = EtherwarpRays.STAND_EYE_HEIGHT
+		val look = EtherwarpRays.look(yaw, pitch)
+		val end = Transmission.predict(cells, x, y, z, eye, look[0], look[1], look[2], transmission) ?: return null
 		if (end[1] < y + MIN_RISE) return null
-		return Aim(yaw, STRAIGHT_UP, landing, false, abs(STRAIGHT_UP - pitch) / TURN_PER_TICK, up = true)
+		val landing = BlockPos.asLong(floor(end[0]).toInt(), floor(end[1]).toInt(), floor(end[2]).toInt())
+		val point = doubleArrayOf(x + look[0] * transmission, y + eye + look[1] * transmission, z + look[2] * transmission)
+		return Aim(yaw, pitch, landing, false, turn / TURN_PER_TICK, point, up = true)
+	}
+
+	/** The click [aim] brought the body where it leads. */
+	fun landed(aim: Aim) {
+		if (aim.up) rose = true
 	}
 
 	/** The server did not take this click, or nothing came of it: the search begins again without its landing. */
@@ -183,6 +247,12 @@ internal class LavaRescue(
 		private const val YAWS = 24
 		private val PITCHES = floatArrayOf(-80.0f, -60.0f, -45.0f, -30.0f, -20.0f, -10.0f, 0.0f, 10.0f, 25.0f, 45.0f, 65.0f)
 		private const val STRAIGHT_UP = -90.0f
+		private const val LEANING = -60.0f
+		private val LEAN_TURNS = floatArrayOf(0.0f, 90.0f, -90.0f, 180.0f)
+
+		/** So many angles above and below a look are tried for the middle of those that lead out, so far from each other. */
+		private const val BESIDE = 5
+		private const val BESIDE_DEGREES = 2.0f
 
 		/** So many cells around a stand are no rock. */
 		private const val ROOM = 40
@@ -204,6 +274,9 @@ internal class LavaRescue(
 		private const val MIN_RISE = 7.0
 		private const val MAX_SWIM = 12
 		private const val MAX_DEPTH = 8
+
+		/** A transmission from [y] to the feet cell [landing] gets the body high enough to aim again. */
+		fun rises(y: Double, landing: Long): Boolean = BlockPos.getY(landing) >= y + MIN_RISE - 1.0
 	}
 }
 
