@@ -1838,7 +1838,7 @@ object AutoMinerBot {
 			abilityHit = aim.hitPoint
 			abilityCenter = aim.center
 			abilityTargets = aim.targetBlocks
-			AutoMinerDebug.log { "ABILITY Pickobulus at ${aim.center.toShortString()} value=${AutomationDebug.d2(aim.value)} blocks=${aim.targetBlocks}" }
+			AutoMinerDebug.log { "ABILITY Pickobulus at ${aim.center.toShortString()} value=${AutomationDebug.d2(aim.value)} blocks=${aim.targetBlocks}: ${AutoMinerTargeting.statusLine()}" }
 			aimPrecise(player, aim.lookAt)
 			aimEye = player.eyePosition
 		}

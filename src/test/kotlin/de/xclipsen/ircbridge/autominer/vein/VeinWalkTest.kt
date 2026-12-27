@@ -123,6 +123,9 @@ class VeinWalkTest {
 			private set
 		private var noTarget = 0
 		private var burst = 0
+		private var gap = 0
+		private var wayTicks = 0
+		private var wayYaw = 0.0f
 		private val bursts = ArrayList<Int>()
 		private var minS = Double.MAX_VALUE
 		private var maxS = 0.0
@@ -130,7 +133,7 @@ class VeinWalkTest {
 		/** Titanium under the crosshair. */
 		var hold = false
 
-		/** The crosshair stays where it is and digs nothing; [blind]: no ore can be seen, the eyes turn to the next one ahead. */
+		/** The crosshair stays where it is and digs nothing; [blind]: no ore can be seen, the eyes turn to the next one ahead ([lookOn]). */
 		var stares = false
 		var blind = false
 
@@ -179,7 +182,7 @@ class VeinWalkTest {
 		fun tick() {
 			ticks++
 			regrow.entries.removeIf { (block, at) -> (at <= ticks).also { if (it) map.onBlockChanged(map.position(block), VeinMap.MITHRIL, cells) } }
-			if (!stares) mine() else if (blind) walk.nextOre()?.let(::look)
+			if (!stares) mine() else if (blind) lookOn()
 			input.x = body.x
 			input.y = body.y
 			input.z = body.z
@@ -204,10 +207,12 @@ class VeinWalkTest {
 			val keys = walk.forward != 0 || walk.left != 0
 			if (keys) {
 				keyTicks++
-				burst++
-			} else if (burst > 0) {
+				burst += gap + 1
+				gap = 0
+			} else if (burst > 0 && ++gap > BURST_GAP) {
 				bursts.add(burst)
 				burst = 0
+				gap = 0
 			}
 			if (walk.isOff) offTicks++
 			if (inLava()) lavaTicks++
@@ -251,11 +256,26 @@ class VeinWalkTest {
 			target = -1
 		}
 
-		private fun look(at: BlockPos): Float {
-			val wanted = EtherwarpRays.yawOf(at.x + 0.5 - body.x, at.z + 0.5 - body.z)
+		/** To the next ore ahead, or for a moment to the way when that lies behind the look, as [VeinFeet.leadOn] does. */
+		private fun lookOn() {
+			if (wayTicks == 0 && !walk.wayBehind.isNaN()) {
+				wayTicks = 12
+				wayYaw = walk.wayBehind
+			}
+			if (wayTicks > 0) {
+				wayTicks--
+				turn(wayYaw)
+			} else {
+				walk.nextOre()?.let(::look)
+			}
+		}
+
+		private fun look(at: BlockPos): Float = turn(EtherwarpRays.yawOf(at.x + 0.5 - body.x, at.z + 0.5 - body.z))
+
+		private fun turn(wanted: Float): Float {
 			repeat(10) {
 				val error = Mth.wrapDegrees(wanted - yaw).toDouble()
-				yawSpeed += (18.0 * 18.0 * error - 36.0 * yawSpeed) * 0.005
+				yawSpeed += (LOOK_SPEED * LOOK_SPEED * error - 2.0 * LOOK_SPEED * yawSpeed) * 0.005
 				yaw += (yawSpeed * 0.005).toFloat()
 			}
 			return wanted
@@ -305,7 +325,7 @@ class VeinWalkTest {
 			assertTrue(minS < 0.5 && maxS > line.length - 0.5, report)
 			assertTrue(movedTicks in ticks * 25 / 100..ticks * 60 / 100, report)
 			assertTrue(bursts.size / minutes in 20.0..60.0, report)
-			assertTrue(bursts[bursts.size / 2] in 4..14 && bursts.last() <= 40, report)
+			assertTrue(bursts[bursts.size / 2] in 6..14 && bursts.last() <= 40, report)
 			assertTrue(walk.stepsTaken >= steps, report)
 			assertTrue(noTarget < ticks / 4, report)
 		}
@@ -313,5 +333,9 @@ class VeinWalkTest {
 
 	private companion object {
 		const val MINUTES = 5
+		/** The look is as brisk as the Auto Miner's camera: a quarter turn takes about five ticks. */
+		const val LOOK_SPEED = 30.0
+		/** Keys up for this many ticks do not end a burst (as in scripts/miner-replay.py). */
+		const val BURST_GAP = 3
 	}
 }

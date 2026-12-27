@@ -541,30 +541,36 @@ internal class BlockSight(
 	}
 }
 
-/** The cube around the player, refilled in place for each update; positions outside count as unknown (null). */
-internal class MiningSnapshot {
+/** The cube of [radius] blocks around the player, refilled in place for each update; positions outside count as unknown (null). */
+internal class MiningSnapshot(val radius: Int = RADIUS) {
+	val side = 2 * radius + 1
 	private var origin = BlockPos.ZERO
-	private val states = arrayOfNulls<BlockState>(SIDE * SIDE * SIDE)
+	private val states = arrayOfNulls<BlockState>(side * side * side)
 
 	fun fill(origin: BlockPos, stateAt: (BlockPos) -> BlockState) {
 		this.origin = origin
 		val cursor = BlockPos.MutableBlockPos()
 		var index = 0
-		for (dx in -RADIUS..RADIUS) for (dy in -RADIUS..RADIUS) for (dz in -RADIUS..RADIUS) {
+		for (dx in -radius..radius) for (dy in -radius..radius) for (dz in -radius..radius) {
 			states[index++] = stateAt(cursor.set(origin.x + dx, origin.y + dy, origin.z + dz))
 		}
 	}
 
 	fun state(pos: BlockPos): BlockState? {
-		val dx = pos.x - origin.x + RADIUS
-		val dy = pos.y - origin.y + RADIUS
-		val dz = pos.z - origin.z + RADIUS
-		if (dx !in 0 until SIDE || dy !in 0 until SIDE || dz !in 0 until SIDE) return null
-		return states[(dx * SIDE + dy) * SIDE + dz]
+		val at = index(pos)
+		return if (at < 0) null else states[at]
 	}
 
-	companion object {
+	/** Where [pos] lies in the cube, in the order of x, y, z; -1 outside. */
+	fun index(pos: BlockPos): Int {
+		val dx = pos.x - origin.x + radius
+		val dy = pos.y - origin.y + radius
+		val dz = pos.z - origin.z + radius
+		if (dx !in 0 until side || dy !in 0 until side || dz !in 0 until side) return -1
+		return (dx * side + dy) * side + dz
+	}
+
+	private companion object {
 		const val RADIUS = MiningScene.REACH_RADIUS + MiningSpreadFeature.MAX_SPREAD_RING + 1
-		const val SIDE = RADIUS * 2 + 1
 	}
 }

@@ -24,16 +24,19 @@ internal class VeinOrder(private val map: VeinMap, private val walk: VeinWalk) :
 		return ticks
 	}
 
+	/** Along the vein the densest spot is often some way off: they throw at what they see of it. */
+	override val throwRadius: Int get() = VeinThrows.RADIUS
+
 	private companion object {
 		const val TITANIUM_TICKS = 4.0
 		const val LIGHT_BLUE_TICKS = 1.0
 		const val SINGLE_TICKS = 3.0
 		/** Every block further ahead along the line waits this much longer. */
-		const val TICKS_PER_BLOCK = 0.5
-		const val MAX_AHEAD_TICKS = 4.0
+		const val TICKS_PER_BLOCK = 0.25
+		const val MAX_AHEAD_TICKS = 2.0
 		/** Further behind the feet than this a block is left where it is. */
 		const val LEFT_BEHIND = 1.5
-		const val LEFT_TICKS = 6.0
+		const val LEFT_TICKS = 3.0
 		const val OUTSIDE_TICKS = 3.0
 	}
 }
