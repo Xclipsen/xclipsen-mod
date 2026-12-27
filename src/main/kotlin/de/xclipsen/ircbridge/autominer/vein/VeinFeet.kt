@@ -23,7 +23,7 @@ internal class VeinFeet {
 	private var lastYaw = Float.NaN
 	/** Sneak and the movement keys are ours. */
 	private var driving = false
-	/** The ore the eyes look at while none is in reach, and since how many ticks. */
+	/** The ore the eyes look at while none can be mined, and since how many ticks. */
 	private var lead: BlockPos? = null
 	private var leadTicks = 0
 
@@ -70,7 +70,7 @@ internal class VeinFeet {
 		val friction = level.getBlockState(player.blockPosBelowThatAffectsMyMovement).block.friction.toDouble()
 		body.read(player, WalkPhysics.read(player), friction, player.fallDistance, yawSpeed, Float.NaN)
 		val titanium = target != null && map.indexOf(target.asLong()).let { it >= 0 && map.kind(it) == VeinMap.TITANIUM }
-		walk.tick(body, target ?: lead, hold = titanium, settle = settle)
+		walk.tick(body, target ?: lead, hold = titanium, settle = settle, blind = leadTicks > BLIND_TICKS)
 		offTicks = if (walk.isOff) offTicks + 1 else 0
 		AutomationInput.sneak = walk.sneak
 		if (walk.forward == 0 && walk.left == 0 && !walk.jump) {
@@ -133,6 +133,8 @@ internal class VeinFeet {
 		/** Drift (degrees) of a look at ore that is still out of reach. */
 		const val LEAD_SLACK = 1.5f
 		const val MAX_LEAD_TICKS = 200
+		/** So long without a block to mine: what is in reach is hidden, only a few steps show more. */
+		const val BLIND_TICKS = 4
 		const val MAX_OFF_TICKS = 100
 	}
 }
