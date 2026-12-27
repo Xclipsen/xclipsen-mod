@@ -119,14 +119,17 @@ shows `regrowthDue=` and `walk(on|off start= radius= trips= arrived= giveUps= wa
 The Auto Miner leaves its vein only for a while (la 2026-12-25) and comes back to the feet cell it left (`home`):
 
 - Portal while hunting Mineshafts (`PortalTrip`, pure): the alarm, then `MinerWalk` goes to the hologram of the player's own portal
-  (`MineshaftPortals.own`) and stops 3 blocks before it, hands and mouse free. A world change now is the player going in
+  (`MineshaftPortals.own`) and stops 3 blocks before it, hands and mouse free. It never goes in: a portal takes a click, and
+  nothing here clicks. Only a known way counts; without one the run says so and waits where it stands. A world change now is the player going in
   (`MinerDriver.expectedWorldChange`): the engine stays in `TRAVEL` and touches nothing until they are back in the tunnels or at the
   camp for 3 s; anywhere else the run ends. A portal out of sight for 2 s is gone. Then the run walks back.
 - 85 Cold in the tunnels (`CampReturn`): the warp to the Base Camp, there until the Cold is at 5 or below (10 s at most), and back on
   foot. A freeze to death goes on the same way.
 
 The walk to a fixed place is `OreTrips.place`: while it is set, every search of the walker (a start, a resume, a retry) leads there
-instead of to a spot. No picks meanwhile. Back at `home` the line is planned anew.
+instead of to a spot. With a `reach` (the portal) it is searched for around the player first and leads to the walkable cell nearest to
+it; without (`home`, a few hundred blocks away after the camp) the traveler finds the way in legs. No picks meanwhile. Back at `home`
+the feet take the line again, towards where more ore stands; after the shaft or the camp it is planned anew.
 
 ## The standing line of a Mithril vein
 
