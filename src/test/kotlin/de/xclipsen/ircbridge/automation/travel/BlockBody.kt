@@ -128,7 +128,7 @@ internal class BlockBody(
 	/** The deepest fall that ended on the ground, as fall damage counts it. */
 	var landedFall = 0.0
 		private set
-	/** The body touched something harmful, a portal, a fluid in its last tick. */
+	/** The body touched something harmful, a portal, water in its last tick. */
 	var hurt = false
 		private set
 	var left = false
@@ -530,7 +530,7 @@ internal class BlockBody(
 		each(body, 0) { state, cx, cy, cz ->
 			if (!body.intersects(cx.toDouble(), cy.toDouble(), cz.toDouble(), cx + 1.0, cy + 1.0, cz + 1.0)) return@each
 			val fluid = state.fluidState
-			if (!fluid.isEmpty && cy + fluid.getHeight(world, pos.set(cx, cy, cz)) > y) wet = true
+			if (fluid.`is`(FluidTags.WATER) && cy + fluid.getHeight(world, pos.set(cx, cy, cz)) > y) wet = true
 			val effects = BlockEffects.of(state)
 			if (effects.isPlain) return@each
 			if (!meets(body, state, effects, cx, cy, cz)) return@each

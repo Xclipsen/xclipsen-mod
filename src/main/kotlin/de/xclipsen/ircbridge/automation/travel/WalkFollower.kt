@@ -99,6 +99,7 @@ internal class WalkFollower(
 		}
 		next.reach = reach
 		next.lookReach = lookReach
+		next.view.resume(view)
 		next.groundY = groundY
 		next.returns = returns
 		next.steer.held = steer.held
@@ -110,6 +111,7 @@ internal class WalkFollower(
 	/** Pursuit distance of the last tick; it grows back slowly after a corner cut it. */
 	private var reach = MIN_LOOK
 	private var lookReach = MIN_LOOK
+	private val view = WalkView(cells, path)
 	private val point = DoubleArray(3)
 	/** From this speed on the feet run and go off a drop from where they are instead of back to its start, below that one they stand. */
 	private val running = physics.runSpeed * RUN_SHARE
@@ -144,6 +146,7 @@ internal class WalkFollower(
 		takeoff = other.takeoff
 		reach = other.reach
 		lookReach = other.lookReach
+		view.resume(other.view)
 		groundY = other.groundY
 		landed = other.landed
 		returns = other.returns
@@ -692,19 +695,26 @@ internal class WalkFollower(
 		result.lookX = point[0]
 		result.lookZ = point[2]
 		if (result.water > 0.0) {
+			view.follow(Float.NaN)
 			// A swimmer goes where the camera looks.
 			val distance = horizontal(x, z, result.targetX, result.targetZ)
 			if (distance > 1.0E-3) {
 				result.lookX = x + (result.targetX - x) * max(1.0, MIN_LOOK / distance)
 				result.lookZ = z + (result.targetZ - z) * max(1.0, MIN_LOOK / distance)
 			}
-		}
-		val aside = aside(x, z, heading)
-		if (result.water <= 0.0 && !corrects && abs(aside) > LOOK_ASIDE && horizontal(x, z, result.targetX, result.targetZ) > MIN_HEADING) {
-			val yaw = Math.toRadians((heading + if (aside > 0.0f) LOOK_ASIDE else -LOOK_ASIDE).toDouble())
+		} else {
 			val distance = horizontal(x, z, point[0], point[2])
-			result.lookX = x - sin(yaw) * distance
-			result.lookZ = z + cos(yaw) * distance
+			if (distance > MIN_LOOK_DISTANCE) {
+				val along = ahead(result, x, z, heading, EtherwarpRays.yawOf(point[0] - x, point[2] - z))
+				val wanted = when (view.room(result.progress, result.progress + physics.runSpeed * ROOM_LEAD)) {
+					WalkView.Room.WIDE -> view.rest(x, z, result.progress, speed * LOOK_LEAD)
+					WalkView.Room.TIGHT -> view.follow(along, LOOK_CALM)
+					WalkView.Room.NONE -> view.follow(along)
+				}
+				val yaw = Math.toRadians(ahead(result, x, z, heading, wanted).toDouble())
+				result.lookX = x - sin(yaw) * distance
+				result.lookZ = z + cos(yaw) * distance
+			}
 		}
 		result.lookY = path.slopeAt(at)
 		result.lookDistance = ahead
@@ -726,6 +736,10 @@ internal class WalkFollower(
 		return near
 	}
 
+	/** [yaw], but no further aside from the feet's [heading] than [LOOK_ASIDE] where they go along the way. */
+	private fun ahead(result: Steer, x: Double, z: Double, heading: Float, yaw: Float): Float =
+		if (corrects || horizontal(x, z, result.targetX, result.targetZ) <= MIN_HEADING) yaw else heading + Mth.wrapDegrees(yaw - heading).coerceIn(-LOOK_ASIDE, LOOK_ASIDE)
+
 	/** How far [point] lies aside from [heading], seen from the feet. */
 	private fun aside(x: Double, z: Double, heading: Float): Float = Mth.wrapDegrees(EtherwarpRays.yawOf(point[0] - x, point[2] - z) - heading)
 
@@ -746,6 +760,8 @@ internal class WalkFollower(
 		private const val REACH_GROWTH = 0.6
 		/** The camera never looks closer than this along the path; it draws closer by at most [LOOK_SHRINK] per tick. */
 		private const val MIN_LOOK = 2.5
+		/** Closer to the end than this the direction to it means nothing. */
+		const val MIN_LOOK_DISTANCE = 1.2
 		private const val LOOK_SHRINK = 0.8
 		/**
 		 * A run looks this many blocks per block/tick of its motion ahead (what it covers in about five ticks: 0.546 of the way of
@@ -754,6 +770,10 @@ internal class WalkFollower(
 		 */
 		private const val LOOK_LEAD = 9.0
 		private const val LOOK_ASIDE = 35.0f
+		/** From so many ticks of a full run before a place without room for it on, the view no longer rests ([WalkView.room]). */
+		private const val ROOM_LEAD = 9.0
+		/** In a tight place it is left alone up to so many degrees off the way. */
+		private const val LOOK_CALM = 4.0f
 		private const val MIN_HEADING = 0.6
 		private const val FEET_EPSILON = 0.01
 
