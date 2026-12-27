@@ -1,5 +1,6 @@
 package de.xclipsen.testmod
 
+import de.xclipsen.ircbridge.divan.DivanTools
 import net.minecraft.ChatFormatting
 import net.minecraft.core.component.DataComponents
 import net.minecraft.nbt.CompoundTag
@@ -120,6 +121,23 @@ object SkyblockItems {
 			"",
 			"§5§lEPIC SWORD",
 		),
+	)
+
+	fun metalDetector(): ItemStack = item(
+		Items.CLOCK,
+		"Metal Detector",
+		ChatFormatting.BLUE,
+		CompoundTag().apply { putString("id", DivanTools.METAL_DETECTOR_ID) },
+		listOf("§7Hold it in the Mines of Divan.", "", "§9§lRARE"),
+	)
+
+	/** One of the four tools the Keepers of the Mines of Divan take. */
+	fun scavengedTool(id: String, material: String): ItemStack = item(
+		Items.GOLDEN_AXE,
+		"Scavenged $material Tool",
+		ChatFormatting.BLUE,
+		CompoundTag().apply { putString("id", id) },
+		listOf("§9§lRARE"),
 	)
 
 	private fun cowHelmet(): ItemStack = item(

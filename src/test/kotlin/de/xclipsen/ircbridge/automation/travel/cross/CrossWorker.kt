@@ -83,7 +83,7 @@ class CrossWorker : Function<String, String> {
 		val trace = fields["trace"] == "1"
 		if (trace) walk.log = { out.append("L\t").append(it).append('\n') }
 		val head = "$island\t${fields.getValue("id")}\t${profile.name}\t$seed"
-		if (!walk.run(places[0], places.drop(1)) { limits[it] }) return "W\t$head\t1\tno place to stand at the start" + "\t0".repeat(WALK_FIELDS) + "\t${fields.getValue("places").substringBefore(';')}\t${fields.getValue("places").split(';')[1]}"
+		if (!walk.run(places[0], places.drop(1)) { limits[it] }) return "W\t$head\t1\tno place to stand at the start" + "\t0".repeat(WALK_FIELDS) + "\t${fields.getValue("places").substringBefore(';')}\t${fields.getValue("places").split(';')[1]}\t0"
 		val track = walk.track
 		track.legs.lastOrNull()?.takeIf { it.outcome != "arrived" }?.let { it.outcome += wholeMap(terrain, profile, track, it) }
 		val judge = CrossJudge(terrain, track, profile.step >= 1.0)
@@ -140,8 +140,11 @@ class CrossWorker : Function<String, String> {
 		val events = track.events.filter { it.tick in leg.from..leg.to }
 		val replans = events.count { it.kind == "REPLAN" && it.tick > leg.from + 2 }
 		val first = ticks.indexOfFirst { it.speed >= CrossJudge.STILL }.coerceAtLeast(0)
+		// Where the run came to rest with the keys let go: until the next leg began, or the walk was over.
+		val rests = track.ticks.getOrNull((track.legs.getOrNull(number)?.from ?: track.ticks.size) - 1)
+		val beside = if (rests == null) 0.0 else hypot(rests.x - leg.goal.x - 0.5, rests.z - leg.goal.z - 0.5)
 		return "W\t$head\t$number\t${leg.outcome}\t${ticks.size}\t${fmt(walked)}\t${fmt(flown)}\t${fmt(hypot((leg.goal.x - start.x).toDouble(), (leg.goal.z - start.z).toDouble()))}\t" +
-			"$replans\t${events.count { it.kind == "LEG" }}\t${ticks.count { it.landed }}\t$slow\t$first\t$keys\t$rest\t$moving\t${ticks.count { it.hurt }}\t$swings\t${start.x},${start.y},${start.z}\t${leg.goal.x},${leg.goal.y},${leg.goal.z}\n"
+			"$replans\t${events.count { it.kind == "LEG" }}\t${ticks.count { it.landed }}\t$slow\t$first\t$keys\t$rest\t$moving\t${ticks.count { it.hurt }}\t$swings\t${start.x},${start.y},${start.z}\t${leg.goal.x},${leg.goal.y},${leg.goal.z}\t${fmt(beside)}\n"
 	}
 
 	/**
