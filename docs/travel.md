@@ -191,7 +191,8 @@ Events: `CLIMB`, `LEAP` (start, done, failed).
     flight and one flight. When they are off the feet run on while the next way is planned.
   - `LeapDrive` takes over on the run (`joins`), flies every tick of the run-up ahead, jumps at the one that comes down nearest to the
     middle of the landing and corrects in the air with the keys. When no tick is good it stops at the edge, held by sneak, goes back
-    and jumps from a stand; when that does not work either it gives up.
+    and jumps from a stand; when that does not work either it gives up. Sneak also holds the feet over a step down on the way back:
+    where the start lies a step lower it lets go for one tick, and where no step leads there it gives up at once.
 
 ### Water
 
