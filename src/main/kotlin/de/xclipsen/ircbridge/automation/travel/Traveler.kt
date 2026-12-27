@@ -956,6 +956,7 @@ internal class Traveler(
 				goals = goals, instead = goal?.let { it::detour }, insteadWithin = goal?.reach ?: 0, seen = seen, water = water, stands = if (goal != null) stands else null,
 				climbs = if (options.climbs) WalkClimb(cells, physics, ladderGear) else null, leaps = if (options.leaps) WalkLeap(cells, physics, missed) else null,
 				moveCost = if (water.warping) WARPED_MOVES else 1.0, climbCost = if (!water.warping) 1.0 else if (ladderGear != null) WARPED_CLIMBS else WARPED_MOVES,
+				dropCost = if (water.warping) WARPED_DROPS else 1.0,
 				beyondPrice = beyondPrice,
 			)
 		}
@@ -2572,6 +2573,11 @@ internal class Traveler(
 		private const val WARPED_MOVES = 3.0
 		/** Less for a climb whose own warps are in its price already: the way round it still has some that are not. */
 		private const val WARPED_CLIMBS = 1.5
+		/**
+		 * And more for a deep drop, which is over quickly but often leads below ground, where no warp goes far: one from up there past
+		 * the longer way round is quicker (at 1 some walks took twice as long as round it).
+		 */
+		private const val WARPED_DROPS = 6.0
 		/** The run may go over into a leap this many blocks before its start. */
 		private const val LEAP_AHEAD = 6.0
 		/** The camera turns to its landing this many ticks of the run before that, or this many blocks. */

@@ -66,6 +66,8 @@ internal class WalkSearch(
 	private val moveCost: Double = 1.0,
 	/** The same for climbs alone, which warps shorten as well. */
 	private val climbCost: Double = moveCost,
+	/** The same for drops deeper than [WalkPhysics.SHORT_DROP]. */
+	private val dropCost: Double = 1.0,
 	/** The floors of the world of [cells], for a search that is not over soon ([guideFrom]): it goes on by a [GoalGuide] made of them. */
 	private val stands: StandSource? = null,
 	/** Within so many blocks of a goal lie all cells that do [instead]. */
@@ -82,7 +84,7 @@ internal class WalkSearch(
 	private val index = Long2IntOpenHashMap().apply { defaultReturnValue(-1) }
 	private var cellOf = LongArray(INITIAL)
 	private var cost = DoubleArray(INITIAL)
-	/** The part of each node's [cost] that is only there for [moveCost]. */
+	/** The part of each node's [cost] that is only there for [moveCost], [climbCost] and [dropCost]. */
 	private var dearer = DoubleArray(INITIAL)
 	/** Blocks of way to each node, for [maxBlocks]. */
 	private var way = DoubleArray(INITIAL)
@@ -199,7 +201,7 @@ internal class WalkSearch(
 			val most = min(borderCost, insteadCost)
 			if (key >= most) {
 				// What is only this dear for [moveCost] is still to be looked at: the rest of the heap is gone through for it.
-				if (moveCost > 1.0 || climbCost > 1.0) {
+				if (moveCost > 1.0 || climbCost > 1.0 || dropCost > 1.0) {
 					if ((if (node >= 0) cost[node] - dearer[node] + plainly(cellOf[node]) else key - later[-1 - node].dearer) >= most) continue
 				} else {
 					if (insteadCost <= borderCost) goalNode = insteadNode
@@ -281,7 +283,7 @@ internal class WalkSearch(
 			}
 			// In the water nothing is stepped up or fallen down.
 			val price = if (moveKind == LiquidCells.SWIM) length else stepCost(length, moveKind, WalkCells.feetY(cells, target) - feet, WalkCells.stair(cells, target), physics)
-			offer(node, inWater, target, moveKind, length, price + corner, 1.0)
+			offer(node, inWater, target, moveKind, length, price + corner, if (y - BlockPos.getY(target) > WalkPhysics.SHORT_DROP) dropCost else 1.0)
 		}
 		// Out of the water neither a climb nor a leap begins.
 		if (inWater) return

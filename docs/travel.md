@@ -229,6 +229,9 @@ Events: `CLIMB`, `LEAP` (start, done, failed).
   go past most of a longer way round. A climb costs one and a half times its own (`WARPED_CLIMBS`): its own warps are in its price
   already. That only chooses between known ways. Against a way on through the world that is not loaded, or an end beside the goal,
   they count with their plain time (`WalkSearch.dearer`).
+- **A drop deeper than two blocks** costs six times its time with an AOTV and mana (`WARPED_DROPS`), for the same reason and with the
+  same limits. It is over quickly, but the way below often runs through caves, under roofs or along a cliff, where no warp goes far; the
+  longer way round in the open is one or two etherwarps. On foot it keeps its plain time.
 - **Leaps** go straight in one of the eight directions, as high and far as the body jumps now (`LeapReach`: Speed, Jump Boost,
   gravity): with Jump Boost IV up to four blocks up, at Speed 400 over gaps of 6 blocks, 10 with Jump Boost IV. What the feet can step up
   or walk down is never jumped.

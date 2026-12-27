@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge.automation.travel
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.TransmissionFlags
+import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
 import net.minecraft.core.BlockPos
 import kotlin.math.hypot
@@ -311,6 +312,27 @@ class WalkDropTest {
 		assertEquals(WalkSearch.Status.FOUND, plan(cliff(5), cell(-3, 100, 0), cell(8, 95, 0), rift).status)
 		assertEquals(WalkSearch.Status.EXHAUSTED, plan(cliff(6), cell(-3, 100, 0), cell(8, 94, 0), rift).status)
 		assertEquals(WalkSearch.Status.EXHAUSTED, plan(cliff(4), cell(-3, 100, 0), cell(8, 96, 0), WalkPhysics(speed = 0.2, weak = true)).status)
+	}
+
+	@Test
+	fun `with warps the way goes round a deep drop, but not for a ledge, not far and not into the unknown`() {
+		val from = cell(0, 100, 6)
+		val to = cell(3, 88, 6)
+		fun plan(grid: WalkGrid, to: Long, dropCost: Double): WalkPath.Raw {
+			// 60 blocks behind the feet nothing is loaded any more.
+			val known = WarpCells { x, y, z -> if (x < -60) WarpBlocks.UNKNOWN_INFO else grid.info(x, y, z) }
+			val search = WalkSearch(known, from, to, physics = boots(), dropCost = dropCost).also { it.runAll() }
+			assertEquals(WalkSearch.Status.FOUND, search.status)
+			return assertNotNull(search.partialPath())
+		}
+		fun deepest(way: WalkPath.Raw): Int = way.cells.toList().zipWithNext { a, b -> BlockPos.getY(a) - BlockPos.getY(b) }.max()
+		fun hall(depth: Int) = cliff(depth).box(-70, 99, -6, -21, 99, 6)
+		// Steps down along the wall, away from the goal and back.
+		fun steps(grid: WalkGrid) = grid.also { for (step in 0 until 12) it.box(1, 87, -6 + step, 1, 98 - step, -6 + step) }
+		assertEquals(12, deepest(plan(steps(hall(12)), to, 1.0)))
+		assertTrue(deepest(plan(steps(hall(12)), to, 6.0)) <= WalkPhysics.SHORT_DROP)
+		assertEquals(12, deepest(plan(hall(12), to, 6.0)), "there is no other way")
+		assertEquals(WalkPhysics.SHORT_DROP, deepest(plan(hall(WalkPhysics.SHORT_DROP), cell(3, 98, 6), 6.0)))
 	}
 
 	@Test
