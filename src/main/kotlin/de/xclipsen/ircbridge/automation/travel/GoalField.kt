@@ -100,9 +100,10 @@ internal class GoalField(
 		if (stand >= 0) offer(index, chunk, stand, units(cost))
 	}
 
-	/** Runs until everything is reached over which a whole way costs less than [most] blocks. */
-	fun run(most: Double = Double.MAX_VALUE) {
+	/** Runs until everything is reached over which a whole way costs less than [most] blocks; [pause] is called over and over and may end it with an exception, it goes on from there. */
+	fun run(most: Double = Double.MAX_VALUE, pause: () -> Unit = {}) {
 		while (row < rows.size && row <= most) {
+			pause()
 			val places = rows[row]
 			if (places != null) {
 				var at = 0
@@ -124,13 +125,13 @@ internal class GoalField(
 	}
 
 	/** Runs until the way from [cell] is known, and a little further: a real one winds more than this knows. Not past ways of [most] blocks. */
-	fun runTo(cell: Long, most: Double = Double.MAX_VALUE) {
+	fun runTo(cell: Long, most: Double = Double.MAX_VALUE, pause: () -> Unit = {}) {
 		val index = index(BlockPos.getX(cell), BlockPos.getZ(cell))
 		val stand = (if (index < 0) null else map.chunk(index))?.find(column(BlockPos.getX(cell), BlockPos.getZ(cell)), BlockPos.getY(cell)) ?: -1
 		// Nobody knows this place: everything is looked at.
-		if (stand < 0) return run(most)
-		while (row < rows.size && done[index]?.get(stand) != true) if (row > most) return else run(row.toDouble())
-		run(row * BEYOND_START + 32.0)
+		if (stand < 0) return run(most, pause)
+		while (row < rows.size && done[index]?.get(stand) != true) if (row > most) return else run(row.toDouble(), pause)
+		run(row * BEYOND_START + 32.0, pause)
 	}
 
 	/** What the way from [cell] costs at least, infinite where none is known; 0 for a cell that is no place on the map. */

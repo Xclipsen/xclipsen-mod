@@ -356,6 +356,9 @@ internal class WalkSearch(
 		}
 	}
 
+	/** Called over and over while a field is made, which takes no look at the budget of [run]: whoever wants no way any more ends it with an exception. */
+	var pause: () -> Unit = {}
+
 	/** Places the fields of the [guide] looked at: ten of them take about as long as one cell of the search. */
 	var guided = 0
 		private set
@@ -371,7 +374,7 @@ internal class WalkSearch(
 		beginAtGoals(field, map)
 		map.forEachBorder { cell, chunk -> field.begin(cell, beyondCost(cell, chunk)) }
 		// Leaps are looked for from there on ([remaining]), and with them the rest is no longer: that field says it then.
-		field.runTo(start, if (leaps != null && !leaping) leapsFrom else Double.MAX_VALUE)
+		field.runTo(start, if (leaps != null && !leaping) leapsFrom else Double.MAX_VALUE, pause)
 		guided += field.settled
 		return field
 	}
@@ -387,7 +390,7 @@ internal class WalkSearch(
 	private val memory: IslandMap.Way? by lazy(LazyThreadSafetyMode.NONE) {
 		val island = stands?.island?.takeIf { hasGoal }
 		val before = island?.looked ?: 0
-		island?.way(goalCells, start, physics, climbs?.warps, water?.least(physics.runSpeed), beyondPrice) { map, isSure ->
+		island?.way(goalCells, start, physics, climbs?.warps, water?.least(physics.runSpeed), beyondPrice, pause) { map, isSure ->
 			GoalField(map, physics, water?.least(physics.runSpeed), if (climbs != null) 1.0 else null, null, towards = start).also { field ->
 				beginAtGoals(field, map)
 				if (!isSure) map.forEachBorder { cell, _ -> field.begin(cell, nearestGoal(cell) * beyondPrice) }

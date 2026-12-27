@@ -101,41 +101,48 @@ internal class IslandMap(remembered: Collection<Known> = emptyList()) {
 
 	/**
 	 * What the way costs from everywhere to [goals], over ground that is remembered; [begin] starts a field, with its goals or (false) at the edge
-	 * of what is known. Null when none leads near [start]. Of [warps] only the range counts, not the mana of the moment.
+	 * of what is known. Null when none leads near [start]. Of [warps] only the range counts, not the mana of the moment. [pause] is called
+	 * over and over and may end it with an exception: then nothing of it is kept.
 	 */
-	fun way(goals: LongArray, start: Long, physics: WalkPhysics, warps: ClimbWarps.Gear?, water: GoalField.Water?, beyondPrice: Double, begin: (StandMap, isSure: Boolean) -> GoalField): Way? {
+	fun way(
+		goals: LongArray, start: Long, physics: WalkPhysics, warps: ClimbWarps.Gear?, water: GoalField.Water?, beyondPrice: Double, pause: () -> Unit = {},
+		begin: (StandMap, isSure: Boolean) -> GoalField,
+	): Way? {
 		val now = revision.get()
 		val asked = asked?.takeIf { it.revision == now && it.goals.contentEquals(goals) && it.physics.sameAs(physics) && it.warps?.range == warps?.range && it.water == water && it.beyondPrice == beyondPrice && !(isStale && System.nanoTime() - it.at > STALE_NANOS) }
-		if (asked != null) return asked.way?.also { run(it.field, start) }
+		if (asked != null) return asked.way?.also { run(it.field, start, pause) }
+		this.asked = null
 		isStale = false
 		val map = map(physics, warps?.let { ClimbWarps.Gear(it.range, it.ticks, MOST_WARPS) })
-		val way = sequenceOf(true, false).map { Way(begin(map, it).also { field -> run(field, start) }, it) }.firstOrNull { it.field.least(start).let { cost -> cost > 0.0 && cost < Double.POSITIVE_INFINITY } }
+		val way = sequenceOf(true, false).map { Way(begin(map, it).also { field -> run(field, start, pause) }, it) }.firstOrNull { it.field.least(start).let { cost -> cost > 0.0 && cost < Double.POSITIVE_INFINITY } }
 		this.asked = Asked(goals, physics, warps, water, beyondPrice, now, System.nanoTime(), way)
 		return way
 	}
 
-	private fun run(field: GoalField, start: Long) {
+	private fun run(field: GoalField, start: Long, pause: () -> Unit) {
 		val before = field.settled
-		field.runTo(start)
+		field.runTo(start, pause = pause)
 		looked += field.settled - before
 	}
 
 	private fun map(physics: WalkPhysics, warps: ClimbWarps.Gear?): StandMap {
+		// Others put chunks in meanwhile, and one beyond the first ones would have no place in here.
+		val known = ArrayList(chunks.values)
 		var fromX = Int.MAX_VALUE
 		var fromZ = Int.MAX_VALUE
 		var toX = Int.MIN_VALUE
 		var toZ = Int.MIN_VALUE
-		for (known in chunks.values) {
-			fromX = minOf(fromX, known.stands.chunkX)
-			fromZ = minOf(fromZ, known.stands.chunkZ)
-			toX = maxOf(toX, known.stands.chunkX)
-			toZ = maxOf(toZ, known.stands.chunkZ)
+		for (chunk in known) {
+			fromX = minOf(fromX, chunk.stands.chunkX)
+			fromZ = minOf(fromZ, chunk.stands.chunkZ)
+			toX = maxOf(toX, chunk.stands.chunkX)
+			toZ = maxOf(toZ, chunk.stands.chunkZ)
 		}
 		val width = minOf(toX - fromX + 1, MOST_WIDE)
 		val stands = arrayOfNulls<ChunkStands>(width * minOf(toZ - fromZ + 1, MOST_WIDE))
-		for (known in chunks.values) {
-			val index = (known.stands.chunkZ - fromZ) * width + known.stands.chunkX - fromX
-			if (known.stands.chunkX - fromX < width && index < stands.size) stands[index] = known.stands
+		for (chunk in known) {
+			val index = (chunk.stands.chunkZ - fromZ) * width + chunk.stands.chunkX - fromX
+			if (chunk.stands.chunkX - fromX < width && index < stands.size) stands[index] = chunk.stands
 		}
 		val cells = WarpCells { x, _, z -> if (chunks.containsKey(ChunkPos.pack(x shr 4, z shr 4))) WarpBlocks.AIR_INFO else WarpBlocks.UNKNOWN_INFO }
 		return StandMap(cells, physics, fromX, fromZ, width, stands, ladders = { chunks[ChunkPos.pack(it.chunkX, it.chunkZ)]?.ladders ?: NO_LADDERS }, warps = warps)

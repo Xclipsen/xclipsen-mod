@@ -54,6 +54,7 @@ internal object TravelPlanner {
 
 		/** Runs [search] to its end, for [work]. */
 		fun search(search: WalkSearch): WalkSearch {
+			search.pause = { if (cancelled) throw CancellationException() }
 			while (search.run(SLICE) == WalkSearch.Status.RUNNING) if (cancelled) throw CancellationException()
 			return search
 		}

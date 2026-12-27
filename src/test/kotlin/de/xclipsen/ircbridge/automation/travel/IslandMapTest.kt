@@ -5,8 +5,10 @@ import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
 import net.minecraft.core.BlockPos
 import net.minecraft.world.level.ChunkPos
+import java.util.concurrent.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -32,8 +34,10 @@ class IslandMapTest {
 	private fun loaded(grid: WalkGrid, chunks: Int = 2) = WarpCells { x, y, z -> if (x shr 4 in 0 until chunks && z shr 4 == 0) grid.info(x, y, z) else WarpBlocks.UNKNOWN_INFO }
 
 	/** The search from the start in chunks 0 and 1 of [grid]; it has to lead out of them. */
-	private fun search(grid: WalkGrid, map: IslandMap?, beyondPrice: Double = WalkSearch.BEYOND_COST): WalkSearch =
-		WalkSearch(loaded(grid), start, goal, stands = map?.let { StandSource(it) { error("not for so short a way") } }, beyondPrice = beyondPrice).also { it.runAll() }
+	private fun search(grid: WalkGrid, map: IslandMap?, beyondPrice: Double = WalkSearch.BEYOND_COST): WalkSearch = searchFor(grid, map, beyondPrice).also { it.runAll() }
+
+	private fun searchFor(grid: WalkGrid, map: IslandMap?, beyondPrice: Double = WalkSearch.BEYOND_COST): WalkSearch =
+		WalkSearch(loaded(grid), start, goal, stands = map?.let { StandSource(it) { error("not for so short a way") } }, beyondPrice = beyondPrice)
 
 	private fun leavesAt(search: WalkSearch): Int {
 		assertTrue(search.leadsOn)
@@ -129,6 +133,27 @@ class IslandMapTest {
 		map.forget()
 		assertEquals(1, map.size)
 		assertTrue(leavesAt(search(lanes(), map)) < 8)
+	}
+
+	/** Another goal, or none: the planner has one thread, and the next plan does not wait for the price of a way over a whole island. */
+	@Test
+	fun `a plan nobody waits for ends while the memory is asked, and nothing half done is kept`() {
+		val whole = assertNotNull(search(walled(), IslandMap(known(walled()))).partialPath()).cost
+		for (rows in listOf(1, 5, 20, 50)) {
+			val map = IslandMap(known(walled()))
+			var left = rows
+			val search = searchFor(walled(), map).also { it.pause = { if (--left == 0) throw CancellationException() } }
+			assertFailsWith<CancellationException>("$rows") { search.runAll() }
+			val next = search(walled(), map)
+			assertTrue(leavesAt(next) > 8)
+			assertEquals(whole, assertNotNull(next.partialPath()).cost)
+		}
+		val job = TravelPlanner.Job {
+			cancel()
+			search(searchFor(walled(), IslandMap(known(walled()))))
+		}
+		job.run()
+		assertTrue(job.result == null && !job.failed)
 	}
 
 	/** An old memory may send the feet wrong, but it does not end a trip: that takes what was loaded. */
