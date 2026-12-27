@@ -1,5 +1,6 @@
 package de.xclipsen.testmod.mixin
 
+import de.xclipsen.testmod.AutoTest
 import de.xclipsen.testmod.SimVideo
 import de.xclipsen.testmod.TravelTrips
 import net.minecraft.client.Minecraft
@@ -10,9 +11,9 @@ import org.spongepowered.asm.mixin.injection.Inject
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo
 
 /**
- * The travel measurements draw nothing: software rendering in the tunnels runs at about 5 fps, so four ticks pass in one
+ * The travel and mining measurements draw nothing: software rendering in the tunnels runs at about 5 fps, so four ticks pass in one
  * go and the camera (which turns in real time) is far behind them. A short wait stands in for the frame instead. With pictures
- * the frame is drawn, and the trips' clock goes on by one of 60 per second all the same.
+ * the frame is drawn, and the run's clock goes on by one of 60 per second all the same.
  * [SimVideo] is the opposite: it draws a recorded trip and saves the pictures.
  */
 @Mixin(Minecraft::class)
@@ -20,8 +21,9 @@ abstract class MinecraftRenderFrameMixin {
 	@Inject(method = ["renderFrame"], at = [At("HEAD")], cancellable = true)
 	private fun xclipsenSkipFrame(advanceGameTime: Boolean, info: CallbackInfo) {
 		if (!SimVideo.beforeFrame()) return info.cancel()
-		if (TravelTrips.drawsNothing) info.cancel()
+		if (TravelTrips.drawsNothing || AutoTest.minesUndrawn) info.cancel()
 		TravelTrips.onFrame()
+		AutoTest.onMiningFrame()
 	}
 
 	@Inject(method = ["tick"], at = [At("HEAD")], cancellable = true)
@@ -38,6 +40,6 @@ abstract class MinecraftRenderFrameMixin {
 abstract class ClientLevelSkipLightMixin {
 	@Inject(method = ["queueLightUpdate"], at = [At("HEAD")], cancellable = true)
 	private fun xclipsenSkipLight(update: Runnable, info: CallbackInfo) {
-		if (TravelTrips.drawsNothing) info.cancel()
+		if (TravelTrips.drawsNothing || AutoTest.minesUndrawn) info.cancel()
 	}
 }
