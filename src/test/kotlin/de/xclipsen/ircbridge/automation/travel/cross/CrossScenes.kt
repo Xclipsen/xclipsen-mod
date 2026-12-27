@@ -5,8 +5,10 @@ import de.xclipsen.ircbridge.automation.travel.BlockWorld
 import de.xclipsen.ircbridge.automation.travel.TravelGoal
 import de.xclipsen.ircbridge.automation.travel.Traveler
 import net.minecraft.core.BlockPos
+import net.minecraft.core.component.DataComponents
 import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.component.CustomData
 import java.io.File
 import java.util.function.Function
 import kotlin.math.sqrt
@@ -66,6 +68,15 @@ class CrossScenes : Function<String, String> {
 					if (it) {
 						for (slot in 0 until 9) walk.player.inventory.setItem(slot, ItemStack.EMPTY)
 						walk.push(0.0, 0.36, 0.6)
+					}
+				}
+			}
+			// Falling beside or right under a path too far above for the AOTV, which has no etherwarp.
+			"lava ravine", "under the path" -> play(terrain, "p1", BlockPos(8, FLOOR + 16, 30), BlockPos(100, FLOOR + 16, 30), BlockPos(100, FLOOR + 16, 30)) { walk, _, _ ->
+				(walk.player.x > 40.0).also {
+					if (it) {
+						for (slot in 0 until 9) walk.player.inventory.getItem(slot).let { item -> CustomData.update(DataComponents.CUSTOM_DATA, item) { data -> data.remove("ethermerge") } }
+						if (scene == "lava ravine") walk.place(walk.player.x, FLOOR + 8.0, 40.5) else walk.place(walk.player.x, FLOOR + 5.0, 30.5)
 					}
 				}
 			}
@@ -131,6 +142,8 @@ class CrossScenes : Function<String, String> {
 			"ice", "ice ahead", "ice aside" -> play(terrain, "p1", BlockPos(4, SHORE, 32), BlockPos(100, SHORE, 32), BlockPos(100, SHORE, 32)) { walk, _, _ ->
 				(walk.player.x > 22.0).also { if (it) walk.place(if (scene == "ice") 23.7 else 25.3, SHORE - 4.0, if (scene == "ice aside") 33.2 else 32.5) }
 			}
+			// Through a pool that hangs in the air and off its open side.
+			"pool" -> play(terrain, "p1", BlockPos(8, FLOOR + 10, 30), BlockPos(100, FLOOR, 8), BlockPos(100, FLOOR, 8)) { _, _, _ -> true }
 			"channel" -> play(terrain, "p1", BlockPos(4, SHORE, 32), BlockPos(168, SHORE, 32), BlockPos(168, SHORE, 32)) { _, _, _ -> true }
 			// The feet get nowhere until the traveler warps them out, which it does standing.
 			"stuck" -> play(terrain, "p1w", BlockPos(8, FLOOR, 10), BlockPos(16, FLOOR, 10), BlockPos(16, FLOOR, 10)) { walk, traveler, _ ->

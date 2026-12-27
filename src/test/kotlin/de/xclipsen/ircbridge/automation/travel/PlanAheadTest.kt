@@ -273,7 +273,7 @@ class PlanAheadTest {
 	fun `launches found before the seam stay when the way grows`() {
 		// Forty blocks of tunnel, of which the first leg knows half.
 		val tunnel = WalkGrid().box(-1, 99, -2, 61, 103, 2).carve(0, 100, -1, 60, 102, 1)
-		val pace = HopScan.Pace(ticksPerBlock = 2.4, etherwarpTicks = 11.0, transmissionTicks = 8.0)
+		val pace = HopScan.Pace(ticksPerBlock = 1.2, etherwarpTicks = 11.0, transmissionTicks = 8.0)
 		val gear = WarpGear(-1, 0.0, 0, 12.0)
 		val leg = leg(tunnel, raw(tunnel, cell(0, 100, 0), cell(60, 100, 0)), 36)
 		val scan = HopScan(tunnel, leg)

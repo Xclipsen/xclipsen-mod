@@ -178,7 +178,7 @@ class CrossWalkTest {
 			val walk = lines.first { it.startsWith("W\t") }.split('\t')
 			assertEquals("arrived", walk[6], lines.joinToString("\n"))
 			assertTrue(walk[13].toInt() > 0, "no warp: $walk")
-			assertTrue(walk.last().toDouble() < 0.8, "$blocks blocks: came to rest ${walk.last()} from the middle of the goal\n" + lines.joinToString("\n"))
+			assertTrue(walk[23].toDouble() < 0.8, "$blocks blocks: came to rest ${walk[23]} from the middle of the goal\n" + lines.joinToString("\n"))
 		}
 	}
 
@@ -348,6 +348,40 @@ class CrossWalkTest {
 		val (status, reason, _, events) = scene("lava without wand")
 		assertEquals("ARRIVED", status, "$reason $events")
 		assertTrue("LAVA_OUT" in events, events)
+	}
+
+	@Test
+	fun `falling towards lava with nothing in reach it warps up, out from under a path too, and from there back onto it`() {
+		island { _, y, z -> if (y == 0 || y == FLOOR + 15 && z in 29..31) 2 else if (y < FLOOR) 5 else 1 }
+		for (from in listOf("lava ravine", "under the path")) {
+			val (status, reason, _, events) = scene(from)
+			assertEquals("ARRIVED", status, "$from: $reason $events")
+			assertTrue("SCROLL" !in events, events)
+		}
+	}
+
+	@Test
+	fun `out of a pool in the air it goes off its open side, not through where it is thin`() {
+		for (thin in listOf(true, false)) {
+			// Two blocks of water over air, or one on the straight way from the bank; the only gap in the wall behind it is aside.
+			island { x, y, z ->
+				val room = z in 28..34
+				when {
+					y < FLOOR -> 2
+					x > 45 -> 1
+					x == 45 -> if (z == 33) 1 else 2
+					!room -> 2
+					y >= FLOOR + 10 -> 1
+					x < 40 -> 2
+					y == FLOOR + 9 -> 4
+					x == 40 -> 2
+					else -> if (y == FLOOR + 8 && !(thin && x == 41 && z < 32)) 4 else 1
+				}
+			}
+			val (status, reason, _, events) = scene("pool")
+			assertEquals("ARRIVED", status, "thin $thin: $reason $events")
+			assertTrue("REPLAN" !in events, "thin $thin: $events")
+		}
 	}
 
 	@Test

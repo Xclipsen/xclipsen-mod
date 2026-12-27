@@ -85,8 +85,7 @@ object CrossMain {
 					'W' -> {
 						val f = line.split('\t')
 						val best = references[References.Key(terrainOf(maps, f[1]), body(f[3]), pos(f[START_FIELD]), pos(f[START_FIELD + 1]))]
-						val beside = line.lastIndexOf('\t')
-						walks.println(line.substring(2, beside) + "\t${best.ticks}\t${best.blocks}" + line.substring(beside))
+						walks.println((f.subList(1, START_FIELD + 2) + listOf(best.ticks, best.blocks) + f.drop(START_FIELD + 2)).joinToString("\t"))
 					}
 					'F' -> findings.println(line.substring(2))
 					'H' -> warps.println(line.substring(2))

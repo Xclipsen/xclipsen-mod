@@ -8,6 +8,9 @@ import de.xclipsen.ircbridge.MacroLauncher
 import de.xclipsen.ircbridge.MiningSpreadFeature
 import de.xclipsen.ircbridge.automation.AutomationDebug
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
+import de.xclipsen.ircbridge.autominer.vein.VeinLinePlanner
+import de.xclipsen.ircbridge.autominer.vein.VeinMap
+import de.xclipsen.ircbridge.autominer.vein.VeinSurvey
 import de.xclipsen.ircbridge.autominer.walk.MinerWalk
 import de.xclipsen.ircbridge.autominer.walk.OreSpots
 import de.xclipsen.ircbridge.autominer.walk.OreTrips
@@ -18,6 +21,7 @@ import net.minecraft.core.BlockPos
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.HitResult
+import net.minecraft.world.phys.Vec3
 
 /**
  * The stationary Auto Miner on the shared mining engine ([AutoMinerBot]): it works one vein where the player stands
@@ -32,6 +36,9 @@ import net.minecraft.world.phys.HitResult
  * [WALK_RADIUS] blocks of where the run started (on foot, never further, no warps); with none there either it waits
  * with the mouse free until the vein grows back. While blocks of the vein mined there are due back ([VeinRegrowth]),
  * that wait does not count towards the idle stop; once none is, the idle stop ends the run as before.
+ *
+ * Of a Mithril vein it plans the standing line ([survey]) from its first block on, a slice per tick while it mines. The
+ * line only shows in the status and in `/xclipsen dev miner line show`; nothing walks it yet.
  */
 internal object AutoMinerDriver : MinerDriver {
 	override val settings: MinerSettings get() = AutoMinerOptions.engine
@@ -52,6 +59,9 @@ internal object AutoMinerDriver : MinerDriver {
 	private val walk = MinerWalk(HypixelOres::family, ::walkAllowed, ::walkSettings)
 	/** The vein's blocks mined around the start, until they are due back. */
 	private val regrowth = VeinRegrowth()
+	/** The Mithril vein of this run and its standing line; empty while it mines no Mithril. */
+	val survey = VeinSurvey()
+	private var nextSurveyMs = 0L
 
 	override fun startBlocker(): String? = when {
 		AutoMinerBot.miningIsland() == null -> "only works on the mining islands"
@@ -81,6 +91,8 @@ internal object AutoMinerDriver : MinerDriver {
 		startZ = player.z
 		walk.reset()
 		regrowth.clear()
+		survey.clear()
+		nextSurveyMs = 0L
 		chooseVein(Minecraft.getInstance(), nowMs)
 		return false
 	}
@@ -88,6 +100,7 @@ internal object AutoMinerDriver : MinerDriver {
 	override fun onStop() {
 		walk.stop()
 		regrowth.clear()
+		survey.clear()
 		vein = null
 		veinSource = "none"
 	}
@@ -96,7 +109,20 @@ internal object AutoMinerDriver : MinerDriver {
 		if (vein == null && System.currentTimeMillis() >= nextVeinTryMs) {
 			chooseVein(client, System.currentTimeMillis())?.let { AutoMinerBot.announce("mining the ${AutoMinerTargets.veinLabel(it)} vein.") }
 		}
+		tickSurvey(client, player, System.currentTimeMillis())
 		return true
+	}
+
+	/** Plans the line of the Mithril vein the run mines; a player who left that vein gets a new one. */
+	private fun tickSurvey(client: Minecraft, player: LocalPlayer, nowMs: Long) {
+		if (survey.tick()) AutoMinerDebug.log { "LINE ${survey.traceLine()}" }
+		survey.map?.let { map -> if (player.distanceToSqr(Vec3.atCenterOf(BlockPos.of(map.start))) > VeinMap.RADIUS * VeinMap.RADIUS) survey.clear() }
+		if (survey.line != null || survey.status == VeinLinePlanner.Status.RUNNING || nowMs < nextSurveyMs) return
+		val ore = AutoMinerBot.targetBlock ?: return
+		val level = client.level ?: return
+		if (VeinMap.kindOf(level.getBlockState(ore)) == VeinMap.NONE) return
+		nextSurveyMs = nowMs + SURVEY_RETRY_MS
+		survey.begin(client, ore, steps = true)
 	}
 
 	override fun idleNote(nowMs: Long): String = when {
@@ -112,6 +138,7 @@ internal object AutoMinerDriver : MinerDriver {
 	 * others) are due back after the island's regrowth time, and leave the count when they are ore again.
 	 */
 	override fun onBlockChanged(pos: BlockPos, oldState: BlockState, newState: BlockState) {
+		survey.onBlockChanged(pos, newState)
 		val dx = pos.x + 0.5 - startX
 		val dy = pos.y + 0.5 - startY
 		val dz = pos.z + 0.5 - startZ
@@ -129,7 +156,7 @@ internal object AutoMinerDriver : MinerDriver {
 	override fun statusLine(): String =
 		"vein=${vein?.let(AutoMinerTargets::veinLabel) ?: "none"} veinBy=$veinSource regrowthDue=${regrowth.due(System.currentTimeMillis())} " +
 			"walk(${if (walkAllowed()) "on" else "off"} start=${AutomationDebug.xyz(startX, startY, startZ)} radius=$WALK_RADIUS " +
-			"${walk.statusText()} walker(${walk.walker.statusLine()}))"
+			"${walk.statusText()} walker(${walk.walker.statusLine()})) line(${survey.statusLine()})"
 
 	// ── Walk to Ore ──────────────────────────────────────────────────
 
@@ -191,6 +218,8 @@ internal object AutoMinerDriver : MinerDriver {
 
 	/** While no vein is chosen, how often the ore in reach is looked at again. */
 	private const val VEIN_RETRY_MS = 500L
+	/** After a plan without a line (or none begun), when the next target gets one. */
+	private const val SURVEY_RETRY_MS = 5_000L
 	/** How far from the start (blocks, feet to spot) the walk may take the player (la 2026-12-20: about 6). */
 	const val WALK_RADIUS = 6.0
 	/** Mined blocks count for the regrowth wait this far from the start: what the walk area's spots reach. */

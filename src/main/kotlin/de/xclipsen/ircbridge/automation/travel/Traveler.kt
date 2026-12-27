@@ -522,6 +522,7 @@ internal class Traveler(
 			return status
 		}
 		tick++
+		lookAround(player, level)
 		air.sample(player.airSupply, player.isEyeInFluid(FluidTags.WATER))
 		if (status == Status.ARRIVED) {
 			tickDive(player)
@@ -578,6 +579,12 @@ internal class Traveler(
 		// The end of a leg: the next way is planned from here on.
 		if (needsPlan) plan(player)
 	}
+
+	/** The chunks around are looked up for the next plans ([StandCache]), by the body as it is right now: the first trip begins before [physics] is read. */
+	private fun lookAround(player: LocalPlayer, level: ClientLevel) =
+		StandCache.lookUp(player.blockX shr 4, player.blockZ shr 4, WalkPhysics.read(player, autostep.planned(player.maxUpStep().toDouble()))) {
+			ChunkCells.around(level, player.blockX, player.blockZ)
+		}
 
 	/** The trip's `/warp` ([TripWarp]): false while the feet stand for it, or when it ended the trip. */
 	private fun tickScroll(player: LocalPlayer?): Boolean {
@@ -922,6 +929,8 @@ internal class Traveler(
 		private val options = this@Traveler.options
 		private val floorCost = floorCost(world)
 		private val ladderGear = gear?.let(::climbGear)
+		/** What the walk to a goal is guided by: the pads are ground to it, so it says at most too little. */
+		private val stands = goal?.let { StandCache.source(world, physics, ladderGear) }
 		private val lava = LavaEdges(cells)
 		val knowsGoal: Boolean
 		private val beyondPrice: Double
@@ -940,7 +949,7 @@ internal class Traveler(
 			val cells = pads.plan(cells, start, *goals.toLongArray())
 			return WalkSearch(
 				cells, start, maxNodes = maxNodes, maxBlocks = maxBlocks, bannedEdges = banned, floorCost = floorCost, physics = physics,
-				goals = goals, instead = goal?.let { it::detour }, seen = seen, water = water,
+				goals = goals, instead = goal?.let { it::detour }, insteadWithin = goal?.reach ?: 0, seen = seen, water = water, stands = if (goal != null) stands else null,
 				climbs = if (options.climbs) WalkClimb(cells, physics, ladderGear) else null, leaps = if (options.leaps) WalkLeap(cells, physics, missed) else null,
 				moveCost = if (water.warping) WARPED_MOVES else 1.0, climbCost = if (!water.warping) 1.0 else if (ladderGear != null) WARPED_CLIMBS else WARPED_MOVES,
 				beyondPrice = beyondPrice,
@@ -1430,7 +1439,7 @@ internal class Traveler(
 				replan(player, "fell to ${fmt(player.y)} (path ${fmt(expectedFeet)})", From.FEET, back = true)
 				return false
 			}
-			if (swimming.afloat && steer.water <= 0.0 && !follower.throughWater(player.x, player.y, player.z)) {
+			if (swimming.afloat && player.isInWater && steer.water <= 0.0 && !follower.throughWater(player.x, player.y, player.z)) {
 				replan(player, "in the water at ${fmt(player.y)} (path ${fmt(expectedFeet)})", From.FEET, back = true)
 				replanWaitUntil = tick + REPLAN_WAIT_TICKS
 				return false
@@ -1715,7 +1724,7 @@ internal class Traveler(
 		log("WARP GEAR $note")
 	}
 
-	private fun pace(): HopScan.Pace = HopScan.Pace(ticksPerBlock(), flightTicks + ETHERWARP_OVERHEAD_TICKS, flightTicks + TRANSMISSION_OVERHEAD_TICKS, water)
+	private fun pace(): HopScan.Pace = HopScan.Pace(ticksPerBlock(), flightTicks + ETHERWARP_OVERHEAD_TICKS, flightTicks + TRANSMISSION_OVERHEAD_TICKS, water, physics)
 
 	/** On the run: one more look ahead for a warp, and its preparation once the feet are close enough to its launch point. */
 	private fun planHop(player: LocalPlayer, steer: WalkFollower.Steer) {
@@ -1994,7 +2003,7 @@ internal class Traveler(
 		val next = next ?: run {
 			val index = landingIndex(trip.path, step.landingCell) ?: launch?.hop?.pathIndex ?: return
 			val rest = trip.path.tail(along(trip.path.cells), index)
-			Next(rest, HopScan(liveCells, rest), follow(rest)).also { next = it }
+			Next(rest, HopScan(liveCells, rest, launch?.hop), follow(rest)).also { next = it }
 		}
 		val rest = next.rest
 		if (rest.cells.size < 2) return

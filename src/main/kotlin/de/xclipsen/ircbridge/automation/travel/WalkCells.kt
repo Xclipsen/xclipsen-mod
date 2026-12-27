@@ -231,9 +231,10 @@ internal object WalkCells {
 			if (kind != NONE) out[0] = BlockPos.asLong(tx, y + 1, tz)
 			return kind
 		}
-		// Down: the column in front is free at feet and head height and the fall stops on the first support below.
-		if (!passable(cells.flags(tx, y, tz)) || !room(cells, tx, y + 1, tz, feet + BODY_HEIGHT)) return NONE
-		var vines = cells.flags(tx, y, tz) and WarpBlocks.CLIMB
+		// Down: the column in front is free at feet and head height and the fall stops on the first support below. Nothing falls through water there, however thin.
+		val beside = cells.flags(tx, y, tz)
+		if (!passable(beside) || beside and WarpBlocks.WATER != 0 || !room(cells, tx, y + 1, tz, feet + BODY_HEIGHT)) return NONE
+		var vines = beside and WarpBlocks.CLIMB
 		for (drop in 1..physics.maxDrop + 1) {
 			val ty = y - drop
 			val flags = cells.flags(tx, ty, tz)
@@ -589,7 +590,7 @@ internal object WalkCells {
 	private const val RISER_SAMPLES = 20
 	/** A gap between two narrow floors may be this much (blocks) longer than what the body gets over. */
 	private const val LEAP_MARGIN = 0.02
-	private const val MISS_AHEAD = 2
+	const val MISS_AHEAD = 2
 	/** A floor may leave this much of its cell open at the sides (a chest). */
 	private const val FLOOR_MARGIN = 0.1
 	private const val EPSILON = 1.0E-6

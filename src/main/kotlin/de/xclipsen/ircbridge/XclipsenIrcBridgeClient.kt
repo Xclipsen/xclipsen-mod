@@ -5,6 +5,7 @@ import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
 import de.xclipsen.ircbridge.automation.AotvMana
+import de.xclipsen.ircbridge.automation.travel.StandCache
 import de.xclipsen.ircbridge.automation.travel.TravelPlanner
 import de.xclipsen.ircbridge.automation.travel.WarpWatch
 import de.xclipsen.ircbridge.autominer.AutoMinerBot
@@ -141,6 +142,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			}
 		}
 		LocationTracker.init()
+		StandCache.registerEvents()
 		minigameController.initialize()
 		HideonleafShardTracker.init()
 		HideonleafProfitTracker.init()
@@ -1329,11 +1331,11 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 	private fun showVeinLine(context: CommandContext<FabricClientCommandSource>, steps: Boolean): Int {
 		if (!requireDevMode(context)) return 0
-		VeinLineOverlay.show(context.source.client, steps)?.let { reason ->
+		VeinLineOverlay.show(context.source.client, AutoMinerDriver.survey, steps)?.let { reason ->
 			context.source.sendError(Component.literal("No standing line: $reason."))
 			return 0
 		}
-		context.source.sendFeedback(Component.literal("Planning the standing line of this vein. /xclipsen dev miner line status shows the numbers, off hides it."))
+		context.source.sendFeedback(Component.literal("Showing the standing line of this vein. /xclipsen dev miner line status shows the numbers, off hides it."))
 		return 1
 	}
 
@@ -1672,6 +1674,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HideonleafScanner.reset()
 		ServerTickTracker.reset()
 		LocationTracker.reset()
+		StandCache.clear()
 		if (playDisconnect) MousematFeature.onDisconnect() else MousematFeature.onWorldChange()
 		if (playDisconnect) MousematFarmingKeybinds.onDisconnect() else MousematFarmingKeybinds.onWorldChange()
 		AutoSetSpawnFeature.onWorldChange()

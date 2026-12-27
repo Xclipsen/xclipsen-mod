@@ -447,11 +447,11 @@ object AutoTest {
 			started = true
 			travelSince = System.nanoTime()
 			// Recorded trips to draw instead of trips to walk.
-			if (!SimVideo.start(client)) TravelTrips.start(island)
+			if (!SimVideo.start(client)) if (TravelCourse.enabled) TravelCourse.start(island) else TravelTrips.start(island)
 		}
 		runTicks++
-		TravelTrips.tick(client)
-		val over = TravelTrips.finished || SimVideo.finished
+		if (TravelCourse.enabled) TravelCourse.tick(client) else TravelTrips.tick(client)
+		val over = TravelTrips.finished || TravelCourse.finished || SimVideo.finished
 		// On the wall clock: the trips' ticks are much shorter ([SimClock]).
 		if (!over && (SimVideo.enabled || System.nanoTime() - travelSince < total * 50_000_000L)) return
 		finished = true
@@ -499,7 +499,21 @@ object AutoTest {
 		if (DivanTreasureMacro.isRunning) DivanTreasureMacro.stop("auto test finished", BotStopCause.END)
 	}
 
+	/** The miner runs on game time ([SimClock]) from its start on; the client then draws nothing until it closes. */
+	private var minesOnGameTime = false
+
+	/** As [TravelTrips.drawsNothing]. */
+	val minesUndrawn: Boolean get() = minesOnGameTime && !RENDER_WORLD
+
+	/** Instead of each frame, or before it ([de.xclipsen.testmod.mixin.MinecraftRenderFrameMixin]). */
+	fun onMiningFrame() {
+		if (!minesOnGameTime) return
+		if (SimClock.running) SimClock.frame(Minecraft.getInstance()) else Thread.sleep(TravelTrips.FRAME_MS)
+		AutoMinerBot.onFrame()
+	}
+
 	private fun tickMining(client: Minecraft, total: Int) {
+		SimClock.install()
 		val player = client.player
 		if (player == null || client.level == null || LocationTracker.currentIsland != IslandType.DWARVEN_MINES) {
 			readyTicks = 0
@@ -530,6 +544,8 @@ object AutoTest {
 			started = true
 			player.connection.sendCommand("hlt mining stats reset")
 			startMiner(client)
+			SimClock.begin()
+			minesOnGameTime = SimClock.running
 		}
 
 		runTicks++
@@ -575,6 +591,7 @@ object AutoTest {
 			player.connection.sendCommand("hlt set inputJitter default")
 			SETTINGS.forEach { (key, _) -> player.connection.sendCommand("hlt set $key default") }
 			screenshot(client)
+			SimClock.end()
 		}
 	}
 

@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge.automation.travel.cross
 import de.xclipsen.ircbridge.automation.AotvMana
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.HumanRotation
+import de.xclipsen.ircbridge.automation.travel.StandCache
 import de.xclipsen.ircbridge.automation.travel.WalkKeys
 import de.xclipsen.ircbridge.automation.travel.WarpWatch
 import java.lang.reflect.Field
@@ -37,6 +38,7 @@ internal object CrossMemory {
 				else -> if (!Modifier.isFinal(item.field.modifiers)) item.field.set(item.owner, item.value)
 			}
 		}
+		StandCache.clear()
 		HumanRotation.javaClass.getDeclaredMethod("drawTempo").apply { isAccessible = true }.invoke(HumanRotation)
 	}
 }

@@ -11,9 +11,9 @@ import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.chunk.LevelChunk
 import org.slf4j.LoggerFactory
-import java.util.IdentityHashMap
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CancellationException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -99,6 +99,7 @@ internal object TravelPlanner {
 
 	fun shutdown() {
 		executor.shutdownNow()
+		StandCache.shutdown()
 	}
 
 	private const val SLICE = 2_000
@@ -157,6 +158,41 @@ internal class ChunkCells private constructor(
 		}
 	}
 
+	/** The chunks by row, for [StandCache]. */
+	val size: Int get() = chunks.size
+	val width: Int get() = SIZE
+
+	fun chunkX(index: Int): Int = fromX + index % SIZE
+
+	fun chunkZ(index: Int): Int = fromZ + index / SIZE
+
+	/** The loaded chunk at [index], or null. */
+	fun chunk(index: Int): LevelChunk? = chunks[index]
+
+	/** For [stands], one for each thread. */
+	fun near(): NearCells = NearCells(this, minY, maxY)
+
+	/** The places of the loaded chunk at [index], read between its lowest and its highest block, which are laid out in [near] first: section by section that is quicker. */
+	fun stands(index: Int, near: NearCells): ChunkStands {
+		val sections = checkNotNull(chunks[index]).sections
+		val lowest = sections.indexOfFirst { !it.hasOnlyAir() }.coerceAtLeast(0)
+		val highest = sections.indexOfLast { !it.hasOnlyAir() }
+		val x = chunkX(index) shl 4
+		val z = chunkZ(index) shl 4
+		near.moveTo(chunkX(index), chunkZ(index))
+		for (level in lowest..highest) {
+			val section = sections[level]
+			val isAir = section.hasOnlyAir()
+			var last: BlockState? = null
+			var info = WarpBlocks.info(0)
+			for (y in 0..15) for (dz in 0..15) for (dx in 0..15) {
+				if (!isAir) section.getBlockState(dx, y, dz).let { if (it !== last) info = classOf(it).also { _ -> last = it } }
+				near.put(x + dx, minY + level * 16 + y, z + dz, info)
+			}
+		}
+		return ChunkStands.read(near, chunkX(index), chunkZ(index), minY + lowest * 16, minY + highest * 16 + 17)
+	}
+
 	/** The chunk is not loaded, but so close that it would be if there were one. */
 	private fun missing(column: Int, row: Int): Boolean = maxOf(abs(column - RADIUS), abs(row - RADIUS)) <= NO_WORLD_CHUNKS
 
@@ -167,8 +203,8 @@ internal class ChunkCells private constructor(
 		/** A chunk this close that is not loaded will not be: there is nothing there, and no way goes on in it. */
 		private const val NO_WORLD_CHUNKS = 3
 
-		/** [WarpBlocks.classify] by state, for the planner's thread only ([WarpBlocks.info] keeps its table for the client's). */
-		private val classes = IdentityHashMap<BlockState, WarpBlockInfo>()
+		/** [WarpBlocks.classify] by state, for the threads of the plans ([WarpBlocks.info] keeps its table for the client's). */
+		private val classes = ConcurrentHashMap<BlockState, WarpBlockInfo>()
 
 		private fun classOf(state: BlockState): WarpBlockInfo =
 			if (state.isAir) WarpBlocks.info(0) else classes.getOrPut(state) { WarpBlocks.classify(state) }
