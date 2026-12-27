@@ -222,9 +222,9 @@ internal class CoursePlaces(
 		return null
 	}
 
-	/** The way the walker plans on foot from [start] to [end], or null. */
-	private fun way(start: Long, end: Long): WalkPath.Raw? {
-		val search = WalkSearch(cells, start, end, maxNodes = WAY_NODES, physics = physics, climbs = WalkClimb(cells, physics), leaps = WalkLeap(cells, physics))
+	/** The way the walker plans from [start] to [end], up and down ladders with [warps] or by hand, or null. */
+	private fun way(start: Long, end: Long, warps: ClimbWarps.Gear? = null): WalkPath.Raw? {
+		val search = WalkSearch(cells, start, end, maxNodes = WAY_NODES, physics = physics, climbs = WalkClimb(cells, physics, warps), leaps = WalkLeap(cells, physics))
 		search.runAll()
 		return if (search.found) search.partialPath() else null
 	}
@@ -246,7 +246,7 @@ internal class CoursePlaces(
 			val first = ClimbWarps(cells, climb).first(yaw, transmissionRange)
 			if (first == null || BlockPos.getY(first.landing) >= climb.toY || shows(LadderRays.of(cells), climb.from, climb.to.below())) continue
 			// Not where the walker runs or jumps round it.
-			if (way(climb.from, climb.to)?.cells?.size != 2) continue
+			if (way(climb.from, climb.to, ClimbWarps.Gear(transmissionRange, LADDER_WARP_TICKS, LADDER_WARPS))?.cells?.size != 2) continue
 			return CoursePlace(CourseStage.LADDER, climb.from, climb.to, ladder.cost)
 		}
 		return null
@@ -319,6 +319,9 @@ internal class CoursePlaces(
 		private const val WAY_NODES = 4_000
 		private const val MOST_EDGES = 16
 		private const val MOST_LADDERS = 24
+		/** About what one transmission up a ladder takes, and how many of them there is mana for. */
+		private const val LADDER_WARP_TICKS = 8.0
+		private const val LADDER_WARPS = 3
 		private const val MOST_STANDS = 200
 		/** Where on its cell the walker comes to stand, from the middle. */
 		private val SPOTS = listOf(0.0 to 0.0, 0.4 to 0.4, 0.4 to -0.4, -0.4 to 0.4, -0.4 to -0.4)

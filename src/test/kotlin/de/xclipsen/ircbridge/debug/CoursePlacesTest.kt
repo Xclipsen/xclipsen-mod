@@ -124,9 +124,11 @@ class CoursePlacesTest {
 		assertEquals(0, z(place.start))
 		assertNull(find(wall(8).cells, cell(-6, 64, 0), CourseStage.LADDER), "one warp gets to the top of it")
 		assertNull(find(wall(20).cells, cell(-6, 64, 0), CourseStage.LADDER, WalkPhysics(stepHeight = 1.2, speed = 0.4)), "a rung that does not hold is a fall of twenty blocks")
-		val steps = wall(20).box(-22, 63, -8, -13, 63, 8, Blocks.STONE.defaultBlockState())
-		for (step in 1..20) steps.box(-20 + step, 63, 4, -20 + step, 63 + step, 6, Blocks.STONE.defaultBlockState())
-		assertNull(find(steps.cells, cell(-6, 64, 0), CourseStage.LADDER), "the walker runs up the steps beside it")
+		val stone = Blocks.STONE.defaultBlockState()
+		val wide = wall(14).box(-12, 63, 9, 0, 63, 16, stone).box(1, 63, 9, 12, 77, 16, stone)
+		assertNotNull(find(wide.cells, cell(-6, 64, 0), CourseStage.LADDER))
+		for (step in 1..14) wide.box(-1, 64, step, 0, 63 + step, step, stone)
+		assertNull(find(wide.cells, cell(-6, 64, 0), CourseStage.LADDER), "the walker runs up the steps beside it")
 	}
 
 	@Test
