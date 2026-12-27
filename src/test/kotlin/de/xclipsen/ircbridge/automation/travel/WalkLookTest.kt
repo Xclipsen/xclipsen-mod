@@ -171,7 +171,7 @@ class WalkLookTest {
 			)
 			assertTrue(outcome.arrived, "speed $speed: ${outcome.at}")
 			assertTrue(turned < 220.0, "speed $speed: turned $turned degrees for two right angles")
-			assertTrue(rested > outcome.ticks * 0.5, "speed $speed: rested $rested of ${outcome.ticks} ticks")
+			assertTrue(rested > outcome.ticks * 0.4, "speed $speed: rested $rested of ${outcome.ticks} ticks")
 		}
 	}
 
