@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.TransmissionFlags
 import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
 import net.minecraft.core.BlockPos
+import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -143,6 +144,57 @@ class WalkDropTest {
 			follower.update(0.4, 100.0, 0.5, 0.5, 0.0, true)
 			val steer = follower.update(x, y, 0.5, 0.2, 0.0, false)
 			assertEquals(76.0, path.pointFeet(steer.segment), "from $x,$y")
+		}
+	}
+
+	@Test
+	fun `a drop is aimed in front of a ledge half way down, not behind it and not between two of them`() {
+		// From two blocks behind the edge on: right over the way, or on both sides of it.
+		val worlds = mapOf(
+			"over the way" to cliff(26).box(3, 87, -6, 4, 87, 6),
+			"beside the way" to cliff(26).box(3, 87, -6, 12, 87, -1).box(3, 87, 1, 12, 87, 6),
+		)
+		for ((name, grid) in worlds) {
+			val way = WalkPath.smooth(grid, assertNotNull(plan(grid, cell(-12, 100, 0), cell(20, 74, 0)).partialPath()))
+			for (speed in listOf(0.2, 0.6, 1.0)) for (ground in listOf(true, false)) {
+				val follower = WalkFollower(grid, way, physics = boots())
+				val body = WalkSteering.Body().also { it.x = 0.4; it.y = if (ground) 100.0 else 99.9; it.z = 0.5; it.vx = speed; it.onGround = ground; it.physics = boots() }
+				follower.update(0.2, 100.0, 0.5, speed, 0.0, true)
+				follower.update(body.x, body.y, body.z, speed, 0.0, ground)
+				val aim = DoubleArray(3)
+				val where = "a ledge $name at $speed, on the ground: $ground"
+				assertTrue(follower.landing(body, aim), where)
+				assertEquals(74.0, aim[1], 0.01, where)
+				assertTrue(aim[0] in 1.3..2.0, "aims at x ${aim[0]}, $where")
+			}
+			for (speed in SPEEDS) for (runUp in listOf(1, 4, 12)) {
+				val body = WalkBody(grid, 0.5 - runUp, 100.0, 0.5, speed)
+				body.yaw = -90.0f
+				val outcome = assertNotNull(walk(grid, body, cell(20, 74, 0), planned = boots(speed)))
+				val where = "a ledge $name, speed $speed after $runUp blocks"
+				assertTrue(outcome.arrived, "stuck at ${outcome.at}, $where")
+				assertEquals(26.0, outcome.deepest, 0.01, where)
+			}
+		}
+	}
+
+	@Test
+	fun `over the last steps before a drop the run does not stop`() {
+		// Two steps down, and behind them a shaft one wide; at its foot the way goes on straight ahead.
+		val grid = WalkGrid(30).box(-20, 77, -12, 20, 77, 12).box(-20, 99, -6, 0, 99, 6).box(1, 98, -6, 1, 98, 6).box(2, 97, -6, 2, 97, 6)
+		grid.box(3, 90, -6, 3, 104, -1).box(3, 90, 1, 3, 104, 6).box(4, 90, -6, 4, 104, 6)
+		for (runUp in listOf(5, 12)) {
+			val body = WalkBody(grid, 0.5 - runUp, 100.0, 0.5, 0.4)
+			body.yaw = -90.0f
+			var ran = false
+			var stood = 0
+			val outcome = assertNotNull(walk(grid, body, cell(12, 78, 0), planned = boots(0.4)) { _, _ ->
+				val pace = hypot(body.vx, body.vz)
+				if (pace > 0.12) ran = true
+				if (ran && body.y > 97.0 && pace < 0.06) stood++
+			})
+			assertTrue(outcome.arrived, "after $runUp blocks: $outcome")
+			assertTrue(stood <= 2, "after $runUp blocks it stands $stood ticks before the drop")
 		}
 	}
 
