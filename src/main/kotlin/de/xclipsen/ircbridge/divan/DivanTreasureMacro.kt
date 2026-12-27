@@ -414,7 +414,7 @@ internal object DivanTreasureMacro {
 		}
 	}
 
-	/** Find the chest within [CHEST_RADIUS] blocks, turn onto it and right-click it with the Metal Detector. */
+	/** Find the chest within [CHEST_RADIUS] blocks of the spot, turn onto it and right-click it with the Metal Detector. */
 	private fun tickChest(client: Minecraft, player: LocalPlayer) {
 		if (!AutomationInput.selectHotbar(player, detectorSlot)) return
 		if (chestClicks > 0 && DivanTreasureFeature.foundSerial != foundAtClick) return onFound()
@@ -453,12 +453,13 @@ internal object DivanTreasureMacro {
 
 	private fun findChest(player: LocalPlayer): BlockPos? {
 		val level = player.level()
-		val feet = player.blockPosition()
+		// Around the spot, not the feet: a run comes to rest a block beside it now and then.
+		val spot = BlockPos.of(DivanTreasure.standCell(DivanTreasureFeature.spot(treasureIndex)))
 		val mutable = BlockPos.MutableBlockPos()
 		var best: BlockPos? = null
 		var bestDistance = Double.MAX_VALUE
 		for (dx in -CHEST_RADIUS..CHEST_RADIUS) for (dy in -1..2) for (dz in -CHEST_RADIUS..CHEST_RADIUS) {
-			mutable.set(feet.x + dx, feet.y + dy, feet.z + dz)
+			mutable.set(spot.x + dx, spot.y + dy, spot.z + dz)
 			if (level.getBlockState(mutable).block !is ChestBlock) continue
 			val distance = player.distanceToSqr(mutable.x + 0.5, mutable.y + 0.5, mutable.z + 0.5)
 			if (distance < bestDistance) {

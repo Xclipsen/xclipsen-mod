@@ -31,10 +31,11 @@ import kotlin.random.Random
 object SimDivan {
 	/** The base point of the cached lobby's Mines (docs/testing.md). */
 	private val BASE = BlockPos(749, 104, 406)
-	/** The Keepers from the middle of the Mines, as Skyblocker's solver has them; the middle lies this far from [BASE]. */
-	private val KEEPERS = mapOf(ScavengedTool.DIAMOND_AXE to (-33 to 0), ScavengedTool.LAPIS_SWORD to (33 to 0), ScavengedTool.EMERALD_HAMMER to (0 to -33), ScavengedTool.GOLD_HAMMER to (0 to 33))
-	private const val MIDDLE_X = -5
-	private const val MIDDLE_Z = -6
+	/** Where the Keepers stand, by the offsets of Skyblocker's solver: about 20 blocks above the treasure spots. */
+	private val KEEPERS = mapOf(
+		ScavengedTool.DIAMOND_AXE to BlockPos(711, 88, 398), ScavengedTool.LAPIS_SWORD to BlockPos(777, 88, 404),
+		ScavengedTool.EMERALD_HAMMER to BlockPos(747, 88, 368), ScavengedTool.GOLD_HAMMER to BlockPos(741, 88, 434),
+	)
 	private const val FINDS_PER_TOOL = 3
 	private const val READING_INTERVAL = 10
 	private const val CHEST_DISTANCE = 4.0
@@ -65,7 +66,7 @@ object SimDivan {
 		running = true
 		lastFind = server.tickCount
 		player.inventory.setItem(DETECTOR_SLOT, SkyblockItems.metalDetector())
-		KEEPERS.forEach { (tool, at) -> putKeeper(player.level(), tool, BASE.x + MIDDLE_X + at.first, BASE.z + MIDDLE_Z + at.second) }
+		KEEPERS.forEach { (tool, at) -> putKeeper(player.level(), tool, at) }
 		hide()
 	}
 
@@ -130,15 +131,12 @@ object SimDivan {
 		TestWorld.LOGGER.info("[SimDivan] chest at {}, spot {}, player at {}", at.toShortString(), treasure, player.position())
 	}
 
-	/** A villager under its name stand on the floor nearest the treasure spots' height, as Hypixel builds its NPCs. */
-	private fun putKeeper(level: ServerLevel, tool: ScavengedTool, x: Int, z: Int) {
-		val around = BlockPos.getY(spots[0])
-		val y = (0..KEEPER_SEARCH).flatMap { listOf(around + it, around - it) }.firstOrNull { y ->
-			val feet = BlockPos(x, y, z)
+	/** A villager under its name stand on the floor nearest [at], as Hypixel builds its NPCs. */
+	private fun putKeeper(level: ServerLevel, tool: ScavengedTool, at: BlockPos) {
+		val floor = BlockPos.betweenClosedStream(at.offset(-KEEPER_SEARCH, -KEEPER_SEARCH, -KEEPER_SEARCH), at.offset(KEEPER_SEARCH, KEEPER_SEARCH, KEEPER_SEARCH)).map { it.immutable() }.filter { feet ->
 			level.getBlockState(feet).getCollisionShape(level, feet).isEmpty && level.getBlockState(feet.above()).getCollisionShape(level, feet.above()).isEmpty &&
 				level.getBlockState(feet.below()).isFaceSturdy(level, feet.below(), Direction.UP)
-		} ?: return TestWorld.LOGGER.warn("[SimDivan] no floor for {} at {}, {}", tool.keeperName, x, z)
-		level.getChunk(x shr 4, z shr 4)
+		}.min(compareBy { it.distSqr(at) }).orElse(null) ?: return TestWorld.LOGGER.warn("[SimDivan] no floor for {} at {}", tool.keeperName, at.toShortString())
 		val body = EntityTypes.VILLAGER.create(level, EntitySpawnReason.COMMAND) ?: return
 		val stand = EntityTypes.ARMOR_STAND.create(level, EntitySpawnReason.COMMAND) ?: return
 		body.setNoAi(true)
@@ -149,14 +147,14 @@ object SimDivan {
 		for (entity: LivingEntity in listOf(body, stand)) {
 			entity.setPermanentlyInvulnerable(true)
 			entity.isNoGravity = true
-			entity.snapTo(x + 0.5, y.toDouble() + if (entity === stand) NAME_ABOVE else 0.0, z + 0.5, 0.0f, 0.0f)
+			entity.snapTo(floor.x + 0.5, floor.y + if (entity === stand) NAME_ABOVE else 0.0, floor.z + 0.5, 0.0f, 0.0f)
 			level.addFreshEntity(entity)
 			keepers[entity.uuid] = tool
 		}
-		TestWorld.LOGGER.info("[SimDivan] {} at {} {} {}", tool.keeperName, x, y, z)
+		TestWorld.LOGGER.info("[SimDivan] {} at {}", tool.keeperName, floor.toShortString())
 	}
 
 	private const val DETECTOR_SLOT = 4
-	private const val KEEPER_SEARCH = 24
+	private const val KEEPER_SEARCH = 4
 	private const val NAME_ABOVE = 0.2
 }
