@@ -21,6 +21,14 @@ class MineshaftPortalsTest {
 	}
 
 	@Test
+	fun `a portal belongs to the player its line names`() {
+		assertTrue(MineshaftPortals.isPortalOf("§a[VIP§6+§a] DrPP§a's Mineshaft Portal", "DrPP"))
+		assertTrue(MineshaftPortals.isPortalOf("Steve's Mineshaft Portal", "Steve"))
+		assertFalse(MineshaftPortals.isPortalOf("[VIP] xSteve's Mineshaft Portal", "Steve"))
+		assertFalse(MineshaftPortals.isPortalOf("[VIP] Steve's Crystal", "Steve"))
+	}
+
+	@Test
 	fun `other hologram lines are no portal`() {
 		assertFalse(MineshaftPortals.isPortalName("§e§lClick to enter!"))
 		assertFalse(MineshaftPortals.isPortalName("Armor Stand"))

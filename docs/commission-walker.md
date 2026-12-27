@@ -75,12 +75,12 @@ other failsafe stays on while walking (forced rotation, teleport, held slot, isl
   their mining ticks; cooldown measured from the last use to the next ready).
 - AOTV Travel (the option, la 2026-12-20; on the run since 2026-12-25): the traveler may warp along the way
   ([travel.md](travel.md#warps)); the `WARP` and `AOTV` events take the tool back in hand afterwards.
-- The way back (`beginReturn`): at 85 Cold (`LocationTracker.currentCold`, the sidebar's "Cold: -N❄") it warps to the
+- The way back (`CampReturn`, shared with the Auto Miner): at 85 Cold (`LocationTracker.currentCold`, the sidebar's "Cold: -N❄") it warps to the
   Base Camp (`AutoMinerBot.travel`, `WarpCommand`), whose campfire resets the Cold, and walks back in; the next cold
   return waits until the Cold fell to 50. A freeze to death ("You froze to death", or the Cold at 95+ just before the
   teleport) is an expected teleport and goes on the same way. After Hypixel announced a restart ("[Important] This
   server will restart soon", or the sidebar's "Server closing: m:ss", `LocationTracker.serverClosingSeconds`) the
-  evacuation's world change is expected (`MinerDriver.expectsWorldChange`): the run waits for SkyBlock (90 s at most),
+  evacuation's world change is expected (`MinerDriver.expectedWorldChange`): the run waits for SkyBlock (90 s at most),
   3 s more for the location, then warps to the camp and walks in. Any other world
   change or far teleport still stops the run.
 - `/xclipsen dev commissionmacro status` shows the live `attributes(step= gravity= jump= …)`, `walk=on|off trips=
@@ -113,6 +113,20 @@ Mithril Gourmand it walks to Mithril and with Mineshaft Hunting to the tunnel or
 shows `regrowthDue=` and `walk(on|off start= radius= trips= arrived= giveUps= walker(…))`. The engine's step out from under a block over the head
 (the ready Pickobulus finds no throw there, `AutoMinerBot.throwStepWanted`) keeps to the same area
 (`MinerDriver.allowsStandingAt`).
+
+### Away from the vein and back
+
+The Auto Miner leaves its vein only for a while (la 2026-12-25) and comes back to the feet cell it left (`home`):
+
+- Portal while hunting Mineshafts (`PortalTrip`, pure): the alarm, then `MinerWalk` goes to the hologram of the player's own portal
+  (`MineshaftPortals.own`) and stops 3 blocks before it, hands and mouse free. A world change now is the player going in
+  (`MinerDriver.expectedWorldChange`): the engine stays in `TRAVEL` and touches nothing until they are back in the tunnels or at the
+  camp for 3 s; anywhere else the run ends. A portal out of sight for 2 s is gone. Then the run walks back.
+- 85 Cold in the tunnels (`CampReturn`): the warp to the Base Camp, there until the Cold is at 5 or below (10 s at most), and back on
+  foot. A freeze to death goes on the same way.
+
+The walk to a fixed place is `OreTrips.place`: while it is set, every search of the walker (a start, a resume, a retry) leads there
+instead of to a spot. No picks meanwhile. Back at `home` the line is planned anew.
 
 ## The standing line of a Mithril vein
 
@@ -289,7 +303,7 @@ Earlier code (what the runs found):
 | s2-aotv | tunnel start, 360 s | 74.4 ore/min over 4.45 min; 2 plain teleports and 1 etherwarp landed, 0 refused; stopped by the walk fall failsafe (4.8 blocks) when a 5-jump climb dropped back down |
 | s3-cold-return2 | tunnel start, `coldPerMinute=40`, 540 s | 3 returns at 85 Cold, each one `/warp camp`, then out of the camp with the guard resting; camp to first ore 185, 123, 182 ticks; 10/10 trips arrived, 9 etherwarps and 10 plain teleports landed (2 dropped after the stop); 52.6 ore/min. (Before `CampWarp.begin(campOnly)` the return counted the tunnels as arrived, never warped, and the player froze to death each time.) |
 | s3-far-peridot | `XCLIPSEN_SIM_COMMISSIONS=peridot`, start 10.5,121,211.5 next to the camp, 300 s | 2 far trips, both arrived (to a listed 44-ore spot, then 175.6 blocks to a 37-ore one, planned as one 275-block leg, 441 ticks); commission done in 3.84 min |
-| s3-portal | `XCLIPSEN_SIM_PORTAL_AT=60` | Stop at Mineshaft: stopped at the portal line |
+| s3-portal | `XCLIPSEN_SIM_PORTAL_AT=60` | Stop at Mineshaft: stopped at the portal line (the Auto Miner has walked to the portal since 2026-12-27) |
 
 The start at the camp warp point itself (`XCLIPSEN_SIM_START_AT=0.5,128,200.5`) once let a slow client fall through
 the not yet loaded camp before the server put it back (a teleport failsafe); `AutoTest` now waits up to 400 ticks for

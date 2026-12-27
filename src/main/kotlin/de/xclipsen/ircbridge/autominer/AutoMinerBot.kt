@@ -540,8 +540,8 @@ object AutoMinerBot {
 
 	/**
 	 * World change or disconnect: a run stops (a world change the failsafe did not expect is a failsafe), unless the
-	 * driver travels (its own server warp) or expects this one ([MinerDriver.expectsWorldChange], a server restart's
-	 * evacuation): then the driver goes on from wherever the player lands.
+	 * driver travels (its own server warp) or expects this one ([MinerDriver.expectedWorldChange], a server restart's
+	 * evacuation, a portal): then the driver goes on from wherever the player lands.
 	 */
 	fun onWorldChange(disconnect: Boolean) {
 		gourmandActive = false
@@ -552,14 +552,14 @@ object AutoMinerBot {
 			stop("disconnected", BotScreenPolicy.disconnectCause(own), disconnectAlert = true)
 			return
 		}
-		val expected = state != State.TRAVEL && driver.expectsWorldChange()
-		if (state == State.TRAVEL || expected) {
+		val expected = if (state == State.TRAVEL) null else driver.expectedWorldChange()
+		if (state == State.TRAVEL || expected != null) {
 			// The driver's own server warp: the run goes on once the player stands where it warped to.
 			failsafe.onWorldChange()
-			if (expected) travel("the server restarted")
+			expected?.let(::travel)
 			driver.onTravelWorldChange()
 			lastEye = null
-			AutoMinerDebug.log { "WORLD change while travelling${if (expected) " (expected by the ${settings.label})" else ""}" }
+			AutoMinerDebug.log { "WORLD change while travelling${expected?.let { " (expected by the ${settings.label}: $it)" }.orEmpty()}" }
 			return
 		}
 		val reason = failsafe.onWorldChange() ?: "moved to another world"

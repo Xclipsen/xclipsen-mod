@@ -108,6 +108,7 @@ object MiningSimulation {
 	/** Before the world saves: every mined ore comes back, so neither the world nor the run template keeps holes. */
 	fun onServerStopping(server: MinecraftServer) {
 		if (!active) return
+		SimPortal.close()
 		val restored = restoreAll(server.overworld())
 		LOGGER.info("[MiningSim] Restored {} mined ores before the world saves", restored)
 	}
@@ -182,6 +183,7 @@ object MiningSimulation {
 			if (now % TAB_INTERVAL == 0) sendTabLines(server, player)
 		}
 		SimCommissions.tick(server, now, TAB_INTERVAL)
+		SimPortal.tick(now)
 	}
 
 	// ── Dig actions (from the mixin, server thread) ─────────────────────
@@ -525,6 +527,7 @@ object MiningSimulation {
 		val line = Component.literal("§5§lWOW! §r§aYou found a §bGlacite Mineshaft §aportal!")
 		player.sendSystemMessage(line)
 		LOGGER.info("[MiningSim] CHAT {}", line.string)
+		SimPortal.open(server, player)
 	}
 
 	/** Hypixel centres event headlines with spaces; the exact colours are a guess. */

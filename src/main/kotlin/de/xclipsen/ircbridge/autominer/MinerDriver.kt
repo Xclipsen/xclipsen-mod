@@ -117,13 +117,13 @@ internal interface MinerDriver {
 	fun onPortal() = Unit
 
 	/**
-	 * The world changed during [AutoMinerBot.State.TRAVEL] (the driver's own server warp), or one [expectsWorldChange]
+	 * The world changed during [AutoMinerBot.State.TRAVEL] (the driver's own server warp), or one [expectedWorldChange]
 	 * announced (the engine switched to TRAVEL first).
 	 */
 	fun onTravelWorldChange() = Unit
 
-	/** A world change now is expected (a server restart's evacuation): the driver travels back instead of a stop. */
-	fun expectsWorldChange(): Boolean = false
+	/** Why a world change now is expected (a server restart's evacuation, a portal), or null: the driver travels on instead of a stop. */
+	fun expectedWorldChange(): String? = null
 
 	/** A teleport at [tick] is the driver's own (its etherwarp). */
 	fun expectsTeleport(tick: Long): Boolean = false

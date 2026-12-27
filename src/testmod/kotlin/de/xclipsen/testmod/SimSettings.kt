@@ -461,7 +461,8 @@ object SimSettings {
 	val GOURMAND_DURATION = int("gourmandDuration", Category.MINING, 6000, 1200, 72_000, "ticks", "Length of a Mithril Gourmand started with /hlt mining gourmand start.")
 
 	/** Off by default: the portal line only comes from /hlt mining portal. */
-	val PORTAL_CHANCE = double("portalChance", Category.MINING, 0.0, 0.0, 1.0, "", "Chance per Glacite Tunnels ore block to find a Glacite Mineshaft portal (chat line only).")
+	val PORTAL_CHANCE = double("portalChance", Category.MINING, 0.0, 0.0, 1.0, "", "Chance per Glacite Tunnels ore block to find a Glacite Mineshaft portal.")
+	val PORTAL_TIME = int("portalTime", Category.MINING, 600, 20, 72000, "ticks", "How long a found portal's name stand stays.")
 
 	/** Off, like Hypixel: the tab list says "Area: Dwarven Mines" and only the sidebar zone says "Glacite Tunnels". */
 	val COLD_PER_MINUTE = double(

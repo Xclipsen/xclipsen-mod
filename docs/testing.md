@@ -272,7 +272,8 @@ python3 -I tools/miner-replay/test_miner_replay.py
   leaving in 1 minute!" one minute before the end, "MITHRIL GOURMAND ENDED!"); while it runs, each Mithril block drops
   Tasty Mithril (`MITHRIL_GOURMAND`) with `tastyMithrilChance`, also the ones the player's Pickobulus breaks unless
   `pickobulusTasty` is off (not documented on Hypixel). `/hlt mining portal` (or `portalChance` per tunnel ore)
-  sends "WOW! You found a Glacite Mineshaft portal!".
+  sends "WOW! You found a Glacite Mineshaft portal!" and puts the portal's name stand on the floor some blocks away for
+  `portalTime` ticks (`SimPortal`; there is no shaft behind it).
 - `/hlt mining commissions start|clear` (`SimCommissions`) shows a "Commissions:" tab widget as Hypixel does (Royal
   Mines Titanium 6/10, which never counts as the sim has no Royal Mines zone; Titanium Everywhere 0/4; Mithril Miner
   16/40; Goblin Slayer), advances it with every broken ore of the family (spread included) and sends "<NAME>
