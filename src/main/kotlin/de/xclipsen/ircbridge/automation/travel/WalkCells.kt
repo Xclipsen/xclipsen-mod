@@ -354,9 +354,6 @@ internal object WalkCells {
 		return penalty
 	}
 
-	/** Cell (x, y, z) has walls at two of its four sides, or an edge or something harmful at one: no room to walk beside it. */
-	fun narrow(cells: WarpCells, x: Int, y: Int, z: Int): Boolean = penalty(cells, x, y, z) >= 2 * WALL_PENALTY - EPSILON
-
 	/** Something harmful (lava, fire, …) at or right beside feet cell [cell], diagonals and the floor included: no place to stop. */
 	fun nearHarm(cells: WarpCells, cell: Long): Boolean {
 		for (dx in -1..1) for (dz in -1..1) for (dy in -1..1) {

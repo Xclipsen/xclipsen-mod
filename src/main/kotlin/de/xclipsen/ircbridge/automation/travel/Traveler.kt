@@ -1926,7 +1926,7 @@ internal class Traveler(
 		val dx = steer.lookX - x
 		val dz = steer.lookZ - z
 		// Close to the end the direction to it means nothing any more: the camera keeps the last one.
-		val yaw = if (sqrt(dx * dx + dz * dz) > MIN_LOOK_DISTANCE || aimYaw.isNaN()) EtherwarpRays.yawOf(dx, dz) else aimYaw
+		val yaw = if (sqrt(dx * dx + dz * dz) > WalkFollower.MIN_LOOK_DISTANCE || aimYaw.isNaN()) EtherwarpRays.yawOf(dx, dz) else aimYaw
 		val down = steer.groundY + WalkCells.EYE_HEIGHT - (steer.lookY + lookHeight)
 		val pitch = Math.toDegrees(atan2(down, steer.lookDistance)).toFloat().coerceIn(MIN_WALK_PITCH, MAX_WALK_PITCH)
 		if (swimming.afloat && !swimming.pitch.isNaN()) return aimCamera(player, yaw, swimming.pitch)
@@ -2374,8 +2374,9 @@ internal class Traveler(
 		/** Turns to a warp's target run this much slower than a deliberate flick, drawn per warp. */
 		private const val TURN_PACE_MIN = 1.1f
 		private const val TURN_PACE_SPREAD = 0.35f
-		private val WALK_PACE = (System.getProperty("wv.pace") ?: "2.0").toFloat()
-		private val PITCH_CALM = (System.getProperty("wv.pitch") ?: "12").toFloat()
+		private const val WALK_PACE = 2.0f
+		/** On the way the view rests up and down as long as it is off by no more than this (degrees). */
+		private const val PITCH_CALM = 12.0f
 		/** A turn beyond this (degrees) goes at a pace of its own, drawn from [QUICK_PACE] on. */
 		private const val QUICK_TURN = 60.0f
 		private const val QUICK_PACE = 1.5f
@@ -2400,7 +2401,6 @@ internal class Traveler(
 		private const val GOAL_ASIDE = 30.0f
 		private const val MIN_WALK_PITCH = 4.0f
 		private const val MAX_WALK_PITCH = 50.0f
-		private const val MIN_LOOK_DISTANCE = 1.2
 		/** With more than this (degrees) left to turn the feet may stand for the camera. */
 		const val TURNING = 20.0f
 
