@@ -9,13 +9,14 @@ import kotlin.test.assertTrue
 /** The miner's pauses between blocks: a short reaction, and rare glances, mostly sideways or upwards. */
 class AutoMinerLookQuirksTest {
 	@Test
-	fun `the reaction to a break is mostly one or two ticks, never long`() {
+	fun `the reaction to a break is mostly a tick, never long`() {
 		val quirks = AutoMinerLookQuirks(Random(3L))
 		val counts = IntArray(AutoMinerLookQuirks.REACTION_MAX_TICKS + 1)
 		repeat(10_000) { counts[quirks.reactionTicks()]++ }
-		assertTrue(counts[1] + counts[2] in 8000..9000, "1 or 2 ticks: ${counts.toList()}")
-		assertTrue(counts[0] in 300..900, "at once: ${counts.toList()}")
-		assertTrue(counts.drop(3).sum() in 500..1300, "slow: ${counts.toList()}")
+		assertTrue(counts[1] in 6200..7200, "a tick: ${counts.toList()}")
+		assertTrue(counts[0] in 1500..2400, "at once: ${counts.toList()}")
+		assertTrue(counts[2] in 700..1500, "two ticks: ${counts.toList()}")
+		assertTrue(counts.drop(3).sum() in 50..400, "slow: ${counts.toList()}")
 	}
 
 	@Test
