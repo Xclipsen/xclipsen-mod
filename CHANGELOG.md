@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Commission Macro, Auto Miner and Divan Treasure Macro hold their view still while they walk. It used to follow the way a little in every tick; now it takes the direction of the next stretch once, shortly before a corner, and rests until the next one, as with a mouse in hand. In tight places, before jumps and drops and at the goal it still follows the way closely.
 - Commission Macro, Auto Miner and Divan Treasure Macro take less time from your frames while they look for the next Etherwarp over long level floors: the slowest moments cost about half as much.
 - Commission Macro, Auto Miner and Divan Treasure Macro climb and jump on long ways: up and down ladders and vines, up onto ledges as high as your Jump Boost takes you (four blocks with Jump Boost IV) and over gaps as wide as your Speed carries you, where walking round takes much longer or no other way leads on. They never jump where a miss would land in lava, in water, deep down or in a hole without a way out. `/xclipsen dev path goto` does the same.
 - Commission Macro, Auto Miner and Divan Treasure Macro go up and down ladders and vines with the Aspect of the Void where that is quicker: the camera turns up or down along the ladder once, the warps lead from rung to rung, and the last blocks go by hand. Without mana, or where a warp would not land on the ladder, they climb as before.
