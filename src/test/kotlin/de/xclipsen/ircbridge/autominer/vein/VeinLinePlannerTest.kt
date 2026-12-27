@@ -28,6 +28,11 @@ class VeinLinePlannerTest {
 			assertTrue(held, "no ground at s=$s ($x, $feet, $z)")
 			s += 0.25
 		}
+		// It leads through its steps from middle to middle, however much is smoothed around them.
+		for (step in line.steps) for (place in listOf(step.before, step.after)) {
+			val near = line.along(place.x, place.z, step.s)
+			assertTrue(hypot(line.x(near) - place.x, line.z(near) - place.z) < 0.2, "step at ${step.s}")
+		}
 	}
 
 	@Test
@@ -172,11 +177,11 @@ class VeinLinePlannerTest {
 
 	@Test
 	fun `vein 80 of the Tunnels`() {
-		// lines.csv: 262 exposed, share 0.78, 204 blocks, length 15.0, 5 steps.
+		// lines.csv: 262 exposed, share 0.78, 204 blocks, length 15.0, 5 steps; led straight through its steps the line is longer.
 		val plan = real("tunnels-80")
 		assertEquals(262, plan.map.size)
 		assertEquals(0.78, plan.share, 0.08)
-		assertEquals(15.0, plan.line.length, 4.0)
+		assertEquals(18.0, plan.line.length, 3.0)
 		assertTrue(plan.line.steps.size in 3..8, "steps ${plan.line.steps.size}")
 	}
 

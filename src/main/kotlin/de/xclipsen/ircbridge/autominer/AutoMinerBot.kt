@@ -319,6 +319,8 @@ object AutoMinerBot {
 		private set
 	/** The pickaxe ability: when it was seen ready, its last use and measured cooldown (for the driver's throw rules). */
 	private var abilityReadySeenMs = 0L
+	/** Where the last look for a throw found none, null after one that did. */
+	private var noThrowEye: Vec3? = null
 	private var abilityUsedMs = 0L
 	private var abilityCooldownMs = (PickobulusPolicy.DEFAULT_COOLDOWN_TICKS * MS_PER_TICK).toLong()
 
@@ -1791,13 +1793,14 @@ object AutoMinerBot {
 	/** Starts the ability use when it is ready; true when the tick belongs to it. */
 	private fun tryAbility(client: Minecraft, player: LocalPlayer): Boolean {
 		val now = System.currentTimeMillis()
-		if (plan?.useAbility != true || now < abilityRetryMs) return false
+		if (plan?.useAbility != true || now < abilityRetryMs && !movedSinceNoThrow(player, now)) return false
 		if (driver.holdsAbility()) return false
 		val status = PickaxeAbilityCooldownFeature.currentStatus() ?: return false
 		// A fresh countdown after the delay: the early click's re-click is moot.
 		if (!status.ready) reclickPending = false
 		// The countdown's ready runs up to a second early: wait for the server's word or a margin (or a scheduled re-click).
 		if (!AutoMinerAbilityTiming.mayUse(status.ready, status.confirmed, status.readySinceMs, now, reclickPending)) return false
+		noThrowEye = null
 		abilityAim = null
 		abilityHit = null
 		abilityCenter = null
@@ -1815,6 +1818,7 @@ object AutoMinerBot {
 					AutoMinerDebug.log { "ABILITY Pickobulus blocked by the block over the head: stepping out" }
 				}
 				abilityRetryMs = System.currentTimeMillis() + PICKOBULUS_RECHECK_MS
+				noThrowEye = player.eyePosition
 				return false
 			}
 			throwStepWanted = false
@@ -1838,6 +1842,12 @@ object AutoMinerBot {
 		AutomationInput.releaseAttack()
 		setState(State.ABILITY, "${status.name} ready")
 		return true
+	}
+
+	/** No throw broke a target from where the player stood, but they stand elsewhere now: worth another look. */
+	private fun movedSinceNoThrow(player: LocalPlayer, now: Long): Boolean {
+		val eye = noThrowEye ?: return false
+		return now >= abilityRetryMs - PICKOBULUS_RECHECK_MS + PICKOBULUS_MOVED_RECHECK_MS && eye.distanceToSqr(player.eyePosition) >= 1.0
 	}
 
 	/**
@@ -2202,6 +2212,8 @@ object AutoMinerBot {
 	private const val ABILITY_RESULT_TIMEOUT_TICKS = 30L
 	private const val ABILITY_RETRY_MS = 30_000L
 	private const val PICKOBULUS_RECHECK_MS = 5_000L
+	/** Or this long, once the player has moved a block. */
+	private const val PICKOBULUS_MOVED_RECHECK_MS = 500L
 	/** A step does not end under a low ceiling while Pickobulus is ready within this ([pickobulusSoon]). */
 	private const val STEP_THROW_SOON_MS = 3_000L
 	/** A step out from under a block over the head that found no way looks again this much later (ticks). */

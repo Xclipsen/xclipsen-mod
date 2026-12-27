@@ -301,6 +301,7 @@ class VeinWalkTest {
 			println(report)
 			assertEquals(0, offTicks, report)
 			assertTrue(worstDrop <= 1.01, "dropped $worstDrop blocks: $report")
+			assertTrue(worstBeside <= 1.0, report)
 			assertTrue(minS < 0.5 && maxS > line.length - 0.5, report)
 			assertTrue(movedTicks in ticks * 25 / 100..ticks * 60 / 100, report)
 			assertTrue(bursts.size / minutes in 20.0..60.0, report)

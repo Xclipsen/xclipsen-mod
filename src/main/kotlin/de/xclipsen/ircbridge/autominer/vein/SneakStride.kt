@@ -95,18 +95,11 @@ internal class SneakStride(private val random: Random = Random()) {
 		return true
 	}
 
-	/** Keys up for the next [ticks] at least (the end of the line, a shove). */
+	/** Keys up for the next [ticks] at least (the end of the line, a shove, a throw). */
 	fun rest(ticks: Int) {
 		release(false)
 		pauseUntil = now + ticks
 		scarceUntil = pauseUntil
-	}
-
-	/** No new burst for the next [ticks]; a running one ends by itself. */
-	fun wait(ticks: Int) {
-		if (going) return
-		pauseUntil = maxOf(pauseUntil, now + ticks)
-		scarceUntil = maxOf(scarceUntil, now + ticks)
 	}
 
 	/** Ticks of rest at the end of the line before the way back. */
@@ -121,11 +114,14 @@ internal class SneakStride(private val random: Random = Random()) {
 		val wanted = EtherwarpRays.yawOf(dx, dz)
 		var best = 0
 		for (at in KEYS.indices) if (off(yaw, KEYS[at], wanted) < off(yaw, KEYS[best], wanted)) best = at
+		val pressed = current
 		if (off(yaw, KEYS[best], wanted) > BEHIND_DEGREES) {
+			// The look swings past: what was just pressed goes on for its few ticks.
+			if (pressed >= 0 && !exact && ++pressedTicks < MIN_HELD) return true
 			up()
 			return false
 		}
-		val pressed = current
+		pressedTicks = if (pressed < 0) 1 else pressedTicks + 1
 		if (pressed < 0 || exact) {
 			current = best
 			wrongTicks = 0
@@ -151,8 +147,26 @@ internal class SneakStride(private val random: Random = Random()) {
 		return true
 	}
 
-	/** The pair that is down, an index of [KEYS], or -1. */
+	/** Another pair than [steer]'s, the one nearest to the way ([dx], [dz]) that [fits]; without any the burst ends, false. */
+	fun reroute(yaw: Float, dx: Double, dz: Double, fits: () -> Boolean): Boolean {
+		val wanted = EtherwarpRays.yawOf(dx, dz)
+		val tried = current
+		overlapUntil = 0L
+		wrongTicks = 0
+		for (at in KEYS.indices.sortedBy { off(yaw, KEYS[it], wanted) }) {
+			if (at == tried || off(yaw, KEYS[at], wanted) > REROUTE_DEGREES) continue
+			current = at
+			forward = KEYS[at][0]
+			left = KEYS[at][1]
+			if (fits()) return true
+		}
+		release(scarce = true)
+		return false
+	}
+
+	/** The pair that is down, an index of [KEYS], or -1, and for how many ticks some pair has been. */
 	private var current = -1
+	private var pressedTicks = 0
 
 	private fun off(yaw: Float, keys: IntArray, wanted: Float): Float = abs(Mth.wrapDegrees(TravelKeys.keyDirection(yaw, keys[0], keys[1]) - wanted))
 
@@ -232,5 +246,7 @@ internal class SneakStride(private val random: Random = Random()) {
 		const val WRONG_TICKS = 3
 		/** The nearest key still leads this far off the way: it lies behind the player. */
 		const val BEHIND_DEGREES = 50.0f
+		/** Around a corner of the line a pair may lead this far off the way. */
+		const val REROUTE_DEGREES = 100.0f
 	}
 }

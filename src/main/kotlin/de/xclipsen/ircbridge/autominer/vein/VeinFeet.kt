@@ -33,6 +33,8 @@ internal class VeinFeet {
 	var order: VeinOrder? = null
 		private set
 
+	private var throws: VeinThrows? = null
+
 	/** The feet work along a line now, or stand sneaking until there is one. */
 	val isActive: Boolean get() = driving
 	/** No line, beside or below it, or without ore for too long: a walk to ore is due. */
@@ -41,7 +43,7 @@ internal class VeinFeet {
 	val isLost: Boolean get() = offTicks > MAX_OFF_TICKS
 	private var offTicks = 0
 
-	/** A tick of the feet along the line of [survey], with [target] the block being mined; [settle] begins no new burst (an ability throw). */
+	/** A tick of the feet along the line of [survey], with [target] the block being mined; [settle] keeps the feet still (an ability throw). */
 	fun tick(client: Minecraft, player: LocalPlayer, survey: VeinSurvey, target: BlockPos?, settle: Boolean) {
 		val map = survey.map
 		val line = survey.line
@@ -50,6 +52,7 @@ internal class VeinFeet {
 		if (map == null || line == null || ground == null) {
 			walk = null
 			order = null
+			throws = null
 			driving = true
 			AutomationInput.sneak = true
 			WalkKeys.deactivate()
@@ -60,6 +63,7 @@ internal class VeinFeet {
 			walk = VeinWalk(EtherwarpRays.levelCells(level), map, line, ground = ground)
 			this.walk = walk
 			order = VeinOrder(map, walk)
+			throws = VeinThrows(ground, map, line)
 		} else if (!driving) {
 			walk.resume()
 		}
@@ -131,7 +135,14 @@ internal class VeinFeet {
 		letGo()
 		walk = null
 		order = null
+		throws = null
 	}
+
+	/** The densest place for a Pickobulus further along the line ([VeinThrows.ahead]), null while the feet do not work along one. */
+	fun throwAhead(lossPerTick: Double): VeinThrows.Spot? = walk?.takeIf { driving && !it.isOff }?.let { throws?.ahead(it, lossPerTick) }
+
+	/** What the vein's map promises for a throw from here, for the trace. */
+	fun throwHere(): Int = walk?.takeUnless { it.s.isNaN() }?.let { throws?.best(it.s) } ?: 0
 
 	fun statusLine(): String {
 		val walk = walk ?: return "off"

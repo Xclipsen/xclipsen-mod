@@ -88,10 +88,11 @@ internal class VeinSurvey {
 		map.onBlockChanged(pos.asLong(), VeinMap.kindOf(newState), EtherwarpRays.levelCells(level))
 	}
 
-	/** The planned line for the trace, a point per block: `reached=.. length=.. steps=<s>:<rise>,.. line=<x>,<feet>,<z>;..`. */
+	/** The planned line for the trace, two points per block: `reached=.. length=.. steps=<s>:<rise>,.. line=<x>,<feet>,<z>;..`. */
 	fun traceLine(): String {
 		val line = line ?: return statusLine()
-		val points = (0..maxOf(1, line.length.toInt())).map { line.length * it / maxOf(1, line.length.toInt()) }
+		val pieces = maxOf(1, (2 * line.length).toInt())
+		val points = (0..pieces).map { line.length * it / pieces }
 		return statusLine() + " at=" + line.steps.joinToString(",") { String.format(Locale.ROOT, "%.1f:%.1f", it.s, it.rise) } +
 			" line=" + points.joinToString(";") { String.format(Locale.ROOT, "%.2f,%.2f,%.2f", line.x(it), line.feetY(it), line.z(it)) }
 	}
