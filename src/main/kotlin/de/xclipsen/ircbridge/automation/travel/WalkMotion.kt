@@ -338,6 +338,9 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		/** What the floor leaves of the speed each tick: the block in the feet, or else the one [below] them (0.4 on soul sand and honey). */
 		private fun slows(inside: WarpBlockInfo, below: WarpBlockInfo): Double = if (inside.speedFactor == 1.0) below.speedFactor else inside.speedFactor
 
+		/** A floor of [block] leaves a body all of its speed: it does so itself, and is too high for the one below it to count. */
+		fun isQuick(block: WarpBlockInfo): Boolean = block.speedFactor == 1.0 && block.top > FRICTION_DEPTH
+
 		/**
 		 * How much longer than over other ground a body runs over the floor that holds its feet at height [feet] in column ([x], [z]), as a
 		 * share: 0.72 on soul sand and honey, under a carpet or a bottom slab too.
