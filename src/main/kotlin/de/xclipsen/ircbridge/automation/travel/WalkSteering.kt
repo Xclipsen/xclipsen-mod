@@ -303,11 +303,11 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		jump = false
 	}
 
-	/** Without a key the body stays on its ground and touches nothing harmful on the way. */
+	/** Without a key the body stays on its ground, or comes down on the way, and touches nothing harmful on that. */
 	private fun slidesClear(steer: WalkFollower.Steer, body: Body): Boolean {
 		touchesHarm = false
 		move(steer, body, null, creeps = false, held = false, later = false, ticks = 0, back = 0.0)
-		return WalkEdges.slide(cells, ahead, body.y, steer.way, grazes = graze) == WalkEdges.Rest.STAYS && !touchesHarm
+		return holds(WalkEdges.slide(cells, ahead, body.y, steer.way, grazes = graze)) && !touchesHarm
 	}
 
 	/** Takes the first keys beside those now that still end on the way or its ground; without any they stay as they are. */

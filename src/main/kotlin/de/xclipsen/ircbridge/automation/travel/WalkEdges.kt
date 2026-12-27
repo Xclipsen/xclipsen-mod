@@ -161,7 +161,7 @@ internal object WalkEdges {
 
 	/** The last move of [body] came close ([BRUSH]) to something harmful, wherever it went through ([WalkMotion.cameThrough]). */
 	private fun brushesHarm(cells: WarpCells, body: WalkMotion): Boolean {
-		val half = WalkCells.BODY_HALF_WIDTH + BRUSH * (body.gone + BRUSH_FROM).coerceAtMost(1.0)
+		val half = WalkCells.BODY_HALF_WIDTH + BRUSH * (body.gone + BRUSH_FROM).coerceAtMost(if (body.flew) BRUSH_FLOWN else 1.0)
 		return body.cameThrough { x, y, z -> brushesHarm(cells, x, y, z, half) }
 	}
 
@@ -196,6 +196,8 @@ internal object WalkEdges {
 	/** The camera is not quite where the keys were looked at for: a move of a block or more keeps this far (blocks) from harm, a shorter one less, but as after [BRUSH_FROM] blocks at least. */
 	private const val BRUSH = 0.05
 	private const val BRUSH_FROM = 0.1
+	/** Off an edge what is a little off adds up over the fall and the slide after it: so many blocks count there. */
+	private const val BRUSH_FLOWN = 3.0
 	private const val SAMPLE = 0.25
 	private const val MAX_TICKS = 70
 	/** Up by more than this in a tick is a step (into one while falling, less than its height). */

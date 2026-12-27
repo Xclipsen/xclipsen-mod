@@ -65,7 +65,9 @@ internal open class WalkMotion(private val cells: WarpCells) {
 	/** Ticks since then until it was in the air for the first time. */
 	var stood = 0
 		private set
-	private var flew = false
+	/** It was in the air since then. */
+	var flew = false
+		private set
 
 	private var boxes = DoubleArray(6 * 32)
 	private var boxCount = 0
@@ -334,8 +336,8 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		/** Slower than this vanilla stops the motion. */
 		private const val STILL = 0.003
 		private const val TOUCH = 1.0E-7
-		/** Share of the way along x: the camera is up to three degrees off the one looked ahead with. */
-		private const val DIAGONAL = 0.1
+		/** Share of the way along x: the camera is up to six degrees off the one looked ahead with. */
+		private const val DIAGONAL = 0.2
 		private const val SAME = 1.0E-5
 	}
 }

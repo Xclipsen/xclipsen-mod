@@ -176,9 +176,10 @@ class WalkTravelTest {
 		}
 		// The body goes along x first and touches the lava's corner before it goes along z; the other way round it passes.
 		assertEquals(true, grazes(0.45, 0.4))
-		assertEquals(false, grazes(0.4, 0.45))
+		assertEquals(false, grazes(0.35, 0.45))
 		// About as far along both, a hair of the camera decides which one is first.
 		assertEquals(true, grazes(0.44, 0.45))
+		assertEquals(true, grazes(0.4, 0.45))
 		// Past its side: with the camera a little further than expected the body would be in it.
 		assertEquals(true, grazes(0.0, -0.3, 0.68))
 		assertEquals(false, grazes(0.0, -0.3, 0.64))
@@ -187,6 +188,21 @@ class WalkTravelTest {
 		// Magma burns the feet on top of it, not a body beside it.
 		assertEquals(true, grazes(0.0, 0.45, 0.696))
 		assertEquals(false, grazes(0.0, 0.45, 0.696, WalkGrid.MAGMA))
+	}
+
+	@Test
+	fun `off a step a slide past harm keeps more distance`() {
+		// What the camera is off adds up in the air: on Critter Safari a run came down 0.1 further beside and slid onto a cactus.
+		for (step in 0..1) {
+			val grid = WalkGrid.floor()
+			for (x in 0..9) grid.set(x, 100, -1, WalkGrid.LAVA)
+			val body = WalkBody(grid, 0.5, 100.0 + step, 0.4, 0.4)
+			body.vx = 0.5
+			body.onGround = step == 0
+			var grazes = false
+			assertEquals(if (step == 0) WalkEdges.Rest.STAYS else WalkEdges.Rest.FALLS, WalkEdges.slide(grid, body, 100.0 + step, null) { grazes = true })
+			assertEquals(step == 1, grazes, "$step down")
+		}
 	}
 
 	@Test
