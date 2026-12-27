@@ -26,6 +26,8 @@ internal class VeinFeet {
 	/** The ore the eyes look at while none can be mined, and since how many ticks. */
 	private var lead: BlockPos? = null
 	private var leadTicks = 0
+	/** Ticks the eyes yet look where the feet go, because the way lay behind them. */
+	private var wayTicks = 0
 
 	/** The order along the line for the next pick, null without a line. */
 	var order: VeinOrder? = null
@@ -64,6 +66,7 @@ internal class VeinFeet {
 		if (target != null) {
 			lead = null
 			leadTicks = 0
+			wayTicks = 0
 		}
 		val yawSpeed = if (lastYaw.isNaN()) 0.0 else (player.yRot - lastYaw) * TICKS_PER_SECOND
 		lastYaw = player.yRot
@@ -84,11 +87,21 @@ internal class VeinFeet {
 		WalkKeys.jump = walk.jump
 	}
 
-	/** Nothing in reach: the eyes turn to the next ore along the line and the feet go on. False when there is none, or it takes too long. */
+	/** Nothing to mine: the eyes turn to the next ore along the line, or first where the feet go, and the feet go on. False when there is none, or it takes too long. */
 	fun leadOn(player: LocalPlayer): Boolean {
 		val walk = walk?.takeIf { driving && !it.isOff } ?: return false
 		val ore = walk.nextOre() ?: return false
 		if (++leadTicks > MAX_LEAD_TICKS) return false
+		if (wayTicks > 0) {
+			wayTicks--
+			return true
+		}
+		if (leadTicks > BLIND_TICKS && !walk.wayBehind.isNaN()) {
+			wayTicks = WAY_TICKS
+			lead = null
+			HumanRotation.setTarget(player, walk.wayBehind, WAY_PITCH, slack = LEAD_SLACK, pace = AutoMinerCamera.HOP_PACE, overshoot = false, fresh = true)
+			return true
+		}
 		val eye = player.eyePosition
 		val rotation = EtherwarpRays.rotationTo(eye.x, eye.y, eye.z, ore.x + 0.5, ore.y + 0.5, ore.z + 0.5)
 		if (ore != lead) {
@@ -107,6 +120,7 @@ internal class VeinFeet {
 		lastYaw = Float.NaN
 		lead = null
 		leadTicks = 0
+		wayTicks = 0
 		offTicks = 0
 		AutomationInput.sneak = false
 		WalkKeys.deactivate()
@@ -135,6 +149,9 @@ internal class VeinFeet {
 		const val MAX_LEAD_TICKS = 200
 		/** So long without a block to mine: what is in reach is hidden, only a few steps show more. */
 		const val BLIND_TICKS = 4
+		/** Eyes that turn to the way look there this long, a little down. */
+		const val WAY_TICKS = 12
+		const val WAY_PITCH = 12.0f
 		const val MAX_OFF_TICKS = 100
 	}
 }

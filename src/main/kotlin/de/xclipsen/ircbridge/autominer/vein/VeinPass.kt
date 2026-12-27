@@ -42,10 +42,13 @@ internal class VeinPass(private val map: VeinMap, private val line: VeinLine) {
 	/** Live ore in reach of the line that lies behind [s]. */
 	fun behind(s: Double): Int = count { along -> direction * (along - s) <= -BESIDE }
 
-	/** At the end, or with next to nothing ahead and far more behind. Never on a line too short to walk. */
-	fun shouldTurn(s: Double): Boolean {
+	/**
+	 * At the end, or with next to nothing ahead and far more behind. Feet that stand turn a little earlier: what is left of
+	 * the way is in reach from here. Never on a line too short to walk.
+	 */
+	fun shouldTurn(s: Double, standing: Boolean = false): Boolean {
 		if (to - from < MIN_LENGTH) return false
-		if (room(s) <= END_MARGIN) return true
+		if (room(s) <= if (standing) minOf(STANDING_MARGIN, (to - from) / 3) else END_MARGIN) return true
 		val ahead = ahead(s)
 		return ahead < FEW_AHEAD && behind(s) >= maxOf(ENOUGH_BEHIND, MUCH_MORE_BEHIND * ahead)
 	}
@@ -65,6 +68,7 @@ internal class VeinPass(private val map: VeinMap, private val line: VeinLine) {
 		/** Blocks this far back along the line are still beside the player. */
 		const val BESIDE = 2.0
 		const val END_MARGIN = 0.3
+		const val STANDING_MARGIN = 1.2
 		const val CUT_MARGIN = 0.5
 		const val MIN_LENGTH = 1.0
 		const val FEW_AHEAD = 6

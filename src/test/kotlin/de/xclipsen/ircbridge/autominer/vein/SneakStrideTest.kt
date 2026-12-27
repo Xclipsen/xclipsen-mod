@@ -43,9 +43,10 @@ class SneakStrideTest {
 	}
 
 	@Test
-	fun `the feet stand while the crosshair is behind them or ore would be left behind`() {
-		assertEquals(emptyList(), lengths(400, { -1.0 }).first)
-		assertEquals(emptyList(), lengths(400, { 2.5 }, inReach = 8, behind = 5).first)
+	fun `the feet stand while the crosshair is behind them or ore would be left behind, but not forever`() {
+		for (pauses in listOf(lengths(4000, { -1.0 }).second, lengths(4000, { 2.5 }, inReach = 8, behind = 5).second)) {
+			assertTrue(pauses.size > 40 && pauses.all { it in 43..71 }, "$pauses")
+		}
 		assertTrue(lengths(400, { 2.5 }, inReach = 20, behind = 9).first.isNotEmpty(), "what stays behind is no loss with this much ahead")
 	}
 
