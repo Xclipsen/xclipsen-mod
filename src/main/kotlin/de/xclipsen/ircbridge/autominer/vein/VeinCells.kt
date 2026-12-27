@@ -115,7 +115,7 @@ internal class VeinCells(private val cells: WarpCells, private val map: VeinMap,
 		BlockPos.getX(cell) in map.minX - BESIDE..map.maxX + BESIDE && BlockPos.getZ(cell) in map.minZ - BESIDE..map.maxZ + BESIDE &&
 			BlockPos.getY(cell) in map.minY - BELOW..map.maxY + ABOVE
 
-	/** Every column under a body standing at [x], [z] has ground of these cells within one block of [feetY]. */
+	/** Every column under a body standing at [x], [z] has ground of these cells, not more than a block below [feetY] and not above it: that would be a wall. */
 	fun carries(x: Double, z: Double, feetY: Double): Boolean {
 		val half = WalkCells.BODY_HALF_WIDTH + WalkCells.LINE_MARGIN
 		for (corner in 0 until 4) {
@@ -130,7 +130,7 @@ internal class VeinCells(private val cells: WarpCells, private val map: VeinMap,
 		val y = floor(feetY).toInt()
 		for (cy in y - 1..y + 2) {
 			val cell = index.get(BlockPos.asLong(x, cy, z))
-			if (cell != NO_CELL && abs(feet.getDouble(cell) - feetY) <= MAX_STEP) return true
+			if (cell != NO_CELL && feet.getDouble(cell) - feetY in -MAX_STEP..LEVEL) return true
 		}
 		return false
 	}

@@ -184,7 +184,7 @@ internal class VeinWalk(
 			return
 		}
 		unsafeTicks = 0
-		if (step != null && ++stepTries >= MAX_STEP_TRIES) giveUp() else watchProgress(body)
+		if (step != null && ++stepTries >= MAX_STEP_TRIES) giveUp() else watchProgress(body, way)
 	}
 
 	/** The nearest standing ore ahead on the pass, for the eyes while none is in reach; null when there is none. */
@@ -331,10 +331,15 @@ internal class VeinWalk(
 		return true
 	}
 
-	/** The body with the keys as they are comes to stand on the [landing], sneak let go for [released] ticks or jumping (0), also when the look turns a little otherwise. */
-	private fun lands(body: WalkSteering.Body, released: Int): Boolean = LOOK_ERRORS.all { lands(body, released, it) }
+	/**
+	 * The body with the keys as they are comes to stand on the [landing], sneak let go for [released] ticks or jumping (0), also
+	 * when the look turns a little otherwise, or when the first tick takes it a little further or less far: then it leaves the
+	 * edge a tick earlier or later, and sneaking may or may not hold it there.
+	 */
+	private fun lands(body: WalkSteering.Body, released: Int): Boolean =
+		LOOK_ERRORS.all { lands(body, released, it, 1.0) } && FIRST_PUSHES.all { lands(body, released, 0.0f, it) }
 
-	private fun lands(body: WalkSteering.Body, released: Int, lookError: Float): Boolean {
+	private fun lands(body: WalkSteering.Body, released: Int, lookError: Float, firstPush: Double): Boolean {
 		motion.place(body)
 		var stood = 0
 		for (tick in 0 until LAND_TICKS) {
@@ -343,7 +348,8 @@ internal class VeinWalk(
 			val yaw = body.yaw + (body.yawSpeed * SECONDS_PER_TICK * minOf(tick, TURNING_TICKS)).toFloat() + if (tick == 0) 0.0f else lookError
 			// Once it stands behind the edge the feet go on by their own rules: here it only has to come to rest.
 			val keys = stood == 0 && (pushes || tick < released || !motion.onGround)
-			val push = TravelKeys.keyPush(yaw, stride.forward, stride.left, if (keys) TravelKeys.keyInputScale(stride.forward, stride.left, slow, body.sneakSpeed) else 0.0)
+			val input = if (keys) TravelKeys.keyInputScale(stride.forward, stride.left, slow, body.sneakSpeed) else 0.0
+			val push = TravelKeys.keyPush(yaw, stride.forward, stride.left, if (tick == 0) input * firstPush else input)
 			motion.tick(push[0], push[1], jump = released == 0 && tick == 0, yaw = yaw, sneak = tick >= released)
 			if (harmed()) return false
 			// The first tick on the ground may still carry it over the next edge.
@@ -403,9 +409,9 @@ internal class VeinWalk(
 		return false
 	}
 
-	/** Keys down without getting on: around it to one side, then the other, then the pass ends here. */
-	private fun watchProgress(body: WalkSteering.Body) {
-		if (lastX.isNaN() || hypot(body.x - lastX, body.z - lastZ) > STILL) {
+	/** Keys down without getting on along the [way], sliding along a wall is none: around it to one side, then the other, then the pass ends here. */
+	private fun watchProgress(body: WalkSteering.Body, way: VeinLine.Direction) {
+		if (lastX.isNaN() || (body.x - lastX) * way.x + (body.z - lastZ) * way.z > STILL * hypot(way.x, way.z)) {
 			lastX = body.x
 			lastZ = body.z
 			stuckTicks = 0
@@ -475,6 +481,8 @@ internal class VeinWalk(
 		const val LANDING_REACH = 1.3
 		/** The look may turn this many degrees otherwise on the way over an edge. */
 		val LOOK_ERRORS = floatArrayOf(0.0f, 20.0f, -20.0f)
+		/** The first tick on the way over an edge may push this share of what is expected: 0.03 blocks more or less. */
+		val FIRST_PUSHES = doubleArrayOf(1.25, 0.75)
 		const val TURNING_TICKS = 3
 		/** No step begins while the look turns faster than this (degrees per second), and one is called off once it turned this far on the edge. */
 		const val CALM_LOOK = 240.0

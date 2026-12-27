@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
 
 /** [VeinLinePlanner] on small hand-made veins and on three real ones, compared with the research's `lines.csv`. */
 class VeinLinePlannerTest {
-	/** Every point of the line stands on ground of the grid within one block of its feet. */
+	/** Every point of the line stands on ground of the grid within one block of its feet, and away from its steps the body is in no higher ground beside it. */
 	private fun assertGrounded(line: VeinLine, world: VeinWorld) {
 		var s = 0.0
 		while (s <= line.length) {
@@ -26,6 +26,16 @@ class VeinLinePlannerTest {
 					abs(WalkCells.feetY(world.cells, x, y, z) - feet) <= 1.01
 			}
 			assertTrue(held, "no ground at s=$s ($x, $feet, $z)")
+			for (corner in 0 until 4) {
+				if (line.steps.any { abs(it.s - s) < 1.25 }) break
+				val cx = floor(line.x(s) + if (corner and 1 == 0) -0.3 else 0.3).toInt()
+				val cz = floor(line.z(s) + if (corner and 2 == 0) -0.3 else 0.3).toInt()
+				val higher = (0..1).any { dy ->
+					val y = floor(feet).toInt() + dy
+					WalkCells.standable(world.cells, cx, y, cz) && WalkCells.feetY(world.cells, cx, y, cz) - feet in 0.7..1.1
+				}
+				assertTrue(!higher, "in the block beside it at s=$s (${line.x(s)}, $feet, ${line.z(s)})")
+			}
 			s += 0.25
 		}
 		// It leads through its steps from middle to middle, however much is smoothed around them.
@@ -61,6 +71,16 @@ class VeinLinePlannerTest {
 			val dz = maxOf(1.0 - line.z(s), line.z(s) - 3.0, 0.0)
 			assertTrue(hypot(dx, dz) >= 0.7, "${line.x(s)}, ${line.z(s)} is too close")
 		}
+	}
+
+	@Test
+	fun `a bend is not rounded through the higher ground beside it`() {
+		// Ore along two walls; in the inner corner between them a shelf one block high.
+		val world = VeinWorld(WalkGrid.floor(-20, 30, -20, 30).box(-20, 100, -1, 11, 100, 30))
+			.mithril(0, 100, -5, 14, 102, -5).mithril(15, 100, -5, 15, 102, 10)
+		val line = world.plan(cell(6, 100, -2), cell(6, 101, -5)).line
+		assertTrue(line.length > 12.0, "length ${line.length}")
+		assertGrounded(line, world)
 	}
 
 	@Test
