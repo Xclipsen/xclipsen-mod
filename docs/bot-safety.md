@@ -96,7 +96,8 @@ right after the player's own key or click (`ownMenu`) quietly.
 
 `/xclipsen dev path goto` (`debug/PathGoto`) runs the shared `Traveler` with the same guards, without settings: forced
 rotation, held slot (the server's changes only), death, low health, island, server, world change, staff and name in chat, a
-player in the way for 10 s, a bad fall, lava with no way out, being stuck for good and a teleport that was not its own warp. Its
+player in the way for 10 s, a bad fall, lava with no way out, being stuck for good and a teleport that was not its own warp.
+`/xclipsen dev path course` (`docs/testing.md`) has the same ones and stops on every hit but a fall as well. Their
 alarm is the Auto Miner's. While a `/warp` of the trip is on its way (`Traveler.isScrolling`, `docs/travel-warps.md`) it calls
 `allowTeleports` every tick, and `resetPosition` and `adoptLocation` once it landed (event `SCROLL`): a new server of the same
 island is no stop then.

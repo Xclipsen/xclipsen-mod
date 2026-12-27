@@ -48,7 +48,11 @@ import kotlin.math.sqrt
  * any other with the latter), checked once more when vanilla consumes the click; a transmission takes any landing the
  * caller [accepts][beginRunning]. The camera belongs to the caller again once the click is sent ([isClickSent]).
  */
-internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
+internal class EtherwarpStep(
+	/** Its rays go past ladders ([LadderRays]): only to find out whether Hypixel's do. */
+	private val pastLadders: Boolean = false,
+	private val log: (String) -> Unit = {},
+) {
 	sealed interface Result {
 		data object Running : Result
 
@@ -599,7 +603,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	}
 
 	/** The world as this warp goes through it. */
-	private fun cells(level: ClientLevel): WarpCells = EtherwarpRays.levelCells(level).let { if (transmission) it else LadderRays.of(it) }
+	private fun cells(level: ClientLevel): WarpCells = EtherwarpRays.levelCells(level).let { if (transmission || pastLadders) it else LadderRays.of(it) }
 
 	/** Aims at the middle of the target's visible part from the crouched eye; false when no ray reaches it. */
 	private fun startAim(player: LocalPlayer): Boolean {

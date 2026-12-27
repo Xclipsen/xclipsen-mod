@@ -48,6 +48,14 @@ internal object PathMeasure {
 	val isRecording: Boolean
 		get() = recording.active
 
+	val tally: PathRecording.Tally
+		get() = recording.tally
+
+	/** What happens from now on counts for the next stage of [PathCourse]. */
+	fun newTally() {
+		recording.tally = PathRecording.Tally()
+	}
+
 	/** The world the recording started in. */
 	private var level: Level? = null
 	private var startNanos = 0L
@@ -65,7 +73,7 @@ internal object PathMeasure {
 	private val nextTick: Long
 		get() = tick + 1
 
-	/** One line of the path trace, for [PathGoto] too. */
+	/** One line of the path trace, for [PathGoto] and [PathCourse] too. */
 	fun write(message: String) {
 		val now = tick
 		LOGGER.info("[{} t={}] {}", TAG, now, message)
@@ -210,11 +218,12 @@ internal object PathMeasure {
 
 	// ── Commands ──────────────────────────────────────────────────────
 
-	/** `/xclipsen dev path status`, `record [name]`, and [PathGoto]'s `goto <x> <y> <z>` and `stop`. */
+	/** `/xclipsen dev path status`, `record [name]`, and [PathGoto]'s `goto <x> <y> <z>`, `course [full|stop]` and `stop`. */
 	fun devCommand(requireDevMode: (CommandContext<FabricClientCommandSource>) -> Boolean): LiteralArgumentBuilder<FabricClientCommandSource> =
 		ClientCommandManager.literal("path")
 			.then(ClientCommandManager.literal("status").executes { if (requireDevMode(it)) showStatus(it) else 0 })
 			.then(PathGoto.gotoCommand(requireDevMode))
+			.then(PathGoto.courseCommand(requireDevMode))
 			.then(PathGoto.stopCommand(requireDevMode))
 			.then(
 				ClientCommandManager.literal("record")
@@ -235,7 +244,12 @@ internal object PathMeasure {
 			context.source.sendError(Component.literal("A recording name has 1 to 32 letters, digits, _ or -."))
 			return 0
 		}
-		val player = context.source.player
+		start(name, context.source.player)
+		say("Recording \"$name\": walk as you always do. The same command ends it, a world change or 5 minutes do too.")
+		return 1
+	}
+
+	fun start(name: String, player: LocalPlayer) {
 		startNanos = System.nanoTime()
 		startServerTicks = ServerTickTracker.currentTickCount()
 		lastUseTick = -1L
@@ -245,8 +259,6 @@ internal object PathMeasure {
 			name, "mod=${DebugUploadChannel.modVersion} island=${LocationTracker.currentIsland} area='${LocationTracker.currentArea}'",
 			startNanos, player.x, player.y, player.z,
 		)
-		say("Recording \"$name\": walk as you always do. The same command ends it, a world change or 5 minutes do too.")
-		return 1
 	}
 
 	private fun showStatus(context: CommandContext<FabricClientCommandSource>): Int {
