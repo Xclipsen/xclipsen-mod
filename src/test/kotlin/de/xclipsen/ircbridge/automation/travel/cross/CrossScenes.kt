@@ -70,12 +70,12 @@ class CrossScenes : Function<String, String> {
 					}
 				}
 			}
-			// Off a path high over the lava, with an AOTV that has no etherwarp.
+			// Falling beside a path too far above for the AOTV, which has no etherwarp.
 			"lava ravine" -> play(terrain, "p1", BlockPos(8, FLOOR + 16, 30), BlockPos(100, FLOOR + 16, 30), BlockPos(100, FLOOR + 16, 30)) { walk, _, _ ->
 				(walk.player.x > 40.0).also {
 					if (it) {
 						for (slot in 0 until 9) walk.player.inventory.getItem(slot).let { item -> CustomData.update(DataComponents.CUSTOM_DATA, item) { data -> data.remove("ethermerge") } }
-						walk.push(0.0, 0.1, 2.0)
+						walk.place(walk.player.x, FLOOR + 8.0, 40.5)
 					}
 				}
 			}
