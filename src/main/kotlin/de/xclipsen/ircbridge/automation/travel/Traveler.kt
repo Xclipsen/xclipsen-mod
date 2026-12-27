@@ -1440,7 +1440,7 @@ internal class Traveler(
 		val ends = endsShort && remaining < HopScan.LEG_END_BLOCKS
 		if (ends || late) steer.sprint = false
 		if (isScrolling) cancelHop("a /warp") else if (launch == null && !waits && !ends) planHop(player, steer)
-		if (launch != null) prepareHop(client, player, trip, steer) else steerCamera(player, steer)
+		if (launch != null) prepareHop(client, player, trip, steer) else if (!aimLeap(player, follower, steer)) steerCamera(player, steer)
 		if (phase == Phase.WALKING || phase == Phase.WARPING) steerKeys(player, steer, friction)
 	}
 
@@ -1608,8 +1608,31 @@ internal class Traveler(
 			return false
 		}
 		val motion = player.deltaMovement
+		readBody(player, leap)
 		if (!leap.joins(player.x, player.y, player.z, motion.x, motion.y, motion.z, player.yRot, true, friction)) return false
 		beginMove(player, trip, leap)
+		return true
+	}
+
+	private fun readBody(player: LocalPlayer, leap: LeapDrive) {
+		leap.stepHeight = player.maxUpStep().toDouble()
+		leap.isBlocked = player.horizontalCollision && !player.minorHorizontalCollision
+	}
+
+	/**
+	 * Up to a leap the camera turns to its landing before the feet stand at its start ([LeapDrive.aim]); false further off, and as
+	 * long as there is a corner before it that the feet have to get around first.
+	 */
+	private fun aimLeap(player: LocalPlayer, follower: WalkFollower, steer: WalkFollower.Steer): Boolean {
+		val leap = leapAhead ?: return false
+		val left = follower.path.length - steer.progress
+		if (swimming.afloat || !leap.isAimed && left > LEAP_LOOK &&
+			(left > player.deltaMovement.horizontalDistance() * LEAP_LOOK_TICKS + LEAP_LOOK || !leap.startsAt(steer.targetX, steer.targetZ))
+		) return false
+		val dx = steer.targetX - player.x
+		val dz = steer.targetZ - player.z
+		leap.aim(player.x, player.y, player.z, EtherwarpRays.yawOf(dx, dz), brakes = steer.brake || steer.arrived || sqrt(dx * dx + dz * dz) < WalkFollower.MIN_HEADING)
+		aimCamera(player, leap.yaw, leap.pitch)
 		return true
 	}
 
@@ -1646,6 +1669,7 @@ internal class Traveler(
 
 	private fun pressMove(player: LocalPlayer, drive: MoveDrive, looks: Boolean = true) {
 		val motion = player.deltaMovement
+		if (drive is LeapDrive) readBody(player, drive)
 		drive.press(player.x, player.y, player.z, motion.x, motion.y, motion.z, player.yRot, player.onGround(), frictionUnder(player))
 		WalkKeys.forward = drive.forward > 0
 		WalkKeys.back = drive.forward < 0
@@ -2550,6 +2574,9 @@ internal class Traveler(
 		private const val WARPED_CLIMBS = 1.5
 		/** The run may go over into a leap this many blocks before its start. */
 		private const val LEAP_AHEAD = 6.0
+		/** The camera turns to its landing this many ticks of the run before that, or this many blocks. */
+		private const val LEAP_LOOK_TICKS = 7.0
+		private const val LEAP_LOOK = 1.5
 		/** Where the way goes from a stall: its point this far on. */
 		private const val STALL_LOOK = 1.5
 		const val OFF_PATH_SLIPPERY = 2.6
