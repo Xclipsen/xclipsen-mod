@@ -22,8 +22,8 @@ import kotlin.math.hypot
  *
  * The camera comes first, as with a player: feet that stand wait until it has turned onto their way ([startAngle]), set off
  * with the forward key alone and sprint once they see where they go ([sprintAngle]); a run never goes sideways or backwards
- * in place of a turn, it slides on until the camera is round. A camera at rest holds up nothing: the few steps back onto an
- * edge or to a block's middle are taken with whatever keys lead there.
+ * in place of a turn nor round a hairpin it does not see yet, it slides on until the camera is round. A camera at rest holds
+ * up nothing: the few steps back onto an edge or to a block's middle are taken with whatever keys lead there.
  */
 internal class WalkSteering(private val cells: WarpCells, private val random: java.util.Random = java.util.Random()) {
 	/** The body at the end of a tick: feet, the motion kept for the next tick, and what moves it. */
@@ -113,6 +113,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	/** How far (degrees) the way may be off the camera for the first step and for the sprint; drawn for every start. */
 	private var startAngle = 0.0
 	private var sprintAngle = 0.0
+	/** The keys are up until the camera has come round a hairpin. */
+	private var hairpin = false
 	/** The feet stand and wait for the camera, or take their first steps while it still turns. */
 	private var starts = false
 	/** How far (degrees) the way is off the camera when the keys are read. */
@@ -346,14 +348,24 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 
 	/**
 	 * The camera has to turn first: feet at rest wait until they see their way, a run only slides on while nothing but the side
-	 * and back keys would keep it there. Not without a way (backing off), in a flight, on ice or in harm, where the feet need
-	 * them, and never for a camera that is about where it wants to be, unless that is where it [aims].
+	 * and back keys would keep it there or its way turns back right ahead ([HAIRPIN]). Not without a way (backing off), in a
+	 * flight, on ice or in harm, where the feet need them, and never for a camera that is about where it wants to be, unless
+	 * that is where it [aims].
 	 */
 	private fun looksFirst(steer: WalkFollower.Steer, body: Body, speed: Double, slippery: Boolean, aims: Boolean): Boolean {
 		// A warp sets the feet down from a hair above the ground; on the way up a jump needs its keys, stopped by a block's side or not.
 		val free = steer.way != null && (body.onGround || (speed < STANDS && body.fallen < HOVER && body.vy <= 0.0))
 		val turns = free && turns(body)
 		val stands = speed < STANDS && !aims
+		val view = viewAside(steer, body, TravelKeys.keyYaw(body.yaw, body.yawSpeed, body.targetYaw))
+		// A bend right behind the first step is seen before that step, too.
+		if (stands) aside = maxOf(aside, view)
+		// A run into a hairpin slides on until the view is round, in one go and not a tick at a time; never into a wall or past harm
+		// it brushes, where the keys still lead it around, nor in front of a planned drop, where they aim for its landing.
+		hairpin = turns && !aims && !slippery && !steer.crosses && !drops && speed >= STANDS && view > (if (hairpin) COMES_ROUND else HAIRPIN)
+		if (hairpin && holds(rest(steer, body, null)) && slidesClear(steer, body)) {
+			if (hypot(ahead.x - body.x, ahead.z - body.z) > speed * WalkFollower.coastFactor(body.friction) - HITS) return true
+		}
 		if (turns && stands && aside > startAngle) starts = true
 		if (starts && (!turns || aims || aside <= sprintAngle)) {
 			starts = false
@@ -366,6 +378,13 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 
 	/** The camera still has some way to turn. */
 	private fun turns(body: Body): Boolean = !body.targetYaw.isNaN() && abs(Mth.wrapDegrees(body.targetYaw - body.yaw)) > TURN_LEFT
+
+	/** Degrees between a view of [yaw] and the way right ahead ([WalkFollower.Steer.viewX]), 0 where that ends here. */
+	private fun viewAside(steer: WalkFollower.Steer, body: Body, yaw: Float): Double {
+		val dx = steer.viewX - body.x
+		val dz = steer.viewZ - body.z
+		return if (hypot(dx, dz) < 1.0) 0.0 else abs(Mth.wrapDegrees(EtherwarpRays.yawOf(dx, dz) - yaw)).toDouble()
+	}
 
 	private fun drawStart() {
 		startAngle = START_ANGLE + (random.nextDouble() * 2.0 - 1.0) * START_SPREAD
@@ -700,6 +719,11 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		private const val START_SPREAD = 7.0
 		private const val SPRINT_ANGLE = 18.0
 		private const val SPRINT_SPREAD = 4.0
+		/** A run into a bend lets go when the way 2.5 blocks on is this far off the view (degrees), and until it is only that far. */
+		private const val HAIRPIN = 55.0
+		private const val COMES_ROUND = 40.0
+		/** A slide that ends this much (blocks) short of its length runs into something. */
+		private const val HITS = 0.1
 		/** A camera with less than this left to turn (degrees) holds nothing up. */
 		private const val TURN_LEFT = 20.0
 		/** A way further off the camera than this (degrees) takes the side or back keys alone. */
