@@ -97,11 +97,14 @@ internal class VeinFeet {
 		WalkKeys.jump = walk.jump
 	}
 
-	/** Nothing to mine: the eyes turn to the next ore along the line, or first where the feet go, and the feet go on. False when there is none, or it takes too long. */
-	fun leadOn(client: Minecraft, player: LocalPlayer): Boolean {
+	/**
+	 * Nothing to mine: the eyes turn to the next ore along the line, or first where the feet go, and the feet go on. In an
+	 * empty vein they wait on the block [due] back first. False when there is neither, or the ore takes too long.
+	 */
+	fun leadOn(client: Minecraft, player: LocalPlayer, due: () -> BlockPos?): Boolean {
 		val walk = walk?.takeIf { driving && !it.isOff } ?: return false
-		walk.nextOre() ?: return false
-		if (++leadTicks > MAX_LEAD_TICKS) return false
+		val stands = walk.nextOre() != null
+		if (stands && ++leadTicks > MAX_LEAD_TICKS) return false
 		if (wayTicks > 0) {
 			wayTicks--
 			return true
@@ -113,8 +116,10 @@ internal class VeinFeet {
 			return true
 		}
 		val eye = player.eyePosition
+		val hidden = { pos: BlockPos -> AutoMinerTargeting.playerInLine(client, eye, Vec3.atCenterOf(pos)) }
+		val next = if (stands) walk.nextOre(hidden) else due() ?: return false
 		// Not at ore behind another player: the eyes rest while the feet go past.
-		val ore = walk.nextOre { AutoMinerTargeting.playerInLine(client, eye, Vec3.atCenterOf(it)) } ?: return true
+		val ore = next?.takeUnless(hidden) ?: return true
 		val rotation = EtherwarpRays.rotationTo(eye.x, eye.y, eye.z, ore.x + 0.5, ore.y + 0.5, ore.z + 0.5)
 		if (ore != lead) {
 			lead = ore

@@ -31,6 +31,8 @@ import net.minecraft.world.level.block.state.BlockState
  * - A goal the traveler gives up is excluded ([EXCLUDE_TICKS]) and the next one searched. A bad fall or a foreign teleport
  *   sets [failure] (the caller stops).
  *
+ * With a [place] the trip goes there instead, whatever ore lies on the way: a run's way back to where it mined.
+ *
  * The traveler's events go to [listener], with NO_SPOT and EXCLUDE from here.
  */
 internal class OreTrips(
@@ -82,6 +84,20 @@ internal class OreTrips(
 
 	/** The spot travelled to, from the moment it is chosen: the traveler has no trip to it before the feet stand on a walkable cell. */
 	private var spot: Long? = null
+
+	/**
+	 * Somewhere to go whatever ore there is: the feet cell [cell], from far off as well, or with a [reach] (blocks) the cell
+	 * nearest to it, at most so far from it, that a way from here leads to.
+	 */
+	data class Place(val cell: Long, val reach: Double = 0.0)
+
+	/** Where the next trip goes instead of to a spot, until it arrived; the owner sets it before [start] or [resume] and may take it back. */
+	var place: Place? = null
+		set(value) {
+			field = value
+			placeFails = 0
+		}
+	private var placeFails = 0
 
 	/** Why the run must stop: a bad fall, lava, or a teleport after the traveler's own warp that went somewhere else. */
 	val failure: Traveler.Failure? get() = traveler.failure?.takeIf { it.isFailsafe }
@@ -166,10 +182,10 @@ internal class OreTrips(
 			Phase.TRAVELLING -> when (status) {
 				Traveler.Status.ARRIVED -> {
 					phase = Phase.ARRIVED
-					if (choice == null) spot?.let { farVisited.put(it, tick + FAR_REVISIT_TICKS) }
+					if (place != null) place = null else if (choice == null) spot?.let { farVisited.put(it, tick + FAR_REVISIT_TICKS) }
 				}
 				Traveler.Status.FAILED -> tripFailed()
-				else -> if (choice == null && !surveying && tick >= nextFarSurvey && traveler.phase == Traveler.Phase.WALKING) {
+				else -> if (choice == null && place == null && !surveying && tick >= nextFarSurvey && traveler.phase == Traveler.Phase.WALKING) {
 					nextFarSurvey = tick + FAR_SURVEY_TICKS
 					survey(client)
 				}
@@ -185,7 +201,7 @@ internal class OreTrips(
 			return
 		}
 		val spot = spot ?: return beginSearch("gave up")
-		exclude(spot, EXCLUDE_TICKS)
+		if (place == null) exclude(spot, EXCLUDE_TICKS) else if (++placeFails >= PLACE_TRIES) return noSpot(traveler.failureText)
 		val trip = traveler.trip?.takeIf { it.spot == spot }
 		listener?.invoke(Traveler.Event("EXCLUDE", trip, "${short(spot)} ${traveler.failureText}"))
 		beginSearch(trip?.outcome ?: "gave up")
@@ -198,6 +214,12 @@ internal class OreTrips(
 	// ── Search ──────────────────────────────────────────────────────────
 
 	private fun beginSearch(reason: String) {
+		place?.let {
+			log("PLACE ${short(it.cell)} ($reason)")
+			// The same goal again after it was given up: only a stopped traveler takes it.
+			if (traveler.failure != null) traveler.stop()
+			return if (it.reach > 0.0) surveyAround(it) else travel(it.cell, near(it.cell, PLACE_ARRIVED), null)
+		}
 		traveler.hold()
 		phase = Phase.SEARCHING
 		wide = false
@@ -221,9 +243,32 @@ internal class OreTrips(
 		) { surveyed(client, it, picked) }
 	}
 
+	/** A trip to the walkable cell nearest to [place], if a way leads there: the traveler itself would go looking for one, however far. */
+	private fun surveyAround(place: Place) {
+		val settings = settings ?: return
+		phase = Phase.SEARCHING
+		surveying = true
+		traveler.survey(settings.wideSearchBlocks, settings.wideSearchNodes) { survey ->
+			surveying = false
+			if (survey == null || phase != Phase.SEARCHING || this.place != place) return@survey
+			val middle = near(place.cell, place.reach)
+			var nearest: Long? = null
+			var least = place.reach
+			survey.forEachSettled { cell, _ ->
+				val away = middle.distance(BlockPos.getX(cell) + 0.5, BlockPos.getY(cell).toDouble(), BlockPos.getZ(cell) + 0.5)
+				if (away <= least) {
+					least = away
+					nearest = cell
+				}
+			}
+			val cell = nearest ?: return@survey noSpot("no way to ${short(place.cell)} (${survey.settled} cells)")
+			travel(cell, TravelGoal.AnyOf(cell), null, survey)
+		}
+	}
+
 	private fun surveyed(client: Minecraft, survey: WalkSearch?, choice: OreSpots.Choice?) {
 		surveying = false
-		if (survey == null) return
+		if (survey == null || place != null) return
 		val settings = settings ?: return
 		val player = client.player ?: return
 		if (choice != null) {
@@ -264,11 +309,11 @@ internal class OreTrips(
 		} ?: return false
 		log("FAR SPOT ${short(spot.cell)} ores=${spot.ores} ${Traveler.fmt(spot.distanceTo(player.x, player.y, player.z))} blocks away: on the way in legs")
 		nextFarSurvey = tick + FAR_SURVEY_TICKS
-		travel(spot.cell, farGoal(spot.cell), null)
+		travel(spot.cell, near(spot.cell, FAR_ARRIVED), null)
 		return true
 	}
 
-	private fun farGoal(cell: Long): TravelGoal = TravelGoal.Near(BlockPos.getX(cell) + 0.5, BlockPos.getY(cell).toDouble(), BlockPos.getZ(cell) + 0.5, FAR_ARRIVED)
+	private fun near(cell: Long, radius: Double) = TravelGoal.Near(BlockPos.getX(cell) + 0.5, BlockPos.getY(cell).toDouble(), BlockPos.getZ(cell) + 0.5, radius)
 
 	/**
 	 * What picks the best spot among the cells a survey settled. It takes what it needs from the game now and then runs on the
@@ -375,6 +420,10 @@ internal class OreTrips(
 		const val FAR_MIN_DISTANCE = 48.0
 		/** A far trip is there within this straight distance of its spot; the spot search takes over. */
 		const val FAR_ARRIVED = 3.0
+		/** A trip to a [place] ends this close to it. */
+		const val PLACE_ARRIVED = 1.0
+		/** After so many trips to a [place] that were given up there is no way ([Phase.NO_SPOT]). */
+		const val PLACE_TRIES = 3
 		const val FAR_REVISIT_TICKS = 6_000L
 		const val FAR_SURVEY_TICKS = 40L
 		const val TRIP_OVERHEAD_TICKS = 20.0

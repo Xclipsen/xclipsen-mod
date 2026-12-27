@@ -45,6 +45,18 @@ class VeinRegrowthTest {
 	}
 
 	@Test
+	fun `the block mined first is due back first`() {
+		val regrowth = VeinRegrowth()
+		assertNull(regrowth.next { true })
+		regrowth.mined(a, 0L, 20_000L)
+		regrowth.mined(b, 1_000L, 20_000L)
+		assertEquals(a, regrowth.next { true })
+		assertEquals(b, regrowth.next { it != a })
+		regrowth.mined(a, 2_000L, 20_000L)
+		assertEquals(b, regrowth.next { true })
+	}
+
+	@Test
 	fun `mining the same block again counts it once from the new time`() {
 		val regrowth = VeinRegrowth()
 		regrowth.mined(a, 0L, 15_000L)
