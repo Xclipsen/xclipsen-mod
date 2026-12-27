@@ -59,7 +59,8 @@ class IslandMapTest {
 		assertTrue(leavesAt(search(grid, map, beyondPrice = 1.0)) > 8)
 		// While the map of the whole island is missing, that nobody knows the chunk says nothing: the shorter way counts, as without any memory.
 		map.lacksMap = true
-		assertTrue(leavesAt(search(grid, map, beyondPrice = 1.0)) < 8)
+		val hoped = search(grid, map, beyondPrice = 1.0)
+		assertTrue(hoped.leadsOn && BlockPos.getX(assertNotNull(hoped.partialPath()).cells.last()) in 9..11, "through the door")
 		assertTrue(leavesAt(search(lanes(), IslandMap(known(walled())).also { it.lacksMap = true })) > 8, "what is known to end at a wall is no way without the map, either")
 	}
 
