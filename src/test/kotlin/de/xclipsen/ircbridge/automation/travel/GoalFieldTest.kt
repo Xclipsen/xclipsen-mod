@@ -135,7 +135,6 @@ class GoalFieldTest {
 			val physics = bodies[round % bodies.size]
 			val field = GoalField(map(cells, physics), physics, null, climbs = null, leaps = 1.0)
 			val leaps = WalkLeap(cells, physics)
-			val lava = LavaEdges(cells)
 			val out = LongArray(1)
 			for (edge in cells(cells, swims = false)) for (direction in 0 until 8) {
 				val x = BlockPos.getX(edge)
@@ -146,7 +145,7 @@ class GoalFieldTest {
 				// Where a step leads on the search looks for none.
 				if (kind != WalkCells.NONE && BlockPos.getY(out[0]) >= y - 1) continue
 				leaps.over(x, y, z, direction) { leap, price ->
-					val whole = price + WalkSearch.standCost(cells, lava, BlockPos.getX(leap.to), BlockPos.getY(leap.to), BlockPos.getZ(leap.to), swims = false)
+					val whole = price + WalkCells.penalty(cells, BlockPos.getX(leap.to), BlockPos.getY(leap.to), BlockPos.getZ(leap.to))
 					flown++
 					if (field.price(leap.from, leap.to) <= whole + 0.01 || !leaps.flies(leap)) return@over
 					throw AssertionError("round $round: ${describe(cells, leap.from)} -> ${describe(cells, leap.to)} after ${leap.run} costs $whole, for the field ${field.price(leap.from, leap.to)}")

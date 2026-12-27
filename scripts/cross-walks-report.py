@@ -15,8 +15,8 @@ import sys
 W = "island id profile seed leg outcome ticks walked flown straight replans legs warps slow first keys rest moving hurt swings start goal best_ticks best_blocks beside".split()
 I = "island id profile seed kind cause place floor tick at lost length kinds".split()
 F = "island id profile seed kind cause place floor tick at amount".split()
-# Nothing a walker could do better: vanilla's body does it at this speed.
-FAIR = {"slower"}
+# Nothing a walker could do better: vanilla's body does it at this speed; and what is counted in ticks of its own.
+FAIR = {"slower", "runs before it looks", "turns round on the run"}
 NUMBERS = {"ticks", "walked", "flown", "straight", "replans", "legs", "warps", "slow", "first", "keys", "rest", "moving", "hurt", "swings", "best_ticks", "best_blocks", "beside", "tick", "lost", "length", "amount"}
 
 
@@ -84,7 +84,8 @@ def numbers(state):
         "down but up/back per 100": per(kinds["down, but up or back"]), "jumps with autostep per 100": per(kinds["jump with autostep"]),
         "standing % of ticks": 100.0 * sum(w["slow"] for w in walks) / ticks, "stalls per 100": per(kinds["stall"]), "new plans per 100": per(kinds["plan"] + kinds["late plan"]), "late plans per 100": per(kinds["late plan"]),
         "falls per 1000": 10 * per(kinds["fall"]), "ledges in a drop per 1000": 10 * per(kinds["ledge"]), "ticks in harm per 1000": 10 * per(sum(w["hurt"] for w in walks)), "keys per second": 20.0 * sum(w["keys"] for w in walks) / ticks,
-        "looks away per 100": per(kinds["walks where it does not look"]), "view jumps per 100": per(kinds["view jumps"]), "camera at rest %": 100.0 * sum(w["rest"] for w in walks) / max(1.0, sum(w["moving"] for w in walks)),
+        "looks away per 100": per(kinds["walks where it does not look"]), "view jumps per 100": per(kinds["view jumps"]),
+        "runs before it looks, % of ticks": 100.0 * sum(f["amount"] for f in state.findings if f["kind"] == "runs before it looks") / ticks, "turns round on the run per 1000": 10 * per(kinds["turns round on the run"]), "camera at rest %": 100.0 * sum(w["rest"] for w in walks) / max(1.0, sum(w["moving"] for w in walks)),
         "comes to rest off the goal, blocks": sum(w.get("beside", 0.0) for w in done) / max(1, len(done)),
     }
 

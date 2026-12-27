@@ -6,6 +6,7 @@
 #   scripts/cross-walks.sh hub,crimson                       two islands
 #   scripts/cross-walks.sh hub 40,60,r3 p1,p1w              trips (r3: the third drawn one) and players (p1 la, p1b, p2, p4 to p8 as in the simulation; w = with warps)
 #   scripts/cross-walks.sh trace hub 40a p1                  every tick of one walk
+#   scripts/cross-walks.sh replay crimson <client.log>       the keys a client logged (sim-travel.sh), pressed on the body here: does it move like the game's?
 #   XCLIPSEN_CROSS_COMPARE="before=<folder>,..." scripts/cross-walks.sh     the report with earlier results beside it
 #
 # Environment: XCLIPSEN_CROSS_LISTS (default data/research/pathfinding/islands/cross), XCLIPSEN_CROSS_OUT (build/cross-walks/out),
@@ -15,6 +16,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 trace=0
 if [[ "${1:-}" == trace ]]; then trace=1; shift; fi
+replay=""
+if [[ "${1:-}" == replay ]]; then replay="$(realpath "${3:?usage: scripts/cross-walks.sh replay <island> <client.log>}")"; set -- "$2"; fi
 islands="${1:-}" trips="${2:-}" profiles="${3:-p1,p1w,p2,p4,p5,p6,p7}"
 [[ "$trace" == 0 || ( -n "$islands" && -n "$trips" ) ]] || { echo "usage: scripts/cross-walks.sh trace <island> <trip> [player]" >&2; exit 2; }
 [[ "$trace" == 0 || $# -ge 3 ]] || profiles=p1
@@ -47,9 +50,10 @@ arguments=(maps="$data/islands" terrain="$store" lists="$lists" pads="$pads" out
 arguments+=(random="${XCLIPSEN_CROSS_RANDOM:-60}")
 [[ -z "${XCLIPSEN_CROSS_REACH:-}" ]] || arguments+=(reach="$XCLIPSEN_CROSS_REACH")
 [[ "$trace" == 0 ]] || arguments+=(trace=1 threads=1)
+[[ -z "$replay" ]] || arguments+=(replay="$replay")
 nice -n 10 java "-Xmx${XCLIPSEN_CROSS_XMX:-3g}" --sun-misc-unsafe-memory-access=allow -cp "$(cat "$work/classpath")" \
 	de.xclipsen.ircbridge.automation.travel.cross.CrossMain "${arguments[@]}" 2>&1 | grep --line-buffered -v '^WARNING'
-[[ "$trace" == 0 ]] || exit 0
+[[ "$trace" == 0 && -z "$replay" ]] || exit 0
 
 now="$(git rev-parse --short HEAD)"; [[ -z "$(git status --porcelain --untracked-files=no)" ]] || now="$now+"
 states=(); IFS=',' read -r -a states <<< "${XCLIPSEN_CROSS_COMPARE:-}"

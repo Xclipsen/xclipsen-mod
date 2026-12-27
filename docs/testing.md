@@ -405,6 +405,7 @@ scripts/cross-walks.sh                              # every island and player, 6
 scripts/cross-walks.sh hub,crimson                  # two islands
 scripts/cross-walks.sh hub 40,60 p1,p1w             # trips and players: p1, p1b, p2, p4 to p8 as above, on foot; w = with warps, s = with /warp (p1s, p1ws)
 scripts/cross-walks.sh trace hub 40a p1             # every tick of one walk, with the walker's own log lines
+scripts/cross-walks.sh replay crimson build/sim-autotest/<label>-crimson/client.log     # does the body here move like the client's?
 XCLIPSEN_CROSS_COMPARE="before=<out folder>" scripts/cross-walks.sh     # both side by side
 XCLIPSEN_CROSS_REACH=0 scripts/cross-walks.sh                             # to the goal's own cell, not near it (a treasure spot)
 ```
@@ -428,7 +429,8 @@ XCLIPSEN_CROSS_REACH=0 scripts/cross-walks.sh                             # to t
 - **What it judges** (`CrossJudge`): stutter up and down that the planned way does not ask for, to and fro, speed dips, going up or
   back on the way down, jumps with Autostep, standing, stalls, late and frequent plans, unplanned falls (apart from them: a ledge that ends a planned
   drop part way down), harm (what a move only goes through, too), key changes, view
-  against movement, time and length against the simulation's yardstick on dry feet. Findings close together are one incident,
+  against movement, the forward key down while the view is more than 60 degrees off where the body is 2.5 blocks later (`runs before it looks`),
+  turns of 120 degrees and more within half a second with it down (`turns round on the run`; mostly spiral stairs, whose way turns like that), time and length against the simulation's yardstick on dry feet. Findings close together are one incident,
   named after its first one. `slower` is what vanilla's body does at that speed (a step down at Speed 400 costs half the speed
   while the body is in the air) and counts as fine.
 - **With the module on for a while:** `JAVA_TOOL_OPTIONS=-Dcross.idle=100` lets 100 ticks go by before the first goal, in which the ground around is
@@ -438,7 +440,10 @@ XCLIPSEN_CROSS_REACH=0 scripts/cross-walks.sh                             # to t
   (every warp that was begun: kind, how it ended, ticks and blocks until its click, ticks the feet stood for it, where they were
   then, the cell the server put them in, blocks down to a floor there (-1: none within 6) and blocks they fell until they stood).
 - **How true it is:** the eleven Crimson trips of the simulation took the same ticks here within the spread of repeats, on foot and
-  with warps. Not in here: other players and mobs, lag backs, Hypixel's movement checks, refused warps, pads that throw.
+  with warps. `replay` checks the body itself: it presses the keys and the camera of a client's log on `BlockBody`, tick by tick,
+  and prints where it ends up elsewhere (none over 0.05 blocks in two rounds of those trips). Run it after a change of `BlockBody` or
+  `WalkMotion` that a client trip exists for: a fault in both looks perfect here. Not in here: other players and mobs, lag
+  backs, Hypixel's movement checks, refused warps, pads that throw.
 
 ## Show a trip (a video from one command)
 
@@ -464,6 +469,20 @@ scripts/show-trip.sh --help                                                     
 - **What it keeps** in `data/show-trip`: `install` (what Gradle would start, only built again when the drawing code changes),
   `states` (the compiled walkers of the last commits; a new one compiles only what differs), `kotlinc-*`. All of it can go, the
   next video makes it again.
+
+## Show a miner
+
+One or two runs of a mining bot as a video beside each other, for la: through the bot's eyes on top, from behind below, with its
+keys, the blocks as they break and grow back, and three numbers of the whole run (`miner-replay.py`).
+
+```bash
+scripts/show-miner.sh old/client.log new/client.log                         # "Heute" and "Neu", 20 s from second 30 on
+scripts/show-miner.sh client.log --label "Auto Miner" --from 60 --seconds 30
+```
+
+The logs come from the mining scenario of `scripts/sim-autotest.sh` (they need its `CAM` and `BLK` lines). Drawn by the same
+clients as [a trip](#show-a-trip-a-video-from-one-command), on the map `data/cross-walks/dwarven_mines` (`--island`); 20 s of two runs are 2,400
+pictures. The hand does not swing and the block shows no cracks. The video lands in `data/videos/`, a still beside it.
 
 ## Path recording (how a player really moves)
 

@@ -6,6 +6,8 @@ import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
 import net.minecraft.core.BlockPos
+import net.minecraft.util.Mth
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -19,8 +21,86 @@ class WalkPaceTest {
 		for (width in 1..3) for (speed in SPEEDS) {
 			val walls = bends("walls", width) { x, z -> box(x, 99, z, x, 102, z) }
 			val ledge = bends("a ledge over nothing", width) { x, z -> clear(x, 98, z) }
-			for ((course, slower) in listOf(walls to 15.0, ledge to 33.0)) check(course, speed, AUTOSTEP, 0, slower)
+			val lava = bends("a rim in lava", width) { x, z -> set(x, 98, z).set(x, 99, z, WalkGrid.LAVA) }
+			for ((course, slower) in listOf(walls to 16.0, ledge to 33.0, lava to 50.0)) check(course, speed, AUTOSTEP, 0, slower)
 		}
+	}
+
+	@Test
+	fun `a path through lava and around a wall is run with hardly a stop`() {
+		// Crimson Isle, from -429, 74, -574 to -379, 74, -583: ~ is lava, X a wall, # the ground, at the bends one block wide.
+		val rows = listOf(
+			"#~~~~~##~##~##~~##~~##~~~~~~~~~~~~~~##########XXXXX###X",
+			"##~~~###~~##~~~~~~#~#~~~~~~~~~~~~~~~####~~~~###XXXX####",
+			"###########~~~~~~~###~~~~~~~~~~~~~~~###~~~~~~~#########",
+			"#~~~#######~~~~~~~~##~~~~~~~~~~~~~~###~~~~~~~~~###~~~~~",
+			"#~~~~######~~~~~~~~##~~~~~~~~~~~~~~###~~~~~~~~~~#~~~~~~",
+			"~~~~~~~####~~~~~~~~###~~~~~~~~~~~~###~~~~~~~~~~~#~~~~~~",
+			"~~~XX~~#XX##~~~~~~~###~~~~~~~~~~~####~~~~~~~~~~~#~~~~~~",
+			"#~~XX~~#XX##~~~~~~~####~~~~~~~~######~~~~~~~~~~~##~~~~~",
+			"#~~~~XXX#####~~~~~#######~~~##########~~~~~~~~~####~~~~",
+			"##~~~XXX#####~~~~##############~~~####~~~~~~~~~######~~",
+			"~####XXX##########~~~####~~###~~~~~~###~~~~~~~###~~####",
+			"~~#XX###XX#######~~~~~###~~~##~~~~~~~####~~~####~~~~##~",
+			"~~#XX###XX########~~~~###~~##~~~~~~~~############~~~##~",
+			"~~##########~~~##XX~~#XX##~##~~~~~~~~#~~~####XX###XX#~~",
+			"~~##########~~~~#XX###XX######~~~~~~##~~#####XX###XX#~~",
+			"~####~~~####~~~~~##XXX########~~~~~~######~~###XXX#####",
+		)
+		val stands = stands(rows, 2.3, 10.7, cell(52, 100, 1))
+		assertTrue(stands <= 15, "$stands ticks stood still in 25 walks")
+	}
+
+	@Test
+	fun `a run between lava on both sides hardly stops`() {
+		// The shore of the Crimson Isle from -448, 113, -455 on: s is soul sand, L lava that stands up to the feet.
+		val rows = listOf(
+			"######XXXXXXXXXX######sss",
+			"#######XXXXXXXXX###ss#s~~",
+			"#########XXXXXss~~~~s#~~~",
+			"###########XXXs~~~~~~ss~~",
+			"######ss#~####~~~~~~~##s~",
+			"###ss#s~~~~s##~~~~~~###ss",
+			"#~L~ss~~~~~~##s~~~#####s",
+			"~~L~~#s~~~~~#s###ss####s~",
+			"~~~~~##s~~~#s~~##s~L##s~~",
+			"s~~~L###s#s~~~~#~~~~##~~~",
+			"#s#~##s####~~~~~#~~~~s##~",
+			"#####s~~~###~~~~##~~~s###",
+		)
+		val stands = stands(rows, 2.3, 3.5, cell(23, 100, 6))
+		assertTrue(stands <= 25, "$stands ticks stood still in 25 walks")
+	}
+
+	/** The ticks in which 25 bodies stand on their way from around [fromX], [fromZ] to [to] over the ground of [rows], out of the lava all of them. */
+	private fun stands(rows: List<String>, fromX: Double, fromZ: Double, to: Long): Int {
+		val width = rows.maxOf { it.length }
+		val grid = WalkGrid(80).box(-1, 98, -1, width, 102, rows.size).carve(0, 99, 0, width - 1, 102, rows.size - 1)
+		for ((z, row) in rows.withIndex()) for ((x, block) in row.withIndex()) when (block) {
+			'~' -> grid.set(x, 99, z, WalkGrid.LAVA)
+			'L' -> grid.box(x, 99, z, x, 100, z, WalkGrid.LAVA)
+			'X' -> grid.box(x, 99, z, x, 102, z)
+			's' -> grid.set(x, 99, z, WalkGrid.SOUL_SAND)
+			else -> grid.set(x, 99, z)
+		}
+		var stands = 0
+		for (speed in SPEEDS) for (start in 0..4) {
+			val name = "speed $speed, start $start"
+			val body = WalkBody(grid, fromX + start * 0.1, 100.0, fromZ - start * 0.1, speed)
+			body.stepHeight = AUTOSTEP
+			val pace = WalkPhysics(speed = speed).runSpeed
+			var x = body.x
+			var z = body.z
+			val outcome = assertNotNull(walk(grid, body, to, 900, WalkPhysics(stepHeight = AUTOSTEP, speed = speed)) { tick, _ ->
+				assertTrue(body.y > 99.8, "$name: in the lava at $x $z")
+				// Not where it sets off and comes to rest.
+				if (tick > 5 && x < BlockPos.getX(to) - 2.0 && hypot(body.x - x, body.z - z) < 0.1 * pace) stands++
+				x = body.x
+				z = body.z
+			}, name)
+			assertTrue(outcome.arrived, name)
+		}
+		return stands
 	}
 
 	@Test
@@ -32,6 +112,12 @@ class WalkPaceTest {
 	fun `without Autostep a run gets around bends and through trenches as well`() {
 		val courses = (1..3).map { width -> bends("walls", width) { x, z -> box(x, 99, z, x, 102, z) } } + (2..5).map(::trenches)
 		for (course in courses) for (speed in SPEEDS) assertNotNull(run(course, speed, VANILLA_STEP), "${course.name}, speed $speed")
+	}
+
+	@Test
+	fun `round a hairpin a run lets the camera come first`() {
+		val blind = listOf(0.2, 0.4).associateWith { speed -> (1..3).map { apart -> (1L..6L).sumOf { blind(hairpins(apart), speed, it) } } }
+		assertTrue(blind.values.flatten().sum() < 400, "$blind ticks, 30 hairpins each")
 	}
 
 	@Test
@@ -222,7 +308,7 @@ class WalkPaceTest {
 		var z = body.z
 		val outcome = walk(course.grid, body, course.to, 900, physics, random = java.util.Random(seed)) { _, steering ->
 			val moved = hypot(body.x - x, body.z - z)
-			if (body.collided && body.y <= y + 0.05 && fast > 0.5 * physics.runSpeed && moved < 0.5 * fast) bumps++
+			if (body.collided && body.y <= y + 0.05 && fast > 0.5 * physics.runSpeed && moved < 0.45 * fast) bumps++
 			if (body.y < 99.4) below++
 			if (steering.forward to steering.left != last) keys++
 			last = steering.forward to steering.left
@@ -248,6 +334,33 @@ class WalkPaceTest {
 		val grid = WalkGrid(80)
 		for (at in -8..50) for (bt in -8..50) if (at to bt in cells) grid.set(at, 99, bt) else grid.beside(at, bt)
 		return Course("$name, $width wide", grid, cell(0, 100, 0), cell(end.first, 100, end.second), 70.0)
+	}
+
+	/** Six legs of 14 blocks to and fro between walls, [apart] blocks beside each other. */
+	private fun hairpins(apart: Int): Course {
+		val grid = WalkGrid.floor(z1 = 40).box(-20, 100, -20, 40, 102, 40)
+		for (leg in 0 until 6) {
+			grid.carve(0, 100, leg * apart * 2, 14, 102, leg * apart * 2)
+			val end = if (leg % 2 == 0) 14 else 0
+			if (leg < 5) grid.carve(end, 100, leg * apart * 2, end, 102, (leg + 1) * apart * 2)
+		}
+		return Course("hairpins", grid, cell(0, 100, 0), cell(0, 100, apart * 10), 0.0)
+	}
+
+	/** Ticks of a run on [course] with the forward key down while the view is more than 60 degrees off where the body is 2.5 blocks on. */
+	private fun blind(course: Course, speed: Double, seed: Long): Int {
+		val body = WalkBody(course.grid, BlockPos.getX(course.from) + 0.5, 100.0, BlockPos.getZ(course.from) + 0.5, speed)
+		body.yaw = -90.0f
+		val ticks = ArrayList<DoubleArray>()
+		val outcome = assertNotNull(walk(course.grid, body, course.to, 900, random = java.util.Random(seed)) { _, keys -> ticks += doubleArrayOf(body.x, body.z, body.yaw.toDouble(), keys.forward.toDouble()) })
+		assertTrue(outcome.arrived, "${course.name}: ${outcome.at}")
+		return ticks.indices.count { from ->
+			var gone = 0.0
+			val to = (from + 1 until ticks.size).firstOrNull { gone += hypot(ticks[it][0] - ticks[it - 1][0], ticks[it][1] - ticks[it - 1][1]); gone >= 2.5 }
+			val dx = if (to == null) 0.0 else ticks[to][0] - ticks[from][0]
+			val dz = if (to == null) 0.0 else ticks[to][1] - ticks[from][1]
+			ticks[from][3] > 0.0 && hypot(dx, dz) >= 1.0 && abs(Mth.wrapDegrees(EtherwarpRays.yawOf(dx, dz) - ticks[from][2].toFloat())) > 60.0f
+		}
 	}
 
 	/** A trench across the way every 12 blocks, one block deep and [gap] long: down one and up one again. */

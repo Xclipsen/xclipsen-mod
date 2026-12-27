@@ -53,6 +53,7 @@ internal class WalkGrid(private val bottom: Int = 90) : WarpCells {
 		val SNOW_4 = WarpBlockInfo(WarpBlocks.CLEARANCE_BLOCK, TransmissionFlags.PASSABLE, doubleArrayOf(0.0, 0.0, 0.0, 1.0, 0.375, 1.0), "snow")
 		/** Stairs by the direction they rise to ([WalkCells.DIRECTIONS_X]): half a block over the cell, the high half on that side. */
 		val STAIRS = Array(4) { stair(if (it == 0) 0.5 else 0.0, if (it == 2) 0.5 else 0.0, if (it == 1) 0.5 else 1.0, if (it == 3) 0.5 else 1.0) }
+		val SOUL_SAND = WarpBlockInfo(STONE.flags, 0, doubleArrayOf(0.0, 0.0, 0.0, 1.0, 0.875, 1.0), "soul_sand", speedFactor = 0.4)
 		val LAVA = WarpBlockInfo(WarpBlocks.ETHER_PASS or WarpBlocks.HARMFUL or WarpBlocks.LAVA, TransmissionFlags.PASSABLE, DoubleArray(0), "lava", LIQUID_TOP)
 		val MAGMA = WarpBlockInfo(WarpBlocks.CLEARANCE_BLOCK or WarpBlocks.HARMFUL, STONE.aotv, STONE.boxes, "magma_block")
 		val WATER = WarpBlockInfo(WarpBlocks.AIR or WarpBlocks.WATER, TransmissionFlags.PASSABLE, DoubleArray(0), "water", LIQUID_TOP)

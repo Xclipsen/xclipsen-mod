@@ -306,8 +306,8 @@ internal object StandCache {
 
 	/** Leaps end up to two chunks away: so many in a row matter for them. */
 	private const val AROUND = 5
-	/** Lava so many blocks beside a place still counts for it. */
-	private const val BESIDE = 2
+	/** What a place costs ([WalkCells.penalty]) depends on the blocks so far beside it. */
+	private const val BESIDE = 1
 
 	/** How long a chunk takes to read, and to look through for climbs and leaps, in cells a search settles meanwhile. */
 	const val READ_CELLS = 120
