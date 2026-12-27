@@ -99,9 +99,9 @@ internal class VeinWalk(cells: WarpCells, private val map: VeinMap, val line: Ve
 			if (body.onGround && release == 0 && stepTicks > STEP_START_TICKS || stepTicks > STEP_MAX_TICKS) {
 				stepping = false
 			} else {
-				// Down, the keys go up with sneak back on: the body drops onto the place instead of flying past it.
+				// Down, the keys just stay down: with sneak back on they hardly push in the air.
 				stride.hold()
-				walks = (rising || !sneak) && stride.steer(body.yaw, landing.x - body.x, landing.z - body.z, exact = true)
+				walks = if (rising || !sneak) stride.steer(body.yaw, landing.x - body.x, landing.z - body.z, exact = true) else true
 				return
 			}
 		}
@@ -242,18 +242,22 @@ internal class VeinWalk(cells: WarpCells, private val map: VeinMap, val line: Ve
 		return VeinLine.Direction(dx, dz)
 	}
 
-	/** Goes down or up the [step] when the body, let go or jumping now, lands behind it; true when it does. */
+	/** Goes down or up the [step] when the body, let go or jumping now, lands behind it; true when it does, or stops for a moment before it. */
 	private fun takeStep(body: WalkSteering.Body, step: VeinLine.Step): Boolean {
 		val rise = to(step).feetY - body.y
 		if (abs(rise) <= body.stepHeight) return false
 		landing = to(step)
 		rising = rise > 0
+		val released = if (rising) 0 else 1
+		val ticks = (released..released * MAX_RELEASE).firstOrNull { lands(body, it) } ?: return false
+		if (stride.breathe()) {
+			walks = false
+			return true
+		}
 		if (rising) {
-			if (!lands(body, 0)) return false
 			jump = true
 		} else {
-			release = (1..MAX_RELEASE).firstOrNull { lands(body, it) } ?: return false
-			release--
+			release = ticks - 1
 			sneak = false
 		}
 		stepping = true
@@ -271,8 +275,7 @@ internal class VeinWalk(cells: WarpCells, private val map: VeinMap, val line: Ve
 			// The slow input still comes from the tick before, the hold at the edge from this one; the look goes on turning a little.
 			val slow = tick == 0 || tick > released
 			val yaw = body.yaw + (body.yawSpeed * SECONDS_PER_TICK * minOf(tick, TURNING_TICKS)).toFloat()
-			val keys = released == 0 || tick < released
-			val push = TravelKeys.keyPush(yaw, stride.forward, stride.left, if (keys) TravelKeys.keyInputScale(stride.forward, stride.left, slow, body.sneakSpeed) else 0.0)
+			val push = TravelKeys.keyPush(yaw, stride.forward, stride.left, TravelKeys.keyInputScale(stride.forward, stride.left, slow, body.sneakSpeed))
 			motion.tick(push[0], push[1], jump = released == 0 && tick == 0, yaw = yaw, sneak = tick >= released)
 			// The first tick on the ground may still carry it over the next edge.
 			stood = if (motion.onGround && tick >= released && abs(motion.y - landing.feetY) < SAME_FLOOR) stood + 1 else 0
