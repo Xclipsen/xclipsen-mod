@@ -11,11 +11,13 @@ import de.xclipsen.ircbridge.automation.AutomationDebug
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
+import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.safety.BotFailsafe
 import de.xclipsen.ircbridge.automation.safety.BotFailsafeAlert
 import de.xclipsen.ircbridge.automation.safety.BotOwnInput
 import de.xclipsen.ircbridge.automation.safety.BotScreenPolicy
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
+import de.xclipsen.ircbridge.automation.travel.LiquidCells
 import de.xclipsen.ircbridge.automation.travel.TravelGoal
 import de.xclipsen.ircbridge.automation.travel.TravelOptions
 import de.xclipsen.ircbridge.automation.travel.Traveler
@@ -28,8 +30,8 @@ import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.ChatScreen
 import net.minecraft.client.gui.screens.PauseScreen
-import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
+import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
 import org.slf4j.LoggerFactory
 import java.util.Locale
@@ -37,8 +39,9 @@ import java.util.Locale
 /**
  * `/xclipsen dev path goto <x> <y> <z>`: the shared pathfinding ([Traveler]) on its own, to see in the game how it
  * walks and warps, with the miners' failsafes around it (docs/bot-safety.md). The player's own movement keys, an open
- * screen or `/xclipsen dev path stop` end it. Its lines go to [PathMeasure]'s trace. `/xclipsen dev path course` runs its
- * stages ([PathCourse]) with the same walker and failsafes. Client thread only.
+ * screen or `/xclipsen dev path stop` end it. On the ground under water it stays a while ([UnderwaterStay]) and goes back to
+ * where it began: a body left down there would drown. Its lines go to [PathMeasure]'s trace. `/xclipsen dev path course` runs
+ * its stages ([PathCourse]) with the same walker and failsafes. Client thread only.
  */
 internal object PathGoto {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/path")
@@ -60,6 +63,10 @@ internal object PathGoto {
 	var isRunning = false
 		private set
 	private var goal: TravelGoal? = null
+	/** From the arrival at a [goal] on the ground under water on. */
+	private var stay: UnderwaterStay? = null
+	/** The dry cell it began on, null when that was none. */
+	private var home: Long? = null
 	/** The course under way, instead of a trip to [goal]. */
 	private var course: PathCourse? = null
 	private var label = ""
@@ -78,14 +85,26 @@ internal object PathGoto {
 		val level = client.level ?: return "no world"
 		startBlocker()?.let { return it }
 		if (course != null) return "stop the course first"
-		val feetY = feetY(level, x, y, z) ?: return "nobody can stand at $x $y $z"
-		goal = TravelGoal.Near(x + 0.5, feetY.toDouble(), z + 0.5, ARRIVED_RADIUS)
-		label = "$x $feetY $z"
-		ticks = 0
+		val cells = EtherwarpRays.levelCells(level)
+		val feetY = if (level.hasChunk(x shr 4, z shr 4)) feetY(cells, x, y, z) ?: return "nobody can stand at $x $y $z" else y
+		val cell = BlockPos.asLong(x, feetY, z)
+		head(cell, wet = LiquidCells.surface(cells, cell) != null)
 		if (isRunning) return null
+		home = WalkCells.standingCell(cells, player.x, player.y, player.z)
 		traveler.options = TravelOptions(scrolls = true)
 		run(player, failsafeOptions())
 		return null
+	}
+
+	/** To [cell] itself on the ground under water ([wet]), else near it. */
+	private fun head(cell: Long, wet: Boolean) {
+		val x = BlockPos.getX(cell)
+		val y = BlockPos.getY(cell)
+		val z = BlockPos.getZ(cell)
+		goal = if (wet) TravelGoal.AnyOf(cell) else TravelGoal.Near(x + 0.5, y.toDouble(), z + 0.5, ARRIVED_RADIUS)
+		label = "$x $y $z"
+		ticks = 0
+		stay = null
 	}
 
 	/** Begins the course; why it cannot, or null. */
@@ -95,6 +114,7 @@ internal object PathGoto {
 		if (isRunning) return if (course != null) "it is running" else "stop /xclipsen dev path goto first"
 		PathCourse.blocker(player)?.let { return it }
 		goal = null
+		stay = null
 		label = if (full) "course full" else "course"
 		ticks = 0
 		PathMeasure.start(COURSE_NAME, player)
@@ -109,13 +129,6 @@ internal object PathGoto {
 		AutomationInput.activate()
 		if (AutomationDebug.sink == null) AutomationDebug.sink = trace
 		isRunning = true
-	}
-
-	/** The feet cell meant by the block (x, y, z): itself, the one on top of it or the next one below; null when nobody can stand there. */
-	private fun feetY(level: ClientLevel, x: Int, y: Int, z: Int): Int? {
-		if (!level.hasChunk(x shr 4, z shr 4)) return y
-		val cells = EtherwarpRays.levelCells(level)
-		return FEET_OFFSETS.map { y + it }.firstOrNull { WalkCells.standable(cells, x, it, z) }
 	}
 
 	private fun failsafeOptions(damage: BotFailsafe.ExpectedDamage? = null) = BotFailsafe.Options(
@@ -190,8 +203,9 @@ internal object PathGoto {
 	}
 
 	private fun travel(client: Minecraft) {
-		when (traveler.tick(client)) {
-			Traveler.Status.ARRIVED -> if (course == null) arrived()
+		val status = traveler.tick(client)
+		when (status) {
+			Traveler.Status.ARRIVED -> if (course == null && stay == null) arrived(client)
 			Traveler.Status.FAILED -> when (traveler.failure) {
 				Traveler.Failure.FALL, Traveler.Failure.LAVA -> failsafeStop("walk", traveler.failureText)
 				Traveler.Failure.FOREIGN_TELEPORT -> failsafeStop("teleport", traveler.failureText)
@@ -201,6 +215,11 @@ internal object PathGoto {
 			}
 			else -> Unit
 		}
+		val stay = stay ?: return
+		if (!isRunning || !stay.tick(status == Traveler.Status.ARRIVED)) return
+		val home = home ?: return stop("arrived", BotStopCause.END, message = stay.summary())
+		PathMeasure.say("${stay.summary()} Now back to where it began.")
+		head(home, wet = false)
 	}
 
 	private fun failsafeStop(guard: String, reason: String) {
@@ -208,17 +227,27 @@ internal object PathGoto {
 		stop(reason, BotStopCause.FAILSAFE)
 	}
 
-	private fun arrived() {
+	private fun arrived(client: Minecraft) {
+		val cell = goal?.cells?.first() ?: return
+		val wet = LiquidCells.surface(EtherwarpRays.levelCells(client.level ?: return), cell) != null
+		if (wet && goal is TravelGoal.Near) {
+			// Its chunk was not loaded at the start: near it is not on the ground.
+			goal = TravelGoal.AnyOf(cell)
+			return
+		}
 		val trip = traveler.trip
 		val message = String.format(
 			Locale.ROOT, "Arrived at %s after %.1f s: %.0f blocks on foot, %d warps%s.", label, ticks / 20.0, trip?.walked ?: 0.0, trip?.warps ?: 0,
 			trip?.scrolls?.takeIf { it > 0 }?.let { ", $it by /warp" }.orEmpty(),
 		)
-		stop("arrived", BotStopCause.END, message = message)
+		if (!wet || client.player?.isUnderWater != true) return stop("arrived", BotStopCause.END, message = message)
+		stay = UnderwaterStay()
+		PathMeasure.say("$message It stays down here, goes up for air and down again twice, then goes back. Your own movement keys, a screen or /xclipsen dev path stop end it sooner.")
 	}
 
 	private fun onEvent(event: Traveler.Event) {
 		when (event.kind) {
+			"DIVE" -> if (event.detail.startsWith("rises")) stay?.goesUp()
 			"PLAYER" -> inWay.blocked(HotbarSwapGuard.currentTick())
 			// Here, and maybe on another server of the island, the trip goes on.
 			"SCROLL" -> {
@@ -311,10 +340,48 @@ internal object PathGoto {
 	private const val COURSE_NAME = "course"
 	/** This near to the block counts as there when no way leads onto it. */
 	private const val ARRIVED_RADIUS = 1.5
-	/** A coordinate read off the F3 screen may be the floor block, or the air over a slab. */
-	private val FEET_OFFSETS = intArrayOf(0, 1, -1, 2, -2)
 	private const val CHAT_CLOSE_TICKS = 5
 	private const val MAX_COORDINATE = 10_000
 	private const val MIN_Y = -64
 	private const val MAX_Y = 319
+}
+
+/** A coordinate read off the F3 screen may be the floor block, or the air over a slab. */
+private val FEET_OFFSETS = intArrayOf(0, 1, -1, 2, -2)
+
+/**
+ * The feet cell meant by the block (x, y, z): itself, the one on top of it or the next one below, on dry ground or on the ground
+ * under water ([LiquidCells.ground]); null when nobody can stand there.
+ */
+internal fun feetY(cells: WarpCells, x: Int, y: Int, z: Int): Int? =
+	FEET_OFFSETS.map { y + it }.firstOrNull { WalkCells.standable(cells, x, it, z) || LiquidCells.surface(cells, BlockPos.asLong(x, it, z)) != null }
+
+/** `goto` on the ground under water: it stays there to be watched, until it went up for air and down again [BREATHS] times. Pure. */
+internal class UnderwaterStay {
+	private var ticks = 0
+	private var standing = 0
+	/** Ticks on the ground before each time it went up. */
+	private val stood = ArrayList<Int>()
+
+	fun goesUp() {
+		stood += standing
+		standing = 0
+	}
+
+	/** One tick, [stands] on the ground or on the way up or down; true once it is over. */
+	fun tick(stands: Boolean): Boolean {
+		ticks++
+		if (stands) standing++
+		return stands && stood.size >= BREATHS || ticks >= LONGEST_TICKS
+	}
+
+	fun summary(): String =
+		if (stood.isEmpty()) "Over after ${LONGEST_TICKS / 1_200} minutes under water: no need to go up for air."
+		else "Over: it went up for air after ${stood.joinToString(" and ") { String.format(Locale.ROOT, "%.1f s", it / 20.0) }} on the ground."
+
+	companion object {
+		private const val BREATHS = 2
+		/** The air may last for ever. */
+		private const val LONGEST_TICKS = 3_600
+	}
 }
