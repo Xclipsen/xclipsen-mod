@@ -43,6 +43,9 @@ internal class WalkFollower(
 		var targetZ = 0.0
 		var lookX = 0.0
 		var lookZ = 0.0
+		/** The way [VIEW_AHEAD] blocks on from the feet: what they are about to run into, and the view has to show by then ([WalkSteering]). */
+		var viewX = 0.0
+		var viewZ = 0.0
 		/** Height of the slope [WalkFollower.ahead] blocks along the path, that distance, and the slope's height under the feet. */
 		var lookY = 0.0
 		var lookDistance = 0.0
@@ -720,6 +723,9 @@ internal class WalkFollower(
 				result.lookZ = z + cos(yaw) * distance
 			}
 		}
+		path.pointAt(minOf(path.length, result.progress + VIEW_AHEAD), point)
+		result.viewX = point[0]
+		result.viewZ = point[2]
 		result.lookY = path.slopeAt(at)
 		result.lookDistance = ahead
 		result.groundY = path.slopeAt(result.progress)
@@ -778,6 +784,7 @@ internal class WalkFollower(
 		private const val ROOM_LEAD = 9.0
 		/** In a tight place it is left alone up to so many degrees off the way. */
 		private const val LOOK_CALM = 4.0f
+		private const val VIEW_AHEAD = 2.5
 		const val MIN_HEADING = 0.6
 		private const val FEET_EPSILON = 0.01
 

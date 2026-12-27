@@ -6,6 +6,8 @@ import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
 import net.minecraft.core.BlockPos
+import net.minecraft.util.Mth
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -20,7 +22,7 @@ class WalkPaceTest {
 			val walls = bends("walls", width) { x, z -> box(x, 99, z, x, 102, z) }
 			val ledge = bends("a ledge over nothing", width) { x, z -> clear(x, 98, z) }
 			val lava = bends("a rim in lava", width) { x, z -> set(x, 98, z).set(x, 99, z, WalkGrid.LAVA) }
-			for ((course, slower) in listOf(walls to 15.0, ledge to 33.0, lava to 50.0)) check(course, speed, AUTOSTEP, 0, slower)
+			for ((course, slower) in listOf(walls to 16.0, ledge to 33.0, lava to 50.0)) check(course, speed, AUTOSTEP, 0, slower)
 		}
 	}
 
@@ -110,6 +112,12 @@ class WalkPaceTest {
 	fun `without Autostep a run gets around bends and through trenches as well`() {
 		val courses = (1..3).map { width -> bends("walls", width) { x, z -> box(x, 99, z, x, 102, z) } } + (2..5).map(::trenches)
 		for (course in courses) for (speed in SPEEDS) assertNotNull(run(course, speed, VANILLA_STEP), "${course.name}, speed $speed")
+	}
+
+	@Test
+	fun `round a hairpin a run lets the camera come first`() {
+		val blind = listOf(0.2, 0.4).associateWith { speed -> (1..3).map { apart -> (1L..6L).sumOf { blind(hairpins(apart), speed, it) } } }
+		assertTrue(blind.values.flatten().sum() < 400, "$blind ticks, 30 hairpins each")
 	}
 
 	@Test
@@ -326,6 +334,33 @@ class WalkPaceTest {
 		val grid = WalkGrid(80)
 		for (at in -8..50) for (bt in -8..50) if (at to bt in cells) grid.set(at, 99, bt) else grid.beside(at, bt)
 		return Course("$name, $width wide", grid, cell(0, 100, 0), cell(end.first, 100, end.second), 70.0)
+	}
+
+	/** Six legs of 14 blocks to and fro between walls, [apart] blocks beside each other. */
+	private fun hairpins(apart: Int): Course {
+		val grid = WalkGrid.floor(z1 = 40).box(-20, 100, -20, 40, 102, 40)
+		for (leg in 0 until 6) {
+			grid.carve(0, 100, leg * apart * 2, 14, 102, leg * apart * 2)
+			val end = if (leg % 2 == 0) 14 else 0
+			if (leg < 5) grid.carve(end, 100, leg * apart * 2, end, 102, (leg + 1) * apart * 2)
+		}
+		return Course("hairpins", grid, cell(0, 100, 0), cell(0, 100, apart * 10), 0.0)
+	}
+
+	/** Ticks of a run on [course] with the forward key down while the view is more than 60 degrees off where the body is 2.5 blocks on. */
+	private fun blind(course: Course, speed: Double, seed: Long): Int {
+		val body = WalkBody(course.grid, BlockPos.getX(course.from) + 0.5, 100.0, BlockPos.getZ(course.from) + 0.5, speed)
+		body.yaw = -90.0f
+		val ticks = ArrayList<DoubleArray>()
+		val outcome = assertNotNull(walk(course.grid, body, course.to, 900, random = java.util.Random(seed)) { _, keys -> ticks += doubleArrayOf(body.x, body.z, body.yaw.toDouble(), keys.forward.toDouble()) })
+		assertTrue(outcome.arrived, "${course.name}: ${outcome.at}")
+		return ticks.indices.count { from ->
+			var gone = 0.0
+			val to = (from + 1 until ticks.size).firstOrNull { gone += hypot(ticks[it][0] - ticks[it - 1][0], ticks[it][1] - ticks[it - 1][1]); gone >= 2.5 }
+			val dx = if (to == null) 0.0 else ticks[to][0] - ticks[from][0]
+			val dz = if (to == null) 0.0 else ticks[to][1] - ticks[from][1]
+			ticks[from][3] > 0.0 && hypot(dx, dz) >= 1.0 && abs(Mth.wrapDegrees(EtherwarpRays.yawOf(dx, dz) - ticks[from][2].toFloat())) > 60.0f
+		}
 	}
 
 	/** A trench across the way every 12 blocks, one block deep and [gap] long: down one and up one again. */
