@@ -12,12 +12,12 @@ import os
 import re
 import sys
 
-W = "island id profile seed leg outcome ticks walked flown straight replans legs warps slow first keys rest moving hurt swings start goal best_ticks best_blocks".split()
+W = "island id profile seed leg outcome ticks walked flown straight replans legs warps slow first keys rest moving hurt swings start goal best_ticks best_blocks beside".split()
 I = "island id profile seed kind cause place floor tick at lost length kinds".split()
 F = "island id profile seed kind cause place floor tick at amount".split()
 # Nothing a walker could do better: vanilla's body does it at this speed.
 FAIR = {"slower"}
-NUMBERS = {"ticks", "walked", "flown", "straight", "replans", "legs", "warps", "slow", "first", "keys", "rest", "moving", "hurt", "swings", "best_ticks", "best_blocks", "tick", "lost", "length", "amount"}
+NUMBERS = {"ticks", "walked", "flown", "straight", "replans", "legs", "warps", "slow", "first", "keys", "rest", "moving", "hurt", "swings", "best_ticks", "best_blocks", "beside", "tick", "lost", "length", "amount"}
 
 
 def rows(path, names):
@@ -85,6 +85,7 @@ def numbers(state):
         "standing % of ticks": 100.0 * sum(w["slow"] for w in walks) / ticks, "stalls per 100": per(kinds["stall"]), "new plans per 100": per(kinds["plan"] + kinds["late plan"]), "late plans per 100": per(kinds["late plan"]),
         "falls per 1000": 10 * per(kinds["fall"]), "ledges in a drop per 1000": 10 * per(kinds["ledge"]), "ticks in harm per 1000": 10 * per(sum(w["hurt"] for w in walks)), "keys per second": 20.0 * sum(w["keys"] for w in walks) / ticks,
         "looks away per 100": per(kinds["walks where it does not look"]), "view jumps per 100": per(kinds["view jumps"]), "camera at rest %": 100.0 * sum(w["rest"] for w in walks) / max(1.0, sum(w["moving"] for w in walks)),
+        "comes to rest off the goal, blocks": sum(w.get("beside", 0.0) for w in done) / max(1, len(done)),
     }
 
 
