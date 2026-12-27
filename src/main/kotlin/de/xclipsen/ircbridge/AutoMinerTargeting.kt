@@ -150,6 +150,7 @@ object AutoMinerTargeting {
 	private var throwSnapshot = MiningSnapshot(PICKOBULUS_CENTER_RADIUS + PICKOBULUS_LOW)
 	private var pickobulusValues = DoubleArray(0)
 	private var pickobulusSums = DoubleArray(0)
+	private var pickobulusRanks = LongArray(0)
 	private var lastStatus = "idle"
 
 	/** The last [pick] found targets in reach that only other players hide from the eye. */
@@ -229,19 +230,19 @@ object AutoMinerTargeting {
 		val values = pickobulusValues
 		// What each block is worth when Pickobulus breaks it (the fixed rule: an ore with a face touching air).
 		var index = 0
+		val cursor = BlockPos.MutableBlockPos()
 		for (dx in -radius..radius) for (dy in -radius..radius) for (dz in -radius..radius) {
-			val pos = scene.origin.offset(dx, dy, dz)
-			values[index++] = view.state(pos)
-				?.takeIf { pos !in request.excluded && HypixelOres.family(it) != null && touchesAir(pos, view) }
-				?.let { state -> scene.targetFamily(state)?.let { family -> scene.blockValue(value, state, family, direct = false) } }
-				?: 0.0
+			val state = view.state(cursor.setWithOffset(scene.origin, dx, dy, dz))
+			val family = state?.let(scene::targetFamily)
+			values[index++] = if (family == null || cursor in request.excluded || !touchesAir(cursor, view)) 0.0 else scene.blockValue(value, state, family, direct = false)
 		}
 		pickobulusSums = AutoMinerScoring.prefixSums(values, side, pickobulusSums)
-		val centers = ArrayList<Pair<BlockPos, Double>>()
+		// Every place in the cube by its sum; whether a throw can land there is only asked of the best ones.
+		val across = 2 * reach + 1
+		if (pickobulusRanks.size < across * across * across) pickobulusRanks = LongArray(across * across * across)
+		val ranks = pickobulusRanks
+		var count = 0
 		for (dx in -reach..reach) for (dy in -reach..reach) for (dz in -reach..reach) {
-			val pos = scene.origin.offset(dx, dy, dz)
-			val state = view.state(pos) ?: continue
-			if (state.isAir || state.getCollisionShape(scene.level, pos).isEmpty || !touchesAir(pos, view)) continue
 			val x = dx + radius
 			val y = dy + radius
 			val z = dz + radius
@@ -249,18 +250,26 @@ object AutoMinerTargeting {
 				pickobulusSums, side,
 				x - PICKOBULUS_LOW, y - PICKOBULUS_LOW, z - PICKOBULUS_LOW, x + PICKOBULUS_HIGH, y + PICKOBULUS_HIGH, z + PICKOBULUS_HIGH,
 			)
-			if (total > 0.0) centers += pos to total
+			if (total > 0.0) ranks[count++] = (total.toFloat().toRawBits().toLong() shl 32) or (((dx + reach) * across + dy + reach) * across + dz + reach).toLong()
 		}
-		if (centers.isEmpty()) return none("pickobulus: no target in range")
-		centers.sortByDescending { it.second }
+		if (count == 0) return none("pickobulus: no target in range")
+		ranks.sort(0, count)
+		val centers = (count - 1 downTo 0).asSequence().map {
+			val place = ranks[it].toInt()
+			scene.origin.offset(place / across / across - reach, place / across % across - reach, place % across - reach) to Float.fromBits((ranks[it] ushr 32).toInt()).toDouble()
+		}.filter { (pos, _) ->
+			view.state(pos)?.let { !it.isAir && !it.getCollisionShape(scene.level, pos).isEmpty } == true && touchesAir(pos, view)
+		}.iterator()
 		val start = PickobulusHelperFeature.throwStart(player)
 		val stateAt = scene.level::getBlockState
 		var best: PickobulusAim? = null
 		var rays = 0
 		val hidden = ArrayList<BlockPos>()
-		fun check(from: List<Pair<BlockPos, Double>>, samples: List<Pair<Double, Double>>, apart: Boolean) {
+		fun check(most: Int, samples: List<Pair<Double, Double>>, apart: Boolean) {
 			val allowed = rays + MAX_PICKOBULUS_RAYS
-			for ((center, fixedValue) in from) {
+			var checked = 0
+			while (checked++ < most && centers.hasNext()) {
+				val (center, fixedValue) = centers.next()
 				val known = best
 				if (known != null && (apart || !known.learned && fixedValue <= known.value) || rays >= allowed) return
 				if (apart && hidden.any { it.distChessboard(center) <= 1 }) continue
@@ -290,10 +299,10 @@ object AutoMinerTargeting {
 				best = PickobulusAim(center, hit, lookAt, total, blocks, learned)
 			}
 		}
-		check(centers.take(PICKOBULUS_CHECKED_CENTERS), THROW_SAMPLES, apart = false)
+		check(PICKOBULUS_CHECKED_CENTERS, THROW_SAMPLES, apart = false)
 		// The best ones may all lie on the far side of a wall: then a look away from those, a ray per face.
-		if (best == null) check(centers.drop(PICKOBULUS_CHECKED_CENTERS), THROW_SAMPLES.take(1), apart = true)
-		val cost = "${centers.size} with targets, $rays rays, ${"%.1f".format((System.nanoTime() - began) / 1.0E6)} ms"
+		if (best == null) check(count, THROW_SAMPLES.take(1), apart = true)
+		val cost = "$count with targets, $rays rays, ${"%.1f".format((System.nanoTime() - began) / 1.0E6)} ms"
 		lastStatus = best?.let { "pickobulus ${it.center.toShortString()} value=${"%.2f".format(it.value)} blocks=${it.targetBlocks} learned=${it.learned} ($cost)" }
 			?: "pickobulus: no reachable centre ($cost)"
 		return best
