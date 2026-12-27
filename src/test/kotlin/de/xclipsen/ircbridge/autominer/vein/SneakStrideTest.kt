@@ -59,7 +59,7 @@ class SneakStrideTest {
 	@Test
 	fun `little ore in reach hurries them on`() {
 		val (bursts, pauses) = lengths(2000, { 0.0 }, inReach = 2, behind = 9)
-		assertTrue(bursts.size > 80 && pauses.all { it in 2..6 }, "$bursts $pauses")
+		assertTrue(bursts.size > 80 && pauses.all { it in 4..7 }, "$bursts $pauses")
 	}
 
 	@Test

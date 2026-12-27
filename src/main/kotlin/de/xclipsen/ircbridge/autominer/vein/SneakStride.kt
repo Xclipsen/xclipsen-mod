@@ -205,8 +205,8 @@ internal class SneakStride(private val random: Random = Random()) {
 		const val LONG_BEFORE_STEP = 8
 		const val MIN_PAUSE = 8
 		const val MAX_PAUSE = 34
-		const val MIN_SCARCE_PAUSE = 2
-		const val MAX_SCARCE_PAUSE = 5
+		const val MIN_SCARCE_PAUSE = 4
+		const val MAX_SCARCE_PAUSE = 7
 		const val MIN_TURN_TICKS = 3
 		const val MAX_TURN_TICKS = 12
 

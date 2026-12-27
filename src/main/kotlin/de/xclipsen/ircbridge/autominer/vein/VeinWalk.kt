@@ -79,9 +79,10 @@ internal class VeinWalk(cells: WarpCells, private val map: VeinMap, val line: Ve
 
 	/**
 	 * One tick with the [body] as it is now and the block under (or next under) the crosshair, null without one. [hold] keeps
-	 * the feet where they are (Titanium being dug), [settle] lets a burst end but begins none.
+	 * the feet where they are (Titanium being dug), [settle] lets a burst end but begins none. [blind]: the ore in reach cannot
+	 * be seen from here, so the feet go on as if there were none.
 	 */
-	fun tick(body: WalkSteering.Body, target: BlockPos?, hold: Boolean, settle: Boolean = false) {
+	fun tick(body: WalkSteering.Body, target: BlockPos?, hold: Boolean, settle: Boolean = false, blind: Boolean = false) {
 		ticks++
 		val known = !s.isNaN()
 		s = line.along(body.x, body.z, if (isOff) Double.NaN else s)
@@ -121,7 +122,7 @@ internal class VeinWalk(cells: WarpCells, private val map: VeinMap, val line: Ve
 		}
 		val ore = inReach > 0 || pass.ahead(s) > 0
 		if (settle) stride.wait(SETTLE_TICKS)
-		val going = stride.tick(target?.let(::aheadOf) ?: Double.NaN, inReach, behind, if (hold || !ore) 0.0 else pass.room(s))
+		val going = stride.tick(target?.let(::aheadOf) ?: Double.NaN, if (blind) 0 else inReach, behind, if (hold || !ore) 0.0 else pass.room(s))
 		// Sneak first: the keys go down once the body crouches.
 		if (!going || !body.sneaking) {
 			lastX = Double.NaN

@@ -50,6 +50,20 @@ class VeinWalkTest {
 	}
 
 	@Test
+	fun `the feet go on where the ore in reach is hidden`() {
+		val run = Run("dwarven-122", 1L)
+		run.go(1)
+		run.stares = true
+		repeat(200) { run.tick() }
+		val keys = run.keyTicks
+		repeat(100) { run.tick() }
+		assertEquals(keys, run.keyTicks, "caught up with a block they can see")
+		run.blind = true
+		repeat(100) { run.tick() }
+		assertTrue(run.keyTicks > keys + 20, "${run.keyTicks - keys}")
+	}
+
+	@Test
 	fun `a body beside the line is off it until it is back`() {
 		val run = Run("dwarven-122", 1L)
 		run.go(1)
@@ -97,6 +111,10 @@ class VeinWalkTest {
 		/** Titanium under the crosshair. */
 		var hold = false
 
+		/** The crosshair stays where it is and digs nothing; [blind]: no ore can be seen, the eyes turn to the next one ahead. */
+		var stares = false
+		var blind = false
+
 		init {
 			toStart()
 			body.speed = 0.4
@@ -120,7 +138,7 @@ class VeinWalkTest {
 		fun tick() {
 			ticks++
 			regrow.entries.removeIf { (block, at) -> (at <= ticks).also { if (it) map.onBlockChanged(map.position(block), VeinMap.MITHRIL, cells) } }
-			mine()
+			if (!stares) mine() else if (blind) walk.nextOre()?.let(::look)
 			input.x = body.x
 			input.y = body.y
 			input.z = body.z
@@ -135,7 +153,7 @@ class VeinWalkTest {
 			input.physics = WalkPhysics(speed = 0.4)
 			input.yaw = yaw
 			input.yawSpeed = yawSpeed
-			walk.tick(input, target.takeIf { it >= 0 }?.let { BlockPos.of(map.position(it)) }, hold)
+			walk.tick(input, target.takeIf { it >= 0 }?.let { BlockPos.of(map.position(it)) }, hold, blind = blind)
 			val push = TravelKeys.keyPush(yaw, walk.forward, walk.left, TravelKeys.keyInputScale(walk.forward, walk.left, crouched, 0.3))
 			val fromX = body.x
 			val fromZ = body.z
