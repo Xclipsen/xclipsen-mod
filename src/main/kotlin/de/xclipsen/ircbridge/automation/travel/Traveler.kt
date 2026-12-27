@@ -232,6 +232,7 @@ internal class Traveler(
 	private var lastX = Double.NaN
 	private var lastZ = Double.NaN
 	private var aimYaw = Float.NaN
+	private var aimPitch = 0.0f
 	private var legStartTick = 0L
 	/** When the last climb or leap was over: the way from there on has its own time. */
 	private var movedTick = 0L
@@ -1438,7 +1439,7 @@ internal class Traveler(
 				replan(player, "fell to ${fmt(player.y)} (path ${fmt(expectedFeet)})", From.FEET, back = true)
 				return false
 			}
-			if (swimming.afloat && steer.water <= 0.0 && !follower.throughWater(player.x, player.y, player.z)) {
+			if (swimming.afloat && player.isInWater && steer.water <= 0.0 && !follower.throughWater(player.x, player.y, player.z)) {
 				replan(player, "in the water at ${fmt(player.y)} (path ${fmt(expectedFeet)})", From.FEET, back = true)
 				replanWaitUntil = tick + REPLAN_WAIT_TICKS
 				return false
@@ -2132,10 +2133,13 @@ internal class Traveler(
 		val dx = steer.lookX - x
 		val dz = steer.lookZ - z
 		// Close to the end the direction to it means nothing any more: the camera keeps the last one.
-		val yaw = if (sqrt(dx * dx + dz * dz) > MIN_LOOK_DISTANCE || aimYaw.isNaN()) EtherwarpRays.yawOf(dx, dz) else aimYaw
+		val yaw = if (sqrt(dx * dx + dz * dz) > WalkFollower.MIN_LOOK_DISTANCE || aimYaw.isNaN()) EtherwarpRays.yawOf(dx, dz) else aimYaw
 		val down = steer.groundY + WalkCells.EYE_HEIGHT - (steer.lookY + lookHeight)
 		val pitch = Math.toDegrees(atan2(down, steer.lookDistance)).toFloat().coerceIn(MIN_WALK_PITCH, MAX_WALK_PITCH)
-		aimCamera(player, yaw, if (swimming.afloat && !swimming.pitch.isNaN()) swimming.pitch else pitch)
+		if (swimming.afloat && !swimming.pitch.isNaN()) return aimCamera(player, yaw, swimming.pitch)
+		// Up and down the view rests as long as to the sides, and then moves along with the turn ([WalkView]).
+		val rests = abs(Mth.wrapDegrees(yaw - aimYaw)) < 0.1f && abs(pitch - aimPitch) < PITCH_CALM
+		aimCamera(player, yaw, if (rests) aimPitch else pitch)
 	}
 
 	/** While the first way is planned the camera turns to where the feet want to go: most ways begin about there. */
@@ -2152,6 +2156,7 @@ internal class Traveler(
 
 	private fun aimCamera(player: LocalPlayer, yaw: Float, pitch: Float) {
 		aimYaw = yaw
+		aimPitch = pitch
 		// The feet wait for a turn onto another way ([WalkSteering]): it is a quick one.
 		val turn = abs(Mth.wrapDegrees(yaw - player.yRot))
 		val pace = if (turn > QUICK_TURN) QUICK_PACE + random.nextFloat() * QUICK_PACE_SPREAD else WALK_PACE
@@ -2586,6 +2591,8 @@ internal class Traveler(
 		private const val TURN_PACE_MIN = 1.1f
 		private const val TURN_PACE_SPREAD = 0.35f
 		private const val WALK_PACE = 2.0f
+		/** On the way the view rests up and down as long as it is off by no more than this (degrees). */
+		private const val PITCH_CALM = 12.0f
 		/** A turn beyond this (degrees) goes at a pace of its own, drawn from [QUICK_PACE] on. */
 		private const val QUICK_TURN = 60.0f
 		private const val QUICK_PACE = 1.5f
@@ -2610,7 +2617,6 @@ internal class Traveler(
 		private const val GOAL_ASIDE = 30.0f
 		private const val MIN_WALK_PITCH = 4.0f
 		private const val MAX_WALK_PITCH = 50.0f
-		private const val MIN_LOOK_DISTANCE = 1.2
 		/** With more than this (degrees) left to turn the feet may stand for the camera. */
 		const val TURNING = 20.0f
 

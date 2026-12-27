@@ -118,9 +118,13 @@ internal class WalkPath private constructor(
 
 	/** Index (>= 1) of the segment arc length [arc] lies on; 0 for a path of one point. */
 	fun segmentAt(arc: Double): Int {
-		var index = minOf(1, waypoints.size - 1)
-		while (index < waypoints.size - 1 && arcs[index] < arc) index++
-		return index
+		var low = minOf(1, waypoints.size - 1)
+		var high = waypoints.size - 1
+		while (low < high) {
+			val middle = (low + high) / 2
+			if (arcs[middle] < arc) low = middle + 1 else high = middle
+		}
+		return low
 	}
 
 	/** The point at arc length [arc] (kept within the path) as x, height of the ground and z into [out]. */
