@@ -393,6 +393,8 @@ XCLIPSEN_CROSS_COMPARE="before=<out folder>" scripts/cross-walks.sh     # both s
   against movement, time and length against the simulation's yardstick on dry feet. Findings close together are one incident,
   named after its first one. `slower` is what vanilla's body does at that speed (a step down at Speed 400 costs half the speed
   while the body is in the air) and counts as fine.
+- **With the module on for a while:** `JAVA_TOOL_OPTIONS=-Dcross.idle=100` lets 100 ticks go by before the first goal, in which the ground around is
+  looked up already (`StandCache`). Without it a walk begins with the goal, the worst case for the first step.
 - **Results** in `build/cross-walks/out`: `report.md` (causes with sample places), `walks.tsv`, `incidents.tsv`, `findings.tsv`, `warps.tsv`
   (every warp that was begun: kind, how it ended, ticks and blocks until its click, ticks the feet stood for it, where they were
   then, the cell the server put them in, blocks down to a floor there (-1: none within 6) and blocks they fell until they stood).
