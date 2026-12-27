@@ -308,21 +308,26 @@ internal class VeinWalk(
 		return true
 	}
 
-	/** The body with the keys as they are comes to stand on the [landing], sneak let go for [released] ticks or jumping (0). */
-	private fun lands(body: WalkSteering.Body, released: Int): Boolean {
+	/** The body with the keys as they are comes to stand on the [landing], sneak let go for [released] ticks or jumping (0), also when the look turns a little otherwise. */
+	private fun lands(body: WalkSteering.Body, released: Int): Boolean = LOOK_ERRORS.all { lands(body, released, it) }
+
+	private fun lands(body: WalkSteering.Body, released: Int, lookError: Float): Boolean {
 		motion.place(body)
 		var stood = 0
 		for (tick in 0 until LAND_TICKS) {
 			// The slow input still comes from the tick before, the hold at the edge from this one; the look goes on turning a little.
 			val slow = tick == 0 || tick > released
-			val yaw = body.yaw + (body.yawSpeed * SECONDS_PER_TICK * minOf(tick, TURNING_TICKS)).toFloat()
+			val yaw = body.yaw + (body.yawSpeed * SECONDS_PER_TICK * minOf(tick, TURNING_TICKS)).toFloat() + if (tick == 0) 0.0f else lookError
 			val keys = pushes || tick < released
 			val push = TravelKeys.keyPush(yaw, stride.forward, stride.left, if (keys) TravelKeys.keyInputScale(stride.forward, stride.left, slow, body.sneakSpeed) else 0.0)
 			motion.tick(push[0], push[1], jump = released == 0 && tick == 0, yaw = yaw, sneak = tick >= released)
 			if (harmed()) return false
 			// The first tick on the ground may still carry it over the next edge.
 			stood = if (motion.onGround && tick >= released && abs(motion.y - landing.feetY) < SAME_FLOOR) stood + 1 else 0
-			if (stood == STANDING_TICKS) return hypot(landing.x - motion.x, landing.z - motion.z) < LANDING_REACH
+			if (stood == STANDING_TICKS) {
+				val along = line.along(motion.x, motion.z, s)
+				return hypot(landing.x - motion.x, landing.z - motion.z) < LANDING_REACH && hypot(line.x(along) - motion.x, line.z(along) - motion.z) < LANDING_BESIDE
+			}
 		}
 		return false
 	}
@@ -422,6 +427,9 @@ internal class VeinWalk(
 		const val LAND_TICKS = 20
 		const val STANDING_TICKS = 3
 		const val LANDING_REACH = 1.3
+		const val LANDING_BESIDE = 0.8
+		/** The look may turn this many degrees otherwise on the way over an edge. */
+		val LOOK_ERRORS = floatArrayOf(0.0f, 20.0f, -20.0f)
 		const val TURNING_TICKS = 3
 		const val SECONDS_PER_TICK = 0.05
 		const val STEP_START_TICKS = 2
