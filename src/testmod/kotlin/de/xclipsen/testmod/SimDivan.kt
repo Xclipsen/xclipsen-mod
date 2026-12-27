@@ -40,7 +40,8 @@ object SimDivan {
 	private const val READING_INTERVAL = 10
 	private const val CHEST_DISTANCE = 4.0
 	private const val CHEST_DELAY = 10
-	private const val MINES_RADIUS = 60.0
+	/** The furthest spot lies 66 blocks from the base point. */
+	private const val MINES_RADIUS = 80.0
 
 	private val spots = DivanTreasure.spots(BASE)
 	private var random = Random(1)
