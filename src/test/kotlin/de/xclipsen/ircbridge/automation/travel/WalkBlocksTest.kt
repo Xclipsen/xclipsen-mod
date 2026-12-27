@@ -201,7 +201,7 @@ class WalkBlocksTest {
 			body.tick(1, 0, false, true, false)
 			idle = if (body.x > far + 0.01) 0 else idle + 1
 			far = maxOf(far, body.x)
-			if (idle > IDLE_TICKS || body.wet) return Double.NaN
+			if (idle > IDLE_TICKS || body.wet || body.lavaHeight > 0.0) return Double.NaN
 			if (body.x < 7.0) continue
 			if (height.isNaN()) {
 				from = body.x
