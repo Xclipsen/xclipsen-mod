@@ -50,7 +50,8 @@ internal class LavaRescue(
 
 	private class Look(val yaw: Float, val pitch: Float, val sneak: Boolean, val ticks: Double)
 
-	private class Found(val look: Look, val landing: Long, val ticks: Double)
+	/** [checked]: it is known by now whether [landing] is a rock in the lava. */
+	private class Found(val look: Look, val landing: Long, val ticks: Double, val checked: Boolean = false)
 
 	/** Every look was tried from about here and there is nothing. */
 	val searched: Boolean get() = aims.isEmpty() && looks?.let { next >= it.size } == true
@@ -76,12 +77,16 @@ internal class LavaRescue(
 			val best = aims.peek()
 			if (best == null || next < looks.size && looks[next].ticks < best.ticks) {
 				consider(x, y, z, looks[next++])
-			} else if (landing(x, y, z, best.look) == best.landing) {
-				return aimAt(x, y, z, best)
-			} else {
+			} else if (landing(x, y, z, best.look) != best.landing) {
 				aims.poll()
 				// The stand beside may be as good, for a body that only drifted a little.
 				if (!consider(x, y, z, best.look)) dropped = true
+			} else if (!best.checked) {
+				// Only for the best one: looking around a stand costs as much as ten looks.
+				aims.poll()
+				aims.add(Found(best.look, best.landing, best.ticks + if (leadsOn(best.landing)) 0.0 else ROCK_TICKS, checked = true))
+			} else {
+				return aimAt(x, y, z, best)
 			}
 			if (!searched && System.nanoTime() - start > nanosPerTick) return kept
 		}
@@ -102,25 +107,25 @@ internal class LavaRescue(
 	private fun consider(x: Double, y: Double, z: Double, look: Look): Boolean {
 		val landing = landing(x, y, z, look)
 		if (landing == EtherwarpRays.NONE || refused.contains(landing)) return false
-		return aims.add(Found(look, landing, look.ticks + worse(landing)))
+		return aims.add(Found(look, landing, look.ticks + if (atEdge(landing)) EDGE_TICKS else 0.0))
 	}
 
-	/** What a [landing] right beside the lava or on a rock in it counts more than another one, in ticks. */
-	private fun worse(landing: Long): Double = (if (edges.ring(landing) == 1) EDGE_TICKS else 0.0) + if (leadsOn(landing)) 0.0 else ROCK_TICKS
+	private fun atEdge(landing: Long): Boolean = edges.ring(landing) == 1
 
 	/**
 	 * The aim for what was [found]. For a transmission the camera turns to the middle of the angles above and below the look that
-	 * lead to stands as good: at the rim of them the body bobs out of them again before the camera is there.
+	 * lead to a stand too, if they can not right beside the lava: at the rim of them the body bobs out of them again before the
+	 * camera is there.
 	 */
 	private fun aimAt(x: Double, y: Double, z: Double, found: Found): Aim {
 		val look = found.look
 		val target = if (look.sneak) etherwarpTarget(x, y, z, look.yaw, look.pitch) else found.landing
 		var pitch = look.pitch
 		if (!look.sneak) {
-			val most = worse(target)
+			val edge = atEdge(target)
 			fun beside(way: Int) = (1..BESIDE).takeWhile { step ->
 				val landing = landing(x, y, z, look.yaw, look.pitch + way * step * BESIDE_DEGREES, sneak = false)
-				landing != EtherwarpRays.NONE && !refused.contains(landing) && worse(landing) <= most
+				landing != EtherwarpRays.NONE && !refused.contains(landing) && (edge || !atEdge(landing))
 			}.size
 			pitch += (beside(1) - beside(-1)) * BESIDE_DEGREES / 2
 		}
