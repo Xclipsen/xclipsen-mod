@@ -56,10 +56,11 @@ internal object WalkEdges {
 	 * Where [body] comes to rest with the keys up, [from] the height of the last ground it stood on: it [Rest.STAYS] on the
 	 * ground (steps down within [WalkCells.STEP_HEIGHT] included), [Rest.LANDS] after a fall no deeper than a planned drop
 	 * ([WalkPhysics.maxDrop]) where [way] goes on ([WalkFollower.onWay]: over the steps of a slope, off a drop), or [Rest.FALLS]
-	 * elsewhere or deeper, also when it slides on off a ledge beside the way and only then comes down on it. [Rest.HARMS]: something harmful or unloaded touches it on the way, or water it falls into where [way]
-	 * does not lead through it ([WalkFollower.throughWater]). With a [landing] the keys push it there through the fall
-	 * ([fallKeys], camera at [yaw]). [grazes] is called where it slides up onto something higher than [way] ([WalkFollower.above],
-	 * from where [body] was placed) or brushes something harmful ([brushesHarm]).
+	 * elsewhere or deeper, also when it slides on off a ledge beside the way and only then comes down on it. [Rest.HARMS]:
+	 * something harmful or unloaded touches it on the way, or water it falls into where [way] does not lead through it
+	 * ([WalkFollower.throughWater]). With a [landing] the keys push it there through the fall ([fallKeys], camera at [yaw]).
+	 * [grazes] is called where it slides up onto something higher than [way] ([WalkFollower.above], from where [body] was
+	 * placed) or brushes something harmful ([brushesHarm]).
 	 */
 	fun slide(
 		cells: WarpCells, body: WalkMotion, from: Double, way: WalkFollower?, landing: DoubleArray? = null, yaw: Float = 0.0f,
