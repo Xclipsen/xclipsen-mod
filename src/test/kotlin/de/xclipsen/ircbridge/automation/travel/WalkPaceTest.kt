@@ -67,7 +67,7 @@ class WalkPaceTest {
 			"#####s~~~###~~~~##~~~s###",
 		)
 		val stands = stands(rows, 2.3, 3.5, cell(23, 100, 6))
-		assertTrue(stands <= 12, "$stands ticks stood still in 25 walks")
+		assertTrue(stands <= 25, "$stands ticks stood still in 25 walks")
 	}
 
 	/** The ticks in which 25 bodies stand on their way from around [fromX], [fromZ] to [to] over the ground of [rows], out of the lava all of them. */

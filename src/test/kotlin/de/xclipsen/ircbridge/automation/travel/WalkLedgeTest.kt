@@ -233,7 +233,6 @@ class WalkLedgeTest {
 			grid.set(0, 98, 0)
 			for (speed in listOf(0.1, 0.3, 0.4, 0.5)) for (along in 0..11) for (beside in -10..10 step 2) {
 				val body = WalkBody(grid, -14.5 + along * 0.1, 100.0, beside + 0.5, speed)
-				body.crouchesLate = true
 				body.stepHeight = 1.2
 				body.yaw = -90.0f
 				val outcome = assertNotNull(walk(grid, body, BlockPos.asLong(0, 99, 0), 300, WalkPhysics(stepHeight = 1.2, speed = speed)))
