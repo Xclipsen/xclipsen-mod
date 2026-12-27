@@ -46,6 +46,7 @@ class XclipsenTestmod : ModInitializer {
 			SimPickaxeAbility.reset()
 			AotvSimulation.reset()
 			TravelSimulation.reset()
+			SimDivan.reset()
 			SimPlayers.reset()
 			InputLatency.reset()
 			SimSettings.onServerStopped()
@@ -58,6 +59,7 @@ class XclipsenTestmod : ModInitializer {
 			SimPickaxeAbility.tick(server)
 			SimPlayers.tickAttributes(server)
 			TravelSimulation.tick(server)
+			SimDivan.tick(server)
 		}
 		ServerEntityEvents.ENTITY_LOAD.register { entity, _ -> HideonleafSimulation.onEntityLoad(entity) }
 		ServerPlayConnectionEvents.JOIN.register { handler, _, _ ->
@@ -73,9 +75,12 @@ class XclipsenTestmod : ModInitializer {
 
 		UseItemCallback.EVENT.register { player, level, hand -> useAspectOfTheVoid(player, level, hand) }
 		// Right-clicking a block with the AOTV (a shovel) must teleport too and never make dirt paths.
-		UseBlockCallback.EVENT.register { player, level, hand, _ -> useAspectOfTheVoid(player, level, hand) }
+		UseBlockCallback.EVENT.register { player, level, hand, hit ->
+			if (player is ServerPlayer && SimDivan.onUseBlock(player, hit.blockPos)) InteractionResult.SUCCESS else useAspectOfTheVoid(player, level, hand)
+		}
 		UseEntityCallback.EVENT.register { player, level, _, entity, _ ->
 			if (level.isClientSide() || !TestWorld.active || player !is ServerPlayer) return@register InteractionResult.PASS
+			if (SimDivan.onUseEntity(player, entity)) return@register InteractionResult.SUCCESS
 			if (SimSettings.RIGHT_CLICK_DEFLECTS.value && HideonleafSimulation.onBulletInteract(player, entity)) InteractionResult.SUCCESS else InteractionResult.PASS
 		}
 		// Hypixel takes a left click on the bullet as a deflect (same range/cone rules); a left click on the shulker only

@@ -170,6 +170,19 @@ class CrossWalkTest {
 	}
 
 	@Test
+	fun `a warp that ends the way leaves the feet on a goal of one cell`() {
+		// The transmission comes down on the goal or a block beside it, with the run still in the keys.
+		island { _, y, _ -> if (y < FLOOR) 2 else 1 }
+		for (blocks in 16..60) {
+			val lines = play("profile=p1w\tseed=$blocks\treach=0\tplaces=8,${60 + FLOOR},10;${8 + blocks},${60 + FLOOR},${10 + blocks % 30}\tlimits=600")
+			val walk = lines.first { it.startsWith("W\t") }.split('\t')
+			assertEquals("arrived", walk[6], lines.joinToString("\n"))
+			assertTrue(walk[13].toInt() > 0, "no warp: $walk")
+			assertTrue(walk.last().toDouble() < 0.8, "$blocks blocks: came to rest ${walk.last()} from the middle of the goal\n" + lines.joinToString("\n"))
+		}
+	}
+
+	@Test
 	fun `a goal found while a warp flies is where the trip ends`() {
 		// One tunnel to the first goal, and off it another one to the new goal.
 		tunnels(WIDTH) { x, z -> z in 8..12 || x in 88..92 && z in 8..58 }
