@@ -115,10 +115,7 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath,
 		// The first warp from a landing turns the view on from the target of the one before, not from the way.
 		val there = if (before != null && arc < LOOK_BLOCKS) turn(before.yaw, before.pitch, hop.yaw, hop.pitch) else offTheWay(hop, arc - LOOK_BLOCKS)
 		val turns = there + offTheWay(hop, path.cellArc(hop.pathIndex))
-		if (turns <= FREE_TURN) return saved >= pace.ticks(hop) + MIN_GAIN_TICKS
-		// Without the slack a run has for its turns: [slowed] counts them one by one.
-		val slack = if (slowed == null) 0.0 else (path.cellArc(hop.pathIndex) - arc) * pace.ticksPerBlock * (1.0 - 1.0 / Traveler.WALK_SLACK_FACTOR)
-		return saved - slack >= pace.ticks(hop) + MIN_GAIN_TICKS + TURN_TICKS
+		return saved >= pace.ticks(hop) + MIN_GAIN_TICKS + if (turns > FREE_TURN) TURN_TICKS else 0.0
 	}
 
 	/** Degrees between the aim of [hop] and the view of a walk along the path from arc length [arc] on, 0 where the path ends. */
@@ -223,11 +220,11 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath,
 		const val MIN_GAIN_TICKS = 3.0
 		/**
 		 * And this many ticks more when the view has to turn for it, to its target and back onto the way, by more than [FREE_TURN] degrees:
-		 * one small warp after the other keeps the camera swinging. 5 has the view about as calm as leaving out every warp that saves less
-		 * than 7 ticks, for half the time that costs. More makes trips longer and the view hardly calmer; counted without the turns the run
-		 * makes anyway, nearly every warp came for free and nothing got calmer.
+		 * one small warp after the other keeps the camera swinging. 6 has the view about as calm as leaving out every warp that saves less
+		 * than 7 ticks, for half the time that costs (5 did before [WalkPath.slowed] counted bends). More makes trips longer and the view
+		 * hardly calmer; counted without the turns the run makes anyway, nearly every warp came for free and nothing got calmer.
 		 */
-		const val TURN_TICKS = 5.0
+		const val TURN_TICKS = 6.0
 		private const val FREE_TURN = 15.0
 		/** The view of a walk is on a point about this far ahead, a little below its eyes. */
 		private const val LOOK_BLOCKS = 5.0
