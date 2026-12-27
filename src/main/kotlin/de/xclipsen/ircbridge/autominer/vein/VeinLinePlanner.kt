@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge.autominer.vein
 import de.xclipsen.ircbridge.automation.WarpCells
 import it.unimi.dsi.fastutil.doubles.DoubleArrayList
 import it.unimi.dsi.fastutil.ints.IntArrayList
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
@@ -212,7 +213,8 @@ internal class VeinLinePlanner(
 
 	/**
 	 * The path through the cells' middles as points [SPACING] apart, each pulled to the average of its surroundings
-	 * (about [SMOOTHING] blocks, less towards the ends, which stay in place), only as far as the ground carries the body.
+	 * (about [SMOOTHING] blocks, less towards the ends and the steps, which stay in place), only as far as the ground carries
+	 * the body.
 	 */
 	private fun smooth(path: IntArrayList): VeinLine {
 		val along = DoubleArray(path.size)
@@ -244,6 +246,13 @@ internal class VeinLinePlanner(
 			ground.cover(if (t < 0.5) a else b, bits)
 			bits.copyInto(sight, point * ground.words)
 		}
+		val stepPoints = DoubleArrayList()
+		val stepPlaces = ArrayList<VeinLine.Place>()
+		for (i in 1 until path.size) {
+			if (!ground.isStep(path.getInt(i - 1), path.getInt(i))) continue
+			stepPoints.add((along[i - 1] + along[i]) / 2 / gap)
+			for (cell in intArrayOf(path.getInt(i - 1), path.getInt(i))) stepPlaces.add(VeinLine.Place(ground.x(cell), ground.feetY(cell), ground.z(cell)))
+		}
 		val smoothX = DoubleArray(points)
 		val smoothZ = DoubleArray(points)
 		for (point in 0 until points) {
@@ -259,16 +268,11 @@ internal class VeinLinePlanner(
 				x += xs[other] * weight
 				z += zs[other] * weight
 			}
-			val pull = PULLS.firstOrNull { ground.carries(mix(xs[point], x / weights, it), mix(zs[point], z / weights, it), feet[point]) } ?: 0.0
-			smoothX[point] = mix(xs[point], x / weights, pull)
-			smoothZ[point] = mix(zs[point], z / weights, pull)
-		}
-		val stepPoints = DoubleArrayList()
-		val stepPlaces = ArrayList<VeinLine.Place>()
-		for (i in 1 until path.size) {
-			if (!ground.isStep(path.getInt(i - 1), path.getInt(i))) continue
-			stepPoints.add((along[i - 1] + along[i]) / 2 / gap)
-			for (cell in intArrayOf(path.getInt(i - 1), path.getInt(i))) stepPlaces.add(VeinLine.Place(ground.x(cell), ground.feetY(cell), ground.z(cell)))
+			// Through its steps the line leads straight, from one middle to the other.
+			val free = min(1.0, (stepPoints.minOfOrNull { abs(it - point) * gap } ?: Double.MAX_VALUE).minus(STEP_STRAIGHT).coerceAtLeast(0.0) / STEP_EASE)
+			val pull = PULLS.firstOrNull { ground.carries(mix(xs[point], x / weights, it * free), mix(zs[point], z / weights, it * free), feet[point]) } ?: 0.0
+			smoothX[point] = mix(xs[point], x / weights, pull * free)
+			smoothZ[point] = mix(zs[point], z / weights, pull * free)
 		}
 		return VeinLine(smoothX, smoothZ, feet, sight, ground.words, ground.blocks, map, stepPoints.toDoubleArray(), stepPlaces)
 	}
@@ -302,6 +306,9 @@ internal class VeinLinePlanner(
 
 		const val SPACING = 0.5
 		const val SMOOTHING = 2.0
+		/** From a step's middle to both sides nothing is smoothed this far, and all of it this much further on. */
+		const val STEP_STRAIGHT = 0.75
+		const val STEP_EASE = 1.5
 		/** Shares of the way to the smoothed place, tried in turn. */
 		val PULLS = doubleArrayOf(1.0, 0.6, 0.3)
 		const val SQRT2 = 1.4142135623730951

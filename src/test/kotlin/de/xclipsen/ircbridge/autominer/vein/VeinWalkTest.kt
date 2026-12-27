@@ -2,6 +2,8 @@ package de.xclipsen.ircbridge.autominer.vein
 
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.travel.TravelKeys
+import de.xclipsen.ircbridge.automation.travel.WalkCells
+import de.xclipsen.ircbridge.automation.travel.WalkGrid
 import de.xclipsen.ircbridge.automation.travel.WalkMotion
 import de.xclipsen.ircbridge.automation.travel.WalkPhysics
 import de.xclipsen.ircbridge.automation.travel.WalkSteering
@@ -9,6 +11,7 @@ import net.minecraft.core.BlockPos
 import net.minecraft.util.Mth
 import java.util.Random
 import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -65,6 +68,17 @@ class VeinWalkTest {
 	}
 
 	@Test
+	fun `no key carries the body into lava that came after the line was planned`() {
+		for (seed in 1L..3L) {
+			val run = Run("dwarven-122", seed)
+			assertTrue(run.spillLava() >= 6)
+			run.go(MINUTES)
+			assertEquals(0, run.lavaTicks)
+			assertTrue(run.keyTicks > MINUTES * 60 * 20 / 10, "${run.keyTicks} ticks with a key down")
+		}
+	}
+
+	@Test
 	fun `a body beside the line is off it until it is back`() {
 		val run = Run("dwarven-122", 1L)
 		run.go(1)
@@ -102,7 +116,11 @@ class VeinWalkTest {
 		var keyTicks = 0
 			private set
 		private var worstBeside = 0.0
+		private var ground = Double.NaN
+		private var worstDrop = 0.0
 		private var offTicks = 0
+		var lavaTicks = 0
+			private set
 		private var noTarget = 0
 		private var burst = 0
 		private val bursts = ArrayList<Int>()
@@ -122,6 +140,28 @@ class VeinWalkTest {
 		}
 
 		fun go(minutes: Int) = repeat(minutes * 60 * 20) { tick() }
+
+		/** Lava on the ground everywhere beside the line, half a block to one and a half away from it; how many blocks of it. */
+		fun spillLava(): Int {
+			val points = (0..(line.length * 5).toInt()).map { it / 5.0 }
+			val y = floor(line.feetY(0.0) + 0.5).toInt()
+			var blocks = 0
+			for (x in floor(points.minOf(line::x)).toInt() - 2..floor(points.maxOf(line::x)).toInt() + 2) {
+				for (z in floor(points.minOf(line::z)).toInt() - 2..floor(points.maxOf(line::z)).toInt() + 2) {
+					val away = points.minOf { hypot(maxOf(x - line.x(it), line.x(it) - x - 1, 0.0), maxOf(z - line.z(it), line.z(it) - z - 1, 0.0)) }
+					if (away !in 0.5..1.5 || !WalkCells.standable(cells, x, y, z)) continue
+					(cells as WalkGrid).set(x, y, z, WalkGrid.LAVA)
+					blocks++
+				}
+			}
+			return blocks
+		}
+
+		private fun inLava(): Boolean = (0 until 4).any {
+			val x = floor(body.x + if (it and 1 == 0) -0.3 else 0.3).toInt()
+			val z = floor(body.z + if (it and 2 == 0) -0.3 else 0.3).toInt()
+			cells.info(x, floor(body.y).toInt(), z) === WalkGrid.LAVA
+		}
 
 		fun toStart() {
 			val s = line.along(BlockPos.getX(world.cell) + 0.5, BlockPos.getZ(world.cell) + 0.5)
@@ -170,6 +210,11 @@ class VeinWalkTest {
 				burst = 0
 			}
 			if (walk.isOff) offTicks++
+			if (inLava()) lavaTicks++
+			if (body.onGround) {
+				if (!ground.isNaN()) worstDrop = maxOf(worstDrop, ground - body.y)
+				ground = body.y
+			}
 			worstBeside = maxOf(worstBeside, hypot(line.x(walk.s) - body.x, line.z(walk.s) - body.z))
 			minS = minOf(minS, walk.s)
 			maxS = maxOf(maxS, walk.s)
@@ -255,6 +300,8 @@ class VeinWalkTest {
 			)
 			println(report)
 			assertEquals(0, offTicks, report)
+			assertTrue(worstDrop <= 1.01, "dropped $worstDrop blocks: $report")
+			assertTrue(worstBeside <= 1.0, report)
 			assertTrue(minS < 0.5 && maxS > line.length - 0.5, report)
 			assertTrue(movedTicks in ticks * 25 / 100..ticks * 60 / 100, report)
 			assertTrue(bursts.size / minutes in 20.0..60.0, report)

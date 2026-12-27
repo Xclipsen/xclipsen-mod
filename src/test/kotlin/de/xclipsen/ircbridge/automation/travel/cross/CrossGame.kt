@@ -74,7 +74,9 @@ private fun put(target: Any, owner: Class<*>, field: String, value: Any?) = owne
 
 internal class CrossKey private constructor() : KeyMapping("", 0, none()), KeyMappingAccessor {
 	override fun xclipsenSetClickCount(value: Int) = Unit
-	override fun xclipsenRawDown(): Boolean = false
+	/** The player themselves holds it. */
+	var held = false
+	override fun xclipsenRawDown(): Boolean = held
 
 	companion object {
 		fun create(): CrossKey = blank()
@@ -137,7 +139,8 @@ internal class CrossLevel private constructor() : ClientLevel(none(), none(), no
 }
 
 internal class CrossChunk private constructor() : LevelChunk(none<Level>(), none<ChunkPos>()) {
-	private lateinit var terrain: CrossTerrain
+	lateinit var terrain: CrossTerrain
+		private set
 	private lateinit var parts: Array<LevelChunkSection>
 	private var bottom = 0
 

@@ -18,6 +18,7 @@ import de.xclipsen.ircbridge.autominer.vein.VeinSurvey
 import de.xclipsen.ircbridge.autominer.walk.MinerWalk
 import de.xclipsen.ircbridge.autominer.walk.OreSpots
 import de.xclipsen.ircbridge.autominer.walk.OreTrips
+import de.xclipsen.ircbridge.autominer.walk.PickobulusPolicy
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
@@ -77,6 +78,9 @@ internal object AutoMinerDriver : MinerDriver {
 	private val feet = VeinFeet()
 	/** Where the walk may lead while there is a line: onto it. */
 	private var lineCells: LongOpenHashSet? = null
+	/** The blocks of the run's throws, and of the one going now. */
+	private val throws = PickobulusPolicy.State()
+	private var throwOre = 0
 
 	/** The feet cell the run left its vein at and goes back to, null while it is there. */
 	private var home: Long? = null
@@ -122,6 +126,7 @@ internal object AutoMinerDriver : MinerDriver {
 		clearSurvey()
 		clearTrips()
 		nextSurveyMs = 0L
+		throws.reset()
 		chooseVein(Minecraft.getInstance(), nowMs)
 		return false
 	}
@@ -152,7 +157,7 @@ internal object AutoMinerDriver : MinerDriver {
 		lineCells = null
 	}
 
-	/** The feet work along the line while the run mines (or waits for ore) with its tool and the player's hands rest; an ability throw only begins no new burst. */
+	/** The feet work along the line while the run mines (or waits for ore) with its tool and the player's hands rest; for an ability throw they stand still. */
 	private fun tickFeet(client: Minecraft, player: LocalPlayer) {
 		val state = AutoMinerBot.state
 		val settle = state == AutoMinerBot.State.ABILITY || state == AutoMinerBot.State.SWITCH_TOOL
@@ -263,6 +268,25 @@ internal object AutoMinerDriver : MinerDriver {
 	override fun onHandOver(why: String) = walk.onHandOver(why)
 
 	override fun holdsAbility(): Boolean = walk.holdsAbility()
+
+	/** On the line a ready throw waits for a denser spot the feet come by soon ([PickobulusPolicy], a throw's worth in blocks). */
+	override fun throwHoldMs(aim: AutoMinerTargeting.PickobulusAim, plan: AutoMinerPlan.Plan, nowMs: Long, readySeenMs: Long, cooldownMs: Long): Long {
+		throwOre = aim.targetBlocks
+		if (!feet.isActive) return 0L
+		val readyTicks = if (readySeenMs == 0L) 0 else ((nowMs - readySeenMs) / MS_PER_TICK).toInt()
+		val cooldown = cooldownMs / MS_PER_TICK
+		val usual = throws.average.takeUnless { it.isNaN() } ?: USUAL_THROW
+		val ahead = if (readyTicks < THROW_OPTIONS.maxHoldTicks) feet.throwAhead(usual / cooldown) else null
+		val decision = PickobulusPolicy.decide(
+			aim.targetBlocks.toDouble(), readyTicks, cooldown, throws, THROW_OPTIONS, ahead?.ore?.toDouble() ?: Double.NaN, ahead?.ticks ?: Double.NaN,
+		)
+		AutoMinerDebug.log {
+			"PICKOBULUS policy $decision blocks=${aim.targetBlocks} here=${feet.throwHere()} ahead=${ahead?.ore} in ${ahead?.ticks?.toInt()}t ready=${readyTicks}t average=${AutomationDebug.d2(throws.average)}"
+		}
+		return if (decision == PickobulusPolicy.Decision.THROW) 0L else THROW_RECHECK_MS
+	}
+
+	override fun onThrowUsed() = throws.observeThrow(throwOre.toDouble())
 
 	/** The step out from under a block for a Pickobulus throw keeps to the walk's area too. */
 	override fun allowsStandingAt(x: Double, y: Double, z: Double): Boolean = MinerWalk.withinRadius(x, y, z, startX, startY, startZ, WALK_RADIUS)
@@ -436,6 +460,12 @@ internal object AutoMinerDriver : MinerDriver {
 	private const val VEIN_RETRY_MS = 500L
 	/** After a plan without a line (or none begun), when the next target gets one. */
 	private const val SURVEY_RETRY_MS = 5_000L
+	/** A throw in blocks: 60 % of the usual one goes at once when nothing better is ahead, a weaker one waits up to ten seconds. */
+	private val THROW_OPTIONS = PickobulusPolicy.Options(minTicks = 30.0, maxHoldTicks = 200, floorTicks = 1.0)
+	/** What a throw is taken to be worth before the first one. */
+	private const val USUAL_THROW = 50.0
+	private const val THROW_RECHECK_MS = 500L
+	private const val MS_PER_TICK = 50.0
 	/** How far from the start (blocks, feet to spot) the walk may take the player (la 2026-12-20: about 6). */
 	const val WALK_RADIUS = 6.0
 	/** Mined blocks count for the regrowth wait this far from the start: what the walk area's spots reach. */

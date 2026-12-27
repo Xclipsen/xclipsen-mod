@@ -22,7 +22,8 @@ import kotlin.math.sqrt
  * standing there costs (pure, single thread, in slices): the ground [VeinLinePlanner] lays its line on.
  *
  * A way is a [WalkCells.move] on the level or, with [steps], over one block up or down, and only counts when it works back
- * too: the line is walked in both directions. Nothing deeper than one block is ever a way.
+ * too: the line is walked in both directions. Nothing deeper than one block is ever a way, and no cell beside something
+ * harmful (lava, fire).
  */
 internal class VeinCells(private val cells: WarpCells, private val map: VeinMap, private val steps: Boolean) {
 	private val index = Long2IntOpenHashMap().apply { defaultReturnValue(NO_CELL) }
@@ -70,9 +71,9 @@ internal class VeinCells(private val cells: WarpCells, private val map: VeinMap,
 
 	// ── Ground ──────────────────────────────────────────────────────────
 
-	/** Starts at the standing cell [start]; false when nobody can stand there or it is not beside the vein. */
+	/** Starts at the standing cell [start]; false when nobody can stand there, lava is next to it or it is not beside the vein. */
 	fun enter(start: Long): Boolean {
-		if (!beside(start) || !WalkCells.standable(cells, start)) return false
+		if (!beside(start) || !WalkCells.standable(cells, start) || WalkCells.nearHarm(cells, start)) return false
 		add(start)
 		return true
 	}
@@ -95,7 +96,7 @@ internal class VeinCells(private val cells: WarpCells, private val map: VeinMap,
 		if (abs(WalkCells.feetY(cells, target) - feet.getDouble(from)) > (if (steps) MAX_STEP else LEVEL)) return NO_CELL
 		if (!move(target, OPPOSITE[direction]) || scratch[0] != cell) return NO_CELL
 		val known = index.get(target)
-		return if (known != NO_CELL) known else add(target)
+		return if (known != NO_CELL) known else if (WalkCells.nearHarm(cells, target)) NO_CELL else add(target)
 	}
 
 	private fun move(cell: Long, direction: Int): Boolean =

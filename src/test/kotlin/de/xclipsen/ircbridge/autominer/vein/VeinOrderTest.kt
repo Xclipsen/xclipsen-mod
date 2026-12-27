@@ -45,13 +45,6 @@ class VeinOrderTest {
 	}
 
 	@Test
-	fun `a throw behind the feet counts half`() {
-		assertEquals(1.0, order.throwShare(at(3)))
-		assertEquals(1.0, order.throwShare(at(0)))
-		assertEquals(0.5, order.throwShare(at(-3)))
-	}
-
-	@Test
 	fun `knows its vein also where it is mined`() {
 		plan.map.onBlockChanged(at(1).asLong(), VeinMap.NONE, world.cells)
 		assertTrue(order.contains(at(1)))

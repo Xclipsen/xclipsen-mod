@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.automation.travel.WalkGrid
 import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -27,6 +28,11 @@ class VeinLinePlannerTest {
 			assertTrue(held, "no ground at s=$s ($x, $feet, $z)")
 			s += 0.25
 		}
+		// It leads through its steps from middle to middle, however much is smoothed around them.
+		for (step in line.steps) for (place in listOf(step.before, step.after)) {
+			val near = line.along(place.x, place.z, step.s)
+			assertTrue(hypot(line.x(near) - place.x, line.z(near) - place.z) < 0.2, "step at ${step.s}")
+		}
 	}
 
 	@Test
@@ -41,6 +47,19 @@ class VeinLinePlannerTest {
 		for (i in 0..20) {
 			val wall = 5.0 - line.z(line.length * i / 20)
 			assertTrue(wall in 1.4..4.1, "wall $wall")
+		}
+	}
+
+	@Test
+	fun `the line keeps a block away from lava on the ground`() {
+		val world = VeinWorld(WalkGrid.floor(-20, 40, -20, 20).box(8, 100, 1, 9, 100, 2, WalkGrid.LAVA)).mithril(0, 100, 5, 19, 103, 5)
+		val line = world.plan(cell(4, 100, 0), cell(4, 101, 5)).line
+		assertTrue(line.length > 3.0, "length ${line.length}")
+		for (i in 0..100) {
+			val s = line.length * i / 100
+			val dx = maxOf(8.0 - line.x(s), line.x(s) - 10.0, 0.0)
+			val dz = maxOf(1.0 - line.z(s), line.z(s) - 3.0, 0.0)
+			assertTrue(hypot(dx, dz) >= 0.7, "${line.x(s)}, ${line.z(s)} is too close")
 		}
 	}
 
@@ -158,11 +177,11 @@ class VeinLinePlannerTest {
 
 	@Test
 	fun `vein 80 of the Tunnels`() {
-		// lines.csv: 262 exposed, share 0.78, 204 blocks, length 15.0, 5 steps.
+		// lines.csv: 262 exposed, share 0.78, 204 blocks, length 15.0, 5 steps; led straight through its steps the line is longer.
 		val plan = real("tunnels-80")
 		assertEquals(262, plan.map.size)
 		assertEquals(0.78, plan.share, 0.08)
-		assertEquals(15.0, plan.line.length, 4.0)
+		assertEquals(18.0, plan.line.length, 3.0)
 		assertTrue(plan.line.steps.size in 3..8, "steps ${plan.line.steps.size}")
 	}
 
