@@ -238,9 +238,10 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		val rests = ahead.onGround
 		landsBelow = drops && !body.onGround && (holds(coasting) || pressed && holds(ending))
 		if (drops && !body.onGround && !(pressed && holds(ending)) && (steered || !holds(coasting))) return steerFall(body, keyYaw)
-		// Where the way goes down a drop, that is where the keys are to take it, over the last steps before the drop too: until
-		// it falls there without them.
-		val down = drops && pressedY < landing[1] + WalkCells.STEP_HEIGHT && restY > landing[1] + WalkCells.STEP_HEIGHT
+		// Where the way goes down a drop, that is where the keys are to take it, over the last steps before the drop too. In a deep
+		// fall only until it comes down there without them: they would have the time to carry it far past the landing.
+		val deep = !body.onGround && body.y + body.fallen - landing[1] > DEEP_FALL
+		val down = drops && pressedY < landing[1] + WalkCells.STEP_HEIGHT && !(deep && restY < landing[1] + WalkCells.STEP_HEIGHT)
 		// Creeping off an edge the keys would carry it past the ground right below, onto the way far further down. At a planned drop
 		// they are to, unless that ground is on the way as well.
 		val past = pressed && speed < 2.0 * CREEP_SPEED && coasting != WalkEdges.Rest.STAYS && coasting != WalkEdges.Rest.HARMS &&
@@ -702,6 +703,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		private const val HELD_TICKS = 6
 		/** Keys that take a falling body this much deeper (blocks) than none miss the ground it is to land on. */
 		private const val PAST_LEDGE = 2.5
+		/** A fall deeper than this (blocks) lasts more than a second: long enough to steer far with a key held down. */
+		private const val DEEP_FALL = 20.0
 		/** So long (ticks) keys may have to stay down for a gap: a start from standing right before it included. */
 		private const val CROSS_TICKS = 6
 		/** And so many blocks more than the gap they have to be good for, as far as a run is faster than one at Speed 100 (blocks per tick): that has nothing to spare. */
