@@ -68,6 +68,9 @@ internal class WalkPath private constructor(
 	/** The move into cell [index] is no walk: [ClimbDrive] or [LeapDrive] has the keys over it. */
 	private fun isOwn(index: Int): Boolean = kinds[index].toInt() == WalkClimb.CLIMB || kinds[index].toInt() == WalkLeap.LEAP
 
+	/** Between the cells [from] and [to] the feet climb, leap or drop. */
+	fun movesBetween(from: Int, to: Int): Boolean = (from + 1..to).any { isOwn(it) || kindAt(it) == WalkCells.DROP }
+
 	/** Length (blocks) of the move into cell [index]. */
 	fun stepLength(index: Int): Double =
 		when (kinds[index].toInt()) {

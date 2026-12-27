@@ -62,6 +62,8 @@ internal class WalkSearch(
 	 * between known ways: against the world that is not loaded and an end [instead] of a goal they count with their plain time.
 	 */
 	private val moveCost: Double = 1.0,
+	/** The same for climbs alone, which warps shorten as well. */
+	private val climbCost: Double = moveCost,
 	/** What a block of straight distance costs through the world that is not loaded ([BEYOND_COST], [AROUND_COST]); infinite when only a known way will do. */
 	private val beyondPrice: Double = BEYOND_COST,
 ) {
@@ -167,7 +169,7 @@ internal class WalkSearch(
 			val most = min(borderCost, insteadCost)
 			if (key >= most) {
 				// What is only this dear for [moveCost] is still to be looked at: the rest of the heap is gone through for it.
-				if (moveCost > 1.0) {
+				if (moveCost > 1.0 || climbCost > 1.0) {
 					if (key - (if (node >= 0) dearer[node] else later[-1 - node].dearer) >= most) continue
 				} else {
 					if (insteadCost <= borderCost) goalNode = insteadNode
@@ -238,13 +240,17 @@ internal class WalkSearch(
 			val target = scratch[0]
 			if (bannedEdges != null && bannedEdges.contains(edgeKey(cell, target))) continue
 			val length = if (direction >= 4) SQRT2 else 1.0
-			val corner = if (moveKind == WalkCells.CORNER || direction >= 4 && moveKind == WalkCells.JUMP) CORNER_COST else 0.0
+			val corner = when {
+				direction >= 4 && (moveKind == WalkCells.CORNER || moveKind == WalkCells.JUMP) -> CORNER_COST
+				moveKind == WalkCells.CORNER -> GAP_COST
+				else -> 0.0
+			}
 			offer(node, inWater, target, moveKind, length, stepCost(length, moveKind, feet, target) + corner, 1.0)
 		}
 		// Out of the water neither a climb nor a leap begins.
 		if (inWater) return
 		climbs?.from(x, y, z) { climb, price ->
-			if (bannedEdges?.contains(edgeKey(cell, climb.to)) != true) offer(node, false, climb.to, WalkClimb.CLIMB, price, price, moveCost)
+			if (bannedEdges?.contains(edgeKey(cell, climb.to)) != true) offer(node, false, climb.to, WalkClimb.CLIMB, price, price, climbCost)
 		}
 		if (leaps == null || edges == 0) return
 		val least = leaps.leastPrice + leapGain
@@ -574,6 +580,8 @@ internal class WalkSearch(
 		private const val STAIR_TICKS = 2.0
 		/** What a step over a corner costs more than a diagonal one (blocks): the feet have to hit it, a short way around is as quick. */
 		private const val CORNER_COST = 1.5
+		/** And a step over a gap in the floor: into it the body falls. */
+		private const val GAP_COST = 3.0
 		/**
 		 * Extra cost of a cell with no lava to fall into, with some one column away and two ([LavaEdges.ring]): enough to walk along
 		 * the other side of a path. With much more of it (6.0 at Speed 400 lost trips) a known way over a lake's rim looks longer than any

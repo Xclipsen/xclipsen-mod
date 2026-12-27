@@ -38,6 +38,8 @@ internal object EtherwarpHops {
 		 * the feet stopped ([Transmission.aimOnto]); [target] and [landing] are then both the landing cell.
 		 */
 		val aimPoint: DoubleArray? = null,
+		/** In place of a climb, a leap or a drop of the way: the way needs it, however little it saves. */
+		val replaces: Boolean = false,
 	) {
 		val isTransmission: Boolean get() = aimPoint != null
 	}
@@ -70,6 +72,7 @@ internal object EtherwarpHops {
 		if (left + most < minSaved) return null
 		val out = FloatArray(2)
 		val look = DoubleArray(3)
+		val rays = LadderRays.of(cells)
 		var checks = 0
 		for (index in size - 1 downTo fromIndex + 1) {
 			val saved = left - remaining[index]
@@ -83,10 +86,10 @@ internal object EtherwarpHops {
 			val distance = sqrt(tx * tx + ty * ty + tz * tz)
 			if (distance > range) continue
 			// Cells whose middle is in plain sight always get their full aim; of the others only the first few.
-			val inPlainSight = EtherwarpRays.sees(cells, eyeX, eyeY, eyeZ, tx, BlockPos.getY(target) + TOP_MIDDLE - eyeY, tz, target, range)
+			val inPlainSight = EtherwarpRays.sees(rays, eyeX, eyeY, eyeZ, tx, BlockPos.getY(target) + TOP_MIDDLE - eyeY, tz, target, range)
 			if (!inPlainSight && ++checks > maxChecks) continue
-			if (!shows(cells, eyeX, eyeY, eyeZ, target, range, out, look)) continue
-			return Hop(target, EtherwarpRays.etherwarpLanding(cells, target), index, out[0], out[1], saved, distance)
+			if (!shows(rays, eyeX, eyeY, eyeZ, target, range, out, look)) continue
+			return Hop(target, EtherwarpRays.etherwarpLanding(cells, target), index, out[0], out[1], saved, distance, replaces = path.movesBetween(fromIndex, index))
 		}
 		return null
 	}
@@ -94,8 +97,11 @@ internal object EtherwarpHops {
 	/** The eye has a robust aim on the block [target] ([out]: its yaw and pitch). */
 	fun shows(
 		cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, target: Long, range: Double, out: FloatArray = FloatArray(2), look: DoubleArray = DoubleArray(3),
-	): Boolean = !EtherwarpRays.grazes(cells, eyeX, eyeY, eyeZ, target) && EtherwarpRays.aimAtInto(cells, eyeX, eyeY, eyeZ, target, range, 0L, out, look) &&
-		EtherwarpRays.hitsRobustly(cells, eyeX, eyeY, eyeZ, out[0], out[1], target, range)
+	): Boolean {
+		if (EtherwarpRays.grazes(cells, eyeX, eyeY, eyeZ, target)) return false
+		val rays = LadderRays.of(cells)
+		return EtherwarpRays.aimAtInto(rays, eyeX, eyeY, eyeZ, target, range, 0L, out, look) && EtherwarpRays.hitsRobustly(rays, eyeX, eyeY, eyeZ, out[0], out[1], target, range)
+	}
 
 	/**
 	 * The transmission hop furthest along [path] from path cell [fromIndex] that saves at least [minSaved] blocks of
@@ -147,7 +153,7 @@ internal object EtherwarpHops {
 			if (floor.aotv and TransmissionFlags.PASSABLE != 0 || floor.aotv and TransmissionFlags.FULL_CUBE == 0) continue
 			if (++checks > maxChecks) return null
 			if (!Transmission.aimOnto(cells, feetX, feetY, feetZ, aimX, aimY, aimZ, range, cell, rotation)) continue
-			return Hop(cell, cell, index, rotation[0], rotation[1], saved, distance, doubleArrayOf(aimX, aimY, aimZ))
+			return Hop(cell, cell, index, rotation[0], rotation[1], saved, distance, doubleArrayOf(aimX, aimY, aimZ), path.movesBetween(fromIndex, index))
 		}
 		return null
 	}
