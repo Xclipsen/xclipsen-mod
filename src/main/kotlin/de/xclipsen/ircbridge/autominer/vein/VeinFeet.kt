@@ -46,7 +46,8 @@ internal class VeinFeet {
 		val map = survey.map
 		val line = survey.line
 		val level = client.level ?: return stop()
-		if (map == null || line == null) {
+		val ground = survey.ground
+		if (map == null || line == null || ground == null) {
 			walk = null
 			order = null
 			driving = true
@@ -56,7 +57,7 @@ internal class VeinFeet {
 		}
 		var walk = walk
 		if (walk == null || walk.line !== line) {
-			walk = VeinWalk(EtherwarpRays.levelCells(level), map, line)
+			walk = VeinWalk(EtherwarpRays.levelCells(level), map, line, ground = ground)
 			this.walk = walk
 			order = VeinOrder(map, walk)
 		} else if (!driving) {

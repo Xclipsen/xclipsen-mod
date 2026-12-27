@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.autominer.vein
 
 import de.xclipsen.ircbridge.automation.EtherwarpRays
+import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.travel.TravelKeys
 import de.xclipsen.ircbridge.automation.travel.WalkMotion
@@ -8,6 +9,7 @@ import de.xclipsen.ircbridge.automation.travel.WalkSteering
 import net.minecraft.core.BlockPos
 import java.util.Random
 import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.hypot
 
 /**
@@ -15,8 +17,17 @@ import kotlin.math.hypot
  * of [SneakStride], turn where [VeinPass] says, and take the line's one-block steps. How a step ends is tried out with the
  * body's own physics first ([lands]): down, sneak is let go for a tick or two at the edge; up, a sneaked jump. A place the feet
  * do not get past is walked around, then the pass ends before it for a while. Off the line ([isOff]) the keys stay up.
+ *
+ * Sneaking holds the body at every edge, and no key goes down that would carry it into something harmful or a cell that is
+ * closed in [ground] ([isSafe]). [cells] is the world the body moves in.
  */
-internal class VeinWalk(cells: WarpCells, private val map: VeinMap, val line: VeinLine, private val random: Random = Random()) {
+internal class VeinWalk(
+	cells: WarpCells,
+	private val map: VeinMap,
+	val line: VeinLine,
+	private val random: Random = Random(),
+	private val ground: WarpCells = cells,
+) {
 	val pass = VeinPass(map, line)
 	val stride = SneakStride(random)
 
@@ -70,6 +81,8 @@ internal class VeinWalk(cells: WarpCells, private val map: VeinMap, val line: Ve
 	private var stepTicks = 0
 	/** Ticks with the keys down at a step without a landing behind it. */
 	private var stepTries = 0
+	/** Ticks in a row in which the way led into something harmful. */
+	private var unsafeTicks = 0
 
 	private var stuckTicks = 0
 	private var lastX = Double.NaN
@@ -142,6 +155,12 @@ internal class VeinWalk(cells: WarpCells, private val map: VeinMap, val line: Ve
 			return
 		}
 		if (step == null) stepTries = 0 else if (takeStep(body, step)) return
+		if (!isSafe(body)) {
+			walks = false
+			if (++unsafeTicks >= STUCK_TICKS) giveUp()
+			return
+		}
+		unsafeTicks = 0
 		if (step != null && ++stepTries >= MAX_STEP_TRIES) giveUp() else watchProgress(body)
 	}
 
@@ -300,9 +319,40 @@ internal class VeinWalk(cells: WarpCells, private val map: VeinMap, val line: Ve
 			val keys = pushes || tick < released
 			val push = TravelKeys.keyPush(yaw, stride.forward, stride.left, if (keys) TravelKeys.keyInputScale(stride.forward, stride.left, slow, body.sneakSpeed) else 0.0)
 			motion.tick(push[0], push[1], jump = released == 0 && tick == 0, yaw = yaw, sneak = tick >= released)
+			if (harmed()) return false
 			// The first tick on the ground may still carry it over the next edge.
 			stood = if (motion.onGround && tick >= released && abs(motion.y - landing.feetY) < SAME_FLOOR) stood + 1 else 0
 			if (stood == STANDING_TICKS) return hypot(landing.x - motion.x, landing.z - motion.z) < LANDING_REACH
+		}
+		return false
+	}
+
+	/**
+	 * With the keys of this tick, and up again from the next on, the sneaking body comes to rest without touching anything
+	 * harmful or closed. Where it touches some already, only a way back towards the line is safe.
+	 */
+	private fun isSafe(body: WalkSteering.Body): Boolean {
+		motion.place(body)
+		val touching = harmed()
+		val push = TravelKeys.keyPush(body.yaw, stride.forward, stride.left, TravelKeys.keyInputScale(stride.forward, stride.left, true, body.sneakSpeed))
+		motion.tick(push[0], push[1], sneak = true)
+		if (touching) return hypot(line.x(s) - motion.x, line.z(s) - motion.z) < hypot(line.x(s) - body.x, line.z(s) - body.z)
+		if (harmed()) return false
+		repeat(COAST_TICKS) {
+			motion.tick(0.0, 0.0, sneak = true)
+			if (harmed()) return false
+		}
+		return true
+	}
+
+	/** The body of [motion] is in or on something harmful, or in a closed cell. */
+	private fun harmed(): Boolean {
+		for (corner in 0 until 4) {
+			val x = floor(motion.x + if (corner and 1 == 0) -HARM_WIDTH else HARM_WIDTH).toInt()
+			val z = floor(motion.z + if (corner and 2 == 0) -HARM_WIDTH else HARM_WIDTH).toInt()
+			for (y in floor(motion.y - UNDERFOOT).toInt()..floor(motion.y + BODY_HEIGHT).toInt()) {
+				if (ground.flags(x, y, z) and (WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN) != 0) return true
+			}
 		}
 		return false
 	}
@@ -332,6 +382,7 @@ internal class VeinWalk(cells: WarpCells, private val map: VeinMap, val line: Ve
 	private fun giveUp() {
 		tries = 0
 		stepTries = 0
+		unsafeTicks = 0
 		givenUp++
 		pass.endBefore(s)
 		openAt = ticks + OPEN_AGAIN_TICKS
@@ -375,6 +426,13 @@ internal class VeinWalk(cells: WarpCells, private val map: VeinMap, val line: Ve
 		const val SECONDS_PER_TICK = 0.05
 		const val STEP_START_TICKS = 2
 		const val STEP_MAX_TICKS = 24
+
+		/** A sneaking body has come to rest this many ticks after the keys went up, on ice nearly. */
+		const val COAST_TICKS = 8
+		/** Half the body and a little more, its height, and what counts as under its feet. */
+		const val HARM_WIDTH = 0.4
+		const val BODY_HEIGHT = 1.5
+		const val UNDERFOOT = 0.1
 
 		const val STILL = 0.12
 		const val STUCK_TICKS = 6

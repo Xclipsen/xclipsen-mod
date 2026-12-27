@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.automation.travel.WalkGrid
 import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -41,6 +42,19 @@ class VeinLinePlannerTest {
 		for (i in 0..20) {
 			val wall = 5.0 - line.z(line.length * i / 20)
 			assertTrue(wall in 1.4..4.1, "wall $wall")
+		}
+	}
+
+	@Test
+	fun `the line keeps a block away from lava on the ground`() {
+		val world = VeinWorld(WalkGrid.floor(-20, 40, -20, 20).box(8, 100, 1, 9, 100, 2, WalkGrid.LAVA)).mithril(0, 100, 5, 19, 103, 5)
+		val line = world.plan(cell(4, 100, 0), cell(4, 101, 5)).line
+		assertTrue(line.length > 3.0, "length ${line.length}")
+		for (i in 0..100) {
+			val s = line.length * i / 100
+			val dx = maxOf(8.0 - line.x(s), line.x(s) - 10.0, 0.0)
+			val dz = maxOf(1.0 - line.z(s), line.z(s) - 3.0, 0.0)
+			assertTrue(hypot(dx, dz) >= 0.7, "${line.x(s)}, ${line.z(s)} is too close")
 		}
 	}
 
