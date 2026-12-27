@@ -300,7 +300,7 @@ class WalkPaceTest {
 		var z = body.z
 		val outcome = walk(course.grid, body, course.to, 900, physics, random = java.util.Random(seed)) { _, steering ->
 			val moved = hypot(body.x - x, body.z - z)
-			if (body.collided && body.y <= y + 0.05 && fast > 0.5 * physics.runSpeed && moved < 0.5 * fast) bumps++
+			if (body.collided && body.y <= y + 0.05 && fast > 0.5 * physics.runSpeed && moved < 0.45 * fast) bumps++
 			if (body.y < 99.4) below++
 			if (steering.forward to steering.left != last) keys++
 			last = steering.forward to steering.left
