@@ -19,7 +19,7 @@ player could type. Nothing else is sent, never more often than the limits below,
 
 ## In the traveler
 
-`Traveler` has one `TripWarp`, used when the module says `TravelOptions(scrolls = true)`; so far only `/xclipsen dev path goto` does.
+`Traveler` has one `TripWarp`, used when the module says `TravelOptions(scrolls = true)`; so far only `/xclipsen dev path goto` and the last stage of `/xclipsen dev path course` do.
 It never moves the player; it says when to.
 
 - **A trip begins** (`Traveler.beginScroll`, once per trip): `begin(goal, ticksPerBlock, wayTicks)` as soon as the feet are on their

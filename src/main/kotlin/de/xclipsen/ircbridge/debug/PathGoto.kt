@@ -29,6 +29,7 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.ChatScreen
 import net.minecraft.client.gui.screens.PauseScreen
 import net.minecraft.client.multiplayer.ClientLevel
+import net.minecraft.client.player.LocalPlayer
 import net.minecraft.network.chat.Component
 import org.slf4j.LoggerFactory
 import java.util.Locale
@@ -36,7 +37,8 @@ import java.util.Locale
 /**
  * `/xclipsen dev path goto <x> <y> <z>`: the shared pathfinding ([Traveler]) on its own, to see in the game how it
  * walks and warps, with the miners' failsafes around it (docs/bot-safety.md). The player's own movement keys, an open
- * screen or `/xclipsen dev path stop` end it. Its lines go to [PathMeasure]'s trace. Client thread only.
+ * screen or `/xclipsen dev path stop` end it. Its lines go to [PathMeasure]'s trace. `/xclipsen dev path course` runs its
+ * stages ([PathCourse]) with the same walker and failsafes. Client thread only.
  */
 internal object PathGoto {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/path")
@@ -50,7 +52,6 @@ internal object PathGoto {
 	}
 	private val traveler = Traveler { line -> PathMeasure.write("TRAVEL $line") }.also {
 		it.listener = ::onEvent
-		it.options = TravelOptions(scrolls = true)
 	}
 	private val failsafe = BotFailsafe("Path", LOGGER, trace)
 	private val alert = BotFailsafeAlert { AutoMinerDriver.settings.failsafeAlertSound() }
@@ -59,6 +60,8 @@ internal object PathGoto {
 	var isRunning = false
 		private set
 	private var goal: TravelGoal? = null
+	/** The course under way, instead of a trip to [goal]. */
+	private var course: PathCourse? = null
 	private var label = ""
 	private var ticks = 0
 
@@ -74,17 +77,38 @@ internal object PathGoto {
 		val player = client.player ?: return "no player"
 		val level = client.level ?: return "no world"
 		startBlocker()?.let { return it }
+		if (course != null) return "stop the course first"
 		val feetY = feetY(level, x, y, z) ?: return "nobody can stand at $x $y $z"
 		goal = TravelGoal.Near(x + 0.5, feetY.toDouble(), z + 0.5, ARRIVED_RADIUS)
 		label = "$x $feetY $z"
 		ticks = 0
 		if (isRunning) return null
-		failsafe.start(player, failsafeOptions())
+		traveler.options = TravelOptions(scrolls = true)
+		run(player, failsafeOptions())
+		return null
+	}
+
+	/** Begins the course; why it cannot, or null. */
+	private fun startCourse(client: Minecraft, full: Boolean): String? {
+		val player = client.player ?: return "no player"
+		startBlocker()?.let { return it }
+		if (isRunning) return if (course != null) "it is running" else "stop /xclipsen dev path goto first"
+		PathCourse.blocker(player)?.let { return it }
+		goal = null
+		label = if (full) "course full" else "course"
+		ticks = 0
+		PathMeasure.start(COURSE_NAME, player)
+		course = PathCourse(traveler, full) { client.player }
+		run(player, failsafeOptions(damage = BotFailsafe.ExpectedDamage.NONE))
+		return null
+	}
+
+	private fun run(player: LocalPlayer, options: BotFailsafe.Options) {
+		failsafe.start(player, options)
 		inWay.cleared()
 		AutomationInput.activate()
 		if (AutomationDebug.sink == null) AutomationDebug.sink = trace
 		isRunning = true
-		return null
 	}
 
 	/** The feet cell meant by the block (x, y, z): itself, the one on top of it or the next one below; null when nobody can stand there. */
@@ -94,8 +118,9 @@ internal object PathGoto {
 		return FEET_OFFSETS.map { y + it }.firstOrNull { WalkCells.standable(cells, x, it, z) }
 	}
 
-	private fun failsafeOptions() = BotFailsafe.Options(
-		expectedMove = { tick -> traveler.ownTeleport(tick) },
+	private fun failsafeOptions(damage: BotFailsafe.ExpectedDamage? = null) = BotFailsafe.Options(
+		damage = damage,
+		expectedMove = { tick -> traveler.ownTeleport(tick) || course?.ownTeleport(tick) == true },
 		forcedRotationDegrees = BotFailsafe.DEFAULT_FORCED_ROTATION_DEGREES,
 		heldSlot = true,
 		playerSlotChanges = true,
@@ -116,13 +141,21 @@ internal object PathGoto {
 		HumanRotation.clear()
 		if (AutomationDebug.sink === trace) AutomationDebug.sink = null
 		PathMeasure.say(message)
+		course?.let {
+			course = null
+			it.end()
+			PathMeasure.stop("course over")
+		}
 		if (cause.alerts) alert.request(disconnect)
 	}
 
 	// ── Hooks ─────────────────────────────────────────────────────────
 
 	fun onFrame() {
-		if (isRunning) Minecraft.getInstance().player?.let(traveler::onFrame)
+		if (!isRunning) return
+		val player = Minecraft.getInstance().player ?: return
+		traveler.onFrame(player)
+		course?.onFrame(player)
 	}
 
 	/** Mouse turning is ignored while the way is walked. */
@@ -147,18 +180,24 @@ internal object PathGoto {
 		failsafe.check(player, moveGuards = !scrolling)?.let { return stop(it, BotStopCause.FAILSAFE) }
 		if (LocationTracker.isInMineshaft) return failsafeStop("island", "entered a Glacite Mineshaft")
 		if (inWay.stuck) return failsafeStop("player in the way", "a player is in the way for ${PlayerInWay.LIMIT_TICKS / 20} s")
-		goal?.let { traveler.goTo(it, label) }
+		val course = course
+		if (course == null) {
+			goal?.let { traveler.goTo(it, label) }
+		} else if (!course.tick(client, player)) {
+			return stop("the course is over", BotStopCause.END, message = "The course is over:")
+		}
 		travel(client)
 	}
 
 	private fun travel(client: Minecraft) {
 		when (traveler.tick(client)) {
-			Traveler.Status.ARRIVED -> arrived()
+			Traveler.Status.ARRIVED -> if (course == null) arrived()
 			Traveler.Status.FAILED -> when (traveler.failure) {
 				Traveler.Failure.FALL, Traveler.Failure.LAVA -> failsafeStop("walk", traveler.failureText)
 				Traveler.Failure.FOREIGN_TELEPORT -> failsafeStop("teleport", traveler.failureText)
 				Traveler.Failure.STUCK -> failsafeStop("walk", traveler.failureText)
-				else -> stop(traveler.failureText, BotStopCause.END)
+				// The course leaves that stage out.
+				else -> if (course == null) stop(traveler.failureText, BotStopCause.END)
 			}
 			else -> Unit
 		}
@@ -187,12 +226,14 @@ internal object PathGoto {
 				failsafe.adoptLocation()
 			}
 		}
+		course?.onEvent(event)
 	}
 
 	/** Chat and action bar: Hypixel's refusals of a warp, and in chat the failsafe's checks. */
 	fun onGameMessage(message: Component, overlay: Boolean) {
 		if (!isRunning) return
 		traveler.onMessage(message.string)
+		course?.onMessage(message.string)
 		if (!overlay) onChat(message.string)
 	}
 
@@ -223,12 +264,18 @@ internal object PathGoto {
 			),
 		)
 
+	fun courseCommand(requireDevMode: (CommandContext<FabricClientCommandSource>) -> Boolean): LiteralArgumentBuilder<FabricClientCommandSource> =
+		ClientCommandManager.literal("course")
+			.executes { if (requireDevMode(it)) course(it, full = false) else 0 }
+			.then(ClientCommandManager.literal("full").executes { if (requireDevMode(it)) course(it, full = true) else 0 })
+			.then(stopCommand(requireDevMode))
+
 	fun stopCommand(requireDevMode: (CommandContext<FabricClientCommandSource>) -> Boolean): LiteralArgumentBuilder<FabricClientCommandSource> =
 		ClientCommandManager.literal("stop").executes {
 			when {
 				!requireDevMode(it) -> 0
 				!isRunning -> {
-					it.source.sendError(Component.literal("Nothing to stop: /xclipsen dev path goto is not running."))
+					it.source.sendError(Component.literal("Nothing to stop: neither /xclipsen dev path goto nor course is running."))
 					0
 				}
 				else -> {
@@ -251,6 +298,17 @@ internal object PathGoto {
 		return 1
 	}
 
+	private fun course(context: CommandContext<FabricClientCommandSource>, full: Boolean): Int {
+		val problem = startCourse(context.source.client, full)
+		if (problem != null) {
+			context.source.sendError(Component.literal("No course now: $problem."))
+			return 0
+		}
+		PathMeasure.say("The course begins and takes one to two minutes. Your own movement keys, a screen or /xclipsen dev path course stop end it.")
+		return 1
+	}
+
+	private const val COURSE_NAME = "course"
 	/** This near to the block counts as there when no way leads onto it. */
 	private const val ARRIVED_RADIUS = 1.5
 	/** A coordinate read off the F3 screen may be the floor block, or the air over a slab. */
