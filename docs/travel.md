@@ -191,7 +191,8 @@ Events: `CLIMB`, `LEAP` (start, done, failed).
     flight and one flight. When they are off the feet run on while the next way is planned.
   - `LeapDrive` takes over on the run (`joins`), flies every tick of the run-up ahead, jumps at the one that comes down nearest to the
     middle of the landing and corrects in the air with the keys. When no tick is good it stops at the edge, held by sneak, goes back
-    and jumps from a stand; when that does not work either it gives up.
+    and jumps from a stand; when that does not work either it gives up. Sneak also holds the feet over a step down on the way back:
+    where the start lies a step lower it lets go for one tick, and where no step leads there it gives up at once.
 
 ### Water
 
@@ -410,6 +411,7 @@ Developer mode only, on every SkyBlock island; they are not in the menu.
   mouse lock and stop conditions (`docs/bot-safety.md`); the alarm is the Auto Miner's. Your own movement keys, an open
   screen or `/xclipsen dev path stop` end it. The chat says when it arrived or why it did not. It refuses off SkyBlock,
   inside a Glacite Mineshaft and while a macro runs or gets ready; starting a macro ends it.
+- `/xclipsen dev path course` measures with the same walker what it has to assume about Hypixel (`docs/testing.md`, "The course").
 - `/xclipsen dev path status` and `record` measure your own movement (`docs/testing.md`). A recording also runs during a
   `goto`. The traveler's log lines are `[PTDBG t=…] TRAVEL …`, uploaded by privat builds like a recording.
 
