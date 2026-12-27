@@ -271,7 +271,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		// Nor pushed off so that only keys in the air bring it to a landing it falls onto by itself without them.
 		val lets = pressed && needsKeys && !steered && coasting == WalkEdges.Rest.LANDS && body.onGround && restY < landing[1] + WalkCells.STEP_HEIGHT
 		// The slide alone goes down a hole the next step of the keys would lead past: from one side of it to the other and back.
-		val sinks = pressed && drops && body.onGround && ending == WalkEdges.Rest.STAYS && coasting == WalkEdges.Rest.LANDS
+		val sinks = pressed && drops && body.onGround && ending == WalkEdges.Rest.STAYS && coasting == WalkEdges.Rest.LANDS && steer.way?.sinks() == true
 		if (pressed && holds(ending) && !past && !lets && !sinks) {
 			heldTicks = 0
 			return

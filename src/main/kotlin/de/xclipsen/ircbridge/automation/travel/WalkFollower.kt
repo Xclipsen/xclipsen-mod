@@ -233,8 +233,9 @@ internal class WalkFollower(
 			val straight = result.crosses && WalkEdges.supported(cells, x + result.crossX, y, z + result.crossZ)
 			val corrected = !straight && onGround && (kind != WalkCells.DROP || speed < running) && t < 0.5
 			val beside = corrected && abs(y - path.pointFeet(segment - 1)) < 0.3 && axisOffset(segment, x, z) > AXIS_TOLERANCE
-			// Right in front of a drop as wide as the body the sides of it hold the feet already where they are only a little beside: across to its middle.
-			val held = corrected && !beside && kind == WalkCells.DROP && !fits(segment, x, y, z)
+			// Only feet over the middle of a hole go down it: slow ones go there and do not fly, and where its sides hold them first across to it.
+			val hole = kind == WalkCells.DROP && onGround && speed < running && hole(segment)
+			val held = hole && corrected && !beside && !fits(segment, x, y, z)
 			corrects = beside || held
 			when {
 				beside -> fillTarget(result, path.pointX(segment - 1), path.pointZ(segment - 1))
@@ -245,8 +246,7 @@ internal class WalkFollower(
 					fillTarget(result, ax + (bx - ax) * on, az + (bz - az) * on)
 				}
 				straight -> fillTarget(result, if (result.crossX != 0) bx else x, if (result.crossZ != 0) bz else z)
-				// Feet that stand or creep in front of a drop or hang over it do not fly: a hole as wide as the body takes only one over its middle.
-				kind != WalkCells.DROP || segment == last || (onGround && (speed < running || past(segment, x, y, z))) -> fillTarget(result, bx, bz)
+				kind != WalkCells.DROP || segment == last || hole || (onGround && past(segment, x, y, z)) -> fillTarget(result, bx, bz)
 				// The run goes off a drop straight over its landing and turns after the way in the air ([WalkSteering] looks where it lands),
 				// once all of the body is past the edge: before that the way behind the landing may lead back under it.
 				onGround || maxOf(abs(x - path.pointX(segment - 1)), abs(z - path.pointZ(segment - 1))) < 0.5 + WalkCells.BODY_HALF_WIDTH -> fillTarget(result, bx + (bx - path.pointX(segment - 1)) * FLY_OVER, bz + (bz - path.pointZ(segment - 1)) * FLY_OVER)
@@ -496,6 +496,19 @@ internal class WalkFollower(
 		val az = path.pointZ(index - 1)
 		val length = path.segmentLength(index)
 		return ((x - ax) * (path.pointX(index) - ax) + (z - az) * (path.pointZ(index) - az)) / length > length + 0.5 - WalkCells.BODY_HALF_WIDTH
+	}
+
+	/** The drop [landing] found goes down a [hole]. */
+	fun sinks(): Boolean = hole(nextDrop)
+
+	/** Drop [index] is one block wide: right below its edge there is a block on both sides of its column. */
+	private fun hole(index: Int): Boolean {
+		val length = path.segmentLength(index)
+		val sideX = (path.pointZ(index) - path.pointZ(index - 1)) / length * WalkCells.BODY_HALF_WIDTH
+		val sideZ = (path.pointX(index) - path.pointX(index - 1)) / length * WalkCells.BODY_HALF_WIDTH
+		val y = path.pointFeet(index - 1) - WalkCells.STEP_HEIGHT
+		return !Transmission.noCollision(cells, path.pointX(index) + sideX, y, path.pointZ(index) - sideZ) &&
+			!Transmission.noCollision(cells, path.pointX(index) - sideX, y, path.pointZ(index) + sideZ)
 	}
 
 	/** Feet at ([x], [y], [z]) that go on straight along segment [index] come past its sides to over its end; from ground more than a step over its start they do not go that way. */
