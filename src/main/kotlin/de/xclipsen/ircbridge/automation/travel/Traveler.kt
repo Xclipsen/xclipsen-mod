@@ -351,6 +351,8 @@ internal class Traveler(
 		val nowhere: Boolean = false,
 		/** All of that when it is so little that the feet are shut in ([SHUT_IN_CELLS]). */
 		val room: LongSet? = null,
+		/** What the search knows of the rest of the way from places around it. */
+		val rest: RestOfWay? = null,
 	)
 
 	private class Survey(val maxBlocks: Double, val maxNodes: Int, val look: (WalkSearch, WarpCells) -> Unit, val done: (WalkSearch?) -> Unit) {
@@ -1009,7 +1011,7 @@ internal class Traveler(
 				val end = if (search.found) raw else raw?.endAwayFromHarm(search.cells)
 				val way = end?.let { WalkPath.smooth(search.cells, it) }
 				if (way != null && prices.again(sight.cells, way, endsShort = !search.found)) continue
-				return@submit Way(way, search.found, search.leadsOn, stays = raw != null && way == null, search.settled, if (isCut) null else search.promise, search.nowhere, roomOf(search))
+				return@submit Way(way, search.found, search.leadsOn, stays = raw != null && way == null, search.settled, if (isCut) null else search.promise, search.nowhere, roomOf(search), search.rest)
 			}
 			error("unreachable")
 		}

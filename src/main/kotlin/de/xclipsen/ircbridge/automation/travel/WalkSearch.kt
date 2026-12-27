@@ -347,6 +347,9 @@ internal class WalkSearch(
 		}
 	}
 
+	/** What the rest of the way costs from the places around it, once the search is over; null when it was over before it asked, or nothing leads there. */
+	val rest: RestOfWay? get() = guide?.rest
+
 	/** Places the fields of the [guide] looked at: ten of them take about as long as one cell of the search. */
 	var guided = 0
 		private set

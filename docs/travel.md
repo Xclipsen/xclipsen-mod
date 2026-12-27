@@ -90,7 +90,8 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
      without it. Launch pads are walls to the search and ground to the field. (Leaps are only looked for where they save enough, `WalkSearch.LEAP_GAIN`: there the two may differ by as much as that
      rule leaves.) A new kind of move, or one that gets cheaper, has to go into
      `GoalField.into` too (`GoalFieldTest` finds out). Where the field gets nowhere near the feet no way leads to the goal (`isHopeless`),
-     and the search goes on without it for 10,000 cells, to come as near as it can.
+     and the search goes on without it for 10,000 cells, to come as near as it can. What a finished search knows of the rest of the way from the
+     places around it is `WalkSearch.rest` (`RestOfWay.from(cell)`): it only looks up, so the client thread may ask too; null where it is not worked out.
    - **On the run.** A new piece begins on a cell ahead of the feet and takes over at the first cell both ways pass
      (`WalkPath.meeting`, `joined`): that one, one before it when the new way leads back, or one behind it when a warp was quicker
      than the search. The waypoints before it stay the same, the follower and the look ahead for warps go on

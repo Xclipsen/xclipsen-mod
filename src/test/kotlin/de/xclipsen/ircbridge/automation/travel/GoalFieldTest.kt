@@ -121,9 +121,33 @@ class GoalFieldTest {
 			led.runTo(start)
 			assertEquals(whole.least(start), led.least(start), 0.01, "round $round")
 			if (whole.least(start) < Double.POSITIVE_INFINITY) alike++
+			for (cell in places) led.known(cell)?.let { assertEquals(whole.least(cell), it, 1.0, "round $round: ${describe(cells, cell)}") }
 			for (cell in places) assertTrue(led.least(cell) <= whole.least(cell) + 0.01, "round $round: ${describe(cells, cell)} costs ${whole.least(cell)}, led ${led.least(cell)}")
 		}
 		assertTrue(alike > 10, "only $alike with a way")
+	}
+
+	@Test
+	fun `what a search knows of the rest fits the way it found`() {
+		val random = SplittableRandom(7)
+		var known = 0
+		repeat(60) { round ->
+			val cells = known(heap(random))
+			val physics = bodies[round % bodies.size]
+			val map = map(cells, physics)
+			val places = cells(cells, swims = false)
+			val search = WalkSearch(cells, places[random.nextInt(places.size)], places[random.nextInt(places.size)], physics = physics, climbs = WalkClimb(cells, physics), stands = StandSource { map }, guideFrom = 1)
+			search.runAll()
+			if (!search.found) return@repeat
+			val path = assertNotNull(search.partialPath())
+			val rest = assertNotNull(search.rest)
+			for (cell in path.cells) {
+				val spent = search.costOf(cell)
+				assertTrue(assertNotNull(rest.from(cell)) <= path.cost - spent + 0.05, "round $round: ${rest.from(cell)} from ${describe(cells, cell)}, $spent of ${path.cost} spent")
+				known++
+			}
+		}
+		assertTrue(known > 100, "only $known places")
 	}
 
 	@Test

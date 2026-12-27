@@ -13,8 +13,8 @@ import kotlin.math.min
  * they take (plain) or, where they are [dearer] than that, at their price there, and with leaps or without. Each one is worked out when it is first asked for.
  */
 internal class GoalGuide(dearer: Boolean, private val hasLeaps: Boolean, private val field: (plain: Boolean, leaps: Boolean) -> GoalField) {
-	private val walking by lazy(LazyThreadSafetyMode.NONE) { field(!dearer, false) }
-	private val leaping by lazy(LazyThreadSafetyMode.NONE) { if (hasLeaps) field(!dearer, true) else walking }
+	private val walking by lazy(LazyThreadSafetyMode.NONE) { field(!dearer, false).also { last = it } }
+	private val leaping by lazy(LazyThreadSafetyMode.NONE) { if (hasLeaps) field(!dearer, true).also { last = it } else walking }
 	private val plain by lazy(LazyThreadSafetyMode.NONE) { if (!dearer) leaping else field(true, hasLeaps) }
 
 	/** From [cell] without a leap; 0 where nothing is known of it, infinite where no way leads on. */
@@ -25,6 +25,20 @@ internal class GoalGuide(dearer: Boolean, private val hasLeaps: Boolean, private
 
 	/** With climbs and leaps for the time they take. */
 	fun plain(cell: Long): Double = plain.least(cell)
+
+	private var last: GoalField? = null
+
+	/** What the search went by in the end, with leaps if it asked for them: worked out, and nothing changes in it any more. */
+	val rest: RestOfWay? get() = last?.let(::RestOfWay)
+}
+
+/** What a finished search knows of the rest of the way: only read, so any thread may ask, and only looked up. */
+internal class RestOfWay(private val field: GoalField) {
+	/**
+	 * What the way from [cell] costs at least, in blocks of running (infinite where none leads to the goal); null where that is not
+	 * known: no place on the map, or one the field has not reached because it lies on no short way from the start of the search.
+	 */
+	fun from(cell: Long): Double? = field.known(cell)
 }
 
 /**
@@ -141,6 +155,13 @@ internal class GoalField(
 		if (stand < 0) return 0.0
 		if (done[index]?.get(stand) == true) return costs[index]!![stand] / BLOCK.toDouble()
 		return if (row < rows.size) max(0.0, row - ahead(BlockPos.getX(cell), BlockPos.getZ(cell)) / BLOCK.toDouble()) else Double.POSITIVE_INFINITY
+	}
+
+	/** The same, but null where that is not worked out. */
+	fun known(cell: Long): Double? {
+		val index = index(BlockPos.getX(cell), BlockPos.getZ(cell))
+		val stand = (if (index < 0) null else map.chunk(index))?.find(column(BlockPos.getX(cell), BlockPos.getZ(cell)), BlockPos.getY(cell)) ?: -1
+		return if (stand < 0) null else if (done[index]?.get(stand) == true) costs[index]!![stand] / BLOCK.toDouble() else if (row < rows.size) null else Double.POSITIVE_INFINITY
 	}
 
 	private fun expand(index: Int, stand: Int, cost: Int) {
