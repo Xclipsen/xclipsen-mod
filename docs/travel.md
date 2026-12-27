@@ -437,8 +437,10 @@ Developer mode only, on every SkyBlock island; they are not in the menu.
 
 - `/xclipsen dev path goto <x> <y> <z>` travels to the feet block (the floor block works too) with the miners' failsafes,
   mouse lock and stop conditions (`docs/bot-safety.md`); the alarm is the Auto Miner's. Your own movement keys, an open
-  screen or `/xclipsen dev path stop` end it. The chat says when it arrived or why it did not. It refuses off SkyBlock,
-  inside a Glacite Mineshaft and while a macro runs or gets ready; starting a macro ends it.
+  screen or `/xclipsen dev path stop` end it. The chat says when it arrived or why it did not. On the ground under water it does
+  not end there: it stays, goes up for air and down again twice (at most 3 minutes), says how long it stood and ends at the
+  surface (`StayAfloat`). It refuses off SkyBlock, inside a Glacite Mineshaft and while a macro runs or gets ready; starting a macro
+  ends it.
 - `/xclipsen dev path course` measures with the same walker what it has to assume about Hypixel (`docs/testing.md`, "The course").
 - `/xclipsen dev path status` and `record` measure your own movement (`docs/testing.md`). A recording also runs during a
   `goto`. The traveler's log lines are `[PTDBG t=…] TRAVEL …`, uploaded by privat builds like a recording.
