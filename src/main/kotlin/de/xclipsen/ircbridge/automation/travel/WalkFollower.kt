@@ -332,8 +332,8 @@ internal class WalkFollower(
 	/** The feet are in water at waypoint [index]. */
 	private fun wet(index: Int): Boolean = LiquidCells.wet(cells, path.cells[path.waypoints[index]])
 
-	/** The segment goes down off the edge of water. */
-	private fun leavesWater(): Boolean = path.segmentKind(segment) == WalkCells.DROP && wet(segment - 1)
+	/** The segment goes down off the edge of water; a way of one cell has none. */
+	private fun leavesWater(): Boolean = segment <= last && path.segmentKind(segment) == WalkCells.DROP && wet(segment - 1)
 
 	/** A body that comes into water at ([x], [y], [z]) goes on from there: the way leads through that water close by, or off its edge. */
 	fun throughWater(x: Double, y: Double, z: Double): Boolean {

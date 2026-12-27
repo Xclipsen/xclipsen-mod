@@ -10,6 +10,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -281,5 +282,14 @@ class WaterWalkTest {
 		follower.update(0.6, 100.0, 1.5, 0.0, 0.5, true)
 		follower.update(0.6, 99.4, 3.3, 0.0, 0.1, false)
 		assertTrue(follower.update(0.6, 99.3, 3.4, 0.0, 0.1, false).arrived, "at waypoint ${follower.segment} of ${path.waypoints.toList()}")
+	}
+
+	@Test
+	fun `a way of one cell leads through no water`() {
+		val world = river()
+		val search = WalkSearch(world.cells, BlockPos.asLong(-2, 100, 0), BlockPos.asLong(-2, 100, 0))
+		search.runAll()
+		val follower = WalkFollower(world.cells, WalkPath.smooth(world.cells, assertNotNull(search.partialPath())))
+		assertFalse(follower.throughWater(0.5, 99.4, 0.5))
 	}
 }
