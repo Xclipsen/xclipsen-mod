@@ -345,6 +345,7 @@ internal class BlockBody(
 		}
 		val moved = collide(dx, dy, dz)
 		if (fall > 0.0 && moved[0] * moved[0] + moved[1] * moved[1] + moved[2] * moved[2] >= 1.0 && meetsWater(moved)) fall = 0.0
+		sweep(moved, alongZ = abs(dx) < abs(dz))
 		x += moved[0]
 		y += moved[1]
 		z += moved[2]
@@ -478,7 +479,21 @@ internal class BlockBody(
 		}
 	}
 
-	/** What the blocks the body stands on and in do to it, for the next tick's move. */
+	/** The boxes the last move went through: up or down, then the longer way across, then the other (vanilla's `axisStepOrder`). */
+	private val swept = ArrayList<AABB>(3)
+
+	private fun sweep(moved: DoubleArray, alongZ: Boolean) {
+		swept.clear()
+		var from = box()
+		for (axis in if (alongZ) ALONG_Z else ALONG_X) {
+			val by = DoubleArray(3) { if (it == axis) moved[it] else 0.0 }
+			if (by[axis] == 0.0) continue
+			swept += from.expandTowards(by[0], by[1], by[2]).deflate(1.0E-5)
+			from = from.move(by[0], by[1], by[2])
+		}
+	}
+
+	/** What the blocks the body stands on and in do to it, for the next tick's move, and whether it came through one that hurts. */
 	private fun touch() {
 		hurt = false
 		left = false
@@ -503,7 +518,7 @@ internal class BlockBody(
 			if (fluid.`is`(FluidTags.WATER) && cy + fluid.getHeight(world, pos.set(cx, cy, cz)) > y) wet = true
 			val effects = BlockEffects.of(state)
 			if (effects.isPlain) return@each
-			if (effects.shape != null && !effects.shape.meets(body, cx, cy, cz)) return@each
+			if (!meets(body, state, effects, cx, cy, cz)) return@each
 			if (effects.hurtsIn) hurt = true
 			if (effects.leaves) left = true
 			if (effects.stuckX > 0.0 && (!effects.feetOnly || inside() === state)) {
@@ -512,7 +527,18 @@ internal class BlockBody(
 			}
 			touched = state
 		}
+		for (area in swept) each(area, 0) { state, cx, cy, cz ->
+			val effects = BlockEffects.of(state)
+			if (!effects.hurtsIn || !area.intersects(cx.toDouble(), cy.toDouble(), cz.toDouble(), cx + 1.0, cy + 1.0, cz + 1.0)) return@each
+			if (!meets(area, state, effects, cx, cy, cz)) return@each
+			hurt = true
+			touched = state
+		}
 	}
+
+	/** A block of its own shape only there, lava only as high as it stands. */
+	private fun meets(area: AABB, state: BlockState, effects: BlockEffects, x: Int, y: Int, z: Int): Boolean =
+		effects.shape?.meets(area, x, y, z) ?: (state.fluidState.isEmpty || area.minY < y + state.fluidState.getHeight(world, pos.set(x, y, z)))
 
 	private fun climbing(): Boolean {
 		val state = inside()
@@ -553,6 +579,8 @@ internal class BlockBody(
 		const val STANDING = 1.8
 		private const val CROUCHING = 1.5
 		private const val SWIMMING = 0.6
+		private val ALONG_X = intArrayOf(1, 0, 2)
+		private val ALONG_Z = intArrayOf(1, 2, 0)
 		private const val SKIN = 1.0E-7
 		private const val EPSILON = 1.0E-5
 		private const val TINY = 0.003
