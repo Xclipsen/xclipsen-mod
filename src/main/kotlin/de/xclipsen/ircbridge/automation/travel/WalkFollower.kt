@@ -231,8 +231,9 @@ internal class WalkFollower(
 				beside -> fillTarget(result, path.pointX(segment - 1), path.pointZ(segment - 1))
 				straight -> fillTarget(result, if (result.crossX != 0) bx else x, if (result.crossZ != 0) bz else z)
 				kind != WalkCells.DROP || segment == last || (onGround && past(segment, x, y, z)) -> fillTarget(result, bx, bz)
-				// The run goes off a drop straight over its landing and turns after the way in the air ([WalkSteering] looks where it lands).
-				onGround -> fillTarget(result, bx + (bx - path.pointX(segment - 1)) * FLY_OVER, bz + (bz - path.pointZ(segment - 1)) * FLY_OVER)
+				// The run goes off a drop straight over its landing and turns after the way in the air ([WalkSteering] looks where it lands),
+				// once all of the body is past the edge: before that the way behind the landing may lead back under it.
+				onGround || maxOf(abs(x - path.pointX(segment - 1)), abs(z - path.pointZ(segment - 1))) < 0.5 + WalkCells.BODY_HALF_WIDTH -> fillTarget(result, bx + (bx - path.pointX(segment - 1)) * FLY_OVER, bz + (bz - path.pointZ(segment - 1)) * FLY_OVER)
 				else -> {
 					path.pointAt(result.progress + minOf(ahead, path.arcs[stopIndex(segment + 1)] - result.progress), point)
 					fillTarget(result, point[0], point[2])
@@ -431,17 +432,31 @@ internal class WalkFollower(
 		// Not on a step over a corner: only its two cells hold a body that comes down a little beside the point.
 		val corner = (drop + 1..last).asSequence().takeWhile { path.arcs[it - 1] < arc + LANDING_ROOM }.firstOrNull { path.segmentKind(it) == WalkCells.CORNER }
 		val furthest = if (corner != null) path.arcs[corner - 1] else minOf(path.length, arc + LANDING_ROOM)
+		var blocked = Double.MAX_VALUE
+		var aimedArc = arc
 		while (true) {
 			path.pointAt(arc, point)
 			if (abs(point[1] - floor) > LEVEL_TOLERANCE) break
-			val distance = horizontal(x, z, point[0], point[2])
-			if (distance < nearest && open(point[0], point[2], floor, body.y)) {
-				nearest = distance
-				point.copyInto(aimed)
-				aimedDrop = drop
+			// Under a ledge or a roof: the fall gets no further, and right in front of it a little too much speed ends up there.
+			if (!open(point[0], point[2], floor, body.y)) {
+				if (aimedDrop == drop) {
+					blocked = arc
+					break
+				}
+			} else {
+				val distance = horizontal(x, z, point[0], point[2])
+				if (distance < nearest && (aimedDrop != drop || !ledges(point[0], point[2], floor, body.y))) {
+					nearest = distance
+					point.copyInto(aimed)
+					aimedDrop = drop
+					aimedArc = arc
+				}
 			}
 			if (arc >= furthest) break
 			arc = minOf(furthest, arc + REACH_STEP)
+		}
+		if (aimedDrop == drop && aimedArc > blocked - LEDGE_ROOM) {
+			path.pointAt(maxOf(path.arcs[drop], blocked - LEDGE_ROOM), aimed)
 		}
 		aimed.copyInto(out)
 		return aimedDrop == drop
@@ -458,6 +473,17 @@ internal class WalkFollower(
 		val az = path.pointZ(index - 1)
 		val length = path.segmentLength(index)
 		return ((x - ax) * (path.pointX(index) - ax) + (z - az) * (path.pointZ(index) - az)) / length > length + 0.5 - WalkCells.BODY_HALF_WIDTH
+	}
+
+	/** Around ([x], [z]) a ledge sticks out between height [from] and the floor at [to]: a body a little beside comes down on that. */
+	private fun ledges(x: Double, z: Double, to: Double, from: Double): Boolean {
+		val room = WalkCells.BODY_HALF_WIDTH + LEDGE_ROOM
+		for (cx in floor(x - room).toInt()..floor(x + room).toInt()) for (cz in floor(z - room).toInt()..floor(z + room).toInt()) {
+			val top = floor(from + FEET_EPSILON).toInt()
+			// A wall next to the whole fall holds nobody.
+			if (WalkCells.passable(cells.flags(cx, top, cz)) && (floor(to).toInt() + 2 until top).any { !WalkCells.passable(cells.flags(cx, it, cz)) }) return true
+		}
+		return false
 	}
 
 	/** A body falls straight down at ([x], [z]) from height [from] to the floor at [to], past nothing it lands on or gets hurt in. */
@@ -760,6 +786,8 @@ internal class WalkFollower(
 		/** A drop this far ahead of the feet is one they are about to run off; its landing may lie this far along the way behind it. */
 		private const val DROP_AHEAD = 3.0
 		private const val LANDING_ROOM = 6.0
+		/** So far (blocks) in front of a ledge over the way a fall is aimed: it lands within a block of that. */
+		private const val LEDGE_ROOM = 1.0
 
 		/** [skipAhead] looks at this many segments ahead, and from a jump or drop at ones this close to the feet. */
 		private const val SKIP_SEGMENTS = 6

@@ -340,8 +340,11 @@ missed. What counts is where a fall ends: a column beside the feet that is open 
   50 about 30), and 15 ticks per half heart. So stairs beside a small drop are taken where they are quicker.
 - **How.** The run goes over the edge without stopping. The look ahead (`WalkEdges.slide`) decides how fast: the keys stay down as long as the flight, without keys
   or steered (then within a block of its landing), ends on the way or up to 2 blocks beside it with a straight walk onto it, from a step or two higher ground too; else
-  the run slows down before the edge, also where it would carry over a hole the way goes down. In the air the keys push back or aside to
-  the landing only where the feet would miss it (`WalkEdges.fallKeys`).
+  the run slows down before the edge, also where it would carry over a hole the way goes down. A step above the drop that keys up would stop on is no landing, so the run
+  goes on over it, straight over the landing until the whole body is past the edge. Too fast for the landing at the edge already, the back key
+  brakes on the last ground. In the air the keys push back or aside to
+  the landing only where the feet would miss it (`WalkEdges.fallKeys`). Where a ledge sticks out over the way below, the aim is up to a block in
+  front of it, and never at a point with a ledge beside it (`WalkFollower.landing`).
 - The Divan Treasure Macro, the Auto Miner's steps inside a vein and `survey` plan no drops of more than 2 blocks (`withDrops`).
 
 ## Warps
