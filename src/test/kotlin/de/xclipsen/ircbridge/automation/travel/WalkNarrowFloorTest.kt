@@ -78,6 +78,17 @@ class WalkNarrowFloorTest {
 	}
 
 	@Test
+	fun `a gap is ahead until the feet are over it`() {
+		val grid = plot()
+		val physics = player(0.1)
+		val search = WalkSearch(grid, cell(3, 100, 5), cell(6, 100, 5), physics = physics)
+		assertEquals(WalkSearch.Status.FOUND, search.runAll())
+		val follower = WalkFollower(grid, WalkPath.smooth(grid, assertNotNull(search.partialPath())), physics = physics)
+		// The pod in front of it ends at 4.56 and holds the body up to 4.86, 0.64 off the middle of the next one's cell.
+		for (x in listOf(4.4, 4.6, 4.7, 4.75, 4.8, 4.86)) assertTrue(follower.update(x, 99.75, 5.5, 0.05, 0.0, onGround = true).crosses, "at $x")
+	}
+
+	@Test
 	fun `a run across the rows on a slant never misses the next pod by a hair`() {
 		val grid = plot(70)
 		val fallen = ArrayList<String>()
