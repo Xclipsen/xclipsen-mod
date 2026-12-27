@@ -67,7 +67,7 @@ internal class OreTrips(
 		val farSpots: Boolean = false,
 	)
 
-	val traveler = Traveler(stepsRotation, log).also { it.listener = { event -> listener?.invoke(event) } }
+	val traveler = Traveler(stepsRotation, log = log).also { it.listener = { event -> listener?.invoke(event) } }
 	var listener: ((Traveler.Event) -> Unit)? = null
 
 	var phase = Phase.IDLE

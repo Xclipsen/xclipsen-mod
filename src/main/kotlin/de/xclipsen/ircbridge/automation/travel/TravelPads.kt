@@ -146,7 +146,6 @@ internal object TravelPads {
 
 	private val data: Data? by lazy { load(::resource) }
 	private val byIsland: Map<IslandType, List<TravelPad>> by lazy { data?.pads.orEmpty().groupBy { it.island } }
-	private val guards = HashMap<IslandType, PadGuard>()
 
 	/** The list from [text], or null when it does not load: then nobody knows where the exits are, and nothing travels. */
 	internal fun load(text: () -> String): Data? = try {
@@ -165,9 +164,6 @@ internal object TravelPads {
 	 */
 	fun guard(island: IslandType, blocks: PadBlocks = PadBlocks.NONE): PadGuard = PadGuard(on(island), blocks)
 
-	/** A body or a warp's landing must stay out of cell ([x], [y], [z]) for a listed pad of [island]. Client thread only. */
-	fun closed(island: IslandType, x: Int, y: Int, z: Int): Boolean = guards.getOrPut(island) { guard(island) }.closed(x, y, z)
-
 	/** The rides inside [island] with a known end. [lifts]: the player has seen one work, so lifts count too. */
 	fun links(island: IslandType, lifts: Boolean = false): List<PadLink> = on(island).orEmpty().mapNotNull { pad ->
 		pad.lands?.takeIf { lifts || pad.kind != PadKind.LIFT }?.let { PadLink(pad, it) }
@@ -175,13 +171,13 @@ internal object TravelPads {
 
 	/**
 	 * Why AOTV and Etherwarp do not work where the player is, or null: on [island], with [place] the sidebar's place line
-	 * ("⏣ Dojo") and [menuItem] the SkyBlock id of the item in the ninth hotbar slot.
+	 * ("⏣ Dojo") and [menuItem] the SkyBlock id of the item in the ninth hotbar slot. Both are only read where a rule asks for them.
 	 */
-	fun noAbilities(island: IslandType, place: String?, menuItem: String?): String? {
+	fun noAbilities(island: IslandType, place: () -> String?, menuItem: () -> String?): String? {
 		val rules = data?.noAbilities ?: return "the pad list did not load"
 		return rules.firstOrNull { rule ->
-			rule.island == island && (rule.place == null || place?.contains(rule.place, ignoreCase = true) == true) &&
-				(rule.menuItem == null || rule.menuItem == menuItem)
+			rule.island == island && (rule.place == null || place()?.contains(rule.place, ignoreCase = true) == true) &&
+				(rule.menuItem == null || rule.menuItem == menuItem())
 		}?.why
 	}
 
