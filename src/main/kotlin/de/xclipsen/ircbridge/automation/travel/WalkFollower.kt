@@ -231,12 +231,19 @@ internal class WalkFollower(
 			// goes off a drop from there too, [WalkSteering] knows whether it lands on the way.
 			// Over a gap they go straight on from where they are, as long as there is a floor on the other side.
 			val straight = result.crosses && WalkEdges.supported(cells, x + result.crossX, y, z + result.crossZ)
-			// Right in front of a drop as wide as the body the sides of it hold the feet already where they are only a little beside.
-			val beside = !straight && onGround && (kind != WalkCells.DROP || speed < running) && t < 0.5 &&
-				(abs(y - path.pointFeet(segment - 1)) < 0.3 && axisOffset(segment, x, z) > AXIS_TOLERANCE || kind == WalkCells.DROP && !fits(segment, x, y, z))
-			corrects = beside
+			val corrected = !straight && onGround && (kind != WalkCells.DROP || speed < running) && t < 0.5
+			val beside = corrected && abs(y - path.pointFeet(segment - 1)) < 0.3 && axisOffset(segment, x, z) > AXIS_TOLERANCE
+			// Right in front of a drop as wide as the body the sides of it hold the feet already where they are only a little beside: across to its middle.
+			val held = corrected && !beside && kind == WalkCells.DROP && !fits(segment, x, y, z)
+			corrects = beside || held
 			when {
 				beside -> fillTarget(result, path.pointX(segment - 1), path.pointZ(segment - 1))
+				held -> {
+					val on = along(segment, x, z).coerceIn(0.0, 1.0)
+					val ax = path.pointX(segment - 1)
+					val az = path.pointZ(segment - 1)
+					fillTarget(result, ax + (bx - ax) * on, az + (bz - az) * on)
+				}
 				straight -> fillTarget(result, if (result.crossX != 0) bx else x, if (result.crossZ != 0) bz else z)
 				// Feet that stand or creep in front of a drop or hang over it do not fly: a hole as wide as the body takes only one over its middle.
 				kind != WalkCells.DROP || segment == last || (onGround && (speed < running || past(segment, x, y, z))) -> fillTarget(result, bx, bz)
