@@ -424,7 +424,9 @@ missed (on Hypixel neither mobs nor players push it). What counts is where a fal
   goes on over it, straight over the landing until the whole body is past the edge. Too fast for the landing at the edge already, the back key
   brakes on the last ground. In the air the keys push back or aside to
   the landing only where the feet would miss it (`WalkEdges.fallKeys`). Where a ledge sticks out over the way below, the aim is up to a block in
-  front of it, and never at a point with a ledge beside it (`WalkFollower.landing`).
+  front of it, and never at a point with a ledge beside it (`WalkFollower.landing`). Feet that stand or creep in front of a drop
+  aim at the middle of its landing, not over it, and where its sides would hold the body (a hole or a shaft one block wide) they go back in front
+  of its middle first. Where the slide alone goes down such a hole the keys go up: one more step would lead past it, to and fro.
 - The Auto Miner's steps inside a vein and `survey` plan no drops of more than 2 blocks (`withDrops`).
 
 ## Warps
@@ -449,7 +451,8 @@ missed (on Hypixel neither mobs nor players push it). What counts is where a fal
    launch point it stays within 40 degrees of the way (`EtherwarpStep.along`): beside a view on a warp's target the feet run on
    only as long as the way is at most 45 degrees off it (`WalkSteering.AIMS_BESIDE`), and would stop short of the launch point,
    the target still behind the corner. A transmission clicks at full run without sneak; an etherwarp sneaks at the end
-   and clicks while creeping.
+   and clicks while creeping. Its launch point lies in front of a cactus or a fire beside the way, never next to one (`HopScan`): an edge
+   may hold sneaking feet right against it. A slide that would end there all the same is braked (`WalkSteering`).
 3. It clicks once the ray from the exact eye hits robustly with both the rotation the server has and the camera's, after
    0 to 3 ticks (`clickDelay`) and at least 5 to 8 ticks after the last warp's click (`clickGap`). The crosshair guard
    checks once more when vanilla consumes the click. The feet stand for an etherwarp only where another step would lose sight of
