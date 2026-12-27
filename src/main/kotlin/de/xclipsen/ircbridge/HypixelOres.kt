@@ -23,24 +23,25 @@ object HypixelOres {
 
 	// The island and Glacite area only change with the tab list and scoreboard, so they are resolved once per area and
 	// zone text.
-	private var contextArea: String? = null
-	private var contextZone: String? = null
-	private var contextIslandSource: IslandType? = null
-	private var contextIsland: IslandType? = null
-	private var contextGlacite = false
+	private class Context(val area: String?, val zone: String?, val islandSource: IslandType?, val island: IslandType?, val glacite: Boolean)
+
+	/** Always changed as a whole: the look for a Pickobulus throw asks from the planner's thread. */
+	@Volatile
+	private var context = Context(null, null, null, null, false)
+	private val contextIsland: IslandType? get() = context.island
 
 	/** The ore family of [state] on the current island, or null when it is not a SkyBlock ore there. */
 	fun family(state: BlockState): String? {
 		val area = LocationTracker.currentArea
 		val zone = LocationTracker.currentZone
-		if (area !== contextArea || zone !== contextZone || LocationTracker.currentIsland != contextIslandSource) {
-			contextArea = area
-			contextZone = zone
-			contextIslandSource = LocationTracker.currentIsland
-			contextIsland = PickobulusHelperFeature.resolveMiningIsland()
-			contextGlacite = contextIsland == IslandType.MINESHAFT || isInGlaciteTunnels()
+		val source = LocationTracker.currentIsland
+		var context = context
+		if (area !== context.area || zone !== context.zone || source != context.islandSource) {
+			val island = PickobulusHelperFeature.resolveMiningIsland()
+			context = Context(area, zone, source, island, island == IslandType.MINESHAFT || isInGlaciteTunnels())
+			this.context = context
 		}
-		return family(state.block, contextIsland ?: return null, contextGlacite)
+		return family(state.block, context.island ?: return null, context.glacite)
 	}
 
 	/**

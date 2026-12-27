@@ -199,6 +199,7 @@ loom {
 				"autotestSet" to "xclipsen.autotest.set",
 				"autotestGourmandAt" to "xclipsen.autotest.gourmandAt",
 				"autotestPortalAt" to "xclipsen.autotest.portalAt",
+				"autotestInventoryAt" to "xclipsen.autotest.inventoryAt",
 				"autotestMinerConfig" to "xclipsen.autotest.minerConfig",
 				"autotestCommissions" to "xclipsen.autotest.commissions",
 				"autotestWalk" to "xclipsen.autotest.walk",

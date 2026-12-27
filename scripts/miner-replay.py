@@ -804,7 +804,8 @@ def numbers(story):
     values.update({key: None for key, group, *_ in METRICS if group == 'flow'})
     if len(run.samples) > 1:
         values.update(flow_of_run(run).numbers())
-        aims = [ray_to_block(story.eye(tick), *story.look(tick), dig.pos) for dig in broken for tick in range(dig.start, dig.end)]
+        # The game reaches from where the eyes were at the end of the tick before, with the look of this one.
+        aims = [ray_to_block(story.eye(tick - 1), *story.look(tick), dig.pos) for dig in broken for tick in range(dig.start, dig.end)]
         hits = [distance for distance in aims if distance is not None]
         values.update({'eye_to_block': median(hits), 'slip': 100.0 * (len(aims) - len(hits)) / len(aims) if aims else None})
     hops = [warp for warp in story.warps if warp.kind != 'camp']

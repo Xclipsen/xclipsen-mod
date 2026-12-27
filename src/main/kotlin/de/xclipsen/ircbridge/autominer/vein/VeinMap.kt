@@ -56,6 +56,15 @@ internal class VeinMap(val start: Long) {
 	/** The index of the vein's block at [pos], or -1. */
 	fun indexOf(pos: Long): Int = index.get(pos)
 
+	/** Another standing block of the vein touches [block] over a face, an edge or a corner. */
+	fun hasNeighbour(block: Int): Boolean {
+		forNeighbours(position(block)) { _, _, _, pos ->
+			val other = index.get(pos)
+			if (other >= 0 && alive.get(other)) return true
+		}
+		return false
+	}
+
 	/** Goes on from up to [budget] more blocks of the vein; true once it is complete (empty when [start] is no ore). */
 	fun flood(cells: WarpCells, ores: Ores, budget: Int): Boolean {
 		if (positions.isEmpty) {

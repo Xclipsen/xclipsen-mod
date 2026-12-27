@@ -71,6 +71,15 @@ internal interface MinerDriver {
 	/** Between two blocks or while waiting: starts a claim when one is due; true when it took the tick. */
 	fun tryClaim(player: LocalPlayer): Boolean = false
 
+	/**
+	 * No ore in reach, the player's hands rest: true when the driver leads on to the next ore by itself (the feet go on, the
+	 * eyes look ahead) and the engine keeps mining.
+	 */
+	fun tickBetweenOres(client: Minecraft, player: LocalPlayer): Boolean = false
+
+	/** The order of the vein the driver works along, for the next pick. */
+	fun plannedOrder(): AutoMinerTargeting.PlannedOrder? = null
+
 	/** Waiting without ore in reach: true when the driver took the tick (it set out for ore). */
 	fun tickWaiting(client: Minecraft, nowMs: Long): Boolean = false
 
