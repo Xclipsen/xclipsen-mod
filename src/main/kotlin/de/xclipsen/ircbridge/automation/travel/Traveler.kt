@@ -583,10 +583,12 @@ internal class Traveler(
 	}
 
 	/** The chunks around are looked up for the next plans ([StandCache]), by the body as it is right now: the first trip begins before [physics] is read. */
-	private fun lookAround(player: LocalPlayer, level: ClientLevel) =
+	private fun lookAround(player: LocalPlayer, level: ClientLevel) {
+		IslandMemory.use(player)
 		StandCache.lookUp(player.blockX shr 4, player.blockZ shr 4, WalkPhysics.read(player, autostep.planned(player.maxUpStep().toDouble()))) {
 			ChunkCells.around(level, player.blockX, player.blockZ)
 		}
+	}
 
 	/** The trip's `/warp` ([TripWarp]): false while the feet stand for it, or when it ended the trip. */
 	private fun tickScroll(player: LocalPlayer?): Boolean {

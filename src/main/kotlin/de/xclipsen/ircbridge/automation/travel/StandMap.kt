@@ -10,9 +10,9 @@ import kotlin.math.max
 
 /**
  * Where the searches of one plan have their [StandMap] from: [work] is what is still to be looked up for it, in cells a search gets through
- * meanwhile, unless others are at it already ([comes]).
+ * meanwhile, unless others are at it already ([comes]). [island] is what is remembered of the whole island ([IslandMap]).
  */
-internal class StandSource(private val comes: () -> Boolean = { false }, private val work: () -> Int = { 0 }, make: () -> StandMap) {
+internal class StandSource(val island: IslandMap? = null, private val comes: () -> Boolean = { false }, private val work: () -> Int = { 0 }, make: () -> StandMap) {
 	private val made = lazy(LazyThreadSafetyMode.NONE, make)
 	val map: StandMap by made
 
@@ -40,6 +40,8 @@ internal class StandMap(
 	private val width: Int,
 	private val chunks: Array<ChunkStands?>,
 	private val near: NearCells? = null,
+	/** Of what is only remembered: the climbs that begin in a chunk ([laddersFrom]). Then there are no others, and no leaps. */
+	private val ladders: ((ChunkStands) -> LongArray)? = null,
 	/** What the body goes along ladders with: the price of its climbs, and whether it takes those only a warp gets into. */
 	private val warps: ClimbWarps.Gear? = null,
 	private val keep: (index: Int, make: () -> ChunkMoves) -> ChunkMoves = { _, make -> make() },
@@ -82,21 +84,22 @@ internal class StandMap(
 
 	/** The climbs of the body ([WalkClimb]). */
 	val climbs: Links by lazy(LazyThreadSafetyMode.NONE) {
-		links(ChunkMoves::climbs) { from, to, kind ->
-			if (kind and BY_WARP != 0 && warps == null) NOT_FOR_IT else
-				GoalField.units(WalkClimb.ticks(chunks[chunkOf(from)]!!.y(standOf(from)), chunks[chunkOf(to)]!!.y(standOf(to)), kind and BESIDE != 0, warps) * physics.runSpeed)
-		}
+		ladders?.let(::remembered) ?: links(ChunkMoves::climbs) { from, to, kind -> if (kind and BY_WARP != 0 && warps == null) NOT_FOR_IT else priceOf(from, to, kind and BESIDE != 0) }
 	}
+
+	private fun priceOf(from: Int, to: Int, endsBeside: Boolean): Int =
+		GoalField.units(WalkClimb.ticks(chunks[chunkOf(from)]!!.y(standOf(from)), chunks[chunkOf(to)]!!.y(standOf(to)), endsBeside, warps) * physics.runSpeed)
 
 	/**
 	 * The leaps of the body, as [WalkLeap.over] finds them and where [WalkLeap] takes a miss for safe, by the floors and the open air
 	 * alone: some of them it does not fly.
 	 */
-	val leaps: Links by lazy(LazyThreadSafetyMode.NONE) { links(ChunkMoves::leaps) { _, _, price -> price } }
+	val leaps: Links by lazy(LazyThreadSafetyMode.NONE) { if (ladders != null) Links(size, 0) else links(ChunkMoves::leaps) { _, _, price -> price } }
 
 	private val step = LongArray(1)
 	private val beside: WarpCells get() = near ?: cells
 	private val climbing by lazy(LazyThreadSafetyMode.NONE) { WalkClimb(beside, physics, ClimbWarps.Gear(WalkClimb.ANY_RANGE, 0.0, 0)) }
+	private val climbingAnybody by lazy(LazyThreadSafetyMode.NONE) { WalkClimb(beside) }
 	private val straight by lazy(LazyThreadSafetyMode.NONE) { LeapTable(physics, 1.0) }
 	private val diagonal by lazy(LazyThreadSafetyMode.NONE) { LeapTable(physics, SQRT2) }
 
@@ -140,7 +143,7 @@ internal class StandMap(
 		}
 	}
 
-	/** Every place at the border of a chunk (`ChunkPos.pack`) that is not known ([WalkSearch.isUnknown]). */
+	/** Every place at the border of a chunk (`ChunkPos.pack`) that is not known ([isUnknown]). */
 	inline fun forEachBorder(visit: (cell: Long, chunk: Long) -> Unit) {
 		for (index in 0 until size) {
 			val chunk = chunk(index) ?: continue
@@ -169,6 +172,29 @@ internal class StandMap(
 			if (costs != NOT_FOR_IT) links.add(from, to, chunks[chunkOf(to)]!!.size, costs)
 		}
 		return links
+	}
+
+	private fun remembered(ladders: (ChunkStands) -> LongArray): Links {
+		val known = chunks.map { it?.let(ladders) ?: LongArray(0) }
+		val links = Links(size, known.sumOf { it.size / 2 })
+		for (cells in known) for (at in cells.indices step 2) {
+			val from = find(BlockPos.getX(cells[at]), BlockPos.getY(cells[at]), BlockPos.getZ(cells[at]))
+			val to = find(BlockPos.getX(cells[at + 1]), BlockPos.getY(cells[at + 1]), BlockPos.getZ(cells[at + 1]))
+			if (from >= 0 && to >= 0) links.add(from, to, chunks[chunkOf(to)]!!.size, priceOf(from, to, endsBeside = false))
+		}
+		return links
+	}
+
+	/** The climbs that any body finds in the chunk at [index]: the cells they lead from and to, one after the other. */
+	fun laddersFrom(index: Int): LongArray {
+		val ladders = LongArrayList()
+		chunks[index]?.forEach(ChunkStands.CLIMB) { x, y, z, _ ->
+			climbingAnybody.from(x, y, z) { climb, _ ->
+				ladders.add(climb.from)
+				ladders.add(climb.to)
+			}
+		}
+		return ladders.toLongArray()
 	}
 
 	private val found = arrayOfNulls<ChunkMoves>(chunks.size)

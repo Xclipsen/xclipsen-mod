@@ -21,7 +21,7 @@ internal class WalkClimb(
 	private val cells: WarpCells,
 	private val physics: WalkPhysics = WalkPhysics.VANILLA,
 	/** What there is to go along a column by transmission ([ClimbWarps]), null when it is all by hand. */
-	private val warps: ClimbWarps.Gear? = null,
+	val warps: ClimbWarps.Gear? = null,
 ) {
 	/** A climb from the standing cell [from] to [to] through the column ([x], [z]). */
 	class Climb(

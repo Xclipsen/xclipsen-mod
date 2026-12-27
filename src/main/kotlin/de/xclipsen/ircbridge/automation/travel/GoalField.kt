@@ -48,7 +48,7 @@ internal class GoalField(
 	private val towards: Long = NOWHERE,
 ) {
 	/** What water costs at least, in blocks of running: a block through it, going in, and coming out. */
-	class Water(val block: Double, val into: Double, val out: Double)
+	data class Water(val block: Double, val into: Double, val out: Double)
 
 	private val run = physics.runSpeed
 	private val dry = water == null
@@ -100,9 +100,10 @@ internal class GoalField(
 		if (stand >= 0) offer(index, chunk, stand, units(cost))
 	}
 
-	/** Runs until everything is reached over which a whole way costs less than [most] blocks. */
-	fun run(most: Double = Double.MAX_VALUE) {
+	/** Runs until everything is reached over which a whole way costs less than [most] blocks; [pause] is called over and over and may end it with an exception, it goes on from there. */
+	fun run(most: Double = Double.MAX_VALUE, pause: () -> Unit = {}) {
 		while (row < rows.size && row <= most) {
+			pause()
 			val places = rows[row]
 			if (places != null) {
 				var at = 0
@@ -124,13 +125,13 @@ internal class GoalField(
 	}
 
 	/** Runs until the way from [cell] is known, and a little further: a real one winds more than this knows. Not past ways of [most] blocks. */
-	fun runTo(cell: Long, most: Double = Double.MAX_VALUE) {
+	fun runTo(cell: Long, most: Double = Double.MAX_VALUE, pause: () -> Unit = {}) {
 		val index = index(BlockPos.getX(cell), BlockPos.getZ(cell))
 		val stand = (if (index < 0) null else map.chunk(index))?.find(column(BlockPos.getX(cell), BlockPos.getZ(cell)), BlockPos.getY(cell)) ?: -1
 		// Nobody knows this place: everything is looked at.
-		if (stand < 0) return run(most)
-		while (row < rows.size && done[index]?.get(stand) != true) if (row > most) return else run(row.toDouble())
-		run(row * BEYOND_START + 32.0)
+		if (stand < 0) return run(most, pause)
+		while (row < rows.size && done[index]?.get(stand) != true) if (row > most) return else run(row.toDouble(), pause)
+		run(row * BEYOND_START + 32.0, pause)
 	}
 
 	/** What the way from [cell] costs at least, infinite where none is known; 0 for a cell that is no place on the map. */
@@ -141,6 +142,26 @@ internal class GoalField(
 		if (stand < 0) return 0.0
 		if (done[index]?.get(stand) == true) return costs[index]!![stand] / BLOCK.toDouble()
 		return if (row < rows.size) max(0.0, row - ahead(BlockPos.getX(cell), BlockPos.getZ(cell)) / BLOCK.toDouble()) else Double.POSITIVE_INFINITY
+	}
+
+	/** What the way from [cell] costs at least that goes on with a step into the chunk beside it, [dx] and [dz] chunks further, and not back again; infinite where none is known. */
+	fun beyond(cell: Long, dx: Int, dz: Int): Double {
+		val x = BlockPos.getX(cell) + dx
+		val z = BlockPos.getZ(cell) + dz
+		val index = index(x, z)
+		val chunk = (if (index < 0) null else map.chunk(index)) ?: return Double.POSITIVE_INFINITY
+		val here = least(cell).let { if (it > 0.0) it else Double.POSITIVE_INFINITY }
+		var least = Double.POSITIVE_INFINITY
+		val from = BlockPos.getY(cell)
+		for (stand in chunk.from(column(x, z)) until chunk.from(column(x, z) + 1)) {
+			val y = chunk.y(stand)
+			// A floor under the next one is none to step onto from here.
+			if (y - from !in -deepest..2 || !chunk.fits(stand, max(y, from))) continue
+			if (from - y > 1 && dx != 0 && dz != 0 || from - y > WalkPhysics.SHORT_DROP && !isMissHarmless(x, from, z, dx, dz)) continue
+			val there = least(BlockPos.asLong(x, y, z))
+			if (there < here) least = min(least, there + 1.0)
+		}
+		return least
 	}
 
 	private fun expand(index: Int, stand: Int, cost: Int) {

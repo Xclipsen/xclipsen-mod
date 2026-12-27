@@ -125,6 +125,37 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
    ([Recovery](#recovery-never-stuck)).
 6. Water is ground too, with its own price and keys ([Water](#water)). Lava never is, and there is a way out of it ([Lava](#lava)).
 
+### The island from before
+
+The world a plan sees ends where the client's chunks do. Beyond that a way costs what the island is remembered to look like (`IslandMap`), not a
+guess by the distance: so a leg ends where the way really goes on, and no dead end is walked for want of knowing better.
+
+- **What is remembered** of a chunk are its places to stand and swim (`ChunkStands`) and where its ladders lead, nothing that depends on the body.
+  Leaps are left out: beyond the loaded world the way is only priced, never walked. A field over it (`IslandMap.way`, a `GoalField` like the
+  guide's) runs from the goal until it reaches the feet, and is kept for the next plans to that goal. Of a way known only in part it counts the
+  rest from the edge of what is known, like the border of the loaded world.
+- **The loaded world always wins.** Every chunk `StandCache` looks up takes the place of the remembered one, for good while the player is on the island
+  (`IslandMap.put`); a file that comes later does not change it back (`recall`). Plans, steps, leaps and warps only see loaded chunks: a wrong memory
+  can lead the feet a detour until the chunks there are loaded, nothing else.
+- **What is known goes before what is hoped for:** as long as a way to the goal is remembered, a border nothing is remembered to lead on from is only taken
+  for want of another (`WalkSearch.doubt`), and among several of those the price is that of an unknown way. On an island that has a map while
+  that map is missing (no server, no file) only the chunks that are known count so: an unknown one is as good as any there, as without a memory
+  (`IslandMap.lacksMap`). Without this, trips on foot in the Dwarven Mines took 2 % longer than before when there was no file.
+- **Giving up** needs what was seen on this trip. A way out that is remembered to lead to the goal is not dropped after one look
+  (`WalkSearch.promise`), but that nothing is remembered to lead there never ends a trip.
+- **Without a file** the island is what was loaded since it was entered. So it is on islands of one's own or that differ from lobby to lobby (Crystal
+  Hollows, mineshafts, dungeons, Kuudra, Garden, private islands), which are never written down (`IslandMemory.LASTING` has the others).
+- **Files** (`IslandFile`, `IslandFiles`), under `config/Xclipsen/islands`: `<Hypixel mode>.island` is the backend's map of the island, `<mode>.seen` has the
+  chunks that looked otherwise here. Both have a version and a checksum; whatever is not as it should be is deleted and learned or fetched again.
+  Reading, writing and network are on a thread of their own (`xclipsen-island-memory`), and only begin once something travels on that island.
+- **The backend** (`docs/islands.md` there) is asked once a day per island for the list of the files, and for the file when it has another sum than the
+  one here. The request says which file, and nothing about the player. No answer, a wrong one or none in time: the next try is a minute later, then
+  two, up to an hour. A new map takes the place of the old one and of what was seen before it.
+- **Making the files:** `scripts/island-files.sh` converts all stored islands (`docs/testing.md`), and with `--upload` signs and uploads them; that needs
+  la's word. When a block is taken for something else or the format changes, `IslandFileTest` goes red until `IslandFile.VERSION` goes up and
+  its sums are written down anew: then run the script again. Players with an older version keep getting the files of theirs. The maps never go
+  into this repository, which is public.
+
 ## Pieces
 
 Pure parts are unit-tested in the same package under `src/test/kotlin`.
@@ -134,6 +165,7 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 | `Traveler` | above; `phase`, `trip`, `physics`, `airLeft`, `ticksPerBlock()`, `keepsAotv`, `statusLine()` | The driver: keys, camera, warps and recovery of one trip after the other. |
 | `TravelPlanner`, `ChunkCells` | `submit { WalkSearch(…) }` → `Job.result`; `around(level, x, z)` | The planner's thread: one search after the other, asked for every tick, cancelled when nobody wants it; and the loaded chunks as it reads them. |
 | `GoalField`, `GoalGuide`, `StandMap`, `ChunkStands`, `StandCache` | `StandCache.source(world, physics, warps)` → `StandSource`; `WalkSearch(stands = source)`; `lookUp(column, row, physics) { world }`, `statusText()` | What the rest of a way costs at least: the guide of a search that is not over soon ([above](#how-a-trip-works)). The field on the planner's thread only, the chunks on the threads of `StandCache`; the client's says every tick where the body is and notes changed blocks. |
+| `IslandMap`, `IslandMemory`, `IslandFiles`, `IslandFile` | `IslandMap.put`, `recall`, `way(goals, start, …)` → `Way(field, isSure)`; `IslandMemory.use(player)`, `close`, `shutdown`, `statusText()` | The whole island as it is remembered, for the price of a way beyond the loaded world ([above](#the-island-from-before)); its files, and the backend's. |
 | `PadGuard`, `PadKeys`, `TripWarp`, `WarpChoice` | | No way, warp or slide onto a launch pad (`docs/travel-pads.md`); the trip's `/warp` (`docs/travel-warps.md`). |
 | `TravelState` | `goTo`, `begin`, `endOfWay`, `replan`, `stalled`, `fail`, `hold`, `pause`, `stop` | The goal, the phase and the trip without the game, and how often a trip may plan again, stall or get no closer. |
 | `WalkCells` | `move(cells, x, y, z, dir, out, physics)` → `NONE`/`WALK`/`JUMP`/`DROP` with the target feet; `standable`, `passable`, `penalty`, `lineWalkable`, `standingCell` | Walkable cells over the shared `WarpCells` view (`EtherwarpRays.levelCells`): 2 blocks of room, a solid floor (slabs, stairs and snow layers by their collision top), rises walked where every single one on the way is within the step height (a stair from its low side is two of half a block, from any other side one of a whole block), else jumped up to the jump apex less 0.05; above the head only as much room as the body needs on the higher floor (a top slab two blocks above the ground lets it step onto a slab, `WarpBlockInfo.bottom`), for a jump the whole block; up to a block down is the next step of a slope and walked (`SLOPE_STEP`), deeper a drop as far as the body takes it (`WalkPhysics.maxDrop`), all from `WalkPhysics` (vanilla: step 0.6, jump 1.2). A drop of more than 2 blocks needs a floor over its whole cell to land on (no ladder) and `missHarmless`: on ground up to 2 blocks past the landing and one beside it there is no lava, fire, cobweb, cactus, unloaded block or hole deeper than a drop may be, in the air above it neither (a wall as high as the edge ends the look; water is fine). `corner(cells, x, y, z, dir, out, physics)` → `CORNER` (without the talisman up a block: `JUMP`) for the diagonal step over the corner at which two floors touch, level or a block up or down, asked by `WalkSearch` where `move` has no diagonal: only where two steps do not lead around it, the body fits through and a slip beside it does no harm (dry, harmless floor within the safe fall distance); a straight step over a gap between two floors that do not reach over their cell (`WarpBlockInfo.narrow`: cocoa pods, skulls, lanterns) and end too far from each other for a body is a `CORNER` too, where the run is fast enough for it (`WalkPhysics.runSpeed`) and a slip does no harm, else none; lava, fire, magma, powder snow, cobwebs and cactus are never entered, and water only through `LiquidCells`. Penalties: next to a wall 0.12, at an edge or such a gap 0.5, next to harm 1.5 (once per cell). `lineWalkable` is the straight line of a body (floor under it all along, up and down stairs and slopes, head room, all rises together at most `climb`; a gap between two narrow floors only as long as `leap` says, none by default) and gives the ground below it. `standingCell` hanging over an edge is the block that carries the body, not a lower floor beside it. |
@@ -462,7 +494,7 @@ Developer mode only, on every SkyBlock island; they are not in the menu.
   surface (`StayAfloat`). It refuses off SkyBlock, inside a Glacite Mineshaft and while a macro runs or gets ready; starting a macro
   ends it.
 - `/xclipsen dev path course` measures with the same walker what it has to assume about Hypixel (`docs/testing.md`, "The course").
-- `/xclipsen dev path status` and `record` measure your own movement (`docs/testing.md`). A recording also runs during a
+- `/xclipsen dev path status` and `record` measure your own movement (`docs/testing.md`). `status` also tells what is known of the island. A recording also runs during a
   `goto`. The traveler's log lines are `[PTDBG t=…] TRAVEL …`, uploaded by privat builds like a recording.
 
 ## Sim results
@@ -495,3 +527,4 @@ with a run-up. The new code falls in none of these (`WalkLedgeTest`).
   sneak and a walk back after a fall feel.
 - `/xclipsen dev path goto`. In the sim (2026-12-25) it arrived on five trips, and `stop`, an opened screen, a foreign
   teleport and a goal nobody can stand on ended or refused it as they should. The player's own keys were not tried.
+- The island from before: which `mode` Hypixel names on each island, and an island that was rebuilt since its map was made.

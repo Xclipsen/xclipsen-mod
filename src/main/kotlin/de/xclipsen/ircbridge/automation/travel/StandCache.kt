@@ -52,6 +52,11 @@ internal object StandCache {
 	@Volatile
 	private var restsUntil = Long.MIN_VALUE
 
+	/** What was looked up stays known here until the next [clear], wherever the player goes, with what [IslandMemory] knows from before. */
+	@Volatile
+	var island = IslandMap()
+		private set
+
 	/** Chunks read, and looked through for climbs and leaps, so far. */
 	val reads = AtomicInteger()
 	val finds = AtomicInteger()
@@ -69,24 +74,35 @@ internal object StandCache {
 
 	private fun key(world: ChunkCells, index: Int): Long = ChunkPos.pack(world.chunkX(index), world.chunkZ(index))
 
+	/** All chunks around the one at [index] are loaded too. */
+	private fun isWhole(world: ChunkCells, index: Int): Boolean {
+		val column = index % world.width
+		val row = index / world.width
+		if (column !in 1 until world.width - 1 || row !in 1 until world.size / world.width - 1) return false
+		return (-1..1).all { dz -> (-1..1).all { dx -> world.chunk(index + dz * world.width + dx) != null } }
+	}
+
 	/** Most blocks that change are none a body stands on or under: then all that hangs on what was read before stays. */
-	private fun read(world: ChunkCells, index: Int, near: NearCells): Entry {
+	private fun read(world: ChunkCells, index: Int, near: NearCells, island: IslandMap): Entry {
 		val key = key(world, index)
 		// What changes from here on is read once more.
 		changed.remove(key)
 		reads.incrementAndGet()
 		val stands = world.stands(index, near)
 		val old = entries[key]
-		return Entry(checkNotNull(world.chunk(index)), if (old?.stands?.sameAs(stands) == true) old.stands else stands, old?.moves).also { entries[key] = it }
+		return Entry(checkNotNull(world.chunk(index)), if (old?.stands?.sameAs(stands) == true) old.stands else stands, old?.moves).also {
+			entries[key] = it
+			island.put(it.stands, cameNew = old == null, isWhole(world, index))
+		}
 	}
 
-	/** The chunks of [world] as they are kept, for a body with [physics]. One thread. */
-	private class View(val world: ChunkCells, val physics: WalkPhysics, val warps: ClimbWarps.Gear? = null) {
+	/** The chunks of [world], a part of [island], as they are kept, for a body with [physics]. One thread. */
+	private class View(val world: ChunkCells, val island: IslandMap, val physics: WalkPhysics, val warps: ClimbWarps.Gear? = null) {
 		private val kept = arrayOfNulls<Entry>(world.size)
 		val stands = arrayOfNulls<ChunkStands>(world.size)
 		private val near by lazy(LazyThreadSafetyMode.NONE) { world.near() }
 		val map by lazy(LazyThreadSafetyMode.NONE) {
-			StandMap(world, physics, world.chunkX(0), world.chunkZ(0), world.width, stands, near, warps) { index, make -> moves(index, make) }
+			StandMap(world, physics, world.chunkX(0), world.chunkZ(0), world.width, stands, near, warps = warps) { index, make -> moves(index, make) }
 		}
 
 		init {
@@ -101,7 +117,7 @@ internal object StandCache {
 		/** The chunk at [index] is another one than was read: until it is, its old places stand for it. */
 		fun isUnread(index: Int): Boolean = world.chunk(index)?.let { kept[index]?.chunk?.get() !== it || changed.contains(key(world, index)) } == true
 
-		fun read(index: Int) = keep(index, read(world, index, near))
+		fun read(index: Int) = keep(index, read(world, index, near, island))
 
 		private fun around(index: Int): Array<ChunkStands?> = Array(AROUND * AROUND) { aroundAt(index, it) }
 
@@ -121,6 +137,7 @@ internal object StandCache {
 			val entry = checkNotNull(kept[index])
 			if (!isUnfound(index)) return checkNotNull(entry.moves).found
 			finds.incrementAndGet()
+			if (isWhole(world, index)) island.put(world.chunkX(index), world.chunkZ(index), map.laddersFrom(index))
 			return make().also { entry.moves = Moves(it, physics, around(index)) }
 		}
 
@@ -132,6 +149,8 @@ internal object StandCache {
 	private class Looks(private val world: ChunkCells, private val physics: WalkPhysics) {
 		private val began = System.nanoTime()
 		private val changesBefore = changes
+		/** Not the one of the next world, should that come before all of this one is through. */
+		private val island = StandCache.island
 		@Volatile
 		private var stopped = false
 		@Volatile
@@ -139,17 +158,17 @@ internal object StandCache {
 			private set
 
 		fun begin() = step {
-			val view = View(world, physics)
+			val view = View(world, island, physics)
 			share(view.stands.indices.filter(view::isUnread), ::find) {
 				val near = world.near();
-				{ index -> read(world, index, near) }
+				{ index -> read(world, index, near, island) }
 			}
 		}
 
 		private fun find() = step {
-			val view = View(world, physics)
+			val view = View(world, island, physics)
 			share(view.stands.indices.filter(view::isUnfound), ::end) {
-				val map = View(world, physics).map
+				val map = View(world, island, physics).map
 				map::find
 			}
 		}
@@ -224,9 +243,10 @@ internal object StandCache {
 	/** The map of [world] for a plan of a body with [physics] that goes along ladders with [warps]. */
 	fun source(world: ChunkCells, physics: WalkPhysics, warps: ClimbWarps.Gear?): StandSource {
 		isIdle = false
+		val island = island
 		var view: View? = null
-		return StandSource({ isLooking }, { View(world, physics, warps).also { view = it }.work() }) {
-			(view ?: View(world, physics, warps)).run {
+		return StandSource(island, { isLooking }, { View(world, island, physics, warps).also { view = it }.work() }) {
+			(view ?: View(world, island, physics, warps)).run {
 				for (index in stands.indices) if (isUnread(index)) read(index)
 				map
 			}
@@ -256,7 +276,7 @@ internal object StandCache {
 	private fun changed(fromX: Int, fromZ: Int, toX: Int, toZ: Int) {
 		if (isIdle) return
 		// Nobody has looked anything up for long: all of it begins anew when somebody does.
-		if (changed.size > MOST_CHANGED) return clear()
+		if (changed.size > MOST_CHANGED) return forget()
 		for (x in (fromX shr 4)..(toX shr 4)) for (z in (fromZ shr 4)..(toZ shr 4)) changed.add(ChunkPos.pack(x, z))
 		changes++
 		ready = null
@@ -264,6 +284,11 @@ internal object StandCache {
 
 	/** Another world, or none: nothing here is of use there. */
 	fun clear() {
+		forget()
+		island = IslandMap()
+	}
+
+	private fun forget() {
 		isIdle = true
 		looks?.stop()
 		looks = null

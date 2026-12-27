@@ -136,8 +136,18 @@ internal class WalkSearch(
 	private var borderNode = -1
 	private var borderCost = Double.MAX_VALUE
 
-	/** What the whole way costs by what is known when it [leadsOn]. */
-	val promise: Double get() = borderCost
+	/** How much of [borderCost] is only there because no way leads on from that border by what is remembered. */
+	private var borderDoubt = 0.0
+
+	/** What the whole way costs by what is known when it [leadsOn]; null when it is remembered to lead to the goal. */
+	val promise: Double?
+		get() = when {
+			!leadsOn -> null
+			// What a memory has against a way does not count: only what was seen on this trip may end it.
+			borderDoubt > 0.0 -> borderCost - borderDoubt
+			memory?.isSure == true -> null
+			else -> borderCost
+		}
 
 	/** Settled node that does best [instead] of a goal, and what its way costs with that. */
 	private var insteadNode = -1
@@ -346,6 +356,9 @@ internal class WalkSearch(
 		}
 	}
 
+	/** Called over and over while a field is made, which takes no look at the budget of [run]: whoever wants no way any more ends it with an exception. */
+	var pause: () -> Unit = {}
+
 	/** Places the fields of the [guide] looked at: ten of them take about as long as one cell of the search. */
 	var guided = 0
 		private set
@@ -358,15 +371,31 @@ internal class WalkSearch(
 	private fun field(map: StandMap, plain: Boolean, leaping: Boolean): GoalField {
 		val climbCost = if (climbs == null) null else if (plain) 1.0 else climbCost
 		val field = GoalField(map, physics, water?.least(physics.runSpeed), climbCost, if (!leaping) null else if (plain) 1.0 else moveCost, towards = start)
+		beginAtGoals(field, map)
+		map.forEachBorder { cell, chunk -> field.begin(cell, beyondCost(cell, chunk)) }
+		// Leaps are looked for from there on ([remaining]), and with them the rest is no longer: that field says it then.
+		field.runTo(start, if (leaps != null && !leaping) leapsFrom else Double.MAX_VALUE, pause)
+		guided += field.settled
+		return field
+	}
+
+	private fun beginAtGoals(field: GoalField, map: StandMap) {
 		for (goal in goalCells) {
 			field.begin(goal, 0.0)
 			if (instead != null) map.forEachNear(goal, insteadWithin) { cell -> instead.invoke(cell).let { if (it < Double.MAX_VALUE) field.begin(cell, it) } }
 		}
-		map.forEachBorder { cell, chunk -> field.begin(cell, beyondCost(cell, chunk)) }
-		// Leaps are looked for from there on ([remaining]), and with them the rest is no longer: that field says it then.
-		field.runTo(start, if (leaps != null && !leaping) leapsFrom else Double.MAX_VALUE)
-		guided += field.settled
-		return field
+	}
+
+	/** What is remembered of the ways to the goals beyond the loaded world. */
+	private val memory: IslandMap.Way? by lazy(LazyThreadSafetyMode.NONE) {
+		val island = stands?.island?.takeIf { hasGoal }
+		val before = island?.looked ?: 0
+		island?.way(goalCells, start, physics, climbs?.warps, water?.least(physics.runSpeed), beyondPrice, pause) { map, isSure ->
+			GoalField(map, physics, water?.least(physics.runSpeed), if (climbs != null) 1.0 else null, null, towards = start).also { field ->
+				beginAtGoals(field, map)
+				if (!isSure) map.forEachBorder { cell, _ -> field.begin(cell, nearestGoal(cell) * beyondPrice) }
+			}
+		}.also { guided += (island?.looked ?: 0) - before }
 	}
 
 	/** [leap] from its start, which is settled. */
@@ -450,14 +479,31 @@ internal class WalkSearch(
 		val nz = z + WalkCells.DIRECTIONS_Z[direction]
 		if (nx shr 4 == x shr 4 && nz shr 4 == z shr 4) return
 		if (!isUnknown(cells, nx, y, nz)) return
-		val whole = cost[node] - dearer[node] + beyondCost(cellOf[node], ChunkPos.pack(nx shr 4, nz shr 4))
+		val chunk = ChunkPos.pack(nx shr 4, nz shr 4)
+		val whole = cost[node] - dearer[node] + beyondCost(cellOf[node], chunk)
 		if (whole >= borderCost) return
 		borderCost = whole
 		borderNode = node
+		borderDoubt = if (known(cellOf[node], chunk) < Double.POSITIVE_INFINITY) 0.0 else doubt(chunk)
 	}
 
-	/** What the way from [cell] on to a goal is taken to cost through [chunk] (`ChunkPos.pack`), which is not loaded. */
-	private fun beyondCost(cell: Long, chunk: Long): Double = nearestGoal(cell) * beyondPrice + if (seen.contains(chunk)) SEEN_COST else 0.0
+	/** What the way from [cell] on through [chunk] (`ChunkPos.pack`), which is not loaded, to the goal costs: as it is remembered, or else as it is taken to be. */
+	private fun beyondCost(cell: Long, chunk: Long): Double {
+		val known = known(cell, chunk)
+		if (known < Double.POSITIVE_INFINITY) return known
+		return nearestGoal(cell) * beyondPrice + (if (seen.contains(chunk)) SEEN_COST else 0.0) + doubt(chunk)
+	}
+
+	/** What the way on from [cell] through [chunk] costs as it is remembered; infinite when none is. */
+	private fun known(cell: Long, chunk: Long): Double =
+		memory?.field?.beyond(cell, ChunkPos.getX(chunk) - (BlockPos.getX(cell) shr 4), ChunkPos.getZ(chunk) - (BlockPos.getZ(cell) shr 4)) ?: Double.POSITIVE_INFINITY
+
+	/** No way through [chunk] is remembered, but the chunk is, or else a way: only for want of one that is. Without the map of an island that has one a chunk nobody knows is as good as any. */
+	private fun doubt(chunk: Long): Double {
+		val memory = memory ?: return 0.0
+		val island = stands?.island ?: return 0.0
+		return if (island.known(chunk) != null || memory.isSure && !island.lacksMap) SEEN_COST else 0.0
+	}
 
 	private fun penalty(cell: Long, swims: Boolean): Double {
 		val cached = penalties.get(cell)
@@ -547,7 +593,7 @@ internal class WalkSearch(
 	}
 
 	/** No goal found, but [partialPath] ends at the border of the loaded world, where the way may go on. */
-	val leadsOn: Boolean get() = goalNode < 0 && borderNode >= 0 && borderCost <= closestCost
+	val leadsOn: Boolean get() = goalNode < 0 && borderNode >= 0 && borderCost - borderDoubt <= closestCost
 
 	/** The search came to [maxNodes] before a goal, or a border nearer by what is known. */
 	val isCut: Boolean get() = goalNode < 0 && settled >= maxNodes && !leadsOn && !isHopeless
@@ -558,6 +604,7 @@ internal class WalkSearch(
 	 */
 	fun endOpen() {
 		borderCost = Double.MAX_VALUE
+		borderDoubt = 0.0
 		for (entry in 0 until heapSize) {
 			val node = heapNode[entry]
 			if (node < 0 || closed[node]) continue
