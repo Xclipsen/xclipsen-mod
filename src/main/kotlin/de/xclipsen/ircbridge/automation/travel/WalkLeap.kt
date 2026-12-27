@@ -606,7 +606,7 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 		val SPRINTS = booleanArrayOf(true, false)
 		/** Of what is left of a turn the camera does this much in a tick, and at most so many degrees (measured with the pace of a walk). */
 		const val TURNS = 0.4f
-		private const val MOST_TURN = 16.0f
+		private const val MOST_TURN = 24.0f
 		/** Ticks of a run-up looked at. */
 		const val MAX_WAIT = 12
 		const val MAX_TICKS = 60

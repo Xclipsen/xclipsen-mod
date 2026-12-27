@@ -60,6 +60,8 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 	private var again = false
 	private var stands = false
 	private var sprints = true
+	/** The tick [bestWait] found is good for a body a little [BEHIND] as well. */
+	private var isSure = false
 	/** On the way back: how far off the start the feet were in the last tick, and for how many ticks sneak has held them against the keys. */
 	private var lastOff = 0.0
 	private var held = 0
@@ -141,14 +143,14 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 		if ((vx * leap.dx + vz * leap.dz) / length < maxOf(RUNNING, speed * STRAIGHT)) return false
 		if (abs((x - startX) * leap.dz - (z - startZ) * leap.dx) / length > BESIDE) return false
 		look(x, y, z)
-		if (abs(Mth.wrapDegrees(yaw - bodyYaw)) > RUNNING_OFF || bestWait(x, y, z, vx, vy, vz, bodyYaw, friction) < 0) return false
+		if (abs(Mth.wrapDegrees(yaw - bodyYaw)) > RUNNING_OFF || !isSureFrom(x, y, z, vx, vy, vz, bodyYaw, friction)) return false
 		begin(Phase.RUN)
 		return true
 	}
 
 	private fun turn(x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, bodyYaw: Float, onGround: Boolean, friction: Double) {
 		val off = abs(Mth.wrapDegrees(yaw - bodyYaw))
-		if (onGround && (off <= MAX_OFF || off <= RUNNING_OFF && bestWait(x, y, z, vx, vy, vz, bodyYaw, friction) >= 0) || joins(x, y, z, vx, vy, vz, bodyYaw, onGround, friction)) {
+		if (onGround && (off <= MAX_OFF || off <= RUNNING_OFF && isSureFrom(x, y, z, vx, vy, vz, bodyYaw, friction)) || joins(x, y, z, vx, vy, vz, bodyYaw, onGround, friction)) {
 			begin(Phase.RUN)
 			return run(x, y, z, vx, vy, vz, bodyYaw, onGround, friction)
 		}
@@ -182,8 +184,15 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 		begin(Phase.AIR)
 	}
 
-	/** Ticks to run on until the jump that comes down nearest to the middle of the landing, by sprint or (begun from a stand) without; -1 without a good one. */
+	private fun isSureFrom(x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, bodyYaw: Float, friction: Double): Boolean =
+		bestWait(x, y, z, vx, vy, vz, bodyYaw, friction) >= 0 && isSure
+
+	/**
+	 * Ticks to run on until the jump that comes down nearest to the middle of the landing, by sprint or (begun from a stand) without;
+	 * -1 without a good one. One that only just clears an edge on its way is taken when there is no other.
+	 */
 	private fun bestWait(x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, bodyYaw: Float, friction: Double): Int {
+		val behind = BEHIND / hypot(leap.toX - x, leap.toZ - z).coerceAtLeast(BEHIND)
 		var best = -1
 		var nearest = Double.MAX_VALUE
 		// A run begun without sprint is looked at without it until the jump.
@@ -201,15 +210,19 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 					off = maxOf(off, flight.miss)
 				}
 				if (!runs) break
-				if (!good) continue
 				// A little off the middle is as good: sooner off, not to the edge every time.
-				val miss = off + wait * WAIT_PRICE
+				var miss = off + wait * WAIT_PRICE
+				if (!good || miss >= nearest) continue
+				flight.begin(x - (leap.toX - x) * behind, y, z - (leap.toZ - z) * behind, vx, vy, vz, friction, bodyYaw, yaw)
+				val sure = flight.runs(leap, wait, sprint) && flight.lands(leap, sprint)
+				if (!sure) miss += UNSURE
 				if (miss >= nearest) continue
 				nearest = miss
 				best = wait
+				isSure = sure
 				sprints = sprint
 			}
-			if (best >= 0) break
+			if (best >= 0 && isSure) break
 		}
 		return best
 	}
@@ -284,8 +297,11 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 			if (airTicks < STEADY_TICKS || y < endFeet) return
 			flight.begin(x, y, z, vx, vy, vz, friction, bodyYaw, yaw, onGround = false)
 			val straight = if (flight.glides(leap, sprints, looksOn = false)) flight.miss else return
-			flight.begin(x, y, z, vx, vy, vz, friction, bodyYaw, next.yaw, onGround = false)
-			if (!flight.glides(leap, sprints, looksOn = true) || flight.miss > straight + LOOKS_ON_MISS) return
+			val behind = BEHIND / hypot(leap.toX - x, leap.toZ - z).coerceAtLeast(BEHIND)
+			for (turns in TURNING) {
+				flight.begin(x - (leap.toX - x) * behind, y, z - (leap.toZ - z) * behind, vx, vy, vz, friction, bodyYaw, next.yaw, turns, onGround = false)
+				if (!flight.glides(leap, sprints, looksOn = true) || flight.miss > straight + LOOKS_ON_MISS) return
+			}
 			looksOn = true
 		}
 		yaw = next.yaw
@@ -323,6 +339,9 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 
 		/** What a tick more of the run is worth in blocks beside the middle of the landing. */
 		private const val WAIT_PRICE = 0.05
+		/** The body never moves quite as it is flown ahead: so many blocks further back it should come down as well, and more than any miss is what it costs when it does not. */
+		private const val BEHIND = 0.1
+		private const val UNSURE = 2.0
 
 		/** Shares of the rest of its turn the camera may do in a tick ([LeapFlight.begin]): nearly there, and on its way. */
 		private val STEADY = floatArrayOf(LeapFlight.TURNS)
