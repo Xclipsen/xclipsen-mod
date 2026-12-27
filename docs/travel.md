@@ -213,10 +213,11 @@ Events: `CLIMB`, `LEAP` (start, done, failed).
   - `LeapDrive` takes over on the run (`joins`), flies every tick of the run-up ahead, jumps at the one that comes down nearest to the
     middle of the landing and corrects in the air with the keys. The camera may still be up to 25 degrees off: the flight turns with it as
     it does in the game, before the body moves in each tick, and has to land with a slow turn and with a quick one. It also has to land
-    from 0.1 blocks further back; a tick that only just clears an edge is taken when there is no other and the camera rests.
-  - When no tick is good it stops at the edge, held by sneak, goes back
-    and jumps from a stand; when that does not work either it gives up. Sneak also holds the feet over a step down on the way back:
-    where the start lies a step lower it lets go for one tick, and where no step leads there it gives up at once.
+    from 0.1 blocks further back and to either side (nine of ten flights stay that near to the one flown ahead); a tick that only just
+    clears an edge is taken when there is no other and the camera rests.
+  - When no tick is good it stops at the edge, held by sneak, goes back and jumps from a stand; when that does not work either it gives
+    up. Sneak also holds the feet over a step down on the way back: where the start lies a step lower it lets go for one tick, and where
+    no step leads there it gives up at once.
 
 ### Water
 
