@@ -464,6 +464,20 @@ scripts/show-trip.sh --help                                                     
   `states` (the compiled walkers of the last commits; a new one compiles only what differs), `kotlinc-*`. All of it can go, the
   next video makes it again.
 
+## Show a miner
+
+One or two runs of a mining bot as a video beside each other, for la: through the bot's eyes on top, from behind below, with its
+keys, the blocks as they break and grow back, and three numbers of the whole run (`miner-replay.py`).
+
+```bash
+scripts/show-miner.sh old/client.log new/client.log                         # "Heute" and "Neu", 20 s from second 30 on
+scripts/show-miner.sh client.log --label "Auto Miner" --from 60 --seconds 30
+```
+
+The logs come from the mining scenario of `scripts/sim-autotest.sh` (they need its `CAM` and `BLK` lines). Drawn by the same
+clients as [a trip](#show-a-trip-a-video-from-one-command), on the map `data/cross-walks/dwarven_mines` (`--island`); 20 s of two runs are 2,400
+pictures. The hand does not swing and the block shows no cracks. The video lands in `data/videos/`, a still beside it.
+
 ## Path recording (how a player really moves)
 
 Two developer commands measure the player's own movement, for the shared pathfinding, and a third one ([below](#the-course)) walks
