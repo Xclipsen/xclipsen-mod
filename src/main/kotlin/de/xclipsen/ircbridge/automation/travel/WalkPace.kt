@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
+import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import net.minecraft.core.BlockPos
 import net.minecraft.util.Mth
@@ -14,8 +15,9 @@ import kotlin.math.hypot
  * Where that run bumps into something, is lifted onto something beside the way, drops off it or lands beside it, a player lets
  * go of W for a moment or takes the bend wider; so does this: no keys for up to [MOST_FREE] ticks, or one key direction to a
  * side for up to [MOST_ASIDE]. What gets furthest along the way counts, bumps, drops and landings beside it taken off, when it
- * is worth [GAIN] and the next tick would be too late for it. Never backwards and never a stop. In the same way it finds the
- * tick to take off in for a jump of the way ([leap]).
+ * is worth [GAIN] and the next tick would be too late for it. Never backwards and never a stop. Beside something harmful the keys
+ * of that run go up where the walk's do ([WalkSteering.holds]), so a rim it would have to brake at is slowed down for before the bend. In the
+ * same way it finds the tick to take off in for a jump of the way ([leap]).
  */
 internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 	private val seen = Seen(cells)
@@ -23,6 +25,8 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 	private val keys = WalkSteering(seen)
 	private val sim = WalkMotion(seen)
 	private val body = WalkSteering.Body()
+	/** For each cell of the way whether something harmful lies beside it, as far as it was looked at. */
+	private val harms = ByteArray(way.path.cells.size)
 	private var yaw = 0.0
 	private var yawSpeed = 0.0
 	/** How far the last [run] got, bumps and drops taken off, and the tick of its first one ([LOOK]: none). */
@@ -38,29 +42,29 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		val pace = from.physics.runSpeed
 		if (!from.onGround || hypot(from.vx, from.vz) < MIN_SPEED * pace * KEEP) return 0.0f
 		seen.forget()
-		run(from, walk, 0.0f, 0, 0)
+		run(from, walk, 0.0f, 0, 0, looks = true)
 		if (trouble > NEAR || leaves) return 0.0f
 		var best = 0.0f
 		var most = worth + GAIN * pace
 		var ticks = 0
 		for (count in 1..MOST_FREE) {
-			run(from, walk, LET_GO, count, 0)
+			run(from, walk, LET_GO, count, 0, beat = most + FREE * pace)
 			if (worth - FREE * pace <= most) continue
 			best = LET_GO
 			most = worth - FREE * pace
 			ticks = count
 		}
 		for (count in 1..MOST_ASIDE) for (side in SIDES) {
-			run(from, walk, side, count, 0)
-			if (worth <= most) continue
+			run(from, walk, side, count, 0, beat = most + ASIDE * pace)
+			if (worth - ASIDE * pace <= most) continue
 			best = side
-			most = worth
+			most = worth - ASIDE * pace
 			ticks = count
 		}
 		if (ticks == 0) return 0.0f
-		run(from, walk, best, ticks, 1)
-		val later = if (best.isNaN()) worth - FREE * pace else worth
-		return if (later >= most - LATER * pace) 0.0f else best
+		val soon = most + (if (best.isNaN()) FREE else ASIDE) * pace - LATER * pace
+		run(from, walk, best, ticks, 1, beat = soon)
+		return if (worth >= soon) 0.0f else best
 	}
 
 	/**
@@ -89,12 +93,16 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		return best
 	}
 
-	/** Runs ahead from [from] with the keys turned by [turn] for [count] ticks after [delay] of them, and along the way before and after; in tick [leap] it jumps. */
-	private fun run(from: WalkSteering.Body, walk: WalkSteering, turn: Float, count: Int, delay: Int, leap: Int = -1) {
+	/** Runs ahead from [from] with the keys turned by [turn] for [count] ticks after [delay] of them, and along the way before and after; in tick [leap] it jumps. It gives up once it cannot [beat] a run before it any more, one that only [looks] for trouble once there is none in time. */
+	private fun run(
+		from: WalkSteering.Body, walk: WalkSteering, turn: Float, count: Int, delay: Int, leap: Int = -1,
+		beat: Double = Double.NEGATIVE_INFINITY, looks: Boolean = false,
+	) {
 		ghost.resume(way)
 		keys.resume(walk)
 		sim.place(from)
 		sim.sprinting = from.sprinting
+		sim.fallen = from.fallen
 		body.stepHeight = from.stepHeight
 		body.physics = from.physics
 		yaw = from.yaw.toDouble()
@@ -107,27 +115,38 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		var lost = 0.0
 		var steer = ghost.update(sim.x, sim.y, sim.z, sim.vx, sim.vz, sim.onGround, sim.friction)
 		val start = steer.progress
+		val harm = harmAhead(start, start + LOOK * pace + HARM_BESIDE)
 		worth = worth(steer, start)
 		// Only the last tick's keys are known to have missed the way.
 		steer.held = false
 		var edge = 0
 		var drops = false
 		var leapt = false
-		for (tick in 0 until LOOK + FLIGHT) {
+		// Without the keys it only gets there later, so it looks as far along the way as with them.
+		val until = if (harm && turn.isNaN()) LOOK + count else LOOK
+		for (tick in 0 until until + FLIGHT) {
 			// Off a planned drop the walk steers to its landing itself ([WalkSteering]).
 			if (path.segmentKind(steer.segment) == WalkCells.DROP) drops = true else if (sim.onGround) drops = false
-			if (steer.arrived || (tick >= LOOK && (sim.onGround || drops))) break
+			if (steer.arrived || (tick >= until && (sim.onGround || drops))) break
 			if (path.segmentKind(steer.segment) == WalkCells.JUMP || steer.water > 0.0) leaves = true
+			if (looks && (leaves || tick > NEAR && trouble > NEAR && sim.onGround)) return
 			val aim = EtherwarpRays.yawOf(steer.lookX - sim.x, steer.lookZ - sim.z)
 			body.x = sim.x
+			body.y = sim.y
 			body.z = sim.z
 			body.vx = sim.vx
+			body.vy = sim.vy
 			body.vz = sim.vz
+			body.onGround = sim.onGround
+			body.fallen = sim.fallen
+			body.sprinting = sim.sprinting
 			body.friction = sim.friction
 			body.yaw = yaw.toFloat()
 			body.yawSpeed = yawSpeed
 			body.targetYaw = aim
-			keys.head(steer, body, if (tick >= delay && tick < delay + count) turn else 0.0f)
+			val turned = tick >= delay && tick < delay + count
+			keys.head(steer, body, if (turned) turn else 0.0f)
+			val held = harm && tick < until && sim.onGround && !drops && !steer.jump && tick != leap && !keys.holds(steer, body)
 			look(aim)
 			val fast = hypot(sim.vx, sim.vz) / KEEP
 			val x = sim.x
@@ -135,6 +154,17 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 			val z = sim.z
 			val flew = !sim.onGround
 			if (!flew) edge = tick
+			// Where the steering lets go of the keys they are up here too (for a planned drop it brakes itself); turned ones that lead off
+			// the ground it does not take at all.
+			if (held) {
+				if (turned) {
+					worth = Double.NEGATIVE_INFINITY
+					return
+				}
+				if (ghost.wetAhead) leaves = true
+				keys.takeOver(0)
+				trouble = minOf(trouble, tick)
+			}
 			val push = TravelKeys.keyPush(yaw.toFloat(), keys.forward, keys.left, TravelKeys.keyInputScale(keys.forward, keys.left, sneaking = false, 1.0))
 			sim.sprinting = keys.forward > 0 && (keys.sprint || sim.sprinting)
 			val jump = sim.onGround && (steer.jump || tick == leap)
@@ -149,10 +179,10 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 			if (wet) leaves = true
 			val price = when {
 				// From there on only the landing counts.
-				tick >= LOOK -> 0.0
+				tick >= until -> 0.0
 				falls && !wet -> DROP
 				(sim.onGround || !leapt && sim.y > y + RISE) && sim.y > path.highestGround(back, on) + RISE -> LIFT
-				sim.collided && sim.y < y + RISE && fast > MIN_SPEED * pace && moved < SLOWED * fast -> BUMP
+				sim.collided && sim.y < y + RISE && fast > MIN_SPEED * pace && minOf(moved, hypot(sim.vx, sim.vz) / KEEP) < SLOWED * fast -> BUMP
 				else -> 0.0
 			}
 			if (price > 0.0) {
@@ -170,8 +200,26 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 			}
 			if (tick < LOOK) worth = worth(steer, start)
 			if (price == DROP) break
+			val best = if (tick < LOOK - 1) steer.progress - start + (LOOK - 1 - tick + KEEP * SLIDE + CUT) * pace else worth
+			if (best - lost < beat) {
+				worth = Double.NEGATIVE_INFINITY
+				return
+			}
 		}
 		worth -= lost
+	}
+
+	private fun harmAhead(from: Double, to: Double): Boolean = (way.path.cellAt(from)..way.path.cellAt(to)).any {
+		if (harms[it] == UNSEEN) harms[it] = if (harmBeside(way.path.cells[it])) HARM else HARMLESS
+		harms[it] == HARM
+	}
+
+	/** Not only right beside it: at speed the body gets this far off the way. */
+	private fun harmBeside(cell: Long): Boolean {
+		for (dx in -HARM_BESIDE..HARM_BESIDE) for (dz in -HARM_BESIDE..HARM_BESIDE) for (dy in -HARM_BESIDE..1) {
+			if (seen.flags(BlockPos.getX(cell) + dx, BlockPos.getY(cell) + dy, BlockPos.getZ(cell) + dz) and WarpBlocks.HARMFUL != 0) return true
+		}
+		return false
 	}
 
 	private fun worth(steer: WalkFollower.Steer, start: Double) = steer.progress - start - steer.offPath * OFF + hypot(sim.vx, sim.vz) * SLIDE
@@ -184,26 +232,38 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		}
 	}
 
-	/** The blocks around the body, each one read once for all runs of a tick. */
-	private class Seen(private val cells: WarpCells) : WarpCells {
+	/** The blocks around the body, each one read once for all runs of a tick, and where feet stand on them. */
+	private class Seen(private val cells: WarpCells) : WalkCells.Remembered {
 		private val keys = LongArray(SIZE * SIZE * SIZE)
 		private val infos = arrayOfNulls<WarpBlockInfo>(keys.size)
+		private val floors = DoubleArray(keys.size)
 
 		fun forget() = keys.fill(NOTHING)
 
 		override fun info(x: Int, y: Int, z: Int): WarpBlockInfo {
 			val key = BlockPos.asLong(x, y, z)
-			val at = ((x and SIZE - 1) * SIZE + (y and SIZE - 1)) * SIZE + (z and SIZE - 1)
+			val at = slot(x, y, z)
 			if (keys[at] == key) infos[at]?.let { return it }
 			return cells.info(x, y, z).also {
 				keys[at] = key
 				infos[at] = it
+				floors[at] = UNSEEN
 			}
 		}
+
+		override fun standing(x: Int, y: Int, z: Int): Double {
+			val at = slot(x, y, z)
+			if (keys[at] != BlockPos.asLong(x, y, z)) info(x, y, z)
+			if (floors[at] == UNSEEN) floors[at] = WalkCells.standing(this, x, y, z)
+			return floors[at]
+		}
+
+		private fun slot(x: Int, y: Int, z: Int): Int = ((x and SIZE - 1) * SIZE + (y and SIZE - 1)) * SIZE + (z and SIZE - 1)
 
 		private companion object {
 			const val SIZE = 16
 			const val NOTHING = Long.MIN_VALUE
+			const val UNSEEN = Double.NEGATIVE_INFINITY
 		}
 	}
 
@@ -217,6 +277,10 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		private const val NEAR = 6
 		/** A flight is followed down to its landing, for so many ticks more. */
 		private const val FLIGHT = 24
+		private const val HARM_BESIDE = 3
+		private const val UNSEEN: Byte = 0
+		private const val HARMLESS: Byte = 1
+		private const val HARM: Byte = 2
 		private const val MOST_FREE = 3
 		private const val MOST_ASIDE = 2
 		/** Slower than this (share of the run speed) nothing is worth a detour. */
@@ -238,7 +302,10 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		/** What a turn has to bring, letting go more than that, and what may be lost by waiting for the next tick (ticks of the run). */
 		private const val GAIN = 0.3
 		private const val FREE = 0.5
+		private const val ASIDE = 0.2
 		private const val LATER = 0.2
+		/** What a corner cut short may bring on top of the run. */
+		private const val CUT = 1.0
 		/** Share of the distance from the way that counts against a run. */
 		private const val OFF = 0.3
 		/** Blocks before and after the body whose ground counts as the way under it, and what is no step. */

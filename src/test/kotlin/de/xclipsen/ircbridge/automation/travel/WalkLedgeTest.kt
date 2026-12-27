@@ -1,6 +1,10 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.TransmissionFlags
+import de.xclipsen.ircbridge.automation.WarpBlockInfo
+import de.xclipsen.ircbridge.automation.WarpBlocks
 import net.minecraft.core.BlockPos
+import net.minecraft.world.level.block.Blocks
 import java.util.Random
 import kotlin.math.abs
 import kotlin.test.Test
@@ -115,7 +119,7 @@ class WalkLedgeTest {
 	@Test
 	fun `sneak holds a body a warp set down half a block over a slab`() {
 		BlockWorld.boot()
-		val world = BlockWorld().set(0, 99, 0, net.minecraft.world.level.block.Blocks.STONE_SLAB.defaultBlockState())
+		val world = BlockWorld().set(0, 99, 0, Blocks.STONE_SLAB.defaultBlockState())
 		for (sneak in listOf(true, false)) {
 			val real = BlockBody(world, 0.5, 100.0, 0.5, 0.4)
 			val ahead = WalkMotion(world.cells).also { it.place(0.5, 100.0, 0.5) }
@@ -127,6 +131,125 @@ class WalkLedgeTest {
 				assertEquals(real.z, ahead.z, 1.0E-3, "sneak $sneak tick $tick")
 			}
 			assertEquals(sneak, real.y > 99.4, "sneak $sneak at ${real.y}")
+		}
+	}
+
+	@Test
+	fun `a body a warp holds at an edge creeps into nothing beside it`() {
+		val grid = WalkGrid(90).box(-12, 99, -6, 6, 99, 0).box(-12, 98, 1, 6, 98, 8)
+		grid.set(-3, 100, 0, WarpBlockInfo(WarpBlocks.HARMFUL, TransmissionFlags.PASSABLE, DoubleArray(0), "cactus"))
+		val physics = WalkPhysics(stepHeight = 1.2, speed = 0.4)
+		val search = WalkSearch(grid, BlockPos.asLong(1, 100, 0), BlockPos.asLong(-8, 99, 3), physics = physics)
+		assertEquals(WalkSearch.Status.FOUND, search.runAll())
+		val path = WalkPath.smooth(grid, assertNotNull(search.partialPath()))
+		for (view in 0 until 360 step 30) for (start in 0..20 step 2) for (side in listOf(0.5, 0.9, 1.2)) {
+			val body = WalkBody(grid, 0.5 - start * 0.1, 100.0, side, 0.4)
+			body.stepHeight = physics.stepHeight
+			body.yaw = view.toFloat()
+			val follower = WalkFollower(grid, path, physics = physics)
+			val steering = WalkSteering(grid)
+			val input = WalkSteering.Body()
+			input.sneaks = true
+			for (tick in 1..60) {
+				val steer = follower.update(body.x, body.y, body.z, body.vx, body.vz, body.onGround, body.friction)
+				if (steer.arrived) break
+				body.read(input, body.yaw, physics)
+				steering.update(steer, input, aims = true)
+				body.tick(steering.forward, steering.left, steering.jump, steering.sprint, sneak = true)
+				assertTrue(body.y > 100.5 || body.x - 0.3 >= -2.0 || body.x + 0.3 <= -3.0 || body.z - 0.3 >= 1.0 || body.z + 0.3 <= 0.0, "view $view from $start, $side: in it at ${body.x} ${body.z} in tick $tick")
+			}
+		}
+	}
+
+	@Test
+	fun `between a fire and an edge the keys go up rather than through the fire`() {
+		// The way turns past the corner of the fire, the ground ends a block beside it: a full step there touches one or goes over the other.
+		val fire = WarpBlockInfo(WarpBlocks.HARMFUL, TransmissionFlags.PASSABLE, DoubleArray(0), "fire")
+		val grid = WalkGrid(90).box(-8, 99, -1, 8, 99, 6).set(0, 100, 0, fire)
+		val random = Random(5)
+		var clear = 0
+		repeat(1_000) {
+			val body = WalkBody(grid, -1.2 + random.nextDouble() * 0.6, 100.0, -0.25 + random.nextDouble() * 0.5, listOf(0.4, 0.5)[random.nextInt(2)])
+			body.vx = 0.3 + random.nextDouble() * 0.3
+			body.vz = -0.2 - random.nextDouble() * 0.3
+			body.yaw = -90.0f - random.nextInt(40)
+			val steer = WalkFollower.Steer().also { steer ->
+				steer.targetX = 4.5
+				steer.targetZ = -0.5
+				steer.sprint = true
+			}
+			val physics = WalkPhysics(speed = body.speed)
+			val input = WalkSteering.Body().also { body.read(it, Float.NaN, physics) }
+			val slide = WalkBody(grid, body.x, 100.0, body.z, body.speed).also { it.vx = body.vx; it.vz = body.vz }
+			slide.onGround = true
+			var burns = false
+			if (WalkEdges.slide(grid, slide, 100.0, null) { burns = burns || it } != WalkEdges.Rest.STAYS || burns) return@repeat
+			clear++
+			val steering = WalkSteering(grid)
+			steering.update(steer, input)
+			val from = "${body.x} ${body.z} at ${body.vx} ${body.vz}"
+			body.tick(steering.forward, steering.left, steering.jump, steering.sprint, steering.sneak)
+			assertFalse(body.cameThrough { x, _, z -> x > -0.3 && x < 1.3 && z > -0.3 && z < 1.3 }, "from $from with ${steering.forward} ${steering.left}")
+		}
+		assertTrue(clear > 300, "only $clear")
+	}
+
+	@Test
+	fun `soul sand and honey slow the look ahead as they do the body`() {
+		// Off stone onto the lower block and on over it, then without the keys: beside a lava corner a slide longer than the real one looks harmless.
+		BlockWorld.boot()
+		for (block in listOf(Blocks.SOUL_SAND, Blocks.HONEY_BLOCK)) for (speed in listOf(0.1, 0.4, 0.5)) {
+			val world = BlockWorld().box(0, 99, 0, 0, 99, 2, Blocks.STONE.defaultBlockState()).box(0, 99, 3, 0, 99, 14, block.defaultBlockState())
+			val real = BlockBody(world, 0.5, 100.0, 0.5, speed)
+			val ahead = WalkMotion(world.cells).also { it.place(0.5, 100.0, 0.5) }
+			ahead.speed = speed
+			repeat(60) { tick ->
+				val keys = if (real.z < 6.0) 1 else 0
+				val push = TravelKeys.keyPush(0.0f, keys, 0, TravelKeys.keyInputScale(keys, 0, sneaking = false, 0.3))
+				real.tick(keys, 0, false, false, false)
+				ahead.tick(push[0], push[1])
+				assertEquals(real.z, ahead.z, 1.0E-3, "$block at speed $speed, tick $tick")
+				assertEquals(real.y, ahead.y, 1.0E-3, "$block at speed $speed, tick $tick")
+			}
+		}
+	}
+
+	@Test
+	fun `a step up past the corner of lava counts from the height before it`() {
+		// As on Crimson's soul sand: looked ahead the move rose onto the step over the lava, with the camera a little on it fell short of the step and went through.
+		val lava = WarpBlockInfo(WarpBlocks.HARMFUL, TransmissionFlags.PASSABLE, DoubleArray(0), "lava")
+		val grid = WalkGrid(90).box(-3, 99, -3, 3, 99, 3).box(-3, 100, -3, 3, 100, -1).set(1, 100, 0, lava)
+		for (across in listOf(-0.15, -0.05)) {
+			val body = WalkBody(grid, 0.6, 100.0, 0.4, 0.1).also { it.vx = 0.3; it.vz = across }
+			body.stepHeight = 1.2
+			body.onGround = true
+			var burns = false
+			body.tick(0.0, 0.0)
+			assertEquals(if (across < -0.1) 101.0 else 100.0, body.y, 1.0E-9)
+			WalkEdges.slide(grid, body, 100.0, null) { burns = burns || it }
+			assertTrue(burns, "$across")
+		}
+	}
+
+	@Test
+	fun `over an edge soul sand below slows only from the next tick on`() {
+		// As in the client on Crimson: off the last block at 0.97 the body slid 0.53 on, not 0.21, over the soul sand into the lava beside it.
+		BlockWorld.boot()
+		val world = BlockWorld().box(0, 99, 0, 0, 99, 2, Blocks.STONE.defaultBlockState()).box(0, 99, 3, 0, 99, 6, Blocks.SOUL_SAND.defaultBlockState())
+		val real = BlockBody(world, 0.5, 100.0, 2.35, 0.4)
+		val ahead = WalkMotion(world.cells).also { it.place(0.5, 100.0, 2.35) }
+		repeat(2) {
+			real.tick(0, 0, false, false, false)
+			ahead.tick(0.0, 0.0)
+		}
+		real.vz = 0.97
+		ahead.vz = 0.97
+		for (slide in listOf(0.97, 0.53, 0.116)) {
+			val from = real.z
+			real.tick(0, 0, false, false, false)
+			ahead.tick(0.0, 0.0)
+			assertEquals(slide, real.z - from, 1.0E-3)
+			assertEquals(real.z, ahead.z, 1.0E-9)
 		}
 	}
 
@@ -200,6 +323,25 @@ class WalkLedgeTest {
 			val outcome = assertNotNull(walk(grid, body, BlockPos.asLong(1, 99, 8)))
 			assertTrue(outcome.deepest < 1.1, "fell ${outcome.deepest} at speed $speed after $runUp blocks")
 			assertTrue(outcome.arrived, "stuck at ${outcome.at} at speed $speed after $runUp blocks")
+		}
+	}
+
+	@Test
+	fun `a run ends on a single block a step below the shore`() {
+		// The slide ends anywhere along the edge, half over it too: from there the feet are to go on down to the block, not back and to and fro.
+		for (around in listOf(WalkGrid.WATER, WalkGrid.LAVA)) {
+			val grid = WalkGrid(60).box(-30, 90, -30, 12, 97, 30).box(-30, 98, -30, -1, 99, 30)
+			for (x in 0..12) for (z in -30..30) grid.set(x, 98, z, around)
+			grid.set(0, 98, 0)
+			for (speed in listOf(0.1, 0.3, 0.4, 0.5)) for (along in 0..11) for (beside in -10..10 step 2) {
+				val body = WalkBody(grid, -14.5 + along * 0.1, 100.0, beside + 0.5, speed)
+				body.stepHeight = 1.2
+				body.yaw = -90.0f
+				val outcome = assertNotNull(walk(grid, body, BlockPos.asLong(0, 99, 0), 300, WalkPhysics(stepHeight = 1.2, speed = speed)))
+				val run = "in ${around.name} at speed $speed from $along, $beside"
+				assertTrue(outcome.arrived && outcome.deepest < 1.1, "$run: ${outcome.at}, fell ${outcome.deepest}")
+				assertEquals(0, outcome.stalls, run)
+			}
 		}
 	}
 
