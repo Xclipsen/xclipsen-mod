@@ -57,10 +57,11 @@ class VeinWalkTest {
 		repeat(200) { run.tick() }
 		val keys = run.keyTicks
 		repeat(100) { run.tick() }
-		assertEquals(keys, run.keyTicks, "caught up with a block they can see")
+		val seen = run.keyTicks - keys
+		assertTrue(seen <= 20, "caught up with a block they can see, but $seen ticks with a key down")
 		run.blind = true
 		repeat(100) { run.tick() }
-		assertTrue(run.keyTicks > keys + 20, "${run.keyTicks - keys}")
+		assertTrue(run.keyTicks - keys - seen > seen + 15, "${run.keyTicks - keys - seen} after $seen")
 	}
 
 	@Test

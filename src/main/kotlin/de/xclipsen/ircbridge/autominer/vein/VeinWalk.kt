@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.autominer.vein
 
+import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.travel.TravelKeys
 import de.xclipsen.ircbridge.automation.travel.WalkMotion
@@ -27,6 +28,9 @@ internal class VeinWalk(cells: WarpCells, private val map: VeinMap, val line: Ve
 	var sneak = true
 		private set
 	private var walks = false
+	/** The yaw the feet want to go in while it lies behind the look (they stand until the eyes turn), else NaN. */
+	var wayBehind = Float.NaN
+		private set
 
 	/** Where the feet are along the line, NaN before the first tick. */
 	var s = Double.NaN
@@ -92,6 +96,7 @@ internal class VeinWalk(cells: WarpCells, private val map: VeinMap, val line: Ve
 		jump = false
 		sneak = true
 		walks = false
+		wayBehind = Float.NaN
 		if (release > 0) {
 			release--
 			sneak = false
@@ -115,7 +120,7 @@ internal class VeinWalk(cells: WarpCells, private val map: VeinMap, val line: Ve
 			pass.open()
 			openAt = Long.MAX_VALUE
 		}
-		if (ticks % TURN_CHECK_TICKS == 0L && pass.shouldTurn(s)) {
+		if (ticks % TURN_CHECK_TICKS == 0L && pass.shouldTurn(s, standing = !stride.going)) {
 			pass.turn()
 			turns++
 			stride.rest(stride.turnTicks())
@@ -129,10 +134,13 @@ internal class VeinWalk(cells: WarpCells, private val map: VeinMap, val line: Ve
 			stuckTicks = 0
 			return
 		}
-		val step = nextStep()
+		val step = nextStep(body)
 		val way = way(body, step)
 		walks = stride.steer(body.yaw, way.x, way.z, exact = step != null)
-		if (!walks) return
+		if (!walks) {
+			wayBehind = EtherwarpRays.yawOf(way.x, way.z)
+			return
+		}
 		if (step == null) stepTries = 0 else if (takeStep(body, step)) return
 		if (step != null && ++stepTries >= MAX_STEP_TRIES) giveUp() else watchProgress(body)
 	}
@@ -202,11 +210,16 @@ internal class VeinWalk(cells: WarpCells, private val map: VeinMap, val line: Ve
 		isOff = offTicks >= OFF_TICKS
 	}
 
-	/** The step at the end of the feet's floor, once they are near it or beside the line behind it. */
-	private fun nextStep(): VeinLine.Step? {
+	/**
+	 * The step at the end of the feet's floor, once they are near it or beside the line behind it. A step up in a corner of the
+	 * way stops the body earlier than the line says: also once its place is next to the body.
+	 */
+	private fun nextStep(body: WalkSteering.Body): VeinLine.Step? {
 		if (floor == NO_FLOOR) return null
 		val step = steps.getOrNull(if (pass.direction > 0) floor else floor - 1) ?: return null
-		return step.takeIf { pass.direction * (it.s - s) < STEP_AHEAD }
+		if (pass.direction * (step.s - s) < STEP_AHEAD) return step
+		val place = to(step)
+		return step.takeIf { place.feetY > body.y + body.stepHeight && hypot(place.x - body.x, place.z - body.z) < STEP_BESIDE }
 	}
 
 	private fun from(step: VeinLine.Step): VeinLine.Place = if (pass.direction > 0) step.before else step.after
@@ -351,6 +364,8 @@ internal class VeinWalk(cells: WarpCells, private val map: VeinMap, val line: Ve
 		/** A step begins this far before it; within [STEP_NEAR] of the place behind it the way leads straight there. */
 		const val STEP_AHEAD = 0.9
 		const val STEP_NEAR = 1.7
+		/** A step up is taken from this far off its place, wherever that is along the line. */
+		const val STEP_BESIDE = 1.2
 		const val MAX_STEP_TRIES = 40
 		const val MAX_RELEASE = 2
 		const val LAND_TICKS = 20
