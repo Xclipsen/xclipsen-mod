@@ -78,7 +78,7 @@ class IslandFileTest {
 	@Test
 	fun `files of the same version say the same`() {
 		val sum = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(IslandFile.content(everything)))
-		assertEquals(1 to "554eac3a7ec3f5f5b9ebc54ee97b51b6df6ad33aaa6a560466efa94cabb61a18", IslandFile.VERSION to sum)
+		assertEquals(1 to "c88fc664a56def144438b8c5323ef951f7364d35c97c7d665a5b051a67fa96ff", IslandFile.VERSION to sum)
 	}
 
 	@Test

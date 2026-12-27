@@ -367,6 +367,15 @@ internal object WalkCells {
 		return if (harm == 0) penalty else if (harm and opposite == 0) penalty + HARM_PENALTY else penalty + 2 * HARM_PENALTY
 	}
 
+	/** What a way costs more (blocks) for each cell like (x, y, z) on it: its [penalty], and the time a slow floor takes ([WalkMotion.slowness]). */
+	fun extra(cells: WarpCells, x: Int, y: Int, z: Int, swims: Boolean = false): Double = penalty(cells, x, y, z, swims) + slowness(cells, x, y, z)
+
+	/** [WalkMotion.slowness] in the middle of standing cell (x, y, z); none in water, which has its own price ([WaterWay]). */
+	fun slowness(cells: WarpCells, x: Int, y: Int, z: Int): Double =
+		if (cells.flags(x, y, z) and WarpBlocks.WATER != 0) 0.0 else WalkMotion.slowness(cells, x, feetY(cells, x, y, z), z)
+
+	fun slowness(cells: WarpCells, cell: Long): Double = slowness(cells, BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell))
+
 	/** Something harmful (lava, fire, …) at or right beside feet cell [cell], diagonals and the floor included: no place to stop. */
 	fun nearHarm(cells: WarpCells, cell: Long): Boolean {
 		for (dx in -1..1) for (dz in -1..1) for (dy in -1..1) {
@@ -421,12 +430,13 @@ internal object WalkCells {
 	 * line never runs along an edge, over a jump or something harmful. With [endY] it must end on that cell height.
 	 * [moving]: the line starts at a body under way, which may touch a wall there, so its first blocks are checked without the
 	 * margin. [ground] gets the feet height at even distances, both ends included. Over a gap between narrow floors
-	 * ([WarpBlockInfo.narrow]) it leads where the body has nothing under it for at most [leap] blocks.
+	 * ([WarpBlockInfo.narrow]) it leads where the body has nothing under it for at most [leap] blocks. With slow floors
+	 * ([WalkMotion.slowness]) it takes no longer than [most] blocks of other ground.
 	 */
 	fun lineWalkable(
 		cells: WarpCells, ax: Double, az: Double, bx: Double, bz: Double, y: Int, feet: Double,
 		endY: Int = Int.MIN_VALUE, stepUp: Double = STEP_HEIGHT, moving: Boolean = false, stepDown: Double = STEP_HEIGHT,
-		ground: DoubleArrayList? = null, climb: Double = Double.MAX_VALUE, leap: Double = 0.0,
+		ground: DoubleArrayList? = null, climb: Double = Double.MAX_VALUE, leap: Double = 0.0, most: Double = Double.MAX_VALUE,
 	): Boolean {
 		val dx = bx - ax
 		val dz = bz - az
@@ -446,6 +456,7 @@ internal object WalkCells {
 		var edge = false
 		var beside = 0.0
 		var climbed = 0.0
+		var taken = length
 		for (sample in 0..samples) {
 			val t = sample.toDouble() / samples
 			val px = ax + dx * t
@@ -506,6 +517,10 @@ internal object WalkCells {
 			if (edge) {
 				beside += length / samples
 				if (beside > EDGE_CROSSING) return false
+			}
+			if (most < Double.MAX_VALUE && sample > 0) {
+				taken += length / samples * WalkMotion.slowness(cells, floor(px).toInt(), level, floor(pz).toInt())
+				if (taken > most) return false
 			}
 			ground?.add(level)
 		}

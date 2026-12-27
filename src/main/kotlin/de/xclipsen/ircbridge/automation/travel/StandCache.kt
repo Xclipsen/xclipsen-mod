@@ -306,7 +306,7 @@ internal object StandCache {
 
 	/** Leaps end up to two chunks away: so many in a row matter for them. */
 	private const val AROUND = 5
-	/** What a place costs ([WalkCells.penalty]) depends on the blocks so far beside it. */
+	/** What a place costs ([WalkCells.extra]) depends on the blocks so far beside it. */
 	private const val BESIDE = 1
 
 	/** How long a chunk takes to read, and to look through for climbs and leaps, in cells a search settles meanwhile. */

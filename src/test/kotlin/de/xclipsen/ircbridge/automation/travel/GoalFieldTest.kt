@@ -30,10 +30,10 @@ class GoalFieldTest {
 
 	private val topSlab = WarpBlockInfo(WalkGrid.STONE.flags, WalkGrid.SLAB.aotv, doubleArrayOf(0.0, 0.5, 0.0, 1.0, 1.0, 1.0), "slab")
 
-	/** Hills, pits, walls, water, lava, stairs, slabs, top slabs, snow and vines, all in a heap. */
+	/** Hills, pits, walls, water, lava, stairs, slabs, top slabs, snow, soul sand and vines, all in a heap. */
 	private fun heap(random: SplittableRandom): WalkGrid {
 		val grid = WalkGrid(90)
-		val floors = listOf(WalkGrid.STONE, WalkGrid.STONE, WalkGrid.STONE, WalkGrid.SLAB, WalkGrid.SNOW_4, WalkGrid.WATER, WalkGrid.LAVA) + WalkGrid.STAIRS
+		val floors = listOf(WalkGrid.STONE, WalkGrid.STONE, WalkGrid.STONE, WalkGrid.SLAB, WalkGrid.SNOW_4, WalkGrid.SOUL_SAND, WalkGrid.WATER, WalkGrid.LAVA) + WalkGrid.STAIRS
 		val height = Array(8) { IntArray(8) { 96 + random.nextInt(random.nextInt(1, 9)) } }
 		for (x in -16..15) for (z in -16..15) {
 			val top = height[(x + 16) / 4][(z + 16) / 4] + random.nextInt(8) / 7
@@ -145,7 +145,7 @@ class GoalFieldTest {
 				// Where a step leads on the search looks for none.
 				if (kind != WalkCells.NONE && BlockPos.getY(out[0]) >= y - 1) continue
 				leaps.over(x, y, z, direction) { leap, price ->
-					val whole = price + WalkCells.penalty(cells, BlockPos.getX(leap.to), BlockPos.getY(leap.to), BlockPos.getZ(leap.to))
+					val whole = price + WalkCells.extra(cells, BlockPos.getX(leap.to), BlockPos.getY(leap.to), BlockPos.getZ(leap.to))
 					flown++
 					if (field.price(leap.from, leap.to) <= whole + 0.01 || !leaps.flies(leap)) return@over
 					throw AssertionError("round $round: ${describe(cells, leap.from)} -> ${describe(cells, leap.to)} after ${leap.run} costs $whole, for the field ${field.price(leap.from, leap.to)}")

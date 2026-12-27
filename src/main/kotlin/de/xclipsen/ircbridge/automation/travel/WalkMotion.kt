@@ -173,7 +173,7 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		vy = (vy - gravity) * FALL_KEEP
 		val below = below()
 		if (onGround) friction = below.friction
-		val slows = cells.info(floor(x).toInt(), floor(y).toInt(), floor(z).toInt()).speedFactor.let { if (it == 1.0) below.speedFactor else it }
+		val slows = slows(cells.info(floor(x).toInt(), floor(y).toInt(), floor(z).toInt()), below)
 		vx *= keep * slows
 		vz *= keep * slows
 	}
@@ -333,6 +333,22 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		private const val SPRINT_LEAP = 0.2
 		private const val SNEAK_STEP = 0.05
 		private const val FRICTION_DEPTH = 0.500001
+
+		/** What the floor leaves of the speed each tick: the block in the feet, or else the one [below] them (0.4 on soul sand and honey). */
+		private fun slows(inside: WarpBlockInfo, below: WarpBlockInfo): Double = if (inside.speedFactor == 1.0) below.speedFactor else inside.speedFactor
+
+		/**
+		 * How much longer than over other ground a body runs over the floor that holds its feet at height [feet] in column ([x], [z]), as a
+		 * share: 0.72 on soul sand and honey, under a carpet or a bottom slab too.
+		 */
+		fun slowness(cells: WarpCells, x: Int, feet: Double, z: Int): Double {
+			val slows = slows(cells.info(x, floor(feet).toInt(), z), cells.info(x, floor(feet - FRICTION_DEPTH).toInt(), z))
+			if (slows == 1.0) return 0.0
+			// The keys add the same every tick, and this much of the rest stays: the speed where the two are even.
+			val keep = WalkFollower.NORMAL_FRICTION * AIR_KEEP
+			return (1.0 - keep * slows) / (1.0 - keep) - 1.0
+		}
+
 		/** Slower than this vanilla stops the motion. */
 		private const val STILL = 0.003
 		private const val TOUCH = 1.0E-7

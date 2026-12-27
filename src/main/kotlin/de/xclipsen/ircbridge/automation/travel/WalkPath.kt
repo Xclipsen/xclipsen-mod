@@ -75,8 +75,8 @@ internal class WalkPath private constructor(
 	fun movesBetween(from: Int, to: Int): Boolean = (from + 1..to).any { isOwn(it) || kindAt(it) == WalkCells.DROP }
 
 	/**
-	 * Ticks a run up to every cell takes longer than straight on over level ground: for its steps and drops as the search counts them
-	 * ([WalkSearch.stepCost]) and for its bends ([BEND_TICKS]).
+	 * Ticks a run up to every cell takes longer than straight on over level ground: for its steps, drops and slow floors as the search
+	 * counts them ([WalkSearch.stepCost], [WalkCells.slowness]) and for its bends ([BEND_TICKS]).
 	 */
 	fun slowed(world: WarpCells, physics: WalkPhysics): DoubleArray {
 		val slowed = DoubleArray(cells.size)
@@ -84,7 +84,7 @@ internal class WalkPath private constructor(
 			if (isOwn(index) || kindAt(index) == LiquidCells.SWIM) continue
 			val length = stepLength(index)
 			val rise = WalkCells.feetY(world, cells[index]) - feet[index - 1]
-			slowed[index] = (WalkSearch.stepCost(length, kindAt(index), rise, WalkCells.stair(world, cells[index]), physics) - length) / physics.runSpeed
+			slowed[index] = (WalkSearch.stepCost(length, kindAt(index), rise, WalkCells.stair(world, cells[index]), physics) - length + WalkCells.slowness(world, cells[index])) / physics.runSpeed
 		}
 		for (point in 1 until waypoints.size - 1) slowed[waypoints[point]] += bend(point) * BEND_TICKS * physics.runSpeed
 		for (index in 1 until cells.size) slowed[index] += slowed[index - 1]
@@ -287,6 +287,8 @@ internal class WalkPath private constructor(
 		private const val STEP_SPAN = 0.4
 		/** Carpets and a snow layer are no climb. */
 		const val LEVEL = 0.2
+		/** A line over slow floors is as quick as its cells up to so many blocks more: it is looked at in steps ([WalkCells.LINE_STEP]). */
+		private const val AS_LONG = 0.2
 
 		/** A move of [kind] between two cells that the feet cannot step back. */
 		fun oneWay(kind: Int, from: Long, to: Long): Boolean = kind == WalkCells.DROP && BlockPos.getY(from) - BlockPos.getY(to) > 1
@@ -308,6 +310,7 @@ internal class WalkPath private constructor(
 		): WalkPath {
 			val path = raw.cells
 			val kinds = raw.kinds
+			val slowness = DoubleArray(path.size) { if (it < points.last()) 0.0 else WalkCells.slowness(cells, path[it]) }
 			var at = points.last()
 			while (at < path.size - 1) {
 				val same = known?.waypoints?.binarySearch(at - shift) ?: -1
@@ -324,8 +327,8 @@ internal class WalkPath private constructor(
 				val furthest = minOf(if (at < ahead) maxOf(shift, next) else path.size - 1, at + MAX_SEGMENT)
 				if (kinds[next].toInt() == WalkCells.WALK) {
 					while (next < furthest && kinds[next + 1].toInt() == WalkCells.WALK) next++
-					ground = walkedGround(cells, raw, feet, at, next)
-					while (ground == null && next > at + 1) ground = walkedGround(cells, raw, feet, at, --next)
+					ground = walkedGround(cells, raw, feet, slowness, at, next)
+					while (ground == null && next > at + 1) ground = walkedGround(cells, raw, feet, slowness, at, --next)
 				} else if (kinds[next].toInt() == LiquidCells.SWIM && LiquidCells.wet(cells, path[at])) {
 					// Straight through the water; the way into it and out of it is a segment of its own.
 					while (next < furthest && LiquidCells.wet(cells, path[next + 1]) && level(path[next + 1], path[at])) next++
@@ -339,7 +342,7 @@ internal class WalkPath private constructor(
 		}
 
 		/** The ground under the straight body line between the cells [from] and [to]; null where the feet would not walk it by themselves. */
-		private fun walkedGround(cells: WarpCells, raw: Raw, feet: DoubleArray, from: Int, to: Int): DoubleArray? {
+		private fun walkedGround(cells: WarpCells, raw: Raw, feet: DoubleArray, slowness: DoubleArray, from: Int, to: Int): DoubleArray? {
 			val start = raw.cells[from]
 			val end = raw.cells[to]
 			val ground = DoubleArrayList()
@@ -348,6 +351,8 @@ internal class WalkPath private constructor(
 				BlockPos.getY(start), feet[from], BlockPos.getY(end), stepUp = raw.stepHeight, stepDown = WalkCells.SLOPE_STEP, ground = ground,
 				// Straight over a step beside the way that its cells go around is no way.
 				climb = (from + 1..to).sumOf { maxOf(0.0, feet[it] - feet[it - 1]) } + LEVEL,
+				// Nor is one that takes longer, over soul sand they go around.
+				most = (from + 1..to).sumOf { horizontal(raw.cells[it - 1], raw.cells[it]) * (1.0 + (slowness[it - 1] + slowness[it]) / 2.0) } + AS_LONG,
 			)
 			return if (walked) ground.toDoubleArray() else null
 		}
