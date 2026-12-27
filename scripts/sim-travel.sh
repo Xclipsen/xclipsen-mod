@@ -19,7 +19,8 @@
 #   XCLIPSEN_TRIP_LABEL     name of the run (default travel-<profile>-<time>): the logs go to build/sim-autotest/<label>-<island>
 #   XCLIPSEN_TRIP_DIR       a folder with more lists, before those of the repo
 #   XCLIPSEN_TRIP_COURSE    quick or full: instead of the trips `/xclipsen dev path course [full]` from the start of each, and
-#                           its lines instead of the pass numbers (docs/testing.md)
+#                           its lines instead of the pass numbers; goto: `/xclipsen dev path goto` to the goal of each; stop:
+#                           a course (or at a fishing stand `goto`) ended by command, key and chat (docs/testing.md)
 #   XCLIPSEN_TRIP_COMPARE   log(s) of an earlier run to show beside this one, comma-separated
 #
 # Every island needs its cached terrain in data/islands/<island> or data/<island>-region (docs/testing.md).
@@ -48,8 +49,8 @@ if ! [[ "$XCLIPSEN_TRIP_PROFILE" =~ ^$profile(,$profile)*$ ]]; then
 	echo "XCLIPSEN_TRIP_PROFILE must be P0 to P12 or P1b, or several of them comma-separated, got '$XCLIPSEN_TRIP_PROFILE'." >&2
 	exit 2
 fi
-if ! [[ "${XCLIPSEN_TRIP_COURSE:-}" =~ ^(quick|full)?$ ]]; then
-	echo "XCLIPSEN_TRIP_COURSE must be quick or full, got '$XCLIPSEN_TRIP_COURSE'." >&2
+if ! [[ "${XCLIPSEN_TRIP_COURSE:-}" =~ ^(quick|full|goto|stop)?$ ]]; then
+	echo "XCLIPSEN_TRIP_COURSE must be quick, full, goto or stop, got '$XCLIPSEN_TRIP_COURSE'." >&2
 	exit 2
 fi
 if ! [[ "$label" =~ ^[A-Za-z0-9._-]+$ ]]; then
@@ -78,7 +79,7 @@ if (( ${#logs[@]} == 0 )); then
 	exit 1
 fi
 if [[ -n "${XCLIPSEN_TRIP_COURSE:-}" ]]; then
-	grep -ahoE '\[Trips\] COURSE .*|\[PTDBG t=[0-9]+\] COURSE .*' "${logs[@]}" | tee "$root/build/sim-autotest/$label-report.txt"
+	grep -ahoE '\[Trips\] COURSE .*|\[PTDBG t=[0-9]+\] COURSE .*|\[Path\] .*' "${logs[@]}" | tee "$root/build/sim-autotest/$label-report.txt"
 	exit
 fi
 compare=()
