@@ -61,6 +61,9 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 	private var sprints = true
 	/** The tick [bestWait] found is good for a body a little further back or aside as well ([holdsFor]). */
 	private var isSure = false
+	/** The camera's yaw in the tick before, and how far it came since. */
+	private var lastYaw = Float.NaN
+	private var swing = 0.0f
 	/** On the way back: how far off the start the feet were in the last tick, and for how many ticks sneak has held them against the keys. */
 	private var lastOff = 0.0
 	private var held = 0
@@ -87,7 +90,10 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 		if (++ticks > MAX_TICKS) return fail("it takes too long")
 		look(x, y, z)
 		when (phase) {
-			Phase.TURN -> turn(x, y, z, vx, vy, vz, bodyYaw, onGround, friction)
+			Phase.TURN -> {
+				follow(bodyYaw)
+				turn(x, y, z, vx, vy, vz, bodyYaw, onGround, friction)
+			}
 			Phase.RUN -> run(x, y, z, vx, vy, vz, bodyYaw, onGround, friction)
 			Phase.AIR -> air(x, y, z, vx, vy, vz, bodyYaw, onGround, friction)
 			else -> Unit
@@ -128,6 +134,16 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 	 * along the leap, on its line, with the camera nearly there, and some tick from now is good. Then [tick] goes on from there.
 	 */
 	fun joins(x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, bodyYaw: Float, onGround: Boolean, friction: Double): Boolean {
+		follow(bodyYaw)
+		return joinsNow(x, y, z, vx, vy, vz, bodyYaw, onGround, friction)
+	}
+
+	private fun follow(bodyYaw: Float) {
+		swing = if (lastYaw.isNaN()) 0.0f else Mth.wrapDegrees(bodyYaw - lastYaw)
+		lastYaw = bodyYaw
+	}
+
+	private fun joinsNow(x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, bodyYaw: Float, onGround: Boolean, friction: Double): Boolean {
 		if (!onGround || phase != Phase.TURN || abs(y - startFeet) > WalkCells.STEP_HEIGHT) return false
 		val length = hypot(leap.dx.toDouble(), leap.dz.toDouble())
 		val speed = hypot(vx, vz)
@@ -141,7 +157,7 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 
 	private fun turn(x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, bodyYaw: Float, onGround: Boolean, friction: Double) {
 		val off = abs(Mth.wrapDegrees(yaw - bodyYaw))
-		if (onGround && (off <= MAX_OFF || off <= RUNNING_OFF && isSureFrom(x, y, z, vx, vy, vz, bodyYaw, friction)) || joins(x, y, z, vx, vy, vz, bodyYaw, onGround, friction)) {
+		if (onGround && (off <= MAX_OFF || off <= RUNNING_OFF && isSureFrom(x, y, z, vx, vy, vz, bodyYaw, friction)) || joinsNow(x, y, z, vx, vy, vz, bodyYaw, onGround, friction)) {
 			begin(Phase.RUN)
 			return run(x, y, z, vx, vy, vz, bodyYaw, onGround, friction)
 		}
@@ -175,8 +191,9 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 		begin(Phase.AIR)
 	}
 
+	/** Good from here while the camera still turns. One that swings away from the landing goes on that way for a tick or two, and nobody flies that ahead. */
 	private fun isSureFrom(x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, bodyYaw: Float, friction: Double): Boolean =
-		bestWait(x, y, z, vx, vy, vz, bodyYaw, friction) >= 0 && isSure
+		(swing * Mth.wrapDegrees(yaw - bodyYaw) >= 0.0f || abs(swing) < MAX_OFF) && bestWait(x, y, z, vx, vy, vz, bodyYaw, friction) >= 0 && isSure
 
 	/**
 	 * Ticks to run on until the jump that comes down nearest to the middle of the landing, by sprint or (begun from a stand) without;
