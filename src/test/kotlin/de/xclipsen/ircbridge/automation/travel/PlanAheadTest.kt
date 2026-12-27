@@ -193,7 +193,7 @@ class PlanAheadTest {
 		assertTrue(search(-25, WalkSearch.AROUND_COST).found, "round the wall it is about 60")
 		val far = search(-50, WalkSearch.AROUND_COST)
 		assertTrue(far.leadsOn, "but not 110")
-		assertTrue(far.promise in 65.0..80.0, "${far.promise}")
+		assertTrue(checkNotNull(far.promise) in 65.0..80.0, "${far.promise}")
 		val round = search(-50, Double.POSITIVE_INFINITY)
 		assertTrue(round.found && !round.nowhere, "unless only a known way will do")
 	}

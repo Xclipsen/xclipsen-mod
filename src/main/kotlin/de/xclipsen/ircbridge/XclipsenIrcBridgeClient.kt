@@ -5,6 +5,7 @@ import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
 import de.xclipsen.ircbridge.automation.AotvMana
+import de.xclipsen.ircbridge.automation.travel.IslandMemory
 import de.xclipsen.ircbridge.automation.travel.StandCache
 import de.xclipsen.ircbridge.automation.travel.StayAfloat
 import de.xclipsen.ircbridge.automation.travel.TravelPlanner
@@ -1676,6 +1677,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HideonleafScanner.reset()
 		ServerTickTracker.reset()
 		LocationTracker.reset()
+		IslandMemory.close()
 		StandCache.clear()
 		if (playDisconnect) MousematFeature.onDisconnect() else MousematFeature.onWorldChange()
 		if (playDisconnect) MousematFarmingKeybinds.onDisconnect() else MousematFarmingKeybinds.onWorldChange()
