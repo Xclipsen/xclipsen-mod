@@ -51,8 +51,9 @@ class CrossScenes : Function<String, String> {
 				jumpHigher(walk)
 				survey(traveler, goal)
 			}
-			// Up a ladder by transmission; the mana is gone once the first one landed, or every answer late.
-			"ladder", "ladder without mana", "ladder late" -> play(terrain, "p1w", BlockPos(8, FLOOR, 10), BlockPos(100, FLOOR, 10), BlockPos(100, FLOOR, 10)) { walk, traveler, _ ->
+			// Up a ladder by transmission; the mana is gone once the first one landed, or every answer late. From straight in front of it
+			// it is a matter of a few ticks on the way whether a second one is worth it.
+			"ladder", "ladder without mana", "ladder late" -> play(terrain, "p1w", BlockPos(8, FLOOR, 22), BlockPos(100, FLOOR, 10), BlockPos(100, FLOOR, 10)) { walk, traveler, _ ->
 				if (scene == "ladder late") walk.late = 3
 				if (scene == "ladder without mana" && traveler.phase == Traveler.Phase.MOVING && walk.player.y > FLOOR + 4.0) walk.mana = 0
 				false
