@@ -34,7 +34,7 @@ internal class WalkView(private val cells: WarpCells, private val path: WalkPath
 	/** The view of feet at ([x], [z]), [progress] along the way, that get [lead] blocks on during a turn. */
 	fun rest(x: Double, z: Double, progress: Double, lead: Double): Float {
 		val turned = progress + lead
-		if (!yaw.isNaN() && staysClose(x, z, progress, turned + NEAR)) return yaw
+		if (!yaw.isNaN() && staysClose(x, z, progress, turned + HOLD)) return yaw
 		if (stretch(x, z, progress + NEAR, turned + NEAR)) return yaw
 		path.pointAt(turned, point)
 		if (stretch(point[0], point[2], turned + NEAR, turned + lead + NEAR)) return yaw
@@ -107,12 +107,13 @@ internal class WalkView(private val cells: WarpCells, private val path: WalkPath
 	}
 
 	private companion object {
+		val HOLD = (System.getProperty("wv.hold") ?: "0").toDouble()
 		const val UNSEEN: Byte = 0
 		const val WIDE: Byte = 1
 		const val TIGHT: Byte = 2
 		const val EPSILON = 1.0E-3
 		/** How far beside the way (blocks) a run straight on may get before the view turns, and a new line along it lies. */
-		val CLOSE = (System.getProperty("wv.close") ?: "0.5").toDouble()
+		val CLOSE = (System.getProperty("wv.close") ?: "0.35").toDouble()
 		val FIRM = System.getProperty("wv.firm") != "0"
 		val STRAIGHT = (System.getProperty("wv.straight") ?: "0.25").toDouble()
 		/** The way is looked at in steps of [STEP] blocks, a line from [NEAR] to [FAR] blocks on. */
