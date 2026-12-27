@@ -459,8 +459,8 @@ scripts/show-trip.sh --help                                                     
 
 ## Path recording (how a player really moves)
 
-Two developer commands measure the player's own movement, for the shared pathfinding. They only read: no key, no camera turn,
-no packet. Both write `[PTDBG t=<client tick>]` lines into `latest.log`; a core from the `privat` channel uploads them as well,
+Two developer commands measure the player's own movement, for the shared pathfinding, and a third one ([below](#the-course)) walks
+by itself. The first two only read: no key, no camera turn, no packet. All write `[PTDBG t=<client tick>]` lines into `latest.log`; a core from the `privat` channel uploads them as well,
 through the mining diagnostic's channel (`POST /api/mining/debug`; `/xclipsen dev miner diag status` shows its queue). Developer
 mode is needed, so the uploads land on the mod test backend.
 
@@ -497,6 +497,34 @@ RECORD end why='by command' ticks=1660 walked=305.2 warped=107.0 teleported=0.0 
   the new place, `warp` the click it answers and `off` the distance to its prediction. Under 2 blocks and `warp=-` is a lag back.
 - `HURT`: health lost (absorption that only runs out does not count), vanilla hearts and the action bar's health, with the
   fall that ended up to 15 ticks before.
+
+### The course
+
+`/xclipsen dev path course` measures in one go what the pathfinding has to assume about Hypixel. It has no fixed coordinates: it
+looks for a place for every stage among the ways of up to 100 blocks around the player (`CoursePlaces`), takes the nearest one next
+and leaves a stage out, with the reason, where there is none. The walker is the shared `Traveler`, with the failsafes of
+`/xclipsen dev path goto`; the numbers go into a recording named `course`, with `COURSE` lines between the stages.
+
+| Stage | Place | What its line in chat says |
+|---|---|---|
+| Run | 25 to 40 level, straight blocks | top speed, how far the body coasts without keys, lag backs |
+| Steps | a straight flight 4 to 10 blocks high, up and down again | speed up and down, lag backs |
+| Drop | a planned drop of 8 to 12 blocks | how deep the fall was, health lost |
+| Ladder | a ladder higher than one transmission | whether a rung holds the body after a warp, and how far it sinks |
+| Etherwarp past a ladder | a block that shows only behind a ladder | whether the etherwarp goes through |
+| Warps | a trip of 60 to 95 blocks on foot and by warp | time, warps, ticks per warp, the worst miss, clicks without a teleport |
+| Deep drop (`full`) | a planned drop of 16 to 24 blocks | how deep the fall was, health lost |
+| /warp (`full`, last) | the island's `/warp` with the longest way from here | whether it was taken, how long it took, the view after it |
+
+- `course` takes the first six, `course full` all eight, `course stop` (or `goto stop`) ends it. An input of the player ends it too.
+- **Safe places only**: no stage starts, leads or ends within two blocks of lava, of anything harmful, of a hole without a bottom or
+  of a fall deeper than the body takes; around the landing of a drop it is four blocks. A lag back on the run or the steps ends that stage; nothing is tried a second time.
+- **When**: standing on the ground, with at least 70 % health, no fight in the last 10 s, no player within 8 blocks, and not in the
+  Catacombs, Kuudra or the Rift. The same lobby has it once in 10 minutes. The stages with warps need an Aspect of the Void with
+  Etherwarp in the hotbar and 400 mana.
+- **In the simulation**: `XCLIPSEN_TRIP_COURSE=full scripts/sim-travel.sh hub 30a,33` runs one course from the start of each trip named
+  (`quick` = without the two of `full`), on the wall clock. There is nothing to pass; read the `COURSE` lines in `client.log`. It
+  tests the places and the walk, not the numbers: those are the simulation's own.
 
 **Report.** `scripts/path-report.py` (standard library only) turns the recordings of a log into numbers, one column each: time,
 length, share on foot and by warp, speeds, stops, jumps, lag backs, warp delay and accuracy, camera rest and speed, degrees per

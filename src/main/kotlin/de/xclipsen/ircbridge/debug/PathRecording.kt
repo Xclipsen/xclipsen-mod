@@ -52,6 +52,22 @@ internal class PathRecording(private val write: (String) -> Unit) {
 	private val pending = ArrayList<PendingWarp>()
 	private var lastClickTick = NEVER
 
+	/** What happened since it was put here: a stage of the course ([PathCourse]) takes a new one. */
+	class Tally {
+		var lagBacks = 0
+		var warps = 0
+		/** Ticks from the click to the landing, of all [warps] together, and how far the worst one was off its prediction. */
+		var warpTicks = 0L
+		var worstMiss = 0.0
+		/** Warp clicks no teleport came of. */
+		var refused = 0
+		/** The deepest fall, and the health lost (vanilla's). */
+		var fell = 0.0
+		var hurt = 0.0f
+	}
+
+	var tally = Tally()
+
 	/** The length limit is reached; the owner stops the recording. */
 	val full: Boolean
 		get() = active && ticks >= MAX_TICKS
@@ -139,6 +155,7 @@ internal class PathRecording(private val write: (String) -> Unit) {
 		lastHealth = health
 		lastAbsorption = absorption
 		if (!active || before.isNaN() || health >= before - HEALTH_EPSILON) return
+		tally.hurt += before - health
 		val fell = landedTick != NEVER && tick - landedTick <= FALL_DAMAGE_TICKS
 		write(
 			String.format(Locale.ROOT, "HURT hp=%.2f>%.2f bar=%s ", before, health, bar ?: "-") +
@@ -187,6 +204,7 @@ internal class PathRecording(private val write: (String) -> Unit) {
 		if (airborne) {
 			airborne = false
 			lastDrop = peakY - y
+			tally.fell = maxOf(tally.fell, lastDrop)
 			landedTick = tick
 		}
 		peakY = y
@@ -228,7 +246,10 @@ internal class PathRecording(private val write: (String) -> Unit) {
 		val warp = answered(pending, tick) ?: return
 		val refused = noMana || warp.ether
 		write("WARPCHAT #${warp.number} after=${tick - warp.tick} refused=${if (refused) 1 else 0} $text")
-		if (refused) pending -= warp
+		if (refused) {
+			pending -= warp
+			tally.refused++
+		}
 	}
 
 	/** A server position packet moved the player. */
@@ -259,7 +280,17 @@ internal class PathRecording(private val write: (String) -> Unit) {
 				writeNoWarp(first, tick)
 			}
 		}
-		if (warp != null) warped += moved else if (moved < LAG_BACK_BLOCKS) lagBacks++ else teleported += moved
+		if (warp != null) {
+			warped += moved
+			tally.warps++
+			tally.warpTicks += tick - warp.tick
+			warp.landing?.let { tally.worstMiss = maxOf(tally.worstMiss, distance(toX, toY, toZ, it[0], it[1], it[2])) }
+		} else if (moved < LAG_BACK_BLOCKS) {
+			lagBacks++
+			tally.lagBacks++
+		} else {
+			teleported += moved
+		}
 		moveTo(toX, toY, toZ)
 		// The fall ends here: what follows is measured from the new place.
 		airborne = false
@@ -282,7 +313,10 @@ internal class PathRecording(private val write: (String) -> Unit) {
 		while (pending.isNotEmpty() && tick - pending[0].tick > NO_WARP_TICKS) writeNoWarp(pending.removeFirst(), tick)
 	}
 
-	private fun writeNoWarp(warp: PendingWarp, tick: Long) = write("WARPNONE #${warp.number} after=${tick - warp.tick}")
+	private fun writeNoWarp(warp: PendingWarp, tick: Long) {
+		tally.refused++
+		write("WARPNONE #${warp.number} after=${tick - warp.tick}")
+	}
 
 	private fun moveTo(x: Double, y: Double, z: Double) {
 		lastX = x
