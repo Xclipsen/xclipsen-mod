@@ -44,15 +44,14 @@ internal class WalkView(private val cells: WarpCells, private val path: WalkPath
 		return yaw
 	}
 
-	/** Up to [to] the way is no wider than a block (edges on both sides, or harm beside it), or a step or a jump that takes aim. */
-	fun tight(from: Double, to: Double): Boolean = FIRM && (from.toInt()..minOf(to, path.length).toInt()).any(::tight)
+	/** From [from] to [to] the way ends, has a jump or drop to aim at, or is so narrow that the view has to be right on it. */
+	fun tight(from: Double, to: Double): Boolean = to >= path.length && END || (from.toInt()..minOf(to, path.length).toInt()).any(::tight)
 
 	private fun tight(arc: Int): Boolean {
 		if (tights[arc] == UNSEEN) {
 			path.pointAt(arc.toDouble(), point)
-			val y = floor(path.groundAt(arc.toDouble()) + EPSILON).toInt()
 			val aims = path.segmentKind(path.segmentAt(arc.toDouble())) != WalkCells.WALK
-			tights[arc] = if (aims || WalkCells.penalty(cells, floor(point[0]).toInt(), y, floor(point[2]).toInt()) >= 2 * WalkCells.EDGE_PENALTY) TIGHT else WIDE
+			tights[arc] = if (aims || WalkCells.narrow(cells, floor(point[0]).toInt(), floor(point[1] + EPSILON).toInt(), floor(point[2]).toInt())) TIGHT else WIDE
 		}
 		return tights[arc] == TIGHT
 	}
@@ -107,6 +106,7 @@ internal class WalkView(private val cells: WarpCells, private val path: WalkPath
 	}
 
 	private companion object {
+		val END = System.getProperty("wv.end") != "0"
 		val HOLD = (System.getProperty("wv.hold") ?: "0").toDouble()
 		const val UNSEEN: Byte = 0
 		const val WIDE: Byte = 1
@@ -114,7 +114,6 @@ internal class WalkView(private val cells: WarpCells, private val path: WalkPath
 		const val EPSILON = 1.0E-3
 		/** How far beside the way (blocks) a run straight on may get before the view turns, and a new line along it lies. */
 		val CLOSE = (System.getProperty("wv.close") ?: "0.35").toDouble()
-		val FIRM = System.getProperty("wv.firm") != "0"
 		val STRAIGHT = (System.getProperty("wv.straight") ?: "0.25").toDouble()
 		/** The way is looked at in steps of [STEP] blocks, a line from [NEAR] to [FAR] blocks on. */
 		const val NEAR = 2.5
