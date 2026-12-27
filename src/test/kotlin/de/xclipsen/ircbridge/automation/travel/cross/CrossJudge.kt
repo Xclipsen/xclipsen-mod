@@ -334,8 +334,9 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 			if (i - from > 1 && depth > 2.0) {
 				val before = ticks[from]
 				val way = before.way
-				// The way comes down to here within reach of the flight.
-				val planned = way != null && way.range(before.along - 1.0, before.along + maxOf(4.0, (i - from) * run + 2.0)).any { cell ->
+				// The way comes down to here within reach of the flight, over the line of it or its cells; into water it goes on down with the stream.
+				val line = ticks[i].way?.takeIf { ticks[i].off < 2.5 }?.let { it.ground(ticks[i].along) - ticks[i].y } ?: Double.NaN
+				val planned = abs(line) < 1.3 || ticks[i].wet && line in 0.0..4.0 || way != null && way.range(before.along - 1.0, before.along + maxOf(4.0, (i - from) * run + 2.0)).any { cell ->
 					abs(way.feet[cell] - ticks[i].y) < 1.3 && hypot(BlockPos.getX(way.cells[cell]) + 0.5 - ticks[i].x, BlockPos.getZ(way.cells[cell]) + 0.5 - ticks[i].z) < 2.5
 				}
 				// Down a planned drop, but a ledge beside its column ends it part way.

@@ -17,6 +17,7 @@ import de.xclipsen.ircbridge.automation.safety.BotOwnInput
 import de.xclipsen.ircbridge.automation.safety.BotScreenPolicy
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.automation.travel.TravelGoal
+import de.xclipsen.ircbridge.automation.travel.TravelOptions
 import de.xclipsen.ircbridge.automation.travel.Traveler
 import de.xclipsen.ircbridge.automation.travel.WalkCells
 import de.xclipsen.ircbridge.automation.travel.WalkKeys
@@ -47,7 +48,10 @@ internal object PathGoto {
 
 		override fun writeThrottled(key: String, interval: Int, text: String) = Unit
 	}
-	private val traveler = Traveler { line -> PathMeasure.write("TRAVEL $line") }.also { it.listener = ::onEvent }
+	private val traveler = Traveler { line -> PathMeasure.write("TRAVEL $line") }.also {
+		it.listener = ::onEvent
+		it.options = TravelOptions(scrolls = true)
+	}
 	private val failsafe = BotFailsafe("Path", LOGGER, trace)
 	private val alert = BotFailsafeAlert { AutoMinerDriver.settings.failsafeAlertSound() }
 	private val inWay = PlayerInWay()
@@ -127,20 +131,27 @@ internal object PathGoto {
 	fun onTick(client: Minecraft) {
 		alert.tick(client)
 		if (!isRunning) return
-		val player = client.player ?: return stop("no player", BotStopCause.FAILSAFE)
+		// A `/warp` of the trip may change the server.
+		val scrolling = traveler.isScrolling
+		if (scrolling) failsafe.allowTeleports()
 		ticks++
+		val player = client.player ?: return if (scrolling) travel(client) else stop("no player", BotStopCause.FAILSAFE)
 		val screen = client.gui.screen()
 		// The chat the command was typed in closes right after it.
 		if (screen != null && !(screen is ChatScreen && ticks <= CHAT_CLOSE_TICKS)) {
 			val own = BotScreenPolicy.isOwnMenu(screen, BotOwnInput.msSincePress())
-			val cause = BotScreenPolicy.stopCause(BotScreenPolicy.kindOf(screen), travelling = false, hopping = false, ownMenu = own)
+			val cause = BotScreenPolicy.stopCause(BotScreenPolicy.kindOf(screen), travelling = scrolling, hopping = false, ownMenu = own)
 			if (cause != null) return stop(if (own) "you opened a server menu" else BotScreenPolicy.stopReason(screen, cause), cause)
 		}
 		if (WalkKeys.playerPressing()) return stop("you moved yourself", BotStopCause.USER)
-		failsafe.check(player, moveGuards = true)?.let { return stop(it, BotStopCause.FAILSAFE) }
+		failsafe.check(player, moveGuards = !scrolling)?.let { return stop(it, BotStopCause.FAILSAFE) }
 		if (LocationTracker.isInMineshaft) return failsafeStop("island", "entered a Glacite Mineshaft")
 		if (inWay.stuck) return failsafeStop("player in the way", "a player is in the way for ${PlayerInWay.LIMIT_TICKS / 20} s")
 		goal?.let { traveler.goTo(it, label) }
+		travel(client)
+	}
+
+	private fun travel(client: Minecraft) {
 		when (traveler.tick(client)) {
 			Traveler.Status.ARRIVED -> arrived()
 			Traveler.Status.FAILED -> when (traveler.failure) {
@@ -161,13 +172,21 @@ internal object PathGoto {
 	private fun arrived() {
 		val trip = traveler.trip
 		val message = String.format(
-			Locale.ROOT, "Arrived at %s after %.1f s: %.0f blocks on foot, %d warps.", label, ticks / 20.0, trip?.walked ?: 0.0, trip?.warps ?: 0,
+			Locale.ROOT, "Arrived at %s after %.1f s: %.0f blocks on foot, %d warps%s.", label, ticks / 20.0, trip?.walked ?: 0.0, trip?.warps ?: 0,
+			trip?.scrolls?.takeIf { it > 0 }?.let { ", $it by /warp" }.orEmpty(),
 		)
 		stop("arrived", BotStopCause.END, message = message)
 	}
 
 	private fun onEvent(event: Traveler.Event) {
-		if (event.kind == "PLAYER") inWay.blocked(HotbarSwapGuard.currentTick())
+		when (event.kind) {
+			"PLAYER" -> inWay.blocked(HotbarSwapGuard.currentTick())
+			// Here, and maybe on another server of the island, the trip goes on.
+			"SCROLL" -> {
+				failsafe.resetPosition()
+				failsafe.adoptLocation()
+			}
+		}
 	}
 
 	/** Chat and action bar: Hypixel's refusals of a warp, and in chat the failsafe's checks. */
@@ -188,7 +207,7 @@ internal object PathGoto {
 		if (disconnect) {
 			stop("disconnected", BotScreenPolicy.disconnectCause(Minecraft.getInstance().gui.screen() is PauseScreen), disconnect = true)
 		} else {
-			stop(failsafe.onWorldChange() ?: "the world changed", BotStopCause.FAILSAFE)
+			failsafe.onWorldChange()?.let { stop(it, BotStopCause.FAILSAFE) }
 		}
 	}
 
