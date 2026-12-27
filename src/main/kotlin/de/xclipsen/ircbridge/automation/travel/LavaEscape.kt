@@ -77,8 +77,8 @@ internal class LavaEscape(
 			return State.OUT
 		}
 		if (!step.isLanding) {
-			// A body on its way down onto a floor only has to come down.
-			if (inLava || LiquidCells.overLava(cells, player.blockX, player.blockY, player.blockZ)) aim(player) else drop()
+			// A body on its way down onto a floor only has to come down; one that bobs out of the lava comes back into it.
+			if (inLava || aim != null || LiquidCells.overLava(cells, player.blockX, player.blockY, player.blockZ)) aim(player)
 		}
 		// The click lands wherever the body is by then; a key still held would jump or run off the stand again.
 		if (step.isLanding) WalkKeys.release() else swim(player, physics)
