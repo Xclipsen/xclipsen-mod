@@ -40,7 +40,7 @@ internal class VeinWalk(
 	var sneak = true
 		private set
 	private var walks = false
-	/** The yaw the feet want to go in while it lies behind the look (they stand until the eyes turn), else NaN. */
+	/** The yaw the feet want to go in while no key leads there from this look (they stand until the eyes turn), else NaN. */
 	var wayBehind = Float.NaN
 		private set
 
@@ -135,8 +135,13 @@ internal class VeinWalk(
 				return
 			}
 		}
-		if (isOff || !body.onGround) {
+		if (isOff) {
 			stride.rest(0)
+			return
+		}
+		if (!body.onGround) {
+			// Down a snow layer or so: the keys are up for the moment, the burst goes on.
+			stride.hold()
 			return
 		}
 		if (ticks >= openAt) {
@@ -168,7 +173,10 @@ internal class VeinWalk(
 		if (strays(body)) {
 			// The best keys lead out of the corridor: others that go on, else the burst ends.
 			walks = stride.reroute(body.yaw, way.x, way.z) { !strays(body) }
-			if (!walks) return
+			if (!walks) {
+				wayBehind = EtherwarpRays.yawOf(way.x, way.z)
+				return
+			}
 		}
 		if (!isSafe(body)) {
 			walks = false

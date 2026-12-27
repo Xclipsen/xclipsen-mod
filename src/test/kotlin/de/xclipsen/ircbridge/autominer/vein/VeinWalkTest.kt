@@ -325,7 +325,7 @@ class VeinWalkTest {
 			assertTrue(minS < 0.5 && maxS > line.length - 0.5, report)
 			assertTrue(movedTicks in ticks * 25 / 100..ticks * 60 / 100, report)
 			assertTrue(bursts.size / minutes in 20.0..60.0, report)
-			assertTrue(bursts[bursts.size / 2] in 6..14 && bursts.last() <= 40, report)
+			assertTrue(bursts[bursts.size / 2] in 6..14 && bursts.last() <= 24, report)
 			assertTrue(walk.stepsTaken >= steps, report)
 			assertTrue(noTarget < ticks / 4, report)
 		}
