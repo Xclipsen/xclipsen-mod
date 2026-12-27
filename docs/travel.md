@@ -199,7 +199,9 @@ A cell of water is a cell of the way like any other, at the surface only: nobody
 ground ([below](#on-the-ground-under-water)). Feet in one block of water wade, over deeper water the body floats with the head
 out; a lily pad is a floor. A way goes into water beside it or as deep below as a drop may be, and out where vanilla lets a
 body up: a step or a jump from the bottom, else onto a bank at most 0.87 over the surface of still water. Off the edge of a
-stream or waterfall it drops like off any edge. So a pool with higher walls all around is no way out, and a goal in the water is one.
+stream, a waterfall or a pool in the air it drops like off any edge: the body swims to the middle of the open side and out over it.
+Down through water there is no way, not even where it is one block thin with air below: the body floats on it. So a pool with
+higher walls all around is no way out, and a goal in the water is one.
 
 - **Price.** In water Speed counts for nothing: a block takes about 9 ticks floating, 10 wading and 5 sprint swimming (from 10
   blocks on, as the body has to get under water first), and the bank 10 more. At Speed 400 a detour of up to 60 blocks on land
