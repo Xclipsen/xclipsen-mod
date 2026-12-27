@@ -369,9 +369,10 @@ missed. What counts is where a fall ends: a column beside the feet that is open 
    the flight, half a block at Speed 400, and a landing may be up to 2 blocks over its floor, where nothing brakes that step. So
    each tick of the flight looks where those keys would take the body from the landing cell (`WalkSteering.landsOn`), and once
    they would take it off the ground they go up until it is down. For an etherwarp whose target is gone a step further the
-   feet land standing too.
+   feet land standing too, and so they do where the way ends with the warp: the run in the keys would carry them a block past it.
 
-A landing on another path cell is fine for a transmission; one off its cell but within its range + 2 blocks plans the
+A landing on another path cell is fine for a transmission, and one beside the end of the way too: when the goal is only that cell
+(`AnyOf`), the last step is on foot. One off its cell but within its range + 2 blocks plans the
 walk on from there (`elsewhere`), and so does an etherwarp that lands on another block along its click's ray
 (`EtherwarpRays.landingOffRay`); anything else is a foreign teleport and a failsafe stop. A click the walk gave up keeps
 explaining its teleport for 30 ticks (`TravelState.lateWarp`), and "There are blocks in the way!" ends a
