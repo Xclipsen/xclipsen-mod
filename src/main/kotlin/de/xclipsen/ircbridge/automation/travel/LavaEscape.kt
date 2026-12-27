@@ -36,6 +36,8 @@ internal class LavaEscape(
 	private var rescue = LavaRescue(cells, 0.0, 0.0)
 	private var gear: WarpGear? = null
 	private var aim: LavaRescue.Aim? = null
+	/** A click brought the body here, and it has not been in the lava since. */
+	private var landed = false
 	/** The swim to the nearest bank ([LavaRescue.shore]). */
 	private var way: LongArray? = null
 	private var ticks = 0
@@ -45,6 +47,7 @@ internal class LavaEscape(
 	/** A new fall, with what the player can teleport with now, if anything. */
 	fun begin(player: LocalPlayer, gear: WarpGear?) {
 		use(gear)
+		landed = false
 		way = null
 		ticks = 0
 		lostTicks = 0
@@ -77,8 +80,9 @@ internal class LavaEscape(
 			return State.OUT
 		}
 		if (!step.isLanding) {
-			// A body on its way down onto a floor only has to come down.
-			if (inLava || LiquidCells.overLava(cells, player.blockX, player.blockY, player.blockZ)) aim(player) else drop()
+			// After a warp over a floor the body only has to come down; one that bobs out of the lava comes back into it.
+			if (inLava) landed = false
+			if (!landed || LiquidCells.overLava(cells, player.blockX, player.blockY, player.blockZ)) aim(player) else drop()
 		}
 		// The click lands wherever the body is by then; a key still held would jump or run off the stand again.
 		if (step.isLanding) WalkKeys.release() else swim(player, physics)
@@ -87,6 +91,8 @@ internal class LavaEscape(
 	}
 
 	private fun landed() {
+		landed = true
+		aim?.let(rescue::landed)
 		warped()
 		drop()
 	}
@@ -102,27 +108,20 @@ internal class LavaEscape(
 		log("LAVA click turned down: $reason")
 	}
 
-	/** The best click from where the body is now, begun anew when another one is better. */
+	/** The best click from where the body is now; the camera stays on the one it turns to until that is out of reach ([LavaRescue.aim]). */
 	private fun aim(player: LocalPlayer) {
-		val best = rescue.aim(player.x, player.y, player.z, player.yRot, player.xRot)
-		if (best === aim) return
+		val before = aim
+		val best = rescue.aim(player.x, player.y, player.z, player.yRot, player.xRot, before)
 		aim = best
 		val gear = gear
 		if (best == null || gear == null) return step.finish(keepCamera = true)
-		val eye = player.y + if (best.sneak) EtherwarpRays.SNEAK_EYE_HEIGHT else EtherwarpRays.STAND_EYE_HEIGHT
-		val far = if (best.sneak) {
-			hypot(hypot(BlockPos.getX(best.target) + 0.5 - player.x, BlockPos.getZ(best.target) + 0.5 - player.z), BlockPos.getY(best.target) + 0.5 - eye)
-		} else {
-			gear.transmissionRange
-		}
-		val look = EtherwarpRays.look(best.yaw, best.pitch)
-		val point = doubleArrayOf(player.x + look[0] * far, eye + look[1] * far, player.z + look[2] * far)
+		if (best.point === before?.point) return
 		step.beginRunning(
 			if (best.sneak) gear.slot else gear.transmissionSlot, best.target, best.landing, if (best.sneak) gear.range else gear.transmissionRange,
-			point, !best.sneak, TURN_PACE,
-		) { cell -> if (best.up) BlockPos.getY(cell) >= BlockPos.getY(best.landing) - 1 else LiquidCells.kind(cells, cell) == LiquidCells.DRY }
-		// It clicks as soon as it can, wherever the body is by then.
-		step.atLaunch = true
+			best.point, !best.sneak, TURN_PACE, upright = if (best.up) floatArrayOf(best.yaw, best.pitch) else null,
+		) { cell -> if (best.up) LavaRescue.rises(player.y, cell) else LiquidCells.kind(cells, cell) == LiquidCells.DRY }
+		// An etherwarp sneaks at once. A transmission clicks from anywhere, and its look stays on the point whatever cell it leads to by now.
+		step.atLaunch = best.sneak
 		log("LAVA aim ${if (best.up) "straight up" else Traveler.short(best.landing)}${if (best.sneak) " by etherwarp" else ""}, ${Traveler.fmt(best.ticks)}t away")
 	}
 
@@ -135,7 +134,8 @@ internal class LavaEscape(
 		if (next != null) {
 			val dx = BlockPos.getX(next) + 0.5 - player.x
 			val dz = BlockPos.getZ(next) + 0.5 - player.z
-			if (!step.isActive) HumanRotation.setTarget(player, EtherwarpRays.yawOf(dx, dz), 0.0f, track = true, pace = TURN_PACE)
+			// The keys do not need the camera, and the next click may be on the other side: it only turns to the bank when there is none.
+			if (rescue.searched && !step.isActive) HumanRotation.setTarget(player, EtherwarpRays.yawOf(dx, dz), 0.0f, track = true, pace = TURN_PACE)
 			val far = hypot(dx, dz).coerceAtLeast(1.0E-3)
 			val keys = TravelKeys.keyAxes(player.yRot, dx / far, dz / far, TravelKeys.KEY_DEADZONE)
 			WalkKeys.forward = keys[0] > 0
