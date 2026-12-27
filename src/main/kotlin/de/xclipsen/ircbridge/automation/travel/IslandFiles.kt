@@ -27,7 +27,7 @@ import kotlin.math.abs
  * has the chunks that looked otherwise when they were loaded here. The backend ([backend], docs/islands.md there) is asked for nothing but these files, and told nothing: no name,
  * no profile, no token. Whatever goes wrong only means that less is known. One thread, never the client's.
  */
-internal class IslandFiles(private val folder: Path, private val backend: String, private val clock: () -> Long = System::currentTimeMillis) {
+internal class IslandFiles(private val folder: Path, private val backend: String, private val clock: () -> Long = { System.currentTimeMillis() }) {
 	/** What is known of an island from before: [ofBackend] everybody's map of it, [seen] what was otherwise here. */
 	class Remembered(val ofBackend: List<IslandMap.Known>, val seen: List<IslandMap.Known>)
 
