@@ -209,14 +209,15 @@ Events: `CLIMB`, `LEAP` (start, done, failed).
     the way would hold it, from beside the landing it has to get onto it, and it never gets under the ledge it is to come up on.
   - On the client's thread only what may have changed since the plan is looked at again (`WalkLeap.planned`): the floors under the
     flight and one flight. When they are off the feet run on while the next way is planned.
-  - On the last blocks of the run (7 ticks and 1.5 blocks before the start) the camera turns to the landing (`LeapDrive.aim`): at most
-    35 degrees aside of the way as long as W carries the feet, all of it once they only slide on. So nobody stands at the start to look
-    round first.
+  - On the last blocks of the run (7 ticks and 1.5 blocks before the start) the camera turns to the landing (`LeapDrive.aim`), as soon
+    as no corner is left before the start: at most 35 degrees aside of the way as long as W carries the feet, all of it once they only
+    slide on. So nobody stands at the start to look round first.
   - `LeapDrive` takes over on the run (`joins`), flies every tick of the run-up ahead, jumps at the one that comes down nearest to the
     middle of the landing and corrects in the air with the keys. The camera may still be up to 25 degrees off: the flight turns with it as
     it does in the game, before the body moves in each tick, and has to land with a slow turn and with a quick one. It also has to land
     from 0.1 blocks further back and to either side (nine of ten flights stay that near to the one flown ahead); a tick that only just
-    clears an edge is taken when there is no other and the camera rests. A wall on the way up ends the sprint in the flight as in the game.
+    clears an edge is taken when there is no other and the camera rests. A wall on the way up ends the sprint in the flight as in the game, and
+    pressed against one at the take-off the body begins none.
   - When no tick is good it stops at the edge, held by sneak, goes back and jumps from a stand, once the Autostep talisman's step is
     back after the sneak; when no jump is good from there either, one more sneaking step brings it to the middle of the start, and
     then it gives up. Sneak also holds the feet over a step down on the way back: where the start lies a step lower it lets go for
