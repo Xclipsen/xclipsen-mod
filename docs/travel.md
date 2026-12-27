@@ -138,7 +138,9 @@ guess by the distance: so a leg ends where the way really goes on, and no dead e
   (`IslandMap.put`); a file that comes later does not change it back (`recall`). Plans, steps, leaps and warps only see loaded chunks: a wrong memory
   can lead the feet a detour until the chunks there are loaded, nothing else.
 - **What is known goes before what is hoped for:** as long as a way to the goal is remembered, a border nothing is remembered to lead on from is only taken
-  for want of another (`WalkSearch.doubt`), and among several of those the price is that of an unknown way.
+  for want of another (`WalkSearch.doubt`), and among several of those the price is that of an unknown way. On an island that has a map while
+  that map is missing (no server, no file) only the chunks that are known count so: an unknown one is as good as any there, as without a memory
+  (`IslandMap.lacksMap`). Without this, trips on foot in the Dwarven Mines took 2 % longer than before when there was no file.
 - **Giving up** needs what was seen on this trip. A way out that is remembered to lead to the goal is not dropped after one look
   (`WalkSearch.promise`), but that nothing is remembered to lead there never ends a trip.
 - **Without a file** the island is what was loaded since it was entered. So it is on islands of one's own or that differ from lobby to lobby (Crystal

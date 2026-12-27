@@ -38,6 +38,10 @@ internal class IslandMap(remembered: Collection<Known> = emptyList()) {
 
 	val size: Int get() = chunks.size
 
+	/** Others have a map of all of it, and it is not here: a chunk that is not known may be anything then. */
+	@Volatile
+	var lacksMap = false
+
 	/** Places looked at for all ways so far. */
 	var looked = 0
 		private set
@@ -87,6 +91,7 @@ internal class IslandMap(remembered: Collection<Known> = emptyList()) {
 
 	/** What was recalled is of another island: only what was loaded counts. */
 	fun forget() {
+		lacksMap = false
 		chunks.keys.removeIf { it !in loaded && it !in glimpsed }
 		revision.incrementAndGet()
 	}

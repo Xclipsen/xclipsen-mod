@@ -495,8 +495,12 @@ internal class WalkSearch(
 	private fun known(cell: Long, chunk: Long): Double =
 		memory?.field?.beyond(cell, ChunkPos.getX(chunk) - (BlockPos.getX(cell) shr 4), ChunkPos.getZ(chunk) - (BlockPos.getZ(cell) shr 4)) ?: Double.POSITIVE_INFINITY
 
-	/** No way through [chunk] is remembered, but the chunk is, or else a way: only for want of one that is. */
-	private fun doubt(chunk: Long): Double = memory.let { if (it != null && (it.isSure || stands?.island?.known(chunk) != null)) SEEN_COST else 0.0 }
+	/** No way through [chunk] is remembered, but the chunk is, or else a way: only for want of one that is. Without the map of an island that has one a chunk nobody knows is as good as any. */
+	private fun doubt(chunk: Long): Double {
+		val memory = memory ?: return 0.0
+		val island = stands?.island ?: return 0.0
+		return if (island.known(chunk) != null || memory.isSure && !island.lacksMap) SEEN_COST else 0.0
+	}
 
 	private fun penalty(cell: Long, swims: Boolean): Double {
 		val cached = penalties.get(cell)

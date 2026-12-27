@@ -55,7 +55,12 @@ class IslandMapTest {
 	@Test
 	fun `a way that is known goes before one that is only hoped for`() {
 		val grid = walled().carve(9, 100, 0, 11, 103, 1)
-		assertTrue(leavesAt(search(grid, IslandMap(known(grid)), beyondPrice = 1.0)) > 8)
+		val map = IslandMap(known(grid))
+		assertTrue(leavesAt(search(grid, map, beyondPrice = 1.0)) > 8)
+		// While the map of the whole island is missing, that nobody knows the chunk says nothing: the shorter way counts, as without any memory.
+		map.lacksMap = true
+		assertTrue(leavesAt(search(grid, map, beyondPrice = 1.0)) < 8)
+		assertTrue(leavesAt(search(lanes(), IslandMap(known(walled())).also { it.lacksMap = true })) > 8, "what is known to end at a wall is no way without the map, either")
 	}
 
 	/** From chunk 2 on the goal's floor lies three blocks lower. On the straight lane the upper one goes on over it, up to a wall; only the other one leads down. */

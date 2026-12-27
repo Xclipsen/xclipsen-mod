@@ -10,6 +10,7 @@ import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.travel.BlockBody
 import de.xclipsen.ircbridge.automation.travel.EtherwarpStep
+import de.xclipsen.ircbridge.automation.travel.IslandMemory
 import de.xclipsen.ircbridge.automation.travel.StandCache
 import de.xclipsen.ircbridge.automation.travel.Transmission
 import de.xclipsen.ircbridge.automation.travel.WalkCells
@@ -117,7 +118,7 @@ internal class CrossWalk(
 		CrossClock.restart(seed)
 		CrossClock.minecraft = client
 		CrossMemory.forget()
-		if (KNOWS) StandCache.island.recall(CrossIsland.known(terrain))
+		if (KNOWS) StandCache.island.recall(CrossIsland.known(terrain)) else StandCache.island.lacksMap = island in IslandMemory.LASTING
 		LocationTracker.javaClass.getDeclaredField("currentIsland").apply { isAccessible = true }.set(null, island)
 		body = settle(start) ?: return false
 		player.place(level, speed, profile.jumpBoost, SAFE_FALL)

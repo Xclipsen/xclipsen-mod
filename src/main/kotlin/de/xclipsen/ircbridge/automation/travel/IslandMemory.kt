@@ -74,12 +74,16 @@ internal object IslandMemory {
 		// Right after a change of lobbies the client may still be told of the one before.
 		if (island == null || player.tickCount < SURE_TICKS || Minecraft.getInstance().hasSingleplayerServer()) return null
 		val session = Session(island, StandCache.island)
+		session.map.lacksMap = true
 		val isTaken = execute {
 			val remembered = files.read(island)
 			session.ofBackend = remembered.ofBackend
 			session.seen = remembered.seen
 			// What was seen here counts for more than what everybody has.
-			if (!session.isOver) session.map.recall(remembered.seen + remembered.ofBackend)
+			if (!session.isOver) {
+				session.map.lacksMap = remembered.ofBackend.isEmpty()
+				session.map.recall(remembered.seen + remembered.ofBackend)
+			}
 			session.isRead = true
 			renew(session)
 		}
@@ -93,7 +97,10 @@ internal object IslandMemory {
 		val newer = files.renew(session.island) ?: return
 		session.ofBackend = newer
 		session.seen = emptyList()
-		if (!session.isOver) session.map.recall(newer, again = true)
+		if (!session.isOver) {
+			session.map.lacksMap = false
+			session.map.recall(newer, again = true)
+		}
 	}
 
 	private fun save(session: Session) {
