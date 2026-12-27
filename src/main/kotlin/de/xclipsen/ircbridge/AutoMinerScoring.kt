@@ -94,11 +94,15 @@ internal object AutoMinerScoring {
 	}
 
 	/**
-	 * Ticks the Auto Miner's camera needs to turn [radians] to a new block and start its dig: its rotation is a quick
-	 * flick, so every degree costs a little and none is free (fit on 399 turns of an in-game trace, December 2026: about
-	 * 2 ticks at 20°, 4 at 70°, 7 at 150°, the fixed part already in the break overhead).
+	 * Ticks a turn of the Auto Miner's camera by [radians] to a new block costs, more than one to the block's neighbour under
+	 * the crosshair (fit on 950 turns of the mining simulation, 2026-12-27: about 1 tick at 11°, 2 at 20°, 4 at 32°, 6 at 50°,
+	 * 8 at 95°; the fixed part is in the break overhead). The hop itself takes longer with every degree, and a far one also
+	 * loses the head start: ticks the held key spends on the mined block count for the next one only when it follows at once.
 	 */
-	fun botTurnTicks(radians: Double): Double = BOT_TURN_TICKS_PER_RADIAN * radians.coerceAtLeast(0.0)
+	fun botTurnTicks(radians: Double): Double {
+		val turn = radians.coerceAtLeast(0.0)
+		return BOT_TURN_TICKS_PER_RADIAN * turn + LOST_HEAD_START_TICKS * ((turn - HEAD_START_KEPT) / (HEAD_START_LOST - HEAD_START_KEPT)).coerceIn(0.0, 1.0)
+	}
 
 	/**
 	 * The share of a block's own break time the Auto Miner's human-like order adds to the next block at offset ([dx],
@@ -170,7 +174,11 @@ internal object AutoMinerScoring {
 	}
 
 	/** The Auto Miner's turn time per radian ([botTurnTicks]). */
-	const val BOT_TURN_TICKS_PER_RADIAN = 1.9
+	const val BOT_TURN_TICKS_PER_RADIAN = 2.8
+	/** The head start on the next block a turn loses: nothing up to about 5 degrees, all of it from about 35. */
+	const val LOST_HEAD_START_TICKS = 3.0
+	private const val HEAD_START_KEPT = 0.09
+	private const val HEAD_START_LOST = 0.6
 	/**
 	 * The human-like order's share per block of distance beyond a face or edge neighbour ([orderShare]). The default
 	 * Variation (30 %) draws among blocks up to 15 % worse, weighted down by e per 4.8 %: a block three steps away

@@ -109,10 +109,12 @@ class VeinWalkTest {
 			body.place(line.x(s), line.feetY(s), line.z(s))
 		}
 
-		/** Sets the body down beside the line, on the ground there or in the air. */
+		/** Sets the body down beside the line, on the side further from it, on the ground there or in the air. */
 		fun shove(blocks: Double) {
 			val way = line.tangentAt(walk.s)
-			body.place(body.x - way.z * blocks, body.y, body.z + way.x * blocks)
+			val places = listOf(blocks, -blocks).map { (body.x - way.z * it) to (body.z + way.x * it) }
+			val (x, z) = places.maxBy { (x, z) -> line.along(x, z).let { hypot(line.x(it) - x, line.z(it) - z) } }
+			body.place(x, body.y, z)
 		}
 
 		fun tick() {

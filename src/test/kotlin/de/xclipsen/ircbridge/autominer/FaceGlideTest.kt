@@ -29,8 +29,8 @@ class FaceGlideTest {
 			glide.head(eye, Vec3(2.5, 101.5, 5.5), 5)
 			assertEquals(entry, glide.point)
 			repeat(5) { glide.advance()?.let(::assertOnFace) }
-			// 55 to 100 % of the way from -0.3 to the edge at 0.4.
-			assertTrue(checkNotNull(glide.point).x - center.x >= 0.08, "seed $seed: ${glide.point}")
+			// 70 to 100 % of the way from -0.3 to the edge at 0.4.
+			assertTrue(checkNotNull(glide.point).x - center.x >= 0.18, "seed $seed: ${glide.point}")
 		}
 	}
 
@@ -49,14 +49,14 @@ class FaceGlideTest {
 				assertTrue(way < 0.21, "seed $seed: jumped $way at $tick")
 				before = point
 			}
-			// Three blocks of face wandered over in the three seconds: about ten degrees per second and more.
+			// Two blocks of face and more wandered over in the three seconds.
 			var walked = 0.0
 			repeat(60) {
 				val point = checkNotNull(glide.advance())
 				walked += point.distanceTo(before)
 				before = point
 			}
-			assertTrue(walked > 0.9, "seed $seed: only $walked blocks")
+			assertTrue(walked > 1.7, "seed $seed: only $walked blocks")
 		}
 	}
 
@@ -67,7 +67,7 @@ class FaceGlideTest {
 			val entry = checkNotNull(glide.point)
 			glide.head(eye, Vec3(3.5, 101.5, 5.5), 5)
 			repeat(5) { glide.advance()?.let(::assertOnFace) }
-			assertTrue(checkNotNull(glide.point).distanceTo(entry) >= 0.19, "seed $seed: ${glide.point}")
+			assertTrue(checkNotNull(glide.point).distanceTo(entry) >= 0.29, "seed $seed: ${glide.point}")
 		}
 	}
 

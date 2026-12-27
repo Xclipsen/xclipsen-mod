@@ -157,8 +157,10 @@ internal object AutoMinerDriver : MinerDriver {
 		val state = AutoMinerBot.state
 		val settle = state == AutoMinerBot.State.ABILITY || state == AutoMinerBot.State.SWITCH_TOOL
 		val mining = state == AutoMinerBot.State.MINING || state == AutoMinerBot.State.WAITING
-		val families = AutoMinerBot.plan?.families.orEmpty()
-		val mithril = families.isNotEmpty() && families.all { it in AutoMinerTargets.MITHRIL_VEIN }
+		val plan = AutoMinerBot.plan
+		// Hunting Mineshafts takes every ore of the tunnels, on a Mithril vein along its line as well.
+		val mithril = plan != null && plan.families.isNotEmpty() &&
+			(plan.families.all { it in AutoMinerTargets.MITHRIL_VEIN } || plan.huntsMineshafts && vein == AutoMinerTargets.MITHRIL_VEIN)
 		if (!mithril || home != null || walk.holdsMovementKeys() || !(settle || mining && MinerWalk.toolInHand(client)) || MinerWalk.playerActive(System.currentTimeMillis()) || player.abilities.flying) {
 			feet.letGo()
 			return

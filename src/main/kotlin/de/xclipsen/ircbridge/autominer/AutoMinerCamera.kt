@@ -113,8 +113,8 @@ internal class AutoMinerCamera {
 	}
 
 	companion object {
-		/** A hop takes this much longer than the engine's quickest turn: la's own peak 22.9 * degrees^0.67 per second. */
-		const val HOP_PACE = 1.4f
+		/** A hop takes this much longer than the engine's quickest turn; at 1.4 it peaks like la's own (22.9 * degrees^0.67 per second). */
+		const val HOP_PACE = 1.2f
 		/** Drift (degrees) around the gliding point. */
 		private const val SLACK = 0.4f
 		/** A dig that has not started by then never will: the crosshair does not find the block. */

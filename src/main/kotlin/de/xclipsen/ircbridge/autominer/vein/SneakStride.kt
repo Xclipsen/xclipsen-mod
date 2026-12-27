@@ -83,6 +83,13 @@ internal class SneakStride(private val random: Random = Random()) {
 		held++
 	}
 
+	/** Before a step: a burst that is already long ends here, true, and the next one, a moment later, takes the step. */
+	fun breathe(): Boolean {
+		if (!going || held < LONG_BEFORE_STEP) return false
+		release(scarce = true)
+		return true
+	}
+
 	/** Keys up for the next [ticks] at least (the end of the line, a shove). */
 	fun rest(ticks: Int) {
 		release(false)
@@ -194,6 +201,8 @@ internal class SneakStride(private val random: Random = Random()) {
 		const val MIN_HELD = 4
 		const val MIN_LONGEST = 8
 		const val MAX_LONGEST = 16
+		/** The way over a step takes another 6 to 10 ticks. */
+		const val LONG_BEFORE_STEP = 8
 		const val MIN_PAUSE = 8
 		const val MAX_PAUSE = 34
 		const val MIN_SCARCE_PAUSE = 2
