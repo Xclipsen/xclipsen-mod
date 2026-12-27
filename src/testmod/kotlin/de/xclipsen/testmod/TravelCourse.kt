@@ -19,7 +19,8 @@ object TravelCourse {
 	private const val STAND_TICKS = 60
 	private const val SETTLE_LIMIT = 600
 	private const val START_REACHED = 2.0
-	private const val STOP_TICKS = 100
+	/** Under way with the first stages: a course stopped before one leaves the lobby free. */
+	private const val STOP_TICKS = 300
 	private const val ASK_TICKS = 20
 
 	private val endings = listOf<Pair<String, (Minecraft) -> Unit>>(
