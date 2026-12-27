@@ -25,7 +25,7 @@ internal object IslandFile {
 
 	/** More than any island takes, packed and as it is. */
 	const val MOST_BYTES = 8 shl 20
-	private const val MOST_CONTENT = 96 shl 20
+	private const val MOST_CONTENT = 32 shl 20
 
 	private const val MAGIC = 0x5849534C
 	private const val HEAD = 4 + 4 + 4 + 32
