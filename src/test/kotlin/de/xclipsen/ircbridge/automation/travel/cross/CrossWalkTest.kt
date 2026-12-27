@@ -255,6 +255,47 @@ class CrossWalkTest {
 		assertTrue(events.indexOf("CLIMB done") in 0 until events.lastIndexOf("TRIP start"), events)
 	}
 
+	/** The scene [name] goes as it should over one climb; how often a transmission landed on it. */
+	private fun climb(name: String): Int {
+		val (status, reason, off, events) = scene(name)
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue(off.toDouble() < 1.5, "$off blocks from the goal: $events")
+		assertEquals(1, Regex("CLIMB done").findAll(events).count(), events)
+		assertTrue("REPLAN" !in events && "FALL" !in events && "CLIMB failed" !in events, events)
+		return Regex("landed \\S+ on the climb").findAll(events).count()
+	}
+
+	/** A wall from one side of the island to the other, 16 high under a ceiling, with a ladder up its west face. */
+	private fun ladder() = island { x, y, z ->
+		val wall = FLOOR + 16
+		if (y < FLOOR || y >= wall + 3 || x in 50..58 && y < wall) 2 else if (z == 10 && x == 49 && y < wall) 6 else 1
+	}
+
+	@Test
+	fun `goes up a ladder by transmission`() {
+		ladder()
+		assertEquals(2, climb("ladder"))
+	}
+
+	@Test
+	fun `goes on up a ladder by hand when the mana is gone`() {
+		ladder()
+		assertEquals(1, climb("ladder without mana"))
+	}
+
+	@Test
+	fun `waits on a rung for the late answer to a click`() {
+		ladder()
+		assertEquals(2, climb("ladder late"))
+	}
+
+	@Test
+	fun `goes down a narrow shaft by transmission`() {
+		// One block wide through sixteen of stone into a tunnel, too narrow for the feet at Speed 400 by hand.
+		island { x, y, z -> if (y >= FLOOR + 16 || y in FLOOR..FLOOR + 1 && x in 4..40 && z == 10) if (x == 40 && z == 10 && y < FLOOR + 2) 6 else 1 else if (x == 40 && z == 10 && y >= FLOOR) 6 else 2 }
+		assertTrue(climb("shaft") > 0)
+	}
+
 	@Test
 	fun `comes up from under a pier and swims through a canal`() {
 		// Ten wide and three deep from one side of the island to the other, the pier low enough over it to hold a body down.
