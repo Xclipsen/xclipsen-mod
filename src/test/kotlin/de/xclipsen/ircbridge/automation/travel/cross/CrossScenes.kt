@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation.travel.cross
 
+import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.automation.travel.BlockWorld
 import de.xclipsen.ircbridge.automation.travel.TravelGoal
 import de.xclipsen.ircbridge.automation.travel.Traveler
@@ -93,6 +94,23 @@ class CrossScenes : Function<String, String> {
 					survey(traveler, goal)
 				} }
 			}
+			// Something holds the feet up on the way: until the `/warp` out of it, or there every time.
+			"held", "held again" -> play(terrain, "p1s", BlockPos(-10, 70, -80), BlockPos(70, 70, -80), BlockPos(70, 70, -80), island = IslandType.HUB) { walk, traveler, _ ->
+				if (walk.player.x > 40.0) walk.place(40.0, 70.0, walk.player.z)
+				scene == "held" && (traveler.trip?.scrolls ?: 0) > 0
+			}
+			// In the middle of a lake of lava without a wand, too far to swim: once, or again after the `/warp` out of it.
+			"lake", "lake again" -> {
+				var falls = 0
+				play(terrain, "p1s", BlockPos(0, 70, -45), BlockPos(40, 70, -45), BlockPos(40, 70, -45), island = IslandType.HUB) { walk, traveler, _ ->
+					if (falls == traveler.trip?.scrolls && traveler.phase == Traveler.Phase.WALKING && walk.player.x > 20.0) {
+						falls++
+						for (slot in 0 until 9) walk.player.inventory.setItem(slot, ItemStack.EMPTY)
+						walk.place(76.0, 69.0, -76.0)
+					}
+					scene == "lake" && falls == 1
+				}
+			}
 			// Eight blocks down in the middle of a lake for a minute, then out again on the far side; with warps too.
 			"seabed", "seabed with warps" -> play(
 				terrain, if (scene == "seabed") "p1" else "p1w", BlockPos(4, SHORE, 32), BlockPos(26, SHORE - 8, 32), BlockPos(100, SHORE, 32), stay = 1200,
@@ -127,10 +145,10 @@ class CrossScenes : Function<String, String> {
 	 * should end at [last], which is a goal of its own after so many ticks to [stay] at the first one.
 	 */
 	private fun play(
-		terrain: CrossTerrain, profile: String, start: BlockPos, first: BlockPos, last: BlockPos, view: Int = CrossWalk.VIEW, known: Boolean = false, stay: Int = 0,
+		terrain: CrossTerrain, profile: String, start: BlockPos, first: BlockPos, last: BlockPos, view: Int = CrossWalk.VIEW, known: Boolean = false, stay: Int = 0, island: IslandType = IslandType.NONE,
 		act: (CrossWalk, Traveler, BlockPos) -> Boolean,
 	): String {
-		val walk = CrossWalk(terrain, "overworld", CrossProfile.of(profile), emptyList(), 1L, view)
+		val walk = CrossWalk(terrain, "overworld", island, CrossProfile.of(profile), emptyList(), 1L, view)
 		val events = ArrayList<String>()
 		var asked = !known
 		var acted = false
