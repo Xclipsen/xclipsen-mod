@@ -117,8 +117,8 @@ internal class LavaEscape(
 		if (best.point === before?.point) return
 		step.beginRunning(
 			if (best.sneak) gear.slot else gear.transmissionSlot, best.target, best.landing, if (best.sneak) gear.range else gear.transmissionRange,
-			best.point, !best.sneak, TURN_PACE,
-		) { cell -> if (best.up) BlockPos.getY(cell) >= BlockPos.getY(best.landing) - 1 else LiquidCells.kind(cells, cell) == LiquidCells.DRY }
+			best.point, !best.sneak, TURN_PACE, upright = if (best.up) floatArrayOf(best.yaw, best.pitch) else null,
+		) { cell -> if (best.up) LavaRescue.rises(player.y, cell) else LiquidCells.kind(cells, cell) == LiquidCells.DRY }
 		// An etherwarp sneaks at once. A transmission clicks from anywhere, and its look stays on the point whatever cell it leads to by now.
 		step.atLaunch = best.sneak
 		log("LAVA aim ${if (best.up) "straight up" else Traveler.short(best.landing)}${if (best.sneak) " by etherwarp" else ""}, ${Traveler.fmt(best.ticks)}t away")

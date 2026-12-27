@@ -97,10 +97,11 @@ internal class LavaRescue(
 	private fun stays(x: Double, y: Double, z: Double, held: Aim): Aim? {
 		val point = held.point
 		val eye = y + if (held.sneak) EtherwarpRays.SNEAK_EYE_HEIGHT else EtherwarpRays.STAND_EYE_HEIGHT
-		val (yaw, pitch) = EtherwarpRays.rotationTo(x, eye, z, point[0], point[1], point[2])
+		// Right over the head every bit of drift would turn the camera all the way around.
+		val (yaw, pitch) = if (held.up) floatArrayOf(held.yaw, held.pitch) else EtherwarpRays.rotationTo(x, eye, z, point[0], point[1], point[2])
 		if (held.sneak) return held.takeIf { etherwarpTarget(x, y, z, yaw, pitch) == held.target }
 		val landing = if (held.up) Transmission.landingCell(cells, x, y, z, yaw, pitch, transmission) else landing(x, y, z, yaw, pitch, sneak = false)
-		if (landing == EtherwarpRays.NONE || refused.contains(landing) || held.up && BlockPos.getY(landing) < y + MIN_RISE - 1.0) return null
+		if (landing == EtherwarpRays.NONE || refused.contains(landing) || held.up && !rises(y, landing)) return null
 		return if (landing == held.landing) held else Aim(held.yaw, held.pitch, landing, false, held.ticks, point, held.up)
 	}
 
@@ -257,6 +258,9 @@ internal class LavaRescue(
 		private const val MIN_RISE = 7.0
 		private const val MAX_SWIM = 12
 		private const val MAX_DEPTH = 8
+
+		/** A transmission from [y] to the feet cell [landing] gets the body high enough to aim again. */
+		fun rises(y: Double, landing: Long): Boolean = BlockPos.getY(landing) >= y + MIN_RISE - 1.0
 	}
 }
 

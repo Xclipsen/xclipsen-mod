@@ -4,8 +4,10 @@ import de.xclipsen.ircbridge.automation.travel.BlockWorld
 import de.xclipsen.ircbridge.automation.travel.TravelGoal
 import de.xclipsen.ircbridge.automation.travel.Traveler
 import net.minecraft.core.BlockPos
+import net.minecraft.core.component.DataComponents
 import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.component.CustomData
 import java.io.File
 import java.util.function.Function
 import kotlin.math.sqrt
@@ -65,6 +67,15 @@ class CrossScenes : Function<String, String> {
 					if (it) {
 						for (slot in 0 until 9) walk.player.inventory.setItem(slot, ItemStack.EMPTY)
 						walk.push(0.0, 0.36, 0.6)
+					}
+				}
+			}
+			// Off a path high over the lava, with an AOTV that has no etherwarp.
+			"lava ravine" -> play(terrain, "p1", BlockPos(8, FLOOR + 16, 30), BlockPos(100, FLOOR + 16, 30), BlockPos(100, FLOOR + 16, 30)) { walk, _, _ ->
+				(walk.player.x > 40.0).also {
+					if (it) {
+						for (slot in 0 until 9) walk.player.inventory.getItem(slot).let { item -> CustomData.update(DataComponents.CUSTOM_DATA, item) { data -> data.remove("ethermerge") } }
+						walk.push(0.0, 0.1, 2.0)
 					}
 				}
 			}
