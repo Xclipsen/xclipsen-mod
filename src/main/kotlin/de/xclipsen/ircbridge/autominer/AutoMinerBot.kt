@@ -9,7 +9,6 @@ import de.xclipsen.ircbridge.HypixelOres
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.MacroLauncher
-import de.xclipsen.ircbridge.MiningFaceAim
 import de.xclipsen.ircbridge.MiningSpeedTracker
 import de.xclipsen.ircbridge.MiningSpreadFeature
 import de.xclipsen.ircbridge.PickaxeAbilityCooldownFeature

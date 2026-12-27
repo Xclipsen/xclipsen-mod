@@ -351,6 +351,30 @@ class CrossWalkTest {
 	}
 
 	@Test
+	fun `out of a pool in the air it goes off its open side, not through where it is thin`() {
+		for (thin in listOf(true, false)) {
+			// Two blocks of water over air, or one on the straight way from the bank; the only gap in the wall behind it is aside.
+			island { x, y, z ->
+				val room = z in 28..34
+				when {
+					y < FLOOR -> 2
+					x > 45 -> 1
+					x == 45 -> if (z == 33) 1 else 2
+					!room -> 2
+					y >= FLOOR + 10 -> 1
+					x < 40 -> 2
+					y == FLOOR + 9 -> 4
+					x == 40 -> 2
+					else -> if (y == FLOOR + 8 && !(thin && x == 41 && z < 32)) 4 else 1
+				}
+			}
+			val (status, reason, _, events) = scene("pool")
+			assertEquals("ARRIVED", status, "thin $thin: $reason $events")
+			assertTrue("REPLAN" !in events, "thin $thin: $events")
+		}
+	}
+
+	@Test
 	fun `with no way out of the lava a trip takes one warp command, and the second time it ends`() {
 		// A lake of 40 by 40 blocks in the Hub's place; `/warp taylor` lands beside it, on a platform.
 		island(width = 200, west = -64, north = -96) { x, y, z ->

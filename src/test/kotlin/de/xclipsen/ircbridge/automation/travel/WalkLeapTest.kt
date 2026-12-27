@@ -58,14 +58,16 @@ class WalkLeapTest {
 
 	/** Where the body stands after the leap from up to [beside] the middle of its first cell, null when it does not arrive within [ticks]. */
 	private fun drive(
-		world: BlockWorld, leap: Leap, physics: WalkPhysics, boost: Int, seed: Long, beside: Double = 0.2, ticks: Int = 200, each: (BlockBody) -> Unit = {},
+		world: BlockWorld, leap: Leap, physics: WalkPhysics, boost: Int, seed: Long, beside: Double = 0.2, ticks: Int = 200, begins: DoubleArray? = null,
+		each: (BlockBody) -> Unit = {},
 	): BlockBody? {
 		val random = Random(seed)
 		fun off() = (random.nextDouble() - 0.5) * 2.0 * beside
 		// Not into the wall of a ledge.
 		val start = BlockPos.getX(leap.from) + 0.5
 		val x = (start + off()).let { if (Transmission.noCollision(world.cells, it, FLOOR.toDouble(), 0.5)) it else start }
-		val body = BlockBody(world, x, FLOOR.toDouble(), 0.5 + off(), physics.speed, physics.stepHeight, jumpBoost = boost)
+		val z = 0.5 + off()
+		val body = BlockBody(world, begins?.get(0) ?: x, begins?.get(1) ?: FLOOR.toDouble(), begins?.get(2) ?: z, physics.speed, physics.stepHeight, jumpBoost = boost)
 		val drive = LeapDrive(world.cells, leap, physics, random)
 		var camera = random.nextFloat() * 360.0f
 		repeat(ticks) {
@@ -74,6 +76,8 @@ class WalkLeapTest {
 			drive.press(body.x, body.y, body.z, body.vx, body.vy, body.vz, body.yaw, body.onGround, body.friction)
 			if (drive.isDone) return body
 			if (drive.hasFailed) return null
+			// Sneaking, the talisman is off.
+			body.stepHeight = if (drive.sneak) WalkPhysics.VANILLA_STEP_HEIGHT else physics.stepHeight
 			body.tick(drive.forward, drive.left, drive.jump, drive.sprint, drive.sneak)
 			each(body)
 		}
@@ -251,6 +255,24 @@ class WalkLeapTest {
 			val physics = physics(speed, 4)
 			for (world in listOf(gap(4), gap(6), ledge(2), ledge(4))) for (leap in leaps(world, physics).values) for (seed in 1L..10L) {
 				assertNotNull(drive(world, leap, physics, 4, seed, beside = 0.5, ticks = 90), "speed $speed ${Traveler.short(leap.from)} > ${Traveler.short(leap.to)} seed $seed")
+			}
+		}
+	}
+
+	@Test
+	fun `from a block beside the run-up it goes back down to the start, and at once gives up where no step leads there`() {
+		for (speed in listOf(0.1, 0.25, 0.4, 0.5)) for (step in listOf(0.6, 1.2)) for (boost in listOf(0, 4)) {
+			val physics = physics(speed, boost, step)
+			val width = (2..16).last { leaps(gap(it), physics)[cell(it + 1)] != null }
+			val leap = checkNotNull(leaps(gap(width), physics)[cell(width + 1)])
+			for (high in 1..2) for (seed in 1L..5L) {
+				// Too low a roof over the block to jump from there.
+				val world = gap(width).box(-1, FLOOR, 2, 0, FLOOR + high - 1, 2, stone).box(-1, FLOOR + high + 2, 2, 1, FLOOR + high + 2, 2, stone)
+				var ticks = 0
+				val body = drive(world, leap, physics, boost, seed, begins = doubleArrayOf(0.5, FLOOR + high.toDouble(), 2.5)) { ticks++ }
+				val called = "speed $speed step $step boost $boost gap $width high $high seed $seed: $ticks ticks"
+				if (high == 1) assertNotNull(body, called) else assertNull(body, called)
+				assertTrue(ticks < if (high == 1) 100 else 40, called)
 			}
 		}
 	}

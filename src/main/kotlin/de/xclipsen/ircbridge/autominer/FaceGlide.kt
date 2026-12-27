@@ -102,14 +102,14 @@ internal class FaceGlide(private val random: Random = Random()) {
 
 	private companion object {
 		/** The glide ends this share of the way to the edge at least, at most on it. */
-		const val MIN_SHARE = 0.55
+		const val MIN_SHARE = 0.7
 		/** A shorter glide (blocks) would look like a stop: the way goes over the face instead. */
-		const val MIN_WAY = 0.2
-		const val MAX_WANDER = 0.4
+		const val MIN_WAY = 0.3
+		const val MAX_WANDER = 0.6
 		const val WANDER_TRIES = 6
 		const val MIN_TICKS = 3
-		/** Blocks per tick: slower would stand still (3 blocks away about 6 degrees per second), faster would flick. */
-		const val MIN_PACE = 0.016
+		/** Blocks per tick: slower would stand still (3 blocks away about 11 degrees per second), faster would flick. */
+		const val MIN_PACE = 0.03
 		const val MAX_PACE = 0.2
 		/** Ticks for a way over the face while a break is late. */
 		const val LATE_TICKS = 9

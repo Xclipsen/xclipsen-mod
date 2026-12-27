@@ -6,7 +6,8 @@ import de.xclipsen.ircbridge.automation.WarpCells
 
 /**
  * The [cells] an etherwarp of the walker casts its ray through: a ladder stops it. Whether it does on Hypixel is not measured
- * (none of the etherwarps in docs/hideonleaf-planner.md went past one), so no warp may need either answer.
+ * (none of the etherwarps in docs/hideonleaf-planner.md went past one; `/xclipsen dev path course` tries it), so no warp may
+ * need either answer.
  */
 internal class LadderRays private constructor(private val cells: WarpCells) : WarpCells {
 	override fun info(x: Int, y: Int, z: Int): WarpBlockInfo = cells.info(x, y, z)
