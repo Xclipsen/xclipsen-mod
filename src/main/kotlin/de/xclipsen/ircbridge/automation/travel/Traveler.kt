@@ -220,8 +220,6 @@ internal class Traveler(
 	private var climbWarps: ClimbWarps? = null
 	/** The leap at the end of the walk, looked at while the feet still run up to it. */
 	private var leapAhead: LeapDrive? = null
-	/** What comes after the leap the feet are on, made ready in the air. */
-	private var beyond: Beyond? = null
 	/** The way out of a stall, and its last step but the alarm. */
 	private val rescue = WalkRescue(state.banned)
 	/** The step on the feet out of a stall is over; the body coasts out for this many ticks. */
@@ -1495,14 +1493,11 @@ internal class Traveler(
 		// The leap is off, a way without it is being searched.
 		if (isBarred(trip) && plan?.required == true) return true
 		if (launch != null || (!leap && tick >= nextHopCheck && hopPast(player, steer.progress, "past a climb"))) return true
-		beginMove(player, trip, if (leap) leapAhead ?: leapDrive(trip.path) else climbDrive(trip))
+		beginMove(player, trip, if (leap) leapAhead ?: leapDrive(trip) else climbDrive(trip))
 		return false
 	}
 
-	private fun isLeap(trip: Trip): Boolean = leapsNext(trip.path)
-
-	/** The first part of [path] that is no walk is a leap. */
-	private fun leapsNext(path: WalkPath): Boolean = path.ownAt < path.cells.size && path.kindAt(path.ownAt) == WalkLeap.LEAP
+	private fun isLeap(trip: Trip): Boolean = trip.path.kindAt(trip.path.ownAt) == WalkLeap.LEAP
 
 	private fun climbDrive(trip: Trip): ClimbDrive? {
 		val to = trip.path.ownAt
@@ -1575,17 +1570,17 @@ internal class Traveler(
 		return step.tick(client) == EtherwarpStep.Result.Running
 	}
 
-	private fun leapDrive(path: WalkPath): LeapDrive? {
-		val to = path.ownAt
-		if (!options.leaps || isBarred(path)) return null
-		return WalkLeap(liveCells, physics).planned(path.cells[to - 1], path.cells[to])?.let { LeapDrive(liveCells, it, physics, random) }
+	private fun leapDrive(trip: Trip): LeapDrive? {
+		val to = trip.path.ownAt
+		if (!options.leaps || isBarred(trip)) return null
+		return WalkLeap(liveCells, physics).planned(trip.path.cells[to - 1], trip.path.cells[to])?.let { LeapDrive(liveCells, it, physics, random) }
 	}
 
 	/** Near the end of the walk to a leap the feet go over into it as they run ([LeapDrive.joins]). */
 	private fun joinLeap(player: LocalPlayer, trip: Trip, follower: WalkFollower, steer: WalkFollower.Steer, friction: Double): Boolean {
 		if (launch != null || trip.path.ownAt == trip.path.cells.size || !isLeap(trip) || isBarred(trip)) return false
 		if (follower.path.length - steer.progress > LEAP_AHEAD || !player.onGround()) return false
-		val leap = leapAhead ?: leapDrive(trip.path)?.also { leapAhead = it }
+		val leap = leapAhead ?: leapDrive(trip)?.also { leapAhead = it }
 		if (leap == null) {
 			// The feet run on meanwhile.
 			notAsPlanned(player, trip, From.RUN)
@@ -1601,38 +1596,11 @@ internal class Traveler(
 	private fun aimLeap(player: LocalPlayer, follower: WalkFollower, steer: WalkFollower.Steer): Boolean {
 		val leap = leapAhead ?: return false
 		if (swimming.afloat || !leap.isAimed && follower.path.length - steer.progress > player.deltaMovement.horizontalDistance() * LEAP_LOOK_TICKS + LEAP_LOOK) return false
-		aim(leap, steer, player.x, player.y, player.z)
+		val dx = steer.targetX - player.x
+		val dz = steer.targetZ - player.z
+		leap.aim(player.x, player.y, player.z, EtherwarpRays.yawOf(dx, dz), brakes = steer.brake || steer.arrived || sqrt(dx * dx + dz * dz) < WalkFollower.MIN_HEADING)
 		aimCamera(player, leap.yaw, leap.pitch)
 		return true
-	}
-
-	private fun aim(leap: LeapDrive, steer: WalkFollower.Steer, x: Double, y: Double, z: Double) {
-		val dx = steer.targetX - x
-		val dz = steer.targetZ - z
-		leap.aim(x, y, z, EtherwarpRays.yawOf(dx, dz), brakes = steer.brake || steer.arrived || sqrt(dx * dx + dz * dz) < WalkFollower.MIN_HEADING)
-	}
-
-	/** What the feet do after the leap that ends [before]: the rest of the way, the walk along it, and the leap at the end of that when it is close. */
-	private class Beyond(val before: WalkPath, val rest: WalkPath, val follower: WalkFollower, val leap: LeapDrive?)
-
-	/** In the air: the walk from the landing is made ready, and the camera is to turn where that looks. */
-	private fun lookBeyond(trip: Trip, drive: LeapDrive) {
-		if (drive.phase != LeapDrive.Phase.AIR || beyond != null) return
-		val rest = trip.path.tail(liveCells, trip.path.ownAt)
-		if (rest.cells.size == 1) return
-		val follower = follow(rest)
-		val x = BlockPos.getX(rest.cells[0]) + 0.5
-		val y = WalkCells.feetY(liveCells, rest.cells[0])
-		val z = BlockPos.getZ(rest.cells[0]) + 0.5
-		val steer = follower.update(x, y, z, 0.0, 0.0, onGround = true)
-		val leap = if (leapsNext(rest) && follower.path.length <= LEAP_AHEAD) leapDrive(rest) else null
-		beyond = Beyond(trip.path, rest, follower, leap)
-		drive.onward = if (leap != null && follower.path.length <= LEAP_LOOK) {
-			aim(leap, steer, x, y, z)
-			LeapDrive.Onward(leap.yaw, leap.pitch)
-		} else {
-			LeapDrive.Onward(EtherwarpRays.yawOf(steer.lookX - x, steer.lookZ - z), walkPitch(steer))
-		}
 	}
 
 	/** The climb or leap ahead failed or is not as planned: this trip goes without it, and without its like over the same gap. */
@@ -1643,9 +1611,7 @@ internal class Traveler(
 		if (isLeap(trip)) state.missed.add(from, to)
 	}
 
-	private fun isBarred(trip: Trip): Boolean = isBarred(trip.path)
-
-	private fun isBarred(path: WalkPath): Boolean = state.banned.contains(WalkSearch.edgeKey(path.cells[path.ownAt - 1], path.cells[path.ownAt]))
+	private fun isBarred(trip: Trip): Boolean = state.banned.contains(WalkSearch.edgeKey(trip.path.cells[trip.path.ownAt - 1], trip.path.cells[trip.path.ownAt]))
 
 	private fun notAsPlanned(player: LocalPlayer, trip: Trip, from: From) {
 		bar(trip)
@@ -1659,7 +1625,6 @@ internal class Traveler(
 		if (next == null) return notAsPlanned(player, trip, From.FEET)
 		drive = next
 		leapAhead = null
-		beyond = null
 		climbWarps = null
 		state.phase = Phase.MOVING
 		log("${name.uppercase()} ${short(trip.path.cells[to - 1])} -> ${short(trip.path.cells[to])}")
@@ -1693,7 +1658,6 @@ internal class Traveler(
 			holdEdge(false)
 			return releaseKeys()
 		}
-		if (current is LeapDrive) lookBeyond(trip, current)
 		pressMove(player, current, looks = !warps)
 		if (!current.isDone && !current.hasFailed) return
 		if (step.isActive) step.finish(keepCamera = true)
@@ -1702,13 +1666,10 @@ internal class Traveler(
 		val name = moveName(trip)
 		if (current.isDone) {
 			listener?.invoke(Event(name.uppercase(), trip, "done"))
-			val after = beyond?.takeIf { it.before === trip.path }
-			beyond = null
-			trip.path = after?.rest ?: trip.path.tail(liveCells, to)
+			trip.path = trip.path.tail(liveCells, to)
 			movedTick = tick
 			if (trip.path.cells.size == 1) return endOfWay(player, "a $name onto the spot")
-			beginWalk(trip.path, after?.follower)
-			leapAhead = after?.leap
+			beginWalk(trip.path)
 			// The run goes on with this tick.
 			return tickTravel(client, player)
 		}
@@ -2184,7 +2145,8 @@ internal class Traveler(
 		val dz = steer.lookZ - z
 		// Close to the end the direction to it means nothing any more: the camera keeps the last one.
 		val yaw = if (sqrt(dx * dx + dz * dz) > WalkFollower.MIN_LOOK_DISTANCE || aimYaw.isNaN()) EtherwarpRays.yawOf(dx, dz) else aimYaw
-		val pitch = walkPitch(steer)
+		val down = steer.groundY + WalkCells.EYE_HEIGHT - (steer.lookY + lookHeight)
+		val pitch = Math.toDegrees(atan2(down, steer.lookDistance)).toFloat().coerceIn(MIN_WALK_PITCH, MAX_WALK_PITCH)
 		if (swimming.afloat && !swimming.pitch.isNaN()) return aimCamera(player, yaw, swimming.pitch)
 		// Up and down the view rests as long as to the sides, and then moves along with the turn ([WalkView]).
 		val rests = abs(Mth.wrapDegrees(yaw - aimYaw)) < 0.1f && abs(pitch - aimPitch) < PITCH_CALM
@@ -2210,11 +2172,6 @@ internal class Traveler(
 		val turn = abs(Mth.wrapDegrees(yaw - player.yRot))
 		val pace = if (turn > QUICK_TURN) QUICK_PACE + random.nextFloat() * QUICK_PACE_SPREAD else WALK_PACE
 		HumanRotation.setTarget(player, yaw, pitch, track = true, slack = HumanRotation.WALK_SLACK, pace = pace)
-	}
-
-	private fun walkPitch(steer: WalkFollower.Steer): Float {
-		val down = steer.groundY + WalkCells.EYE_HEIGHT - (steer.lookY + lookHeight)
-		return Math.toDegrees(atan2(down, steer.lookDistance)).toFloat().coerceIn(MIN_WALK_PITCH, MAX_WALK_PITCH)
 	}
 
 	private fun steerKeys(player: LocalPlayer, steer: WalkFollower.Steer, friction: Double = frictionUnder(player), release: Boolean = standsForHop) {

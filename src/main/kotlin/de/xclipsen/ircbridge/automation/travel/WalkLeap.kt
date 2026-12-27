@@ -493,13 +493,13 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 
 	/** Sets the flight to begin at a body as it is now, with the camera at [yaw] on its turn to [goal], [turns] of the rest of that in a tick. */
 	fun begin(
-		x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, friction: Double, yaw: Float, goal: Float = yaw, turns: Float = TURNS, onGround: Boolean = true,
+		x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, friction: Double, yaw: Float, goal: Float = yaw, turns: Float = TURNS,
 	) {
 		body.place(x, y, z)
 		body.vx = vx
 		body.vy = vy
 		body.vz = vz
-		body.onGround = onGround
+		body.onGround = true
 		body.fallen = 0.0
 		body.friction = friction
 		camera = yaw
@@ -542,22 +542,10 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 		val feet = WalkCells.feetY(cells, leap.to)
 		val lowest = minOf(body.y, feet) - WalkCells.STEP_HEIGHT
 		val rises = feet > body.y + WalkCells.STEP_HEIGHT
-		val before = body.y
+		var before = body.y
 		goal = leap.look(body.x, body.z, inAir = false, goal)
 		turn()
 		push(camera, 1, 0, sprint, jump = true)
-		return comesDown(leap, sprint, before, lowest, rises, looksOn = false)
-	}
-
-	/** As [lands] for a body in the air that is over its landing's floor already; with [looksOn] the camera turns to where it was told to and no longer onto the landing. */
-	fun glides(leap: WalkLeap.Leap, sprint: Boolean, looksOn: Boolean): Boolean {
-		attributes(sprint)
-		return comesDown(leap, sprint, body.y, WalkCells.feetY(cells, leap.to) - WalkCells.STEP_HEIGHT, rises = false, looksOn)
-	}
-
-	private fun comesDown(leap: WalkLeap.Leap, sprint: Boolean, from: Double, lowest: Double, rises: Boolean, looksOn: Boolean): Boolean {
-		val feet = WalkCells.feetY(cells, leap.to)
-		var before = from
 		ticks = 1
 		while (!body.onGround) {
 			if (++ticks > MAX_TICKS || body.y < lowest) return false
@@ -566,7 +554,7 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 			if (WalkClimb.climbs(cells, floor(body.x).toInt(), floor(body.y).toInt(), floor(body.z).toInt())) return false
 			before = body.y
 			keys.towards(body.x, body.y, body.z, body.vx, body.vy, body.vz, physics.gravity, leap.toX, feet, leap.toZ, camera)
-			if (!looksOn) goal = leap.look(body.x, body.z, inAir = true, goal)
+			goal = leap.look(body.x, body.z, inAir = true, goal)
 			turn()
 			push(camera, keys.forward, keys.left, sprint, jump = false)
 		}
