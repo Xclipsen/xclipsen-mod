@@ -39,10 +39,11 @@ class VeinThrowsTest {
 	@Test
 	fun `the denser end is ahead, unless the way there costs more`() {
 		stand(6.0, towards = true)
-		val spot = assertNotNull(throws.ahead(walk, 0.05))
+		val spot = assertNotNull(throws.ahead(walk, 12, 0.05))
 		assertEquals(24, spot.ore)
+		assertEquals(12, spot.gain)
 		assertTrue(spot.ticks in 23.0..200.0, "in ${spot.ticks} ticks")
-		assertTrue(assertNotNull(throws.ahead(walk, 5.0)).ore < 24)
+		assertTrue(assertNotNull(throws.ahead(walk, 12, 5.0)).ore < 24)
 	}
 
 	@Test
@@ -50,11 +51,11 @@ class VeinThrowsTest {
 		stand(20.0, towards = true)
 		assertTrue(walk.pass.room(walk.s) < 12.0)
 		stand(walk.line.x(if (walk.pass.direction > 0) walk.line.length else 0.0), towards = true)
-		assertEquals(24, assertNotNull(throws.ahead(walk, 0.05)).ore)
+		assertEquals(24, assertNotNull(throws.ahead(walk, 12, 0.05)).ore)
 	}
 
 	@Test
 	fun `nothing before the feet are on the line`() {
-		assertNull(throws.ahead(VeinWalk(world.cells, plan.map, plan.line, Random(1L)), 0.05))
+		assertNull(throws.ahead(VeinWalk(world.cells, plan.map, plan.line, Random(1L)), 12, 0.05))
 	}
 }

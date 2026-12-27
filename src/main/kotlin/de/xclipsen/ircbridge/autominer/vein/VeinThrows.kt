@@ -16,19 +16,22 @@ import kotlin.math.floor
  * throw from there reaches. It says whether a ready throw should wait for a denser spot further on ([ahead]).
  */
 internal class VeinThrows(private val cells: WarpCells, private val map: VeinMap, private val line: VeinLine) {
-	class Spot(val ore: Int, val ticks: Double)
+	/** A place further on: the [ore] a throw takes there, [gain] of it more than here, and the [ticks] until the feet come by. */
+	class Spot(val ore: Int, val gain: Int, val ticks: Double)
 
 	private val values = DoubleArray(SIDE * SIDE * SIDE)
 	private var sums: DoubleArray? = null
 	private var ranked = LongArray(0)
 
 	/**
-	 * The place the feet of [walk] come by next that is worth the most, when every tick until then costs [lossPerTick] ore;
-	 * null on a line without a way.
+	 * The place the feet of [walk] come by next that is worth the most, when a throw takes [now] ore here and every tick until
+	 * then costs [lossPerTick] ore; null on a line without a way.
 	 */
-	fun ahead(walk: VeinWalk, lossPerTick: Double): Spot? {
+	fun ahead(walk: VeinWalk, now: Int, lossPerTick: Double): Spot? {
 		if (walk.s.isNaN()) return null
 		countOre()
+		// The same estimate for here and there: it takes a little more than the throws really do.
+		val here = maxOf(now, ore(walk.s))
 		var best: Spot? = null
 		var away = STATION
 		while (away <= MAX_AWAY) {
@@ -36,7 +39,8 @@ internal class VeinThrows(private val cells: WarpCells, private val map: VeinMap
 			var s = walk.s + walk.pass.direction * away
 			if (s > line.length) s = 2 * line.length - s else if (s < 0.0) s = -s
 			if (s in 0.0..line.length) {
-				val spot = Spot(ore(s), away * TICKS_PER_BLOCK)
+				val ore = ore(s)
+				val spot = Spot(ore, ore - here, away * TICKS_PER_BLOCK)
 				if (best == null || spot.ore - lossPerTick * spot.ticks > best.ore - lossPerTick * best.ticks) best = spot
 			}
 			away += STATION

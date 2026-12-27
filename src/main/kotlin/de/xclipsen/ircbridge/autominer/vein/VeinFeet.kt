@@ -43,8 +43,11 @@ internal class VeinFeet {
 	val isLost: Boolean get() = offTicks > MAX_OFF_TICKS
 	private var offTicks = 0
 
-	/** A tick of the feet along the line of [survey], with [target] the block being mined; [settle] keeps the feet still (an ability throw). */
-	fun tick(client: Minecraft, player: LocalPlayer, survey: VeinSurvey, target: BlockPos?, settle: Boolean) {
+	/**
+	 * A tick of the feet along the line of [survey], with [target] the block being mined; [settle] keeps the feet still (an
+	 * ability throw), [goOn] moves them on whatever is in reach (no throw starts here).
+	 */
+	fun tick(client: Minecraft, player: LocalPlayer, survey: VeinSurvey, target: BlockPos?, settle: Boolean, goOn: Boolean) {
 		val map = survey.map
 		val line = survey.line
 		val level = client.level ?: return stop()
@@ -78,7 +81,7 @@ internal class VeinFeet {
 		val friction = level.getBlockState(player.blockPosBelowThatAffectsMyMovement).block.friction.toDouble()
 		body.read(player, WalkPhysics.read(player), friction, player.fallDistance, yawSpeed, Float.NaN)
 		val titanium = target != null && map.indexOf(target.asLong()).let { it >= 0 && map.kind(it) == VeinMap.TITANIUM }
-		walk.tick(body, target ?: lead, hold = titanium, settle = settle, blind = leadTicks > BLIND_TICKS)
+		walk.tick(body, target ?: lead, hold = titanium, settle = settle, blind = goOn || leadTicks > BLIND_TICKS)
 		offTicks = if (walk.isOff) offTicks + 1 else 0
 		AutomationInput.sneak = walk.sneak
 		if (walk.forward == 0 && walk.left == 0 && !walk.jump) {
@@ -139,10 +142,7 @@ internal class VeinFeet {
 	}
 
 	/** The densest place for a Pickobulus further along the line ([VeinThrows.ahead]), null while the feet do not work along one. */
-	fun throwAhead(lossPerTick: Double): VeinThrows.Spot? = walk?.takeIf { driving && !it.isOff }?.let { throws?.ahead(it, lossPerTick) }
-
-	/** What the vein's map promises for a throw from here, for the trace. */
-	fun throwHere(): Int = walk?.takeUnless { it.s.isNaN() }?.let { throws?.best(it.s) } ?: 0
+	fun throwAhead(now: Int, lossPerTick: Double): VeinThrows.Spot? = walk?.takeIf { driving && !it.isOff }?.let { throws?.ahead(it, now, lossPerTick) }
 
 	fun statusLine(): String {
 		val walk = walk ?: return "off"

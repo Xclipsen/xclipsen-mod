@@ -144,7 +144,7 @@ internal object AutoMinerDriver : MinerDriver {
 			feet.letGo()
 			return
 		}
-		feet.tick(client, player, survey, AutoMinerBot.targetBlock, settle)
+		feet.tick(client, player, survey, AutoMinerBot.targetBlock, settle, goOn = AutoMinerBot.lacksThrow)
 	}
 
 	/** Plans the line of the Mithril vein the run mines; a player who left that vein gets a new one. */
@@ -242,12 +242,13 @@ internal object AutoMinerDriver : MinerDriver {
 		val readyTicks = if (readySeenMs == 0L) 0 else ((nowMs - readySeenMs) / MS_PER_TICK).toInt()
 		val cooldown = cooldownMs / MS_PER_TICK
 		val usual = throws.average.takeUnless { it.isNaN() } ?: USUAL_THROW
-		val ahead = if (readyTicks < THROW_OPTIONS.maxHoldTicks) feet.throwAhead(usual / cooldown) else null
+		val ahead = if (readyTicks < THROW_OPTIONS.maxHoldTicks) feet.throwAhead(aim.targetBlocks, usual / cooldown) else null
 		val decision = PickobulusPolicy.decide(
-			aim.targetBlocks.toDouble(), readyTicks, cooldown, throws, THROW_OPTIONS, ahead?.ore?.toDouble() ?: Double.NaN, ahead?.ticks ?: Double.NaN,
+			aim.targetBlocks.toDouble(), readyTicks, cooldown, throws, THROW_OPTIONS,
+			aheadValue = ahead?.let { aim.targetBlocks + it.gain.toDouble() } ?: Double.NaN, aheadTicks = ahead?.ticks ?: Double.NaN,
 		)
 		AutoMinerDebug.log {
-			"PICKOBULUS policy $decision blocks=${aim.targetBlocks} here=${feet.throwHere()} ahead=${ahead?.ore} in ${ahead?.ticks?.toInt()}t ready=${readyTicks}t average=${AutomationDebug.d2(throws.average)}"
+			"PICKOBULUS policy $decision blocks=${aim.targetBlocks} ahead=${ahead?.ore} (${ahead?.gain} more) in ${ahead?.ticks?.toInt()}t ready=${readyTicks}t average=${AutomationDebug.d2(throws.average)}"
 		}
 		return if (decision == PickobulusPolicy.Decision.THROW) 0L else THROW_RECHECK_MS
 	}

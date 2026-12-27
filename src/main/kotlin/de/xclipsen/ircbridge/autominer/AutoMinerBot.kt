@@ -321,6 +321,10 @@ object AutoMinerBot {
 	private var abilityReadySeenMs = 0L
 	/** Where the last look for a throw found none, null after one that did. */
 	private var noThrowEye: Vec3? = null
+	/** Pickobulus is ready, but no throw from here breaks a target. */
+	internal val lacksThrow: Boolean get() = noThrowEye != null
+	/** Settled throws in a row that would have hit another block. */
+	private var missedThrows = 0
 	private var abilityUsedMs = 0L
 	private var abilityCooldownMs = (PickobulusPolicy.DEFAULT_COOLDOWN_TICKS * MS_PER_TICK).toLong()
 
@@ -688,6 +692,8 @@ object AutoMinerBot {
 		waitingSinceMs = 0L
 		regrowthDue = 0
 		abilityRetryMs = 0L
+		noThrowEye = null
+		missedThrows = 0
 		abilityClickTick = -1L
 		abilityClickMs = 0L
 		reclicks = 0
@@ -1876,6 +1882,13 @@ object AutoMinerBot {
 					val aimed = HumanRotation.isSettledPrecise(player) ||
 						(isMoving(HotbarSwapGuard.currentTick()) && center != null && AutoMinerTargeting.throwHits(client, center))
 					if (!aimed) return
+					if (center != null && !AutoMinerTargeting.throwHits(client, center) && missedThrows < MAX_MISSED_THROWS) {
+						// The player slid on after the aim, or a block grew back in between: another throw from where they stand now.
+						missedThrows++
+						endAbility(player, "another block is in the throw line", failed = false)
+						return
+					}
+					missedThrows = 0
 					val hitPoint = abilityHit
 					if (hitPoint != null && AutoMinerTargeting.playerInLine(client, PickobulusHelperFeature.throwStart(player), hitPoint)) {
 						playerBlocks++
@@ -2212,6 +2225,7 @@ object AutoMinerBot {
 	private const val ABILITY_RESULT_TIMEOUT_TICKS = 30L
 	private const val ABILITY_RETRY_MS = 30_000L
 	private const val PICKOBULUS_RECHECK_MS = 5_000L
+	private const val MAX_MISSED_THROWS = 2
 	/** Or this long, once the player has moved a block. */
 	private const val PICKOBULUS_MOVED_RECHECK_MS = 500L
 	/** A step does not end under a low ceiling while Pickobulus is ready within this ([pickobulusSoon]). */
