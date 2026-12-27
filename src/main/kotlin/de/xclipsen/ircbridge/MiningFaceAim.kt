@@ -9,7 +9,7 @@ import kotlin.math.sqrt
 
 /**
  * Geometry of an aim at one face of a block, for the Auto Miner's human-like look: the point of a face nearest to where
- * the camera looks (a lazy aim, [nearestPoint]) and the yaw/pitch box around an aim in which the crosshair stays on that
+ * the camera looks (a lazy aim, [nearestUv]) and the yaw/pitch box around an aim in which the crosshair stays on that
  * face ([box]). Pure math; the ray checks against the world are [BlockSight]'s.
  *
  * A face is an index into [MiningSearchCore.FACES] of the block centred at `center`. Points on it have in-plane
@@ -19,7 +19,7 @@ import kotlin.math.sqrt
 internal object MiningFaceAim {
 	/** How far aim points lie from the block centre along the face normal: just inside the face. */
 	const val FACE_POINT_OFFSET = 0.49
-	/** Lazy aim and lean points stay at least 0.1 blocks inside a face's edges: |u|, |v| ≤ this. */
+	/** Lazy aim and glide points stay at least 0.1 blocks inside a face's edges: |u|, |v| ≤ this. */
 	const val AIM_LIMIT = 0.4
 	/** The crosshair box of an aim stays at least 0.07 blocks inside the face's edges (a little wider than [AIM_LIMIT]). */
 	const val BOX_LIMIT = 0.43
@@ -71,13 +71,6 @@ internal object MiningFaceAim {
 		val pz = eye.z + look.z * t - center.z
 		out[0] = (if (axis == 0) py else px).coerceIn(-limit, limit)
 		out[1] = (if (axis == 2) py else pz).coerceIn(-limit, limit)
-	}
-
-	/** [nearestUv] as a point on the face. */
-	fun nearestPoint(center: Vec3, face: Int, eye: Vec3, look: Vec3, limit: Double): Vec3 {
-		val uv = DoubleArray(2)
-		nearestUv(center, face, eye, look, limit, uv)
-		return facePoint(center, face, uv[0], uv[1])
 	}
 
 	/** The look direction of [yaw]/[pitch] (degrees), Minecraft's view vector; written into [out] (x, y, z). */

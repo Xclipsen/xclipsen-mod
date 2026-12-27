@@ -295,10 +295,12 @@ class AutoMinerScoringTest {
 	}
 
 	@Test
-	fun `the bot's turn costs every degree, none is free`() {
+	fun `the bot's turn costs every degree, and a far one the head start on the next block`() {
 		assertEquals(0.0, AutoMinerScoring.botTurnTicks(-0.1))
-		assertEquals(AutoMinerScoring.BOT_TURN_TICKS_PER_RADIAN * Math.PI, AutoMinerScoring.botTurnTicks(Math.PI), 1e-9)
-		assertTrue(AutoMinerScoring.botTurnTicks(Math.toRadians(20.0)) > 0.0)
+		assertEquals(AutoMinerScoring.BOT_TURN_TICKS_PER_RADIAN * Math.PI + AutoMinerScoring.LOST_HEAD_START_TICKS, AutoMinerScoring.botTurnTicks(Math.PI), 1e-9)
+		fun ticks(degrees: Double) = AutoMinerScoring.botTurnTicks(Math.toRadians(degrees))
+		for (degrees in 1..180) assertTrue(ticks(degrees.toDouble()) > ticks(degrees - 1.0), "$degrees degrees")
+		for ((degrees, measured) in listOf(11.0 to 0.8, 20.0 to 2.1, 32.0 to 4.1, 50.0 to 5.7, 95.0 to 7.9)) assertEquals(measured, ticks(degrees), 0.5, "$degrees degrees")
 	}
 
 	@Test

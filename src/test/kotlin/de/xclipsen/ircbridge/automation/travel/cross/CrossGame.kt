@@ -74,7 +74,9 @@ private fun put(target: Any, owner: Class<*>, field: String, value: Any?) = owne
 
 internal class CrossKey private constructor() : KeyMapping("", 0, none()), KeyMappingAccessor {
 	override fun xclipsenSetClickCount(value: Int) = Unit
-	override fun xclipsenRawDown(): Boolean = false
+	/** The player themselves holds it. */
+	var held = false
+	override fun xclipsenRawDown(): Boolean = held
 
 	companion object {
 		fun create(): CrossKey = blank()

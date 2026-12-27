@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge.automation.travel.cross
 
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.automation.travel.BlockWorld
+import de.xclipsen.ircbridge.automation.travel.WalkCells
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.util.function.Function
@@ -513,6 +514,27 @@ class CrossWalkTest {
 		val (status, reason, off, events) = scene("seabed drifted")
 		assertEquals("ARRIVED", status, "$reason $events")
 		assertTrue("DROWNS" !in events && off.toDouble() < 1.5, "$off blocks off: $events")
+	}
+
+	@Test
+	fun `gives up at the bottom of a well once it breathes, or at once when the air does not last for that`() {
+		// 20 blocks of water between walls that reach higher than it.
+		island { x, y, z -> if (x in 22..30 && z in 28..36) { if (y in 1..20) 4 else if (y == 0) 2 else 1 } else if (y < 10 || x in 21..31 && z in 27..37) 2 else 1 }
+		val surface = 81.0
+		for (name in listOf("well", "well without air")) {
+			val ended = scene(name)
+			assertEquals("NO_WAY", ended[0], "$name: $ended")
+			assertEquals(name == "well", ended[4].toDouble() + WalkCells.EYE_HEIGHT > surface - 0.2, "$name: $ended")
+			assertTrue("DROWNS" !in ended[3], "$name: $ended")
+		}
+	}
+
+	@Test
+	fun `a module that ended by itself leaves the body at the surface until the player takes over`() {
+		island { x, y, _ -> if (y >= 10) 1 else if (x in 12..40 && y in 2..9) 4 else 2 }
+		val events = scene("module ends")[3]
+		assertTrue("DROWNS" !in events && "KEYS false" in events, events)
+		assertTrue(Regex("KEYS true at (\\S+)").find(events)?.let { it.groupValues[1].trimEnd(',').toDouble() > 68.0 } == true, events)
 	}
 
 	@Test

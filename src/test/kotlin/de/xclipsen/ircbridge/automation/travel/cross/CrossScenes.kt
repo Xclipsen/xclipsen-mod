@@ -1,9 +1,14 @@
 package de.xclipsen.ircbridge.automation.travel.cross
 
+import de.xclipsen.ircbridge.HotbarSwapGuard
 import de.xclipsen.ircbridge.IslandType
+import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.travel.BlockWorld
+import de.xclipsen.ircbridge.automation.travel.StayAfloat
 import de.xclipsen.ircbridge.automation.travel.TravelGoal
 import de.xclipsen.ircbridge.automation.travel.Traveler
+import de.xclipsen.ircbridge.automation.travel.WalkKeys
+import net.minecraft.client.Minecraft
 import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
 import net.minecraft.world.entity.ai.attributes.Attributes
@@ -15,7 +20,7 @@ import kotlin.math.sqrt
 
 /**
  * What no trip of the lists brings about, played by the real traveler inside a [CrossLoader] ([CrossWalkTest] makes the islands).
- * The job is `scene` and `folder` parted by a tab, the answer how it ended (`ARRIVED` or the failure), the reason, the feet's distance to the goal and the events.
+ * The job is `scene` and `folder` parted by a tab, the answer how it ended (`ARRIVED` or the failure), the reason, the feet's distance to the goal, the events and the height of the feet.
  */
 class CrossScenes : Function<String, String> {
 	init {
@@ -142,6 +147,34 @@ class CrossScenes : Function<String, String> {
 			"ice", "ice ahead", "ice aside" -> play(terrain, "p1", BlockPos(4, SHORE, 32), BlockPos(100, SHORE, 32), BlockPos(100, SHORE, 32)) { walk, _, _ ->
 				(walk.player.x > 22.0).also { if (it) walk.place(if (scene == "ice") 23.7 else 25.3, SHORE - 4.0, if (scene == "ice aside") 33.2 else 32.5) }
 			}
+			// Thrown to the bottom of a closed well, from which no way leads to the goal, with all of its air and with too little to come up.
+			"well", "well without air" -> play(terrain, "p1", BlockPos(4, SHORE, 32), BlockPos(100, SHORE, 32), BlockPos(100, SHORE, 32)) { walk, traveler, _ ->
+				(walk.player.x > 6.0).also { if (it) {
+					walk.place(26.5, SHORE - 9.0, 32.5, air = if (scene == "well") 300 else 100)
+					traveler.hold()
+					traveler.goTo(CrossTraveler.near(BlockPos(100, SHORE, 32)), "the goal")
+				} }
+			}
+			// A module ends its run down there by itself; later the player presses a key of their own.
+			"module ends" -> {
+				var ends = Long.MAX_VALUE
+				play(terrain, "p1", BlockPos(4, SHORE, 32), BlockPos(100, SHORE, 32), BlockPos(100, SHORE, 32)) { walk, traveler, _ ->
+					val client = Minecraft.getInstance()
+					val ticks = HotbarSwapGuard.currentTick() - ends
+					if (ends == Long.MAX_VALUE && walk.player.x > 6.0) {
+						walk.place(26.5, SHORE - 7.0, 32.5)
+						ends = HotbarSwapGuard.currentTick() + 1
+					} else if (ticks == 0L) {
+						traveler.stop()
+						AutomationInput.deactivate()
+						StayAfloat.begin()
+					}
+					(client.options.keyUp as CrossKey).held = ticks == 1100L
+					StayAfloat.onTick(client)
+					if (ticks == 1099L || ticks == 1100L) traveler.listener?.invoke(Traveler.Event("KEYS", null, "${WalkKeys.active} at ${walk.player.y}"))
+					false
+				}
+			}
 			// Through a pool that hangs in the air and off its open side.
 			"pool" -> play(terrain, "p1", BlockPos(8, FLOOR + 10, 30), BlockPos(100, FLOOR, 8), BlockPos(100, FLOOR, 8)) { _, _, _ -> true }
 			"channel" -> play(terrain, "p1", BlockPos(4, SHORE, 32), BlockPos(168, SHORE, 32), BlockPos(168, SHORE, 32)) { _, _, _ -> true }
@@ -175,7 +208,7 @@ class CrossScenes : Function<String, String> {
 		val traveler = (walk.walker as CrossTraveler).traveler
 		val feet = if (stay > 0 && first == last) walk.track.ticks.last() else walk.track.ticks[walk.track.legs.last().to - 1]
 		val off = sqrt((feet.x - last.x - 0.5).let { it * it } + (feet.z - last.z - 0.5).let { it * it })
-		return listOf(walk.track.legs.last().outcome.uppercase().substringBefore(':'), traveler.failureText, off, events).joinToString("\t")
+		return listOf(walk.track.legs.last().outcome.uppercase().substringBefore(':'), traveler.failureText, off, events, feet.y).joinToString("\t")
 	}
 
 	private fun survey(traveler: Traveler, goal: BlockPos): Boolean {

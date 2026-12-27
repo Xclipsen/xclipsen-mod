@@ -527,7 +527,10 @@ and leaves a stage out, with the reason, where there is none. The walker is the 
   Etherwarp in the hotbar and 400 mana.
 - **In the simulation**: `XCLIPSEN_TRIP_COURSE=full scripts/sim-travel.sh hub 30a,33` runs one course from the start of each trip named
   (`quick` = without the two of `full`), on the wall clock. There is nothing to pass; read the `COURSE` lines in `client.log`. It
-  tests the places and the walk, not the numbers: those are the simulation's own.
+  tests the places and the walk, not the numbers: those are the simulation's own. `goto` types `/xclipsen dev path goto` with the
+  goal of each trip instead (hub 48 is on the ground under water), and `stop` ends a course by command, by the W key and by opening
+  the chat, and asks for another one in the same lobby, which has to be refused; for a trip to a fishing stand it ends the `goto`
+  that stands there instead. What the command says is in the `[Path]` lines, where the body is 5 s later in `COURSE afterwards`.
 
 **Report.** `scripts/path-report.py` (standard library only) turns the recordings of a log into numbers, one column each: time,
 length, share on foot and by warp, speeds, stops, jumps, lag backs, warp delay and accuracy, camera rest and speed, degrees per

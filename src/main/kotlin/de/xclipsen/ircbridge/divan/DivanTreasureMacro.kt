@@ -18,6 +18,7 @@ import de.xclipsen.ircbridge.automation.safety.BotOwnInput
 import de.xclipsen.ircbridge.automation.safety.BotScreenPolicy
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.automation.travel.ReachStands
+import de.xclipsen.ircbridge.automation.travel.StayAfloat
 import de.xclipsen.ircbridge.automation.travel.TravelGoal
 import de.xclipsen.ircbridge.automation.travel.Traveler
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
@@ -199,6 +200,7 @@ internal object DivanTreasureMacro {
 		lastStopReason = reason
 		traveler.stop()
 		AutomationInput.deactivate()
+		if (cause != BotStopCause.USER) StayAfloat.begin()
 		HumanRotation.clear()
 		if (AutomationDebug.sink === trace) AutomationDebug.sink = null
 		logger.info("Divan Treasure Macro stopped ({}): {}", cause.name.lowercase(Locale.ROOT), reason)

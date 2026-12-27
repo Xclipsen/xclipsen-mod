@@ -47,7 +47,7 @@ internal class Dive(cells: WarpCells, val cell: Long) {
 
 	/** One tick of [body], which moves in water by [physics] and has [air] for so many ticks ([AirGauge]). */
 	fun update(body: WalkSteering.Body, physics: LiquidPhysics, air: Double): State {
-		spare = if (covered) air - RESERVE - (top - body.y).coerceAtLeast(0.0) / RISE else Double.MAX_VALUE
+		spare = if (covered) air - RESERVE - (top - body.y).coerceAtLeast(0.0) / LiquidCells.RISE else Double.MAX_VALUE
 		val dx = x - body.x
 		val dz = z - body.z
 		val off = hypot(dx, dz)
@@ -97,8 +97,6 @@ internal class Dive(cells: WarpCells, val cell: Long) {
 	private fun keys(yaw: Float, x: Double, z: Double, least: Double): IntArray = TravelKeys.keyAxes(yaw, x, z, maxOf(least, hypot(x, z) * TravelKeys.KEY_DEADZONE))
 
 	private companion object {
-		/** Blocks per tick up with the jump key held. */
-		const val RISE = 0.13
 		/** Ticks of air that are never planned with: the eyes come out a little later than the count says, or the server lags. */
 		const val RESERVE = 50.0
 		/** With less air than this it breathes on first: out of the water it comes back four times as fast as it goes. */
