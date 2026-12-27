@@ -242,13 +242,15 @@ internal object AutoMinerDriver : MinerDriver {
 		val readyTicks = if (readySeenMs == 0L) 0 else ((nowMs - readySeenMs) / MS_PER_TICK).toInt()
 		val cooldown = cooldownMs / MS_PER_TICK
 		val usual = throws.average.takeUnless { it.isNaN() } ?: USUAL_THROW
+		val began = System.nanoTime()
 		val ahead = if (readyTicks < THROW_OPTIONS.maxHoldTicks) feet.throwAhead(aim.targetBlocks, usual / cooldown) else null
+		val lookedMs = (System.nanoTime() - began) / 1.0E6
 		val decision = PickobulusPolicy.decide(
 			aim.targetBlocks.toDouble(), readyTicks, cooldown, throws, THROW_OPTIONS,
 			aheadValue = ahead?.let { aim.targetBlocks + it.gain.toDouble() } ?: Double.NaN, aheadTicks = ahead?.ticks ?: Double.NaN,
 		)
 		AutoMinerDebug.log {
-			"PICKOBULUS policy $decision blocks=${aim.targetBlocks} ahead=${ahead?.ore} (${ahead?.gain} more) in ${ahead?.ticks?.toInt()}t ready=${readyTicks}t average=${AutomationDebug.d2(throws.average)}"
+			"PICKOBULUS policy $decision blocks=${aim.targetBlocks} ahead=${ahead?.ore} (${ahead?.gain} more) in ${ahead?.ticks?.toInt()}t ready=${readyTicks}t average=${AutomationDebug.d2(throws.average)} looked=${AutomationDebug.d2(lookedMs)}ms"
 		}
 		return if (decision == PickobulusPolicy.Decision.THROW) 0L else THROW_RECHECK_MS
 	}

@@ -544,7 +544,8 @@ internal class BlockSight(
 /** The cube of [radius] blocks around the player, refilled in place for each update; positions outside count as unknown (null). */
 internal class MiningSnapshot(val radius: Int = RADIUS) {
 	val side = 2 * radius + 1
-	private var origin = BlockPos.ZERO
+	var origin: BlockPos = BlockPos.ZERO
+		private set
 	private val states = arrayOfNulls<BlockState>(side * side * side)
 
 	fun fill(origin: BlockPos, stateAt: (BlockPos) -> BlockState) {
@@ -560,6 +561,9 @@ internal class MiningSnapshot(val radius: Int = RADIUS) {
 		val at = index(pos)
 		return if (at < 0) null else states[at]
 	}
+
+	/** The block at [index] of the cube. */
+	fun state(index: Int): BlockState? = states[index]
 
 	/** Where [pos] lies in the cube, in the order of x, y, z; -1 outside. */
 	fun index(pos: BlockPos): Int {

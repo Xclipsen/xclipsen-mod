@@ -627,6 +627,7 @@ object AutoMinerBot {
 		runStartMs = System.currentTimeMillis()
 		screenGraceTicks = SCREEN_GRACE_TICKS
 		isRunning = true
+		if (startPlan.useAbility) AutoMinerTargeting.throwsPractised()
 		if (module.onStart(player, runStartMs)) {
 			setState(State.TRAVEL, "start away from where it mines")
 		} else {
@@ -1806,6 +1807,7 @@ object AutoMinerBot {
 		if (!status.ready) reclickPending = false
 		// The countdown's ready runs up to a second early: wait for the server's word or a margin (or a scheduled re-click).
 		if (!AutoMinerAbilityTiming.mayUse(status.ready, status.confirmed, status.readySinceMs, now, reclickPending)) return false
+		if (status.name.equals(PICKOBULUS, ignoreCase = true) && !AutoMinerTargeting.throwsPractised()) return false
 		noThrowEye = null
 		abilityAim = null
 		abilityHit = null
