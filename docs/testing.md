@@ -187,7 +187,7 @@ python3 -I scripts/miner-target-steps.py build/sim-autotest/<label>/client.log  
 ```
 
 `XCLIPSEN_SIM_MINER` (`auto`, `macro`, `commission`, `scripted`, `none`), `XCLIPSEN_SIM_SET` (`key=value,...`, see below),
-`XCLIPSEN_SIM_GOURMAND_AT` and `XCLIPSEN_SIM_PORTAL_AT` (seconds into the run), `XCLIPSEN_SIM_MINER_CONFIG` (Auto Miner
+`XCLIPSEN_SIM_GOURMAND_AT`, `XCLIPSEN_SIM_PORTAL_AT` and `XCLIPSEN_SIM_INVENTORY_AT` (seconds into the run), `XCLIPSEN_SIM_MINER_CONFIG` (Auto Miner
 and Commission Macro settings for the run, `autoMiner<Field>=value,...` or `commissionMacro<Field>=value,...`, not
 saved), `XCLIPSEN_SIM_COMMISSIONS=1` (the fake commissions below, before the start, for the Commission Macro), `XCLIPSEN_SIM_WALK` (`<keys>:<ticks>,...` with `forward`, `back`, `left`, `right`, `jump`,
 `sneak`, `sprint` joined by `+`, or `stop`; repeated over the run, relative to the camera the miner turns),

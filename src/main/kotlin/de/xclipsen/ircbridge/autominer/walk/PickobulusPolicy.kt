@@ -4,7 +4,7 @@ import de.xclipsen.ircbridge.HypixelOres
 
 /**
  * When a ready Pickobulus is worth throwing for a goal (a commission's ore family), pure and unit-tested; the caller
- * finds the best throw ([de.xclipsen.ircbridge.AutoMinerTargeting.pickobulusAim] in the Auto Miner) and asks [decide].
+ * finds the best throw ([de.xclipsen.ircbridge.AutoMinerTargeting.lookForThrow] in the Auto Miner) and asks [decide].
  *
  * Value of a throw: the mining time it saves on goal blocks, the sum of [HypixelOres.miningTicks] of every goal-family
  * ore in the predicted blast ([blastValue]); other blocks count [OTHER_WEIGHT] of their time. So one Glacite block
