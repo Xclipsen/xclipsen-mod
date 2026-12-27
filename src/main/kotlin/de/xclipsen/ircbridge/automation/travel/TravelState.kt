@@ -100,7 +100,7 @@ internal class TravelState(
 				return true
 			}
 			val end = trip?.takeIf { hasOpenTrip && isAtGoal(it.end) }?.end
-			if (!waiting && phase != Phase.REPLANNING && phase != Phase.DIVING && end != null && reaches(goal, end)) {
+			if (!waiting && phase != Phase.REPLANNING && phase != Phase.DIVING && phase != Phase.SURFACING && end != null && reaches(goal, end)) {
 				this.goal = goal
 				this.label = label
 				return false

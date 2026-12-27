@@ -10,7 +10,7 @@ import org.objectweb.asm.Opcodes
  * Loads the mod (and the walks) once more for itself, so that several walks run at the same time although the mod keeps its
  * camera, keys and clicks in singletons. In the mod's code the wall clock, `Random()` without a seed and
  * `Minecraft.getInstance()` lead to [CrossClock], and so does the planner's thread: a walk runs as fast as the machine does
- * and comes out the same every time.
+ * and comes out the same every time. What is looked up of the chunks for long plans is kept from walk to walk ([CrossLooks]).
  * The game itself is shared, as it is.
  */
 internal class CrossLoader(parent: ClassLoader) : ClassLoader(parent) {
@@ -22,7 +22,7 @@ internal class CrossLoader(parent: ClassLoader) : ClassLoader(parent) {
 	private fun define(name: String): Class<*> {
 		val file = name.replace('.', '/') + ".class"
 		val bytes = parent.getResourceAsStream(file)?.use { it.readBytes() } ?: throw ClassNotFoundException(name)
-		val changed = if (name.startsWith(CLOCK.replace('/', '.'))) bytes else redirect(bytes)
+		val changed = if (name.startsWith(CLOCK.replace('/', '.')) || name.startsWith(LOOKS.replace('/', '.'))) bytes else redirect(bytes)
 		return defineClass(name, changed, 0, changed.size)
 	}
 
@@ -47,6 +47,10 @@ internal class CrossLoader(parent: ClassLoader) : ClassLoader(parent) {
 				"java/util/concurrent/ThreadPoolExecutor.execute(Ljava/lang/Runnable;)V" -> clock("execute", "(Ljava/util/concurrent/Executor;Ljava/lang/Runnable;)V")
 				"$TRAVEL/TravelPlanner\$Job.isDone()Z" -> clock("isDone", "(L$TRAVEL/TravelPlanner\$Job;)Z")
 				"$TRAVEL/WalkSearch.run(I)L$TRAVEL/WalkSearch\$Status;" -> clock("search", "(L$TRAVEL/WalkSearch;I)L$TRAVEL/WalkSearch\$Status;")
+				"$TRAVEL/StandCache.isLooking()Z" -> clock("isLooking", "(L$TRAVEL/StandCache;)Z")
+				"$TRAVEL/ChunkCells.stands(IL$TRAVEL/NearCells;)L$TRAVEL/ChunkStands;" -> looks("stands", "(L$TRAVEL/ChunkCells;IL$TRAVEL/NearCells;)L$TRAVEL/ChunkStands;")
+				"$TRAVEL/StandMap.movesFrom(IL$TRAVEL/ChunkStands;)L$TRAVEL/StandMap\$ChunkMoves;" ->
+					looks("movesFrom", "(L$TRAVEL/StandMap;IL$TRAVEL/ChunkStands;)L$TRAVEL/StandMap\$ChunkMoves;")
 				"java/util/Random.<init>()V" -> {
 					super.visitLdcInsn(this.owner)
 					clock("seed", "(Ljava/lang/String;)J")
@@ -63,12 +67,15 @@ internal class CrossLoader(parent: ClassLoader) : ClassLoader(parent) {
 		}
 
 		private fun clock(name: String, descriptor: String) = super.visitMethodInsn(Opcodes.INVOKESTATIC, CLOCK, name, descriptor, false)
+
+		private fun looks(name: String, descriptor: String) = super.visitMethodInsn(Opcodes.INVOKESTATIC, LOOKS, name, descriptor, false)
 	}
 
 	private companion object {
 		const val MOD = "de.xclipsen."
 		const val TRAVEL = "de/xclipsen/ircbridge/automation/travel"
 		const val CLOCK = "$TRAVEL/cross/CrossClock"
+		const val LOOKS = "$TRAVEL/cross/CrossLooks"
 
 		init {
 			registerAsParallelCapable()

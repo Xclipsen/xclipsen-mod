@@ -17,6 +17,13 @@ internal class WaterWay(private val water: LiquidPhysics, private val warps: War
 	/** Most of a way on foot is not walked: warps go past it. */
 	val warping: Boolean get() = warps != null
 
+	/** What water costs a run of [run] blocks a tick at least in the search with the prices as they are now, for [GoalField]. */
+	fun least(run: Double): GoalField.Water = when {
+		tries >= TRIES -> GoalField.Water(run / maxOf(water.wade, water.float, water.swim), 0.0, LiquidPhysics.OUT_TICKS * run)
+		swum.isEmpty() -> GoalField.Water(1.0, LiquidPhysics.WARP_TICKS * run, 0.0)
+		else -> GoalField.Water(1.0, 0.0, 0.0)
+	}
+
 	private val swum = LongOpenHashSet()
 	private var tries = if (warps == null) TRIES else 0
 

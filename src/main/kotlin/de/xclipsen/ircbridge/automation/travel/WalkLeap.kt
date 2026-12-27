@@ -35,16 +35,12 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 		val toZ: Double get() = BlockPos.getZ(to) + 0.5
 	}
 
-	private val reach by lazy(LazyThreadSafetyMode.NONE) { LeapReach(physics) }
+	private val rules by lazy(LazyThreadSafetyMode.NONE) { LeapRules(physics) }
 	/** No leap is cheaper than this over and above the blocks it brings the feet on, and none is looked for that saves less than [GAIN_TICKS]. */
-	val leastPrice: Double by lazy(LazyThreadSafetyMode.NONE) {
-		GAIN_TICKS * physics.runSpeed + reach.least { rise, distance -> airTicks(rise) * physics.runSpeed - distance - REACH_MARGIN }
-	}
+	val leastPrice: Double by lazy(LazyThreadSafetyMode.NONE) { GAIN_TICKS * physics.runSpeed + rules.leastExtra }
 	private val flight = LeapFlight(cells, physics)
 	private val columns = LeapColumns(cells)
 	private val out = LongArray(1)
-	/** The lowest landing the fall from the top of the jump does no damage onto: the first block over the safe distance is free. */
-	private val lowestRise = if (physics.fallDamageMultiplier <= 0.0) -LANDING_DEPTH.toDouble() else physics.jumpHeight - physics.freeFall - 1.0 + FALL_MARGIN
 	private val grounds = Long2ObjectOpenHashMap<Ground>()
 
 	/**
@@ -57,7 +53,7 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 		val dz = WalkCells.DIRECTIONS_Z[direction]
 		val stride = if (direction >= 4) sqrt(2.0) else 1.0
 		val highest = floor(feet + physics.jumpHeight).toInt()
-		var last = floor((reach.furthest(MAX_RUN) + REACH_MARGIN) / stride).toInt()
+		var last = rules.furthest(stride)
 		var runs = -1
 		var ahead = 0
 		while (++ahead <= last) {
@@ -80,25 +76,22 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 				if (!WalkCells.standable(cells, cx, cy + 1, cz)) continue
 				val rise = WalkCells.feetY(cells, cx, cy + 1, cz) - feet
 				// What the feet reach by a step or a fall is no leap.
-				if (rise > physics.jumpReach || rise < lowestRise || ahead == 1 && rise < MIN_RISE) continue
-				val run = reach.runFor(ahead * stride - REACH_MARGIN, rise)
+				if (rise > physics.jumpReach || rise < rules.lowestRise || ahead == 1 && rise < MIN_RISE) continue
+				val run = rules.runUp(ahead * stride, rise)
 				if (run < 0) continue
 				if (run > 0 && runs < 0) runs = runUp(x, y, z, direction)
 				// Beyond a floor as high as the edge the way goes on from there.
 				if (rise > -WalkCells.SLOPE_STEP) last = minOf(last, ahead + BEYOND)
 				if (run > runs.coerceAtLeast(0)) continue
 				if (missed?.bars(BlockPos.asLong(x - dx * run, y, z - dz * run), BlockPos.asLong(cx, cy + 1, cz)) == true) continue
-				val ticks = RUN_TICKS * run + airTicks(rise) + if (ahead > 1) GAP_TICKS else 0.0
-				visit(Leap(BlockPos.asLong(x - dx * run, y, z - dz * run), BlockPos.asLong(cx, cy + 1, cz), run, ticks), max(ticks * physics.runSpeed, (run + ahead) * stride))
+				val ticks = rules.ticks(run, ahead, rise)
+				visit(Leap(BlockPos.asLong(x - dx * run, y, z - dz * run), BlockPos.asLong(cx, cy + 1, cz), run, ticks), rules.price(ticks, (run + ahead) * stride))
 			}
 			// Off a cliff or over something harmful no leap is ever safe, and none goes through a wall.
 			val room = columns.open and (columns.open shr 1) and rows
 			if (room and (-1L shl (y - low)) == 0L || ahead == 1 && floorBelow(cx, y, cz, y - MISS_DEPTH) == null) return
 		}
 	}
-
-	/** Ticks of a leap onto a floor [rise] higher but for its run-up. */
-	private fun airTicks(rise: Double): Double = reach.airTicks(rise) + LAND_TICKS + if (rise < MIN_RISE) 0.0 else STAND_TICKS
 
 	/** Level cells one runs over towards [direction] until ([x], [y], [z]), at most [MAX_RUN]. */
 	private fun runUp(x: Int, y: Int, z: Int, direction: Int): Int {
@@ -143,7 +136,7 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 		val y = max(BlockPos.getY(leap.from), BlockPos.getY(leap.to))
 		val z = BlockPos.getZ(leap.from) + leap.dz * leap.run
 		val length = max(abs(BlockPos.getX(leap.to) - x), abs(BlockPos.getZ(leap.to) - z))
-		val lowest = BlockPos.getY(leap.from) - if (physics.fallDamageMultiplier <= 0.0) MISS_DEPTH else minOf(MISS_DEPTH, floor(physics.freeFall).toInt())
+		val lowest = BlockPos.getY(leap.from) - rules.missDepth
 		for (ahead in 1..length + if (length > 1) 1 else 0) for (side in -1..1) {
 			val cx = x + leap.dx * ahead + if (leap.dx == 0 || leap.dz != 0) side else 0
 			val cz = z + leap.dz * ahead + if (leap.dx != 0 && leap.dz == 0) side else 0
@@ -226,22 +219,13 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 
 		/** Cells of run-up at most: after three the body runs as fast as it ever does. */
 		const val MAX_RUN = 3
-		/** Ticks of one cell of run-up from a stand, of the landing until the run goes on, and what a gap has to save at least: people sprint, they do not hop. */
-		private const val RUN_TICKS = 1.4
-		private const val LAND_TICKS = 2.0
-		private const val GAP_TICKS = 6.0
-		/** Up onto a ledge one stops, looks up and jumps. */
-		private const val STAND_TICKS = 10.0
 		/** A way round without a leap may take this much longer: it is planned in a fraction of the time, and people walk it too. */
 		private const val GAIN_TICKS = 20.0
-		/** The body jumps off up to 0.8 beyond the middle of the edge cell and lands up to 0.8 before the middle of the other one: this much of it is counted on. */
-		private const val REACH_MARGIN = 0.9
 		/** Lower steps and falls are the walk's own. */
-		private const val MIN_RISE = 1.3
+		const val MIN_RISE = 1.3
 		/** A leap lands at most this far below its edge, and a miss at most this far (short of where a fall ends the run). */
-		private const val LANDING_DEPTH = 3
-		private const val FALL_MARGIN = 0.05
-		private const val MISS_DEPTH = 10
+		const val LANDING_DEPTH = 3
+		const val MISS_DEPTH = 10
 		private const val BEYOND = 1
 		/** Ground this large is no pit. */
 		private const val WIDE = 1_500
@@ -326,6 +310,48 @@ internal class LeapColumns(private val cells: WarpCells) {
 		}
 		sections.put(key, bits)
 		return bits
+	}
+}
+
+/** Which leaps [WalkLeap] takes for possible by the body alone, and at what price (pure numbers, no blocks). */
+internal class LeapRules(private val physics: WalkPhysics) {
+	private val reach = LeapReach(physics)
+	private val isUnhurt = physics.fallDamageMultiplier <= 0.0
+
+	/** What any leap costs at least over and above the blocks it brings the feet on. */
+	val leastExtra: Double = reach.least { rise, distance -> airTicks(rise) * physics.runSpeed - distance - REACH_MARGIN }
+
+	/** The lowest landing the fall from the top of the jump does no damage onto: the first block over the safe distance is free. */
+	val lowestRise: Double = if (isUnhurt) -WalkLeap.LANDING_DEPTH.toDouble() else physics.jumpHeight - physics.freeFall - 1.0 + FALL_MARGIN
+
+	/** As far below its edge as a leap that misses may end. */
+	val missDepth: Int = if (isUnhurt) WalkLeap.MISS_DEPTH else minOf(WalkLeap.MISS_DEPTH, floor(physics.freeFall).toInt())
+
+	/** The furthest any leap goes, in cells of [stride] blocks. */
+	fun furthest(stride: Double): Int = floor((reach.furthest(WalkLeap.MAX_RUN) + REACH_MARGIN) / stride).toInt()
+
+	/** The shortest run-up (cells) for a leap over [length] blocks, middle to middle, onto a floor [rise] higher; -1 when none is long enough. */
+	fun runUp(length: Double, rise: Double): Int = reach.runFor(length - REACH_MARGIN, rise)
+
+	/** Ticks of a leap over [ahead] cells after [run] cells of run-up, from a stand until the run goes on. */
+	fun ticks(run: Int, ahead: Int, rise: Double): Double = RUN_TICKS * run + airTicks(rise) + if (ahead > 1) GAP_TICKS else 0.0
+
+	/** Ticks of a leap onto a floor [rise] higher but for its run-up. */
+	private fun airTicks(rise: Double): Double = reach.airTicks(rise) + LAND_TICKS + if (rise < WalkLeap.MIN_RISE) 0.0 else STAND_TICKS
+
+	/** The blocks of a flat run in the [ticks] of a leap over [length] blocks, run-up included. */
+	fun price(ticks: Double, length: Double): Double = max(ticks * physics.runSpeed, length)
+
+	private companion object {
+		/** Ticks of one cell of run-up from a stand, of the landing until the run goes on, and what a gap has to save at least: people sprint, they do not hop. */
+		const val RUN_TICKS = 1.4
+		const val LAND_TICKS = 2.0
+		const val GAP_TICKS = 6.0
+		/** Up onto a ledge one stops, looks up and jumps. */
+		const val STAND_TICKS = 10.0
+		/** The body jumps off up to 0.8 beyond the middle of the edge cell and lands up to 0.8 before the middle of the other one: this much of it is counted on. */
+		const val REACH_MARGIN = 0.9
+		const val FALL_MARGIN = 0.05
 	}
 }
 

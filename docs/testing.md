@@ -400,6 +400,7 @@ scripts/cross-walks.sh                              # every island and player, 6
 scripts/cross-walks.sh hub,crimson                  # two islands
 scripts/cross-walks.sh hub 40,60 p1,p1w             # trips and players: p1, p1b, p2, p4 to p8 as above, on foot; w = with warps, s = with /warp (p1s, p1ws)
 scripts/cross-walks.sh trace hub 40a p1             # every tick of one walk, with the walker's own log lines
+scripts/cross-walks.sh replay crimson build/sim-autotest/<label>-crimson/client.log     # does the body here move like the client's?
 XCLIPSEN_CROSS_COMPARE="before=<out folder>" scripts/cross-walks.sh     # both side by side
 XCLIPSEN_CROSS_REACH=0 scripts/cross-walks.sh                             # to the goal's own cell, not near it (a treasure spot)
 ```
@@ -426,11 +427,16 @@ XCLIPSEN_CROSS_REACH=0 scripts/cross-walks.sh                             # to t
   against movement, time and length against the simulation's yardstick on dry feet. Findings close together are one incident,
   named after its first one. `slower` is what vanilla's body does at that speed (a step down at Speed 400 costs half the speed
   while the body is in the air) and counts as fine.
+- **With the module on for a while:** `JAVA_TOOL_OPTIONS=-Dcross.idle=100` lets 100 ticks go by before the first goal, in which the ground around is
+  looked up already (`StandCache`). Without it a walk begins with the goal, the worst case for the first step.
 - **Results** in `build/cross-walks/out`: `report.md` (causes with sample places), `walks.tsv`, `incidents.tsv`, `findings.tsv`, `warps.tsv`
   (every warp that was begun: kind, how it ended, ticks and blocks until its click, ticks the feet stood for it, where they were
   then, the cell the server put them in, blocks down to a floor there (-1: none within 6) and blocks they fell until they stood).
 - **How true it is:** the eleven Crimson trips of the simulation took the same ticks here within the spread of repeats, on foot and
-  with warps. Not in here: other players and mobs, lag backs, Hypixel's movement checks, refused warps, pads that throw.
+  with warps. `replay` checks the body itself: it presses the keys and the camera of a client's log on `BlockBody`, tick by tick,
+  and prints where it ends up elsewhere (none over 0.05 blocks in two rounds of those trips). Run it after a change of `BlockBody` or
+  `WalkMotion` that a client trip exists for: a fault in both looks perfect here. Not in here: other players and mobs, lag
+  backs, Hypixel's movement checks, refused warps, pads that throw.
 
 ## Show a trip (a video from one command)
 
@@ -481,7 +487,8 @@ mode is needed, so the uploads land on the mod test backend.
 - `/xclipsen dev path status`: one block with what the client knows about the body right now: Speed stat and attribute, sprint,
   step height, gravity, jump strength, Jump Boost and the jump height they give, fall attributes, sneaking speed, other movement
   attributes off their default, the block under the feet, movement effects, the AOTV (slot, tuners, range, mana cost from its
-  lore), mana, ping, TPS, island, area, zone, Cold and whether warps are known not to work here. `?` = the client does not know
+  lore), mana, ping, TPS, island, area, zone, Cold, how many chunks are looked up for long plans (`chunksLookedUp`) and whether warps are
+  known not to work here. `?` = the client does not know
   (Hypixel's ping always reads 1 ms). Sneak for a second within 30 s after it: the step height while sneaking is read too
   (`SNEAK step=0.60, standing=1.20, changedAfter=3t`), which tells the Autostep mode.
 - `/xclipsen dev path record [name]` starts a recording and, given again, ends it. It also ends after 5 minutes, on a world
@@ -538,7 +545,10 @@ and leaves a stage out, with the reason, where there is none. The walker is the 
   Etherwarp in the hotbar and 400 mana.
 - **In the simulation**: `XCLIPSEN_TRIP_COURSE=full scripts/sim-travel.sh hub 30a,33` runs one course from the start of each trip named
   (`quick` = without the two of `full`), on the wall clock. There is nothing to pass; read the `COURSE` lines in `client.log`. It
-  tests the places and the walk, not the numbers: those are the simulation's own.
+  tests the places and the walk, not the numbers: those are the simulation's own. `goto` types `/xclipsen dev path goto` with the
+  goal of each trip instead (hub 48 is on the ground under water), and `stop` ends a course by command, by the W key and by opening
+  the chat, and asks for another one in the same lobby, which has to be refused; for a trip to a fishing stand it ends the `goto`
+  that stands there instead. What the command says is in the `[Path]` lines, where the body is 5 s later in `COURSE afterwards`.
 
 **Report.** `scripts/path-report.py` (standard library only) turns the recordings of a log into numbers, one column each: time,
 length, share on foot and by warp, speeds, stops, jumps, lag backs, warp delay and accuracy, camera rest and speed, degrees per

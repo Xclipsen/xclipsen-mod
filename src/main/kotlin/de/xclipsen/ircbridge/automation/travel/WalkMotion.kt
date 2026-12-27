@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpCells
 import kotlin.math.abs
 import kotlin.math.floor
@@ -36,6 +37,8 @@ internal open class WalkMotion(private val cells: WarpCells) {
 	var gravity = WalkPhysics.VANILLA_GRAVITY
 	/** Vertical speed of a jump, Jump Boost included. */
 	var jumpStrength = WalkPhysics.VANILLA_JUMP_STRENGTH
+	/** The sneak key stays down: an edge holds the body in every tick, with keys or without. */
+	var holds = false
 	/** The last move ran into something across. */
 	var collided = false
 		private set
@@ -43,6 +46,9 @@ internal open class WalkMotion(private val cells: WarpCells) {
 	var turnX = 0.0
 		private set
 	var turnZ = 0.0
+		private set
+	/** It went about as far along one axis as along the other: the least turn of the camera makes the other one the first. */
+	var diagonal = false
 		private set
 	/** Where the last move began: up or down it goes there, before it goes across. */
 	var leftX = 0.0
@@ -59,7 +65,9 @@ internal open class WalkMotion(private val cells: WarpCells) {
 	/** Ticks since then until it was in the air for the first time. */
 	var stood = 0
 		private set
-	private var flew = false
+	/** It was in the air since then. */
+	var flew = false
+		private set
 
 	private var boxes = DoubleArray(6 * 32)
 	private var boxCount = 0
@@ -74,6 +82,7 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		this.z = z
 		turnX = x
 		turnZ = z
+		diagonal = false
 		leftX = x
 		leftY = y
 		leftZ = z
@@ -83,8 +92,12 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		flew = false
 	}
 
-	/** The last move came through a place ([x], [z] at the height where it ended) that [test] holds for: where it began, its turn or its end. */
-	inline fun cameThrough(test: (x: Double, z: Double) -> Boolean): Boolean = y != leftY && test(leftX, leftZ) || test(turnX, turnZ) || test(x, z)
+	/**
+	 * The last move came through a place that [test] holds for: where it began, its turn (both where it is [diagonal]) or its end,
+	 * at the height where it ended. The turn of a step up counts from the height before: a little off, the feet miss the step.
+	 */
+	inline fun cameThrough(test: (x: Double, y: Double, z: Double) -> Boolean): Boolean = y != leftY && test(leftX, y, leftZ) ||
+		test(turnX, minOf(y, leftY), turnZ) || diagonal && test(leftX + x - turnX, minOf(y, leftY), leftZ + z - turnZ) || test(x, y, z)
 
 	/** The body begins where the player's [body] is now, without a sprint. */
 	fun place(body: WalkSteering.Body) {
@@ -100,6 +113,7 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		jumpStrength = body.physics.jumpStrength
 		speed = body.physics.speed
 		sprinting = false
+		holds = body.sneaks
 	}
 
 	/** One tick with the movement input ([inputX], [inputZ]) (length [TravelKeys.keyInputScale]); a sprinting [jump] also leaps along [yaw]. */
@@ -127,7 +141,7 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		val keep = if (onGround) friction * AIR_KEEP else AIR_KEEP
 		var dx = vx
 		var dz = vz
-		if (sneak && vy <= 0.0 && (onGround || (fallen < stepHeight && held(0.0, 0.0, stepHeight - fallen)))) {
+		if ((sneak || holds) && vy <= 0.0 && (onGround || (fallen < stepHeight && held(0.0, 0.0, stepHeight - fallen)))) {
 			while (dx != 0.0 && !held(dx, 0.0)) dx = shorter(dx)
 			while (dz != 0.0 && !held(0.0, dz)) dz = shorter(dz)
 			while (dx != 0.0 && dz != 0.0 && !held(dx, dz)) {
@@ -140,6 +154,7 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		leftY = y
 		leftZ = z
 		val alongZ = abs(dx) < abs(dz)
+		diagonal = abs(abs(dx) - abs(dz)) < DIAGONAL * abs(dx)
 		turnX = if (alongZ) x else x + moved[0]
 		turnZ = if (alongZ) z + moved[2] else z
 		x += moved[0]
@@ -155,20 +170,29 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		if (!onGround) flew = true else if (!flew) stood++
 		if (hitY) vy = 0.0
 		fallen = if (onGround) 0.0 else fallen + max(0.0, -moved[1])
-		vx *= keep
-		vz *= keep
 		vy = (vy - gravity) * FALL_KEEP
-		if (onGround) friction = groundFriction()
+		val below = below()
+		if (onGround) friction = below.friction
+		val slows = cells.info(floor(x).toInt(), floor(y).toInt(), floor(z).toInt()).speedFactor.let { if (it == 1.0) below.speedFactor else it }
+		vx *= keep * slows
+		vz *= keep * slows
 	}
 
-	/** Friction of the block half a block below the feet, in the column nearest to them of those that carry the body (vanilla). */
-	private fun groundFriction(): Double {
-		gather(x - HALF_WIDTH, y, z - HALF_WIDTH, x + HALF_WIDTH, y, z + HALF_WIDTH)
+	/**
+	 * The block half a block below the feet: on the ground in the column nearest to them of those that carry the body, and in the
+	 * tick that leaves an edge of those that carried it before (vanilla), so soul sand or ice below that edge does not count yet.
+	 */
+	private fun below(): WarpBlockInfo =
+		(if (onGround) carrier(x, z) ?: carrier(leftX, leftZ) else null) ?: cells.info(floor(x).toInt(), floor(y - FRICTION_DEPTH).toInt(), floor(z).toInt())
+
+	/** The one nearest to the feet of the columns that carry a body around ([atX], [atZ]). */
+	private fun carrier(atX: Double, atZ: Double): WarpBlockInfo? {
+		gather(atX - HALF_WIDTH, y, atZ - HALF_WIDTH, atX + HALF_WIDTH, y, atZ + HALF_WIDTH)
 		var nearest = Double.MAX_VALUE
-		var found = WalkFollower.NORMAL_FRICTION
+		var found: WarpBlockInfo? = null
 		for (at in 0 until boxCount * 6 step 6) {
-			if (abs(boxes[at + 4] - y) > SAME || boxes[at] >= x + HALF_WIDTH || boxes[at + 3] <= x - HALF_WIDTH ||
-				boxes[at + 2] >= z + HALF_WIDTH || boxes[at + 5] <= z - HALF_WIDTH
+			if (abs(boxes[at + 4] - y) > SAME || boxes[at] >= atX + HALF_WIDTH || boxes[at + 3] <= atX - HALF_WIDTH ||
+				boxes[at + 2] >= atZ + HALF_WIDTH || boxes[at + 5] <= atZ - HALF_WIDTH
 			) {
 				continue
 			}
@@ -177,7 +201,7 @@ internal open class WalkMotion(private val cells: WarpCells) {
 			val distance = hypot(cx + 0.5 - x, cz + 0.5 - z)
 			if (distance < nearest) {
 				nearest = distance
-				found = cells.info(cx.toInt(), floor(y - FRICTION_DEPTH).toInt(), cz.toInt()).friction
+				found = cells.info(cx.toInt(), floor(y - FRICTION_DEPTH).toInt(), cz.toInt())
 			}
 		}
 		return found
@@ -312,6 +336,8 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		/** Slower than this vanilla stops the motion. */
 		private const val STILL = 0.003
 		private const val TOUCH = 1.0E-7
+		/** Share of the way along x: the camera is up to six degrees off the one looked ahead with. */
+		private const val DIAGONAL = 0.2
 		private const val SAME = 1.0E-5
 	}
 }
