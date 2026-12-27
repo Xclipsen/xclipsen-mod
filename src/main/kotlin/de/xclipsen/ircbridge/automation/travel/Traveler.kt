@@ -1609,6 +1609,7 @@ internal class Traveler(
 			return false
 		}
 		val motion = player.deltaMovement
+		leap.stepHeight = player.maxUpStep().toDouble()
 		if (!leap.joins(player.x, player.y, player.z, motion.x, motion.y, motion.z, player.yRot, true, friction)) return false
 		beginMove(player, trip, leap)
 		return true
@@ -1658,6 +1659,7 @@ internal class Traveler(
 
 	private fun pressMove(player: LocalPlayer, drive: MoveDrive, looks: Boolean = true) {
 		val motion = player.deltaMovement
+		if (drive is LeapDrive) drive.stepHeight = player.maxUpStep().toDouble()
 		drive.press(player.x, player.y, player.z, motion.x, motion.y, motion.z, player.yRot, player.onGround(), frictionUnder(player))
 		WalkKeys.forward = drive.forward > 0
 		WalkKeys.back = drive.forward < 0

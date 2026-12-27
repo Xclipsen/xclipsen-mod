@@ -58,9 +58,18 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 	/** It could not jump off out of the run: back to the start, and from a stand. */
 	private var again = false
 	private var stands = false
+	/** From where it stood no tick was good: one more sneaking step to the middle of the start, and whether that is done. */
+	private var closer = false
+	private var stepped = false
 	private var sprints = true
 	/** The tick [bestWait] found is good for a body a little further back or aside as well ([holdsFor]). */
 	private var isSure = false
+	/** The step height in force now: without the Autostep talisman's for a few ticks after a sneak. */
+	var stepHeight: Double
+		get() = flight.stepHeight
+		set(value) {
+			flight.stepHeight = value
+		}
 	/** The camera's yaw in the tick before, and how far it came since. */
 	private var lastYaw = Float.NaN
 	private var swing = 0.0f
@@ -176,10 +185,15 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 		if (again) return back(x, y, z, vx, vz, bodyYaw)
 		val best = bestWait(x, y, z, vx, vy, vz, bodyYaw, friction)
 		if (best < 0) {
-			// From a stand right behind the edge as well no tick is good.
 			if (stands) {
-				fail("no place to jump off")
-				return
+				// From a stand in the middle of the start as well no tick is good.
+				if (closer || hypot(startX - x, startZ - z) < NEAR_START) {
+					fail("no place to jump off")
+					return
+				}
+				closer = true
+				stepped = false
+				stands = false
 			}
 			again = true
 			return back(x, y, z, vx, vz, bodyYaw)
@@ -264,8 +278,9 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 			fail("not back to the start")
 			return
 		}
-		if (off < AT_START && speed < STILL) {
-			if (crouched || abs(Mth.wrapDegrees(yaw - bodyYaw)) > MAX_OFF) return
+		val isBack = off < AT_START && (!closer || stepped)
+		if (isBack && speed < STILL) {
+			if (crouched || stepHeight < physics.stepHeight || abs(Mth.wrapDegrees(yaw - bodyYaw)) > MAX_OFF) return
 			again = false
 			stands = true
 			return
@@ -273,10 +288,11 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 		sneak = true
 		// A tap at a time: the body slides on for as much again.
 		val slides = speed * COAST
-		if (off < AT_START || slides > 0.0 && off <= slides + TAP) return
+		if (isBack || slides > 0.0 && off <= slides + TAP) return
 		val axes = TravelKeys.keyAxes(bodyYaw, dx, dz, off * TravelKeys.KEY_DEADZONE)
 		forward = axes[0]
 		left = axes[1]
+		if (crouched) stepped = true
 		if (held < HELD_TICKS) return
 		// Sneak holds the body over a step down as well. The first tick without it pushes as gently still, so the feet go down right behind the edge.
 		if (y - startFeet > WalkCells.STEP_HEIGHT && leadsBack(x, y, z)) sneak = false else fail("no way back to the start")
@@ -349,6 +365,8 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 		private val TURNING = floatArrayOf(0.2f, 0.6f)
 
 		private const val AT_START = 0.25
+		/** Nearer to the middle than this a sneaking step at Speed 400 brings the feet no more. */
+		private const val NEAR_START = 0.1
 		private const val STILL = 0.03
 		private const val COAST = 2.2
 		private const val TAP = 0.1

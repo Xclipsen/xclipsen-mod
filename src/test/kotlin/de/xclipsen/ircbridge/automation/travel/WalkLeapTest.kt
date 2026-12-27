@@ -72,14 +72,17 @@ class WalkLeapTest {
 		val drive = LeapDrive(world.cells, leap, physics, random)
 		body.yaw = if (aside == null) random.nextFloat() * 360.0f else EtherwarpRays.yawOf(leap.toX - body.x, leap.toZ - body.z) + aside
 		val turns = 0.25f + random.nextFloat() * 0.3f
-		repeat(ticks) {
+		var sneaked = -AUTOSTEP_BACK
+		repeat(ticks) { tick ->
+			drive.stepHeight = body.stepHeight
 			drive.press(body.x, body.y, body.z, body.vx, body.vy, body.vz, body.yaw, body.onGround, body.friction)
 			// The camera turns while the frames go by, before the body moves in the next tick.
 			body.yaw += (Mth.wrapDegrees(drive.yaw - body.yaw) * turns).coerceIn(-24.0f, 24.0f)
 			if (drive.isDone) return body
 			if (drive.hasFailed) return null
-			// Sneaking, the talisman is off.
-			body.stepHeight = if (drive.sneak) WalkPhysics.VANILLA_STEP_HEIGHT else physics.stepHeight
+			// Sneaking, the talisman is off, and the server gives its step back a few ticks later.
+			if (drive.sneak) sneaked = tick
+			body.stepHeight = if (tick - sneaked < AUTOSTEP_BACK) WalkPhysics.VANILLA_STEP_HEIGHT else physics.stepHeight
 			body.tick(drive.forward, drive.left, drive.jump, drive.sprint, drive.sneak)
 			each(body)
 		}
@@ -295,6 +298,17 @@ class WalkLeapTest {
 	}
 
 	@Test
+	fun `from a corner of the start where no jump is good it steps to the middle first`() {
+		// Magma Chamber in the Crimson Isle: up diagonally, with a step and higher blocks beside the way.
+		val world = BlockWorld().box(-9, FLOOR - 1, -9, 9, FLOOR - 1, 9, stone).box(0, FLOOR, 1, 0, FLOOR, 1, stone).box(1, FLOOR, 1, 2, FLOOR + 2, 1, stone)
+			.box(2, FLOOR, 0, 2, FLOOR + 1, 0, stone).box(3, FLOOR, 0, 3, FLOOR + 3, 1, stone).box(-1, FLOOR, 2, -1, FLOOR + 1, 2, stone)
+			.box(0, FLOOR, 2, 0, FLOOR + 3, 2, stone).box(1, FLOOR, 2, 3, FLOOR + 4, 2, stone)
+		val physics = physics(boost = 4)
+		val leap = Leap(cell(0), cell(1, FLOOR + 3, 1), 0, 0.0)
+		for (seed in 1L..20L) assertNotNull(drive(world, leap, physics, 4, seed, begins = doubleArrayOf(0.66, FLOOR.toDouble(), 0.61), aside = 5.0f), "seed $seed")
+	}
+
+	@Test
 	fun `it jumps off while the camera still turns to the landing`() {
 		for (speed in listOf(0.1, 0.2, 0.4, 0.5)) for (world in listOf(gap(4), ledge(2), ledge(4))) {
 			val physics = physics(speed, 4)
@@ -337,6 +351,7 @@ class WalkLeapTest {
 
 	private companion object {
 		const val FLOOR = 64
+		const val AUTOSTEP_BACK = 5
 		val EAST = (0 until 8).first { WalkCells.DIRECTIONS_X[it] == 1 && WalkCells.DIRECTIONS_Z[it] == 0 }
 	}
 }

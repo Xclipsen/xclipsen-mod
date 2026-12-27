@@ -215,8 +215,9 @@ Events: `CLIMB`, `LEAP` (start, done, failed).
     it does in the game, before the body moves in each tick, and has to land with a slow turn and with a quick one. It also has to land
     from 0.1 blocks further back and to either side (nine of ten flights stay that near to the one flown ahead); a tick that only just
     clears an edge is taken when there is no other and the camera rests. A wall on the way up ends the sprint in the flight as in the game.
-  - When no tick is good it stops at the edge, held by sneak, goes back and jumps from a stand; when that does not work either it gives
-    up. Sneak also holds the feet over a step down on the way back: where the start lies a step lower it lets go for one tick, and where
+  - When no tick is good it stops at the edge, held by sneak, goes back and jumps from a stand, once the Autostep talisman's step is
+    back after the sneak; when no jump is good from there either, one more sneaking step brings it to the middle of the start, and
+    then it gives up. Sneak also holds the feet over a step down on the way back: where the start lies a step lower it lets go for one tick, and where
     no step leads there it gives up at once.
 
 ### Water

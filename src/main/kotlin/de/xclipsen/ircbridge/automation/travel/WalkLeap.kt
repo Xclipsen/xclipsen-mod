@@ -447,6 +447,8 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 	private var camera = 0.0f
 	private var goal = 0.0f
 	private var turns = TURNS
+	/** The one of the body right now. */
+	var stepHeight = physics.stepHeight
 	/** The last move ended the sprint: it ran into something, and not only along it. */
 	private var stopped = false
 
@@ -582,7 +584,7 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 
 	private fun attributes(sprint: Boolean) {
 		body.speed = physics.speed
-		body.stepHeight = physics.stepHeight
+		body.stepHeight = stepHeight
 		body.gravity = physics.gravity
 		body.jumpStrength = physics.jumpStrength
 		body.sprinting = sprint
