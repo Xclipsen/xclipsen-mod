@@ -590,7 +590,7 @@ internal object WalkCells {
 	private const val RISER_SAMPLES = 20
 	/** A gap between two narrow floors may be this much (blocks) longer than what the body gets over. */
 	private const val LEAP_MARGIN = 0.02
-	private const val MISS_AHEAD = 2
+	const val MISS_AHEAD = 2
 	/** A floor may leave this much of its cell open at the sides (a chest). */
 	private const val FLOOR_MARGIN = 0.1
 	private const val EPSILON = 1.0E-6

@@ -263,6 +263,18 @@ internal object LiquidCells {
 		return to?.let { wayTo { cell -> BlockPos.getX(cell) == BlockPos.getX(it) && BlockPos.getZ(cell) == BlockPos.getZ(it) } } ?: wayTo { true }
 	}
 
+	/**
+	 * Ticks until a body under water at ([x], [y], [z]) has its eyes out of it with the jump key held, out from under a lid at [pace]
+	 * blocks a tick first ([wayUp]); rather too many than too few, null when it finds no air.
+	 */
+	fun ticksUp(cells: WarpCells, x: Double, y: Double, z: Double, pace: Double): Double? {
+		val way = wayUp(cells, x, y, z) ?: return null
+		val end = way.last()
+		var top = BlockPos.getY(end)
+		while (cells.flags(BlockPos.getX(end), top, BlockPos.getZ(end)) and WarpBlocks.WATER != 0) top++
+		return (way.size - 1) / pace + (top - y - WalkCells.EYE_HEIGHT).coerceAtLeast(0.0) / RISE
+	}
+
 	/** Something right over the head of a body at ([x], [y], [z]) holds it down, if only over one side of it. */
 	fun pressed(cells: WarpCells, x: Double, y: Double, z: Double): Boolean {
 		val head = floor(y + BODY_HEIGHT + LEVEL).toInt()
@@ -326,6 +338,9 @@ internal object LiquidCells {
 	/** The same over flowing water and lava (0.78 down to 0.44 high); lower than that nothing is lifted. */
 	private const val LOW_LIFT_REACH = 0.73
 	private const val LOWEST_LIFT = 0.44
+
+	/** Blocks per tick up with the jump key held. */
+	const val RISE = 0.13
 
 	/** Up to so much liquid over the feet the jump key is a full jump off the ground, with Jump Boost; above it only swims up. */
 	const val JUMP_DEPTH = 0.4

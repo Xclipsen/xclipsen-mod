@@ -4,6 +4,7 @@ import it.unimi.dsi.fastutil.longs.LongSet
 import it.unimi.dsi.fastutil.longs.LongSets
 import net.minecraft.core.BlockPos
 import net.minecraft.util.Mth
+import kotlin.math.ceil
 import kotlin.math.sqrt
 
 /** Where a [Traveler] brings the feet (pure), also to the ground under water. Two equal goals are the same trip. */
@@ -16,6 +17,9 @@ internal sealed interface TravelGoal {
 
 	/** What it costs (blocks of way) to end on [cell] instead of one of [cells]; infinite where that is not there. */
 	fun detour(cell: Long): Double = Double.POSITIVE_INFINITY
+
+	/** All cells with a [detour] lie within so many blocks of one of [cells]. */
+	val reach: Int get() = 0
 
 	/** Straight distance (blocks) from the feet at ([x], [y], [z]). */
 	fun distance(x: Double, y: Double, z: Double): Double
@@ -51,6 +55,8 @@ internal sealed interface TravelGoal {
 
 		override fun detour(cell: Long): Double =
 			if (contains(cell)) DETOUR_PER_BLOCK * distance(BlockPos.getX(cell) + 0.5, BlockPos.getY(cell).toDouble(), BlockPos.getZ(cell) + 0.5) else Double.POSITIVE_INFINITY
+
+		override val reach: Int get() = ceil(radius).toInt() + 1
 
 		override fun distance(x: Double, y: Double, z: Double): Double = length(this.x - x, this.y - y, this.z - z)
 

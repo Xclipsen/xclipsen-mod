@@ -4,6 +4,7 @@ import de.xclipsen.ircbridge.CommissionsFeature
 import de.xclipsen.ircbridge.CustomEspFeature
 import de.xclipsen.ircbridge.MiningSpreadFeature
 import de.xclipsen.ircbridge.PickobulusLearning
+import de.xclipsen.ircbridge.automation.travel.StandCache
 import de.xclipsen.ircbridge.autominer.AutoMinerBot
 import de.xclipsen.ircbridge.autominer.vein.VeinLineOverlay
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
@@ -34,5 +35,6 @@ abstract class LevelChunkMixin {
 		AutoMinerBot.onBlockStateChanged(pos, oldState, newState)
 		VeinLineOverlay.onBlockStateChanged(pos, newState)
 		HideonleafBot.onBlockChanged(pos)
+		StandCache.blockChanged(pos)
 	}
 }
