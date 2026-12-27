@@ -42,7 +42,7 @@ internal class LavaRescue(
 	private var looks: List<Look>? = null
 	private var next = 0
 	/** What was found, the cheapest first. */
-	private val aims = PriorityQueue<Found>(compareBy { it.aim.ticks })
+	private val aims = PriorityQueue<Found>(compareBy { it.ticks })
 	private var dropped = false
 	private var fromX = 0.0
 	private var fromY = 0.0
@@ -50,7 +50,7 @@ internal class LavaRescue(
 
 	private class Look(val yaw: Float, val pitch: Float, val sneak: Boolean, val ticks: Double)
 
-	private class Found(val look: Look, val aim: Aim)
+	private class Found(val look: Look, val landing: Long, val ticks: Double)
 
 	/** Every look was tried from about here and there is nothing. */
 	val searched: Boolean get() = aims.isEmpty() && looks?.let { next >= it.size } == true
@@ -74,10 +74,10 @@ internal class LavaRescue(
 			val looks = looks ?: fan(x, y, z, yaw, pitch)
 			if (searched) return kept ?: upwards(x, y, z, yaw, pitch)
 			val best = aims.peek()
-			if (best == null || next < looks.size && looks[next].ticks < best.aim.ticks) {
+			if (best == null || next < looks.size && looks[next].ticks < best.ticks) {
 				consider(x, y, z, looks[next++])
-			} else if (landing(x, y, z, best.look) == best.aim.landing) {
-				return best.aim
+			} else if (landing(x, y, z, best.look) == best.landing) {
+				return aimAt(x, y, z, best)
 			} else {
 				aims.poll()
 				// The stand beside may be as good, for a body that only drifted a little.
@@ -102,18 +102,19 @@ internal class LavaRescue(
 	private fun consider(x: Double, y: Double, z: Double, look: Look): Boolean {
 		val landing = landing(x, y, z, look)
 		if (landing == EtherwarpRays.NONE || refused.contains(landing)) return false
-		val target = if (look.sneak) etherwarpTarget(x, y, z, look.yaw, look.pitch) else landing
-		return aims.add(Found(look, Aim(look.yaw, look.pitch, landing, look.sneak, look.ticks + worse(landing), point(x, y, z, look, target), target = target)))
+		return aims.add(Found(look, landing, look.ticks + worse(landing)))
 	}
 
 	/** What a [landing] right beside the lava or on a rock in it counts more than another one, in ticks. */
 	private fun worse(landing: Long): Double = (if (edges.ring(landing) == 1) EDGE_TICKS else 0.0) + if (leadsOn(landing)) 0.0 else ROCK_TICKS
 
 	/**
-	 * What the camera turns to for a [look] that leads to [target]. For a transmission that is the middle of the angles above and
-	 * below it that lead to stands as good: at the rim of them the body bobs out of them again before the camera is there.
+	 * The aim for what was [found]. For a transmission the camera turns to the middle of the angles above and below the look that
+	 * lead to stands as good: at the rim of them the body bobs out of them again before the camera is there.
 	 */
-	private fun point(x: Double, y: Double, z: Double, look: Look, target: Long): DoubleArray {
+	private fun aimAt(x: Double, y: Double, z: Double, found: Found): Aim {
+		val look = found.look
+		val target = if (look.sneak) etherwarpTarget(x, y, z, look.yaw, look.pitch) else found.landing
 		var pitch = look.pitch
 		if (!look.sneak) {
 			val most = worse(target)
@@ -121,12 +122,13 @@ internal class LavaRescue(
 				val landing = landing(x, y, z, look.yaw, look.pitch + way * step * BESIDE_DEGREES, sneak = false)
 				landing != EtherwarpRays.NONE && !refused.contains(landing) && worse(landing) <= most
 			}.size
-			pitch += (beside(1) - beside(-1)) / 2 * BESIDE_DEGREES
+			pitch += (beside(1) - beside(-1)) * BESIDE_DEGREES / 2
 		}
 		val eye = y + if (look.sneak) EtherwarpRays.SNEAK_EYE_HEIGHT else EtherwarpRays.STAND_EYE_HEIGHT
 		val far = hypot(hypot(BlockPos.getX(target) + 0.5 - x, BlockPos.getZ(target) + 0.5 - z), BlockPos.getY(target) + 0.5 - eye)
 		val direction = EtherwarpRays.look(look.yaw, pitch)
-		return doubleArrayOf(x + direction[0] * far, eye + direction[1] * far, z + direction[2] * far)
+		val point = doubleArrayOf(x + direction[0] * far, eye + direction[1] * far, z + direction[2] * far)
+		return Aim(look.yaw, look.pitch, found.landing, look.sneak, found.ticks, point, target = target)
 	}
 
 	/** From [landing] on there is more ground than a rock in the lava, where the trip would end. */

@@ -98,6 +98,15 @@ class LavaRescueTest {
 	}
 
 	@Test
+	fun `it turns to the middle of the angles that lead out`() {
+		// Two blocks up: 8 to 10 degrees lead onto the bank, 7 below its rim and 11 into the air above it.
+		val rescue = LavaRescue(lake(-20, 8, bank = 102).cells, 12.0, 0.0)
+		val aim = assertNotNull(rescue.found())
+		val to = EtherwarpRays.rotationTo(0.5, 99.3 + EtherwarpRays.STAND_EYE_HEIGHT, 0.5, aim.point[0], aim.point[1], aim.point[2])
+		for (off in listOf(-1f, 0f, 1f)) assertTrue(rescue.landing(0.5, 99.3, 0.5, to[0], to[1] + off, sneak = false) != EtherwarpRays.NONE, "$off off ${to[1]}")
+	}
+
+	@Test
 	fun `an aim that is lost or turned down gives way to one from where the camera is by then`() {
 		val world = lake(-7, 8)
 		val rescue = LavaRescue(world.cells, 12.0, 0.0, Long.MAX_VALUE)

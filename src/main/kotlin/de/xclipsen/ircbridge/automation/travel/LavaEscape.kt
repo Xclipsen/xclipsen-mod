@@ -36,6 +36,8 @@ internal class LavaEscape(
 	private var rescue = LavaRescue(cells, 0.0, 0.0)
 	private var gear: WarpGear? = null
 	private var aim: LavaRescue.Aim? = null
+	/** A click brought the body here, and it has not been in the lava since. */
+	private var landed = false
 	/** The swim to the nearest bank ([LavaRescue.shore]). */
 	private var way: LongArray? = null
 	private var ticks = 0
@@ -45,6 +47,7 @@ internal class LavaEscape(
 	/** A new fall, with what the player can teleport with now, if anything. */
 	fun begin(player: LocalPlayer, gear: WarpGear?) {
 		use(gear)
+		landed = false
 		way = null
 		ticks = 0
 		lostTicks = 0
@@ -77,8 +80,9 @@ internal class LavaEscape(
 			return State.OUT
 		}
 		if (!step.isLanding) {
-			// A body on its way down onto a floor only has to come down; one that bobs out of the lava comes back into it.
-			if (inLava || aim != null || LiquidCells.overLava(cells, player.blockX, player.blockY, player.blockZ)) aim(player)
+			// After a warp over a floor the body only has to come down; one that bobs out of the lava comes back into it.
+			if (inLava) landed = false
+			if (!landed || LiquidCells.overLava(cells, player.blockX, player.blockY, player.blockZ)) aim(player) else drop()
 		}
 		// The click lands wherever the body is by then; a key still held would jump or run off the stand again.
 		if (step.isLanding) WalkKeys.release() else swim(player, physics)
@@ -87,6 +91,7 @@ internal class LavaEscape(
 	}
 
 	private fun landed() {
+		landed = true
 		warped()
 		drop()
 	}
