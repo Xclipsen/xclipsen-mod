@@ -667,7 +667,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		if (later) ahead.tick(0.0, 0.0)
 		if (yaw != null) {
 			touchesHarm = false
-			push(body, yaw, creeps || lastSneak, held, jump)
+			// Not at a planned drop: where only a full step leads into it the feet would stay crouched at its edge, and a slow one is made up for in the air.
+			push(body, yaw, creeps || lastSneak && !drops, held, jump)
 			blocked = ahead.collided
 			nextX = ahead.x
 			nextZ = ahead.z
