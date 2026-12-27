@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge
 
+import de.xclipsen.ircbridge.automation.travel.WalkKeys
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
@@ -14,7 +15,8 @@ object AutoSprintFeature {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return
 		val world = client.level ?: return
 		val player = client.player ?: return
-		if (!config.autoSprintModuleEnabled) {
+		// Under water the walker swims by sprint.
+		if (!config.autoSprintModuleEnabled || WalkKeys.active) {
 			clearSprintKeyBlock()
 			return
 		}
@@ -27,8 +29,8 @@ object AutoSprintFeature {
 	}
 
 	fun overrideSprintInput(original: Boolean): Boolean {
-		// The Hideonleaf bot sets the sprint key itself while it runs.
-		if (HideonleafBot.isRunning) return original
+		// The Hideonleaf bot and the walker set the sprint key themselves while they run.
+		if (HideonleafBot.isRunning || WalkKeys.active) return original
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return original
 		if (!config.autoSprintModuleEnabled) {
 			return original

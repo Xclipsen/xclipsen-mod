@@ -9,4 +9,7 @@ import org.spongepowered.asm.mixin.gen.Accessor
 interface LocalPlayerSprintAccessor {
 	@Accessor("sprintTriggerTime")
 	fun xclipsenSprintTriggerTime(): Int
+
+	@Accessor("sprintTriggerTime")
+	fun xclipsenSetSprintTriggerTime(ticks: Int)
 }
