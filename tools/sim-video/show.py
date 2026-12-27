@@ -294,6 +294,11 @@ def main():
     os._exit(code)
 
 
+def end_with_parent():
+    """In a process of the pool: main() leaves without a word to it, and a kill gives none either."""
+    threading.Thread(target=lambda: (multiprocessing.parent_process().join(), os._exit(0)), daemon=True).start()
+
+
 def show(chosen):
     os.makedirs(STORE, exist_ok=True)
     if chosen.ref != ".":
@@ -334,7 +339,7 @@ def show(chosen):
     drawing, results = Drawing(machines, say), {}
     # One after the other lays its film out, all of them share the machines.
     makers = concurrent.futures.ThreadPoolExecutor(2)
-    pool = concurrent.futures.ProcessPoolExecutor(COMPOSERS, mp_context=multiprocessing.get_context("spawn"))
+    pool = concurrent.futures.ProcessPoolExecutor(COMPOSERS, mp_context=multiprocessing.get_context("spawn"), initializer=end_with_parent)
 
     def ready(profile, log):
         def make():
