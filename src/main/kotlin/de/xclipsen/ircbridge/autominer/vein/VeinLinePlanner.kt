@@ -264,13 +264,13 @@ internal class VeinLinePlanner(
 			smoothZ[point] = mix(zs[point], z / weights, pull)
 		}
 		val stepPoints = DoubleArrayList()
-		val stepRises = DoubleArrayList()
+		val stepPlaces = ArrayList<VeinLine.Place>()
 		for (i in 1 until path.size) {
 			if (!ground.isStep(path.getInt(i - 1), path.getInt(i))) continue
 			stepPoints.add((along[i - 1] + along[i]) / 2 / gap)
-			stepRises.add(ground.feetY(path.getInt(i)) - ground.feetY(path.getInt(i - 1)))
+			for (cell in intArrayOf(path.getInt(i - 1), path.getInt(i))) stepPlaces.add(VeinLine.Place(ground.x(cell), ground.feetY(cell), ground.z(cell)))
 		}
-		return VeinLine(smoothX, smoothZ, feet, sight, ground.words, ground.blocks, map, stepPoints.toDoubleArray(), stepRises.toDoubleArray())
+		return VeinLine(smoothX, smoothZ, feet, sight, ground.words, ground.blocks, map, stepPoints.toDoubleArray(), stepPlaces)
 	}
 
 	private fun mix(a: Double, b: Double, share: Double): Double = a + (b - a) * share

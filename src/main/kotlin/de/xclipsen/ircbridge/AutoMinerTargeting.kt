@@ -73,6 +73,8 @@ object AutoMinerTargeting {
 		val countCommissions: Boolean = true,
 		/** The bot's last targets for the human-like order; null picks the plain best. */
 		val trail: Trail? = null,
+		/** What the order follows besides [trail]: the way the player works along a vein. */
+		val order: PlannedOrder? = null,
 		/** The camera's Look Speed factor: a slower camera makes turns cost more ([AutoMinerScoring.botTurnTicks]). */
 		val lookSpeed: Double = 1.0,
 		/** Source of the varied pick and the aim point. */
@@ -83,6 +85,15 @@ object AutoMinerTargeting {
 		 */
 		val tool: ItemStack? = null,
 	)
+
+	/** An order planned ahead for a whole vein (the Auto Miner's standing line along it). */
+	interface PlannedOrder {
+		/** [pos] is one of the vein's blocks, whatever stands there now. */
+		fun contains(pos: BlockPos): Boolean
+
+		/** Ticks [pos] is worth waiting (positive) or hurrying for (negative). */
+		fun extraTicks(pos: BlockPos): Double
+	}
 
 	/** Where the bot's order continues from ([AutoMinerScoring.stepTicks]). */
 	data class Trail(
@@ -155,7 +166,7 @@ object AutoMinerTargeting {
 		val candidates = scene.collect(value, view)
 		if (candidates.isEmpty()) return none("no target in reach")
 		val variation = NearBestChoice.clamp(request.variation)
-		val order = request.trail?.let { orderTicks(scene, view, it, from) }
+		val order = orderTicks(scene, view, request, from)
 		fun search(among: List<MiningScene.Candidate>) =
 			scene.search(among, view, from, value, MAX_EVALUATED, request.excluded, order?.ticks ?: NO_ORDER) { best ->
 				AutoMinerScoring.margin(variation, value.variationScale(best))
@@ -184,7 +195,7 @@ object AutoMinerTargeting {
 		lastStatus = "picked ${candidate.pos.toShortString()} ${candidate.family} mode=${request.mode} score=${"%.3f".format(chosen.score)} " +
 			"(best ${"%.3f".format(bestScore)}), blocks=${"%.1f".format(chosen.outcome.blocks)}, candidates=${candidates.size}, " +
 			"evaluated=${evaluated.size}, visibilityChecks=${scene.visibilityChecks}, after=${after?.toShortString() ?: "none"}, " +
-			"order=${order?.let { "vein ${it.vein.size}${if (candidate.pos in it.vein) " (in it)" else " (left it)"}" } ?: "none"}"
+			"order=${order?.let { "${it.label}${if (it.contains(candidate.pos)) " (in it)" else " (left it)"}" } ?: "none"}"
 		return TargetPick(
 			candidate.pos, candidate.state, candidate.family, aim, chosen.outcome.blocks, candidate.ticks, chosen.time, chosen.score,
 			chosen.visible, scene.simulateBreak(candidate.pos, view),
@@ -360,24 +371,34 @@ object AutoMinerTargeting {
 		return BlockSight(level, player, player.eyePosition, reach, playerObstacles(client, player.eyePosition, reach))
 	}
 
-	/** The human-like order of a pick: the vein of [trail]'s last block in [view] and the extra ticks of each candidate. */
-	private class Order(val vein: Set<BlockPos>, val ticks: (MiningScene.Candidate) -> Double)
+	/** The human-like order of a pick: the vein it stays in and the extra ticks of each candidate. */
+	private class Order(val label: String, val contains: (BlockPos) -> Boolean, val ticks: (MiningScene.Candidate) -> Double)
 
-	private fun orderTicks(scene: MiningScene, view: MiningScene.View, trail: Trail, from: Vec3): Order {
+	/** The order after the last block ([TargetRequest.trail]) and along the plan ([TargetRequest.order]); null without either. */
+	private fun orderTicks(scene: MiningScene, view: MiningScene.View, request: TargetRequest, from: Vec3): Order? {
+		val planned = request.order
+		val trail = request.trail ?: return planned?.let { plan -> Order("line", plan::contains) { plan.extraTicks(it.pos) } }
+		val trailed = trailTicks(scene, view, trail, from, planned)
+		planned ?: return trailed
+		return Order(trailed.label, trailed.contains) { trailed.ticks(it) + planned.extraTicks(it.pos) }
+	}
+
+	private fun trailTicks(scene: MiningScene, view: MiningScene.View, trail: Trail, from: Vec3, planned: PlannedOrder?): Order {
 		val last = trail.last
 		// Already mined blocks (bedrock until they regenerate, also the simulated break of the block being mined) still
 		// belong to the vein they were part of; where they vanish, the vein goes on across the hole they left.
 		val gap = if (HypixelOres.leavesAir(trail.family)) VEIN_GAP_BLOCKS else 0
-		val vein = MiningSearchCore.connected(last, MAX_VEIN_BLOCKS) { pos ->
+		val connected = if (planned != null) emptySet() else MiningSearchCore.connected(last, MAX_VEIN_BLOCKS) { pos ->
 			view.state(pos)?.let { it.`is`(Blocks.BEDROCK) || scene.family(it) == trail.family } == true
 		}
+		val vein: (BlockPos) -> Boolean = planned?.let { it::contains } ?: connected::contains
 		val before = trail.before
 		val sweepX = if (before != null) last.x - before.x else 0
 		val sweepY = if (before != null) last.y - before.y else 0
 		val sweepZ = if (before != null) last.z - before.z else 0
-		return Order(vein) { candidate ->
+		return Order(if (planned != null) "line" else "vein ${connected.size}", vein) { candidate ->
 			val pos = candidate.pos
-			val sameVein = pos in vein || (candidate.family == trail.family && pos.distChessboard(last) <= gap)
+			val sameVein = vein(pos) || (candidate.family == trail.family && pos.distChessboard(last) <= gap)
 			val share = AutoMinerScoring.orderShare(pos.x - last.x, pos.y - last.y, pos.z - last.z, sameVein, sweepX, sweepY, sweepZ) +
 				turnShare(from, candidate.direction)
 			share * (candidate.ticks + ORDER_BASE_TICKS)

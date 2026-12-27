@@ -8,12 +8,14 @@ import de.xclipsen.ircbridge.MacroLauncher
 import de.xclipsen.ircbridge.MiningSpreadFeature
 import de.xclipsen.ircbridge.automation.AutomationDebug
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
+import de.xclipsen.ircbridge.autominer.vein.VeinFeet
 import de.xclipsen.ircbridge.autominer.vein.VeinLinePlanner
 import de.xclipsen.ircbridge.autominer.vein.VeinMap
 import de.xclipsen.ircbridge.autominer.vein.VeinSurvey
 import de.xclipsen.ircbridge.autominer.walk.MinerWalk
 import de.xclipsen.ircbridge.autominer.walk.OreSpots
 import de.xclipsen.ircbridge.autominer.walk.OreTrips
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
@@ -37,8 +39,9 @@ import net.minecraft.world.phys.Vec3
  * with the mouse free until the vein grows back. While blocks of the vein mined there are due back ([VeinRegrowth]),
  * that wait does not count towards the idle stop; once none is, the idle stop ends the run as before.
  *
- * Of a Mithril vein it plans the standing line ([survey]) from its first block on, a slice per tick while it mines. The
- * line only shows in the status and in `/xclipsen dev miner line show`; nothing walks it yet.
+ * Of a Mithril vein it plans the standing line ([survey]) from its first block on, a slice per tick while it mines. Then the
+ * feet work along it ([feet]): sneaking, in short bursts, back and forth over the whole vein. The player's own movement keys
+ * or hands rest them; from beside the line the walk goes back to it ([lineCells]).
  */
 internal object AutoMinerDriver : MinerDriver {
 	override val settings: MinerSettings get() = AutoMinerOptions.engine
@@ -62,6 +65,9 @@ internal object AutoMinerDriver : MinerDriver {
 	/** The Mithril vein of this run and its standing line; empty while it mines no Mithril. */
 	val survey = VeinSurvey()
 	private var nextSurveyMs = 0L
+	private val feet = VeinFeet()
+	/** Where the walk may lead while there is a line: onto it. */
+	private var lineCells: LongOpenHashSet? = null
 
 	override fun startBlocker(): String? = when {
 		AutoMinerBot.miningIsland() == null -> "only works on the mining islands"
@@ -91,7 +97,7 @@ internal object AutoMinerDriver : MinerDriver {
 		startZ = player.z
 		walk.reset()
 		regrowth.clear()
-		survey.clear()
+		clearSurvey()
 		nextSurveyMs = 0L
 		chooseVein(Minecraft.getInstance(), nowMs)
 		return false
@@ -100,7 +106,7 @@ internal object AutoMinerDriver : MinerDriver {
 	override fun onStop() {
 		walk.stop()
 		regrowth.clear()
-		survey.clear()
+		clearSurvey()
 		vein = null
 		veinSource = "none"
 	}
@@ -110,13 +116,37 @@ internal object AutoMinerDriver : MinerDriver {
 			chooseVein(client, System.currentTimeMillis())?.let { AutoMinerBot.announce("mining the ${AutoMinerTargets.veinLabel(it)} vein.") }
 		}
 		tickSurvey(client, player, System.currentTimeMillis())
+		tickFeet(client, player)
 		return true
+	}
+
+	private fun clearSurvey() {
+		feet.stop()
+		survey.clear()
+		lineCells = null
+	}
+
+	/** The feet work along the line while the run mines (or waits for ore) with its tool and the player's hands rest; an ability throw only holds them still. */
+	private fun tickFeet(client: Minecraft, player: LocalPlayer) {
+		val state = AutoMinerBot.state
+		val still = state == AutoMinerBot.State.ABILITY || state == AutoMinerBot.State.SWITCH_TOOL
+		val mining = state == AutoMinerBot.State.MINING || state == AutoMinerBot.State.WAITING
+		val families = AutoMinerBot.plan?.families.orEmpty()
+		val mithril = families.isNotEmpty() && families.all { it in AutoMinerTargets.MITHRIL_VEIN }
+		if (!mithril || walk.holdsMovementKeys() || !(still || mining && MinerWalk.toolInHand(client)) || MinerWalk.playerActive(System.currentTimeMillis()) || player.abilities.flying) {
+			feet.letGo()
+			return
+		}
+		feet.tick(client, player, survey, AutoMinerBot.targetBlock, still)
 	}
 
 	/** Plans the line of the Mithril vein the run mines; a player who left that vein gets a new one. */
 	private fun tickSurvey(client: Minecraft, player: LocalPlayer, nowMs: Long) {
-		if (survey.tick()) AutoMinerDebug.log { "LINE ${survey.traceLine()}" }
-		survey.map?.let { map -> if (player.distanceToSqr(Vec3.atCenterOf(BlockPos.of(map.start))) > VeinMap.RADIUS * VeinMap.RADIUS) survey.clear() }
+		if (survey.tick()) {
+			AutoMinerDebug.log { "LINE ${survey.traceLine()}" }
+			lineCells = survey.line?.cells()
+		}
+		survey.map?.let { map -> if (player.distanceToSqr(Vec3.atCenterOf(BlockPos.of(map.start))) > VeinMap.RADIUS * VeinMap.RADIUS) clearSurvey() }
 		if (survey.line != null || survey.status == VeinLinePlanner.Status.RUNNING || nowMs < nextSurveyMs) return
 		val ore = AutoMinerBot.targetBlock ?: return
 		val level = client.level ?: return
@@ -134,7 +164,7 @@ internal object AutoMinerDriver : MinerDriver {
 	override fun regrowthDue(nowMs: Long): Int = regrowth.due(nowMs)
 
 	/**
-	 * Blocks of the plan's ore within [REGROWTH_RADIUS] of the start: mined ones (by the run, its Pickobulus, spread or
+	 * Blocks of the plan's ore in the vein or within [REGROWTH_RADIUS] of the start: mined ones (by the run, its Pickobulus, spread or
 	 * others) are due back after the island's regrowth time, and leave the count when they are ore again.
 	 */
 	override fun onBlockChanged(pos: BlockPos, oldState: BlockState, newState: BlockState) {
@@ -142,7 +172,8 @@ internal object AutoMinerDriver : MinerDriver {
 		val dx = pos.x + 0.5 - startX
 		val dy = pos.y + 0.5 - startY
 		val dz = pos.z + 0.5 - startZ
-		if (dx * dx + dy * dy + dz * dz > REGROWTH_RADIUS * REGROWTH_RADIUS) return
+		val inVein = (survey.map?.indexOf(pos.asLong()) ?: -1) >= 0
+		if (!inVein && dx * dx + dy * dy + dz * dz > REGROWTH_RADIUS * REGROWTH_RADIUS) return
 		if (!MiningSpreadFeature.isMined(oldState, newState)) {
 			if (HypixelOres.family(newState) != null) regrowth.grew(pos.asLong())
 			return
@@ -156,7 +187,7 @@ internal object AutoMinerDriver : MinerDriver {
 	override fun statusLine(): String =
 		"vein=${vein?.let(AutoMinerTargets::veinLabel) ?: "none"} veinBy=$veinSource regrowthDue=${regrowth.due(System.currentTimeMillis())} " +
 			"walk(${if (walkAllowed()) "on" else "off"} start=${AutomationDebug.xyz(startX, startY, startZ)} radius=$WALK_RADIUS " +
-			"${walk.statusText()} walker(${walk.walker.statusLine()})) line(${survey.statusLine()})"
+			"${walk.statusText()} walker(${walk.walker.statusLine()})) line(${survey.statusLine()}) feet(${feet.statusLine()})"
 
 	// ── Walk to Ore ──────────────────────────────────────────────────
 
@@ -166,23 +197,30 @@ internal object AutoMinerDriver : MinerDriver {
 		return current.families.isNotEmpty() && AutoMinerBot.miningIsland() != null && !AutoMinerBot.atBaseCamp()
 	}
 
-	/** The plan's ore; spots only within [WALK_RADIUS] of the start, the ores they count anywhere in reach of them. */
+	/** The plan's ore; spots only on the line, without one within [WALK_RADIUS] of the start, the ores they count anywhere in reach of them. */
 	private fun walkSettings(): OreTrips.Settings? {
 		val families = AutoMinerBot.plan?.families?.takeIf { it.isNotEmpty() } ?: return null
 		return OreTrips.Settings(
 			families, MinerWalk.ticksPerOre(families), playerRadius = MinerWalk.SPOT_PLAYER_RADIUS,
 			searchBlocks = WALK_SEARCH_BLOCKS, wideSearchNodes = WALK_WIDE_SEARCH_NODES, wideSearchBlocks = WALK_WIDE_SEARCH_BLOCKS,
-			spotAllowed = { cell -> MinerWalk.withinRadius(cell, startX, startY, startZ, WALK_RADIUS) },
+			spotAllowed = { cell -> lineCells?.contains(cell) ?: MinerWalk.withinRadius(cell, startX, startY, startZ, WALK_RADIUS) },
 		)
 	}
 
-	override fun tickWaiting(client: Minecraft, nowMs: Long): Boolean = walk.tickWaiting(client, nowMs)
+	/** On the line the feet find the next ore themselves; the walk only brings the player back to it. */
+	override fun tickWaiting(client: Minecraft, nowMs: Long): Boolean = (!feet.isActive || feet.needsWalk) && walk.tickWaiting(client, nowMs)
+
+	override fun tickBetweenOres(client: Minecraft, player: LocalPlayer): Boolean = feet.leadOn(player)
+
+	override fun plannedOrder(): AutoMinerTargeting.PlannedOrder? = feet.order
+
+	override fun pausesPicks(): Boolean = feet.isLost
 
 	override fun tickWalking(client: Minecraft, player: LocalPlayer) = walk.tickWalking(client, player)
 
-	override fun movesBody(): Boolean = walk.movesBody()
+	override fun movesBody(): Boolean = walk.movesBody() || feet.isActive
 
-	override fun holdsMovementKeys(): Boolean = walk.holdsMovementKeys()
+	override fun holdsMovementKeys(): Boolean = walk.holdsMovementKeys() || feet.isActive
 
 	override fun onOreInReach() = walk.onOreInReach()
 

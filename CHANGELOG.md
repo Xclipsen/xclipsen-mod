@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Auto Miner on Mithril: it no longer stands in one spot. It sneaks along its vein like a player: short steps with W, A or D while it keeps mining, back and forth over the whole vein, up and down one-block steps, never off a ledge. It takes the ore it is about to pass first and always waits for Titanium. Your own movement keys stop its feet for two seconds.
 - Divan Treasure Macro travels like the miners now: the warp is aimed and clicked on the run instead of standing still for every one, ways on foot go around players, up ledges and down drops as deep as your boots allow, a walk that gets stuck frees itself, and pushed or fallen into lava it warps or swims out. How it finds and opens the treasure, the Keepers and the backpacks stays the same. It also stops with the alarm after a bad fall.
 - Commission Macro, Auto Miner and Divan Treasure Macro come to stand on their spot after a warp onto it; the run still in the keys carried them up to two blocks past it.
 - Commission Macro, Auto Miner and Divan Treasure Macro take less time from your frames while they look for the next Etherwarp over long level floors: the slowest moments cost about half as much.

@@ -116,8 +116,9 @@ shows `regrowthDue=` and `walk(on|off start= radius= trips= arrived= giveUps= wa
 
 ## The standing line of a Mithril vein
 
-First step of the Mithril miner that sneaks along its vein (la 2026-12-25): the Auto Miner plans the line of its vein while it
-mines, nothing walks it yet. All in `autominer/vein/`, pure and unit-tested, except the survey and the overlay.
+The Mithril miner that sneaks along its vein like a player (la 2026-12-25): the Auto Miner plans the line of its vein while it
+mines, then its feet work back and forth along it in short bursts, sneak and attack held all the time. All in
+`autominer/vein/`, pure and unit-tested, except the survey, the keys (`VeinFeet`) and the overlay.
 
 | Piece | API | What it does |
 |---|---|---|
@@ -125,7 +126,11 @@ mines, nothing walks it yet. All in `autominer/vein/`, pure and unit-tested, exc
 | `VeinCells` | `enter`, `grow(budget)`, `see(budget)`, `waysFrom(cell)` | The cells the player reaches from where they stand by `WalkCells.move`, on the level or over one block up or down, and only by ways that work back too. Per cell the ore in reach (4.4) and in sight (`OreSpots.visibleFrom`, one ray per face) of the sneaking eye as bits, and a cost: the wall nearer than 2.5 or further than 3.5 blocks, little ore, open sides; a step costs 4 blocks. |
 | `VeinLinePlanner` | `run(budget)` per tick → `RUNNING`/`FOUND`/`NO_ORE`/`NO_GROUND`/`OUT_OF_REACH`, `line`; `steps = false` for level ground only | Stations by the most new ore per extra way (until 200 blocks or 9 stations), joined by the cheapest ways; stations, loops and ends that bring little leave; more than 3 cells in a row with fewer than 8 blocks in reach cut the line and the piece with more ore stays; corners are rounded where the ground carries the body. |
 | `VeinLine` | `length`, `x/z/feetY(s)`, `steps`, `along(block)`, `along(x, z)`, `tangentAt(s)`, `canReach(s, block)` | The line by arc length. |
-| `VeinPass` | `direction`, `ahead(s)`, `behind(s)`, `shouldTurn(s)`, `turn()` | Turns at the end, or with fewer than 6 live blocks ahead and at least 12 and three times as many behind. |
+| `VeinPass` | `direction`, `ahead(s)`, `behind(s)`, `room(s)`, `shouldTurn(s)`, `turn()`, `endBefore(s)`, `open()` | Turns at the end, or with fewer than 6 live blocks ahead and at least 12 and three times as many behind. A place the feet do not get past ends the pass there for 20 s. |
+| `SneakStride` | `tick(ahead, inReach, behind, room)`, `steer(yaw, dx, dz)` → `forward`, `left` | When the movement keys go down (crosshair 1.0 to 1.9 blocks ahead, or fewer than 4 blocks in reach) and up (the feet caught up, 6 blocks about to stay behind, 0.4 to 0.8 s), all drawn per burst; and which: W, A, D or W with a side key, whatever leads along from where the camera looks, never S. |
+| `VeinWalk` | `tick(body, target, hold)` → `forward`, `left`, `jump`, `sneak`; `s`, `isOff`, `nextOre()` | The feet on the line: bursts, turns and the one-block steps. A step is tried out with `WalkMotion` first: down, sneak goes up for one or two ticks at the edge once the body then lands on the floor below; up, a sneaked jump. Hanging, it steps aside twice, then turns. Beside the line or on another floor it is `isOff` and leaves the keys alone. |
+| `VeinOrder` | `extraTicks(pos)` | The order of the ore in reach for `AutoMinerTargeting` (`TargetRequest.order`): what falls behind next first, Titanium always, single blocks and what is behind already last. |
+| `VeinFeet` | `tick(...)`, `leadOn(player)`, `letGo()`, `needsWalk` | The player's keys (`WalkKeys`, `AutomationInput.sneak`) for the walk. Without ore in reach the eyes turn to the next ore ahead. The player's own keys or hands rest it for 2 s; from beside the line `MinerWalk` goes back to one of its cells. |
 | `VeinSurvey` | `begin(client, ore, steps)`, `tick()`, `onBlockChanged(pos, state)`, `map`, `line`, `clear()` | A vein of the world with its planner, 1000 sight checks per tick. `AutoMinerDriver.survey` is the run's: begun at its first Mithril or Titanium block (again after 5 s when no line came of it, or once the player is 24 blocks away), fed with every block change, gone with the run. `/xclipsen dev miner status` shows it under `line(...)`, the trace writes a `LINE` line once it is planned. |
 | `VeinLineOverlay` | `/xclipsen dev miner line show`, `show level`, `off`, `status` | Draws the running Auto Miner's line, else one planned for the vein under the crosshair (always with `show level`): the line (pink), its steps (amber), ore in reach (green), out of reach (red) and mined (grey). |
 

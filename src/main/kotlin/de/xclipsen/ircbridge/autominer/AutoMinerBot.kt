@@ -1660,6 +1660,11 @@ object AutoMinerBot {
 	}
 
 	private fun tickWaiting(client: Minecraft, player: LocalPlayer) {
+		if (driver.tickBetweenOres(client, player)) {
+			if (state == State.WAITING) setState(State.MINING, "ore ahead")
+			AutomationInput.holdAttack(::attackGuard)
+			return
+		}
 		AutomationInput.releaseAttack()
 		val tick = HotbarSwapGuard.currentTick()
 		// Not while the player is busy with the free mouse or their own item.
@@ -1724,6 +1729,7 @@ object AutoMinerBot {
 			wishedShaft = current.wishedShaft,
 			variation = if (crosshair) 0.0 else settings.variation, excluded = excludedNow, after = after,
 			trail = if (crosshair) null else trail(after),
+			order = if (crosshair) null else driver.plannedOrder(),
 			lookSpeed = if (crosshair) settings.lookSpeed / CROSSHAIR_TURN_WEIGHT else settings.lookSpeed,
 			tool = plannedTool(),
 		)
