@@ -676,8 +676,11 @@ internal class WalkFollower(
 			val distance = horizontal(x, z, point[0], point[2])
 			if (distance > MIN_LOOK_DISTANCE) {
 				val along = ahead(result, x, z, heading, EtherwarpRays.yawOf(point[0] - x, point[2] - z))
-				val tight = view.tight(result.progress, result.progress + physics.runSpeed * TIGHT_LEAD)
-				val wanted = if (tight) view.follow(along) else view.rest(x, z, result.progress, speed * LOOK_LEAD)
+				val wanted = when (view.room(result.progress, result.progress + physics.runSpeed * ROOM_LEAD)) {
+					WalkView.Room.WIDE -> view.rest(x, z, result.progress, speed * LOOK_LEAD)
+					WalkView.Room.TIGHT -> view.follow(along, LOOK_CALM)
+					WalkView.Room.NONE -> view.follow(along)
+				}
 				val yaw = Math.toRadians(ahead(result, x, z, heading, wanted).toDouble())
 				result.lookX = x - sin(yaw) * distance
 				result.lookZ = z + cos(yaw) * distance
@@ -737,8 +740,10 @@ internal class WalkFollower(
 		 */
 		private const val LOOK_LEAD = 9.0
 		private const val LOOK_ASIDE = 35.0f
-		/** From so many ticks of a full run before a tight place on the view is right on the way ([WalkView.tight]). */
-		private const val TIGHT_LEAD = 9.0
+		/** From so many ticks of a full run before a place without room for it on, the view no longer rests ([WalkView.room]). */
+		private const val ROOM_LEAD = 9.0
+		/** In a tight place it is left alone up to so many degrees off the way. */
+		private const val LOOK_CALM = 4.0f
 		private const val MIN_HEADING = 0.6
 		private const val FEET_EPSILON = 0.01
 

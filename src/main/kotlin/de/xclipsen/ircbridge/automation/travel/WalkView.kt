@@ -14,21 +14,24 @@ import kotlin.math.sin
  * Where the view of a walk along [path] rests (pure, unit-tested): a hand on a mouse turns it now and then and leaves it alone
  * in between, not a little in every tick. It keeps a direction as long as a run straight on that way stays close to the way
  * ahead ([rest]). Then it takes the one along the next stretch at once: the longest straight line that stays close to it, from
- * the feet or from the bend they come to. Where the way is [tight] it goes along with it ([follow]).
+ * the feet or from the bend they come to. Where the way has no [room] for that it goes along with it ([follow]).
  */
 internal class WalkView(private val cells: WarpCells, private val path: WalkPath) {
 	private var yaw = Float.NaN
 	private val point = DoubleArray(3)
-	/** What [tight] found per block of the way. */
-	private val rooms = ByteArray(path.length.toInt() + 1)
+	/** The [room] of every block of the way looked at so far. */
+	private val rooms = arrayOfNulls<Room>(path.length.toInt() + 1)
+
+	/** Whether the feet get along beside the way: anywhere there, not with an edge, harm or walls close to it, or on the way to a jump or drop only where it goes. */
+	enum class Room { WIDE, TIGHT, NONE }
 
 	fun resume(other: WalkView) {
 		yaw = other.yaw
 	}
 
-	/** The view goes along with the way ahead, which lies at [wanted] (NaN: none), but not with every little turn of it. */
-	fun follow(wanted: Float): Float {
-		if (wanted.isNaN() || yaw.isNaN() || abs(Mth.wrapDegrees(wanted - yaw)) > CALM) yaw = wanted
+	/** The view goes along with the way ahead, which lies at [wanted] (NaN: none), but not with a turn of up to [calm] degrees. */
+	fun follow(wanted: Float, calm: Float = 0.0f): Float {
+		if (wanted.isNaN() || yaw.isNaN() || abs(Mth.wrapDegrees(wanted - yaw)) > calm) yaw = wanted
 		return yaw
 	}
 
@@ -45,19 +48,21 @@ internal class WalkView(private val cells: WarpCells, private val path: WalkPath
 		return yaw
 	}
 
-	/** Between [from] and [to] the way ends, has a jump or drop to aim at, or an edge, harm or walls close beside it: the view has to be right on it. */
-	fun tight(from: Double, to: Double): Boolean = to >= path.length || (from.toInt()..to.toInt()).any(::tight)
-
-	private fun tight(block: Int): Boolean {
-		if (rooms[block] == UNSEEN) {
-			val arc = block.toDouble()
-			path.pointAt(arc, point)
-			val aims = path.segmentKind(path.segmentAt(arc)) != WalkCells.WALK
-			val narrow = WalkCells.penalty(cells, floor(point[0]).toInt(), floor(point[1] + EPSILON).toInt(), floor(point[2]).toInt()) > MOST_PENALTY
-			rooms[block] = if (aims || narrow) TIGHT else WIDE
-		}
-		return rooms[block] == TIGHT
+	/** The least room between [from] and [to]; the end of the way is a tight place. */
+	fun room(from: Double, to: Double): Room {
+		val least = (from.toInt()..minOf(to, path.length).toInt()).maxOf(::room)
+		return if (to >= path.length) maxOf(least, Room.TIGHT) else least
 	}
+
+	private fun room(block: Int): Room = rooms[block] ?: run {
+		val arc = block.toDouble()
+		path.pointAt(arc, point)
+		when {
+			path.segmentKind(path.segmentAt(arc)) != WalkCells.WALK -> Room.NONE
+			WalkCells.penalty(cells, floor(point[0]).toInt(), floor(point[1] + EPSILON).toInt(), floor(point[2]).toInt()) > MOST_PENALTY -> Room.TIGHT
+			else -> Room.WIDE
+		}
+	}.also { rooms[block] = it }
 
 	/** Straight on from ([x], [z]) the feet stay within [CLOSE] of the way up to [to]. */
 	private fun staysClose(x: Double, z: Double, progress: Double, to: Double): Boolean {
@@ -105,8 +110,6 @@ internal class WalkView(private val cells: WarpCells, private val path: WalkPath
 	}
 
 	private companion object {
-		/** [follow] leaves the view alone up to so many degrees off the way. */
-		const val CALM = 4.0f
 		/** How far beside the way (blocks) a run straight on may get before the view turns, and a new line along it lies. */
 		const val CLOSE = 0.35
 		const val STRAIGHT = 0.25
@@ -117,8 +120,5 @@ internal class WalkView(private val cells: WarpCells, private val path: WalkPath
 		/** A cell of the way with more than a wall at one side is no place to look elsewhere ([WalkCells.penalty]). */
 		const val MOST_PENALTY = 1.5 * WalkCells.WALL_PENALTY
 		const val EPSILON = 1.0E-3
-		const val UNSEEN: Byte = 0
-		const val WIDE: Byte = 1
-		const val TIGHT: Byte = 2
 	}
 }
