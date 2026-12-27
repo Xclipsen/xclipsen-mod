@@ -187,15 +187,15 @@ internal class VeinWalk(
 		if (step != null && ++stepTries >= MAX_STEP_TRIES) giveUp() else watchProgress(body, way)
 	}
 
-	/** The nearest standing ore ahead on the pass, for the eyes while none is in reach; null when there is none. */
-	fun nextOre(): BlockPos? {
+	/** The nearest standing ore ahead on the pass that is not [hidden], for the eyes while none is in reach; null when there is none. */
+	fun nextOre(hidden: (BlockPos) -> Boolean = { false }): BlockPos? {
 		var next = -1
 		var nearest = Double.MAX_VALUE
 		if (!s.isNaN()) for (block in 0 until line.blocks) {
 			if (!map.isAlive(block)) continue
 			val ahead = pass.direction * (line.along(block) - s)
 			// A block without a place on the line is NaN and never nearer.
-			if (ahead < 0.0 || !(ahead < nearest)) continue
+			if (ahead < 0.0 || !(ahead < nearest) || hidden(BlockPos.of(map.position(block)))) continue
 			nearest = ahead
 			next = block
 		}

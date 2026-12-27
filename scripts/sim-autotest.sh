@@ -22,6 +22,7 @@
 #   XCLIPSEN_SIM_SEED           divan: where the treasures lie (default 1)
 #   XCLIPSEN_SIM_GOURMAND_AT    mining: start the Mithril Gourmand this many seconds into the run
 #   XCLIPSEN_SIM_PORTAL_AT      mining: send the mineshaft portal line this many seconds into the run
+#   XCLIPSEN_SIM_INVENTORY_AT   mining: open the inventory this many seconds into the run (the miner has to stop)
 #   XCLIPSEN_SIM_COMMISSIONS    mining: 1 = show the sim's fake commissions (tab widget, progress, completion line) before
 #                               the start, for the Commission Macro (XCLIPSEN_SIM_MINER=commission); glacite = the
 #                               Glacite Tunnels set (Glacite/Umber/Tungsten/Onyx collectors); peridot = Peridot only, for
@@ -263,6 +264,7 @@ if [[ "$scenario" == mining ]]; then
 	[[ -n "${XCLIPSEN_SIM_SET:-}" ]] && gradle_args+=("-PautotestSet=$XCLIPSEN_SIM_SET")
 	[[ -n "${XCLIPSEN_SIM_GOURMAND_AT:-}" ]] && gradle_args+=("-PautotestGourmandAt=$XCLIPSEN_SIM_GOURMAND_AT")
 	[[ -n "${XCLIPSEN_SIM_PORTAL_AT:-}" ]] && gradle_args+=("-PautotestPortalAt=$XCLIPSEN_SIM_PORTAL_AT")
+	[[ -n "${XCLIPSEN_SIM_INVENTORY_AT:-}" ]] && gradle_args+=("-PautotestInventoryAt=$XCLIPSEN_SIM_INVENTORY_AT")
 	[[ -n "${XCLIPSEN_SIM_MINER_CONFIG:-}" ]] && gradle_args+=("-PautotestMinerConfig=$XCLIPSEN_SIM_MINER_CONFIG")
 	case "${XCLIPSEN_SIM_COMMISSIONS:-0}" in
 		1) gradle_args+=("-PautotestCommissions=true") ;;

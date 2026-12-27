@@ -50,6 +50,8 @@ internal class MiningScene(
 	val obstacles: List<AABB> = emptyList(),
 	/** A block seen less than this share costs [MiningSearchCore.BARELY_VISIBLE_TICKS] more (the Auto Miner); 0: none. */
 	private val minVisible: Double = 0.0,
+	/** False: [fill] comes later, before anything is asked about the blocks. */
+	fillNow: Boolean = true,
 ) {
 	/** A block in reach that can be mined, with what breaking it yields in the plain world. */
 	class Candidate(
@@ -102,8 +104,10 @@ internal class MiningScene(
 	private val families = IdentityHashMap<BlockState, String>()
 
 	init {
-		snapshot.fill(origin, level::getBlockState)
+		if (fillNow) fill()
 	}
+
+	fun fill() = snapshot.fill(origin, level::getBlockState)
 
 	/** The world as it is. */
 	val plain = View()

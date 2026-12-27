@@ -2,7 +2,6 @@ package de.xclipsen.ircbridge
 
 import de.xclipsen.ircbridge.autominer.walk.PickobulusPolicy
 import net.minecraft.core.BlockPos
-import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
 
 /**
@@ -75,25 +74,4 @@ internal class PickobulusCube(val reach: Int) {
 	}
 
 	private fun isAir(at: Int): Boolean = snapshot.state(at)?.isAir == true
-
-	companion object {
-		private const val PRACTICE_LOOKS = 12
-
-		/**
-		 * Looks at a made-up world a few times. The first looks after the game's start take Java ten times as long as the later
-		 * ones; done here, on another thread, the first real throw does not hold up the picture.
-		 */
-		fun practice(reach: Int): Int {
-			val cube = PickobulusCube(reach)
-			val ore = Blocks.PRISMARINE.defaultBlockState()
-			val states = arrayOf(ore, Blocks.AIR.defaultBlockState(), Blocks.STONE.defaultBlockState(), Blocks.STONE.defaultBlockState())
-			// Several kinds of functions: had Java only seen one, it would begin anew with the one of the real look.
-			val values = listOf<(BlockState) -> Double>({ if (it === ore) 1.0 else 0.0 }, { if (it === ore) 2.0 else 0.0 }, { if (it.isAir || it !== ore) 0.0 else 3.0 })
-			repeat(PRACTICE_LOOKS) { look ->
-				cube.snapshot.fill(BlockPos(look, 0, 0)) { states[(it.x * 7 + it.y * 5 + it.z * 3 shr 2) and 3] }
-				cube.rank(emptySet(), values[look % values.size])
-			}
-			return cube.count
-		}
-	}
 }

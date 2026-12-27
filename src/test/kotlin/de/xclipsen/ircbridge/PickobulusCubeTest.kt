@@ -54,9 +54,4 @@ class PickobulusCubeTest {
 		assertEquals(216, cube(12, world = world).count)
 		assertEquals(0, cube(12, excluded = setOf(lonely, origin.offset(90, 0, 0)), world = world).count)
 	}
-
-	@Test
-	fun `the practice looks find ore`() {
-		assertTrue(PickobulusCube.practice(12) > 1_000)
-	}
 }
