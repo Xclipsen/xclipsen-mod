@@ -1,5 +1,8 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.TransmissionFlags
+import de.xclipsen.ircbridge.automation.WarpBlockInfo
+import de.xclipsen.ircbridge.automation.WarpBlocks
 import net.minecraft.core.BlockPos
 import net.minecraft.world.level.block.Blocks
 import java.util.Random
@@ -128,6 +131,33 @@ class WalkLedgeTest {
 				assertEquals(real.z, ahead.z, 1.0E-3, "sneak $sneak tick $tick")
 			}
 			assertEquals(sneak, real.y > 99.4, "sneak $sneak at ${real.y}")
+		}
+	}
+
+	@Test
+	fun `a body a warp holds at an edge creeps into nothing beside it`() {
+		val grid = WalkGrid(90).box(-12, 99, -6, 6, 99, 0).box(-12, 98, 1, 6, 98, 8)
+		grid.set(-3, 100, 0, WarpBlockInfo(WarpBlocks.HARMFUL, TransmissionFlags.PASSABLE, DoubleArray(0), "cactus"))
+		val physics = WalkPhysics(stepHeight = 1.2, speed = 0.4)
+		val search = WalkSearch(grid, BlockPos.asLong(1, 100, 0), BlockPos.asLong(-8, 99, 3), physics = physics)
+		assertEquals(WalkSearch.Status.FOUND, search.runAll())
+		val path = WalkPath.smooth(grid, assertNotNull(search.partialPath()))
+		for (view in 0 until 360 step 15) for (start in 0..20) for (side in listOf(0.5, 0.9, 1.2)) {
+			val body = WalkBody(grid, 0.5 - start * 0.1, 100.0, side, 0.4)
+			body.stepHeight = physics.stepHeight
+			body.yaw = view.toFloat()
+			val follower = WalkFollower(grid, path, physics = physics)
+			val steering = WalkSteering(grid)
+			val input = WalkSteering.Body()
+			input.sneaks = true
+			for (tick in 1..60) {
+				val steer = follower.update(body.x, body.y, body.z, body.vx, body.vz, body.onGround, body.friction)
+				if (steer.arrived) break
+				body.read(input, body.yaw, physics)
+				steering.update(steer, input, aims = true)
+				body.tick(steering.forward, steering.left, steering.jump, steering.sprint, sneak = true)
+				assertTrue(body.y > 100.5 || body.x - 0.3 >= -2.0 || body.x + 0.3 <= -3.0 || body.z - 0.3 >= 1.0 || body.z + 0.3 <= 0.0, "view $view from $start, $side: in it at ${body.x} ${body.z} in tick $tick")
+			}
 		}
 	}
 

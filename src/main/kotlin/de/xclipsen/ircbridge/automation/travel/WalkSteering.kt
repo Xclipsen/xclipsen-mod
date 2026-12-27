@@ -45,6 +45,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		var water = 0.0
 		var eyesUnder = false
 		var swimming = false
+		/** The sneak key is down for a warp: the steps are slow and held at every edge, whatever the steering wants. */
+		var sneaks = false
 		/** Ticks the air lasts under water ([AirGauge]). */
 		var air = Double.MAX_VALUE
 		/** Camera yaw now, its speed (degrees per second) and where it turns to. */
@@ -148,6 +150,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	private var lastLeft = 0
 	private var lastSprint = false
 	private var lastSneak = false
+	private var warpSneak = false
 
 	/** Where the planned drop at the feet or below them is to land ([WalkFollower.landing]), if there is one. */
 	private val landing = DoubleArray(3)
@@ -163,7 +166,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	 * its turn along the way.
 	 */
 	fun update(steer: WalkFollower.Steer, body: Body, release: Boolean = false, aims: Boolean = false) {
-		remember()
+		remember(body)
 		sneak = false
 		walks = false
 		lost = false
@@ -382,7 +385,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	 * degrees where the forward key stays among them, none for [WalkPace.LET_GO] and until the camera is round.
 	 */
 	fun head(steer: WalkFollower.Steer, body: Body, turn: Float) {
-		remember()
+		remember(body)
 		val lead = if (body.friction > WalkFollower.NORMAL_FRICTION + 0.01) ICE_LEAD_TICKS else 0.0
 		val dx = steer.targetX - body.x - body.vx * lead
 		val dz = steer.targetZ - body.z - body.vz * lead
@@ -412,11 +415,12 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	}
 
 	/** A new tick: the keys are those of the one before, and none so far. */
-	private fun remember() {
+	private fun remember(body: Body) {
 		lastForward = forward
 		lastLeft = left
 		lastSprint = sprint
-		lastSneak = sneak
+		lastSneak = sneak || warpSneak
+		warpSneak = body.sneaks
 		forward = 0
 		left = 0
 		sprint = false
@@ -632,12 +636,12 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		if (later) ahead.tick(0.0, 0.0)
 		if (yaw != null) {
 			touchesHarm = false
-			push(body, yaw, creeps || lastSneak, held, jump)
+			push(body, yaw, creeps || lastSneak, held || body.sneaks, jump)
 			blocked = ahead.collided
 			nextX = ahead.x
 			nextZ = ahead.z
 			grazes = !jump && body.vy <= 0.0 && ahead.y > body.y + WalkEdges.RISE && steer.way?.above(ahead.y, ahead.gone) == true
-			repeat(ticks - 1) { push(body, yaw, creeps, held = false, jumps = false) }
+			repeat(ticks - 1) { push(body, yaw, creeps || body.sneaks, held = body.sneaks, jumps = false) }
 			straight = ahead.vx * steer.crossX + ahead.vz * steer.crossZ >= abs(ahead.vx * steer.crossZ) + abs(ahead.vz * steer.crossX)
 		}
 		ahead.sprinting = false
