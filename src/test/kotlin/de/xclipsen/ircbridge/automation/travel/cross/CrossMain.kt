@@ -17,7 +17,7 @@ import kotlin.system.exitProcess
  * scripts/cross-walks.sh). Arguments `key=value`: `maps` (`data/islands`), `terrain` (where
  * their flat copies and the best ways are kept), `lists`, `pads`, `out`, `islands`, `trips`
  * (numbers as in the simulation, all), `profiles`, `random` (so many more ways between far places of `places/<island>.tsv`, for P1),
- * `seeds` (so many, or `a-b`), `threads`, `trace=1` (every tick, for single walks). With `places=x,y,z;x,y,z` one way from the
+ * `seeds` (so many, or `a-b`), `threads`, `reach` (blocks from a goal that count as there, 0: only its own cell), `trace=1` (every tick, for single walks). With `places=x,y,z;x,y,z` one way from the
  * first place to the others instead of the lists, printed as the simulation logs its trips ([CrossLog], scripts/show-trip.sh).
  */
 object CrossMain {
@@ -67,7 +67,7 @@ object CrossMain {
 			}
 			val limits = way.places.zipWithNext().mapIndexed { i, (a, b) -> ((if (best[i].ticks > 0) best[i].ticks else hypot((a.x - b.x).toDouble(), (a.z - b.z).toDouble()) * 8) * LIMIT_FACTOR).toInt() + LIMIT_EXTRA }
 			for (seed in seeds) jobs += "folder=$terrain\tterrain=${way.terrain}\tisland=${way.island}\tdimension=${way.dimension}\tpads=${options.getValue("pads")}\tid=${way.id}\tprofile=$profile\tseed=$seed\t" +
-				"places=${way.places.joinToString(";", transform = ::text)}\tlimits=${limits.joinToString(";")}${if (trace) "\ttrace=1" else ""}"
+				"places=${way.places.joinToString(";", transform = ::text)}\tlimits=${limits.joinToString(";")}${options["reach"]?.let { "\treach=$it" }.orEmpty()}${if (trace) "\ttrace=1" else ""}"
 		}
 		screen.println("${jobs.size} walks, $skipped left out (no way on foot)")
 		val answers = arrayOfNulls<String>(jobs.size)

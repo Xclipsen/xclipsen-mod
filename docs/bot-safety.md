@@ -99,6 +99,13 @@ rotation, held slot (the server's changes only), death, low health, island, serv
 player in the way for 10 s, a bad fall, lava with no way out, being stuck for good and a teleport that was not its own warp. Its
 alarm is the Auto Miner's.
 
+The Divan Treasure Macro (`divan/DivanTreasureMacro`) also travels with the `Traveler` and passes: the Metal Detector's and
+the AOTV's slot watched, the held slot, death, damage that is no fall (3 hits in 10 s), low health, forced rotation, island,
+server, world change, staff chat, name mention, a full inventory. Only the traveler's own warps explain a teleport
+(`Traveler.ownTeleport`). Its failsafe failures (a warp that ended elsewhere, a bad fall, lava) stop the macro at once, any
+other trip it gives up counts: after more than 5 in a row it stops too. Other players do not stop it (la 2026-12-20): the
+traveler goes around one in the way, and where that does not work the trip counts as given up.
+
 ### A player in the way (Auto Miner, Commission Macro)
 
 `autominer/PlayerInWay` (pure) replaces the player-nearby guard there (la 2026-12-25). In steps:

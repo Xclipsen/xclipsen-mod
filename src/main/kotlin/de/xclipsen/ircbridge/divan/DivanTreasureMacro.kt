@@ -17,7 +17,9 @@ import de.xclipsen.ircbridge.automation.safety.BotMaxRuntime
 import de.xclipsen.ircbridge.automation.safety.BotOwnInput
 import de.xclipsen.ircbridge.automation.safety.BotScreenPolicy
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
-import de.xclipsen.ircbridge.automation.travel.WalkCells
+import de.xclipsen.ircbridge.automation.travel.ReachStands
+import de.xclipsen.ircbridge.automation.travel.TravelGoal
+import de.xclipsen.ircbridge.automation.travel.Traveler
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
@@ -44,15 +46,18 @@ import kotlin.random.Random
 /**
  * The Divan Treasure Macro (Crystal Hollows only): goes into the Mines of Divan, narrows the Metal Detector's treasure
  * down from the `TREASURE` readings ([DivanTreasureFeature]), standing still for each reading and moving to a spot that
- * tells the candidates apart while more than one is left, etherwarps onto the solved spot ([DivanTravel]), right-clicks
- * the chest that shows up there with the Metal Detector, and repeats. With all four Scavenged tools the end mode
- * ([DivanEndMode]) hands them in at the Keepers, stores them in a backpack (`/bp N`) or stops.
+ * tells the candidates apart while more than one is left, goes onto the solved spot, right-clicks the chest that shows
+ * up there with the Metal Detector, and repeats. With all four Scavenged tools the end mode ([DivanEndMode]) hands them
+ * in at the Keepers, stores them in a backpack (`/bp N`) or stops.
  *
- * Only real inputs: hotbar keys, the use key, WASD and sneak through [AutomationInput] and [de.xclipsen.ircbridge.automation.travel.WalkKeys],
- * the camera through [HumanRotation], warps through [de.xclipsen.ircbridge.automation.travel.EtherwarpStep]; the backpack's
- * shift-clicks are vanilla container clicks with human pauses. Failsafes ([BotFailsafe]): a teleport the macro did not
- * make, a server turn, a held-slot or hotbar change, damage or death, the island or server left, staff or name in chat,
- * a full inventory, a server screen, the max runtime; other players never stop it. A failsafe plays the alarm
+ * Every way is the shared [Traveler]'s (docs/travel.md), on foot and with the AOTV; the macro only names the goal, a spot's
+ * stand cell exactly ([standOn]) or a place next to a Keeper ([ReachStands]), and holds the feet for a reading.
+ *
+ * Only real inputs: hotbar keys and the use key through [AutomationInput], the traveler's movement keys, the camera
+ * through [HumanRotation]; the backpack's shift-clicks are vanilla container clicks with human pauses. Failsafes
+ * ([BotFailsafe]): a teleport the macro did not make, a server turn, a held-slot or hotbar change, damage or death, the
+ * island or server left, staff or name in chat, a full inventory, a server screen, the max runtime, and the traveler's own
+ * ([Traveler.Failure.isFailsafe]: its warp ended elsewhere, a bad fall, lava); other players never stop it. A failsafe plays the alarm
  * ([BotFailsafeAlert]), shows a title and puts the reason in chat. Client thread; reset on world change, disconnect and
  * client stop.
  */
@@ -70,7 +75,7 @@ internal object DivanTreasureMacro {
 		override fun writeThrottled(key: String, interval: Int, text: String) = logger.debug(text)
 	}
 
-	private val travel = DivanTravel { logger.debug(it) }
+	private val traveler = Traveler(stepsRotation = false, log = { logger.debug(it) }).also { it.listener = ::onTravelEvent }
 	private val failsafe = BotFailsafe("Divan", logger, trace)
 	private val alert = BotFailsafeAlert {
 		val config = XclipsenIrcBridgeClient.instance?.config()
@@ -86,7 +91,6 @@ internal object DivanTreasureMacro {
 	private var startMs = 0L
 	private var detectorSlot = -1
 	private var aotvSlot = -1
-	private var range = AotvItems.ETHERWARP_BASE_RANGE
 	private var travelFails = 0
 	private var lastStopReason = "-"
 	private var finds = 0
@@ -170,7 +174,6 @@ internal object DivanTreasureMacro {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return
 		detectorSlot = cachedDetectorSlot
 		aotvSlot = cachedAotvSlot
-		range = AotvItems.etherwarpRange(player.inventory.getItem(aotvSlot))
 		failsafe.start(player, failsafeOptions())
 		AutomationInput.activate()
 		if (AutomationDebug.sink == null) AutomationDebug.sink = trace
@@ -194,7 +197,7 @@ internal object DivanTreasureMacro {
 		if (!isRunning) return
 		isRunning = false
 		lastStopReason = reason
-		travel.stop()
+		traveler.stop()
 		AutomationInput.deactivate()
 		HumanRotation.clear()
 		if (AutomationDebug.sink === trace) AutomationDebug.sink = null
@@ -236,11 +239,10 @@ internal object DivanTreasureMacro {
 	/** Mouse turning is ignored while the macro steers the camera. */
 	fun locksMouse(): Boolean = isRunning
 
-	/** Chat (not the action bar): find lines are read by [DivanTreasureFeature]; here the failsafe and warp refusals. */
-	/** Game (system) chat: warp refusals and the failsafe's chat checks. */
+	/** Game (system) chat: warp refusals and the failsafe's chat checks; find lines are read by [DivanTreasureFeature]. */
 	fun onChat(text: String) {
 		if (!isRunning) return
-		travel.onMessage(text)
+		traveler.onMessage(text)
 		checkChat(text)
 	}
 
@@ -256,7 +258,7 @@ internal object DivanTreasureMacro {
 
 	/** Action bar: warp refusals (mana) come there too. */
 	fun onActionBar(text: String) {
-		if (isRunning) travel.onMessage(text)
+		if (isRunning) traveler.onMessage(text)
 	}
 
 	fun onTick(client: Minecraft) {
@@ -283,14 +285,18 @@ internal object DivanTreasureMacro {
 		// Below 20 fps several ticks pass per frame: catch the camera up so this tick's aim checks see it current.
 		HumanRotation.onTick(player)
 		if (DivanTreasureFeature.markerPos == null) return stop("the Mines of Divan are not known any more", BotStopCause.FAILSAFE)
+		val way = traveler.tick(client)
+		if (traveler.failure?.isFailsafe == true) return travelStop()
+		// Its keys, hotbar slot and camera until the body is out and safe, whatever the macro was about.
+		if (traveler.phase == Traveler.Phase.LAVA) return
 		when (state) {
-			State.GO_IN -> tickGoIn(client, player)
+			State.GO_IN -> tickGoIn(player, way)
 			State.SAMPLE -> tickSample(player)
-			State.MOVE -> tickMove(client, player)
-			State.GO_TREASURE -> tickGoTreasure(client, player)
+			State.MOVE -> tickMove(player, way)
+			State.GO_TREASURE -> tickGoTreasure(player, way)
 			State.CHEST -> tickChest(client, player)
 			State.AFTER_FIND -> tickAfterFind(player)
-			State.KEEPER -> tickKeeper(client, player)
+			State.KEEPER -> tickKeeper(client, player, way)
 			State.STASH_OPEN -> tickStashOpen(client, player)
 			State.STASH_MOVE -> tickStashMove(client, player)
 		}
@@ -301,33 +307,29 @@ internal object DivanTreasureMacro {
 	private fun goIn(player: LocalPlayer) {
 		val spots = DivanTreasureFeature.travelSpots() ?: return stop("the Mines of Divan are not known", BotStopCause.FAILSAFE)
 		val nearest = nearestIndex(spots, player)
-		travel.start(DivanTreasure.standCell(spots[nearest]), ARRIVE_RADIUS)
+		standOn(spots[nearest], "the Mines of Divan")
 		enter(State.GO_IN)
 	}
 
-	private fun tickGoIn(client: Minecraft, player: LocalPlayer) {
-		if (DivanTreasureFeature.inMines && DivanTreasureFeature.base != null && player.onGround() && !travel.isWarping) {
-			travel.stop()
-			return enter(State.SAMPLE)
-		}
-		// Arrived before the treasure spots were found: wait here for the chunks, at most BASE_WAIT_TICKS.
-		if (!travel.isActive) {
-			if (stateTicks > BASE_WAIT_TICKS) stop("the treasure spots of the Mines of Divan were not found", BotStopCause.FAILSAFE)
-			return
-		}
-		when (travel.tick(client, aotvSlot, range)) {
-			DivanTravel.Status.RUNNING -> Unit
-			DivanTravel.Status.ARRIVED -> {
+	private fun tickGoIn(player: LocalPlayer, way: Traveler.Status) {
+		if (DivanTreasureFeature.inMines && DivanTreasureFeature.base != null && player.onGround() && !isCarried) return enter(State.SAMPLE)
+		when (way) {
+			Traveler.Status.ARRIVED -> {
 				travelFails = 0
-				if (DivanTreasureFeature.base != null) enter(State.SAMPLE) else enter(State.GO_IN)
+				if (DivanTreasureFeature.base != null) return enter(State.SAMPLE)
+				// Arrived before the treasure spots were found: wait here for the chunks, at most BASE_WAIT_TICKS.
+				enter(State.GO_IN)
+				traveler.hold()
 			}
-			DivanTravel.Status.FAILED -> travelFailed(player) { goIn(it) }
+			Traveler.Status.FAILED -> travelFailed(player) { goIn(it) }
+			else -> if (traveler.phase == Traveler.Phase.HOLDING && stateTicks > BASE_WAIT_TICKS) {
+				stop("the treasure spots of the Mines of Divan were not found", BotStopCause.FAILSAFE)
+			}
 		}
 	}
 
 	/** Stand still with the Metal Detector until a reading from here was applied, then solve, separate or move on. */
 	private fun tickSample(player: LocalPlayer) {
-		if (stateTicks == 1) samplesAtSample = DivanTreasureFeature.samples
 		if (!AutomationInput.selectHotbar(player, detectorSlot)) return
 		val solved = DivanTreasureFeature.solvedIndex
 		if (solved >= 0) return goTreasure(solved)
@@ -368,48 +370,47 @@ internal object DivanTreasureMacro {
 	private fun moveTo(spot: Int) {
 		val spots = DivanTreasureFeature.spotsOrNull() ?: return
 		moveSpot = spot
-		travel.start(DivanTreasure.standCell(spots[spot]), ARRIVE_RADIUS)
+		standOn(spots[spot], "the next reading")
 		enter(State.MOVE)
 	}
 
-	private fun tickMove(client: Minecraft, player: LocalPlayer) {
-		when (travel.tick(client, aotvSlot, range)) {
-			DivanTravel.Status.RUNNING -> Unit
-			DivanTravel.Status.ARRIVED -> {
+	private fun tickMove(player: LocalPlayer, way: Traveler.Status) {
+		when (way) {
+			Traveler.Status.ARRIVED -> {
 				travelFails = 0
 				enter(State.SAMPLE)
 			}
-			DivanTravel.Status.FAILED -> travelFailed(player) {
+			Traveler.Status.FAILED -> travelFailed(player) {
 				badStands += moveSpot
 				enter(State.SAMPLE)
 			}
+			else -> Unit
 		}
 	}
 
 	private fun goTreasure(index: Int) {
-		val spot = DivanTreasureFeature.spot(index)
 		treasureIndex = index
-		travel.start(DivanTreasure.standCell(spot), ARRIVE_RADIUS)
+		standOn(DivanTreasureFeature.spot(index), "the treasure")
 		enter(State.GO_TREASURE)
 	}
 
-	private fun tickGoTreasure(client: Minecraft, player: LocalPlayer) {
+	private fun tickGoTreasure(player: LocalPlayer, way: Traveler.Status) {
 		// The solve changed under way (a new reading moved it): head for the new spot.
 		val solved = DivanTreasureFeature.solvedIndex
-		if (solved >= 0 && solved != treasureIndex && !travel.isWarping) return goTreasure(solved)
-		when (travel.tick(client, aotvSlot, range)) {
-			DivanTravel.Status.RUNNING -> Unit
-			DivanTravel.Status.ARRIVED -> {
+		if (solved >= 0 && solved != treasureIndex) return goTreasure(solved)
+		when (way) {
+			Traveler.Status.ARRIVED -> {
 				travelFails = 0
 				chestPos = null
 				chestClicks = 0
 				clickedAtTick = -1L
 				enter(State.CHEST)
 			}
-			DivanTravel.Status.FAILED -> travelFailed(player) {
+			Traveler.Status.FAILED -> travelFailed(player) {
 				DivanTreasureFeature.skip(treasureIndex, SKIP_SPOT_TICKS)
 				enter(State.SAMPLE)
 			}
+			else -> Unit
 		}
 	}
 
@@ -525,19 +526,16 @@ internal object DivanTreasureMacro {
 		enter(State.KEEPER)
 	}
 
-	private fun tickKeeper(client: Minecraft, player: LocalPlayer) {
+	private fun tickKeeper(client: Minecraft, player: LocalPlayer, way: Traveler.Status) {
 		val tool = keeperTool ?: return nextKeeper(player)
 		if (keeperTravelling) {
-			when (travel.tick(client, aotvSlot, range)) {
-				DivanTravel.Status.RUNNING -> return
-				DivanTravel.Status.ARRIVED -> {
+			when (way) {
+				Traveler.Status.ARRIVED -> {
 					keeperTravelling = false
 					keeperSearchFrom = stateTicks
 				}
-				DivanTravel.Status.FAILED -> {
-					if (travel.surprise) return stop(travel.failure, BotStopCause.FAILSAFE)
-					return keeperMissed(player, tool, "no way to the Keeper (${travel.failure})")
-				}
+				Traveler.Status.FAILED -> return keeperMissed(player, tool, "no way to the Keeper (${traveler.failureText})")
+				else -> return
 			}
 		}
 		if (clickedAtTick >= 0) {
@@ -554,10 +552,10 @@ internal object DivanTreasureMacro {
 		val keeper = findKeeper(player, tool) ?: run {
 			if (stateTicks - keeperSearchFrom <= KEEPER_SEARCH_TICKS) return
 			// The Keepers stand about 33 blocks from the middle of the Mines: from there all four are loaded.
-			val middle = if (keeperToMiddle) null else middleCell()
+			val middle = if (keeperToMiddle) null else middleSpot()
 			if (middle == null) return keeperMissed(player, tool, "not in sight")
 			keeperToMiddle = true
-			travel.start(middle, ARRIVE_RADIUS)
+			standOn(middle, "the middle of the Mines")
 			keeperTravelling = true
 			return
 		}
@@ -568,8 +566,9 @@ internal object DivanTreasureMacro {
 		val dy = center.y - eyeY
 		if (sqrt(dx * dx + dy * dy + dz * dz) > KEEPER_REACH) {
 			if (++keeperTrips > MAX_KEEPER_TRIPS) return keeperMissed(player, tool, "out of reach")
-			val cell = keeperStand(player, keeper) ?: return keeperMissed(player, tool, "no place to stand next to the Keeper")
-			travel.start(cell, KEEPER_ARRIVE_RADIUS)
+			val stands = ReachStands.find(EtherwarpRays.levelCells(client.level ?: return), center.x, center.y, center.z, KEEPER_REACH, apart = KEEPER_APART)
+			if (stands.isEmpty()) return keeperMissed(player, tool, "no place to stand next to the Keeper")
+			traveler.goTo(TravelGoal.AnyOf(stands), tool.keeperName)
 			keeperTravelling = true
 			return
 		}
@@ -591,21 +590,19 @@ internal object DivanTreasureMacro {
 		clickedAtTick = HotbarSwapGuard.currentTick()
 	}
 
-	/** The stand cell of the treasure spot nearest the middle of the Mines of Divan (its base point), or null. */
-	private fun middleCell(): Long? {
+	/** The treasure spot nearest the middle of the Mines of Divan (its base point), or null. */
+	private fun middleSpot(): Long? {
 		val spots = DivanTreasureFeature.travelSpots() ?: return null
 		val base = DivanTreasureFeature.base ?: return null
-		val best = spots.minByOrNull {
+		return spots.minByOrNull {
 			val dx = BlockPos.getX(it) - base.x
 			val dz = BlockPos.getZ(it) - base.z
 			dx * dx + dz * dz
-		} ?: return null
-		return DivanTreasure.standCell(best)
+		}
 	}
 
 	private fun keeperMissed(player: LocalPlayer, tool: ScavengedTool, reason: String) {
 		logger.info("Divan: {} not handed in: {}", tool.keeperName, reason)
-		travel.stop()
 		missed += tool
 		nextKeeper(player)
 	}
@@ -645,37 +642,11 @@ internal object DivanTreasureMacro {
 		return body ?: found
 	}
 
-	/** A standing cell 1.2 to 2 blocks from [keeper] (in reach from anywhere within the arrival radius), the one nearest the player. */
-	private fun keeperStand(player: LocalPlayer, keeper: Entity): Long? {
-		val level = Minecraft.getInstance().level ?: return null
-		val cells = EtherwarpRays.levelCells(level)
-		val kx = keeper.x
-		val kz = keeper.z
-		val ky = keeper.blockY
-		var best: Long? = null
-		var bestDistance = Double.MAX_VALUE
-		for (dx in -3..3) for (dz in -3..3) for (dy in -1..1) {
-			val x = keeper.blockX + dx
-			val z = keeper.blockZ + dz
-			val y = ky + dy
-			val ox = x + 0.5 - kx
-			val oz = z + 0.5 - kz
-			val toKeeper = ox * ox + oz * oz
-			if (toKeeper < 1.2 * 1.2 || toKeeper > 2.0 * 2.0 || !WalkCells.standable(cells, x, y, z)) continue
-			val distance = player.distanceToSqr(x + 0.5, y.toDouble(), z + 0.5)
-			if (distance < bestDistance) {
-				bestDistance = distance
-				best = BlockPos.asLong(x, y, z)
-			}
-		}
-		return best
-	}
-
 	// ── Backpack ──────────────────────────────────────────────────────
 
 	private fun openBackpack(number: Int) {
 		backpack = number
-		travel.stop()
+		traveler.stop()
 		HumanRotation.clear()
 		commandTick = HotbarSwapGuard.currentTick()
 		Minecraft.getInstance().player?.connection?.sendCommand("bp $number")
@@ -739,14 +710,11 @@ internal object DivanTreasureMacro {
 		heldSlot = true,
 		damage = BotFailsafe.ExpectedDamage.NONE,
 		expectedMove = object : BotFailsafe.ExpectedMove {
-			override fun isExpected(tick: Long): Boolean {
-				val click = travel.lastClickTick
-				return travel.isWarping || (click >= 0 && tick - click <= BotFailsafe.BOT_TELEPORT_WINDOW_TICKS)
-			}
+			override fun isExpected(tick: Long): Boolean = traveler.ownTeleport(tick)
 
 			override fun describe(tick: Long): String {
-				val click = travel.lastClickTick
-				return if (click >= 0) "last macro etherwarp click ${tick - click}t ago" else ""
+				val click = traveler.lastWarpClickTick
+				return if (click >= 0) "last macro warp click ${tick - click}t ago" else ""
 			}
 		},
 		forcedRotationDegrees = BotFailsafe.DEFAULT_FORCED_ROTATION_DEGREES,
@@ -775,18 +743,48 @@ internal object DivanTreasureMacro {
 		if (limit <= 0) return false
 		val motion = player.deltaMovement
 		val still = player.onGround() && motion.x * motion.x + motion.z * motion.z < STILL_SPEED_SQ
-		val busy = travel.isWarping || state == State.STASH_MOVE || state == State.STASH_OPEN || clickedAtTick >= 0
+		val busy = isCarried || state == State.STASH_MOVE || state == State.STASH_OPEN || clickedAtTick >= 0
 		val decision = BotMaxRuntime.decide(System.currentTimeMillis() - startMs, limit, BotMaxRuntime.safeToStop(busy, still, AutomationInput.sneak))
 		if (decision != BotMaxRuntime.Decision.STOP && decision != BotMaxRuntime.Decision.FORCE_STOP) return false
 		stop(BotMaxRuntime.reason(limit), BotStopCause.END, "Divan Macro Done")
 		return true
 	}
 
+	// ── Travel ────────────────────────────────────────────────────────
+
+	/** Sets out for the stand cell on top of the treasure [spot], exactly that one: the chest shows up around it, and the readings are told apart for it. */
+	private fun standOn(spot: Long, label: String) = traveler.goTo(TravelGoal.AnyOf(DivanTreasure.standCell(spot)), label)
+
+	/** A warp, a climb, a jump or the way out of lava has the body: no moment to stand still in. */
+	private val isCarried: Boolean
+		get() = traveler.phase == Traveler.Phase.WARPING || traveler.phase == Traveler.Phase.MOVING || traveler.phase == Traveler.Phase.LAVA
+
+	/** The traveler gave the goal up; [retry] picks what comes next, until it happened [MAX_TRAVEL_FAILS] times in a row. */
 	private fun travelFailed(player: LocalPlayer, retry: (LocalPlayer) -> Unit) {
-		if (travel.surprise) return stop(travel.failure, BotStopCause.FAILSAFE)
-		if (++travelFails > MAX_TRAVEL_FAILS) return stop("could not get there: ${travel.failure}", BotStopCause.FAILSAFE)
-		logger.info("Divan travel failed ({}/{}): {}", travelFails, MAX_TRAVEL_FAILS, travel.failure)
+		if (++travelFails > MAX_TRAVEL_FAILS) return stop("could not get there: ${traveler.failureText}", BotStopCause.FAILSAFE)
+		logger.info("Divan travel failed ({}/{}): {}", travelFails, MAX_TRAVEL_FAILS, traveler.failureText)
+		// So the same goal again is a new try.
+		traveler.hold()
 		retry(player)
+	}
+
+	/** The trip ended in something a macro has to stop for ([Traveler.Failure.isFailsafe]). */
+	private fun travelStop() {
+		val reason = traveler.failureText
+		failsafe.record(if (traveler.failure == Traveler.Failure.FOREIGN_TELEPORT) "teleport" else "walk", reason, "stop")
+		stop(reason, BotStopCause.FAILSAFE)
+	}
+
+	private fun onTravelEvent(event: Traveler.Event) {
+		val trip = event.trip
+		if (event.kind == "TRIP" && event.detail == "end" && trip != null) {
+			logger.info(
+				"Divan trip #{} {}: {} -> {} in {} ticks, {} blocks on foot, {} warps, {} stalls",
+				trip.id, trip.outcome, Traveler.short(trip.from), Traveler.short(trip.spot), trip.endTick - trip.startTick, AutomationDebug.d2(trip.walked), trip.warps, trip.stalls,
+			)
+		} else if (event.kind in REPORTED) {
+			logger.info("Divan trip {}: {}", event.kind, event.detail)
+		}
 	}
 
 	// ── Helpers ───────────────────────────────────────────────────────
@@ -796,6 +794,9 @@ internal object DivanTreasureMacro {
 		state = next
 		stateTicks = 0
 		if (next == State.SAMPLE || next == State.CHEST || next == State.AFTER_FIND) clickedAtTick = -1L
+		if (next == State.SAMPLE) samplesAtSample = DivanTreasureFeature.samples
+		// The run slides out, held at an edge, and stands; from there on a goal named again is a new trip.
+		if (next == State.SAMPLE || next == State.CHEST || next == State.KEEPER) traveler.hold()
 	}
 
 	private fun aimAt(player: LocalPlayer, x: Double, y: Double, z: Double) {
@@ -859,13 +860,11 @@ internal object DivanTreasureMacro {
 		val solver = DivanTreasureFeature.statusLine()
 		val guards = failsafe.statusLine(isRunning, hopping = false, botGuards = listOf("server screen", "max runtime=${config.divanMacroMaxRuntimeMinutes} min"))
 		return "running=$isRunning, state=$state (${stateTicks}t), endMode=${endMode().serializedName}, finds=$finds, detectorSlot=${detectorSlot + 1}, " +
-			"aotvSlot=${aotvSlot + 1}, range=${AutomationDebug.d2(range)}, travelFails=$travelFails, backpack=$backpack, missed=${missed.joinToString { it.keeper }.ifEmpty { "-" }}, " +
-			"blocker=${startBlocker() ?: "-"}, lastStop=$lastStopReason | travel: ${travel.statusLine()} | solver: $solver | failsafe: $guards"
+			"aotvSlot=${aotvSlot + 1}, warps=${traveler.gearNote.ifEmpty { "-" }}, travelFails=$travelFails, backpack=$backpack, missed=${missed.joinToString { it.keeper }.ifEmpty { "-" }}, " +
+			"blocker=${startBlocker() ?: "-"}, lastStop=$lastStopReason | travel: ${traveler.statusLine()} | solver: $solver | failsafe: $guards"
 	}
 
 	private const val HOTBAR_CACHE_TICKS = 10
-	private const val ARRIVE_RADIUS = 0.8
-	private const val KEEPER_ARRIVE_RADIUS = 0.5
 	private const val MAX_KEEPER_TRIPS = 2
 	/** Longest wait in the Mines for the treasure spots (B) once the way in ended. */
 	private const val BASE_WAIT_TICKS = 200
@@ -890,10 +889,14 @@ internal object DivanTreasureMacro {
 	private const val KEEPER_BODY_RADIUS = 1.0
 	/** Vanilla's entity interaction range is 3 blocks; a little less from the eye to the body's middle. */
 	private const val KEEPER_REACH = 2.8
+	/** Not into the Keeper's body, and far enough off that the view on it does not go steeply down. */
+	private const val KEEPER_APART = 1.2
 	private const val BACKPACK_OPEN_TICKS = 60L
 	private const val STASH_PAUSE_MIN = 5L
 	private const val STASH_PAUSE_MAX = 10L
 	private const val MAX_TRAVEL_FAILS = 5
+	/** Incidents of a trip ([Traveler.Event]) the log has without the debug level. */
+	private val REPORTED = setOf("FALL", "STALL", "PLAYER", "LAVA_IN", "LAVA_OUT")
 	private const val TITLE_STAY_TICKS = 60
 	private const val STILL_SPEED_SQ = 0.02 * 0.02
 	private val AIM_MS = 140..260

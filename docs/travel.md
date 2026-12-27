@@ -123,6 +123,7 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 | `WaterSteering`, `LiquidSteering` | `look(body)`, `update(steer, body, physics)` → `forward/left/jump/sprint/pitch`, `afloat`, `deep`, `waits` | The keys in the water instead of those of `WalkSteering`. |
 | `Dive`, `AirGauge` | `update(body, physics, air)` → `RISES`/`SINKS`/`STANDS`/`OFF`/`STUCK`, `spare`; `sample(value, eyesUnder)`, `ticks` | Down to a cell on the ground under water, the stand there and up again in time. |
 | `FishingStands`, `Bobber` | `find(cells, spot, players)` → `Stand(cell, yaw, pitch, depth)`; `cast(cells, x, y, z, yaw, pitch)` | Where to stand and look to fish in a circle, and where a cast comes to rest. |
+| `ReachStands` | `find(cells, x, y, z, reach, apart)` | The feet cells from which a point (an NPC, a chest) is in reach of the crosshair, with nothing in between. |
 | `LavaEdges` | `ring(cell)` → 1, 2 or 0; `harms(cell)` | How many columns away a body falls into lava, with nothing in between. Remembers the columns, so there is one per search or scan. |
 | `LavaRescue`, `LavaGuard` | `aim(x, y, z, yaw, pitch)`, `shore(…)`, `refuse`; `inLava(tick)`, `stands(tick, health)` | The quickest click of the AOTV out of the lava, the swim to its bank, and whether the trip goes on afterwards. No game in them. |
 | `LavaEscape` | `begin(player, gear)`, `tick(…)` → `IN`/`OUT`/`LOST`/`ELSEWHERE` | Does what `LavaRescue` says, with the walk's `EtherwarpStep` and `WalkKeys`. |
@@ -333,7 +334,7 @@ missed. What counts is where a fall ends: a column beside the feet that is open 
   or steered (then within a block of its landing), ends on the way or up to 2 blocks beside it with a straight walk onto it, from a step or two higher ground too; else
   the run slows down before the edge, also where it would carry over a hole the way goes down. In the air the keys push back or aside to
   the landing only where the feet would miss it (`WalkEdges.fallKeys`).
-- The Divan Treasure Macro, the Auto Miner's steps inside a vein and `survey` plan no drops of more than 2 blocks (`withDrops`).
+- The Auto Miner's steps inside a vein and `survey` plan no drops of more than 2 blocks (`withDrops`).
 
 ## Warps
 
