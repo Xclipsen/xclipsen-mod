@@ -281,6 +281,7 @@ internal class CrossPlayer private constructor() : LocalPlayer(none(), none(), n
 		setDeltaMovement(Vec3(body.vx, body.vy, body.vz))
 		setOnGround(body.onGround)
 		horizontalCollision = body.pushes
+		minorHorizontalCollision = body.grazes
 		runs = body.sprinting
 		sneaks = keys.shift()
 		wet = body.wet

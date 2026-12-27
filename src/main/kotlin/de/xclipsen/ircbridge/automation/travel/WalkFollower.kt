@@ -779,13 +779,13 @@ internal class WalkFollower(
 		 * step back ([corrects]).
 		 */
 		private const val LOOK_LEAD = 9.0
-		private const val LOOK_ASIDE = 35.0f
+		const val LOOK_ASIDE = 35.0f
 		/** From so many ticks of a full run before a place without room for it on, the view no longer rests ([WalkView.room]). */
 		private const val ROOM_LEAD = 9.0
 		/** In a tight place it is left alone up to so many degrees off the way. */
 		private const val LOOK_CALM = 4.0f
 		private const val VIEW_AHEAD = 2.5
-		private const val MIN_HEADING = 0.6
+		const val MIN_HEADING = 0.6
 		private const val FEET_EPSILON = 0.01
 
 		/** Feet further than this beside the path (blocks) without a clear line onto it have left it: the traveler plans anew. */

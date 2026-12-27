@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.travel.WalkLeap.Leap
 import net.minecraft.core.BlockPos
 import net.minecraft.util.Mth
@@ -59,7 +60,7 @@ class WalkLeapTest {
 	/** Where the body stands after the leap from up to [beside] the middle of its first cell, null when it does not arrive within [ticks]. */
 	private fun drive(
 		world: BlockWorld, leap: Leap, physics: WalkPhysics, boost: Int, seed: Long, beside: Double = 0.2, ticks: Int = 200, begins: DoubleArray? = null,
-		each: (BlockBody) -> Unit = {},
+		aside: Float? = null, each: (BlockBody) -> Unit = {},
 	): BlockBody? {
 		val random = Random(seed)
 		fun off() = (random.nextDouble() - 0.5) * 2.0 * beside
@@ -69,15 +70,20 @@ class WalkLeapTest {
 		val z = 0.5 + off()
 		val body = BlockBody(world, begins?.get(0) ?: x, begins?.get(1) ?: FLOOR.toDouble(), begins?.get(2) ?: z, physics.speed, physics.stepHeight, jumpBoost = boost)
 		val drive = LeapDrive(world.cells, leap, physics, random)
-		var camera = random.nextFloat() * 360.0f
-		repeat(ticks) {
-			camera += Mth.wrapDegrees(drive.yaw - camera).coerceIn(-25.0f, 25.0f)
-			body.yaw = camera
+		body.yaw = if (aside == null) random.nextFloat() * 360.0f else EtherwarpRays.yawOf(leap.toX - body.x, leap.toZ - body.z) + aside
+		val turns = 0.25f + random.nextFloat() * 0.3f
+		var sneaked = -AUTOSTEP_BACK
+		repeat(ticks) { tick ->
+			drive.stepHeight = body.stepHeight
+			drive.isBlocked = body.pushes && !body.grazes
 			drive.press(body.x, body.y, body.z, body.vx, body.vy, body.vz, body.yaw, body.onGround, body.friction)
+			// The camera turns while the frames go by, before the body moves in the next tick.
+			body.yaw += (Mth.wrapDegrees(drive.yaw - body.yaw) * turns).coerceIn(-24.0f, 24.0f)
 			if (drive.isDone) return body
 			if (drive.hasFailed) return null
-			// Sneaking, the talisman is off.
-			body.stepHeight = if (drive.sneak) WalkPhysics.VANILLA_STEP_HEIGHT else physics.stepHeight
+			// Sneaking, the talisman is off, and the server gives its step back a few ticks later.
+			if (drive.sneak) sneaked = tick
+			body.stepHeight = if (tick - sneaked < AUTOSTEP_BACK) WalkPhysics.VANILLA_STEP_HEIGHT else physics.stepHeight
 			body.tick(drive.forward, drive.left, drive.jump, drive.sprint, drive.sneak)
 			each(body)
 		}
@@ -277,8 +283,148 @@ class WalkLeapTest {
 		}
 	}
 
+	@Test
+	fun `on the last corner of a block over the start it goes down there and does not stand`() {
+		for (speed in listOf(0.2, 0.4, 0.5)) {
+			val physics = physics(speed, 4)
+			val width = (2..16).last { leaps(gap(it), physics)[cell(it + 1)] != null }
+			val leap = checkNotNull(leaps(gap(width), physics)[cell(width + 1)])
+			val x = BlockPos.getX(leap.from)
+			// The body hangs over the start by all but a hair, under a roof too low to jump.
+			val world = gap(width).set(x + 1, FLOOR, 1, stone).box(x - 1, FLOOR + 3, 0, x + 1, FLOOR + 3, 1, stone)
+			for (seed in 1L..5L) {
+				assertNotNull(drive(world, leap, physics, 4, seed, ticks = 90, begins = doubleArrayOf(x + 0.8, FLOOR + 1.0, 0.8)), "speed $speed seed $seed")
+			}
+		}
+	}
+
+	@Test
+	fun `from a corner of the start where no jump is good it steps to the middle first`() {
+		// Magma Chamber in the Crimson Isle: up diagonally, with a step and higher blocks beside the way.
+		val world = BlockWorld().box(-9, FLOOR - 1, -9, 9, FLOOR - 1, 9, stone).box(0, FLOOR, 1, 0, FLOOR, 1, stone).box(1, FLOOR, 1, 2, FLOOR + 2, 1, stone)
+			.box(2, FLOOR, 0, 2, FLOOR + 1, 0, stone).box(3, FLOOR, 0, 3, FLOOR + 3, 1, stone).box(-1, FLOOR, 2, -1, FLOOR + 1, 2, stone)
+			.box(0, FLOOR, 2, 0, FLOOR + 3, 2, stone).box(1, FLOOR, 2, 3, FLOOR + 4, 2, stone)
+		val physics = physics(boost = 4)
+		val leap = Leap(cell(0), cell(1, FLOOR + 3, 1), 0, 0.0)
+		for (seed in 1L..20L) assertNotNull(drive(world, leap, physics, 4, seed, begins = doubleArrayOf(0.66, FLOOR.toDouble(), 0.61), aside = 5.0f), "seed $seed")
+	}
+
+	@Test
+	fun `it jumps off while the camera still turns to the landing`() {
+		for (speed in listOf(0.1, 0.2, 0.4, 0.5)) for (world in listOf(gap(4), ledge(2), ledge(4))) {
+			val physics = physics(speed, 4)
+			for (leap in leaps(world, physics).values) for (aside in listOf(-20.0f, 20.0f)) for (seed in 1L..5L) {
+				var stood = 0
+				val called = "speed $speed ${Traveler.short(leap.from)} > ${Traveler.short(leap.to)} aside $aside seed $seed"
+				assertNotNull(drive(world, leap, physics, 4, seed, beside = 0.0, aside = aside) { if (it.onGround && kotlin.math.hypot(it.vx, it.vz) < 0.03) stood++ }, called)
+				assertTrue(stood <= 2, "$called: $stood ticks")
+			}
+		}
+	}
+
+	@Test
+	fun `a wall on the way up ends the sprint in the flight ahead as in the game`() {
+		val world = ledge(4)
+		val physics = physics(boost = 4)
+		val leap = leaps(world, physics).getValue(cell(1, FLOOR + 4))
+		val turn = { yaw: Float, body: BlockBody, inAir: Boolean -> yaw + Mth.wrapDegrees(leap.look(body.x, body.z, inAir, yaw) - yaw) * LeapFlight.TURNS }
+		for (drift in listOf(-0.15, 0.15)) {
+			val body = BlockBody(world, BlockPos.getX(leap.from) + 0.5, FLOOR.toDouble(), 0.5, physics.speed, physics.stepHeight, jumpBoost = 4)
+			body.vz = drift
+			body.yaw = leap.yaw
+			val flight = LeapFlight(world.cells, physics)
+			flight.begin(body.x, body.y, body.z, body.vx, body.vy, body.vz, body.friction, body.yaw)
+			assertTrue(flight.lands(leap, sprint = true), "drift $drift")
+			val keys = AirKeys()
+			body.yaw = turn(body.yaw, body, false)
+			body.tick(1, 0, jump = true, sprint = true)
+			var slowed = false
+			while (!body.onGround) {
+				slowed = slowed || !body.sprinting
+				keys.towards(body.x, body.y, body.z, body.vx, body.vy, body.vz, physics.gravity, leap.toX, FLOOR + 4.0, leap.toZ, body.yaw)
+				body.yaw = turn(body.yaw, body, true)
+				body.tick(keys.forward, keys.left, sprint = true)
+			}
+			assertTrue(slowed, "drift $drift")
+			assertEquals(kotlin.math.hypot(leap.toX - body.x, leap.toZ - body.z), flight.miss, 0.01, "drift $drift")
+		}
+	}
+
+	@Test
+	fun `pressed against a wall it jumps off without a sprint, in the flight ahead as in the game`() {
+		// Spider's Den: up diagonally past a wall higher than the ledge.
+		val world = BlockWorld().box(-5, FLOOR - 1, -5, 5, FLOOR - 1, 5, stone).box(1, FLOOR, 0, 1, FLOOR + 6, 0, stone).box(1, FLOOR, 1, 1, FLOOR + 3, 1, stone)
+		val physics = physics(boost = 4)
+		val leap = Leap(cell(0), cell(1, FLOOR + 4, 1), 0, 0.0)
+		fun pressed(): BlockBody {
+			val body = BlockBody(world, 0.69, FLOOR.toDouble(), 0.5, physics.speed, physics.stepHeight, jumpBoost = 4)
+			body.tick()
+			body.vx = 0.1
+			body.tick()
+			assertTrue(body.onGround && body.pushes && !body.grazes)
+			return body
+		}
+		fun ahead(body: BlockBody, isBlocked: Boolean): Pair<Boolean, Double> {
+			val flight = LeapFlight(world.cells, physics)
+			flight.isBlocked = isBlocked
+			flight.begin(body.x, body.y, body.z, body.vx, body.vy, body.vz, body.friction, leap.look(body.x, body.z, false, 0.0f))
+			return flight.lands(leap, sprint = true) to flight.miss
+		}
+		val body = pressed()
+		body.yaw = leap.look(body.x, body.z, false, 0.0f)
+		val flown = ahead(body, isBlocked = true)
+		assertTrue(ahead(body, isBlocked = false) != flown)
+		val keys = AirKeys()
+		body.tick(1, 0, jump = true, sprint = true)
+		assertTrue(!body.sprinting)
+		while (!body.onGround) {
+			keys.towards(body.x, body.y, body.z, body.vx, body.vy, body.vz, physics.gravity, leap.toX, FLOOR + 4.0, leap.toZ, body.yaw)
+			body.yaw += Mth.wrapDegrees(leap.look(body.x, body.z, true, body.yaw) - body.yaw) * LeapFlight.TURNS
+			body.tick(keys.forward, keys.left, sprint = true)
+		}
+		val landed = kotlin.math.abs(body.y - FLOOR - 4) < 0.1
+		assertEquals(landed, flown.first)
+		if (landed) assertEquals(kotlin.math.hypot(leap.toX - body.x, leap.toZ - body.z), flown.second, 0.01)
+		// So the drive finds another way up.
+		for (seed in 1L..20L) assertNotNull(drive(world, leap, physics, 4, seed, begins = doubleArrayOf(0.7, FLOOR.toDouble(), 0.5), aside = 10.0f), "seed $seed")
+	}
+
+	@Test
+	fun `over the edge already it takes the jump that was good a tick ago`() {
+		val physics = physics(boost = 4)
+		var cases = 0
+		for (wide in 8..10) {
+			val world = gap(wide)
+			val leap = leaps(world, physics)[cell(wide + 1)] ?: continue
+			for (seed in 1L..20L) {
+				// The same run twice: the second time the body has lost most of its speed right before the jump.
+				var jumps = -1
+				for (slowed in listOf(false, true)) {
+					val body = BlockBody(world, BlockPos.getX(leap.from) + 0.5, FLOOR.toDouble(), 0.5, physics.speed, physics.stepHeight, jumpBoost = 4)
+					val drive = LeapDrive(world.cells, leap, physics, Random(seed))
+					body.yaw = leap.yaw + seed - 10.0f
+					for (tick in 0 until 60) {
+						if (slowed && tick == jumps) {
+							if (WalkEdges.supported(world.cells, body.x, body.y, body.z)) break
+							body.vx *= 0.1
+							cases++
+						}
+						drive.press(body.x, body.y, body.z, body.vx, body.vy, body.vz, body.yaw, body.onGround, body.friction)
+						if (slowed && tick == jumps) assertTrue(drive.jump && !drive.sneak, "gap $wide seed $seed")
+						if (drive.jump && !slowed) jumps = tick
+						if (drive.jump) break
+						body.yaw += Mth.wrapDegrees(drive.yaw - body.yaw) * 0.4f
+						body.tick(drive.forward, drive.left, drive.jump, drive.sprint, drive.sneak)
+					}
+				}
+			}
+		}
+		assertTrue(cases > 0)
+	}
+
 	private companion object {
 		const val FLOOR = 64
+		const val AUTOSTEP_BACK = 5
 		val EAST = (0 until 8).first { WalkCells.DIRECTIONS_X[it] == 1 && WalkCells.DIRECTIONS_Z[it] == 0 }
 	}
 }

@@ -8,6 +8,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
 import it.unimi.dsi.fastutil.longs.LongArrayList
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
+import net.minecraft.util.Mth
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -33,6 +34,13 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 		val yaw: Float = EtherwarpRays.yawOf(dx.toDouble(), dz.toDouble())
 		val toX: Double get() = BlockPos.getX(to) + 0.5
 		val toZ: Double get() = BlockPos.getZ(to) + 0.5
+
+		/** The camera's yaw onto the landing from ([x], [z]); [before] where that no longer says where to look: right over it, and in the air near it. */
+		fun look(x: Double, z: Double, inAir: Boolean, before: Float): Float {
+			val dx = toX - x
+			val dz = toZ - z
+			return if (hypot(dx, dz) > if (inAir) AIR_LOOK else MIN_LOOK) EtherwarpRays.yawOf(dx, dz) else before
+		}
 	}
 
 	private val rules by lazy(LazyThreadSafetyMode.NONE) { LeapRules(physics) }
@@ -230,6 +238,9 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 		/** Ground this large is no pit. */
 		private const val WIDE = 1_500
 
+		/** Nearer than this (blocks across) the camera no longer follows the line to the landing, in the air from further on. */
+		const val MIN_LOOK = 0.5
+		private const val AIR_LOOK = 3.0
 	}
 }
 
@@ -347,8 +358,8 @@ internal class LeapRules(private val physics: WalkPhysics) {
 		const val RUN_TICKS = 1.4
 		const val LAND_TICKS = 2.0
 		const val GAP_TICKS = 6.0
-		/** Up onto a ledge one stops, looks up and jumps. */
-		const val STAND_TICKS = 10.0
+		/** Up onto a ledge one slows down, looks up and jumps (measured offline on four islands). */
+		const val STAND_TICKS = 7.0
 		/** The body jumps off up to 0.8 beyond the middle of the edge cell and lands up to 0.8 before the middle of the other one: this much of it is counted on. */
 		const val REACH_MARGIN = 0.9
 		const val FALL_MARGIN = 0.05
@@ -432,6 +443,16 @@ internal class LeapReach(physics: WalkPhysics) {
 internal class LeapFlight(private val cells: WarpCells, private val physics: WalkPhysics) {
 	private val body = WalkMotion(cells)
 	private val keys = AirKeys()
+	/** The camera's yaw, where it turns to, and how much of the rest of that it does in a tick. */
+	private var camera = 0.0f
+	private var goal = 0.0f
+	private var turns = TURNS
+	/** The one of the body right now. */
+	var stepHeight = physics.stepHeight
+	/** So did the last one the body really made. */
+	var isBlocked = false
+	/** The last move ended the sprint: it ran into something, and not only along it. */
+	private var stopped = false
 
 	/** Distance across between where the last flight came down and the middle of the cell it was to land on, and its ticks. */
 	var miss = 0.0
@@ -467,14 +488,20 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 			body.onGround = true
 			body.fallen = 0.0
 			body.friction = cells.info(BlockPos.getX(leap.from), BlockPos.getY(leap.from) - 1, BlockPos.getZ(leap.from)).friction
-			if (!runs(leap, yaw, yaw, run, sprint)) break
-			if (lands(leap, yaw, sprint)) return true
+			camera = yaw
+			goal = yaw
+			turns = TURNS
+			stopped = false
+			if (!runs(leap, run, sprint)) break
+			if (lands(leap, sprint)) return true
 		}
 		return false
 	}
 
-	/** Sets the flight to begin at a body as it is now. */
-	fun begin(x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, friction: Double) {
+	/** Sets the flight to begin at a body as it is now, with the camera at [yaw] on its turn to [goal], [turns] of the rest of that in a tick. */
+	fun begin(
+		x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, friction: Double, yaw: Float, goal: Float = yaw, turns: Float = TURNS,
+	) {
 		body.place(x, y, z)
 		body.vx = vx
 		body.vy = vy
@@ -482,18 +509,29 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 		body.onGround = true
 		body.fallen = 0.0
 		body.friction = friction
+		camera = yaw
+		this.goal = goal
+		this.turns = turns
+		stopped = isBlocked
+	}
+
+	/** The camera turns on before the body moves in a tick: fast at first, the last degrees slowly. */
+	private fun turn() {
+		camera += (Mth.wrapDegrees(goal - camera) * turns).coerceIn(-MOST_TURN, MOST_TURN)
 	}
 
 	/**
-	 * The body runs on with the camera at [yaw] ([first] for the first tick) for [ticks]; false when it leaves the ground on the way,
-	 * runs into something or gets [under] the ledge it is to jump onto.
+	 * The body runs on for [ticks] while the camera turns onto the landing; false when it leaves the ground on the way, runs into
+	 * something or gets [under] the ledge it is to jump onto.
 	 */
-	fun runs(leap: WalkLeap.Leap, first: Float, yaw: Float, ticks: Int, sprint: Boolean): Boolean {
+	fun runs(leap: WalkLeap.Leap, ticks: Int, sprint: Boolean): Boolean {
 		attributes(sprint)
 		val feet = WalkCells.feetY(cells, leap.to)
 		val rises = feet > body.y + WalkCells.STEP_HEIGHT
 		repeat(ticks) {
-			push(if (it == 0) first else yaw, 1, 0, sprint, jump = false)
+			goal = leap.look(body.x, body.z, inAir = false, goal)
+			turn()
+			push(camera, 1, 0, sprint, jump = false)
 			if (!body.onGround || body.collided) return false
 			if (rises && abs(leap.toX - body.x) < UNDER && abs(leap.toZ - body.z) < UNDER && under(feet)) return false
 		}
@@ -503,14 +541,19 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 	/** The body is right under a ledge with its floor at [feet]: from there it only gets up behind it and back, and nobody jumps so. */
 	private fun under(feet: Double): Boolean = !Transmission.noCollision(cells, body.x, feet - UNDER_FLOOR, body.z)
 
-	/** It jumps now with the camera at [yaw] and comes to rest on the leap's last cell, or right beside it at its height with nothing between. */
-	fun lands(leap: WalkLeap.Leap, yaw: Float, sprint: Boolean): Boolean {
+	/**
+	 * It jumps now while the camera turns onto the landing, and comes to rest on the leap's last cell, or right beside it at its
+	 * height with nothing between.
+	 */
+	fun lands(leap: WalkLeap.Leap, sprint: Boolean): Boolean {
 		attributes(sprint)
 		val feet = WalkCells.feetY(cells, leap.to)
 		val lowest = minOf(body.y, feet) - WalkCells.STEP_HEIGHT
 		val rises = feet > body.y + WalkCells.STEP_HEIGHT
 		var before = body.y
-		push(yaw, 1, 0, sprint, jump = true)
+		goal = leap.look(body.x, body.z, inAir = false, goal)
+		turn()
+		push(camera, 1, 0, sprint, jump = true)
 		ticks = 1
 		while (!body.onGround) {
 			if (++ticks > MAX_TICKS || body.y < lowest) return false
@@ -518,8 +561,10 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 			// Vines and ladders catch it: there it hangs.
 			if (WalkClimb.climbs(cells, floor(body.x).toInt(), floor(body.y).toInt(), floor(body.z).toInt())) return false
 			before = body.y
-			keys.towards(body.x, body.y, body.z, body.vx, body.vy, body.vz, physics.gravity, leap.toX, feet, leap.toZ, yaw)
-			push(yaw, keys.forward, keys.left, sprint, jump = false)
+			keys.towards(body.x, body.y, body.z, body.vx, body.vy, body.vz, physics.gravity, leap.toX, feet, leap.toZ, camera)
+			goal = leap.look(body.x, body.z, inAir = true, goal)
+			turn()
+			push(camera, keys.forward, keys.left, sprint, jump = false)
 		}
 		// Not on the floor above it either.
 		if (abs(body.y - feet) >= WalkCells.STEP_HEIGHT) return false
@@ -541,20 +586,33 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 
 	private fun attributes(sprint: Boolean) {
 		body.speed = physics.speed
-		body.stepHeight = physics.stepHeight
+		body.stepHeight = stepHeight
 		body.gravity = physics.gravity
 		body.jumpStrength = physics.jumpStrength
 		body.sprinting = sprint
 	}
 
 	private fun push(yaw: Float, forward: Int, left: Int, sprint: Boolean, jump: Boolean, short: Boolean = false) {
-		body.sprinting = sprint && forward > 0
+		body.sprinting = sprint && forward > 0 && !stopped
 		val input = TravelKeys.keyPush(yaw, forward, left, TravelKeys.keyInputScale(forward, left, short, 0.3))
 		body.tick(input[0], input[1], jump, yaw)
+		stopped = body.collided && !grazes(input[0], input[1])
+	}
+
+	/** The last move went on nearly where the keys lead ([inputX], [inputZ]): then a wall along the way does not end the sprint (vanilla). */
+	private fun grazes(inputX: Double, inputZ: Double): Boolean {
+		val movedX = body.x - body.leftX
+		val movedZ = body.z - body.leftZ
+		return inputX * movedX + inputZ * movedZ > GRAZING * hypot(inputX, inputZ) * hypot(movedX, movedZ)
 	}
 
 	companion object {
 		val SPRINTS = booleanArrayOf(true, false)
+		/** Of what is left of a turn the camera does this much in a tick, and at most so many degrees (measured with the pace of a walk). */
+		const val TURNS = 0.4f
+		private const val MOST_TURN = 24.0f
+		/** Cosine of the 8 degrees between the keys and the move up to which a sprint lives on along a wall. */
+		private const val GRAZING = 0.99027
 		/** Ticks of a run-up looked at. */
 		const val MAX_WAIT = 12
 		const val MAX_TICKS = 60
