@@ -20,6 +20,7 @@ when (traveler.tick(client)) {
 // per frame: traveler.onFrame(player)          chat and action bar: traveler.onMessage(text)
 // BotFailsafe.Options: expectedMove = { tick -> traveler.ownTeleport(tick) }
 // bot stops: traveler.stop()                   the player moves themselves: traveler.pause("your own input")
+// not stopped by the player: StayAfloat.begin() after that
 ```
 
 The bot itself keeps `AutomationInput` active while it runs and has its failsafes (`docs/bot-safety.md`).
@@ -175,6 +176,7 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 | `LiquidPhysics` | `read(player, speed)`; `ticks(kind, length, before, flowing)`, `swims(stretch)` | How fast the player gets through water now (Depth Strider, Dolphin's Grace; Speed does nothing in it). |
 | `WaterWay` | `ticks(…)`, `extra(cells, path, …)`, `again(cells, path)` | What water costs one plan, on foot or with a warp over it. |
 | `WaterSteering`, `LiquidSteering` | `look(body)`, `update(steer, body, physics)` → `forward/left/jump/sprint/pitch`, `afloat`, `deep`, `waits` | The keys in the water instead of those of `WalkSteering`. |
+| `StayAfloat` | `begin()`, `onTick(client)` | Keeps the body at the surface after a run that ended by itself in deep water, until the player takes over. |
 | `Dive`, `AirGauge` | `update(body, physics, air)` → `RISES`/`SINKS`/`STANDS`/`OFF`/`STUCK`, `spare`; `sample(value, eyesUnder)`, `ticks` | Down to a cell on the ground under water, the stand there and up again in time. |
 | `FishingStands`, `Bobber` | `find(cells, spot, players)` → `Stand(cell, yaw, pitch, depth)`; `cast(cells, x, y, z, yaw, pitch)` | Where to stand and look to fish in a circle, and where a cast comes to rest. |
 | `ReachStands` | `find(cells, x, y, z, reach, apart)` | The feet cells from which a point (an NPC, a chest) is in reach of the crosshair, with nothing in between. |
@@ -265,6 +267,11 @@ higher walls all around is no way out, and a goal in the water is one.
   way down the keys are up as in every fall. The way is planned again from the water, at most every 10 ticks.
 - **Stuck in the water** the steps of the [recovery](#recovery-never-stuck) are the same but the jump: back or aside with the
   jump key held to stay at the surface, never sneaking, and a hop from there.
+- **The end.** A goal given up under water is `FAILED` only once the head is out of it (`Phase.SURFACING`, `RUNNING`), so the module
+  does not let go of the body down there. It fails at once when the air does not last for the way up (`LiquidCells.ticksUp`)
+  and for a failsafe. `stop()` always lets go at once. A module that ends its run by itself, with the player maybe away, calls
+  `StayAfloat.begin()` after it: the body comes up and stays at the surface until the player presses a movement key or opens a
+  screen, or another module starts.
 - A goal out of reach is approached on dry ground only, and `OreSpots` mines from no water. A leg may end in the water: the
   body floats there until the next one is planned.
 
@@ -456,8 +463,10 @@ Developer mode only, on every SkyBlock island; they are not in the menu.
 
 - `/xclipsen dev path goto <x> <y> <z>` travels to the feet block (the floor block works too) with the miners' failsafes,
   mouse lock and stop conditions (`docs/bot-safety.md`); the alarm is the Auto Miner's. Your own movement keys, an open
-  screen or `/xclipsen dev path stop` end it. The chat says when it arrived or why it did not. It refuses off SkyBlock,
-  inside a Glacite Mineshaft and while a macro runs or gets ready; starting a macro ends it.
+  screen or `/xclipsen dev path stop` end it. The chat says when it arrived or why it did not. On the ground under water it does
+  not end there: it stays, goes up for air and down again twice (at most 3 minutes), says how long it stood and ends at the
+  surface (`StayAfloat`). It refuses off SkyBlock, inside a Glacite Mineshaft and while a macro runs or gets ready; starting a macro
+  ends it.
 - `/xclipsen dev path course` measures with the same walker what it has to assume about Hypixel (`docs/testing.md`, "The course").
 - `/xclipsen dev path status` and `record` measure your own movement (`docs/testing.md`). `status` also tells what is known of the island. A recording also runs during a
   `goto`. The traveler's log lines are `[PTDBG t=…] TRAVEL …`, uploaded by privat builds like a recording.

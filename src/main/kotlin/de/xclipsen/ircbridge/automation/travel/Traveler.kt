@@ -50,6 +50,8 @@ import kotlin.math.sqrt
  * - DIVING: to a goal on the ground under water the way goes over the surface to the spot above it; there the body sinks, and
  *   [Dive] stands it on the cell. [Status.ARRIVED] then lasts as long as the air ([airLeft], event AIR shortly before): the
  *   traveler goes up for more by itself and down again, RUNNING meanwhile. A push off the cell brings it back the same way.
+ * - SURFACING: a goal given up with the head under water is FAILED only once the head is out of it, or as soon as the air
+ *   does not last for that. A failsafe ([Failure.isFailsafe]) waits for nothing.
  * - WARPING: long ways are shortened by etherwarps and instant transmissions onto path cells further along, when
  *   [TravelOptions.warps] is on and the hotbar has an AOTV and the mana ([currentGear]). While the feet run on, [HopScan]
  *   looks for the launch point ahead that brings the walk furthest; shortly before it the warp is prepared on the run
@@ -105,6 +107,8 @@ internal class Traveler(
 		LAVA(Status.RUNNING),
 		/** Over the goal in the water: down to the ground, or up for air ([Dive]). */
 		DIVING(Status.RUNNING),
+		/** The goal is given up, but the head is under water: up to the air first. */
+		SURFACING(Status.RUNNING),
 		ARRIVED(Status.ARRIVED),
 		FAILED(Status.FAILED),
 	}
@@ -541,6 +545,7 @@ internal class Traveler(
 		if (!escapes && trackFall(player)) return
 		if (refreshPhysics(player)) onMovesChanged(player)
 		if (turnsCamera && stepsRotation) HumanRotation.onTick(player)
+		if (phase == Phase.SURFACING) return tickSurfacing(player)
 		if (!lastX.isNaN() && isTravelling && !step.isLanding) {
 			val moved = sqrt((player.x - lastX) * (player.x - lastX) + (player.z - lastZ) * (player.z - lastZ))
 			if (moved < TELEPORT_STEP) {
@@ -1242,6 +1247,23 @@ internal class Traveler(
 		WalkKeys.jump = dive.jump
 		holdEdge(dive.sneak)
 		if (now == Dive.State.SINKS) aimCamera(player, player.yRot, divePitch)
+	}
+
+	/** A goal that is given up once the head is out of the water, at the latest at tick [until]. */
+	private class GivenUp(val failure: Failure, val text: String, val outcome: String, val until: Long)
+	private var givenUp: GivenUp? = null
+
+	/** Ticks until the head is out of the water; null when it is, or when the air does not last for that. */
+	private fun ticksToAir(): Double? = if (body.eyesUnder) LiquidCells.ticksUp(liveCells, body.x, body.y, body.z, water.wade)?.takeIf { it < air.ticks } else null
+
+	private fun tickSurfacing(player: LocalPlayer) {
+		val end = givenUp ?: return
+		if (tick < end.until && ticksToAir() != null) {
+			if (!rises(player)) swimKeys(null)
+			return
+		}
+		state.fail(end.failure, end.text, tick, end.outcome)
+		failed()
 	}
 
 	/** Over the surface, on the trip under way or on one of its own. */
@@ -2439,10 +2461,18 @@ internal class Traveler(
 		state.phase = Phase.REPLANNING
 	}
 
-	/** Gives the goal up; the caller decides what happens next. */
+	/** Gives the goal up; the caller decides what happens next. It may let go of the body then: under water that comes up first, unless there is an alarm to give. */
 	private fun fail(failure: Failure, text: String, outcome: String = "gave up") {
-		state.fail(failure, text, tick, outcome)
-		failed()
+		val up = if (failure.isFailsafe) null else ticksToAir()
+		if (up == null) {
+			state.fail(failure, text, tick, outcome)
+			return failed()
+		}
+		letGo(travelling = true)
+		rest()
+		givenUp = GivenUp(failure, text, outcome, tick + up.toLong() + SURFACING_SLACK_TICKS)
+		state.phase = Phase.SURFACING
+		log("UP for air first (${up.toInt()}t): $text")
 	}
 
 	private fun failed() {
@@ -2503,6 +2533,8 @@ internal class Traveler(
 		private const val ODD_BLOCK_WAITS = 20
 		/** The way up from under water: as long as the air lasts. */
 		private const val RISE_TICKS = 280
+		/** So much longer than it should take a body may be on its way to the air before its goal is given up under water. */
+		private const val SURFACING_SLACK_TICKS = 40L
 
 		const val BUMP_JUMP_TICKS = 6
 		/** Feet that push against a lip of at most this height and do not slide along it (blocks per tick) jump over it. */

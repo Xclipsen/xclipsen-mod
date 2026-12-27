@@ -157,7 +157,7 @@ internal object StandCache {
 		var isDone = false
 			private set
 
-		fun begin() {
+		fun begin() = step {
 			val view = View(world, island, physics)
 			share(view.stands.indices.filter(view::isUnread), ::find) {
 				val near = world.near();
@@ -165,7 +165,7 @@ internal object StandCache {
 			}
 		}
 
-		private fun find() {
+		private fun find() = step {
 			val view = View(world, island, physics)
 			share(view.stands.indices.filter(view::isUnfound), ::end) {
 				val map = View(world, island, physics).map
@@ -173,7 +173,7 @@ internal object StandCache {
 			}
 		}
 
-		private fun end() {
+		private fun end() = step {
 			tidy(world)
 			restsUntil = System.nanoTime() + RESTS * (System.nanoTime() - began)
 			if (!stopped && changed.isEmpty()) {
@@ -186,6 +186,17 @@ internal object StandCache {
 		fun stop() {
 			stopped = true
 			isDone = true
+		}
+
+		/** A look that fails is over as well: as long as one is not, nobody begins another, and every plan goes without the chunks. */
+		private inline fun step(work: () -> Unit) {
+			try {
+				work()
+			} catch (error: Throwable) {
+				LOGGER.warn("The chunks around were not looked up", error)
+				if (!stopped) restsUntil = System.nanoTime() + FAILED_NANOS
+				stop()
+			}
 		}
 
 		/** Every thread takes one of [chunks] after the other for what it gets from [make]; the last one through goes on with [then]. */
@@ -304,5 +315,7 @@ internal object StandCache {
 	private const val MOST_LOOKERS = 3
 	/** So many times as long as the last look took nobody looks again: they are not to be at it all the time where blocks keep changing. */
 	private const val RESTS = 3
+	/** And so long after one that failed. */
+	private const val FAILED_NANOS = 5_000_000_000L
 	private const val MOST_CHANGED = 4_096
 }
