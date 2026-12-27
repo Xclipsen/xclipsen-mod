@@ -189,7 +189,7 @@ class WalkBlocksTest {
 
 	private val plainSpeed by lazy { speed(floor()) }
 
-	/** NaN: the body does not get along the row at one height, or it wades (the walker takes no water for a floor). */
+	/** NaN: the body does not get along the row at one height, or it goes through water or lava (the walker takes neither for a floor). */
 	private fun speed(world: BlockWorld): Double {
 		val body = BlockBody(world, 0.5, 100.0, 0.5, SPEED, 1.2)
 		body.yaw = EAST
