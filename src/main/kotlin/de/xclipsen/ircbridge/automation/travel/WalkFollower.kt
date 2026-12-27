@@ -335,6 +335,9 @@ internal class WalkFollower(
 	/** The feet are in water at waypoint [index]. */
 	private fun wet(index: Int): Boolean = LiquidCells.wet(cells, path.cells[path.waypoints[index]])
 
+	/** The way leads into water within the next few waypoints. */
+	val wetAhead: Boolean get() = (segment..minOf(last, segment + SKIP_SEGMENTS)).any(::wet)
+
 	/** The segment goes down off the edge of water; a way of one cell has none. */
 	private fun leavesWater(): Boolean = segment <= last && path.segmentKind(segment) == WalkCells.DROP && wet(segment - 1)
 
@@ -628,7 +631,8 @@ internal class WalkFollower(
 			WalkCells.JUMP -> if (onGround) y >= feet - 0.05 && (distance < LANDED_RADIUS || distance < WAY_RADIUS && along(index, x, z) >= 1.0) else y > feet && along(index, x, z) >= 1.0 && axisOffset(index, x, z) < LANDED_RADIUS
 			LiquidCells.SWIM -> y - feet in -0.05..LEVEL_TOLERANCE && onGround && distance < LANDED_RADIUS
 			WalkCells.DROP -> if (onGround) landedBelow(index, y) && (distance < LANDED_RADIUS || distance < WAY_RADIUS && along(index, x, z) >= 1.0) else y > feet && along(index, x, z) >= 1.0 && axisOffset(index, x, z) < LANDED_RADIUS
-			WalkCells.CORNER -> if (onGround) abs(y - feet) < 0.3 && (distance < LANDED_RADIUS || distance < WAY_RADIUS && along(index, x, z) >= 1.0) else y > feet && along(index, x, z) >= 1.0 && axisOffset(index, x, z) < LANDED_RADIUS
+			// In front of a gap the feet are as near, but not over it yet.
+			WalkCells.CORNER -> if (onGround) abs(y - feet) < 0.3 && (distance < LANDED_RADIUS && (!overGap(index) || along(index, x, z) > 0.5) || distance < WAY_RADIUS && along(index, x, z) >= 1.0) else y > feet && along(index, x, z) >= 1.0 && axisOffset(index, x, z) < LANDED_RADIUS
 			else -> {
 				// In the air over it the feet pass it as well: they come down a slope behind it. Far over a turn they are not there yet.
 				if (y < feet - LEVEL_TOLERANCE || (onGround && y > feet + SLOPE_TOLERANCE)) return false

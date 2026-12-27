@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation.travel.cross
 
+import de.xclipsen.ircbridge.automation.travel.BlockWorld
 import de.xclipsen.testmod.TravelIsland
 import de.xclipsen.testmod.TripList
 import net.minecraft.core.BlockPos
@@ -19,7 +20,8 @@ import kotlin.system.exitProcess
  * their flat copies and the best ways are kept), `lists`, `pads`, `out`, `islands`, `trips`
  * (numbers as in the simulation, all), `profiles`, `random` (so many more ways between far places of `places/<island>.tsv`, for P1),
  * `seeds` (so many, or `a-b`), `threads`, `reach` (blocks from a goal that count as there, 0: only its own cell), `trace=1` (every tick, for single walks). With `places=x,y,z;x,y,z` one way from the
- * first place to the others instead of the lists, printed as the simulation logs its trips ([CrossLog], scripts/show-trip.sh).
+ * first place to the others instead of the lists, printed as the simulation logs its trips ([CrossLog], scripts/show-trip.sh), with
+ * `replay=<client.log>` the walks of a client instead ([CrossReplay]).
  */
 object CrossMain {
 	private class Way(val island: String, val terrain: String, val list: TravelIsland, val id: String, val places: List<BlockPos>, val drawn: Boolean = false)
@@ -42,6 +44,10 @@ object CrossMain {
 		// Glacite and the Dwarven Mines are one map.
 		val maps = File(options.getValue("maps"))
 		islands.map { terrainOf(maps, it) }.distinct().forEach { CrossMap.prepare(maps, terrain, it) }
+		options["replay"]?.let { log ->
+			BlockWorld.boot()
+			exitProcess(if (CrossReplay.matches(CrossTerrain(terrain, terrainOf(maps, islands.single())), File(log).readLines(), screen::println)) 0 else 1)
+		}
 		options["places"]?.let { places -> return show(islands.single(), places, options, terrain, maps, lists, profiles, seeds, threads) }
 		val ways = islands.flatMap { ways(lists, maps, it, wanted, (options["random"] ?: "0").toInt()) }
 		screen.println("${ways.size} ways on ${islands.size} islands, profiles $profiles, seeds $seeds, $threads threads")

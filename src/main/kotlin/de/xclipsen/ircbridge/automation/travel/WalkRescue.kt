@@ -548,7 +548,7 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		val push = TravelKeys.keyPush(body.yaw, forward, left, TravelKeys.keyInputScale(forward, left, crouched, 0.3))
 		ahead.tick(push[0], push[1], jump, body.yaw, sneak)
 		repeat(SAFE_TICKS) {
-			if (ahead.cameThrough { x, z -> harms(cells, x, ahead.y, z, webs = untilFree) } || body.y - ahead.y > deepest) return false
+			if (ahead.cameThrough { x, y, z -> harms(cells, x, y, z, webs = untilFree) } || body.y - ahead.y > deepest) return false
 			if (ahead.onGround && hypot(ahead.vx, ahead.vz) < SLID) return true
 			ahead.tick(0.0, 0.0, sneak = sneak)
 		}

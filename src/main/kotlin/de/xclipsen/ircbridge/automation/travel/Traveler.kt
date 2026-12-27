@@ -2223,6 +2223,7 @@ internal class Traveler(
 	private fun readBody(player: LocalPlayer, friction: Double) {
 		body.read(player, physics, friction, falls.depth, HumanRotation.yawSpeed, if (HumanRotation.isActive) HumanRotation.targetYaw else Float.NaN)
 		body.air = air.ticks
+		body.sneaks = step.holdsSneak
 	}
 
 	/** The keys in the water, along [steer] or only to stay at its surface. A warp needs the body upright. */
