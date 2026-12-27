@@ -1,0 +1,111 @@
+package de.xclipsen.ircbridge.automation.travel
+
+import de.xclipsen.ircbridge.automation.WarpBlocks
+import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
+import net.minecraft.core.BlockPos
+import net.minecraft.world.level.ChunkPos
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** What is remembered of an island says where the way goes on beyond the loaded world, and what was loaded says it better. */
+class IslandMapTest {
+	/** Two lanes from the start to the goal four chunks further, the one at z 2 to 6 straight, the other at z 10 to 14; chunks 0 and 1 are loaded. */
+	private fun lanes(): WalkGrid = WalkGrid.floor(x0 = 0, x1 = 63, z0 = 0, z1 = 15)
+		.box(0, 100, 0, 63, 103, 1).box(0, 100, 15, 63, 103, 15).box(8, 100, 7, 55, 103, 9).box(0, 100, 0, 0, 103, 15).box(63, 100, 0, 63, 103, 15)
+
+	private fun walled(): WalkGrid = lanes().box(40, 100, 2, 40, 103, 6)
+
+	private val start = cell(4, 100, 4)
+	private val goal = cell(60, 100, 4)
+
+	private fun known(grid: WarpCells): List<IslandMap.Known> {
+		val stands = Array<ChunkStands?>(4) { ChunkStands.read(grid, it, 0, 90, 110) }
+		val map = StandMap(grid, WalkPhysics.VANILLA, 0, 0, 4, stands)
+		return stands.indices.map { IslandMap.Known(stands[it]!!, map.laddersFrom(it)) }
+	}
+
+	private fun loaded(grid: WalkGrid, chunks: Int = 2) = WarpCells { x, y, z -> if (x shr 4 in 0 until chunks && z shr 4 == 0) grid.info(x, y, z) else WarpBlocks.UNKNOWN_INFO }
+
+	/** The search from the start in chunks 0 and 1 of [grid]; it has to lead out of them. */
+	private fun search(grid: WalkGrid, map: IslandMap?, beyondPrice: Double = WalkSearch.BEYOND_COST): WalkSearch =
+		WalkSearch(loaded(grid), start, goal, stands = map?.let { StandSource(it) { error("not for so short a way") } }, beyondPrice = beyondPrice).also { it.runAll() }
+
+	private fun leavesAt(search: WalkSearch): Int {
+		assertTrue(search.leadsOn)
+		val end = assertNotNull(search.partialPath()).cells.last()
+		assertEquals(31, BlockPos.getX(end))
+		return BlockPos.getZ(end)
+	}
+
+	@Test
+	fun `the way leaves the loaded world where the island is known to go on`() {
+		assertTrue(leavesAt(search(lanes(), null)) < 8, "nothing is known: straight on")
+		assertTrue(leavesAt(search(lanes(), IslandMap(known(lanes())))) < 8)
+		val round = search(lanes(), IslandMap(known(walled())))
+		assertTrue(leavesAt(round) > 8, "there is a wall behind it")
+		assertNull(round.promise, "it is known to lead there: one look does not end it")
+	}
+
+	/** The island was rebuilt since: free before and a wall now, and the other way round. */
+	@Test
+	fun `what was loaded counts, not what is remembered`() {
+		val key = 2
+		for (isWhole in listOf(true, false)) {
+			val free = IslandMap(known(lanes()))
+			assertTrue(leavesAt(search(lanes(), free)) < 8)
+			free.put(known(walled())[key].stands, cameNew = true, isWhole)
+			assertTrue(leavesAt(search(walled(), free)) > 8, "a wall by now")
+
+			val shut = IslandMap(known(walled()))
+			assertTrue(leavesAt(search(walled(), shut)) > 8)
+			shut.put(known(lanes())[key].stands, cameNew = true, isWhole)
+			assertTrue(leavesAt(search(lanes(), shut)) < 8, "no wall any more")
+		}
+	}
+
+	@Test
+	fun `what comes from a file later does not count against what was loaded`() {
+		for (again in listOf(false, true)) {
+			val map = IslandMap()
+			map.put(known(walled())[2].stands, cameNew = true, isWhole = true)
+			map.recall(known(lanes()), again)
+			assertTrue(leavesAt(search(walled(), map)) > 8)
+			assertEquals(listOf(2), map.learned().map { it.stands.chunkX })
+		}
+		// At the edge of the loaded world a chunk is judged half blind: the places count, and what the file knows better besides.
+		val file = known(lanes())
+		val map = IslandMap()
+		map.put(file[1].stands, cameNew = true, isWhole = false)
+		map.put(known(walled())[2].stands, cameNew = true, isWhole = false)
+		map.recall(file)
+		assertTrue(map.known(ChunkPos.pack(1, 0)) === file[1])
+		assertFalse(map.known(ChunkPos.pack(2, 0)) === file[2])
+		assertTrue(map.learned().isEmpty())
+	}
+
+	@Test
+	fun `a newer map takes the place of an older one`() {
+		val map = IslandMap(known(lanes()))
+		map.recall(known(walled()))
+		assertTrue(leavesAt(search(lanes(), map)) < 8, "the first one counts")
+		map.recall(known(walled()), again = true)
+		assertTrue(leavesAt(search(lanes(), map)) > 8)
+	}
+
+	/** An old memory may send the feet wrong, but it does not end a trip: that takes what was loaded. */
+	@Test
+	fun `nothing is given up for what is only remembered`() {
+		val shut = walled().box(40, 100, 10, 40, 103, 14)
+		val search = search(lanes(), IslandMap(known(shut)))
+		assertTrue(search.leadsOn && !search.nowhere)
+		leavesAt(search)
+		// The price it tells is that of an unknown way, not a dearer one: only then a trip goes on looking.
+		val unknown = search(lanes(), null)
+		assertEquals(assertNotNull(unknown.promise), assertNotNull(search.promise), 1.0E-6)
+	}
+}

@@ -99,6 +99,7 @@ internal object TravelPlanner {
 
 	fun shutdown() {
 		executor.shutdownNow()
+		IslandMemory.shutdown()
 		StandCache.shutdown()
 	}
 

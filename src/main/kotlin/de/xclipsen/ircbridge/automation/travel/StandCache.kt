@@ -52,9 +52,10 @@ internal object StandCache {
 	@Volatile
 	private var restsUntil = Long.MIN_VALUE
 
-	/** What was looked up stays known here until the next [clear], wherever the player goes. */
+	/** What was looked up stays known here until the next [clear], wherever the player goes, with what [IslandMemory] knows from before. */
 	@Volatile
-	private var island = IslandMap()
+	var island = IslandMap()
+		private set
 
 	/** Chunks read, and looked through for climbs and leaps, so far. */
 	val reads = AtomicInteger()
@@ -73,6 +74,14 @@ internal object StandCache {
 
 	private fun key(world: ChunkCells, index: Int): Long = ChunkPos.pack(world.chunkX(index), world.chunkZ(index))
 
+	/** All chunks around the one at [index] are loaded too. */
+	private fun isWhole(world: ChunkCells, index: Int): Boolean {
+		val column = index % world.width
+		val row = index / world.width
+		if (column !in 1 until world.width - 1 || row !in 1 until world.size / world.width - 1) return false
+		return (-1..1).all { dz -> (-1..1).all { dx -> world.chunk(index + dz * world.width + dx) != null } }
+	}
+
 	/** Most blocks that change are none a body stands on or under: then all that hangs on what was read before stays. */
 	private fun read(world: ChunkCells, index: Int, near: NearCells): Entry {
 		val key = key(world, index)
@@ -83,7 +92,7 @@ internal object StandCache {
 		val old = entries[key]
 		return Entry(checkNotNull(world.chunk(index)), if (old?.stands?.sameAs(stands) == true) old.stands else stands, old?.moves).also {
 			entries[key] = it
-			island.put(it.stands, cameNew = old == null)
+			island.put(it.stands, cameNew = old == null, isWhole(world, index))
 		}
 	}
 
@@ -128,7 +137,7 @@ internal object StandCache {
 			val entry = checkNotNull(kept[index])
 			if (!isUnfound(index)) return checkNotNull(entry.moves).found
 			finds.incrementAndGet()
-			island.put(world.chunkX(index), world.chunkZ(index), map.laddersFrom(index))
+			if (isWhole(world, index)) island.put(world.chunkX(index), world.chunkZ(index), map.laddersFrom(index))
 			return make().also { entry.moves = Moves(it, physics, around(index)) }
 		}
 
@@ -253,26 +262,25 @@ internal object StandCache {
 	private fun changed(fromX: Int, fromZ: Int, toX: Int, toZ: Int) {
 		if (isIdle) return
 		// Nobody has looked anything up for long: all of it begins anew when somebody does.
-		if (changed.size > MOST_CHANGED) return clear()
+		if (changed.size > MOST_CHANGED) return forget()
 		for (x in (fromX shr 4)..(toX shr 4)) for (z in (fromZ shr 4)..(toZ shr 4)) changed.add(ChunkPos.pack(x, z))
 		changes++
 		ready = null
 	}
 
-	/** This is known of the island from before. */
-	fun remember(map: IslandMap) {
-		island = map
-	}
-
 	/** Another world, or none: nothing here is of use there. */
 	fun clear() {
+		forget()
+		island = IslandMap()
+	}
+
+	private fun forget() {
 		isIdle = true
 		looks?.stop()
 		looks = null
 		ready = null
 		restsUntil = Long.MIN_VALUE
 		entries.clear()
-		island = IslandMap()
 		changed.clear()
 	}
 

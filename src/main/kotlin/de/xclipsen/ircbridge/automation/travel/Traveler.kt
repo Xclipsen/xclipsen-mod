@@ -538,10 +538,12 @@ internal class Traveler(
 	}
 
 	/** The chunks around are looked up for the next plans ([StandCache]), by the body as it is right now: the first trip begins before [physics] is read. */
-	private fun lookAround(player: LocalPlayer, level: ClientLevel) =
+	private fun lookAround(player: LocalPlayer, level: ClientLevel) {
+		IslandMemory.use(player)
 		StandCache.lookUp(player.blockX shr 4, player.blockZ shr 4, WalkPhysics.read(player, autostep.planned(player.maxUpStep().toDouble()))) {
 			ChunkCells.around(level, player.blockX, player.blockZ)
 		}
+	}
 
 	/** Whether the water carries the body now ([WaterSteering.afloat]); the caller's log has each time it got in and out. */
 	private fun trackWater(player: LocalPlayer) {

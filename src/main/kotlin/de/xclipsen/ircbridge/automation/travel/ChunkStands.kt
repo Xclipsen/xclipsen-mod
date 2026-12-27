@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import it.unimi.dsi.fastutil.ints.IntArrayList
 import net.minecraft.core.BlockPos
+import java.io.IOException
 
 /**
  * [cells] in and right around one chunk at a time ([moveTo]), from height [low] on: every block is looked up once, while whoever reads the
@@ -91,6 +92,10 @@ internal class ChunkStands private constructor(
 
 	fun has(stand: Int, trait: Int): Boolean = traits[stand].toInt() and trait != 0
 
+	/** It has the places of [other], of the same chunk, and is open where that is. */
+	fun looksLike(other: ChunkStands): Boolean =
+		first.contentEquals(other.first) && cellY.contentEquals(other.cellY) && firstGap.contentEquals(other.firstGap) && lows.contentEquals(other.lows) && highs.contentEquals(other.highs)
+
 	/** Nothing in here differs from [other], of the same chunk. */
 	fun sameAs(other: ChunkStands): Boolean =
 		first.contentEquals(other.first) && cellY.contentEquals(other.cellY) && feet16.contentEquals(other.feet16) && gap.contentEquals(other.gap) && traits.contentEquals(other.traits) &&
@@ -147,7 +152,48 @@ internal class ChunkStands private constructor(
 		return false
 	}
 
+	/** Everything in here but the chunk's place, as small numbers, by kind ([IslandFile]). */
+	fun write(sinks: Array<IslandFile.Sink>) {
+		for (column in 0 until 256) {
+			sinks[GAPS].put(firstGap[column + 1] - firstGap[column])
+			var stand = first[column + 1]
+			for (gap in firstGap[column] until firstGap[column + 1]) {
+				val low = lows[gap].toInt()
+				val above = if (gap == firstGap[column]) MOST_Y else lows[gap - 1].toInt()
+				sinks[LOWS].put(above - low)
+				sinks[HIGHS].put(if (highs[gap].toInt() == OPEN) 0 else highs[gap] - low + 1)
+				sinks[HARMS].put(if (harms[gap].toInt() == OPEN) 0 else harms[gap] - low + 2)
+				sinks[ENDS].put(if (ends[gap].toInt() == NOWHERE) 0 else ends[gap] - low + 2)
+				val last = stand
+				while (stand > first[column] && this.gap[stand - 1].toInt() == gap) stand--
+				sinks[STANDS].put(last - stand)
+				for (at in stand until last) {
+					sinks[HEIGHTS].put(cellY[at] - if (at == stand) low else cellY[at - 1] + 1)
+					sinks[FEET].putSigned(feet16[at] - 16 * cellY[at])
+					sinks[TRAITS].put(traits[at].toInt())
+					sinks[PENALTIES].put(penalties[at].toInt())
+				}
+			}
+		}
+	}
+
 	companion object {
+		/** The kinds of numbers of [write]. */
+		private const val GAPS = 0
+		private const val LOWS = 1
+		private const val HIGHS = 2
+		private const val HARMS = 3
+		private const val ENDS = 4
+		private const val STANDS = 5
+		private const val HEIGHTS = 6
+		private const val FEET = 7
+		private const val TRAITS = 8
+		private const val PENALTIES = 9
+		const val KINDS = 10
+		/** No block is as high. */
+		private const val MOST_Y = 2_048
+		private const val MOST_HEIGHT = 2 * MOST_Y
+
 		const val WET = 1
 		const val STAIR = 2
 		/** A ladder, a vine or a trapdoor is near enough that a climb may begin there ([WalkClimb.from]). */
@@ -232,10 +278,69 @@ internal class ChunkStands private constructor(
 			first[256] = ys.size
 			firstGap[256] = lows.size
 			return ChunkStands(
-				chunkX, chunkZ, first, ByteArray(ys.size) { columns.getInt(it).toByte() }, shorts(ys), shorts(feet), shorts(gaps), ByteArray(ys.size) { traits.getInt(it).toByte() },
-				shorts(penalties), firstGap, shorts(lows), shorts(highs), shorts(harms), shorts(ends),
+				chunkX, chunkZ, first, bytes(columns), shorts(ys), shorts(feet), shorts(gaps), bytes(traits), shorts(penalties), firstGap, shorts(lows), shorts(highs), shorts(harms), shorts(ends),
 			)
 		}
+
+		/** What [write] wrote of chunk ([chunkX], [chunkZ]); whatever cannot be is an [IOException]. */
+		fun read(sources: List<IslandFile.Source>, chunkX: Int, chunkZ: Int): ChunkStands {
+			val first = IntArray(257)
+			val firstGap = IntArray(257)
+			val columns = IntArrayList()
+			val ys = IntArrayList()
+			val feet = IntArrayList()
+			val gaps = IntArrayList()
+			val traits = IntArrayList()
+			val penalties = IntArrayList()
+			val lows = IntArrayList()
+			val highs = IntArrayList()
+			val harms = IntArrayList()
+			val ends = IntArrayList()
+			for (column in 0 until 256) {
+				var above = MOST_Y
+				val count = sources[GAPS].take(MOST_HEIGHT)
+				repeat(count) {
+					val low = above - sources[LOWS].take(MOST_HEIGHT)
+					if (low < -MOST_Y) throw IOException("too deep")
+					val high = sources[HIGHS].take(MOST_HEIGHT).let { if (it == 0) OPEN else low + it - 1 }
+					if (high < low || high >= above && (high != OPEN || above != MOST_Y)) throw IOException("one gap in another")
+					lows.add(low)
+					highs.add(high)
+					harms.add(sources[HARMS].take(MOST_HEIGHT).let { if (it == 0) OPEN else low + it - 2 })
+					ends.add(sources[ENDS].take(MOST_HEIGHT).let { if (it == 0) NOWHERE else low + it - 2 })
+					// The places are from the lowest one up, the gaps from the highest one down.
+					val from = first[column]
+					var y = low
+					val places = sources[STANDS].take(MOST_HEIGHT)
+					repeat(places) { place ->
+						y += sources[HEIGHTS].take(MOST_HEIGHT)
+						if (y > minOf(high, MOST_Y)) throw IOException("a place in a wall")
+						val at = from + place
+						columns.add(at, column)
+						ys.add(at, y)
+						feet.add(at, 16 * y + sources[FEET].takeSigned(MOST_FEET))
+						gaps.add(at, lows.size - 1)
+						traits.add(at, sources[TRAITS].take(WET or STAIR or CLIMB or ROOM))
+						penalties.add(at, sources[PENALTIES].take(Short.MAX_VALUE.toInt()))
+						y++
+					}
+					above = low
+				}
+				if (ys.size > MOST_PLACES) throw IOException("${ys.size} places in a chunk")
+				first[column + 1] = ys.size
+				firstGap[column + 1] = lows.size
+			}
+			return ChunkStands(
+				chunkX, chunkZ, first, bytes(columns), shorts(ys), shorts(feet), shorts(gaps), bytes(traits), shorts(penalties), firstGap, shorts(lows), shorts(highs), shorts(harms), shorts(ends),
+			)
+		}
+
+		/** The feet from their cell on, in sixteenths. */
+		private const val MOST_FEET = 64
+		/** [StandMap.place] counts no further. */
+		private const val MOST_PLACES = 0xFFFF
+
+		private fun bytes(list: IntArrayList) = ByteArray(list.size) { list.getInt(it).toByte() }
 
 		private fun shorts(list: IntArrayList) = ShortArray(list.size) { list.getInt(it).toShort() }
 

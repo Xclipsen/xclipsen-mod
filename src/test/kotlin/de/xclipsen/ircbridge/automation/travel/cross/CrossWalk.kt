@@ -8,7 +8,6 @@ import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.travel.BlockBody
 import de.xclipsen.ircbridge.automation.travel.EtherwarpStep
-import de.xclipsen.ircbridge.automation.travel.IslandMap
 import de.xclipsen.ircbridge.automation.travel.StandCache
 import de.xclipsen.ircbridge.automation.travel.Transmission
 import de.xclipsen.ircbridge.automation.travel.WalkCells
@@ -101,7 +100,7 @@ internal class CrossWalk(private val terrain: CrossTerrain, dimension: String, p
 		CrossClock.restart(seed)
 		CrossClock.minecraft = client
 		CrossMemory.forget()
-		if (KNOWS) StandCache.remember(IslandMap(CrossIsland.known(terrain)))
+		if (KNOWS) StandCache.island.recall(CrossIsland.known(terrain))
 		body = settle(start) ?: return false
 		player.place(level, speed, profile.jumpBoost, SAFE_FALL)
 		// People do not stand with their back to where they came from; the first turn may be any.
