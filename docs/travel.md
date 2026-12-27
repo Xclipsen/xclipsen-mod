@@ -393,8 +393,9 @@ missed (on Hypixel neither mobs nor players push it). What counts is where a fal
    drops it skips count as what they cost the search (`WalkPath.slowed`): a block up a stair takes two ticks, not one. A bend counts too, about
    4 ticks for a corner of 90 degrees at Speed 400: up a spiral staircase a run is half as fast as straight on, and small warps are worth it there.
    A warp the view has to turn for by more than 15 degrees, to its target and back onto the way behind the landing, has to be 5 ticks
-   faster still (`HopScan.TURN_TICKS`); between two warps in a row it counts from target to target. So where small ones would
-   follow each other to and fro the feet run and the view rests, along a straight tunnel they stay. One that stands for a climb, a
+   faster still (`HopScan.TURN_TICKS`), and than a run without the 15 % slack for its turns, as its bends are counted already; between
+   two warps in a row the turn counts from target to target. So where small ones would follow each other to and fro the feet run and
+   the view rests, along a straight tunnel they stay. One that stands for a climb, a
    leap or a drop of the way (`Hop.replaces`) never pays for its turns.
    It looks every 2.5 blocks, every block before water, and from every edge a jump or drop of the way begins at: often only that spot
    shows the ground below. What the way takes longer for on steps, drops and bends before the launch point counts when it chooses between them.

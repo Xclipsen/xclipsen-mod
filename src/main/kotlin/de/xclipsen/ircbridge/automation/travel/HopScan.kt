@@ -115,7 +115,10 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath,
 		// The first warp from a landing turns the view on from the target of the one before, not from the way.
 		val there = if (before != null && arc < LOOK_BLOCKS) turn(before.yaw, before.pitch, hop.yaw, hop.pitch) else offTheWay(hop, arc - LOOK_BLOCKS)
 		val turns = there + offTheWay(hop, path.cellArc(hop.pathIndex))
-		return saved >= pace.ticks(hop) + MIN_GAIN_TICKS + if (turns > FREE_TURN) TURN_TICKS else 0.0
+		if (turns <= FREE_TURN) return saved >= pace.ticks(hop) + MIN_GAIN_TICKS
+		// Without the slack a run has for its turns: [slowed] counts them one by one.
+		val slack = if (slowed == null) 0.0 else (path.cellArc(hop.pathIndex) - arc) * pace.ticksPerBlock * (1.0 - 1.0 / Traveler.WALK_SLACK_FACTOR)
+		return saved - slack >= pace.ticks(hop) + MIN_GAIN_TICKS + TURN_TICKS
 	}
 
 	/** Degrees between the aim of [hop] and the view of a walk along the path from arc length [arc] on, 0 where the path ends. */
@@ -201,7 +204,7 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath,
 		// Water the feet get through before the launch point counts on both sides, as what it is in blocks of running; so do steps, drops and bends.
 		val swum = water(pace)?.let { it[at] - it[from] }?.coerceAtLeast(0.0) ?: 0.0
 		val slowed = slowed(pace)
-		val before = slowed?.let { it[maxOf(from, at)] - it[at] } ?: 0.0
+		val before = slowed?.let { it[from] - it[at] }?.coerceAtLeast(0.0) ?: 0.0
 		val skipped = slowed?.let { it[launch.hop.pathIndex] - it[from] } ?: 0.0
 		// The sneak of an etherwarp has the Autostep talisman off a little longer: a full step right behind the landing waits for it.
 		val wait = if (!launch.hop.isTransmission && path.highStepWithin(launch.landingArc, STEP_BEHIND_LANDING)) AUTOSTEP_BACK_TICKS else 0.0

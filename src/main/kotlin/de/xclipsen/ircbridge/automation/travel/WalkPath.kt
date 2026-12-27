@@ -75,8 +75,8 @@ internal class WalkPath private constructor(
 	fun movesBetween(from: Int, to: Int): Boolean = (from + 1..to).any { isOwn(it) || kindAt(it) == WalkCells.DROP }
 
 	/**
-	 * Ticks a run up to every cell takes longer than [Traveler.ticksPerBlock] has it: for its steps and drops as the search counts them
-	 * ([WalkSearch.stepCost]) and for its bends ([BEND_TICKS]). Straight on it takes less, that slack is for the turns.
+	 * Ticks a run up to every cell takes longer than straight on over level ground: for its steps and drops as the search counts them
+	 * ([WalkSearch.stepCost]) and for its bends ([BEND_TICKS]).
 	 */
 	fun slowed(world: WarpCells, physics: WalkPhysics): DoubleArray {
 		val slowed = DoubleArray(cells.size)
@@ -84,7 +84,7 @@ internal class WalkPath private constructor(
 			if (isOwn(index) || kindAt(index) == LiquidCells.SWIM) continue
 			val length = stepLength(index)
 			val rise = WalkCells.feetY(world, cells[index]) - feet[index - 1]
-			slowed[index] = (WalkSearch.stepCost(length, kindAt(index), rise, WalkCells.stair(world, cells[index]), physics) - length * Traveler.WALK_SLACK_FACTOR) / physics.runSpeed
+			slowed[index] = (WalkSearch.stepCost(length, kindAt(index), rise, WalkCells.stair(world, cells[index]), physics) - length) / physics.runSpeed
 		}
 		for (point in 1 until waypoints.size - 1) slowed[waypoints[point]] += bend(point) * BEND_TICKS * physics.runSpeed
 		for (index in 1 until cells.size) slowed[index] += slowed[index - 1]
