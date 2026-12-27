@@ -198,6 +198,22 @@ class WalkDropTest {
 		}
 	}
 
+	@Test
+	fun `falling onto the landing of a drop it does not fly on over it`() {
+		// Forty down onto four blocks of ground, and four more down behind those; a wall far beside ends no flight.
+		val grid = WalkGrid(30).box(-20, 99, -6, 0, 99, 6).box(1, 59, -6, 4, 59, 6).box(5, 55, -6, 40, 55, 6)
+		for (runUp in listOf(0, 1)) {
+			val body = WalkBody(grid, 0.5 - runUp, 100.0, 0.5, 0.4)
+			body.yaw = -90.0f
+			var first = Double.NaN
+			val outcome = assertNotNull(walk(grid, body, cell(20, 56, 0), planned = boots(0.4)) { _, _ ->
+				if (first.isNaN() && body.onGround && body.y < 99.0) first = body.y
+			})
+			assertTrue(outcome.arrived, "after $runUp blocks: $outcome")
+			assertEquals(60.0, first, 0.01, "after $runUp blocks it comes down there")
+		}
+	}
+
 	// ── The plan ────────────────────────────────────────────────────────
 
 	@Test
