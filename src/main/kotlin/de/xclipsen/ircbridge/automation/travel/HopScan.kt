@@ -208,10 +208,11 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath,
 		const val MIN_GAIN_TICKS = 3.0
 		/**
 		 * And this many ticks more when the view has to turn for it, to its target and back onto the way, by more than [FREE_TURN] degrees:
-		 * one small warp after the other keeps the camera swinging. 6 has the view as calm as leaving out every warp that saves less than
-		 * 7 ticks, for a third less time; a warp straight on costs no turn.
+		 * one small warp after the other keeps the camera swinging. 5 has the view about as calm as leaving out every warp that saves less
+		 * than 7 ticks, for half the time that costs. More makes trips longer and the view hardly calmer; counted without the turns the run
+		 * makes anyway, nearly every warp came for free and nothing got calmer.
 		 */
-		const val TURN_TICKS = 6.0
+		const val TURN_TICKS = 5.0
 		private const val FREE_TURN = 15.0
 		/** The view of a walk is on a point about this far ahead, a little below its eyes. */
 		private const val LOOK_BLOCKS = 5.0
