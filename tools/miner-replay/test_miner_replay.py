@@ -134,6 +134,45 @@ class Numbers(unittest.TestCase):
         self.assertEqual(replay.numbers(dropped)['ticks']['futile'], 48)
 
 
+class FlowOfCameraAndFeet(unittest.TestCase):
+    """60 pictures, 2 s: the camera glides 60 deg/s but stands for 0.5 s, the body moves with the key down."""
+
+    def setUp(self):
+        self.pictures, yaw, x = [], 0.0, 0.0
+        for at in range(61):
+            self.pictures.append((yaw, 0.0, x, 0.0, 10 <= at < 25 or 27 <= at < 30 or 50 <= at < 56))
+            yaw += 0.0 if 20 <= at < 35 else 2.0
+            x += 2.0 / 30 if 10 <= at < 32 or 50 <= at < 60 else 0.0
+
+    def test_numbers(self):
+        values = replay.Flow([self.pictures]).numbers()
+        self.assertAlmostEqual(values['cam_rest'], 25.0)
+        self.assertAlmostEqual(values['cam_rest_p99'], 0.5)
+        self.assertAlmostEqual(values['cam_p50'], 60.0)
+        self.assertAlmostEqual(values['moving'], 100 * 32 / 60)
+        # The key let go for two pictures is still the same burst; its way goes on while the body rolls out.
+        self.assertAlmostEqual(values['bursts_per_min'], 60.0)
+        self.assertAlmostEqual(values['burst_time_max'], 20 / 30)
+        self.assertEqual([round(way, 3) for _, way in replay.Flow([self.pictures]).bursts], [1.467, 0.667])
+
+    def test_a_break_in_the_pictures_is_no_movement(self):
+        values = replay.Flow([[(0.0, 0.0, 0.0, 0.0, False)] * 31, [(180.0, 0.0, 50.0, 0.0, False)] * 31]).numbers()
+        self.assertEqual((values['cam_p95'], values['moving'], values['bursts_per_min'], values['burst_time']), (0.0, 0.0, 0.0, None))
+        self.assertAlmostEqual(values['cam_rest_p99'], 1.0)
+
+    def test_the_bot_is_read_like_a_video(self):
+        # 40 ticks at 3 degrees a tick are 60 deg/s; other states than MINING do not count.
+        log = story(look=lambda tick: (3.0 * (tick - 100), 0.0), last=140)
+        values = replay.flow_of_run(log.run).numbers()
+        self.assertAlmostEqual(values['cam_p50'], 60.0, places=0)
+        self.assertEqual(values['cam_rest'], 0.0)
+        self.assertEqual(replay.flow_of_run(story(look=turn, last=140).run).numbers()['moving'], 0.0)
+
+    def test_the_crosshair_on_the_block(self):
+        self.assertAlmostEqual(replay.ray_to_block((0.5, 65.62, 0.5), 0.0, 0.0, (0, 65, 3)), 2.5)
+        self.assertIsNone(replay.ray_to_block((0.5, 65.62, 0.5), 90.0, 0.0, (0, 65, 3)))
+
+
 class Camera(unittest.TestCase):
     def test_samples_fill_the_tick_and_hold_over_a_gap(self):
         run = replay.Run(10)

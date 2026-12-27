@@ -13,13 +13,13 @@ import org.slf4j.LoggerFactory
 import java.util.concurrent.locks.LockSupport
 
 /**
- * Game time for the trips: it goes on by one frame when the client has done one, not with the wall clock, so client and
+ * Game time for the trips and the mining runs: it goes on by one frame when the client has done one, not with the wall clock, so client and
  * server tick as fast as the machine can and a slow or busy machine changes nothing but how long the run takes. Three frames
  * make a tick (60 fps). The server's tick always falls between two client ticks: before it every packet of the client has
  * reached the server, after it every packet of the server the client.
  *
- * Minecraft asks it through [Util.getNanos] and the mod's own clocks through `SimClockMixin`. Outside the trips it is the
- * wall clock. `XCLIPSEN_TRIP_REALTIME=1` keeps the wall clock (20 ticks per second) for the trips too.
+ * Minecraft asks it through [Util.getNanos] and the mod's own clocks through `SimClockMixin`. Outside them it is the
+ * wall clock. `XCLIPSEN_TRIP_REALTIME=1` keeps the wall clock (20 ticks per second) for them too.
  */
 object SimClock {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_testmod/clock")
@@ -37,7 +37,7 @@ object SimClock {
 
 	private val wanted = System.getenv("XCLIPSEN_TRIP_REALTIME") != "1"
 
-	/** The trips run on game time; client thread writes, every thread reads. */
+	/** Trips or a mining run are on game time; client thread writes, every thread reads. */
 	@Volatile
 	var running = false
 		private set

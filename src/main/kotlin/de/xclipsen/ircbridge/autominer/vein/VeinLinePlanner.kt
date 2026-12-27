@@ -25,7 +25,7 @@ internal class VeinLinePlanner(
 ) {
 	enum class Status { RUNNING, FOUND, NO_ORE, NO_GROUND, OUT_OF_REACH }
 
-	private enum class Stage { VEIN, GROUND, SIGHT, STATIONS, LINE }
+	private enum class Stage { VEIN, GROUND, SIGHT, STATIONS, TIDY, LINE }
 
 	private val ground = VeinCells(cells, map, steps)
 	private var stage = Stage.VEIN
@@ -62,9 +62,12 @@ internal class VeinLinePlanner(
 				seenFromGround = count(seen)
 				if (seenFromGround == 0) status = Status.OUT_OF_REACH else stage = Stage.STATIONS
 			}
-			Stage.STATIONS -> if (!addStation()) stage = Stage.LINE
-			Stage.LINE -> {
+			Stage.STATIONS -> if (!addStation()) stage = Stage.TIDY
+			Stage.TIDY -> {
 				dropPoorStations()
+				stage = Stage.LINE
+			}
+			Stage.LINE -> {
 				line = smooth(trim(longestLively(withoutLoops(trim(pathThrough(stations))))))
 				status = Status.FOUND
 			}

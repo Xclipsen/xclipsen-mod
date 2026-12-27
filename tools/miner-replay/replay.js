@@ -1066,6 +1066,7 @@ function showNotice(text = viewNotice) {
 const FORMAT = {
 	n: (value) => number(value, 0), n1: (value) => number(value, 1), pct: (value) => `${number(value, value < 10 ? 1 : 0)}\u00a0%`,
 	deg: (value) => `${number(value, 0)}°`, degs: (value) => `${number(value, 0)}\u00a0°/s`, s: (value) => `${number(value, 2)}\u00a0s`,
+	blocks: (value) => `${number(value, 1)}\u00a0Blöcke`,
 };
 const show = (value, unit) => (value === null || value === undefined ? 'nicht im Log' : FORMAT[unit](value));
 const plural = (value, one, many) => `${value} ${value === 1 ? one : many}`;
@@ -1147,7 +1148,7 @@ function drawNumbers() {
 		});
 		blocks[group] = block(title, rows);
 	}
-	$('metrics').replaceChildren(el('div', {}, blocks.time, blocks.pace, blocks.travel), el('div', {}, blocks.yield, blocks.camera));
+	$('metrics').replaceChildren(el('div', {}, blocks.time, blocks.pace, blocks.travel), el('div', {}, blocks.yield, blocks.camera, blocks.flow));
 }
 
 /** Change from the first to the second run; totals of runs of different length compare per minute. */
