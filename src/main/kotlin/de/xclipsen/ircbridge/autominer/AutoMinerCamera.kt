@@ -29,6 +29,8 @@ internal class AutoMinerCamera {
 	private var box: HumanRotation.AimBox? = null
 	private var boxEye: Vec3? = null
 	private var boxPoint: Vec3? = null
+	/** The last point of the block a ray from the eye reached. */
+	private var inSight: Vec3? = null
 
 	fun reset() {
 		glide.clear()
@@ -38,6 +40,7 @@ internal class AutoMinerCamera {
 		box = null
 		boxEye = null
 		boxPoint = null
+		inSight = null
 	}
 
 	/** Where the camera looks on [pos], or null while it is on another block. */
@@ -50,6 +53,7 @@ internal class AutoMinerCamera {
 	fun hop(client: Minecraft, player: LocalPlayer, pos: BlockPos, point: Vec3): Int {
 		glide.enter(Vec3.atCenterOf(pos), point)
 		block = pos
+		inSight = point
 		headed = false
 		headedFor = null
 		boxEye = null
@@ -86,10 +90,14 @@ internal class AutoMinerCamera {
 			glide.head(eye, next?.let(Vec3::atCenterOf), ticksLeft)
 		}
 		var point = (if (digging || broken) glide.advance() else glide.point) ?: return true
-		if (!broken && !AutoMinerTargeting.canHit(client, pos, point)) {
-			point = AutoMinerTargeting.lazyAimPoint(client, pos, player.lookAngle) ?: return false
-			glide.enter(Vec3.atCenterOf(pos), point)
-			boxEye = null
+		if (!broken) {
+			if (!AutoMinerTargeting.canHit(client, pos, point)) {
+				// Glided behind an edge or out of reach: back to where the block was in sight, else to any part of it that is.
+				point = inSight?.takeIf { AutoMinerTargeting.canHit(client, pos, it) } ?: AutoMinerTargeting.lazyAimPoint(client, pos, player.lookAngle) ?: return false
+				glide.enter(Vec3.atCenterOf(pos), point)
+				boxEye = null
+			}
+			inSight = point
 		}
 		val rotation = EtherwarpRays.rotationTo(eye.x, eye.y, eye.z, point.x, point.y, point.z)
 		look(client, eye, pos, point, rotation)
