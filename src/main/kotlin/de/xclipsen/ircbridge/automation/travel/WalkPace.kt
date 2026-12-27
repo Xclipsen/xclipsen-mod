@@ -93,16 +93,7 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 	private fun run(from: WalkSteering.Body, walk: WalkSteering, turn: Float, count: Int, delay: Int, leap: Int = -1) {
 		ghost.resume(way)
 		keys.resume(walk)
-		sim.place(from.x, from.y, from.z)
-		sim.vx = from.vx
-		sim.vy = from.vy
-		sim.vz = from.vz
-		sim.onGround = from.onGround
-		sim.friction = from.friction
-		sim.stepHeight = from.stepHeight
-		sim.gravity = from.physics.gravity
-		sim.jumpStrength = from.physics.jumpStrength
-		sim.speed = from.physics.speed
+		sim.place(from)
 		sim.sprinting = from.sprinting
 		body.stepHeight = from.stepHeight
 		body.physics = from.physics
