@@ -223,8 +223,9 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 				slower = walks
 			}
 			walks = slower
-			// Where every step touches it the slide alone may not, and at less speed one fits.
-			val slides = harm && nearest == Double.MAX_VALUE && speed >= STANDS && slidesClear(steer, body)
+			// Where every step touches it the slide alone may not, and at less speed one fits. Beside a doorway the slide still brings the
+			// feet in front of it when all that is left leads away from there.
+			val slides = (if (harm) nearest == Double.MAX_VALUE else nearest < Double.MAX_VALUE && nearest >= distance) && speed >= STANDS && slidesClear(steer, body)
 			ending = press(steer, body, keyYaw, dx, dz, best)
 			if (slides) {
 				forward = 0
@@ -269,13 +270,15 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 			restY > pressedY + PAST_LEDGE && (!drops || holds(coasting) && !down)
 		// Nor pushed off so that only keys in the air bring it to a landing it falls onto by itself without them.
 		val lets = pressed && needsKeys && !steered && coasting == WalkEdges.Rest.LANDS && body.onGround && restY < landing[1] + WalkCells.STEP_HEIGHT
-		if (pressed && holds(ending) && !past && !lets) {
+		// The slide alone goes down a hole the next step of the keys would lead past: from one side of it to the other and back.
+		val sinks = pressed && drops && body.onGround && ending == WalkEdges.Rest.STAYS && coasting == WalkEdges.Rest.LANDS
+		if (pressed && holds(ending) && !past && !lets && !sinks) {
 			heldTicks = 0
 			return
 		}
 		if (moves) heldTicks++
 		when {
-			past || lets -> Unit
+			past || lets || sinks -> Unit
 			// Over the edge already no sneak holds it any more, right above the ground (a warp set it down) it does.
 			!holds(coasting) && ((!body.onGround && body.vy > 0.0) || !WalkEdges.supported(cells, body.x, body.y + body.fallen, body.z)) -> {
 				lost = true

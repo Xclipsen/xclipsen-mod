@@ -410,6 +410,25 @@ class WalkTravelTest {
 	}
 
 	@Test
+	fun `nobody sneaks to a warp's click beside a cactus`() {
+		// A corridor one wide with the cactus in its wall: the feet slide on past the launch, and an edge right beside may hold them.
+		val cactus = WarpBlockInfo(WarpBlocks.HARMFUL, TransmissionFlags.PASSABLE, DoubleArray(0), "cactus")
+		for (at in 0..12) {
+			val grid = WalkGrid().box(-1, 99, -1, 61, 103, 1).carve(0, 100, 0, 60, 102, 0).set(at, 100, 1, cactus)
+			val scan = HopScan(grid, plan(grid, cell(0, 100, 0), cell(60, 100, 0)))
+			val launches = ArrayList<HopScan.Launch>()
+			repeat(12) { scan.step(0.0, 0.0, WarpGear(0, 57.0), pace) { false } }
+			scan.best(0.0, pace, WarpGear(0, 57.0)) {
+				launches += it
+				0.0
+			}
+			assertTrue(launches.size > 1, "cactus at $at")
+			// Beside it lie the cells from the one before to the one behind it.
+			for (launch in launches) assertTrue(launch.arc > at + 1.0 || launch.arc < at - 2.0 && launch.last < at - 1.0, "cactus at $at, launch from ${launch.arc} to ${launch.last}")
+		}
+	}
+
+	@Test
 	fun `a launch lasts as long as its target stays in sight`() {
 		// On a terrace along a wall, down some steps and back behind it; a gap over a pit shows the end of the way for three blocks.
 		val grid = WalkGrid().box(-5, 99, -3, 25, 99, 30).box(-5, 100, -3, 14, 103, 1).box(-5, 100, 2, 20, 107, 8).carve(3, 99, 2, 5, 107, 8)

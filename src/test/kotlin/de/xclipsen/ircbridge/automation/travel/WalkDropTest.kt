@@ -91,6 +91,39 @@ class WalkDropTest {
 	}
 
 	@Test
+	fun `a hole in front of a wall takes the feet from beside its middle too`() {
+		// One block of floor behind the hole, then the wall, and on the left the wall is one nearer (Crystal Hollows at 503.7,78,288): the
+		// run gets past the hole there and is not to push on against the wall.
+		for (speed in listOf(0.3, 0.4, 0.5)) for (runUp in 2..6) for (off in -4..4) {
+			val grid = WalkGrid(30).box(-20, 99, -6, 2, 99, 6).box(3, 99, -6, 3, 104, 6).box(2, 100, -6, 2, 104, -1).clear(1, 99, 0).box(-20, 92, -6, 6, 92, 6)
+			val body = WalkBody(grid, 0.5 - runUp, 100.0, 0.5 + off * 0.12, speed)
+			body.yaw = -90.0f
+			body.vx = speed
+			val outcome = assertNotNull(walk(grid, body, cell(-2, 93, 3), planned = boots(speed)))
+			val where = "speed $speed, ${off * 0.12} beside after $runUp blocks"
+			assertTrue(outcome.arrived, "stuck at ${outcome.at}, $where")
+			assertEquals(0, outcome.stalls, where)
+		}
+	}
+
+	@Test
+	fun `a shaft a little beside the feet lets them in`() {
+		// The way goes down a step onto thin snow and there to the side between two walls (Glacite at -102.3,128,476.3): feet that
+		// rest against the wall beside it are not to push on there.
+		val snow = WarpBlockInfo(WarpBlocks.CLEARANCE_BLOCK, TransmissionFlags.PASSABLE, doubleArrayOf(0.0, 0.0, 0.0, 1.0, 0.125, 1.0), "snow")
+		for (speed in listOf(0.3, 0.4, 0.5)) for (yaw in listOf(-150, -135, -120)) for (step in 1..14) {
+			val z = 0.68 + step * 0.05
+			val grid = WalkGrid(30).box(-6, 97, -12, 12, 97, 8).box(-6, 98, 1, 0, 99, 8).box(-6, 98, 0, 0, 98, 0).box(-6, 99, 0, 0, 99, 0, snow).box(-6, 98, -1, 1, 104, -1).box(1, 98, 1, 1, 104, 8)
+			val body = WalkBody(grid, 0.7, 100.0, z, speed)
+			body.yaw = yaw.toFloat()
+			val outcome = assertNotNull(walk(grid, body, cell(8, 98, -8), planned = boots(speed), from = cell(0, 100, 1)))
+			val where = "speed $speed, view $yaw from $z"
+			assertTrue(outcome.arrived, "stuck at ${outcome.at}, $where")
+			assertEquals(0, outcome.stalls, where)
+		}
+	}
+
+	@Test
 	fun `a landing on a step beside the foot of the drop goes on down to the way`() {
 		// Two down at the edge, a ledge half way behind it that a run lands on.
 		for (speed in SPEEDS) for (runUp in listOf(1, 4, 12)) {

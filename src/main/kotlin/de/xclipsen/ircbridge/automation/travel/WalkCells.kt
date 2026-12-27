@@ -367,9 +367,9 @@ internal object WalkCells {
 		return if (harm == 0) penalty else if (harm and opposite == 0) penalty + HARM_PENALTY else penalty + 2 * HARM_PENALTY
 	}
 
-	/** Something harmful (lava, fire, …) at or right beside feet cell [cell], diagonals and the floor included: no place to stop. */
-	fun nearHarm(cells: WarpCells, cell: Long): Boolean {
-		for (dx in -1..1) for (dz in -1..1) for (dy in -1..1) {
+	/** Something harmful (lava, fire, …) at or right beside feet cell [cell], diagonals and (unless [low] is 0) the floor included: no place to stop. */
+	fun nearHarm(cells: WarpCells, cell: Long, low: Int = -1): Boolean {
+		for (dx in -1..1) for (dz in -1..1) for (dy in low..1) {
 			if (cells.flags(BlockPos.getX(cell) + dx, BlockPos.getY(cell) + dy, BlockPos.getZ(cell) + dz) and WarpBlocks.HARMFUL != 0) return true
 		}
 		return false
