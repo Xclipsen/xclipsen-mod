@@ -224,7 +224,7 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath,
 	private fun rate(launch: Launch, progress: Double, pace: Pace, late: Double): Double {
 		val at = path.cellAt(progress)
 		val from = path.cellAt(launch.arc)
-		// Water the feet get through before the launch point counts on both sides, as what it is in blocks of running; so do steps and drops.
+		// Water the feet get through before the launch point counts on both sides, as what it is in blocks of running; so do steps, drops and bends.
 		val swum = water(pace)?.let { it[at] - it[from] }?.coerceAtLeast(0.0) ?: 0.0
 		val slowed = slowed(pace)
 		val before = slowed?.let { it[from] - it[at] }?.coerceAtLeast(0.0) ?: 0.0
@@ -246,11 +246,11 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath,
 		const val MIN_GAIN_TICKS = 3.0
 		/**
 		 * And this many ticks more when the view has to turn for it, to its target and back onto the way, by more than [FREE_TURN] degrees:
-		 * one small warp after the other keeps the camera swinging. 5 has the view about as calm as leaving out every warp that saves less
-		 * than 7 ticks, for half the time that costs. More makes trips longer and the view hardly calmer; counted without the turns the run
-		 * makes anyway, nearly every warp came for free and nothing got calmer.
+		 * one small warp after the other keeps the camera swinging. 6 has the view about as calm as leaving out every warp that saves less
+		 * than 7 ticks, for half the time that costs (5 did before [WalkPath.slowed] counted bends). More makes trips longer and the view
+		 * hardly calmer; counted without the turns the run makes anyway, nearly every warp came for free and nothing got calmer.
 		 */
-		const val TURN_TICKS = 5.0
+		const val TURN_TICKS = 6.0
 		private const val FREE_TURN = 15.0
 		/** The view of a walk is on a point about this far ahead, a little below its eyes. */
 		private const val LOOK_BLOCKS = 5.0
