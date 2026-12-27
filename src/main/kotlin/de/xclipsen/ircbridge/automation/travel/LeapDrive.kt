@@ -124,6 +124,9 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 	/** The feet stand on the leap's last cell, or right beside it at its height. */
 	private fun isThere(x: Double, y: Double, z: Double): Boolean = abs(y - endFeet) < WalkCells.STEP_HEIGHT && hypot(leap.toX - x, leap.toZ - z) < LANDED
 
+	/** ([x], [z]) is where it starts: feet that head for that have no corner left before it. */
+	fun startsAt(x: Double, z: Double): Boolean = hypot(startX - x, startZ - z) < AT_START
+
 	/**
 	 * The camera of a body at ([x], [y], [z]) that still walks up to the start: on the landing, but no further aside from where the
 	 * feet go ([heading]) than a run looks, until they only slide on ([brakes]).
@@ -133,12 +136,6 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 		if (brakes) slides = true
 		look(x, y, z)
 		if (!slides) yaw = heading + Mth.wrapDegrees(yaw - heading).coerceIn(-WalkFollower.LOOK_ASIDE, WalkFollower.LOOK_ASIDE)
-	}
-
-	/** The walk has the camera again. */
-	fun letGo() {
-		isAimed = false
-		slides = false
 	}
 
 	/** The line from the feet to the landing, and that place itself from the eyes: a little over the floor. */
