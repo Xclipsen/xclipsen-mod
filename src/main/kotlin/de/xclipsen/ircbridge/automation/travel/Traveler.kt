@@ -947,7 +947,7 @@ internal class Traveler(
 	/** The pads and portals of [level], read anew in another world and once the island is known. */
 	private fun refreshPads(level: ClientLevel) {
 		val island = LocationTracker.currentIsland
-		if (level === padsLevel && island == padsIsland) return
+		if (level === padsLevel && island == padsIsland) return pads.refresh()
 		padsLevel = level
 		padsIsland = island
 		pads = TravelPads.guard(island, PadBlocks.of(level))
@@ -1588,11 +1588,13 @@ internal class Traveler(
 	private fun readGear(): WarpGear? = if (options.warps) readAotv() else noGear("warps are off: walking")
 
 	private fun readAotv(): WarpGear? {
-		val aotv = Minecraft.getInstance().player?.let(AotvItems::findAotv) ?: return noGear("no Aspect of the Void or End in the hotbar: walking")
 		val client = Minecraft.getInstance()
-		val place = LocationTracker.sidebarLines(client).firstNotNullOfOrNull(LocationTracker::zoneFromSidebarLine)
-		TravelPads.noAbilities(LocationTracker.currentIsland, place, client.player?.let { SkyBlockItemIds.of(it.inventory.getItem(MENU_SLOT)) })
-			?.let { return noGear("no abilities here ($it): walking") }
+		val aotv = client.player?.let(AotvItems::findAotv) ?: return noGear("no Aspect of the Void or End in the hotbar: walking")
+		TravelPads.noAbilities(
+			LocationTracker.currentIsland,
+			place = { LocationTracker.sidebarLines(client).firstNotNullOfOrNull(LocationTracker::zoneFromSidebarLine) },
+			menuItem = { client.player?.let { SkyBlockItemIds.of(it.inventory.getItem(MENU_SLOT)) } },
+		)?.let { return noGear("no abilities here ($it): walking") }
 		val mana = AotvMana.currentMana()
 		val etherwarp = aotv.etherwarp && mana !in 0 until aotv.etherwarpManaCost
 		if (mana in 0 until aotv.transmissionManaCost && !etherwarp) {

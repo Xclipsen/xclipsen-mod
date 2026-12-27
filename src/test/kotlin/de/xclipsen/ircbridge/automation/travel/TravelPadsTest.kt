@@ -99,14 +99,14 @@ class TravelPadsTest {
 
 	@Test
 	fun `places without abilities`() {
-		assertNotNull(TravelPads.noAbilities(IslandType.THE_RIFT, null, null))
-		assertNotNull(TravelPads.noAbilities(IslandType.MINESHAFT, "", null))
-		assertNotNull(TravelPads.noAbilities(IslandType.CRIMSON_ISLE, " ⏣ Dojo", null))
-		assertNull(TravelPads.noAbilities(IslandType.CRIMSON_ISLE, " ⏣ Scarleton", null))
-		assertNotNull(TravelPads.noAbilities(IslandType.CRYSTAL_HOLLOWS, "⏣ Jungle Temple", null))
-		assertNull(TravelPads.noAbilities(IslandType.CRYSTAL_HOLLOWS, "⏣ Jungle", null))
-		assertNotNull(TravelPads.noAbilities(IslandType.DUNGEON_HUB, null, "CANCEL_RACE_ITEM"))
-		assertNull(TravelPads.noAbilities(IslandType.DUNGEON_HUB, null, "SKYBLOCK_MENU"))
-		assertNull(TravelPads.noAbilities(IslandType.HUB, "⏣ Village", null))
+		assertNotNull(TravelPads.noAbilities(IslandType.THE_RIFT, { null }, { null }))
+		assertNotNull(TravelPads.noAbilities(IslandType.MINESHAFT, { "" }, { null }))
+		assertNotNull(TravelPads.noAbilities(IslandType.CRIMSON_ISLE, { " ⏣ Dojo" }, { null }))
+		assertNull(TravelPads.noAbilities(IslandType.CRIMSON_ISLE, { " ⏣ Scarleton" }, { null }))
+		assertNotNull(TravelPads.noAbilities(IslandType.CRYSTAL_HOLLOWS, { "⏣ Jungle Temple" }, { null }))
+		assertNull(TravelPads.noAbilities(IslandType.CRYSTAL_HOLLOWS, { "⏣ Jungle" }, { null }))
+		assertNotNull(TravelPads.noAbilities(IslandType.DUNGEON_HUB, { null }, { "CANCEL_RACE_ITEM" }))
+		assertNull(TravelPads.noAbilities(IslandType.DUNGEON_HUB, { null }, { "SKYBLOCK_MENU" }))
+		assertNull(TravelPads.noAbilities(IslandType.HUB, { "⏣ Village" }, { null }))
 	}
 }

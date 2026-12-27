@@ -58,7 +58,7 @@ internal object PathStatus {
 			"cold" to (sidebar.firstNotNullOfOrNull(LocationTracker::coldFromSidebarLine) ?: "-"),
 			"warp" to when {
 				!LocationTracker.isOnHypixelSkyBlock -> "?"
-				else -> TravelPads.noAbilities(LocationTracker.currentIsland, zone, SkyBlockItemIds.of(player.inventory.getItem(8)))?.let { "no ($it)" } ?: "no ban known"
+				else -> TravelPads.noAbilities(LocationTracker.currentIsland, { zone }, { SkyBlockItemIds.of(player.inventory.getItem(8)) })?.let { "no ($it)" } ?: "no ban known"
 			},
 		).joinToString(", ") { (key, value) -> "$key=$value" }
 	}

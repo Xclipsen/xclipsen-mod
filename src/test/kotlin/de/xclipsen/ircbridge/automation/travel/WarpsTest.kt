@@ -78,7 +78,7 @@ class WarpsTest {
 	fun `landings in a part of the island no way leads out of are known`() {
 		fun pocket(id: String): String? = assertNotNull(Warps.byName(id)?.let { warp -> warp.landing?.let { it to warp.island } }).let { (at, island) -> Warps.pocket(island, at.x, at.y, at.z)?.name }
 		assertEquals(listOf("Glacite Tunnels", null, null), listOf("camp", "forge", "dwarves").map(::pocket))
-		assertEquals(listOf("Wizard Tower", null, "Wizard Tower"), listOf("wizard", "hub", "rift").map(::pocket))
+		assertEquals(listOf(null, null, null), listOf("wizard", "hub", "rift").map(::pocket), "ladders lead up both Wizard Towers")
 		assertEquals(listOf("The Barn", null, null, null), listOf("barn", "desert", "trapper", "glowing").map(::pocket))
 		assertEquals(listOf("Void Sepulture", null, null), listOf("void", "end", "drag").map(::pocket))
 		val park = listOf("park", "jungle", "howl", "spirit", "soul").map(::pocket)
@@ -92,6 +92,13 @@ class WarpsTest {
 		val camp = assertNotNull(Warps.byName("camp"))
 		assertTrue(camp.leadsAround(-0.5, 149.0, 244.5) && camp.leadsAround(67.5, 144.0, 285.5))
 		assertFalse(camp.leadsAround(4.5, 128.0, 191.5) || camp.leadsAround(91.5, 122.0, 397.5))
+	}
+
+	@Test
+	fun `from the top of the Wizard Tower the hills are far, the ground is not`() {
+		val wizard = assertNotNull(Warps.byName("wizard"))
+		assertTrue(wizard.leadsAround(110.5, 119.0, 110.5) && wizard.leadsAround(-10.5, 180.0, 60.5) && wizard.leadsAround(-249.5, 130.0, 44.5))
+		assertFalse(wizard.leadsAround(44.5, 119.0, 93.5) || wizard.leadsAround(36.5, 71.0, 51.5) || wizard.leadsAround(91.5, 75.0, 173.5))
 	}
 
 	@Test

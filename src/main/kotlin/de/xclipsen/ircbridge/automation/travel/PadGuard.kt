@@ -86,6 +86,9 @@ internal class PadGuard(listed: List<TravelPad>?, private val blocks: PadBlocks 
 	/** Sections read from [blocks], and for every section asked about those around it that were not loaded so far. */
 	private val read = LongOpenHashSet()
 	private val missing = Long2ObjectOpenHashMap<LongArrayList>()
+
+	/** Sections asked about in this tick ([refresh]), and the last one of them. */
+	private val asked = LongOpenHashSet()
 	private var last = NO_SECTION
 	private val slides = PadKeys(this)
 
@@ -112,13 +115,18 @@ internal class PadGuard(listed: List<TravelPad>?, private val blocks: PadBlocks 
 		}
 	}
 
-	/** Reads the section of a cell and its neighbours, whose pads may reach into it: again and again while one is not loaded. */
+	/** Once per tick on a live level: sections that were not loaded so far may be there now. */
+	fun refresh() {
+		asked.clear()
+		last = NO_SECTION
+	}
+
+	/** Reads the section of a cell and its neighbours, whose pads may reach into it: once per [refresh] while one is not loaded. */
 	private fun look(x: Int, y: Int, z: Int) {
 		val section = SectionPos.asLong(x shr 4, y shr 4, z shr 4)
 		if (section == last) return
-		val left = missing.computeIfAbsent(section) { around(x shr 4, y shr 4, z shr 4) }
-		left.removeIf { read(it) }
-		if (left.isEmpty) last = section
+		last = section
+		if (asked.add(section)) missing.computeIfAbsent(section) { around(x shr 4, y shr 4, z shr 4) }.removeIf { read(it) }
 	}
 
 	private fun around(x: Int, y: Int, z: Int): LongArrayList {

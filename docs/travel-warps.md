@@ -5,7 +5,7 @@ player could type. Nothing else is sent, never more often than the limits below,
 
 | Piece | What it does |
 |---|---|
-| `Warps` (`assets/xclipsen/data/warps.json`) | the destinations: id, other names, island, landing, radius, what they need, `usable` (false: `crystals`, `garden`, `home`, `carnival`) |
+| `Warps` (`assets/xclipsen/data/warps.json`) | the destinations: id, other names, island, landing, radius, what they need, `usable` (false: `crystals`, `garden`, `home`, `carnival`, and `rift`: nobody tried what `/warp rift` does to a visit that has already begun) |
 | `WarpChoice` | pure: whether and which one shortens a way |
 | `WarpLimits` | pure, one for the client: when one may be sent |
 | `WarpReply` | pure: Hypixel's answer in a chat line; another player's line never counts |
@@ -83,12 +83,19 @@ From the feet or a landing to a goal nobody has a map for: (blocks across + 3 ×
 that. The time per block is the straight run plus 0.3 ticks for bends, and 0.57 of it with the AOTV. The numbers are fitted to 7,700 offline
 crossings (`scripts/cross-walks.sh`) at Speed 100 to 500. Two things no formula knows are in `warps.json`:
 
-- `pockets`: 12 parts of an island no way on foot or through water leads out of or into, as boxes (the Glacite Tunnels, The Barn, the top of the Wizard Tower, the Void Sepulture, the parts of
-  The Park, …). To the other side of one the way is infinite: any warp that lands on the goal's side is worth it, and none that
-  does not is taken. After a warp that led nowhere the boxes are not believed any more. They are fitted to a flood of the
-  island maps from every landing; the boxes miss 9 % of the Restless Cave and at most 1 % of every other part.
+- `pockets`: 10 parts of an island the walker gets neither out of nor into, as boxes (the Glacite Tunnels, The Barn, the Void Sepulture,
+  the top of the Deep Caverns, the five parts of The Park, the Restless Cave). To the other side of one the way is infinite: any warp
+  that lands on the goal's side is worth it, and none that does not is taken. After a warp that led nowhere the boxes are not believed
+  any more. They are fitted to everything the walker's own search (climbs, leaps, water, drops, pads as walls) reaches on the island maps
+  from every landing, at Speed 400 and 100, with Jump Boost IV and without: no body gets across in either direction, and the
+  boxes are wrong about at most 0.3 % of a part and 0.1 % of the island around it.
 - `around` of a warp: places close to its landing that only a long way around leads to, counted as 300 blocks more. The peaks beside
-  the village of the Dwarven Mines (`dwarves`) and the upper floor beside the base camp (`camp`).
+  the village of the Dwarven Mines (`dwarves`), the upper floor beside the base camp (`camp`), and the hills around the Wizard Tower
+  (`wizard`: from its top the feet first go down the ladder). In the middle these ways are 220 to 370 blocks longer at Speed 400.
+
+Two ways go in one direction only, and only for some bodies, so no list has them: at Speed 400 without Jump Boost nothing leads back down
+from the top of the Hub's Wizard Tower, and without Jump Boost nothing up onto the Spider Mound (`top`). The search finds that
+out, and a warp that lands nearer to the goal takes the trip out ("Stuck for good").
 
 Checked with 2,097 crossings on 17 islands and the real walks from every landing to 36 goals each (Speed 400, way guessed):
 

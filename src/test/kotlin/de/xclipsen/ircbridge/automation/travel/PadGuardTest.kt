@@ -194,7 +194,7 @@ class PadGuardTest {
 	}
 
 	@Test
-	fun `a pad in a section that loads later is seen at once`() {
+	fun `a pad in a section that loads later is seen in the next tick`() {
 		val grid = WalkGrid.floor().box(17, 99, -1, 19, 99, 1, SLIME)
 		var loadedTo = 16
 		var asked = 0
@@ -203,12 +203,16 @@ class PadGuardTest {
 		assertFalse(guard.closed(14, 100, 0))
 		// Nothing but the end of the loaded world changed: neither another plan nor another section is needed.
 		loadedTo = 32
+		guard.refresh()
 		assertTrue(guard.closed(15, 100, 0))
 		assertTrue(guard.closed(18, 100, 0))
 		// Sections that are there are read once.
 		for (x in 0..15) guard.closed(x, 100, 0)
 		asked = 0
-		repeat(3) { for (x in 0..15) guard.closed(x, 100, 0) }
+		repeat(3) {
+			guard.refresh()
+			for (x in 0..15) guard.closed(x, 100, 0)
+		}
 		assertEquals(0, asked)
 	}
 

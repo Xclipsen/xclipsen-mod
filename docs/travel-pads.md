@@ -50,8 +50,8 @@ of them within 4 blocks of a pad.
 
 - **In no list.** Slime, end portals, nether portals and end gateways that `PadBlocks` finds are closed the same way and count as
   exits. On an unknown island that is the whole rule. A few patches of slime are decoration (Hub, Galatea, Crimson Isle, Rift); they
-  stay closed too. At the edge of the loaded world the guard asks again for the sections it is missing on every look, so slime there
-  is seen as soon as its chunk is.
+  stay closed too. At the edge of the loaded world the guard asks again for the sections it is missing, once per tick
+  (`refresh()`), so slime there is seen as soon as its chunk is.
 - **A start or goal inside the margin.** `/warp void` lands 0.7 blocks beside a pad, `wizard` 1.5. `plan` takes the start and the
   goals as stands, and one pad gives way around each of them, the nearest; to all others the 2 blocks stay. Of that pad the cells at
   least as far away as the stand are open, so the first steps lead along the pad or away from it, never closer. The pad's own columns

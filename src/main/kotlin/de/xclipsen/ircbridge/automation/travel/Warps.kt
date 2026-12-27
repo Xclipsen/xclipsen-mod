@@ -31,7 +31,7 @@ internal class Warp(
 	val radius: Double,
 	/** What unlocks it (`nothing`, `scroll`, `scroll+mvp_plus`, `event`, `level`), for the player to read. */
 	val needs: String,
-	/** False: never taken by a bot (a drawn or movable landing, an event). */
+	/** False: never taken by a bot (a drawn or movable landing, an event, another visit to the Rift). */
 	val usable: Boolean,
 	/** Boxes of blocks near [landing] that only a long way around leads to ([WarpChoice.AROUND_BLOCKS]). */
 	private val around: List<IntArray> = emptyList(),
@@ -47,7 +47,7 @@ internal class Warp(
 	}
 }
 
-/** A part of an island no way on foot or through water leads out of or into: [boxes] of blocks (lowest x, y, z, highest x, y, z). */
+/** A part of an island the walker gets neither out of nor into ([WalkSearch] with every climb, leap and swim, with Jump Boost and without): [boxes] of blocks (lowest x, y, z, highest x, y, z). */
 internal class WarpPocket(val island: IslandType, val name: String, private val boxes: List<IntArray>) {
 	fun contains(x: Double, y: Double, z: Double): Boolean = boxes.hold(x, y, z)
 }
