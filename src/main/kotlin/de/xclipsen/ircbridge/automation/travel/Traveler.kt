@@ -883,9 +883,9 @@ internal class Traveler(
 		return true
 	}
 
-	/** The way of feet that stay on [cell]. */
-	private fun standing(cell: Long): WalkPath =
-		WalkPath.smooth(liveCells, WalkPath.Raw(longArrayOf(cell), byteArrayOf(WalkCells.WALK.toByte()), 0.0, physics.stepHeight))
+	/** The way of feet that stay on a cell, or go on to the one beside it. */
+	private fun standing(vararg cells: Long): WalkPath =
+		WalkPath.smooth(liveCells, WalkPath.Raw(cells, ByteArray(cells.size) { WalkCells.WALK.toByte() }, 0.0, physics.stepHeight))
 
 	/** The feet reached the end of the way: arrived, or the next leg is planned from here ([TravelState.endOfWay]). */
 	private fun endOfWay(player: LocalPlayer, how: String) {
@@ -1948,7 +1948,8 @@ internal class Traveler(
 			EtherwarpStep.Result.Running -> {
 				if (step.isLanding && step.isClickSent) planNext(player, trip)
 				val after = next
-				if (steer.arrived || after?.lets == true || after?.launch?.let(::standsAfter) == true) return coast(player)
+				// Nothing is left to walk where the way ends with this warp: a key still down there would carry the feet a block past it.
+				if (steer.arrived || after?.lets == true || after?.rest?.cells?.size == 1 || after?.launch?.let(::standsAfter) == true) return coast(player)
 				steerKeys(player, steer, friction)
 				if (after == null || landsOn(after)) return
 				log("HOP keys up: they would lead off the landing")
@@ -2043,7 +2044,10 @@ internal class Traveler(
 		listener?.invoke(Event(warpEvent(current.hop), trip, "landed ${ticks}t saved ${fmt(current.hop.saved)}"))
 		// The rest of the path from the landing cell on is still the way (part of the planned one).
 		val after = next
-		val rest = after?.rest ?: trip.path.tail(along(trip.path.cells), landingIndex(trip.path, step.landingCell) ?: current.hop.pathIndex)
+		var rest = after?.rest ?: trip.path.tail(along(trip.path.cells), landingIndex(trip.path, step.landingCell) ?: current.hop.pathIndex)
+		val besideGoal = standingCell(player)?.takeIf { rest.cells.size == 1 && state.isShortOf(it) }
+		// The last step onto a goal of one cell is on foot.
+		if (besideGoal != null) rest = standing(besideGoal, rest.end)
 		trip.path = rest
 		val follow = after?.launch
 		val aim = after?.aim
@@ -2057,9 +2061,9 @@ internal class Traveler(
 		if (rest.cells.size == 1) {
 			return endOfWay(player, "warped onto the spot")
 		}
-		beginWalk(rest, after?.follower)
+		beginWalk(rest, after?.follower?.takeIf { besideGoal == null })
 		rescue.landed()
-		scan = after?.scan
+		scan = after?.scan?.takeIf { besideGoal == null }
 		if (!chained) return
 		startHop(follow, aim, gear, "chained")
 		step.atLast = standsAfter(follow)

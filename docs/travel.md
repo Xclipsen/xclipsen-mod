@@ -145,6 +145,7 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 | `WaterSteering`, `LiquidSteering` | `look(body)`, `update(steer, body, physics)` → `forward/left/jump/sprint/pitch`, `afloat`, `deep`, `waits` | The keys in the water instead of those of `WalkSteering`. |
 | `Dive`, `AirGauge` | `update(body, physics, air)` → `RISES`/`SINKS`/`STANDS`/`OFF`/`STUCK`, `spare`; `sample(value, eyesUnder)`, `ticks` | Down to a cell on the ground under water, the stand there and up again in time. |
 | `FishingStands`, `Bobber` | `find(cells, spot, players)` → `Stand(cell, yaw, pitch, depth)`; `cast(cells, x, y, z, yaw, pitch)` | Where to stand and look to fish in a circle, and where a cast comes to rest. |
+| `ReachStands` | `find(cells, x, y, z, reach, apart)` | The feet cells from which a point (an NPC, a chest) is in reach of the crosshair, with nothing in between. |
 | `LavaEdges` | `ring(cell)` → 1, 2 or 0; `harms(cell)` | How many columns away a body falls into lava, with nothing in between. Remembers the columns, so there is one per search or scan. |
 | `LavaRescue`, `LavaGuard` | `aim(x, y, z, yaw, pitch)`, `shore(…)`, `refuse`; `inLava(tick)`, `stands(tick, health)` | The quickest click of the AOTV out of the lava, the swim to its bank, and whether the trip goes on afterwards. No game in them. |
 | `LavaEscape` | `begin(player, gear)`, `tick(…)` → `IN`/`OUT`/`LOST`/`ELSEWHERE` | Does what `LavaRescue` says, with the walk's `EtherwarpStep` and `WalkKeys`. |
@@ -361,7 +362,7 @@ missed. What counts is where a fall ends: a column beside the feet that is open 
   brakes on the last ground. In the air the keys push back or aside to
   the landing only where the feet would miss it (`WalkEdges.fallKeys`). Where a ledge sticks out over the way below, the aim is up to a block in
   front of it, and never at a point with a ledge beside it (`WalkFollower.landing`).
-- The Divan Treasure Macro, the Auto Miner's steps inside a vein and `survey` plan no drops of more than 2 blocks (`withDrops`).
+- The Auto Miner's steps inside a vein and `survey` plan no drops of more than 2 blocks (`withDrops`).
 
 ## Warps
 
@@ -396,9 +397,10 @@ missed. What counts is where a fall ends: a column beside the feet that is open 
    the flight, half a block at Speed 400, and a landing may be up to 2 blocks over its floor, where nothing brakes that step. So
    each tick of the flight looks where those keys would take the body from the landing cell (`WalkSteering.landsOn`), and once
    they would take it off the ground they go up until it is down. For an etherwarp whose target is gone a step further the
-   feet land standing too.
+   feet land standing too, and so they do where the way ends with the warp: the run in the keys would carry them a block past it.
 
-A landing on another path cell is fine for a transmission; one off its cell but within its range + 2 blocks plans the
+A landing on another path cell is fine for a transmission, and one beside the end of the way too: when the goal is only that cell
+(`AnyOf`), the last step is on foot. One off its cell but within its range + 2 blocks plans the
 walk on from there (`elsewhere`), and so does an etherwarp that lands on another block along its click's ray
 (`EtherwarpRays.landingOffRay`); anything else is a foreign teleport and a failsafe stop. A click the walk gave up keeps
 explaining its teleport for 30 ticks (`TravelState.lateWarp`), and "There are blocks in the way!" ends a
