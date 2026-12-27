@@ -33,6 +33,9 @@ internal class VeinRegrowth(private val capacity: Int = CAPACITY) {
 		return dueUntil.size
 	}
 
+	/** The mined block that [accepts] and is due back first, or null. */
+	fun next(accepts: (Long) -> Boolean): Long? = dueUntil.keys.firstOrNull(accepts)
+
 	fun clear() = dueUntil.clear()
 
 	companion object {

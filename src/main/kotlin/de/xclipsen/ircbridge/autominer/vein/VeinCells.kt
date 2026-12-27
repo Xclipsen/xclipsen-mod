@@ -22,7 +22,8 @@ import kotlin.math.sqrt
  * standing there costs (pure, single thread, in slices): the ground [VeinLinePlanner] lays its line on.
  *
  * A way is a [WalkCells.move] on the level or, with [steps], over one block up or down, and only counts when it works back
- * too: the line is walked in both directions. Nothing deeper than one block is ever a way.
+ * too: the line is walked in both directions. Nothing deeper than one block is ever a way, and no cell beside something
+ * harmful (lava, fire).
  */
 internal class VeinCells(private val cells: WarpCells, private val map: VeinMap, private val steps: Boolean) {
 	private val index = Long2IntOpenHashMap().apply { defaultReturnValue(NO_CELL) }
@@ -70,9 +71,9 @@ internal class VeinCells(private val cells: WarpCells, private val map: VeinMap,
 
 	// ── Ground ──────────────────────────────────────────────────────────
 
-	/** Starts at the standing cell [start]; false when nobody can stand there or it is not beside the vein. */
+	/** Starts at the standing cell [start]; false when nobody can stand there, lava is next to it or it is not beside the vein. */
 	fun enter(start: Long): Boolean {
-		if (!beside(start) || !WalkCells.standable(cells, start)) return false
+		if (!beside(start) || !WalkCells.standable(cells, start) || WalkCells.nearHarm(cells, start)) return false
 		add(start)
 		return true
 	}
@@ -95,7 +96,7 @@ internal class VeinCells(private val cells: WarpCells, private val map: VeinMap,
 		if (abs(WalkCells.feetY(cells, target) - feet.getDouble(from)) > (if (steps) MAX_STEP else LEVEL)) return NO_CELL
 		if (!move(target, OPPOSITE[direction]) || scratch[0] != cell) return NO_CELL
 		val known = index.get(target)
-		return if (known != NO_CELL) known else add(target)
+		return if (known != NO_CELL) known else if (WalkCells.nearHarm(cells, target)) NO_CELL else add(target)
 	}
 
 	private fun move(cell: Long, direction: Int): Boolean =
@@ -114,7 +115,7 @@ internal class VeinCells(private val cells: WarpCells, private val map: VeinMap,
 		BlockPos.getX(cell) in map.minX - BESIDE..map.maxX + BESIDE && BlockPos.getZ(cell) in map.minZ - BESIDE..map.maxZ + BESIDE &&
 			BlockPos.getY(cell) in map.minY - BELOW..map.maxY + ABOVE
 
-	/** Every column under a body standing at [x], [z] has ground of these cells within one block of [feetY]. */
+	/** Every column under a body standing at [x], [z] has ground of these cells, not more than a block below [feetY] and not above it: that would be a wall. */
 	fun carries(x: Double, z: Double, feetY: Double): Boolean {
 		val half = WalkCells.BODY_HALF_WIDTH + WalkCells.LINE_MARGIN
 		for (corner in 0 until 4) {
@@ -129,7 +130,7 @@ internal class VeinCells(private val cells: WarpCells, private val map: VeinMap,
 		val y = floor(feetY).toInt()
 		for (cy in y - 1..y + 2) {
 			val cell = index.get(BlockPos.asLong(x, cy, z))
-			if (cell != NO_CELL && abs(feet.getDouble(cell) - feetY) <= MAX_STEP) return true
+			if (cell != NO_CELL && feet.getDouble(cell) - feetY in -MAX_STEP..LEVEL) return true
 		}
 		return false
 	}

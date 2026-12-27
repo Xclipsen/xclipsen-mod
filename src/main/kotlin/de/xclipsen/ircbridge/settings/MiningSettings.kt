@@ -365,7 +365,7 @@ internal object MiningSettings {
 			toggle(
 				"Mineshaft Hunting", { it.autoMinerMineshaftHunting }, { config, value -> config.autoMinerMineshaftHunting = value },
 				description = "In the Glacite Tunnels, mines every block that counts towards a Glacite Mineshaft instead of the vein (no " +
-					"pickaxe ability) and stops with an alarm when a portal appears.",
+					"pickaxe ability). A portal rings the alarm: it walks there, waits for you and goes back to the vein.",
 			)
 			dropdown(
 				"Wished Shaft", AutoMinerOptions.SHAFT_CHOICES, AutoMinerOptions::shaftLabel,

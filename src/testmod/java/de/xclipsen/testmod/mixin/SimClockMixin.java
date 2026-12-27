@@ -30,6 +30,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 		"de.xclipsen.ircbridge.automation.travel.WarpWatch",
 		"de.xclipsen.ircbridge.autominer.AutoMinerBot",
 		"de.xclipsen.ircbridge.autominer.AutoMinerDriver",
+		"de.xclipsen.ircbridge.autominer.CampReturn",
 		"de.xclipsen.ircbridge.autominer.CommissionMacro",
 		"de.xclipsen.ircbridge.autominer.MinerReplayTrace",
 		"de.xclipsen.ircbridge.autominer.walk.MinerWalk",

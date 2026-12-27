@@ -71,6 +71,15 @@ internal interface MinerDriver {
 	/** Between two blocks or while waiting: starts a claim when one is due; true when it took the tick. */
 	fun tryClaim(player: LocalPlayer): Boolean = false
 
+	/**
+	 * No ore in reach, the player's hands rest: true when the driver leads on to the next ore by itself (the feet go on, the
+	 * eyes look ahead) and the engine keeps mining.
+	 */
+	fun tickBetweenOres(client: Minecraft, player: LocalPlayer): Boolean = false
+
+	/** The order of the vein the driver works along, for the next pick. */
+	fun plannedOrder(): AutoMinerTargeting.PlannedOrder? = null
+
 	/** Waiting without ore in reach: true when the driver took the tick (it set out for ore). */
 	fun tickWaiting(client: Minecraft, nowMs: Long): Boolean = false
 
@@ -108,13 +117,13 @@ internal interface MinerDriver {
 	fun onPortal() = Unit
 
 	/**
-	 * The world changed during [AutoMinerBot.State.TRAVEL] (the driver's own server warp), or one [expectsWorldChange]
+	 * The world changed during [AutoMinerBot.State.TRAVEL] (the driver's own server warp), or one [expectedWorldChange]
 	 * announced (the engine switched to TRAVEL first).
 	 */
 	fun onTravelWorldChange() = Unit
 
-	/** A world change now is expected (a server restart's evacuation): the driver travels back instead of a stop. */
-	fun expectsWorldChange(): Boolean = false
+	/** Why a world change now is expected (a server restart's evacuation, a portal), or null: the driver travels on instead of a stop. */
+	fun expectedWorldChange(): String? = null
 
 	/** A teleport at [tick] is the driver's own (its etherwarp). */
 	fun expectsTeleport(tick: Long): Boolean = false

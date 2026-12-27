@@ -22,6 +22,7 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.Screenshot
 import net.minecraft.client.gui.screens.LevelLoadingScreen
 import net.minecraft.client.gui.screens.PauseScreen
+import net.minecraft.client.gui.screens.inventory.InventoryScreen
 import net.minecraft.client.player.RemotePlayer
 import net.minecraft.world.entity.Entity
 import net.minecraft.core.BlockPos
@@ -332,6 +333,9 @@ object AutoTest {
 	/** `-Dxclipsen.autotest.portalAt=<seconds>` sends the mineshaft portal line that many seconds into the run. */
 	private val PORTAL_AT_TICKS = System.getProperty("xclipsen.autotest.portalAt")?.toIntOrNull()?.takeIf { it >= 0 }?.times(20)
 
+	/** `-Dxclipsen.autotest.inventoryAt=<seconds>` opens the inventory that many seconds into the run: the miner has to stop. */
+	private val INVENTORY_AT_TICKS = System.getProperty("xclipsen.autotest.inventoryAt")?.toIntOrNull()?.takeIf { it >= 0 }?.times(20)
+
 	/**
 	 * `-Dxclipsen.autotest.commissions=true` (or `glacite` for the Glacite Tunnels set) shows the sim's fake commissions
 	 * ([SimCommissions]) before the miner starts, for the Commission Macro; the start waits until the
@@ -551,6 +555,10 @@ object AutoTest {
 		runTicks++
 		if (runTicks == GOURMAND_AT_TICKS) player.connection.sendCommand("hlt mining gourmand start")
 		if (runTicks == PORTAL_AT_TICKS) player.connection.sendCommand("hlt mining portal")
+		if (runTicks == INVENTORY_AT_TICKS) client.gui.setScreen(InventoryScreen(player))
+		if (INVENTORY_AT_TICKS != null && runTicks - INVENTORY_AT_TICKS in 0..5) {
+			LOGGER.info("[AutoTest t={}] inventory open={}: sneak={} keys={}", runTicks, client.gui.screen() is InventoryScreen, client.options.keyShift.isDown, listOf(client.options.keyUp, client.options.keyDown, client.options.keyLeft, client.options.keyRight, client.options.keyAttack).map { it.isDown })
+		}
 		if (miner == MinerMode.SCRIPTED) ScriptedMiner.tick(client)
 		if (!finished) {
 			tickWalk(client)

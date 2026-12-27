@@ -75,12 +75,12 @@ other failsafe stays on while walking (forced rotation, teleport, held slot, isl
   their mining ticks; cooldown measured from the last use to the next ready).
 - AOTV Travel (the option, la 2026-12-20; on the run since 2026-12-25): the traveler may warp along the way
   ([travel.md](travel.md#warps)); the `WARP` and `AOTV` events take the tool back in hand afterwards.
-- The way back (`beginReturn`): at 85 Cold (`LocationTracker.currentCold`, the sidebar's "Cold: -N❄") it warps to the
+- The way back (`CampReturn`, shared with the Auto Miner): at 85 Cold (`LocationTracker.currentCold`, the sidebar's "Cold: -N❄") it warps to the
   Base Camp (`AutoMinerBot.travel`, `WarpCommand`), whose campfire resets the Cold, and walks back in; the next cold
   return waits until the Cold fell to 50. A freeze to death ("You froze to death", or the Cold at 95+ just before the
   teleport) is an expected teleport and goes on the same way. After Hypixel announced a restart ("[Important] This
   server will restart soon", or the sidebar's "Server closing: m:ss", `LocationTracker.serverClosingSeconds`) the
-  evacuation's world change is expected (`MinerDriver.expectsWorldChange`): the run waits for SkyBlock (90 s at most),
+  evacuation's world change is expected (`MinerDriver.expectedWorldChange`): the run waits for SkyBlock (90 s at most),
   3 s more for the location, then warps to the camp and walks in. Any other world
   change or far teleport still stops the run.
 - `/xclipsen dev commissionmacro status` shows the live `attributes(step= gravity= jump= …)`, `walk=on|off trips=
@@ -114,18 +114,41 @@ shows `regrowthDue=` and `walk(on|off start= radius= trips= arrived= giveUps= wa
 (the ready Pickobulus finds no throw there, `AutoMinerBot.throwStepWanted`) keeps to the same area
 (`MinerDriver.allowsStandingAt`).
 
+### Away from the vein and back
+
+The Auto Miner leaves its vein only for a while (la 2026-12-25) and comes back to the feet cell it left (`home`):
+
+- Portal while hunting Mineshafts (`PortalTrip`, pure): the alarm, then `MinerWalk` goes to the hologram of the player's own portal
+  (`MineshaftPortals.own`) and lets go within 3 blocks of it (it slides on a little), hands and mouse free. It never goes in: a portal takes a click, and
+  nothing here clicks. Only a known way counts; without one the run says so and waits where it stands. A world change now is the player going in
+  (`MinerDriver.expectedWorldChange`): the engine stays in `TRAVEL` and touches nothing until they are back in the tunnels or at the
+  camp for 3 s; anywhere else the run ends. A portal out of sight for 2 s is gone. Then the run walks back.
+- 85 Cold in the tunnels (`CampReturn`): the warp to the Base Camp, there until the Cold is at 5 or below (10 s at most), and back on
+  foot. A freeze to death goes on the same way.
+
+The walk to a fixed place is `OreTrips.place`: while it is set, every search of the walker (a start, a resume, a retry) leads there
+instead of to a spot. With a `reach` (the portal) it is searched for around the player first and leads to the walkable cell nearest to
+it; without (`home`, a few hundred blocks away after the camp) the traveler finds the way in legs. No picks meanwhile. Back at `home`
+the feet take the line again, towards where more ore stands; after the shaft or the camp it is planned anew.
+
 ## The standing line of a Mithril vein
 
-First step of the Mithril miner that sneaks along its vein (la 2026-12-25): the Auto Miner plans the line of its vein while it
-mines, nothing walks it yet. All in `autominer/vein/`, pure and unit-tested, except the survey and the overlay.
+The Mithril miner that sneaks along its vein like a player (la 2026-12-25): the Auto Miner plans the line of its vein while it
+mines, then its feet work back and forth along it in short bursts, sneak and attack held all the time. All in
+`autominer/vein/`, pure and unit-tested, except the survey, the keys (`VeinFeet`) and the overlay.
 
 | Piece | API | What it does |
 |---|---|---|
 | `VeinMap` | `flood(cells, ores, budget)`, `onBlockChanged(pos, kind, cells)`, `indexOf`, `kind`, `isAlive` | The exposed Mithril and Titanium joined to the crosshair block (26 neighbours, at most 24 blocks away), by position. Mined ore stays on the map and only stops being alive; ore that was mined before the flood joins when it grows back beside the vein. Bedrock is never vein: the world's own would join nearly all of them. |
 | `VeinCells` | `enter`, `grow(budget)`, `see(budget)`, `waysFrom(cell)` | The cells the player reaches from where they stand by `WalkCells.move`, on the level or over one block up or down, and only by ways that work back too. Per cell the ore in reach (4.4) and in sight (`OreSpots.visibleFrom`, one ray per face) of the sneaking eye as bits, and a cost: the wall nearer than 2.5 or further than 3.5 blocks, little ore, open sides; a step costs 4 blocks. |
-| `VeinLinePlanner` | `run(budget)` per tick → `RUNNING`/`FOUND`/`NO_ORE`/`NO_GROUND`/`OUT_OF_REACH`, `line`; `steps = false` for level ground only | Stations by the most new ore per extra way (until 200 blocks or 9 stations), joined by the cheapest ways; stations, loops and ends that bring little leave; more than 3 cells in a row with fewer than 8 blocks in reach cut the line and the piece with more ore stays; corners are rounded where the ground carries the body. |
+| `VeinLinePlanner` | `run(budget)` per tick → `RUNNING`/`FOUND`/`NO_ORE`/`NO_GROUND`/`OUT_OF_REACH`, `line`; `steps = false` for level ground only | Stations by the most new ore per extra way (until 200 blocks or 9 stations), joined by the cheapest ways; stations, loops and ends that bring little leave; more than 3 cells in a row with fewer than 8 blocks in reach cut the line and the piece with more ore stays; corners are rounded where the ground carries the body and no higher block stands in the way, except around its steps: through those the line leads from middle to middle. |
 | `VeinLine` | `length`, `x/z/feetY(s)`, `steps`, `along(block)`, `along(x, z)`, `tangentAt(s)`, `canReach(s, block)` | The line by arc length. |
-| `VeinPass` | `direction`, `ahead(s)`, `behind(s)`, `shouldTurn(s)`, `turn()` | Turns at the end, or with fewer than 6 live blocks ahead and at least 12 and three times as many behind. |
+| `VeinPass` | `direction`, `ahead(s)`, `behind(s)`, `room(s)`, `shouldTurn(s)`, `turn()`, `endBefore(s)`, `open()` | Turns at the end (standing 1.2 blocks before it), or with fewer than 6 live blocks ahead and at least 12 and three times as many behind. A place the feet do not get past ends the pass there for 20 s. |
+| `SneakStride` | `tick(ahead, inReach, behind, room)`, `steer(yaw, dx, dz)` → `forward`, `left`, `reroute(...)`, `rest(ticks)`, `breathe()` | When the movement keys go down (crosshair 1.0 to 1.9 blocks ahead, less the longer the feet stood, whatever it does after 1.8 s beyond the pause; or fewer than 4 blocks in reach) and up (the feet caught up, 6 blocks about to stay behind, 0.4 to 0.8 s), all drawn per burst. With 6 blocks more in reach than would stay behind, the ones behind no longer hold it; and which: W, A, D or W with a side key, whatever leads along from where the camera looks, never S. |
+| `VeinWalk` | `tick(body, target, hold, settle, blind)` → `forward`, `left`, `jump`, `sneak`; `s`, `isOff`, `nextOre()` | The feet on the line: bursts, turns and the one-block steps. A step is tried out with `WalkMotion` first: down, sneak goes up for one or two ticks at the edge once the body then lands on the floor below, the keys down again in the air at the latest; up, a sneaked jump. It has to come to rest beside the line also when the look turns 20 degrees otherwise on the way or the first tick takes it a little further or less far; no step begins while the look swings fast, and one is called off when it jumps away before the body has left the edge. No keys go down that would bring the body to rest more than 0.8 blocks beside the line: the next best pair that stays there takes over, or the burst ends. Hanging (sliding along a wall is no progress), it steps aside twice, then turns. Beside the line or on another floor it is `isOff` and leaves the keys alone. Sneaking holds it at every edge, and no key goes down that would carry it into something harmful or a cell closed by `PadGuard` (the line itself keeps a block away from both). |
+| `VeinThrows` | `ahead(walk, now, lossPerTick)`, `best(s)` | The live ore a Pickobulus takes from a place on the line (the blast around the best block in sight within 12 blocks), and the densest place among the next 3 blocks of way, the way back after a turn included. `AutoMinerDriver.throwHoldMs` asks `PickobulusPolicy` with it (a throw's worth in blocks): a ready throw waits for a spot whose extra blocks outweigh the delay of the cooldown, at most 3 s. For the throw itself the feet stand still. |
+| `VeinOrder` | `extraTicks(pos)` | The order of the ore in reach for `AutoMinerTargeting` (`TargetRequest.order`): what falls behind next first, Titanium always, single blocks and what is behind already last. |
+| `VeinFeet` | `tick(...)`, `leadOn(player)`, `letGo()`, `needsWalk` | The player's keys (`WalkKeys`, `AutomationInput.sneak`) for the walk. Without ore in reach, or with none of it in sight, the eyes turn to the next ore ahead (first to the way, when it lies behind the look) and the feet go on; in an empty vein they stand and the eyes wait on the block due back first (`VeinRegrowth.next`). The player's own keys or hands rest it for 2 s; from beside the line `MinerWalk` goes back to one of its cells. |
 | `VeinSurvey` | `begin(client, ore, steps)`, `tick()`, `onBlockChanged(pos, state)`, `map`, `line`, `clear()` | A vein of the world with its planner, at most 1.5 ms of it per tick. `AutoMinerDriver.survey` is the run's: begun at its first Mithril or Titanium block (again after 5 s when no line came of it, or once the player is 24 blocks away), fed with every block change, gone with the run. `/xclipsen dev miner status` shows it under `line(...)`, the trace writes a `LINE` line once it is planned. |
 | `VeinLineOverlay` | `/xclipsen dev miner line show`, `show level`, `off`, `status` | Draws the running Auto Miner's line, else one planned for the vein under the crosshair (always with `show level`): the line (pink), its steps (amber), ore in reach (green), out of reach (red) and mined (grey). |
 
@@ -284,7 +307,7 @@ Earlier code (what the runs found):
 | s2-aotv | tunnel start, 360 s | 74.4 ore/min over 4.45 min; 2 plain teleports and 1 etherwarp landed, 0 refused; stopped by the walk fall failsafe (4.8 blocks) when a 5-jump climb dropped back down |
 | s3-cold-return2 | tunnel start, `coldPerMinute=40`, 540 s | 3 returns at 85 Cold, each one `/warp camp`, then out of the camp with the guard resting; camp to first ore 185, 123, 182 ticks; 10/10 trips arrived, 9 etherwarps and 10 plain teleports landed (2 dropped after the stop); 52.6 ore/min. (Before `CampWarp.begin(campOnly)` the return counted the tunnels as arrived, never warped, and the player froze to death each time.) |
 | s3-far-peridot | `XCLIPSEN_SIM_COMMISSIONS=peridot`, start 10.5,121,211.5 next to the camp, 300 s | 2 far trips, both arrived (to a listed 44-ore spot, then 175.6 blocks to a 37-ore one, planned as one 275-block leg, 441 ticks); commission done in 3.84 min |
-| s3-portal | `XCLIPSEN_SIM_PORTAL_AT=60` | Stop at Mineshaft: stopped at the portal line |
+| s3-portal | `XCLIPSEN_SIM_PORTAL_AT=60` | Stop at Mineshaft: stopped at the portal line (the Auto Miner has walked to the portal since 2026-12-27) |
 
 The start at the camp warp point itself (`XCLIPSEN_SIM_START_AT=0.5,128,200.5`) once let a slow client fall through
 the not yet loaded camp before the server put it back (a teleport failsafe); `AutoTest` now waits up to 400 ticks for
