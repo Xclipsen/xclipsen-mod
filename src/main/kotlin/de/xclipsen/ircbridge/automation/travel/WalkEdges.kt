@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.hypot
 
@@ -157,6 +158,16 @@ internal object WalkEdges {
 			false
 		}
 		return flags
+	}
+
+	/** [harmful], or the last move of [body] went through something harmful before it ended: on its turn from one axis to the other. */
+	fun meetsHarm(cells: WarpCells, body: WalkMotion, before: Double = body.y, falling: Boolean = false): Boolean = harmful(cells, body, before, falling) ||
+		body.cameThrough { x, y, z -> brushesHarm(cells, x, y, z, WalkCells.BODY_HALF_WIDTH - EPSILON) }
+
+	/** A body that goes straight from ([x], [z]) to ([toX], [toZ]) with its feet at [y] goes through something harmful on the way. */
+	fun harmBetween(cells: WarpCells, x: Double, y: Double, z: Double, toX: Double, toZ: Double): Boolean {
+		val steps = ceil(hypot(toX - x, toZ - z) / SAMPLE).toInt().coerceAtLeast(1)
+		return (0..steps).any { brushesHarm(cells, x + (toX - x) * it / steps, y, z + (toZ - z) * it / steps, WalkCells.BODY_HALF_WIDTH - EPSILON) }
 	}
 
 	/** The last move of [body] came close ([BRUSH]) to something harmful, wherever it went through ([WalkMotion.cameThrough]). */
