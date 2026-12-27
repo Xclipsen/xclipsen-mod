@@ -188,6 +188,23 @@ class WalkTravelTest {
 	}
 
 	@Test
+	fun `a body comes down before it goes across, into a fire it leaves in the same tick`() {
+		val fire = WarpBlockInfo(WarpBlocks.HARMFUL, TransmissionFlags.PASSABLE, DoubleArray(0), "fire")
+		val grid = WalkGrid.floor().set(0, 100, 0, fire)
+		fun burns(z: Double): Boolean {
+			val body = WalkBody(grid, 0.5, 101.2, z, 0.4)
+			body.onGround = false
+			body.vy = -0.38
+			body.vz = 0.45
+			var harm = false
+			WalkEdges.slide(grid, body, 101.2, null) { harm = harm || it }
+			return harm
+		}
+		assertEquals(true, burns(1.1))
+		assertEquals(false, burns(1.4))
+	}
+
+	@Test
 	fun `a step up beside a way down is seen from where the body started`() {
 		// Down a block every block; beside the way a ledge begins, a block above the step the body has just landed on.
 		fun feet(x: Int) = 120 - (x - 2).coerceIn(0, 18)

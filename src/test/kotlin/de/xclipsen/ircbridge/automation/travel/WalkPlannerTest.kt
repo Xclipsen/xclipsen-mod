@@ -210,6 +210,15 @@ class WalkPlannerTest {
 		assertTrue(middle >= raw.cells.size - 4, "path should run in the middle lane: ${raw.cells.map { BlockPos.getZ(it) }}")
 	}
 
+	@Test
+	fun `a path goes around a fire and not between it and a wall`() {
+		val grid = WalkGrid.floor().box(-20, 100, -1, 40, 102, -1).set(5, 100, 1, WalkGrid.LAVA)
+		val search = WalkSearch(grid, cell(2, 100, 0), cell(8, 100, 0))
+		assertEquals(WalkSearch.Status.FOUND, search.runAll())
+		val raw = assertNotNull(search.partialPath())
+		assertFalse(raw.cells.contains(cell(5, 100, 0)), "${raw.cells.map { BlockPos.getZ(it) }}")
+	}
+
 	// ── Smoothing ───────────────────────────────────────────────────────
 
 	private fun plan(grid: WalkGrid, from: Long, to: Long): WalkPath {

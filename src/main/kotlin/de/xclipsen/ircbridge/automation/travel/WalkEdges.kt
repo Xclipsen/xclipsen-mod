@@ -157,15 +157,15 @@ internal object WalkEdges {
 		return flags
 	}
 
-	/** The last move of [body] came close to something harmful ([BRUSH]), on its turn ([WalkMotion.turnX]) or where it ended. */
+	/** The last move of [body] came close ([BRUSH]) to something harmful, wherever it went through ([WalkMotion.cameThrough]). */
 	private fun brushesHarm(cells: WarpCells, body: WalkMotion): Boolean {
-		val margin = BRUSH * (body.gone + BRUSH_FROM).coerceAtMost(1.0)
-		return brushesHarm(cells, body.turnX, body.y, body.turnZ, margin) || brushesHarm(cells, body.x, body.y, body.z, margin)
+		val half = WalkCells.BODY_HALF_WIDTH + BRUSH * (body.gone + BRUSH_FROM).coerceAtMost(1.0)
+		return body.cameThrough { x, z -> brushesHarm(cells, x, body.y, z, half) }
 	}
 
 	/** A full block (magma) hurts from above only. */
-	private fun brushesHarm(cells: WarpCells, x: Double, y: Double, z: Double, margin: Double): Boolean =
-		overColumns(x, z, WalkCells.BODY_HALF_WIDTH + margin) { cx, cz ->
+	private fun brushesHarm(cells: WarpCells, x: Double, y: Double, z: Double, half: Double): Boolean =
+		overColumns(x, z, half) { cx, cz ->
 			(floor(y + EPSILON).toInt()..floor(y + 1.0).toInt()).any {
 				val info = cells.info(cx, it, cz)
 				info.flags and WarpBlocks.HARMFUL != 0 && info.aotv and TransmissionFlags.FULL_CUBE == 0

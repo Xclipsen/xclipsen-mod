@@ -336,11 +336,13 @@ internal object WalkCells {
 	/**
 	 * Extra cost (blocks) of standing in (x, y, z) beyond the distance: next to a wall (the run scrapes it), next to an
 	 * edge (a column without ground within a block below, or a [gap]: a corner cut drops the player), next to something harmful
-	 * (once per cell, however many sides). Keeps paths in the middle of a tunnel. A body that [swims] falls off no edge.
+	 * (once per cell, however many sides; twice where a wall across from it leaves no room to keep away). Keeps paths in the
+	 * middle of a tunnel. A body that [swims] falls off no edge.
 	 */
 	fun penalty(cells: WarpCells, x: Int, y: Int, z: Int, swims: Boolean = false): Double {
 		var penalty = 0.0
-		var harm = false
+		var harm = 0
+		var opposite = 0
 		val narrow = !swims && cells.info(x, y - 1, z).narrow
 		for (direction in 0 until 4) {
 			val nx = x + DIRECTIONS_X[direction]
@@ -348,10 +350,11 @@ internal object WalkCells {
 			val feet = cells.flags(nx, y, nz)
 			val head = cells.flags(nx, y + 1, nz)
 			if ((feet or head or cells.flags(nx, y - 1, nz)) and WarpBlocks.HARMFUL != 0) {
-				harm = true
+				harm = harm or (1 shl direction)
 				continue
 			}
 			if (!passable(feet) || !passable(head)) {
+				opposite = opposite or (1 shl (direction xor 1))
 				penalty += WALL_PENALTY
 				continue
 			}
@@ -360,7 +363,7 @@ internal object WalkCells {
 			// Open above and below: ground within one more block, else an edge.
 			if (passable(cells.flags(nx, y - 2, nz))) penalty += EDGE_PENALTY
 		}
-		return if (harm) penalty + HARM_PENALTY else penalty
+		return if (harm == 0) penalty else if (harm and opposite == 0) penalty + HARM_PENALTY else penalty + 2 * HARM_PENALTY
 	}
 
 	/** Something harmful (lava, fire, …) at or right beside feet cell [cell], diagonals and the floor included: no place to stop. */

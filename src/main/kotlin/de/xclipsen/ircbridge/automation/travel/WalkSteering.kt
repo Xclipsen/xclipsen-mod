@@ -215,8 +215,14 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 				slower = walks
 			}
 			walks = slower
+			// Where every step touches it the slide alone may not, and at less speed one fits.
+			val slides = harm && nearest == Double.MAX_VALUE && speed >= STANDS && slidesClear(steer, body)
 			ending = press(steer, body, keyYaw, dx, dz, best)
-			if (harm && body.onGround && goesToAndFro(keyYaw)) {
+			if (slides) {
+				forward = 0
+				left = 0
+				jump = false
+			} else if (harm && body.onGround && goesToAndFro(keyYaw)) {
 				if (slow && !creep(steer, body, keyYaw, dx, dz)) {
 					turnsBack = 0
 					ending = press(steer, body, keyYaw, dx, dz, best)
@@ -286,6 +292,13 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		left = 0
 		sprint = false
 		jump = false
+	}
+
+	/** Without a key the body stays on its ground and touches nothing harmful on the way. */
+	private fun slidesClear(steer: WalkFollower.Steer, body: Body): Boolean {
+		touchesHarm = false
+		move(steer, body, null, creeps = false, held = false, later = false, ticks = 0, back = 0.0)
+		return WalkEdges.slide(cells, ahead, body.y, steer.way, grazes = graze) == WalkEdges.Rest.STAYS && !touchesHarm
 	}
 
 	/** Takes the first keys beside those now that still end on the way or its ground; without any they stay as they are. */

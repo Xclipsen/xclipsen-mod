@@ -162,6 +162,39 @@ class WalkLedgeTest {
 	}
 
 	@Test
+	fun `between a fire and an edge the keys go up rather than through the fire`() {
+		// The way turns past the corner of the fire, the ground ends a block beside it: a full step there touches one or goes over the other.
+		val fire = WarpBlockInfo(WarpBlocks.HARMFUL, TransmissionFlags.PASSABLE, DoubleArray(0), "fire")
+		val grid = WalkGrid(90).box(-8, 99, -1, 8, 99, 6).set(0, 100, 0, fire)
+		val random = Random(5)
+		var clear = 0
+		repeat(1_000) {
+			val body = WalkBody(grid, -1.2 + random.nextDouble() * 0.6, 100.0, -0.25 + random.nextDouble() * 0.5, listOf(0.4, 0.5)[random.nextInt(2)])
+			body.vx = 0.3 + random.nextDouble() * 0.3
+			body.vz = -0.2 - random.nextDouble() * 0.3
+			body.yaw = -90.0f - random.nextInt(40)
+			val steer = WalkFollower.Steer().also { steer ->
+				steer.targetX = 4.5
+				steer.targetZ = -0.5
+				steer.sprint = true
+			}
+			val physics = WalkPhysics(speed = body.speed)
+			val input = WalkSteering.Body().also { body.read(it, Float.NaN, physics) }
+			val slide = WalkBody(grid, body.x, 100.0, body.z, body.speed).also { it.vx = body.vx; it.vz = body.vz }
+			slide.onGround = true
+			var burns = false
+			if (WalkEdges.slide(grid, slide, 100.0, null) { burns = burns || it } != WalkEdges.Rest.STAYS || burns) return@repeat
+			clear++
+			val steering = WalkSteering(grid)
+			steering.update(steer, input)
+			val from = "${body.x} ${body.z} at ${body.vx} ${body.vz}"
+			body.tick(steering.forward, steering.left, steering.jump, steering.sprint, steering.sneak)
+			assertFalse(body.cameThrough { x, z -> x > -0.3 && x < 1.3 && z > -0.3 && z < 1.3 }, "from $from with ${steering.forward} ${steering.left}")
+		}
+		assertTrue(clear > 300, "only $clear")
+	}
+
+	@Test
 	fun `soul sand and honey slow the look ahead as they do the body`() {
 		// Off stone onto the lower block and on over it, then without the keys: beside a lava corner a slide longer than the real one looks harmless.
 		BlockWorld.boot()
