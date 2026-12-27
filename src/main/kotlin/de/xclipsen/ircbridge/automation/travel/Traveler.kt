@@ -1609,16 +1609,25 @@ internal class Traveler(
 			return false
 		}
 		val motion = player.deltaMovement
-		leap.stepHeight = player.maxUpStep().toDouble()
+		readBody(player, leap)
 		if (!leap.joins(player.x, player.y, player.z, motion.x, motion.y, motion.z, player.yRot, true, friction)) return false
 		beginMove(player, trip, leap)
 		return true
 	}
 
+	private fun readBody(player: LocalPlayer, leap: LeapDrive) {
+		leap.stepHeight = player.maxUpStep().toDouble()
+		leap.isBlocked = player.horizontalCollision && !player.minorHorizontalCollision
+	}
+
 	/** Up to a leap the camera turns to its landing before the feet stand at its start ([LeapDrive.aim]); false further off. */
 	private fun aimLeap(player: LocalPlayer, follower: WalkFollower, steer: WalkFollower.Steer): Boolean {
 		val leap = leapAhead ?: return false
-		if (swimming.afloat || !leap.isAimed && follower.path.length - steer.progress > player.deltaMovement.horizontalDistance() * LEAP_LOOK_TICKS + LEAP_LOOK) return false
+		val left = follower.path.length - steer.progress
+		val speed = player.deltaMovement.horizontalDistance()
+		// Caught on a corner before the start the feet only get around it with the camera along the way.
+		if (left > LEAP_LOOK && speed < LEAP_CAUGHT && player.horizontalCollision) leap.letGo()
+		if (swimming.afloat || !leap.isAimed && left > speed * LEAP_LOOK_TICKS + LEAP_LOOK) return false
 		val dx = steer.targetX - player.x
 		val dz = steer.targetZ - player.z
 		leap.aim(player.x, player.y, player.z, EtherwarpRays.yawOf(dx, dz), brakes = steer.brake || steer.arrived || sqrt(dx * dx + dz * dz) < WalkFollower.MIN_HEADING)
@@ -1659,7 +1668,7 @@ internal class Traveler(
 
 	private fun pressMove(player: LocalPlayer, drive: MoveDrive, looks: Boolean = true) {
 		val motion = player.deltaMovement
-		if (drive is LeapDrive) drive.stepHeight = player.maxUpStep().toDouble()
+		if (drive is LeapDrive) readBody(player, drive)
 		drive.press(player.x, player.y, player.z, motion.x, motion.y, motion.z, player.yRot, player.onGround(), frictionUnder(player))
 		WalkKeys.forward = drive.forward > 0
 		WalkKeys.back = drive.forward < 0
@@ -2569,6 +2578,7 @@ internal class Traveler(
 		/** The camera turns to its landing this many ticks of the run before that, or this many blocks. */
 		private const val LEAP_LOOK_TICKS = 7.0
 		private const val LEAP_LOOK = 1.5
+		private const val LEAP_CAUGHT = 0.2
 		/** Where the way goes from a stall: its point this far on. */
 		private const val STALL_LOOK = 1.5
 		const val OFF_PATH_SLIPPERY = 2.6

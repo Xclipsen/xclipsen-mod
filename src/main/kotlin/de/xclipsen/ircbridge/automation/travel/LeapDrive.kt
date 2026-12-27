@@ -70,6 +70,12 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 		set(value) {
 			flight.stepHeight = value
 		}
+	/** The last move ran into something: a sprint neither goes on nor begins in the next tick. */
+	var isBlocked: Boolean
+		get() = flight.isBlocked
+		set(value) {
+			flight.isBlocked = value
+		}
 	/** The camera's yaw in the tick before, and how far it came since. */
 	private var lastYaw = Float.NaN
 	private var swing = 0.0f
@@ -127,6 +133,12 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 		if (brakes) slides = true
 		look(x, y, z)
 		if (!slides) yaw = heading + Mth.wrapDegrees(yaw - heading).coerceIn(-WalkFollower.LOOK_ASIDE, WalkFollower.LOOK_ASIDE)
+	}
+
+	/** The walk has the camera again. */
+	fun letGo() {
+		isAimed = false
+		slides = false
 	}
 
 	/** The line from the feet to the landing, and that place itself from the eyes: a little over the floor. */

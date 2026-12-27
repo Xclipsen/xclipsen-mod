@@ -449,6 +449,8 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 	private var turns = TURNS
 	/** The one of the body right now. */
 	var stepHeight = physics.stepHeight
+	/** So did the last one the body really made. */
+	var isBlocked = false
 	/** The last move ended the sprint: it ran into something, and not only along it. */
 	private var stopped = false
 
@@ -510,7 +512,7 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 		camera = yaw
 		this.goal = goal
 		this.turns = turns
-		stopped = false
+		stopped = isBlocked
 	}
 
 	/** The camera turns on before the body moves in a tick: fast at first, the last degrees slowly. */

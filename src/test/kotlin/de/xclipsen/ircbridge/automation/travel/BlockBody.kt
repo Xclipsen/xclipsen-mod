@@ -107,7 +107,8 @@ internal class BlockBody(
 	var pushes = false
 		private set
 	/** But only along it, less than 8 degrees off where they lead: a sprint goes on (`isHorizontalCollisionMinor`). */
-	private var grazes = false
+	var grazes = false
+		private set
 	private var keysX = 0.0
 	private var keysZ = 0.0
 	var yaw = 0.0f

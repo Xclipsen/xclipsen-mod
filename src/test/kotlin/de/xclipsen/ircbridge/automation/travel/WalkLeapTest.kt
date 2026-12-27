@@ -75,6 +75,7 @@ class WalkLeapTest {
 		var sneaked = -AUTOSTEP_BACK
 		repeat(ticks) { tick ->
 			drive.stepHeight = body.stepHeight
+			drive.isBlocked = body.pushes && !body.grazes
 			drive.press(body.x, body.y, body.z, body.vx, body.vy, body.vz, body.yaw, body.onGround, body.friction)
 			// The camera turns while the frames go by, before the body moves in the next tick.
 			body.yaw += (Mth.wrapDegrees(drive.yaw - body.yaw) * turns).coerceIn(-24.0f, 24.0f)
@@ -347,6 +348,45 @@ class WalkLeapTest {
 			assertTrue(slowed, "drift $drift")
 			assertEquals(kotlin.math.hypot(leap.toX - body.x, leap.toZ - body.z), flight.miss, 0.01, "drift $drift")
 		}
+	}
+
+	@Test
+	fun `pressed against a wall it jumps off without a sprint, in the flight ahead as in the game`() {
+		// Spider's Den: up diagonally past a wall higher than the ledge.
+		val world = BlockWorld().box(-5, FLOOR - 1, -5, 5, FLOOR - 1, 5, stone).box(1, FLOOR, 0, 1, FLOOR + 6, 0, stone).box(1, FLOOR, 1, 1, FLOOR + 3, 1, stone)
+		val physics = physics(boost = 4)
+		val leap = Leap(cell(0), cell(1, FLOOR + 4, 1), 0, 0.0)
+		fun pressed(): BlockBody {
+			val body = BlockBody(world, 0.69, FLOOR.toDouble(), 0.5, physics.speed, physics.stepHeight, jumpBoost = 4)
+			body.tick()
+			body.vx = 0.1
+			body.tick()
+			assertTrue(body.onGround && body.pushes && !body.grazes)
+			return body
+		}
+		fun ahead(body: BlockBody, isBlocked: Boolean): Pair<Boolean, Double> {
+			val flight = LeapFlight(world.cells, physics)
+			flight.isBlocked = isBlocked
+			flight.begin(body.x, body.y, body.z, body.vx, body.vy, body.vz, body.friction, leap.look(body.x, body.z, false, 0.0f))
+			return flight.lands(leap, sprint = true) to flight.miss
+		}
+		val body = pressed()
+		body.yaw = leap.look(body.x, body.z, false, 0.0f)
+		val flown = ahead(body, isBlocked = true)
+		assertTrue(ahead(body, isBlocked = false) != flown)
+		val keys = AirKeys()
+		body.tick(1, 0, jump = true, sprint = true)
+		assertTrue(!body.sprinting)
+		while (!body.onGround) {
+			keys.towards(body.x, body.y, body.z, body.vx, body.vy, body.vz, physics.gravity, leap.toX, FLOOR + 4.0, leap.toZ, body.yaw)
+			body.yaw += Mth.wrapDegrees(leap.look(body.x, body.z, true, body.yaw) - body.yaw) * LeapFlight.TURNS
+			body.tick(keys.forward, keys.left, sprint = true)
+		}
+		val landed = kotlin.math.abs(body.y - FLOOR - 4) < 0.1
+		assertEquals(landed, flown.first)
+		if (landed) assertEquals(kotlin.math.hypot(leap.toX - body.x, leap.toZ - body.z), flown.second, 0.01)
+		// So the drive finds another way up.
+		for (seed in 1L..20L) assertNotNull(drive(world, leap, physics, 4, seed, begins = doubleArrayOf(0.7, FLOOR.toDouble(), 0.5), aside = 10.0f), "seed $seed")
 	}
 
 	private companion object {
