@@ -211,8 +211,10 @@ shortens the block after a break it saw late, which the report lists as `carried
 take no screenshots, so the client reaches about 100 fps (`maxFps` 120) and the bot's per-frame camera moves as in the
 real game. Packets, client ticks, mouse handling, the camera update and the crosshair pick (`client.hitResult`) still run
 in every frame; only `GameRenderer.extract`'s level part and the window's present are skipped (`SkipWorldRenderingMixins`).
+The mining run itself goes on game time, like the trips ("Game time" below): 60 frames per second of game time, as many ticks per
+second as the machine can do, and the same result on a busy one. `XCLIPSEN_TRIP_REALTIME=1` keeps it on the wall clock.
 `XCLIPSEN_SIM_RENDER=1` draws everything and takes the screenshots again (`build/sim-autotest/run/screenshots`), at 3 to 13
-fps with software rendering. Runs before 2026-12-25 were all at that frame rate: compare numbers only within one mode.
+fps with software rendering. Runs before 2026-12-25 were all at that frame rate, those before 2026-12-27 on the wall clock: compare numbers only within one mode.
 
 **Replay lines** (`MinerReplayTrace`, for watching a run as a replay). While the miner's trace is on (always in the sim; in the
 game `/xclipsen dev miner diag on`, which also uploads it, or `/xclipsen dev miner debug on`), each run writes these into the same
@@ -227,6 +229,8 @@ CAM st=MINING e=-40.500,147.620,358.500 g=1 s=0 k=FS f=12:69.60/-1.80,28:69.84/-
 BLK -41,147,360 bedrock
 ```
 
+- `LINE`: once the Auto Miner planned the standing line of its Mithril vein: the numbers of `/xclipsen dev miner line status`, `at` its
+  one-block steps (`<blocks along the line>:<rise>`) and `line` its points about a block apart (`x,feet,z`).
 - `REPLAY`: once at the start (or as the trace is switched on during a run); `speed` is the known Mining Speed or `?`.
 - `CAM`: one per client tick. `st` engine state, `e` eye position at the end of the tick, `g` on ground, `s` crouching, `k` the
   movement keys the body got in this tick (`F` `B` `L` `R` `J`, `S` = sprint, `-` = none), `f` the camera since the last `CAM`
@@ -234,6 +238,18 @@ BLK -41,147,360 bedrock
   wrapped to ±180.
 - `BLK`: the new block of every change the client sees within 24 blocks where an ore or bedrock was or is now. Changes farther
   away are not logged, so ore that grows back while the miner is elsewhere stays mined out in a replay.
+
+**Numbers and targets.** `scripts/miner-replay.py` turns the lines into a page (camera, body and blocks as a replay) and a table
+of numbers; `--stats-only` prints the table alone, `--compare old.log` puts an older run beside it. The rows from `cam_rest` on
+tell how camera and feet flow: read at 30 pictures a second and only while the state is `MINING`, the way a video of a player is
+measured. The last column names the range a Mithril run along a vein is built for (`TARGETS` in the script, measured from la
+mining by hand). `--hand <csv>` adds such a video as a column of its own (one row per picture: `eye_x`, `eye_z`, `yaw`, `pitch`,
+`keys`, `dist`; la's stays in the untracked `data/`):
+
+```bash
+python3 -I scripts/miner-replay.py build/sim-autotest/<label>/client.log --stats-only --hand la_trace_30fps.csv
+python3 -I tools/miner-replay/test_miner_replay.py
+```
 
 **What the server does** (`MiningSimulation`, server thread, only in `dwarven_test`):
 
@@ -347,10 +363,10 @@ python3 -I scripts/sim-travel-report.py [--compare <logs>] <client.log> ...
 - **Game time** (`SimClock`): the clock of both Minecraft's timers and the mod's own code goes on by one frame (60 per second)
   whenever the client has done one, and client and server tick in turn: every packet has arrived before the other side ticks.
   Ticks, keys and camera are those of 20 ticks per second, however fast or busy the machine is. The mod's clocks come from
-  `SimClockMixin`; a class of the walker or the camera that reads `System.nanoTime` or `currentTimeMillis` must be one of its
+  `SimClockMixin`; a class of the walker, the camera or the miners that reads `System.nanoTime` or `currentTimeMillis` must be one of its
   targets (`SimClockTargetsTest` finds the missing ones). Two things still take their real time: chunks, a server tick waits
   for them, at most the 50 ms it would last, and searches on the walker's planner thread, where a frame lasts 1/60 s meanwhile.
-  `[Trips] CLOCK` in the log says how fast it went; `XCLIPSEN_TRIP_REALTIME=1` runs the trips on the wall clock.
+  `[Trips] CLOCK` in the log says how fast it went; `XCLIPSEN_TRIP_REALTIME=1` runs on the wall clock.
 - **Two clients at once:** with `XCLIPSEN_SECOND_LOCK=<flock file of the machine's second heavy job>` a run takes whichever of
   the two locks is free, if two clients leave 4 GB, and `sim-travel.sh` starts two islands at a time (`XCLIPSEN_TRIP_JOBS`).
   Both have their own run directory (`run`, `run-2`) and display. One client takes about 2.4 GB (heap 1200 MB).
@@ -451,8 +467,8 @@ scripts/show-trip.sh --help                                                     
 
 ## Path recording (how a player really moves)
 
-Two developer commands measure the player's own movement, for the shared pathfinding. They only read: no key, no camera turn,
-no packet. Both write `[PTDBG t=<client tick>]` lines into `latest.log`; a core from the `privat` channel uploads them as well,
+Two developer commands measure the player's own movement, for the shared pathfinding, and a third one ([below](#the-course)) walks
+by itself. The first two only read: no key, no camera turn, no packet. All write `[PTDBG t=<client tick>]` lines into `latest.log`; a core from the `privat` channel uploads them as well,
 through the mining diagnostic's channel (`POST /api/mining/debug`; `/xclipsen dev miner diag status` shows its queue). Developer
 mode is needed, so the uploads land on the mod test backend.
 
@@ -490,6 +506,34 @@ RECORD end why='by command' ticks=1660 walked=305.2 warped=107.0 teleported=0.0 
   the new place, `warp` the click it answers and `off` the distance to its prediction. Under 2 blocks and `warp=-` is a lag back.
 - `HURT`: health lost (absorption that only runs out does not count), vanilla hearts and the action bar's health, with the
   fall that ended up to 15 ticks before.
+
+### The course
+
+`/xclipsen dev path course` measures in one go what the pathfinding has to assume about Hypixel. It has no fixed coordinates: it
+looks for a place for every stage among the ways of up to 100 blocks around the player (`CoursePlaces`), takes the nearest one next
+and leaves a stage out, with the reason, where there is none. The walker is the shared `Traveler`, with the failsafes of
+`/xclipsen dev path goto`; the numbers go into a recording named `course`, with `COURSE` lines between the stages.
+
+| Stage | Place | What its line in chat says |
+|---|---|---|
+| Run | 25 to 40 level, straight blocks | top speed, how far the body coasts without keys, lag backs |
+| Steps | a straight flight 4 to 10 blocks high, up and down again | speed up and down, lag backs |
+| Drop | a planned drop of 8 to 12 blocks | how deep the fall was, health lost |
+| Ladder | a ladder higher than one transmission | whether a rung holds the body after a warp, and how far it sinks |
+| Etherwarp past a ladder | a block that shows only behind a ladder | whether the etherwarp goes through |
+| Warps | a trip of 60 to 95 blocks on foot and by warp | time, warps, ticks per warp, the worst miss, clicks without a teleport |
+| Deep drop (`full`) | a planned drop of 16 to 24 blocks | how deep the fall was, health lost |
+| /warp (`full`, last) | the island's `/warp` with the longest way from here | whether it was taken, how long it took, the view after it |
+
+- `course` takes the first six, `course full` all eight, `course stop` (or `goto stop`) ends it. An input of the player ends it too.
+- **Safe places only**: no stage starts, leads or ends within two blocks of lava, of anything harmful, of a hole without a bottom or
+  of a fall deeper than the body takes; around the landing of a drop it is four blocks. A lag back on the run or the steps ends that stage; nothing is tried a second time.
+- **When**: standing on the ground, with at least 70 % health, no fight in the last 10 s, no player within 8 blocks, and not in the
+  Catacombs, Kuudra or the Rift. The same lobby has it once in 10 minutes. The stages with warps need an Aspect of the Void with
+  Etherwarp in the hotbar and 400 mana.
+- **In the simulation**: `XCLIPSEN_TRIP_COURSE=full scripts/sim-travel.sh hub 30a,33` runs one course from the start of each trip named
+  (`quick` = without the two of `full`), on the wall clock. There is nothing to pass; read the `COURSE` lines in `client.log`. It
+  tests the places and the walk, not the numbers: those are the simulation's own.
 
 **Report.** `scripts/path-report.py` (standard library only) turns the recordings of a log into numbers, one column each: time,
 length, share on foot and by warp, speeds, stops, jumps, lag backs, warp delay and accuracy, camera rest and speed, degrees per

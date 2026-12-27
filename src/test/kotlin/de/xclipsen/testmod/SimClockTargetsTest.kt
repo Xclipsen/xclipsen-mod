@@ -13,10 +13,13 @@ import java.nio.file.Path
 import kotlin.io.path.extension
 import kotlin.io.path.isDirectory
 
-/** The simulation's trips run many times faster than the wall clock, so the shared travel and bot code must not read it there. */
+/** The simulation's trips and mining runs are many times faster than the wall clock, so the travel, bot and miner code must not read it there. */
 class SimClockTargetsTest {
 	/** They measure how long they compute, which stays real time. */
-	private val ownTime = setOf("LavaRescue", "TravelPlanner\$Job", "StandCache", "StandCache\$Looks", "IslandMap", "IslandFiles").map { "de.xclipsen.ircbridge.automation.travel.$it" }.toSet()
+	private val ownTime = setOf(
+		"automation.travel.LavaRescue", "automation.travel.TravelPlanner\$Job", "automation.travel.StandCache", "automation.travel.StandCache\$Looks",
+		"automation.travel.IslandMap", "automation.travel.IslandFiles", "autominer.vein.VeinSurvey",
+	).map { "de.xclipsen.ircbridge.$it" }.toSet()
 
 	@Test
 	fun `every class of the travel and bot code that reads the wall clock is a target of SimClockMixin`() {
@@ -24,7 +27,7 @@ class SimClockTargetsTest {
 		val values = (mixin.invisibleAnnotations + mixin.visibleAnnotations.orEmpty()).first { it.desc.endsWith("/Mixin;") }.values
 		val targets = (values[values.indexOf("targets") + 1] as List<*>).map { it as String }.toSet()
 
-		val reading = classes("de/xclipsen/ircbridge/automation") + classes("de/xclipsen/ircbridge/autominer/walk")
+		val reading = classes("de/xclipsen/ircbridge/automation") + classes("de/xclipsen/ircbridge/autominer")
 		assertTrue(reading.size > 3, "found only $reading")
 		assertEquals(emptySet<String>(), reading - targets - ownTime, "add these to the targets of src/testmod/java/.../SimClockMixin.java, or here if they only time their own work")
 	}

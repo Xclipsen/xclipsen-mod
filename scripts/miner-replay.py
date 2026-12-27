@@ -8,6 +8,7 @@ numbers are also printed here, for tuning the bot. Texts on the page are German.
     python3 -I scripts/miner-replay.py build/sim-autotest/base-glacite/client.log --terrain data/glacite-region --out replay.html
     python3 -I scripts/miner-replay.py after.log --compare before.log --terrain data/glacite-region --out replay.html
     python3 -I scripts/miner-replay.py client.log --stats-only
+    python3 -I scripts/miner-replay.py client.log --stats-only --hand la_trace_30fps.csv
 
 <log> is the sim's client.log or a mining debug upload; with --compare it is the new run ("Nachher") and --compare the
 old one ("Vorher"). The player needs the REPLAY/CAM/BLK lines (docs/testing.md, "Replay lines"); without them the page
@@ -19,6 +20,7 @@ from open space around the path. Run with `python3 -I`: logs and region files ar
 import argparse
 import base64
 import bisect
+import csv
 import importlib.util
 import json
 import math
@@ -66,6 +68,13 @@ THROW_BLOCKS = 6.0
 # Mining Spread takes blocks next to the dug one and next to those.
 SPREAD_BLOCKS = 4.0
 
+# The flow of camera and feet is measured as in a 30 fps video of a player, so both can stand side by side (see Flow).
+FLOW_RATE = 30
+REST_DEGREES = 3.0      # slower than this (deg/s) the camera stands
+REST_SECONDS = 0.1      # a shorter stand is no rest
+MOVING_BLOCKS = 0.4     # faster than this (blocks/s, sideways) the body moves
+BURST_GAP_SECONDS = 0.15  # movement keys let go for no longer than this are still one burst
+
 
 # ── Log ──────────────────────────────────────────────────────────────
 
@@ -102,6 +111,7 @@ SIM_ABILITY = re.compile(r'ABILITY (\S+) #\d+ at .*? broke (\d+)')
 SIM_REGEN = re.compile(rf'(?:PICKOBULUS )?REGEN (\S+) at {POS}')
 
 KEY_BITS = {'F': 1, 'B': 2, 'L': 4, 'R': 8, 'J': 16, 'S': 32}
+MOVEMENT_KEYS = 1 | 2 | 4 | 8
 
 
 class Run:
@@ -508,6 +518,113 @@ def rotation_to(dx, dy, dz):
     return math.degrees(math.atan2(-dx, dz)), -math.degrees(math.atan2(dy, math.hypot(dx, dz)))
 
 
+class Flow:
+    """How camera and feet move while mining, in FLOW_RATE pictures per second; from a bot's run or a player's video.
+
+    `stretches` are lists of pictures without a break in between: (yaw, pitch, x, z, movement key down).
+    """
+
+    def __init__(self, stretches):
+        self.stretches = [stretch for stretch in stretches if len(stretch) > 1]
+        self.seconds = sum(len(stretch) - 1 for stretch in self.stretches) / FLOW_RATE
+        self.speeds, self.rests, self.bursts, moving = [], [], [], 0
+        for stretch in self.stretches:
+            steps = list(zip(stretch, stretch[1:]))
+            speeds = [angle(a[0], a[1], b[0], b[1]) * FLOW_RATE for a, b in steps]
+            ways = [math.hypot(b[2] - a[2], b[3] - a[3]) for a, b in steps]
+            self.speeds += speeds
+            moving += sum(1 for way in ways if way * FLOW_RATE > MOVING_BLOCKS)
+            self.rests += [(end - start) / FLOW_RATE for start, end in stretches_of(speed < REST_DEGREES for speed in speeds)
+                           if (end - start) / FLOW_RATE >= REST_SECONDS - 1e-9]
+            held = []
+            for start, end in stretches_of(picture[4] for picture in stretch):
+                if held and (start - held[-1][1]) / FLOW_RATE <= BURST_GAP_SECONDS:
+                    held[-1][1] = end
+                else:
+                    held.append([start, end])
+            for index, (start, end) in enumerate(held):
+                # The way of a burst goes on until the body stands or the next one begins.
+                until = held[index + 1][0] if index + 1 < len(held) else len(ways)
+                self.bursts.append(((end - start) / FLOW_RATE, sum(ways[start:until])))
+        self.moving = moving
+
+    def numbers(self):
+        if not self.speeds:
+            return {}
+        lengths, ways = [length for length, _ in self.bursts], [way for _, way in self.bursts]
+        return {
+            'cam_rest': 100.0 * sum(1 for speed in self.speeds if speed < REST_DEGREES) / len(self.speeds),
+            'cam_rest_p99': percentile(self.rests, 0.99) or 0.0,
+            'cam_p50': median(self.speeds), 'cam_p95': percentile(self.speeds, 0.95),
+            'moving': 100.0 * self.moving / len(self.speeds),
+            'bursts_per_min': 60.0 * len(self.bursts) / self.seconds,
+            'burst_time': median(lengths), 'burst_time_max': max(lengths, default=None), 'burst_way': median(ways),
+        }
+
+
+def flow_of_run(run):
+    """The bot's pictures while it mines: the camera between its samples, the body between two ticks."""
+    stretches, before, at, near = [], None, 0.0, 0
+    samples = run.samples
+    for entry in run.cam:
+        tick, mining = entry[0], entry[1] == 'MINING'
+        if not mining:
+            before = None
+            continue
+        if before is None or tick != before[0] + 1:
+            stretches.append([])
+            before, at = entry, float(tick)
+        while at <= tick:
+            while near + 1 < len(samples) and samples[near + 1][0] <= at:
+                near += 1
+            (t0, yaw0, pitch0), (t1, yaw1, pitch1) = samples[near], samples[min(near + 1, len(samples) - 1)]
+            turned = min(1.0, max(0.0, (at - t0) / (t1 - t0))) if t1 > t0 else 0.0
+            walked = at - before[0]
+            stretches[-1].append((yaw0 + (yaw1 - yaw0) * turned, pitch0 + (pitch1 - pitch0) * turned, before[2] + (entry[2] - before[2]) * walked,
+                                  before[4] + (entry[4] - before[4]) * walked, entry[7] & MOVEMENT_KEYS != 0))
+            at += TICKS_PER_SECOND / FLOW_RATE
+        before = entry
+    return Flow(stretches)
+
+
+def hand_numbers(path):
+    """The numbers of a player mining by hand: a video measured picture by picture (la_trace_30fps.csv)."""
+    with open(path, encoding='utf-8', newline='') as handle:
+        rows = list(csv.DictReader(handle))
+    values = {key: None for key, *_ in METRICS}
+    values.update(Flow([[(float(row['yaw']), float(row['pitch']), float(row['eye_x']), float(row['eye_z']), bool(row['keys'])) for row in rows]]).numbers())
+    values['eye_to_block'] = median([float(row['dist']) for row in rows if row['dist'] and float(row['dist']) <= 4.5])
+    values['shares'] = {name: None for name in CATEGORIES}
+    return values
+
+
+def stretches_of(flags):
+    """(start, end) of every run of true flags."""
+    found, since, index = [], None, -1
+    for index, flag in enumerate(flags):
+        if flag and since is None:
+            since = index
+        elif not flag and since is not None:
+            found.append((since, index))
+            since = None
+    if since is not None:
+        found.append((since, index + 1))
+    return found
+
+
+def ray_to_block(eye, yaw, pitch, block):
+    """Blocks from the eye to where the crosshair enters `block`; None when it does not point at it."""
+    near, far = 0.0, math.inf
+    for from_, along, low in zip(eye, direction(yaw, pitch), block):
+        if abs(along) < 1e-9:
+            if not low <= from_ <= low + 1:
+                return None
+            continue
+        a, b = (low - from_) / along, (low + 1 - from_) / along
+        near, far = max(near, min(a, b)), min(far, max(a, b))
+    return near if near <= far else None
+
+
 def percentile(values, share):
     """Nearest-rank percentile, None for no values."""
     if not values:
@@ -548,6 +665,17 @@ METRICS = [
     ('overshoots', 'camera', 'Überschwinger', 'n', -1, 'Kamera mindestens 1 Grad über den Zielpunkt hinaus und zurück.'),
     ('overshoot_cost', 'camera', 'Zeit durch Überschwingen', 's', -1, 'Vom Überschreiten des Zielpunkts bis der Dig beginnt, zusammengezählt.'),
     ('off_target', 'camera', 'Vom Block abgerutscht', 'n', -1, 'Fadenkreuz verließ den Block mitten im Graben.'),
+    ('cam_rest', 'flow', 'Kamera steht', 'pct', -1, 'Anteil der Zeit unter 3 Grad pro Sekunde, nur beim Abbauen.'),
+    ('cam_rest_p99', 'flow', 'Längster Stillstand der Kamera', 's', -1, 'Nur jeder hundertste Stillstand dauert länger.'),
+    ('cam_p50', 'flow', 'Kameratempo, mittleres', 'degs', 0, 'Die halbe Zeit dreht sie langsamer, die halbe schneller.'),
+    ('cam_p95', 'flow', 'Kameratempo, schnellstes Zwanzigstel', 'degs', 0, 'Ein Zwanzigstel der Zeit dreht sie so schnell oder schneller.'),
+    ('moving', 'flow', 'Körper in Bewegung', 'pct', 0, 'Anteil der Zeit über 0,4 Blöcke pro Sekunde, nur beim Abbauen.'),
+    ('bursts_per_min', 'flow', 'Schübe pro Minute', 'n1', 0, 'Wie oft er eine Lauftaste drückt. Lücken bis 0,15 s zählen nicht als neuer Schub.'),
+    ('burst_time', 'flow', 'Dauer eines Schubs', 's', 0, 'So lange ist die Lauftaste unten (mittlerer Schub).'),
+    ('burst_time_max', 'flow', 'Längster Schub', 's', -1, 'So lange war eine Lauftaste höchstens unten.'),
+    ('burst_way', 'flow', 'Weg eines Schubs', 'blocks', 0, 'Mit Ausrollen (mittlerer Schub).'),
+    ('eye_to_block', 'flow', 'Auge zum Block', 'blocks', 0, 'Abstand beim Graben (mittlerer Block).'),
+    ('slip', 'flow', 'Fadenkreuz neben dem Block', 'pct', -1, 'Anteil der Grab-Ticks, in denen er am Block vorbeischaut.'),
     ('warps', 'travel', 'Warps', 'n', 0, 'Etherwarp und Transmission, ohne /warp.'),
     ('warps_failed', 'travel', 'davon gescheitert', 'n', -1, 'Nicht am geplanten Platz gelandet, abgelehnt oder abgebrochen.'),
     ('warp_time', 'travel', 'Dauer eines Warps', 's', -1, 'Vom Entschluss bis zur Landung (mittlerer Warp).'),
@@ -555,7 +683,14 @@ METRICS = [
     ('trip_time', 'travel', 'Dauer eines Platzwechsels', 's', -1, 'Vom letzten Block am alten bis zum ersten Dig am neuen Platz (mittlerer Wert).'),
     ('stops', 'travel', 'Failsafe-Stopps', 'n', -1, 'Der Bot hat sich selbst abgeschaltet.'),
 ]
-GROUPS = {'yield': 'Ausbeute', 'pace': 'Tempo', 'camera': 'Kamera', 'travel': 'Wege und Warps'}
+GROUPS = {'yield': 'Ausbeute', 'pace': 'Tempo', 'camera': 'Kamera', 'flow': 'Fluss von Kamera und Füßen', 'travel': 'Wege und Warps'}
+
+# What a Mithril run along a vein is measured against (low, high), from la mining by hand; None = no limit on that side.
+TARGETS = {
+    'mined_per_min': (110, None), 'turn_per_block': (40, 60), 'cam_rest': (None, 15), 'cam_rest_p99': (None, 0.35), 'cam_p50': (55, 95),
+    'cam_p95': (250, 380), 'moving': (30, 60), 'bursts_per_min': (20, 45), 'burst_time': (0.3, 0.7), 'burst_time_max': (None, 0.8),
+    'burst_way': (1, 4), 'eye_to_block': (2.6, 3.6), 'slip': (None, 2),
+}
 
 
 def pickobulus_blocks(run):
@@ -666,6 +801,12 @@ def numbers(story):
             'turn_speed': median(speeds),
             'overshoots': len(over), 'overshoot_cost': sum(turn['over_ticks'] for turn in over) / TICKS_PER_SECOND,
         })
+    values.update({key: None for key, group, *_ in METRICS if group == 'flow'})
+    if len(run.samples) > 1:
+        values.update(flow_of_run(run).numbers())
+        aims = [ray_to_block(story.eye(tick), *story.look(tick), dig.pos) for dig in broken for tick in range(dig.start, dig.end)]
+        hits = [distance for distance in aims if distance is not None]
+        values.update({'eye_to_block': median(hits), 'slip': 100.0 * (len(aims) - len(hits)) / len(aims) if aims else None})
     hops = [warp for warp in story.warps if warp.kind != 'camp']
     trips = trip_times(story)
     values.update({
@@ -1347,16 +1488,22 @@ def build_page(runs, title):
 def show(value, unit):
     if value is None:
         return '-'
-    return {'n': '%d', 'n1': '%.1f', 'pct': '%.1f %%', 'deg': '%.1f deg', 'degs': '%.0f deg/s', 's': '%.2f s'}[unit] % value
+    return {'n': '%d', 'n1': '%.1f', 'pct': '%.1f %%', 'deg': '%.1f deg', 'degs': '%.0f deg/s', 's': '%.2f s', 'blocks': '%.2f'}[unit] % value
 
 
-def print_stats(entries):
-    """The numbers of one or two runs as a table, then the longest gaps, detours, warps and the stop."""
-    print('  '.join(['metric'.ljust(18)] + [label.rjust(16) for label, _, _ in entries]))
+def target_text(key):
+    low, high = TARGETS.get(key, (None, None))
+    return '' if low is None and high is None else f'<= {high}' if low is None else f'>= {low}' if high is None else f'{low} to {high}'
+
+
+def print_stats(entries, hand=None):
+    """The numbers of one or two runs as a table (beside a player's by hand), then the longest gaps, detours, warps and the stop."""
+    columns = [(label, values) for label, _, values in entries] + ([('von Hand', hand)] if hand else [])
+    print('  '.join(['metric'.ljust(18)] + [label.rjust(16) for label, _ in columns] + ['Mithril-Ziel'.rjust(12)]))
     for key, _, label, unit, _, _ in METRICS:
-        print('  '.join([key.ljust(18)] + [show(values[key], unit).rjust(16) for _, _, values in entries] + [label]))
+        print('  '.join([key.ljust(18)] + [show(values[key], unit).rjust(16) for _, values in columns] + [target_text(key).rjust(12), label]))
     for name in CATEGORIES:
-        print('  '.join([f'share {name}'.ljust(18)] + [show(values['shares'][name], 'pct').rjust(16) for _, _, values in entries] + [CATEGORY_LABELS[name]]))
+        print('  '.join([f'share {name}'.ljust(18)] + [show(values['shares'][name], 'pct').rjust(16) for _, values in columns] + [' ' * 12, CATEGORY_LABELS[name]]))
     for label, story, values in entries:
         run = story.run
         print(f'\n== {label}: {run.module} {run.mod}, {values["minutes"]:.2f} min (t={run.start}..{run.end}), '
@@ -1410,6 +1557,7 @@ def main():
     parser.add_argument('--title', default='Mining-Bot Replay', help='page title, two to four words')
     parser.add_argument('--run', type=int, help='which run of the log (1 = first); default: the longest')
     parser.add_argument('--radius', type=int, default=24, help='blocks around the path to embed')
+    parser.add_argument('--hand', metavar='CSV', help='a player mining by hand, 30 pictures a second, as a column beside the numbers')
     parser.add_argument('--stats-only', action='store_true', help='print the numbers, write no page')
     args = parser.parse_args()
 
@@ -1420,7 +1568,7 @@ def main():
         entries.append((args.compare_label or 'Vorher', story, numbers(story)))
     story = load(args.log, args.run, terrain)
     entries.append((args.label or ('Nachher' if args.compare else 'Lauf'), story, numbers(story)))
-    print_stats(entries)
+    print_stats(entries, hand_numbers(args.hand) if args.hand else None)
     if args.stats_only:
         return
     runs = [page_run(story, values, label, terrain, args.radius) for label, story, values in entries]

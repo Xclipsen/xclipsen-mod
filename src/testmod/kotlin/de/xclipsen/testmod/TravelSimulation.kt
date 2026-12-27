@@ -21,7 +21,8 @@ import kotlin.random.Random
  * [events].
  */
 object TravelSimulation {
-	private const val SERVER_NAME = "travel1A"
+	/** The lobby the client is told; written on the server thread. */
+	var serverName = "travel1A"
 	private const val LOCATION_INTERVAL = 20
 	/** A longer step in one tick is a teleport, not walking. */
 	private const val WALK_STEP = 3.0
@@ -169,7 +170,7 @@ object TravelSimulation {
 		if (!TestWorld.travels) return
 		SimPlayers.onJoin(player)
 		AotvSimulation.teleport(player, TestWorld.landing)
-		TestWorld.LOGGER.info("[TravelSim] {} joined {} on {}", player.plainTextName, TestWorld.world, SERVER_NAME)
+		TestWorld.LOGGER.info("[TravelSim] {} joined {} on {}", player.plainTextName, TestWorld.world, serverName)
 	}
 
 	fun tick(server: MinecraftServer) {
@@ -178,7 +179,7 @@ object TravelSimulation {
 		if (TestWorld.travels) {
 			InputLatency.tick(server)
 			AotvSimulation.tick(server)
-			if (now % LOCATION_INTERVAL == 0) LocationBridge.publish(TestWorld.world?.island, SERVER_NAME)
+			if (now % LOCATION_INTERVAL == 0) LocationBridge.publish(TestWorld.world?.island, serverName)
 		}
 		if (inTrip) server.playerList.players.firstOrNull()?.let { disturb(it, now) }
 		releasePositions(now)

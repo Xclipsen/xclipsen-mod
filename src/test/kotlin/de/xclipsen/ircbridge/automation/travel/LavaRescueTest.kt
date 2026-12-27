@@ -1,6 +1,8 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.EtherwarpRays
 import net.minecraft.core.BlockPos
+import net.minecraft.util.Mth
 import net.minecraft.world.level.block.Blocks
 import kotlin.math.abs
 import kotlin.test.Test
@@ -8,6 +10,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /** [LavaRescue] and [LavaGuard]: a body in a lake of lava, its camera towards +x (yaw -90). */
@@ -72,6 +75,62 @@ class LavaRescueTest {
 		val second = rescue.found()
 		assertTrue(second == null || second.landing != first.landing || second.pitch != first.pitch)
 		if (second != null && !second.up) assertEquals(second.landing, rescue.landing(0.5, 99.3, 0.5, second.yaw, second.pitch, second.sneak))
+	}
+
+	@Test
+	fun `the camera stays on the stand it turns to while the body bobs`() {
+		// A dam of three blocks ahead, a shore behind: a little higher up the first look goes over the dam, and the next best is the shore.
+		val world = lake(-7, 40).box(4, 90, -40, 6, 99, 40, stone)
+		val rescue = LavaRescue(world.cells, 12.0, 0.0)
+		val bob = doubleArrayOf(99.71, 99.47, 99.85, 100.13, 100.33, 100.44, 100.47, 100.42, 100.3, 100.1, 99.83, 99.48)
+		var yaw = -90f
+		var pitch = 10f
+		var aim: LavaRescue.Aim? = null
+		for ((tick, y) in bob.withIndex()) {
+			val z = 0.5 + tick * 0.02
+			do aim = rescue.aim(0.5, y, z, yaw, pitch, aim) while (aim == null && !rescue.searched)
+			val best = assertNotNull(aim, "tick $tick")
+			assertTrue(BlockPos.getX(best.landing) in 4..6, "tick $tick: ${BlockPos.of(best.landing)}")
+			val to = EtherwarpRays.rotationTo(0.5, y + EtherwarpRays.STAND_EYE_HEIGHT, z, best.point[0], best.point[1], best.point[2])
+			yaw += Mth.wrapDegrees(to[0] - yaw).coerceIn(-8f, 8f)
+			pitch += (to[1] - pitch).coerceIn(-8f, 8f)
+		}
+	}
+
+	@Test
+	fun `it turns to the middle of the angles that lead out`() {
+		// Two blocks up: 8 to 10 degrees lead onto the bank, 7 below its rim and 11 into the air above it.
+		val rescue = LavaRescue(lake(-20, 8, bank = 102).cells, 12.0, 0.0)
+		val aim = assertNotNull(rescue.found())
+		val to = EtherwarpRays.rotationTo(0.5, 99.3 + EtherwarpRays.STAND_EYE_HEIGHT, 0.5, aim.point[0], aim.point[1], aim.point[2])
+		for (off in listOf(-1f, 0f, 1f)) assertTrue(rescue.landing(0.5, 99.3, 0.5, to[0], to[1] + off, sneak = false) != EtherwarpRays.NONE, "$off off ${to[1]}")
+	}
+
+	@Test
+	fun `an aim that is lost or turned down gives way to one from where the camera is by then`() {
+		val world = lake(-7, 8)
+		val rescue = LavaRescue(world.cells, 12.0, 0.0, Long.MAX_VALUE)
+		val ahead = assertNotNull(rescue.found())
+		assertTrue(BlockPos.getX(ahead.landing) >= 8)
+		assertSame(ahead, rescue.aim(0.5, 99.4, 0.6, 90f, 10f, ahead))
+		// Turned round meanwhile, the camera is on the shore behind, and a wall hides the one ahead.
+		world.box(4, 99, -40, 4, 101, 40, stone)
+		val behind = assertNotNull(rescue.aim(0.5, 99.4, 0.6, 90f, 10f, ahead))
+		assertTrue(BlockPos.getX(behind.landing) <= -7 && behind.ticks < 2.0, "${BlockPos.of(behind.landing)}, ${behind.ticks} ticks")
+		rescue.refuse(behind)
+		assertTrue(rescue.aim(0.5, 99.4, 0.6, 90f, 10f)?.landing != behind.landing)
+	}
+
+	@Test
+	fun `on its way up it still takes a stand`() {
+		val world = lake(-40, 15)
+		val rescue = LavaRescue(world.cells, 12.0, 0.0)
+		val up = assertNotNull(rescue.found())
+		assertTrue(up.up)
+		assertSame(up.point, rescue.aim(0.55, 99.4, 0.5, -90f, -40f, up)?.point)
+		var next: LavaRescue.Aim? = up
+		for (i in 1..200) next = rescue.aim(5.5, 99.3, 0.5, -90f, -40f, next)
+		assertTrue(assertNotNull(next).let { !it.up && BlockPos.getX(it.landing) >= 15 })
 	}
 
 	@Test
