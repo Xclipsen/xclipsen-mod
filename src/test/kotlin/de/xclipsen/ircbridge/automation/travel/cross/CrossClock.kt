@@ -1,12 +1,13 @@
 package de.xclipsen.ircbridge.automation.travel.cross
 
 import com.mojang.blaze3d.platform.InputConstants
+import de.xclipsen.ircbridge.automation.travel.StandCache
 import de.xclipsen.ircbridge.automation.travel.TravelPlanner
 import de.xclipsen.ircbridge.automation.travel.WalkSearch
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
-import java.util.IdentityHashMap
 import java.util.SplittableRandom
+import java.util.WeakHashMap
 import java.util.concurrent.Executor
 
 /** Clock, luck and client of the walks in one [CrossLoader]: the mod's own calls for them end up here. */
@@ -15,15 +16,26 @@ internal object CrossClock {
 
 	/** The planner looks at about 100 cells per millisecond (as in the simulation's client). */
 	private const val NANOS_PER_CELL = 10_000L
+	/** Places of the search's guide looked at in the time of one cell. */
+	private const val PLACES_PER_CELL = 12
+	/** Threads that look up chunks for that guide, as on a processor with eight. */
+	private const val LOOKERS = 2
 	private var nanos = START
 	private var seed = 1L
 	/** One for each class that draws: another class with luck of its own does not change what the others get. */
 	private val random = HashMap<String, SplittableRandom>()
 	var minecraft: Minecraft? = null
 
-	/** Cells the searches looked at so far, and when each job of the planner would be done on a thread of its own. */
+	/** Cells the searches looked at so far, and when each job of the planner would be done on a thread of its own; a job nobody waits for is not kept for it, with all its search knew. */
 	private var cells = 0L
-	private val due = IdentityHashMap<TravelPlanner.Job<*>, Long>()
+	private val due = WeakHashMap<TravelPlanner.Job<*>, Long>()
+	/** Until then the planner has work: one job after the other. */
+	private var busy = START
+	/** Until then the threads beside it have chunks to look up; what they looked up so far, in cells. */
+	private var looking = START
+	private var looked = 0L
+	/** The clock in the job that is worked on. */
+	private var inJob: (() -> Long)? = null
 
 	fun forward(nanos: Long) {
 		this.nanos += nanos
@@ -32,6 +44,8 @@ internal object CrossClock {
 	/** The next walk begins at the same time as every other one, and all its random draws follow from [seed]. */
 	fun restart(seed: Long) {
 		nanos = START
+		busy = START
+		looking = START
 		due.clear()
 		this.seed = seed
 		random.clear()
@@ -53,19 +67,39 @@ internal object CrossClock {
 	/** The planner's work is done at once, so that every run is the same, and shown when it would be done ([isDone]). */
 	@JvmStatic
 	fun execute(@Suppress("UNUSED_PARAMETER") planner: Executor, work: Runnable) {
-		val before = cells
+		if (work !is TravelPlanner.Job<*>) {
+			work.run()
+			looking = maxOf(nanos, looking) + (looks() - looked) * NANOS_PER_CELL / LOOKERS
+			looked = looks()
+			return
+		}
+		val before = cells + looks()
+		val begin = maxOf(nanos, busy)
+		inJob = { begin + (cells + looks() - before) * NANOS_PER_CELL }
 		work.run()
-		if (work is TravelPlanner.Job<*>) due[work] = nanos + (cells - before) * NANOS_PER_CELL
+		busy = checkNotNull(inJob)()
+		inJob = null
+		looked = looks()
+		due[work] = busy
 	}
+
+	/** The chunks are looked up at once too, and there when the threads would be through. */
+	@JvmStatic
+	fun isLooking(@Suppress("UNUSED_PARAMETER") chunks: StandCache): Boolean = (inJob?.invoke() ?: nanos) < looking
 
 	@JvmStatic
 	fun isDone(job: TravelPlanner.Job<*>): Boolean = job.isDone && nanos >= (due[job] ?: 0L)
 
 	@JvmStatic
 	fun search(search: WalkSearch, budget: Int): WalkSearch.Status {
-		val before = search.settled
-		return search.run(budget).also { cells += search.settled - before }
+		val before = work(search)
+		return search.run(budget).also { cells += work(search) - before }
 	}
+
+	private fun work(search: WalkSearch): Int = search.settled + search.guided / PLACES_PER_CELL
+
+	/** Chunks looked up for the searches, in cells. */
+	private fun looks(): Long = StandCache.reads.toLong() * StandCache.READ_CELLS + StandCache.finds.toLong() * StandCache.FIND_CELLS
 
 	private val noKey: InputConstants.Key by lazy { blank() }
 
