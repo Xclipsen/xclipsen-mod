@@ -60,6 +60,8 @@ internal class VeinWalk(cells: WarpCells, private val map: VeinMap, val line: Ve
 	private var release = 0
 	private var stepping = false
 	private var rising = false
+	/** The keys stay down through a drop: with sneak back on they push only a little. */
+	private var pushes = true
 	private var landing = VeinLine.Place(0.0, 0.0, 0.0)
 	private var stepTicks = 0
 	/** Ticks with the keys down at a step without a landing behind it. */
@@ -99,9 +101,8 @@ internal class VeinWalk(cells: WarpCells, private val map: VeinMap, val line: Ve
 			if (body.onGround && release == 0 && stepTicks > STEP_START_TICKS || stepTicks > STEP_MAX_TICKS) {
 				stepping = false
 			} else {
-				// Down, the keys just stay down: with sneak back on they hardly push in the air.
 				stride.hold()
-				walks = if (rising || !sneak) stride.steer(body.yaw, landing.x - body.x, landing.z - body.z, exact = true) else true
+				walks = if (rising || !sneak) stride.steer(body.yaw, landing.x - body.x, landing.z - body.z, exact = true) else pushes
 				return
 			}
 		}
@@ -248,8 +249,15 @@ internal class VeinWalk(cells: WarpCells, private val map: VeinMap, val line: Ve
 		if (abs(rise) <= body.stepHeight) return false
 		landing = to(step)
 		rising = rise > 0
+		pushes = true
 		val released = if (rising) 0 else 1
-		val ticks = (released..released * MAX_RELEASE).firstOrNull { lands(body, it) } ?: return false
+		var ticks = (released..released * MAX_RELEASE).firstOrNull { lands(body, it) }
+		if (ticks == null && !rising) {
+			// So the body would fly past the place: it drops onto it with the keys up.
+			pushes = false
+			ticks = (released..MAX_RELEASE).firstOrNull { lands(body, it) }
+		}
+		if (ticks == null) return false
 		if (stride.breathe()) {
 			walks = false
 			return true
@@ -275,7 +283,8 @@ internal class VeinWalk(cells: WarpCells, private val map: VeinMap, val line: Ve
 			// The slow input still comes from the tick before, the hold at the edge from this one; the look goes on turning a little.
 			val slow = tick == 0 || tick > released
 			val yaw = body.yaw + (body.yawSpeed * SECONDS_PER_TICK * minOf(tick, TURNING_TICKS)).toFloat()
-			val push = TravelKeys.keyPush(yaw, stride.forward, stride.left, TravelKeys.keyInputScale(stride.forward, stride.left, slow, body.sneakSpeed))
+			val keys = pushes || tick < released
+			val push = TravelKeys.keyPush(yaw, stride.forward, stride.left, if (keys) TravelKeys.keyInputScale(stride.forward, stride.left, slow, body.sneakSpeed) else 0.0)
 			motion.tick(push[0], push[1], jump = released == 0 && tick == 0, yaw = yaw, sneak = tick >= released)
 			// The first tick on the ground may still carry it over the next edge.
 			stood = if (motion.onGround && tick >= released && abs(motion.y - landing.feetY) < SAME_FLOOR) stood + 1 else 0
@@ -324,9 +333,9 @@ internal class VeinWalk(cells: WarpCells, private val map: VeinMap, val line: Ve
 		const val SETTLE_TICKS = 3
 		/** The way is read this far ahead, so a bend is taken early. */
 		const val LOOK_AHEAD = 0.5
-		/** No correction within this far beside the line; outside this share of the way back is added. */
+		/** No correction within this far beside the line; outside, this many times the way back is added. */
 		const val CORRIDOR = 0.5
-		const val CORRECTION = 0.5
+		const val CORRECTION = 2.0
 
 		const val MAX_BESIDE = 2.5
 		const val OFF_TICKS = 10
