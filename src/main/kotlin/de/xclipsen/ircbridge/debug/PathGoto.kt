@@ -18,6 +18,7 @@ import de.xclipsen.ircbridge.automation.safety.BotOwnInput
 import de.xclipsen.ircbridge.automation.safety.BotScreenPolicy
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.automation.travel.LiquidCells
+import de.xclipsen.ircbridge.automation.travel.StayAfloat
 import de.xclipsen.ircbridge.automation.travel.TravelGoal
 import de.xclipsen.ircbridge.automation.travel.TravelOptions
 import de.xclipsen.ircbridge.automation.travel.Traveler
@@ -39,9 +40,9 @@ import java.util.Locale
 /**
  * `/xclipsen dev path goto <x> <y> <z>`: the shared pathfinding ([Traveler]) on its own, to see in the game how it
  * walks and warps, with the miners' failsafes around it (docs/bot-safety.md). The player's own movement keys, an open
- * screen or `/xclipsen dev path stop` end it. On the ground under water it stays a while ([UnderwaterStay]) and goes back to
- * where it began: a body left down there would drown. Its lines go to [PathMeasure]'s trace. `/xclipsen dev path course` runs
- * its stages ([PathCourse]) with the same walker and failsafes. Client thread only.
+ * screen or `/xclipsen dev path stop` end it. On the ground under water it stays a while ([UnderwaterStay]). Its lines go to
+ * [PathMeasure]'s trace. `/xclipsen dev path course` runs its stages ([PathCourse]) with the same walker and failsafes. Client
+ * thread only.
  */
 internal object PathGoto {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/path")
@@ -65,8 +66,6 @@ internal object PathGoto {
 	private var goal: TravelGoal? = null
 	/** From the arrival at a [goal] on the ground under water on. */
 	private var stay: UnderwaterStay? = null
-	/** The dry cell it began on, null when that was none. */
-	private var home: Long? = null
 	/** The course under way, instead of a trip to [goal]. */
 	private var course: PathCourse? = null
 	private var label = ""
@@ -88,23 +87,14 @@ internal object PathGoto {
 		val cells = EtherwarpRays.levelCells(level)
 		val feetY = if (level.hasChunk(x shr 4, z shr 4)) feetY(cells, x, y, z) ?: return "nobody can stand at $x $y $z" else y
 		val cell = BlockPos.asLong(x, feetY, z)
-		head(cell, wet = LiquidCells.surface(cells, cell) != null)
+		goal = if (LiquidCells.surface(cells, cell) != null) TravelGoal.AnyOf(cell) else TravelGoal.Near(x + 0.5, feetY.toDouble(), z + 0.5, ARRIVED_RADIUS)
+		label = "$x $feetY $z"
+		ticks = 0
+		stay = null
 		if (isRunning) return null
-		home = WalkCells.standingCell(cells, player.x, player.y, player.z)
 		traveler.options = TravelOptions(scrolls = true)
 		run(player, failsafeOptions())
 		return null
-	}
-
-	/** To [cell] itself on the ground under water ([wet]), else near it. */
-	private fun head(cell: Long, wet: Boolean) {
-		val x = BlockPos.getX(cell)
-		val y = BlockPos.getY(cell)
-		val z = BlockPos.getZ(cell)
-		goal = if (wet) TravelGoal.AnyOf(cell) else TravelGoal.Near(x + 0.5, y.toDouble(), z + 0.5, ARRIVED_RADIUS)
-		label = "$x $y $z"
-		ticks = 0
-		stay = null
 	}
 
 	/** Begins the course; why it cannot, or null. */
@@ -152,6 +142,7 @@ internal object PathGoto {
 		traveler.stop()
 		AutomationInput.deactivate()
 		HumanRotation.clear()
+		if (cause != BotStopCause.USER) StayAfloat.begin()
 		if (AutomationDebug.sink === trace) AutomationDebug.sink = null
 		PathMeasure.say(message)
 		course?.let {
@@ -216,10 +207,9 @@ internal object PathGoto {
 			else -> Unit
 		}
 		val stay = stay ?: return
-		if (!isRunning || !stay.tick(status == Traveler.Status.ARRIVED)) return
-		val home = home ?: return stop("arrived", BotStopCause.END, message = stay.summary())
-		PathMeasure.say("${stay.summary()} Now back to where it began.")
-		head(home, wet = false)
+		if (isRunning && stay.tick(status == Traveler.Status.ARRIVED)) {
+			stop("arrived", BotStopCause.END, message = "${stay.summary()} It comes up now and floats until you move.")
+		}
 	}
 
 	private fun failsafeStop(guard: String, reason: String) {
@@ -242,7 +232,7 @@ internal object PathGoto {
 		)
 		if (!wet || client.player?.isUnderWater != true) return stop("arrived", BotStopCause.END, message = message)
 		stay = UnderwaterStay()
-		PathMeasure.say("$message It stays down here, goes up for air and down again twice, then goes back. Your own movement keys, a screen or /xclipsen dev path stop end it sooner.")
+		PathMeasure.say("$message It stays down here, goes up for air and down again twice, then it ends. Your own movement keys, a screen or /xclipsen dev path stop end it sooner.")
 	}
 
 	private fun onEvent(event: Traveler.Event) {

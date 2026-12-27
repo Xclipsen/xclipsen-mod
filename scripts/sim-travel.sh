@@ -20,7 +20,7 @@
 #   XCLIPSEN_TRIP_DIR       a folder with more lists, before those of the repo
 #   XCLIPSEN_TRIP_COURSE    quick or full: instead of the trips `/xclipsen dev path course [full]` from the start of each, and
 #                           its lines instead of the pass numbers; goto: `/xclipsen dev path goto` to the goal of each; stop:
-#                           a course ended by command, key and chat (docs/testing.md)
+#                           a course (or at a fishing stand `goto`) ended by command, key and chat (docs/testing.md)
 #   XCLIPSEN_TRIP_COMPARE   log(s) of an earlier run to show beside this one, comma-separated
 #
 # Every island needs its cached terrain in data/islands/<island> or data/<island>-region (docs/testing.md).
