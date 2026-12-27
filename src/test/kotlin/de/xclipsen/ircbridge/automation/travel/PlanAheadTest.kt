@@ -327,6 +327,28 @@ class PlanAheadTest {
 	}
 
 	@Test
+	fun `a job's timer runs out, at once when the feet are already there`() {
+		var looks = 0
+		var late = 0.0
+		var longer = 0.0
+		val job = await(
+			TravelPlanner.submit<WalkSearch> {
+				val spent = timer(20.0)
+				while (spent() < 1.0) looks++
+				// The job is 20 ms old by now.
+				late = timer(250.0, until = 10.0)()
+				longer = timer(60_000.0, until = 60_000.0)()
+				search(WalkSearch(grid, start, goal))
+			},
+		)
+		assertNotNull(job.result)
+		assertTrue(looks > 0)
+		assertTrue(job.millis >= 20.0)
+		assertEquals(1.0, late)
+		assertTrue(longer < 0.5, "$longer")
+	}
+
+	@Test
 	fun `the planner sees players where they were when it was asked`() {
 		val players = PlayerCells()
 		val nobody = AABB(-9.0, 0.0, -9.0, -8.0, 1.0, -8.0)

@@ -943,16 +943,16 @@ internal class Traveler(
 			beyondPrice = if (!knowsGoal) WalkSearch.BEYOND_COST else if (state.looked) Double.POSITIVE_INFINITY else WalkSearch.AROUND_COST
 		}
 
-		/** A search from [start] with the prices of [water], to be made on the planner's thread; it reads the pads as walls ([PadGuard.plan]). */
+		/** A search from [start] with the prices of [water], to be made on the planner's thread; it reads the pads as walls ([PadGuard.plan]). Without [moves] on the ground alone, no climb and no leap. */
 		fun search(
 			start: Long, maxNodes: Int, maxBlocks: Double, water: WaterWay, goals: LongSet = LongSets.EMPTY_SET, goal: TravelGoal? = null,
-			physics: WalkPhysics = this.physics,
+			physics: WalkPhysics = this.physics, moves: Boolean = true,
 		): WalkSearch {
 			val cells = pads.plan(cells, start, *goals.toLongArray())
 			return WalkSearch(
 				cells, start, maxNodes = maxNodes, maxBlocks = maxBlocks, bannedEdges = banned, floorCost = floorCost, physics = physics,
 				goals = goals, instead = goal?.let { it::detour }, insteadWithin = goal?.reach ?: 0, seen = seen, water = water, stands = if (goal != null) stands else null,
-				climbs = if (options.climbs) WalkClimb(cells, physics, ladderGear) else null, leaps = if (options.leaps) WalkLeap(cells, physics, missed) else null,
+				climbs = if (options.climbs && moves) WalkClimb(cells, physics, ladderGear) else null, leaps = if (options.leaps && moves) WalkLeap(cells, physics, missed) else null,
 				moveCost = if (water.warping) WARPED_MOVES else 1.0, climbCost = if (!water.warping) 1.0 else if (ladderGear != null) WARPED_CLIMBS else WARPED_MOVES,
 				beyondPrice = beyondPrice,
 			)
@@ -989,6 +989,11 @@ internal class Traveler(
 		val pace = pace()
 		val knowsGoal = state.knowsGoal
 		val refused = LongOpenHashSet(badWarpTargets)
+		val until = if (ahead) old?.cells?.indexOf(start) ?: -1 else -1
+		val behind = wayBehind() + if (old != null && until >= 0) old.cellArc(until) - progress else 0.0
+		// Landings beside the way are looked for while the feet still go on to where it begins; where they stand they wait a tick for that at most.
+		val most = if (old != null && until >= 0) SIDE_MILLIS else SIDE_MILLIS_STANDING
+		val arrives = if (old != null && until >= 0) ((old.cellArc(until) - progress) * ticksPerBlock() - SIDE_SPARE_TICKS) * MILLIS_PER_TICK else Double.MAX_VALUE
 		val job = TravelPlanner.submit {
 			val short = rest?.let { search(sight.search(start, PLAN_NODES, BACK_BLOCKS, WaterWay(water), it)) }?.takeIf { it.found }
 			if (short != null && old != null) {
@@ -996,7 +1001,8 @@ internal class Traveler(
 				val found = reaches(sight.cells, goal, old.cells.last())
 				return@submit Way(WalkPath.joined(short.cells, way, way.cells.size - 1, old), found, leadsOn = !found, stays = false, short.settled)
 			}
-			val prices = WaterWay(water, gear?.let { WaterWay.Warps(it, pace) { cell -> refused.contains(cell) || sight.landsBadly(cell) } })
+			val skips = { cell: Long -> refused.contains(cell) || sight.landsBadly(cell) }
+			val prices = WaterWay(water, gear?.let { WaterWay.Warps(it, pace, skips) })
 			while (true) {
 				val search = search(sight.search(start, PLAN_NODES, Double.MAX_VALUE, prices, goal.cells, goal))
 				val isCut = sight.knowsGoal && search.isCut
@@ -1006,12 +1012,15 @@ internal class Traveler(
 				val end = if (search.found) raw else raw?.endAwayFromHarm(search.cells)
 				val way = end?.let { WalkPath.smooth(search.cells, it) }
 				if (way != null && prices.again(sight.cells, way, endsShort = !search.found)) continue
-				return@submit Way(way, search.found, search.leadsOn, stays = raw != null && way == null, search.settled, if (isCut) null else search.promise, search.nowhere, roomOf(search))
+				val led = if (way == null || gear == null || gear.slot < 0) way else {
+					SideLandings(search.cells, gear.range, skips, timer(most, arrives)) { from, to, blocks ->
+						search(sight.search(from, SIDE_NODES, blocks, WaterWay(water), LongSets.singleton(to), moves = false)).takeIf { it.found }?.let { WalkPath.smooth(it.cells, checkNotNull(it.partialPath())) }
+					}.through(way)
+				}
+				return@submit Way(led, search.found, search.leadsOn, stays = raw != null && way == null, search.settled, if (isCut) null else search.promise, search.nowhere, roomOf(search))
 			}
 			error("unreachable")
 		}
-		val until = if (ahead) old?.cells?.indexOf(start) ?: -1 else -1
-		val behind = wayBehind() + if (old != null && until >= 0) old.cellArc(until) - progress else 0.0
 		plan = Plan(job, reason, start, ahead, required, goal, aroundPlayers, tick, behind)
 	}
 
@@ -2561,6 +2570,14 @@ internal class Traveler(
 		const val FALL_DEPTH = 1.5
 		const val TRIP_SLACK_TICKS = 100.0
 		const val PLAN_NODES = 150_000
+		/** Settled cells of a search that leads a way over a landing beside it ([SideLandings]): a dozen blocks there and back. */
+		private const val SIDE_NODES = 2_000
+		/** Milliseconds a plan takes at most for such landings: on the run, and where the feet wait for it. */
+		private const val SIDE_MILLIS = 250.0
+		private const val SIDE_MILLIS_STANDING = 50.0
+		/** On the run it is through with them so many ticks before the feet are where the way begins. */
+		private const val SIDE_SPARE_TICKS = 3.0
+		private const val MILLIS_PER_TICK = 50.0
 		/** Feet that left the way go back onto it when that takes no more than this. */
 		private const val BACK_BLOCKS = 24.0
 
