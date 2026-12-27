@@ -289,6 +289,19 @@ has to start it again), Mining Speed comes only from the setting (no Haste, abil
 stats follow the first player only. There is no Crystal Hollows or Mineshaft terrain. The sidebar zone is only set for
 the Glacite part; other Dwarven Mines zones are empty.
 
+## Divan simulation (Mines of Divan)
+
+`XCLIPSEN_SIM_SCENARIO=divan scripts/sim-autotest.sh 900` runs the Divan Treasure Macro as a whole in the cached Crystal Hollows
+lobby (`data/islands/crystal_hollows`, the travel world), on la's body with mana and latency, on the wall clock. `SimDivan` is the
+Metal Detector game: `TREASURE` readings every 10 ticks while the detector is in the hand, a chest beside the treasure's spot half
+a second after the feet are near, the find line, a Scavenged tool every third find and the four Keepers, a villager under a name
+stand each. After 12 finds the Keepers get their tools, the macro stops and the client closes. `report.txt` has the finds, the
+macro's own lines (every trip with ticks, warps and stalls) and its last status. `XCLIPSEN_SIM_SEED` hides other treasures,
+`XCLIPSEN_SIM_START_AT` starts elsewhere, `XCLIPSEN_SIM_SET` changes sim settings (`speed=100`).
+
+How often readings come, where the chest shows up, what a Keeper answers and where they stand on the ground is assumed: the
+scenario proves that the macro's steps work together and that it gets everywhere, not that Hypixel behaves this way.
+
 ## Travel simulation (fixed trips per island)
 
 `scripts/sim-travel.sh [islands] [trips]` sends the mod's walker over fixed trips on SkyBlock's islands and judges how it got
@@ -371,6 +384,7 @@ scripts/cross-walks.sh hub,crimson                  # two islands
 scripts/cross-walks.sh hub 40,60 p1,p1w             # trips and players: p1, p1b, p2, p4 to p8 as above, on foot; w = with warps
 scripts/cross-walks.sh trace hub 40a p1             # every tick of one walk, with the walker's own log lines
 XCLIPSEN_CROSS_COMPARE="before=<out folder>" scripts/cross-walks.sh     # both side by side
+XCLIPSEN_CROSS_REACH=0 scripts/cross-walks.sh                             # to the goal's own cell, not near it (a treasure spot)
 ```
 
 - **What walks:** the real `Traveler` with its search, path, follower, steering, camera and warps. `CrossGame` stands in for the
