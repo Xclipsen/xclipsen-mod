@@ -341,7 +341,7 @@ object PickobulusHelperFeature {
 	private const val CUBE_RADIUS = 4
 	private const val REACH = 20.0
 	internal const val THROW_REACH = REACH
-	private const val RAYCAST_HEIGHT_OFFSET = 0.53625
+	internal const val RAYCAST_HEIGHT_OFFSET = 0.53625
 	private const val LINE_WIDTH = 2.0
 	private const val USE_TARGET_MAX_AGE_TICKS = 10L
 	private const val THROW_MAX_AGE_TICKS = 40L

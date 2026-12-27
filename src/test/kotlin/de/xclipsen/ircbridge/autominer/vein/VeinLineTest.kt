@@ -78,6 +78,8 @@ class VeinLineTest {
 		val pass = VeinPass(map, line)
 		assertFalse(pass.shouldTurn(0.0))
 		assertFalse(pass.shouldTurn(line.length / 2))
+		assertFalse(pass.shouldTurn(line.length - 0.8))
+		assertTrue(pass.shouldTurn(line.length - 0.8, standing = true), "a step at the very end is not worth it")
 		assertTrue(pass.shouldTurn(line.length))
 		pass.turn()
 		assertFalse(pass.shouldTurn(line.length))
