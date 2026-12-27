@@ -7,8 +7,10 @@ import net.minecraft.util.Mth
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.VineBlock
 import java.util.Random
+import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -279,6 +281,56 @@ class WalkLeapTest {
 				val called = "speed $speed step $step boost $boost gap $width high $high seed $seed: $ticks ticks"
 				if (high == 1) assertNotNull(body, called) else assertNull(body, called)
 				assertTrue(ticks < if (high == 1) 100 else 40, called)
+			}
+		}
+	}
+
+	@Test
+	fun `the run-up to a leap goes through no campfire`() {
+		// Critter Safari, -117,81,42 to -120,84,45: lower than a step, beside the start, and the feet came half a block beside the line.
+		val fire = Blocks.CAMPFIRE.defaultBlockState()
+		val southEast = (0 until 8).first { WalkCells.DIRECTIONS_X[it] == 1 && WalkCells.DIRECTIONS_Z[it] == 1 }
+		for (speed in listOf(0.1, 0.2, 0.4, 0.5)) {
+			val physics = physics(speed, 4)
+			fun ledge() = BlockWorld().box(-12, FLOOR - 1, -12, 12, FLOOR - 1, 12, stone).box(3, FLOOR, 3, 12, FLOOR + 2, 12, stone)
+			val leap = checkNotNull(leaps(ledge(), physics, southEast)[cell(3, FLOOR + 3, 3)])
+			for ((fireX, fireZ) in listOf(-1 to 0, 0 to -1)) {
+				val world = ledge().set(fireX, FLOOR, fireZ, fire)
+				var joined = 0
+				for (back in 0..30) for (beside in -4..4) {
+					val x = 0.5 - back * 0.1 + beside * 0.08
+					val z = 0.5 - back * 0.1 - beside * 0.08
+					val body = BlockBody(world, x, FLOOR.toDouble(), z, physics.speed, physics.stepHeight, jumpBoost = 4)
+					body.vx = physics.runSpeed * WalkFollower.NORMAL_FRICTION / sqrt(2.0)
+					body.vz = body.vx
+					body.yaw = leap.yaw
+					val drive = LeapDrive(world.cells, leap, physics, Random(1))
+					if (!drive.joins(body.x, body.y, body.z, body.vx, body.vy, body.vz, body.yaw, true, body.friction)) continue
+					joined++
+					for (tick in 1..60) {
+						drive.press(body.x, body.y, body.z, body.vx, body.vy, body.vz, body.yaw, body.onGround, body.friction)
+						if (drive.isDone || drive.hasFailed) break
+						body.yaw += Mth.wrapDegrees(drive.yaw - body.yaw) * LeapFlight.TURNS
+						body.tick(drive.forward, drive.left, drive.jump, drive.sprint, drive.sneak)
+						assertFalse(body.hurt, "speed $speed fire at $fireX,$fireZ from $x,$z in tick $tick at ${body.x},${body.y},${body.z}")
+					}
+				}
+				assertTrue(joined > 0, "speed $speed fire at $fireX,$fireZ: it still goes over into the leap where the run-up is free")
+			}
+		}
+	}
+
+	@Test
+	fun `back to the start of a leap it goes through no campfire either`() {
+		for (speed in listOf(0.1, 0.25, 0.4)) {
+			val physics = physics(speed, 4)
+			val width = (2..16).last { leaps(gap(it), physics)[cell(it + 1)] != null }
+			val leap = checkNotNull(leaps(gap(width), physics)[cell(width + 1)])
+			val x = BlockPos.getX(leap.from)
+			// Too low a roof over the feet to jump from there.
+			val world = gap(width).set(x, FLOOR, 1, Blocks.CAMPFIRE.defaultBlockState()).box(x - 1, FLOOR + 2, 2, 2, FLOOR + 2, 3, stone)
+			for (seed in 1L..5L) {
+				drive(world, leap, physics, 4, seed, begins = doubleArrayOf(x + 0.5, FLOOR.toDouble(), 2.6)) { assertFalse(it.hurt, "speed $speed seed $seed") }
 			}
 		}
 	}

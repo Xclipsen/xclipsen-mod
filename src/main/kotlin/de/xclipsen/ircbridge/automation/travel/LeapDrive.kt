@@ -14,8 +14,9 @@ import kotlin.math.hypot
  * - [Phase.TURN]: the camera onto the landing, the feet stand. It begins while they still run up to the start ([aim]), and they go on
  *   as soon as the flight from here is good with the camera as it is; left out when the walk already runs that way;
  * - [Phase.RUN]: W and sprint along the leap. Every tick is flown ahead ([LeapFlight]): jumped off now, or after so many more
- *   ticks of the run. It jumps on the tick that comes down nearest to the middle of the landing. Without a good one it
- *   stops, held at the edge by sneak, goes back to the start once, down a step where that lies lower, and tries it from a stand;
+ *   ticks of a run that touches nothing harmful. It jumps on the tick that comes down nearest to the middle of the landing. Without
+ *   a good one it stops, held at the edge by sneak, goes back to the start once, down a step where that lies lower, and tries it
+ *   from a stand;
  * - [Phase.AIR]: the key towards where the flight would miss ([AirKeys]): mostly W until it is far enough.
  *
  * A body that comes down elsewhere, or finds no tick to jump off, is [Phase.FAILED]: the caller plans again, without this leap.
@@ -297,6 +298,11 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 			if (crouched || stepHeight < physics.stepHeight || abs(Mth.wrapDegrees(yaw - bodyYaw)) > MAX_OFF) return
 			again = false
 			stands = true
+			return
+		}
+		// The run-up may have been over what the feet are not to go back through.
+		if (!isBack && WalkEdges.harmBetween(cells, x, y, z, startX, startZ)) {
+			fail("harm on the way back to the start")
 			return
 		}
 		sneak = true
