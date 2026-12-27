@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation.travel.cross
 
+import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.automation.travel.BlockWorld
 import de.xclipsen.ircbridge.automation.travel.WalkCells
 import de.xclipsen.ircbridge.automation.travel.WalkPhysics
@@ -55,8 +56,8 @@ class CrossWorker : Function<String, String> {
 	private fun newWalk(fields: Map<String, String>, terrain: CrossTerrain, profile: CrossProfile): CrossWalk {
 		val island = fields.getValue("island")
 		return CrossWalk(
-			terrain, fields.getValue("dimension"), profile, pads.getOrPut(island) { pads(File(fields.getValue("pads")), island) }, fields.getValue("seed").toLong(), fields["view"]?.toInt() ?: CrossWalk.VIEW,
-			fields["reach"]?.toDouble() ?: CrossTraveler.GOAL_REACHED,
+			terrain, fields.getValue("dimension"), IslandType.valueOf(fields.getValue("type")), profile, pads.getOrPut(island) { pads(File(fields.getValue("pads")), island) },
+			fields.getValue("seed").toLong(), fields["view"]?.toInt() ?: CrossWalk.VIEW, fields["reach"]?.toDouble() ?: CrossTraveler.GOAL_REACHED,
 		)
 	}
 

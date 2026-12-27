@@ -34,6 +34,8 @@ internal class WarpFlight(
 		private set
 	/** Hypixel said "Warping...": the next jump is this warp's, wherever it ends. */
 	var accepted = false
+	/** The next ticks bring it. After a [resume] nobody knows: it may have come unseen. */
+	val isSure: Boolean get() = accepted && !resumed || changingServer
 	/** The world changed and its server has not told the island yet. */
 	val changingServer: Boolean get() = state == State.WAITING && last.world !== from.world
 
@@ -56,6 +58,7 @@ internal class WarpFlight(
 	private var settling = 0
 	private var standing = 0
 	private var paused = 0
+	private var resumed = false
 
 	/** Whether the feet at ([x], [y], [z]) may be there by this warp's one teleport. */
 	fun explains(x: Double, y: Double, z: Double): Boolean = when (state) {
@@ -71,6 +74,7 @@ internal class WarpFlight(
 	fun resume(view: WarpView): Boolean {
 		if (state != State.WAITING || view.world !== from.world || warp.isAt(landing, view.x, view.y, view.z)) return false
 		last = view
+		resumed = true
 		return true
 	}
 

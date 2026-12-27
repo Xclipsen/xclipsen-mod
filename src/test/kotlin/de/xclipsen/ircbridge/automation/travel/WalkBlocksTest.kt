@@ -18,6 +18,7 @@ import java.util.TreeMap
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * Every block state of the game: what [WalkCells], [WarpBlocks] and [WalkEdges] say of it against what a [BlockBody] does on
@@ -221,6 +222,21 @@ class WalkBlocksTest {
 			val believed = WalkEdges.supported(world.cells, px, y, pz)
 			if (believed && !held) found(Kind.EDGE_BLIND, "", "at ${fmt(px)},${fmt(pz)} of its cell")
 			if (held && !believed) found(Kind.EDGE_SHY, "", "at ${fmt(px)},${fmt(pz)} of its cell")
+		}
+	}
+
+	@Test
+	fun `the test body burns in what it only comes through, too`() {
+		BlockWorld.boot()
+		val world = BlockWorld().box(-2, 99, -2, 2, 99, 4, stone).set(0, 100, 0, Blocks.FIRE.defaultBlockState())
+		// It comes down beside its edge before it goes across: from 1.1 into the fire and out again in the same tick.
+		for ((z, burns) in listOf(1.1 to true, 1.4 to false)) {
+			val body = BlockBody(world, 0.5, 101.2, z, 0.4)
+			body.vy = -0.38
+			body.vz = 0.45
+			body.tick()
+			assertTrue(body.y < 101.0 && body.z > 1.3, "at ${body.y} ${body.z}")
+			assertEquals(burns, body.hurt, "from $z")
 		}
 	}
 
