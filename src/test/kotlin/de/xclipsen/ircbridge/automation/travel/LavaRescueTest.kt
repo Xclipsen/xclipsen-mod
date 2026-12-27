@@ -100,7 +100,7 @@ class LavaRescueTest {
 	@Test
 	fun `an aim that is lost or turned down gives way to one from where the camera is by then`() {
 		val world = lake(-7, 8)
-		val rescue = LavaRescue(world.cells, 12.0, 0.0)
+		val rescue = LavaRescue(world.cells, 12.0, 0.0, Long.MAX_VALUE)
 		val ahead = assertNotNull(rescue.found())
 		assertTrue(BlockPos.getX(ahead.landing) >= 8)
 		assertSame(ahead, rescue.aim(0.5, 99.4, 0.6, 90f, 10f, ahead))

@@ -109,14 +109,13 @@ internal class LavaEscape(
 		aim = best
 		val gear = gear
 		if (best == null || gear == null) return step.finish(keepCamera = true)
-		// The stand beside on the same line: the step goes on with it by itself.
 		if (best.point === before?.point) return
 		step.beginRunning(
 			if (best.sneak) gear.slot else gear.transmissionSlot, best.target, best.landing, if (best.sneak) gear.range else gear.transmissionRange,
-			best.point, !best.sneak, TURN_PACE, { _, _, _ -> aim?.let { EtherwarpHops.Hop(it.target, it.landing, 0, it.yaw, it.pitch, 0.0, 0.0, it.point) } },
+			best.point, !best.sneak, TURN_PACE,
 		) { cell -> if (best.up) BlockPos.getY(cell) >= BlockPos.getY(best.landing) - 1 else LiquidCells.kind(cells, cell) == LiquidCells.DRY }
-		// It clicks as soon as it can, wherever the body is by then.
-		step.atLaunch = true
+		// An etherwarp sneaks at once. A transmission clicks from anywhere, and its look stays on the point whatever cell it leads to by now.
+		step.atLaunch = best.sneak
 		log("LAVA aim ${if (best.up) "straight up" else Traveler.short(best.landing)}${if (best.sneak) " by etherwarp" else ""}, ${Traveler.fmt(best.ticks)}t away")
 	}
 
