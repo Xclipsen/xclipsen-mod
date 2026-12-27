@@ -1584,7 +1584,7 @@ internal class Traveler(
 			return false
 		}
 		step.beginRunning(
-			gear.transmissionSlot, hop.target, hop.landing, range, aim, true, TURN_PACE_MIN + random.nextFloat() * TURN_PACE_SPREAD,
+			gear.transmissionSlot, hop.target, hop.landing, range, aim, true, aimPace(turn(player, hop.yaw, hop.pitch), random.nextFloat()),
 			find, floatArrayOf(hop.yaw, hop.pitch), warps::takes,
 		)
 		step.atLaunch = true
@@ -1770,7 +1770,7 @@ internal class Traveler(
 		log("WARP GEAR $note")
 	}
 
-	private fun pace(): HopScan.Pace = HopScan.Pace(ticksPerBlock(), flightTicks + ETHERWARP_OVERHEAD_TICKS, flightTicks + TRANSMISSION_OVERHEAD_TICKS, water)
+	private fun pace(): HopScan.Pace = HopScan.Pace(ticksPerBlock(), flightTicks + ETHERWARP_OVERHEAD_TICKS, flightTicks + TRANSMISSION_OVERHEAD_TICKS, water, physics)
 
 	/** On the run: one more look ahead for a warp, and its preparation once the feet are close enough to its launch point. */
 	private fun planHop(player: LocalPlayer, steer: WalkFollower.Steer) {
@@ -1791,7 +1791,7 @@ internal class Traveler(
 			badWarpTargets.add(best.hop.target)
 			return
 		}
-		startHop(best, aim, gear, "${fmt(stride.now)} blocks a tick")
+		startHop(player, best, aim, gear, "${fmt(stride.now)} blocks a tick")
 	}
 
 	/** How the feet move now: blocks of the last tick, those of one at full speed, and the share of a tick's way kept as motion. */
@@ -1818,7 +1818,8 @@ internal class Traveler(
 	/** Ticks until the click of [launch] begun now: the camera is on its target then and the item in hand. */
 	private fun untilClick(launch: HopScan.Launch, player: LocalPlayer, gear: WarpGear): Double {
 		val hop = launch.hop
-		val turning = HumanRotation.ticksFor(HopScan.turn(player.yRot, player.xRot, hop.yaw, hop.pitch), TURN_PACE_MIN + TURN_PACE_SPREAD / 2.0f)
+		val turn = turn(player, hop.yaw, hop.pitch)
+		val turning = HumanRotation.ticksFor(turn, aimPace(turn, 0.5f))
 		return HopScan.prepareTicks(player.inventory.selectedSlot == gear.slotFor(hop), turning)
 	}
 
@@ -1867,13 +1868,13 @@ internal class Traveler(
 		)
 	}
 
-	private fun startHop(found: HopScan.Launch, aim: DoubleArray, gear: WarpGear, note: String) {
+	private fun startHop(player: LocalPlayer, found: HopScan.Launch, aim: DoubleArray, gear: WarpGear, note: String) {
 		val hop = found.hop
 		launch = found
 		val range = if (hop.isTransmission) gear.transmissionRange else gear.range
 		val lava = LavaEdges(liveCells)
 		step.beginRunning(
-			gear.slotFor(hop), hop.target, hop.landing, range, aim, hop.isTransmission, TURN_PACE_MIN + random.nextFloat() * TURN_PACE_SPREAD,
+			gear.slotFor(hop), hop.target, hop.landing, range, aim, hop.isTransmission, aimPace(turn(player, hop.yaw, hop.pitch), random.nextFloat()),
 			{ x, y, z -> insteadOfHop(x, y, z, lava) },
 		) { cell ->
 			// The way as it is by then: a new piece may have taken over since.
@@ -2048,7 +2049,7 @@ internal class Traveler(
 		val next = next ?: run {
 			val index = landingIndex(trip.path, step.landingCell) ?: launch?.hop?.pathIndex ?: return
 			val rest = trip.path.tail(along(trip.path.cells), index)
-			Next(rest, HopScan(liveCells, rest), follow(rest)).also { next = it }
+			Next(rest, HopScan(liveCells, rest, launch?.hop), follow(rest)).also { next = it }
 		}
 		val rest = next.rest
 		if (rest.cells.size < 2) return
@@ -2072,7 +2073,7 @@ internal class Traveler(
 		if (aim != null) {
 			val eyeHeight = if (next.launch?.hop?.isTransmission == false) EtherwarpRays.SNEAK_EYE_HEIGHT else EtherwarpRays.STAND_EYE_HEIGHT
 			val rotation = EtherwarpRays.rotationTo(x, y + eyeHeight, z, aim[0], aim[1], aim[2])
-			HumanRotation.setTarget(player, rotation[0], rotation[1], pace = TURN_PACE_MIN)
+			HumanRotation.setTarget(player, rotation[0], rotation[1], pace = aimPace(turn(player, rotation[0], rotation[1]), 0.0f))
 		} else {
 			// Where the walk from the landing cell looks: it goes on at once then.
 			steerCamera(player, next.follower.update(x, y, z, 0.0, 0.0, onGround = true), x, z)
@@ -2112,7 +2113,7 @@ internal class Traveler(
 		rescue.landed()
 		scan = after?.scan?.takeIf { besideGoal == null }
 		if (!chained) return
-		startHop(follow, aim, gear, "chained")
+		startHop(player, follow, aim, gear, "chained")
 		step.atLast = standsAfter(follow)
 	}
 
@@ -2205,9 +2206,18 @@ internal class Traveler(
 		aimPitch = pitch
 		// The feet wait for a turn onto another way ([WalkSteering]): it is a quick one.
 		val turn = abs(Mth.wrapDegrees(yaw - player.yRot))
-		val pace = if (turn > QUICK_TURN) QUICK_PACE + random.nextFloat() * QUICK_PACE_SPREAD else WALK_PACE
+		val pace = if (turn > QUICK_TURN) maxOf(QUICK_PACE + random.nextFloat() * QUICK_PACE_SPREAD, widePace(turn.toDouble())) else WALK_PACE
 		HumanRotation.setTarget(player, yaw, pitch, track = true, slack = HumanRotation.WALK_SLACK, pace = pace)
 	}
+
+	/** Degrees the camera has to turn to ([yaw], [pitch]). */
+	private fun turn(player: LocalPlayer, yaw: Float, pitch: Float): Double = HopScan.turn(player.yRot, player.xRot, yaw, pitch)
+
+	/** Pace of a turn by [degrees] onto a warp's target, somewhere in its range ([share], 0 to 1). */
+	private fun aimPace(degrees: Double, share: Float): Float = maxOf(TURN_PACE_MIN + share * TURN_PACE_SPREAD, widePace(degrees))
+
+	/** At its fastest a turn makes about 4.5 degrees a tick times the root of its degrees, less at a slower pace: this one keeps it below 40. */
+	private fun widePace(degrees: Double): Float = (0.125 * sqrt(degrees)).toFloat()
 
 	private fun steerKeys(player: LocalPlayer, steer: WalkFollower.Steer, friction: Double = frictionUnder(player), release: Boolean = standsForHop) {
 		readBody(player, friction)
