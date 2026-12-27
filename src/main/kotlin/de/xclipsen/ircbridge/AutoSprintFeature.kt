@@ -15,7 +15,8 @@ object AutoSprintFeature {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return
 		val world = client.level ?: return
 		val player = client.player ?: return
-		if (!config.autoSprintModuleEnabled) {
+		// Under water the walker swims by sprint.
+		if (!config.autoSprintModuleEnabled || WalkKeys.active) {
 			clearSprintKeyBlock()
 			return
 		}
