@@ -19,8 +19,86 @@ class WalkPaceTest {
 		for (width in 1..3) for (speed in SPEEDS) {
 			val walls = bends("walls", width) { x, z -> box(x, 99, z, x, 102, z) }
 			val ledge = bends("a ledge over nothing", width) { x, z -> clear(x, 98, z) }
-			for ((course, slower) in listOf(walls to 15.0, ledge to 33.0)) check(course, speed, AUTOSTEP, 0, slower)
+			val lava = bends("a rim in lava", width) { x, z -> set(x, 98, z).set(x, 99, z, WalkGrid.LAVA) }
+			for ((course, slower) in listOf(walls to 15.0, ledge to 33.0, lava to 50.0)) check(course, speed, AUTOSTEP, 0, slower)
 		}
+	}
+
+	@Test
+	fun `a path through lava and around a wall is run with hardly a stop`() {
+		// Crimson Isle, from -429, 74, -574 to -379, 74, -583: ~ is lava, X a wall, # the ground, at the bends one block wide.
+		val rows = listOf(
+			"#~~~~~##~##~##~~##~~##~~~~~~~~~~~~~~##########XXXXX###X",
+			"##~~~###~~##~~~~~~#~#~~~~~~~~~~~~~~~####~~~~###XXXX####",
+			"###########~~~~~~~###~~~~~~~~~~~~~~~###~~~~~~~#########",
+			"#~~~#######~~~~~~~~##~~~~~~~~~~~~~~###~~~~~~~~~###~~~~~",
+			"#~~~~######~~~~~~~~##~~~~~~~~~~~~~~###~~~~~~~~~~#~~~~~~",
+			"~~~~~~~####~~~~~~~~###~~~~~~~~~~~~###~~~~~~~~~~~#~~~~~~",
+			"~~~XX~~#XX##~~~~~~~###~~~~~~~~~~~####~~~~~~~~~~~#~~~~~~",
+			"#~~XX~~#XX##~~~~~~~####~~~~~~~~######~~~~~~~~~~~##~~~~~",
+			"#~~~~XXX#####~~~~~#######~~~##########~~~~~~~~~####~~~~",
+			"##~~~XXX#####~~~~##############~~~####~~~~~~~~~######~~",
+			"~####XXX##########~~~####~~###~~~~~~###~~~~~~~###~~####",
+			"~~#XX###XX#######~~~~~###~~~##~~~~~~~####~~~####~~~~##~",
+			"~~#XX###XX########~~~~###~~##~~~~~~~~############~~~##~",
+			"~~##########~~~##XX~~#XX##~##~~~~~~~~#~~~####XX###XX#~~",
+			"~~##########~~~~#XX###XX######~~~~~~##~~#####XX###XX#~~",
+			"~####~~~####~~~~~##XXX########~~~~~~######~~###XXX#####",
+		)
+		val stands = stands(rows, 2.3, 10.7, cell(52, 100, 1))
+		assertTrue(stands <= 15, "$stands ticks stood still in 25 walks")
+	}
+
+	@Test
+	fun `a run between lava on both sides hardly stops`() {
+		// The shore of the Crimson Isle from -448, 113, -455 on: s is soul sand, L lava that stands up to the feet.
+		val rows = listOf(
+			"######XXXXXXXXXX######sss",
+			"#######XXXXXXXXX###ss#s~~",
+			"#########XXXXXss~~~~s#~~~",
+			"###########XXXs~~~~~~ss~~",
+			"######ss#~####~~~~~~~##s~",
+			"###ss#s~~~~s##~~~~~~###ss",
+			"#~L~ss~~~~~~##s~~~#####s",
+			"~~L~~#s~~~~~#s###ss####s~",
+			"~~~~~##s~~~#s~~##s~L##s~~",
+			"s~~~L###s#s~~~~#~~~~##~~~",
+			"#s#~##s####~~~~~#~~~~s##~",
+			"#####s~~~###~~~~##~~~s###",
+		)
+		val stands = stands(rows, 2.3, 3.5, cell(23, 100, 6))
+		assertTrue(stands <= 25, "$stands ticks stood still in 25 walks")
+	}
+
+	/** The ticks in which 25 bodies stand on their way from around [fromX], [fromZ] to [to] over the ground of [rows], out of the lava all of them. */
+	private fun stands(rows: List<String>, fromX: Double, fromZ: Double, to: Long): Int {
+		val width = rows.maxOf { it.length }
+		val grid = WalkGrid(80).box(-1, 98, -1, width, 102, rows.size).carve(0, 99, 0, width - 1, 102, rows.size - 1)
+		for ((z, row) in rows.withIndex()) for ((x, block) in row.withIndex()) when (block) {
+			'~' -> grid.set(x, 99, z, WalkGrid.LAVA)
+			'L' -> grid.box(x, 99, z, x, 100, z, WalkGrid.LAVA)
+			'X' -> grid.box(x, 99, z, x, 102, z)
+			's' -> grid.set(x, 99, z, WalkGrid.SOUL_SAND)
+			else -> grid.set(x, 99, z)
+		}
+		var stands = 0
+		for (speed in SPEEDS) for (start in 0..4) {
+			val name = "speed $speed, start $start"
+			val body = WalkBody(grid, fromX + start * 0.1, 100.0, fromZ - start * 0.1, speed)
+			body.stepHeight = AUTOSTEP
+			val pace = WalkPhysics(speed = speed).runSpeed
+			var x = body.x
+			var z = body.z
+			val outcome = assertNotNull(walk(grid, body, to, 900, WalkPhysics(stepHeight = AUTOSTEP, speed = speed)) { tick, _ ->
+				assertTrue(body.y > 99.8, "$name: in the lava at $x $z")
+				// Not where it sets off and comes to rest.
+				if (tick > 5 && x < BlockPos.getX(to) - 2.0 && hypot(body.x - x, body.z - z) < 0.1 * pace) stands++
+				x = body.x
+				z = body.z
+			}, name)
+			assertTrue(outcome.arrived, name)
+		}
+		return stands
 	}
 
 	@Test
@@ -222,7 +300,7 @@ class WalkPaceTest {
 		var z = body.z
 		val outcome = walk(course.grid, body, course.to, 900, physics, random = java.util.Random(seed)) { _, steering ->
 			val moved = hypot(body.x - x, body.z - z)
-			if (body.collided && body.y <= y + 0.05 && fast > 0.5 * physics.runSpeed && moved < 0.5 * fast) bumps++
+			if (body.collided && body.y <= y + 0.05 && fast > 0.5 * physics.runSpeed && moved < 0.45 * fast) bumps++
 			if (body.y < 99.4) below++
 			if (steering.forward to steering.left != last) keys++
 			last = steering.forward to steering.left

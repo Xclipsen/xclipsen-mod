@@ -171,7 +171,6 @@ internal class ChunkStands private constructor(
 			val highs = IntArrayList()
 			val harms = IntArrayList()
 			val ends = IntArrayList()
-			val lava = LavaEdges(cells)
 			val flags = IntArray(high - low + 1)
 			for (column in 0 until 256) {
 				first[column] = ys.size
@@ -214,7 +213,7 @@ internal class ChunkStands private constructor(
 						var trait = if (wet) WET else if (WalkCells.stair(cells, cell)) STAIR else 0
 						if (!wet && mayClimb(cells, x, at, z)) trait = trait or CLIMB
 						traits.add(trait or room)
-						penalties.add(GoalField.units(WalkSearch.standCost(cells, lava, x, at, z, wet)).coerceAtMost(Short.MAX_VALUE.toInt()))
+						penalties.add(GoalField.units(WalkCells.penalty(cells, x, at, z, wet)).coerceAtMost(Short.MAX_VALUE.toInt()))
 					}
 				}
 				// The highest gap first: most looks are from above.

@@ -5,7 +5,6 @@ import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.travel.ClimbWarps
 import de.xclipsen.ircbridge.automation.travel.LadderRays
-import de.xclipsen.ircbridge.automation.travel.LavaEdges
 import de.xclipsen.ircbridge.automation.travel.LiquidCells
 import de.xclipsen.ircbridge.automation.travel.WalkCells
 import de.xclipsen.ircbridge.automation.travel.WalkClimb
@@ -75,7 +74,6 @@ internal class CoursePlaces(
 	private val random: Random,
 ) {
 	private val cells: WarpCells = survey.cells
-	private val lava = LavaEdges(cells)
 	private val out = LongArray(1)
 
 	/** The cells of the survey a stage may lead over. */
@@ -111,10 +109,13 @@ internal class CoursePlaces(
 	 * and no fall deeper than the body takes.
 	 */
 	private fun isSafe(cell: Long, aside: Int = ASIDE): Boolean {
-		if (!WalkCells.standable(cells, cell) || LiquidCells.wet(cells, cell) || WalkCells.nearHarm(cells, cell) || lava.ring(cell) != 0) return false
+		if (!WalkCells.standable(cells, cell) || LiquidCells.wet(cells, cell) || WalkCells.nearHarm(cells, cell)) return false
 		val y = BlockPos.getY(cell)
 		for (x in BlockPos.getX(cell) - aside..BlockPos.getX(cell) + aside) for (z in BlockPos.getZ(cell) - aside..BlockPos.getZ(cell) + aside) {
-			if (!WalkCells.passable(cells.flags(x, y, z)) || !WalkCells.passable(cells.flags(x, y + 1, z))) continue
+			val feet = cells.flags(x, y, z)
+			val head = cells.flags(x, y + 1, z)
+			if ((feet or head) and WarpBlocks.LAVA != 0) return false
+			if (!WalkCells.passable(feet) || !WalkCells.passable(head)) continue
 			val end = LiquidCells.fallEnd(cells, x, y, z) ?: return false
 			if (y - end - 1 > physics.maxDrop || cells.flags(x, end, z) and (WarpBlocks.HARMFUL or WarpBlocks.LAVA or WarpBlocks.UNKNOWN) != 0) return false
 		}

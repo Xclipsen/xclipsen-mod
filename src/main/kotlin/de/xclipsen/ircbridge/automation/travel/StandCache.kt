@@ -138,7 +138,7 @@ internal object StandCache {
 		var isDone = false
 			private set
 
-		fun begin() {
+		fun begin() = step {
 			val view = View(world, physics)
 			share(view.stands.indices.filter(view::isUnread), ::find) {
 				val near = world.near();
@@ -146,7 +146,7 @@ internal object StandCache {
 			}
 		}
 
-		private fun find() {
+		private fun find() = step {
 			val view = View(world, physics)
 			share(view.stands.indices.filter(view::isUnfound), ::end) {
 				val map = View(world, physics).map
@@ -154,7 +154,7 @@ internal object StandCache {
 			}
 		}
 
-		private fun end() {
+		private fun end() = step {
 			tidy(world)
 			restsUntil = System.nanoTime() + RESTS * (System.nanoTime() - began)
 			if (!stopped && changed.isEmpty()) {
@@ -167,6 +167,17 @@ internal object StandCache {
 		fun stop() {
 			stopped = true
 			isDone = true
+		}
+
+		/** A look that fails is over as well: as long as one is not, nobody begins another, and every plan goes without the chunks. */
+		private inline fun step(work: () -> Unit) {
+			try {
+				work()
+			} catch (error: Throwable) {
+				LOGGER.warn("The chunks around were not looked up", error)
+				if (!stopped) restsUntil = System.nanoTime() + FAILED_NANOS
+				stop()
+			}
 		}
 
 		/** Every thread takes one of [chunks] after the other for what it gets from [make]; the last one through goes on with [then]. */
@@ -270,8 +281,8 @@ internal object StandCache {
 
 	/** Leaps end up to two chunks away: so many in a row matter for them. */
 	private const val AROUND = 5
-	/** Lava so many blocks beside a place still counts for it. */
-	private const val BESIDE = 2
+	/** What a place costs ([WalkCells.penalty]) depends on the blocks so far beside it. */
+	private const val BESIDE = 1
 
 	/** How long a chunk takes to read, and to look through for climbs and leaps, in cells a search settles meanwhile. */
 	const val READ_CELLS = 120
@@ -279,5 +290,7 @@ internal object StandCache {
 	private const val MOST_LOOKERS = 3
 	/** So many times as long as the last look took nobody looks again: they are not to be at it all the time where blocks keep changing. */
 	private const val RESTS = 3
+	/** And so long after one that failed. */
+	private const val FAILED_NANOS = 5_000_000_000L
 	private const val MOST_CHANGED = 4_096
 }

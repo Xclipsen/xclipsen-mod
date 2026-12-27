@@ -113,7 +113,7 @@ internal class LavaRescue(
 		return aims.add(Found(look, landing, look.ticks + if (atEdge(landing)) EDGE_TICKS else 0.0))
 	}
 
-	private fun atEdge(landing: Long): Boolean = edges.ring(landing) == 1
+	private fun atEdge(landing: Long): Boolean = edges.beside(landing)
 
 	/**
 	 * The aim for what was [found]. For a transmission the camera turns to the middle of the angles above and below the look that

@@ -75,7 +75,7 @@ internal class VeinWalk(
 	private var release = 0
 	private var stepping = false
 	private var rising = false
-	/** The keys stay down through the whole drop, not only until the body is over the edge. */
+	/** The keys stay down through the whole drop, not up for the moment in which the sneaking body leaves the edge. */
 	private var pushes = true
 	private var landing = VeinLine.Place(0.0, 0.0, 0.0)
 	private var stepTicks = 0
@@ -122,7 +122,7 @@ internal class VeinWalk(
 			} else {
 				stride.hold()
 				// Down, the keys stay as they were when the landing was tried out.
-				walks = if (rising) stride.steer(body.yaw, landing.x - body.x, landing.z - body.z, exact = true) else pushes || !sneak
+				walks = if (rising) stride.steer(body.yaw, landing.x - body.x, landing.z - body.z, exact = true) else pushes || !sneak || !body.onGround
 				return
 			}
 		}
@@ -324,7 +324,7 @@ internal class VeinWalk(
 			val slow = tick == 0 || tick > released
 			val yaw = body.yaw + (body.yawSpeed * SECONDS_PER_TICK * minOf(tick, TURNING_TICKS)).toFloat() + if (tick == 0) 0.0f else lookError
 			// Once it stands behind the edge the feet go on by their own rules: here it only has to come to rest.
-			val keys = stood == 0 && (pushes || tick < released)
+			val keys = stood == 0 && (pushes || tick < released || !motion.onGround)
 			val push = TravelKeys.keyPush(yaw, stride.forward, stride.left, if (keys) TravelKeys.keyInputScale(stride.forward, stride.left, slow, body.sneakSpeed) else 0.0)
 			motion.tick(push[0], push[1], jump = released == 0 && tick == 0, yaw = yaw, sneak = tick >= released)
 			if (harmed()) return false
@@ -449,7 +449,7 @@ internal class VeinWalk(
 		const val STEP_BESIDE = 1.2
 		const val MAX_STEP_TRIES = 40
 		const val MAX_RELEASE = 2
-		/** [pushes] in the order it is tried: a drop flies less far with the keys up. */
+		/** [pushes] in the order it is tried: a drop flies less far without the push at the edge. */
 		val RISING = booleanArrayOf(true)
 		val FALLING = booleanArrayOf(true, false)
 		const val LAND_TICKS = 20
