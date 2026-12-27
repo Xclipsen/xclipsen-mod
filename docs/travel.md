@@ -34,6 +34,10 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
   its own warp that went somewhere else). The last three are failsafe stops for a bot (`Failure.isFailsafe`).
 - `options = TravelOptions(warps = false)` walks all the way; `climbs` and `leaps` leave ladders and jumps over gaps out of it. Otherwise the traveler reads the AOTV, its ranges and the
   mana itself (`gearNote` says what it may use and why not more).
+- `scrolls = true` lets a trip take one `/warp` of the island when that is quicker, and one more as the way out when nothing else works
+  (`docs/travel-warps.md`). It is off by default: a `/warp` may change the server, so the module has to open its failsafe
+  window for it (`isScrolling`) and to live with an island reset. Only `PathGoto` has it on; the miners keep it off.
+- Launch pads, portals and other slime are walls for every trip, whatever the options say (`docs/travel-pads.md`).
 - A module that picks its goal by the way there: `survey(maxBlocks) { costs -> … }` settles the cells around the feet, the
   module picks one (`costs.costOf`, `forEachSettled`) and hands the survey on with `goTo(goal, label, costs)`, so nothing is
   searched twice. Standing, the feet are held meanwhile (`hold()`); on a way they go on, the costs count from a little ahead of
@@ -41,7 +45,7 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
   the costs belongs in `look = { costs, cells -> … }`: it runs on the planner's thread, before the block with the costs.
   `autominer/walk/OreTrips` works like this, on far trips every 40 ticks on the run.
 - `listener` gets every trip and incident as an `Event(kind, trip, detail)`: `TRIP` (start, end, here), `LEG`, `LEG_END`,
-  `REPLAN`, `STALL`, `PLAYER`, `FALL`, `WATER_IN`, `WATER_OUT` (with the ticks between), `LAVA_IN`, `LAVA_OUT` (likewise), `DIVE` (`sinks`, `stands`, `rises`, `off`), `AIR` (3 s before it goes up), `WARP` (etherwarp), `AOTV` (transmission). A module may `hold()` a trip to look around;
+  `REPLAN`, `STALL`, `PLAYER`, `FALL`, `WATER_IN`, `WATER_OUT` (with the ticks between), `LAVA_IN`, `LAVA_OUT` (likewise), `DIVE` (`sinks`, `stands`, `rises`, `off`), `AIR` (3 s before it goes up), `WARP` (etherwarp), `AOTV` (transmission), `SCROLL` (landed from a `/warp`). A module may `hold()` a trip to look around;
   the same goal again goes on.
 - With an engine that steps `HumanRotation` every tick itself: `Traveler(stepsRotation = false)`.
 
@@ -84,8 +88,9 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
    - **Waiting.** After 4 ticks without the way it needs the run slows down, and off the path it stops. The last 16 blocks of a leg nothing follows yet are
      walked, and no warp lands there. The feet stand only at the end of a leg, after a fall, a stall, or a warp that landed more than 3 blocks off the way.
      A leg never ends in or beside something harmful (fire, lava), nor where one step leads down into lava, unless the whole way does. When nothing leads on from under the feet they look again every
-     second as more of the world may load, and give the goal up after three times (at once after the one look above); so does a trip that goes round in circles (more
-     than 1000 blocks, and more than 4 times the distance left, without coming 4 blocks closer or finding a way to the goal).
+     second as more of the world may load, and give the goal up after three times (at once after the one look above); so does a trip that goes round in circles: its legs
+     turn back from the same cell a second time (`TravelState.turnsAgain`), or it went more than 1000 blocks, and more than 4 times the
+     distance left, both without coming 4 blocks closer or finding a way to the goal.
 2. The feet follow the smoothed way with the nearest of the eight WASD directions, and the camera looks 4 to 6 blocks ahead
    on it. The camera comes first: from standing the keys wait until the view is within about 35 degrees of the way, W alone
    goes down, and sprint joins within about 18 (both drawn for every start). While the first way of a trip is still searched
@@ -107,6 +112,7 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 |---|---|---|
 | `Traveler` | above; `phase`, `trip`, `physics`, `airLeft`, `ticksPerBlock()`, `keepsAotv`, `statusLine()` | The driver: keys, camera, warps and recovery of one trip after the other. |
 | `TravelPlanner`, `ChunkCells` | `submit { WalkSearch(…) }` → `Job.result`; `around(level, x, z)` | The planner's thread: one search after the other, asked for every tick, cancelled when nobody wants it; and the loaded chunks as it reads them. |
+| `PadGuard`, `PadKeys`, `TripWarp`, `WarpChoice` | | No way, warp or slide onto a launch pad (`docs/travel-pads.md`); the trip's `/warp` (`docs/travel-warps.md`). |
 | `TravelState` | `goTo`, `begin`, `endOfWay`, `replan`, `stalled`, `fail`, `hold`, `pause`, `stop` | The goal, the phase and the trip without the game, and how often a trip may plan again, stall or get no closer. |
 | `WalkCells` | `move(cells, x, y, z, dir, out, physics)` → `NONE`/`WALK`/`JUMP`/`DROP` with the target feet; `standable`, `passable`, `penalty`, `lineWalkable`, `standingCell` | Walkable cells over the shared `WarpCells` view (`EtherwarpRays.levelCells`): 2 blocks of room, a solid floor (slabs, stairs and snow layers by their collision top), rises walked where every single one on the way is within the step height (a stair from its low side is two of half a block, from any other side one of a whole block), else jumped up to the jump apex less 0.05; above the head only as much room as the body needs on the higher floor (a top slab two blocks above the ground lets it step onto a slab, `WarpBlockInfo.bottom`), for a jump the whole block; up to a block down is the next step of a slope and walked (`SLOPE_STEP`), deeper a drop as far as the body takes it (`WalkPhysics.maxDrop`), all from `WalkPhysics` (vanilla: step 0.6, jump 1.2). A drop of more than 2 blocks needs a floor over its whole cell to land on (no ladder) and `missHarmless`: on ground up to 2 blocks past the landing and one beside it there is no lava, fire, cobweb, cactus, unloaded block or hole deeper than a drop may be, in the air above it neither (a wall as high as the edge ends the look; water is fine). `corner(cells, x, y, z, dir, out, physics)` → `CORNER` (without the talisman up a block: `JUMP`) for the diagonal step over the corner at which two floors touch, level or a block up or down, asked by `WalkSearch` where `move` has no diagonal: only where two steps do not lead around it, the body fits through and a slip beside it does no harm (dry, harmless floor within the safe fall distance); a straight step over a gap between two floors that do not reach over their cell (`WarpBlockInfo.narrow`: cocoa pods, skulls, lanterns) and end too far from each other for a body is a `CORNER` too, where the run is fast enough for it (`WalkPhysics.runSpeed`) and a slip does no harm, else none; lava, fire, magma, powder snow, cobwebs and cactus are never entered, and water only through `LiquidCells`. Penalties: next to a wall 0.12, at an edge or such a gap 0.5, next to harm 3.0. `lineWalkable` is the straight line of a body (floor under it all along, up and down stairs and slopes, head room, all rises together at most `climb`; a gap between two narrow floors only as long as `leap` says, none by default) and gives the ground below it. `standingCell` hanging over an edge is the block that carries the body, not a lower floor beside it. |
 | `WalkPhysics` | `WalkPhysics(stepHeight, gravity, jumpStrength, safeFallDistance, fallDamageMultiplier, speed, featherFalling, weak)`; `read(player, stepHeight)`, `jumpHeight`, `jumpReach`, `maxDrop`, `fallDamage`, `dropTicks`, `withDrops`, `runSpeed`, `movesDiffer` | The player's movement attributes and Jump Boost (+0.1 jump strength per level, and a block of safe fall where the attribute has it not yet), read live instead of vanilla's constants: the Autostep talisman's step height (1.2, kept through a sneak by `Autostep.Tracker.planned`) walks up a full block, the Gravity Talisman's gravity lowers the jump apex (`jumpApex`: 1.25 at 0.08, 0.93 at 0.12, so no full-block jump). How deep a planned drop may be ([Drops](#drops)) comes from the same values and the Feather Falling of the boots. |
@@ -123,6 +129,7 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 | `WaterSteering`, `LiquidSteering` | `look(body)`, `update(steer, body, physics)` → `forward/left/jump/sprint/pitch`, `afloat`, `deep`, `waits` | The keys in the water instead of those of `WalkSteering`. |
 | `Dive`, `AirGauge` | `update(body, physics, air)` → `RISES`/`SINKS`/`STANDS`/`OFF`/`STUCK`, `spare`; `sample(value, eyesUnder)`, `ticks` | Down to a cell on the ground under water, the stand there and up again in time. |
 | `FishingStands`, `Bobber` | `find(cells, spot, players)` → `Stand(cell, yaw, pitch, depth)`; `cast(cells, x, y, z, yaw, pitch)` | Where to stand and look to fish in a circle, and where a cast comes to rest. |
+| `ReachStands` | `find(cells, x, y, z, reach, apart)` | The feet cells from which a point (an NPC, a chest) is in reach of the crosshair, with nothing in between. |
 | `LavaEdges` | `ring(cell)` → 1, 2 or 0; `harms(cell)` | How many columns away a body falls into lava, with nothing in between. Remembers the columns, so there is one per search or scan. |
 | `LavaRescue`, `LavaGuard` | `aim(x, y, z, yaw, pitch)`, `shore(…)`, `refuse`; `inLava(tick)`, `stands(tick, health)` | The quickest click of the AOTV out of the lava, the swim to its bank, and whether the trip goes on afterwards. No game in them. |
 | `LavaEscape` | `begin(player, gear)`, `tick(…)` → `IN`/`OUT`/`LOST`/`ELSEWHERE` | Does what `LavaRescue` says, with the walk's `EtherwarpStep` and `WalkKeys`. |
@@ -255,7 +262,10 @@ missed. What counts is where a fall ends: a column beside the feet that is open 
   answer within 12 ticks or was turned down is not tried again.
 - **Afterwards** the feet stand until nothing has hurt them for 25 ticks (fire hits every 20), at most 100, then go on with what
   was interrupted, back onto the old way. The goal is given up (`LAVA`) with less than half the health, after a second fall within
-  2 minutes (the same trap), and when 20 ticks bring neither a click nor a bank.
+  2 minutes (the same trap), and when nothing leads out.
+- **Nothing leads out** (`LOST`): 10 ticks bring neither a click nor a bank. With `TravelOptions.scrolls` the trip's one way out by
+  `/warp` goes at once ([travel-warps.md](travel-warps.md)); until it lands, 30 to 50 ticks later, the body stays at the surface with
+  the jump key. Without one, it is the alarm.
 
 ### Recovery ("never stuck")
 
@@ -275,7 +285,7 @@ missed. What counts is where a fall ends: a column beside the feet that is open 
   | `STEP_ASIDE` | 2 ticks nothing, then such a step sideways and a little back, to the side with more room |
   | `HOP` | standing, an etherwarp or transmission onto the furthest cell of the way in reach (at least 4 blocks on) |
   | `JUMP` | only when no teleport helped: a little back, then a jump forwards and to one side; not in water or cobwebs, under a low ceiling or towards a hole or something harmful |
-  | `WARP` | the place for a `/warp` on the same island (`Traveler.warpOut`, `TripWarp.stuck`); none is sent yet |
+  | `WARP` | with `TravelOptions.scrolls`, once per trip: the feet stand for a `/warp` on the same island (`TripWarp.stuck`, `docs/travel-warps.md`) and the trip goes on from there |
   | `ALARM` | the goal is given up (`STUCK`); the bot stops with its alarm or chooses another goal |
 
   Without a `/warp` the steps on the feet run once more, to the other side, before the alarm. The camera stays where it is;
@@ -336,7 +346,7 @@ missed. What counts is where a fall ends: a column beside the feet that is open 
   brakes on the last ground. In the air the keys push back or aside to
   the landing only where the feet would miss it (`WalkEdges.fallKeys`). Where a ledge sticks out over the way below, the aim is up to a block in
   front of it, and never at a point with a ledge beside it (`WalkFollower.landing`).
-- The Divan Treasure Macro, the Auto Miner's steps inside a vein and `survey` plan no drops of more than 2 blocks (`withDrops`).
+- The Auto Miner's steps inside a vein and `survey` plan no drops of more than 2 blocks (`withDrops`).
 
 ## Warps
 
@@ -371,9 +381,10 @@ missed. What counts is where a fall ends: a column beside the feet that is open 
    the flight, half a block at Speed 400, and a landing may be up to 2 blocks over its floor, where nothing brakes that step. So
    each tick of the flight looks where those keys would take the body from the landing cell (`WalkSteering.landsOn`), and once
    they would take it off the ground they go up until it is down. For an etherwarp whose target is gone a step further the
-   feet land standing too.
+   feet land standing too, and so they do where the way ends with the warp: the run in the keys would carry them a block past it.
 
-A landing on another path cell is fine for a transmission; one off its cell but within its range + 2 blocks plans the
+A landing on another path cell is fine for a transmission, and one beside the end of the way too: when the goal is only that cell
+(`AnyOf`), the last step is on foot. One off its cell but within its range + 2 blocks plans the
 walk on from there (`elsewhere`), and so does an etherwarp that lands on another block along its click's ray
 (`EtherwarpRays.landingOffRay`); anything else is a foreign teleport and a failsafe stop. A click the walk gave up keeps
 explaining its teleport for 30 ticks (`TravelState.lateWarp`), and "There are blocks in the way!" ends a

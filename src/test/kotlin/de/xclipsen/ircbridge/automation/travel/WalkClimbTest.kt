@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
@@ -65,9 +66,9 @@ class WalkClimbTest {
 		return found
 	}
 
-	/** Where the transmissions along [climb] land the feet, one after the other from its start, with the camera at [yaw]. */
-	private fun warpsAlong(world: BlockWorld, climb: Climb, yaw: Float, range: Double = 12.0): List<Int> {
-		val warps = ClimbWarps(world.cells, climb)
+	/** Where the transmissions along [climb] land the feet, one after the other from its start, with the camera at [yaw]; [cells]: the world they read. */
+	private fun warpsAlong(world: BlockWorld, climb: Climb, yaw: Float, range: Double = 12.0, cells: WarpCells = world.cells): List<Int> {
+		val warps = ClimbWarps(cells, climb)
 		val landings = ArrayList<Int>()
 		var hop = warps.first(yaw, range)
 		while (hop != null) {
@@ -98,6 +99,18 @@ class WalkClimbTest {
 		assertTrue(landings.last() in FLOOR + high - 3..FLOOR + high, "$landings")
 		val down = checkNotNull(climbs(world, cell(1, FLOOR + high))[foot])
 		assertTrue(warpsAlong(world, down, 90.0f).let { it.size == 3 && it.last() in FLOOR..FLOOR + 3 }, "${warpsAlong(world, down, 90.0f)}")
+	}
+
+	@Test
+	fun `near a pad transmissions land only on the rungs the way itself opens`() {
+		val high = 30
+		val world = wall(ladder, high)
+		val pads = PadGuard(listOf(TravelPad(IslandType.HUB, PadKind.EXIT, 2, FLOOR + high - 1, 0, 2, FLOOR + high - 1, 0, IslandType.THE_PARK, null, "test")))
+		val up = checkNotNull(climbs(world, foot)[cell(1, FLOOR + high)])
+		assertTrue(warpsAlong(world, up, -90.0f).any { pads.closed(0, it, 0) })
+		val landings = warpsAlong(world, up, -90.0f, cells = pads.along(world.cells))
+		assertTrue(landings.size >= 2 && landings.none { pads.closed(0, it, 0) }, "$landings")
+		assertEquals(warpsAlong(world, up, -90.0f), warpsAlong(world, up, -90.0f, cells = pads.along(world.cells, longArrayOf(up.from, up.to))))
 	}
 
 	@Test
