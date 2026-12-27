@@ -44,6 +44,13 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		private set
 	var turnZ = 0.0
 		private set
+	/** Where the last move began: up or down it goes there, before it goes across. */
+	var leftX = 0.0
+		private set
+	var leftY = 0.0
+		private set
+	var leftZ = 0.0
+		private set
 
 	private var fromX = 0.0
 	private var fromZ = 0.0
@@ -67,11 +74,17 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		this.z = z
 		turnX = x
 		turnZ = z
+		leftX = x
+		leftY = y
+		leftZ = z
 		fromX = x
 		fromZ = z
 		stood = 0
 		flew = false
 	}
+
+	/** The last move came through a place ([x], [z] at the height where it ended) that [test] holds for: where it began, its turn or its end. */
+	inline fun cameThrough(test: (x: Double, z: Double) -> Boolean): Boolean = y != leftY && test(leftX, leftZ) || test(turnX, turnZ) || test(x, z)
 
 	/** One tick with the movement input ([inputX], [inputZ]) (length [TravelKeys.keyInputScale]); a sprinting [jump] also leaps along [yaw]. */
 	fun tick(inputX: Double, inputZ: Double, jump: Boolean = false, yaw: Float = 0.0f, sneak: Boolean = false) {
@@ -107,6 +120,9 @@ internal open class WalkMotion(private val cells: WarpCells) {
 			}
 		}
 		collide(dx, vy, dz)
+		leftX = x
+		leftY = y
+		leftZ = z
 		val alongZ = abs(dx) < abs(dz)
 		turnX = if (alongZ) x else x + moved[0]
 		turnZ = if (alongZ) z + moved[2] else z

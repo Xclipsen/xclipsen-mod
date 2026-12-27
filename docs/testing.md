@@ -7,7 +7,8 @@ simulation logic of the testmod (`src/test/kotlin/de/xclipsen/testmod`: dig rule
 and the best time of the travel trips).
 `WalkBlocksTest` compares what the walker believes of every block state of the game with a body on the block's real shape
 (`BlockBody`). Its list `KNOWN` holds what the walker still gets wrong; it may only get shorter, or a mistake that costs a
-fall may become one that costs a detour.
+fall may become one that costs a detour. As in the game `BlockBody` is hurt by every block a move goes through (up or down first,
+then across, one axis after the other), not only where it ends, and by lava only as high as it stands.
 `WalkRescueTest` runs the way out of a stall (back, aside, jump, hop, `/warp`, alarm) on that body, also through 400 random
 small worlds with fire, lava and holes: no step may end in one.
 `BlockClimbTest` holds the speeds and key rules for ladders, vines and scaffolding.
@@ -389,7 +390,7 @@ XCLIPSEN_CROSS_COMPARE="before=<out folder>" scripts/cross-walks.sh     # both s
   `places/<island>.tsv` beside them holds the places between which more ways are drawn.
 - **What it judges** (`CrossJudge`): stutter up and down that the planned way does not ask for, to and fro, speed dips, going up or
   back on the way down, jumps with Autostep, standing, stalls, late and frequent plans, unplanned falls (apart from them: a ledge that ends a planned
-  drop part way down), harm, key changes, view
+  drop part way down), harm (what a move only goes through, too), key changes, view
   against movement, time and length against the simulation's yardstick on dry feet. Findings close together are one incident,
   named after its first one. `slower` is what vanilla's body does at that speed (a step down at Speed 400 costs half the speed
   while the body is in the air) and counts as fine.
