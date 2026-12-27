@@ -108,7 +108,8 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		onGround = body.onGround
 		fallen = body.fallen
 		friction = body.friction
-		stepHeight = body.stepHeight
+		// The Autostep talisman's step goes a moment after the sneak key went down: from then on the edge of a full block holds the body too.
+		stepHeight = if (body.sneaks) minOf(body.stepHeight, WalkPhysics.VANILLA_STEP_HEIGHT) else body.stepHeight
 		gravity = body.physics.gravity
 		jumpStrength = body.physics.jumpStrength
 		speed = body.physics.speed
