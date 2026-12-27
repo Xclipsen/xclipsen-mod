@@ -136,6 +136,11 @@ class LiquidCellsTest {
 		// A wall under water on the one side leaves the other; a ledge over all of it leaves nothing.
 		assertEquals(listOf(2 to 0, 1 to 0, 0 to 0), up(pads.box(3, 96, -3, 3, 99, 3, stone), 98.2))
 		assertEquals(null, up(pool(4).box(0, 100, -3, 5, 100, 3, stone), 98.2))
+		// How long that takes: 4 blocks up without the pads, 2 aside first with them.
+		val straight = LiquidCells.ticksUp(pool(4).cells, 2.5, 96.0, 0.5, 0.1)!!
+		assertEquals((100.0 - 96.0 - WalkCells.EYE_HEIGHT) / LiquidCells.RISE, straight, 0.01)
+		assertEquals(straight + 20.0, LiquidCells.ticksUp(pads.cells, 2.5, 96.0, 0.5, 0.1)!!, 0.01)
+		assertEquals(null, LiquidCells.ticksUp(pool(4).box(0, 100, -3, 5, 100, 3, stone).cells, 2.5, 96.0, 0.5, 0.1))
 		// It is out only with all of the body, a wall right beside it holds nothing down.
 		fun pressed(x: Double, y: Double = 98.2) = LiquidCells.pressed(pads.cells, x, y, 0.5)
 		assertTrue(pressed(1.5) && pressed(0.75) && !pressed(0.65) && !pressed(1.5, 98.0))
