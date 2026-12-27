@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge.automation.travel
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpCells
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.hypot
 
 /**
@@ -22,9 +23,9 @@ internal class WarpGear(val slot: Int, val range: Double, val transmissionSlot: 
  * the run to the launch point and the warp's own time included ([Pace]): a long etherwarp from around the next corner
  * beats a short one from here.
  */
-internal class HopScan(private val cells: WarpCells, private val path: WalkPath) {
+internal class HopScan(private val cells: WarpCells, private val path: WalkPath, private val before: EtherwarpHops.Hop? = null) {
 	/** What a way costs: running [ticksPerBlock], through [water] (null counts it as land), and a warp from the preparation's end until the feet run on. */
-	class Pace(val ticksPerBlock: Double, val etherwarpTicks: Double, val transmissionTicks: Double, val water: LiquidPhysics? = null) {
+	class Pace(val ticksPerBlock: Double, val etherwarpTicks: Double, val transmissionTicks: Double, val water: LiquidPhysics? = null, val physics: WalkPhysics? = null) {
 		fun ticks(hop: EtherwarpHops.Hop): Double = if (hop.isTransmission) transmissionTicks else etherwarpTicks
 
 		/** Path blocks a warp of [ticks] must skip to be worth it: [MIN_GAIN_TICKS] faster than running, at least [least]. */
@@ -49,10 +50,11 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 	/** [WaterWay.extra] of [path], once it is asked for ([water]). */
 	private var extra: DoubleArray? = null
 	private var weighed = false
+	private var slowed: DoubleArray? = null
 
 	/** Goes on along [path], which begins like this one up to its cell [last]: the launches found so far that land up to there stay. */
 	fun goOn(path: WalkPath, last: Int): HopScan {
-		val next = HopScan(cells, path)
+		val next = HopScan(cells, path, before)
 		launches.filterTo(next.launches) { it.hop.pathIndex <= last }
 		next.nextArc = minOf(nextArc, path.cellArc(last))
 		next.tried = tried
@@ -82,19 +84,46 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 		val segment = path.segmentAt(arc)
 		if (path.segmentKind(segment) != WalkCells.WALK && arc - path.arcs[segment - 1] > ON_EDGE && !LiquidCells.wet(cells, path.cells[from])) return
 		path.pointAt(arc, point)
+		val (x, y, z) = point
 		if (gear.slot >= 0) {
 			EtherwarpHops.find(
-				cells, point[0], point[1] + EtherwarpRays.SNEAK_EYE_HEIGHT, point[2], path, from, gear.range,
+				cells, x, y + EtherwarpRays.SNEAK_EYE_HEIGHT, z, path, from, gear.range,
 				pace.minSaved(pace.etherwarpTicks, MIN_ETHERWARP_BLOCKS), extra = extra, skip = skip,
-			)?.let { add(it, arc, from, extra, inSight(it.target, arc, gear.range)) }
+			)?.takeIf { isWorth(it, from, extra, pace) }?.let { add(it, arc, from, extra, inSight(it.target, arc, gear.range)) }
 		}
 		if (gear.transmissionSlot >= 0) {
 			EtherwarpHops.findTransmission(
-				cells, point[0], point[1], point[2], path, from, gear.transmissionRange,
+				cells, x, y, z, path, from, gear.transmissionRange,
 				pace.minSaved(pace.transmissionTicks, MIN_TRANSMISSION_BLOCKS), extra = extra, skip = skip,
-			)?.let { add(it, arc, from, extra) }
+			)?.takeIf { isWorth(it, from, extra, pace) }?.let { add(it, arc, from, extra) }
 		}
 	}
+
+	/** The way needs [hop] from the path cell [from], or it is quicker than running by enough for the turns it takes the view. */
+	private fun isWorth(hop: EtherwarpHops.Hop, from: Int, extra: DoubleArray?, pace: Pace): Boolean {
+		if (hop.replaces) return true
+		val slowed = slowed(pace)
+		val saved = (hop.saved + (extra?.let { it[from] - it[hop.pathIndex] } ?: 0.0)) * pace.ticksPerBlock + (slowed?.let { it[hop.pathIndex] - it[from] } ?: 0.0)
+		val arc = path.cellArc(from)
+		// The first warp from a landing turns the view on from the target of the one before, not from the way.
+		val there = if (before != null && arc < LOOK_BLOCKS) turn(before.yaw, before.pitch, hop.yaw, hop.pitch) else offTheWay(hop, arc - LOOK_BLOCKS)
+		val turns = there + offTheWay(hop, path.cellArc(hop.pathIndex))
+		return saved >= pace.ticks(hop) + MIN_GAIN_TICKS + if (turns > FREE_TURN) TURN_TICKS else 0.0
+	}
+
+	/** Degrees between the aim of [hop] and the view of a walk along the path from arc length [arc] on, 0 where the path ends. */
+	private fun offTheWay(hop: EtherwarpHops.Hop, arc: Double): Double {
+		val from = arc.coerceAtLeast(0.0)
+		path.pointAt(from, point)
+		val (x, y, z) = point
+		path.pointAt(from + LOOK_BLOCKS, point)
+		val ahead = hypot(point[0] - x, point[2] - z)
+		if (ahead < LOOK_BLOCKS / 2.0) return 0.0
+		return turn(EtherwarpRays.yawOf(point[0] - x, point[2] - z), Math.toDegrees(atan2(y + LOOK_DOWN - point[1], ahead)).toFloat(), hop.yaw, hop.pitch)
+	}
+
+	/** [WalkPath.slowed], once it is asked for. */
+	private fun slowed(pace: Pace): DoubleArray? = slowed ?: pace.physics?.let { path.slowed(cells, it) }?.also { slowed = it }
 
 	private fun add(hop: EtherwarpHops.Hop, arc: Double, from: Int, extra: DoubleArray?, last: Double = arc + LATE_BLOCKS) {
 		val landing = path.cellArc(hop.pathIndex)
@@ -177,6 +206,17 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 		private const val ON_EDGE = 0.3
 		/** A warp must bring the walk at least this much further than running in the same time. */
 		const val MIN_GAIN_TICKS = 3.0
+		/**
+		 * And this many ticks more when the view has to turn for it, to its target and back onto the way, by more than [FREE_TURN] degrees:
+		 * one small warp after the other keeps the camera swinging. 5 has the view about as calm as leaving out every warp that saves less
+		 * than 7 ticks, for half the time that costs. More makes trips longer and the view hardly calmer; counted without the turns the run
+		 * makes anyway, nearly every warp came for free and nothing got calmer.
+		 */
+		const val TURN_TICKS = 5.0
+		private const val FREE_TURN = 15.0
+		/** The view of a walk is on a point about this far ahead, a little below its eyes. */
+		private const val LOOK_BLOCKS = 5.0
+		private const val LOOK_DOWN = 0.7
 		/** Path blocks a warp saves at least, however slow the walk (its mana is worth more than a few steps). */
 		const val MIN_ETHERWARP_BLOCKS = 12.0
 		const val MIN_TRANSMISSION_BLOCKS = 7.0
