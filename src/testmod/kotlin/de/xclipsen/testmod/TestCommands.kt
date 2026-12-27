@@ -4,9 +4,11 @@ import com.mojang.brigadier.CommandDispatcher
 import com.mojang.brigadier.arguments.BoolArgumentType
 import com.mojang.brigadier.arguments.DoubleArgumentType
 import com.mojang.brigadier.arguments.IntegerArgumentType
+import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
 import com.mojang.brigadier.suggestion.SuggestionProvider
+import de.xclipsen.ircbridge.automation.travel.Warps
 import net.minecraft.ChatFormatting
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.commands.Commands
@@ -15,6 +17,7 @@ import net.minecraft.network.chat.ClickEvent
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.HoverEvent
 import net.minecraft.network.chat.MutableComponent
+import net.minecraft.world.phys.Vec3
 import java.util.Locale
 
 /**
@@ -27,7 +30,8 @@ object TestCommands {
 			Commands.literal("warp")
 				.then(Commands.literal("hub").executes { warp(it, HideonleafSimulation.WarpTarget.HUB) })
 				.then(Commands.literal("galatea").executes { warp(it, HideonleafSimulation.WarpTarget.GALATEA) })
-				.then(Commands.literal("camp").executes(::warpCamp)),
+				.then(Commands.literal("camp").executes(::warpCamp))
+				.then(Commands.argument("destination", StringArgumentType.word()).executes { travelWarp(it, StringArgumentType.getString(it, "destination")) }),
 		)
 		dispatcher.register(
 			Commands.literal("hlt")
@@ -144,7 +148,21 @@ object TestCommands {
 		return false
 	}
 
+	/** A `/warp` of the travel world's island, to where the mod's list says it lands. */
+	private fun travelWarp(context: CommandContext<CommandSourceStack>, name: String): Int {
+		val landing = Warps.byName(name)?.takeIf { it.island.name == TestWorld.world?.travel?.type }?.landing
+		if (landing == null) {
+			context.source.sendFailure(Component.literal("Unknown destination! Check the Fast Travel menu to view options!"))
+			return 0
+		}
+		val player = context.source.playerOrException
+		player.sendSystemMessage(Component.literal("§7Warping..."))
+		AotvSimulation.teleport(player, Vec3(landing.x, landing.y, landing.z))
+		return 1
+	}
+
 	private fun warp(context: CommandContext<CommandSourceStack>, target: HideonleafSimulation.WarpTarget): Int {
+		if (TestWorld.world?.travel != null) return travelWarp(context, target.name.lowercase(Locale.ROOT))
 		if (!requireGalatea(context)) return 0
 		HideonleafSimulation.requestWarp(context.source.playerOrException, target)
 		return 1
@@ -152,6 +170,7 @@ object TestCommands {
 
 	/** The Commission Macro's `/warp camp` in the Dwarven Mines world. */
 	private fun warpCamp(context: CommandContext<CommandSourceStack>): Int {
+		if (TestWorld.world?.travel != null) return travelWarp(context, "camp")
 		if (!requireDwarven(context)) return 0
 		MiningSimulation.warpCamp(context.source.playerOrException)
 		return 1
