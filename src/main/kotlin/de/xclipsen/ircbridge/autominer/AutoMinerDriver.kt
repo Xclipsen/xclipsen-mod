@@ -334,8 +334,10 @@ internal object AutoMinerDriver : MinerDriver {
 		if (!portal.isActive) return
 		if (portalTick++ % PORTAL_LOOK_TICKS != 0) return
 		val stand = MineshaftPortals.own(client)
-		val noWay = portalCell != null && headed == portalCell && walk.walker.phase == OreTrips.Phase.NO_SPOT
-		val there = noWay || stand != null && stand.distanceToSqr(player) <= PORTAL_REACH * PORTAL_REACH
+		val walker = walk.walker
+		val sent = portalCell != null && headed == portalCell
+		val noWay = sent && walker.phase == OreTrips.Phase.NO_SPOT
+		val there = noWay || sent && walker.place == null || stand != null && stand.distanceToSqr(player) <= PORTAL_REACH * PORTAL_REACH
 		when (portal.tick(System.currentTimeMillis(), stand != null, there)) {
 			PortalTrip.Step.NOT_FOUND -> AutoMinerBot.announce("found a Glacite Mineshaft portal, but it is out of sight: mining on.")
 			PortalTrip.Step.SET_OUT -> {
@@ -347,8 +349,8 @@ internal object AutoMinerDriver : MinerDriver {
 			}
 			PortalTrip.Step.ARRIVED -> {
 				if (noWay) AutoMinerBot.announce("found no way to the portal: waiting for you here.")
-				walk.walker.place = null
-				walk.walker.pause("at the portal")
+				walker.place = null
+				walker.pause("at the portal")
 				if (AutoMinerBot.state == AutoMinerBot.State.WALKING) AutoMinerBot.setState(AutoMinerBot.State.MINING, "at the portal")
 			}
 			PortalTrip.Step.GONE -> {
@@ -370,10 +372,10 @@ internal object AutoMinerDriver : MinerDriver {
 		val goal = portalCell ?: home ?: return false
 		if (headed != goal) {
 			headed = goal
-			walker.place = goal
+			walker.place = OreTrips.Place(goal, if (goal == portalCell) PORTAL_REACH else 0.0)
 			walker.pause("another place")
 		} else if (walker.place == null) {
-			// There. At the portal the wait is on.
+			// There. At the portal the wait begins ([tickPortal]).
 			if (goal != home) return true
 			home = null
 			headed = null
@@ -473,7 +475,7 @@ internal object AutoMinerDriver : MinerDriver {
 	private const val REGROWTH_RADIUS = WALK_RADIUS + OreSpots.DEFAULT_REACH
 	/** Feet this far below a block's top (snow, a slab) still stand in the cell above it. */
 	private const val FEET_MARGIN = 0.2
-	/** The portal's hologram is looked for every this many ticks, and the walk ends this close to it. */
+	/** The portal's hologram is looked for every this many ticks, and the walk ends this close to it: a click enters, so nothing does by itself. */
 	private const val PORTAL_LOOK_TICKS = 5
 	private const val PORTAL_REACH = 3.0
 	/** At the camp the run waits until the Cold fell to this, at most so long. */
