@@ -17,6 +17,8 @@ internal class WalkBody(cells: WarpCells, x: Double, y: Double, z: Double, speed
 	var yawSpeed = 0.0
 	private var jumpDelay = 0
 	private var stopsSprint = false
+	/** As in vanilla the body crouches a tick after the sneak key: until then a step is a full one, but the edge holds it at once. */
+	private var crouched = false
 	/** Highest feet since the last ground, and the deepest fall that ended (or still runs). */
 	private var top = y
 	private var groundY = y
@@ -50,7 +52,8 @@ internal class WalkBody(cells: WarpCells, x: Double, y: Double, z: Double, speed
 		if (!jump) jumpDelay = 0
 		val jumps = jump && onGround && jumpDelay == 0
 		if (jumps) jumpDelay = JUMP_DELAY
-		val input = TravelKeys.keyPush(yaw, forward, left, TravelKeys.keyInputScale(forward, left, sneak, 0.3))
+		val input = TravelKeys.keyPush(yaw, forward, left, TravelKeys.keyInputScale(forward, left, crouched, 0.3))
+		crouched = sneak
 		val fromX = x
 		val fromZ = z
 		tick(input[0], input[1], jumps, yaw, sneak)

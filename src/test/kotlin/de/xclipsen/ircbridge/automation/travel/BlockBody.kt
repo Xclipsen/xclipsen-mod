@@ -35,7 +35,9 @@ import net.minecraft.world.phys.shapes.Shapes
 import net.minecraft.world.phys.shapes.VoxelShape
 import java.util.IdentityHashMap
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.sign
 import kotlin.math.sin
 
@@ -104,6 +106,10 @@ internal class BlockBody(
 	/** The keys push against something: vanilla's `horizontalCollision`. */
 	var pushes = false
 		private set
+	/** But only along it, less than 8 degrees off where they lead: a sprint goes on (`isHorizontalCollisionMinor`). */
+	private var grazes = false
+	private var keysX = 0.0
+	private var keysZ = 0.0
 	var yaw = 0.0f
 	var pitch = 0.0f
 	var sprinting = false
@@ -146,6 +152,10 @@ internal class BlockBody(
 	/** Friction of the ground under the feet, as the walker reads it. */
 	val friction: Double get() = below().block.friction.toDouble()
 
+	/** How far the last move went across. */
+	private var wentX = 0.0
+	private var wentZ = 0.0
+
 	private val context = object : CollisionContext {
 		override fun isDescending(): Boolean = sneaking
 		override fun isAbove(shape: VoxelShape, pos: BlockPos, defaultValue: Boolean): Boolean =
@@ -171,7 +181,7 @@ internal class BlockBody(
 		val slow = height == CROUCHING && !swimming || height == SWIMMING && waterHeight == 0.0
 		val shallow = waterHeight > 0.0 && !underWater
 		if (sprint && forward > 0 && !shallow && (!slow || underWater)) sprinting = true
-		if (sprinting) sprinting = if (swimming) forward > 0 || onGround || sneak else forward > 0 && !shallow && !pushes
+		if (sprinting) sprinting = if (swimming) forward > 0 || onGround || sneak else forward > 0 && !shallow && (!pushes || grazes)
 		if (waterHeight > 0.0 && sneak) vy -= LIQUID_KEY
 		if (vx * vx + vz * vz < TINY * TINY) {
 			vx = 0.0
@@ -215,8 +225,10 @@ internal class BlockBody(
 
 	private fun push(forward: Int, strafe: Int, amount: Double) {
 		val push = TravelKeys.keyPush(yaw, forward, strafe, amount)
-		vx += push[0]
-		vz += push[1]
+		keysX = push[0]
+		keysZ = push[1]
+		vx += keysX
+		vz += keysZ
 	}
 
 	private fun travelInAir(forward: Int, strafe: Int, input: Double, jump: Boolean, sneak: Boolean) {
@@ -346,12 +358,15 @@ internal class BlockBody(
 		val moved = collide(dx, dy, dz)
 		if (fall > 0.0 && moved[0] * moved[0] + moved[1] * moved[1] + moved[2] * moved[2] >= 1.0 && meetsWater(moved)) fall = 0.0
 		sweep(moved, alongZ = abs(dx) < abs(dz))
+		wentX = moved[0]
+		wentZ = moved[2]
 		x += moved[0]
 		y += moved[1]
 		z += moved[2]
 		val hitX = abs(dx - moved[0]) > EPSILON
 		val hitZ = abs(dz - moved[2]) > EPSILON
 		pushes = hitX || hitZ
+		grazes = pushes && keysX * moved[0] + keysZ * moved[2] > cos(GRAZING) * hypot(keysX, keysZ) * hypot(moved[0], moved[2])
 		val hitY = dy != moved[1]
 		onGround = hitY && dy < 0.0
 		if (waterHeight == 0.0 && moved[1] < 0.0) fall -= moved[1]
@@ -554,12 +569,21 @@ internal class BlockBody(
 
 	private fun inside(): BlockState = at(x, y, z)
 
-	/** The block vanilla takes friction and speed from (`getBlockPosBelowThatAffectsMyMovement`): of the ones that hold the body the nearest to its middle, half a block down. */
-	private fun below(): BlockState {
+	private fun below(): BlockState = under().let { world.state(it.x, it.y, it.z) }
+
+	/**
+	 * The block vanilla takes friction and speed from (`getBlockPosBelowThatAffectsMyMovement`), half a block down: of the ones that
+	 * hold the body the nearest to its middle, in the tick that leaves an edge of those that held it before (`checkSupportingBlock`).
+	 */
+	fun under(): BlockPos {
+		val feet = AABB(x - HALF, y - 1.0E-6, z - HALF, x + HALF, y, z + HALF)
+		return holds(feet) ?: (if (onGround) holds(feet.move(-wentX, 0.0, -wentZ)) else null) ?: BlockPos.containing(x, y - 0.500001, z)
+	}
+
+	private fun holds(feet: AABB): BlockPos? {
 		val cy = floor(y - 0.500001).toInt()
 		var best = Double.MAX_VALUE
-		var found: BlockState? = null
-		val feet = AABB(x - HALF, y - 1.0E-6, z - HALF, x + HALF, y, z + HALF)
+		var found: BlockPos? = null
 		each(feet, 1) { state, cx, by, cz ->
 			val distance = (cx + 0.5 - x) * (cx + 0.5 - x) + (by + 0.5 - y) * (by + 0.5 - y) + (cz + 0.5 - z) * (cz + 0.5 - z)
 			if (distance < best) {
@@ -567,11 +591,11 @@ internal class BlockBody(
 				if (shape.meets(feet, cx, by, cz)) {
 					best = distance
 					val whole = state.`is`(BlockTags.WALLS) || state.block is FenceGateBlock
-					found = if (whole) state else world.state(cx, cy, cz)
+					found = BlockPos(cx, if (whole) by else cy, cz)
 				}
 			}
 		}
-		return found ?: world.state(floor(x).toInt(), cy, floor(z).toInt())
+		return found
 	}
 
 	companion object {
@@ -584,6 +608,7 @@ internal class BlockBody(
 		private const val SKIN = 1.0E-7
 		private const val EPSILON = 1.0E-5
 		private const val TINY = 0.003
+		private const val GRAZING = 0.13962634
 		private const val CLIMB = 0.15
 		private const val CLIMB_UP = 0.2
 		private const val JUMP_DELAY = 10

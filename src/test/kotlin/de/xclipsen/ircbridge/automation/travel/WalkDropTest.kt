@@ -117,6 +117,21 @@ class WalkDropTest {
 	}
 
 	@Test
+	fun `feet that crouched beside a narrow drop get off its edge again`() {
+		// The same place, but the feet still slide away from the drop and the sneak key catches them: a slow first step alone gets nobody into it.
+		for (speed in listOf(0.3, 0.4)) for (z in listOf(0.3, 0.5, 0.7)) {
+			val grid = WalkGrid(30).box(0, 98, -6, 20, 98, 0).box(-20, 99, -6, -1, 99, 0).box(-20, 69, -6, 20, 69, 20).box(-20, 89, 1, -1, 89, 20).box(1, 70, 1, 20, 104, 1)
+			val body = WalkBody(grid, -0.6, 100.0, z, speed)
+			body.yaw = -90.0f
+			body.vx = -0.2
+			val outcome = assertNotNull(walk(grid, body, cell(6, 70, 8), planned = boots(speed), from = cell(8, 99, 0)))
+			val where = "speed $speed from $z"
+			assertTrue(outcome.arrived, "stuck at ${outcome.at}, $where")
+			assertEquals(0, outcome.stalls, where)
+		}
+	}
+
+	@Test
 	fun `feet that hold on to the edge of a landing in a chain of drops are on the way`() {
 		// Ledges one wide, each twelve below the one before: the next drop begins right behind the landing.
 		val grid = WalkGrid(30).box(-20, 99, -6, 0, 99, 6)
