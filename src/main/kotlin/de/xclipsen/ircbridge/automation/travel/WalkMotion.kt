@@ -86,6 +86,22 @@ internal open class WalkMotion(private val cells: WarpCells) {
 	/** The last move came through a place ([x], [z] at the height where it ended) that [test] holds for: where it began, its turn or its end. */
 	inline fun cameThrough(test: (x: Double, z: Double) -> Boolean): Boolean = y != leftY && test(leftX, leftZ) || test(turnX, turnZ) || test(x, z)
 
+	/** The body begins where the player's [body] is now, without a sprint. */
+	fun place(body: WalkSteering.Body) {
+		place(body.x, body.y, body.z)
+		vx = body.vx
+		vy = body.vy
+		vz = body.vz
+		onGround = body.onGround
+		fallen = body.fallen
+		friction = body.friction
+		stepHeight = body.stepHeight
+		gravity = body.physics.gravity
+		jumpStrength = body.physics.jumpStrength
+		speed = body.physics.speed
+		sprinting = false
+	}
+
 	/** One tick with the movement input ([inputX], [inputZ]) (length [TravelKeys.keyInputScale]); a sprinting [jump] also leaps along [yaw]. */
 	fun tick(inputX: Double, inputZ: Double, jump: Boolean = false, yaw: Float = 0.0f, sneak: Boolean = false) {
 		if (hypot(vx, vz) < STILL) {
