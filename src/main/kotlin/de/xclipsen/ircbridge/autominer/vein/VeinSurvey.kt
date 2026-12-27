@@ -54,8 +54,12 @@ internal class VeinSurvey {
 	fun tick(): Boolean {
 		val planner = planner?.takeIf { it.status == VeinLinePlanner.Status.RUNNING } ?: return false
 		val began = System.nanoTime()
-		val status = planner.run(CHECKS_PER_TICK)
-		val took = System.nanoTime() - began
+		var took: Long
+		var status: VeinLinePlanner.Status
+		do {
+			status = planner.run(CHECKS_AT_ONCE)
+			took = System.nanoTime() - began
+		} while (status == VeinLinePlanner.Status.RUNNING && took < NANOS_PER_TICK)
 		ticks++
 		nanos += took
 		worstNanos = maxOf(worstNanos, took)
@@ -91,7 +95,9 @@ internal class VeinSurvey {
 	private fun share(blocks: Int, of: Int): String = "$blocks (${blocks * 100 / of}%)"
 
 	private companion object {
-		/** Sight checks per tick: about a millisecond, a normal vein is planned within two seconds. */
-		const val CHECKS_PER_TICK = 1000
+		/** Planning time per tick, whatever the machine makes of it: a normal vein takes about a second, a big one a few. */
+		const val NANOS_PER_TICK = 1_500_000L
+		/** Sight checks between two looks at the clock. */
+		const val CHECKS_AT_ONCE = 100
 	}
 }
