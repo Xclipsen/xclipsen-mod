@@ -12,11 +12,13 @@ import kotlin.math.hypot
  * The keys and the camera over one [WalkLeap.Leap] (pure, unit-tested on the game's own blocks), a [tick] at a time from the
  * run up to it until the feet stand on the other side:
  *
- * - [Phase.TURN]: the camera onto the landing, the feet stand. Left out when the walk already runs that way;
+ * - [Phase.TURN]: the camera onto the landing, the feet stand. It begins while they still run up to the start ([aim]), and they go on
+ *   as soon as the flight from here is good with the camera as it is; left out when the walk already runs that way;
  * - [Phase.RUN]: W and sprint along the leap. Every tick is flown ahead ([LeapFlight]): jumped off now, or after so many more
  *   ticks of the run. It jumps on the tick that comes down nearest to the middle of the landing. Without a good one it
  *   stops, held at the edge by sneak, goes back to the start once, down a step where that lies lower, and tries it from a stand;
- * - [Phase.AIR]: the key towards where the flight would miss ([AirKeys]): mostly W until it is far enough.
+ * - [Phase.AIR]: the key towards where the flight would miss ([AirKeys]): mostly W until it is far enough. Over the landing the
+ *   camera turns on to where the way goes from there ([onward]), once the body comes down as well with that.
  *
  * A body that comes down elsewhere, or finds no tick to jump off, is [Phase.FAILED]: the caller plans again, without this leap.
  */
@@ -64,6 +66,18 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 	private var held = 0
 	/** Sneak was held in the last tick: only then keys read as a sneaking step. */
 	private var crouched = false
+	/** On the walk up to it the feet only slide on: nothing holds the camera to where they go any more. */
+	private var slides = false
+	/** It has the camera already. */
+	var isAimed = false
+		private set
+
+	/** Where the way goes on from the landing, yaw and pitch. */
+	class Onward(val yaw: Float, val pitch: Float)
+
+	/** Asked for once, in the air. */
+	var onward: Onward? = null
+	private var looksOn = false
 
 	override fun press(x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, bodyYaw: Float, onGround: Boolean, friction: Double) {
 		tick(x, y, z, vx, vy, vz, bodyYaw, onGround, friction)
@@ -96,11 +110,23 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 	/** The feet stand on the leap's last cell, or right beside it at its height. */
 	private fun isThere(x: Double, y: Double, z: Double): Boolean = abs(y - endFeet) < WalkCells.STEP_HEIGHT && hypot(leap.toX - x, leap.toZ - z) < LANDED
 
+	/**
+	 * The camera of a body at ([x], [y], [z]) that still walks up to the start: on the landing, but no further aside from where the
+	 * feet go ([heading]) than a run looks, until they only slide on ([brakes]).
+	 */
+	fun aim(x: Double, y: Double, z: Double, heading: Float, brakes: Boolean) {
+		isAimed = true
+		if (brakes) slides = true
+		look(x, y, z)
+		if (!slides) yaw = aside(heading, yaw)
+	}
+
 	/** The line from the feet to the landing, and that place itself from the eyes: a little over the floor. */
 	private fun look(x: Double, y: Double, z: Double) {
 		val dx = leap.toX - x
 		val dz = leap.toZ - z
 		val across = hypot(dx, dz)
+		if (looksOn) return
 		if (across > MIN_LOOK && phase != Phase.AIR || across > AIR_LOOK) yaw = EtherwarpRays.yawOf(dx, dz)
 		if (phase != Phase.AIR) {
 			pitch = Math.toDegrees(-kotlin.math.atan2(endFeet + lookHeight - y - WalkCells.EYE_HEIGHT, across.coerceAtLeast(MIN_LOOK))).toFloat().coerceIn(-MAX_PITCH, MAX_PITCH)
@@ -125,7 +151,7 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 
 	private fun turn(x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, bodyYaw: Float, onGround: Boolean, friction: Double) {
 		val off = abs(Mth.wrapDegrees(yaw - bodyYaw))
-		if (off <= MAX_OFF && onGround || joins(x, y, z, vx, vy, vz, bodyYaw, onGround, friction)) {
+		if (onGround && (off <= MAX_OFF || off <= RUNNING_OFF && bestWait(x, y, z, vx, vy, vz, bodyYaw, friction) >= 0) || joins(x, y, z, vx, vy, vz, bodyYaw, onGround, friction)) {
 			begin(Phase.RUN)
 			return run(x, y, z, vx, vy, vz, bodyYaw, onGround, friction)
 		}
@@ -166,11 +192,22 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 		// A run begun without sprint is looked at without it until the jump.
 		for (sprint in if (hypot(vx, vz) < STILL) LeapFlight.SPRINTS else booleanArrayOf(sprints)) {
 			for (wait in 0..LeapFlight.MAX_WAIT) {
-				flight.begin(x, y, z, vx, vy, vz, friction)
-				if (!flight.runs(leap, bodyYaw, yaw, wait, sprint)) break
-				if (!flight.lands(leap, if (wait == 0) bodyYaw else yaw, sprint)) continue
+				val aside = Mth.wrapDegrees(bodyYaw - yaw)
+				var off = 0.0
+				var runs = true
+				var good = true
+				// While the camera turns nobody knows how far it is in every tick: the leap has to do with a slow turn and a quick one.
+				for (turns in if (abs(aside) <= MAX_OFF) STEADY else if (wait == 0) TURNS_IN_AIR else TURNS_ON_RUN) {
+					flight.begin(x, y, z, vx, vy, vz, friction, aside, turns)
+					runs = flight.runs(leap, yaw, wait, sprint)
+					good = runs && flight.lands(leap, yaw, sprint)
+					if (!good) break
+					off = maxOf(off, flight.miss)
+				}
+				if (!runs) break
+				if (!good) continue
 				// A little off the middle is as good: sooner off, not to the edge every time.
-				val miss = flight.miss + wait * WAIT_PRICE
+				val miss = off + wait * WAIT_PRICE
 				if (miss >= nearest) continue
 				nearest = miss
 				best = wait
@@ -204,11 +241,7 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 		sneak = true
 		// A tap at a time: the body slides on for as much again.
 		val slides = speed * COAST
-		if (off < AT_START || slides > 0.0 && off <= slides + TAP) {
-			// No key is down: nothing holds the feet.
-			held = 0
-			return
-		}
+		if (off < AT_START || slides > 0.0 && off <= slides + TAP) return
 		val axes = TravelKeys.keyAxes(bodyYaw, dx, dz, off * TravelKeys.KEY_DEADZONE)
 		forward = axes[0]
 		left = axes[1]
@@ -241,10 +274,26 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 			}
 			return
 		}
+		looksOn(x, y, z, vx, vy, vz, bodyYaw, friction)
 		keys.towards(x, y, z, vx, vy, vz, physics.gravity, leap.toX, endFeet, leap.toZ, bodyYaw)
 		forward = keys.forward
 		left = keys.left
 		sprint = sprints && forward > 0
+	}
+
+	/** Over the landing's floor the camera turns on along the way, when the body comes down as near to its middle with that. */
+	private fun looksOn(x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, bodyYaw: Float, friction: Double) {
+		val next = onward ?: return
+		if (!looksOn) {
+			if (airTicks < STEADY_TICKS || y < endFeet) return
+			flight.begin(x, y, z, vx, vy, vz, friction, onGround = false)
+			val straight = if (flight.glides(leap, bodyYaw, sprints)) flight.miss else return
+			flight.begin(x, y, z, vx, vy, vz, friction, Mth.wrapDegrees(bodyYaw - next.yaw), onGround = false)
+			if (!flight.glides(leap, next.yaw, sprints) || flight.miss > straight + LOOKS_ON_MISS) return
+			looksOn = true
+		}
+		yaw = next.yaw
+		pitch = next.pitch
 	}
 
 	private fun begin(next: Phase) {
@@ -259,6 +308,9 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 	}
 
 	companion object {
+		/** [yaw], but no further aside from where the feet go ([heading]) than a run looks. */
+		fun aside(heading: Float, yaw: Float): Float = heading + Mth.wrapDegrees(yaw - heading).coerceIn(-WalkFollower.LOOK_ASIDE, WalkFollower.LOOK_ASIDE)
+
 		/** The camera is this near its direction (degrees) before the feet run, and jump from a stand. */
 		private const val MAX_OFF = 2.5f
 		/** On the run it may still turn this much. */
@@ -278,6 +330,14 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 
 		/** What a tick more of the run is worth in blocks beside the middle of the landing. */
 		private const val WAIT_PRICE = 0.05
+
+		/** Shares of the rest of its turn the camera may do in a tick ([LeapFlight.begin]): nearly there, in a flight and on a run-up. */
+		private val STEADY = floatArrayOf(LeapFlight.TURNS)
+		private val TURNS_IN_AIR = floatArrayOf(0.0f, 0.6f)
+		private val TURNS_ON_RUN = floatArrayOf(0.25f, 0.6f)
+		/** Ticks after the take-off before the camera turns on, and how much further beside the middle (blocks) the body may come down with that. */
+		private const val STEADY_TICKS = 3
+		private const val LOOKS_ON_MISS = 0.1
 
 		private const val AT_START = 0.25
 		private const val STILL = 0.03
