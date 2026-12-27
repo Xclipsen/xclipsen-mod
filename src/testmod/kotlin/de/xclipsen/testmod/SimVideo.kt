@@ -296,8 +296,8 @@ object SimVideo {
 			Thread.sleep(CHUNKS_WAIT_MS)
 			return false
 		}
-		openCut(client, shot.cut)
 		turnTo(client, shot.tick)
+		openCut(client, shot.cut)
 		job?.sizes?.get(shot.view)?.takeIf { it != size }?.let { resize(client, it) }
 		player.setPos(shot.at)
 		player.setDeltaMovement(Vec3.ZERO)
@@ -336,17 +336,17 @@ object SimVideo {
 		settled = 0
 	}
 
-	/** The world at [tick]: forwards the job's changes come in, backwards they go out again. */
+	/** The world at [tick]: forwards the job's changes come in, backwards they go out again. A cut is closed first: they belong to the whole world. */
 	private fun turnTo(client: Minecraft, tick: Double) {
 		val level = client.level ?: return
 		val changes = job?.changes ?: return
-		val from = changed
+		if ((changed == changes.size || changes[changed].tick > tick) && (changed == 0 || changes[changed - 1].tick <= tick)) return
+		openCut(client, 0)
 		while (changed < changes.size && changes[changed].tick <= tick) changes[changed++].let {
 			it.before = level.getBlockState(it.pos)
 			level.setBlock(it.pos, it.state, SET_BLOCK)
 		}
 		while (changed > 0 && changes[changed - 1].tick > tick) changes[--changed].let { level.setBlock(it.pos, it.before, SET_BLOCK) }
-		if (changed == from) return
 		needed = NEW_PLACE_FRAMES
 		settled = 0
 	}
