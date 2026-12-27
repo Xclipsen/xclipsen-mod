@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Commission Macro, Auto Miner and Divan Treasure Macro look for a warp from the very edge of a drop, too. They could miss the one spot that shows the ground below, ran down instead and lost the warp in the water under it.
 - Auto Miner on Mithril: it no longer stands in one spot. It sneaks along its vein like a player: short steps with W, A or D while it keeps mining, back and forth over the whole vein, up and down one-block steps, never off a ledge. It takes the ore it is about to pass first and always waits for Titanium. A ready Pickobulus goes where it breaks the most: when a denser spot is only a few steps ahead, it waits for it, and the feet stand still for the throw. Your own movement keys stop its feet for two seconds.
 - Auto Miner on Mithril looks at the block that grows back next while nothing is in reach, instead of staring at the last one.
 - Auto Miner goes on by itself after a break: at 85 Cold it warps to the Dwarven Base Camp, warms up and walks back to the place where it mined. With Mineshaft Hunting it no longer stops at a portal: the alarm sounds, it walks there and waits for you, and when you are back from the shaft, or the portal is gone, it returns to its vein.

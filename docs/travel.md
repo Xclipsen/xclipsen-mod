@@ -395,6 +395,8 @@ missed (on Hypixel neither mobs nor players push it). What counts is where a fal
    faster still (`HopScan.TURN_TICKS`); between two warps in a row it counts from target to target. So where small ones would
    follow each other to and fro the feet run and the view rests, along a straight tunnel they stay. One that stands for a climb, a
    leap or a drop of the way (`Hop.replaces`) never pays for its turns.
+   It looks every 2.5 blocks, every block before water, and from every edge a jump or drop of the way begins at: often only that spot
+   shows the ground below. What the way takes longer for on steps and drops before the launch point counts when it chooses between them.
    A floor block far off on level ground shows only its top, too flat for a robust aim: `EtherwarpRays.grazes` knows that from two
    cells, before up to 36 rays look for one (they made the longest ticks on the client thread).
 2. `EtherwarpStep.beginRunning` starts as many ticks before the launch point as hand and turn need (`HopScan.prepareTicks`,

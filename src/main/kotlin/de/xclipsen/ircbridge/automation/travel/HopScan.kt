@@ -45,6 +45,9 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath,
 	private var nextArc = 0.0
 	private var tried = 0
 	private var ended = false
+	/** Where the jumps and drops of the way begin, and up to which arc length the launch points are tried. */
+	private val edges = (1 until path.waypoints.size).filter { path.segmentKind(it) != WalkCells.WALK }.map { path.arcs[it - 1] }
+	private var looked = -1.0
 	/** Where a climb or leap begins the launches end, not the warps: those lead past it. */
 	private val lastArc = path.walked().length
 	/** [WaterWay.extra] of [path], once it is asked for ([water]). */
@@ -57,6 +60,7 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath,
 		val next = HopScan(cells, path, before)
 		launches.filterTo(next.launches) { it.hop.pathIndex <= last }
 		next.nextArc = minOf(nextArc, path.cellArc(last))
+		next.looked = minOf(looked, next.nextArc)
 		next.tried = tried
 		return next
 	}
@@ -74,11 +78,14 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath,
 		ended = nextArc > minOf(lastArc, path.length - SPACING)
 		if (ended || nextArc > progress + first + HORIZON) return
 		val extra = water(pace)
-		val arc = nextArc
+		// From an edge itself, too: only there the ground below it shows, and beyond it the feet are in the air.
+		val edge = edges.firstOrNull { it > looked && it >= progress + first && it < nextArc }
+		val arc = edge ?: nextArc
 		val from = path.cellAt(arc)
+		looked = arc
 		// The way counts on a warp from the shore ([WaterWay.again]), which may lead over the water from one cell only.
 		val shore = extra?.let { it[from] > it[minOf(from + WaterWay.LAUNCHES, it.size - 1)] } == true
-		nextArc += if (shore) SHORE_SPACING else SPACING
+		if (edge == null) nextArc += if (shore) SHORE_SPACING else SPACING
 		tried++
 		// Not on a jump or drop beyond its edge: the feet are in the air there.
 		val segment = path.segmentAt(arc)
@@ -189,12 +196,17 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath,
 	}
 
 	private fun rate(launch: Launch, progress: Double, pace: Pace, late: Double): Double {
-		// Water the feet get through before the launch point counts on both sides, as what it is in blocks of running.
-		val swum = water(pace)?.let { it[path.cellAt(progress)] - it[path.cellAt(launch.arc)] }?.coerceAtLeast(0.0) ?: 0.0
+		val at = path.cellAt(progress)
+		val from = path.cellAt(launch.arc)
+		// Water the feet get through before the launch point counts on both sides, as what it is in blocks of running; so do steps and drops.
+		val swum = water(pace)?.let { it[at] - it[from] }?.coerceAtLeast(0.0) ?: 0.0
+		val slowed = slowed(pace)
+		val before = slowed?.let { it[from] - it[at] }?.coerceAtLeast(0.0) ?: 0.0
+		val skipped = slowed?.let { it[launch.hop.pathIndex] - it[from] } ?: 0.0
 		// The sneak of an etherwarp has the Autostep talisman off a little longer: a full step right behind the landing waits for it.
 		val wait = if (!launch.hop.isTransmission && path.highStepWithin(launch.landingArc, STEP_BEHIND_LANDING)) AUTOSTEP_BACK_TICKS else 0.0
-		return (launch.landingArc - progress + swum + launch.extra) /
-			(((launch.arc - progress).coerceAtLeast(0.0) + swum) * pace.ticksPerBlock + pace.ticks(launch.hop) + wait + late)
+		return (launch.landingArc - progress + swum + launch.extra + (before + skipped) / pace.ticksPerBlock) /
+			(((launch.arc - progress).coerceAtLeast(0.0) + swum) * pace.ticksPerBlock + before + pace.ticks(launch.hop) + wait + late)
 	}
 
 	companion object {
