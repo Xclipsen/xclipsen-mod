@@ -98,8 +98,8 @@ internal class VeinWalk(
 
 	/**
 	 * One tick with the [body] as it is now and the block under (or next under) the crosshair, null without one. [hold] keeps
-	 * the feet where they are (Titanium being dug), [settle] too, for a throw, and for a moment after it. [blind]: the ore in reach cannot
-	 * be seen from here, so the feet go on as if there were none.
+	 * the feet where they are (Titanium being dug), [settle] too, for a throw, and for a moment after it. [blind]: the ore in
+	 * reach cannot be seen from here, so the feet go on as if there were none.
 	 */
 	fun tick(body: WalkSteering.Body, target: BlockPos?, hold: Boolean, settle: Boolean = false, blind: Boolean = false) {
 		ticks++
@@ -291,10 +291,10 @@ internal class VeinWalk(
 		return VeinLine.Direction(dx, dz)
 	}
 
-	/** Goes down or up the [step] when the body, let go or jumping now, lands behind it; true when it does, or stops for a moment before it. */
+	/** Goes down or up the [step] when the look is calm and the body, let go or jumping now, lands behind it; true when it does, or stops for a moment before it. */
 	private fun takeStep(body: WalkSteering.Body, step: VeinLine.Step): Boolean {
 		val rise = to(step).feetY - body.y
-		if (abs(rise) <= body.stepHeight) return false
+		if (abs(rise) <= body.stepHeight || abs(body.yawSpeed) > CALM_LOOK) return false
 		landing = to(step)
 		rising = rise > 0
 		val released = if (rising) 0 else 1
@@ -304,7 +304,7 @@ internal class VeinWalk(
 			ticks = (released..released * MAX_RELEASE).firstOrNull { lands(body, it) } ?: continue
 			break
 		}
-		if (ticks == null || abs(body.yawSpeed) > CALM_LOOK) return false
+		if (ticks == null) return false
 		if (stride.breathe()) {
 			walks = false
 			return true
@@ -468,6 +468,7 @@ internal class VeinWalk(
 		/** The look may turn this many degrees otherwise on the way over an edge. */
 		val LOOK_ERRORS = floatArrayOf(0.0f, 20.0f, -20.0f)
 		const val TURNING_TICKS = 3
+		/** No step begins while the look turns faster than this (degrees per second), and one is called off once it turned this far on the edge. */
 		const val CALM_LOOK = 240.0
 		const val TURNED_LOOK = 30.0f
 		const val SECONDS_PER_TICK = 0.05
