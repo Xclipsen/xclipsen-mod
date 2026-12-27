@@ -113,6 +113,8 @@ class CrossScenes : Function<String, String> {
 			"ice", "ice ahead", "ice aside" -> play(terrain, "p1", BlockPos(4, SHORE, 32), BlockPos(100, SHORE, 32), BlockPos(100, SHORE, 32)) { walk, _, _ ->
 				(walk.player.x > 22.0).also { if (it) walk.place(if (scene == "ice") 23.7 else 25.3, SHORE - 4.0, if (scene == "ice aside") 33.2 else 32.5) }
 			}
+			// Through a pool that hangs in the air and off its open side.
+			"pool" -> play(terrain, "p1", BlockPos(8, FLOOR + 10, 30), BlockPos(100, FLOOR, 8), BlockPos(100, FLOOR, 8)) { _, _, _ -> true }
 			"channel" -> play(terrain, "p1", BlockPos(4, SHORE, 32), BlockPos(168, SHORE, 32), BlockPos(168, SHORE, 32)) { _, _, _ -> true }
 			// The feet get nowhere until the traveler warps them out, which it does standing.
 			"stuck" -> play(terrain, "p1w", BlockPos(8, FLOOR, 10), BlockPos(16, FLOOR, 10), BlockPos(16, FLOOR, 10)) { walk, traveler, _ ->

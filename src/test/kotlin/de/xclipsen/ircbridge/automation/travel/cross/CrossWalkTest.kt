@@ -285,6 +285,30 @@ class CrossWalkTest {
 	}
 
 	@Test
+	fun `out of a pool in the air it goes off its open side, not through where it is thin`() {
+		for (thin in listOf(true, false)) {
+			// Two blocks of water over air, or one on the straight way from the bank; the only gap in the wall behind it is aside.
+			island { x, y, z ->
+				val room = z in 28..34
+				when {
+					y < FLOOR -> 2
+					x > 45 -> 1
+					x == 45 -> if (z == 33) 1 else 2
+					!room -> 2
+					y >= FLOOR + 10 -> 1
+					x < 40 -> 2
+					y == FLOOR + 9 -> 4
+					x == 40 -> 2
+					else -> if (y == FLOOR + 8 && !(thin && x == 41 && z < 32)) 4 else 1
+				}
+			}
+			val (status, reason, _, events) = scene("pool")
+			assertEquals("ARRIVED", status, "thin $thin: $reason $events")
+			assertTrue("REPLAN" !in events, "thin $thin: $events")
+		}
+	}
+
+	@Test
 	fun `steps down onto a single block at the water's edge without a dance around it`() {
 		// The shore runs along x = 60, a step above the water; in it one block each, beside a straight bank or in a corner of it.
 		val spots = listOf(8, 16, 24, 32, 40, 48, 56)
