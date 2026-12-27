@@ -1538,7 +1538,7 @@ internal class Traveler(
 		}
 		val range = gear.transmissionRange
 		val yaw = drive.yaw
-		val warps = climbWarps ?: ClimbWarps(offPads, drive.climb).also {
+		val warps = climbWarps ?: ClimbWarps(along(trip.path.cells), drive.climb).also {
 			climbWarps = it
 			drive.upright = it.first(yaw, range)?.pitch ?: Float.NaN
 		}

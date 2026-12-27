@@ -102,7 +102,7 @@ class WalkClimbTest {
 	}
 
 	@Test
-	fun `near a pad at the end of a ladder the last rungs go by hand`() {
+	fun `near a pad transmissions land only on the rungs the way itself opens`() {
 		val high = 30
 		val world = wall(ladder, high)
 		val pads = PadGuard(listOf(TravelPad(IslandType.HUB, PadKind.EXIT, 2, FLOOR + high - 1, 0, 2, FLOOR + high - 1, 0, IslandType.THE_PARK, null, "test")))
@@ -110,6 +110,7 @@ class WalkClimbTest {
 		assertTrue(warpsAlong(world, up, -90.0f).any { pads.closed(0, it, 0) })
 		val landings = warpsAlong(world, up, -90.0f, cells = pads.along(world.cells))
 		assertTrue(landings.size >= 2 && landings.none { pads.closed(0, it, 0) }, "$landings")
+		assertEquals(warpsAlong(world, up, -90.0f), warpsAlong(world, up, -90.0f, cells = pads.along(world.cells, longArrayOf(up.from, up.to))))
 	}
 
 	@Test

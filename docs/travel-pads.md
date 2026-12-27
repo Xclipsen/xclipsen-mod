@@ -88,8 +88,8 @@ of them within 4 blocks of a pad.
 - **Keys.** `keys` gets what `WalkSteering` wants, after it and before `WalkKeys`, in every tick on the ground or in the air, also while
   the feet coast. What it returns goes down, its sneak too; null leaves the wanted keys alone.
 - **Warps.** A way has no closed cell, so a warp aims at none, except near a start or goal beside a pad: targets whose landing is
-  closed are skipped, and a landing on one leads to no cell of the way. Transmissions along a ladder read the pads as walls: the rungs
-  beside one go by hand.
+  closed are skipped, and a landing on one leads to no cell of the way. Transmissions along a ladder read the way's own
+  world (`along`): from the top of the Wizard Tower the first one leads past the portal, two blocks beside it.
 - **After a `/warp`** the landing is the start of a new plan, which is all it needs.
 - **No abilities.** With `TravelPads.noAbilities(island, place line of the sidebar, item id in slot 9)` the trip is walked.
 
