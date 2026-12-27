@@ -57,6 +57,20 @@ class JudgedWayTest {
 	}
 
 	@Test
+	fun `set down beside a way that passes under itself further on, a body is on the upper part`() {
+		val grid = WalkGrid().box(0, 99, 0, 12, 99, 0)
+		for (i in 0..6) grid.set(12, 98 - i, 1 + i)
+		grid.box(6, 92, 8, 12, 92, 8).box(6, 92, -4, 6, 92, 8)
+		val way = CrossWay(WalkPath.smooth(grid, assertNotNull(WalkSearch(grid, cell(0, 100, 0), cell(6, 93, -4)).also { it.runAll() }.partialPath())))
+		for (off in listOf(0.0, 1.0, 1.8, 2.5)) {
+			assertEquals(6.0, way.nearest(6.5, 100.0, 0.5 + off, Double.NaN), 0.01, "$off beside it")
+			assertEquals(off, way.distance, 0.01)
+		}
+		// Down there it is on the lower part.
+		assertTrue(way.nearest(6.5, 93.0, 0.5, Double.NaN) > 30.0)
+	}
+
+	@Test
 	fun `a way planned on goes on, another one does not`() {
 		val short = way(cell(0, 100, 0), cell(30, 100, 0))
 		val on = WalkPath.joined(floor, short, 25, way(short.cells[25], cell(40, 100, 12)))
