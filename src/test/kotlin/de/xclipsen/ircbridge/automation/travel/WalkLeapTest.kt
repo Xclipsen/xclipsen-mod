@@ -76,6 +76,8 @@ class WalkLeapTest {
 			drive.press(body.x, body.y, body.z, body.vx, body.vy, body.vz, body.yaw, body.onGround, body.friction)
 			if (drive.isDone) return body
 			if (drive.hasFailed) return null
+			// Sneaking, the talisman is off.
+			body.stepHeight = if (drive.sneak) WalkPhysics.VANILLA_STEP_HEIGHT else physics.stepHeight
 			body.tick(drive.forward, drive.left, drive.jump, drive.sprint, drive.sneak)
 			each(body)
 		}
@@ -258,30 +260,21 @@ class WalkLeapTest {
 	}
 
 	@Test
-	fun `from a block beside the start it goes back down to it, and at once gives up where no step leads there`() {
-		var back = 0
-		var gaveUp = 0
-		for (speed in listOf(0.1, 0.25, 0.4, 0.5)) for (step in listOf(0.6, 1.2)) {
-			val physics = physics(speed, 4, step)
-			for (width in listOf(4, 6)) for (high in 1..2) for (seed in 1L..5L) {
-				val world = gap(width).box(-12, FLOOR, 1, 0, FLOOR + high - 1, 1, stone)
-				val leap = leaps(world, physics).values.maxBy { it.run }
-				val x = BlockPos.getX(leap.from) + 0.5
-				val called = "speed $speed step $step gap $width high $high seed $seed"
+	fun `from a block beside the run-up it goes back down to the start, and at once gives up where no step leads there`() {
+		for (speed in listOf(0.1, 0.25, 0.4, 0.5)) for (step in listOf(0.6, 1.2)) for (boost in listOf(0, 4)) {
+			val physics = physics(speed, boost, step)
+			val width = (2..16).last { leaps(gap(it), physics)[cell(it + 1)] != null }
+			val leap = checkNotNull(leaps(gap(width), physics)[cell(width + 1)])
+			for (high in 1..2) for (seed in 1L..5L) {
+				// Too low a roof over the block to jump from there.
+				val world = gap(width).box(-1, FLOOR, 2, 0, FLOOR + high - 1, 2, stone).box(-1, FLOOR + high + 2, 2, 1, FLOOR + high + 2, 2, stone)
 				var ticks = 0
-				var lowest = FLOOR + high.toDouble()
-				val body = drive(world, leap, physics, 4, seed, begins = doubleArrayOf(x, FLOOR + high.toDouble(), 1.6)) { at ->
-					ticks++
-					if (at.x < 1.0) lowest = minOf(lowest, at.y)
-				}
-				assertTrue(ticks < if (body != null) 90 else 50, "$called: $ticks ticks")
-				if (high == 1) assertNotNull(body, "$called, $ticks ticks")
-				// From where the jump is good up there it takes that.
-				if (body == null) gaveUp++ else if (lowest < FLOOR + 0.1) back++
-				assertTrue(lowest >= if (high == 1) FLOOR.toDouble() else FLOOR + 2.0, "$called: down to $lowest")
+				val body = drive(world, leap, physics, boost, seed, begins = doubleArrayOf(0.5, FLOOR + high.toDouble(), 2.5)) { ticks++ }
+				val called = "speed $speed step $step boost $boost gap $width high $high seed $seed: $ticks ticks"
+				if (high == 1) assertNotNull(body, called) else assertNull(body, called)
+				assertTrue(ticks < if (high == 1) 100 else 40, called)
 			}
 		}
-		assertTrue(back > 20 && gaveUp > 20, "$back went back, $gaveUp gave up")
 	}
 
 	private companion object {
