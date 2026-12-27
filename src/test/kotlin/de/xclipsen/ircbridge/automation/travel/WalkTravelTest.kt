@@ -317,8 +317,8 @@ class WalkTravelTest {
 	private val pace = HopScan.Pace(ticksPerBlock = 1.2, etherwarpTicks = 11.0, transmissionTicks = 8.0)
 	private val gear = WarpGear(0, 57.0, 0, 12.0)
 
-	private fun scan(grid: WalkGrid, path: WalkPath, gear: WarpGear = this.gear, skip: (Long) -> Boolean = { false }): HopScan.Launch? {
-		val scan = HopScan(grid, path)
+	private fun scan(grid: WalkGrid, path: WalkPath, gear: WarpGear = this.gear, pace: HopScan.Pace = this.pace, before: EtherwarpHops.Hop? = null, skip: (Long) -> Boolean = { false }): HopScan.Launch? {
+		val scan = HopScan(grid, path, before)
 		var steps = 0
 		do scan.step(0.0, 0.0, gear, pace, skip) while (++steps < 12)
 		assertTrue(scan.isReady)
@@ -345,6 +345,17 @@ class WalkTravelTest {
 		val best = assertNotNull(scan(grid, plan(grid, cell(0, 100, 0), cell(60, 100, 0))))
 		assertTrue(best.hop.isTransmission)
 		assertTrue(best.arc < 3.0, "launch at ${best.arc}")
+	}
+
+	@Test
+	fun `a small warp the view has to turn for is left out, unless it looks that way already`() {
+		// Six blocks along x and six along z around a hole: straight over it is quicker than running, but not by much.
+		val grid = WalkGrid().box(0, 99, 0, 6, 99, 0).box(6, 99, 0, 6, 99, 6)
+		val path = plan(grid, cell(0, 100, 0), cell(6, 100, 6))
+		val transmission = WarpGear(-1, 0.0, 0, 12.0)
+		assertNull(scan(grid, path, transmission))
+		val over = assertNotNull(scan(grid, path, transmission, pace = HopScan.Pace(ticksPerBlock = 2.4, etherwarpTicks = 11.0, transmissionTicks = 8.0))).hop
+		assertNotNull(scan(grid, path, transmission, before = over))
 	}
 
 	@Test

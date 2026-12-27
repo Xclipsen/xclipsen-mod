@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge.automation.travel.cross
 
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.automation.travel.BlockWorld
+import de.xclipsen.ircbridge.automation.travel.HopScan
 import de.xclipsen.ircbridge.automation.travel.WalkCells
 import de.xclipsen.ircbridge.automation.travel.WalkPhysics
 import de.xclipsen.ircbridge.automation.travel.WalkSearch
@@ -126,9 +127,11 @@ class CrossWorker : Function<String, String> {
 		var rest = 0
 		var moving = 0
 		var slow = 0
+		var turned = 0.0
 		for (i in 1 until ticks.size) {
 			val a = ticks[i - 1]
 			val b = ticks[i]
+			turned += turn(a, b)
 			if (b.landed) flown += hypot(b.x - a.x, b.z - a.z) else walked += b.speed.let { if (it.isNaN()) 0.0 else it }
 			if (a.keys != b.keys) keys++
 			if (b.speed >= 0.1) {
@@ -144,8 +147,27 @@ class CrossWorker : Function<String, String> {
 		val rests = track.ticks.getOrNull((track.legs.getOrNull(number)?.from ?: track.ticks.size) - 1)
 		val beside = if (rests == null) 0.0 else hypot(rests.x - leg.goal.x - 0.5, rests.z - leg.goal.z - 0.5)
 		return "W\t$head\t$number\t${leg.outcome}\t${ticks.size}\t${fmt(walked)}\t${fmt(flown)}\t${fmt(hypot((leg.goal.x - start.x).toDouble(), (leg.goal.z - start.z).toDouble()))}\t" +
-			"$replans\t${events.count { it.kind == "LEG" }}\t${ticks.count { it.landed }}\t$slow\t$first\t$keys\t$rest\t$moving\t${ticks.count { it.hurt }}\t$swings\t${start.x},${start.y},${start.z}\t${leg.goal.x},${leg.goal.y},${leg.goal.z}\t${fmt(beside)}\n"
+			"$replans\t${events.count { it.kind == "LEG" }}\t${ticks.count { it.landed }}\t$slow\t$first\t$keys\t$rest\t$moving\t${ticks.count { it.hurt }}\t$swings\t${start.x},${start.y},${start.z}\t${leg.goal.x},${leg.goal.y},${leg.goal.z}\t${fmt(beside)}\t${fmt(turned)}\t${pans(ticks)}\n"
 	}
+
+	/** How often the view turns more than [PAN] degrees within [PAN_TICKS]; a turn that goes on counts once. */
+	private fun pans(ticks: List<CrossTick>): Int {
+		var pans = 0
+		var from = 0
+		var at = 1
+		while (at < ticks.size) {
+			val start = (maxOf(from, at - PAN_TICKS) until at).firstOrNull { turn(ticks[it], ticks[at]) > PAN }
+			if (start != null) {
+				pans++
+				while (at + 1 < ticks.size && turn(ticks[start], ticks[at + 1]) > turn(ticks[start], ticks[at])) at++
+				from = at
+			}
+			at++
+		}
+		return pans
+	}
+
+	private fun turn(a: CrossTick, b: CrossTick): Double = HopScan.turn(a.yaw, a.pitch, b.yaw, b.pitch)
 
 	/**
 	 * One line for each warp that was begun: how it ended, after how many ticks, how far the feet went and stood meanwhile, and
@@ -204,6 +226,8 @@ class CrossWorker : Function<String, String> {
 	}
 
 	private companion object {
+		const val PAN = 40.0
+		const val PAN_TICKS = 10
 		const val WALK_FIELDS = 14
 		val NUMBER = Regex("-?\\d+(\\.\\d+)?")
 		const val NEAR_FLOOR = 6
