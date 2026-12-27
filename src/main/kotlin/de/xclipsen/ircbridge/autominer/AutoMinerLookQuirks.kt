@@ -1,12 +1,12 @@
 package de.xclipsen.ircbridge.autominer
 
 import java.util.Random
+import kotlin.math.roundToInt
 
 /**
- * The miner's rare human pauses between two blocks: now and then a short hesitation before a long turn, and every minute
- * or two a short glance away from the vein (the attack key stays held; the bot only glances where the crosshair meets no
- * block in reach). Pure decisions on their own [random]; [AutoMinerBot] applies them. Together they cost about 2 % of
- * the mining time.
+ * What the miner's eyes do between two blocks: the moment a player needs to see a break and react to it, and every minute
+ * or two a short glance away from the vein (the attack key stays held; the bot only glances at mined rock or where the
+ * crosshair meets no block in reach). Pure decisions on their own [random]; [AutoMinerBot] applies them.
  */
 internal class AutoMinerLookQuirks(private val random: Random = Random()) {
 	private var nextGlanceTick = Long.MIN_VALUE
@@ -16,13 +16,9 @@ internal class AutoMinerLookQuirks(private val random: Random = Random()) {
 		nextGlanceTick = tick + gapTicks(GLANCE_MIN_GAP_TICKS, GLANCE_MAX_GAP_TICKS)
 	}
 
-	/** Ticks to hesitate before a turn of [degrees] to the next block; 0 for none (short turns never hesitate). */
-	fun hesitationTicks(degrees: Double): Int =
-		if (degrees >= HESITATE_MIN_DEGREES && random.nextDouble() < HESITATE_CHANCE) {
-			HESITATE_MIN_TICKS + random.nextInt(HESITATE_MAX_TICKS - HESITATE_MIN_TICKS + 1)
-		} else {
-			0
-		}
+	/** Ticks between seeing a break and leaving the block: mostly 1 or 2, now and then none or up to [REACTION_MAX_TICKS]. */
+	fun reactionTicks(): Int =
+		(REACTION_MEDIAN_TICKS * kotlin.math.exp(REACTION_SPREAD * random.nextGaussian())).roundToInt().coerceAtMost(REACTION_MAX_TICKS)
 
 	/** A glance is due between two blocks at [tick]. */
 	fun glanceDue(tick: Long): Boolean = tick >= nextGlanceTick
@@ -56,11 +52,10 @@ internal class AutoMinerLookQuirks(private val random: Random = Random()) {
 	private fun gapTicks(min: Long, max: Long): Long = min + (random.nextDouble() * (max - min)).toLong()
 
 	companion object {
-		/** Only turns this long (degrees) hesitate, and only this share of them, for a few ticks. */
-		const val HESITATE_MIN_DEGREES = 35.0
-		const val HESITATE_CHANCE = 0.1
-		const val HESITATE_MIN_TICKS = 2
-		const val HESITATE_MAX_TICKS = 4
+		/** The reaction to a break: log-normal, la's own is slower (median 2.5) and would cost a quarter of the blocks. */
+		const val REACTION_MEDIAN_TICKS = 1.2
+		const val REACTION_SPREAD = 0.55
+		const val REACTION_MAX_TICKS = 5
 		/** A glance every one to two minutes (ticks); one without a clear direction is tried again soon. */
 		const val GLANCE_MIN_GAP_TICKS = 1200L
 		const val GLANCE_MAX_GAP_TICKS = 2400L
