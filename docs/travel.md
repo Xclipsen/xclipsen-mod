@@ -76,6 +76,21 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
      the cell nearest to the goal is a dead end there, as everything around it was looked at.
      A trip on a known way (from a survey) goes on in legs once a new plan ends at the border.
      A cell within the goal's radius will do when the exact one costs a long detour or cannot be reached (`TravelGoal.detour`).
+   - **The guide.** Many ways are found within 3,000 cells. A search that takes longer (`WalkSearch.GUIDE_FROM`) asks what the rest of a
+     way costs at least from everywhere (`GoalField`): searched backwards from the goal, the cells that do instead of it and the borders of
+     the known world, towards the feet and over the floors of all known chunks (`StandMap`). For that every chunk is boiled down once to its places to stand and
+     how far it is open over them (`ChunkStands`), and looked through for climbs and leaps. That is done ahead while a bot is on
+     (`StandCache.lookUp`), on up to three threads of its own beside the planner's, two or three milliseconds a chunk, and kept until one of
+     the chunk's blocks changes. A plan that comes before they are through goes on without the guide and asks again every 1,000 cells. If
+     nobody looks chunks up, it does so itself once it has searched twice as long as that would take (`StandSource.work`): it is never much
+     slower than without a guide.
+     A place of the field takes about a microsecond, a cell of the search ten, and what is left to the search is little more than the way
+     itself. The field may take a move for possible that is none, but never one for dearer than the search does, whose prices it uses
+     (`WalkSearch.stepCost`, `standCost`, `LeapRules.price`, `WalkClimb.ticks`): it only leads, every step is still the search's, and the way is as good as
+     without it. Launch pads are walls to the search and ground to the field. (Leaps are only looked for where they save enough, `WalkSearch.LEAP_GAIN`: there the two may differ by as much as that
+     rule leaves.) A new kind of move, or one that gets cheaper, has to go into
+     `GoalField.into` too (`GoalFieldTest` finds out). Where the field gets nowhere near the feet no way leads to the goal (`isHopeless`),
+     and the search goes on without it for 10,000 cells, to come as near as it can.
    - **On the run.** A new piece begins on a cell ahead of the feet and takes over at the first cell both ways pass
      (`WalkPath.meeting`, `joined`): that one, one before it when the new way leads back, or one behind it when a warp was quicker
      than the search. The waypoints before it stay the same, the follower and the look ahead for warps go on
@@ -116,6 +131,7 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 |---|---|---|
 | `Traveler` | above; `phase`, `trip`, `physics`, `airLeft`, `ticksPerBlock()`, `keepsAotv`, `statusLine()` | The driver: keys, camera, warps and recovery of one trip after the other. |
 | `TravelPlanner`, `ChunkCells` | `submit { WalkSearch(…) }` → `Job.result`; `around(level, x, z)` | The planner's thread: one search after the other, asked for every tick, cancelled when nobody wants it; and the loaded chunks as it reads them. |
+| `GoalField`, `GoalGuide`, `StandMap`, `ChunkStands`, `StandCache` | `StandCache.source(world, physics, warps)` → `StandSource`; `WalkSearch(stands = source)`; `lookUp(column, row, physics) { world }`, `statusText()` | What the rest of a way costs at least: the guide of a search that is not over soon ([above](#how-a-trip-works)). The field on the planner's thread only, the chunks on the threads of `StandCache`; the client's says every tick where the body is and notes changed blocks. |
 | `PadGuard`, `PadKeys`, `TripWarp`, `WarpChoice` | | No way, warp or slide onto a launch pad (`docs/travel-pads.md`); the trip's `/warp` (`docs/travel-warps.md`). |
 | `TravelState` | `goTo`, `begin`, `endOfWay`, `replan`, `stalled`, `fail`, `hold`, `pause`, `stop` | The goal, the phase and the trip without the game, and how often a trip may plan again, stall or get no closer. |
 | `WalkCells` | `move(cells, x, y, z, dir, out, physics)` → `NONE`/`WALK`/`JUMP`/`DROP` with the target feet; `standable`, `passable`, `penalty`, `lineWalkable`, `standingCell` | Walkable cells over the shared `WarpCells` view (`EtherwarpRays.levelCells`): 2 blocks of room, a solid floor (slabs, stairs and snow layers by their collision top), rises walked where every single one on the way is within the step height (a stair from its low side is two of half a block, from any other side one of a whole block), else jumped up to the jump apex less 0.05; above the head only as much room as the body needs on the higher floor (a top slab two blocks above the ground lets it step onto a slab, `WarpBlockInfo.bottom`), for a jump the whole block; up to a block down is the next step of a slope and walked (`SLOPE_STEP`), deeper a drop as far as the body takes it (`WalkPhysics.maxDrop`), all from `WalkPhysics` (vanilla: step 0.6, jump 1.2). A drop of more than 2 blocks needs a floor over its whole cell to land on (no ladder) and `missHarmless`: on ground up to 2 blocks past the landing and one beside it there is no lava, fire, cobweb, cactus, unloaded block or hole deeper than a drop may be, in the air above it neither (a wall as high as the edge ends the look; water is fine). `corner(cells, x, y, z, dir, out, physics)` → `CORNER` (without the talisman up a block: `JUMP`) for the diagonal step over the corner at which two floors touch, level or a block up or down, asked by `WalkSearch` where `move` has no diagonal: only where two steps do not lead around it, the body fits through and a slip beside it does no harm (dry, harmless floor within the safe fall distance); a straight step over a gap between two floors that do not reach over their cell (`WarpBlockInfo.narrow`: cocoa pods, skulls, lanterns) and end too far from each other for a body is a `CORNER` too, where the run is fast enough for it (`WalkPhysics.runSpeed`) and a slip does no harm, else none; lava, fire, magma, powder snow, cobwebs and cactus are never entered, and water only through `LiquidCells`. Penalties: next to a wall 0.12, at an edge or such a gap 0.5, next to harm 3.0. `lineWalkable` is the straight line of a body (floor under it all along, up and down stairs and slopes, head room, all rises together at most `climb`; a gap between two narrow floors only as long as `leap` says, none by default) and gives the ground below it. `standingCell` hanging over an edge is the block that carries the body, not a lower floor beside it. |
@@ -171,7 +187,7 @@ Events: `CLIMB`, `LEAP` (start, done, failed).
     where W leads straight on over the wall's edge, right over the top rung; about as far as planned, nothing else. Out of mana, refused
     or without such a landing, it goes on by hand.
     An open trapdoor within reach of the crosshair would take the click: past that by hand too.
-  - The plan takes the cheaper of the two (`WalkClimb.price`, with the mana there is). Narrow shafts the feet cannot get into over the
+  - The plan takes the cheaper of the two (`WalkClimb.ticks`, with the mana there is), and so does its guide. Narrow shafts the feet cannot get into over the
     edge are open to it that way.
   - Assumed, not measured on Hypixel: a body put onto a rung in the air holds there at once. Whether an etherwarp's ray stops at a ladder is
     not known either, so the walk's etherwarps go past none (`LadderRays`).

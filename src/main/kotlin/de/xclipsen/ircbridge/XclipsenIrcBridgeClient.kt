@@ -5,6 +5,7 @@ import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
 import de.xclipsen.ircbridge.automation.AotvMana
+import de.xclipsen.ircbridge.automation.travel.StandCache
 import de.xclipsen.ircbridge.automation.travel.StayAfloat
 import de.xclipsen.ircbridge.automation.travel.TravelPlanner
 import de.xclipsen.ircbridge.automation.travel.WarpWatch
@@ -142,6 +143,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			}
 		}
 		LocationTracker.init()
+		StandCache.registerEvents()
 		minigameController.initialize()
 		HideonleafShardTracker.init()
 		HideonleafProfitTracker.init()
@@ -1674,6 +1676,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HideonleafScanner.reset()
 		ServerTickTracker.reset()
 		LocationTracker.reset()
+		StandCache.clear()
 		if (playDisconnect) MousematFeature.onDisconnect() else MousematFeature.onWorldChange()
 		if (playDisconnect) MousematFarmingKeybinds.onDisconnect() else MousematFarmingKeybinds.onWorldChange()
 		AutoSetSpawnFeature.onWorldChange()

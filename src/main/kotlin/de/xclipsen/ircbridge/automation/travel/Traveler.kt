@@ -526,6 +526,7 @@ internal class Traveler(
 			return status
 		}
 		tick++
+		lookAround(player, level)
 		air.sample(player.airSupply, player.isEyeInFluid(FluidTags.WATER))
 		if (status == Status.ARRIVED) {
 			tickDive(player)
@@ -583,6 +584,12 @@ internal class Traveler(
 		// The end of a leg: the next way is planned from here on.
 		if (needsPlan) plan(player)
 	}
+
+	/** The chunks around are looked up for the next plans ([StandCache]), by the body as it is right now: the first trip begins before [physics] is read. */
+	private fun lookAround(player: LocalPlayer, level: ClientLevel) =
+		StandCache.lookUp(player.blockX shr 4, player.blockZ shr 4, WalkPhysics.read(player, autostep.planned(player.maxUpStep().toDouble()))) {
+			ChunkCells.around(level, player.blockX, player.blockZ)
+		}
 
 	/** The trip's `/warp` ([TripWarp]): false while the feet stand for it, or when it ended the trip. */
 	private fun tickScroll(player: LocalPlayer?): Boolean {
@@ -927,6 +934,8 @@ internal class Traveler(
 		private val options = this@Traveler.options
 		private val floorCost = floorCost(world)
 		private val ladderGear = gear?.let(::climbGear)
+		/** What the walk to a goal is guided by: the pads are ground to it, so it says at most too little. */
+		private val stands = goal?.let { StandCache.source(world, physics, ladderGear) }
 		private val lava = LavaEdges(cells)
 		val knowsGoal: Boolean
 		private val beyondPrice: Double
@@ -945,7 +954,7 @@ internal class Traveler(
 			val cells = pads.plan(cells, start, *goals.toLongArray())
 			return WalkSearch(
 				cells, start, maxNodes = maxNodes, maxBlocks = maxBlocks, bannedEdges = banned, floorCost = floorCost, physics = physics,
-				goals = goals, instead = goal?.let { it::detour }, seen = seen, water = water,
+				goals = goals, instead = goal?.let { it::detour }, insteadWithin = goal?.reach ?: 0, seen = seen, water = water, stands = if (goal != null) stands else null,
 				climbs = if (options.climbs) WalkClimb(cells, physics, ladderGear) else null, leaps = if (options.leaps) WalkLeap(cells, physics, missed) else null,
 				moveCost = if (water.warping) WARPED_MOVES else 1.0, climbCost = if (!water.warping) 1.0 else if (ladderGear != null) WARPED_CLIMBS else WARPED_MOVES,
 				beyondPrice = beyondPrice,
