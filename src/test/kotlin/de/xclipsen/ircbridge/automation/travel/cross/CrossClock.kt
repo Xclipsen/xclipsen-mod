@@ -6,8 +6,8 @@ import de.xclipsen.ircbridge.automation.travel.TravelPlanner
 import de.xclipsen.ircbridge.automation.travel.WalkSearch
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
-import java.util.IdentityHashMap
 import java.util.SplittableRandom
+import java.util.WeakHashMap
 import java.util.concurrent.Executor
 
 /** Clock, luck and client of the walks in one [CrossLoader]: the mod's own calls for them end up here. */
@@ -26,9 +26,9 @@ internal object CrossClock {
 	private val random = HashMap<String, SplittableRandom>()
 	var minecraft: Minecraft? = null
 
-	/** Cells the searches looked at so far, and when each job of the planner would be done on a thread of its own. */
+	/** Cells the searches looked at so far, and when each job of the planner would be done on a thread of its own; a job nobody waits for is not kept for it, with all its search knew. */
 	private var cells = 0L
-	private val due = IdentityHashMap<TravelPlanner.Job<*>, Long>()
+	private val due = WeakHashMap<TravelPlanner.Job<*>, Long>()
 	/** Until then the planner has work: one job after the other. */
 	private var busy = START
 	/** Until then the threads beside it have chunks to look up; what they looked up so far, in cells. */
