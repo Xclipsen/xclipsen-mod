@@ -274,12 +274,12 @@ class Video:
         return result
 
 
-def main():
-    """Leaves nothing behind that still works, whatever ends it."""
+def main(work):
+    """Does the work and leaves nothing behind that still runs, whatever ends it."""
     signal.signal(signal.SIGTERM, lambda *_: sys.exit("ended from outside"))
     code = 1
     try:
-        show(options())
+        work()
         code = 0
     except SystemExit as end:
         code = end.code if isinstance(end.code, int) else 1
@@ -297,6 +297,25 @@ def main():
 def end_with_parent():
     """In a process of the pool: main() leaves without a word to it, and a kill gives none either."""
     threading.Thread(target=lambda: (multiprocessing.parent_process().join(), os._exit(0)), daemon=True).start()
+
+
+def own_machines(alone):
+    here = socket.gethostname()
+    machines = [Machine(here, None, DATA, say)] + ([Machine(HELPER, HELPER, DATA, say)] if here != HELPER and not alone else [])
+    at_end.extend(machine.clear for machine in machines)
+    return machines
+
+
+def open_all(machines, installation, island):
+    """Opens the drawing clients beside whatever comes next."""
+    def work():
+        with Step("open the drawing clients"):
+            openings = [threading.Thread(target=machine.open, args=(os.path.basename(installation), island)) for machine in machines]
+            for opening in openings:
+                opening.start()
+            for opening in openings:
+                opening.join()
+    threading.Thread(target=work, daemon=True).start()
 
 
 def show(chosen):
@@ -321,21 +340,11 @@ def show(chosen):
     if not chosen.keep:
         at_end.append(lambda: shutil.rmtree(work))
     installation = build.installation(STORE, say)
-    here = socket.gethostname()
-    machines = [Machine(here, None, DATA, say)] + ([Machine(HELPER, HELPER, DATA, say)] if here != HELPER and not chosen.alone else [])
-    at_end.extend(machine.clear for machine in machines)
+    machines = own_machines(chosen.alone)
     walker = max(machines, key=Machine.free)
     if not chosen.log and not chosen.client:
         walker.kept = WALK_MB
-
-    def open_all():
-        with Step("open the drawing clients"):
-            openings = [threading.Thread(target=machine.open, args=(os.path.basename(installation), chosen.island)) for machine in machines]
-            for opening in openings:
-                opening.start()
-            for opening in openings:
-                opening.join()
-    threading.Thread(target=open_all, daemon=True).start()
+    open_all(machines, installation, chosen.island)
     drawing, results = Drawing(machines, say), {}
     # One after the other lays its film out, all of them share the machines.
     makers = concurrent.futures.ThreadPoolExecutor(2)
@@ -362,4 +371,4 @@ def show(chosen):
 
 
 if __name__ == "__main__":
-    main()
+    main(lambda: show(options()))

@@ -389,7 +389,12 @@ missed (on Hypixel neither mobs nor players push it). What counts is where a fal
 
 1. `HopScan` looks along the path ahead for launch points: an etherwarp (`EtherwarpHops.find`, sneaking eye) that saves
    at least 12 blocks, or an instant transmission (`EtherwarpHops.findTransmission`, 8 + Tuned Transmission blocks, a
-   landing under both of Hypixel's close-floor outcomes) that saves at least 7, each only when faster than running.
+   landing under both of Hypixel's close-floor outcomes) that saves at least 7, each only when 3 ticks faster than running. Steps and
+   drops it skips count as what they cost the search (`WalkPath.slowed`): a block up a stair takes two ticks, not one.
+   A warp the view has to turn for by more than 15 degrees, to its target and back onto the way behind the landing, has to be 5 ticks
+   faster still (`HopScan.TURN_TICKS`); between two warps in a row it counts from target to target. So where small ones would
+   follow each other to and fro the feet run and the view rests, along a straight tunnel they stay. One that stands for a climb, a
+   leap or a drop of the way (`Hop.replaces`) never pays for its turns.
    A floor block far off on level ground shows only its top, too flat for a robust aim: `EtherwarpRays.grazes` knows that from two
    cells, before up to 36 rays look for one (they made the longest ticks on the client thread).
 2. `EtherwarpStep.beginRunning` starts as many ticks before the launch point as hand and turn need (`HopScan.prepareTicks`,
