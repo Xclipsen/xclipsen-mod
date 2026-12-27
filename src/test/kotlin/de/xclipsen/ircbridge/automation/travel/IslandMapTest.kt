@@ -51,6 +51,13 @@ class IslandMapTest {
 		assertNull(round.promise, "it is known to lead there: one look does not end it")
 	}
 
+	/** A door in the wall leads into a chunk nobody remembers: it may be shorter that way, but it is only hoped for. */
+	@Test
+	fun `a way that is known goes before one that is only hoped for`() {
+		val grid = walled().carve(9, 100, 0, 11, 103, 1)
+		assertTrue(leavesAt(search(grid, IslandMap(known(grid)), beyondPrice = 1.0)) > 8)
+	}
+
 	/** From chunk 2 on the goal's floor lies three blocks lower. On the straight lane the upper one goes on over it, up to a wall; only the other one leads down. */
 	@Test
 	fun `a floor under the next one is none to step onto`() {

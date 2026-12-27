@@ -137,14 +137,15 @@ internal class WalkSearch(
 	private var borderNode = -1
 	private var borderCost = Double.MAX_VALUE
 
-	private var borderChunk = 0L
+	/** How much of [borderCost] is only there because no way leads on from that border by what is remembered. */
+	private var borderDoubt = 0.0
 
 	/** What the whole way costs by what is known when it [leadsOn]; null when it is remembered to lead to the goal. */
 	val promise: Double?
 		get() = when {
 			!leadsOn -> null
 			// What a memory has against a way does not count: only what was seen on this trip may end it.
-			known(cellOf[borderNode], borderChunk) == Double.POSITIVE_INFINITY -> borderCost - if (seen.contains(borderChunk)) 0.0 else leastLikely(borderChunk)
+			borderDoubt > 0.0 -> borderCost - borderDoubt
 			memory?.isSure == true -> null
 			else -> borderCost
 		}
@@ -481,22 +482,22 @@ internal class WalkSearch(
 		if (whole >= borderCost) return
 		borderCost = whole
 		borderNode = node
-		borderChunk = chunk
+		borderDoubt = if (known(cellOf[node], chunk) < Double.POSITIVE_INFINITY) 0.0 else doubt(chunk)
 	}
 
 	/** What the way from [cell] on through [chunk] (`ChunkPos.pack`), which is not loaded, to the goal costs: as it is remembered, or else as it is taken to be. */
 	private fun beyondCost(cell: Long, chunk: Long): Double {
 		val known = known(cell, chunk)
 		if (known < Double.POSITIVE_INFINITY) return known
-		return nearestGoal(cell) * beyondPrice + leastLikely(chunk)
+		return nearestGoal(cell) * beyondPrice + (if (seen.contains(chunk)) SEEN_COST else 0.0) + doubt(chunk)
 	}
 
 	/** What the way on from [cell] through [chunk] costs as it is remembered; infinite when none is. */
 	private fun known(cell: Long, chunk: Long): Double =
 		memory?.field?.beyond(cell, ChunkPos.getX(chunk) - (BlockPos.getX(cell) shr 4), ChunkPos.getZ(chunk) - (BlockPos.getZ(cell) shr 4)) ?: Double.POSITIVE_INFINITY
 
-	/** Nothing leads on there by what is remembered, or by what was [seen]: only for want of another way. */
-	private fun leastLikely(chunk: Long): Double = if (seen.contains(chunk) || memory != null && stands?.island?.known(chunk) != null) SEEN_COST else 0.0
+	/** No way through [chunk] is remembered, but the chunk is, or else a way: only for want of one that is. */
+	private fun doubt(chunk: Long): Double = memory.let { if (it != null && (it.isSure || stands?.island?.known(chunk) != null)) SEEN_COST else 0.0 }
 
 	private fun penalty(cell: Long, swims: Boolean): Double {
 		val cached = penalties.get(cell)
@@ -586,7 +587,7 @@ internal class WalkSearch(
 	}
 
 	/** No goal found, but [partialPath] ends at the border of the loaded world, where the way may go on. */
-	val leadsOn: Boolean get() = goalNode < 0 && borderNode >= 0 && borderCost <= closestCost
+	val leadsOn: Boolean get() = goalNode < 0 && borderNode >= 0 && borderCost - borderDoubt <= closestCost
 
 	/** The search came to [maxNodes] before a goal, or a border nearer by what is known. */
 	val isCut: Boolean get() = goalNode < 0 && settled >= maxNodes && !leadsOn && !isHopeless
@@ -597,6 +598,7 @@ internal class WalkSearch(
 	 */
 	fun endOpen() {
 		borderCost = Double.MAX_VALUE
+		borderDoubt = 0.0
 		for (entry in 0 until heapSize) {
 			val node = heapNode[entry]
 			if (node < 0 || closed[node]) continue

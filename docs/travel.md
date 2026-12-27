@@ -135,6 +135,8 @@ guess by the distance: so a leg ends where the way really goes on, and no dead e
 - **The loaded world always wins.** Every chunk `StandCache` looks up takes the place of the remembered one, for good while the player is on the island
   (`IslandMap.put`); a file that comes later does not change it back (`recall`). Plans, steps, leaps and warps only see loaded chunks: a wrong memory
   can lead the feet a detour until the chunks there are loaded, nothing else.
+- **What is known goes before what is hoped for:** as long as a way to the goal is remembered, a border nothing is remembered to lead on from is only taken
+  for want of another (`WalkSearch.doubt`), and among several of those the price is that of an unknown way.
 - **Giving up** needs what was seen on this trip. A way out that is remembered to lead to the goal is not dropped after one look
   (`WalkSearch.promise`), but that nothing is remembered to lead there never ends a trip.
 - **Without a file** the island is what was loaded since it was entered. So it is on islands of one's own or that differ from lobby to lobby (Crystal
