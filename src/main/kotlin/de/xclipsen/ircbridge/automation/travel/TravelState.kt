@@ -116,6 +116,9 @@ internal class TravelState(
 
 	private fun isAtGoal(cell: Long): Boolean = goal?.let { reaches(it, cell) } == true
 
+	/** The way ends at the goal, but [cell], beside its end, is none. */
+	fun isShortOf(cell: Long): Boolean = trip?.let { isAtGoal(it.end) } == true && !isAtGoal(cell)
+
 	/**
 	 * The trip to [goal] begins on [path], or [inLegs]: then [path] is only the cell under the feet and the way is planned
 	 * leg by leg. True when the feet are there already; not when the body still [sinks] to it.
