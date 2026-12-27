@@ -111,8 +111,8 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
    on it. The camera comes first: from standing the keys wait until the view is within about 35 degrees of the way, W alone
    goes down, and sprint joins within about 18 (both drawn for every start). A bend 2.5 blocks on counts there too, so the feet
    do not set off into one the view does not show yet. A run lets go of the keys at a hairpin: once the way 2.5 blocks on is 55
-   degrees off the view it slides on until the camera has turned to within 40, unless the slide would end at a wall. While the first way of a trip is still searched
-   the camera already turns towards the goal (`lookToGoal`). On the run the view rests: it keeps a direction while a run straight
+   degrees off the view it slides on until the camera has turned to within 40, unless the slide would end at a wall. While the way of a trip is still searched
+   the view rests: nobody knows yet where it begins, and turned to the goal first it often had to turn back. On the run the view rests: it keeps a direction while a run straight
    on that way stays close to the way ahead, and turns onto the next stretch once, about five ticks before the corner
    (`WalkView`), up to 35 degrees off the feet's heading; up and down it moves only along with such a turn or when it is off by
    12 degrees. In tight places and at the end it goes along with the way, in steps of at least 4 degrees, and before jumps and
