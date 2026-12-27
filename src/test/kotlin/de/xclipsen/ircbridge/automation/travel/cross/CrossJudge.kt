@@ -489,6 +489,8 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 			}
 			i++
 		}
+		blind()
+		spins()
 		var last = -100
 		for (tick in begin + 1..end) {
 			val turn = maxOf(abs(Mth.wrapDegrees(ticks[tick].yaw - ticks[tick - 1].yaw)), abs(ticks[tick].pitch - ticks[tick - 1].pitch)).toDouble()
@@ -506,6 +508,67 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 		}
 	}
 
+	/** The forward key goes down although the camera has not come round to the next blocks: the feet run an arc while it turns. */
+	private fun blind() {
+		var i = begin
+		while (i < end) {
+			val from = i
+			while (i < end && ticks[i + 1].keys.forward() && ticks[i].ground && !warping(i + 1) && ahead(i) > BLIND) i++
+			if (i > from) {
+				val leg = track.legs.lastOrNull { it.from <= from }
+				val cause = when {
+					leg != null && from - leg.from < 12 -> "at the start"
+					afterWarp(from, 8) -> "after a warp"
+					ticks[from].phase == Traveler.Phase.RESCUING.name -> "backs off"
+					event(from + 2, 10, "REPLAN", "LEG") != null -> "after a new plan or leg"
+					ticks[from].way != null && ticks[from].way!!.bend(ticks[from].along - 2.0, ticks[from].along + 3.0) > 50.0 -> "in a corner"
+					else -> "on the way"
+				}
+				add("runs before it looks", cause, from, (i - from).toDouble())
+			}
+			i++
+		}
+	}
+
+	/** The camera turns by [SPIN] and more within half a second while the forward key stays down: round a hairpin in one arc. */
+	private fun spins() {
+		var i = begin + 1
+		while (i <= end) {
+			var turned = 0.0f
+			var most = 0.0f
+			var to = i
+			while (to <= end && to < i + SPIN_TICKS && ticks[to].keys.forward() && !warping(to) && ticks[to].speed > SPIN_SPEED) {
+				turned += Mth.wrapDegrees(ticks[to].yaw - ticks[to - 1].yaw)
+				most = maxOf(most, abs(turned))
+				to++
+			}
+			if (most < SPIN) {
+				i++
+				continue
+			}
+			val leg = track.legs.lastOrNull { it.from <= i }
+			val cause = if (leg != null && i - leg.from < 15) "at the start" else if (event(i, 10, "REPLAN", "LEG") != null) "after a new plan or leg" else if (afterWarp(i, 8)) "after a warp" else "on the way"
+			add("turns round on the run", cause, i, most.toDouble())
+			i += SPIN_TICKS
+		}
+	}
+
+	/** Degrees between the view and where the body is [BLIND_BLOCKS] on, 0 where it stops or warps before that. */
+	private fun ahead(tick: Int): Double {
+		val at = ticks[tick]
+		var gone = 0.0
+		for (next in tick + 1..end) {
+			val step = ticks[next].speed
+			if (step.isNaN() || ticks[next].landed || step < STILL) return 0.0
+			gone += step
+			if (gone < BLIND_BLOCKS) continue
+			val dx = ticks[next].x - at.x
+			val dz = ticks[next].z - at.z
+			return if (hypot(dx, dz) < 1.0) 0.0 else abs(Mth.wrapDegrees(Math.toDegrees(atan2(-dx, dz)).toFloat() - at.yaw)).toDouble()
+		}
+		return 0.0
+	}
+
 	/** Degrees between the view and the movement, 0 while the body hardly moves. */
 	private fun aside(tick: Int): Double {
 		val at = ticks[tick]
@@ -517,7 +580,7 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 
 	companion object {
 		private const val TOGETHER = 12
-		private val SIGNS = setOf("keys flicker", "view jumps", "slower", "beside harm", "missed warp", "water")
+		private val SIGNS = setOf("runs before it looks", "turns round on the run", "keys flicker", "view jumps", "slower", "beside harm", "missed warp", "water")
 		private const val SWING = 0.45
 		private const val SWING_TICKS = 20
 		/** The body is on the next step of the way this much before its cell and after it. */
@@ -532,6 +595,11 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 		private const val START_TICKS = 12
 		private const val LATE_BLOCKS = 6.0
 		private const val KEYS_A_SECOND = 8
+		private const val BLIND = 60.0
+		private const val BLIND_BLOCKS = 2.5
+		private const val SPIN = 120.0f
+		private const val SPIN_TICKS = 10
+		private const val SPIN_SPEED = 0.15
 		private const val ASIDE = 45.0
 		private const val ASIDE_TICKS = 3
 		private const val FLICK = 40.0
