@@ -28,8 +28,9 @@ Every other line is a trip:
 - `<start>` and `<goal>`: feet cells `x,y,z` of the terrain, above a block that carries (also above a slab or stair) and not in water
   (seagrass counts as water), unless the trip is about just that. A start in water or lava is the cell on its bottom: the trip
   begins once the player stands there.
-- `<with>`: `foot` (no warps), `body=x,y,z` (a solid body stands there) and `<sim setting>=<value>` for this trip only
-  (`SimSettings`, most of them in the category travel); `-` = nothing.
+- `<with>`: `foot` (no warps), `body=x,y,z` (a solid body stands there), `stand=<yaw>` (the goal is a place to fish, under water its
+  ground: the trip ends on this very cell, then it casts down that way and stays 25 s; `BOBBER` and `STOOD` in the log) and
+  `<sim setting>=<value>` for this trip only (`SimSettings`, most of them in the category travel); `-` = nothing.
 - `<extra rules>`: checked besides the limits that hold for every trip, see `RULES` in `scripts/sim-travel-report.py`.
 
 `waiting/` holds the lists of islands whose terrain is not recorded yet; a run without island names leaves them out. With the

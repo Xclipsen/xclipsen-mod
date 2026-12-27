@@ -7,7 +7,7 @@ import net.minecraft.util.Mth
 import kotlin.math.ceil
 import kotlin.math.sqrt
 
-/** Where a [Traveler] brings the feet (pure). Two equal goals are the same trip. */
+/** Where a [Traveler] brings the feet (pure), also to the ground under water. Two equal goals are the same trip. */
 internal sealed interface TravelGoal {
 	/** The feet cells the way is planned to. */
 	val cells: LongSet
@@ -32,9 +32,10 @@ internal sealed interface TravelGoal {
 		var best: Long? = null
 		var bestCost = Double.MAX_VALUE
 		cells.forEach { cell ->
-			val cost = survey.costOf(cell)
+			val over = survey.over(cell)
+			val cost = survey.costOf(over)
 			if (cost < bestCost) {
-				best = cell
+				best = over
 				bestCost = cost
 			}
 		}

@@ -133,6 +133,19 @@ class WalkDropTest {
 		}
 	}
 
+	@Test
+	fun `feet beside the foot of a drop and below it go on down the next one`() {
+		val grid = WalkGrid(30).box(-20, 99, -6, 0, 99, 6).box(1, 87, -6, 1, 87, 6).box(2, 75, -6, 20, 75, 6)
+		val path = WalkPath.smooth(grid, assertNotNull(plan(grid, cell(-6, 100, 0), cell(12, 76, 0)).partialPath()))
+		assertEquals(2, path.drops)
+		for ((x, y) in listOf(2.4 to 95.0, 2.4 to 86.5, 1.9 to 84.0, 2.4 to 78.0)) {
+			val follower = WalkFollower(grid, path, physics = boots())
+			follower.update(0.4, 100.0, 0.5, 0.5, 0.0, true)
+			val steer = follower.update(x, y, 0.5, 0.2, 0.0, false)
+			assertEquals(76.0, path.pointFeet(steer.segment), "from $x,$y")
+		}
+	}
+
 	// ── The plan ────────────────────────────────────────────────────────
 
 	@Test

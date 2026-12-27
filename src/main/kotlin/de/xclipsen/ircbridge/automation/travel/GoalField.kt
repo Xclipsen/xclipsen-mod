@@ -179,7 +179,7 @@ internal class GoalField(
 					else if (!wet && rise >= -SLOPE && isOpen(fx, high, z) && isOpen(x, high, fz)) visit(from, other, at, corner[stairs][rise - lowest])
 					continue
 				}
-				if (fy - y > WalkPhysics.SHORT_DROP && !wet && !leaves && !isMissHarmless(x, fy, z, WalkCells.DIRECTIONS_X[direction], WalkCells.DIRECTIONS_Z[direction])) continue
+				if (fy - y > WalkPhysics.SHORT_DROP && !isMissHarmless(x, fy, z, WalkCells.DIRECTIONS_X[direction], WalkCells.DIRECTIONS_Z[direction])) continue
 				visit(from, other, at, if (wet || leaves) max(BLOCK, (if (wet) wetBlock else BLOCK) + if (leaves == wet) 0 else if (wet) into else out) else straight[stairs][rise - lowest])
 			}
 		}
