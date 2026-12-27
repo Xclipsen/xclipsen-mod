@@ -215,6 +215,28 @@ class WalkLedgeTest {
 	}
 
 	@Test
+	fun `over an edge soul sand below slows only from the next tick on`() {
+		// As in the client on Crimson: off the last block at 0.97 the body slid 0.53 on, not 0.21, over the soul sand into the lava beside it.
+		BlockWorld.boot()
+		val world = BlockWorld().box(0, 99, 0, 0, 99, 2, Blocks.STONE.defaultBlockState()).box(0, 99, 3, 0, 99, 6, Blocks.SOUL_SAND.defaultBlockState())
+		val real = BlockBody(world, 0.5, 100.0, 2.35, 0.4)
+		val ahead = WalkMotion(world.cells).also { it.place(0.5, 100.0, 2.35) }
+		repeat(2) {
+			real.tick(0, 0, false, false, false)
+			ahead.tick(0.0, 0.0)
+		}
+		real.vz = 0.97
+		ahead.vz = 0.97
+		for (slide in listOf(0.97, 0.53, 0.116)) {
+			val from = real.z
+			real.tick(0, 0, false, false, false)
+			ahead.tick(0.0, 0.0)
+			assertEquals(slide, real.z - from, 1.0E-3)
+			assertEquals(real.z, ahead.z, 1.0E-9)
+		}
+	}
+
+	@Test
 	fun `the keys of a flight stay down only where they keep the feet on the landing`() {
 		// A warp ends on a two wide ledge or up to two blocks over it, the camera anywhere, W and the sprint still down from before.
 		val grid = WalkGrid(60).box(-12, 92, -12, 12, 92, 30).box(0, 99, 0, 1, 99, 20)

@@ -173,15 +173,21 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		vz *= keep * slows
 	}
 
-	/** The block half a block below the feet: on the ground in the column nearest to them of those that carry the body (vanilla). */
-	private fun below(): WarpBlockInfo {
-		var found = cells.info(floor(x).toInt(), floor(y - FRICTION_DEPTH).toInt(), floor(z).toInt())
-		if (!onGround) return found
-		gather(x - HALF_WIDTH, y, z - HALF_WIDTH, x + HALF_WIDTH, y, z + HALF_WIDTH)
+	/**
+	 * The block half a block below the feet: on the ground in the column nearest to them of those that carry the body, and in the
+	 * tick that leaves an edge of those that carried it before (vanilla), so soul sand or ice below that edge does not count yet.
+	 */
+	private fun below(): WarpBlockInfo =
+		(if (onGround) carrier(x, z) ?: carrier(leftX, leftZ) else null) ?: cells.info(floor(x).toInt(), floor(y - FRICTION_DEPTH).toInt(), floor(z).toInt())
+
+	/** The one nearest to the feet of the columns that carry a body around ([atX], [atZ]). */
+	private fun carrier(atX: Double, atZ: Double): WarpBlockInfo? {
+		gather(atX - HALF_WIDTH, y, atZ - HALF_WIDTH, atX + HALF_WIDTH, y, atZ + HALF_WIDTH)
 		var nearest = Double.MAX_VALUE
+		var found: WarpBlockInfo? = null
 		for (at in 0 until boxCount * 6 step 6) {
-			if (abs(boxes[at + 4] - y) > SAME || boxes[at] >= x + HALF_WIDTH || boxes[at + 3] <= x - HALF_WIDTH ||
-				boxes[at + 2] >= z + HALF_WIDTH || boxes[at + 5] <= z - HALF_WIDTH
+			if (abs(boxes[at + 4] - y) > SAME || boxes[at] >= atX + HALF_WIDTH || boxes[at + 3] <= atX - HALF_WIDTH ||
+				boxes[at + 2] >= atZ + HALF_WIDTH || boxes[at + 5] <= atZ - HALF_WIDTH
 			) {
 				continue
 			}

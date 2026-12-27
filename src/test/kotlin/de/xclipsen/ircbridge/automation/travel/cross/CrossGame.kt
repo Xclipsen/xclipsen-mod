@@ -290,19 +290,7 @@ internal class CrossPlayer private constructor() : LocalPlayer(none(), none(), n
 		burning = if (body.hurt && (isInLava || body.touched?.block is net.minecraft.world.level.block.BaseFireBlock)) BURN_TICKS else if (body.wet) 0 else max(0, burning - 1)
 		base(Attributes.MOVEMENT_SPEED, speed * if (body.sprinting) SPRINT else 1.0)
 		base(Attributes.STEP_HEIGHT, body.stepHeight)
-		under = supporting(body)
-	}
-
-	/** The block whose friction the body feels ([BlockBody.friction]): one of those under its feet. */
-	private fun supporting(body: BlockBody): BlockPos {
-		val y = floor(body.y - 0.500001).toInt()
-		val middle = BlockPos(floor(body.x).toInt(), y, floor(body.z).toInt())
-		if (level().getBlockState(middle).block.friction.toDouble() == body.friction) return middle
-		for (x in floor(body.x - 0.3).toInt()..floor(body.x + 0.3).toInt()) for (z in floor(body.z - 0.3).toInt()..floor(body.z + 0.3).toInt()) {
-			val pos = BlockPos(x, y, z)
-			if (level().getBlockState(pos).block.friction.toDouble() == body.friction) return pos
-		}
-		return middle
+		under = body.under()
 	}
 
 	companion object {

@@ -532,7 +532,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 
 	private fun creeps(steer: WalkFollower.Steer, body: Body, yaw: Float, down: WalkFollower?): Boolean {
 		val rest = rest(steer, body, yaw, creeps = true)
-		return rest == WalkEdges.Rest.STAYS || down != null && holds(rest) && down.isDown(ahead.x, ahead.y, ahead.z)
+		return !touchesHarm && (rest == WalkEdges.Rest.STAYS || down != null && holds(rest) && down.isDown(ahead.x, ahead.y, ahead.z))
 	}
 
 	/** With the keys as they are now for one more tick and none after it the body stays on its ground and out of harm, or gets down a planned drop. */

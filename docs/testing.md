@@ -384,6 +384,7 @@ scripts/cross-walks.sh                              # every island and player, 6
 scripts/cross-walks.sh hub,crimson                  # two islands
 scripts/cross-walks.sh hub 40,60 p1,p1w             # trips and players: p1, p1b, p2, p4 to p8 as above, on foot; w = with warps, s = with /warp (p1s, p1ws)
 scripts/cross-walks.sh trace hub 40a p1             # every tick of one walk, with the walker's own log lines
+scripts/cross-walks.sh replay crimson build/sim-autotest/<label>-crimson/client.log     # does the body here move like the client's?
 XCLIPSEN_CROSS_COMPARE="before=<out folder>" scripts/cross-walks.sh     # both side by side
 XCLIPSEN_CROSS_REACH=0 scripts/cross-walks.sh                             # to the goal's own cell, not near it (a treasure spot)
 ```
@@ -414,7 +415,10 @@ XCLIPSEN_CROSS_REACH=0 scripts/cross-walks.sh                             # to t
   (every warp that was begun: kind, how it ended, ticks and blocks until its click, ticks the feet stood for it, where they were
   then, the cell the server put them in, blocks down to a floor there (-1: none within 6) and blocks they fell until they stood).
 - **How true it is:** the eleven Crimson trips of the simulation took the same ticks here within the spread of repeats, on foot and
-  with warps. Not in here: other players and mobs, lag backs, Hypixel's movement checks, refused warps, pads that throw.
+  with warps. `replay` checks the body itself: it presses the keys and the camera of a client's log on `BlockBody`, tick by tick,
+  and prints where it ends up elsewhere (none over 0.05 blocks in two rounds of those trips). Run it after a change of `BlockBody` or
+  `WalkMotion` that a client trip exists for: a fault in both looks perfect here. Not in here: other players and mobs, lag
+  backs, Hypixel's movement checks, refused warps, pads that throw.
 
 ## Show a trip (a video from one command)
 
