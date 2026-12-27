@@ -1,7 +1,6 @@
 package de.xclipsen.ircbridge.autominer.vein
 
 import de.xclipsen.ircbridge.AutoMinerScoring
-import de.xclipsen.ircbridge.AutoMinerTargeting
 import de.xclipsen.ircbridge.PickobulusHelperFeature
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpCells
@@ -98,15 +97,16 @@ internal class VeinThrows(private val cells: WarpCells, private val map: VeinMap
 		sums = AutoMinerScoring.prefixSums(values, SIDE, sums)
 	}
 
-	private companion object {
-		const val SIDE = 2 * VeinMap.RADIUS + 1
-		const val RADIUS = AutoMinerTargeting.PICKOBULUS_CENTER_RADIUS
+	companion object {
+		/** Blocks within this many of the player on each axis are thrown at. */
+		const val RADIUS = 12
+		private const val SIDE = 2 * VeinMap.RADIUS + 1
 		/** Places this far apart are looked at, this far ahead. */
-		const val STATION = 1.0
-		const val MAX_AWAY = 12.0
+		private const val STATION = 1.0
+		private const val MAX_AWAY = 3.0
 		/** The feet work their way along the line at this pace, the stands between the bursts included. */
-		const val TICKS_PER_BLOCK = 23.0
+		private const val TICKS_PER_BLOCK = 23.0
 		/** Blocks a place's throw is tried on, the best first. */
-		const val MAX_LOOKS = 16
+		private const val MAX_LOOKS = 16
 	}
 }

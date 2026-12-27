@@ -285,8 +285,8 @@ internal object AutoMinerDriver : MinerDriver {
 	private const val VEIN_RETRY_MS = 500L
 	/** After a plan without a line (or none begun), when the next target gets one. */
 	private const val SURVEY_RETRY_MS = 5_000L
-	/** A throw in blocks: 60 % of the usual one goes at once when nothing better is ahead, a weaker one waits up to ten seconds. */
-	private val THROW_OPTIONS = PickobulusPolicy.Options(minTicks = 30.0, maxHoldTicks = 200, floorTicks = 1.0)
+	/** A throw in blocks: 60 % of the usual one goes at once when nothing better is ahead, a weaker one waits up to three seconds. */
+	private val THROW_OPTIONS = PickobulusPolicy.Options(minTicks = 30.0, maxHoldTicks = 60, floorTicks = 1.0)
 	/** What a throw is taken to be worth before the first one. */
 	private const val USUAL_THROW = 50.0
 	private const val THROW_RECHECK_MS = 500L

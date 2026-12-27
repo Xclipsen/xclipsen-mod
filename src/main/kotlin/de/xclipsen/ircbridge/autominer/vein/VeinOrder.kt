@@ -24,6 +24,9 @@ internal class VeinOrder(private val map: VeinMap, private val walk: VeinWalk) :
 		return ticks
 	}
 
+	/** Along the vein the densest spot is often some way off: they throw at what they see of it. */
+	override val throwRadius: Int get() = VeinThrows.RADIUS
+
 	private companion object {
 		const val TITANIUM_TICKS = 4.0
 		const val LIGHT_BLUE_TICKS = 1.0
