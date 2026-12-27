@@ -37,6 +37,8 @@ internal open class WalkMotion(private val cells: WarpCells) {
 	var gravity = WalkPhysics.VANILLA_GRAVITY
 	/** Vertical speed of a jump, Jump Boost included. */
 	var jumpStrength = WalkPhysics.VANILLA_JUMP_STRENGTH
+	/** The sneak key stays down: an edge holds the body in every tick, with keys or without. */
+	var holds = false
 	/** The last move ran into something across. */
 	var collided = false
 		private set
@@ -99,7 +101,7 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		val keep = if (onGround) friction * AIR_KEEP else AIR_KEEP
 		var dx = vx
 		var dz = vz
-		if (sneak && vy <= 0.0 && (onGround || (fallen < stepHeight && held(0.0, 0.0, stepHeight - fallen)))) {
+		if ((sneak || holds) && vy <= 0.0 && (onGround || (fallen < stepHeight && held(0.0, 0.0, stepHeight - fallen)))) {
 			while (dx != 0.0 && !held(dx, 0.0)) dx = shorter(dx)
 			while (dz != 0.0 && !held(0.0, dz)) dz = shorter(dz)
 			while (dx != 0.0 && dz != 0.0 && !held(dx, dz)) {

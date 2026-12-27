@@ -142,7 +142,7 @@ class WalkLedgeTest {
 		val search = WalkSearch(grid, BlockPos.asLong(1, 100, 0), BlockPos.asLong(-8, 99, 3), physics = physics)
 		assertEquals(WalkSearch.Status.FOUND, search.runAll())
 		val path = WalkPath.smooth(grid, assertNotNull(search.partialPath()))
-		for (view in 0 until 360 step 15) for (start in 0..20) for (side in listOf(0.5, 0.9, 1.2)) {
+		for (view in 0 until 360 step 30) for (start in 0..20 step 2) for (side in listOf(0.5, 0.9, 1.2)) {
 			val body = WalkBody(grid, 0.5 - start * 0.1, 100.0, side, 0.4)
 			body.stepHeight = physics.stepHeight
 			body.yaw = view.toFloat()

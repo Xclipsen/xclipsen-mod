@@ -616,6 +616,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 			ahead.fallen = 0.0
 			ahead.friction = WalkFollower.NORMAL_FRICTION
 			moves(body)
+			ahead.holds = false
 			push(body, yaw, creeps = sneaks, held = sneaks, jumps = jump)
 			return holds(WalkEdges.slide(cells, ahead, y, way))
 		}
@@ -633,15 +634,16 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		ahead.fallen = body.fallen
 		ahead.friction = body.friction
 		moves(body)
+		ahead.holds = body.sneaks
 		if (later) ahead.tick(0.0, 0.0)
 		if (yaw != null) {
 			touchesHarm = false
-			push(body, yaw, creeps || lastSneak, held || body.sneaks, jump)
+			push(body, yaw, creeps || lastSneak, held, jump)
 			blocked = ahead.collided
 			nextX = ahead.x
 			nextZ = ahead.z
 			grazes = !jump && body.vy <= 0.0 && ahead.y > body.y + WalkEdges.RISE && steer.way?.above(ahead.y, ahead.gone) == true
-			repeat(ticks - 1) { push(body, yaw, creeps || body.sneaks, held = body.sneaks, jumps = false) }
+			repeat(ticks - 1) { push(body, yaw, creeps || body.sneaks, held = false, jumps = false) }
 			straight = ahead.vx * steer.crossX + ahead.vz * steer.crossZ >= abs(ahead.vx * steer.crossZ) + abs(ahead.vz * steer.crossX)
 		}
 		ahead.sprinting = false
