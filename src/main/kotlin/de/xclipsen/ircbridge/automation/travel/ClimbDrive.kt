@@ -25,7 +25,7 @@ import kotlin.math.floor
  * No sprint, no sneak over the upper edge, and no hop. A body that is pushed out of the column, or gets no higher after letting go
  * once, is [Phase.FAILED]: the caller plans again, without this climb.
  */
-internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkClimb.Climb, private val random: Random = Random()) : MoveDrive {
+internal class ClimbDrive(private val cells: WarpCells, val climb: WalkClimb.Climb, private val random: Random = Random()) : MoveDrive {
 	enum class Phase { TURN, ENTER, CLIMB, EXIT, DONE, FAILED }
 
 	var phase = Phase.TURN
@@ -44,9 +44,28 @@ internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkC
 	override var yaw = 0.0f
 		private set
 	override var pitch = 0.0f
+		get() = if (upright.isNaN()) field else upright
 		private set
 	override val isDone get() = phase == Phase.DONE
 	override val hasFailed get() = phase == Phase.FAILED
+	/** The feet are in the column and stay there: a transmission may take them along it. */
+	val onColumn get() = phase == Phase.CLIMB
+	/** The pitch of the transmission that is to come once the feet are in the column: the camera goes there in one turn. NaN: all by hand. */
+	var upright = Float.NaN
+	/** They still stand in front of it, with nothing pressed yet. */
+	val isBefore get() = phase == Phase.TURN && climb.isUp
+	/** They stand at the edge over it, without sneak, for a transmission down it ([upright]). */
+	var isOver = false
+		private set
+
+	/** A transmission took the feet onto a rung: from there they climb anew. */
+	fun warped() {
+		if (phase != Phase.TURN && phase != Phase.ENTER && phase != Phase.CLIMB) return
+		begin(Phase.CLIMB)
+		letGoTicks = 0
+		letGoOnce = false
+		isOffWall = climb.isUp
+	}
 
 	/** From the first cell into the column, 0 when the climb is over that cell itself. */
 	private val intoX = Integer.signum(climb.x - BlockPos.getX(climb.from))
@@ -61,11 +80,12 @@ internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkC
 	private val middleX = climb.x + 0.5
 	private val middleZ = climb.z + 0.5
 	private val endFeet = WalkCells.feetY(cells, climb.to)
-	/** Up over the edge of the wall it pushes against, not off to a side. */
-	private val overWall = climb.isUp && outX == wallX && outZ == wallZ
-	/** Nothing holds the feet in the column where they enter it, and no plate behind it stops them (Autostep steps up onto one a block high). */
-	private val overHole = (intoX != 0 || intoZ != 0) && !WalkCells.holds(cells, climb.x, climb.fromY - 1, climb.z) &&
-		!(climb.ladder && climb.highest > climb.fromY && intoX == wallX && intoZ == wallZ)
+	private val overWall = climb.endsOverWall
+	/** Straight ahead, across the column, something as high as the body stops the feet: a ladder's plate or the wall behind vines (Autostep steps up onto one a block high). */
+	private val stopsAhead = intoX == wallX && intoZ == wallZ && if (climb.ladder) climb.highest > climb.fromY else
+		(0..1).all { !WalkCells.passable(cells.flags(climb.x + wallX, climb.fromY + it, climb.z + wallZ)) && WalkClimb.climbs(cells, climb.x, climb.fromY + it, climb.z) }
+	/** Nothing holds the feet in the column where they enter it, and nothing behind it stops them. */
+	private val overHole = (intoX != 0 || intoZ != 0) && !WalkCells.holds(cells, climb.x, climb.fromY - 1, climb.z) && !stopsAhead
 
 	/** The ladder goes on below the feet and hangs to their side: a step aside and they are on it. */
 	private val beside = overHole && climb.isUp && climb.ladder && WalkClimb.climbs(cells, climb.x, climb.fromY - 1, climb.z) && intoX * wallX + intoZ * wallZ == 0
@@ -101,6 +121,8 @@ internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkC
 	private var letGoOnce = false
 	private var offTicks = 0
 	private var sideKey = 0
+	/** A transmission put the body into the middle of the column: until W has it at the wall the jump key climbs, else it slides down again. */
+	private var isOffWall = false
 	/** The height at which the camera began to turn away. */
 	private var leftAt = 0.0
 
@@ -219,15 +241,19 @@ internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkC
 		}
 		if (!held) return
 		val aligned = backX == 0.0 && backZ == 0.0
+		// With the middle of the body over the column a click straight down goes along it: there the feet stand still.
+		val over = !upright.isNaN() && aligned && far + run * COAST > OVER
+		isOver = over && far > OVER && run < STANDS
+		if (isOver) return
 		// The camera is a little aside: W along the edge drifts.
 		if (!aligned) still = 0
-		if (still < STILL_TICKS) {
+		if (over || still < STILL_TICKS) {
 			sneak = far + run * COAST > -1.0
 			val stays = sneak && abs((x - lastX) * intoX + (z - lastZ) * intoZ) < 0.01
 			still = if (stays && aligned) still + 1 else 0
 			val ahead = when {
 				// Straight in: beside the hole the floor goes on, and a fast body steps up onto a ladder's plate.
-				!aligned && far > ALIGN_AT -> 0
+				!aligned && far > ALIGN_AT || over -> 0
 				// Taps near the edge: a longer stride reaches the floor beyond a narrow hole.
 				run > (if (far > NEAR_EDGE) TAPPED else RUNNING) -> 0
 				else -> 1
@@ -275,7 +301,8 @@ internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkC
 			bestTick = phaseTicks + LET_GO_TICKS
 			return
 		}
-		jump = onGround && y < climb.lowest - 0.01
+		if (isOffWall) isOffWall = (x - middleX) * wallX + (z - middleZ) * wallZ < (if (climb.ladder) PLATE_ROOM else WALL_ROOM)
+		jump = if (onGround) y < climb.lowest - 0.01 else isOffWall && y < climb.toY - 1.0
 		forward = 1
 		// Held until the drift is gone, so the key does not flicker.
 		if (abs(aside) > SIDE) sideKey = if (aside > 0.0) -1 else 1 else if (sideKey * aside >= 0.0) sideKey = 0
@@ -433,7 +460,7 @@ internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkC
 		/** The body touches a ladder's plate this far beyond the middle, less a hair. */
 		private const val PLATE_ROOM = 0.01
 		private const val OFF_PLATE = 0.04
-		/** And a wall across from it this far. */
+		/** And a full wall this far: across from the ladder, or behind vines. */
 		private const val WALL_ROOM = 0.19
 		private const val ALIGNED = 0.18
 		private const val PLATE_MIDDLE = 0.14
@@ -444,6 +471,9 @@ internal class ClimbDrive(private val cells: WarpCells, private val climb: WalkC
 
 		private const val EDGE_DEPTH = 0.05
 		private const val STILL_TICKS = 2
+		/** Blocks beyond the edge from which the body looks straight down the column: at three tenths it falls. */
+		private const val OVER = 0.05
+		private const val STANDS = 0.02
 		private const val MAX_SNEAK_TICKS = 3
 		private const val RUNNING = 0.15
 		private const val ALIGN_AT = -1.0

@@ -64,6 +64,8 @@ internal class WalkSearch(
 	 * between known ways: against the world that is not loaded and an end [instead] of a goal they count with their plain time.
 	 */
 	private val moveCost: Double = 1.0,
+	/** The same for climbs alone, which warps shorten as well. */
+	private val climbCost: Double = moveCost,
 	/** The floors of the world of [cells], for a search that is not over soon ([guideFrom]): it goes on by a [GoalGuide] made of them. */
 	private val stands: StandSource? = null,
 	/** Within so many blocks of a goal lie all cells that do [instead]. */
@@ -188,7 +190,7 @@ internal class WalkSearch(
 			val most = min(borderCost, insteadCost)
 			if (key >= most) {
 				// What is only this dear for [moveCost] is still to be looked at: the rest of the heap is gone through for it.
-				if (moveCost > 1.0) {
+				if (moveCost > 1.0 || climbCost > 1.0) {
 					if ((if (node >= 0) cost[node] - dearer[node] + plainly(cellOf[node]) else key - later[-1 - node].dearer) >= most) continue
 				} else {
 					if (insteadCost <= borderCost) goalNode = insteadNode
@@ -275,7 +277,7 @@ internal class WalkSearch(
 		// Out of the water neither a climb nor a leap begins.
 		if (inWater) return
 		climbs?.from(x, y, z) { climb, price ->
-			if (bannedEdges?.contains(edgeKey(cell, climb.to)) != true) offer(node, false, climb.to, WalkClimb.CLIMB, price, price, moveCost)
+			if (bannedEdges?.contains(edgeKey(cell, climb.to)) != true) offer(node, false, climb.to, WalkClimb.CLIMB, price, price, climbCost)
 		}
 		if (leaps == null || edges == 0) return
 		val scan = Later(node, null, 0.0, edges, 0.0)
@@ -314,7 +316,7 @@ internal class WalkSearch(
 			return
 		}
 		val map = stands.map
-		val guide = GoalGuide(moveCost, leaps != null) { times, leaping -> field(map, times, leaping) }
+		val guide = GoalGuide(moveCost > 1.0 || climbCost > 1.0, leaps != null) { plain, leaping -> field(map, plain, leaping) }
 		if (guide.onFoot(start) == Double.POSITIVE_INFINITY && guide.leaping(start) == Double.POSITIVE_INFINITY) return giveUp()
 		this.guide = guide
 		val open = IntArrayList(heapNode, 0, heapSize)
@@ -353,9 +355,10 @@ internal class WalkSearch(
 	var isHopeless = false
 		private set
 
-	/** What the way to the goals, to a cell that does [instead] or to the border of the known world costs at least from everywhere. */
-	private fun field(map: StandMap, moveCost: Double, leaping: Boolean): GoalField {
-		val field = GoalField(map, physics, water?.least(physics.runSpeed), moveCost, climbs != null, leaping, towards = start)
+	/** What the way to the goals, to a cell that does [instead] or to the border of the known world costs at least from everywhere; [plain]: without [moveCost] and [climbCost]. */
+	private fun field(map: StandMap, plain: Boolean, leaping: Boolean): GoalField {
+		val climbCost = if (climbs == null) null else if (plain) 1.0 else climbCost
+		val field = GoalField(map, physics, water?.least(physics.runSpeed), climbCost, if (!leaping) null else if (plain) 1.0 else moveCost, towards = start)
 		for (goal in goalCells) {
 			field.begin(goal, 0.0)
 			if (instead != null) map.forEachNear(goal, insteadWithin) { cell -> instead.invoke(cell).let { if (it < Double.MAX_VALUE) field.begin(cell, it) } }
@@ -482,7 +485,7 @@ internal class WalkSearch(
 		return max(leaping, leapsFrom - spent + (spent + leaping) * FIRST)
 	}
 
-	/** The same without [moveCost]. */
+	/** The same without [moveCost] and [climbCost]. */
 	private fun plainly(cell: Long): Double = max(heuristic(cell), guide?.plain(cell) ?: 0.0)
 
 	private fun heuristic(cell: Long): Double {

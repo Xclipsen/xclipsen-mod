@@ -40,12 +40,14 @@ internal class StandMap(
 	private val width: Int,
 	private val chunks: Array<ChunkStands?>,
 	private val near: NearCells? = null,
+	/** What the body goes along ladders with: the price of its climbs, and whether it takes those only a warp gets into. */
+	private val warps: ClimbWarps.Gear? = null,
 	private val keep: (index: Int, make: () -> ChunkMoves) -> ChunkMoves = { _, make -> make() },
 ) {
-	/** The climbs and leaps that begin in one chunk, those by the edge they leave from; each a number ([pack]). */
+	/** The climbs and leaps that begin in one chunk, those by the edge they leave from; each a number ([pack]), a climb with its kind ([BESIDE], [BY_WARP]) for its price. */
 	class ChunkMoves(val climbs: LongArray, val leaps: LongArray)
 
-	/** So many ([size]) moves that are no step, by where they end: from which place, at what price ([GoalField.units]). */
+	/** At most so many ([size]) moves that are no step, by where they end: from which place, at what price ([GoalField.units]). */
 	class Links(chunks: Int, val size: Int) {
 		private val heads = arrayOfNulls<IntArray>(chunks)
 		private val next = IntArray(size)
@@ -79,17 +81,22 @@ internal class StandMap(
 	}
 
 	/** The climbs of the body ([WalkClimb]). */
-	val climbs: Links by lazy(LazyThreadSafetyMode.NONE) { links(ChunkMoves::climbs) }
+	val climbs: Links by lazy(LazyThreadSafetyMode.NONE) {
+		links(ChunkMoves::climbs) { from, to, kind ->
+			if (kind and BY_WARP != 0 && warps == null) NOT_FOR_IT else
+				GoalField.units(WalkClimb.ticks(chunks[chunkOf(from)]!!.y(standOf(from)), chunks[chunkOf(to)]!!.y(standOf(to)), kind and BESIDE != 0, warps) * physics.runSpeed)
+		}
+	}
 
 	/**
 	 * The leaps of the body, as [WalkLeap.over] finds them and where [WalkLeap] takes a miss for safe, by the floors and the open air
 	 * alone: some of them it does not fly.
 	 */
-	val leaps: Links by lazy(LazyThreadSafetyMode.NONE) { links(ChunkMoves::leaps) }
+	val leaps: Links by lazy(LazyThreadSafetyMode.NONE) { links(ChunkMoves::leaps) { _, _, price -> price } }
 
 	private val step = LongArray(1)
 	private val beside: WarpCells get() = near ?: cells
-	private val climbing by lazy(LazyThreadSafetyMode.NONE) { WalkClimb(beside, physics) }
+	private val climbing by lazy(LazyThreadSafetyMode.NONE) { WalkClimb(beside, physics, ClimbWarps.Gear(WalkClimb.ANY_RANGE, 0.0, 0)) }
 	private val straight by lazy(LazyThreadSafetyMode.NONE) { LeapTable(physics, 1.0) }
 	private val diagonal by lazy(LazyThreadSafetyMode.NONE) { LeapTable(physics, SQRT2) }
 
@@ -153,11 +160,13 @@ internal class StandMap(
 
 	fun isUnknown(x: Int, y: Int, z: Int): Boolean = WalkSearch.isUnknown(cells, x, y, z)
 
-	private inline fun links(which: (ChunkMoves) -> LongArray): Links {
+	private inline fun links(which: (ChunkMoves) -> LongArray, price: (from: Int, to: Int, price: Int) -> Int): Links {
 		val links = Links(size, chunks.indices.sumOf { index -> moves(index)?.let { which(it).size } ?: 0 })
 		for (index in chunks.indices) for (move in which(moves(index) ?: continue)) {
-			val to = index + beside((move ushr 22).toInt() and 31)
-			links.add(place(index + beside((move ushr 43).toInt() and 31), (move ushr 48).toInt()), place(to, (move ushr 27).toInt() and 0xFFFF), chunks[to]!!.size, move.toInt() and MOST_PRICE)
+			val from = place(index + beside((move ushr 43).toInt() and 31), (move ushr 48).toInt())
+			val to = place(index + beside((move ushr 22).toInt() and 31), (move ushr 27).toInt() and 0xFFFF)
+			val costs = price(from, to, move.toInt() and MOST_PRICE)
+			if (costs != NOT_FOR_IT) links.add(from, to, chunks[chunkOf(to)]!!.size, costs)
 		}
 		return links
 	}
@@ -179,9 +188,9 @@ internal class StandMap(
 		near?.moveTo(chunk.chunkX, chunk.chunkZ)
 		val climbs = LongArrayList()
 		chunk.forEach(ChunkStands.CLIMB) { x, y, z, stand ->
-			climbing.from(x, y, z) { climb, price ->
+			climbing.from(x, y, z) { climb, _ ->
 				val to = find(BlockPos.getX(climb.to), BlockPos.getY(climb.to), BlockPos.getZ(climb.to))
-				if (to >= 0) climbs.add(pack(index, place(index, stand), to, GoalField.units(price)))
+				if (to >= 0) climbs.add(pack(index, place(index, stand), to, (if (climb.endsBeside) BESIDE else 0) or if (climb.isByWarp) BY_WARP else 0))
 			}
 		}
 		val leaps = LongArrayList()
@@ -300,6 +309,11 @@ internal class StandMap(
 	companion object {
 		private const val PLACE_BITS = 16
 		private const val MOST_PRICE = (1 shl 22) - 1
+		/** The body has not what it takes to go there. */
+		private const val NOT_FOR_IT = -1
+		/** Of a climb: it ends beside its column; only a warp gets into that. */
+		private const val BESIDE = 1
+		private const val BY_WARP = 2
 		/** No leap goes further than two chunks: [pack] knows no others. */
 		private const val MOST_AHEAD = 32
 		private const val SQRT2 = 1.4142135623730951

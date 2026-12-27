@@ -81,12 +81,12 @@ internal object StandCache {
 	}
 
 	/** The chunks of [world] as they are kept, for a body with [physics]. One thread. */
-	private class View(val world: ChunkCells, val physics: WalkPhysics) {
+	private class View(val world: ChunkCells, val physics: WalkPhysics, val warps: ClimbWarps.Gear? = null) {
 		private val kept = arrayOfNulls<Entry>(world.size)
 		val stands = arrayOfNulls<ChunkStands>(world.size)
 		private val near by lazy(LazyThreadSafetyMode.NONE) { world.near() }
 		val map by lazy(LazyThreadSafetyMode.NONE) {
-			StandMap(world, physics, world.chunkX(0), world.chunkZ(0), world.width, stands, near) { index, make -> moves(index, make) }
+			StandMap(world, physics, world.chunkX(0), world.chunkZ(0), world.width, stands, near, warps) { index, make -> moves(index, make) }
 		}
 
 		init {
@@ -210,12 +210,12 @@ internal object StandCache {
 		}
 	}
 
-	/** The map of [world] for a plan of a body with [physics]. */
-	fun source(world: ChunkCells, physics: WalkPhysics): StandSource {
+	/** The map of [world] for a plan of a body with [physics] that goes along ladders with [warps]. */
+	fun source(world: ChunkCells, physics: WalkPhysics, warps: ClimbWarps.Gear?): StandSource {
 		isIdle = false
 		var view: View? = null
-		return StandSource({ isLooking }, { View(world, physics).also { view = it }.work() }) {
-			(view ?: View(world, physics)).run {
+		return StandSource({ isLooking }, { View(world, physics, warps).also { view = it }.work() }) {
+			(view ?: View(world, physics, warps)).run {
 				for (index in stands.indices) if (isUnread(index)) read(index)
 				map
 			}
