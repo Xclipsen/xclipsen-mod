@@ -216,6 +216,7 @@ object AutoMinerTargeting {
 	fun pickobulusAim(client: Minecraft, request: TargetRequest): PickobulusAim? {
 		val player = client.player ?: return null
 		if (!PickobulusHelperFeature.isReadyInHand(player)) return none("pickobulus not ready")
+		val began = System.nanoTime()
 		val reach = request.order?.throwRadius ?: PICKOBULUS_CENTER_RADIUS
 		val radius = reach + PICKOBULUS_LOW
 		if (throwSnapshot.radius != radius) throwSnapshot = MiningSnapshot(radius)
@@ -256,31 +257,45 @@ object AutoMinerTargeting {
 		val stateAt = scene.level::getBlockState
 		var best: PickobulusAim? = null
 		var rays = 0
-		for ((center, fixedValue) in centers.take(PICKOBULUS_CHECKED_CENTERS)) {
-			if (best != null && !best.learned && fixedValue <= best.value) break
-			val hit = throwHit(scene, start, center, view) { rays++ < MAX_PICKOBULUS_RAYS } ?: continue
-			// Never throw through or close past another player.
-			if (MiningSearchCore.segmentBlocked(start, hit, scene.obstacles)) continue
-			val predicted = LinkedHashSet<BlockPos>()
-			PickobulusHelperFeature.calculate(stateAt, center, predicted)
-			val chances = HashMap<BlockPos, Double>()
-			val learned = PickobulusHelperFeature.learnedChances(stateAt, center, predicted, 0.0, chances)
-			val weights: Map<BlockPos, Double> = if (learned) chances else predicted.associateWith { 1.0 }
-			var total = 0.0
-			var blocks = 0
-			for ((pos, chance) in weights) {
-				val at = snapshot.index(pos)
-				val blockValue = if (at < 0) 0.0 else values[at]
-				if (blockValue <= 0.0) continue
-				total += chance * blockValue
-				blocks++
+		val hidden = ArrayList<BlockPos>()
+		fun check(from: List<Pair<BlockPos, Double>>, samples: List<Pair<Double, Double>>, apart: Boolean) {
+			val allowed = rays + MAX_PICKOBULUS_RAYS
+			for ((center, fixedValue) in from) {
+				val known = best
+				if (known != null && (apart || !known.learned && fixedValue <= known.value) || rays >= allowed) return
+				if (apart && hidden.any { it.distChessboard(center) <= 1 }) continue
+				val hit = throwHit(scene, start, center, view, samples) { rays++ < allowed }
+				if (hit == null) {
+					hidden += center
+					continue
+				}
+				// Never throw through or close past another player.
+				if (MiningSearchCore.segmentBlocked(start, hit, scene.obstacles)) continue
+				val predicted = LinkedHashSet<BlockPos>()
+				PickobulusHelperFeature.calculate(stateAt, center, predicted)
+				val chances = HashMap<BlockPos, Double>()
+				val learned = PickobulusHelperFeature.learnedChances(stateAt, center, predicted, 0.0, chances)
+				val weights: Map<BlockPos, Double> = if (learned) chances else predicted.associateWith { 1.0 }
+				var total = 0.0
+				var blocks = 0
+				for ((pos, chance) in weights) {
+					val at = snapshot.index(pos)
+					val blockValue = if (at < 0) 0.0 else values[at]
+					if (blockValue <= 0.0) continue
+					total += chance * blockValue
+					blocks++
+				}
+				if (total <= 0.0 || (known != null && total <= known.value)) continue
+				val lookAt = scene.eye.add(hit.subtract(start))
+				best = PickobulusAim(center, hit, lookAt, total, blocks, learned)
 			}
-			if (total <= 0.0 || (best != null && total <= best.value)) continue
-			val lookAt = scene.eye.add(hit.subtract(start))
-			best = PickobulusAim(center, hit, lookAt, total, blocks, learned)
 		}
-		lastStatus = best?.let { "pickobulus ${it.center.toShortString()} value=${"%.2f".format(it.value)} blocks=${it.targetBlocks} learned=${it.learned}" }
-			?: "pickobulus: no reachable centre (${centers.size} with targets, $rays rays)"
+		check(centers.take(PICKOBULUS_CHECKED_CENTERS), THROW_SAMPLES, apart = false)
+		// The best ones may all lie on the far side of a wall: then a look away from those, a ray per face.
+		if (best == null) check(centers.drop(PICKOBULUS_CHECKED_CENTERS), THROW_SAMPLES.take(1), apart = true)
+		val cost = "${centers.size} with targets, $rays rays, ${"%.1f".format((System.nanoTime() - began) / 1.0E6)} ms"
+		lastStatus = best?.let { "pickobulus ${it.center.toShortString()} value=${"%.2f".format(it.value)} blocks=${it.targetBlocks} learned=${it.learned} ($cost)" }
+			?: "pickobulus: no reachable centre ($cost)"
 		return best
 	}
 
@@ -452,15 +467,17 @@ object AutoMinerTargeting {
 
 	/**
 	 * A point on an open face of [center] that a throw from [start] hits first (the helper's ray, collision shapes), the
-	 * face centre first and then points towards its corners; null when none does or [rayAllowed] runs out.
+	 * [samples] of each face in turn; null when none does or [rayAllowed] runs out.
 	 */
-	private fun throwHit(scene: MiningScene, start: Vec3, center: BlockPos, view: MiningScene.View, rayAllowed: () -> Boolean): Vec3? {
+	private fun throwHit(
+		scene: MiningScene, start: Vec3, center: BlockPos, view: MiningScene.View, samples: List<Pair<Double, Double>>, rayAllowed: () -> Boolean,
+	): Vec3? {
 		val middle = Vec3.atCenterOf(center)
 		for ((fx, fy, fz) in MiningSearchCore.FACES) {
 			if (!view.isAir(center.offset(fx, fy, fz))) continue
 			val toStart = start.subtract(middle.add(fx * 0.5, fy * 0.5, fz * 0.5))
 			if (fx * toStart.x + fy * toStart.y + fz * toStart.z <= 0.0) continue
-			for ((u, v) in THROW_SAMPLES) {
+			for ((u, v) in samples) {
 				val point = when {
 					fx != 0 -> middle.add(fx * FACE_POINT_OFFSET, u, v)
 					fy != 0 -> middle.add(u, fy * FACE_POINT_OFFSET, v)
@@ -505,8 +522,9 @@ object AutoMinerTargeting {
 	private const val PICKOBULUS_LOW = 3
 	private const val PICKOBULUS_HIGH = 2
 	/** Best centres by the fixed rule that get their throw checked and, with a learned model, rescored. */
-	private const val PICKOBULUS_CHECKED_CENTERS = 24
+	private const val PICKOBULUS_CHECKED_CENTERS = 12
 	private const val MAX_PICKOBULUS_RAYS = 96
 	private const val FACE_POINT_OFFSET = 0.49
+	/** The middle of a face, then points towards its corners. */
 	private val THROW_SAMPLES = listOf(0.0 to 0.0, 0.3 to 0.3, 0.3 to -0.3, -0.3 to 0.3, -0.3 to -0.3)
 }

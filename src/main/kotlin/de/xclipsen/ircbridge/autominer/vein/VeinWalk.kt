@@ -7,6 +7,7 @@ import de.xclipsen.ircbridge.automation.travel.TravelKeys
 import de.xclipsen.ircbridge.automation.travel.WalkMotion
 import de.xclipsen.ircbridge.automation.travel.WalkSteering
 import net.minecraft.core.BlockPos
+import net.minecraft.util.Mth
 import java.util.Random
 import kotlin.math.abs
 import kotlin.math.floor
@@ -79,6 +80,7 @@ internal class VeinWalk(
 	private var pushes = true
 	private var landing = VeinLine.Place(0.0, 0.0, 0.0)
 	private var stepTicks = 0
+	private var stepYaw = 0.0f
 	/** Ticks with the keys down at a step without a landing behind it. */
 	private var stepTries = 0
 	/** Ticks in a row in which the way led into something harmful. */
@@ -117,6 +119,13 @@ internal class VeinWalk(
 		if (stepping) {
 			// On the way over an edge, straight to the place behind it, until the body stands.
 			stepTicks++
+			if (body.onGround && !rising && abs(Mth.wrapDegrees(body.yaw - stepYaw)) > TURNED_LOOK) {
+				// The look jumped away while the feet are still on the edge: sneaking holds them there, and they try again.
+				stepping = false
+				release = 0
+				sneak = true
+				return
+			}
 			if (body.onGround && release == 0 && stepTicks > STEP_START_TICKS || stepTicks > STEP_MAX_TICKS) {
 				stepping = false
 			} else {
@@ -295,7 +304,7 @@ internal class VeinWalk(
 			ticks = (released..released * MAX_RELEASE).firstOrNull { lands(body, it) } ?: continue
 			break
 		}
-		if (ticks == null) return false
+		if (ticks == null || abs(body.yawSpeed) > CALM_LOOK) return false
 		if (stride.breathe()) {
 			walks = false
 			return true
@@ -308,6 +317,7 @@ internal class VeinWalk(
 		}
 		stepping = true
 		stepTicks = 0
+		stepYaw = body.yaw
 		stepTries = 0
 		stepsTaken++
 		return true
@@ -453,11 +463,13 @@ internal class VeinWalk(
 		val RISING = booleanArrayOf(true)
 		val FALLING = booleanArrayOf(true, false)
 		const val LAND_TICKS = 20
-		const val STANDING_TICKS = 3
+		const val STANDING_TICKS = 7
 		const val LANDING_REACH = 1.3
 		/** The look may turn this many degrees otherwise on the way over an edge. */
 		val LOOK_ERRORS = floatArrayOf(0.0f, 20.0f, -20.0f)
 		const val TURNING_TICKS = 3
+		const val CALM_LOOK = 240.0
+		const val TURNED_LOOK = 30.0f
 		const val SECONDS_PER_TICK = 0.05
 		const val STEP_START_TICKS = 2
 		const val STEP_MAX_TICKS = 24
