@@ -342,6 +342,8 @@ internal class Traveler(
 		val promise: Double? = null,
 		/** Everything that can be reached is loaded, and the goal is not among it. */
 		val nowhere: Boolean = false,
+		/** All of that when it is so little that the feet are shut in ([SHUT_IN_CELLS]). */
+		val room: LongSet? = null,
 	)
 
 	private class Survey(val maxBlocks: Double, val maxNodes: Int, val look: (WalkSearch, WarpCells) -> Unit, val done: (WalkSearch?) -> Unit) {
@@ -638,17 +640,17 @@ internal class Traveler(
 	}
 
 	/** Nothing works from here any more: the trip takes a `/warp` out of it ([scrollOut]), or is given up. */
-	private fun giveUp(failure: Failure, text: String, within: Double = Double.MAX_VALUE) {
-		if (!scrollOut(text, within)) fail(failure, text)
+	private fun giveUp(failure: Failure, text: String, leadsOut: (WarpPlace) -> Boolean = { true }) {
+		if (!scrollOut(text, leadsOut = leadsOut)) fail(failure, text)
 	}
 
 	/**
-	 * The one `/warp` out of [trouble], to a place nearer to the goal than [within], or [urgent] ([TripWarp.stuck]): the feet
+	 * The one `/warp` out of [trouble], to a landing that [leadsOut] of it, or [urgent] ([TripWarp.stuck]): the feet
 	 * stand until it lands. False when there is none.
 	 */
-	private fun scrollOut(trouble: String, within: Double = Double.MAX_VALUE, urgent: Boolean = false): Boolean {
+	private fun scrollOut(trouble: String, urgent: Boolean = false, leadsOut: (WarpPlace) -> Boolean = { true }): Boolean {
 		if (choosesScroll) beginScroll(null)
-		if (!options.scrolls || !tripWarp.stuck(within = within, urgent = urgent)) return false
+		if (!options.scrolls || !tripWarp.stuck(urgent = urgent, leadsOut = leadsOut)) return false
 		log("STUCK: $trouble")
 		this.trouble = trouble
 		letGo()
@@ -988,13 +990,18 @@ internal class Traveler(
 				val end = if (search.found) raw else raw?.endAwayFromHarm(search.cells)
 				val way = end?.let { WalkPath.smooth(search.cells, it) }
 				if (way != null && prices.again(sight.cells, way, endsShort = !search.found)) continue
-				return@submit Way(way, search.found, search.leadsOn, stays = raw != null && way == null, search.settled, if (isCut) null else search.promise, search.nowhere)
+				return@submit Way(way, search.found, search.leadsOn, stays = raw != null && way == null, search.settled, if (isCut) null else search.promise, search.nowhere, roomOf(search))
 			}
 			error("unreachable")
 		}
 		val until = if (ahead) old?.cells?.indexOf(start) ?: -1 else -1
 		val behind = wayBehind() + if (old != null && until >= 0) old.cellArc(until) - progress else 0.0
 		plan = Plan(job, reason, start, ahead, required, goal, aroundPlayers, tick, behind)
+	}
+
+	private fun roomOf(search: WalkSearch): LongSet? {
+		if (!search.nowhere || search.settled >= SHUT_IN_CELLS) return null
+		return LongOpenHashSet().also { cells -> search.forEachSettled { cell, _ -> cells.add(cell) } }
 	}
 
 	/** The whole way under the feet, with its climbs and leaps; [follower] only walks up to the next of these. */
@@ -1072,7 +1079,7 @@ internal class Traveler(
 				// The way under the feet leads to a dead end, past a drop perhaps: from where they are there may be another.
 				if (plan.ahead && distanceTo(player, plan.start) > SURVEY_SLIDE) return replan(player, plan.reason, From.FEET, leg = true)
 				// It does not help to go and stand as near to the goal as it goes.
-				if (plan.reason != AFTER_STALL || !backOntoWay(player, plan.start)) nowhereToGo(player)
+				if (plan.reason != AFTER_STALL || !backOntoWay(player, plan.start)) nowhereToGo(player, found)
 				return
 			}
 		}
@@ -1086,7 +1093,7 @@ internal class Traveler(
 			if (plan.reason == AFTER_STALL && backOntoWay(player, plan.start)) return
 			if (!trip.inLegs || found == null) return noWay(player, "no way to ${state.label} from ${short(plan.start)} (${plan.reason})")
 			if (found.stays) log("PLAN (${plan.reason}): fire or lava all along the way, staying")
-			return nowhereToGo(player)
+			return nowhereToGo(player, found)
 		}
 		if (isLost(player, found, way, plan.goal)) return
 		if (onWay) return goOn(way, seam = null)
@@ -1095,17 +1102,22 @@ internal class Traveler(
 		beginWalk(way)
 	}
 
-	/** Nothing leads on from under the feet: they stand, and look again once more of the world may be loaded. */
-	private fun nowhereToGo(player: LocalPlayer) {
+	/** Nothing leads on from under the feet, as the search [found]: they stand, and look again once more of the world may be loaded. */
+	private fun nowhereToGo(player: LocalPlayer, found: Way) {
 		letGo()
 		state.phase = Phase.REPLANNING
-		if (state.nowhereToGo(wayBehind())) replanWaitUntil = tick + LOAD_WAIT_TICKS else noWay(player, "no way leads closer than ${fmt(goalDistance(player))} blocks to ${state.label}")
+		if (state.nowhereToGo(wayBehind())) replanWaitUntil = tick + LOAD_WAIT_TICKS
+		else noWay(player, "no way leads closer than ${fmt(goalDistance(player))} blocks to ${state.label}", found.room)
 	}
 
 	private fun wayBehind(): Double = trip?.let { it.walked + it.warpSaved } ?: 0.0
 
-	/** No way leads to the goal from this part of the island; one may from a place nearer to it. */
-	private fun noWay(player: LocalPlayer, text: String) = giveUp(Failure.NO_WAY, text, within = goalDistance(player))
+	/** No way leads to the goal from this part of the island; one may from a place nearer to it, or from any out of the [room] the feet are shut in. */
+	private fun noWay(player: LocalPlayer, text: String, room: LongSet? = null) {
+		val goal = state.goal
+		val far = goalDistance(player)
+		giveUp(Failure.NO_WAY, text) { if (room != null) !room.contains(BlockPos.containing(it.x, it.y, it.z).asLong()) else goal != null && goal.distance(it.x, it.y, it.z) < far }
+	}
 
 	/** With the [way] now [found] the trip only goes round in circles ([TravelState.isLost], [turnsAgain]) and is given up. */
 	private fun isLost(player: LocalPlayer, found: Way, way: WalkPath, goal: TravelGoal): Boolean {
@@ -2433,6 +2445,8 @@ internal class Traveler(
 		private const val NEXT_LEG_LEAD = 30.0
 		/** At the end of a leg that got nowhere the next search waits this long for chunks. */
 		private const val LOAD_WAIT_TICKS = 20L
+		/** Feet that get to fewer cells than this are shut in: in a room, or on a tower too high to jump off. */
+		private const val SHUT_IN_CELLS = 1_000
 		/** Waiting longer than this for a way it needs, the run slows down. */
 		private const val SLOW_AFTER_TICKS = 4L
 		/** Standing feet slide on at most this far while something is searched from under them. */

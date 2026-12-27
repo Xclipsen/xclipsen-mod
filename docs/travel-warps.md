@@ -29,9 +29,9 @@ It never moves the player; it says when to.
   `STAND` comes as soon as Hypixel says "Warping...": it lets go of the keys (in water it stays at the surface), drops a warp in preparation and plans nothing. `LANDED` forgets the way, what was seen and all trouble (`TravelState.warped`, event `SCROLL`) and
   plans from the feet for the same trip. `FAILED` ends the trip as `STUCK`, out of lava as `LAVA`.
 - No etherwarp or transmission starts while a warp `isSent`.
-- **Nothing works any more** (`scrollOut`: the last step of `WalkRescue` before its alarm, no way, too many replans, lava nothing leads out of): `stuck(within)`
+- **Nothing works any more** (`scrollOut`: the last step of `WalkRescue` before its alarm, no way, too many replans, lava nothing leads out of): `stuck(leadsOut)`
   may take a warp out of it, one a trip, before that is given up. After no way on, only one that lands nearer to the goal than the
-  feet are now counts.
+  feet are now counts, or any out of the room when the feet are shut in: fewer than 1,000 cells can be reached, as on a tower they cannot jump off.
 - Chat lines go to `onMessage`, the check for foreign teleports asks `ownTeleport`, and a pause or a stop calls `cancel`.
 
 **Landing at rest.** At Speed 500 one more tick of running and the slide after it are 1.4 blocks, and many warps land beside
@@ -89,13 +89,14 @@ crossings (`scripts/cross-walks.sh`) at Speed 100 to 500. Two things no formula 
   any more. They are fitted to everything the walker's own search (climbs, leaps, water, drops, pads as walls) reaches on the island maps
   from every landing, at Speed 400 and 100, with Jump Boost IV and without: no body gets across in either direction, and the
   boxes are wrong about at most 0.3 % of a part and 0.1 % of the island around it.
-- `around` of a warp: places close to its landing that only a long way around leads to, counted as 300 blocks more. The peaks beside
-  the village of the Dwarven Mines (`dwarves`), the upper floor beside the base camp (`camp`), and the hills around the Wizard Tower
-  (`wizard`: from its top the feet first go down the ladder). In the middle these ways are 220 to 370 blocks longer at Speed 400.
+- `detours`: only a long way around leads from the one place to the other, counted as 300 blocks more, and in that direction only.
+  From the landing `dwarves` to the peaks beside the village, from `camp` to the upper floor beside it, and in the Hub from
+  anywhere up to the top of the Wizard Tower (stairs around it, then the ladder) and from that top to the hills beside it. At
+  Speed 400 the median of these ways is 220 to 370 blocks longer than guessed.
 
-Two ways go in one direction only, and only for some bodies, so no list has them: at Speed 400 without Jump Boost nothing leads back down
+Two ways exist in one direction only, and only for some bodies, so no list has them: at Speed 400 without Jump Boost nothing leads back down
 from the top of the Hub's Wizard Tower, and without Jump Boost nothing up onto the Spider Mound (`top`). The search finds that
-out, and a warp that lands nearer to the goal takes the trip out ("Stuck for good").
+out. Up there a warp that lands nearer to the goal takes the trip out, and feet that are shut in take any warp ("Nothing works any more").
 
 Checked with 2,097 crossings on 17 islands and the real walks from every landing to 36 goals each (Speed 400, way guessed):
 

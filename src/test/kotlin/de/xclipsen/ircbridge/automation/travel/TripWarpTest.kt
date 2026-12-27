@@ -333,8 +333,8 @@ class TripWarpTest {
 	@Test
 	fun `stuck nearer to the goal than any warp lands is the alarm at once`() {
 		begin(goal = WarpPlace(0.5, 128.0, 210.0), wayTicks = 100.0)
-		assertFalse(trip.stuck(world.now, within = 8.0), "/warp camp lands ten blocks away")
-		assertTrue(trip.stuck(world.now, within = 40.0))
+		assertFalse(trip.stuck(world.now) { it.distance(0.5, 128.0, 210.0) < 8.0 }, "/warp camp lands ten blocks away")
+		assertTrue(trip.stuck(world.now) { it.distance(0.5, 128.0, 210.0) < 40.0 })
 	}
 
 	@Test
@@ -346,7 +346,7 @@ class TripWarpTest {
 		standing()
 		assertEquals(Step.LANDED, step)
 		world.now += 60_000
-		assertTrue(trip.stuck(world.now, within = 10.0))
+		assertTrue(trip.stuck(world.now) { false })
 		runToSend(2)
 		assertEquals(listOf("warp forge", "warp dwarves"), world.commands)
 	}

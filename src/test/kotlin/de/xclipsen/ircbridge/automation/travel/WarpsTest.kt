@@ -84,21 +84,27 @@ class WarpsTest {
 		val park = listOf("park", "jungle", "howl", "spirit", "soul").map(::pocket)
 		assertEquals(5, park.filterNotNull().toSet().size, "$park")
 		assertNull(Warps.pocket(IslandType.DWARVEN_MINES, 126.5, 197.0, 192.5), "the Royal Palace is over the tunnels, not in them")
-		assertTrue(listed.pockets.map { it.island }.all { Warps.on(it).isNotEmpty() })
+		assertTrue((listed.pockets.map { it.island } + listed.detours.map { it.island }).all { Warps.on(it).isNotEmpty() })
 	}
 
 	@Test
 	fun `the upper floor beside the base camp is far from its landing`() {
-		val camp = assertNotNull(Warps.byName("camp"))
-		assertTrue(camp.leadsAround(-0.5, 149.0, 244.5) && camp.leadsAround(67.5, 144.0, 285.5))
-		assertFalse(camp.leadsAround(4.5, 128.0, 191.5) || camp.leadsAround(91.5, 122.0, 397.5))
+		assertTrue(around("camp", -0.5, 149.0, 244.5) && around("camp", 67.5, 144.0, 285.5))
+		assertFalse(around("camp", 4.5, 128.0, 191.5) || around("camp", 91.5, 122.0, 397.5))
 	}
 
 	@Test
-	fun `from the top of the Wizard Tower the hills are far, the ground is not`() {
-		val wizard = assertNotNull(Warps.byName("wizard"))
-		assertTrue(wizard.leadsAround(110.5, 119.0, 110.5) && wizard.leadsAround(-10.5, 180.0, 60.5) && wizard.leadsAround(-249.5, 130.0, 44.5))
-		assertFalse(wizard.leadsAround(44.5, 119.0, 93.5) || wizard.leadsAround(36.5, 71.0, 51.5) || wizard.leadsAround(91.5, 75.0, 173.5))
+	fun `up the Wizard Tower it is far from everywhere, from there only to the hills`() {
+		assertTrue(around("hub", 44.5, 119.0, 93.5) && around("castle", 47.5, 119.0, 96.5))
+		assertTrue(around("wizard", 110.5, 119.0, 110.5) && around("wizard", -10.5, 180.0, 60.5) && around("wizard", -249.5, 130.0, 44.5))
+		assertFalse(around("wizard", 47.5, 119.0, 96.5) || around("wizard", 36.5, 71.0, 51.5) || around("wizard", 91.5, 75.0, 173.5))
+	}
+
+	/** Whether the way from where [from] lands to ([x], [y], [z]) is a long one around. */
+	private fun around(from: String, x: Double, y: Double, z: Double): Boolean {
+		val warp = assertNotNull(Warps.byName(from))
+		val at = assertNotNull(warp.landing)
+		return Warps.leadsAround(warp.island, at.x, at.y, at.z, x, y, z)
 	}
 
 	@Test

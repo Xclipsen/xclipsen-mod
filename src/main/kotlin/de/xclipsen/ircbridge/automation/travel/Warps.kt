@@ -33,11 +33,7 @@ internal class Warp(
 	val needs: String,
 	/** False: never taken by a bot (a drawn or movable landing, an event, another visit to the Rift). */
 	val usable: Boolean,
-	/** Boxes of blocks near [landing] that only a long way around leads to ([WarpChoice.AROUND_BLOCKS]). */
-	private val around: List<IntArray> = emptyList(),
 ) {
-	fun leadsAround(x: Double, y: Double, z: Double): Boolean = around.hold(x, y, z)
-
 	/** Whether feet at ([x], [y], [z]) stand where this warp lands, with [landing] as the place to expect. */
 	fun isAt(landing: WarpPlace?, x: Double, y: Double, z: Double): Boolean =
 		landing != null && landing.distance(x, landing.y, z) <= radius && abs(y - landing.y) <= HEIGHT_TOLERANCE
@@ -52,6 +48,12 @@ internal class WarpPocket(val island: IslandType, val name: String, private val 
 	fun contains(x: Double, y: Double, z: Double): Boolean = boxes.hold(x, y, z)
 }
 
+/** Only a long way around ([WarpChoice.AROUND_BLOCKS]) leads [from] these boxes, null: from anywhere else on the island, [to] those. The way back may be a short one. */
+internal class WarpDetour(val island: IslandType, val name: String, private val from: List<IntArray>?, private val to: List<IntArray>) {
+	fun leads(x: Double, y: Double, z: Double, toX: Double, toY: Double, toZ: Double): Boolean =
+		to.hold(toX, toY, toZ) && if (from == null) !to.hold(x, y, z) else from.hold(x, y, z)
+}
+
 private fun List<IntArray>.hold(x: Double, y: Double, z: Double): Boolean =
 	any { x >= it[0] && x < it[3] + 1 && y >= it[1] && y < it[4] + 1 && z >= it[2] && z < it[5] + 1 }
 
@@ -61,7 +63,7 @@ private fun List<IntArray>.hold(x: Double, y: Double, z: Double): Boolean =
  */
 internal object Warps {
 	/** Everything in the file. */
-	internal class Listed(val warps: List<Warp>, val pockets: List<WarpPocket>)
+	internal class Listed(val warps: List<Warp>, val pockets: List<WarpPocket>, val detours: List<WarpDetour>)
 
 	private val listed: Listed by lazy(::load)
 
@@ -69,6 +71,10 @@ internal object Warps {
 
 	/** The part of [island] around ([x], [y], [z]) that no way on foot leads out of or into; null in its main part. */
 	fun pocket(island: IslandType, x: Double, y: Double, z: Double): WarpPocket? = listed.pockets.firstOrNull { it.island == island && it.contains(x, y, z) }
+
+	/** Whether the way from ([x], [y], [z]) on [island] to ([toX], [toY], [toZ]) is a long one around, though the two are close. */
+	fun leadsAround(island: IslandType, x: Double, y: Double, z: Double, toX: Double, toY: Double, toZ: Double): Boolean =
+		listed.detours.any { it.island == island && it.leads(x, y, z, toX, toY, toZ) }
 
 	fun on(island: IslandType): List<Warp> = all.filter { it.island == island }
 
@@ -79,7 +85,7 @@ internal object Warps {
 		parse(resource())
 	} catch (exception: Exception) {
 		LOGGER.error("Failed to load the warp list", exception)
-		Listed(emptyList(), emptyList())
+		Listed(emptyList(), emptyList(), emptyList())
 	}
 
 	internal fun resource(): String =
@@ -101,12 +107,17 @@ internal object Warps {
 			}
 			warp
 		}
-		return Listed(warps, root["pockets"]?.asJsonArray?.map { pocket(it.asJsonObject) }.orEmpty())
+		return Listed(warps, root["pockets"]?.asJsonArray?.map { pocket(it.asJsonObject) }.orEmpty(), root["detours"]?.asJsonArray?.map { detour(it.asJsonObject) }.orEmpty())
 	}
 
 	private fun pocket(line: JsonObject): WarpPocket {
 		val name = line["name"].asString
 		return WarpPocket(IslandType.valueOf(line["island"].asString), name, boxes(name, line["boxes"]))
+	}
+
+	private fun detour(line: JsonObject): WarpDetour {
+		val name = line["name"].asString
+		return WarpDetour(IslandType.valueOf(line["island"].asString), name, line["from"]?.let { boxes(name, it) }, boxes(name, line["to"]))
 	}
 
 	private fun boxes(name: String, list: JsonElement): List<IntArray> = list.asJsonArray.map { box -> box.asJsonArray.map { it.asInt }.toIntArray() }.onEach { box ->
@@ -127,7 +138,7 @@ internal object Warps {
 		}
 		val island = IslandType.valueOf(line["island"].asString)
 		val landing = at?.let { WarpPlace(it[0], it[1], it[2]) }
-		return Warp(id, line["also"]?.asJsonArray?.map { it.asString }.orEmpty(), island, landing, radius, needs, usable && padsOn(island) != null, line["around"]?.let { boxes(id, it) }.orEmpty())
+		return Warp(id, line["also"]?.asJsonArray?.map { it.asString }.orEmpty(), island, landing, radius, needs, usable && padsOn(island) != null)
 	}
 
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/warps")

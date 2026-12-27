@@ -132,6 +132,18 @@ class CrossWalkTest {
 	}
 
 	@Test
+	fun `shut in, a trip takes a warp command that lands farther from the goal too`() {
+		// A room without a door around 60, 70, -80; the goal is 30 blocks away, `/warp taylor` lands 72 from it, on a platform.
+		island(width = 200, west = -64, north = -96) { x, y, z ->
+			if (y < 10 || y < 20 && x in 118..130 && z in 10..22 && !(x in 120..128 && z in 12..20) || y < 12 && x in 88..98 && z in 50..58) 2 else 1
+		}
+		val leg = legs(walk("p1s", IslandType.HUB, places = "60,70,-80;90,70,-80")).single()
+		assertEquals("arrived", leg[6])
+		assertTrue(leg[9].toDouble() > 40.0, "flown ${leg[9]}")
+		assertTrue(legs(walk("p1", IslandType.HUB, places = "60,70,-80;90,70,-80")).single()[6].startsWith("no_way"), "without the warp there is none")
+	}
+
+	@Test
 	fun `a warp that is begun lands, around corners too, and is not waited for in vain`() {
 		// To and fro through tunnels: every long stretch shows only once the feet are around the corner.
 		tunnels(WIDTH) { x, z -> (z - 4) % 12 in 0..3 && z >= 4 && x in 3..104 || x in 100..104 && z in 4..40 && z !in 20..27 || x in 3..7 && z in 16..60 && z !in 32..39 }

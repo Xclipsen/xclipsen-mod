@@ -60,7 +60,8 @@ internal class TripWarp(
 	private var tookWayOut = false
 	/** The warp that set this trip's feet down: stuck after it, it leads nowhere. */
 	private var took: Warp? = null
-	private var within = Double.MAX_VALUE
+	/** Which landings may be the way out ([stuck]). */
+	private var leadsOut: (WarpPlace) -> Boolean = { true }
 	/** Ticks left of the drawn pause before the command. */
 	private var pause = 0
 	/** The caller is in a teleport of its own, on a climb or in a leap: no warp into that. */
@@ -93,14 +94,14 @@ internal class TripWarp(
 
 	/**
 	 * The trip is stuck for good: true when a warp gets the player out (then keep calling [tick]), false for the alarm at
-	 * once: no usable warp here that lands [within] this many blocks of the goal (any other one when the trip's own warp led
-	 * into this or no way on foot leads to the goal), the way out was already taken on this trip or in the last
+	 * once: no usable warp here whose landing [leadsOut] (any other one when the trip's own warp led into this or no way on
+	 * foot leads to the goal), the way out was already taken on this trip or in the last
 	 * [STUCK_AGAIN_MS], or the limits would not let one go in time. [urgent]: something hurts there, it goes at once or not at all.
 	 */
-	fun stuck(now: Long = System.currentTimeMillis(), within: Double = Double.MAX_VALUE, urgent: Boolean = false): Boolean {
+	fun stuck(now: Long = System.currentTimeMillis(), urgent: Boolean = false, leadsOut: (WarpPlace) -> Boolean = { true }): Boolean {
 		if (isStuck) return true
 		if (tookWayOut || now < limits.lastStuckMs + STUCK_AGAIN_MS) return false
-		this.within = within
+		this.leadsOut = leadsOut
 		val wait = if (urgent) URGENT_WAIT_MS else STUCK_WAIT_MS
 		if (!isSent && (limits.waitMs(now, WarpLimits.Kind.STUCK) > wait || !chooseWayOut(now))) return false
 		if (urgent) pause = 0
@@ -190,26 +191,26 @@ internal class TripWarp(
 	// ── Choosing ────────────────────────────────────────────────────────
 
 	/**
-	 * Ticks from ([x], [y], [z]), where [from] lands or without it the feet are, to the [goal] without a map; infinite when no
-	 * way on foot leads there because one of the two is in a pocket of the island ([Warps.pocket]). Once the trip's own warp
-	 * led nowhere, the pockets are in doubt too.
+	 * Ticks from ([x], [y], [z]), a landing or where the feet are, to the [goal] without a map; infinite when no way on foot
+	 * leads there because one of the two is in a pocket of the island ([Warps.pocket]). Once the trip's own warp led nowhere,
+	 * the pockets are in doubt too.
 	 */
-	private fun guess(goal: TravelGoal, island: IslandType, x: Double, y: Double, z: Double, from: Warp? = null): Double {
+	private fun guess(goal: TravelGoal, island: IslandType, x: Double, y: Double, z: Double): Double {
 		val cell = goal.nearest(x, y, z)
 		val gx = BlockPos.getX(cell) + 0.5
 		val gy = BlockPos.getY(cell).toDouble()
 		val gz = BlockPos.getZ(cell) + 0.5
 		if (took == null && Warps.pocket(island, x, y, z) !== Warps.pocket(island, gx, gy, gz)) return Double.POSITIVE_INFINITY
-		val around = if (from?.leadsAround(gx, gy, gz) == true) WarpChoice.AROUND_BLOCKS else 0.0
+		val around = if (Warps.leadsAround(island, x, y, z, gx, gy, gz)) WarpChoice.AROUND_BLOCKS else 0.0
 		return WarpChoice.estimate(hypot(gx - x, gz - z) + around, gy - y, ticksPerBlock)
 	}
 
-	private fun candidates(now: Long, within: Double = Double.MAX_VALUE): List<WarpChoice.Candidate> {
+	private fun candidates(now: Long, leadsOut: (WarpPlace) -> Boolean = { true }): List<WarpChoice.Candidate> {
 		val island = world.view()?.island ?: return emptyList()
 		val goal = goal ?: return emptyList()
 		return memory.usable(island, now).mapNotNull { warp ->
-			val at = memory.landing(warp)?.takeIf { warp !== took && goal.distance(it.x, it.y, it.z) < within } ?: return@mapNotNull null
-			val onward = guess(goal, island, at.x, at.y, at.z, warp).takeIf(Double::isFinite) ?: return@mapNotNull null
+			val at = memory.landing(warp)?.takeIf { warp !== took && leadsOut(it) } ?: return@mapNotNull null
+			val onward = guess(goal, island, at.x, at.y, at.z).takeIf(Double::isFinite) ?: return@mapNotNull null
 			WarpChoice.Candidate(warp, memory.warpTicks(warp), onward * WarpChoice.ONWARD_FACTOR)
 		}
 	}
@@ -221,7 +222,7 @@ internal class TripWarp(
 	}
 
 	private fun chooseWayOut(now: Long): Boolean {
-		val candidates = candidates(now, if (took == null && wayTicks.isFinite()) within else Double.MAX_VALUE)
+		val candidates = if (took == null && wayTicks.isFinite()) candidates(now, leadsOut) else candidates(now)
 		val best = WarpChoice.shortest(candidates)
 		decided(WarpChoice.Decision(best, wayTicks, candidates, if (best == null) "stuck, no usable warp here" else "stuck, /warp ${best.warp.id} is the way out"))
 		take(best ?: return false, now)
