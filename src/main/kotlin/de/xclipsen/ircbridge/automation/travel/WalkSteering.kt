@@ -232,12 +232,14 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		val rests = ahead.onGround
 		landsBelow = drops && !body.onGround && (holds(coasting) || pressed && holds(ending))
 		if (drops && !body.onGround && !(pressed && holds(ending)) && (steered || !holds(coasting))) return steerFall(body, keyYaw)
+		// Where the way goes down a drop, that is where the keys are to take it, over the last steps before the drop too.
+		val down = drops && pressedY < landing[1] + WalkCells.STEP_HEIGHT
 		// Creeping off an edge the keys would carry it past the ground right below, onto the way far further down. At a planned drop
 		// they are to, unless that ground is on the way as well.
 		val past = pressed && speed < 2.0 * CREEP_SPEED && coasting != WalkEdges.Rest.STAYS && coasting != WalkEdges.Rest.HARMS &&
-			restY > pressedY + PAST_LEDGE && (!drops || holds(coasting))
+			restY > pressedY + PAST_LEDGE && (!drops || holds(coasting) && !down)
 		// Nor pushed off so that only keys in the air bring it to a landing it falls onto by itself without them.
-		val lets = pressed && needsKeys && !steered && coasting == WalkEdges.Rest.LANDS && body.onGround
+		val lets = pressed && needsKeys && !steered && coasting == WalkEdges.Rest.LANDS && body.onGround && restY < landing[1] + WalkCells.STEP_HEIGHT
 		if (pressed && holds(ending) && !past && !lets) {
 			heldTicks = 0
 			return
@@ -255,6 +257,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 					return
 				}
 			}
+			drops && !slow && body.onGround && !holds(coasting) && brakes(steer, body, keyYaw) -> return
 			!holds(coasting) || (pressed && slow && coasting == WalkEdges.Rest.STAYS) -> {
 				sneak = true
 				jump = false
@@ -277,6 +280,20 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		val keys = intArrayOf(forward, left)
 		val sprints = sprint
 		if (ASIDE.any { holds(press(steer, body, yaw, dx, dz, it)) }) return true
+		forward = keys[0]
+		left = keys[1]
+		sprint = sprints
+		return false
+	}
+
+	/**
+	 * The last step in front of a planned drop, too fast to come down on its landing: takes the keys against the run where they
+	 * still bring it to rest on its ground or off the edge onto the way. False where they do not.
+	 */
+	private fun brakes(steer: WalkFollower.Steer, body: Body, yaw: Float): Boolean {
+		val keys = intArrayOf(forward, left)
+		val sprints = sprint
+		if (holds(press(steer, body, yaw, -body.vx, -body.vz)) && (yaw == body.yaw || holds(rest(steer, body, body.yaw)))) return true
 		forward = keys[0]
 		left = keys[1]
 		sprint = sprints
