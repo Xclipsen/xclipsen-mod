@@ -9,9 +9,11 @@ def name(number, small=False):
     return f"{number + EYES if small else number:05d}.jpg"
 
 
-def job(trip, camera, pictures, small=SMALL_EVERY):
-    """The job for the pictures at these (number, tick): the big ones forward, then the small ones back, so that he never jumps."""
-    lines = [f"size {view} {width} {height}" for view, (width, height) in (("B", BIG), ("C", BIG), ("F", SMALL))]
+def job(trip, camera, pictures, small=SMALL_EVERY, sizes=(BIG, SMALL), changes=()):
+    """The job for the pictures at these (number, tick): the big ones forward, then the small ones back, so that he never jumps.
+    `changes` are the blocks that change on the way: (tick, x, y, z, block)."""
+    lines = [f"size {view} {width} {height}" for view, (width, height) in (("B", sizes[0]), ("C", sizes[0]), ("F", sizes[1]))]
+    lines += ["block " + " ".join(map(str, change)) for change in changes]
     lines += [f"way 0 {x:.3f} {y:.3f} {z:.3f}" for x, y, z in (row["at"] for row in trip.rows)]
     shots, cuts = {False: [], True: []}, set()
     for number, tick in pictures:
