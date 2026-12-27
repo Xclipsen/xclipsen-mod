@@ -72,11 +72,11 @@ import kotlin.math.ceil
  * sight, lets it go otherwise, and picks from the new surroundings (the next block is checked again once the eye moved).
  *
  * Digging is vanilla's own: the bot holds the attack key ([AutomationInput.holdAttack]) and turns the camera onto the
- * target ([HumanRotation], [steer]: a lazy point near where the camera comes from, a loose aim that drifts only within
- * the block's face, and a lean towards the next block while the dig runs); `continueDestroyBlock` starts and continues the dig, and Hypixel breaks the block when its
- * server-side mining ticks are done (the client predicts nothing, Mining Fatigue keeps its own progress at zero). The
- * bot never times a break: it reacts to the block change from the server, turns to the next target picked ahead
- * ([AutoMinerTargeting.pick] with `after`) and keeps the key held while it turns, so the ticks spent on the broken
+ * target ([AutoMinerCamera]: a hop to a lazy point near where the camera comes from, then a glide over the block's face
+ * towards the next block while the dig runs, never off the face); `continueDestroyBlock` starts and continues the dig, and
+ * Hypixel breaks the block when its server-side mining ticks are done (the client predicts nothing, Mining Fatigue keeps
+ * its own progress at zero). The bot never times a break: it reacts to the block change from the server, turns to the next
+ * target picked ahead ([AutoMinerTargeting.pick] with `after`) and keeps the key held while it turns, so the ticks spent on the broken
  * block count towards the next one (carry-over). The held key only reads down while the crosshair is on the target
  * (or on the block that just broke), so nothing else is ever dug. A dig vanilla would not start again on the same block
  * (a regenerated block, a dig the key let go of) is restarted with one real click. No packet is sent by the mod.
@@ -2209,7 +2209,7 @@ object AutoMinerBot {
 	private const val STEP_SLIPPERY_COAST_TICKS = 45L
 	/** A sneaked step's movement key waits at most this long (ticks) for the crouch. */
 	private const val CROUCH_WAIT_TICKS = 3L
-	/** After a step's coast the camera settles on the aim this many ticks before a lean may move it again. */
+	/** After a step's coast the camera settles on the aim within this many ticks: only then a throw may come. */
 	private const val STEP_SETTLE_TICKS = 10L
 	/** A step or sneak tap only while the dug block shows at least this share from the eye: a sliver hides from a moved eye. */
 	private const val BODY_MOVE_MIN_VISIBLE = 0.5
