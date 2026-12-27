@@ -16,7 +16,7 @@ internal class AutoMinerLookQuirks(private val random: Random = Random()) {
 		nextGlanceTick = tick + gapTicks(GLANCE_MIN_GAP_TICKS, GLANCE_MAX_GAP_TICKS)
 	}
 
-	/** Ticks between seeing a break and leaving the block: mostly 1, now and then none, 2 or up to [REACTION_MAX_TICKS]. */
+	/** Ticks between a break and leaving the block: as often none (a player in rhythm goes with the break) as 1, now and then 2 or up to [REACTION_MAX_TICKS]. */
 	fun reactionTicks(): Int =
 		(REACTION_MEDIAN_TICKS * kotlin.math.exp(REACTION_SPREAD * random.nextGaussian())).roundToInt().coerceAtMost(REACTION_MAX_TICKS)
 
@@ -53,8 +53,8 @@ internal class AutoMinerLookQuirks(private val random: Random = Random()) {
 
 	companion object {
 		/** The reaction to a break: log-normal. La's own is slower (median 2.5); every tick of it costs a tenth of the blocks. */
-		const val REACTION_MEDIAN_TICKS = 0.8
-		const val REACTION_SPREAD = 0.55
+		const val REACTION_MEDIAN_TICKS = 0.5
+		const val REACTION_SPREAD = 0.7
 		const val REACTION_MAX_TICKS = 5
 		/** A glance every one to two minutes (ticks); one without a clear direction is tried again soon. */
 		const val GLANCE_MIN_GAP_TICKS = 1200L
