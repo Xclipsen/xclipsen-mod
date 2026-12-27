@@ -27,11 +27,12 @@ object CrossFiles {
 		val options = args.associate { it.substringBefore('=') to it.substringAfter('=') }
 		val terrain = File(options.getValue("terrain"))
 		val out = File(options.getValue("out")).also { it.mkdirs() }
-		val wanted = options["islands"]?.split(',')?.filter(String::isNotBlank)
+		val wanted = options["islands"].orEmpty().split(',').filter(String::isNotBlank).ifEmpty { ISLANDS.keys }
+		require(ISLANDS.keys.containsAll(wanted)) { "no island with a file: ${wanted - ISLANDS.keys}" }
 		BlockWorld.boot()
 		screen.println("| Island | File | Chunks | Places | Climbs | Bytes unpacked | Bytes | ms to read | SHA-256 |\n|---|---|---|---|---|---|---|---|---|")
 		for ((folder, island) in ISLANDS) {
-			if (wanted != null && folder !in wanted) continue
+			if (folder !in wanted) continue
 			CrossMap.prepare(File(options.getValue("maps")), terrain, folder)
 			val known = CrossIsland.known(CrossTerrain(terrain, folder))
 			val file = IslandFile.write(known)

@@ -34,7 +34,8 @@ flock -w 7200 "${XCLIPSEN_GRADLE_LOCK:-/tmp/xclipsen-gradle.lock}" ./gradlew -q 
 
 rm -f "$work"/*.island
 java -Xmx2g --sun-misc-unsafe-memory-access=allow -cp "$(cat "$work/classpath")" de.xclipsen.ircbridge.automation.travel.cross.CrossFiles \
-	maps="$data/islands" terrain="$store" out="$work" islands="$islands" 2>&1 | grep '^|' | tee "$work/table.md"
+	maps="$data/islands" terrain="$store" out="$work" islands="$islands" > "$work/log" 2>&1 || { tail -20 "$work/log" >&2; exit 1; }
+grep '^|' "$work/log"
 [[ "$upload" == 1 ]] || exit 0
 
 secrets="${XCLIPSEN_RELEASE_SECRETS:-$HOME/.config/xclipsen-release}"
