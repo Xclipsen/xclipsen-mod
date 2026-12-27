@@ -10,7 +10,7 @@
 #
 # Environment: XCLIPSEN_CROSS_LISTS (default data/research/pathfinding/islands/cross), XCLIPSEN_CROSS_OUT (build/cross-walks/out),
 # XCLIPSEN_CROSS_THREADS (half the cores), XCLIPSEN_CROSS_RANDOM (60), XCLIPSEN_CROSS_SEEDS (1), XCLIPSEN_CROSS_XMX (3g),
-# XCLIPSEN_CROSS_HISTORY (a table that gets one line more per run).
+# XCLIPSEN_CROSS_REACH (blocks from a goal that count as there; 0: only its own cell), XCLIPSEN_CROSS_HISTORY (a table that gets one line more per run).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 trace=0
@@ -45,6 +45,7 @@ arguments=(maps="$data/islands" terrain="$store" lists="$lists" pads="$pads" out
 [[ -z "$islands" ]] || arguments+=(islands="$islands")
 [[ -z "$trips" ]] || arguments+=(trips="$trips")
 arguments+=(random="${XCLIPSEN_CROSS_RANDOM:-60}")
+[[ -z "${XCLIPSEN_CROSS_REACH:-}" ]] || arguments+=(reach="$XCLIPSEN_CROSS_REACH")
 [[ "$trace" == 0 ]] || arguments+=(trace=1 threads=1)
 nice -n 10 java "-Xmx${XCLIPSEN_CROSS_XMX:-3g}" --sun-misc-unsafe-memory-access=allow -cp "$(cat "$work/classpath")" \
 	de.xclipsen.ircbridge.automation.travel.cross.CrossMain "${arguments[@]}" 2>&1 | grep --line-buffered -v '^WARNING'

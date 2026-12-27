@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Divan Treasure Macro travels like the miners now: the warp is aimed and clicked on the run instead of standing still for every one, ways on foot go around players, up ledges and down drops as deep as your boots allow, a walk that gets stuck frees itself, and pushed or fallen into lava it warps or swims out. How it finds and opens the treasure, the Keepers and the backpacks stays the same. It also stops with the alarm after a bad fall.
+- Commission Macro, Auto Miner and Divan Treasure Macro come to stand on their spot after a warp onto it; the run still in the keys carried them up to two blocks past it.
 - Commission Macro, Auto Miner and Divan Treasure Macro take less time from your frames while they look for the next Etherwarp over long level floors: the slowest moments cost about half as much.
 - Commission Macro, Auto Miner and Divan Treasure Macro climb and jump on long ways: up and down ladders and vines, up onto ledges as high as your Jump Boost takes you (four blocks with Jump Boost IV) and over gaps as wide as your Speed carries you, where walking round takes much longer or no other way leads on. They never jump where a miss would land in lava, in water, deep down or in a hole without a way out. `/xclipsen dev path goto` does the same.
 - Commission Macro, Auto Miner and Divan Treasure Macro go up and down ladders and vines with the Aspect of the Void where that is quicker: the camera turns up or down along the ladder once, the warps lead from rung to rung, and the last blocks go by hand. Without mana, or where a warp would not land on the ladder, they climb as before.
