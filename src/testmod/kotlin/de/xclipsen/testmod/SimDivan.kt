@@ -16,7 +16,9 @@ import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
+import net.minecraft.world.phys.AABB
 import java.util.Locale
+import java.util.UUID
 import kotlin.math.hypot
 import kotlin.random.Random
 
@@ -48,7 +50,7 @@ object SimDivan {
 	private var replaced: BlockState? = null
 	private var finds = 0
 	private var lastFind = 0
-	private val keepers = HashMap<Int, ScavengedTool>()
+	private val keepers = HashMap<UUID, ScavengedTool>()
 
 	fun reset() {
 		running = false
@@ -99,7 +101,7 @@ object SimDivan {
 
 	/** A right click on a Keeper takes its tool. */
 	fun onUseEntity(player: ServerPlayer, entity: Entity): Boolean {
-		val tool = keepers[entity.id] ?: return false
+		val tool = keepers[entity.uuid] ?: return false
 		val inventory = player.inventory
 		val slot = (0 until inventory.containerSize).firstOrNull { SkyblockItems.skyblockId(inventory.getItem(it)) == tool.itemId }
 		if (slot != null) inventory.removeItem(slot, 1)
@@ -119,7 +121,7 @@ object SimDivan {
 		val level = player.level()
 		val above = BlockPos.of(DivanTreasure.standCell(spots[treasure]))
 		val beside = Direction.Plane.HORIZONTAL.map { above.relative(it) }.filter {
-			level.getBlockState(it).isAir && level.getBlockState(it.below()).isFaceSturdy(level, it.below(), Direction.UP) && !player.boundingBox.intersects(net.minecraft.world.phys.AABB(it))
+			level.getBlockState(it).isAir && level.getBlockState(it.below()).isFaceSturdy(level, it.below(), Direction.UP) && !player.boundingBox.intersects(AABB(it))
 		}
 		val at = beside.randomOrNull(random) ?: above
 		replaced = level.getBlockState(at)
@@ -136,18 +138,20 @@ object SimDivan {
 			level.getBlockState(feet).getCollisionShape(level, feet).isEmpty && level.getBlockState(feet.above()).getCollisionShape(level, feet.above()).isEmpty &&
 				level.getBlockState(feet.below()).isFaceSturdy(level, feet.below(), Direction.UP)
 		} ?: return TestWorld.LOGGER.warn("[SimDivan] no floor for {} at {}, {}", tool.keeperName, x, z)
+		level.getChunk(x shr 4, z shr 4)
 		val body = EntityTypes.VILLAGER.create(level, EntitySpawnReason.COMMAND) ?: return
 		val stand = EntityTypes.ARMOR_STAND.create(level, EntitySpawnReason.COMMAND) ?: return
 		body.setNoAi(true)
+		body.setPersistenceRequired()
 		stand.customName = Component.literal("§e${tool.keeperName}")
 		stand.isCustomNameVisible = true
 		stand.isInvisible = true
 		for (entity: LivingEntity in listOf(body, stand)) {
-			entity.isInvulnerable = true
+			entity.setPermanentlyInvulnerable(true)
 			entity.isNoGravity = true
 			entity.snapTo(x + 0.5, y.toDouble() + if (entity === stand) NAME_ABOVE else 0.0, z + 0.5, 0.0f, 0.0f)
 			level.addFreshEntity(entity)
-			keepers[entity.id] = tool
+			keepers[entity.uuid] = tool
 		}
 		TestWorld.LOGGER.info("[SimDivan] {} at {} {} {}", tool.keeperName, x, y, z)
 	}
