@@ -389,6 +389,39 @@ class WalkLeapTest {
 		for (seed in 1L..20L) assertNotNull(drive(world, leap, physics, 4, seed, begins = doubleArrayOf(0.7, FLOOR.toDouble(), 0.5), aside = 10.0f), "seed $seed")
 	}
 
+	@Test
+	fun `over the edge already it takes the jump that was good a tick ago`() {
+		val physics = physics(boost = 4)
+		var cases = 0
+		for (wide in 8..10) {
+			val world = gap(wide)
+			val leap = leaps(world, physics)[cell(wide + 1)] ?: continue
+			for (seed in 1L..20L) {
+				// The same run twice: the second time the body has lost most of its speed right before the jump.
+				var jumps = -1
+				for (slowed in listOf(false, true)) {
+					val body = BlockBody(world, BlockPos.getX(leap.from) + 0.5, FLOOR.toDouble(), 0.5, physics.speed, physics.stepHeight, jumpBoost = 4)
+					val drive = LeapDrive(world.cells, leap, physics, Random(seed))
+					body.yaw = leap.yaw + seed - 10.0f
+					for (tick in 0 until 60) {
+						if (slowed && tick == jumps) {
+							if (WalkEdges.supported(world.cells, body.x, body.y, body.z)) break
+							body.vx *= 0.1
+							cases++
+						}
+						drive.press(body.x, body.y, body.z, body.vx, body.vy, body.vz, body.yaw, body.onGround, body.friction)
+						if (slowed && tick == jumps) assertTrue(drive.jump && !drive.sneak, "gap $wide seed $seed")
+						if (drive.jump && !slowed) jumps = tick
+						if (drive.jump) break
+						body.yaw += Mth.wrapDegrees(drive.yaw - body.yaw) * 0.4f
+						body.tick(drive.forward, drive.left, drive.jump, drive.sprint, drive.sneak)
+					}
+				}
+			}
+		}
+		assertTrue(cases > 0)
+	}
+
 	private companion object {
 		const val FLOOR = 64
 		const val AUTOSTEP_BACK = 5

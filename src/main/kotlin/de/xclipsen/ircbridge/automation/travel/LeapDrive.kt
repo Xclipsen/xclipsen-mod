@@ -64,6 +64,8 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 	private var sprints = true
 	/** The tick [bestWait] found is good for a body a little further back or aside as well ([holdsFor]). */
 	private var isSure = false
+	/** In the last tick this one was the good one. */
+	private var isDue = false
 	/** The step height in force now: without the Autostep talisman's for a few ticks after a sneak. */
 	var stepHeight: Double
 		get() = flight.stepHeight
@@ -193,7 +195,10 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 		}
 		if (again) return back(x, y, z, vx, vz, bodyYaw)
 		val best = bestWait(x, y, z, vx, vy, vz, bodyYaw, friction)
-		if (best < 0) {
+		// Over the edge already nothing stops the feet: the jump that was good a tick ago is nearer to one than the fall.
+		val isLast = best < 0 && isDue && !WalkEdges.supported(cells, x, y, z)
+		isDue = best == 1
+		if (best < 0 && !isLast) {
 			if (stands) {
 				// From a stand in the middle of the start as well no tick is good.
 				if (closer || hypot(startX - x, startZ - z) < NEAR_START) {
