@@ -299,12 +299,12 @@ internal class CrossWalk(
 	}
 
 	/** The body is at ([x], [y], [z]) from one tick to the next, at rest: a warp, or whatever a scene does to it. */
-	fun place(x: Double, y: Double, z: Double) {
+	fun place(x: Double, y: Double, z: Double, air: Int = body.air) {
 		val before = body
 		body = newBody(x, y, z)
 		body.poseOf(before)
 		body.stepHeight = before.stepHeight
-		body.air = before.air
+		body.air = air
 		body.yaw = player.yRot
 		player.follow(body, speed, player.lastSentInput)
 		level.look(x, z)
