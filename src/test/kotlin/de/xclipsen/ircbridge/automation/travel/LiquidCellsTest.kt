@@ -136,6 +136,11 @@ class LiquidCellsTest {
 		// A wall under water on the one side leaves the other; a ledge over all of it leaves nothing.
 		assertEquals(listOf(2 to 0, 1 to 0, 0 to 0), up(pads.box(3, 96, -3, 3, 99, 3, stone), 98.2))
 		assertEquals(null, up(pool(4).box(0, 100, -3, 5, 100, 3, stone), 98.2))
+		// How long that takes: 4 blocks up without the pads, 2 aside first with them.
+		val straight = LiquidCells.ticksUp(pool(4).cells, 2.5, 96.0, 0.5, 0.1)!!
+		assertEquals((100.0 - 96.0 - WalkCells.EYE_HEIGHT) / LiquidCells.RISE, straight, 0.01)
+		assertEquals(straight + 20.0, LiquidCells.ticksUp(pads.cells, 2.5, 96.0, 0.5, 0.1)!!, 0.01)
+		assertEquals(null, LiquidCells.ticksUp(pool(4).box(0, 100, -3, 5, 100, 3, stone).cells, 2.5, 96.0, 0.5, 0.1))
 		// It is out only with all of the body, a wall right beside it holds nothing down.
 		fun pressed(x: Double, y: Double = 98.2) = LiquidCells.pressed(pads.cells, x, y, 0.5)
 		assertTrue(pressed(1.5) && pressed(0.75) && !pressed(0.65) && !pressed(1.5, 98.0))
@@ -184,24 +189,23 @@ class LiquidCellsTest {
 	}
 
 	@Test
-	fun `how near the lava is`() {
-		fun ring(x: Int, z: Int = 0, y: Int = 100, build: BlockWorld.() -> Unit): Int =
-			LavaEdges(BlockWorld().box(-9, 60, -9, 9, 99, 9, stone).apply(build).cells).ring(x, y, z)
+	fun `where a slip ends in lava`() {
+		fun beside(x: Int, z: Int = 0, y: Int = 100, build: BlockWorld.() -> Unit): Boolean =
+			LavaEdges(BlockWorld().box(-9, 60, -9, 9, 99, 9, stone).apply(build).cells).beside(x, y, z)
 		for (depth in listOf(1, 2, 3, 11)) {
 			val lake: BlockWorld.() -> Unit = { box(0, 101 - depth, -9, 9, 99, 9, Blocks.AIR.defaultBlockState()).box(0, 88, -9, 9, 100 - depth, 9, lava) }
-			assertEquals(1, ring(-1, build = lake), "$depth down")
-			assertEquals(2, ring(-2, build = lake), "$depth down")
-			assertEquals(0, ring(-3, build = lake), "$depth down")
+			assertTrue(beside(-1, build = lake), "$depth down")
+			assertFalse(beside(-2, build = lake), "$depth down")
 		}
-		assertEquals(1, ring(1, 1) { set(0, 99, 0, lava) })
-		assertEquals(2, ring(2, 1) { set(0, 99, 0, lava) })
+		assertTrue(beside(1, 1) { set(0, 99, 0, lava) })
+		assertFalse(beside(2, 1) { set(0, 99, 0, lava) })
 		// Behind a wall, over a floor of slabs, under water, more than a fall deep.
-		assertEquals(0, ring(-2) { box(0, 99, -9, 9, 99, 9, lava).box(-1, 100, -9, -1, 101, 9, stone) })
-		assertEquals(0, ring(-1) { box(0, 90, -9, 9, 98, 9, lava).box(0, 99, -9, 9, 99, 9, Blocks.STONE_SLAB.defaultBlockState()) })
-		assertEquals(0, ring(-1) { box(0, 90, -9, 9, 98, 9, lava).box(0, 99, -9, 9, 99, 9, water) })
-		assertEquals(0, ring(-1) { box(0, 65, -9, 9, 99, 9, Blocks.AIR.defaultBlockState()).box(0, 60, -9, 9, 64, 9, lava) })
+		assertFalse(beside(-1) { box(0, 99, -9, 9, 99, 9, lava).box(0, 100, -9, 0, 101, 9, stone) })
+		assertFalse(beside(-1) { box(0, 90, -9, 9, 98, 9, lava).box(0, 99, -9, 9, 99, 9, Blocks.STONE_SLAB.defaultBlockState()) })
+		assertFalse(beside(-1) { box(0, 90, -9, 9, 98, 9, lava).box(0, 99, -9, 9, 99, 9, water) })
+		assertFalse(beside(-1) { box(0, 65, -9, 9, 99, 9, Blocks.AIR.defaultBlockState()).box(0, 60, -9, 9, 64, 9, lava) })
 		// It flows down over the edge beside.
-		assertEquals(1, ring(-1) { box(0, 101, -9, 0, 101, 9, lava) })
+		assertTrue(beside(-1) { box(0, 101, -9, 0, 101, 9, lava) })
 	}
 
 	@Test
@@ -215,7 +219,7 @@ class LiquidCellsTest {
 			val x = random.nextInt(-5, 6)
 			val y = random.nextInt(58, 103)
 			val z = random.nextInt(-5, 6)
-			assertEquals(LavaEdges(world.cells).ring(x, y, z), edges.ring(x, y, z), "$x $y $z")
+			assertEquals(LavaEdges(world.cells).beside(x, y, z), edges.beside(x, y, z), "$x $y $z")
 		}
 	}
 
@@ -225,8 +229,8 @@ class LiquidCellsTest {
 		for (speed in listOf(0.1, 0.25, 0.4)) {
 			fun way(world: BlockWorld, x: Int): List<Long> =
 				WalkSearch(world.cells, BlockPos.asLong(-1, 100, 1), BlockPos.asLong(x, 100, 1), physics = WalkPhysics(speed = speed)).also { it.runAll() }.partialPath()!!.cells.toList()
-			// Along the lake it walks two columns of floor away, on a rim that is all there is it goes on.
-			val away = way(shore, 31).count { LavaEdges(shore.cells).ring(it) == 0 }
+			// Along the lake it walks a column of floor away, on a rim that is all there is it goes on.
+			val away = way(shore, 31).count { !LavaEdges(shore.cells).beside(it) }
 			assertTrue(away >= 25, "Speed ${(speed * 1000).toInt()}: $away of 33")
 			val rim = BlockWorld().box(-9, 90, -9, 40, 99, 9, lava).box(-9, 99, 1, 40, 99, 1, stone)
 			assertEquals(33, way(rim, 31).size)

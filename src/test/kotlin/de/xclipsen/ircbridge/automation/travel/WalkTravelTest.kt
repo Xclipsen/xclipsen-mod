@@ -152,7 +152,19 @@ class WalkTravelTest {
 	}
 
 	@Test
-	fun `the turn of a move that touches harm counts too`() {
+	fun `over lava beside its block a body hangs unharmed until its middle comes near it`() {
+		val rim = WalkGrid(60).box(-5, 98, -5, 30, 98, 5).box(-5, 99, -5, 30, 99, 5, WalkGrid.LAVA).box(-5, 99, 0, 30, 99, 0)
+		fun rest(z: Double): WalkEdges.Rest = WalkEdges.slide(rim, WalkBody(rim, 0.5, 100.0, z, 0.4).also { it.vx = 0.6 }, 100.0, null)
+		for (z in listOf(0.2, 0.5, 0.8)) assertEquals(WalkEdges.Rest.STAYS, rest(z), "at $z")
+		for (z in listOf(0.1, 0.9)) assertEquals(WalkEdges.Rest.HARMS, rest(z), "at $z")
+		// At the height of the feet it burns as soon as the body touches it.
+		rim.box(-5, 100, 1, 30, 100, 1, WalkGrid.LAVA)
+		assertEquals(WalkEdges.Rest.STAYS, rest(0.65))
+		assertEquals(WalkEdges.Rest.HARMS, rest(0.75))
+	}
+
+	@Test
+	fun `a move that touches harm on its turn or ends right beside it counts too`() {
 		fun grazes(vx: Double, vz: Double, x: Double = 0.5, info: WarpBlockInfo = WalkGrid.LAVA): Boolean {
 			val grid = WalkGrid.floor().set(1, 100, -1, info)
 			val body = WalkBody(grid, x, 100.0, 0.15, 0.4)
@@ -164,10 +176,50 @@ class WalkTravelTest {
 		}
 		// The body goes along x first and touches the lava's corner before it goes along z; the other way round it passes.
 		assertEquals(true, grazes(0.45, 0.4))
-		assertEquals(false, grazes(0.4, 0.45))
+		assertEquals(false, grazes(0.35, 0.45))
+		// About as far along both, a hair of the camera decides which one is first.
+		assertEquals(true, grazes(0.44, 0.45))
+		assertEquals(true, grazes(0.4, 0.45))
+		// Past its side: with the camera a little further than expected the body would be in it.
+		assertEquals(true, grazes(0.0, -0.3, 0.68))
+		assertEquals(false, grazes(0.0, -0.3, 0.64))
+		// On a short way that is less.
+		assertEquals(false, grazes(0.0, -0.1, 0.68))
 		// Magma burns the feet on top of it, not a body beside it.
-		assertEquals(true, grazes(0.0, 0.45, 0.69))
-		assertEquals(false, grazes(0.0, 0.45, 0.69, WalkGrid.MAGMA))
+		assertEquals(true, grazes(0.0, 0.45, 0.696))
+		assertEquals(false, grazes(0.0, 0.45, 0.696, WalkGrid.MAGMA))
+	}
+
+	@Test
+	fun `off a step a slide past harm keeps more distance`() {
+		// What the camera is off adds up in the air: on Critter Safari a run came down 0.1 further beside and slid onto a cactus.
+		for (step in 0..1) {
+			val grid = WalkGrid.floor()
+			for (x in 0..9) grid.set(x, 100, -1, WalkGrid.LAVA)
+			val body = WalkBody(grid, 0.5, 100.0 + step, 0.4, 0.4)
+			body.vx = 0.5
+			body.onGround = step == 0
+			var grazes = false
+			assertEquals(if (step == 0) WalkEdges.Rest.STAYS else WalkEdges.Rest.FALLS, WalkEdges.slide(grid, body, 100.0 + step, null) { grazes = true })
+			assertEquals(step == 1, grazes, "$step down")
+		}
+	}
+
+	@Test
+	fun `a body comes down before it goes across, into a fire it leaves in the same tick`() {
+		val fire = WarpBlockInfo(WarpBlocks.HARMFUL, TransmissionFlags.PASSABLE, DoubleArray(0), "fire")
+		val grid = WalkGrid.floor().set(0, 100, 0, fire)
+		fun burns(z: Double): Boolean {
+			val body = WalkBody(grid, 0.5, 101.2, z, 0.4)
+			body.onGround = false
+			body.vy = -0.38
+			body.vz = 0.45
+			var harm = false
+			WalkEdges.slide(grid, body, 101.2, null) { harm = harm || it }
+			return harm
+		}
+		assertEquals(true, burns(1.1))
+		assertEquals(false, burns(1.4))
 	}
 
 	@Test

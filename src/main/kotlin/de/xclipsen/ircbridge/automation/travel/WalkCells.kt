@@ -82,6 +82,14 @@ internal object WalkCells {
 		return holds(cells, x, y - 1, z) || feet and WarpBlocks.SWIM_LID != 0 && below and WarpBlocks.WATER != 0
 	}
 
+	/** The height of feet that stand in cell (x, y, z) ([feetY]), NaN where they cannot ([standable]). */
+	fun standing(cells: WarpCells, x: Int, y: Int, z: Int): Double = if (standable(cells, x, y, z)) feetY(cells, x, y, z) else Double.NaN
+
+	/** Cells that remember [standing], for lines looked at again and again ([lineWalkable]). */
+	interface Remembered : WarpCells {
+		fun standing(x: Int, y: Int, z: Int): Double
+	}
+
 	/**
 	 * The block at (x, y, z) holds a player on top: a [WarpBlocks.SUPPORT] block, or a low solid one (collision top above
 	 * 0.2 and below 0.5, such as three or four snow layers, all over the Glacite Tunnels) that [WarpBlocks] counts as
@@ -115,9 +123,9 @@ internal object WalkCells {
 	 * Floor height of standing cell (x, y, z) under a body whose middle is at ([px], [pz]): [feetY], but on a stair only as
 	 * high as the part of it the body stands over (or is nearest to).
 	 */
-	private fun floorUnder(cells: WarpCells, x: Int, y: Int, z: Int, px: Double, pz: Double): Double {
+	private fun floorUnder(cells: WarpCells, x: Int, y: Int, z: Int, px: Double, pz: Double, middle: Double = feetY(cells, x, y, z)): Double {
 		val below = cells.info(x, y - 1, z)
-		if (!below.stepped) return feetY(cells, x, y, z)
+		if (!below.stepped) return middle
 		return y - 1 + below.topUnder(
 			(px - BODY_HALF_WIDTH - x).coerceAtMost(1.0 - TOUCH), (pz - BODY_HALF_WIDTH - z).coerceAtMost(1.0 - TOUCH),
 			(px + BODY_HALF_WIDTH - x).coerceAtLeast(TOUCH), (pz + BODY_HALF_WIDTH - z).coerceAtLeast(TOUCH),
@@ -328,11 +336,14 @@ internal object WalkCells {
 
 	/**
 	 * Extra cost (blocks) of standing in (x, y, z) beyond the distance: next to a wall (the run scrapes it), next to an
-	 * edge (a column without ground within a block below, or a [gap]: a corner cut or a push drops the player), next to something
-	 * harmful. Keeps paths in the middle of a tunnel. A body that [swims] falls off no edge.
+	 * edge (a column without ground within a block below, or a [gap]: a corner cut drops the player), next to something harmful
+	 * (once per cell, however many sides; twice where a wall across from it leaves no room to keep away). Keeps paths in the
+	 * middle of a tunnel. A body that [swims] falls off no edge.
 	 */
 	fun penalty(cells: WarpCells, x: Int, y: Int, z: Int, swims: Boolean = false): Double {
 		var penalty = 0.0
+		var harm = 0
+		var opposite = 0
 		val narrow = !swims && cells.info(x, y - 1, z).narrow
 		for (direction in 0 until 4) {
 			val nx = x + DIRECTIONS_X[direction]
@@ -340,10 +351,11 @@ internal object WalkCells {
 			val feet = cells.flags(nx, y, nz)
 			val head = cells.flags(nx, y + 1, nz)
 			if ((feet or head or cells.flags(nx, y - 1, nz)) and WarpBlocks.HARMFUL != 0) {
-				penalty += HARM_PENALTY
+				harm = harm or (1 shl direction)
 				continue
 			}
 			if (!passable(feet) || !passable(head)) {
+				opposite = opposite or (1 shl (direction xor 1))
 				penalty += WALL_PENALTY
 				continue
 			}
@@ -352,7 +364,7 @@ internal object WalkCells {
 			// Open above and below: ground within one more block, else an edge.
 			if (passable(cells.flags(nx, y - 2, nz))) penalty += EDGE_PENALTY
 		}
-		return penalty
+		return if (harm == 0) penalty else if (harm and opposite == 0) penalty + HARM_PENALTY else penalty + 2 * HARM_PENALTY
 	}
 
 	/** Something harmful (lava, fire, …) at or right beside feet cell [cell], diagonals and the floor included: no place to stop. */
@@ -365,7 +377,8 @@ internal object WalkCells {
 
 	const val WALL_PENALTY = 0.12
 	const val EDGE_PENALTY = 0.5
-	const val HARM_PENALTY = 3.0
+	/** Enough to walk along the other side of a path. With more a way over a rim looks longer than a detour or the world that is not loaded. */
+	const val HARM_PENALTY = 1.5
 
 	/**
 	 * Whether a body walking the straight line between feet points ([ax], [az]) and ([bx], [bz]) at cell height [y] only
@@ -454,9 +467,13 @@ internal object WalkCells {
 				var low = Double.POSITIVE_INFINITY
 				var topY = cellY
 				for (x in minX..maxX) for (z in minZ..maxZ) {
-					val columnY = levelFloor(cells, x, z, cellY, level, stepUp, stepDown, px, pz)
+					var columnY = NO_FLOOR
+					var floor = 0.0
+					levelFloor(cells, x, z, cellY, level, stepUp, stepDown, px, pz) { found, height ->
+						columnY = found
+						floor = height
+					}
 					if (columnY == NO_FLOOR) return false
-					val floor = floorUnder(cells, x, columnY, z, px, pz)
 					val below = cells.info(x, columnY - 1, z)
 					if (below.stepped) parts = true
 					if (below.narrow) narrow = true
@@ -492,7 +509,9 @@ internal object WalkCells {
 			}
 			ground?.add(level)
 		}
-		return endY == Int.MIN_VALUE || levelFloor(cells, floor(bx).toInt(), floor(bz).toInt(), cellY, level, stepUp, stepDown, bx, bz) == endY
+		if (endY == Int.MIN_VALUE) return true
+		levelFloor(cells, floor(bx).toInt(), floor(bz).toInt(), cellY, level, stepUp, stepDown, bx, bz) { found, _ -> return found == endY }
+		return false
 	}
 
 	/**
@@ -520,7 +539,7 @@ internal object WalkCells {
 				val from = -min(leaves(ax, -ux, west, east), leaves(az, -uz, north, south))
 				if (from > last || from >= to) continue
 				val over = max(from, first)
-				if (isLevel(cells, x, z, columnY, feet, stepUp, stepDown, ax + ux * over, az + uz * over)) end = to
+				if (!levelAt(cells, x, z, columnY, feet, stepUp, stepDown, ax + ux * over, az + uz * over).isNaN()) end = to
 			}
 		}
 		return end
@@ -536,17 +555,26 @@ internal object WalkCells {
 
 	/**
 	 * The standing cell height of column ([x], [z]) whose floor under a body in the middle of ([px], [pz]) lies at most
-	 * [stepUp] above and [stepDown] below [feet], near [y]; [NO_FLOOR] without one.
+	 * [stepUp] above and [stepDown] below [feet], near [y], if there is one: [found] gets it and the height of that floor.
 	 */
-	private fun levelFloor(cells: WarpCells, x: Int, z: Int, y: Int, feet: Double, stepUp: Double, stepDown: Double, px: Double, pz: Double): Int {
+	private inline fun levelFloor(
+		cells: WarpCells, x: Int, z: Int, y: Int, feet: Double, stepUp: Double, stepDown: Double, px: Double, pz: Double, found: (Int, Double) -> Unit,
+	) {
 		for (columnY in y - 1..y + 2) {
-			if (isLevel(cells, x, z, columnY, feet, stepUp, stepDown, px, pz)) return columnY
+			val floor = levelAt(cells, x, z, columnY, feet, stepUp, stepDown, px, pz)
+			if (floor.isNaN()) continue
+			found(columnY, floor)
+			return
 		}
-		return NO_FLOOR
 	}
 
-	private fun isLevel(cells: WarpCells, x: Int, z: Int, y: Int, feet: Double, stepUp: Double, stepDown: Double, px: Double, pz: Double): Boolean =
-		standable(cells, x, y, z) && floorUnder(cells, x, y, z, px, pz) - feet in -stepDown - EPSILON..stepUp + EPSILON
+	/** The height of the floor of cell ([x], [y], [z]) as in [levelFloor], NaN without one so close to the feet. */
+	private fun levelAt(cells: WarpCells, x: Int, z: Int, y: Int, feet: Double, stepUp: Double, stepDown: Double, px: Double, pz: Double): Double {
+		val middle = if (cells is Remembered) cells.standing(x, y, z) else standing(cells, x, y, z)
+		if (middle.isNaN()) return Double.NaN
+		val floor = floorUnder(cells, x, y, z, px, pz, middle)
+		return if (floor - feet in -stepDown - EPSILON..stepUp + EPSILON) floor else Double.NaN
+	}
 
 	/**
 	 * The standing cell under the feet at ([x], [y], [z]); hanging over an edge, the standable column the body overlaps

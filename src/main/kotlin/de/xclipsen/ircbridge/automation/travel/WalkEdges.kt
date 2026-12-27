@@ -4,6 +4,7 @@ import de.xclipsen.ircbridge.automation.TransmissionFlags
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.hypot
 
@@ -58,7 +59,7 @@ internal object WalkEdges {
 	 * elsewhere or deeper. [Rest.HARMS]: something harmful or unloaded touches it on the way, or water it falls into where [way]
 	 * does not lead through it ([WalkFollower.throughWater]). With a [landing] the keys push it there through the fall
 	 * ([fallKeys], camera at [yaw]). [grazes] is called where it slides up onto something higher than [way] ([WalkFollower.above],
-	 * from where [body] was placed) or touches something harmful on the turn of a move ([turnHarms]).
+	 * from where [body] was placed) or brushes something harmful ([brushesHarm]).
 	 */
 	fun slide(
 		cells: WarpCells, body: WalkMotion, from: Double, way: WalkFollower?, landing: DoubleArray? = null, yaw: Float = 0.0f,
@@ -71,7 +72,7 @@ internal object WalkEdges {
 		repeat(MAX_TICKS) {
 			// Nothing falls on a turn: harm below the feet counts only where a move ends.
 			if (grazes != null) {
-				val harms = turnHarms(cells, body)
+				val harms = brushesHarm(cells, body)
 				if (harms || body.y > before + RISE && way?.above(body.y, body.gone) == true) grazes(harms)
 			}
 			val fall = ground - body.y
@@ -138,26 +139,36 @@ internal object WalkEdges {
 
 	/**
 	 * The flags of all blocks the body is in or on or within [margin] of, on its way down from height [before] too; [over]: also
-	 * of those it is right above (the surface of lava beside a floor). Water has to reach over its feet.
+	 * of those it is right above (the surface of lava beside a floor). Without a margin lava or fire below the feet counts only
+	 * once the body's middle comes near it ([RIM]): on the rim of a block it hangs over it unharmed, as over any other edge.
+	 * Water has to reach over the feet: beside a floor it lies lower.
 	 */
 	fun touched(cells: WarpCells, body: WalkMotion, before: Double = body.y, margin: Double = 0.0, over: Boolean = true): Int {
 		var flags = 0
+		val feet = if (margin == 0.0) floor(body.y + EPSILON).toInt() else Int.MIN_VALUE
 		overColumns(body.x, body.z, WalkCells.BODY_HALF_WIDTH - EPSILON + margin) { cx, cz ->
 			for (cy in floor(body.y - EPSILON).toInt()..floor(maxOf(body.y, before) + 1.0).toInt()) {
 				val info = cells.info(cx, cy, cz)
 				if (!over && cy + 1 <= body.y + EPSILON && cy + info.top <= body.y - EPSILON) continue
+				val beside = cy < feet && info.top == 0.0 && maxOf(abs(body.x - cx - 0.5), abs(body.z - cz - 0.5)) > 0.5 + RIM
 				val dry = info.flags and WarpBlocks.WATER != 0 && cy + info.fluidHeight <= body.y
-				flags = flags or if (dry) info.flags and WarpBlocks.WATER.inv() else info.flags
+				flags = flags or if (beside) info.flags and WarpBlocks.HARMFUL.inv() else if (dry) info.flags and WarpBlocks.WATER.inv() else info.flags
 			}
 			false
 		}
 		return flags
 	}
 
-	/** The last move of [body] touched something harmful on its turn ([WalkMotion.turnX]). A full block (magma) hurts from above only. */
-	private fun turnHarms(cells: WarpCells, body: WalkMotion): Boolean =
-		overColumns(body.turnX, body.turnZ, WalkCells.BODY_HALF_WIDTH + TURN_MARGIN) { cx, cz ->
-			(floor(body.y + EPSILON).toInt()..floor(body.y + 1.0).toInt()).any {
+	/** The last move of [body] came close ([BRUSH]) to something harmful, wherever it went through ([WalkMotion.cameThrough]). */
+	private fun brushesHarm(cells: WarpCells, body: WalkMotion): Boolean {
+		val half = WalkCells.BODY_HALF_WIDTH + BRUSH * (body.gone + BRUSH_FROM).coerceAtMost(if (body.flew) BRUSH_FLOWN else 1.0)
+		return body.cameThrough { x, y, z -> brushesHarm(cells, x, y, z, half) }
+	}
+
+	/** A full block (magma) hurts from above only. */
+	private fun brushesHarm(cells: WarpCells, x: Double, y: Double, z: Double, half: Double): Boolean =
+		overColumns(x, z, half) { cx, cz ->
+			(floor(y + EPSILON).toInt()..floor(y + 1.0).toInt()).any {
 				val info = cells.info(cx, it, cz)
 				info.flags and WarpBlocks.HARMFUL != 0 && info.aotv and TransmissionFlags.FULL_CUBE == 0
 			}
@@ -178,10 +189,15 @@ internal object WalkEdges {
 	/** A deep fall keeps this far from what would hurt or hold the body: the look ahead is a little off over many ticks. */
 	private const val HARM_MARGIN = 0.15
 	private const val EPSILON = 1.0E-3
+	/** The middle of the body keeps this far (blocks) from lava or fire below its feet: half of what hangs over the rim then. */
+	private const val RIM = 0.15
 	/** A sneaking body hangs on to its edge by a hair (vanilla). */
 	private const val TOUCH = 1.0E-7
-	/** The camera is not quite where the keys were looked at for: a turn keeps this far (blocks) from harm. */
-	private const val TURN_MARGIN = 0.05
+	/** The camera is not quite where the keys were looked at for: a move of a block or more keeps this far (blocks) from harm, a shorter one less, but as after [BRUSH_FROM] blocks at least. */
+	private const val BRUSH = 0.05
+	private const val BRUSH_FROM = 0.1
+	/** Off an edge what is a little off adds up over the fall and the slide after it: so many blocks count there. */
+	private const val BRUSH_FLOWN = 3.0
 	private const val SAMPLE = 0.25
 	private const val MAX_TICKS = 70
 	/** Up by more than this in a tick is a step (into one while falling, less than its height). */

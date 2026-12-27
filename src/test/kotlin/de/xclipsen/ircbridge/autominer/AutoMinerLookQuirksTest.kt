@@ -3,25 +3,20 @@ package de.xclipsen.ircbridge.autominer
 import java.util.Random
 import kotlin.math.hypot
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** The miner's pauses between blocks: rare, short, and mostly sideways or upwards glances. */
+/** The miner's pauses between blocks: a short reaction, and rare glances, mostly sideways or upwards. */
 class AutoMinerLookQuirksTest {
 	@Test
-	fun `short turns never hesitate, long ones rarely and briefly`() {
+	fun `the reaction to a break is none or a tick, never long`() {
 		val quirks = AutoMinerLookQuirks(Random(3L))
-		repeat(2000) { assertEquals(0, quirks.hesitationTicks(30.0)) }
-		var count = 0
-		repeat(10_000) {
-			val ticks = quirks.hesitationTicks(60.0)
-			if (ticks > 0) {
-				count++
-				assertTrue(ticks in AutoMinerLookQuirks.HESITATE_MIN_TICKS..AutoMinerLookQuirks.HESITATE_MAX_TICKS, "hesitation of $ticks ticks")
-			}
-		}
-		assertTrue(count in 800..1200, "about one long turn in ten hesitates ($count of 10000)")
+		val counts = IntArray(AutoMinerLookQuirks.REACTION_MAX_TICKS + 1)
+		repeat(10_000) { counts[quirks.reactionTicks()]++ }
+		assertTrue(counts[1] in 4000..4800, "a tick: ${counts.toList()}")
+		assertTrue(counts[0] in 4700..5300, "at once: ${counts.toList()}")
+		assertTrue(counts[2] in 300..700, "two ticks: ${counts.toList()}")
+		assertTrue(counts.drop(3).sum() in 30..250, "slow: ${counts.toList()}")
 	}
 
 	@Test
@@ -65,30 +60,21 @@ class AutoMinerLookQuirksTest {
 	}
 
 	@Test
-	fun `the pauses cost about two percent of the mining time`() {
-		// A block every 13 ticks, 40 % of the turns long; a hesitation also loses the carry-over (about 2 ticks), a
-		// glance about 6 ticks more than its own length (turn back, lost carry-over).
+	fun `the glances cost about one percent of the mining time`() {
+		// A block every 8 ticks; a glance costs about 6 ticks more than its own length (the turn back, the lost carry-over).
 		val quirks = AutoMinerLookQuirks(Random(9L))
 		quirks.reset(0L)
-		val random = Random(11L)
 		var tick = 0L
 		var lost = 0L
 		repeat(20_000) {
-			tick += 13
-			if (quirks.glanceDue(tick)) {
-				val ticks = quirks.glanceTicks()
-				quirks.glanced(tick)
-				lost += ticks + 6
-				tick += ticks + 6
-				return@repeat
-			}
-			val ticks = quirks.hesitationTicks(if (random.nextDouble() < 0.4) 60.0 else 20.0)
-			if (ticks > 0) {
-				lost += ticks + 2
-				tick += ticks + 2
-			}
+			tick += 8
+			if (!quirks.glanceDue(tick)) return@repeat
+			val ticks = quirks.glanceTicks() + 6
+			quirks.glanced(tick)
+			lost += ticks
+			tick += ticks
 		}
 		val share = lost.toDouble() / tick
-		assertTrue(share < 0.03, "pauses cost ${share * 100} % of the time")
+		assertTrue(share in 0.002..0.02, "glances cost ${share * 100} % of the time")
 	}
 }

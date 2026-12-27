@@ -6,6 +6,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
 import de.xclipsen.ircbridge.automation.AotvMana
 import de.xclipsen.ircbridge.automation.travel.StandCache
+import de.xclipsen.ircbridge.automation.travel.StayAfloat
 import de.xclipsen.ircbridge.automation.travel.TravelPlanner
 import de.xclipsen.ircbridge.automation.travel.WarpWatch
 import de.xclipsen.ircbridge.autominer.AutoMinerBot
@@ -1551,6 +1552,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HideonleafDebugUpload.onTick()
 		ServerTickTracker.onClientTick()
 		PathGoto.onTick(client)
+		StayAfloat.onTick(client)
 		PathMeasure.onTick(client)
 		MiningDiagnostics.onTick(client)
 		AutoSprintFeature.onTick(client)
