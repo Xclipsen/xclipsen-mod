@@ -81,9 +81,11 @@ internal class ClimbDrive(private val cells: WarpCells, val climb: WalkClimb.Cli
 	private val middleZ = climb.z + 0.5
 	private val endFeet = WalkCells.feetY(cells, climb.to)
 	private val overWall = climb.endsOverWall
-	/** Nothing holds the feet in the column where they enter it, and no plate behind it stops them (Autostep steps up onto one a block high). */
-	private val overHole = (intoX != 0 || intoZ != 0) && !WalkCells.holds(cells, climb.x, climb.fromY - 1, climb.z) &&
-		!(climb.ladder && climb.highest > climb.fromY && intoX == wallX && intoZ == wallZ)
+	/** Straight ahead, across the column, something as high as the body stops the feet: a ladder's plate or the wall behind vines (Autostep steps up onto one a block high). */
+	private val stopsAhead = intoX == wallX && intoZ == wallZ && if (climb.ladder) climb.highest > climb.fromY else
+		(0..1).all { !WalkCells.passable(cells.flags(climb.x + wallX, climb.fromY + it, climb.z + wallZ)) && WalkClimb.climbs(cells, climb.x, climb.fromY + it, climb.z) }
+	/** Nothing holds the feet in the column where they enter it, and nothing behind it stops them. */
+	private val overHole = (intoX != 0 || intoZ != 0) && !WalkCells.holds(cells, climb.x, climb.fromY - 1, climb.z) && !stopsAhead
 
 	/** The ladder goes on below the feet and hangs to their side: a step aside and they are on it. */
 	private val beside = overHole && climb.isUp && climb.ladder && WalkClimb.climbs(cells, climb.x, climb.fromY - 1, climb.z) && intoX * wallX + intoZ * wallZ == 0

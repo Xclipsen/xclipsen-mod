@@ -77,6 +77,10 @@ internal class ClimbWarps(private val cells: WarpCells, private val climb: WalkC
 		return find(x, y, z, if (isUnder) yaw else EtherwarpRays.yawOf(climb.x + 0.5 - x, climb.z + 0.5 - z), range)?.takeIf { it.saved >= minOf(climb.toY - 1 - y, range * SHARE) }
 	}
 
+	/** From a rung with the camera at [pitch] the time to turn it to [hop] is worth it as well: meanwhile the body climbs or slides on. */
+	fun isWorth(hop: EtherwarpHops.Hop, pitch: Float): Boolean =
+		abs(hop.pitch - pitch) < TURN || hop.saved >= (if (climb.isUp) LEAST_UP else LEAST_DOWN) + TURN_BLOCKS
+
 	/** The first one once the feet are in the column, or stand at the edge over it, with the camera at [yaw]. */
 	fun first(yaw: Float, range: Double): EtherwarpHops.Hop? {
 		val back = if (climb.isUp) 0.0 else EDGE
@@ -94,6 +98,9 @@ internal class ClimbWarps(private val cells: WarpCells, private val climb: WalkC
 		/** Fewer blocks than this go as quick by hand. */
 		private const val LEAST_UP = 1.9
 		private const val LEAST_DOWN = 3.0
+		/** So many more where the camera has further than [TURN] degrees to go. */
+		private const val TURN_BLOCKS = 1.5
+		private const val TURN = 20.0f
 		private const val NOWHERE = Int.MIN_VALUE
 		private const val SHARE = 0.6
 		/** Blocks from the middle of the column to feet that stand at its edge. */

@@ -1359,7 +1359,7 @@ internal class Traveler(
 		if (!drive.onColumn && !drive.isOver && !(drive.isBefore && player.onGround())) return false
 		val find: (Double, Double, Double) -> EtherwarpHops.Hop? =
 			if (drive.isBefore) { x, y, z -> warps.findFrom(x, y, z, yaw, range) } else { x, y, z -> warps.find(x, y, z, yaw, range) }
-		val hop = find(player.x, player.y, player.z)
+		val hop = find(player.x, player.y, player.z)?.takeIf { !drive.onColumn || warps.isWorth(it, player.xRot) }
 		val aim = hop?.aimPoint
 		if (aim == null) {
 			if (!drive.isBefore) drive.upright = Float.NaN
