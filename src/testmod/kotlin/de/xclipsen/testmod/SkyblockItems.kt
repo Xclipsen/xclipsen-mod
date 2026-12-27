@@ -70,7 +70,7 @@ object SkyblockItems {
 	 * A drill like Hypixel's (a prismarine shard with "Breaking Power" in the lore, which the mod's mining features look
 	 * for). The server mines with [SimSettings.MINING_SPEED], not with the lore's value.
 	 */
-	private fun miningDrill(): ItemStack = item(
+	fun miningDrill(): ItemStack = item(
 		Items.PRISMARINE_SHARD,
 		"Divan's Drill",
 		ChatFormatting.GOLD,
