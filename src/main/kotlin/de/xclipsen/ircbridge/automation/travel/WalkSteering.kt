@@ -635,9 +635,9 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		if (later) ahead.tick(0.0, 0.0)
 		if (yaw != null) {
 			touchesHarm = false
-			// The pose follows the sneak key a tick later: the first step without it is still a slow one. That decides whether a run
-			// gets over a gap; elsewhere the feet would creep on at an edge they are to go off.
-			val crouched = steer.crosses && lastSneak && !creeps
+			// The pose follows the sneak key a tick later: the first step without it is still a slow one. Not off a planned drop:
+			// there the keys in the air make up for it, and the feet would only creep on at its edge.
+			val crouched = !drops && lastSneak && !creeps
 			val input = push(body, yaw, creeps, held, crouched)
 			blocked = ahead.collided
 			away = hypot(steer.targetX - ahead.x, steer.targetZ - ahead.z)
