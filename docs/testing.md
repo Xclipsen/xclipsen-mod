@@ -230,6 +230,18 @@ BLK -41,147,360 bedrock
 - `BLK`: the new block of every change the client sees within 24 blocks where an ore or bedrock was or is now. Changes farther
   away are not logged, so ore that grows back while the miner is elsewhere stays mined out in a replay.
 
+**Numbers and targets.** `scripts/miner-replay.py` turns the lines into a page (camera, body and blocks as a replay) and a table
+of numbers; `--stats-only` prints the table alone, `--compare old.log` puts an older run beside it. The rows from `cam_rest` on
+tell how camera and feet flow: read at 30 pictures a second and only while the state is `MINING`, the way a video of a player is
+measured. The last column names the range a Mithril run along a vein is built for (`TARGETS` in the script, measured from la
+mining by hand). `--hand <csv>` adds such a video as a column of its own (one row per picture: `eye_x`, `eye_z`, `yaw`, `pitch`,
+`keys`, `dist`; la's stays in the untracked `data/`):
+
+```bash
+python3 -I scripts/miner-replay.py build/sim-autotest/<label>/client.log --stats-only --hand la_trace_30fps.csv
+python3 -I tools/miner-replay/test_miner_replay.py
+```
+
 **What the server does** (`MiningSimulation`, server thread, only in `dwarven_test`):
 
 - The location override says Dwarven Mines on `mini77D`; the tab area is "Dwarven Mines", the sidebar zone "Glacite
