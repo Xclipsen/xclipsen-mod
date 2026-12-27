@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation.travel.cross
 
+import de.xclipsen.testmod.TravelIsland
 import de.xclipsen.testmod.TripList
 import net.minecraft.core.BlockPos
 import java.io.File
@@ -21,7 +22,7 @@ import kotlin.system.exitProcess
  * first place to the others instead of the lists, printed as the simulation logs its trips ([CrossLog], scripts/show-trip.sh).
  */
 object CrossMain {
-	private class Way(val island: String, val terrain: String, val dimension: String, val id: String, val places: List<BlockPos>, val drawn: Boolean = false)
+	private class Way(val island: String, val terrain: String, val list: TravelIsland, val id: String, val places: List<BlockPos>, val drawn: Boolean = false)
 
 	/** The game turns System.out into a log. */
 	private val screen = System.out
@@ -61,12 +62,12 @@ object CrossMain {
 		var skipped = 0
 		for (way in ways) for (profile in walked(way)) {
 			val best = way.places.zipWithNext().map { (a, b) -> references[References.Key(way.terrain, body(profile), a, b)] }
-			if (!profile.endsWith("w") && best.any { it.ticks < 0 }) {
+			if (CrossProfile.of(profile).foot && best.any { it.ticks < 0 }) {
 				skipped++
 				continue
 			}
 			val limits = way.places.zipWithNext().mapIndexed { i, (a, b) -> ((if (best[i].ticks > 0) best[i].ticks else hypot((a.x - b.x).toDouble(), (a.z - b.z).toDouble()) * 8) * LIMIT_FACTOR).toInt() + LIMIT_EXTRA }
-			for (seed in seeds) jobs += "folder=$terrain\tterrain=${way.terrain}\tisland=${way.island}\tdimension=${way.dimension}\tpads=${options.getValue("pads")}\tid=${way.id}\tprofile=$profile\tseed=$seed\t" +
+			for (seed in seeds) jobs += "folder=$terrain\tterrain=${way.terrain}\tisland=${way.island}\tdimension=${way.list.dimension}\ttype=${way.list.type}\tpads=${options.getValue("pads")}\tid=${way.id}\tprofile=$profile\tseed=$seed\t" +
 				"places=${way.places.joinToString(";", transform = ::text)}\tlimits=${limits.joinToString(";")}${options["reach"]?.let { "\treach=$it" }.orEmpty()}${if (trace) "\ttrace=1" else ""}"
 		}
 		screen.println("${jobs.size} walks, $skipped left out (no way on foot)")
@@ -124,7 +125,7 @@ object CrossMain {
 	}
 
 	/** Warps or not, the reference is the way on foot. */
-	private fun body(profile: String): String = profile.removeSuffix("w")
+	private fun body(profile: String): String = CrossProfile.body(profile)
 
 	private fun terrainOf(maps: File, island: String): String = File(maps, island).canonicalFile.name
 
@@ -138,7 +139,7 @@ object CrossMain {
 			// A tour: legs a, b, c, … of one number, each from where the last one ended.
 			val legs = arrayListOf(trips[i])
 			while (trips[i].name.startsWith(TOUR) && i + legs.size < trips.size && trips[i + legs.size].let { it.number == trips[i].number && it.start == legs.last().goal }) legs += trips[i + legs.size]
-			ways += Way(island, key, list.dimension, if (legs[0].name.startsWith(TOUR)) trips[i].number else trips[i].id, listOf(legs[0].start) + legs.map { it.goal })
+			ways += Way(island, key, list, if (legs[0].name.startsWith(TOUR)) trips[i].number else trips[i].id, listOf(legs[0].start) + legs.map { it.goal })
 			i += legs.size
 		}
 		val file = File(lists, "places/$island.tsv")
@@ -155,7 +156,7 @@ object CrossMain {
 				val far = hypot((a.x - b.x).toDouble(), (a.z - b.z).toDouble())
 				if (part != other || far < minOf(FAR, size * 0.4)) continue
 				made++
-				if (wanted.isEmpty() || "r$made" in wanted) ways += Way(island, key, list.dimension, "r$made", listOf(a, b), drawn = true)
+				if (wanted.isEmpty() || "r$made" in wanted) ways += Way(island, key, list, "r$made", listOf(a, b), drawn = true)
 			}
 		}
 		return ways

@@ -7,7 +7,8 @@ simulation logic of the testmod (`src/test/kotlin/de/xclipsen/testmod`: dig rule
 and the best time of the travel trips).
 `WalkBlocksTest` compares what the walker believes of every block state of the game with a body on the block's real shape
 (`BlockBody`). Its list `KNOWN` holds what the walker still gets wrong; it may only get shorter, or a mistake that costs a
-fall may become one that costs a detour.
+fall may become one that costs a detour. As in the game `BlockBody` is hurt by every block a move goes through (up or down first,
+then across, one axis after the other), not only where it ends, and by lava only as high as it stands.
 `WalkRescueTest` runs the way out of a stall (back, aside, jump, hop, `/warp`, alarm) on that body, also through 400 random
 small worlds with fire, lava and holes: no step may end in one.
 `BlockClimbTest` holds the speeds and key rules for ladders, vines and scaffolding.
@@ -381,7 +382,7 @@ walker; the travel simulation above and the game stay the proof.
 ```bash
 scripts/cross-walks.sh                              # every island and player, 60 drawn ways an island on top of the lists
 scripts/cross-walks.sh hub,crimson                  # two islands
-scripts/cross-walks.sh hub 40,60 p1,p1w             # trips and players: p1, p1b, p2, p4 to p8 as above, on foot; w = with warps
+scripts/cross-walks.sh hub 40,60 p1,p1w             # trips and players: p1, p1b, p2, p4 to p8 as above, on foot; w = with warps, s = with /warp (p1s, p1ws)
 scripts/cross-walks.sh trace hub 40a p1             # every tick of one walk, with the walker's own log lines
 XCLIPSEN_CROSS_COMPARE="before=<out folder>" scripts/cross-walks.sh     # both side by side
 XCLIPSEN_CROSS_REACH=0 scripts/cross-walks.sh                             # to the goal's own cell, not near it (a treasure spot)
@@ -397,13 +398,15 @@ XCLIPSEN_CROSS_REACH=0 scripts/cross-walks.sh                             # to t
 - **Unit tests** (`CrossWalkTest`) play it on small made-up islands, also what no trip of the lists brings about, such as a new goal
   while a warp flies (`CrossScenes`).
 - **The server's part** (`CrossWalk`): a warp lands 4 to 5 ticks after its click where the mod's own rays say, 1,362 mana with 38 a
-  second, the Autostep talisman is off from 2 ticks after a sneak begins until 3 to 4 after it ends.
+  second, the Autostep talisman is off from 2 ticks after a sneak begins until 3 to 4 after it ends. A `/warp` is answered after 4
+  ticks and lands after 30 where `warps.json` says, every destination unlocked. A foot on a pad that leaves the island ends the
+  walk; lifts and pads inside the island do nothing.
 - **Lists:** `data/research/pathfinding/islands/cross/<island>.txt` in the format of the travel simulation's trip lists, so both can
-  use them (`XCLIPSEN_TRIP_DIR` there). Trips named `Tour n` belong together: goals in a row without a new start.
+  use them (`XCLIPSEN_TRIP_DIR` there; the other way round `XCLIPSEN_CROSS_LISTS=src/testmod/resources/xclipsen_testmod_trips`). Trips named `Tour n` belong together: goals in a row without a new start.
   `places/<island>.tsv` beside them holds the places between which more ways are drawn.
 - **What it judges** (`CrossJudge`): stutter up and down that the planned way does not ask for, to and fro, speed dips, going up or
   back on the way down, jumps with Autostep, standing, stalls, late and frequent plans, unplanned falls (apart from them: a ledge that ends a planned
-  drop part way down), harm, key changes, view
+  drop part way down), harm (what a move only goes through, too), key changes, view
   against movement, time and length against the simulation's yardstick on dry feet. Findings close together are one incident,
   named after its first one. `slower` is what vanilla's body does at that speed (a step down at Speed 400 costs half the speed
   while the body is in the air) and counts as fine.
@@ -411,7 +414,7 @@ XCLIPSEN_CROSS_REACH=0 scripts/cross-walks.sh                             # to t
   (every warp that was begun: kind, how it ended, ticks and blocks until its click, ticks the feet stood for it, where they were
   then, the cell the server put them in, blocks down to a floor there (-1: none within 6) and blocks they fell until they stood).
 - **How true it is:** the eleven Crimson trips of the simulation took the same ticks here within the spread of repeats, on foot and
-  with warps. Not in here: other players and mobs, lag backs, Hypixel's movement checks, refused warps, launch pads that throw.
+  with warps. Not in here: other players and mobs, lag backs, Hypixel's movement checks, refused warps, pads that throw.
 
 ## Show a trip (a video from one command)
 
