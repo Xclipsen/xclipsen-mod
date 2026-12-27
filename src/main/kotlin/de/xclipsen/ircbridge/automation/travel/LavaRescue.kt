@@ -109,10 +109,15 @@ internal class LavaRescue(
 		return aims.add(Found(look, Aim(look.yaw, look.pitch, landing, look.sneak, ticks, point(x, y, z, look, target), target = target)))
 	}
 
-	/** The point of a [look] that is as far as the etherwarp's block or the landing cell [target]: a body that falls turns after it. */
+	/**
+	 * What the camera turns to for a [look] that leads to [target], in the middle of the angles that land there where it can: at the
+	 * rim of them a body that bobs is out again before the camera is there. Else as far along the look as the target is.
+	 */
 	private fun point(x: Double, y: Double, z: Double, look: Look, target: Long): DoubleArray {
+		val middle = doubleArrayOf(BlockPos.getX(target) + 0.5, BlockPos.getY(target) + EtherwarpHops.TRANSMISSION_AIM_HEIGHT, BlockPos.getZ(target) + 0.5)
+		if (!look.sneak && Transmission.aimOnto(cells, x, y, z, middle[0], middle[1], middle[2], transmission, target, rotation)) return middle
 		val eye = y + if (look.sneak) EtherwarpRays.SNEAK_EYE_HEIGHT else EtherwarpRays.STAND_EYE_HEIGHT
-		val far = hypot(hypot(BlockPos.getX(target) + 0.5 - x, BlockPos.getZ(target) + 0.5 - z), BlockPos.getY(target) + 0.5 - eye)
+		val far = hypot(hypot(middle[0] - x, middle[2] - z), middle[1] - eye)
 		val direction = EtherwarpRays.look(look.yaw, look.pitch)
 		return doubleArrayOf(x + direction[0] * far, eye + direction[1] * far, z + direction[2] * far)
 	}
