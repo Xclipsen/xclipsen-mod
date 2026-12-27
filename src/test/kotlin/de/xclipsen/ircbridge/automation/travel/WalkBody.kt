@@ -17,6 +17,7 @@ internal class WalkBody(cells: WarpCells, x: Double, y: Double, z: Double, speed
 	var yawSpeed = 0.0
 	private var jumpDelay = 0
 	private var stopsSprint = false
+	private var crouched = false
 	/** Highest feet since the last ground, and the deepest fall that ended (or still runs). */
 	private var top = y
 	private var groundY = y
@@ -44,13 +45,16 @@ internal class WalkBody(cells: WarpCells, x: Double, y: Double, z: Double, speed
 	}
 
 	fun tick(forward: Int, left: Int, jump: Boolean, sprint: Boolean, sneak: Boolean) {
-		if (sprint && forward > 0 && !sneak) sprinting = true
+		// The pose follows the key a tick later: the first tick of a sneak pushes at full speed, the first one after it still slowly.
+		val slow = crouched
+		crouched = sneak
+		if (sprint && forward > 0 && !slow) sprinting = true
 		if (forward <= 0 || stopsSprint) sprinting = false
 		if (jumpDelay > 0) jumpDelay--
 		if (!jump) jumpDelay = 0
 		val jumps = jump && onGround && jumpDelay == 0
 		if (jumps) jumpDelay = JUMP_DELAY
-		val input = TravelKeys.keyPush(yaw, forward, left, TravelKeys.keyInputScale(forward, left, sneak, 0.3))
+		val input = TravelKeys.keyPush(yaw, forward, left, TravelKeys.keyInputScale(forward, left, slow, 0.3))
 		val fromX = x
 		val fromZ = z
 		tick(input[0], input[1], jumps, yaw, sneak)

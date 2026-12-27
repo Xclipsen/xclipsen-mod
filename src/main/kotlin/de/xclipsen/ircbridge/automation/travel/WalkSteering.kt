@@ -266,6 +266,10 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 				// camera's turn does not make a full one possible first. Feet that touch harm already must go on.
 				if (ending != WalkEdges.Rest.HARMS || (slow && (coasting == WalkEdges.Rest.HARMS || (heldTicks > HELD_TICKS && creep(steer, body, keyYaw, dx, dz))))) {
 					sprint = false
+					if (crouchesFirst(steer, body, keyYaw)) {
+						forward = 0
+						left = 0
+					}
 					return
 				}
 			}
@@ -274,6 +278,16 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		left = 0
 		sprint = false
 		jump = false
+	}
+
+	/**
+	 * The body crouches a tick after the sneak key went down: the first step with it is still a full one, and off a single step
+	 * down the key holds nobody. Where it goes off one, the keys wait for that tick.
+	 */
+	private fun crouchesFirst(steer: WalkFollower.Steer, body: Body, yaw: Float): Boolean {
+		if (lastSneak || !body.onGround) return false
+		move(steer, body, yaw, creeps = false, held = true, later = false, ticks = 1, back = 0.0)
+		return !WalkEdges.supported(cells, ahead.x, body.y, ahead.z)
 	}
 
 	/** Takes the first keys beside those now that still end on the way or its ground; without any they stay as they are. */
@@ -621,11 +635,15 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		if (later) ahead.tick(0.0, 0.0)
 		if (yaw != null) {
 			touchesHarm = false
-			val input = push(body, yaw, creeps, held)
+			// The pose follows the sneak key a tick later: the first step without it is still a slow one.
+			val crouched = lastSneak && !creeps
+			val input = push(body, yaw, creeps, held, crouched)
 			blocked = ahead.collided
 			away = hypot(steer.targetX - ahead.x, steer.targetZ - ahead.z)
 			grazes = !jump && body.vy <= 0.0 && ahead.y > body.y + WalkEdges.RISE && steer.way?.above(ahead.y, ahead.gone) == true
-			repeat(ticks - 1) { ahead.tick(input[0], input[1], false, yaw, false) }
+			val full = if (crouched && ticks > 1) TravelKeys.keyPush(yaw, forward, left, TravelKeys.keyInputScale(forward, left, sneaking = false, 0.3)) else input
+			if (crouched) ahead.sprinting = forward > 0 && (sprint || body.sprinting)
+			repeat(ticks - 1) { ahead.tick(full[0], full[1], false, yaw, false) }
 			straight = ahead.vx * steer.crossX + ahead.vz * steer.crossZ >= abs(ahead.vx * steer.crossZ) + abs(ahead.vz * steer.crossX)
 		}
 		ahead.sprinting = false
@@ -639,11 +657,11 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		ahead.speed = body.physics.speed
 	}
 
-	/** One tick of [ahead] with the keys read at [yaw], and what they push. */
-	private fun push(body: Body, yaw: Float, creeps: Boolean, held: Boolean): DoubleArray {
-		val input = TravelKeys.keyPush(yaw, forward, left, TravelKeys.keyInputScale(forward, left, creeps, 0.3))
+	/** One tick of [ahead] with the keys read at [yaw], and what they push: a sneaking step ([creeps]), or one still [crouched] from the last. */
+	private fun push(body: Body, yaw: Float, creeps: Boolean, held: Boolean, crouched: Boolean = false): DoubleArray {
+		val input = TravelKeys.keyPush(yaw, forward, left, TravelKeys.keyInputScale(forward, left, creeps || crouched, 0.3))
 		// Vanilla keeps sprinting as long as the forward key is down.
-		ahead.sprinting = !creeps && forward > 0 && (sprint || body.sprinting)
+		ahead.sprinting = !creeps && forward > 0 && (sprint && !crouched || body.sprinting)
 		ahead.tick(input[0], input[1], jump, yaw, held)
 		return input
 	}
