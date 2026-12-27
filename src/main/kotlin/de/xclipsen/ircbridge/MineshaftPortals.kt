@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
+import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.phys.AABB
 
@@ -26,10 +27,7 @@ object MineshaftPortals {
 		}
 		if (++tick % SCAN_INTERVAL_TICKS != 0L) return
 		val found = ArrayList<AABB>()
-		for (entity in level.entitiesForRendering()) {
-			val stand = entity as? ArmorStand ?: continue
-			val name = stand.customName?.string ?: continue
-			if (!isPortalName(name)) continue
+		forEachStand(level) { stand, _ ->
 			found += AABB(stand.x - HALF_WIDTH, stand.y, stand.z - HALF_WIDTH, stand.x + HALF_WIDTH, stand.y + HEIGHT, stand.z + HALF_WIDTH)
 		}
 		boxes = if (found.size <= MAX_PORTALS) found else found.sortedBy { it.center.distanceToSqr(player.position()) }.take(MAX_PORTALS)
@@ -46,11 +44,31 @@ object MineshaftPortals {
 
 	fun count(): Int = boxes.size
 
+	/** The hologram of the portal the player found themselves, or null; walks the loaded entities, so not for every tick. */
+	fun own(client: Minecraft): ArmorStand? {
+		val player = client.player?.gameProfile?.name ?: return null
+		var own: ArmorStand? = null
+		forEachStand(client.level ?: return null) { stand, name -> if (isPortalOf(name, player)) own = stand }
+		return own
+	}
+
+	private inline fun forEachStand(level: ClientLevel, action: (ArmorStand, String) -> Unit) {
+		for (entity in level.entitiesForRendering()) {
+			val stand = entity as? ArmorStand ?: continue
+			val name = stand.customName?.string ?: continue
+			if (isPortalName(name)) action(stand, name)
+		}
+	}
+
 	/** True for a portal's name line, e.g. "[VIP+] DrPP's Mineshaft Portal", with or without colour codes. */
 	internal fun isPortalName(raw: String): Boolean {
 		val name = ChatFormatting.stripFormatting(raw).orEmpty().trim()
 		return name.length <= MAX_NAME_LENGTH && name.endsWith(PORTAL_SUFFIX)
 	}
+
+	/** Whether the portal named [raw] is [player]'s: the name stands alone behind the rank. */
+	internal fun isPortalOf(raw: String, player: String): Boolean =
+		isPortalName(raw) && " ${ChatFormatting.stripFormatting(raw).orEmpty().trim()}".endsWith(" $player's $PORTAL_SUFFIX")
 
 	private const val PORTAL_SUFFIX = "Mineshaft Portal"
 	private const val MAX_NAME_LENGTH = 64

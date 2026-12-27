@@ -43,14 +43,15 @@ internal class VeinPass(private val map: VeinMap, private val line: VeinLine) {
 	fun behind(s: Double): Int = count { along -> direction * (along - s) <= -BESIDE }
 
 	/**
-	 * At the end, or with next to nothing ahead and far more behind. Feet that stand turn a little earlier: what is left of
-	 * the way is in reach from here. Never on a line too short to walk.
+	 * At the end, with next to nothing ahead and far more behind, or with nothing left but behind. Feet that stand turn a
+	 * little earlier: what is left of the way is in reach from here. Never on a line too short to walk.
 	 */
 	fun shouldTurn(s: Double, standing: Boolean = false): Boolean {
 		if (to - from < MIN_LENGTH) return false
 		if (room(s) <= if (standing) minOf(STANDING_MARGIN, (to - from) / 3) else END_MARGIN) return true
 		val ahead = ahead(s)
-		return ahead < FEW_AHEAD && behind(s) >= maxOf(ENOUGH_BEHIND, MUCH_MORE_BEHIND * ahead)
+		if (ahead >= FEW_AHEAD) return false
+		return behind(s) >= if (ahead == 0) 1 else maxOf(ENOUGH_BEHIND, MUCH_MORE_BEHIND * ahead)
 	}
 
 	private inline fun count(place: (Double) -> Boolean): Int {

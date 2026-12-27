@@ -134,10 +134,7 @@ object SimDivan {
 
 	/** A villager under its name stand on the floor nearest [at], as Hypixel builds its NPCs. */
 	private fun putKeeper(level: ServerLevel, tool: ScavengedTool, at: BlockPos) {
-		val floor = BlockPos.betweenClosedStream(at.offset(-KEEPER_SEARCH, -KEEPER_SEARCH, -KEEPER_SEARCH), at.offset(KEEPER_SEARCH, KEEPER_SEARCH, KEEPER_SEARCH)).map { it.immutable() }.filter { feet ->
-			level.getBlockState(feet).getCollisionShape(level, feet).isEmpty && level.getBlockState(feet.above()).getCollisionShape(level, feet.above()).isEmpty &&
-				level.getBlockState(feet.below()).isFaceSturdy(level, feet.below(), Direction.UP)
-		}.min(compareBy { it.distSqr(at) }).orElse(null) ?: return TestWorld.LOGGER.warn("[SimDivan] no floor for {} at {}", tool.keeperName, at.toShortString())
+		val floor = SimPortal.floorNear(level, at, KEEPER_SEARCH) ?: return TestWorld.LOGGER.warn("[SimDivan] no floor for {} at {}", tool.keeperName, at.toShortString())
 		val body = EntityTypes.VILLAGER.create(level, EntitySpawnReason.COMMAND) ?: return
 		val stand = EntityTypes.ARMOR_STAND.create(level, EntitySpawnReason.COMMAND) ?: return
 		body.setNoAi(true)
