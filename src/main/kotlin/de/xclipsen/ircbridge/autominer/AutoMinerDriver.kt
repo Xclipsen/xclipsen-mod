@@ -126,18 +126,18 @@ internal object AutoMinerDriver : MinerDriver {
 		lineCells = null
 	}
 
-	/** The feet work along the line while the run mines (or waits for ore) with its tool and the player's hands rest; an ability throw only holds them still. */
+	/** The feet work along the line while the run mines (or waits for ore) with its tool and the player's hands rest; an ability throw only begins no new burst. */
 	private fun tickFeet(client: Minecraft, player: LocalPlayer) {
 		val state = AutoMinerBot.state
-		val still = state == AutoMinerBot.State.ABILITY || state == AutoMinerBot.State.SWITCH_TOOL
+		val settle = state == AutoMinerBot.State.ABILITY || state == AutoMinerBot.State.SWITCH_TOOL
 		val mining = state == AutoMinerBot.State.MINING || state == AutoMinerBot.State.WAITING
 		val families = AutoMinerBot.plan?.families.orEmpty()
 		val mithril = families.isNotEmpty() && families.all { it in AutoMinerTargets.MITHRIL_VEIN }
-		if (!mithril || walk.holdsMovementKeys() || !(still || mining && MinerWalk.toolInHand(client)) || MinerWalk.playerActive(System.currentTimeMillis()) || player.abilities.flying) {
+		if (!mithril || walk.holdsMovementKeys() || !(settle || mining && MinerWalk.toolInHand(client)) || MinerWalk.playerActive(System.currentTimeMillis()) || player.abilities.flying) {
 			feet.letGo()
 			return
 		}
-		feet.tick(client, player, survey, AutoMinerBot.targetBlock, still)
+		feet.tick(client, player, survey, AutoMinerBot.targetBlock, settle)
 	}
 
 	/** Plans the line of the Mithril vein the run mines; a player who left that vein gets a new one. */

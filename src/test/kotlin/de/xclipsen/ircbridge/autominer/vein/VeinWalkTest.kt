@@ -197,7 +197,7 @@ class VeinWalkTest {
 
 		private fun breaks(block: Int) {
 			map.onBlockChanged(map.position(block), VeinMap.NONE, cells)
-			regrow[block] = ticks + 300 + random.nextInt(100)
+			regrow[block] = ticks + 160 + random.nextInt(80)
 		}
 
 		private fun choose(): Int {

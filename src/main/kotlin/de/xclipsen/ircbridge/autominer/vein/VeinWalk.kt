@@ -77,9 +77,9 @@ internal class VeinWalk(cells: WarpCells, private val map: VeinMap, val line: Ve
 
 	/**
 	 * One tick with the [body] as it is now and the block under (or next under) the crosshair, null without one. [hold] keeps
-	 * the feet where they are (Titanium being dug).
+	 * the feet where they are (Titanium being dug), [settle] lets a burst end but begins none.
 	 */
-	fun tick(body: WalkSteering.Body, target: BlockPos?, hold: Boolean) {
+	fun tick(body: WalkSteering.Body, target: BlockPos?, hold: Boolean, settle: Boolean = false) {
 		ticks++
 		val known = !s.isNaN()
 		s = line.along(body.x, body.z, if (isOff) Double.NaN else s)
@@ -119,6 +119,7 @@ internal class VeinWalk(cells: WarpCells, private val map: VeinMap, val line: Ve
 			stride.rest(stride.turnTicks())
 		}
 		val ore = inReach > 0 || pass.ahead(s) > 0
+		if (settle) stride.wait(SETTLE_TICKS)
 		val going = stride.tick(target?.let(::aheadOf) ?: Double.NaN, inReach, behind, if (hold || !ore) 0.0 else pass.room(s))
 		// Sneak first: the keys go down once the body crouches.
 		if (!going || !body.sneaking) {
@@ -316,6 +317,8 @@ internal class VeinWalk(cells: WarpCells, private val map: VeinMap, val line: Ve
 		/** Ore in reach this far ahead (blocks) or less is behind once the feet go on. */
 		const val BEHIND = 0.2
 		const val TURN_CHECK_TICKS = 5L
+		/** A burst comes this long after a throw at the earliest. */
+		const val SETTLE_TICKS = 3
 		/** The way is read this far ahead, so a bend is taken early. */
 		const val LOOK_AHEAD = 0.5
 		/** No correction within this far beside the line; outside this share of the way back is added. */

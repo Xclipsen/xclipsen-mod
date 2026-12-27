@@ -13,9 +13,9 @@ import net.minecraft.core.BlockPos
 import java.util.Locale
 
 /**
- * The player's keys on the line of a [VeinSurvey] (client thread): sneak held all the time, the movement keys as [VeinWalk]
- * wants them, through the game's own key mappings. Without a line, or while something else moves the player ([letGo]), every
- * key is the player's again.
+ * The player's keys on the line of a [VeinSurvey] (client thread): sneak held all the time, also while the line is still
+ * planned, the movement keys as [VeinWalk] wants them, through the game's own key mappings. While something else moves the
+ * player ([letGo]) every key is the player's again.
  */
 internal class VeinFeet {
 	private var walk: VeinWalk? = null
@@ -31,20 +31,27 @@ internal class VeinFeet {
 	var order: VeinOrder? = null
 		private set
 
-	/** The feet work along a line now. */
+	/** The feet work along a line now, or stand sneaking until there is one. */
 	val isActive: Boolean get() = driving
-	/** Beside or below the line, or without ore for too long: a walk to a place on the line is due. */
-	val needsWalk: Boolean get() = walk?.isOff == true || leadTicks > MAX_LEAD_TICKS
+	/** No line, beside or below it, or without ore for too long: a walk to ore is due. */
+	val needsWalk: Boolean get() = walk?.isOff != false || leadTicks > MAX_LEAD_TICKS
 	/** Beside the line for so long that the ore in reach there has to wait. */
 	val isLost: Boolean get() = offTicks > MAX_OFF_TICKS
 	private var offTicks = 0
 
-	/** A tick of the feet along the line of [survey], with [target] the block being mined; [still] keeps the keys up (an ability throw). */
-	fun tick(client: Minecraft, player: LocalPlayer, survey: VeinSurvey, target: BlockPos?, still: Boolean) {
+	/** A tick of the feet along the line of [survey], with [target] the block being mined; [settle] begins no new burst (an ability throw). */
+	fun tick(client: Minecraft, player: LocalPlayer, survey: VeinSurvey, target: BlockPos?, settle: Boolean) {
 		val map = survey.map
 		val line = survey.line
-		if (map == null || line == null) return stop()
 		val level = client.level ?: return stop()
+		if (map == null || line == null) {
+			walk = null
+			order = null
+			driving = true
+			AutomationInput.sneak = true
+			WalkKeys.deactivate()
+			return
+		}
 		var walk = walk
 		if (walk == null || walk.line !== line) {
 			walk = VeinWalk(EtherwarpRays.levelCells(level), map, line)
@@ -63,7 +70,7 @@ internal class VeinFeet {
 		val friction = level.getBlockState(player.blockPosBelowThatAffectsMyMovement).block.friction.toDouble()
 		body.read(player, WalkPhysics.read(player), friction, player.fallDistance, yawSpeed, Float.NaN)
 		val titanium = target != null && map.indexOf(target.asLong()).let { it >= 0 && map.kind(it) == VeinMap.TITANIUM }
-		walk.tick(body, target ?: lead, hold = titanium || still)
+		walk.tick(body, target ?: lead, hold = titanium, settle = settle)
 		offTicks = if (walk.isOff) offTicks + 1 else 0
 		AutomationInput.sneak = walk.sneak
 		if (walk.forward == 0 && walk.left == 0 && !walk.jump) {

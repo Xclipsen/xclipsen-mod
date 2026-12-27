@@ -90,6 +90,13 @@ internal class SneakStride(private val random: Random = Random()) {
 		scarceUntil = pauseUntil
 	}
 
+	/** No new burst for the next [ticks]; a running one ends by itself. */
+	fun wait(ticks: Int) {
+		if (going) return
+		pauseUntil = maxOf(pauseUntil, now + ticks)
+		scarceUntil = maxOf(scarceUntil, now + ticks)
+	}
+
 	/** Ticks of rest at the end of the line before the way back. */
 	fun turnTicks(): Int = between(MIN_TURN_TICKS, MAX_TURN_TICKS)
 
