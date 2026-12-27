@@ -162,6 +162,34 @@ class WalkLedgeTest {
 	}
 
 	@Test
+	fun `a body that sneaks to a warp's click brakes in front of a cactus beside the edge that holds it`() {
+		// Critter Safari at -131.7,94,32.3: the run comes down a slope beside the cactus, sneaks, and the edge turns its slide along itself.
+		// The look-ahead still had the talisman's step, which carries over that edge.
+		val grid = WalkGrid(90).box(-12, 99, -6, 6, 99, 0).box(-12, 98, 1, 6, 98, 8)
+		grid.set(-3, 100, 0, WarpBlockInfo(WarpBlocks.HARMFUL, TransmissionFlags.PASSABLE, DoubleArray(0), "cactus"))
+		val physics = WalkPhysics(stepHeight = 1.2, speed = 0.4)
+		for (view in 0 until 360 step 15) for (start in 0..6) for (side in listOf(0.6, 0.8, 1.0, 1.2)) for (along in listOf(0.15, 0.2, 0.25, 0.3)) {
+			val body = WalkBody(grid, -1.1 + start * 0.1, 100.0, side, 0.4)
+			body.yaw = view.toFloat()
+			body.vx = -along
+			body.vz = 0.3
+			body.onGround = true
+			val steering = WalkSteering(grid)
+			val input = WalkSteering.Body()
+			input.sneaks = true
+			val steer = WalkFollower.Steer().also { it.brake = true }
+			for (tick in 1..20) {
+				// The server takes the talisman's step away a moment after the key.
+				body.stepHeight = if (tick <= 1) 1.2 else 0.6
+				body.read(input, body.yaw, physics)
+				steering.update(steer, input, aims = true)
+				body.tick(steering.forward, steering.left, steering.jump, steering.sprint, sneak = true)
+				assertFalse(body.y > 99.5 && body.x - 0.3 < -2.0 && body.z - 0.3 < 1.0, "view $view from $start, $side, $along along: in it at ${body.x} ${body.z} in tick $tick")
+			}
+		}
+	}
+
+	@Test
 	fun `between a fire and an edge the keys go up rather than through the fire`() {
 		// The way turns past the corner of the fire, the ground ends a block beside it: a full step there touches one or goes over the other.
 		val fire = WarpBlockInfo(WarpBlocks.HARMFUL, TransmissionFlags.PASSABLE, DoubleArray(0), "fire")
