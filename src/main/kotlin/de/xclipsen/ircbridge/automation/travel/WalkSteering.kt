@@ -289,7 +289,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 					return
 				}
 			}
-			drops && !slow && body.onGround && !holds(coasting) && brakes(steer, body, keyYaw) -> return
+			// The sneak before a warp's click holds the feet at an edge, and the slide along it may lead into a cactus or a fire beside that.
+			(drops || body.sneaks && coasting == WalkEdges.Rest.HARMS) && !slow && body.onGround && !holds(coasting) && brakes(steer, body, keyYaw) -> return
 			!holds(coasting) || (pressed && slow && coasting == WalkEdges.Rest.STAYS) -> {
 				sneak = true
 				jump = false

@@ -420,7 +420,7 @@ class WalkTravelTest {
 
 	@Test
 	fun `nobody sneaks to a warp's click beside a cactus`() {
-		// A corridor one wide with the cactus in its wall: the feet slide on past the launch, and an edge right beside may hold them.
+		// A corridor one wide with the cactus in its wall: an edge beside the way may hold sneaking feet right against it.
 		val cactus = WarpBlockInfo(WarpBlocks.HARMFUL, TransmissionFlags.PASSABLE, DoubleArray(0), "cactus")
 		for (at in 0..12) {
 			val grid = WalkGrid().box(-1, 99, -1, 61, 103, 1).carve(0, 100, 0, 60, 102, 0).set(at, 100, 1, cactus)
@@ -433,7 +433,7 @@ class WalkTravelTest {
 			}
 			assertTrue(launches.size > 1, "cactus at $at")
 			// Beside it lie the cells from the one before to the one behind it.
-			for (launch in launches) assertTrue(launch.arc > at + 1.0 || launch.arc < at - 2.0 && launch.last < at - 1.0, "cactus at $at, launch from ${launch.arc} to ${launch.last}")
+			for (launch in launches) assertTrue(launch.arc > at + 1.0 || launch.last < at - 1.0, "cactus at $at, launch from ${launch.arc} to ${launch.last}")
 		}
 	}
 

@@ -382,6 +382,34 @@ class WalkStairsTest {
 	}
 
 	@Test
+	fun `beside a doorway the feet slide in front of it instead of pushing on`() {
+		// The way goes on down between a wall and a block the talisman steps up (Crystal Hollows at 396,70,549), the view is on what lies
+		// behind it: W leads up onto that block, and with A held as well the feet only go away from the doorway again, to and fro.
+		val grid = WalkGrid(0).box(-6, 99, -1, 6, 99, 6).box(-6, 98, -12, 6, 98, -1).box(-3, 100, -1, -1, 102, -1).set(1, 100, 0).box(2, 99, -1, 2, 101, -1).clear(0, 99, -1).clear(1, 99, -1)
+		val physics = WalkPhysics(stepHeight = 1.2, speed = 0.4)
+		val search = WalkSearch(grid, cell(-1, 100, 1), cell(4, 99, -9), physics = physics)
+		assertEquals(WalkSearch.Status.FOUND, search.runAll())
+		val path = WalkPath.smooth(grid, assertNotNull(search.partialPath()))
+		for (yaw in -165..-150) for (step in 0..24) {
+			val x = -0.2 + step * 0.02
+			val body = WalkBody(grid, x, 100.0, 0.3, physics.speed)
+			body.stepHeight = physics.stepHeight
+			body.yaw = yaw.toFloat()
+			val follower = WalkFollower(grid, path, physics = physics)
+			val steering = WalkSteering(grid)
+			val input = WalkSteering.Body()
+			var ticks = 0
+			while (body.z > -0.3 && ++ticks < 60) {
+				val steer = follower.update(body.x, body.y, body.z, body.vx, body.vz, body.onGround, body.friction)
+				body.read(input, body.yaw, physics)
+				steering.update(steer, input)
+				body.tick(steering.forward, steering.left, steering.jump, steering.sprint, steering.sneak)
+			}
+			assertTrue(ticks <= 15, "view $yaw from $x: $ticks ticks, at ${body.x} ${body.z}")
+		}
+	}
+
+	@Test
 	fun `a line climbs no more than it may and the way knows what it climbs`() {
 		// Two steps up, two down.
 		val grid = WalkGrid.floor(-20, 20).box(2, 100, -1, 6, 100, 1).box(4, 101, -1, 5, 101, 1)

@@ -113,19 +113,16 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath,
 
 	/**
 	 * The feet sneak to the click of an etherwarp, and at an edge that holds them right beside the way, against a cactus or a fire there:
-	 * the launch point is [arc], or up to [back] blocks before it, so that the slide past it ([HARM_ROOM]) ends in front of such a block.
-	 * NaN without any.
+	 * the launch point is [arc], or up to [back] blocks before it, in front of such a block. NaN without any.
 	 */
 	private fun clearOfHarm(arc: Double, back: Double): Double {
 		var at = arc
-		while (nearHarm(at) || nearHarm(at + HARM_ROOM)) {
+		while (WalkCells.nearHarm(cells, path.cells[path.cellAt(at)], low = 0)) {
 			at -= HARM_STEP
 			if (at < arc - back) return Double.NaN
 		}
 		return at
 	}
-
-	private fun nearHarm(arc: Double): Boolean = WalkCells.nearHarm(cells, path.cells[path.cellAt(minOf(arc, path.length))], low = 0)
 
 	/** Where from arc length [arc] on the next cell beside something harmful begins, within [SIGHT_BLOCKS]. */
 	private fun harmFrom(arc: Double): Double =
@@ -268,9 +265,6 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath,
 
 		/** An etherwarp's target is looked for this far (blocks) past its launch point; a transmission's landing moves on with the feet up to here. */
 		private const val SIGHT_BLOCKS = 4.0
-
-		/** A launch point in front of harm keeps the way free this far (blocks) behind it: about as far the feet slide on when they sneak. */
-		private const val HARM_ROOM = 1.0
 		private const val HARM_STEP = 0.5
 		private const val LATE_BLOCKS = SPACING
 
