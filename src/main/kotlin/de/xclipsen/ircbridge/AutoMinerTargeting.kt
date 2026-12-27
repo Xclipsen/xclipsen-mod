@@ -93,6 +93,9 @@ object AutoMinerTargeting {
 
 		/** Ticks [pos] is worth waiting (positive) or hurrying for (negative). */
 		fun extraTicks(pos: BlockPos): Double
+
+		/** What a Pickobulus on [center] is worth, 1 where the player works towards, less where they come from. */
+		fun throwShare(center: BlockPos): Double
 	}
 
 	/** Where the bot's order continues from ([AutoMinerScoring.stepTicks]). */
@@ -240,7 +243,7 @@ object AutoMinerTargeting {
 				pickobulusSums, side,
 				x - PICKOBULUS_LOW, y - PICKOBULUS_LOW, z - PICKOBULUS_LOW, x + PICKOBULUS_HIGH, y + PICKOBULUS_HIGH, z + PICKOBULUS_HIGH,
 			)
-			if (total > 0.0) centers += pos to total
+			if (total > 0.0) centers += pos to total * (request.order?.throwShare(pos) ?: 1.0)
 		}
 		if (centers.isEmpty()) return none("pickobulus: no target in range")
 		centers.sortByDescending { it.second }
@@ -266,6 +269,7 @@ object AutoMinerTargeting {
 				total += chance * blockValue
 				blocks++
 			}
+			total *= request.order?.throwShare(center) ?: 1.0
 			if (total <= 0.0 || (best != null && total <= best.value)) continue
 			val lookAt = scene.eye.add(hit.subtract(start))
 			best = PickobulusAim(center, hit, lookAt, total, blocks, learned)

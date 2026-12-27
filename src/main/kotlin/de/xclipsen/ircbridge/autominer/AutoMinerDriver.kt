@@ -35,13 +35,15 @@ import net.minecraft.world.phys.Vec3
  * is, while the player walks there.
  *
  * With none of the vein in reach the shared Walk to Ore ([MinerWalk]) walks to the best spot for it within
- * [WALK_RADIUS] blocks of where the run started (on foot, never further, no warps); with none there either it waits
- * with the mouse free until the vein grows back. While blocks of the vein mined there are due back ([VeinRegrowth]),
- * that wait does not count towards the idle stop; once none is, the idle stop ends the run as before.
+ * [WALK_RADIUS] blocks of where the run started (on foot, never further, no warps), on a Mithril vein with a line only back
+ * onto it; with none there either it waits with the mouse free until the vein grows back. While blocks of the vein mined
+ * there are due back ([VeinRegrowth]), that wait does not count towards the idle stop; once none is, the idle stop ends the
+ * run as before.
  *
  * Of a Mithril vein it plans the standing line ([survey]) from its first block on, a slice per tick while it mines. Then the
- * feet work along it ([feet]): sneaking, in short bursts, back and forth over the whole vein. The player's own movement keys
- * or hands rest them; from beside the line the walk goes back to it ([lineCells]).
+ * feet work along it ([feet]): sneaking, in short bursts, back and forth over the whole vein; where all of it is mined they
+ * wait with the eyes on the block due back first. The player's own movement keys or hands rest them; from beside the line
+ * the walk goes back to it ([lineCells]).
  */
 internal object AutoMinerDriver : MinerDriver {
 	override val settings: MinerSettings get() = AutoMinerOptions.engine
@@ -157,8 +159,9 @@ internal object AutoMinerDriver : MinerDriver {
 
 	override fun idleNote(nowMs: Long): String = when {
 		vein == null -> " (no ore in reach to choose a vein)"
-		walk.walker.phase == OreTrips.Phase.NO_SPOT -> " (none within ${WALK_RADIUS.toInt()} blocks of the start)"
-		else -> ""
+		walk.walker.phase != OreTrips.Phase.NO_SPOT -> ""
+		lineCells != null -> " (none along the vein)"
+		else -> " (none within ${WALK_RADIUS.toInt()} blocks of the start)"
 	}
 
 	override fun regrowthDue(nowMs: Long): Int = regrowth.due(nowMs)
@@ -186,7 +189,8 @@ internal object AutoMinerDriver : MinerDriver {
 
 	override fun statusLine(): String =
 		"vein=${vein?.let(AutoMinerTargets::veinLabel) ?: "none"} veinBy=$veinSource regrowthDue=${regrowth.due(System.currentTimeMillis())} " +
-			"walk(${if (walkAllowed()) "on" else "off"} start=${AutomationDebug.xyz(startX, startY, startZ)} radius=$WALK_RADIUS " +
+			"walk(${if (walkAllowed()) "on" else "off"} start=${AutomationDebug.xyz(startX, startY, startZ)} " +
+			"${if (lineCells != null) "along the line" else "radius=$WALK_RADIUS"} " +
 			"${walk.statusText()} walker(${walk.walker.statusLine()})) line(${survey.statusLine()}) feet(${feet.statusLine()})"
 
 	// ── Walk to Ore ──────────────────────────────────────────────────
@@ -210,7 +214,9 @@ internal object AutoMinerDriver : MinerDriver {
 	/** On the line the feet find the next ore themselves; the walk only brings the player back to it. */
 	override fun tickWaiting(client: Minecraft, nowMs: Long): Boolean = (!feet.isActive || feet.needsWalk) && walk.tickWaiting(client, nowMs)
 
-	override fun tickBetweenOres(client: Minecraft, player: LocalPlayer): Boolean = feet.leadOn(player)
+	override fun tickBetweenOres(client: Minecraft, player: LocalPlayer): Boolean = feet.leadOn(player) {
+		survey.map?.let { map -> regrowth.next { map.indexOf(it) >= 0 } }?.let(BlockPos::of)
+	}
 
 	override fun plannedOrder(): AutoMinerTargeting.PlannedOrder? = feet.order
 

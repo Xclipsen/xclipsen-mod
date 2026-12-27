@@ -42,12 +42,13 @@ internal class VeinPass(private val map: VeinMap, private val line: VeinLine) {
 	/** Live ore in reach of the line that lies behind [s]. */
 	fun behind(s: Double): Int = count { along -> direction * (along - s) <= -BESIDE }
 
-	/** At the end, or with next to nothing ahead and far more behind. Never on a line too short to walk. */
+	/** At the end, with next to nothing ahead and far more behind, or with nothing left but behind. Never on a line too short to walk. */
 	fun shouldTurn(s: Double): Boolean {
 		if (to - from < MIN_LENGTH) return false
 		if (room(s) <= END_MARGIN) return true
 		val ahead = ahead(s)
-		return ahead < FEW_AHEAD && behind(s) >= maxOf(ENOUGH_BEHIND, MUCH_MORE_BEHIND * ahead)
+		if (ahead >= FEW_AHEAD) return false
+		return behind(s) >= if (ahead == 0) 1 else maxOf(ENOUGH_BEHIND, MUCH_MORE_BEHIND * ahead)
 	}
 
 	private inline fun count(place: (Double) -> Boolean): Int {

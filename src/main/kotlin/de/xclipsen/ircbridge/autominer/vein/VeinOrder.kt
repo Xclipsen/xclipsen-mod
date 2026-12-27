@@ -24,6 +24,9 @@ internal class VeinOrder(private val map: VeinMap, private val walk: VeinWalk) :
 		return ticks
 	}
 
+	/** The densest spot ahead: one the feet have passed is worth half, they mine it on the way back anyway. */
+	override fun throwShare(center: BlockPos): Double = if (walk.aheadOf(center) < -LEFT_BEHIND) PASSED_SHARE else 1.0
+
 	private companion object {
 		const val TITANIUM_TICKS = 4.0
 		const val LIGHT_BLUE_TICKS = 1.0
@@ -35,5 +38,6 @@ internal class VeinOrder(private val map: VeinMap, private val walk: VeinWalk) :
 		const val LEFT_BEHIND = 1.5
 		const val LEFT_TICKS = 6.0
 		const val OUTSIDE_TICKS = 3.0
+		const val PASSED_SHARE = 0.5
 	}
 }
