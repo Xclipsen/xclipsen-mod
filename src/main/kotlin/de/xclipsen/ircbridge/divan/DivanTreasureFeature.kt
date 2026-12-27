@@ -10,6 +10,7 @@ import de.xclipsen.ircbridge.SkyBlockItemIds
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import de.xclipsen.ircbridge.XclipsenWorldRenderUtils
 import de.xclipsen.ircbridge.automation.LoadedChunks
+import de.xclipsen.ircbridge.automation.travel.Traveler
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
@@ -309,6 +310,6 @@ internal object DivanTreasureFeature {
 		return "enabled=${config.divanMacroModuleEnabled}, island=${PickobulusHelperFeature.resolveMiningIsland()}, marker=${marker?.toShortString() ?: "-"}, " +
 			"base=${base?.toShortString() ?: "-"}, goldSpots=$goldSpots, detector=$holdingDetector, inMines=$inMines, " +
 			"reading=${if (lastReading.isNaN()) "-" else lastReading}, samples=${solver?.samples ?: 0}, candidates=${solver?.count ?: 0}, " +
-			"solved=${solvedIndex.takeIf { it >= 0 }?.let { "#$it ${DivanTravel.short(spots!![it])}" } ?: "-"}, ignored=${ignored.count { it }}, skipped=${skippedUntil.count { it > tick }}, rejectedBase=${rejectedBase?.toShortString() ?: "-"}, found=$foundSerial"
+			"solved=${solvedIndex.takeIf { it >= 0 }?.let { "#$it ${Traveler.short(spots!![it])}" } ?: "-"}, ignored=${ignored.count { it }}, skipped=${skippedUntil.count { it > tick }}, rejectedBase=${rejectedBase?.toShortString() ?: "-"}, found=$foundSerial"
 	}
 }

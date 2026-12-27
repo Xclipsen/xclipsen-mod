@@ -11,6 +11,8 @@ import de.xclipsen.ircbridge.HotbarSwapGuard
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
+import de.xclipsen.ircbridge.divan.DivanTreasureFeature
+import de.xclipsen.ircbridge.divan.DivanTreasureMacro
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRunStats
@@ -35,7 +37,8 @@ import org.slf4j.LoggerFactory
  *
  * `-Dxclipsen.autotest.scenario=mining` runs the Dwarven Mines mining scenario instead ([tickMining]): the same
  * latency, start position, screenshots and shutdown, with the Auto Miner (`/xclipsen miner start`, once it exists) or
- * the [ScriptedMiner]. `-Dxclipsen.autotest.scenario=travel` runs the fixed trips of the island ([TravelTrips]).
+ * the [ScriptedMiner]. `-Dxclipsen.autotest.scenario=travel` runs the fixed trips of the island ([TravelTrips]),
+ * `=divan` the Divan Treasure Macro in the Crystal Hollows ([tickDivan]).
  */
 object AutoTest {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_testmod/autotest")
@@ -92,6 +95,10 @@ object AutoTest {
 		}
 		if (TRAVEL) {
 			tickTravel(client, total)
+			return
+		}
+		if (DIVAN) {
+			tickDivan(client, total)
 			return
 		}
 		val player = client.player
@@ -417,7 +424,7 @@ object AutoTest {
 	}
 
 	/** Headless runs never grab the mouse, and vanilla only digs with it grabbed ([de.xclipsen.testmod.mixin.MouseHandlerGrabMixin]). */
-	val forcesMouseGrab: Boolean get() = (MINING || TRAVEL) && enabled && started && !finished
+	val forcesMouseGrab: Boolean get() = (MINING || TRAVEL || DIVAN) && enabled && started && !finished
 
 	// ── Travel scenario ─────────────────────────────────────────────────
 
@@ -449,6 +456,47 @@ object AutoTest {
 		if (!over && (SimVideo.enabled || System.nanoTime() - travelSince < total * 50_000_000L)) return
 		finished = true
 		LOGGER.info("[AutoTest t={}] {}; closing the game", runTicks, if (over) "every trip is over" else "time is up")
+	}
+
+	// ── Divan scenario ──────────────────────────────────────────────────
+
+	/** `-Dxclipsen.autotest.scenario=divan`: the Divan Treasure Macro until it stops, the Keepers served, on la's body ([SimDivan]). */
+	private val DIVAN = System.getProperty("xclipsen.autotest.scenario")?.trim()?.lowercase() == "divan"
+	private const val MARKER_WAIT_TICKS = 1200
+	private val DIVAN_SEED = System.getenv("XCLIPSEN_SIM_SEED")?.toLongOrNull() ?: 1L
+
+	private fun tickDivan(client: Minecraft, total: Int) {
+		val player = client.player
+		if (player == null || client.level == null || LocationTracker.currentIsland != IslandType.CRYSTAL_HOLLOWS) {
+			readyTicks = 0
+			return
+		}
+		readyTicks++
+		if (!kitGiven) {
+			if (readyTicks < SETTLE_TICKS) return
+			kitGiven = true
+			player.connection.sendCommand("hlt preset p1")
+			SETTINGS.forEach { (key, value) -> player.connection.sendCommand("hlt set $key $value") }
+			client.singleplayerServer?.let { server -> server.execute { server.playerList.getPlayer(player.uuid)?.let { SimDivan.start(server, it, DIVAN_SEED) } } }
+			START_AT?.let { teleport(client, player.uuid, it) }
+			XclipsenIrcBridgeClient.instance?.config()?.let { config ->
+				config.chScannerModuleEnabled = true
+				config.divanMacroModuleEnabled = true
+			}
+			return
+		}
+		if (!started) {
+			val ready = DivanTreasureFeature.markerPos != null && player.onGround()
+			if (readyTicks < SETTLE_TICKS + KIT_TO_START_TICKS || !ready && readyTicks < MARKER_WAIT_TICKS) return
+			started = true
+			player.connection.sendCommand("xclipsen divan start")
+		}
+		runTicks++
+		if (runTicks % 100 == 0) LOGGER.info("[AutoTest t={}] fps={} | {}", runTicks, client.fps, DivanTreasureMacro.statusLine())
+		if (runTicks < KIT_TO_START_TICKS || DivanTreasureMacro.isRunning && runTicks < total) return
+		finished = true
+		LOGGER.info("[AutoTest t={}] RUN Divan Treasure Macro: {}", runTicks, DivanTreasureMacro.statusLine())
+		if (DivanTreasureMacro.isRunning) DivanTreasureMacro.stop("auto test finished", BotStopCause.END)
 	}
 
 	private fun tickMining(client: Minecraft, total: Int) {

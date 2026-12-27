@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs the Hideonleaf bot (or, with XCLIPSEN_SIM_SCENARIO=mining, a miner in the Dwarven Mines, or with travel the fixed
-# trips of an island: start those with scripts/sim-travel.sh) unattended in the testmod's fake Hypixel (`runTestmodAuto`)
+# Runs the Hideonleaf bot (or, with XCLIPSEN_SIM_SCENARIO=mining, a miner in the Dwarven Mines, with divan the Divan Treasure
+# Macro in the Crystal Hollows, or with travel the fixed trips of an island: start those with scripts/sim-travel.sh) unattended in the testmod's fake Hypixel (`runTestmodAuto`)
 # on a virtual X display (Xvfb, Mesa software rendering) and prints its run statistics. See docs/hideonleaf-planner.md
 # and, for mining and travel, docs/testing.md. Gradle always runs with -PskipUpload: a sim run never uploads a build into
 # the privat release channel.
@@ -10,14 +10,16 @@
 # Environment (all optional):
 #   XCLIPSEN_SIM_SCENARIO       hideonleaf (default) or mining: the Dwarven Mines world (dwarven_test) with Hypixel-style
 #                               server-side mining; the report shows blocks, blocks/min, powder, break and regen times;
-#                               travel: the trips of XCLIPSEN_SIM_ISLAND
+#                               travel: the trips of XCLIPSEN_SIM_ISLAND; divan: a Metal Detector game with 12 treasures and the
+#                               four Keepers, over when the macro stops (give it 900 seconds)
 #   XCLIPSEN_SIM_ISLAND         travel: the island, a trip list of src/testmod/resources/xclipsen_testmod_trips
 #   XCLIPSEN_SIM_MINER          mining: auto (default: the Auto Miner via /xclipsen miner start when that command
 #                               exists, else the scripted miner), macro, commission (the Commission Macro), scripted or none
 #   XCLIPSEN_SIM_MINER_CONFIG   mining: Auto Miner and Commission Macro settings for this run (not saved),
 #                               autoMiner<Field>=value or commissionMacro<Field>=value[,...]
 #                               (e.g. autoMinerMode=fastest,autoMinerMineshaftHunting=true)
-#   XCLIPSEN_SIM_SET            mining: sim settings for the run, key=value[,key=value...] (e.g. miningSpeed=3000,pingless=true)
+#   XCLIPSEN_SIM_SET            mining, divan: sim settings for the run, key=value[,key=value...] (e.g. miningSpeed=3000,pingless=true)
+#   XCLIPSEN_SIM_SEED           divan: where the treasures lie (default 1)
 #   XCLIPSEN_SIM_GOURMAND_AT    mining: start the Mithril Gourmand this many seconds into the run
 #   XCLIPSEN_SIM_PORTAL_AT      mining: send the mineshaft portal line this many seconds into the run
 #   XCLIPSEN_SIM_COMMISSIONS    mining: 1 = show the sim's fake commissions (tab widget, progress, completion line) before
@@ -37,7 +39,8 @@
 #   XCLIPSEN_SIM_FRESH_WORLD    1 = build the test world from the terrain again (default: reuse the saved template)
 #   XCLIPSEN_SIM_DUMP_TERRAIN   write the planner terrain dump (TerrainDump) to this file before the bot starts
 #   XCLIPSEN_SIM_START_AT       x,y,z: put the player there on a platform that goes as the bot starts (e.g. above a shaft);
-#                               mining: on the ground, no platform (default -55.5,143,137.5, a Mithril-rich spot; empty = landing)
+#                               mining: on the ground, no platform (default -55.5,143,137.5, a Mithril-rich spot; empty = landing);
+#                               divan: likewise (default 668.5,65,301.5, outside the Mines of Divan but in sight of the scanner)
 #   XCLIPSEN_SIM_FOLLOW         Follow Bullet for this run: true or false (default: the macro default, false)
 #   XCLIPSEN_SIM_CLICK_DISTANCE Click Distance in blocks for this run (default: the macro default, 2.0)
 #   XCLIPSEN_SIM_SETTINGS       sim settings file ({"version":1,"settings":{...}}, see SimSettings) for this run;
@@ -111,10 +114,11 @@ if (( available_mb < min_available_mb )); then
 fi
 
 scenario="${XCLIPSEN_SIM_SCENARIO:-hideonleaf}"
+[[ "$scenario" != divan ]] || XCLIPSEN_SIM_ISLAND=crystal_hollows
 case "$scenario" in
 	hideonleaf) level_id=galatea_test; template_name=world-template; default_terrain="$root/data/galatea-region" ;;
 	mining) level_id=dwarven_test; template_name=world-template-dwarven; default_terrain="$root/data/dwarven-region" ;;
-	travel)
+	travel | divan)
 		island="${XCLIPSEN_SIM_ISLAND:-}"
 		if ! [[ "$island" =~ ^[a-z0-9_]{1,32}$ ]]; then
 			echo "XCLIPSEN_SIM_ISLAND must be the name of a trip list, got '$island'." >&2
@@ -132,8 +136,12 @@ case "$scenario" in
 		default_terrain="$root/data/islands/$island"
 		[[ -d "$default_terrain" ]] || default_terrain="$root/data/$island-region"
 		;;
-	*) echo "XCLIPSEN_SIM_SCENARIO must be hideonleaf, mining or travel, got '$scenario'." >&2; exit 2 ;;
+	*) echo "XCLIPSEN_SIM_SCENARIO must be hideonleaf, mining, divan or travel, got '$scenario'." >&2; exit 2 ;;
 esac
+
+# In the terrain of an island ("travel_<island>").
+travels=0
+[[ "$scenario" != travel && "$scenario" != divan ]] || travels=1
 
 seconds="${1:-300}"
 if ! [[ "$seconds" =~ ^[0-9]+$ ]] || (( seconds < 10 || seconds > 1800 )); then
@@ -200,12 +208,12 @@ if [[ "$scenario" == mining && $fresh == 1 && -z "$terrain" ]]; then
 	exit 2
 fi
 
-if [[ "$scenario" == travel && $fresh == 1 && -z "$terrain" ]]; then
+if (( travels == 1 && fresh == 1 )) && [[ -z "$terrain" ]]; then
 	echo "The trips need the island's terrain in $default_terrain (docs/testing.md) or XCLIPSEN_SIM_TERRAIN." >&2
 	exit 2
 fi
 
-if [[ "$scenario" == travel ]]; then
+if (( travels == 1 )); then
 	echo "Terrain: $terrain, checksum $(cat -- "$terrain"/*.mca | md5sum | cut -c1-8)"
 fi
 
@@ -234,7 +242,7 @@ fi
 # drops to 30 fps after a minute without real input, to 10 fps after ten). Nothing but the player moves on the trips, so the
 # server need not look after more chunks than it must; the view stays as far as it is, the walker plans over what it sees.
 sed -i '/^maxFps:/d; /^inactivityFpsLimit:/d; /^simulationDistance:/d' "$run_dir/options.txt"
-printf '%s\n' 'maxFps:120' 'inactivityFpsLimit:"minimized"' "simulationDistance:$([[ "$scenario" == travel ]] && echo 5 || echo 10)" >> "$run_dir/options.txt"
+printf '%s\n' 'maxFps:120' 'inactivityFpsLimit:"minimized"' "simulationDistance:$( (( travels == 1 )) && echo 5 || echo 10)" >> "$run_dir/options.txt"
 
 width="${window_size%x*}"
 height="${window_size#*x}"
@@ -245,7 +253,7 @@ gradle_args=(
 	"-PautotestSeconds=$seconds"
 	"-PautotestLatency=${XCLIPSEN_SIM_LATENCY:-3}"
 	"-PtestmodAutoRunDir=$run_dir"
-	"-PtestmodAutoXmx=${XCLIPSEN_CLIENT_XMX:-$([[ "$scenario" == travel ]] && echo 1200m || echo 2G)}"
+	"-PtestmodAutoXmx=${XCLIPSEN_CLIENT_XMX:-$( (( travels == 1 )) && echo 1200m || echo 2G)}"
 	"-PtestmodAutoGraphicsBackend=${XCLIPSEN_GRAPHICS_BACKEND:-OPENGL}"
 )
 [[ -n "${XCLIPSEN_SIM_VARIATION:-}" ]] && gradle_args+=("-PautotestVariation=$XCLIPSEN_SIM_VARIATION")
@@ -264,8 +272,12 @@ if [[ "$scenario" == mining ]]; then
 	[[ -n "${XCLIPSEN_SIM_DUMMY:-}" ]] && gradle_args+=("-PautotestDummy=$XCLIPSEN_SIM_DUMMY")
 	start_at="${XCLIPSEN_SIM_START_AT--55.5,143,137.5}"
 	[[ -n "$start_at" ]] && gradle_args+=("-PautotestStartAt=$start_at")
-elif [[ "$scenario" == travel ]]; then
-	gradle_args+=("-PtestmodWorld=$level_id" -PautotestScenario=travel "-PtestmodBobbyRegionDir=$terrain")
+elif (( travels == 1 )); then
+	gradle_args+=("-PtestmodWorld=$level_id" "-PautotestScenario=$scenario" "-PtestmodBobbyRegionDir=$terrain")
+	if [[ "$scenario" == divan ]]; then
+		gradle_args+=("-PautotestStartAt=${XCLIPSEN_SIM_START_AT:-668.5,65,301.5}")
+		[[ -n "${XCLIPSEN_SIM_SET:-}" ]] && gradle_args+=("-PautotestSet=$XCLIPSEN_SIM_SET")
+	fi
 else
 	[[ -n "$terrain" ]] && gradle_args+=("-PtestmodBobbyRegionDir=$terrain")
 	[[ -n "${XCLIPSEN_SIM_START_AT:-}" ]] && gradle_args+=("-PautotestStartAt=$XCLIPSEN_SIM_START_AT")
@@ -313,7 +325,7 @@ if [[ -f "$run_dir/logs/latest.log" ]]; then
 	} > "$out_dir/client.log"
 fi
 rm -f -- "$started"
-if (( status == 0 && fresh == 1 )) && [[ "$scenario" != travel && -d "$world" ]]; then
+if (( status == 0 && fresh == 1 && travels == 0 )) && [[ -d "$world" ]]; then
 	rm -rf -- "$template"
 	cp -a -- "$world" "$template"
 	rm -f -- "$template/session.lock" "$template/xclipsen_testmod_settings.json"
@@ -327,6 +339,8 @@ if (( status != 0 )); then
 fi
 if [[ "$scenario" == travel ]]; then
 	exit 0 # scripts/sim-travel.sh reports over all islands.
+elif [[ -f "$out_dir/client.log" && "$scenario" == divan ]]; then
+	grep -E 'SimDivan\]|xclipsen/DivanTreasureMacro|RUN Divan' "$out_dir/client.log" | tee "$out_dir/report.txt"
 elif [[ -f "$out_dir/client.log" && "$scenario" == mining ]]; then
 	python3 -I "$root/scripts/sim-mining-report.py" "$out_dir/client.log" | tee "$out_dir/report.txt"
 elif [[ -f "$out_dir/client.log" ]]; then
