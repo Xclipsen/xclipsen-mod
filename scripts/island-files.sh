@@ -8,7 +8,8 @@
 #
 # Run it again whenever data/islands changed, or IslandFile.VERSION: `IslandFileTest` tells when that has to go up. The files stay out
 # of this repository, which is public. The upload needs the secrets of the release uploads (~/.config/xclipsen-release) and goes through
-# an SSH tunnel to the host in XCLIPSEN_UPLOAD_SSH (default ionos), or straight to XCLIPSEN_ISLANDS_URL.
+# an SSH tunnel to the host in XCLIPSEN_UPLOAD_SSH (default ionos), or straight to XCLIPSEN_ISLANDS_URL (a backend on this machine, with
+# a key and a token of its own in XCLIPSEN_RELEASE_SECRETS, to try it out).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 upload=0
@@ -36,7 +37,7 @@ java -Xmx2g --sun-misc-unsafe-memory-access=allow -cp "$(cat "$work/classpath")"
 	maps="$data/islands" terrain="$store" out="$work" islands="$islands" 2>&1 | grep '^|' | tee "$work/table.md"
 [[ "$upload" == 1 ]] || exit 0
 
-secrets="$HOME/.config/xclipsen-release"
+secrets="${XCLIPSEN_RELEASE_SECRETS:-$HOME/.config/xclipsen-release}"
 [[ -r "$secrets/signing-key.pem" && -r "$secrets/upload-token" ]] || { echo "no release secrets on this machine" >&2; exit 2; }
 version="$(sed -n 's/.*const val VERSION = \([0-9]*\).*/\1/p' src/main/kotlin/de/xclipsen/ircbridge/automation/travel/IslandFile.kt)"
 url="${XCLIPSEN_ISLANDS_URL:-}"

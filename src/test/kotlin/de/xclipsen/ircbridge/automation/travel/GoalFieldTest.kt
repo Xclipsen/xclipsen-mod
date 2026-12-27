@@ -22,8 +22,11 @@ class GoalFieldTest {
 	private fun known(grid: WalkGrid, chunks: Int = 1): WarpCells =
 		WarpCells { x, y, z -> if (x shr 4 in -chunks..<chunks && z shr 4 in -chunks..<chunks) grid.info(x, y, z) else de.xclipsen.ircbridge.automation.WarpBlocks.UNKNOWN_INFO }
 
-	private fun map(cells: WarpCells, physics: WalkPhysics, chunks: Int = 1): StandMap =
-		StandMap(cells, physics, -chunks, -chunks, 2 * chunks, Array(4 * chunks * chunks) { ChunkStands.read(cells, it % (2 * chunks) - chunks, it / (2 * chunks) - chunks, 90, 130) })
+	/** Nothing to warp along ladders with, an Aspect of the Void, and one with little mana left. */
+	private val gears = listOf(null, ClimbWarps.Gear(12.0, 4.0, 5), ClimbWarps.Gear(8.0, 4.0, 1))
+
+	private fun map(cells: WarpCells, physics: WalkPhysics, chunks: Int = 1, warps: ClimbWarps.Gear? = null): StandMap =
+		StandMap(cells, physics, -chunks, -chunks, 2 * chunks, Array(4 * chunks * chunks) { ChunkStands.read(cells, it % (2 * chunks) - chunks, it / (2 * chunks) - chunks, 90, 130) }, warps = warps)
 
 	private val topSlab = WarpBlockInfo(WalkGrid.STONE.flags, WalkGrid.SLAB.aotv, doubleArrayOf(0.0, 0.5, 0.0, 1.0, 1.0, 1.0), "slab")
 
@@ -86,9 +89,9 @@ class GoalFieldTest {
 			val cells = known(heap(random))
 			val physics = bodies[round % bodies.size]
 			val water = WaterWay(LiquidPhysics(physics.speed))
-			val map = map(cells, physics)
-			val field = GoalField(map, physics, water.least(physics.runSpeed), 1.0, climbs = true, leaps = true)
-			val climbs = WalkClimb(cells, physics)
+			val gear = gears[round / bodies.size % gears.size]
+			val field = GoalField(map(cells, physics, warps = gear), physics, water.least(physics.runSpeed), climbs = 1.0, leaps = 1.0)
+			val climbs = WalkClimb(cells, physics, gear)
 			for (from in cells(cells, swims = true)) {
 				// One step of the search: whatever it settles right behind its start.
 				val search = WalkSearch(cells, from, maxNodes = 40, physics = physics, climbs = climbs, water = water)
@@ -112,8 +115,8 @@ class GoalFieldTest {
 			val places = cells(cells, swims = false)
 			val goal = places[random.nextInt(places.size)]
 			val start = places[random.nextInt(places.size)]
-			val whole = GoalField(map, physics, null, 1.0, climbs = true, leaps = true).also { it.begin(goal, 0.0) }
-			val led = GoalField(map, physics, null, 1.0, climbs = true, leaps = true, towards = start).also { it.begin(goal, 0.0) }
+			val whole = GoalField(map, physics, null, climbs = 1.0, leaps = 1.0).also { it.begin(goal, 0.0) }
+			val led = GoalField(map, physics, null, climbs = 1.0, leaps = 1.0, towards = start).also { it.begin(goal, 0.0) }
 			whole.run()
 			led.runTo(start)
 			assertEquals(whole.least(start), led.least(start), 0.01, "round $round")
@@ -130,7 +133,7 @@ class GoalFieldTest {
 		repeat(12) { round ->
 			val cells = known(heap(random))
 			val physics = bodies[round % bodies.size]
-			val field = GoalField(map(cells, physics), physics, null, 1.0, climbs = false, leaps = true)
+			val field = GoalField(map(cells, physics), physics, null, climbs = null, leaps = 1.0)
 			val leaps = WalkLeap(cells, physics)
 			val lava = LavaEdges(cells)
 			val out = LongArray(1)
@@ -165,15 +168,17 @@ class GoalFieldTest {
 			val cells = known(heap(random))
 			val physics = bodies[round % bodies.size]
 			val water = if (round % 2 == 0) WaterWay(LiquidPhysics(physics.speed)) else null
-			val map = map(cells, physics)
+			val gear = gears[random.nextInt(gears.size)]
+			val map = map(cells, physics, warps = gear)
 			val places = cells(cells, swims = water != null)
 			repeat(6) {
 				val start = places[random.nextInt(places.size)]
 				val goal = places[random.nextInt(places.size)]
 				val moveCost = if (random.nextInt(2) == 0) 1.0 else 3.0
+				val climbCost = if (gear == null) moveCost else (1.0 + moveCost) / 2.0
 				fun search(stands: StandMap?) = WalkSearch(
-					cells, start, goal, physics = physics, water = water, climbs = WalkClimb(cells, physics), leaps = if (round % 3 > 0) WalkLeap(cells, physics) else null,
-					moveCost = moveCost, stands = stands?.let { StandSource { it } }, guideFrom = 1,
+					cells, start, goal, physics = physics, water = water, climbs = WalkClimb(cells, physics, gear), leaps = if (round % 3 > 0) WalkLeap(cells, physics) else null,
+					moveCost = moveCost, climbCost = climbCost, stands = stands?.let { StandSource { it } }, guideFrom = 1,
 				).also { it.runAll() }
 				val plain = search(null)
 				val guided = search(map)

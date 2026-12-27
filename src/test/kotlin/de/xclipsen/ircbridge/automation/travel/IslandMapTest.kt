@@ -97,6 +97,18 @@ class IslandMapTest {
 		assertTrue(leavesAt(search(lanes(), map)) > 8)
 	}
 
+	@Test
+	fun `of the wrong island only what was loaded stays`() {
+		val map = IslandMap()
+		map.put(known(lanes())[1].stands, cameNew = true, isWhole = true)
+		map.recall(known(walled()))
+		assertEquals(4, map.size)
+		assertTrue(leavesAt(search(lanes(), map)) > 8)
+		map.forget()
+		assertEquals(1, map.size)
+		assertTrue(leavesAt(search(lanes(), map)) < 8)
+	}
+
 	/** An old memory may send the feet wrong, but it does not end a trip: that takes what was loaded. */
 	@Test
 	fun `nothing is given up for what is only remembered`() {

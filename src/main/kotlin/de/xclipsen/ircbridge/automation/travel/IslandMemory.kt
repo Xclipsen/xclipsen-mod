@@ -40,6 +40,10 @@ internal object IslandMemory {
 
 		@Volatile
 		var isRead = false
+
+		/** It is another island after all. */
+		@Volatile
+		var isOver = false
 	}
 
 	private val files by lazy { IslandFiles(FabricLoader.getInstance().configDir.resolve("Xclipsen/islands"), BridgeConfigManager.MOD_BACKEND_BASE_URL) }
@@ -53,23 +57,29 @@ internal object IslandMemory {
 
 	/** Client thread, every tick while something travels. */
 	fun use(player: LocalPlayer) {
-		val session = session?.takeIf { it.map === StandCache.island } ?: open(player) ?: return
-		if (++session.ticks % SAVE_TICKS != 0) return
-		save(session)
-		execute { renew(session) }
+		val island = if (LocationTracker.isOnHypixelSkyBlock) LocationTracker.currentIsland.takeIf { it in LASTING }?.modeIdentifier else null
+		val session = session?.takeIf { it.map === StandCache.island } ?: open(player, island) ?: return
+		if (session.island != island) {
+			// It was still told of the lobby before when it began here.
+			this.session = null
+			session.isOver = true
+			execute { session.map.forget() }
+		} else if (++session.ticks % SAVE_TICKS == 0) {
+			save(session)
+			execute { renew(session) }
+		}
 	}
 
-	private fun open(player: LocalPlayer): Session? {
+	private fun open(player: LocalPlayer, island: String?): Session? {
 		// Right after a change of lobbies the client may still be told of the one before.
-		if (player.tickCount < SURE_TICKS || !LocationTracker.isOnHypixelSkyBlock || Minecraft.getInstance().hasSingleplayerServer()) return null
-		val island = LocationTracker.currentIsland.takeIf { it in LASTING }?.modeIdentifier ?: return null
+		if (island == null || player.tickCount < SURE_TICKS || Minecraft.getInstance().hasSingleplayerServer()) return null
 		val session = Session(island, StandCache.island)
 		val isTaken = execute {
 			val remembered = files.read(island)
 			session.ofBackend = remembered.ofBackend
 			session.seen = remembered.seen
 			// What was seen here counts for more than what everybody has.
-			session.map.recall(remembered.seen + remembered.ofBackend)
+			if (!session.isOver) session.map.recall(remembered.seen + remembered.ofBackend)
 			session.isRead = true
 			renew(session)
 		}
@@ -83,7 +93,7 @@ internal object IslandMemory {
 		val newer = files.renew(session.island) ?: return
 		session.ofBackend = newer
 		session.seen = emptyList()
-		session.map.recall(newer, again = true)
+		if (!session.isOver) session.map.recall(newer, again = true)
 	}
 
 	private fun save(session: Session) {

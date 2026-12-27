@@ -83,7 +83,7 @@ internal object StandCache {
 	}
 
 	/** Most blocks that change are none a body stands on or under: then all that hangs on what was read before stays. */
-	private fun read(world: ChunkCells, index: Int, near: NearCells): Entry {
+	private fun read(world: ChunkCells, index: Int, near: NearCells, island: IslandMap): Entry {
 		val key = key(world, index)
 		// What changes from here on is read once more.
 		changed.remove(key)
@@ -96,13 +96,13 @@ internal object StandCache {
 		}
 	}
 
-	/** The chunks of [world] as they are kept, for a body with [physics]. One thread. */
-	private class View(val world: ChunkCells, val physics: WalkPhysics) {
+	/** The chunks of [world], a part of [island], as they are kept, for a body with [physics]. One thread. */
+	private class View(val world: ChunkCells, val island: IslandMap, val physics: WalkPhysics, val warps: ClimbWarps.Gear? = null) {
 		private val kept = arrayOfNulls<Entry>(world.size)
 		val stands = arrayOfNulls<ChunkStands>(world.size)
 		private val near by lazy(LazyThreadSafetyMode.NONE) { world.near() }
 		val map by lazy(LazyThreadSafetyMode.NONE) {
-			StandMap(world, physics, world.chunkX(0), world.chunkZ(0), world.width, stands, near) { index, make -> moves(index, make) }
+			StandMap(world, physics, world.chunkX(0), world.chunkZ(0), world.width, stands, near, warps = warps) { index, make -> moves(index, make) }
 		}
 
 		init {
@@ -117,7 +117,7 @@ internal object StandCache {
 		/** The chunk at [index] is another one than was read: until it is, its old places stand for it. */
 		fun isUnread(index: Int): Boolean = world.chunk(index)?.let { kept[index]?.chunk?.get() !== it || changed.contains(key(world, index)) } == true
 
-		fun read(index: Int) = keep(index, read(world, index, near))
+		fun read(index: Int) = keep(index, read(world, index, near, island))
 
 		private fun around(index: Int): Array<ChunkStands?> = Array(AROUND * AROUND) { aroundAt(index, it) }
 
@@ -149,6 +149,8 @@ internal object StandCache {
 	private class Looks(private val world: ChunkCells, private val physics: WalkPhysics) {
 		private val began = System.nanoTime()
 		private val changesBefore = changes
+		/** Not the one of the next world, should that come before all of this one is through. */
+		private val island = StandCache.island
 		@Volatile
 		private var stopped = false
 		@Volatile
@@ -156,17 +158,17 @@ internal object StandCache {
 			private set
 
 		fun begin() {
-			val view = View(world, physics)
+			val view = View(world, island, physics)
 			share(view.stands.indices.filter(view::isUnread), ::find) {
 				val near = world.near();
-				{ index -> read(world, index, near) }
+				{ index -> read(world, index, near, island) }
 			}
 		}
 
 		private fun find() {
-			val view = View(world, physics)
+			val view = View(world, island, physics)
 			share(view.stands.indices.filter(view::isUnfound), ::end) {
-				val map = View(world, physics).map
+				val map = View(world, island, physics).map
 				map::find
 			}
 		}
@@ -227,12 +229,13 @@ internal object StandCache {
 		}
 	}
 
-	/** The map of [world] for a plan of a body with [physics]. */
-	fun source(world: ChunkCells, physics: WalkPhysics): StandSource {
+	/** The map of [world] for a plan of a body with [physics] that goes along ladders with [warps]. */
+	fun source(world: ChunkCells, physics: WalkPhysics, warps: ClimbWarps.Gear?): StandSource {
 		isIdle = false
+		val island = island
 		var view: View? = null
-		return StandSource(island, { isLooking }, { View(world, physics).also { view = it }.work() }) {
-			(view ?: View(world, physics)).run {
+		return StandSource(island, { isLooking }, { View(world, island, physics, warps).also { view = it }.work() }) {
+			(view ?: View(world, island, physics, warps)).run {
 				for (index in stands.indices) if (isUnread(index)) read(index)
 				map
 			}

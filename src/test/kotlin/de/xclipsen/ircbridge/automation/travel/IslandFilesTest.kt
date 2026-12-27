@@ -86,7 +86,7 @@ class IslandFilesTest {
 		assertEquals(103, height(files.renew("hub")))
 		assertEquals(103, height(files.read("hub").ofBackend))
 		// Which island, and nothing about who asks.
-		for (request in asked) assertTrue(Regex("/api/islands/(manifest\\?version=1|file\\?version=1&id=hub&sha256=[0-9a-f]{64}) \\[Connection, Content-length, Host, Http2-settings, Upgrade, User-agent]").matches(request), request)
+		for (request in asked) assertTrue(Regex("/api/islands/(manifest\\?version=1|file\\?version=1&id=hub&sha256=[0-9a-f]{64}) \\[(Connection, )?(Content-length, )?Host, User-agent]").matches(request), request)
 	}
 
 	@Test

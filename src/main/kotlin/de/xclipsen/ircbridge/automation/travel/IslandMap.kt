@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.WarpBlocks
+import de.xclipsen.ircbridge.automation.WarpCells
 import net.minecraft.world.level.ChunkPos
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -16,7 +17,7 @@ internal class IslandMap(remembered: Collection<Known> = emptyList()) {
 	class Known(val stands: ChunkStands, val ladders: LongArray)
 
 	/** The last goal, from which so much was known. */
-	private class Asked(val goals: LongArray, val physics: WalkPhysics, val water: GoalField.Water?, val beyondPrice: Double, val revision: Int, val at: Long, val way: Way?)
+	private class Asked(val goals: LongArray, val physics: WalkPhysics, val warps: ClimbWarps.Gear?, val water: GoalField.Water?, val beyondPrice: Double, val revision: Int, val at: Long, val way: Way?)
 
 	/** What the way to a goal costs by [field]. [isSure]: it leads all the way there, not to the edge of what is remembered. */
 	class Way(val field: GoalField, val isSure: Boolean)
@@ -84,21 +85,27 @@ internal class IslandMap(remembered: Collection<Known> = emptyList()) {
 		revision.incrementAndGet()
 	}
 
+	/** What was recalled is of another island: only what was loaded counts. */
+	fun forget() {
+		chunks.keys.removeIf { it !in loaded && it !in glimpsed }
+		revision.incrementAndGet()
+	}
+
 	/** The chunks that were loaded with all around them, as they were last. */
 	fun learned(): List<Known> = loaded.mapNotNull(chunks::get)
 
 	/**
 	 * What the way costs from everywhere to [goals], over ground that is remembered; [begin] starts a field, with its goals or (false) at the edge
-	 * of what is known. Null when none leads near [start].
+	 * of what is known. Null when none leads near [start]. Of [warps] only the range counts, not the mana of the moment.
 	 */
-	fun way(goals: LongArray, start: Long, physics: WalkPhysics, water: GoalField.Water?, beyondPrice: Double, begin: (StandMap, isSure: Boolean) -> GoalField): Way? {
+	fun way(goals: LongArray, start: Long, physics: WalkPhysics, warps: ClimbWarps.Gear?, water: GoalField.Water?, beyondPrice: Double, begin: (StandMap, isSure: Boolean) -> GoalField): Way? {
 		val now = revision.get()
-		val asked = asked?.takeIf { it.revision == now && it.goals.contentEquals(goals) && it.physics.sameAs(physics) && it.water == water && it.beyondPrice == beyondPrice && !(isStale && System.nanoTime() - it.at > STALE_NANOS) }
+		val asked = asked?.takeIf { it.revision == now && it.goals.contentEquals(goals) && it.physics.sameAs(physics) && it.warps?.range == warps?.range && it.water == water && it.beyondPrice == beyondPrice && !(isStale && System.nanoTime() - it.at > STALE_NANOS) }
 		if (asked != null) return asked.way?.also { run(it.field, start) }
 		isStale = false
-		val map = map(physics)
+		val map = map(physics, warps?.let { ClimbWarps.Gear(it.range, it.ticks, MOST_WARPS) })
 		val way = sequenceOf(true, false).map { Way(begin(map, it).also { field -> run(field, start) }, it) }.firstOrNull { it.field.least(start).let { cost -> cost > 0.0 && cost < Double.POSITIVE_INFINITY } }
-		this.asked = Asked(goals, physics, water, beyondPrice, now, System.nanoTime(), way)
+		this.asked = Asked(goals, physics, warps, water, beyondPrice, now, System.nanoTime(), way)
 		return way
 	}
 
@@ -108,7 +115,7 @@ internal class IslandMap(remembered: Collection<Known> = emptyList()) {
 		looked += field.settled - before
 	}
 
-	private fun map(physics: WalkPhysics): StandMap {
+	private fun map(physics: WalkPhysics, warps: ClimbWarps.Gear?): StandMap {
 		var fromX = Int.MAX_VALUE
 		var fromZ = Int.MAX_VALUE
 		var toX = Int.MIN_VALUE
@@ -125,13 +132,16 @@ internal class IslandMap(remembered: Collection<Known> = emptyList()) {
 			val index = (known.stands.chunkZ - fromZ) * width + known.stands.chunkX - fromX
 			if (known.stands.chunkX - fromX < width && index < stands.size) stands[index] = known.stands
 		}
-		return StandMap({ x, _, z -> if (chunks.containsKey(ChunkPos.pack(x shr 4, z shr 4))) WarpBlocks.AIR_INFO else WarpBlocks.UNKNOWN_INFO }, physics, fromX, fromZ, width, stands, ladders = { chunks[ChunkPos.pack(it.chunkX, it.chunkZ)]?.ladders ?: NO_LADDERS })
+		val cells = WarpCells { x, _, z -> if (chunks.containsKey(ChunkPos.pack(x shr 4, z shr 4))) WarpBlocks.AIR_INFO else WarpBlocks.UNKNOWN_INFO }
+		return StandMap(cells, physics, fromX, fromZ, width, stands, ladders = { chunks[ChunkPos.pack(it.chunkX, it.chunkZ)]?.ladders ?: NO_LADDERS }, warps = warps)
 	}
 
 	private companion object {
 		val NO_LADDERS = LongArray(0)
 		/** Chunks in a row: no island is larger, and a [StandMap] counts no further. */
 		const val MOST_WIDE = 160
+		/** As many as any ladder takes. */
+		const val MOST_WARPS = 16
 		/** A changed block does not matter to a way before so long. */
 		const val STALE_NANOS = 5_000_000_000L
 	}

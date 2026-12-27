@@ -9,13 +9,13 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * What the rest of a way costs at least, for one [WalkSearch] after the other to the same goal: [field] of the goal with climbs and leaps at
- * so many times their price, and with leaps or without. Each one is worked out when it is first asked for.
+ * What the rest of a way costs at least, for one [WalkSearch] after the other to the same goal: [field] of the goal with climbs and leaps for the time
+ * they take (plain) or, where they are [dearer] than that, at their price there, and with leaps or without. Each one is worked out when it is first asked for.
  */
-internal class GoalGuide(moveCost: Double, private val hasLeaps: Boolean, private val field: (moveCost: Double, leaps: Boolean) -> GoalField) {
-	private val walking by lazy(LazyThreadSafetyMode.NONE) { field(moveCost, false) }
-	private val leaping by lazy(LazyThreadSafetyMode.NONE) { if (hasLeaps) field(moveCost, true) else walking }
-	private val plain by lazy(LazyThreadSafetyMode.NONE) { if (moveCost == 1.0) leaping else field(1.0, hasLeaps) }
+internal class GoalGuide(dearer: Boolean, private val hasLeaps: Boolean, private val field: (plain: Boolean, leaps: Boolean) -> GoalField) {
+	private val walking by lazy(LazyThreadSafetyMode.NONE) { field(!dearer, false) }
+	private val leaping by lazy(LazyThreadSafetyMode.NONE) { if (hasLeaps) field(!dearer, true) else walking }
+	private val plain by lazy(LazyThreadSafetyMode.NONE) { if (!dearer) leaping else field(true, hasLeaps) }
 
 	/** From [cell] without a leap; 0 where nothing is known of it, infinite where no way leads on. */
 	fun onFoot(cell: Long): Double = walking.least(cell)
@@ -39,7 +39,13 @@ internal class GoalGuide(moveCost: Double, private val hasLeaps: Boolean, privat
  * With a cell to run [towards] it looks that way first (an A* backwards) and leaves out what lies on no short way from there.
  */
 internal class GoalField(
-	private val map: StandMap, private val physics: WalkPhysics, water: Water?, moveCost: Double, climbs: Boolean, leaps: Boolean, private val towards: Long = NOWHERE,
+	private val map: StandMap,
+	private val physics: WalkPhysics,
+	water: Water?,
+	/** So many times their price climbs and leaps cost; null goes without them. */
+	climbs: Double?,
+	leaps: Double?,
+	private val towards: Long = NOWHERE,
 ) {
 	/** What water costs at least, in blocks of running: a block through it, going in, and coming out. */
 	data class Water(val block: Double, val into: Double, val out: Double)
@@ -66,9 +72,8 @@ internal class GoalField(
 	/** Places by what a whole way over them costs, a block apart. */
 	private val rows = ArrayList<IntArrayList?>()
 	private var row = 0
-	/** What a climb or a leap costs, in parts of its price: how often it is counted. */
-	private val moveCost = units(moveCost)
-	private val links = listOfNotNull(if (climbs) map.climbs else null, if (leaps) map.leaps else null)
+	/** The climbs and leaps, and what one costs in parts of its price. */
+	private val links = listOfNotNull(climbs?.let { map.climbs to units(it) }, leaps?.let { map.leaps to units(it) })
 
 	/** Places looked at. */
 	var settled = 0
@@ -199,8 +204,8 @@ internal class GoalField(
 				visit(from, other, at, if (wet || leaves) max(BLOCK, (if (wet) wetBlock else BLOCK) + if (leaves == wet) 0 else if (wet) into else out) else straight[stairs][rise - lowest])
 			}
 		}
-		for (links in links) links.into(index, stand) { from, price ->
-			visit(StandMap.chunkOf(from), map.chunk(StandMap.chunkOf(from))!!, StandMap.standOf(from), price * moveCost shr UNIT_BITS)
+		for ((links, times) in links) links.into(index, stand) { from, price ->
+			visit(StandMap.chunkOf(from), map.chunk(StandMap.chunkOf(from))!!, StandMap.standOf(from), price * times shr UNIT_BITS)
 		}
 	}
 

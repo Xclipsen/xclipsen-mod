@@ -151,6 +151,11 @@ python3 -I scripts/bobby-island-report.py --merge=data/islands --jobs 8 <bobby r
   missing, on small islands everything. To record an island, walk from one end to the other and back until every part was out of view once.
 - Crystal Hollows, Garden, Catacombs and Kuudra differ between lobbies or players; the fullest folder is copied.
 
+**The maps the mod plans with** beyond the loaded world (`docs/travel.md`, "The island from before") are made of these copies:
+`scripts/island-files.sh` writes one file for each island that is the same in every lobby into `build/island-files`, about 5 MB for all of them, reads each one back
+and prints a table (chunks, places, ladders, bytes, times). `--upload` puts them onto the mod backend for every player, only on la's word. Run it again
+when the copies or `IslandFile.VERSION` changed.
+
 ## Mining simulation (Dwarven Mines)
 
 The testmod (`src/testmod`) has a second test world, `dwarven_test`: the Dwarven Mines from a Bobby cache, with
@@ -393,6 +398,7 @@ XCLIPSEN_CROSS_COMPARE="before=<out folder>" scripts/cross-walks.sh     # both s
   against movement, time and length against the simulation's yardstick on dry feet. Findings close together are one incident,
   named after its first one. `slower` is what vanilla's body does at that speed (a step down at Speed 400 costs half the speed
   while the body is in the air) and counts as fine.
+- **With the island known from before:** `JAVA_TOOL_OPTIONS=-Dcross.memory=1` lets every walk remember its whole island, as if the backend's map were there.
 - **Results** in `build/cross-walks/out`: `report.md` (causes with sample places), `walks.tsv`, `incidents.tsv`, `findings.tsv`, `warps.tsv`
   (every warp that was begun: kind, how it ended, ticks and blocks until its click, ticks the feet stood for it, where they were
   then, the cell the server put them in, blocks down to a floor there (-1: none within 6) and blocks they fell until they stood).

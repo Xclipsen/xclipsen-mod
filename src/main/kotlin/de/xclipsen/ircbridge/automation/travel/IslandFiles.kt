@@ -31,7 +31,7 @@ internal class IslandFiles(private val folder: Path, private val backend: String
 	/** What is known of an island from before: [ofBackend] everybody's map of it, [seen] what was otherwise here. */
 	class Remembered(val ofBackend: List<IslandMap.Known>, val seen: List<IslandMap.Known>)
 
-	private val http = lazy { HttpClient.newBuilder().connectTimeout(CONNECT).followRedirects(HttpClient.Redirect.NEVER).build() }
+	private val http = lazy { HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(CONNECT).followRedirects(HttpClient.Redirect.NEVER).build() }
 
 	/** By the [clock]: before that nobody asks the backend, for this island or (after a failure) for any. */
 	private val asksAgain = HashMap<String, Long>()
