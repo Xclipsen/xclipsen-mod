@@ -67,7 +67,7 @@ object CrossMain {
 				continue
 			}
 			val limits = way.places.zipWithNext().mapIndexed { i, (a, b) -> ((if (best[i].ticks > 0) best[i].ticks else hypot((a.x - b.x).toDouble(), (a.z - b.z).toDouble()) * 8) * LIMIT_FACTOR).toInt() + LIMIT_EXTRA }
-			for (seed in seeds) jobs += "folder=$terrain\tterrain=${way.terrain}\tisland=${way.island}\tdimension=${way.list.dimension}\ttype=${way.list.type}\tpads=${options.getValue("pads")}\tid=${way.id}\tprofile=$profile\tseed=$seed\t" +
+			for (seed in seeds) jobs += "${on(way.list, way.island, terrain, way.terrain, options)}\tid=${way.id}\tprofile=$profile\tseed=$seed\t" +
 				"places=${way.places.joinToString(";", transform = ::text)}\tlimits=${limits.joinToString(";")}${if (trace) "\ttrace=1" else ""}"
 		}
 		screen.println("${jobs.size} walks, $skipped left out (no way on foot)")
@@ -97,14 +97,18 @@ object CrossMain {
 		exitProcess(0)
 	}
 
+	/** What every walk on an island tells [CrossWorker] about it. */
+	private fun on(list: TravelIsland, island: String, folder: File, terrain: String, options: Map<String, String>): String =
+		"folder=$folder\tterrain=$terrain\tisland=$island\tdimension=${list.dimension}\ttype=${list.type}\tpads=${options.getValue("pads")}"
+
 	/** Every seed and player on one way, as the log of a simulated trip. */
 	@Suppress("LongParameterList")
 	private fun show(island: String, places: String, options: Map<String, String>, terrain: File, maps: File, lists: File, profiles: List<String>, seeds: IntRange, threads: Int) {
-		val dimension = TripList.parse(island, File(lists, "$island.txt").readLines()).dimension
+		val list = TripList.parse(island, File(lists, "$island.txt").readLines())
 		val way = places.split(';').map(::pos)
 		val limits = way.zipWithNext().joinToString(";") { (a, b) -> (sqrt(a.distSqr(b)) * SHOWN_TICKS_PER_BLOCK).toInt().plus(SHOWN_TICKS).toString() }
 		val jobs = profiles.flatMap { profile -> seeds.map { seed ->
-			"mode=show\tfolder=$terrain\tterrain=${terrainOf(maps, island)}\tisland=$island\tdimension=$dimension\tpads=${options.getValue("pads")}\tid=show\tprofile=$profile\tseed=$seed\tplaces=$places\tlimits=$limits\treach=${options["reach"] ?: SHOWN_REACH}"
+			"mode=show\t${on(list, island, terrain, terrainOf(maps, island), options)}\tid=show\tprofile=$profile\tseed=$seed\tplaces=$places\tlimits=$limits\treach=${options["reach"] ?: SHOWN_REACH}"
 		} }
 		val answers = arrayOfNulls<String>(jobs.size)
 		val pool = Pool(minOf(threads, jobs.size))
