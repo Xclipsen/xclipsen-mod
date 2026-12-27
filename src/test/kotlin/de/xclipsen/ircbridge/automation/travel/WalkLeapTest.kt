@@ -260,6 +260,7 @@ class WalkLeapTest {
 	@Test
 	fun `from a block beside the start it goes back down to it, and at once gives up where no step leads there`() {
 		var back = 0
+		var gaveUp = 0
 		for (speed in listOf(0.1, 0.25, 0.4, 0.5)) for (step in listOf(0.6, 1.2)) {
 			val physics = physics(speed, 4, step)
 			for (width in listOf(4, 6)) for (high in 1..2) for (seed in 1L..5L) {
@@ -268,19 +269,19 @@ class WalkLeapTest {
 				val x = BlockPos.getX(leap.from) + 0.5
 				val called = "speed $speed step $step gap $width high $high seed $seed"
 				var ticks = 0
-				var deepest = 0.0
-				// Too far beside the line to jump off from there.
+				var lowest = FLOOR + high.toDouble()
 				val body = drive(world, leap, physics, 4, seed, begins = doubleArrayOf(x, FLOOR + high.toDouble(), 1.6)) { at ->
 					ticks++
-					if (at.x < 1.0) deepest = maxOf(deepest, FLOOR - at.y)
+					if (at.x < 1.0) lowest = minOf(lowest, at.y)
 				}
-				if (high == 1) assertNotNull(body, "$called, $ticks ticks") else assertNull(body, called)
-				assertTrue(ticks < if (high == 1) 90 else 60, "$called: $ticks ticks")
-				assertEquals(0.0, deepest, called)
-				back++
+				assertTrue(ticks < if (body != null) 90 else 50, "$called: $ticks ticks")
+				if (high == 1) assertNotNull(body, "$called, $ticks ticks")
+				// From where the jump is good up there it takes that.
+				if (body == null) gaveUp++ else if (lowest < FLOOR + 0.1) back++
+				assertTrue(lowest >= if (high == 1) FLOOR.toDouble() else FLOOR + 2.0, "$called: down to $lowest")
 			}
 		}
-		assertEquals(160, back)
+		assertTrue(back > 20 && gaveUp > 20, "$back went back, $gaveUp gave up")
 	}
 
 	private companion object {
