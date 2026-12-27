@@ -33,6 +33,7 @@ internal class LavaRescue(
 	)
 
 	private val edges = LavaEdges(cells)
+	private val rays = LadderRays.of(cells)
 	private val refused = LongOpenHashSet()
 	/** Stands the feet get somewhere from, and those on a rock in the lava, as far as they were looked at. */
 	private val roomy = LongOpenHashSet()
@@ -162,8 +163,8 @@ internal class LavaRescue(
 		if (etherwarp <= 0.0) return EtherwarpRays.NONE
 		val eye = y + EtherwarpRays.SNEAK_EYE_HEIGHT
 		val look = EtherwarpRays.look(yaw, pitch)
-		val target = EtherwarpRays.etherwarpTarget(cells, x, eye, z, look[0], look[1], look[2], etherwarp)
-		return if (target != EtherwarpRays.NONE && EtherwarpRays.hitsRobustly(cells, x, eye, z, yaw, pitch, target, etherwarp)) target else EtherwarpRays.NONE
+		val target = EtherwarpRays.etherwarpTarget(rays, x, eye, z, look[0], look[1], look[2], etherwarp)
+		return if (target != EtherwarpRays.NONE && EtherwarpRays.hitsRobustly(rays, x, eye, z, yaw, pitch, target, etherwarp)) target else EtherwarpRays.NONE
 	}
 
 	/** Out of the lava at least, when a transmission straight up gets high enough to aim again while the body falls. */
