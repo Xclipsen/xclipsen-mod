@@ -134,6 +134,7 @@ internal class CrossWalk(
 			log?.invoke("$tick $line")
 		}
 		repeat(5) { step(false) }
+		repeat(IDLE) { step(true) }
 		for ((index, goal) in goals.withIndex()) {
 			track.leg(goal)
 			walker.goTo(client, goal)
@@ -351,6 +352,8 @@ internal class CrossWalk(
 	companion object {
 		/** As in the simulation (scripts/sim-autotest.sh). */
 		const val VIEW = 10
+		/** So many ticks the module is on already before it has somewhere to go (`-Dcross.idle=100`). */
+		private val IDLE = Integer.getInteger("cross.idle", 0)
 		private const val SAFE_FALL = 53.0
 		private const val VANILLA_STEP = 0.6
 		private const val FRAMES = 3
