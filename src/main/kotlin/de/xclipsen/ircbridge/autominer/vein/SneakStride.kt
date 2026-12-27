@@ -8,8 +8,9 @@ import kotlin.math.abs
 
 /**
  * The bursts in which a sneaking player shifts along a line while mining (pure, a step per tick). The movement keys go down
- * once the crosshair has moved ahead of the feet or little ore is left in reach, and up again when the feet have caught up,
- * ore would be left behind or the burst has lasted long enough ([tick]). Which keys is read from the look: W, A, D or W with
+ * once the crosshair has moved ahead of the feet, after a longer stand a little is enough, or little ore is left in reach.
+ * They go up again when the feet have caught up, too much ore would be left behind or the burst has lasted long enough
+ * ([tick]). Which keys is read from the look: W, A, D or W with
  * a side key, whatever leads along the way, never S ([steer]). Every threshold is drawn anew per burst.
  */
 internal class SneakStride(private val random: Random = Random()) {
@@ -34,6 +35,8 @@ internal class SneakStride(private val random: Random = Random()) {
 		private set
 	private var pressAt = 0.0
 	private var releaseAt = 0.0
+	/** The lead with which the burst ends: [releaseAt], or lower when it began with little. */
+	private var enough = 0.0
 	private var longest = 0
 	private var wrongTicks = 0
 	/** The keys of the pair before, held on for a tick or two while the new one goes down. */
@@ -54,15 +57,19 @@ internal class SneakStride(private val random: Random = Random()) {
 		now++
 		lead += LEAD_SHARE * ((if (ahead.isNaN()) NOTHING_AHEAD else ahead) - lead)
 		val scarce = inReach < ENOUGH_ORE
+		// Where enough lies ahead, what stays behind is no loss: it is still there on the way back.
+		val plenty = inReach - behind >= PLENTY_AHEAD
 		if (going) {
 			held++
 			if (held < MIN_HELD) return true
-			val caughtUp = !scarce && (lead < releaseAt || behind >= MANY_BEHIND)
+			val caughtUp = !scarce && (lead < enough || behind >= MANY_BEHIND && !plenty)
 			if (caughtUp || room <= 0.0 || held >= longest) release(scarce)
 		} else {
-			val wanted = lead > pressAt && behind <= FEW_BEHIND && now >= pauseUntil
+			val patience = ((now - pauseUntil) / PATIENCE_TICKS).coerceIn(0.0, 1.0)
+			val wanted = now >= pauseUntil && lead > pressAt - PATIENCE_LEAD * patience && (behind <= FEW_BEHIND || plenty)
 			if (room >= MIN_ROOM && (wanted || scarce && now >= scarceUntil)) {
 				going = true
+				enough = minOf(releaseAt, lead - MIN_CATCH_UP)
 				held = 0
 				bursts++
 			}
@@ -172,6 +179,11 @@ internal class SneakStride(private val random: Random = Random()) {
 		const val MAX_PRESS = 1.9
 		const val MIN_RELEASE = -0.2
 		const val MAX_RELEASE = 0.6
+		/** After this many ticks beyond the pause a burst begins with this much less lead. */
+		const val PATIENCE_TICKS = 24.0
+		const val PATIENCE_LEAD = 1.8
+		/** A burst takes the feet at least this much closer to (or past) the crosshair. */
+		const val MIN_CATCH_UP = 1.0
 		const val MIN_HELD = 4
 		const val MIN_LONGEST = 8
 		const val MAX_LONGEST = 16
@@ -187,6 +199,8 @@ internal class SneakStride(private val random: Random = Random()) {
 		/** No burst begins with more ore than this about to be left behind, and one ends with this much. */
 		const val FEW_BEHIND = 3
 		const val MANY_BEHIND = 6
+		/** Unless this many blocks in reach lie ahead. */
+		const val PLENTY_AHEAD = 6
 		/** No burst for less way than this. */
 		const val MIN_ROOM = 0.5
 

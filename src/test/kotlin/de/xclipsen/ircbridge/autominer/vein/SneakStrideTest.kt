@@ -43,9 +43,17 @@ class SneakStrideTest {
 	}
 
 	@Test
-	fun `the feet stand while the crosshair is beside them or ore would be left behind`() {
-		assertEquals(emptyList(), lengths(400, { 0.5 }).first)
-		assertEquals(emptyList(), lengths(400, { 2.5 }, behind = 5).first)
+	fun `the feet stand while the crosshair is behind them or ore would be left behind`() {
+		assertEquals(emptyList(), lengths(400, { -1.0 }).first)
+		assertEquals(emptyList(), lengths(400, { 2.5 }, inReach = 8, behind = 5).first)
+		assertTrue(lengths(400, { 2.5 }, inReach = 20, behind = 9).first.isNotEmpty(), "what stays behind is no loss with this much ahead")
+	}
+
+	@Test
+	fun `with the crosshair just before them they stand longer, but not forever`() {
+		val near = lengths(4000, { going -> if (going) -2.0 else 0.4 }).second
+		val far = lengths(4000, { going -> if (going) -2.0 else 3.0 }).second
+		assertTrue(near.average() > far.average() + 5.0 && near.max() <= 70, "$near $far")
 	}
 
 	@Test
