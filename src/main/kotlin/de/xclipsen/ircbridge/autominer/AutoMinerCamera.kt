@@ -47,7 +47,7 @@ internal class AutoMinerCamera {
 	fun pointOn(pos: BlockPos): Vec3? = if (pos == block) glide.point else null
 
 	/**
-	 * Turns to [point] on [pos], a move of its own: bell-shaped, a little softer than a flick, without a staged miss. Returns
+	 * Turns to [point] on [pos], a move of its own: bell-shaped, without a staged miss. Returns
 	 * the ticks after which a dig must have started ([MAX_START_TICKS], more after a long turn).
 	 */
 	fun hop(client: Minecraft, player: LocalPlayer, pos: BlockPos, point: Vec3): Int {
@@ -121,8 +121,8 @@ internal class AutoMinerCamera {
 	}
 
 	companion object {
-		/** A hop takes this much longer than the engine's quickest turn; at 1.4 it peaks like la's own (22.9 * degrees^0.67 per second). */
-		const val HOP_PACE = 1.1f
+		/** The length of a hop against the engine's quickest turn. At 1.4 it peaks like la's own (22.9 * degrees^0.67 per second), but costs a tenth of the blocks. */
+		const val HOP_PACE = 1.0f
 		/** Drift (degrees) around the gliding point. */
 		private const val SLACK = 0.4f
 		/** A dig that has not started by then never will: the crosshair does not find the block. */
