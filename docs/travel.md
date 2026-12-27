@@ -430,13 +430,14 @@ missed (on Hypixel neither mobs nor players push it). What counts is where a fal
 1. `HopScan` looks along the path ahead for launch points: an etherwarp (`EtherwarpHops.find`, sneaking eye) that saves
    at least 12 blocks, or an instant transmission (`EtherwarpHops.findTransmission`, 8 + Tuned Transmission blocks, a
    landing under both of Hypixel's close-floor outcomes) that saves at least 7, each only when 3 ticks faster than running. Steps and
-   drops it skips count as what they cost the search (`WalkPath.slowed`): a block up a stair takes two ticks, not one.
-   A warp the view has to turn for by more than 15 degrees, to its target and back onto the way behind the landing, has to be 5 ticks
+   drops it skips count as what they cost the search (`WalkPath.slowed`): a block up a stair takes two ticks, not one. A bend counts too, about
+   4 ticks for a corner of 90 degrees at Speed 400: up a spiral staircase a run is half as fast as straight on, and small warps are worth it there.
+   A warp the view has to turn for by more than 15 degrees, to its target and back onto the way behind the landing, has to be 6 ticks
    faster still (`HopScan.TURN_TICKS`); between two warps in a row it counts from target to target. So where small ones would
    follow each other to and fro the feet run and the view rests, along a straight tunnel they stay. One that stands for a climb, a
    leap or a drop of the way (`Hop.replaces`) never pays for its turns.
    It looks every 2.5 blocks, every block before water, and from every edge a jump or drop of the way begins at: often only that spot
-   shows the ground below. What the way takes longer for on steps and drops before the launch point counts when it chooses between them.
+   shows the ground below. What the way takes longer for on steps, drops and bends before the launch point counts when it chooses between them.
    A floor block far off on level ground shows only its top, too flat for a robust aim: `EtherwarpRays.grazes` knows that from two
    cells, before up to 36 rays look for one (they made the longest ticks on the client thread).
 2. `EtherwarpStep.beginRunning` starts as many ticks before the launch point as hand and turn need (`HopScan.prepareTicks`,
