@@ -51,6 +51,15 @@ class IslandMapTest {
 		assertNull(round.promise, "it is known to lead there: one look does not end it")
 	}
 
+	/** From chunk 2 on the goal's floor lies three blocks lower. On the straight lane the upper one goes on over it, up to a wall; only the other one leads down. */
+	@Test
+	fun `a floor under the next one is none to step onto`() {
+		val lower = lanes().carve(32, 97, 2, 62, 99, 14).box(32, 96, 1, 63, 96, 15).box(32, 97, 1, 63, 103, 1).box(32, 97, 15, 63, 103, 15).box(32, 97, 7, 55, 103, 9)
+		fun leaves(grid: WalkGrid): Int = leavesAt(WalkSearch(loaded(grid), start, cell(60, 97, 4), stands = StandSource(IslandMap(known(grid))) { error("not for so short a way") }).also { it.runAll() })
+		assertTrue(leaves(lower) < 8, "both lead down")
+		assertTrue(leaves(lower.box(32, 99, 2, 44, 99, 6).box(45, 99, 2, 45, 103, 6)) > 8, "the straight one goes on above")
+	}
+
 	/** The island was rebuilt since: free before and a wall now, and the other way round. */
 	@Test
 	fun `what was loaded counts, not what is remembered`() {

@@ -151,9 +151,13 @@ internal class GoalField(
 		val chunk = (if (index < 0) null else map.chunk(index)) ?: return Double.POSITIVE_INFINITY
 		val here = least(cell).let { if (it > 0.0) it else Double.POSITIVE_INFINITY }
 		var least = Double.POSITIVE_INFINITY
+		val from = BlockPos.getY(cell)
 		for (stand in chunk.from(column(x, z)) until chunk.from(column(x, z) + 1)) {
-			if (chunk.y(stand) - BlockPos.getY(cell) !in -deepest..2) continue
-			val there = least(BlockPos.asLong(x, chunk.y(stand), z))
+			val y = chunk.y(stand)
+			// A floor under the next one is none to step onto from here.
+			if (y - from !in -deepest..2 || !chunk.fits(stand, max(y, from))) continue
+			if (from - y > 1 && dx != 0 && dz != 0 || from - y > WalkPhysics.SHORT_DROP && !isMissHarmless(x, from, z, dx, dz)) continue
+			val there = least(BlockPos.asLong(x, y, z))
 			if (there < here) least = min(least, there + 1.0)
 		}
 		return least
