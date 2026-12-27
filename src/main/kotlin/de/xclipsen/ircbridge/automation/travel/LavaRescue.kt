@@ -39,6 +39,7 @@ internal class LavaRescue(
 	private val roomy = LongOpenHashSet()
 	private val rocks = LongOpenHashSet()
 	private var upRefused = false
+	private var rose = false
 	/** Every look of this search, the cheapest first, and the one to try next; null before a search. */
 	private var looks: List<Look>? = null
 	private var next = 0
@@ -171,11 +172,24 @@ internal class LavaRescue(
 	/** Out of the lava at least, when a transmission straight up gets high enough to aim again while the body falls. */
 	private fun upwards(x: Double, y: Double, z: Double, yaw: Float, pitch: Float): Aim? {
 		if (transmission <= 0.0 || upRefused) return null
-		val end = Transmission.predict(cells, x, y, z, EtherwarpRays.STAND_EYE_HEIGHT, 0.0, 1.0, 0.0, transmission) ?: return null
-		val landing = BlockPos.asLong(floor(end[0]).toInt(), floor(end[1]).toInt(), floor(end[2]).toInt())
+		// From up there was nothing in reach the last time: leans out from under what is above, if there is room beside it.
+		if (rose) for (turn in LEAN_TURNS) up(x, y, z, Mth.wrapDegrees(yaw + turn), LEANING, maxOf(abs(turn), abs(LEANING - pitch)))?.let { return it }
+		return up(x, y, z, yaw, STRAIGHT_UP, abs(STRAIGHT_UP - pitch))
+	}
+
+	private fun up(x: Double, y: Double, z: Double, yaw: Float, pitch: Float, turn: Float): Aim? {
+		val eye = EtherwarpRays.STAND_EYE_HEIGHT
+		val look = EtherwarpRays.look(yaw, pitch)
+		val end = Transmission.predict(cells, x, y, z, eye, look[0], look[1], look[2], transmission) ?: return null
 		if (end[1] < y + MIN_RISE) return null
-		val point = doubleArrayOf(x, y + EtherwarpRays.STAND_EYE_HEIGHT + transmission, z)
-		return Aim(yaw, STRAIGHT_UP, landing, false, abs(STRAIGHT_UP - pitch) / TURN_PER_TICK, point, up = true)
+		val landing = BlockPos.asLong(floor(end[0]).toInt(), floor(end[1]).toInt(), floor(end[2]).toInt())
+		val point = doubleArrayOf(x + look[0] * transmission, y + eye + look[1] * transmission, z + look[2] * transmission)
+		return Aim(yaw, pitch, landing, false, turn / TURN_PER_TICK, point, up = true)
+	}
+
+	/** The click [aim] brought the body where it leads. */
+	fun landed(aim: Aim) {
+		if (aim.up) rose = true
 	}
 
 	/** The server did not take this click, or nothing came of it: the search begins again without its landing. */
@@ -233,6 +247,8 @@ internal class LavaRescue(
 		private const val YAWS = 24
 		private val PITCHES = floatArrayOf(-80.0f, -60.0f, -45.0f, -30.0f, -20.0f, -10.0f, 0.0f, 10.0f, 25.0f, 45.0f, 65.0f)
 		private const val STRAIGHT_UP = -90.0f
+		private const val LEANING = -60.0f
+		private val LEAN_TURNS = floatArrayOf(0.0f, 90.0f, -90.0f, 180.0f)
 
 		/** So many angles above and below a look are tried for the middle of those that lead out, so far from each other. */
 		private const val BESIDE = 5

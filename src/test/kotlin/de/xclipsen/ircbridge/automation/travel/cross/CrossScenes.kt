@@ -71,12 +71,12 @@ class CrossScenes : Function<String, String> {
 					}
 				}
 			}
-			// Falling beside a path too far above for the AOTV, which has no etherwarp.
-			"lava ravine" -> play(terrain, "p1", BlockPos(8, FLOOR + 16, 30), BlockPos(100, FLOOR + 16, 30), BlockPos(100, FLOOR + 16, 30)) { walk, _, _ ->
+			// Falling beside or right under a path too far above for the AOTV, which has no etherwarp.
+			"lava ravine", "under the path" -> play(terrain, "p1", BlockPos(8, FLOOR + 16, 30), BlockPos(100, FLOOR + 16, 30), BlockPos(100, FLOOR + 16, 30)) { walk, _, _ ->
 				(walk.player.x > 40.0).also {
 					if (it) {
 						for (slot in 0 until 9) walk.player.inventory.getItem(slot).let { item -> CustomData.update(DataComponents.CUSTOM_DATA, item) { data -> data.remove("ethermerge") } }
-						walk.place(walk.player.x, FLOOR + 8.0, 40.5)
+						if (scene == "lava ravine") walk.place(walk.player.x, FLOOR + 8.0, 40.5) else walk.place(walk.player.x, FLOOR + 5.0, 30.5)
 					}
 				}
 			}

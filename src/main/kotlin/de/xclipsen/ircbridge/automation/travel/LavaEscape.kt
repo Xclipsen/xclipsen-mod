@@ -92,6 +92,7 @@ internal class LavaEscape(
 
 	private fun landed() {
 		landed = true
+		aim?.let(rescue::landed)
 		warped()
 		drop()
 	}

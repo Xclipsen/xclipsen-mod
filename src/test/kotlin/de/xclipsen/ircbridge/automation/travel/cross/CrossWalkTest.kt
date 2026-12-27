@@ -351,11 +351,13 @@ class CrossWalkTest {
 	}
 
 	@Test
-	fun `falling towards lava with nothing in reach it warps straight up and from there back onto the path`() {
+	fun `falling towards lava with nothing in reach it warps up, out from under a path too, and from there back onto it`() {
 		island { _, y, z -> if (y == 0 || y == FLOOR + 15 && z in 29..31) 2 else if (y < FLOOR) 5 else 1 }
-		val (status, reason, _, events) = scene("lava ravine")
-		assertEquals("ARRIVED", status, "$reason $events")
-		assertTrue("SCROLL" !in events, events)
+		for (from in listOf("lava ravine", "under the path")) {
+			val (status, reason, _, events) = scene(from)
+			assertEquals("ARRIVED", status, "$from: $reason $events")
+			assertTrue("SCROLL" !in events, events)
+		}
 	}
 
 	@Test
