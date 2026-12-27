@@ -18,7 +18,7 @@ class SimClockTargetsTest {
 	/** They measure how long they compute, which stays real time. */
 	private val ownTime = setOf(
 		"automation.travel.LavaRescue", "automation.travel.TravelPlanner\$Job", "automation.travel.StandCache", "automation.travel.StandCache\$Looks",
-		"automation.travel.IslandMap", "automation.travel.IslandFiles", "autominer.vein.VeinSurvey",
+		"automation.travel.IslandMap", "automation.travel.IslandFiles", "autominer.vein.VeinSurvey", "autominer.vein.VeinThrows",
 	).map { "de.xclipsen.ircbridge.$it" }.toSet()
 
 	@Test

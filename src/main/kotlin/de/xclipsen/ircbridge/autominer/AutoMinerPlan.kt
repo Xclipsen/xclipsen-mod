@@ -39,7 +39,7 @@ internal object AutoMinerPlan {
 		val wishedShaft: String? = null,
 		val useAbility: Boolean,
 	) {
-		/** Mineshaft hunting: the portal line stops the run with the alarm. */
+		/** Mineshaft hunting: the portal line sounds the alarm, and the run goes to the portal ([PortalTrip]). */
 		val huntsMineshafts: Boolean get() = mode == AutoMinerTargeting.Mode.MINESHAFT
 	}
 

@@ -192,7 +192,7 @@ python3 -I scripts/miner-target-steps.py build/sim-autotest/<label>/client.log  
 ```
 
 `XCLIPSEN_SIM_MINER` (`auto`, `macro`, `commission`, `scripted`, `none`), `XCLIPSEN_SIM_SET` (`key=value,...`, see below),
-`XCLIPSEN_SIM_GOURMAND_AT` and `XCLIPSEN_SIM_PORTAL_AT` (seconds into the run), `XCLIPSEN_SIM_MINER_CONFIG` (Auto Miner
+`XCLIPSEN_SIM_GOURMAND_AT`, `XCLIPSEN_SIM_PORTAL_AT` and `XCLIPSEN_SIM_INVENTORY_AT` (seconds into the run), `XCLIPSEN_SIM_MINER_CONFIG` (Auto Miner
 and Commission Macro settings for the run, `autoMiner<Field>=value,...` or `commissionMacro<Field>=value,...`, not
 saved), `XCLIPSEN_SIM_COMMISSIONS=1` (the fake commissions below, before the start, for the Commission Macro), `XCLIPSEN_SIM_WALK` (`<keys>:<ticks>,...` with `forward`, `back`, `left`, `right`, `jump`,
 `sneak`, `sprint` joined by `+`, or `stop`; repeated over the run, relative to the camera the miner turns),
@@ -277,7 +277,8 @@ python3 -I tools/miner-replay/test_miner_replay.py
   leaving in 1 minute!" one minute before the end, "MITHRIL GOURMAND ENDED!"); while it runs, each Mithril block drops
   Tasty Mithril (`MITHRIL_GOURMAND`) with `tastyMithrilChance`, also the ones the player's Pickobulus breaks unless
   `pickobulusTasty` is off (not documented on Hypixel). `/hlt mining portal` (or `portalChance` per tunnel ore)
-  sends "WOW! You found a Glacite Mineshaft portal!".
+  sends "WOW! You found a Glacite Mineshaft portal!" and puts the portal's name stand on the floor some blocks away for
+  `portalTime` ticks (`SimPortal`; there is no shaft behind it).
 - `/hlt mining commissions start|clear` (`SimCommissions`) shows a "Commissions:" tab widget as Hypixel does (Royal
   Mines Titanium 6/10, which never counts as the sim has no Royal Mines zone; Titanium Everywhere 0/4; Mithril Miner
   16/40; Goblin Slayer), advances it with every broken ore of the family (spread included) and sends "<NAME>

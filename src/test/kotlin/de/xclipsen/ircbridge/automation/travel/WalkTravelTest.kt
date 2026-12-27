@@ -359,6 +359,22 @@ class WalkTravelTest {
 	}
 
 	@Test
+	fun `from the edge of a drop the scan looks down, wherever its launch points happen to lie`() {
+		for (length in 8..12) {
+			// A corridor that ends twenty blocks over a floor, which only shows from the edge.
+			val grid = WalkGrid().box(0, 119, -1, length, 119, 1).box(length + 1, 99, -1, length + 22, 99, 1)
+			val physics = WalkPhysics(speed = 0.4, safeFallDistance = 30.0)
+			val search = WalkSearch(grid, cell(0, 120, 0), cell(length + 22, 100, 0), physics = physics)
+			assertEquals(WalkSearch.Status.FOUND, search.runAll())
+			val path = WalkPath.smooth(grid, assertNotNull(search.partialPath()))
+			val pace = HopScan.Pace(ticksPerBlock = 1.0, etherwarpTicks = 11.0, transmissionTicks = 8.0, physics = physics)
+			val best = assertNotNull(scan(grid, path, pace = pace), "corridor of $length")
+			assertEquals(length.toDouble(), best.arc, 0.6, "corridor of $length")
+			assertTrue(best.hop.replaces)
+		}
+	}
+
+	@Test
 	fun `around a corner the scan finds the launch point from which the long stretch shows`() {
 		// Eight blocks along x, then fifty along z.
 		val grid = WalkGrid().box(-1, 99, -2, 11, 103, 61).carve(0, 100, -1, 10, 102, 1).carve(8, 100, -1, 10, 102, 60)
