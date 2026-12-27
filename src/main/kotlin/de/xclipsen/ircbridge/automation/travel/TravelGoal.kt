@@ -98,4 +98,9 @@ internal class TravelOptions(
 	val climbs: Boolean = true,
 	/** Jumps up onto ledges and over gaps, as high and far as the body jumps now ([WalkLeap]). */
 	val leaps: Boolean = true,
+	/**
+	 * `/warp` to another place of the island ([TripWarp]) where that shortens the trip, and out of being stuck or in lava. It may change
+	 * the server: only for a caller that lets it ([Traveler.isScrolling]) and finds nothing there it would miss after it.
+	 */
+	val scrolls: Boolean = false,
 )

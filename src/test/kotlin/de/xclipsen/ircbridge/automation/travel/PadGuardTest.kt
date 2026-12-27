@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.IslandType
+import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.travel.PadFixtures.PORTAL
 import de.xclipsen.ircbridge.automation.travel.PadFixtures.SLIME
 import de.xclipsen.ircbridge.automation.travel.PadFixtures.blocksOf
@@ -50,6 +51,19 @@ class PadGuardTest {
 	}
 
 	@Test
+	fun `a deep drop inside a pad's margin counts what a miss comes down on`() {
+		// The only ways off a ledge three up are the drops along the pad.
+		fun leaves(dx: Int, beside: WarpBlockInfo = WalkGrid.STONE): Boolean {
+			val grid = WalkGrid.floor().box(9, 99, -4, 9, 99, 4, beside).box(10 + dx, 100, -1, 12 + dx, 100, 1, SLIME).box(8, 100, 0, 8, 102, 0).box(7, 100, -1, 7, 105, 1)
+			val start = cell(8, 103, 0)
+			return path(PadGuard(listOf(pad(dx = dx, dy = 1))).plan(grid, start), start, cell(0, 100, 0)) != null
+		}
+		assertTrue(leaves(0), "a miss ends on the floor beside the pad")
+		assertFalse(leaves(-1), "a miss ends on the pad")
+		assertFalse(leaves(0, WalkGrid.LAVA))
+	}
+
+	@Test
 	fun `landings near a pad are refused`() {
 		val guard = PadGuard(listOf(pad()))
 		for (x in listOf(8, 9, 11, 14)) assertTrue(guard.closed(cell(x, 100, 0)), "x $x")
@@ -78,6 +92,17 @@ class PadGuardTest {
 		}
 		// On the pad already (it did nothing): the way off it is open.
 		assertNotNull(path(guard.plan(grid, cell(11, 100, 0)), cell(11, 100, 0), cell(24, 100, 0)))
+	}
+
+	@Test
+	fun `feet on a way beside a pad keep what the way opened, and nothing more`() {
+		val guard = PadGuard(listOf(pad()))
+		val way = longArrayOf(cell(9, 100, 0), cell(8, 100, 0), cell(7, 100, 0), cell(0, 100, 0))
+		// The feet are out of the margin by now: the way behind and before them is still one.
+		val cells = guard.along(field(), way)
+		for (x in 7..9) assertTrue(WalkCells.standable(cells, x, 100, 0), "x $x")
+		for (x in 10..12) assertFalse(WalkCells.standable(cells, x, 100, 0), "x $x")
+		assertFalse(WalkCells.standable(guard.along(field(), longArrayOf(cell(0, 100, 0))), 9, 100, 0), "no way leads there")
 	}
 
 	@Test
@@ -161,10 +186,15 @@ class PadGuardTest {
 		assertNull(path(guard.plan(grid, cell(24, 100, 0), cell(11, 100, 0)), cell(24, 100, 0), cell(11, 100, 0)), "a goal on it")
 		// The patch is one pad although every block came alone.
 		assertNotNull(path(guard.plan(grid, cell(9, 100, 0)), cell(9, 100, 0), cell(24, 100, 0)))
+		// A floor over it, as over a square in the Rift.
+		val covered = field().box(-20, 100, -20, 40, 100, 20)
+		val under = PadGuard(emptyList(), blocksOf(covered))
+		assertNotNull(path(under.plan(covered, cell(11, 101, 0)), cell(11, 101, 0), cell(24, 101, 0)), "over it")
+		assertNull(path(under.plan(covered, cell(24, 101, 0), cell(11, 101, 0)), cell(24, 101, 0), cell(11, 101, 0)), "a goal over it")
 	}
 
 	@Test
-	fun `a pad in a section that loads later is seen at once`() {
+	fun `a pad in a section that loads later is seen in the next tick`() {
 		val grid = WalkGrid.floor().box(17, 99, -1, 19, 99, 1, SLIME)
 		var loadedTo = 16
 		var asked = 0
@@ -173,12 +203,16 @@ class PadGuardTest {
 		assertFalse(guard.closed(14, 100, 0))
 		// Nothing but the end of the loaded world changed: neither another plan nor another section is needed.
 		loadedTo = 32
+		guard.refresh()
 		assertTrue(guard.closed(15, 100, 0))
 		assertTrue(guard.closed(18, 100, 0))
 		// Sections that are there are read once.
 		for (x in 0..15) guard.closed(x, 100, 0)
 		asked = 0
-		repeat(3) { for (x in 0..15) guard.closed(x, 100, 0) }
+		repeat(3) {
+			guard.refresh()
+			for (x in 0..15) guard.closed(x, 100, 0)
+		}
 		assertEquals(0, asked)
 	}
 
