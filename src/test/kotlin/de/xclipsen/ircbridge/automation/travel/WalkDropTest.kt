@@ -194,6 +194,43 @@ class WalkDropTest {
 	}
 
 	@Test
+	fun `a body that would come down on a ledge half way and slide off it onto the way falls beside the way`() {
+		val grid = cliff(26).box(2, 87, -6, 4, 87, -1, WalkGrid.ICE)
+		val way = WalkPath.smooth(grid, assertNotNull(plan(grid, cell(-12, 100, 0), cell(12, 74, 0)).partialPath()))
+		fun falls(z: Double, vz: Double): WalkEdges.Rest {
+			val body = WalkMotion(grid).apply {
+				place(3.5, 96.0, z)
+				vx = 0.2
+				this.vz = vz
+				onGround = false
+			}
+			val follower = WalkFollower(grid, way, physics = boots())
+			follower.update(0.2, 100.0, 0.5, 0.4, 0.0, true)
+			follower.update(3.5, 96.0, z, 0.2, vz, false)
+			return WalkEdges.slide(grid, body, 100.0, follower)
+		}
+		assertEquals(WalkEdges.Rest.LANDS, falls(0.5, 0.0))
+		assertEquals(WalkEdges.Rest.FALLS, falls(0.5, -0.1))
+	}
+
+	@Test
+	fun `keys that turn after the way in the air leave a ledge under it alone`() {
+		// The shaft of Glacite at -12,146,239: a small step at its edge, at the foot the way turns under an icy ledge half way down.
+		for (speed in SPEEDS) for (runUp in listOf(1, 4, 12)) for (end in 2..4) for (from in listOf(-1, 1)) {
+			val grid = cliff(26).box(1, 98, -6, 1, 98, 6).box(1, 73, -12, 1, 73, 12).box(2, 87, -6, end, 87, -1, WalkGrid.ICE)
+			val body = WalkBody(grid, 0.5 - runUp, 100.0, 0.5 + from * minOf(runUp, 5), speed)
+			body.yaw = -90.0f
+			var ledge = false
+			val outcome = assertNotNull(walk(grid, body, cell(8, 74, -5), planned = boots(speed)) { _, _ -> ledge = ledge || body.onGround && body.y == 88.0 })
+			val where = "speed $speed after $runUp blocks from $from, ledge up to $end"
+			assertTrue(outcome.arrived, "stuck at ${outcome.at}, $where")
+			// Some ways go down in two drops, over the ledge.
+			val planned = outcome.path.waypoints.indices.any { outcome.path.pointFeet(it) == 88.0 }
+			assertTrue(planned || !ledge, "on the ledge, $where")
+		}
+	}
+
+	@Test
 	fun `over the last steps before a drop the run does not stop`() {
 		// Two steps down, and behind them a shaft one wide; at its foot the way goes on straight ahead.
 		val grid = WalkGrid(30).box(-20, 77, -12, 20, 77, 12).box(-20, 99, -6, 0, 99, 6).box(1, 98, -6, 1, 98, 6).box(2, 97, -6, 2, 97, 6)
