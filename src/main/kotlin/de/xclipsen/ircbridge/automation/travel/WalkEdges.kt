@@ -162,7 +162,7 @@ internal object WalkEdges {
 	/** The last move of [body] came close ([BRUSH]) to something harmful, wherever it went through ([WalkMotion.cameThrough]). */
 	private fun brushesHarm(cells: WarpCells, body: WalkMotion): Boolean {
 		val half = WalkCells.BODY_HALF_WIDTH + BRUSH * (body.gone + BRUSH_FROM).coerceAtMost(1.0)
-		return body.cameThrough { x, z -> brushesHarm(cells, x, body.y, z, half) }
+		return body.cameThrough { x, y, z -> brushesHarm(cells, x, y, z, half) }
 	}
 
 	/** A full block (magma) hurts from above only. */

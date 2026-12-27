@@ -90,9 +90,12 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		flew = false
 	}
 
-	/** The last move came through a place ([x], [z] at the height where it ended) that [test] holds for: where it began, its turn (both where it is [diagonal]) or its end. */
-	inline fun cameThrough(test: (x: Double, z: Double) -> Boolean): Boolean = y != leftY && test(leftX, leftZ) || test(turnX, turnZ) ||
-		diagonal && test(leftX + x - turnX, leftZ + z - turnZ) || test(x, z)
+	/**
+	 * The last move came through a place that [test] holds for: where it began, its turn (both where it is [diagonal]) or its end,
+	 * at the height where it ended. The turn of a step up counts from the height before: a little off, the feet miss the step.
+	 */
+	inline fun cameThrough(test: (x: Double, y: Double, z: Double) -> Boolean): Boolean = y != leftY && test(leftX, y, leftZ) ||
+		test(turnX, minOf(y, leftY), turnZ) || diagonal && test(leftX + x - turnX, minOf(y, leftY), leftZ + z - turnZ) || test(x, y, z)
 
 	/** The body begins where the player's [body] is now, without a sprint. */
 	fun place(body: WalkSteering.Body) {

@@ -189,7 +189,7 @@ class WalkLedgeTest {
 			steering.update(steer, input)
 			val from = "${body.x} ${body.z} at ${body.vx} ${body.vz}"
 			body.tick(steering.forward, steering.left, steering.jump, steering.sprint, steering.sneak)
-			assertFalse(body.cameThrough { x, z -> x > -0.3 && x < 1.3 && z > -0.3 && z < 1.3 }, "from $from with ${steering.forward} ${steering.left}")
+			assertFalse(body.cameThrough { x, _, z -> x > -0.3 && x < 1.3 && z > -0.3 && z < 1.3 }, "from $from with ${steering.forward} ${steering.left}")
 		}
 		assertTrue(clear > 300, "only $clear")
 	}
@@ -211,6 +211,23 @@ class WalkLedgeTest {
 				assertEquals(real.z, ahead.z, 1.0E-3, "$block at speed $speed, tick $tick")
 				assertEquals(real.y, ahead.y, 1.0E-3, "$block at speed $speed, tick $tick")
 			}
+		}
+	}
+
+	@Test
+	fun `a step up past the corner of lava counts from the height before it`() {
+		// As on Crimson's soul sand: looked ahead the move rose onto the step over the lava, with the camera a little on it fell short of the step and went through.
+		val lava = WarpBlockInfo(WarpBlocks.HARMFUL, TransmissionFlags.PASSABLE, DoubleArray(0), "lava")
+		val grid = WalkGrid(90).box(-3, 99, -3, 3, 99, 3).box(-3, 100, -3, 3, 100, -1).set(1, 100, 0, lava)
+		for (across in listOf(-0.15, -0.05)) {
+			val body = WalkBody(grid, 0.6, 100.0, 0.4, 0.1).also { it.vx = 0.3; it.vz = across }
+			body.stepHeight = 1.2
+			body.onGround = true
+			var burns = false
+			body.tick(0.0, 0.0)
+			assertEquals(if (across < -0.1) 101.0 else 100.0, body.y, 1.0E-9)
+			WalkEdges.slide(grid, body, 100.0, null) { burns = burns || it }
+			assertTrue(burns, "$across")
 		}
 	}
 
