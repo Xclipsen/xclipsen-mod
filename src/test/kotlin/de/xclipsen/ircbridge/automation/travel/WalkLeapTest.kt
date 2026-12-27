@@ -307,6 +307,34 @@ class WalkLeapTest {
 		}
 	}
 
+	@Test
+	fun `a wall on the way up ends the sprint in the flight ahead as in the game`() {
+		val world = ledge(4)
+		val physics = physics(boost = 4)
+		val leap = leaps(world, physics).getValue(cell(1, FLOOR + 4))
+		val turn = { yaw: Float, body: BlockBody, inAir: Boolean -> yaw + Mth.wrapDegrees(leap.look(body.x, body.z, inAir, yaw) - yaw) * LeapFlight.TURNS }
+		for (drift in listOf(-0.15, 0.15)) {
+			val body = BlockBody(world, BlockPos.getX(leap.from) + 0.5, FLOOR.toDouble(), 0.5, physics.speed, physics.stepHeight, jumpBoost = 4)
+			body.vz = drift
+			body.yaw = leap.yaw
+			val flight = LeapFlight(world.cells, physics)
+			flight.begin(body.x, body.y, body.z, body.vx, body.vy, body.vz, body.friction, body.yaw)
+			assertTrue(flight.lands(leap, sprint = true), "drift $drift")
+			val keys = AirKeys()
+			body.yaw = turn(body.yaw, body, false)
+			body.tick(1, 0, jump = true, sprint = true)
+			var slowed = false
+			while (!body.onGround) {
+				slowed = slowed || !body.sprinting
+				keys.towards(body.x, body.y, body.z, body.vx, body.vy, body.vz, physics.gravity, leap.toX, FLOOR + 4.0, leap.toZ, body.yaw)
+				body.yaw = turn(body.yaw, body, true)
+				body.tick(keys.forward, keys.left, sprint = true)
+			}
+			assertTrue(slowed, "drift $drift")
+			assertEquals(kotlin.math.hypot(leap.toX - body.x, leap.toZ - body.z), flight.miss, 0.01, "drift $drift")
+		}
+	}
+
 	private companion object {
 		const val FLOOR = 64
 		val EAST = (0 until 8).first { WalkCells.DIRECTIONS_X[it] == 1 && WalkCells.DIRECTIONS_Z[it] == 0 }

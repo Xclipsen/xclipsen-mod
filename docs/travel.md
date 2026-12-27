@@ -161,7 +161,7 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 | `HopScan` | `HopScan(cells, path)`; `step(…)`, `best(progress, pace, gear, late)`, `prepareTicks`, `covers` | Looks ahead along the path (20 blocks, a launch point every 2.5, every block right before water and in it) for the warp that covers the most path per tick, a few tries per tick; for each how far past its launch point the target stays in sight (`Launch.last`). |
 | `EtherwarpHops`, `EtherwarpStep` | `find`, `findTransmission`; `beginRunning`, `tick` → `Landed`/`Failed` | Which path cell a warp reaches from a point; one warp from the hotbar key to the landing. `Hop.replaces`: in place of a climb, a leap or a drop of the way, so it is needed however little it saves. |
 | `TravelRays`, `Transmission`, `Autostep`, `TravelKeys`, `PlayerCells` | | Where feet stand, where a transmission lands, the talisman's full-block step, which keys push the feet a way, other players as walls. |
-| `WalkKeys` | `activate`, `deactivate`, `forward/back/left/right/jump/sprint`, `playerPressing()` | The movement key states while a bot walks (also the Auto Miner's short steps while it mines, `AutoMinerBodyMoves`, never while a walk searches or runs) (`KeyMappingMixin`, after the Hideonleaf bot, before `AutomationInput`); `playerPressing` reads the player's real keys (`KeyMappingAccessor.xclipsenRawDown`). |
+| `WalkKeys` | `activate`, `deactivate`, `forward/back/left/right/jump/sprint`, `playerPressing()` | The movement key states while a bot walks (also the Auto Miner's short steps while it mines, `AutoMinerBodyMoves`, never while a walk searches or runs) (`KeyMappingMixin`, after the Hideonleaf bot, before `AutomationInput`); `playerPressing` reads the player's real keys (`KeyMappingAccessor.xclipsenRawDown`). While it is active only its own `sprint` starts a sprint: no double tap of W (`ClientPlayerEntityMixin`), no Auto Sprint. |
 
 ### Climbs and leaps
 
@@ -214,7 +214,7 @@ Events: `CLIMB`, `LEAP` (start, done, failed).
     middle of the landing and corrects in the air with the keys. The camera may still be up to 25 degrees off: the flight turns with it as
     it does in the game, before the body moves in each tick, and has to land with a slow turn and with a quick one. It also has to land
     from 0.1 blocks further back and to either side (nine of ten flights stay that near to the one flown ahead); a tick that only just
-    clears an edge is taken when there is no other and the camera rests.
+    clears an edge is taken when there is no other and the camera rests. A wall on the way up ends the sprint in the flight as in the game.
   - When no tick is good it stops at the edge, held by sneak, goes back and jumps from a stand; when that does not work either it gives
     up. Sneak also holds the feet over a step down on the way back: where the start lies a step lower it lets go for one tick, and where
     no step leads there it gives up at once.
