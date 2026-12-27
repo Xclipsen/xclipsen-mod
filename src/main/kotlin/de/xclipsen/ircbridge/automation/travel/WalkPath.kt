@@ -1,9 +1,12 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpCells
 import it.unimi.dsi.fastutil.doubles.DoubleArrayList
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
+import net.minecraft.util.Mth
+import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
@@ -71,16 +74,30 @@ internal class WalkPath private constructor(
 	/** Between the cells [from] and [to] the feet climb, leap or drop. */
 	fun movesBetween(from: Int, to: Int): Boolean = (from + 1..to).any { isOwn(it) || kindAt(it) == WalkCells.DROP }
 
-	/** Ticks a run up to every cell takes longer than over level ground, for its steps and drops as the search counts them ([WalkSearch.stepCost]). */
+	/**
+	 * Ticks a run up to every cell takes longer than [Traveler.ticksPerBlock] has it: for its steps and drops as the search counts them
+	 * ([WalkSearch.stepCost]) and for its bends ([BEND_TICKS]). Straight on it takes less, that slack is for the turns.
+	 */
 	fun slowed(world: WarpCells, physics: WalkPhysics): DoubleArray {
 		val slowed = DoubleArray(cells.size)
 		for (index in 1 until cells.size) {
+			if (isOwn(index) || kindAt(index) == LiquidCells.SWIM) continue
 			val length = stepLength(index)
 			val rise = WalkCells.feetY(world, cells[index]) - feet[index - 1]
-			slowed[index] = slowed[index - 1] + if (isOwn(index) || kindAt(index) == LiquidCells.SWIM) 0.0 else
-				(WalkSearch.stepCost(length, kindAt(index), rise, WalkCells.stair(world, cells[index]), physics) - length) / physics.runSpeed
+			slowed[index] = (WalkSearch.stepCost(length, kindAt(index), rise, WalkCells.stair(world, cells[index]), physics) - length * Traveler.WALK_SLACK_FACTOR) / physics.runSpeed
 		}
+		for (point in 1 until waypoints.size - 1) slowed[waypoints[point]] += bend(point) * BEND_TICKS * physics.runSpeed
+		for (index in 1 until cells.size) slowed[index] += slowed[index - 1]
 		return slowed
+	}
+
+	/** Degrees the way turns at waypoint [index], none where a climb or leap begins or ends. */
+	private fun bend(index: Int): Double {
+		if (isOwn(waypoints[index]) || isOwn(waypoints[index + 1])) return 0.0
+		val x = pointX(index)
+		val z = pointZ(index)
+		val before = EtherwarpRays.yawOf(x - pointX(index - 1), z - pointZ(index - 1))
+		return abs(Mth.wrapDegrees(EtherwarpRays.yawOf(pointX(index + 1) - x, pointZ(index + 1) - z) - before)).toDouble()
 	}
 
 	/** Length (blocks) of the move into cell [index]. */
@@ -235,6 +252,9 @@ internal class WalkPath private constructor(
 	}
 
 	companion object {
+		/** Ticks one degree of a bend takes a run of one block a tick (measured offline: at Speed 400 a corner of 90 degrees takes 4). */
+		private const val BEND_TICKS = 0.04
+
 		/** The first cell of [way] from [first] on that [other] passes too; null when they do not meet. */
 		fun meeting(way: WalkPath, first: Int, other: WalkPath): Int? {
 			val cells = LongOpenHashSet(other.cells)

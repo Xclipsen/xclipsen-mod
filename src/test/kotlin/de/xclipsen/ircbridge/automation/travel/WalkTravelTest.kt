@@ -359,6 +359,16 @@ class WalkTravelTest {
 	}
 
 	@Test
+	fun `a corner of the way takes the run some ticks`() {
+		val physics = WalkPhysics(speed = 0.4)
+		val straight = WalkGrid().box(0, 99, 0, 12, 99, 0)
+		val corner = WalkGrid().box(0, 99, 0, 6, 99, 0).box(6, 99, 0, 6, 99, 6)
+		val on = plan(straight, cell(0, 100, 0), cell(12, 100, 0)).slowed(straight, physics).last()
+		assertTrue(on < 0.0, "straight on $on")
+		assertEquals(4.0, plan(corner, cell(0, 100, 0), cell(6, 100, 6)).slowed(corner, physics).last() - on, 0.5)
+	}
+
+	@Test
 	fun `from the edge of a drop the scan looks down, wherever its launch points happen to lie`() {
 		for (length in 8..12) {
 			// A corridor that ends twenty blocks over a floor, which only shows from the edge.

@@ -198,10 +198,10 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath,
 	private fun rate(launch: Launch, progress: Double, pace: Pace, late: Double): Double {
 		val at = path.cellAt(progress)
 		val from = path.cellAt(launch.arc)
-		// Water the feet get through before the launch point counts on both sides, as what it is in blocks of running; so do steps and drops.
+		// Water the feet get through before the launch point counts on both sides, as what it is in blocks of running; so do steps, drops and bends.
 		val swum = water(pace)?.let { it[at] - it[from] }?.coerceAtLeast(0.0) ?: 0.0
 		val slowed = slowed(pace)
-		val before = slowed?.let { it[from] - it[at] }?.coerceAtLeast(0.0) ?: 0.0
+		val before = slowed?.let { it[maxOf(from, at)] - it[at] } ?: 0.0
 		val skipped = slowed?.let { it[launch.hop.pathIndex] - it[from] } ?: 0.0
 		// The sneak of an etherwarp has the Autostep talisman off a little longer: a full step right behind the landing waits for it.
 		val wait = if (!launch.hop.isTransmission && path.highStepWithin(launch.landingArc, STEP_BEHIND_LANDING)) AUTOSTEP_BACK_TICKS else 0.0
