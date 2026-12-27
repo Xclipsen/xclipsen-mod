@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.autominer.vein
 
+import de.xclipsen.ircbridge.AutoMinerTargeting
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
@@ -10,6 +11,7 @@ import de.xclipsen.ircbridge.autominer.AutoMinerCamera
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
+import net.minecraft.world.phys.Vec3
 import java.util.Locale
 
 /**
@@ -99,10 +101,10 @@ internal class VeinFeet {
 	 * Nothing to mine: the eyes turn to the next ore along the line, or first where the feet go, and the feet go on. In an
 	 * empty vein they wait on the block [due] back first. False when there is neither, or the ore takes too long.
 	 */
-	fun leadOn(player: LocalPlayer, due: () -> BlockPos?): Boolean {
+	fun leadOn(client: Minecraft, player: LocalPlayer, due: () -> BlockPos?): Boolean {
 		val walk = walk?.takeIf { driving && !it.isOff } ?: return false
-		val standing = walk.nextOre()
-		if (standing != null && ++leadTicks > MAX_LEAD_TICKS) return false
+		val stands = walk.nextOre() != null
+		if (stands && ++leadTicks > MAX_LEAD_TICKS) return false
 		if (wayTicks > 0) {
 			wayTicks--
 			return true
@@ -113,8 +115,11 @@ internal class VeinFeet {
 			HumanRotation.setTarget(player, walk.wayBehind, WAY_PITCH, slack = LEAD_SLACK, pace = AutoMinerCamera.HOP_PACE, overshoot = false, fresh = true)
 			return true
 		}
-		val ore = standing ?: due() ?: return false
 		val eye = player.eyePosition
+		val hidden = { pos: BlockPos -> AutoMinerTargeting.playerInLine(client, eye, Vec3.atCenterOf(pos)) }
+		val next = if (stands) walk.nextOre(hidden) else due() ?: return false
+		// Not at ore behind another player: the eyes rest while the feet go past.
+		val ore = next?.takeUnless(hidden) ?: return true
 		val rotation = EtherwarpRays.rotationTo(eye.x, eye.y, eye.z, ore.x + 0.5, ore.y + 0.5, ore.z + 0.5)
 		if (ore != lead) {
 			lead = ore
@@ -147,6 +152,9 @@ internal class VeinFeet {
 
 	/** The densest place for a Pickobulus further along the line ([VeinThrows.ahead]), null while the feet do not work along one. */
 	fun throwAhead(now: Int, lossPerTick: Double): VeinThrows.Spot? = walk?.takeIf { driving && !it.isOff }?.let { throws?.ahead(it, now, lossPerTick) }
+
+	/** How long the last [throwAhead] took. */
+	val throwAheadMs: Double get() = throws?.millis ?: 0.0
 
 	fun statusLine(): String {
 		val walk = walk ?: return "off"

@@ -27,6 +27,7 @@ import de.xclipsen.ircbridge.automation.safety.BotOwnInput
 import de.xclipsen.ircbridge.automation.safety.BotScreenPolicy
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.automation.travel.StayAfloat
+import de.xclipsen.ircbridge.automation.travel.TravelPlanner
 import de.xclipsen.ircbridge.automation.travel.TravelRays
 import de.xclipsen.ircbridge.automation.travel.WalkCells
 import de.xclipsen.ircbridge.automation.travel.WalkFollower
@@ -85,7 +86,7 @@ import kotlin.math.ceil
  * Targets come from [AutoMinerTargeting] under the driver's plan ([AutoMinerPlan]); the Auto Miner's Mithril Gourmand
  * mines Mithril (Titanium only while no Mithril can be mined) with the ability always on. Picks follow the last targets
  * (vein, direction) so the order looks human. The pickaxe ability is used when the tab list says it is ready (Pickobulus
- * aimed by [AutoMinerTargeting.pickobulusAim] at the plan's targets; the driver may hold it back). Failsafes go through
+ * aimed by [AutoMinerTargeting.lookForThrow] at the plan's targets; the driver may hold it back). Failsafes go through
  * the shared [BotFailsafe]; screens through [BotScreenPolicy] (a server menu right after the player's own key press is a
  * quiet stop); the run limit through [BotMaxRuntime].
  *
@@ -319,6 +320,9 @@ object AutoMinerBot {
 		private set
 	/** The pickaxe ability: when it was seen ready, its last use and measured cooldown (for the driver's throw rules). */
 	private var abilityReadySeenMs = 0L
+	/** The look for a throw under way, and when it began. */
+	private var throwLook: TravelPlanner.Job<AutoMinerTargeting.ThrowLook>? = null
+	private var throwLookTick = 0L
 	/** Where the last look for a throw found none, null after one that did. */
 	private var noThrowEye: Vec3? = null
 	/** Pickobulus is ready, but no throw from here breaks a target. */
@@ -692,6 +696,8 @@ object AutoMinerBot {
 		waitingSinceMs = 0L
 		regrowthDue = 0
 		abilityRetryMs = 0L
+		throwLook?.cancel()
+		throwLook = null
 		noThrowEye = null
 		missedThrows = 0
 		abilityClickTick = -1L
@@ -1806,14 +1812,19 @@ object AutoMinerBot {
 		if (!status.ready) reclickPending = false
 		// The countdown's ready runs up to a second early: wait for the server's word or a margin (or a scheduled re-click).
 		if (!AutoMinerAbilityTiming.mayUse(status.ready, status.confirmed, status.readySinceMs, now, reclickPending)) return false
+		val throws = status.name.equals(PICKOBULUS, ignoreCase = true)
+		val tick = HotbarSwapGuard.currentTick()
+		val look = if (throws) throwLook?.takeIf { tick - throwLookTick <= THROW_LOOK_TICKS } ?: lookForThrow(client, tick) else null
+		// The run mines on until the look is through.
+		if (look?.isDone == false) return false
+		throwLook = null
 		noThrowEye = null
 		abilityAim = null
 		abilityHit = null
 		abilityCenter = null
 		abilityTargets = 0
-		if (status.name.equals(PICKOBULUS, ignoreCase = true)) {
-			// The plan's targets only (the Commission Macro: the commission's ore); no throw that would hit none.
-			val aim = AutoMinerTargeting.pickobulusAim(client, request(after = null))
+		if (throws) {
+			val aim = look?.let(AutoMinerTargeting::throwFound)
 			if (aim == null) {
 				// No throw would break a target here: look again later. Under a block right above the head (the throw starts
 				// above the eye) the next body move steps out from under it first.
@@ -1848,6 +1859,13 @@ object AutoMinerBot {
 		AutomationInput.releaseAttack()
 		setState(State.ABILITY, "${status.name} ready")
 		return true
+	}
+
+	/** Begins to look for a throw at the plan's targets only (the Commission Macro: the commission's ore); no throw that would hit none. */
+	private fun lookForThrow(client: Minecraft, tick: Long): TravelPlanner.Job<AutoMinerTargeting.ThrowLook>? {
+		throwLook?.cancel()
+		throwLookTick = tick
+		return AutoMinerTargeting.lookForThrow(client, request(after = null)).also { throwLook = it }
 	}
 
 	/** No throw broke a target from where the player stood, but they stand elsewhere now: worth another look. */
@@ -2226,6 +2244,8 @@ object AutoMinerBot {
 	private const val ABILITY_RETRY_MS = 30_000L
 	private const val PICKOBULUS_RECHECK_MS = 5_000L
 	private const val MAX_MISSED_THROWS = 2
+	/** A look for a throw older than this is about another place by now. */
+	private const val THROW_LOOK_TICKS = 20L
 	/** Or this long, once the player has moved a block. */
 	private const val PICKOBULUS_MOVED_RECHECK_MS = 500L
 	/** A step does not end under a low ceiling while Pickobulus is ready within this ([pickobulusSoon]). */

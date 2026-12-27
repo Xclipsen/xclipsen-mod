@@ -187,7 +187,7 @@ python3 -I scripts/miner-target-steps.py build/sim-autotest/<label>/client.log  
 ```
 
 `XCLIPSEN_SIM_MINER` (`auto`, `macro`, `commission`, `scripted`, `none`), `XCLIPSEN_SIM_SET` (`key=value,...`, see below),
-`XCLIPSEN_SIM_GOURMAND_AT` and `XCLIPSEN_SIM_PORTAL_AT` (seconds into the run), `XCLIPSEN_SIM_MINER_CONFIG` (Auto Miner
+`XCLIPSEN_SIM_GOURMAND_AT`, `XCLIPSEN_SIM_PORTAL_AT` and `XCLIPSEN_SIM_INVENTORY_AT` (seconds into the run), `XCLIPSEN_SIM_MINER_CONFIG` (Auto Miner
 and Commission Macro settings for the run, `autoMiner<Field>=value,...` or `commissionMacro<Field>=value,...`, not
 saved), `XCLIPSEN_SIM_COMMISSIONS=1` (the fake commissions below, before the start, for the Commission Macro), `XCLIPSEN_SIM_WALK` (`<keys>:<ticks>,...` with `forward`, `back`, `left`, `right`, `jump`,
 `sneak`, `sprint` joined by `+`, or `stop`; repeated over the run, relative to the camera the miner turns),
@@ -426,7 +426,8 @@ XCLIPSEN_CROSS_REACH=0 scripts/cross-walks.sh                             # to t
   back on the way down, jumps with Autostep, standing, stalls, late and frequent plans, unplanned falls (apart from them: a ledge that ends a planned
   drop part way down), harm (what a move only goes through, too), key changes, view
   against movement, the forward key down while the view is more than 60 degrees off where the body is 2.5 blocks later (`runs before it looks`),
-  turns of 120 degrees and more within half a second with it down (`turns round on the run`; mostly spiral stairs, whose way turns like that), time and length against the simulation's yardstick on dry feet. Findings close together are one incident,
+  turns of 120 degrees and more within half a second with it down (`turns round on the run`; mostly spiral stairs, whose way turns like that), how calm the view is (share of the run it rests,
+  degrees a second, turns of more than 40 degrees within 10 ticks), time and length against the simulation's yardstick on dry feet. Findings close together are one incident,
   named after its first one. `slower` is what vanilla's body does at that speed (a step down at Speed 400 costs half the speed
   while the body is in the air) and counts as fine.
 - **With the module on for a while:** `JAVA_TOOL_OPTIONS=-Dcross.idle=100` lets 100 ticks go by before the first goal, in which the ground around is
@@ -464,6 +465,20 @@ scripts/show-trip.sh --help                                                     
 - **What it keeps** in `data/show-trip`: `install` (what Gradle would start, only built again when the drawing code changes),
   `states` (the compiled walkers of the last commits; a new one compiles only what differs), `kotlinc-*`. All of it can go, the
   next video makes it again.
+
+## Show a miner
+
+One or two runs of a mining bot as a video beside each other, for la: through the bot's eyes on top, from behind below, with its
+keys, the blocks as they break and grow back, and three numbers of the whole run (`miner-replay.py`).
+
+```bash
+scripts/show-miner.sh old/client.log new/client.log                         # "Heute" and "Neu", 20 s from second 30 on
+scripts/show-miner.sh client.log --label "Auto Miner" --from 60 --seconds 30
+```
+
+The logs come from the mining scenario of `scripts/sim-autotest.sh` (they need its `CAM` and `BLK` lines). Drawn by the same
+clients as [a trip](#show-a-trip-a-video-from-one-command), on the map `data/cross-walks/dwarven_mines` (`--island`); 20 s of two runs are 2,400
+pictures. The hand does not swing and the block shows no cracks. The video lands in `data/videos/`, a still beside it.
 
 ## Path recording (how a player really moves)
 

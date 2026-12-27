@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.automation.NearBestChoice
+import de.xclipsen.ircbridge.automation.travel.TravelPlanner
 import net.minecraft.client.Minecraft
 import net.minecraft.core.BlockPos
 import net.minecraft.util.Mth
@@ -145,12 +146,12 @@ object AutoMinerTargeting {
 		val learned: Boolean,
 	)
 
+	/** What a [lookForThrow] found: the [aim], null when no throw would break a target. */
+	class ThrowLook(val aim: PickobulusAim?, val status: String)
+
 	private val snapshot = MiningSnapshot()
-	/** Where throws are looked for: it holds the explosions of the furthest ones. */
-	private var throwSnapshot = MiningSnapshot(PICKOBULUS_CENTER_RADIUS + PICKOBULUS_LOW)
-	private var pickobulusValues = DoubleArray(0)
-	private var pickobulusSums = DoubleArray(0)
-	private var pickobulusRanks = LongArray(0)
+	/** Where throws are looked for, on the planner's thread. */
+	private var throwCube = PickobulusCube(PICKOBULUS_CENTER_RADIUS)
 	private var lastStatus = "idle"
 
 	/** The last [pick] found targets in reach that only other players hide from the eye. */
@@ -212,55 +213,37 @@ object AutoMinerTargeting {
 	 * Where to throw Pickobulus under [request] while the held tool's ability is Pickobulus and ready: the block whose
 	 * predicted explosion ([PickobulusHelperFeature.calculate], weighted by [PickobulusLearning] once it has enough uses)
 	 * holds the most target value, among blocks near the player ([PlannedOrder.throwRadius]) that the throw can reach
-	 * through an open face. Null when Pickobulus is not ready or no throw would break a target.
+	 * through an open face. It goes through thousands of blocks, so it runs on the planner's thread and is there a tick or two
+	 * later; meanwhile the world is read as it is then. Null when Pickobulus is not ready.
 	 */
-	fun pickobulusAim(client: Minecraft, request: TargetRequest): PickobulusAim? {
+	internal fun lookForThrow(client: Minecraft, request: TargetRequest): TravelPlanner.Job<ThrowLook>? {
 		val player = client.player ?: return null
 		if (!PickobulusHelperFeature.isReadyInHand(player)) return none("pickobulus not ready")
-		val began = System.nanoTime()
 		val reach = request.order?.throwRadius ?: PICKOBULUS_CENTER_RADIUS
-		val radius = reach + PICKOBULUS_LOW
-		if (throwSnapshot.radius != radius) throwSnapshot = MiningSnapshot(radius)
-		val snapshot = throwSnapshot
-		val scene = scene(client, request, snapshot) ?: return null
+		val cube = throwCube.takeIf { it.reach == reach } ?: PickobulusCube(reach).also { throwCube = it }
+		val scene = scene(client, request, cube.snapshot, fillNow = false) ?: return null
 		val value = valueModel(scene, request)
+		val start = PickobulusHelperFeature.throwStart(player)
+		return TravelPlanner.submit { findThrow(scene, value, cube, start, request.excluded) }
+	}
+
+	/** Takes the [look] a [lookForThrow] ended with; null also when it failed. */
+	internal fun throwFound(look: TravelPlanner.Job<ThrowLook>): PickobulusAim? {
+		val result = look.result ?: return none("pickobulus: the look for a throw failed")
+		lastStatus = result.status + " after ${"%.1f".format(look.millis)} ms"
+		return result.aim
+	}
+
+	private fun findThrow(scene: MiningScene, value: MiningValueModel, cube: PickobulusCube, start: Vec3, excluded: Set<BlockPos>): ThrowLook {
+		scene.fill()
 		val view = scene.plain
-		val side = snapshot.side
-		if (pickobulusValues.size != side * side * side) pickobulusValues = DoubleArray(side * side * side)
-		val values = pickobulusValues
-		// What each block is worth when Pickobulus breaks it (the fixed rule: an ore with a face touching air).
-		var index = 0
-		val cursor = BlockPos.MutableBlockPos()
-		for (dx in -radius..radius) for (dy in -radius..radius) for (dz in -radius..radius) {
-			val state = view.state(cursor.setWithOffset(scene.origin, dx, dy, dz))
-			val family = state?.let(scene::targetFamily)
-			values[index++] = if (family == null || cursor in request.excluded || !touchesAir(cursor, view)) 0.0 else scene.blockValue(value, state, family, direct = false)
-		}
-		pickobulusSums = AutoMinerScoring.prefixSums(values, side, pickobulusSums)
-		// Every place in the cube by its sum; whether a throw can land there is only asked of the best ones.
-		val across = 2 * reach + 1
-		if (pickobulusRanks.size < across * across * across) pickobulusRanks = LongArray(across * across * across)
-		val ranks = pickobulusRanks
-		var count = 0
-		for (dx in -reach..reach) for (dy in -reach..reach) for (dz in -reach..reach) {
-			val x = dx + radius
-			val y = dy + radius
-			val z = dz + radius
-			val total = AutoMinerScoring.boxSum(
-				pickobulusSums, side,
-				x - PICKOBULUS_LOW, y - PICKOBULUS_LOW, z - PICKOBULUS_LOW, x + PICKOBULUS_HIGH, y + PICKOBULUS_HIGH, z + PICKOBULUS_HIGH,
-			)
-			if (total > 0.0) ranks[count++] = (total.toFloat().toRawBits().toLong() shl 32) or (((dx + reach) * across + dy + reach) * across + dz + reach).toLong()
-		}
-		if (count == 0) return none("pickobulus: no target in range")
-		ranks.sort(0, count)
-		val centers = (count - 1 downTo 0).asSequence().map {
-			val place = ranks[it].toInt()
-			scene.origin.offset(place / across / across - reach, place / across % across - reach, place % across - reach) to Float.fromBits((ranks[it] ushr 32).toInt()).toDouble()
-		}.filter { (pos, _) ->
+		cube.rank(excluded) { state -> scene.targetFamily(state)?.let { scene.blockValue(value, state, it, direct = false) } ?: 0.0 }
+		val count = cube.count
+		if (count == 0) return ThrowLook(null, "pickobulus: no target in range")
+		// Whether a throw can land there is only asked of the best ones.
+		val centers = (0 until count).asSequence().map { cube.place(it) to cube.total(it) }.filter { (pos, _) ->
 			view.state(pos)?.let { !it.isAir && !it.getCollisionShape(scene.level, pos).isEmpty } == true && touchesAir(pos, view)
 		}.iterator()
-		val start = PickobulusHelperFeature.throwStart(player)
 		val stateAt = scene.level::getBlockState
 		var best: PickobulusAim? = null
 		var rays = 0
@@ -288,8 +271,7 @@ object AutoMinerTargeting {
 				var total = 0.0
 				var blocks = 0
 				for ((pos, chance) in weights) {
-					val at = snapshot.index(pos)
-					val blockValue = if (at < 0) 0.0 else values[at]
+					val blockValue = cube.value(pos)
 					if (blockValue <= 0.0) continue
 					total += chance * blockValue
 					blocks++
@@ -302,10 +284,12 @@ object AutoMinerTargeting {
 		check(PICKOBULUS_CHECKED_CENTERS, THROW_SAMPLES, apart = false)
 		// The best ones may all lie on the far side of a wall: then a look away from those, a ray per face.
 		if (best == null) check(count, THROW_SAMPLES.take(1), apart = true)
-		val cost = "$count with targets, $rays rays, ${"%.1f".format((System.nanoTime() - began) / 1.0E6)} ms"
-		lastStatus = best?.let { "pickobulus ${it.center.toShortString()} value=${"%.2f".format(it.value)} blocks=${it.targetBlocks} learned=${it.learned} ($cost)" }
-			?: "pickobulus: no reachable centre ($cost)"
-		return best
+		val cost = "$count with targets, $rays rays"
+		return ThrowLook(
+			best,
+			best?.let { "pickobulus ${it.center.toShortString()} value=${"%.2f".format(it.value)} blocks=${it.targetBlocks} learned=${it.learned} ($cost)" }
+				?: "pickobulus: no reachable centre ($cost)",
+		)
 	}
 
 	/** Whether [pick]'s block still stands as picked, in reach with an open face; cheap enough for every tick. */
@@ -445,7 +429,7 @@ object AutoMinerTargeting {
 		return AutoMinerScoring.turnShare(yaw.toDouble(), pitch.toDouble())
 	}
 
-	private fun scene(client: Minecraft, request: TargetRequest, snapshot: MiningSnapshot = this.snapshot): MiningScene? {
+	private fun scene(client: Minecraft, request: TargetRequest, snapshot: MiningSnapshot = this.snapshot, fillNow: Boolean = true): MiningScene? {
 		val level = client.level ?: return none("no world")
 		val player = client.player ?: return none("no player")
 		val tool = request.tool ?: player.mainHandItem
@@ -458,7 +442,7 @@ object AutoMinerTargeting {
 			isTargetFamily = { _, family -> family in families },
 			turnTicks = { AutoMinerScoring.botTurnTicks(it) / lookSpeed },
 			obstacles = playerObstacles(client, player.eyePosition, maxOf(player.blockInteractionRange(), PickobulusHelperFeature.THROW_REACH)),
-			minVisible = MIN_VISIBLE,
+			minVisible = MIN_VISIBLE, fillNow = fillNow,
 		)
 	}
 
@@ -527,9 +511,6 @@ object AutoMinerTargeting {
 	private const val MIN_VISIBLE = 0.15
 	/** Pickobulus targets within this many blocks of the player on each axis, unless a [PlannedOrder] throws further. */
 	const val PICKOBULUS_CENTER_RADIUS = 7
-	/** The fixed prediction's cube around the hit block: offsets -3..+2 on each axis ([PickobulusHelperFeature.calculate]). */
-	private const val PICKOBULUS_LOW = 3
-	private const val PICKOBULUS_HIGH = 2
 	/** Best centres by the fixed rule that get their throw checked and, with a learned model, rescored. */
 	private const val PICKOBULUS_CHECKED_CENTERS = 12
 	private const val MAX_PICKOBULUS_RAYS = 96

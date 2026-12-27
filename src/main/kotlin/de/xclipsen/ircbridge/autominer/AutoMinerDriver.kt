@@ -249,7 +249,7 @@ internal object AutoMinerDriver : MinerDriver {
 		else -> (!feet.isActive || feet.needsWalk) && walk.tickWaiting(client, nowMs)
 	}
 
-	override fun tickBetweenOres(client: Minecraft, player: LocalPlayer): Boolean = feet.leadOn(player) {
+	override fun tickBetweenOres(client: Minecraft, player: LocalPlayer): Boolean = feet.leadOn(client, player) {
 		survey.map?.let { map -> regrowth.next { map.indexOf(it) >= 0 } }?.let(BlockPos::of)
 	}
 
@@ -282,7 +282,7 @@ internal object AutoMinerDriver : MinerDriver {
 			aheadValue = ahead?.let { aim.targetBlocks + it.gain.toDouble() } ?: Double.NaN, aheadTicks = ahead?.ticks ?: Double.NaN,
 		)
 		AutoMinerDebug.log {
-			"PICKOBULUS policy $decision blocks=${aim.targetBlocks} ahead=${ahead?.ore} (${ahead?.gain} more) in ${ahead?.ticks?.toInt()}t ready=${readyTicks}t average=${AutomationDebug.d2(throws.average)}"
+			"PICKOBULUS policy $decision blocks=${aim.targetBlocks} ahead=${ahead?.ore} (${ahead?.gain} more) in ${ahead?.ticks?.toInt()}t ready=${readyTicks}t average=${AutomationDebug.d2(throws.average)} looked=${AutomationDebug.d2(feet.throwAheadMs)}ms"
 		}
 		return if (decision == PickobulusPolicy.Decision.THROW) 0L else THROW_RECHECK_MS
 	}

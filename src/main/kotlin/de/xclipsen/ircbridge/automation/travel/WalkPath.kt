@@ -71,6 +71,18 @@ internal class WalkPath private constructor(
 	/** Between the cells [from] and [to] the feet climb, leap or drop. */
 	fun movesBetween(from: Int, to: Int): Boolean = (from + 1..to).any { isOwn(it) || kindAt(it) == WalkCells.DROP }
 
+	/** Ticks a run up to every cell takes longer than over level ground, for its steps and drops as the search counts them ([WalkSearch.stepCost]). */
+	fun slowed(world: WarpCells, physics: WalkPhysics): DoubleArray {
+		val slowed = DoubleArray(cells.size)
+		for (index in 1 until cells.size) {
+			val length = stepLength(index)
+			val rise = WalkCells.feetY(world, cells[index]) - feet[index - 1]
+			slowed[index] = slowed[index - 1] + if (isOwn(index) || kindAt(index) == LiquidCells.SWIM) 0.0 else
+				(WalkSearch.stepCost(length, kindAt(index), rise, WalkCells.stair(world, cells[index]), physics) - length) / physics.runSpeed
+		}
+		return slowed
+	}
+
 	/** Length (blocks) of the move into cell [index]. */
 	fun stepLength(index: Int): Double =
 		when (kinds[index].toInt()) {

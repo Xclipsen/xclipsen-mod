@@ -179,7 +179,7 @@ class CrossWalkTest {
 			val walk = lines.first { it.startsWith("W\t") }.split('\t')
 			assertEquals("arrived", walk[6], lines.joinToString("\n"))
 			assertTrue(walk[13].toInt() > 0, "no warp: $walk")
-			assertTrue(walk.last().toDouble() < 0.8, "$blocks blocks: came to rest ${walk.last()} from the middle of the goal\n" + lines.joinToString("\n"))
+			assertTrue(walk[23].toDouble() < 0.8, "$blocks blocks: came to rest ${walk[23]} from the middle of the goal\n" + lines.joinToString("\n"))
 		}
 	}
 
