@@ -22,6 +22,12 @@ class MiningFaceAimTest {
 		return Math.toDegrees(atan2(-(point.y - eye.y), sqrt(dx * dx + dz * dz)))
 	}
 
+	private fun nearestPoint(eye: Vec3, look: Vec3): Vec3 {
+		val uv = DoubleArray(2)
+		MiningFaceAim.nearestUv(center, north, eye, look, MiningFaceAim.AIM_LIMIT, uv)
+		return MiningFaceAim.facePoint(center, north, uv[0], uv[1])
+	}
+
 	@Test
 	fun `the lazy point is where the look meets the face`() {
 		val eye = Vec3(0.3, 0.6, 0.5)
@@ -39,7 +45,7 @@ class MiningFaceAimTest {
 		val eye = Vec3(0.5, 0.5, 0.5)
 		// Far to the left (-x) and a little up: the left edge, at the look's height.
 		val look = Vec3(-1.0, 0.05, 1.0).normalize()
-		val point = MiningFaceAim.nearestPoint(center, north, eye, look, MiningFaceAim.AIM_LIMIT)
+		val point = nearestPoint(eye, look)
 		assertEquals(center.x - MiningFaceAim.AIM_LIMIT, point.x, 1.0E-9)
 		assertEquals(center.z - MiningFaceAim.FACE_POINT_OFFSET, point.z, 1.0E-9)
 		assertTrue(point.y > center.y, "the look's height (${point.y})")
@@ -49,7 +55,7 @@ class MiningFaceAimTest {
 	@Test
 	fun `a look away from the face falls back to the projection`() {
 		val eye = Vec3(0.5, 0.5, 0.5)
-		val point = MiningFaceAim.nearestPoint(center, north, eye, Vec3(0.0, 0.0, -1.0), MiningFaceAim.AIM_LIMIT)
+		val point = nearestPoint(eye, Vec3(0.0, 0.0, -1.0))
 		assertEquals(0.5, point.x, 1.0E-9)
 		assertEquals(0.5, point.y, 1.0E-9)
 	}

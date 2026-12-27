@@ -37,6 +37,9 @@ import kotlin.math.sqrt
  * dug, which the crosshair must not leave). Goal, over-/undershoot and drift are kept inside it, and the camera is clamped
  * to it as a last resort.
  *
+ * A point that slides (over a block's face, or past a moving eye) is a [glide]: every tick moves only the goal, and the
+ * goal may lie ahead of the box, because the camera follows a moving goal [lagSeconds] behind.
+ *
  * [speedFactor] runs every move faster or slower as a whole (the Hideonleaf macro's Look Speed); 1 is the motion above.
  */
 internal object HumanRotation {
@@ -128,6 +131,8 @@ internal object HumanRotation {
 	private const val OFFSET_MAX_NS = 900L * MS
 	/** Tolerance (degrees) of the box checks against float rounding of the camera rotation. */
 	private const val BOX_EPSILON = 1.0E-4
+	/** A box that moved on by at most this (degrees) takes a camera that was inside along; farther, the camera has left it. */
+	private const val BOX_CARRY = 2.5
 	/** Time constant (seconds) of the drift amplitude following a changed slack. */
 	private const val DRIFT_SCALE_SECONDS = 0.25
 	/** Bounds of [speedFactor] (the Hideonleaf macro passes 0.5..1.5; far beyond, the fixed integration step gets coarse). */
@@ -216,6 +221,8 @@ internal object HumanRotation {
 	// The box of a loose aim ([AimBox]), unwrapped like the target, and whether the camera has been inside it.
 	private var boxed = false
 	private var boxEntered = false
+	/** The goal of a [glide] may lie outside its box; only the camera is kept inside. */
+	private var freeGoal = false
 	private var boxYawMin = 0.0
 	private var boxYawMax = 0.0
 	private var boxPitchMin = 0.0
@@ -272,6 +279,7 @@ internal object HumanRotation {
 		val wasActive = active
 		sync(currentYaw, currentPitch, now)
 		setSlack(slack, now)
+		freeGoal = false
 		var unwrappedYaw = (position[YAW] + wrapDegrees(yaw - position[YAW])).toFloat()
 		var clampedPitch = pitch.coerceIn(-90.0f, 90.0f)
 		if (setBox(if (slack > 0.0f) box else null, yaw, unwrappedYaw)) {
@@ -292,11 +300,51 @@ internal object HumanRotation {
 		}
 	}
 
+	/** How far (seconds) the camera trails a goal that moves steadily, with the running move's stiffness. */
+	val lagSeconds: Double
+		get() = 3.0 / stiffness
+
+	/**
+	 * One tick of a point that slides: only the goal of the running loose aim moves, never a new move, so the camera follows
+	 * without a jump in speed. The goal is [yaw]/[pitch], kept inside [box] (from the eye now), plus [aheadYaw]/[aheadPitch]:
+	 * the turn the point still makes for a moving eye until the camera gets there ([lagSeconds]). Without a running aim it
+	 * is an ordinary [setTarget].
+	 */
+	fun glide(player: LocalPlayer, yaw: Float, pitch: Float, aheadYaw: Float, aheadPitch: Float, slack: Float, box: AimBox?) =
+		glide(player.yRot, player.xRot, yaw, pitch, aheadYaw, aheadPitch, slack, box, System.nanoTime())
+
+	/** [glide] for a camera at [currentYaw]/[currentPitch] at [now] (nanoseconds). */
+	internal fun glide(
+		currentYaw: Float,
+		currentPitch: Float,
+		yaw: Float,
+		pitch: Float,
+		aheadYaw: Float,
+		aheadPitch: Float,
+		slack: Float,
+		box: AimBox?,
+		now: Long,
+	) {
+		if (!active) return aim(currentYaw, currentPitch, yaw, pitch, now, slack = slack, overshoot = false, box = box)
+		sync(currentYaw, currentPitch, now)
+		setSlack(slack, now)
+		var goalYaw = position[YAW] + wrapDegrees(yaw - position[YAW])
+		var goalPitch = pitch.toDouble()
+		if (setBox(box, yaw, goalYaw.toFloat(), carry = true)) {
+			goalYaw = goalYaw.coerceIn(boxYawMin, boxYawMax)
+			goalPitch = goalPitch.coerceIn(boxPitchMin, boxPitchMax)
+		}
+		freeGoal = true
+		targetYaw = (goalYaw + aheadYaw).toFloat()
+		targetPitch = (goalPitch + aheadPitch).toFloat().coerceIn(-90.0f, 90.0f)
+	}
+
 	/**
 	 * Takes [box] for an aim at [yaw] (unwrapped to [unwrappedYaw]), or drops the box when null; true when a box is set.
-	 * The camera counts as entered when it is inside the new box now.
+	 * The camera counts as entered when it is inside the new box now; with [carry] (the same face from a moved eye) also when
+	 * it was inside the old one and lies at most [BOX_CARRY] beside the new.
 	 */
-	private fun setBox(box: AimBox?, yaw: Float, unwrappedYaw: Float): Boolean {
+	private fun setBox(box: AimBox?, yaw: Float, unwrappedYaw: Float, carry: Boolean = false): Boolean {
 		if (box == null) {
 			boxed = false
 			boxEntered = false
@@ -314,14 +362,14 @@ internal object HumanRotation {
 			boxPitchMax = boxPitchMin
 		}
 		boxed = true
-		boxEntered = inBox(cameraYaw.toDouble(), cameraPitch.toDouble())
+		boxEntered = inBox(cameraYaw.toDouble(), cameraPitch.toDouble(), if (carry && boxEntered) BOX_CARRY else BOX_EPSILON)
 		// The drift heads somewhere new from where it is: its next point is drawn inside this box.
-		if (driftScale > 0.0) driftStartNs = Long.MIN_VALUE / 4
+		if (driftScale > 0.0 && !carry) driftStartNs = Long.MIN_VALUE / 4
 		return true
 	}
 
-	private fun inBox(yaw: Double, pitch: Double): Boolean =
-		yaw >= boxYawMin - BOX_EPSILON && yaw <= boxYawMax + BOX_EPSILON && pitch >= boxPitchMin - BOX_EPSILON && pitch <= boxPitchMax + BOX_EPSILON
+	private fun inBox(yaw: Double, pitch: Double, margin: Double = BOX_EPSILON): Boolean =
+		yaw >= boxYawMin - margin && yaw <= boxYawMax + margin && pitch >= boxPitchMin - margin && pitch <= boxPitchMax + margin
 
 	/** A new move from the current state: fresh stiffness, pitch lag, arc and miss. */
 	private fun startMove(distance: Double, track: Boolean, pace: Float, durationMs: IntRange?, overshoot: Boolean?, snappy: Boolean, now: Long) {
@@ -702,7 +750,7 @@ internal object HumanRotation {
 			dropOffsets(now - ((steps - index) * h * 1.0E9).toLong())
 			var goalYaw = targetYaw + arc[YAW] + miss[YAW]
 			var goalPitch = (targetPitch + arc[PITCH] + miss[PITCH]).coerceIn(-90.0, 90.0)
-			if (boxEntered) {
+			if (boxEntered && !freeGoal) {
 				goalYaw = goalYaw.coerceIn(boxYawMin, boxYawMax)
 				goalPitch = goalPitch.coerceIn(boxPitchMin, boxPitchMax)
 			}
@@ -886,7 +934,7 @@ internal object HumanRotation {
 				driftMoveNs = (450L + random.nextInt(1050)) * MS
 				driftHoldNs = (80L + random.nextInt(820)) * MS
 			}
-			if (boxed) {
+			if (boxed && !freeGoal) {
 				// Wander only where the box lets it (the target lies inside it); the full slack counts, as the drift grows to it.
 				val scale = maxOf(driftScale, slack.toDouble())
 				if (scale > 0.0) {
