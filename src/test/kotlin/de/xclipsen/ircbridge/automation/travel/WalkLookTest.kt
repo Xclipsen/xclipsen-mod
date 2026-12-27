@@ -66,6 +66,31 @@ class WalkLookTest {
 	}
 
 	@Test
+	fun `a bend right behind the first step is looked at before that step`() {
+		// Walls: one block west, three north, then back east.
+		val grid = WalkGrid.floor(z1 = 40).box(-20, 100, -20, 40, 102, 40).carve(-1, 100, 0, 0, 102, 0).carve(-1, 100, -3, -1, 102, 0).carve(-1, 100, -3, 25, 102, -3)
+		// 2.5 blocks on the way is one to the west and 1.5 to the north.
+		val bend = EtherwarpRays.yawOf(-1.0, -1.5)
+		for (speed in listOf(0.1, 0.4)) for (yaw in listOf(0.0f, 20.0f, 60.0f, 90.0f, -120.0f)) for (seed in 1L..5L) {
+			val body = WalkBody(grid, 0.5, 100.0, 0.5, speed)
+			body.yaw = yaw
+			var first = 0
+			var off = 0.0f
+			val outcome = assertNotNull(
+				walk(grid, body, cell(18, 100, -3), random = java.util.Random(seed)) { tick, keys ->
+					if (first == 0 && (keys.forward != 0 || keys.left != 0)) {
+						first = tick
+						off = abs(Mth.wrapDegrees(bend - body.yaw))
+					}
+				},
+			)
+			assertTrue(outcome.arrived, "speed $speed, from $yaw: ${outcome.at}")
+			assertTrue(off < 55.0f, "speed $speed, from $yaw: sets off $off off the bend")
+			assertTrue(first in 2..14, "speed $speed, from $yaw: first step after $first")
+		}
+	}
+
+	@Test
 	fun `a camera at rest holds nobody up`() {
 		val grid = WalkGrid.floor()
 		val way = WalkFollower(grid, assertNotNull(path(grid, cell(0, 100, 0), cell(10, 100, 0))))
