@@ -47,6 +47,9 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		private set
 	var turnZ = 0.0
 		private set
+	/** It went about as far along one axis as along the other: the least turn of the camera makes the other one the first. */
+	var diagonal = false
+		private set
 	/** Where the last move began: up or down it goes there, before it goes across. */
 	var leftX = 0.0
 		private set
@@ -77,6 +80,7 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		this.z = z
 		turnX = x
 		turnZ = z
+		diagonal = false
 		leftX = x
 		leftY = y
 		leftZ = z
@@ -86,8 +90,9 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		flew = false
 	}
 
-	/** The last move came through a place ([x], [z] at the height where it ended) that [test] holds for: where it began, its turn or its end. */
-	inline fun cameThrough(test: (x: Double, z: Double) -> Boolean): Boolean = y != leftY && test(leftX, leftZ) || test(turnX, turnZ) || test(x, z)
+	/** The last move came through a place ([x], [z] at the height where it ended) that [test] holds for: where it began, its turn (both where it is [diagonal]) or its end. */
+	inline fun cameThrough(test: (x: Double, z: Double) -> Boolean): Boolean = y != leftY && test(leftX, leftZ) || test(turnX, turnZ) ||
+		diagonal && test(leftX + x - turnX, leftZ + z - turnZ) || test(x, z)
 
 	/** The body begins where the player's [body] is now, without a sprint. */
 	fun place(body: WalkSteering.Body) {
@@ -144,6 +149,7 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		leftY = y
 		leftZ = z
 		val alongZ = abs(dx) < abs(dz)
+		diagonal = abs(abs(dx) - abs(dz)) < DIAGONAL * abs(dx)
 		turnX = if (alongZ) x else x + moved[0]
 		turnZ = if (alongZ) z + moved[2] else z
 		x += moved[0]
@@ -319,6 +325,8 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		/** Slower than this vanilla stops the motion. */
 		private const val STILL = 0.003
 		private const val TOUCH = 1.0E-7
+		/** Share of the way along x: the camera is up to three degrees off the one looked ahead with. */
+		private const val DIAGONAL = 0.1
 		private const val SAME = 1.0E-5
 	}
 }

@@ -177,6 +177,8 @@ class WalkTravelTest {
 		// The body goes along x first and touches the lava's corner before it goes along z; the other way round it passes.
 		assertEquals(true, grazes(0.45, 0.4))
 		assertEquals(false, grazes(0.4, 0.45))
+		// About as far along both, a hair of the camera decides which one is first.
+		assertEquals(true, grazes(0.44, 0.45))
 		// Past its side: with the camera a little further than expected the body would be in it.
 		assertEquals(true, grazes(0.0, -0.3, 0.68))
 		assertEquals(false, grazes(0.0, -0.3, 0.64))
