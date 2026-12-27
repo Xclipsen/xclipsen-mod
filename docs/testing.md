@@ -222,6 +222,8 @@ CAM st=MINING e=-40.500,147.620,358.500 g=1 s=0 k=FS f=12:69.60/-1.80,28:69.84/-
 BLK -41,147,360 bedrock
 ```
 
+- `LINE`: once the Auto Miner planned the standing line of its Mithril vein: the numbers of `/xclipsen dev miner line status`, `at` its
+  one-block steps (`<blocks along the line>:<rise>`) and `line` its points about a block apart (`x,feet,z`).
 - `REPLAY`: once at the start (or as the trace is switched on during a run); `speed` is the known Mining Speed or `?`.
 - `CAM`: one per client tick. `st` engine state, `e` eye position at the end of the tick, `g` on ground, `s` crouching, `k` the
   movement keys the body got in this tick (`F` `B` `L` `R` `J`, `S` = sprint, `-` = none), `f` the camera since the last `CAM`
