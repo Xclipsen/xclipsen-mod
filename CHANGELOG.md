@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Commission Macro, Auto Miner and Divan Treasure Macro hold their view still while they walk. It used to follow the way a little in every tick; now it takes the direction of the next stretch once, shortly before a corner, and rests until the next one, as with a mouse in hand. In tight places, before jumps and drops and at the goal it still follows the way closely.
 - Divan Treasure Macro travels like the miners now: the warp is aimed and clicked on the run instead of standing still for every one, ways on foot go around players, up ledges and down drops as deep as your boots allow, a walk that gets stuck frees itself, and pushed or fallen into lava it warps or swims out. How it finds and opens the treasure, the Keepers and the backpacks stays the same. It also stops with the alarm after a bad fall.
 - Commission Macro, Auto Miner and Divan Treasure Macro come to stand on their spot after a warp onto it; the run still in the keys carried them up to two blocks past it.
 - Commission Macro, Auto Miner and Divan Treasure Macro take less time from your frames while they look for the next Etherwarp over long level floors: the slowest moments cost about half as much.
