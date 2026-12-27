@@ -532,7 +532,7 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 	}
 
 	/**
-	 * A tick of the keys and the slide after it: the body touches nothing harmful and a step stays on its ground, at most a block
+	 * A tick of the keys and the slide after it: the body goes through nothing harmful and a step stays on its ground, at most a block
 	 * lower; a jump and the way to a cell may fall no deeper than [WalkPhysics.rescueDrop]. In harm already it has to get out.
 	 */
 	private fun safe(cells: WarpCells, body: WalkSteering.Body): Boolean {
@@ -548,7 +548,7 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		val push = TravelKeys.keyPush(body.yaw, forward, left, TravelKeys.keyInputScale(forward, left, crouched, 0.3))
 		ahead.tick(push[0], push[1], jump, body.yaw, sneak)
 		repeat(SAFE_TICKS) {
-			if (harms(cells, ahead.x, ahead.y, ahead.z, webs = untilFree) || body.y - ahead.y > deepest) return false
+			if (ahead.cameThrough { x, z -> harms(cells, x, ahead.y, z, webs = untilFree) } || body.y - ahead.y > deepest) return false
 			if (ahead.onGround && hypot(ahead.vx, ahead.vz) < SLID) return true
 			ahead.tick(0.0, 0.0, sneak = sneak)
 		}
