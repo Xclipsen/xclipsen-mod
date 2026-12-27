@@ -35,7 +35,7 @@ object TravelTrips {
 	private const val START_REACHED = 1.5
 	private const val START_CHUNKS = 4
 	private const val COAST_TICKS = 20
-	private const val FRAME_MS = 15L
+	const val FRAME_MS = 15L
 	private const val STILL = 0.03
 	private const val LIMIT_FACTOR = 4.0
 	private const val LIMIT_EXTRA = 300

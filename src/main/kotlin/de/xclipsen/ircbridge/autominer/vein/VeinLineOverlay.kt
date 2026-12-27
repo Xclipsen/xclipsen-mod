@@ -2,11 +2,8 @@ package de.xclipsen.ircbridge.autominer.vein
 
 import de.xclipsen.ircbridge.XclipsenGeometryBuffers
 import de.xclipsen.ircbridge.XclipsenWorldRenderUtils
-import de.xclipsen.ircbridge.automation.EtherwarpRays
-import de.xclipsen.ircbridge.automation.travel.WalkCells
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
-import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.render.XclipsenRenderLayers
 import net.minecraft.core.BlockPos
 import net.minecraft.world.level.block.state.BlockState
@@ -14,97 +11,80 @@ import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
-import java.util.Locale
 
 /**
- * `/xclipsen dev miner line show|off|status` (developer mode, client thread): plans the standing line of the Mithril vein
- * under the crosshair ([VeinLinePlanner], a slice per tick) and draws it with its one-block steps and the ore it reaches
- * and misses. Moves nothing and changes no miner. The geometry is built once per plan; a frame only replays it.
+ * `/xclipsen dev miner line show|off|status` (developer mode, client thread): draws the standing line of a Mithril vein
+ * ([VeinSurvey]) with its one-block steps and the ore it reaches and misses: the running Auto Miner's own, else one planned
+ * for the vein under the crosshair. Moves nothing and changes no miner. The geometry is built once per line; a frame only
+ * replays it.
  */
 internal object VeinLineOverlay {
 	private val buffers = XclipsenGeometryBuffers()
 
-	private var map: VeinMap? = null
-	private var planner: VeinLinePlanner? = null
-	private var steps = true
-	private var ticks = 0
-	private var nanos = 0L
-	private var worstNanos = 0L
+	/** The vein under the crosshair, planned for this overlay alone. */
+	private val own = VeinSurvey()
+	/** What is drawn: [own] or the Auto Miner's; null while the overlay is off. */
+	private var shown: VeinSurvey? = null
+	/** The line the geometry below was built for. */
+	private var built: VeinLine? = null
 
 	/** Corners of the line, x, y and z each. */
 	private var points = FloatArray(0)
 	private var stepBoxes: Array<AABB> = emptyArray()
 	private var oreBoxes: Array<AABB> = emptyArray()
 
-	/** Starts planning for the crosshair block from where the player stands; the reason when it cannot. */
-	fun show(client: Minecraft, steps: Boolean): String? {
-		val player = client.player ?: return "not in a world"
-		val level = client.level ?: return "not in a world"
-		val hit = (client.hitResult as? BlockHitResult)?.takeIf { it.type == HitResult.Type.BLOCK } ?: return "look at a Mithril or Titanium block"
-		if (VeinMap.kindOf(level.getBlockState(hit.blockPos)) == VeinMap.NONE) return "no Mithril or Titanium under the crosshair"
-		val cells = EtherwarpRays.levelCells(level)
-		val start = WalkCells.standingCell(cells, player.x, player.y, player.z) ?: return "not standing on a walkable cell"
+	/**
+	 * Shows the line of the [running] Auto Miner's vein; without one, or with [steps] off, plans it for the crosshair block.
+	 * The reason when it cannot.
+	 */
+	fun show(client: Minecraft, running: VeinSurvey?, steps: Boolean): String? {
 		off()
-		this.steps = steps
-		val map = VeinMap(hit.blockPos.asLong())
-		planner = VeinLinePlanner(map, cells, oresOf(level), start, steps)
-		this.map = map
+		if (steps && running?.map != null) {
+			shown = running
+			return null
+		}
+		val hit = (client.hitResult as? BlockHitResult)?.takeIf { it.type == HitResult.Type.BLOCK } ?: return "look at a Mithril or Titanium block"
+		own.begin(client, hit.blockPos, steps)?.let { return it }
+		shown = own
 		return null
 	}
 
 	fun off() {
-		map = null
-		planner = null
-		ticks = 0
-		nanos = 0L
-		worstNanos = 0L
+		own.clear()
+		shown = null
+		forget()
+	}
+
+	private fun forget() {
+		built = null
 		points = FloatArray(0)
 		stepBoxes = emptyArray()
 		oreBoxes = emptyArray()
 	}
 
 	fun onTick(devMode: Boolean) {
-		val planner = planner ?: return
+		val shown = shown ?: return
 		if (!devMode) return off()
-		if (planner.status == VeinLinePlanner.Status.RUNNING) {
-			val began = System.nanoTime()
-			planner.run(CHECKS_PER_TICK)
-			val took = System.nanoTime() - began
-			ticks++
-			nanos += took
-			worstNanos = maxOf(worstNanos, took)
-			planner.line?.let(::buildLine)
+		own.tick()
+		val line = shown.line
+		if (line !== built) {
+			forget()
+			built = line
+			line?.let(::buildLine)
 		}
 		// Also when ore the map did not know grew back.
-		val map = map ?: return
-		if (planner.line != null && oreBoxes.size != map.size) oreBoxes = Array(map.size) { AABB(BlockPos.of(map.position(it))).inflate(-ORE_INSET) }
+		val map = shown.map ?: return
+		if (line != null && oreBoxes.size != map.size) oreBoxes = Array(map.size) { AABB(BlockPos.of(map.position(it))).inflate(-ORE_INSET) }
 	}
 
-	/** Every client-side block change ([de.xclipsen.ircbridge.mixin.LevelChunkMixin]): mined and regrown ore. */
-	fun onBlockStateChanged(pos: BlockPos, newState: BlockState) {
-		val map = map ?: return
-		val level = Minecraft.getInstance().level ?: return
-		map.onBlockChanged(pos.asLong(), VeinMap.kindOf(newState), EtherwarpRays.levelCells(level))
-	}
+	/** Every client-side block change ([de.xclipsen.ircbridge.mixin.LevelChunkMixin]). */
+	fun onBlockStateChanged(pos: BlockPos, newState: BlockState) = own.onBlockChanged(pos, newState)
 
 	fun onWorldChange() = off()
 
 	fun statusLine(): String {
-		val planner = planner ?: return "off"
-		val map = map ?: return "off"
-		val cost = String.format(Locale.ROOT, "planned=%d ticks (%.1f ms, worst %.1f ms), cells=%d, checks=%d", ticks, nanos / 1.0e6, worstNanos / 1.0e6, planner.cellCount, planner.sightChecks)
-		val vein = "plan=${planner.status.name.lowercase()}, steps=${if (steps) "on" else "off"}, vein=${map.size} (${map.aliveCount} standing)"
-		val line = planner.line ?: return "$vein, $cost"
-		return "$vein, reached=${share(line.reached, line.blocks)}, fromThisFloor=${share(planner.seenFromGround, line.blocks)}, " +
-			String.format(Locale.ROOT, "length=%.1f, ", line.length) +
-			"stepsUp=${line.steps.count { it.rise > 0 }}, stepsDown=${line.steps.count { it.rise < 0 }}, grownSince=${map.size - line.blocks}, $cost"
-	}
-
-	private fun share(blocks: Int, of: Int): String = "$blocks (${blocks * 100 / of}%)"
-
-	private fun oresOf(level: ClientLevel): VeinMap.Ores {
-		val mutable = BlockPos.MutableBlockPos()
-		return VeinMap.Ores { x, y, z -> VeinMap.kindOf(level.getBlockState(mutable.set(x, y, z))) }
+		val shown = shown ?: return "off"
+		return "${if (shown === own) "crosshair vein" else "the Auto Miner's vein"}, ${shown.statusLine()}"
 	}
 
 	// ── Drawing ─────────────────────────────────────────────────────────
@@ -128,8 +108,8 @@ internal object VeinLineOverlay {
 
 	fun render(context: LevelRenderContext) {
 		if (oreBoxes.isEmpty()) return
-		val line = planner?.line ?: return
-		val map = map ?: return
+		val line = built ?: return
+		val map = shown?.map ?: return
 		if (Minecraft.getInstance().gui.hud.isHidden()) return
 		val camera = context.levelState().cameraRenderState.pos
 		val matrices = context.poseStack()
@@ -153,9 +133,6 @@ internal object VeinLineOverlay {
 		}
 		matrices.popPose()
 	}
-
-	/** Sight checks per tick: about a millisecond, a normal vein is planned within a second. */
-	private const val CHECKS_PER_TICK = 1000
 
 	private const val POINT_SPACING = 0.5
 	private const val LINE_HEIGHT = 0.1

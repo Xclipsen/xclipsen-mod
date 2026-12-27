@@ -145,6 +145,8 @@ object AutoMinerBot {
 	// ── Target and dig ───────────────────────────────────────────────
 
 	private var target: AutoMinerTargeting.TargetPick? = null
+	/** The block being mined or turned to. */
+	internal val targetBlock: BlockPos? get() = target?.pos
 	/** The next target, picked ahead with `after` = [target] once its dig runs. */
 	private var next: AutoMinerTargeting.TargetPick? = null
 	private var nextPickTick = Long.MIN_VALUE / 2
