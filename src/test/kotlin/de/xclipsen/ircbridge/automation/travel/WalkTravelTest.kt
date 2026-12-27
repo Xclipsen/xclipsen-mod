@@ -263,9 +263,10 @@ class WalkTravelTest {
 	// ── Warps ahead ─────────────────────────────────────────────────────
 
 	private val pace = HopScan.Pace(ticksPerBlock = 1.2, etherwarpTicks = 11.0, transmissionTicks = 8.0)
+	private val slow = HopScan.Pace(ticksPerBlock = 2.4, etherwarpTicks = 11.0, transmissionTicks = 8.0)
 	private val gear = WarpGear(0, 57.0, 0, 12.0)
 
-	private fun scan(grid: WalkGrid, path: WalkPath, gear: WarpGear = this.gear, skip: (Long) -> Boolean = { false }): HopScan.Launch? {
+	private fun scan(grid: WalkGrid, path: WalkPath, gear: WarpGear = this.gear, pace: HopScan.Pace = this.pace, skip: (Long) -> Boolean = { false }): HopScan.Launch? {
 		val scan = HopScan(grid, path)
 		var steps = 0
 		do scan.step(0.0, 0.0, gear, pace, skip) while (++steps < 12)
@@ -290,9 +291,22 @@ class WalkTravelTest {
 	@Test
 	fun `on a flat floor the transmission goes further per tick than the grazing etherwarp`() {
 		val grid = WalkGrid().box(-1, 99, -2, 61, 103, 2).carve(0, 100, -1, 60, 102, 1)
-		val best = assertNotNull(scan(grid, plan(grid, cell(0, 100, 0), cell(60, 100, 0))))
+		val best = assertNotNull(scan(grid, plan(grid, cell(0, 100, 0), cell(60, 100, 0)), pace = slow))
 		assertTrue(best.hop.isTransmission)
 		assertTrue(best.arc < 3.0, "launch at ${best.arc}")
+	}
+
+	@Test
+	fun `a warp that only saves a little running is left out for a view that rests`() {
+		val grid = WalkGrid().box(-1, 99, -2, 61, 103, 2).carve(0, 100, -1, 60, 102, 1)
+		val path = plan(grid, cell(0, 100, 0), cell(60, 100, 0))
+		// Twelve blocks are run in fourteen ticks, and warped in eight.
+		assertNull(scan(grid, path, WarpGear(-1, 0.0, 0, 12.0)))
+		assertNotNull(scan(grid, path, WarpGear(-1, 0.0, 0, 12.0), slow))
+		// Down a drop of four the way needs it.
+		val drop = WalkGrid().box(-1, 95, -2, 61, 107, 2).carve(0, 104, -1, 8, 106, 1).carve(9, 100, -1, 60, 106, 1)
+		val down = plan(drop, cell(0, 104, 0), cell(60, 100, 0))
+		assertTrue(assertNotNull(scan(drop, down, WarpGear(-1, 0.0, 0, 12.0))).hop.replaces)
 	}
 
 	@Test

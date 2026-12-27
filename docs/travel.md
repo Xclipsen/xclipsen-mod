@@ -356,7 +356,10 @@ missed. What counts is where a fall ends: a column beside the feet that is open 
 
 1. `HopScan` looks along the path ahead for launch points: an etherwarp (`EtherwarpHops.find`, sneaking eye) that saves
    at least 12 blocks, or an instant transmission (`EtherwarpHops.findTransmission`, 8 + Tuned Transmission blocks, a
-   landing under both of Hypixel's close-floor outcomes) that saves at least 7, each only when faster than running.
+   landing under both of Hypixel's close-floor outcomes) that saves at least 7. One that stands for a climb, a leap or a drop
+   of the way has to be 3 ticks faster than running, any other 7 (`HopScan.CALM_GAIN_TICKS`): for each the view turns to the target and
+   back, so where only small ones would follow each other the feet run and the view rests. At Speed 400 that leaves out most
+   transmissions of 12 blocks, a slower player keeps them.
    A floor block far off on level ground shows only its top, too flat for a robust aim: `EtherwarpRays.grazes` knows that from two
    cells, before up to 36 rays look for one (they made the longest ticks on the client thread).
 2. `EtherwarpStep.beginRunning` starts as many ticks before the launch point as hand and turn need (`HopScan.prepareTicks`,

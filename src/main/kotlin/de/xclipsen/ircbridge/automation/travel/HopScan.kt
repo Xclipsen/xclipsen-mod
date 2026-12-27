@@ -86,15 +86,19 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 			EtherwarpHops.find(
 				cells, point[0], point[1] + EtherwarpRays.SNEAK_EYE_HEIGHT, point[2], path, from, gear.range,
 				pace.minSaved(pace.etherwarpTicks, MIN_ETHERWARP_BLOCKS), extra = extra, skip = skip,
-			)?.let { add(it, arc, from, extra, inSight(it.target, arc, gear.range)) }
+			)?.takeIf { isWorth(it, from, extra, pace) }?.let { add(it, arc, from, extra, inSight(it.target, arc, gear.range)) }
 		}
 		if (gear.transmissionSlot >= 0) {
 			EtherwarpHops.findTransmission(
 				cells, point[0], point[1], point[2], path, from, gear.transmissionRange,
 				pace.minSaved(pace.transmissionTicks, MIN_TRANSMISSION_BLOCKS), extra = extra, skip = skip,
-			)?.let { add(it, arc, from, extra) }
+			)?.takeIf { isWorth(it, from, extra, pace) }?.let { add(it, arc, from, extra) }
 		}
 	}
+
+	/** The way needs [hop] from the path cell [from], or it is worth the turns of the view ([CALM_GAIN_TICKS]). */
+	private fun isWorth(hop: EtherwarpHops.Hop, from: Int, extra: DoubleArray?, pace: Pace): Boolean =
+		hop.replaces || (hop.saved + (extra?.let { it[from] - it[hop.pathIndex] } ?: 0.0)) * pace.ticksPerBlock >= pace.ticks(hop) + CALM_GAIN_TICKS
 
 	private fun add(hop: EtherwarpHops.Hop, arc: Double, from: Int, extra: DoubleArray?, last: Double = arc + LATE_BLOCKS) {
 		val landing = path.cellArc(hop.pathIndex)
@@ -177,6 +181,8 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 		private const val ON_EDGE = 0.3
 		/** A warp must bring the walk at least this much further than running in the same time. */
 		const val MIN_GAIN_TICKS = 3.0
+		/** So much further when it stands for running alone, with no climb, leap or drop: the view turns to its target and back. */
+		const val CALM_GAIN_TICKS = 7.0
 		/** Path blocks a warp saves at least, however slow the walk (its mana is worth more than a few steps). */
 		const val MIN_ETHERWARP_BLOCKS = 12.0
 		const val MIN_TRANSMISSION_BLOCKS = 7.0
