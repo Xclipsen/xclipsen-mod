@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.travel.WalkLeap.Leap
 import net.minecraft.core.BlockPos
 import net.minecraft.util.Mth
@@ -59,7 +60,7 @@ class WalkLeapTest {
 	/** Where the body stands after the leap from up to [beside] the middle of its first cell, null when it does not arrive within [ticks]. */
 	private fun drive(
 		world: BlockWorld, leap: Leap, physics: WalkPhysics, boost: Int, seed: Long, beside: Double = 0.2, ticks: Int = 200, begins: DoubleArray? = null,
-		each: (BlockBody) -> Unit = {},
+		aside: Float? = null, each: (BlockBody) -> Unit = {},
 	): BlockBody? {
 		val random = Random(seed)
 		fun off() = (random.nextDouble() - 0.5) * 2.0 * beside
@@ -69,11 +70,12 @@ class WalkLeapTest {
 		val z = 0.5 + off()
 		val body = BlockBody(world, begins?.get(0) ?: x, begins?.get(1) ?: FLOOR.toDouble(), begins?.get(2) ?: z, physics.speed, physics.stepHeight, jumpBoost = boost)
 		val drive = LeapDrive(world.cells, leap, physics, random)
-		var camera = random.nextFloat() * 360.0f
+		body.yaw = if (aside == null) random.nextFloat() * 360.0f else EtherwarpRays.yawOf(leap.toX - body.x, leap.toZ - body.z) + aside
+		val turns = 0.25f + random.nextFloat() * 0.3f
 		repeat(ticks) {
-			camera += Mth.wrapDegrees(drive.yaw - camera).coerceIn(-25.0f, 25.0f)
-			body.yaw = camera
 			drive.press(body.x, body.y, body.z, body.vx, body.vy, body.vz, body.yaw, body.onGround, body.friction)
+			// The camera turns while the frames go by, before the body moves in the next tick.
+			body.yaw += (Mth.wrapDegrees(drive.yaw - body.yaw) * turns).coerceIn(-24.0f, 24.0f)
 			if (drive.isDone) return body
 			if (drive.hasFailed) return null
 			// Sneaking, the talisman is off.
@@ -273,6 +275,34 @@ class WalkLeapTest {
 				val called = "speed $speed step $step boost $boost gap $width high $high seed $seed: $ticks ticks"
 				if (high == 1) assertNotNull(body, called) else assertNull(body, called)
 				assertTrue(ticks < if (high == 1) 100 else 40, called)
+			}
+		}
+	}
+
+	@Test
+	fun `on the last corner of a block over the start it goes down there and does not stand`() {
+		for (speed in listOf(0.2, 0.4, 0.5)) {
+			val physics = physics(speed, 4)
+			val width = (2..16).last { leaps(gap(it), physics)[cell(it + 1)] != null }
+			val leap = checkNotNull(leaps(gap(width), physics)[cell(width + 1)])
+			val x = BlockPos.getX(leap.from)
+			// The body hangs over the start by all but a hair, under a roof too low to jump.
+			val world = gap(width).set(x + 1, FLOOR, 1, stone).box(x - 1, FLOOR + 3, 0, x + 1, FLOOR + 3, 1, stone)
+			for (seed in 1L..5L) {
+				assertNotNull(drive(world, leap, physics, 4, seed, ticks = 90, begins = doubleArrayOf(x + 0.8, FLOOR + 1.0, 0.8)), "speed $speed seed $seed")
+			}
+		}
+	}
+
+	@Test
+	fun `it jumps off while the camera still turns to the landing`() {
+		for (speed in listOf(0.1, 0.2, 0.4, 0.5)) for (world in listOf(gap(4), ledge(2), ledge(4))) {
+			val physics = physics(speed, 4)
+			for (leap in leaps(world, physics).values) for (aside in listOf(-20.0f, 20.0f)) for (seed in 1L..5L) {
+				var stood = 0
+				val called = "speed $speed ${Traveler.short(leap.from)} > ${Traveler.short(leap.to)} aside $aside seed $seed"
+				assertNotNull(drive(world, leap, physics, 4, seed, beside = 0.0, aside = aside) { if (it.onGround && kotlin.math.hypot(it.vx, it.vz) < 0.03) stood++ }, called)
+				assertTrue(stood <= 2, "$called: $stood ticks")
 			}
 		}
 	}

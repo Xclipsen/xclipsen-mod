@@ -78,6 +78,18 @@ class CrossWalkTest {
 	}
 
 	@Test
+	fun `up to a jump the camera turns on the run, and the feet do not stand before it`() {
+		// Along a ledge three blocks high, up onto it, and back the way it came.
+		island { x, y, z -> if (y < FLOOR || y < FLOOR + 3 && z >= 34 && x >= 30) 2 else 1 }
+		for (goal in listOf(44, 60, 90)) for (seed in 1..3) {
+			val lines = play("profile=p1\tseed=$seed\tplaces=8,${60 + FLOOR},20;$goal,${60 + FLOOR + 3},50\tlimits=600\ttrace=1")
+			assertEquals(listOf("arrived"), legs(lines).map { it[6] }, "goal $goal seed $seed")
+			assertTrue(lines.any { "LEAP done" in it }, "goal $goal seed $seed: no leap")
+			assertTrue(lines.none { it.startsWith("F\t") && "\tstand\tkeys up" in it }, "goal $goal seed $seed: ${lines.filter { it.startsWith("F\t") }}")
+		}
+	}
+
+	@Test
 	fun `a chunk section knows whether it is empty`() {
 		BlockWorld.boot()
 		stairs()
