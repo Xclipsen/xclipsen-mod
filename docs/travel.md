@@ -451,8 +451,8 @@ missed (on Hypixel neither mobs nor players push it). What counts is where a fal
    launch point it stays within 40 degrees of the way (`EtherwarpStep.along`): beside a view on a warp's target the feet run on
    only as long as the way is at most 45 degrees off it (`WalkSteering.AIMS_BESIDE`), and would stop short of the launch point,
    the target still behind the corner. A transmission clicks at full run without sneak; an etherwarp sneaks at the end
-   and clicks while creeping. Its launch point lies in front of a cactus or a fire beside the way, never next to one (`HopScan`): an edge
-   may hold sneaking feet right against it. A slide that would end there all the same is braked (`WalkSteering`).
+   and clicks while creeping. An edge holds sneaking feet and turns their slide along itself; where that would end
+   in a cactus or a fire beside the way they brake (`WalkSteering`).
 3. It clicks once the ray from the exact eye hits robustly with both the rotation the server has and the camera's, after
    0 to 3 ticks (`clickDelay`) and at least 5 to 8 ticks after the last warp's click (`clickGap`). The crosshair guard
    checks once more when vanilla consumes the click. The feet stand for an etherwarp only where another step would lose sight of

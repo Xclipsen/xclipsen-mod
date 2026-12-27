@@ -87,22 +87,17 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath,
 		val shore = extra?.let { it[from] > it[minOf(from + WaterWay.LAUNCHES, it.size - 1)] } == true
 		if (edge == null) nextArc += if (shore) SHORE_SPACING else SPACING
 		tried++
-		val back = arc - maxOf(progress + first, arc - SPACING)
 		// Not on a jump or drop beyond its edge: the feet are in the air there.
 		val segment = path.segmentAt(arc)
 		if (path.segmentKind(segment) != WalkCells.WALK && arc - path.arcs[segment - 1] > ON_EDGE && !LiquidCells.wet(cells, path.cells[from])) return
-		val sneaks = if (gear.slot >= 0) clearOfHarm(arc, back) else Double.NaN
-		if (!sneaks.isNaN()) {
-			val there = path.cellAt(sneaks)
-			path.pointAt(sneaks, point)
-			val (x, y, z) = point
-			EtherwarpHops.find(
-				cells, x, y + EtherwarpRays.SNEAK_EYE_HEIGHT, z, path, there, gear.range,
-				pace.minSaved(pace.etherwarpTicks, MIN_ETHERWARP_BLOCKS), extra = extra, skip = skip,
-			)?.takeIf { isWorth(it, there, extra, pace) }?.let { add(it, sneaks, there, extra, minOf(inSight(it.target, sneaks, gear.range), harmFrom(sneaks))) }
-		}
 		path.pointAt(arc, point)
 		val (x, y, z) = point
+		if (gear.slot >= 0) {
+			EtherwarpHops.find(
+				cells, x, y + EtherwarpRays.SNEAK_EYE_HEIGHT, z, path, from, gear.range,
+				pace.minSaved(pace.etherwarpTicks, MIN_ETHERWARP_BLOCKS), extra = extra, skip = skip,
+			)?.takeIf { isWorth(it, from, extra, pace) }?.let { add(it, arc, from, extra, inSight(it.target, arc, gear.range)) }
+		}
 		if (gear.transmissionSlot >= 0) {
 			EtherwarpHops.findTransmission(
 				cells, x, y, z, path, from, gear.transmissionRange,
@@ -110,24 +105,6 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath,
 			)?.takeIf { isWorth(it, from, extra, pace) }?.let { add(it, arc, from, extra) }
 		}
 	}
-
-	/**
-	 * The feet sneak to the click of an etherwarp, and at an edge that holds them right beside the way, against a cactus or a fire there:
-	 * the launch point is [arc], or up to [back] blocks before it, in front of such a block. NaN without any.
-	 */
-	private fun clearOfHarm(arc: Double, back: Double): Double {
-		var at = arc
-		while (WalkCells.nearHarm(cells, path.cells[path.cellAt(at)], low = 0)) {
-			at -= HARM_STEP
-			if (at < arc - back) return Double.NaN
-		}
-		return at
-	}
-
-	/** Where from arc length [arc] on the next cell beside something harmful begins, within [SIGHT_BLOCKS]. */
-	private fun harmFrom(arc: Double): Double =
-		(path.cellAt(arc)..path.cellAt(minOf(arc + SIGHT_BLOCKS, path.length))).firstOrNull { WalkCells.nearHarm(cells, path.cells[it], low = 0) }
-			?.let { maxOf(arc, path.cellArc(it) - 0.5) } ?: Double.MAX_VALUE
 
 	/** The way needs [hop] from the path cell [from], or it is quicker than running by enough for the turns it takes the view. */
 	private fun isWorth(hop: EtherwarpHops.Hop, from: Int, extra: DoubleArray?, pace: Pace): Boolean {
@@ -265,7 +242,6 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath,
 
 		/** An etherwarp's target is looked for this far (blocks) past its launch point; a transmission's landing moves on with the feet up to here. */
 		private const val SIGHT_BLOCKS = 4.0
-		private const val HARM_STEP = 0.5
 		private const val LATE_BLOCKS = SPACING
 
 		/** Ticks from the start of a warp's preparation until its click: the hotbar key ([held] skips it) beside a turn that takes [turning]. */
