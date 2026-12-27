@@ -10,6 +10,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -73,6 +74,8 @@ class WaterWalkTest {
 			val afloat = swimming.look(input)
 			val steer = follower.update(body.x, body.y, body.z, body.vx, body.vz, body.onGround, body.friction)
 			trace.append("%d %.2f,%.2f,%.2f v %.2f water %.2f seg %d/%d yaw %.0f aim %.0f".format(tick, body.x, body.y, body.z, hypot(body.vx, body.vz), body.waterHeight, follower.segment, path.waypoints.size - 1, body.yaw, aim))
+			// [Traveler] plans anew where the way does not lead through the water the body is in: only where it is far beside it.
+			assertTrue(!afloat || body.waterHeight <= 0.0 || steer.arrived || steer.offPath > 2.0 || steer.water > 0.0 || follower.throughWater(body.x, body.y, body.z), "${player.name}: no way on from the water\n$trace")
 			if (steer.arrived) return Walk(tick, search.costOf(goal) / physics.runSpeed, wet, highest, sneaked, trace.toString())
 			val turns = abs(Mth.wrapDegrees(aim - body.yaw)) > Traveler.TURNING || (if (afloat) swimming.waits else steering.waits)
 			if (net.stands(steer.progress, body.y, keys = goes, turns = turns, sneaks = steering.sneak, floats = afloat)) {
@@ -279,5 +282,14 @@ class WaterWalkTest {
 		follower.update(0.6, 100.0, 1.5, 0.0, 0.5, true)
 		follower.update(0.6, 99.4, 3.3, 0.0, 0.1, false)
 		assertTrue(follower.update(0.6, 99.3, 3.4, 0.0, 0.1, false).arrived, "at waypoint ${follower.segment} of ${path.waypoints.toList()}")
+	}
+
+	@Test
+	fun `a way of one cell leads through no water`() {
+		val world = river()
+		val search = WalkSearch(world.cells, BlockPos.asLong(-2, 100, 0), BlockPos.asLong(-2, 100, 0))
+		search.runAll()
+		val follower = WalkFollower(world.cells, WalkPath.smooth(world.cells, assertNotNull(search.partialPath())))
+		assertFalse(follower.throughWater(0.5, 99.4, 0.5))
 	}
 }
