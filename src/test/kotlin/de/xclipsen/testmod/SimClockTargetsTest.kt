@@ -16,7 +16,10 @@ import kotlin.io.path.isDirectory
 /** The simulation's trips and mining runs are many times faster than the wall clock, so the travel, bot and miner code must not read it there. */
 class SimClockTargetsTest {
 	/** They measure how long they compute, which stays real time. */
-	private val ownTime = setOf("automation.travel.LavaRescue", "automation.travel.TravelPlanner\$Job", "autominer.vein.VeinSurvey").map { "de.xclipsen.ircbridge.$it" }.toSet()
+	private val ownTime = setOf(
+		"automation.travel.LavaRescue", "automation.travel.TravelPlanner\$Job", "automation.travel.StandCache", "automation.travel.StandCache\$Looks",
+		"autominer.vein.VeinSurvey",
+	).map { "de.xclipsen.ircbridge.$it" }.toSet()
 
 	@Test
 	fun `every class of the travel and bot code that reads the wall clock is a target of SimClockMixin`() {

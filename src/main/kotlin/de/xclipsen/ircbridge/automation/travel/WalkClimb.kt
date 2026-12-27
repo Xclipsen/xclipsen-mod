@@ -49,6 +49,9 @@ internal class WalkClimb(
 
 		/** Ticks from the run up to it to the run on from its end, by hand. */
 		val ticks: Double get() = ticks(fromY, toY)
+
+		/** By hand the feet do not get in there: only a transmission from the edge does. */
+		var isByWarp = false
 	}
 
 	/** Every climb from the standing cell ([x], [y], [z]), with its price: the blocks of a flat run in its time, as in [WalkSearch]. */
@@ -117,7 +120,8 @@ internal class WalkClimb(
 		if (mayGoOver(cx, y, cz)) return down(x, y, z, cx, cz, direction, visit)
 		val range = warps?.range ?: return
 		down(x, y, z, cx, cz, direction) { climb, price ->
-			if (ClimbWarps(cells, climb).first(EtherwarpRays.yawOf((cx - x).toDouble(), (cz - z).toDouble()), range) != null) visit(climb, price)
+			climb.isByWarp = true
+			if (range == ANY_RANGE || ClimbWarps(cells, climb).first(EtherwarpRays.yawOf((cx - x).toDouble(), (cz - z).toDouble()), range) != null) visit(climb, price)
 		}
 	}
 
@@ -164,22 +168,8 @@ internal class WalkClimb(
 	): Boolean {
 		if (!WalkCells.standable(cells, tx, ty, tz)) return false
 		val climb = Climb(BlockPos.asLong(x, y, z), BlockPos.asLong(tx, ty, tz), cx, cz, wall, rungs.first, rungs.second, ladder)
-		visit(climb, price(climb) * physics.runSpeed)
+		visit(climb, ticks(climb.fromY, climb.toY, climb.endsBeside, warps) * physics.runSpeed)
 		return true
-	}
-
-	/** Ticks of a climb by hand or, where that is quicker, with transmissions for all of it but its last blocks. */
-	private fun price(climb: Climb): Double {
-		val warps = warps ?: return climb.ticks
-		val aBlock = if (climb.isUp) UP_TICKS_PER_BLOCK else DOWN_TICKS_PER_BLOCK
-		val height = abs(climb.toY - climb.fromY)
-		var best = climb.ticks
-		for (count in 1..warps.most) {
-			val left = maxOf(1.0, height - count * (floor(warps.range) - SHORT_OF))
-			best = minOf(best, WARP_TICKS + (if (climb.endsBeside) WARP_BESIDE_TICKS else 0.0) + count * warps.ticks + left * aBlock)
-			if (left == 1.0) break
-		}
-		return best
 	}
 
 	/**
@@ -218,6 +208,9 @@ internal class WalkClimb(
 		/** Along a column one goes this much less than its range. */
 		private const val SHORT_OF = 2.0
 
+		/** For [ClimbWarps.Gear.range]: every climb that some transmission may begin. */
+		const val ANY_RANGE = Double.POSITIVE_INFINITY
+
 		/** Lower steps and falls are the walk's own. */
 		private const val MIN_HEIGHT = 2
 		private const val MAX_HEIGHT = 64
@@ -226,6 +219,19 @@ internal class WalkClimb(
 		private const val JUMP_OVER = 0.05
 		private const val PLATE = 0.7
 		private const val NARROW = 0.3
+
+		/** Ticks of a climb between these heights by hand or, where that is quicker, with transmissions for all of it but its last blocks. */
+		fun ticks(fromY: Int, toY: Int, endsBeside: Boolean, warps: ClimbWarps.Gear?): Double {
+			var best = ticks(fromY, toY)
+			if (warps == null) return best
+			val aBlock = if (toY > fromY) UP_TICKS_PER_BLOCK else DOWN_TICKS_PER_BLOCK
+			for (count in 1..warps.most) {
+				val left = maxOf(1.0, abs(toY - fromY) - count * (floor(warps.range) - SHORT_OF))
+				best = minOf(best, WARP_TICKS + (if (endsBeside) WARP_BESIDE_TICKS else 0.0) + count * warps.ticks + left * aBlock)
+				if (left == 1.0) break
+			}
+			return best
+		}
 
 		private fun ticks(fromY: Int, toY: Int): Double =
 			if (toY > fromY) UP_TICKS + UP_TICKS_PER_BLOCK * (toY - fromY) else DOWN_TICKS + DOWN_TICKS_PER_BLOCK * (fromY - toY)

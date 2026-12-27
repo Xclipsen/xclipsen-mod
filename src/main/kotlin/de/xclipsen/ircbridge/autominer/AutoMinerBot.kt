@@ -26,6 +26,7 @@ import de.xclipsen.ircbridge.automation.safety.BotMaxRuntime
 import de.xclipsen.ircbridge.automation.safety.BotOwnInput
 import de.xclipsen.ircbridge.automation.safety.BotScreenPolicy
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
+import de.xclipsen.ircbridge.automation.travel.StayAfloat
 import de.xclipsen.ircbridge.automation.travel.TravelRays
 import de.xclipsen.ircbridge.automation.travel.WalkCells
 import de.xclipsen.ircbridge.automation.travel.WalkFollower
@@ -646,6 +647,7 @@ object AutoMinerBot {
 		lastStopReason = reason
 		driver.onStop()
 		AutomationInput.deactivate()
+		if (cause != BotStopCause.USER) StayAfloat.begin()
 		HumanRotation.clear()
 		// The rotation is shared with the etherwarp waypoint assist, which always turns at the normal speed.
 		HumanRotation.speedFactor = 1.0
