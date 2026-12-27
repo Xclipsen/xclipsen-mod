@@ -173,9 +173,11 @@ internal class CrossWay(path: WalkPath) {
 			val t = if (square < 1.0E-9) 0.0 else (((x - this.x[i - 1]) * dx + (z - this.z[i - 1]) * dz) / square).coerceIn(0.0, 1.0)
 			val at = arcs[i - 1] + (arcs[i] - arcs[i - 1]) * t
 			val away = hypot(this.x[i - 1] + dx * t - x, this.z[i - 1] + dz * t - z)
-			// Ways cross under and over themselves: the height decides between two that are equally near. On one that turns round
-			// and comes back over the same cells the body goes on, not back.
-			val rated = away + abs(ground(at) - y).coerceAtMost(4.0) * 0.4 + (if (near.isNaN()) at * 1.0E-3 else if (at < near) (near - at) * BACK else (at - near) * 0.02)
+			// Ways cross under and over themselves: the height decides between two that are equally near, and without a place before
+			// this one (a warp set the body down beside the way) it counts like the blocks beside. On one that turns round and comes
+			// back over the same cells the body goes on, not back.
+			val level = abs(ground(at) - y)
+			val rated = away + if (near.isNaN()) level.coerceAtMost(8.0) + at * 1.0E-3 else level.coerceAtMost(4.0) * 0.4 + if (at < near) (near - at) * BACK else (at - near) * 0.02
 			if (rated < best) {
 				best = rated
 				found = at

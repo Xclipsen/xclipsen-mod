@@ -71,17 +71,17 @@ def spare(megabytes):
 
 KOTLINC = """allprojects { afterEvaluate { project ->
 	if (project == project.rootProject) project.tasks.register("printKotlinCompiler") {
-		def files = project.configurations.getByName("kotlinCompilerClasspath")
+		def lists = ["kotlinCompilerClasspath", "compileClasspath"].collect { project.configurations.getByName(it) }
 		def target = new File(System.getProperty("kotlinCompiler"))
-		doLast { target.text = files.files.collect { it.absolutePath }.join("\\n") }
+		doLast { target.text = lists.collect { it.files.collect { file -> file.absolutePath }.join("\\n") }.join("\\n\\n") }
 	}
 } }
 """
 
 
 def installation(store, say):
-    versions = "\n".join(line for line in open(os.path.join(ROOT, "gradle.properties"), encoding="utf-8") if re.match(r"(minecraft|loader|fabric|loom|kotlin)\w*_version", line))
-    key = digest(versions, *(content(os.path.join(ROOT, path)) for path in DRAWING))
+    versions = "\n".join(line for line in open(os.path.join(ROOT, "gradle.properties"), encoding="utf-8") if re.match(r"(minecraft|loader|fabric|loom|kotlin|hypixel)\w*_version", line))
+    key = digest(versions, KOTLINC, *(content(os.path.join(ROOT, path)) for path in DRAWING))
     home = os.path.join(store, "install", key)
     if os.path.exists(home):
         return home
@@ -104,7 +104,7 @@ def install(home, say):
                         "-PtestmodWorld=travel_@ISLAND@", "-PtestmodBobbyRegionDir=@REGIONS@", "-PautotestRenderWorld=true"], cwd=ROOT, check=True)
         new = home + ".new"
         shutil.rmtree(new, ignore_errors=True)
-        for name in ("jars", "classes", "main"):
+        for name in ("jars", "classes", "main", "compile"):
             os.makedirs(os.path.join(new, name))
         arguments = open(launch, encoding="utf-8").read().split("\0")
         listed = next(argument[1:] for argument in arguments if argument.startswith("@"))
@@ -120,7 +120,12 @@ def install(home, say):
                 moved[path] = f"jars/{place:03d}-{os.path.basename(path)}"
                 shutil.copy2(path, os.path.join(new, moved[path]))
         os.makedirs(compiler(home), exist_ok=True)
-        for path in open(kotlinc, encoding="utf-8").read().split():
+        compilers, needed = (part.split() for part in open(kotlinc, encoding="utf-8").read().split("\n\n"))
+        running = {os.path.basename(path) for path in moved}
+        for path in needed:  # what only the compiler wants: the game brings it from elsewhere
+            if path.endswith(".jar") and os.path.basename(path) not in running:
+                shutil.copy2(path, os.path.join(new, "compile"))
+        for path in compilers:
             if not os.path.exists(os.path.join(compiler(home), os.path.basename(path))):
                 shutil.copy2(path, compiler(home))
         text = open(config, encoding="utf-8").read()
@@ -226,7 +231,7 @@ def libraries(home):
 class Compiler:
     def __init__(self, home, files, hashes, say):
         self.home, self.files, self.hashes, self.say = home, files, hashes, say
-        self.libraries = libraries(home)
+        self.libraries = [*libraries(home), *sorted(glob.glob(home + "/compile/*.jar"))]
         self.round = 0
 
     def build(self, place, base):
