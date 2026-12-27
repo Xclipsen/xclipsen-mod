@@ -279,10 +279,11 @@ class CrossWalkTest {
 		return Regex("landed \\S+ on the climb").findAll(events).count()
 	}
 
-	/** A wall from one side of the island to the other, 16 high under a ceiling, with a ladder up its west face. */
+	/** A wall from one side of the island to the other, 16 high under a ceiling, with a ladder up its west face, through a lower one there: no etherwarp goes up past it. */
 	private fun ladder() = island { x, y, z ->
 		val wall = FLOOR + 16
-		if (y < FLOOR || y >= wall + 3 || x in 50..58 && y < wall) 2 else if (z == 10 && x == 49 && y < wall) 6 else 1
+		val isShaft = z == 10 && x == 49
+		if (y < FLOOR || y >= wall + 3 || x in 50..58 && y < wall || x < 50 && y >= wall - 2 && !isShaft) 2 else if (isShaft && y < wall) 6 else 1
 	}
 
 	@Test

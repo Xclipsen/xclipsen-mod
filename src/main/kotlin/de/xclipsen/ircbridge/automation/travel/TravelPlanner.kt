@@ -28,6 +28,8 @@ internal object TravelPlanner {
 
 	/** A piece of [work] with a search in it, done on the planner's thread. */
 	class Job<T : Any>(private val work: Job<T>.() -> T) : Runnable {
+		private val submitted = System.nanoTime()
+
 		@Volatile
 		private var cancelled = false
 
@@ -56,6 +58,13 @@ internal object TravelPlanner {
 		fun search(search: WalkSearch): WalkSearch {
 			while (search.run(SLICE) == WalkSearch.Status.RUNNING) if (cancelled) throw CancellationException()
 			return search
+		}
+
+		/** For what is only worth so much time: how much of [most] ms from now on is over, or of what is left until [until] ms after the job was submitted if that is less; 1 for all of it. */
+		fun timer(most: Double, until: Double = Double.MAX_VALUE): () -> Double {
+			val begins = System.nanoTime()
+			val millis = minOf(most, until - (begins - submitted) / 1.0E6)
+			return { if (millis > 0.0) (System.nanoTime() - begins) / (millis * 1.0E6) else 1.0 }
 		}
 
 		override fun run() {

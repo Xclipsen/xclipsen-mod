@@ -91,6 +91,12 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
      rule leaves.) A new kind of move, or one that gets cheaper, has to go into
      `GoalField.into` too (`GoalFieldTest` finds out). Where the field gets nowhere near the feet no way leads to the goal (`isHopeless`),
      and the search goes on without it for 10,000 cells, to come as near as it can.
+   - **Landings beside the way.** Over broad ground many tracks cost about the same, and which one the search takes is chance. From below only the rim of a ledge
+     shows, and `HopScan` only warps onto cells of the way: three blocks behind the rim it saw none and went 520 blocks around. So with an Etherwarp a new way is looked over from its own
+     launch points (`SideLandings`): where a place at most 6 blocks beside it brings the walk at least 32 blocks further than every warp onto it from there and the next 20 blocks, it is led over that
+     place, by 9 to 16 blocks of detour at most, the more the warp brings, on the ground alone. Everything after that is as with any other cell of the way: `HopScan` takes the warp or not, at the same
+     prices. It looks from the start of the way on for at most 0.25 s, and only while the feet still have way left to where the new one begins; where they stand they wait one tick for it at most.
+     When the time is over the way goes over what was found by then.
    - **On the run.** A new piece begins on a cell ahead of the feet and takes over at the first cell both ways pass
      (`WalkPath.meeting`, `joined`): that one, one before it when the new way leads back, or one behind it when a warp was quicker
      than the search. The waypoints before it stay the same, the follower and the look ahead for warps go on
@@ -132,7 +138,7 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 | Piece | API | What it does |
 |---|---|---|
 | `Traveler` | above; `phase`, `trip`, `physics`, `airLeft`, `ticksPerBlock()`, `keepsAotv`, `statusLine()` | The driver: keys, camera, warps and recovery of one trip after the other. |
-| `TravelPlanner`, `ChunkCells` | `submit { WalkSearch(…) }` → `Job.result`; `around(level, x, z)` | The planner's thread: one search after the other, asked for every tick, cancelled when nobody wants it; and the loaded chunks as it reads them. |
+| `TravelPlanner`, `ChunkCells` | `submit { WalkSearch(…) }` → `Job.result`; `around(level, x, z)` | The planner's thread: one search after the other, asked for every tick, cancelled when nobody wants it, with a `timer` for what is only worth so much time; and the loaded chunks as it reads them. |
 | `GoalField`, `GoalGuide`, `StandMap`, `ChunkStands`, `StandCache` | `StandCache.source(world, physics, warps)` → `StandSource`; `WalkSearch(stands = source)`; `lookUp(column, row, physics) { world }`, `statusText()` | What the rest of a way costs at least: the guide of a search that is not over soon ([above](#how-a-trip-works)). The field on the planner's thread only, the chunks on the threads of `StandCache`; the client's says every tick where the body is and notes changed blocks. |
 | `PadGuard`, `PadKeys`, `TripWarp`, `WarpChoice` | | No way, warp or slide onto a launch pad (`docs/travel-pads.md`); the trip's `/warp` (`docs/travel-warps.md`). |
 | `TravelState` | `goTo`, `begin`, `endOfWay`, `replan`, `stalled`, `fail`, `hold`, `pause`, `stop` | The goal, the phase and the trip without the game, and how often a trip may plan again, stall or get no closer. |
@@ -161,6 +167,7 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 | `WalkFalls` | `update(…)`, `depth`, `stopReason(blocks, damage, harmful, sinceLast)` | An unplanned fall: depth from the last ground, and whether it ends the run (below). |
 | `WalkRescue` | `stands(…)`, `next(…)` → `Step`, `tick(…)` → `forward/left/jump/sneak`, `toKnownCell`, `toWay`, `ban`, `giveIn`, `price` | The way out of a stall (below). |
 | `HopScan` | `HopScan(cells, path)`; `step(…)`, `best(progress, pace, gear, late)`, `prepareTicks`, `covers` | Looks ahead along the path (20 blocks, a launch point every 2.5, every block right before water and in it) for the warp that covers the most path per tick, a few tries per tick; for each how far past its launch point the target stays in sight (`Launch.last`). |
+| `SideLandings` | `SideLandings(cells, range, skip, spent, search).through(way)` | The way led over the places beside it that etherwarps get to where they get to none on it (planner's thread), as many as it finds until `spent()` is 1. |
 | `EtherwarpHops`, `EtherwarpStep` | `find`, `findTransmission`; `beginRunning`, `tick` → `Landed`/`Failed` | Which path cell a warp reaches from a point; one warp from the hotbar key to the landing. `Hop.replaces`: in place of a climb, a leap or a drop of the way, so it is needed however little it saves. |
 | `TravelRays`, `Transmission`, `Autostep`, `TravelKeys`, `PlayerCells` | | Where feet stand, where a transmission lands, the talisman's full-block step, which keys push the feet a way, other players as walls. |
 | `WalkKeys` | `activate`, `deactivate`, `forward/back/left/right/jump/sprint`, `playerPressing()` | The movement key states while a bot walks (also the Auto Miner's short steps while it mines, `AutoMinerBodyMoves`, never while a walk searches or runs) (`KeyMappingMixin`, after the Hideonleaf bot, before `AutomationInput`); `playerPressing` reads the player's real keys (`KeyMappingAccessor.xclipsenRawDown`). |
