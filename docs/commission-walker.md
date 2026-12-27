@@ -119,7 +119,7 @@ shows `regrowthDue=` and `walk(on|off start= radius= trips= arrived= giveUps= wa
 The Auto Miner leaves its vein only for a while (la 2026-12-25) and comes back to the feet cell it left (`home`):
 
 - Portal while hunting Mineshafts (`PortalTrip`, pure): the alarm, then `MinerWalk` goes to the hologram of the player's own portal
-  (`MineshaftPortals.own`) and stops 3 blocks before it, hands and mouse free. It never goes in: a portal takes a click, and
+  (`MineshaftPortals.own`) and lets go within 3 blocks of it (it slides on a little), hands and mouse free. It never goes in: a portal takes a click, and
   nothing here clicks. Only a known way counts; without one the run says so and waits where it stands. A world change now is the player going in
   (`MinerDriver.expectedWorldChange`): the engine stays in `TRAVEL` and touches nothing until they are back in the tunnels or at the
   camp for 3 s; anywhere else the run ends. A portal out of sight for 2 s is gone. Then the run walks back.

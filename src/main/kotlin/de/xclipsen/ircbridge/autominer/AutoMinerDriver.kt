@@ -475,7 +475,7 @@ internal object AutoMinerDriver : MinerDriver {
 	private const val REGROWTH_RADIUS = WALK_RADIUS + OreSpots.DEFAULT_REACH
 	/** Feet this far below a block's top (snow, a slab) still stand in the cell above it. */
 	private const val FEET_MARGIN = 0.2
-	/** The portal's hologram is looked for every this many ticks, and the walk ends this close to it: a click enters, so nothing does by itself. */
+	/** The portal's hologram is looked for every this many ticks, and the walk lets go this close to it. Only a click enters it, and the run never clicks. */
 	private const val PORTAL_LOOK_TICKS = 5
 	private const val PORTAL_REACH = 3.0
 	/** At the camp the run waits until the Cold fell to this, at most so long. */
