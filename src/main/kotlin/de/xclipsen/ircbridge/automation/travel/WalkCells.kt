@@ -488,7 +488,7 @@ internal object WalkCells {
 	/** Blocks along a line on which the body may have nothing under it between two floors that do not fill their cells. */
 	private const val GAP_CROSSING = 0.6
 	private const val RISER_SAMPLES = 20
-	private const val MISS_AHEAD = 2
+	const val MISS_AHEAD = 2
 	/** A floor may leave this much of its cell open at the sides (a chest). */
 	private const val FLOOR_MARGIN = 0.1
 	private const val EPSILON = 1.0E-6

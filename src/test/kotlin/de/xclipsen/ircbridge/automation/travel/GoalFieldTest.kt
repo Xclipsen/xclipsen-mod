@@ -5,7 +5,6 @@ import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
 import net.minecraft.core.BlockPos
 import java.util.SplittableRandom
-import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -160,8 +159,6 @@ class GoalFieldTest {
 		var ways = 0
 		var none = 0
 		var others = 0
-		var more = 0
-		var fewer = 0
 		var alone = 0
 		var led = 0
 		repeat(120) { round ->
@@ -184,8 +181,6 @@ class GoalFieldTest {
 				// A leap is only looked for where it saves this much, by what else is known then: with leaps one of them may know a better way.
 				val gain = if (round % 3 == 0) 0.05 else moveCost * (WalkLeap(cells, physics).leastPrice + WalkSearch.LEAP_GAIN * WalkSearch.straight(start, goal) * 1.1)
 				if (round % 3 > 0 && plain.found != guided.found) {
-					more += if (guided.found) 1 else 0
-					fewer += if (plain.found) 1 else 0
 					assertTrue(guided.found || guided.leadsOn, name)
 					return@repeat
 				}
@@ -202,11 +197,9 @@ class GoalFieldTest {
 				led += guided.settled
 				val cost = assertNotNull(plain.partialPath()).cost
 				val other = assertNotNull(guided.partialPath()).cost
-				if (abs(cost - other) > 0.05) println("$name: $cost, led $other")
 				assertTrue(other < cost + gain, "$name: $cost, led $other")
 			}
 		}
-		println("$ways ways, $none without one ($others end elsewhere), $more only led, $fewer only alone, $alone cells alone, $led led")
 		assertTrue(ways > 100 && none > 20, "$ways ways, $none without one")
 		assertTrue(others * 20 < none, "$others of $none end elsewhere")
 		assertTrue(led * 3 < alone, "$led cells instead of $alone")

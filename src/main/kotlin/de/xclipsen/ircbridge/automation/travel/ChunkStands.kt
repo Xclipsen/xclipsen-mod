@@ -68,6 +68,8 @@ internal class ChunkStands private constructor(
 	private val highs: ShortArray,
 	/** The lowest block of each gap, or its floor, that does harm to a body coming down there: water too. */
 	private val harms: ShortArray,
+	/** Where a body that falls through each gap ends: in its water, or on its floor; [NOWHERE] where that does harm. */
+	private val ends: ShortArray,
 ) {
 	val size: Int get() = cellY.size
 
@@ -92,7 +94,7 @@ internal class ChunkStands private constructor(
 	/** Nothing in here differs from [other], of the same chunk. */
 	fun sameAs(other: ChunkStands): Boolean =
 		first.contentEquals(other.first) && cellY.contentEquals(other.cellY) && feet16.contentEquals(other.feet16) && gap.contentEquals(other.gap) && traits.contentEquals(other.traits) &&
-			penalties.contentEquals(other.penalties) && firstGap.contentEquals(other.firstGap) && lows.contentEquals(other.lows) && highs.contentEquals(other.highs) && harms.contentEquals(other.harms)
+			penalties.contentEquals(other.penalties) && firstGap.contentEquals(other.firstGap) && lows.contentEquals(other.lows) && highs.contentEquals(other.highs) && harms.contentEquals(other.harms) && ends.contentEquals(other.ends)
 
 	/** What it costs to stand there beyond the way ([GoalField.units]). */
 	fun penalty(stand: Int): Int = penalties[stand].toInt()
@@ -121,6 +123,15 @@ internal class ChunkStands private constructor(
 		return true
 	}
 
+	/**
+	 * How deep a body falls that misses its landing in [column] at height [y] ([WalkCells.missHarmless]): blocks, 0 where a wall holds it, and
+	 * [ENDLESS] where it would come to harm.
+	 */
+	fun fall(column: Int, y: Int): Int {
+		for (gap in firstGap[column] until firstGap[column + 1]) if (lows[gap] <= y) return if (highs[gap] < y) 0 else if (ends[gap].toInt() == NOWHERE) ENDLESS else maxOf(y - ends[gap], 0)
+		return 0
+	}
+
 	/** From place [y] of [column] up to [high] nothing does harm, whatever lies between. */
 	fun isClear(column: Int, y: Int, high: Int): Boolean {
 		for (gap in firstGap[column] until firstGap[column + 1]) {
@@ -143,6 +154,8 @@ internal class ChunkStands private constructor(
 		const val CLIMB = 4
 		/** The block over the highest open one leaves some room under it, a top slab for one. */
 		const val ROOM = 8
+		/** Much deeper than any fall. */
+		const val ENDLESS = 32_000
 
 		/** Reads chunk ([chunkX], [chunkZ]) of [cells] between heights [low] and [high]: over it is only air, under it nothing. */
 		fun read(cells: WarpCells, chunkX: Int, chunkZ: Int, low: Int, high: Int): ChunkStands {
@@ -157,6 +170,7 @@ internal class ChunkStands private constructor(
 			val lows = IntArrayList()
 			val highs = IntArrayList()
 			val harms = IntArrayList()
+			val ends = IntArrayList()
 			val lava = LavaEdges(cells)
 			val flags = IntArray(high - low + 1)
 			for (column in 0 until 256) {
@@ -180,6 +194,9 @@ internal class ChunkStands private constructor(
 					var harm = bottom - 1
 					while (harm <= minOf(top, high) && (if (harm < low) WarpBlocks.UNKNOWN else flags[harm - low]) and BAD == 0) harm++
 					harms.add(if (harm > minOf(top, high)) OPEN else harm)
+					var end = minOf(top, high)
+					while (end >= bottom && flags[end - low] and WarpBlocks.WATER == 0) end--
+					ends.add(if (end >= bottom || bottom > low && flags[end - low] and (WarpBlocks.UNKNOWN or WarpBlocks.HARMFUL) == 0) end else NOWHERE)
 					if (top == bottom) continue
 					val roof = if (y > high) null else cells.info(x, y, z)
 					val room = if (roof != null && roof.flags and (WarpBlocks.UNKNOWN or WarpBlocks.HARMFUL) == 0 && roof.bottom > 0.0) ROOM else 0
@@ -206,6 +223,7 @@ internal class ChunkStands private constructor(
 					lows.set(columnGaps, lows.set(last, lows.getInt(columnGaps)))
 					highs.set(columnGaps, highs.set(last, highs.getInt(columnGaps)))
 					harms.set(columnGaps, harms.set(last, harms.getInt(columnGaps)))
+					ends.set(columnGaps, ends.set(last, ends.getInt(columnGaps)))
 					columnGaps++
 					last--
 				}
@@ -215,7 +233,7 @@ internal class ChunkStands private constructor(
 			firstGap[256] = lows.size
 			return ChunkStands(
 				chunkX, chunkZ, first, ByteArray(ys.size) { columns.getInt(it).toByte() }, shorts(ys), shorts(feet), shorts(gaps), ByteArray(ys.size) { traits.getInt(it).toByte() },
-				shorts(penalties), firstGap, shorts(lows), shorts(highs), shorts(harms),
+				shorts(penalties), firstGap, shorts(lows), shorts(highs), shorts(harms), shorts(ends),
 			)
 		}
 
@@ -230,5 +248,6 @@ internal class ChunkStands private constructor(
 		private const val BAD = WarpBlocks.UNKNOWN or WarpBlocks.HARMFUL or WarpBlocks.WATER
 		/** Open up to the sky. */
 		private const val OPEN = 32_000
+		private const val NOWHERE = -32_000
 	}
 }

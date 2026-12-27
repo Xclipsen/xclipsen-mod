@@ -133,7 +133,8 @@ internal class CrossLevel private constructor() : ClientLevel(none(), none(), no
 }
 
 internal class CrossChunk private constructor() : LevelChunk(none<Level>(), none<ChunkPos>()) {
-	private lateinit var terrain: CrossTerrain
+	lateinit var terrain: CrossTerrain
+		private set
 	private lateinit var parts: Array<CrossSection>
 
 	override fun getBlockState(pos: BlockPos): BlockState = terrain.state(pos.x, pos.y, pos.z)

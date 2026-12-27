@@ -220,12 +220,18 @@ internal class StandMap(
 				// Beyond a floor as high as the edge the way goes on from there, unless [WalkLeap] does not count that one.
 				if (ty >= y && landings.isClear(col, ty, y + table.highest + 1)) last = minOf(last, ahead + 1)
 				var start = place(index, stand)
-				for (back in 1..(leap and 3)) if (start >= 0) start = find(x - dx * back, y, z - dz * back)
+				for (back in 1..(leap and 3)) if (start >= 0) start = if (direction < 4 || runsOver(x - dx * back, y, z - dz * back, dx, dz)) find(x - dx * back, y, z - dz * back) else -1
 				if (start < 0 || !isSafe(x, y, z, dx, dz, ahead, ty, table.depth)) continue
 				leaps.add(pack(index, start, place(other, at), leap shr 2))
 			}
-			if (!landings.hasRoom(col, y, y + table.highest) || ahead == 1 && !landings.isFloored(col, y, y - WalkLeap.MISS_DEPTH)) return
+			if (!landings.hasRoom(col, y, feet + table.jump shr 4) || ahead == 1 && !landings.isFloored(col, y, y - WalkLeap.MISS_DEPTH)) return
 		}
+	}
+
+	/** A diagonal step from cell ([x], [y], [z]) towards ([dx], [dz]) stays about level, and so do the cells beside it. */
+	private fun runsOver(x: Int, y: Int, z: Int, dx: Int, dz: Int): Boolean {
+		val from = find(x, y, z)
+		return from >= 0 && isLevel(x + dx, y, z, feet(from), LEVEL) && isLevel(x, y, z + dz, feet(from), LEVEL) && isLevel(x + dx, y, z + dz, feet(from), LEVEL)
 	}
 
 	/** From the edge ([x], [y], [z]) with its feet at height [edge] a step leads on in [direction], no deeper than a block: there [WalkSearch] looks for no leap. */
@@ -240,8 +246,8 @@ internal class StandMap(
 		return kind != WalkCells.NONE && BlockPos.getY(step[0]) >= y - 1
 	}
 
-	/** A dry place in cell ([x], [y], [z]) with its floor within half a block of [edge]. */
-	private fun isLevel(x: Int, y: Int, z: Int, edge: Int): Boolean = find(x, y, z).let { it >= 0 && feet(it) - edge in -8..8 }
+	/** A dry place in cell ([x], [y], [z]) with its floor within [by] sixteenths of a block of [edge]. */
+	private fun isLevel(x: Int, y: Int, z: Int, edge: Int, by: Int = 8): Boolean = find(x, y, z).let { it >= 0 && feet(it) - edge in -by..by }
 
 	/** By how much higher than its edge a leap flies: up to so many cells from there [isSafe], -1 - these where it is not any further. */
 	private var safeUpTo = IntArray(8)
@@ -275,6 +281,8 @@ internal class StandMap(
 		val depth = rules.missDepth
 		/** Blocks. */
 		val highest = ceil(physics.jumpReach).toInt()
+		/** Sixteenths, no less than the feet get up. */
+		val jump = ceil(physics.jumpHeight * 16.0).toInt() + 1
 		val lowest = max(ceil(rules.lowestRise * 16.0).toInt(), -16 * (WalkLeap.LANDING_DEPTH + 1))
 		val furthest = minOf(rules.furthest(stride), MOST_AHEAD)
 		private val rises = highest * 16 - lowest + 1
@@ -295,6 +303,8 @@ internal class StandMap(
 		/** No leap goes further than two chunks: [pack] knows no others. */
 		private const val MOST_AHEAD = 32
 		private const val SQRT2 = 1.4142135623730951
+		/** At least what [WalkCells.move] still takes for level (sixteenths). */
+		private const val LEVEL = 11
 		private val LEAST_RISE = ceil(WalkLeap.MIN_RISE * 16.0).toInt()
 
 		fun column(x: Int, z: Int): Int = (z and 15 shl 4) or (x and 15)

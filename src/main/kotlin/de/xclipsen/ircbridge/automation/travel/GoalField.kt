@@ -179,12 +179,26 @@ internal class GoalField(
 					else if (!wet && rise >= -SLOPE && isOpen(fx, high, z) && isOpen(x, high, fz)) visit(from, other, at, corner[stairs][rise - lowest])
 					continue
 				}
+				if (fy - y > WalkPhysics.SHORT_DROP && !wet && !leaves && !isMissHarmless(x, fy, z, WalkCells.DIRECTIONS_X[direction], WalkCells.DIRECTIONS_Z[direction])) continue
 				visit(from, other, at, if (wet || leaves) max(BLOCK, (if (wet) wetBlock else BLOCK) + if (leaves == wet) 0 else if (wet) into else out) else straight[stairs][rise - lowest])
 			}
 		}
 		for (links in links) links.into(index, stand) { from, price ->
 			visit(StandMap.chunkOf(from), map.chunk(StandMap.chunkOf(from))!!, StandMap.standOf(from), price * moveCost shr UNIT_BITS)
 		}
+	}
+
+	/** [WalkCells.missHarmless] by the open air on the map; what lies outside of it is taken for harmless. */
+	private fun isMissHarmless(x: Int, y: Int, z: Int, dx: Int, dz: Int): Boolean {
+		for (side in -1..1) for (ahead in (if (side == 0) 1 else 0)..WalkCells.MISS_AHEAD) {
+			val cx = x + dx * ahead + dz * side
+			val cz = z + dz * ahead + dx * side
+			val index = index(cx, cz)
+			val fall = (if (index < 0) null else map.chunk(index))?.fall(column(cx, cz), y) ?: 0
+			if (fall > deepest) return false
+			if (fall == 0) break
+		}
+		return true
 	}
 
 	/** What the field takes the move from cell [from] to cell [to] to cost at least, what [to] itself costs included; infinite where it knows of none (tests). */
