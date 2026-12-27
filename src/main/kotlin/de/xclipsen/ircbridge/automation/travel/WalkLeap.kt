@@ -8,6 +8,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
 import it.unimi.dsi.fastutil.longs.LongArrayList
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
+import net.minecraft.util.Mth
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -33,6 +34,13 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 		val yaw: Float = EtherwarpRays.yawOf(dx.toDouble(), dz.toDouble())
 		val toX: Double get() = BlockPos.getX(to) + 0.5
 		val toZ: Double get() = BlockPos.getZ(to) + 0.5
+
+		/** The camera's yaw onto the landing from ([x], [z]); [before] where that no longer says where to look: right over it, and in the air near it. */
+		fun look(x: Double, z: Double, inAir: Boolean, before: Float): Float {
+			val dx = toX - x
+			val dz = toZ - z
+			return if (hypot(dx, dz) > if (inAir) AIR_LOOK else MIN_LOOK) EtherwarpRays.yawOf(dx, dz) else before
+		}
 	}
 
 	private val reach by lazy(LazyThreadSafetyMode.NONE) { LeapReach(physics) }
@@ -246,6 +254,9 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 		/** Ground this large is no pit. */
 		private const val WIDE = 1_500
 
+		/** Nearer than this (blocks across) the camera no longer follows the line to the landing, in the air from further on. */
+		const val MIN_LOOK = 0.5
+		private const val AIR_LOOK = 3.0
 	}
 }
 
@@ -406,8 +417,9 @@ internal class LeapReach(physics: WalkPhysics) {
 internal class LeapFlight(private val cells: WarpCells, private val physics: WalkPhysics) {
 	private val body = WalkMotion(cells)
 	private val keys = AirKeys()
-	/** So far (degrees) the camera still is from where it turns to. */
-	private var aside = 0.0f
+	/** The camera's yaw, where it turns to, and how much of the rest of that it does in a tick. */
+	private var camera = 0.0f
+	private var goal = 0.0f
 	private var turns = TURNS
 
 	/** Distance across between where the last flight came down and the middle of the cell it was to land on, and its ticks. */
@@ -444,16 +456,18 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 			body.onGround = true
 			body.fallen = 0.0
 			body.friction = cells.info(BlockPos.getX(leap.from), BlockPos.getY(leap.from) - 1, BlockPos.getZ(leap.from)).friction
-			aside = 0.0f
-			if (!runs(leap, yaw, run, sprint)) break
-			if (lands(leap, yaw, sprint)) return true
+			camera = yaw
+			goal = yaw
+			turns = TURNS
+			if (!runs(leap, run, sprint)) break
+			if (lands(leap, sprint)) return true
 		}
 		return false
 	}
 
-	/** Sets the flight to begin at a body as it is now, with a camera that is [aside] of where it turns to (degrees) and does [turns] of that in a tick. */
+	/** Sets the flight to begin at a body as it is now, with the camera at [yaw] on its turn to [goal], [turns] of the rest of that in a tick. */
 	fun begin(
-		x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, friction: Double, aside: Float = 0.0f, turns: Float = TURNS, onGround: Boolean = true,
+		x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, friction: Double, yaw: Float, goal: Float = yaw, turns: Float = TURNS, onGround: Boolean = true,
 	) {
 		body.place(x, y, z)
 		body.vx = vx
@@ -462,26 +476,28 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 		body.onGround = onGround
 		body.fallen = 0.0
 		body.friction = friction
-		this.aside = aside
+		camera = yaw
+		this.goal = goal
 		this.turns = turns
 	}
 
-	/** The camera turns on until the next tick: fast at first, the last degrees slowly. */
-	private fun turnOn() {
-		aside -= (aside * turns).coerceIn(-MOST_TURN, MOST_TURN)
+	/** The camera turns on before the body moves in a tick: fast at first, the last degrees slowly. */
+	private fun turn() {
+		camera += (Mth.wrapDegrees(goal - camera) * turns).coerceIn(-MOST_TURN, MOST_TURN)
 	}
 
 	/**
-	 * The body runs on for [ticks] while the camera turns to [yaw]; false when it leaves the ground on the way, runs into something
-	 * or gets [under] the ledge it is to jump onto.
+	 * The body runs on for [ticks] while the camera turns onto the landing; false when it leaves the ground on the way, runs into
+	 * something or gets [under] the ledge it is to jump onto.
 	 */
-	fun runs(leap: WalkLeap.Leap, yaw: Float, ticks: Int, sprint: Boolean): Boolean {
+	fun runs(leap: WalkLeap.Leap, ticks: Int, sprint: Boolean): Boolean {
 		attributes(sprint)
 		val feet = WalkCells.feetY(cells, leap.to)
 		val rises = feet > body.y + WalkCells.STEP_HEIGHT
 		repeat(ticks) {
-			push(yaw + aside, 1, 0, sprint, jump = false)
-			turnOn()
+			goal = leap.look(body.x, body.z, inAir = false, goal)
+			turn()
+			push(camera, 1, 0, sprint, jump = false)
 			if (!body.onGround || body.collided) return false
 			if (rises && abs(leap.toX - body.x) < UNDER && abs(leap.toZ - body.z) < UNDER && under(feet)) return false
 		}
@@ -492,27 +508,28 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 	private fun under(feet: Double): Boolean = !Transmission.noCollision(cells, body.x, feet - UNDER_FLOOR, body.z)
 
 	/**
-	 * It jumps now while the camera turns to [yaw], and comes to rest on the leap's last cell, or right beside it at its height with
-	 * nothing between.
+	 * It jumps now while the camera turns onto the landing, and comes to rest on the leap's last cell, or right beside it at its
+	 * height with nothing between.
 	 */
-	fun lands(leap: WalkLeap.Leap, yaw: Float, sprint: Boolean): Boolean {
+	fun lands(leap: WalkLeap.Leap, sprint: Boolean): Boolean {
 		attributes(sprint)
 		val feet = WalkCells.feetY(cells, leap.to)
 		val lowest = minOf(body.y, feet) - WalkCells.STEP_HEIGHT
 		val rises = feet > body.y + WalkCells.STEP_HEIGHT
 		val before = body.y
-		push(yaw + aside, 1, 0, sprint, jump = true)
-		turnOn()
-		return comesDown(leap, yaw, sprint, before, lowest, rises)
+		goal = leap.look(body.x, body.z, inAir = false, goal)
+		turn()
+		push(camera, 1, 0, sprint, jump = true)
+		return comesDown(leap, sprint, before, lowest, rises, looksOn = false)
 	}
 
-	/** As [lands] for a body in the air that is over its landing's floor already. */
-	fun glides(leap: WalkLeap.Leap, yaw: Float, sprint: Boolean): Boolean {
+	/** As [lands] for a body in the air that is over its landing's floor already; with [looksOn] the camera turns to where it was told to and no longer onto the landing. */
+	fun glides(leap: WalkLeap.Leap, sprint: Boolean, looksOn: Boolean): Boolean {
 		attributes(sprint)
-		return comesDown(leap, yaw, sprint, body.y, WalkCells.feetY(cells, leap.to) - WalkCells.STEP_HEIGHT, rises = false)
+		return comesDown(leap, sprint, body.y, WalkCells.feetY(cells, leap.to) - WalkCells.STEP_HEIGHT, rises = false, looksOn)
 	}
 
-	private fun comesDown(leap: WalkLeap.Leap, yaw: Float, sprint: Boolean, from: Double, lowest: Double, rises: Boolean): Boolean {
+	private fun comesDown(leap: WalkLeap.Leap, sprint: Boolean, from: Double, lowest: Double, rises: Boolean, looksOn: Boolean): Boolean {
 		val feet = WalkCells.feetY(cells, leap.to)
 		var before = from
 		ticks = 1
@@ -522,9 +539,10 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 			// Vines and ladders catch it: there it hangs.
 			if (WalkClimb.climbs(cells, floor(body.x).toInt(), floor(body.y).toInt(), floor(body.z).toInt())) return false
 			before = body.y
-			keys.towards(body.x, body.y, body.z, body.vx, body.vy, body.vz, physics.gravity, leap.toX, feet, leap.toZ, yaw + aside)
-			push(yaw + aside, keys.forward, keys.left, sprint, jump = false)
-			turnOn()
+			keys.towards(body.x, body.y, body.z, body.vx, body.vy, body.vz, physics.gravity, leap.toX, feet, leap.toZ, camera)
+			if (!looksOn) goal = leap.look(body.x, body.z, inAir = true, goal)
+			turn()
+			push(camera, keys.forward, keys.left, sprint, jump = false)
 		}
 		// Not on the floor above it either.
 		if (abs(body.y - feet) >= WalkCells.STEP_HEIGHT) return false

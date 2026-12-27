@@ -1,6 +1,5 @@
 package de.xclipsen.ircbridge.automation.travel
 
-import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpCells
 import net.minecraft.core.BlockPos
 import net.minecraft.util.Mth
@@ -123,13 +122,11 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 
 	/** The line from the feet to the landing, and that place itself from the eyes: a little over the floor. */
 	private fun look(x: Double, y: Double, z: Double) {
-		val dx = leap.toX - x
-		val dz = leap.toZ - z
-		val across = hypot(dx, dz)
 		if (looksOn) return
-		if (across > MIN_LOOK && phase != Phase.AIR || across > AIR_LOOK) yaw = EtherwarpRays.yawOf(dx, dz)
+		yaw = leap.look(x, z, phase == Phase.AIR, yaw)
 		if (phase != Phase.AIR) {
-			pitch = Math.toDegrees(-kotlin.math.atan2(endFeet + lookHeight - y - WalkCells.EYE_HEIGHT, across.coerceAtLeast(MIN_LOOK))).toFloat().coerceIn(-MAX_PITCH, MAX_PITCH)
+			val across = hypot(leap.toX - x, leap.toZ - z).coerceAtLeast(WalkLeap.MIN_LOOK)
+			pitch = Math.toDegrees(-kotlin.math.atan2(endFeet + lookHeight - y - WalkCells.EYE_HEIGHT, across)).toFloat().coerceIn(-MAX_PITCH, MAX_PITCH)
 		}
 	}
 
@@ -192,15 +189,14 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 		// A run begun without sprint is looked at without it until the jump.
 		for (sprint in if (hypot(vx, vz) < STILL) LeapFlight.SPRINTS else booleanArrayOf(sprints)) {
 			for (wait in 0..LeapFlight.MAX_WAIT) {
-				val aside = Mth.wrapDegrees(bodyYaw - yaw)
 				var off = 0.0
 				var runs = true
 				var good = true
 				// While the camera turns nobody knows how far it is in every tick: the leap has to do with a slow turn and a quick one.
-				for (turns in if (abs(aside) <= MAX_OFF) STEADY else if (wait == 0) TURNS_IN_AIR else TURNS_ON_RUN) {
-					flight.begin(x, y, z, vx, vy, vz, friction, aside, turns)
-					runs = flight.runs(leap, yaw, wait, sprint)
-					good = runs && flight.lands(leap, yaw, sprint)
+				for (turns in if (abs(Mth.wrapDegrees(yaw - bodyYaw)) <= MAX_OFF) STEADY else TURNING) {
+					flight.begin(x, y, z, vx, vy, vz, friction, bodyYaw, yaw, turns)
+					runs = flight.runs(leap, wait, sprint)
+					good = runs && flight.lands(leap, sprint)
 					if (!good) break
 					off = maxOf(off, flight.miss)
 				}
@@ -266,7 +262,7 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 			return
 		}
 		if (onGround && airTicks > 1) {
-			flight.begin(x, y, z, vx, vy, vz, friction)
+			flight.begin(x, y, z, vx, vy, vz, friction, bodyYaw)
 			if (isThere(x, y, z) && flight.getsTo(leap)) {
 				phase = Phase.DONE
 			} else {
@@ -286,10 +282,10 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 		val next = onward ?: return
 		if (!looksOn) {
 			if (airTicks < STEADY_TICKS || y < endFeet) return
-			flight.begin(x, y, z, vx, vy, vz, friction, onGround = false)
-			val straight = if (flight.glides(leap, bodyYaw, sprints)) flight.miss else return
-			flight.begin(x, y, z, vx, vy, vz, friction, Mth.wrapDegrees(bodyYaw - next.yaw), onGround = false)
-			if (!flight.glides(leap, next.yaw, sprints) || flight.miss > straight + LOOKS_ON_MISS) return
+			flight.begin(x, y, z, vx, vy, vz, friction, bodyYaw, yaw, onGround = false)
+			val straight = if (flight.glides(leap, sprints, looksOn = false)) flight.miss else return
+			flight.begin(x, y, z, vx, vy, vz, friction, bodyYaw, next.yaw, onGround = false)
+			if (!flight.glides(leap, sprints, looksOn = true) || flight.miss > straight + LOOKS_ON_MISS) return
 			looksOn = true
 		}
 		yaw = next.yaw
@@ -317,9 +313,6 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 		private const val RUNNING_OFF = 25.0f
 		private const val RUNNING = 0.15
 		private const val STRAIGHT = 0.95
-		/** Nearer than this the line to the landing no longer says where to look. */
-		private const val MIN_LOOK = 0.5
-		private const val AIR_LOOK = 3.0
 		/** It looks this high over the landing's floor. */
 		private const val LOOK_HEIGHT = 0.3
 		private const val LOOK_HEIGHTS = 0.9
@@ -331,10 +324,9 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 		/** What a tick more of the run is worth in blocks beside the middle of the landing. */
 		private const val WAIT_PRICE = 0.05
 
-		/** Shares of the rest of its turn the camera may do in a tick ([LeapFlight.begin]): nearly there, in a flight and on a run-up. */
+		/** Shares of the rest of its turn the camera may do in a tick ([LeapFlight.begin]): nearly there, and on its way. */
 		private val STEADY = floatArrayOf(LeapFlight.TURNS)
-		private val TURNS_IN_AIR = floatArrayOf(0.0f, 0.6f)
-		private val TURNS_ON_RUN = floatArrayOf(0.25f, 0.6f)
+		private val TURNING = floatArrayOf(0.2f, 0.6f)
 		/** Ticks after the take-off before the camera turns on, and how much further beside the middle (blocks) the body may come down with that. */
 		private const val STEADY_TICKS = 3
 		private const val LOOKS_ON_MISS = 0.1
