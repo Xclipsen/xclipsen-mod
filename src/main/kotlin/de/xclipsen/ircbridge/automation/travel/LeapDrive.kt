@@ -15,7 +15,7 @@ import kotlin.math.hypot
  * - [Phase.TURN]: the camera onto the landing, the feet stand. Left out when the walk already runs that way;
  * - [Phase.RUN]: W and sprint along the leap. Every tick is flown ahead ([LeapFlight]): jumped off now, or after so many more
  *   ticks of the run. It jumps on the tick that comes down nearest to the middle of the landing. Without a good one it
- *   stops, held at the edge by sneak, goes back to the start once and tries it from a stand;
+ *   stops, held at the edge by sneak, goes back to the start once, down a step where that lies lower, and tries it from a stand;
  * - [Phase.AIR]: the key towards where the flight would miss ([AirKeys]): mostly W until it is far enough.
  *
  * A body that comes down elsewhere, or finds no tick to jump off, is [Phase.FAILED]: the caller plans again, without this leap.
@@ -59,6 +59,9 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 	private var again = false
 	private var stands = false
 	private var sprints = true
+	/** On the way back: the nearest it got to the start, and for how many ticks the keys brought it no nearer. */
+	private var nearest = Double.MAX_VALUE
+	private var held = 0
 	/** Sneak was held in the last tick: only then keys read as a sneaking step. */
 	private var crouched = false
 
@@ -201,7 +204,16 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 		val axes = TravelKeys.keyAxes(bodyYaw, dx, dz, off * TravelKeys.KEY_DEADZONE)
 		forward = axes[0]
 		left = axes[1]
+		held = if (off < nearest - PROGRESS || speed > STILL) 0 else held + 1
+		nearest = minOf(nearest, off)
+		if (held < HELD_TICKS || !crouched) return
+		// Sneak holds the body over a step down as well. The first tick without it pushes as gently still, so the feet go down right behind the edge.
+		if (y - startFeet > WalkCells.STEP_HEIGHT && leadsBack(x, y, z)) sneak = false else fail("no way back to the start")
 	}
+
+	/** Straight to the start the ground goes on, down steps too. */
+	private fun leadsBack(x: Double, y: Double, z: Double): Boolean =
+		WalkCells.lineWalkable(cells, x, z, startX, startZ, Mth.floor(y + FEET_EPSILON), y, BlockPos.getY(leap.from), stepDown = WalkCells.SLOPE_STEP)
 
 	/** No key; sneak where the slide would take the body over the edge. */
 	private fun stay(x: Double, y: Double, z: Double, vx: Double, vz: Double) {
@@ -266,6 +278,10 @@ internal class LeapDrive(private val cells: WarpCells, private val leap: WalkLea
 		private const val COAST = 2.2
 		private const val TAP = 0.1
 		private const val LANDED = LeapFlight.MAX_MISS + 0.5
+
+		private const val PROGRESS = 0.01
+		private const val HELD_TICKS = 3
+		private const val FEET_EPSILON = 1.0E-4
 
 		private const val TURN_TICKS = 40
 		private const val BACK_TICKS = 80

@@ -58,14 +58,16 @@ class WalkLeapTest {
 
 	/** Where the body stands after the leap from up to [beside] the middle of its first cell, null when it does not arrive within [ticks]. */
 	private fun drive(
-		world: BlockWorld, leap: Leap, physics: WalkPhysics, boost: Int, seed: Long, beside: Double = 0.2, ticks: Int = 200, each: (BlockBody) -> Unit = {},
+		world: BlockWorld, leap: Leap, physics: WalkPhysics, boost: Int, seed: Long, beside: Double = 0.2, ticks: Int = 200, begins: DoubleArray? = null,
+		each: (BlockBody) -> Unit = {},
 	): BlockBody? {
 		val random = Random(seed)
 		fun off() = (random.nextDouble() - 0.5) * 2.0 * beside
 		// Not into the wall of a ledge.
 		val start = BlockPos.getX(leap.from) + 0.5
 		val x = (start + off()).let { if (Transmission.noCollision(world.cells, it, FLOOR.toDouble(), 0.5)) it else start }
-		val body = BlockBody(world, x, FLOOR.toDouble(), 0.5 + off(), physics.speed, physics.stepHeight, jumpBoost = boost)
+		val z = 0.5 + off()
+		val body = BlockBody(world, begins?.get(0) ?: x, begins?.get(1) ?: FLOOR.toDouble(), begins?.get(2) ?: z, physics.speed, physics.stepHeight, jumpBoost = boost)
 		val drive = LeapDrive(world.cells, leap, physics, random)
 		var camera = random.nextFloat() * 360.0f
 		repeat(ticks) {
@@ -253,6 +255,32 @@ class WalkLeapTest {
 				assertNotNull(drive(world, leap, physics, 4, seed, beside = 0.5, ticks = 90), "speed $speed ${Traveler.short(leap.from)} > ${Traveler.short(leap.to)} seed $seed")
 			}
 		}
+	}
+
+	@Test
+	fun `from a block beside the start it goes back down to it, and at once gives up where no step leads there`() {
+		var back = 0
+		for (speed in listOf(0.1, 0.25, 0.4, 0.5)) for (step in listOf(0.6, 1.2)) {
+			val physics = physics(speed, 4, step)
+			for (width in listOf(4, 6)) for (high in 1..2) for (seed in 1L..5L) {
+				val world = gap(width).box(-12, FLOOR, 1, 0, FLOOR + high - 1, 1, stone)
+				val leap = leaps(world, physics).values.maxBy { it.run }
+				val x = BlockPos.getX(leap.from) + 0.5
+				val called = "speed $speed step $step gap $width high $high seed $seed"
+				var ticks = 0
+				var deepest = 0.0
+				// Too far beside the line to jump off from there.
+				val body = drive(world, leap, physics, 4, seed, begins = doubleArrayOf(x, FLOOR + high.toDouble(), 1.6)) { at ->
+					ticks++
+					if (at.x < 1.0) deepest = maxOf(deepest, FLOOR - at.y)
+				}
+				if (high == 1) assertNotNull(body, "$called, $ticks ticks") else assertNull(body, called)
+				assertTrue(ticks < if (high == 1) 90 else 60, "$called: $ticks ticks")
+				assertEquals(0.0, deepest, called)
+				back++
+			}
+		}
+		assertEquals(160, back)
 	}
 
 	private companion object {
