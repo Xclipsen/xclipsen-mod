@@ -1,8 +1,11 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import net.minecraft.core.BlockPos
+import kotlin.math.abs
+import kotlin.math.floor
 
 /**
  * Ladders and vines as a part of a way (pure, any thread): the climbs that begin at a standing cell, for [WalkSearch], with
@@ -17,6 +20,8 @@ import net.minecraft.core.BlockPos
 internal class WalkClimb(
 	private val cells: WarpCells,
 	private val physics: WalkPhysics = WalkPhysics.VANILLA,
+	/** What there is to go along a column by transmission ([ClimbWarps]), null when it is all by hand. */
+	private val warps: ClimbWarps.Gear? = null,
 ) {
 	/** A climb from the standing cell [from] to [to] through the column ([x], [z]). */
 	class Climb(
@@ -36,7 +41,13 @@ internal class WalkClimb(
 		val toY: Int get() = BlockPos.getY(to)
 		val isUp: Boolean get() = toY > fromY
 
-		/** Ticks from the run up to it to the run on from its end. */
+		/** The feet leave the column at its end, off to a floor beside it. */
+		val endsBeside: Boolean get() = BlockPos.getX(to) != x || BlockPos.getZ(to) != z
+
+		/** Up over the edge of the wall they push against, not off to another side. */
+		val endsOverWall: Boolean get() = isUp && BlockPos.getX(to) - x == WalkCells.DIRECTIONS_X[wall] && BlockPos.getZ(to) - z == WalkCells.DIRECTIONS_Z[wall]
+
+		/** Ticks from the run up to it to the run on from its end, by hand. */
 		val ticks: Double get() = ticks(fromY, toY)
 	}
 
@@ -58,11 +69,11 @@ internal class WalkClimb(
 				// The plate behind it stops the feet, unless they step up onto it; a plate beside it does not.
 				val wall = wallOf(cx, y, cz)
 				val stops = wall == direction && (physics.stepHeight < 1.0 || climbs(cx, y + 1, cz))
-				if (climbs(cx, y - 1, cz) && wallOf(cx, y - 1, cz) == wall && (stops || mayGoOver(cx, y, cz))) down(x, y, z, cx, cz, direction, visit)
+				if (climbs(cx, y - 1, cz) && wallOf(cx, y - 1, cz) == wall) if (stops) down(x, y, z, cx, cz, direction, visit) else overEdge(x, y, z, cx, cz, direction, visit)
 			} else if (climbs(cx, y + 1, cz)) {
 				if (WalkCells.holds(cells, cx, y - 1, cz) && wallOf(cx, y + 1, cz) != direction xor 1) up(x, y, z, cx, cz, y + 1, visit)
-			} else if (climbs(cx, y - 1, cz) && mayGoOver(cx, y, cz)) {
-				down(x, y, z, cx, cz, direction, visit)
+			} else if (climbs(cx, y - 1, cz)) {
+				overEdge(x, y, z, cx, cz, direction, visit)
 			}
 		}
 	}
@@ -98,6 +109,15 @@ internal class WalkClimb(
 					give(x, y, z, wx, height + 1, wz, cx, cz, wall, rungs, true, visit)
 				}
 			}
+		}
+	}
+
+	/** Down over the edge, or where the feet do not get in there by a transmission from the edge. */
+	private fun overEdge(x: Int, y: Int, z: Int, cx: Int, cz: Int, direction: Int, visit: (Climb, Double) -> Unit) {
+		if (mayGoOver(cx, y, cz)) return down(x, y, z, cx, cz, direction, visit)
+		val range = warps?.range ?: return
+		down(x, y, z, cx, cz, direction) { climb, price ->
+			if (ClimbWarps(cells, climb).first(EtherwarpRays.yawOf((cx - x).toDouble(), (cz - z).toDouble()), range) != null) visit(climb, price)
 		}
 	}
 
@@ -144,8 +164,22 @@ internal class WalkClimb(
 	): Boolean {
 		if (!WalkCells.standable(cells, tx, ty, tz)) return false
 		val climb = Climb(BlockPos.asLong(x, y, z), BlockPos.asLong(tx, ty, tz), cx, cz, wall, rungs.first, rungs.second, ladder)
-		visit(climb, climb.ticks * physics.runSpeed)
+		visit(climb, price(climb) * physics.runSpeed)
 		return true
+	}
+
+	/** Ticks of a climb by hand or, where that is quicker, with transmissions for all of it but its last blocks. */
+	private fun price(climb: Climb): Double {
+		val warps = warps ?: return climb.ticks
+		val aBlock = if (climb.isUp) UP_TICKS_PER_BLOCK else DOWN_TICKS_PER_BLOCK
+		val height = abs(climb.toY - climb.fromY)
+		var best = climb.ticks
+		for (count in 1..warps.most) {
+			val left = maxOf(1.0, height - count * (floor(warps.range) - SHORT_OF))
+			best = minOf(best, WARP_TICKS + (if (climb.endsBeside) WARP_BESIDE_TICKS else 0.0) + count * warps.ticks + left * aBlock)
+			if (left == 1.0) break
+		}
+		return best
 	}
 
 	/**
@@ -178,6 +212,11 @@ internal class WalkClimb(
 		const val UP_TICKS_PER_BLOCK = 8.5
 		const val DOWN_TICKS = 25.0
 		const val DOWN_TICKS_PER_BLOCK = 6.7
+		/** With transmissions, beside them: getting on and off, and the turn from upright to a floor at the side. */
+		private const val WARP_TICKS = 9.0
+		private const val WARP_BESIDE_TICKS = 10.0
+		/** Along a column one goes this much less than its range. */
+		private const val SHORT_OF = 2.0
 
 		/** Lower steps and falls are the walk's own. */
 		private const val MIN_HEIGHT = 2
