@@ -503,6 +503,24 @@ class WalkClimbTest {
 	}
 
 	@Test
+	fun `on vines with nothing under them it does not slide off their lower end`() {
+		// Hub at (-261, 100, 66) up, Critter Safari at (19, 85, -53) down: two or three rungs over a hole.
+		val side = cell(0, FLOOR, 1)
+		val world = BlockWorld().box(1, FLOOR - 2, -3, 4, FLOOR + 1, 3, stone).box(-3, FLOOR - 1, 1, 0, FLOOR - 1, 3, stone).box(0, FLOOR - 1, 0, 0, FLOOR + 1, 0, vine)
+		val below = BlockWorld().box(1, FLOOR - 2, -3, 4, FLOOR + 1, 3, stone).box(-3, FLOOR - 1, 1, 0, FLOOR - 1, 3, stone).box(0, FLOOR, 0, 0, FLOOR + 1, 0, vine)
+		val over = cell(1, FLOOR + 2)
+		for (speed in SPEEDS) for (seed in 0L until 30) for ((where, from, to) in listOf(Triple(world, side, over), Triple(below, over, side))) {
+			val climb = climbs(where, from, speed).getValue(to)
+			val random = Random(seed)
+			val body = bodyAt(where, from, speed, AUTOSTEP, random.nextDouble() * 0.36 - 0.18, random.nextDouble() * 0.36 - 0.18)
+			body.yaw = random.nextFloat() * 360
+			val what = "${Traveler.short(from)} to ${Traveler.short(to)} at $speed, seed $seed"
+			val run = drive(where, climb, body, seed, jitter = 1.0f) { b, _ -> assertTrue(b.y > FLOOR - 1.5, "fell to ${b.x} ${b.y} ${b.z}, $what") }
+			assertEquals(ClimbDrive.Phase.DONE, run.drive.phase, "$what: ${run.drive.failure}")
+		}
+	}
+
+	@Test
 	fun `onto a wall one block wide, or a floor that wide beside it, it does not run on over it`() {
 		for (state in listOf(ladder, vine)) for (speed in SPEEDS) for (seed in 0L until 12) {
 			val world = BlockWorld().box(1, FLOOR, -3, 1, TOP - 1, 3, stone).box(-8, FLOOR - 1, -3, 6, FLOOR - 1, 3, stone).box(0, FLOOR, 0, 0, TOP - 1, 0, state).set(0, FLOOR + 4, 1, stone)

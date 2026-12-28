@@ -100,6 +100,8 @@ internal class ClimbDrive(
 	private val hall = climb.ladder && intoX * wallX + intoZ * wallZ == 0 && !WalkCells.passable(cells.flags(BlockPos.getX(climb.from) - wallX, climb.fromY, BlockPos.getZ(climb.from) - wallZ))
 	/** What carries the feet in the column at the height they leave it at. */
 	private val floorThere = WalkCells.holds(cells, climb.x, climb.toY - 1, climb.z)
+	/** Down to a floor beside the lowest rung, with nothing under that. */
+	private val endsOnRung = !climb.isUp && climb.endsBeside && !floorThere && !WalkClimb.climbs(cells, climb.x, climb.toY - 1, climb.z)
 	/** The feet are this far from the height of the floor beside it when the camera turns there: it takes longer to look back than to the side. */
 	private val turnsAt = (if (outX == -lookX && outZ == -lookZ) TURN_BACK_TICKS else TURN_ASIDE_TICKS).let { if (climb.isUp) HOLD_BELOW + it * UP_A_TICK else WALK_OFF + it * DOWN_A_TICK }
 
@@ -125,7 +127,7 @@ internal class ClimbDrive(
 	private var letGoOnce = false
 	private var offTicks = 0
 	private var sideKey = 0
-	/** A transmission put the body into the middle of the column: until W has it at the wall the jump key climbs, else it slides down again. */
+	/** The body is in the middle of the column, by a transmission or over the edge of a hole: until W has it at the wall the jump key climbs, else it slides down. */
 	private var isOffWall = false
 	/** The height at which the camera began to turn away. */
 	private var leftAt = 0.0
@@ -191,7 +193,7 @@ internal class ClimbDrive(
 	}
 
 	/**
-	 * A tick of these keys and then none take the body off the floor by more than a step, elsewhere than into the column: there the
+	 * A tick of these keys and then none take the body down by more than a step of a slope, elsewhere than into the column: there the
 	 * rungs hold it, and on the way down it is to fall.
 	 */
 	private fun runsOff(x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, bodyYaw: Float, friction: Double): Boolean {
@@ -210,7 +212,7 @@ internal class ClimbDrive(
 		ahead.tick(push[0], push[1], jump)
 		repeat(AHEAD_TICKS) {
 			if (isInColumn(ahead.x, ahead.z) && (!climb.isUp || WalkClimb.climbs(cells, climb.x, floor(ahead.y).toInt(), climb.z))) return false
-			if (y - ahead.y > WalkCells.STEP_HEIGHT) return true
+			if (y - ahead.y > WalkCells.SLOPE_STEP + EDGE_DEPTH) return true
 			if (ahead.onGround && hypot(ahead.vx, ahead.vz) * COAST < WalkEdges.AT_REST) return false
 			ahead.tick(0.0, 0.0)
 		}
@@ -276,6 +278,7 @@ internal class ClimbDrive(
 		val held = !Transmission.noCollision(cells, x, y - EDGE_DEPTH, z)
 		if (!held && !onGround || y < climb.fromY - 1.0) {
 			begin(Phase.CLIMB)
+			isOffWall = climb.isUp
 			return if (climb.isUp) up(x, y, z, vx, vz, bodyYaw, false, isInColumn(x, z)) else down(x, y, z, vx, vz, bodyYaw, false)
 		}
 		if (!held) return
@@ -330,9 +333,9 @@ internal class ClimbDrive(
 		if (!atEdge && !inColumn && onGround) {
 			// On the floor beside the column W would run on past it: back into it first, unless the wall is in between by now.
 			val isPast = (x - middleX) * wallX + (z - middleZ) * wallZ > WALL_ROOM
-			return if (abs(y - climb.fromY) < 1.0 && !isPast) begin(Phase.ENTER) else fail("beside the climb at ${Traveler.fmt(y)}")
+			return if (abs(y - climb.fromY) < AT_FLOOR && !isPast) begin(Phase.ENTER) else fail("beside the climb at ${Traveler.fmt(y)}")
 		}
-		if (!atEdge && offColumn(y, x, z, onGround, !inColumn)) return
+		if (!atEdge && offColumn(y, x, z, onGround, !inColumn && y < climb.fromY - AT_FLOOR)) return
 		// Off an edge the body sinks before it climbs.
 		if (y > bestY + GAIN || phaseTicks <= SINK_TICKS) {
 			bestY = y
@@ -355,7 +358,7 @@ internal class ClimbDrive(
 		// On the floor one tick of it would carry a fast body out of the column, but not where the feet are in a rung: it slows them. There W
 		// goes to the wall from the side of the column with it: the camera leads W a little aside, and out of the column before it is there.
 		val coming = off + (vx * wallZ - vz * wallX) * COAST
-		left = if (!onGround) sideKey else if (abs(coming) <= ALIGNED || !WalkClimb.climbs(cells, climb.x, floor(y).toInt(), climb.z)) 0 else if (coming > 0.0) -1 else 1
+		left = if (!onGround) sideKey else if (abs(coming) <= AT_SIDE || !WalkClimb.climbs(cells, climb.x, floor(y).toInt(), climb.z)) 0 else if (coming > 0.0) -1 else 1
 	}
 
 	private fun down(x: Double, y: Double, z: Double, vx: Double, vz: Double, bodyYaw: Float, onGround: Boolean) {
@@ -406,9 +409,9 @@ internal class ClimbDrive(
 	private fun offPlate(ahead: Double, wall: Int): Double =
 		if (climb.ladder && wall != 0 && ahead * wall > -OFF_PLATE) -wall.toDouble() else if (abs(ahead) > ROOM) -Math.signum(ahead) else 0.0
 
-	/** The feet are neither on a rung nor on anything else while they should climb: pushed out of the column ([beside] it below the rungs too), or a block is gone. */
-	private fun offColumn(y: Double, x: Double, z: Double, onGround: Boolean, beside: Boolean): Boolean {
-		val between = (beside || y > climb.lowest + 0.05) && y < climb.highest + 1.0
+	/** The feet are neither on a rung nor on anything else while they should climb: pushed out of the column, or a block is gone. [falls]: beside it and below the rungs. */
+	private fun offColumn(y: Double, x: Double, z: Double, onGround: Boolean, falls: Boolean): Boolean {
+		val between = (falls || y > climb.lowest + 0.05) && y < climb.highest + 1.0
 		val climbs = WalkClimb.climbs(cells, floor(x).toInt(), floor(y).toInt(), floor(z).toInt())
 		offTicks = if (between && !onGround && !climbs) offTicks + 1 else 0
 		if (offTicks < OFF_TICKS) return false
@@ -450,6 +453,8 @@ internal class ClimbDrive(
 		}
 		// Until it touches the floor's edge the jump key keeps it at that height.
 		jump = climb.isUp && inColumn && !onGround && y < endFeet
+		// Down, the last rung is the last hold: there it goes on over to the floor sneaking.
+		sneak = endsOnRung && inColumn && !onGround && y < endFeet + HOLD_HEIGHT
 		// Under what is over the way out it slides on.
 		if (inColumn && !onGround && y > endFeet && !Transmission.noCollision(cells, x + outX * PROBE, y, z + outZ * PROBE)) return
 		val drift = if (onGround) COAST else DRIFT
@@ -515,6 +520,8 @@ internal class ClimbDrive(
 		/** And a full wall this far: across from the ladder, or behind vines. */
 		private const val WALL_ROOM = 0.19
 		private const val ALIGNED = 0.18
+		/** From this far beside the middle the camera's lead takes a fast body out of the column before it is at the wall. */
+		private const val AT_SIDE = 0.25
 		private const val PLATE_MIDDLE = 0.14
 		private const val SIDE = 0.1
 		/** The body is 0.2 smaller than its cell to each side. */
@@ -534,6 +541,8 @@ internal class ClimbDrive(
 		private const val SLIDE_OFF = 0.03
 		private const val PAST = 1.3
 		private const val ENTER_TICKS = 80
+		/** A shelf or a step this far under the first cell is still its floor. */
+		private const val AT_FLOOR = 1.2
 
 		/** The middle of the body this far over the upper cell before the way goes on. */
 		const val INSIDE = 0.2
