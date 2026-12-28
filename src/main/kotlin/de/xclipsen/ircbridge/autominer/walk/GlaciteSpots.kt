@@ -5,6 +5,7 @@ import it.unimi.dsi.fastutil.ints.IntArrayList
 import net.minecraft.core.BlockPos
 import org.slf4j.LoggerFactory
 import java.util.PriorityQueue
+import java.util.concurrent.atomic.AtomicReferenceArray
 import kotlin.math.sqrt
 
 /**
@@ -12,7 +13,7 @@ import kotlin.math.sqrt
  * `gemstone:<glass colour>`), each a standing cell with the blocks of that ore it yields until mining there is hardly
  * worth it, every block at one spot only; and the ways between the spots. `scripts/glacite-spots.py` builds them from a
  * Bobby cache of the tunnels into `assets/xclipsen/data/glacite-spots.json`; the ores there are fixed and grow back, so
- * the list holds. The Commission Macro's walker travels to the best of them ([best]) when no spot of a commission's ore is
+ * the list holds. The Commission Macro's walker travels to the best of them ([SpotList.best]) when no spot of a commission's ore is
  * in the loaded area, and picks the actual spot by the live ore index once it is there; [RoutePlanner] makes a round of
  * them. Loaded once on first use (20 kilobytes).
  */
@@ -35,13 +36,13 @@ internal object GlaciteSpots {
 	class SpotList(val spots: Map<String, List<Spot>>, private val ways: List<IntArray>) {
 		val size: Int get() = ways.size
 		private val all = spots.values.flatten()
-		private val walks = arrayOfNulls<DoubleArray>(size)
+		private val walks = AtomicReferenceArray<DoubleArray?>(size)
 
 		/**
 		 * Walked blocks from [from] to every spot by [Spot.index], over other spots where the list has no way of its own (up to a fifth too long).
-		 * Kept per spot: not to be changed.
+		 * Kept per spot: not to be changed. Any thread.
 		 */
-		fun walkFrom(from: Spot): DoubleArray = walks[from.index] ?: walk(from).also { walks[from.index] = it }
+		fun walkFrom(from: Spot): DoubleArray = walks.get(from.index) ?: walk(from).also { walks.set(from.index, it) }
 
 		/**
 		 * The listed spot of [families] that gives the most blocks per tick of the way there from ([x], [y], [z]): its blocks
