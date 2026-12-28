@@ -7,6 +7,7 @@ import de.xclipsen.ircbridge.autominer.walk.RoutePlanner
 import net.minecraft.core.BlockPos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** A spot of the route: its place among the group's waypoints, the cell the feet go to, and what is mined there. */
 internal class RouteSpot(val waypoint: Int, val cell: Long, val families: Set<String>, val label: String, val regrowMs: Long)
@@ -62,15 +63,18 @@ internal object MiningRoute {
 
 	fun regrowMs(family: String): Long = checkNotNull(VeinRegrowth.regrowthMs(IslandType.DWARVEN_MINES, glacite = true, family))
 
-	/** For the config: [group] was built for [ores] at [miningSpeed] (0: not known). */
-	fun stamp(group: XclipsenWaypointGroup, ores: List<RouteOre>, miningSpeed: Int): String =
-		"${ores.joinToString(",") { it.id }}@$miningSpeed#${mark(group)}"
+	/** How fast [ores] are mined, for the stamp: hundredths of a tick per block with the player's Mining Speed and Mining Spread. */
+	fun pace(ores: List<RoutePlanner.Ore>): Int = (ores.sumOf { it.ticksPerBlock } / ores.size * 100).roundToInt()
+
+	/** For the config: [group] was built for [ores] at this [pace] (0: not known). */
+	fun stamp(group: XclipsenWaypointGroup, ores: List<RouteOre>, pace: Int): String =
+		"${ores.joinToString(",") { it.id }}@$pace#${mark(group)}"
 
 	/**
 	 * A missing or empty route is built; so is one still as it was built ([stamp]) for other ores than the ticked ones or at a
-	 * very different Mining Speed, which decides how long a stay lasts. An edited one is never touched.
+	 * very different [pace], which decides how long a stay lasts. An edited one is never touched.
 	 */
-	fun check(group: XclipsenWaypointGroup?, stamp: String, ores: List<RouteOre>, miningSpeed: Int): Check {
+	fun check(group: XclipsenWaypointGroup?, stamp: String, ores: List<RouteOre>, pace: Int): Check {
 		if (group == null || group.waypoints.none { it.enabled }) return Check.BUILD
 		val builtFor = stamp.substringBefore('@')
 		val sameOres = builtFor == ores.joinToString(",") { it.id }
@@ -79,16 +83,16 @@ internal object MiningRoute {
 			return if (spots(group, ores).flatMapTo(HashSet()) { it.families } == wanted) Check.KEEP else Check.EDITED
 		}
 		val builtAt = stamp.substringAfter('@').substringBefore('#').toIntOrNull() ?: 0
-		val sameSpeed = miningSpeed == 0 || max(miningSpeed, builtAt) <= min(miningSpeed, builtAt) * SAME_SPEED
-		return if (sameOres && sameSpeed) Check.KEEP else Check.BUILD
+		val samePace = pace == 0 || max(pace, builtAt) <= min(pace, builtAt) * SAME_PACE
+		return if (sameOres && samePace) Check.KEEP else Check.BUILD
 	}
 
 	/** Changes with every edit that counts for the route. */
 	private fun mark(group: XclipsenWaypointGroup): String =
 		Integer.toHexString(group.waypoints.joinToString(";") { "${it.x},${it.y},${it.z},${it.name},${it.enabled}" }.hashCode())
 
-	/** Mining Speeds this close (times) make about the same route. */
-	private const val SAME_SPEED = 1.5
+	/** Paces this close (times) make about the same route. */
+	private const val SAME_PACE = 1.5
 
 	/** A longer text is no stamp (config load). */
 	const val MAX_STAMP_LENGTH = 200

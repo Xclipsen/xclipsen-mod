@@ -208,6 +208,8 @@ were spent (digging, waiting on a broken block, idle), the break times the serve
 ticks, the scripted miner's client-side times (start sent to break seen; 0t when the block went before the dig
 showed, as with pingless) and the regeneration delays. The client handles server packets once per frame; `carryOver`
 shortens the block after a break it saw late, which the report lists as `carried`.
+For `route`, the script also writes `miningSpeed` and `miningSpread` of `XCLIPSEN_SIM_SET` as the stats the mod once read
+in the SkyBlock menu (`mining-spread/model.json`), because the route is planned with them.
 
 **Frame rate.** Unattended runs (this scenario and the Hideonleaf one) draw no world, no HUD and no window by default and
 take no screenshots, so the client reaches about 100 fps (`maxFps` 120) and the bot's per-frame camera moves as in the

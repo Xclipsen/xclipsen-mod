@@ -260,6 +260,17 @@ fi
 sed -i '/^maxFps:/d; /^inactivityFpsLimit:/d; /^simulationDistance:/d' "$run_dir/options.txt"
 printf '%s\n' 'maxFps:120' 'inactivityFpsLimit:"minimized"' "simulationDistance:$( [[ "$scenario" == travel || "$scenario" == divan ]] && echo 5 || echo 10)" >> "$run_dir/options.txt"
 
+# The Route Miner plans with the Mining Speed and Mining Spread the mod once read in the SkyBlock menu (MiningSpreadFeature);
+# the simulation has no such menu.
+stats="$run_dir/config/Xclipsen/mining-spread/model.json"
+rm -f -- "$stats"
+if [[ "$scenario" == mining && "${XCLIPSEN_SIM_MINER:-auto}" == route ]]; then
+	[[ "${XCLIPSEN_SIM_SET:-}" =~ (^|,)miningSpeed=([0-9]+) ]] && speed="${BASH_REMATCH[2]}" || speed=3000
+	[[ "${XCLIPSEN_SIM_SET:-}" =~ (^|,)miningSpread=([0-9]+) ]] && spread="${BASH_REMATCH[2]}" || spread=0
+	mkdir -p "${stats%/*}"
+	printf '{"schemaVersion":4,"menuSpeed":%s,"menuSpread":%s}\n' "$speed" "$spread" > "$stats"
+fi
+
 width="${window_size%x*}"
 height="${window_size#*x}"
 xmx=2G

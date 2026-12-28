@@ -322,6 +322,9 @@ internal class MiningScene(
 		/** Expected extra blocks a break of [family] takes; until the spread is known a middling one, 0 without a spread. */
 		fun expectedExtraOf(family: String): Double =
 			if (HypixelOres.isSpreadFamily(family)) MiningSpreadFeature.expectedExtraBlocks(family) ?: DEFAULT_EXTRA_BLOCKS else 0.0
+
+		/** Whether [expectedExtraOf] of [family] is more than an assumption. */
+		fun knowsExtraOf(family: String): Boolean = !HypixelOres.isSpreadFamily(family) || MiningSpreadFeature.expectedExtraBlocks(family) != null
 	}
 }
 

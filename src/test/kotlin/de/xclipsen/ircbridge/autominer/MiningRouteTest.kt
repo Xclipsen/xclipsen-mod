@@ -73,29 +73,33 @@ class MiningRouteTest {
 
 	private fun waypoint(name: String) = XclipsenWaypoint().also { it.name = name }
 
+	private fun pace(ticks: Double, spread: Double) = MiningRoute.pace(ores.map { RoutePlanner.Ore(it.family, ticks, spread, 2_400.0) })
+
 	@Test
 	fun `only the planner's own route is built anew`() {
 		val group = group()
-		val stamp = MiningRoute.stamp(group, ores, 8_000)
-		assertEquals(Check.BUILD, MiningRoute.check(null, stamp, ores, 8_000))
-		assertEquals(Check.KEEP, MiningRoute.check(group, stamp, ores, 8_000))
-		assertEquals(Check.KEEP, MiningRoute.check(group, stamp, ores, 9_500))
-		assertEquals(Check.KEEP, MiningRoute.check(group, stamp, ores, 0), "the Mining Speed is not known yet")
-		assertEquals(Check.BUILD, MiningRoute.check(group, stamp, ores, 3_000))
-		assertEquals(Check.BUILD, MiningRoute.check(group, MiningRoute.stamp(group, ores, 0), ores, 8_000), "built before the Mining Speed was known")
-		assertEquals(Check.BUILD, MiningRoute.check(group, stamp, listOf(RouteOre.UMBER), 8_000))
+		val pace = pace(ticks = 20.0, spread = 3.0)
+		val stamp = MiningRoute.stamp(group, ores, pace)
+		assertEquals(Check.BUILD, MiningRoute.check(null, stamp, ores, pace))
+		assertEquals(Check.KEEP, MiningRoute.check(group, stamp, ores, pace))
+		assertEquals(Check.KEEP, MiningRoute.check(group, stamp, ores, pace(ticks = 24.0, spread = 3.0)))
+		assertEquals(Check.KEEP, MiningRoute.check(group, stamp, ores, 0), "the pace is not known now")
+		assertEquals(Check.BUILD, MiningRoute.check(group, stamp, ores, pace(ticks = 55.0, spread = 3.0)), "far less Mining Speed")
+		assertEquals(Check.BUILD, MiningRoute.check(group, stamp, ores, pace(ticks = 20.0, spread = 1.0)), "far less Mining Spread")
+		assertEquals(Check.BUILD, MiningRoute.check(group, MiningRoute.stamp(group, ores, 0), ores, pace), "built before the pace was known")
+		assertEquals(Check.BUILD, MiningRoute.check(group, stamp, listOf(RouteOre.UMBER), pace))
 	}
 
 	@Test
 	fun `an edited route is kept, whatever is ticked`() {
 		val group = group()
-		val stamp = MiningRoute.stamp(group, ores, 8_000)
+		val stamp = MiningRoute.stamp(group, ores, 400)
 		group.waypoints[0].x++
-		assertEquals(Check.KEEP, MiningRoute.check(group, stamp, ores, 3_000))
-		assertEquals(Check.EDITED, MiningRoute.check(group, stamp, listOf(RouteOre.TOPAZ), 8_000))
-		assertEquals(Check.EDITED, MiningRoute.check(group, "", listOf(RouteOre.TOPAZ), 8_000))
+		assertEquals(Check.KEEP, MiningRoute.check(group, stamp, ores, 1_200))
+		assertEquals(Check.EDITED, MiningRoute.check(group, stamp, listOf(RouteOre.TOPAZ), 400))
+		assertEquals(Check.EDITED, MiningRoute.check(group, "", listOf(RouteOre.TOPAZ), 400))
 		group.waypoints.forEach { it.enabled = false }
-		assertEquals(Check.BUILD, MiningRoute.check(group, stamp, ores, 8_000), "an emptied route is none")
+		assertEquals(Check.BUILD, MiningRoute.check(group, stamp, ores, 400), "an emptied route is none")
 	}
 
 	@Test

@@ -33,7 +33,6 @@ import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.util.Locale
 import kotlin.math.min
-import kotlin.math.roundToInt
 
 /**
  * The Route Miner (la 2026-12-28): mines the ticked ores ([RouteOre]) of the Glacite Tunnels on a fixed round of spots, long
@@ -71,9 +70,9 @@ internal object RouteMiner : MinerDriver {
 	/** The run along the route, null until the route is there. */
 	private var run: RouteRun? = null
 	private var planning: TravelPlanner.Job<RoutePlanner.Route>? = null
-	/** The ores and the Mining Speed the route is planned for. */
+	/** The ores and the [MiningRoute.pace] the route is planned for. */
 	private var ores: List<RouteOre> = emptyList()
-	private var miningSpeed = 0
+	private var pace = 0
 	/** The walk is on its way to the run's spot. */
 	private var underWay = false
 
@@ -127,11 +126,13 @@ internal object RouteMiner : MinerDriver {
 	private fun findRoute(player: LocalPlayer) {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return
 		ores = RouteMinerOptions.ores
-		// With another item in hand or a Mining Speed Boost it is not the one of the run: as good as unknown.
-		val steady = player.inventory.selectedSlot == AutoMinerBot.toolSlot && !MiningSpeedTracker.isBoosted()
-		miningSpeed = if (steady) (MiningSpreadFeature.miningSpeed(null) ?: 0.0).roundToInt() else 0
+		val planned = ores.map { RoutePlanner.Ore(it.family, MinerWalk.oreTicks(it.family), MiningScene.expectedExtraOf(it.family), MiningRoute.regrowMs(it.family) / MS_PER_TICK) }
+		// With another item in hand or a Mining Speed Boost the Mining Speed is not the one of the run: as good as unknown.
+		val known = player.inventory.selectedSlot == AutoMinerBot.toolSlot && !MiningSpeedTracker.isBoosted() &&
+			ores.all { MiningSpreadFeature.miningSpeed(it.family) != null && MiningScene.knowsExtraOf(it.family) }
+		pace = if (known) MiningRoute.pace(planned) else 0
 		val stored = MiningRoute.find(config.waypointGroups)
-		val check = MiningRoute.check(stored, config.routeMinerBuiltRoute, ores, miningSpeed)
+		val check = MiningRoute.check(stored, config.routeMinerBuiltRoute, ores, pace)
 		if (stored != null && check != MiningRoute.Check.BUILD) {
 			if (check == MiningRoute.Check.EDITED) {
 				AutoMinerBot.announce("keeping the route you edited, though other ores are ticked now. Delete the waypoint group \"${MiningRoute.GROUP}\" for a new one.")
@@ -139,7 +140,6 @@ internal object RouteMiner : MinerDriver {
 			follow(stored)
 			return
 		}
-		val planned = ores.map { RoutePlanner.Ore(it.family, MinerWalk.oreTicks(it.family), MiningScene.expectedExtraOf(it.family), MiningRoute.regrowMs(it.family) / MS_PER_TICK) }
 		val onFoot = walker.traveler.ticksPerBlock()
 		val ticksPerBlock = if (RouteMinerOptions.aotvTravel) min(onFoot, AOTV_TICKS_PER_BLOCK) else onFoot
 		planning = TravelPlanner.submit { checkNotNull(RoutePlanner.plan(GlaciteSpots.list(), planned, ticksPerBlock)) { "no spots for $planned" } }
@@ -153,7 +153,7 @@ internal object RouteMiner : MinerDriver {
 		val mod = XclipsenIrcBridgeClient.instance ?: return
 		val config = mod.config()
 		val group = MiningRoute.store(route, config.waypointGroups)
-		config.routeMinerBuiltRoute = MiningRoute.stamp(group, ores, miningSpeed)
+		config.routeMinerBuiltRoute = MiningRoute.stamp(group, ores, pace)
 		try {
 			mod.saveCurrentConfig()
 		} catch (exception: IOException) {
