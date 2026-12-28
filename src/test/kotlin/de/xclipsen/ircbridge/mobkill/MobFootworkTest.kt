@@ -11,6 +11,7 @@ import de.xclipsen.ircbridge.mobkill.MobFootwork.Companion.NONE
 import de.xclipsen.ircbridge.mobkill.MobFootwork.Companion.RIGHT
 import de.xclipsen.ircbridge.mobkill.MobFootwork.Companion.SNEAK
 import de.xclipsen.ircbridge.mobkill.MobFootwork.Companion.SPRINT
+import net.minecraft.core.BlockPos
 import net.minecraft.util.Mth
 import java.util.Random
 import kotlin.math.abs
@@ -138,6 +139,68 @@ class MobFootworkTest {
 				val below = grid.info(floor(fight.body.x).toInt(), floor(fight.body.y).toInt(), floor(fight.body.z).toInt())
 				assertTrue(below.flags and WarpBlocks.HARMFUL == 0, "into the lava $at")
 			}
+		}
+	}
+
+	@Test
+	fun `feet that run on never stand, whatever way the camera looks`() {
+		for (speed in SPEEDS) for (seed in 1L..4L) {
+			val random = Random(seed)
+			val run = Run(WalkGrid.floor(-40, 40, -40, 40), speed, seed)
+			var stood = 0
+			repeat(400) { tick ->
+				if (tick % 20 == 0) run.look = random.nextFloat() * 360.0f
+				val x = run.body.x
+				val z = run.body.z
+				run.tick(8.5, 8.5)
+				if (tick > 4 && hypot(run.body.x - x, run.body.z - z) < 0.04) stood++
+			}
+			assertTrue(stood <= 8, "stood for $stood of 400 ticks at speed $speed, seed $seed")
+			assertTrue(hypot(run.body.x - 8.5, run.body.z - 8.5) < 10.0, "away from the mob at speed $speed, seed $seed")
+		}
+	}
+
+	@Test
+	fun `feet that run on stay off edges and lava`() {
+		for (speed in SPEEDS) for (seed in 1L..12L) {
+			val random = Random(seed)
+			val grid = WalkGrid.floor(-6, 6, -6, 6)
+			repeat(14) { grid.set(random.nextInt(13) - 6, 99, random.nextInt(13) - 6, if (random.nextBoolean()) WalkGrid.LAVA else WalkGrid.AIR) }
+			grid.box(-1, 99, -1, 1, 99, 1)
+			val run = Run(grid, speed, seed)
+			repeat(400) { tick ->
+				if (tick % 20 == 0) run.look = random.nextFloat() * 360.0f
+				run.tick(if (tick / 60 % 2 == 0) 5.5 else -5.5, 3.5)
+				val at = "at %.2f, %.2f, %.2f in tick $tick, speed $speed, seed $seed".format(run.body.x, run.body.y, run.body.z)
+				assertTrue(run.body.y > 99.9, "over the edge $at")
+				assertTrue(grid.info(floor(run.body.x).toInt(), floor(run.body.y).toInt(), floor(run.body.z).toInt()).flags and WarpBlocks.HARMFUL == 0, "into the lava $at")
+			}
+		}
+	}
+
+	@Test
+	fun `the cell to run up to lies straight ahead, or a little beside a wall`() {
+		fun ahead(grid: WalkGrid, dz: Double = 20.0) = MobFootwork(Random(1)).ahead(grid, MobFootwork.Body(0.5, 100.0, 0.5, 0.0, 0.0, 0.0f, 0.4, 0.6), 0.0, dz, 5.0)
+		assertEquals(BlockPos.asLong(0, 100, 5), ahead(WalkGrid.floor()))
+		assertEquals(BlockPos.asLong(0, 100, 2), ahead(WalkGrid.floor(), dz = 2.0), "no farther than the mob")
+		assertEquals(BlockPos.asLong(0, 100, 3), ahead(WalkGrid.floor(z1 = 3)), "half of it before an edge")
+		assertNull(ahead(WalkGrid.floor(0, 0, 0, 0)))
+		assertNull(ahead(WalkGrid.floor(), dz = 0.5), "there already")
+	}
+
+	/** A body whose feet run on ([MobFootwork.onward]) while its camera turns to [look]. */
+	private class Run(private val grid: WalkGrid, speed: Double, seed: Long) {
+		val body = WalkBody(grid, 0.5, 100.0, 0.5, speed)
+		var look = 0.0f
+		private val feet = MobFootwork(Random(seed))
+		private var tick = 0L
+
+		fun tick(x: Double, z: Double) {
+			if (abs(Mth.wrapDegrees(look - body.yaw)) > 1.0f) body.turn(look, 12.0)
+			val input = MobFootwork.Body(body.x, body.y, body.z, body.vx, body.vz, body.yaw, body.speed, body.stepHeight, body.friction)
+			val keys = if (body.onGround) feet.onward(grid, input, x - body.x, z - body.z, tick++) else NONE
+			fun share(plus: Int, minus: Int) = (if (keys and plus != 0) 1 else 0) - (if (keys and minus != 0) 1 else 0)
+			body.tick(share(FORWARD, BACK), share(LEFT, RIGHT), jump = false, sprint = keys and SPRINT != 0, sneak = keys and SNEAK != 0)
 		}
 	}
 

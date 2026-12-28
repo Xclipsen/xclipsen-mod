@@ -131,6 +131,10 @@ internal class WalkSearch(
 	var settled = 0
 		private set
 
+	/** What the way to the last of them costs: without a goal every cell that is nearer is settled. */
+	var reached = 0.0
+		private set
+
 	/** Settled node on dry ground closest to a goal ([nearestGoal]; A* fallback when the cap is hit). */
 	private var closestNode = -1
 	private var closestDistance = Double.MAX_VALUE
@@ -217,6 +221,7 @@ internal class WalkSearch(
 			}
 			closed[node] = true
 			settled++
+			reached = cost[node]
 			val cell = cellOf[node]
 			if (hasGoal) {
 				// The heuristic never exceeds the distance: only a cell it calls nearer can be nearer.
