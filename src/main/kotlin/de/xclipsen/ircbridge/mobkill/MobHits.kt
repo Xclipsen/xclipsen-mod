@@ -21,6 +21,8 @@ internal class MobHits {
 		/** Hits since it was last seen to take damage, and the tick of the first of these. */
 		var vain = 0
 		var vainSince = first
+		/** It flashed red since then. */
+		var flashed = false
 		var x = 0.0
 		var y = 0.0
 		var z = 0.0
@@ -32,7 +34,12 @@ internal class MobHits {
 		var oneHit = false
 	}
 
+	private class Killed(val hits: Int, val tick: Long)
+
 	private val mobs = LinkedHashMap<Int, Mob>()
+
+	/** Kills already reported, for as long as the mob may still be seen falling over. */
+	private val killed = HashMap<Int, Killed>()
 	private val rules = HashMap<String, Rule>()
 
 	val ids: Set<Int> get() = mobs.keys
@@ -41,7 +48,10 @@ internal class MobHits {
 	fun sent(id: Int, label: String, ruleId: String, tick: Long, state: State) {
 		val mob = mobs.getOrPut(id) { Mob(id, label, ruleId, tick).also { it.health = state.health } }
 		mob.last = tick
-		if (mob.vain++ == 0) mob.vainSince = tick
+		if (mob.vain++ == 0) {
+			mob.vainSince = tick
+			mob.flashed = false
+		}
 		mob.hits++
 		mob.place(state)
 	}
@@ -49,8 +59,8 @@ internal class MobHits {
 	/** The answer to a first hit is still under way: whether the mob needs another one is not known yet. */
 	fun isOpen(id: Int, tick: Long, window: Long): Boolean = mobs[id]?.let { it.hits == 1 && tick - it.last <= window } == true
 
-	/** Our hits on [id] so far. */
-	fun on(id: Int): Int = mobs[id]?.hits ?: 0
+	/** Our hits on [id] so far, also for a while after they killed it. */
+	fun on(id: Int): Int = mobs[id]?.hits ?: killed[id]?.hits ?: 0
 
 	/** A mob at ([x], [y], [z]) may have been hurt by a hit of ours on it or right beside it (Cleave). */
 	fun covers(id: Int, x: Double, y: Double, z: Double, tick: Long): Boolean = mobs.values.any { mob ->
@@ -59,6 +69,7 @@ internal class MobHits {
 
 	/** Goes through the mobs that were hit; [look] tells what is to be seen of one. [window]: ticks until the server's answer to a hit is here. */
 	fun update(tick: Long, window: Long, look: (Int) -> State?): List<Result> {
+		killed.values.removeIf { tick - it.tick > CREDIT_TICKS }
 		if (mobs.isEmpty()) return emptyList()
 		val results = ArrayList<Result>()
 		val iterator = mobs.values.iterator()
@@ -69,6 +80,7 @@ internal class MobHits {
 				iterator.remove()
 				if (tick - mob.last > CREDIT_TICKS) continue
 				if (!mob.answered) learn(mob.ruleId, killed = mob.hits == 1)
+				killed[mob.id] = Killed(mob.hits, tick)
 				results += mob.result(Outcome.KILL)
 				continue
 			}
@@ -77,12 +89,14 @@ internal class MobHits {
 			// Without a health in its name the red flash has to do.
 			if (if (state.health != null && before != null) state.health < before else state.hurt) mob.vain = 0
 			if (state.health != null) mob.health = state.health
+			if (state.hurt) mob.flashed = true
 			if (!mob.answered && tick - mob.first > window) {
 				mob.answered = true
 				learn(mob.ruleId, killed = false)
 				results += mob.result(Outcome.SURVIVED)
 			}
-			if (mob.vain >= IMMUNE_HITS && tick - mob.vainSince >= IMMUNE_TICKS) {
+			val patience = if (mob.flashed && (state.health ?: 0.0) >= COARSE_HEALTH) COARSE_TICKS else IMMUNE_TICKS
+			if (mob.vain >= IMMUNE_HITS && mob.last - mob.vainSince >= patience) {
 				iterator.remove()
 				results += mob.result(Outcome.IMMUNE)
 			} else if (tick - mob.last > FORGET_TICKS) {
@@ -111,6 +125,7 @@ internal class MobHits {
 
 	fun clear() {
 		mobs.clear()
+		killed.clear()
 		rules.clear()
 	}
 
@@ -131,6 +146,10 @@ internal class MobHits {
 		const val CLEAVE_RADIUS = 4.5
 		const val IMMUNE_HITS = 6
 		const val IMMUNE_TICKS = 40L
+
+		/** From here on a label rounds the health ("1.2M"): many hits may not show in it, so a mob that flashes red gets longer. */
+		const val COARSE_HEALTH = 1_000_000.0
+		const val COARSE_TICKS = 300L
 		const val MEMORY = 6
 		const val SURVIVALS = 2
 		const val KILLS = 3

@@ -134,8 +134,7 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		}
 		val push = when {
 			!onGround -> if (sprinting) SPRINT_AIR_PUSH else AIR_PUSH
-			else -> speed * (if (sprinting) WalkSteering.SPRINT_FACTOR else 1.0) *
-				(if (friction > WalkFollower.NORMAL_FRICTION) GROUND_ACCELERATION / (friction * friction * friction) else 1.0)
+			else -> speed * (if (sprinting) WalkSteering.SPRINT_FACTOR else 1.0) * groundPush(friction)
 		}
 		vx += inputX * push
 		vz += inputZ * push
@@ -334,6 +333,10 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		private const val SPRINT_LEAP = 0.2
 		private const val SNEAK_STEP = 0.05
 		private const val FRICTION_DEPTH = 0.500001
+
+		/** What a tick of keys on the ground adds to the motion, per point of speed: less on ice. */
+		fun groundPush(friction: Double): Double =
+			if (friction > WalkFollower.NORMAL_FRICTION) GROUND_ACCELERATION / (friction * friction * friction) else 1.0
 
 		/** What the floor leaves of the speed each tick: the block in the feet, or else the one [below] them (0.4 on soul sand and honey). */
 		private fun slows(inside: WarpBlockInfo, below: WarpBlockInfo): Double = if (inside.speedFactor == 1.0) below.speedFactor else inside.speedFactor
