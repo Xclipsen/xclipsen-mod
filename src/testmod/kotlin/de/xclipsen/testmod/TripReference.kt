@@ -156,7 +156,7 @@ class TripReference(private val terrain: Terrain, val body: Body) {
 	}
 
 	/** No block between the two heights in this column. */
-	private fun clear(x: Int, z: Int, from: Double, to: Double): Boolean {
+	fun clear(x: Int, z: Int, from: Double, to: Double): Boolean {
 		for (y in floor(from).toInt()..floor(to - EPSILON).toInt()) {
 			val cell = terrain.at(x, y, z)
 			if (cell.harmful || !cell.empty && y + cell.bottom < to - EPSILON && y + cell.top > from + EPSILON) return false
