@@ -13,7 +13,7 @@ internal object RiftClock {
 	}
 
 	private val FORMATTING = Regex("§.")
-	private val PATTERN = Regex("""(?:(\d{1,3})m\s*)?(?:(\d{1,3})s\s*)?ф""")
+	private val PATTERN = Regex("""(?:(\d{1,3})m\s*)?(?:(\d{1,3})s\s*)?[фφ]""")
 }
 
 /**
@@ -26,8 +26,8 @@ internal object Splatter {
 	/** Health (two a heart) that is not enough. */
 	const val TAKES = 16f
 
-	/** With this much health left it has done it: players name 67, the wiki 30 % of its 160. */
-	private const val OVER = 48.0
+	/** With this much health left it has done it: on a video it did between 69 and 58, players name 67. */
+	private const val OVER = 58.0
 
 	fun needsHearts(label: String, mobHealth: Double?, ownHealth: Float): Boolean =
 		label.equals(NAME, ignoreCase = true) && ownHealth <= TAKES && (mobHealth == null || mobHealth > OVER)
