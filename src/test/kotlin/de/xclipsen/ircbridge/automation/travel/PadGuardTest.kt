@@ -2,6 +2,8 @@ package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
+import de.xclipsen.ircbridge.automation.WarpBlocks
+import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.travel.PadFixtures.PORTAL
 import de.xclipsen.ircbridge.automation.travel.PadFixtures.SLIME
 import de.xclipsen.ircbridge.automation.travel.PadFixtures.blocksOf
@@ -64,19 +66,18 @@ class PadGuardTest {
 
 	@Test
 	fun `a fall through the rim costs as much as standing there`() {
-		// A platform ten up, the pad hanging halfway down beside its near edge.
+		// A platform ten up that ends beside the pad, which hangs halfway down: off its end the fall goes along it.
 		val guard = PadGuard(listOf(pad(dy = 6)))
-		val from = cell(5, 110, 0)
-		val to = cell(9, 100, 0)
+		val from = cell(8, 110, -6)
+		val to = cell(8, 100, 1)
 		fun way(grid: WalkGrid): LongArray? {
 			val cells = guard.past(grid, from, to)
 			val search = WalkSearch(cells, from, to, floorCost = cells::price, passing = cells::passing, physics = WalkPhysics(safeFallDistance = 20.0))
 			return if (search.runAll() == WalkSearch.Status.FOUND) search.partialPath()!!.cells else null
 		}
-		val platform = WalkGrid.floor().box(-2, 100, -1, 7, 109, 1)
-		assertFalse(fellAt(assertNotNull(way(platform)), 8), "off another side is not that far")
-		val walled = platform.box(-3, 100, -1, -3, 115, 1).box(-3, 100, -2, 9, 115, -2).box(-3, 100, 2, 9, 115, 2)
-		assertTrue(fellAt(assertNotNull(way(walled)), 8), "nowhere else")
+		assertFalse(fellAt(assertNotNull(way(WalkGrid.floor().box(5, 100, -8, 8, 109, -2))), 8), "a step aside is not that far")
+		val narrow = WalkGrid.floor().box(8, 100, -8, 8, 109, -2).box(7, 100, -9, 7, 115, -2).box(9, 100, -9, 9, 115, -2).box(8, 100, -9, 8, 115, -9)
+		assertTrue(fellAt(assertNotNull(way(narrow)), 8), "nowhere else")
 	}
 
 	/** The way [cells] drops several blocks into the column at [x]. */
@@ -85,14 +86,14 @@ class PadGuardTest {
 
 	@Test
 	fun `feet that fall through the rim of a pad under way see it open, and only there`() {
-		// A ledge three over the floor, the pad halfway down beside the fall.
-		val guard = PadGuard(listOf(pad(dy = 1)))
-		val fall = longArrayOf(cell(7, 106, 0), cell(8, 98, 0))
-		val cells = guard.along(field(), fall)
-		assertFalse(WalkCells.standable(guard.plan(field()), 8, 100, 0))
-		assertTrue(WalkCells.standable(cells, 8, 100, 0))
-		assertFalse(WalkCells.standable(cells, 9, 100, 0), "closer to it")
-		assertFalse(WalkCells.standable(cells, 14, 100, 0), "the other side")
+		// The pad hangs halfway down beside the fall: feet and landing are outside of its margin.
+		val guard = PadGuard(listOf(pad(dy = 4)))
+		val cells = guard.along(field(), longArrayOf(cell(7, 110, 0), cell(8, 100, 0)))
+		fun isOpen(cells: WarpCells, x: Int): Boolean = cells.info(x, 104, 0) !== WarpBlocks.UNKNOWN_INFO
+		assertFalse(isOpen(guard.plan(field()), 8))
+		assertTrue(isOpen(cells, 8))
+		assertFalse(isOpen(cells, 9), "closer to it")
+		assertFalse(isOpen(cells, 14), "the other side")
 	}
 
 	@Test
