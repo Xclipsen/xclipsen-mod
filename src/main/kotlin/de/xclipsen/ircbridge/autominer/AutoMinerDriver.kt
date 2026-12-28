@@ -35,8 +35,8 @@ import net.minecraft.world.phys.Vec3
  * never claims, and it leaves its vein only for a while:
  * - A Mineshaft portal of a hunting run ([PortalTrip]): the alarm, the walk there, the wait for the player. The shaft is theirs;
  *   once they are back in the tunnels, or the portal is gone, the run goes back.
- * - 85 Cold ([CampReturn]): the warp to the Base Camp, warming up, and the way back on foot.
- * Both end at the place where it mined ([home]).
+ * - 85 Cold ([CampReturn]): the warp to the Base Camp, warming up, and the way back.
+ * Both end at the place where it mined ([home]). Only on the way there the walk may warp ([AutoMinerOptions.warpsBack]).
  *
  * The vein (la 2026-12-20) is the ore under the crosshair at the start, else the most common ore in reach
  * ([AutoMinerTargets.veinOf]), and stays until the next start. With no ore in reach at the start it is chosen once some
@@ -69,7 +69,7 @@ internal object AutoMinerDriver : MinerDriver {
 	private var startX = 0.0
 	private var startY = 0.0
 	private var startZ = 0.0
-	private val walk = MinerWalk(HypixelOres::family, ::walkAllowed, ::walkSettings)
+	private val walk = MinerWalk(HypixelOres::family, ::walkAllowed, ::walkSettings, ::warpsAllowed)
 	/** The vein's blocks mined around the start, until they are due back. */
 	private val regrowth = VeinRegrowth()
 	/** The Mithril vein of this run and its standing line; empty while it mines no Mithril. */
@@ -232,6 +232,9 @@ internal object AutoMinerDriver : MinerDriver {
 		val current = AutoMinerBot.plan ?: return false
 		return current.families.isNotEmpty() && AutoMinerBot.miningIsland() != null && (home != null || !AutoMinerBot.atBaseCamp())
 	}
+
+	/** Warps only on the way back to the vein: at the vein every step is on foot, and so is the short way to a portal, which ends beside it. */
+	private fun warpsAllowed(): Boolean = AutoMinerOptions.warpsBack && home != null && portalCell == null
 
 	/** The plan's ore; spots only on the line, without one within [WALK_RADIUS] of the start, the ores they count anywhere in reach of them. */
 	private fun walkSettings(): OreTrips.Settings? {
@@ -424,10 +427,13 @@ internal object AutoMinerDriver : MinerDriver {
 		AutoMinerBot.resumeTool("back from the Mineshaft")
 	}
 
-	/** Hypixel's camp teleport of a frozen player, and its warp. */
-	override fun expectsTeleport(tick: Long): Boolean = AutoMinerBot.inGlaciteTunnels() && camp.expectsTeleport()
+	/** The walk's own warps, and in the tunnels Hypixel's camp teleport of a frozen player and its warp. */
+	override fun expectsTeleport(tick: Long): Boolean = walk.expectsTeleport(tick) || AutoMinerBot.inGlaciteTunnels() && camp.expectsTeleport()
+
+	override fun describeTeleports(tick: Long): String? = walk.describeTeleports(tick)
 
 	override fun onMessage(text: String, overlay: Boolean) {
+		walk.onMessage(text)
 		if (home != null || AutoMinerBot.inGlaciteTunnels()) camp.onMessage(text, overlay)
 	}
 

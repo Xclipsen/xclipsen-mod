@@ -411,6 +411,7 @@ class BridgeConfig {
 	@JvmField var autoMinerGourmandAlertSoundPitch: Float = 1.0f
 	@JvmField var autoMinerMineshaftHunting: Boolean = false
 	@JvmField var autoMinerWishedShaft: String = ""
+	@JvmField var autoMinerWarpsBack: Boolean = true
 	@JvmField var autoMinerPortalAlertSoundId: String = AutoMinerOptions.DEFAULT_PORTAL_SOUND_ID
 	@JvmField var autoMinerPortalAlertSoundVolume: Float = AutoMinerOptions.DEFAULT_PORTAL_SOUND_VOLUME
 	@JvmField var autoMinerPortalAlertSoundPitch: Float = 1.0f
@@ -808,6 +809,7 @@ class BridgeConfig {
 		it.autoMinerGourmandAlertSoundPitch = autoMinerGourmandAlertSoundPitch
 		it.autoMinerMineshaftHunting = autoMinerMineshaftHunting
 		it.autoMinerWishedShaft = autoMinerWishedShaft
+		it.autoMinerWarpsBack = autoMinerWarpsBack
 		it.autoMinerPortalAlertSoundId = autoMinerPortalAlertSoundId
 		it.autoMinerPortalAlertSoundVolume = autoMinerPortalAlertSoundVolume
 		it.autoMinerPortalAlertSoundPitch = autoMinerPortalAlertSoundPitch

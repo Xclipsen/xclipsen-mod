@@ -58,6 +58,17 @@ class AutoMinerOptionsTest {
 		assertEquals(null, AutoMinerOptions.wishedShaft)
 		AutoMinerOptions.apply(BridgeConfig())
 	}
+
+	@Test
+	fun `the way back to the vein warps unless that is off`() {
+		val config = BridgeConfig()
+		AutoMinerOptions.apply(config)
+		assertTrue(AutoMinerOptions.warpsBack)
+		config.autoMinerWarpsBack = false
+		AutoMinerOptions.apply(config.copy())
+		assertFalse(AutoMinerOptions.warpsBack)
+		AutoMinerOptions.apply(BridgeConfig())
+	}
 }
 
 class AutoMinerTargetsTest {

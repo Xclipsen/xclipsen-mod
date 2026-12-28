@@ -12,7 +12,6 @@ import de.xclipsen.ircbridge.MacroLauncher
 import de.xclipsen.ircbridge.MiningSpreadFeature
 import de.xclipsen.ircbridge.XclipsenKeys
 import de.xclipsen.ircbridge.automation.AutomationDebug
-import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.automation.travel.Traveler
 import de.xclipsen.ircbridge.automation.travel.WalkPhysics
@@ -74,18 +73,10 @@ internal object CommissionMacro : MinerDriver {
 	private var commissionCheckTick = Long.MIN_VALUE / 2
 	private var commissionCheckPos: BlockPos? = null
 
-	private val walk = MinerWalk(
-		::walkFamily, ::walkAllowed, ::walkSettings, warps = { CommissionMacroOptions.etherwarp }, ::onNoSpot, ownItem = { toolBack }, afterTick = ::takeToolBack,
-	).also { it.listener = ::onWalkEvent }
+	private val walk = MinerWalk(::walkFamily, ::walkAllowed, ::walkSettings, { CommissionMacroOptions.etherwarp }, ::onNoSpot)
 	private val walker: OreTrips get() = walk.walker
 	/** The warp to the Dwarven Base Camp: of a start away from the tunnels ([needsCampWarp]), and the way back into them. */
 	private val camp = CampReturn(::setOut, ::atCamp)
-	/** The walk's etherwarp held the AOTV: the tool goes back in hand once the warp is over. */
-	private var toolBack = false
-	private var walkWarps = 0
-	private var walkWarpFails = 0
-	/** Of [walkWarps], the instant transmissions. */
-	private var walkTransmissions = 0
 	/** The run set out from the Base Camp at this tick; the first block mined after it gives [campToOreTicks]. */
 	private var campStartTick = -1L
 	private var campToOreTicks = -1L
@@ -137,10 +128,6 @@ internal object CommissionMacro : MinerDriver {
 		commissionCheckPos = null
 		walk.reset()
 		walkNoSpot.clear()
-		toolBack = false
-		walkWarps = 0
-		walkWarpFails = 0
-		walkTransmissions = 0
 		campStartTick = -1L
 		campToOreTicks = -1L
 		camp.reset()
@@ -273,12 +260,12 @@ internal object CommissionMacro : MinerDriver {
 				if (result.claimed > 0) AutoMinerBot.announce("claimed ${result.claimed} commission${if (result.claimed == 1) "" else "s"} with the Royal Pigeon.")
 				// The menu has shown the new commissions: choose again right away.
 				commissionSource = null
-				resumeTool("claim done")
+				AutoMinerBot.resumeTool("claim done")
 			}
 			is AutoMinerClaimTrip.Result.Failed -> {
 				AutoMinerDebug.log { "CLAIM failed: ${result.reason}" }
 				AutoMinerBot.announce("Royal Pigeon claim off for this run: ${result.reason}.")
-				resumeTool("claim failed")
+				AutoMinerBot.resumeTool("claim failed")
 			}
 		}
 	}
@@ -286,11 +273,6 @@ internal object CommissionMacro : MinerDriver {
 	override fun abortClaim(client: Minecraft) = AutoMinerClaimTrip.abort(client)
 
 	override fun ownsScreen(screen: Screen): Boolean = AutoMinerClaimTrip.ownsScreen(screen)
-
-	private fun resumeTool(why: String) {
-		toolBack = false
-		AutoMinerBot.resumeTool(why)
-	}
 
 	// ── Walk to Ore ──────────────────────────────────────────────────
 
@@ -314,11 +296,6 @@ internal object CommissionMacro : MinerDriver {
 			families, MinerWalk.ticksPerOre(families), playerRadius = MinerWalk.SPOT_PLAYER_RADIUS,
 			spotAllowed = inTunnels, oreAllowed = inTunnels, farSpots = true,
 		)
-	}
-
-	/** After the walker's own warps the tool goes back in hand ([toolBack]), once no further one is near. */
-	private fun takeToolBack(player: LocalPlayer) {
-		if (toolBack && !walker.traveler.keepsAotv && AutomationInput.selectHotbar(player, AutoMinerBot.toolSlot)) toolBack = false
 	}
 
 	/**
@@ -352,7 +329,7 @@ internal object CommissionMacro : MinerDriver {
 	override fun onBlockMined(tick: Long) {
 		if (campStartTick < 0 || campToOreTicks >= 0) return
 		campToOreTicks = tick - campStartTick
-		AutoMinerDebug.log { "CAMP first ore ${campToOreTicks}t after the start at the Base Camp (warps=$walkWarps refused=$walkWarpFails)" }
+		AutoMinerDebug.log { "CAMP first ore ${campToOreTicks}t after the start at the Base Camp (warps=${walk.warpCount} refused=${walk.warpFails})" }
 	}
 
 	override fun onHandOver(why: String) = walk.onHandOver(why)
@@ -389,40 +366,10 @@ internal object CommissionMacro : MinerDriver {
 		if (!abilityValue.isNaN()) pickobulusPolicy.observeThrow(abilityValue)
 	}
 
-	/** The walk's events after its own counts ([MinerWalk]): the warps. */
-	private fun onWalkEvent(event: Traveler.Event) {
-		val trip = event.trip
-		when (event.kind) {
-			// WARP: an etherwarp; AOTV: an instant transmission (the plain right click).
-			"WARP", "AOTV" -> {
-				AutoMinerDebug.log { "WALK ${event.kind} #${trip?.id ?: 0} ${event.detail}" }
-				when {
-					event.detail.startsWith("landed") -> {
-						walkWarps++
-						if (event.kind == "AOTV") walkTransmissions++
-						toolBack = true
-					}
-					event.detail.startsWith("elsewhere") -> {
-						walkWarps++
-						if (event.kind == "AOTV") walkTransmissions++
-						toolBack = true
-					}
-					event.detail.startsWith("refused") || event.detail.startsWith("failed") -> {
-						walkWarpFails++
-						toolBack = true
-					}
-					// Given up on the run before the click: the AOTV may be in hand already.
-					event.detail.startsWith("cancelled") -> toolBack = true
-				}
-			}
-		}
-	}
-
 	/** The walk's own warps, and Hypixel taking a frozen player to the Base Camp. */
-	override fun expectsTeleport(tick: Long): Boolean = walker.traveler.ownTeleport(tick) || camp.expectsTeleport()
+	override fun expectsTeleport(tick: Long): Boolean = walk.expectsTeleport(tick) || camp.expectsTeleport()
 
-	override fun describeTeleports(tick: Long): String? =
-		walker.traveler.lastWarpClickTick.takeIf { it >= 0 }?.let { "the walk's last AOTV click ${tick - it}t ago" }
+	override fun describeTeleports(tick: Long): String? = walk.describeTeleports(tick)
 
 	// ── Travel into the Glacite Tunnels ──────────────────────────────
 
@@ -457,7 +404,7 @@ internal object CommissionMacro : MinerDriver {
 	private fun atCamp(player: LocalPlayer) {
 		commissionSource = null
 		if (atBaseCamp()) campStartTick = HotbarSwapGuard.currentTick()
-		resumeTool("arrived at the Dwarven Base Camp")
+		AutoMinerBot.resumeTool("arrived at the Dwarven Base Camp")
 	}
 
 	override fun onTravelWorldChange() {
@@ -468,8 +415,7 @@ internal object CommissionMacro : MinerDriver {
 	override fun expectedWorldChange(): String? = if (camp.expectsWorldChange()) "the server restarted" else null
 
 	override fun onMessage(text: String, overlay: Boolean) {
-		// Hypixel's refusal of a warp may come in the chat or the action bar (mana).
-		walker.traveler.onMessage(text)
+		walk.onMessage(text)
 		camp.onMessage(text, overlay)
 	}
 
@@ -500,9 +446,8 @@ internal object CommissionMacro : MinerDriver {
 		val worked = commission
 		val attributes = Minecraft.getInstance().player?.let { WalkPhysics.read(it).statusText() } ?: "no player"
 		return "commission=${worked?.let { "'${it.name}' ${progress(it)}" } ?: "none"} attributes($attributes) " +
-			"walk=${if (walkAllowed()) "on" else "off"} ${walk.statusText()} warps=$walkWarps (transmissions=$walkTransmissions) " +
-			"warpFails=$walkWarpFails camp=${if (atBaseCamp()) "here" else "no"} campToOre=${campToOreTicks}t " +
-			"gear='${walker.traveler.gearNote.ifEmpty { "not read yet" }}' " +
+			"walk=${if (walkAllowed()) "on" else "off"} ${walk.statusText()} " +
+			"camp=${if (atBaseCamp()) "here" else "no"} campToOre=${campToOreTicks}t " +
 			"${camp.statusText()} " +
 			"pace=${pace.statusText()} pickobulusAverage=${AutomationDebug.d2(pickobulusPolicy.average)}t walker(${walker.statusLine()}) " +
 			"claims=$claimed in $claimTrips trips (${AutoMinerClaimTrip.statusLine()})"
