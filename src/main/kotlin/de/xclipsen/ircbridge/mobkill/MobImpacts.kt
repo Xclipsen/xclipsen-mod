@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.mobkill
 
 import de.xclipsen.ircbridge.automation.AotvMana
+import net.minecraft.ChatFormatting
 import net.minecraft.core.component.DataComponents
 import net.minecraft.world.item.ItemStack
 import kotlin.math.sqrt
@@ -118,7 +119,7 @@ internal class MobImpacts {
 		private const val ABILITY = "Ability: Wither Impact"
 
 		/** What the text of [stack] says a Wither Impact costs: only a blade with all three Wither Scrolls has it. */
-		fun costOf(stack: ItemStack): Int? = stack.get(DataComponents.LORE)?.lines()?.asSequence()?.map { it.string }?.dropWhile { ABILITY !in it }?.firstNotNullOfOrNull(MobHealer::manaIn)
+		fun costOf(stack: ItemStack): Int? = stack.get(DataComponents.LORE)?.lines()?.asSequence()?.map { ChatFormatting.stripFormatting(it.string).orEmpty() }?.dropWhile { ABILITY !in it }?.firstNotNullOfOrNull(MobHealer::manaIn)
 
 		private const val MAX_SHOTS = 8
 

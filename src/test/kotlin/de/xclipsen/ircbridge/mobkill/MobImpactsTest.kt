@@ -51,6 +51,7 @@ class MobImpactsTest {
 	fun `only a blade with the ability has a cost, the one below its name`() {
 		assertEquals(108, impacts.cost(0, hyperion))
 		assertEquals(108, impacts.cost(0, hyperion))
+		assertEquals(108, impacts.cost(1, sword("§6Ability: Wither Impact  §e§lRIGHT CLICK", "§8Mana Cost: §3108")), "with color codes in the text")
 		assertNull(impacts.cost(1, sword("Ability: Implosion", "Mana Cost: 300")))
 		assertNull(impacts.cost(1, ItemStack(Items.IRON_SWORD)))
 		assertNull(impacts.cost(0, sword("Damage: +100")), "another item in the slot")

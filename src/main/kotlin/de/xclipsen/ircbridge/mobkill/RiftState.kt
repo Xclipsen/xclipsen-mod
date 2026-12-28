@@ -21,7 +21,7 @@ internal object RiftClock {
  * Oubliette. So it is only hit with more, until that is over. Pure.
  */
 internal object Splatter {
-	private const val NAME = "Splatter"
+	const val NAME = "Splatter"
 
 	/** Health (two a heart) that is not enough. */
 	const val TAKES = 16f
@@ -31,6 +31,26 @@ internal object Splatter {
 
 	fun needsHearts(label: String, mobHealth: Double?, ownHealth: Float): Boolean =
 		label.equals(NAME, ignoreCase = true) && ownHealth <= TAKES && (mobHealth == null || mobHealth > OVER)
+}
+
+/** The Splatter that has just taken its hearts: nearly dead, whatever its label still says, and harmless to hit from then on. Pure. */
+internal class SplatterBurst {
+	private var most = 0f
+
+	/** The id of that Splatter, or -1. */
+	var by = -1
+		private set
+
+	/** Once a tick with the most health there is now; [lastHit] tells the Splatter that was hit last, or -1. */
+	fun tick(maxHealth: Float, lastHit: () -> Int) {
+		if (maxHealth <= Splatter.TAKES && most > Splatter.TAKES) by = lastHit()
+		most = maxHealth
+	}
+
+	fun clear() {
+		most = 0f
+		by = -1
+	}
 }
 
 /**
