@@ -99,6 +99,43 @@ class RouteRunTest {
 	}
 
 	@Test
+	fun `the time with empty spots only counts once all of them were empty in a row`() {
+		val run = run(60_000L, 60_000L, 60_000L)
+		run.visit(blocks = 0)
+		run.visit(blocks = 5)
+		run.visit(blocks = 0)
+		run.visit(blocks = 0, stayMs = 8_000L)
+		assertEquals(0L, run.dryMs(now))
+		assertEquals(1, run.at)
+		run.arrive(now)
+		run.tick(now)
+		assertTrue(run.waits(now), "for ore the run mined itself: no idle time")
+		now += 60_000L
+		run.leave(now)
+		assertEquals(0L, run.dryMs(now))
+		run.visit(blocks = 0, stayMs = 20_000L)
+		run.visit(blocks = 0, stayMs = 10_000L)
+		assertEquals(30_000L, run.dryMs(now))
+		run.arrive(now)
+		run.blockGone()
+		assertEquals(0L, run.dryMs(now))
+	}
+
+	@Test
+	fun `taken away to the camp the run comes back to a spot it had not begun`() {
+		val run = run(60_000L, 60_000L)
+		run.arrive(now)
+		run.breakOff(now)
+		assertEquals(0, run.at)
+		assertFalse(run.arrived)
+		run.arrive(now)
+		run.blockGone()
+		run.breakOff(now)
+		assertEquals(1, run.at)
+		assertEquals(0, run.foundEmpty)
+	}
+
+	@Test
 	fun `a spot without a way is left out`() {
 		val run = run(2_000L, 2_000L, 2_000L)
 		assertTrue(run.noWay(now))

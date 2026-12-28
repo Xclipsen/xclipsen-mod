@@ -253,7 +253,13 @@ internal object RouteMiner : MinerDriver {
 		val run = run ?: return true
 		if (run.arrived && !run.isDone) return false
 		if (camp.isWarming(nowMs)) return true
-		if (run.arrived && !run.leave(nowMs)) return noSpotLeft()
+		if (run.arrived) {
+			if (!run.leave(nowMs)) return noSpotLeft()
+			if (run.dryMs(nowMs) >= settings.idleTimeoutSeconds * 1000L) {
+				AutoMinerBot.stop("found every spot empty for ${settings.idleTimeoutSeconds} s", BotStopCause.END)
+				return true
+			}
+		}
 		if (!underWay) {
 			underWay = true
 			walker.place = OreTrips.Place(run.spot.cell)
@@ -292,10 +298,10 @@ internal object RouteMiner : MinerDriver {
 
 	// ── The camp ─────────────────────────────────────────────────────
 
-	/** The run warps to the camp: the spot it stands at counts as left. */
+	/** The run warps to the camp. */
 	private fun setOut() {
 		letGo()
-		run?.let { if (it.arrived) it.leave(System.currentTimeMillis()) }
+		run?.breakOff(System.currentTimeMillis())
 	}
 
 	override fun tickTravel(client: Minecraft) = camp.tickTravel(client)

@@ -419,8 +419,8 @@ internal object MiningSettings {
 			macroToggleKey { RouteMiner.toggleKey }
 		}
 		// Every ticked ore gets about the same time of a round; other ores than before give a new route at the next start.
-		group("Ores") { RouteOre.entries.filterNot { it.isGemstone }.forEach(::oreToggle) }
-		group("Gemstones") { RouteOre.entries.filter { it.isGemstone }.forEach(::oreToggle) }
+		group("Ores") { RouteOre.entries.filterNot { it.isGemstone }.forEach { oreToggle(it) } }
+		group("Gemstones") { RouteOre.entries.filter { it.isGemstone }.forEach { oreToggle(it) } }
 		group("Route") {
 			toggle(
 				"Use Pickobulus", { it.routeMinerUseAbility }, { config, value -> config.routeMinerUseAbility = value },
@@ -440,7 +440,7 @@ internal object MiningSettings {
 			minerLook(RouteMinerOptions.engine.fields)
 			minerIdleTimeout(
 				RouteMinerOptions.engine.fields,
-				description = "Stops the macro when it found no ore on its route for this long; waiting for ore it mined itself to grow back does not count.",
+				description = "Stops the macro when every spot of its route has been empty for this long; waiting for ore it mined itself to grow back does not count.",
 			)
 		}
 		minerSafetyAndDisplay(RouteMinerOptions.engine.fields)

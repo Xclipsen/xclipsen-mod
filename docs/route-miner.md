@@ -41,7 +41,7 @@ A waypoint whose name says no ore is mined for all ticked ores. Switched-off way
 - A spot is done when two looks in a row find no break worth 60 % of a full one, or, with several ores, after the longest
   stay (the round's length shared by the ores, 30 s at most).
 - A spot that is not due back is passed over. With none due, the run waits at the one due first; that is no idle stop. A
-  spot others emptied is left at once and counts as mined.
+  spot others emptied is left at once and counts as mined. With every spot empty for the Idle Timeout the run stops.
 - A spot without a way is left out for the rest of the run. With none left the run stops.
 - At 85 Cold, after a freeze to death or a restart: Base Camp, warm up, on with the next spot (`CampReturn`).
 - A Glacite Mineshaft portal: a chat line and, with Mineshaft Alert, a sound. The run goes on (la 2026-12-28).

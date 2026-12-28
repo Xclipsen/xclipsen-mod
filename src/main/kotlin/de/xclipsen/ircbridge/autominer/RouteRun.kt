@@ -9,7 +9,8 @@ import java.util.Locale
  * - The spots come round in order. One whose ore is not due back yet is passed over; with none due, the run goes to the one
  *   due first and waits there ([waits]).
  * - A spot is done ([isDone]) once [LEAVE_LOOKS] looks in a row found no break worth [LEAVE_SHARE] of a full one, or after
- *   [longestStayMs]. One found empty (others were there) counts as mined just now.
+ *   [longestStayMs]. One found empty (others were there) counts as mined just now; with all of them empty for the Idle
+ *   Timeout the run ends ([dryMs]).
  */
 internal class RouteRun(val spots: List<RouteSpot>, private val longestStayMs: Long) {
 	private class Visit {
@@ -56,6 +57,10 @@ internal class RouteRun(val spots: List<RouteSpot>, private val longestStayMs: L
 	var isStarted = false
 		private set
 
+	/** Spots found empty in a row, and since when: the engine's idle time begins anew at each of them. */
+	private var emptyInARow = 0
+	private var drySinceMs = 0L
+
 	/** The run sets out for spot [first]. */
 	fun start(first: Int, nowMs: Long) {
 		at = first
@@ -77,8 +82,14 @@ internal class RouteRun(val spots: List<RouteSpot>, private val longestStayMs: L
 		arrived = false
 	}
 
+	/** The run is taken away from the spot it stands at (to the camp): what it began there counts as done, else it comes back. */
+	fun breakOff(nowMs: Long) {
+		if (arrived && blocks > 0) leave(nowMs) else lost()
+	}
+
 	/** Once a tick at the spot: the longest stay is over some time. */
 	fun tick(nowMs: Long) {
+		if (waits(nowMs)) emptyInARow = 0
 		if (arrived && nowMs - maxOf(arrivedMs, visits[at].dueMs) > longestStayMs) isDone = true
 	}
 
@@ -98,8 +109,13 @@ internal class RouteRun(val spots: List<RouteSpot>, private val longestStayMs: L
 
 	/** A block of the spot's ore is gone near the run. */
 	fun blockGone() {
-		if (arrived) blocks++
+		if (!arrived) return
+		blocks++
+		emptyInARow = 0
 	}
+
+	/** How long the run has found nothing but empty spots, once it was at all of them. */
+	fun dryMs(nowMs: Long): Long = if (emptyInARow < visits.count { !it.noWay }) 0L else nowMs - drySinceMs
 
 	/** On to the next spot from the one the run stands at. False when no spot is left to go to. */
 	fun leave(nowMs: Long): Boolean {
@@ -111,7 +127,10 @@ internal class RouteRun(val spots: List<RouteSpot>, private val longestStayMs: L
 			totalBlocks += blocks
 			totalStayMs += it.stayMs
 		}
-		if (blocks == 0) foundEmpty++
+		if (blocks == 0) {
+			foundEmpty++
+			if (emptyInARow++ == 0) drySinceMs = nowMs
+		}
 		return head(nowMs)
 	}
 
