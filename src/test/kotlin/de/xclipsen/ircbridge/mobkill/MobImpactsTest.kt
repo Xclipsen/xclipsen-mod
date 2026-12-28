@@ -44,7 +44,7 @@ class MobImpactsTest {
 
 	private fun flying(z: Double, tick: Long, window: Long = 30): Boolean {
 		impacts.track(0.5, 100.0, z, tick, window)
-		return impacts.isFlying
+		return impacts.flight != null
 	}
 
 	@Test
@@ -112,6 +112,27 @@ class MobImpactsTest {
 		fire(50)
 		assertTrue(flying(0.5, 56, window = 6))
 		assertFalse(flying(0.5, 57, window = 6), "no longer than the server takes to answer")
+	}
+
+	@Test
+	fun `feet that run on are not waited for after a click that stays, but its late teleport is known`() {
+		flying(0.5, 9)
+		fire(10, z = 1.5)
+		assertTrue(flying(2.0, 12))
+		assertFalse(flying(3.5, 15))
+		assertTrue(impacts.explains(0.5, 100.0, 1.5, 17))
+		assertFalse(flying(1.5, 17), "back where it led")
+		assertFalse(impacts.explains(0.5, 100.0, 1.5, 21))
+	}
+
+	@Test
+	fun `feet that run to where it leads are no teleport, and that one is still known later`() {
+		flying(0.5, 9)
+		fire(10)
+		for (tick in 11..14) assertTrue(flying(0.5 + (tick - 10) * 1.6, tick.toLong()), "tick $tick")
+		assertFalse(flying(8.0, 15))
+		flying(9.0, 16)
+		assertTrue(impacts.explains(0.5, 100.0, 8.5, 25))
 	}
 
 	@Test

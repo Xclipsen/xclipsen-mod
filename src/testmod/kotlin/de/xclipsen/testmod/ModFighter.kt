@@ -22,6 +22,11 @@ internal object ModFighter : MobBot {
 		config.mobKillingWeaponSlot = SkyblockItems.SWORD_SLOT + 1
 		val inRift = TestWorld.world?.travel?.name == "rift"
 		config.mobKillingHealSlot = if (inRift) SkyblockItems.MELON_SLOT + 1 else 0
+		val tier = if (inRift) 0 else SlayerSimulation.TIER
+		config.mobKillingSlayerEnabled = tier > 0
+		config.mobKillingSlayerTier = maxOf(1, tier)
+		config.mobKillingMinibossWeaponSlot = if (tier > 0) SkyblockItems.FALCHION_SLOT + 1 else 0
+		config.mobKillingBossWeaponSlot = if (tier == 5) SkyblockItems.FALCHION_SLOT + 1 else 0
 		config.mobKillingRules = rules(MobRun.kinds(if (inRift) "rift" else "hub"))
 		return MobKillingBot.start(client)
 	}
@@ -35,4 +40,6 @@ internal object ModFighter : MobBot {
 	override fun stop(reason: String) = MobKillingBot.stop(reason, BotStopCause.USER)
 
 	override fun statusLine(): String = MobKillingBot.statusLine()
+
+	override val doing: String get() = MobKillingBot.doing
 }

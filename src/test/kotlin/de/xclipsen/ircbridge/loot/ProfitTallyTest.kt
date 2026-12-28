@@ -21,6 +21,18 @@ class ProfitTallyTest {
 	// ── Scopes and time ────────────────────────────────────────────────
 
 	@Test
+	fun `what a bot spends is booked like coins, bounded, and only while a run counts`() {
+		val tally = ProfitTally()
+		assertFalse(tally.addCosts(50_000.0, 0L))
+		tally.start("hub", "Hub", 0L)
+		assertTrue(tally.addCosts(50_000.0, minute))
+		assertFalse(tally.addCosts(Double.NaN, minute))
+		assertFalse(tally.addCosts(-1.0, minute))
+		for (totals in listOf(tally.session, assertNotNull(tally.place("hub")).totals, tally.lifetime)) assertEquals(50_000.0, totals.costs)
+		assertEquals(0.0, LootTotals().also { it.costs = Double.POSITIVE_INFINITY }.sanitized().costs)
+	}
+
+	@Test
 	fun `a run books into the session, its place and the lifetime`() {
 		val tally = ProfitTally()
 		assertTrue(tally.start("hub", "Hub", 0L))

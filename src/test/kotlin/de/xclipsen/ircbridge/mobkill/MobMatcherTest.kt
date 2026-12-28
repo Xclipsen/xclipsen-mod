@@ -47,6 +47,7 @@ class MobMatcherTest {
 		assertEquals(380_000.0, boss.nametag?.health)
 		assertTrue(matches(MobKillingRule.named("Revenant Horror"), boss))
 		assertEquals("Steve", boss.summoner)
+		assertEquals("Steve", zombie("Steve's SLAYER BOSS").summoner, "Hypixel's label since 2026-10")
 		assertNull(zombie("[Lv30] Crypt Ghoul 2,000/2,000❤").summoner)
 	}
 

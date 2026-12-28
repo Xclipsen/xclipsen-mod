@@ -362,7 +362,7 @@ internal class Traveler(
 		val room: LongSet? = null,
 	)
 
-	private class Survey(val maxBlocks: Double, val maxNodes: Int, val look: (WalkSearch, WarpCells) -> Unit, val done: (WalkSearch?) -> Unit) {
+	private class Survey(val maxBlocks: Double, val maxNodes: Int, val start: Long?, val isEnough: ((WalkSearch) -> Boolean)?, val look: (WalkSearch, WarpCells) -> Unit, val done: (WalkSearch?) -> Unit) {
 		var job: TravelPlanner.Job<WalkSearch>? = null
 	}
 
@@ -417,17 +417,20 @@ internal class Traveler(
 	 * gets them in a later [tick] and usually calls [goTo] with the cell it picked. Feet on a way go on along it, and the costs
 	 * count from a little ahead of them; else they are held meanwhile ([hold]). A search that failed ends the goal of held feet;
 	 * on a trip [done] gets null and the trip goes on. What takes longer to work out from the costs, [look] does with them and
-	 * the world they were searched in, on the planner's thread before [done].
+	 * the world they were searched in, on the planner's thread before [done]. From held feet the costs count from the walkable
+	 * cell [start] when there is one: the caller runs there meanwhile, with keys pressed after each [tick], so that they do not stand.
+	 * The search goes outwards; it ends early once [isEnough], which is asked every few hundred cells on the planner's thread.
 	 */
 	fun survey(
-		maxBlocks: Double, maxNodes: Int = WalkSearch.DEFAULT_MAX_NODES, look: (WalkSearch, WarpCells) -> Unit = { _, _ -> }, done: (WalkSearch?) -> Unit,
+		maxBlocks: Double, maxNodes: Int = WalkSearch.DEFAULT_MAX_NODES, start: Long? = null, isEnough: ((WalkSearch) -> Boolean)? = null,
+		look: (WalkSearch, WarpCells) -> Unit = { _, _ -> }, done: (WalkSearch?) -> Unit,
 	) {
 		if (!onWay) {
 			hold()
 			state.phase = Phase.SURVEYING
 		}
 		survey?.job?.cancel()
-		survey = Survey(maxBlocks, maxNodes, look, done)
+		survey = Survey(maxBlocks, maxNodes, start, isEnough, look, done)
 		groundWaits = 0
 	}
 
@@ -796,11 +799,11 @@ internal class Traveler(
 		if (job == null) {
 			if (phase == Phase.RESCUING) return
 			val way = way?.takeIf { onWay }
-			val start = if (way != null) way.cells[cellAhead(AHEAD_TICKS)] else standingCell(player) ?: return waitForGround(player)
+			val start = if (way != null) way.cells[cellAhead(AHEAD_TICKS)] else survey.start ?: standingCell(player) ?: return waitForGround(player)
 			val sight = Sight(player, level)
 			val water = water
 			val steps = physics.withDrops(WalkPhysics.SHORT_DROP)
-			survey.job = TravelPlanner.submit { search(sight.search(start, survey.maxNodes, survey.maxBlocks, WaterWay(water), physics = steps)).also { survey.look(it, it.cells) } }
+			survey.job = TravelPlanner.submit { search(sight.search(start, survey.maxNodes, survey.maxBlocks, WaterWay(water), physics = steps), survey.isEnough).also { survey.look(it, it.cells) } }
 			return
 		}
 		if (!job.isDone) return

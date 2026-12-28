@@ -9,7 +9,7 @@ Start: the B launcher, its own key, `/xclipsen mobkilling start|stop`. The list:
 
 | Piece | What it does |
 |---|---|
-| `MobKillingRule`, `MobTemplate` | one mob of the list; the templates (Hub Ghouls: Crypt Ghoul, Golden Ghoul; Rift Vampires: Thrall, Fledgling, Splatter; Rift Cruxes: Shy, Shadow, Volt, Scribe, Frozille; Puff) |
+| `MobKillingRule`, `MobTemplate` | one mob of the list; the templates (Hub Ghouls: Crypt Ghoul, Golden Ghoul; Zombie Slayer: the same, and the Revenant Slayer on; Rift Vampires: Thrall, Fledgling, Splatter; Rift Cruxes: Shy, Shadow, Volt, Scribe, Frozille; Puff) |
 | `MobScanner`, `MobMatcher` | the mobs of the loaded world every 5 ticks, each with the entry it matches (`EntityLabels`, `MobNametag`: the labels above it) |
 | `MobSuggestion` | the kinds of mobs around the player for the list's add view |
 | `MobTargeting`, `MobSkips`, `MobContest` | which mob is next, which ones rest, which ones another player is at |
@@ -20,8 +20,9 @@ Start: the B launcher, its own key, `/xclipsen mobkilling start|stop`. The list:
 | `MobPatrol` | the places mobs were seen and killed at |
 | `RiftState` | the Rift Time of the action bar, the Splatter and its hearts |
 | `crux/` | the Rift's mobs that cannot be hurt for a while, and the Puffs ([The Rift's cruxes](#the-rifts-cruxes)) |
+| `MobSlayer`, `slayer/` | Revenant quests: the own boss and minibosses, Maddox ([Revenant slayer](#revenant-slayer)) |
 | `MobKillingBot` | the run, tick by tick |
-| `MobKillingHudElement` | what it is doing, its mob and the Rift Time, above the loot of the run (`docs/loot-tracking.md`) |
+| `MobKillingHudElement` | what it is doing, its mob, the slayer quest and the Rift Time, above the loot of the run (`docs/loot-tracking.md`) |
 
 ## The list
 
@@ -36,10 +37,18 @@ slot of its own. When several entries fit, the highest priority counts, then the
 ## Which mob is next
 
 1. All loaded mobs that match count. Left out are those that rest, those another player is at, and slayer bosses whose label names
-   another player (`Spawned by:`).
-2. A mob that hurt the player in the last 5 s comes first, then the highest priority, then the shortest way. The ways to the nearest 24
+   another player (`<name>'s SLAYER BOSS`, before October 2026 `Spawned by:`; `SlayerOwnerTag`).
+2. With the Revenant slayer on, the own boss and then the own minibosses come before all. A mob that hurt the player in the last 5 s comes first, then the highest priority, then the shortest way. The ways to the nearest 24
    mobs come from one search over 72 blocks; one without a known way counts as 40 blocks plus twice its distance.
 3. The current one stays unless another of the same rank is 40 % and 5 blocks nearer.
+
+**No wait between two mobs** (la, 2026-12-28: it stood and looked around after each kill, up to a second):
+
+- The search goes outwards and ends once nothing it could still find would be chosen (`MobTargeting.isSure`).
+- While a fight goes on, the ways to the mobs after it are looked up already (`lookAhead`): from where the bot will most likely stand when
+  its click leaves, or from the landing of a Wither Impact, again every second. They are good for 2 s.
+- When there is nothing to go by yet, the feet run up to 5 ticks' way on towards the nearest mob in sight, and the search begins at the
+  cell they run to (`Traveler.survey`, `start`). A mob that comes into reach meanwhile is fought at once.
 
 Another player is at a mob when they swing at it (5 blocks), when it takes damage that is not the bot's with them within 8 blocks, or
 when they stand within 3 blocks and look at it. That holds for 5 s. A mob the bot has hit already it keeps.
@@ -55,8 +64,9 @@ health, from 1M on), when no way leads to it (20 s), when it could not be hit fo
 - **Others** are kept at the edge of the reach: back when they come closer, after them when they leave, sideways in between. No step
   leads over an edge, into a wall, water or anything harmful, the run still in the body included; where it would, sneaking holds it.
 - 7 to 10 clicks a second, only with a mob of the list under the crosshair. A mob beside it that dies within 14 ticks counts as well (Cleave).
-- No mob in sight: it walks between the places where mobs turned up or died since the game was started (up to 40 per island, busy and
-  recent ones more often). After 10 minutes without one it ends.
+- No mob in sight: after 4 ticks it walks to a place where a mob of the current list turned up or died before: near, busy and recent ones
+  more often, up to 80 per island. They are kept in `config/Xclipsen/mob-places.json`, written when a run ends. After 10 minutes without a
+  mob it ends.
 
 ## Wither Impact
 
@@ -64,9 +74,14 @@ A weapon whose text has "Ability: Wither Impact" (a Hyperion, Astraea, Scylla or
 into the mobs while there is the mana for it. By the wiki it moves the player up to 10 blocks ahead, then hits everything within 6 blocks,
 with a cooldown of 3 ticks. Off with **Wither Impact**; never in the Rift, where the item does not work.
 
-- **Where to look** (`ImpactAim`): at the floor beside one of the eight nearest mobs, or at the own feet; the landing is that of an instant
+- **Where to look** (`ImpactAim`): at the floor beside a mob, in the middle between two, or at the own feet; the landing is that of an instant
   transmission of 10 blocks (`Transmission`). The look that hits the most mobs counts, turning around is worth half a mob. A mob counts
-  within 5 blocks of the landing with a free line to its chest. The landing needs harmless ground at most 2 blocks below it and no pad.
+  within 5 blocks of the landing, also behind a wall (la, 2026-12-28: the hit goes through walls), one within 6 a little. The landing needs
+  harmless ground at most 2 blocks below it and no pad.
+- **Which mob to go to**: the way to a mob is shared among those one click there hits, so a group is worth a longer way (`MobTargeting`).
+- **The feet never stop** (`MobFootwork.onward`; la, 2026-12-28: standing still while it aims is not human). While the camera turns, the
+  teleport is under way or the server has not answered yet, they run on towards the mob, and around it within 3 blocks. One mob done, the
+  next fight begins in the same tick. No step leads over an edge or into harm, as in every fight.
 - **Not at all** when a mob that another player is at, or another player's slayer boss, is within 6.5 blocks of the landing, and not with a
   player, an NPC, an armor stand, a button or a chest under the crosshair. A mob in reach that is an armor stand, or that no click left for in
   2 s, gets the left click.
@@ -78,8 +93,7 @@ with a cooldown of 3 ticks. Off with **Wither Impact**; never in the Rift, where
 - A refusal ("NOT ENOUGH MANA") takes the hits of the last click back, when that was the last use click of all.
 - Mobs around a landing that flash or die right after it count as hit by the bot, also those the aim did not count on.
 
-Not measured on Hypixel yet: whether the hit goes through walls (the bot does not count on it), and whether a look at the floor under the
-feet moves the player to the middle of the block.
+Not measured on Hypixel yet: whether a look at the floor under the feet moves the player to the middle of the block.
 
 ## Health
 
@@ -98,12 +112,62 @@ feet moves the player to the middle of the block.
 
 Outside the Rift, **Random Breaks** let it stand still for 1 to 3 minutes every 20 to 40.
 
+## Revenant slayer
+
+With **Revenant Slayer** on (off by default; not in the Rift) the bot runs Revenant Horror quests while it kills the zombies of the list.
+The template "Zombie Slayer" adds the ghouls of the Crypts and turns it on. The boss comes where the player stands, and afterwards the
+bot goes on as before.
+
+| Part | What it does |
+|---|---|
+| `slayer/SlayerRun` | one run: when the next quest is started, what is the player's, lost quests, the coins spent. Pure, unit tested, as is all of `slayer/`. |
+| `slayer/SlayerQuestState`, `SlayerTexts` | the quest by the sidebar and Hypixel's chat lines |
+| `slayer/RevenantAttribution`, `OwnBossMemory` | whose the bosses and minibosses are |
+| `slayer/MaddoxFlow`, `MaddoxTexts` | the call and the clicks in his menus |
+| `slayer/AtonedDangers` | the TNT and the lightning of the boss of tier V |
+| `mobkill/MobSlayer` | shows all of them the game and carries out what they say |
+
+**Whom it fights.** `MobSlayer.rules` adds entries for the boss and the five minibosses to the run's list; the player's list stays as it is.
+
+- The own boss is the one whose label names the player, and it stays theirs when that label is not to be seen for a while. It comes before
+  everything, then the own minibosses: one that shows up within 15 blocks of the player and 3 s of the chat line. No break
+  begins while the boss lives, another player hitting it changes nothing, and it is never left alone for more than 2 s.
+- A boss with another name, or with none, is never hit, neither with a click nor by a Wither Impact. A miniboss that is not known to be the
+  player's is left alone while another player is within 16 blocks, else it is taken like any mob of the list, before the ghouls.
+- **Boss Weapon** and **Miniboss Weapon** are hotbar slots, `Weapon` the module's. With a slot that holds no Hyperion everything there is a
+  left click, so a Reaper Falchion makes the kill itself: no Wither Impact is sent while an own miniboss is the next.
+- **Tier I to IV** take a Wither Impact like any mob. **Tier V** (Atoned Horror) takes no damage from abilities (la, 2026-12-28): only the
+  left click, and no Wither Impact at all while it lives, to save the mana.
+- **The boss of tier V** also puts a circle of other blocks under the player, whose TNT heals it: the feet leave it the shortest way and take
+  no step onto it. "Boom!" over its head announces lightning within 7 blocks after 5 s: the bot goes 10.5 blocks off, comes back after that.
+
+**The next quest.** Once one is over, lost ones too:
+
+1. It looks at the sidebar for a new one: 3 s, 6 s when the quest completed by itself, 30 s when Auto-Slayer has paid for one in this run.
+   Hypixel does not say in the open whether Auto-Slayer is on, so what counts is whether a quest comes.
+2. Else, once no mob that has hit it in the last 5 s is alive and its health is above **Heal Below** (with a heal item), it stands still and sends
+   `/call maddox` (`/call slayer` when nobody answers), follows the `[OPEN MENU]` link of his answer (only `/cb <id>`) and clicks:
+   `Slayer` → the Revenant Horror, `Revenant Horror` → the tier, `Confirm` → Confirm. The items are found by name and text, each click
+   comes 0.25 to 0.65 s after the menu. The tier is **Quest Tier** (IV) for the first quest, then that of the last one.
+3. An item that is not there, or a menu that does not come within 4 s: nothing is clicked, the menu is closed, the bot says it once and goes on
+   without a quest; it tries again after 30 s. The same when its health gets low meanwhile. A menu that comes up to 5 s too late is closed,
+   no alarm. Too few coins (**Minimum Purse** and the cost), nobody picking up, a fight: again after 10 to 60 s. No Abiphone, no reception,
+   a locked tier: not again in this run.
+
+Any other menu stops the bot as before (`docs/bot-safety.md`). Another slayer's quest is never cancelled: the run does without the
+Revenant then. Two quests lost in a row end the run with the alarm. What the quests cost goes off the session's profit (`Costs` in the HUD).
+
+**Not known for sure**, and therefore in the log (INFO, `xclipsen_mod/mobkilling`): every line of his answers, each menu with the names and
+texts of its items (among them Auto-Slayer's), each label over the own boss once, the steps of a call. The names of the menus and items
+are from guides and other mods, not from a scan; so are the "Boom!", the blocks of the circle and the radius of the lightning. Neither is
+known whether a call during a fight is refused.
+
 ## The Rift's cruxes
 
 Shy, Volt, Shadow, Scribe and Frozille cannot be hurt for a while in every fight and take Rift Time from a player who goes on as with any
 other mob. They have fights of their own in `mobkill/crux`; the Splatter does not need one (its hearts are the bot's business), all other
 mobs are fought as before; the Puff has [a farm](#puff). The template "Rift Cruxes" puts the five on the list. The numbers come from eight videos read frame by frame (most
-of 2023), guides and other mods; **none was measured with this bot**: see [What to measure](#what-to-measure-in-the-fights).
+of 2023), guides and other mods, and for Shy, Volt and Shadow from la's log and clips of 2026-12-28; what is still open: [What to measure](#what-to-measure-in-the-fights).
 
 ### How it is built
 
@@ -127,9 +191,9 @@ The tag stays through every phase with the health it had. A phase begins
 
 - with the hit that takes the tag to the mark: Volt, Scribe;
 - with the **next** hit that counts, which does no damage: Shy, Shadow. One hit in about ten ticks counts;
-- when the mob shows it: a line, a head, blocks, a tag that sinks into the ground; or when hits did nothing for 25 ticks.
+- when the mob shows it: a line, a head, blocks, ground that breaks open; or when hits did nothing for 25 ticks.
 
-A mob first seen below its mark had its phase already and is simply hit. Each phase has a limit (Shy 10 s, Volt and Scribe 20 s, Shadow 8 s,
+A mob first seen below its mark had its phase already and is simply hit. Each phase has a limit (Shy 10 s, Volt and Scribe 20 s, Shadow 12 s,
 Frozille 16 s); after it the mob is left alone for 10 s, or hit again where that is safe. A tag that is gone for a second means the mob is.
 
 ### Their fights
@@ -138,11 +202,15 @@ Frozille 16 s); after it the mob is left alone for 10 s, or hit again where that
   Shy, which moves, and the feet go 4 blocks off. It turns back 0.3 s after the line is gone. If no line shows within 1.2 s of the last damage it turns all the same, for 4 s.
   The line of *any* Shy within 12 blocks counts, also while the bot travels or fights something else: no look within 80 degrees of it, but to the middle of the widest gap
   between them, or straight up when they are all around. A line that stays for more than 10 s becomes a circle of 12 blocks to keep out of.
-- **Volt** (69): hit on until the emerald shows (or 0.8 s), then onto it when the way takes under 2 s, else out of 7 + 3 blocks. A new emerald comes before each of the three strikes. Once
-  out of the circle it stays out, and the bot goes on with other mobs. Struck at 7 blocks or farther out the circle grows by 3. It comes back first when the head shows no
-  lightning any more, at the earliest after 12 s. Volts that others hit only have the circle.
-- **Shadow** (85, then one more hit): leaves with that hit, away from it, and runs on in a loop: at each leg to a cell that has another way back than the one there, not past the Shadow and not over its own track,
-  about 20 blocks around the place. Back when its tag is up for half a second, not before 4.3 s, after 8 s in any case. A hit that did not make it dig shows after 1.2 s: the next one then.
+- **Volt** (69): hit on until the emerald shows (or 0.8 s), then onto it when the feet are there within 48 ticks of its showing (it strikes after 52), else out of 7 + 3 blocks, with the first steps before the way is found.
+  A new emerald comes before each of the three strikes, 74 to 78 ticks after the last one. Out of the circle the bot goes on with other mobs; with none around it comes back for the next emerald. Struck at 7 blocks
+  or farther out the circle grows by 3. It is over when the glyphs (`enchant`) fly around it again, after about 11.6 s, or its head shows no lightning any more, or after 12.5 s. The head may be worn by another
+  entity at the same place. Volts that others hit only have the circle.
+- **Shadow** (85, then one more hit): leaves with that hit, away from it, and runs on in a loop: at each leg to a cell that has another way back than the one there, not over its own track, about 30 blocks around the place, and
+  never so that a Shadow behind the feet, as fast as they are, could catch up on the turn. While it is down the ground breaks open over it (`block` and `large_smoke` particles, about three a tick, from 10 ticks after
+  the hit on); with no sign of that within 18 ticks it did not dig, and the next hit is that one. It clicks (flint and steel) and comes up 5 ticks later, 52, 95 and 139 ticks after the hit; 15 ticks after the third click it is
+  up for good, or when the ground is whole for a second.
+- **Gates** between the areas ("Costs 3m00s Rift Time to enter!", "Secure ... to enter"): no way, no run and no first step leads within 3.5 blocks of such a line. They take Rift Time or let nobody through.
 - **Scribe** (66): looks at the coal blocks, the one nearest to the look first, and circles at 5.5 blocks from the first block on. A block that is hidden or does not turn in 12 ticks is
   walked over. No fight within 20 blocks of the Temporal Pillar, no step within 12.
 - **Frozille** (no health tells, see below): the phase is on with nine new blocks of ice around it or the line "BOOM! in 9.5s" over its tag. One click per block, none again before 6 ticks; the island's own ice, remembered
@@ -172,11 +240,11 @@ order, the distance and the angle between the look and the mob.
 | Constant | Value | Open |
 | --- | --- | --- |
 | `ShyTactic.SAFE_DEGREES`, `RANGE` | 80 degrees, 12 blocks | 58 to 65 degrees were safe twice, 3 were not; nothing is known in between, nor from which distance a look counts |
-| `ShadowTactic.HEALTH` | 85 | it dug in at 71 to 75 and not at 98; with 23 damage it has 79 |
-| `ShadowTactic.DUG_BLOCKS` | 0.9 | how far the tag sinks |
-| `CruxFights.BUMP_SOUND` | flintandsteel | whether the click sounds at each bump, and how near |
-| `VoltTactic.RADIUS`, `RESERVE` | 7, 3 | the real circle: nobody on the videos walked away |
-| `VoltTactic.REACH_TICKS` | 40 | whether the emerald is reached in time; whether it is a block of the world (else the name `SAFE` tells) |
+| `ShadowTactic.HEALTH` | 85 | it dug in at 71 to 75 and at 79, not at 98 |
+| `RunLoop.KEEP_OFF` | 3 | how near a bump has to come up to hit; it hit at 0.96 blocks |
+| `VoltTactic.RADIUS`, `RESERVE` | 7, 3 | the real circle: struck at 7.5 blocks, not at 10 and more |
+| `CruxFights.HEAD_BESIDE` | 2 | which entity wears the head: the line at the beginning of a phase tells whether it was found |
+| `CruxFights.GATE_RADIUS` | 3.5 | how far from its line a gate reaches |
 | `FrozilleTactic.CUBE_BLOCKS` | 9 | whether the cube comes at 20 health at all: on the videos at 5, never at 31 or 23 |
 | `FrozilleTactic.AGAIN_TICKS`, `CruxFights.ICE_CLICK_TICKS` | 6, 3 | how many clicks the server takes; players break the cube in 4 to 5 s |
 | `ScribeTactic.LOOK_TICKS`, `ON_IT_DEGREES` | 12, 7 | a look turns a block at once on the videos; how exact it has to be |
@@ -194,6 +262,7 @@ The tests (`src/test/.../mobkill`) run the rules and, on a simulated body, the f
 - everything in the table [above](#what-to-measure-in-the-fights);
 - the labels of the Rift Vampires, and that a click on a Fledgling or on the Splatter's stand counts as a hit;
 - whether a Splatter lowers the most health there is, and the particles of its hearts;
-- the text of the Rift Time in the action bar, and what the world change at its end looks like;
+- that the run ends by itself with the Rift Time, now that its new sign in the action bar is known;
 - how Hypixel shows a mob that takes no damage, and how far the vanilla red flash can be trusted for it;
+- the Revenant slayer: Maddox' menus, the labels of the own boss, both attacks of tier V ([above](#revenant-slayer));
 - that the edge of the reach keeps the health up against real mobs with the player's own speed and ping.

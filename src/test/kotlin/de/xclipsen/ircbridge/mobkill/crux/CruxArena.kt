@@ -13,7 +13,12 @@ internal abstract class ArenaMob(val label: String, var health: Double) {
 
 	/** The health its tag shows; it stays there through all phases. */
 	open val tag: Double? get() = health.takeIf { it > 0.0 }
-	open val height: Double? = 0.5
+
+	/** The ground breaks open over it. */
+	open val digs: Boolean get() = false
+
+	/** The glyphs of a mob that can be hurt fly around it. */
+	open val isOpen: Boolean get() = false
 	open val texture: String? get() = null
 	open val names: List<NameAt> get() = emptyList()
 	open val blocks: Collection<Long> get() = emptyList()
@@ -51,6 +56,13 @@ internal class CruxArena(val tactic: MobTactic, val mob: ArenaMob) {
 	private var names: List<NameAt> = emptyList()
 	private val ways = HashMap<Long, Double>()
 	private var vain = 0
+	private var bumps = 0
+	private var bumpTick = -1L
+	private var digTick = -1L
+	private var openTick = -1L
+
+	/** Nothing else to fight. */
+	var isIdle = true
 	private var vainSince = 0L
 	var order: MobOrder = MobOrder.Hit
 	val orders = ArrayList<MobOrder>()
@@ -75,10 +87,14 @@ internal class CruxArena(val tactic: MobTactic, val mob: ArenaMob) {
 		val fromX = x
 		val fromZ = z
 		if (tick % 5 == 0L) names = mob.names
+		if (mob.digs) digTick = tick
+		if (mob.isOpen) openTick = tick
+		if (mob.bumps > bumps) bumpTick = tick
+		bumps = mob.bumps
 		val view = MobView(
 			tick, x, y, z, y + EYE, yaw, pitch, mob.x, mob.y, mob.z, mob.tag, mob.texture,
 			vainTicks = if (vain >= 6) tick - vainSince else 0, names = names, blocks = mob.blocks, sees = mob::sees, bumps = mob.bumps, losses = losses,
-			mobHeight = mob.height, lastHit = lastClick, way = ways::get, pace = RUN,
+			bumpTick = bumpTick, digTick = digTick, openTick = openTick, isIdle = isIdle, lastHit = lastClick, way = ways::get, pace = RUN,
 		)
 		val before = tactic.inPhase
 		order = tactic.order(view)

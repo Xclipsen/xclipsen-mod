@@ -45,23 +45,6 @@ class SvenSolverLogicTest {
 	}
 
 	@Test
-	fun `owner markers name the player who spawned the boss`() {
-		assertEquals("Xclipsen", SvenSolverRules.markerOwner("Xclipsen's SLAYER BOSS"))
-		assertEquals("Xclipsen", SvenSolverRules.markerOwner("[MVP+] Xclipsen's SLAYER BOSS"))
-		assertEquals("Xclipsen", SvenSolverRules.markerOwner("Xclipsen's slayer boss"))
-		assertEquals("Xclipsen", SvenSolverRules.markerOwner("Spawned by: [MVP+] Xclipsen"))
-		assertEquals("Other_1", SvenSolverRules.markerOwner("Spawned by: Other_1"))
-		assertNull(SvenSolverRules.markerOwner("Sven Packmaster V 25M❤"))
-		assertNull(SvenSolverRules.markerOwner("'s SLAYER BOSS"))
-
-		assertTrue(SvenSolverRules.isOwnedBy("Xclipsen's SLAYER BOSS", "xclipsen"))
-		assertTrue(SvenSolverRules.isOwnedBy("XCLIPSEN'S SLAYER BOSS", "Xclipsen"))
-		assertFalse(SvenSolverRules.isOwnedBy("Other's SLAYER BOSS", "Xclipsen"))
-		assertFalse(SvenSolverRules.isOwnedBy(null, "Xclipsen"))
-		assertFalse(SvenSolverRules.isOwnedBy("'s SLAYER BOSS", ""))
-	}
-
-	@Test
 	fun `labels lose their formatting codes`() {
 		assertEquals("☠ Sven Packmaster V 25M❤", SvenSolverRules.clean("§c☠ §fSven Packmaster V §a25M§c❤ "))
 		assertEquals("", SvenSolverRules.clean(null))

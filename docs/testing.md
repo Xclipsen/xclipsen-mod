@@ -338,17 +338,22 @@ pictures, and counts what came of it:
 XCLIPSEN_SIM_SCENARIO=mobs XCLIPSEN_SIM_ISLAND=rift scripts/sim-autotest.sh 600                 # all vampires, Speed 100
 XCLIPSEN_SIM_SCENARIO=mobs XCLIPSEN_SIM_ISLAND=hub XCLIPSEN_SIM_SPEED=250 XCLIPSEN_SIM_SEED=2 scripts/sim-autotest.sh 600
 XCLIPSEN_SIM_SCENARIO=mobs XCLIPSEN_SIM_ISLAND=rift XCLIPSEN_SIM_MOBS=splatter,shy scripts/sim-autotest.sh 300
+XCLIPSEN_SIM_SCENARIO=mobs XCLIPSEN_SIM_ISLAND=hub XCLIPSEN_SIM_WEAPON=hyperion XCLIPSEN_SIM_SLAYER=4 scripts/sim-autotest.sh 600
 python3 -I scripts/sim-mobs-report.py build/sim-autotest/<label>/client.log
 ```
 
 - **Report** (`report.txt`): kills per hour and per kind with the hits each took, time between kills, damage by what did it, drops (also planned ones) of
-  more than 3 blocks, client tick p50/p99 (wall clock), and every stop of the bot with its status line. A bot that stops is sent back to
+  more than 3 blocks, how long the feet stood still and what the bot was at then (teleports do not count as steps), the mobs each Wither Impact hit, client tick p50/p99 (wall clock), and every stop of the bot with its status line. A bot that stops is sent back to
   the start with everything full and started again after 5 s, up to five times. `[MobSim]` lines in `client.log` are the server's side,
   `[MobRun]` the run's.
 - **Who fights**: the mod's Mob Killing (`ModFighter` sets its config: the mobs of the run, the slots, no breaks;
   `XCLIPSEN_SIM_HEAL_WARPS=1` turns on Warp With Heal Mana; `XCLIPSEN_SIM_WEAPON=hyperion` gives it a Hyperion in the Hub). `XCLIPSEN_SIM_BOT=scripted` takes `ScriptedFighter` instead, to compare: it
   learns from the server which mobs there are, walks there with the `Traveler`, stands still and clicks. A class of the mod that reads the
   wall clock has to be in `SimClockMixin`. The Shys are only there when `XCLIPSEN_SIM_MOBS` names them.
+- **Revenant slayer** (`SlayerSimulation`, `XCLIPSEN_SIM_SLAYER=4` or `5` in the Hub): Maddox' call, link and menus, the quest on the sidebar, a boss
+  after 25 kills with its timer and its owner above it, minibosses, for which there is a Reaper Falchion in slot 5 (at tier V also for the boss). The
+  boss of tier V takes nothing from a Wither Impact; its TNT circle and its lightning are counted, not felt. `[SlayerSim]` lines tell what happened, the one with `END` in numbers:
+  `unexpected` (a click or a command nobody should send) has to be missing there. Its texts are those of the guides and of la's log.
 - **Player**: preset `p1` (la's body) with a sword and the AOTV in the Hub, preset `rift` in the Rift: Speed 100, 100 mana with 2 per
   second, a Leech Sword (23 damage) and the Healing Melon in hotbar slot 4 instead of the AOTV. `XCLIPSEN_SIM_SPEED` and `XCLIPSEN_SIM_SET`
   change that; the category Mobs of `SimSettings` has the damage, the hit cooldown, the Rift Time and the vampires' times.
