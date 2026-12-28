@@ -103,7 +103,7 @@ Outside the Rift, **Random Breaks** let it stand still for 1 to 3 minutes every 
 Shy, Volt, Shadow, Scribe and Frozille cannot be hurt for a while in every fight and take Rift Time from a player who goes on as with any
 other mob. They have fights of their own in `mobkill/crux`; the Splatter does not need one (its hearts are the bot's business), all other
 mobs are fought as before; the Puff has [a farm](#puff). The template "Rift Cruxes" puts the five on the list. The numbers come from eight videos read frame by frame (most
-of 2023), guides and other mods; **none was measured with this bot**: see [What to measure](#what-to-measure-in-the-fights).
+of 2023), guides and other mods, and for Shy, Volt and Shadow from la's log and clips of 2026-12-28; what is still open: [What to measure](#what-to-measure-in-the-fights).
 
 ### How it is built
 
@@ -127,9 +127,9 @@ The tag stays through every phase with the health it had. A phase begins
 
 - with the hit that takes the tag to the mark: Volt, Scribe;
 - with the **next** hit that counts, which does no damage: Shy, Shadow. One hit in about ten ticks counts;
-- when the mob shows it: a line, a head, blocks, a tag that sinks into the ground; or when hits did nothing for 25 ticks.
+- when the mob shows it: a line, a head, blocks, ground that breaks open; or when hits did nothing for 25 ticks.
 
-A mob first seen below its mark had its phase already and is simply hit. Each phase has a limit (Shy 10 s, Volt and Scribe 20 s, Shadow 8 s,
+A mob first seen below its mark had its phase already and is simply hit. Each phase has a limit (Shy 10 s, Volt and Scribe 20 s, Shadow 12 s,
 Frozille 16 s); after it the mob is left alone for 10 s, or hit again where that is safe. A tag that is gone for a second means the mob is.
 
 ### Their fights
@@ -138,11 +138,15 @@ Frozille 16 s); after it the mob is left alone for 10 s, or hit again where that
   Shy, which moves, and the feet go 4 blocks off. It turns back 0.3 s after the line is gone. If no line shows within 1.2 s of the last damage it turns all the same, for 4 s.
   The line of *any* Shy within 12 blocks counts, also while the bot travels or fights something else: no look within 80 degrees of it, but to the middle of the widest gap
   between them, or straight up when they are all around. A line that stays for more than 10 s becomes a circle of 12 blocks to keep out of.
-- **Volt** (69): hit on until the emerald shows (or 0.8 s), then onto it when the way takes under 2 s, else out of 7 + 3 blocks. A new emerald comes before each of the three strikes. Once
-  out of the circle it stays out, and the bot goes on with other mobs. Struck at 7 blocks or farther out the circle grows by 3. It comes back first when the head shows no
-  lightning any more, at the earliest after 12 s. Volts that others hit only have the circle.
-- **Shadow** (85, then one more hit): leaves with that hit, away from it, and runs on in a loop: at each leg to a cell that has another way back than the one there, not past the Shadow and not over its own track,
-  about 20 blocks around the place. Back when its tag is up for half a second, not before 4.3 s, after 8 s in any case. A hit that did not make it dig shows after 1.2 s: the next one then.
+- **Volt** (69): hit on until the emerald shows (or 0.8 s), then onto it when the feet are there within 48 ticks of its showing (it strikes after 52), else out of 7 + 3 blocks, with the first steps before the way is found.
+  A new emerald comes before each of the three strikes, 74 to 78 ticks after the last one. Out of the circle the bot goes on with other mobs; with none around it comes back for the next emerald. Struck at 7 blocks
+  or farther out the circle grows by 3. It is over when the glyphs (`enchant`) fly around it again, after about 11.6 s, or its head shows no lightning any more, or after 12.5 s. The head may be worn by another
+  entity at the same place. Volts that others hit only have the circle.
+- **Shadow** (85, then one more hit): leaves with that hit, away from it, and runs on in a loop: at each leg to a cell that has another way back than the one there, not over its own track, about 30 blocks around the place, and
+  never so that a Shadow behind the feet, as fast as they are, could catch up on the turn. While it is down the ground breaks open over it (`block` and `large_smoke` particles, about three a tick, from 10 ticks after
+  the hit on); with no sign of that within 18 ticks it did not dig, and the next hit is that one. It clicks (flint and steel) and comes up 5 ticks later, 52, 95 and 139 ticks after the hit; 15 ticks after the third click it is
+  up for good, or when the ground is whole for a second.
+- **Gates** between the areas ("Costs 3m00s Rift Time to enter!", "Secure ... to enter"): no way, no run and no first step leads within 3.5 blocks of such a line. They take Rift Time or let nobody through.
 - **Scribe** (66): looks at the coal blocks, the one nearest to the look first, and circles at 5.5 blocks from the first block on. A block that is hidden or does not turn in 12 ticks is
   walked over. No fight within 20 blocks of the Temporal Pillar, no step within 12.
 - **Frozille** (no health tells, see below): the phase is on with nine new blocks of ice around it or the line "BOOM! in 9.5s" over its tag. One click per block, none again before 6 ticks; the island's own ice, remembered
@@ -172,11 +176,11 @@ order, the distance and the angle between the look and the mob.
 | Constant | Value | Open |
 | --- | --- | --- |
 | `ShyTactic.SAFE_DEGREES`, `RANGE` | 80 degrees, 12 blocks | 58 to 65 degrees were safe twice, 3 were not; nothing is known in between, nor from which distance a look counts |
-| `ShadowTactic.HEALTH` | 85 | it dug in at 71 to 75 and not at 98; with 23 damage it has 79 |
-| `ShadowTactic.DUG_BLOCKS` | 0.9 | how far the tag sinks |
-| `CruxFights.BUMP_SOUND` | flintandsteel | whether the click sounds at each bump, and how near |
-| `VoltTactic.RADIUS`, `RESERVE` | 7, 3 | the real circle: nobody on the videos walked away |
-| `VoltTactic.REACH_TICKS` | 40 | whether the emerald is reached in time; whether it is a block of the world (else the name `SAFE` tells) |
+| `ShadowTactic.HEALTH` | 85 | it dug in at 71 to 75 and at 79, not at 98 |
+| `RunLoop.KEEP_OFF` | 3 | how near a bump has to come up to hit; it hit at 0.96 blocks |
+| `VoltTactic.RADIUS`, `RESERVE` | 7, 3 | the real circle: struck at 7.5 blocks, not at 10 and more |
+| `CruxFights.HEAD_BESIDE` | 2 | which entity wears the head: the line at the beginning of a phase tells whether it was found |
+| `CruxFights.GATE_RADIUS` | 3.5 | how far from its line a gate reaches |
 | `FrozilleTactic.CUBE_BLOCKS` | 9 | whether the cube comes at 20 health at all: on the videos at 5, never at 31 or 23 |
 | `FrozilleTactic.AGAIN_TICKS`, `CruxFights.ICE_CLICK_TICKS` | 6, 3 | how many clicks the server takes; players break the cube in 4 to 5 s |
 | `ScribeTactic.LOOK_TICKS`, `ON_IT_DEGREES` | 12, 7 | a look turns a block at once on the videos; how exact it has to be |
@@ -194,6 +198,6 @@ The tests (`src/test/.../mobkill`) run the rules and, on a simulated body, the f
 - everything in the table [above](#what-to-measure-in-the-fights);
 - the labels of the Rift Vampires, and that a click on a Fledgling or on the Splatter's stand counts as a hit;
 - whether a Splatter lowers the most health there is, and the particles of its hearts;
-- the text of the Rift Time in the action bar, and what the world change at its end looks like;
+- that the run ends by itself with the Rift Time, now that its new sign in the action bar is known;
 - how Hypixel shows a mob that takes no damage, and how far the vanilla red flash can be trusted for it;
 - that the edge of the reach keeps the health up against real mobs with the player's own speed and ping.

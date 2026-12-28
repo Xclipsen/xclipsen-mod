@@ -13,7 +13,7 @@ import kotlin.math.abs
 internal object RunLoop {
 	/**
 	 * A run in a loop: where the feet were lately ([track], x and z, the newest last) and the middle of the place to stay around. No way leads
-	 * past the [chaser] or through one of the [zones], if there is another; when it [isStrict] none ever leaves the cells that are allowed.
+	 * past the [chaser], who follows as fast as the feet run, or through one of the [zones], if there is another; when it [isStrict] none ever leaves the cells that are allowed.
 	 */
 	class Course(
 		val track: List<Pair<Double, Double>>, val homeX: Double, val homeZ: Double, val zones: DangerZones = DangerZones.NONE, val chaser: Pair<Double, Double>? = null,
@@ -37,7 +37,7 @@ internal object RunLoop {
 
 	/**
 	 * The next cell of a run: [NEAREST] to [FARTHEST] blocks of way ahead, not back over the [Course.track], and on a loop, that is with
-	 * another way back than the one there. [allows] tells what a cell has to be besides. Without a loop anywhere the one with the most room behind it; null when there is nowhere to go.
+	 * another way back than the one there; of several the one that keeps farthest off the [Course.chaser]. [allows] tells what a cell has to be besides. Without a loop anywhere the one with the most room behind it; null when there is nowhere to go.
 	 */
 	fun onward(search: WalkSearch, course: Course, allows: (Long) -> Boolean = { true }): Long? {
 		val room = LongOpenHashSet()
@@ -48,37 +48,71 @@ internal object RunLoop {
 			if (cost in NEAREST..FARTHEST) ahead += cell to score(cell, cost, course)
 		}
 		ahead.sortByDescending { it.second }
+		var loop: Long? = null
+		var loopOff = Double.NEGATIVE_INFINITY
 		var spare: Long? = null
 		var spareRoom = -1
+		// With no way that is good all along: one past the chaser, and only then one through a zone.
 		var past: Long? = null
+		var pastOff = Double.NEGATIVE_INFINITY
+		var through: Long? = null
+		var throughOff = Double.NEGATIVE_INFINITY
 		val tried = ArrayList<Long>()
 		val left = ArrayList<Long>()
 		for ((cell, _) in ahead) {
 			if (tried.any { near(it, cell, APART) } || left.any { near(it, cell, APART) }) continue
 			val path = search.pathTo(cell)?.cells ?: continue
 			val leaves = (FIRST_STEPS until path.size).any { !room.contains(path[it]) }
-			if (leaves || (course.chaser != null && meets(path, course.chaser))) {
-				if (past == null && !course.isStrict) past = cell
+			val off = course.chaser?.let { off(path, it) } ?: Double.POSITIVE_INFINITY
+			if (leaves || off < 0.0) {
+				if (!leaves && off > pastOff) {
+					pastOff = off
+					past = cell
+				} else if (leaves && off > throughOff) {
+					throughOff = off
+					through = cell
+				}
 				left += cell
 				continue
 			}
 			val found = flood(room, cell, path, search)
-			if (found == LOOP) return cell
-			if (found > spareRoom) {
+			if (found == LOOP) {
+				if (course.chaser == null) return cell
+				// Every turn lets it catch up a little, and nothing brings that back.
+				if (off > loopOff) {
+					loopOff = off
+					loop = cell
+				}
+			} else if (found > spareRoom) {
 				spareRoom = found
 				spare = cell
 			}
 			tried += cell
 			if (tried.size >= TRIES) break
 		}
-		return spare ?: past
+		return loop ?: spare ?: if (course.isStrict) null else past ?: through
 	}
 
-	/** The way gets nearer to the chaser than [KEEP_OFF], and nearer than it began. */
-	private fun meets(path: LongArray, chaser: Pair<Double, Double>): Boolean {
-		fun off(cell: Long) = Bearings.distance(BlockPos.getX(cell) + 0.5, BlockPos.getZ(cell) + 0.5, chaser.first, chaser.second)
-		val least = minOf(KEEP_OFF, off(path.first()) - NEARER)
-		return path.any { off(it) < least }
+	/** How far the feet stay out of the reach of the [chaser] on that way, block for block behind them all along; negative when it gets to them. */
+	private fun off(path: LongArray, chaser: Pair<Double, Double>): Double {
+		var (cx, cz) = chaser
+		var x = BlockPos.getX(path.first()) + 0.5
+		var z = BlockPos.getZ(path.first()) + 0.5
+		val begun = Bearings.distance(x, z, cx, cz)
+		var least = begun
+		for (cell in path) {
+			val nextX = BlockPos.getX(cell) + 0.5
+			val nextZ = BlockPos.getZ(cell) + 0.5
+			val step = Bearings.distance(x, z, nextX, nextZ)
+			x = nextX
+			z = nextZ
+			val distance = Bearings.distance(x, z, cx, cz)
+			val share = if (distance <= step) 1.0 else step / distance
+			cx += (x - cx) * share
+			cz += (z - cz) * share
+			least = minOf(least, Bearings.distance(x, z, cx, cz))
+		}
+		return least - minOf(KEEP_OFF, begun - NEARER)
 	}
 
 	/** Far from where the feet just came from, and not too far from home. */
@@ -145,7 +179,7 @@ internal object RunLoop {
 	/** Where the feet are is not chosen. */
 	private const val FIRST_STEPS = 3
 
-	/** So far from a Shadow the feet stay; both who were caught ran past within a block of it (videos). */
+	/** So far from a Shadow the feet stay; who was caught ran past within a block of it (videos), or turned back towards it after 20 blocks (la). */
 	private const val KEEP_OFF = 3.0
 	private const val NEARER = 0.75
 	private const val APART = 3.0
@@ -154,7 +188,7 @@ internal object RunLoop {
 	private const val MARGIN = 4
 	private const val BESIDE = 5.0
 	private const val ROUND = 2.0
-	private const val HOME_BLOCKS = 20.0
+	private const val HOME_BLOCKS = 30.0
 	private const val STRAY_COST = 1.0
 	private const val WAY_WORTH = 0.1
 

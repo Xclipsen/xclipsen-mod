@@ -439,7 +439,8 @@ object WorldScanAnalyzer {
 			result["openContainer"] = linkedMapOf(
 				"screenClass" to screen.javaClass.name,
 				"menuClass" to menu.javaClass.name,
-				"menuType" to BuiltInRegistries.MENU.getId(menu.type).toString(),
+				// The player's own inventory has none and throws.
+				"menuType" to runCatching { BuiltInRegistries.MENU.getId(menu.type).toString() }.getOrNull(),
 				"containerId" to menu.containerId,
 				"title" to componentMap(screen.title),
 				"totalSlots" to menu.slots.size,

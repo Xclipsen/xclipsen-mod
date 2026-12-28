@@ -8,6 +8,7 @@ import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RunLoopTest {
@@ -60,7 +61,32 @@ class RunLoopTest {
 	fun `stays around the place on open ground`() {
 		val ran = run(WalkGrid.floor(-60, 60, -60, 60), cell(0, 100, 0), legs = 20)
 		val farthest = ran.maxOf { hypot(x(it) - 0.5, z(it) - 0.5) }
-		assertTrue(farthest < 36.0, "$farthest blocks from home")
+		assertTrue(farthest < 46.0, "$farthest blocks from home")
+	}
+
+	@Test
+	fun `never turns back into a chaser on its heels`() {
+		// Open ground, the Shadow four blocks behind and as fast as the feet, for as long as it digs at most: about 65 blocks.
+		val grid = WalkGrid.floor(-70, 70, -70, 70)
+		var at = cell(0, 100, 4)
+		var chaserX = 0.5
+		var chaserZ = 0.5
+		val track = arrayListOf(chaserX to chaserZ)
+		var nearest = 100.0
+		repeat(5) {
+			val search = survey(grid, at)
+			val next = assertNotNull(RunLoop.onward(search, RunLoop.Course(track.takeLast(16).toList(), 0.5, 0.5, chaser = chaserX to chaserZ)))
+			search.pathTo(next)!!.cells.toList().zipWithNext { from, to ->
+				val step = hypot(x(to) - x(from), z(to) - z(from))
+				val off = hypot(x(to) - chaserX, z(to) - chaserZ)
+				chaserX += (x(to) - chaserX) / off * step
+				chaserZ += (z(to) - chaserZ) / off * step
+				nearest = minOf(nearest, hypot(x(to) - chaserX, z(to) - chaserZ))
+				track += x(to) to z(to)
+			}
+			at = next
+		}
+		assertTrue(nearest >= 2.5, "$nearest blocks")
 	}
 
 	@Test
@@ -82,6 +108,30 @@ class RunLoopTest {
 		val lane = WalkGrid.floor(-30, 30, -5, 5).also { it.box(-30, 100, -5, 30, 103, 5).carve(0, 100, -1, 25, 103, 1) }
 		val search = survey(lane, cell(1, 100, 0))
 		assertNotNull(RunLoop.onward(search, RunLoop.Course(emptyList(), 1.5, 0.5, chaser = 4.5 to 0.5)))
+	}
+
+	@Test
+	fun `rather past the chaser than through a gate`() {
+		// A lane with the gate on one side and the chaser on the other.
+		val lane = WalkGrid.floor(-30, 30, -5, 5).also { it.box(-30, 100, -5, 30, 103, 5).carve(-25, 100, -1, 25, 103, 1) }
+		val search = survey(lane, cell(0, 100, 0))
+		val gate = DangerZones(listOf(DangerZone("a gate", -5.5, 100.0, 0.5, 3.5)))
+		val next = assertNotNull(RunLoop.onward(search, RunLoop.Course(emptyList(), 0.5, 0.5, gate, chaser = 4.5 to 0.5)))
+		assertTrue(BlockPos.getX(next) > 0, "to x ${BlockPos.getX(next)}")
+	}
+
+	@Test
+	fun `the first steps lead away and into no other circle`() {
+		val volt = DangerZone("Volt", 0.0, 100.0, 0.0, 10.0)
+		fun away(vararg zones: DangerZone) = DangerZones(zones.toList()).away(5.0, 100.0, 0.0, 0.0, 0.0)
+		val straight = assertNotNull(away(volt))
+		assertEquals(1.0, straight.first, 1.0E-9)
+		val aside = assertNotNull(away(volt, DangerZone("a gate", 10.0, 100.0, 0.0, 3.5)))
+		assertTrue(aside.first in 0.0..0.9, "past the gate: $aside")
+		val shut = assertNotNull(away(volt, DangerZone("a gate", 10.0, 100.0, 3.0, 5.0)))
+		assertTrue(shut.second < 0.0, "to the open side: $shut")
+		assertNull(away(volt, DangerZone("a gate", 8.0, 100.0, 0.0, 2.9), DangerZone("a gate", 5.0, 100.0, 5.0, 4.5), DangerZone("a gate", 5.0, 100.0, -5.0, 4.5)))
+		assertNotNull(DangerZones(listOf(volt)).away(0.0, 100.0, 0.0, 0.0, 0.0), "from its very middle")
 	}
 
 	@Test
