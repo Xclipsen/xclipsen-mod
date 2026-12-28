@@ -206,7 +206,7 @@ internal class WalkSearch(
 		var left = budget
 		while (status == Status.RUNNING && left-- > 0) {
 			if (work >= asksAt) askTheWay()
-			if (guide != null && hurries < HURRY.size && work - guidedFrom >= HURRY[hurries].work) hurry()
+			if (guide != null && leaps != null && hurries < HURRY.size && work - guidedFrom >= HURRY[hurries].work) hurry()
 			if (heapSize == 0 && !aside.isEmpty && borderNode < 0 && insteadNode < 0) goWithout()
 			if (heapSize == 0) {
 				if (hasGoal && borderNode < 0 && insteadNode < 0) giveUp()
@@ -340,7 +340,7 @@ internal class WalkSearch(
 		var key = max(total + straight + least * moveCost, leapsFrom)
 		// With leaps the rest is no longer than without: mostly that is enough to know.
 		guide?.let { if (total + it.onFoot(cell) - RUN_BACK > key) key = max(key, total + it.leaping(cell) * weight - RUN_BACK) }
-		scan.dearer = key - max(total - dearer[scan.node] + straight + least, leapsFrom)
+		scan.dearer = key - max(total - dearer[scan.node] + (straight + least) * weight, leapsFrom)
 		return key
 	}
 
