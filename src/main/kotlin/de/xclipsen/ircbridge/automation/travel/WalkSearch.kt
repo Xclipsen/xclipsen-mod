@@ -20,7 +20,7 @@ import kotlin.math.sqrt
  * Bounded best-first search over standing cells ([WalkCells]) from [start], run in slices ([run] with a node budget) so
  * the client thread never spends more than a slice per tick. Costs are in blocks of a flat run: the step length (1 or √2),
  * what the ticks that a rise, a jump or a fall really takes ([stepCost], measured with [WalkMotion]) are worth at the
- * player's speed ([WalkPhysics.runSpeed]), and the target cell's [WalkCells.penalty] (walls, edges, harm), so the cheapest way is
+ * player's speed ([WalkPhysics.runSpeed]), and the target cell's [WalkCells.extra] (walls, edges, harm, slow floors), so the cheapest way is
  * quick and in the middle of the tunnel. A climb costs its ticks too ([WalkClimb]).
  *
  * With a [goal] (or several [goals]) it is A* (octile heuristic, admissible: every step costs at least its length);
@@ -43,7 +43,7 @@ internal class WalkSearch(
 	/** Longest way in blocks, [penalty] included but not what rises, jumps and falls cost: as far at every speed. */
 	private val maxBlocks: Double = Double.MAX_VALUE,
 	private val bannedEdges: LongOpenHashSet? = null,
-	/** Extra cost of standing in a cell beyond [WalkCells.penalty] (the walker's: slippery floors), cached per cell. */
+	/** Extra cost of standing in a cell beyond [WalkCells.extra] (the walker's: slippery floors), cached per cell. */
 	private val floorCost: ((x: Int, y: Int, z: Int) -> Double)? = null,
 	/** The player's step, jump and fall attributes the moves are planned with ([WalkCells.move]). */
 	val physics: WalkPhysics = WalkPhysics.VANILLA,
@@ -511,7 +511,7 @@ internal class WalkSearch(
 		val x = BlockPos.getX(cell)
 		val y = BlockPos.getY(cell)
 		val z = BlockPos.getZ(cell)
-		val value = WalkCells.penalty(cells, x, y, z, swims) + (floorCost?.invoke(x, y, z) ?: 0.0)
+		val value = WalkCells.extra(cells, x, y, z, swims) + (floorCost?.invoke(x, y, z) ?: 0.0)
 		penalties.put(cell, (value * PENALTY_SCALE).toInt())
 		return value
 	}
