@@ -17,6 +17,8 @@ internal class MobHits {
 		var last = first
 		var hits = 0
 		var answered = false
+		/** The first hit did something that is to be seen. */
+		var seen = false
 		var health: Double? = null
 		/** Hits since it was last seen to take damage, and the tick of the first of these. */
 		var vain = 0
@@ -41,6 +43,9 @@ internal class MobHits {
 	/** Kills already reported, for as long as the mob may still be seen falling over. */
 	private val killed = HashMap<Int, Killed>()
 	private val rules = HashMap<String, Rule>()
+
+	/** Ticks until something was to be seen of the last first hits. */
+	private val answers = ArrayDeque<Long>()
 
 	val ids: Set<Int> get() = mobs.keys
 
@@ -78,8 +83,8 @@ internal class MobHits {
 		tick - mob.last <= OWN_TICKS && (mob.id == id || square(mob.x - x) + square(mob.y - y) + square(mob.z - z) <= CLEAVE_RADIUS * CLEAVE_RADIUS)
 	}
 
-	/** Goes through the mobs that were hit; [look] tells what is to be seen of one. [window]: ticks until the server's answer to a hit is here. */
-	fun update(tick: Long, window: Long, look: (Int) -> State?): List<Result> {
+	/** Goes through the mobs that were hit; [look] tells what is to be seen of one. [window]: ticks until the server's answer to a hit is here; [inSight]: whether a mob that was there last and is gone has died. */
+	fun update(tick: Long, window: Long, inSight: (x: Double, z: Double) -> Boolean = { _, _ -> true }, look: (Int) -> State?): List<Result> {
 		killed.values.removeIf { tick - it.tick > CREDIT_TICKS }
 		if (mobs.isEmpty()) return emptyList()
 		val results = ArrayList<Result>()
@@ -89,7 +94,8 @@ internal class MobHits {
 			val state = look(mob.id)
 			if (state == null) {
 				iterator.remove()
-				if (tick - mob.last > CREDIT_TICKS) continue
+				if (tick - mob.last > CREDIT_TICKS || !inSight(mob.x, mob.z)) continue
+				noteAnswer(mob, tick)
 				if (!mob.answered) learn(mob.ruleId, killed = mob.hits == 1)
 				killed[mob.id] = Killed(mob.hits, tick)
 				results += mob.result(Outcome.KILL)
@@ -98,7 +104,10 @@ internal class MobHits {
 			mob.place(state)
 			val before = mob.health
 			// Without a health in its name the red flash has to do.
-			if (if (state.health != null && before != null) state.health < before else state.hurt) mob.vain = 0
+			if (if (state.health != null && before != null) state.health < before else state.hurt) {
+				mob.vain = 0
+				noteAnswer(mob, tick)
+			}
 			if (state.health != null) mob.health = state.health
 			if (state.hurt) mob.flashed = true
 			if (!mob.answered && tick - mob.first > window) {
@@ -115,6 +124,22 @@ internal class MobHits {
 			}
 		}
 		return results
+	}
+
+	private fun noteAnswer(mob: Mob, tick: Long) {
+		if (mob.seen) return
+		mob.seen = true
+		// After a second one nobody knows which of them it was.
+		if (mob.hits > 1 && tick - mob.first > MAX_WINDOW_TICKS) return
+		answers.addLast(tick - mob.first)
+		while (answers.size > ANSWERS) answers.removeFirst()
+	}
+
+	/** Ticks until the server's answer to a hit is here, by how long the last ones took; before there are some, by the ping. */
+	fun window(pingMs: Int): Long {
+		if (answers.size < KNOWN_ANSWERS) return guess(pingMs)
+		// A first hit that went past the mob makes its answer late: not by the slowest.
+		return (answers.sorted()[answers.size * 3 / 4] + SPARE_TICKS).coerceAtMost(MAX_WINDOW_TICKS)
 	}
 
 	/** One hit kills the mobs of this rule: seen at once, and until [SURVIVALS] of the last [MEMORY] took more. */
@@ -138,6 +163,7 @@ internal class MobHits {
 		mobs.clear()
 		killed.clear()
 		rules.clear()
+		answers.clear()
 	}
 
 	private fun Mob.place(state: State) {
@@ -165,9 +191,13 @@ internal class MobHits {
 		const val SURVIVALS = 2
 		const val KILLS = 3
 
-		/** Ticks until a hit is answered with a ping of [pingMs]: there and back, a server tick or two, and the frame that shows it. */
-		fun window(pingMs: Int): Long = (WINDOW_TICKS + 2 * pingMs.coerceAtLeast(0) / 50).coerceAtMost(MAX_WINDOW_TICKS)
+		/** Ticks until a hit is answered with a ping of [pingMs]: there and back, a server tick or two, and the frame that shows it. The player list says 1 or 0 when it does not know. */
+		fun guess(pingMs: Int): Long = if (pingMs <= 1) UNKNOWN_TICKS else (WINDOW_TICKS + 2 * pingMs / 50).coerceAtMost(MAX_WINDOW_TICKS)
 
+		private const val ANSWERS = 8
+		private const val KNOWN_ANSWERS = 3
+		private const val SPARE_TICKS = 2L
+		private const val UNKNOWN_TICKS = 10L
 		private const val WINDOW_TICKS = 4L
 		private const val MAX_WINDOW_TICKS = 30L
 	}

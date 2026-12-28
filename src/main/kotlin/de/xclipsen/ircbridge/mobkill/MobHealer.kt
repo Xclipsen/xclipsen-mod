@@ -5,10 +5,13 @@ import de.xclipsen.ircbridge.SkyBlockItemIds
 import de.xclipsen.ircbridge.automation.AotvMana
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.EtherwarpRays
+import de.xclipsen.ircbridge.automation.WarpBlocks
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.component.DataComponents
+import net.minecraft.world.entity.Entity
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.phys.EntityHitResult
 
 /**
  * Uses the heal item (a right click on the hotbar slot the player chose) once the health is low, and tells when that cannot be done
@@ -54,12 +57,16 @@ internal class MobHealer {
 		healed = 0
 	}
 
-	/** The server says that there is not enough mana. */
+	/** The server says that there is not enough mana: that click was no use of the item. */
 	fun onNoMana() {
-		if (usedTick >= 0) emptyUntil = HotbarSwapGuard.currentTick() + REFILL_TICKS
+		if (usedTick < 0) return
+		emptyUntil = HotbarSwapGuard.currentTick() + REFILL_TICKS
+		uses--
+		usedTick = -1L
 	}
 
-	fun tick(client: Minecraft, player: LocalPlayer, slot: Int, below: Double): State {
+	/** [taker] says of an entity under the crosshair why the click must not go to it, or null. */
+	fun tick(client: Minecraft, player: LocalPlayer, slot: Int, below: Double, taker: (Entity) -> String? = { null }): State {
 		val tick = HotbarSwapGuard.currentTick()
 		if (usedTick >= 0) {
 			if (player.health > healthBefore) {
@@ -67,7 +74,7 @@ internal class MobHealer {
 				uses = 0
 				healed++
 			} else {
-				if (tick - usedTick < ANSWER_TICKS && tick >= emptyUntil) return State.BUSY
+				if (AutomationInput.lastDroppedUseClickTick == usedTick) uses-- else if (tick - usedTick < ANSWER_TICKS) return State.BUSY
 				usedTick = -1L
 			}
 		}
@@ -84,7 +91,7 @@ internal class MobHealer {
 		val level = client.level ?: return State.BUSY
 		val look = player.lookAngle
 		if (EtherwarpRays.interactableInUseReach(EtherwarpRays.levelCells(level), player.x, player.eyeY, player.z, look.x, look.y, look.z)) return State.BUSY
-		if (AutomationInput.clickUse(client)) {
+		if (AutomationInput.clickUse(client) { fresh -> (fresh as? EntityHitResult)?.entity?.let(taker) ?: WarpBlocks.useClickTaker(client.level, fresh) }) {
 			usedTick = tick
 			healthBefore = player.health
 			uses++

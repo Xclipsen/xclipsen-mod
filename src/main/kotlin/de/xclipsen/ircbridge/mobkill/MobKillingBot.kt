@@ -54,7 +54,9 @@ import net.minecraft.core.particles.ParticleTypes
 import net.minecraft.network.chat.Component
 import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket
 import net.minecraft.world.entity.Entity
+import net.minecraft.world.entity.EntityTypes
 import net.minecraft.world.entity.LivingEntity
+import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.EntityHitResult
@@ -149,6 +151,7 @@ internal object MobKillingBot {
 	/** Mobs that hurt the player, and when. */
 	private val attackers = HashMap<Int, Long>()
 	private var hurtTime = 0
+	private var failedSurveys = 0
 	private var surveyTick = 0L
 	private var nextClick = 0L
 	private var fullHealth = 0f
@@ -258,6 +261,7 @@ internal object MobKillingBot {
 		place = null
 		heart = null
 		hurtTime = 0
+		failedSurveys = 0
 		surveyTick = 0L
 		emptySince = -1L
 		saidEmpty = false
@@ -437,7 +441,10 @@ internal object MobKillingBot {
 	}
 
 	private fun answerHits(client: Minecraft, level: ClientLevel) {
-		val results = hits.update(tick, MobHits.window(ping(client))) { id ->
+		val player = client.player ?: return
+		// One that is gone from far away has only left the sight.
+		val inSight = { x: Double, z: Double -> hypot(x - player.x, z - player.z) < SIGHT_BLOCKS }
+		val results = hits.update(tick, hits.window(ping(client)), inSight) { id ->
 			val seen = scanner.find(id)
 			val entity = level.getEntity(id)
 			cruxes.hidden(id) ?: if (entity == null || MobScanner.isDead(entity) || seen?.isDead == true) null else stateOf(entity, seen)
@@ -489,7 +496,7 @@ internal object MobKillingBot {
 			enter(State.PICK)
 		}
 		if (traveler.phase == Traveler.Phase.WARPING || traveler.phase == Traveler.Phase.MOVING) return false
-		when (healer.tick(client, player, slot, below)) {
+		when (healer.tick(client, player, slot, below, ::takesUseClick)) {
 			MobHealer.State.FINE -> {
 				if (state == State.FLEE) enter(State.PICK)
 				return false
@@ -526,6 +533,11 @@ internal object MobKillingBot {
 		val reserve = manaReserve(player, config)
 		if (warps != traveler.options.warps || reserve != traveler.options.manaReserve) traveler.options = TravelOptions(warps = warps, manaReserve = reserve)
 	}
+
+	/** A right click at a player or an NPC opens a menu; at a mob the item is used all the same. */
+	private fun takesUseClick(entity: Entity): String? =
+		if (entity is ArmorStand || entity.isRemoved || scanner.find(entity.id)?.let { it.rule != null || it.health != null } == true) null
+		else if (entity is Player || entity.type === EntityTypes.VILLAGER) "a player or NPC under the crosshair" else null
 
 	/** The mana no warp may take: in the Rift, where it is little, what the heal item costs. */
 	private fun manaReserve(player: LocalPlayer, config: BridgeConfig): Int {
@@ -580,7 +592,7 @@ internal object MobKillingBot {
 	// ── Which mob ─────────────────────────────────────────────────────
 
 	private fun candidates(player: LocalPlayer): List<MobScanner.Seen> {
-		val window = MobHits.window(ping(Minecraft.getInstance()))
+		val window = hits.window(ping(Minecraft.getInstance()))
 		return scanner.mobs.filter { seen ->
 			val rule = seen.rule
 			rule != null && !seen.isDead && cruxes.allows(seen, player) && !skips.has(seen.id, tick) && !contest.has(seen.id, tick) && !(hits.isOneHit(rule.id) && hits.isOpen(seen.id, tick, window)) &&
@@ -599,6 +611,7 @@ internal object MobKillingBot {
 		if (mobs.isEmpty()) return idle(player)
 		emptySince = -1L
 		saidEmpty = false
+		if (traveler.status == Traveler.Status.FAILED && ++failedSurveys >= MAX_FAILED_SURVEYS) return stop("no way leads from here: ${traveler.failureText}", BotStopCause.FAILSAFE)
 		val beside = leading(mobs).filter { closeEnough(player, it.entity) }.minByOrNull { bodyDistance(player, it.entity) } ?: return survey(player, mobs)
 		target = Target(beside, beside.rule ?: return)
 		startFight()
@@ -661,6 +674,7 @@ internal object MobKillingBot {
 	}
 
 	private fun decide(mobs: List<MobScanner.Seen>, ways: Map<Int, Way>, search: WalkSearch) {
+		failedSurveys = 0
 		if (state != State.PICK && state != State.TRAVEL && state != State.PATROL) return
 		val player = Minecraft.getInstance().player ?: return
 		val open = mobs.filter { !MobScanner.isDead(it.entity) }
@@ -678,6 +692,8 @@ internal object MobKillingBot {
 	/** On the way to [next]: to a place it is in reach from, or near it when none is known. */
 	private fun setOut(next: Target, stands: LongSet?, search: WalkSearch?) {
 		target = next
+		emptySince = -1L
+		saidEmpty = false
 		head(next, stands, search)
 		enter(State.TRAVEL)
 	}
@@ -756,6 +772,7 @@ internal object MobKillingBot {
 	// ── The fight ─────────────────────────────────────────────────────
 
 	private fun startFight() {
+		failedSurveys = 0
 		traveler.pause("in reach")
 		WalkKeys.activate()
 		enter(State.FIGHT)
@@ -773,7 +790,7 @@ internal object MobKillingBot {
 		val entity = target.entity
 		val oneHit = hits.isOneHit(target.rule.id)
 		// One hit is out and most likely enough: on to the next one, its answer comes by itself.
-		if (oneHit && hits.on(target.id) > 0 && hits.isOpen(target.id, tick, MobHits.window(ping(client)))) return drop()
+		if (oneHit && hits.on(target.id) > 0 && hits.isOpen(target.id, tick, hits.window(ping(client)))) return drop()
 		if (attackers.isNotEmpty() && !comesFirst(target.id) && hits.on(target.id) == 0 && candidates(player).any { attackers.containsKey(it.id) }) return drop()
 		val distance = bodyDistance(player, entity)
 		val reachable = isInReach(player, entity, distance)
@@ -810,7 +827,7 @@ internal object MobKillingBot {
 		if (entity.id == target.id) return null
 		if (entity is Player && entity.uuid.version() == 4) return "a player under the crosshair"
 		val seen = scanner.find(entity.id)
-		if (seen?.rule != null) return if (contest.has(entity.id, tick) || skips.has(entity.id, tick) || isOthersBoss(seen, player)) "a mob that is left alone" else null
+		if (seen?.rule != null) return if (contest.has(entity.id, tick) || skips.has(entity.id, tick) || isOthersBoss(seen, player) || needsHearts(player, entity.id)) "a mob that is left alone" else null
 		// Hypixel's mobs may be hit through a body of their own inside the one that shows.
 		if (entity !is Player && entity.boundingBox.intersects(target.entity.boundingBox) && entity.boundingBox.center.distanceTo(target.entity.boundingBox.center) < SAME_BODY) return null
 		return "another entity under the crosshair (${entity.type.descriptionId}, ${AutomationDebug.d2(entity.distanceTo(player).toDouble())})"
@@ -1061,7 +1078,7 @@ internal object MobKillingBot {
 		val matched = scanner.mobs.filter { it.rule != null }
 		return "running=$isRunning, state=$state (${stateTicks}t), island=${LocationTracker.currentIsland}, kills=$kills, " +
 			"target=${target?.let { "${it.seen.label} #${it.id} hits=${hits.on(it.id)}" } ?: "-"}, mobs=${matched.size} of ${scanner.mobs.size}, attackers=${attackers.size}, " +
-			"skips=${skips.describe(tick)}, healed=${healer.healed}, cruxes: ${cruxes.statusLine()}, riftTime=${if (riftSeconds < 0) "-" else "${riftSeconds}s"}, hearts=${hearts.size}, " +
+			"skips=${skips.describe(tick)}, healed=${healer.healed}, answer=${hits.window(ping(Minecraft.getInstance()))}t, cruxes: ${cruxes.statusLine()}, riftTime=${if (riftSeconds < 0) "-" else "${riftSeconds}s"}, hearts=${hearts.size}, " +
 			"places=${patrol.places(LocationTracker.currentIsland.name).size}, break=${if (onBreak) "${breakUntil - tick}t" else "-"}, blocker=${startBlocker() ?: "-"}, lastStop=$lastStop | " +
 			"travel: ${traveler.statusLine()} | failsafe: ${failsafe.statusLine(isRunning, hopping = false, botGuards = listOf("server screen"))}"
 	}
@@ -1070,6 +1087,8 @@ internal object MobKillingBot {
 	private const val RIFT_OVER_SECONDS = 20
 	private const val ATTACKER_TICKS = 100L
 	private const val ATTACK_RANGE = 4.0
+	private const val SIGHT_BLOCKS = 32.0
+	private const val MAX_FAILED_SURVEYS = 10
 	/** Above every priority. */
 	private const val ATTACKER_RANK = 1_000
 
