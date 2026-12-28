@@ -24,7 +24,7 @@ class RoutePlannerTest {
 		val spots = (0 until 6).joinToString(",") { "[$it,130,300,50]" }
 		val ring = (0 until 6).joinToString(",") { "[$it,${(it + 1) % 6},20]" }
 		val list = GlaciteSpots.parse("""{"spots":{"umber":[$spots,[100,130,300,50]]},"ways":[$ring,[0,6,300]]}""")
-		val route = assertNotNull(RoutePlanner.plan(list, listOf(ore("umber", regrowTicks = 1_250.0)), 1.0))
+		val route = assertNotNull(RoutePlanner.plan(list, listOf(ore("umber", regrowTicks = 1_200.0)), 1.0))
 		val order = route.stops.map { it.spot.index }
 		assertEquals((0 until 6).toSet(), order.toSet())
 		assertTrue(order.indices.all { abs(order[it] - order[(it + 1) % 6]) in listOf(1, 5) }, "not once round the ring: $order")
