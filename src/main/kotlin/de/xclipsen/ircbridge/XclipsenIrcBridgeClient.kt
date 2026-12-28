@@ -38,6 +38,9 @@ import de.xclipsen.ircbridge.hideonleaf.HideonleafProfitTracker
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTelemetry
 import de.xclipsen.ircbridge.minigame.client.MinigameCommands
 import de.xclipsen.ircbridge.minigame.client.MinigameController
+import de.xclipsen.ircbridge.mobkill.MobKillingBot
+import de.xclipsen.ircbridge.mobkill.MobKillingCommands
+import de.xclipsen.ircbridge.mobkill.MobKillingScreen
 import de.xclipsen.ircbridge.minigame.client.MinigameProgress
 import de.xclipsen.ircbridge.spotify.SpotifyLyricsFeature
 import net.fabricmc.api.ClientModInitializer
@@ -119,6 +122,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	private var connectionEpoch = 0L
 	private var pendingConfigScreenOpen = false
 	private var pendingEspScreenOpen = false
+	internal var pendingMobKillingScreenOpen = false
 	private var pendingWaypointScreenOpen = false
 	private var pendingProfilesScreenOpen = false
 	private var pendingHudEditorOpen = false
@@ -152,6 +156,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HideonleafBot.init()
 		AutoMinerBot.init()
 		CommissionMacro.init()
+		MobKillingBot.init()
 		MacroLauncher.init()
 		SpotifyLyricsFeature.init()
 		MiningSpreadFeature.initialize()
@@ -194,6 +199,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			HideonleafBot.shutdown()
 			AutoMinerBot.shutdown()
 			DivanTreasureMacro.shutdown()
+			MobKillingBot.shutdown()
 			HideonleafProfitTracker.shutdown()
 			ExperimentsProfitTracker.shutdown()
 			HideonleafTelemetry.shutdown()
@@ -263,6 +269,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			PathGoto.onGameMessage(message, overlay)
 			PathMeasure.onGameMessage(message)
 			onDivanMessage(message.string, overlay)
+			MobKillingBot.onGameMessage(message.string, overlay)
 			if (!overlay) WaypointFeature.onChatMessage(message)
 			if (!overlay) ExperimentationTableFeature.onChatMessage(message)
 			if (!overlay) GuiRecorder.onChat(message)
@@ -277,6 +284,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ClientReceiveMessageEvents.CHAT.register { message, _, _, _, _ ->
 			ChimeraBookDropEffectsFeature.onIncomingChatMessage(message)
 			DivanTreasureMacro.onPlayerChat(message.string)
+			MobKillingBot.onChat(message.string)
 			PathGoto.onChat(message.string)
 			WaypointFeature.onChatMessage(message)
 			handleIncomingMessage(message)
@@ -341,6 +349,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 					.then(ClientCommandManager.literal("sounds").executes(::openSoundManager))
 					.then(ClientCommandManager.literal("particles").executes(::openParticleManager))
 					.then(ClientCommandManager.literal("macros").executes(::openMacroLauncher))
+					.then(MobKillingCommands.command())
 					.then(
 						ClientCommandManager.literal("mineshaftautowarp").then(
 							ClientCommandManager.literal("warp").executes {
@@ -612,6 +621,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("corpse", CorpseEspFeature::statusLine))
 							.then(devStatusCommand("chscanner", ChScannerFeature::statusLine))
 							.then(devStatusCommand("divan", DivanTreasureMacro::statusLine))
+							.then(devStatusCommand("mobkilling", MobKillingBot::statusLine))
 							.then(devStatusCommand("floordrop", FloorDropEspFeature::statusLine))
 							.then(devStatusCommand("duplico", DuplicoEspFeature::statusLine))
 							.then(devStatusCommand("hideyho", HideyhoEspFeature::statusLine))
@@ -1549,6 +1559,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		AutoMinerBot.onTick(client)
 		VeinLineOverlay.onTick(config.devModeEnabled)
 		DivanTreasureMacro.onTick(client)
+		MobKillingBot.onTick(client)
 		HideonleafTelemetry.onTick(client)
 		HideonleafDebugUpload.onTick()
 		ServerTickTracker.onClientTick()
@@ -1600,6 +1611,11 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		if (pendingEspScreenOpen) {
 			pendingEspScreenOpen = false
 			openEspScreen(client, client.gui.screen())
+		}
+
+		if (pendingMobKillingScreenOpen) {
+			pendingMobKillingScreenOpen = false
+			openMobKillingScreen(client.gui.screen())
 		}
 
 		if (pendingWaypointScreenOpen) {
@@ -1695,6 +1711,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		AutoMinerBot.onWorldChange(disconnect = playDisconnect)
 		VeinLineOverlay.onWorldChange()
 		DivanTreasureMacro.onWorldChange(disconnect = playDisconnect)
+		MobKillingBot.onWorldChange(disconnect = playDisconnect)
 		HideonleafTelemetry.onWorldChange(disconnect = playDisconnect)
 		if (playDisconnect) HideonleafDebugUpload.onDisconnect()
 		MiningDiagnostics.onWorldChange(disconnect = playDisconnect)
@@ -1757,6 +1774,11 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	private fun openEspScreen(client: Minecraft?, parent: Screen?) {
 		if (client == null) return
 		client.execute { client.gui.setScreen(CustomEspScreen(parent, this)) }
+	}
+
+	fun openMobKillingScreen(parent: Screen?) {
+		val client = Minecraft.getInstance()
+		client.execute { client.gui.setScreen(MobKillingScreen(parent, this)) }
 	}
 
 	fun openWaypointEditorScreen(parent: Screen?) {
