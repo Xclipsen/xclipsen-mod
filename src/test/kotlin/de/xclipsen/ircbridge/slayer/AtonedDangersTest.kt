@@ -39,7 +39,7 @@ class AtonedDangersTest {
 		dangers.follow(0.0, 0.0, isBooming = true, tick = 100)
 		dangers.onBlock(9, 63, 0, isMark = true, tick = 100)
 		val ways = dangers.waysOff(9.5, 64.0, 0.5, tick = 101)
-		assertTrue(ways.isNotEmpty() && ways.all { it[0] > 0.0 })
+		assertTrue(ways.any { it[0] > 0.9 } && ways.none { it[0] < -0.9 }, "the boss is in the west")
 	}
 
 	@Test

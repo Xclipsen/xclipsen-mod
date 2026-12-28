@@ -77,7 +77,7 @@ internal class SlayerRun(private val tier: Int, private val minPurse: Long, rand
 			seenAutoSlayerMs = quest.autoSlayerAtMs
 			owed += quest.autoSlayerCoins
 		}
-		startWhenIdle(nowMs)
+		startWhenIdle(nowMs, mayStart)
 		if (!flow.busy && !mayStart) return MaddoxFlow.Action.None
 		val action = flow.tick(nowMs, standing, quest.starts, purse, mayCommand)
 		if (flow.phase == MaddoxFlow.Phase.DONE && !isBooked) {
@@ -103,13 +103,13 @@ internal class SlayerRun(private val tier: Int, private val minPurse: Long, rand
 	}
 
 	/** Without a quest one is started once the sidebar had the time to show it, and again a while after that failed. */
-	private fun startWhenIdle(nowMs: Long) {
+	private fun startWhenIdle(nowMs: Long, mayStart: Boolean) {
 		if (quest.isRunning(nowMs) || flow.busy || flow.phase == MaddoxFlow.Phase.WAIT_AUTO || flow.phase == MaddoxFlow.Phase.UNAVAILABLE) {
 			idleSinceMs = -1L
 			return
 		}
 		if (idleSinceMs < 0) idleSinceMs = nowMs
-		if (nowMs - idleSinceMs < if (flow.phase == MaddoxFlow.Phase.IDLE) SETTLE_MS else RETRY_MS) return
+		if (!mayStart || nowMs - idleSinceMs < if (flow.phase == MaddoxFlow.Phase.IDLE) SETTLE_MS else RETRY_MS) return
 		idleSinceMs = -1L
 		begin(nowMs, autoMs = 0L)
 	}
