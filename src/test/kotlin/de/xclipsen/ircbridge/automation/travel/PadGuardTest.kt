@@ -10,6 +10,7 @@ import de.xclipsen.ircbridge.automation.travel.PadFixtures.field
 import de.xclipsen.ircbridge.automation.travel.PadFixtures.pad
 import de.xclipsen.ircbridge.automation.travel.PadFixtures.path
 import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
+import net.minecraft.core.BlockPos
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
