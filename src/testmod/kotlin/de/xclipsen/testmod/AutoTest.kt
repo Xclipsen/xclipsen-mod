@@ -405,7 +405,7 @@ object AutoTest {
 			val level = server.playerList.players.firstOrNull()?.level() ?: return@execute
 			var blocks = 0
 			for (spot in MINED.map(BlockPos::containing)) {
-				for (pos in BlockPos.withinManhattan(spot, MINED_RADIUS, MINED_RADIUS, MINED_RADIUS)) {
+				for (pos in BlockPos.betweenClosed(spot.offset(-MINED_RADIUS, -MINED_RADIUS, -MINED_RADIUS), spot.offset(MINED_RADIUS, MINED_RADIUS, MINED_RADIUS))) {
 					if (HypixelOres.family(level.getBlockState(pos).block, IslandType.DWARVEN_MINES, true) == null) continue
 					level.setBlockAndUpdate(pos, Blocks.BEDROCK.defaultBlockState())
 					blocks++
