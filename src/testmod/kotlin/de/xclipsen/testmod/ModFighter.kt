@@ -35,4 +35,6 @@ internal object ModFighter : MobBot {
 	override fun stop(reason: String) = MobKillingBot.stop(reason, BotStopCause.USER)
 
 	override fun statusLine(): String = MobKillingBot.statusLine()
+
+	override val doing: String get() = MobKillingBot.doing
 }

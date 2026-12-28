@@ -342,7 +342,7 @@ python3 -I scripts/sim-mobs-report.py build/sim-autotest/<label>/client.log
 ```
 
 - **Report** (`report.txt`): kills per hour and per kind with the hits each took, time between kills, damage by what did it, drops (also planned ones) of
-  more than 3 blocks, client tick p50/p99 (wall clock), and every stop of the bot with its status line. A bot that stops is sent back to
+  more than 3 blocks, how long the feet stood still and what the bot was at then (teleports do not count as steps), the mobs each Wither Impact hit, client tick p50/p99 (wall clock), and every stop of the bot with its status line. A bot that stops is sent back to
   the start with everything full and started again after 5 s, up to five times. `[MobSim]` lines in `client.log` are the server's side,
   `[MobRun]` the run's.
 - **Who fights**: the mod's Mob Killing (`ModFighter` sets its config: the mobs of the run, the slots, no breaks;

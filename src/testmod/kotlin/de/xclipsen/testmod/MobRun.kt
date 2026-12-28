@@ -18,6 +18,9 @@ internal interface MobBot {
 	/** What it does, or why it stopped. */
 	fun statusLine(): String
 
+	/** What it is at, in a word or two: what a [MobRun] says it stood still for. */
+	val doing: String get() = "?"
+
 	/** Every client tick and every frame, for a bot the mod itself does not call. */
 	fun tick(client: Minecraft) = Unit
 	fun onFrame() = Unit
@@ -49,6 +52,10 @@ internal object MobRun {
 	/** A drop of more blocks than this is a fall. */
 	private const val FALL = 3.0
 
+	/** Feet that move fewer blocks in a tick stand (sneaking at Speed 100 is 0.06), and so many ticks of it are to be seen. */
+	private const val STILL = 0.04
+	private const val STILL_TICKS = 5
+
 	private var ready = 0
 	private var prepared = false
 	private var ticks = 0
@@ -57,6 +64,11 @@ internal object MobRun {
 	/** Highest place since the feet left the ground, and where they were in the tick before. */
 	private var top = Double.NaN
 	private var last = Vec3.ZERO
+
+	/** Ticks the feet stand by now, what the bot was at in them, and all such ticks of the run. */
+	private var still = 0
+	private val stillFor = HashMap<String, Int>()
+	private var stillTotal = 0
 
 	/** From the first start of the bot to the end of the run. */
 	var isRunning = false
@@ -102,6 +114,7 @@ internal object MobRun {
 			log("START island=${island.name} seed=$SEED: ${BOT.start(client) ?: "ok"}")
 		}
 		ticks++
+		watchStill(player)
 		watchFall(player)
 		BOT.tick(client)
 		if (ticks % STATUS_TICKS == 0) {
@@ -110,6 +123,8 @@ internal object MobRun {
 		}
 		if (ticks < total && keepsGoing(client)) return false
 		TickTimes.records = false
+		endStill()
+		log("STOOD $stillTotal")
 		if (BOT.isRunning) BOT.stop("the run is over")
 		log("PERF ${TickTimes.line()}")
 		log("FINISHED ticks=$ticks restarts=$restarts")
@@ -150,6 +165,22 @@ internal object MobRun {
 		return true
 	}
 
+	/** Feet that stand between two teleports stand all the same: only their own steps end it. Before [watchFall], which moves [last] on. */
+	private fun watchStill(player: LocalPlayer) {
+		if (!BOT.isRunning) return endStill()
+		val moved = player.position().subtract(last).horizontalDistance()
+		if (moved >= STILL && moved < JUMP) return endStill()
+		still++
+		stillTotal++
+		stillFor.merge(BOT.doing, 1, Int::plus)
+	}
+
+	private fun endStill() {
+		if (still >= STILL_TICKS) log("STILL $still ${stillFor.maxBy { it.value }.key}")
+		still = 0
+		stillFor.clear()
+	}
+
 	private fun watchFall(player: LocalPlayer) {
 		val at = player.position()
 		// A warp or the way back to the start is no fall.
@@ -168,4 +199,7 @@ internal object MobRun {
 	private fun log(text: String) = LOGGER.info("[MobRun t={}] {}", ticks, text)
 
 	private const val TELEPORT = 6.0
+
+	/** More blocks in a tick than feet run, also at Speed 500. */
+	private const val JUMP = 2.0
 }

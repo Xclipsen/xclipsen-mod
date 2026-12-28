@@ -20,6 +20,9 @@ internal class MobImpacts {
 		var x = cast.x
 		var y = cast.y
 		var z = cast.z
+
+		/** It leads hardly anywhere: maybe no teleport comes at all. */
+		val stays = sqrt((cast.x - fromX) * (cast.x - fromX) + (cast.y - fromY) * (cast.y - fromY) + (cast.z - fromZ) * (cast.z - fromZ)) <= THERE
 	}
 
 	private val shots = ArrayDeque<Shot>()
@@ -89,20 +92,22 @@ internal class MobImpacts {
 		if (shots.isEmpty()) return
 		fun off(shot: Shot) = distance(x - shot.cast.x, y - shot.cast.y, z - shot.cast.z)
 		val open = shots.filter { it.landed < 0 && tick - it.tick in 1..OWN_TICKS }
-		val shot = if (jumped) open.minByOrNull(::off) else open.firstOrNull { tick - it.tick >= STAY_TICKS && off(it) <= THERE }
+		val shot = if (jumped) open.minByOrNull(::off) else null
 		if (shot != null) {
 			// The server takes the clicks in order: none from before it is still to come.
 			for (other in open) if (other.tick <= shot.tick) other.landed = tick
-			shot.moved = jumped
+			shot.moved = true
 			shot.x = x
 			shot.y = y
 			shot.z = z
 		}
-		flying?.let { if (it.landed >= 0 || tick - it.tick > window.coerceAtMost(FLIGHT_TICKS)) flying = null }
+		// The feet run on: they may be where it leads before its teleport is, and are not where one that stays would leave them. Either way
+		// there is nothing to wait for, but a teleport that comes later is still ours.
+		flying?.let { if (it.landed >= 0 || (it.stays || off(it) <= THERE) && tick - it.tick >= STAY_TICKS || tick - it.tick > window.coerceAtMost(FLIGHT_TICKS)) flying = null }
 	}
 
-	/** The last click's teleport is still to come. */
-	val isFlying: Boolean get() = flying != null
+	/** Where the last click leads, while its teleport is still to come. */
+	val flight: ImpactAim.Cast? get() = flying?.cast
 
 	/** The feet at ([x], [y], [z]) at [tick] are where a click of ours may have led: until its teleport was there, and a moment longer. */
 	fun explains(x: Double, y: Double, z: Double, tick: Long): Boolean = shots.any {

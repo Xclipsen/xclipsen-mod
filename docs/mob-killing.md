@@ -41,6 +41,14 @@ slot of its own. When several entries fit, the highest priority counts, then the
    mobs come from one search over 72 blocks; one without a known way counts as 40 blocks plus twice its distance.
 3. The current one stays unless another of the same rank is 40 % and 5 blocks nearer.
 
+**No wait between two mobs** (la, 2026-12-28: it stood and looked around after each kill, up to a second):
+
+- The search goes outwards and ends once nothing it could still find would be chosen (`MobTargeting.isSure`).
+- While a fight goes on, the ways to the mobs after it are looked up already (`lookAhead`): from where the bot will most likely stand when
+  its click leaves, or from the landing of a Wither Impact, again every second. They are good for 2 s.
+- When there is nothing to go by yet, the feet run up to 5 ticks' way on towards the nearest mob in sight, and the search begins at the
+  cell they run to (`Traveler.survey`, `start`). A mob that comes into reach meanwhile is fought at once.
+
 Another player is at a mob when they swing at it (5 blocks), when it takes damage that is not the bot's with them within 8 blocks, or
 when they stand within 3 blocks and look at it. That holds for 5 s. A mob the bot has hit already it keeps.
 
@@ -55,8 +63,9 @@ health, from 1M on), when no way leads to it (20 s), when it could not be hit fo
 - **Others** are kept at the edge of the reach: back when they come closer, after them when they leave, sideways in between. No step
   leads over an edge, into a wall, water or anything harmful, the run still in the body included; where it would, sneaking holds it.
 - 7 to 10 clicks a second, only with a mob of the list under the crosshair. A mob beside it that dies within 14 ticks counts as well (Cleave).
-- No mob in sight: it walks between the places where mobs turned up or died since the game was started (up to 40 per island, busy and
-  recent ones more often). After 10 minutes without one it ends.
+- No mob in sight: after 4 ticks it walks to a place where a mob of the current list turned up or died before: near, busy and recent ones
+  more often, up to 80 per island. They are kept in `config/Xclipsen/mob-places.json`, written when a run ends. After 10 minutes without a
+  mob it ends.
 
 ## Wither Impact
 
@@ -64,9 +73,14 @@ A weapon whose text has "Ability: Wither Impact" (a Hyperion, Astraea, Scylla or
 into the mobs while there is the mana for it. By the wiki it moves the player up to 10 blocks ahead, then hits everything within 6 blocks,
 with a cooldown of 3 ticks. Off with **Wither Impact**; never in the Rift, where the item does not work.
 
-- **Where to look** (`ImpactAim`): at the floor beside one of the eight nearest mobs, or at the own feet; the landing is that of an instant
+- **Where to look** (`ImpactAim`): at the floor beside a mob, in the middle between two, or at the own feet; the landing is that of an instant
   transmission of 10 blocks (`Transmission`). The look that hits the most mobs counts, turning around is worth half a mob. A mob counts
-  within 5 blocks of the landing with a free line to its chest. The landing needs harmless ground at most 2 blocks below it and no pad.
+  within 5 blocks of the landing, also behind a wall (la, 2026-12-28: the hit goes through walls), one within 6 a little. The landing needs
+  harmless ground at most 2 blocks below it and no pad.
+- **Which mob to go to**: the way to a mob is shared among those one click there hits, so a group is worth a longer way (`MobTargeting`).
+- **The feet never stop** (`MobFootwork.onward`; la, 2026-12-28: standing still while it aims is not human). While the camera turns, the
+  teleport is under way or the server has not answered yet, they run on towards the mob, and around it within 3 blocks. One mob done, the
+  next fight begins in the same tick. No step leads over an edge or into harm, as in every fight.
 - **Not at all** when a mob that another player is at, or another player's slayer boss, is within 6.5 blocks of the landing, and not with a
   player, an NPC, an armor stand, a button or a chest under the crosshair. A mob in reach that is an armor stand, or that no click left for in
   2 s, gets the left click.
@@ -78,8 +92,7 @@ with a cooldown of 3 ticks. Off with **Wither Impact**; never in the Rift, where
 - A refusal ("NOT ENOUGH MANA") takes the hits of the last click back, when that was the last use click of all.
 - Mobs around a landing that flash or die right after it count as hit by the bot, also those the aim did not count on.
 
-Not measured on Hypixel yet: whether the hit goes through walls (the bot does not count on it), and whether a look at the floor under the
-feet moves the player to the middle of the block.
+Not measured on Hypixel yet: whether a look at the floor under the feet moves the player to the middle of the block.
 
 ## Health
 
