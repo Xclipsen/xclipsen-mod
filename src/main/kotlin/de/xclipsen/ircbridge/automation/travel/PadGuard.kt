@@ -120,7 +120,7 @@ internal class PadGuard(listed: List<TravelPad>?, private val blocks: PadBlocks 
 			val gap = dx * dx + dz * dz
 			if (gap <= MARGIN * MARGIN) margin.mergeInt(BlockPos.asLong(x + dx, cy, z + dz), gap, ::minOf)
 		}
-		for (cx in x - MARGIN shr 4..(x + MARGIN shr 4)) for (cz in z - MARGIN shr 4..(z + MARGIN shr 4)) nearChunks.add(ChunkPos.pack(cx, cz))
+		for (cx in (x - MARGIN shr 4)..(x + MARGIN shr 4)) for (cz in (z - MARGIN shr 4)..(z + MARGIN shr 4)) nearChunks.add(ChunkPos.pack(cx, cz))
 	}
 
 	/** Once per tick on a live level: sections that were not loaded so far may be there now. */
@@ -185,7 +185,7 @@ internal class PadGuard(listed: List<TravelPad>?, private val blocks: PadBlocks 
 	private fun isNear(cell: Long): Boolean {
 		val x = BlockPos.getX(cell)
 		val z = BlockPos.getZ(cell)
-		return (x - 1 shr 4..(x + 1 shr 4)).any { cx -> (z - 1 shr 4..(z + 1 shr 4)).any { cz -> nearChunks.contains(ChunkPos.pack(cx, cz)) } }
+		return ((x - 1 shr 4)..(x + 1 shr 4)).any { cx -> ((z - 1 shr 4)..(z + 1 shr 4)).any { cz -> nearChunks.contains(ChunkPos.pack(cx, cz)) } }
 	}
 
 	/** Where a pad's rim is open beside its [Stand]s. */
