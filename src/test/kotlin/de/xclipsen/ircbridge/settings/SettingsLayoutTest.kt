@@ -141,6 +141,7 @@ class SettingsLayoutTest {
 		val experiments = assertNotNull(ModuleSettingsRegistry.of(ConfigSection.EXPERIMENTS))
 		assertEquals(listOf("Solvers", "Macro", "Timing"), experiments.groups.map { it.label })
 		assertTrue(experiments.usesTabs)
+		assertTrue(assertNotNull(ModuleSettingsRegistry.of(ConfigSection.MOB_KILLING)).usesTabs)
 		assertTrue(assertNotNull(ModuleSettingsRegistry.of(ConfigSection.FIRE_FREEZE)).usesTabs)
 		assertTrue(assertNotNull(ModuleSettingsRegistry.of(ConfigSection.DAILIES)).usesTabs)
 		assertFalse(assertNotNull(ModuleSettingsRegistry.of(ConfigSection.MOB_MODEL)).usesTabs)

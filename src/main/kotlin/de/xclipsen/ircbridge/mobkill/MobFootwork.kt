@@ -3,6 +3,8 @@ package de.xclipsen.ircbridge.mobkill
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.travel.WalkCells
 import de.xclipsen.ircbridge.automation.travel.WalkFollower
+import de.xclipsen.ircbridge.automation.travel.WalkMotion
+import de.xclipsen.ircbridge.automation.travel.WalkSteering
 import net.minecraft.core.BlockPos
 import java.util.Random
 import kotlin.math.abs
@@ -14,7 +16,7 @@ import kotlin.math.sin
 /**
  * The feet in a fight: up to the mob, and one that takes several hits is kept at the edge of the reach, where most mobs cannot hit
  * back: closer the body backs off, farther it follows, in between it steps sideways. No step leads over an edge, into a wall, water or
- * anything harmful ([WalkCells.lineWalkable]). Pure.
+ * anything harmful, wherever the run still in the body takes it ([WalkCells.lineWalkable]); a run that would, ends in a sneak. Pure.
  */
 internal class MobFootwork(private val random: Random = Random()) {
 	class Body(
@@ -28,23 +30,36 @@ internal class MobFootwork(private val random: Random = Random()) {
 	private var toRight = false
 	private var sideUntil = 0L
 
+	/** The body crouches a tick after the sneak key: until then it still pushes in full. */
+	private var crouched = false
+
 	/**
 	 * The keys for a mob at ([mobX], [mobZ]) whose body is [distance] blocks from the eyes. [reach]: how far a hit goes; [through]: one
 	 * hit will do, so the run goes on right up to it.
 	 */
 	fun keys(cells: WarpCells, body: Body, mobX: Double, mobZ: Double, distance: Double, reach: Double, through: Boolean, tick: Long): Int {
+		val keys = choose(cells, body, mobX - body.x, mobZ - body.z, distance, reach, through, tick)
+		crouched = keys and SNEAK != 0
+		return keys
+	}
+
+	private fun choose(cells: WarpCells, body: Body, dx: Double, dz: Double, distance: Double, reach: Double, through: Boolean, tick: Long): Int {
 		val cell = WalkCells.standingCell(cells, body.x, body.y, body.z) ?: return NONE
-		val coast = WalkFollower.coastFactor(body.friction)
-		fun safe(keys: Int): Boolean = leads(cells, body, cell, coast, keys)
-		val dx = mobX - body.x
-		val dz = mobZ - body.z
-		// Where the run comes to rest if the keys are let go now.
-		val rest = distance + hypot(dx - body.vx * coast, dz - body.vz * coast) - hypot(dx, dz)
-		val off = abs(turnTo(body.yaw, dx, dz))
-		if (off > FACING_DEGREES) return NONE
+
+		/** Blocks to the mob's body where it comes to rest then; less than none once it is past the mob. */
+		fun restAfter(keys: Int): Double {
+			val (x, z) = run(body, keys)
+			val away = hypot(dx, dz)
+			val left = hypot(dx - x, dz - z)
+			return distance - away + if (x * dx + z * dz > away * away) -left else left
+		}
+		fun safe(keys: Int): Boolean = isSafe(cells, body, cell, keys)
+		val halt = halt(cells, body, cell)
+		if (abs(turnTo(body.yaw, dx, dz)) > FACING_DEGREES) return halt
+		val rest = restAfter(NONE)
 		if (through) {
-			if (rest <= THROUGH_DISTANCE) return NONE
-			return intArrayOf(FORWARD or SPRINT, FORWARD).firstOrNull(::safe) ?: NONE
+			if (rest <= THROUGH_DISTANCE) return halt
+			return intArrayOf(FORWARD or SPRINT, FORWARD).firstOrNull { restAfter(it) >= THROUGH_LEAST && safe(it) } ?: halt
 		}
 		if (tick >= sideUntil) {
 			sideUntil = tick + SIDE_TICKS + random.nextInt(SIDE_TICKS)
@@ -59,26 +74,40 @@ internal class MobFootwork(private val random: Random = Random()) {
 			rest < reach - NEAR_MARGIN -> intArrayOf(back, back or side, back or other, side or SNEAK, other or SNEAK)
 			else -> intArrayOf(side or SNEAK, other or SNEAK)
 		}
-		return choices.firstOrNull(::safe) ?: NONE
+		return choices.firstOrNull(::safe) ?: halt
 	}
 
-	/** The keys that push the body most nearly towards ([dx], [dz]), whatever way it looks, and at most a right angle off that; [NONE] when every step there ends badly. */
+	/** The keys that push the body most nearly towards ([dx], [dz]), whatever way it looks, and at most a right angle off that; none when every step there ends badly. */
 	fun toward(cells: WarpCells, body: Body, dx: Double, dz: Double): Int {
 		val cell = WalkCells.standingCell(cells, body.x, body.y, body.z) ?: return NONE
-		val coast = WalkFollower.coastFactor(body.friction)
-		return ALL_WAYS.map { keys -> keys to direction(keys, body.yaw)!!.let { it[0] * dx + it[1] * dz } / hypot(dx, dz).coerceAtLeast(1.0E-6) }
-			.filter { it.second > AT_LEAST_ALONG }.sortedByDescending { it.second }.firstOrNull { leads(cells, body, cell, coast, it.first) }?.first ?: NONE
+		val keys = ALL_WAYS.map { keys -> keys to direction(keys, body.yaw)!!.let { it[0] * dx + it[1] * dz } / hypot(dx, dz).coerceAtLeast(1.0E-6) }
+			.filter { it.second > AT_LEAST_ALONG }.sortedByDescending { it.second }.firstOrNull { isSafe(cells, body, cell, it.first) }?.first ?: halt(cells, body, cell)
+		crouched = keys and SNEAK != 0
+		return keys
 	}
 
-	/** The step the [keys] make, with the slide after it, ends on ground. */
-	private fun leads(cells: WarpCells, body: Body, cell: Long, coast: Double, keys: Int): Boolean {
-		val along = direction(keys, body.yaw) ?: return true
-		val length = maxOf(LEAST_LOOK, (hypot(body.vx, body.vz) + body.speed * if (keys and SNEAK != 0) SNEAK_SHARE else 1.0) * coast)
-		return WalkCells.lineWalkable(
-			cells, body.x, body.z, body.x + along[0] * length, body.z + along[1] * length, BlockPos.getY(cell), body.y,
-			stepUp = body.stepHeight, moving = true, stepDown = WalkCells.STEP_HEIGHT,
-		)
+	/** How far the body still comes once it has pressed [keys] for this tick and lets go of them. */
+	private fun run(body: Body, keys: Int): DoubleArray {
+		val coast = WalkFollower.coastFactor(body.friction)
+		val along = direction(keys, body.yaw) ?: return doubleArrayOf(body.vx * coast, body.vz * coast)
+		val push = body.speed * WalkMotion.groundPush(body.friction)
+		val share = push * if (keys and SPRINT != 0) WalkSteering.SPRINT_FACTOR else if (keys and SNEAK != 0 && crouched) SNEAK_SHARE else 1.0
+		return doubleArrayOf((body.vx + along[0] * share) * coast, (body.vz + along[1] * share) * coast)
 	}
+
+	private fun walkable(cells: WarpCells, body: Body, cell: Long, x: Double, z: Double): Boolean = WalkCells.lineWalkable(
+		cells, body.x, body.z, body.x + x, body.z + z, BlockPos.getY(cell), body.y, stepUp = body.stepHeight, moving = true, stepDown = WalkCells.STEP_HEIGHT,
+	)
+
+	private fun isSafe(cells: WarpCells, body: Body, cell: Long, keys: Int): Boolean {
+		val (x, z) = run(body, keys)
+		if (!walkable(cells, body, cell, x, z)) return false
+		val along = direction(keys, body.yaw) ?: return true
+		return hypot(x, z) >= LEAST_LOOK || walkable(cells, body, cell, along[0] * LEAST_LOOK, along[1] * LEAST_LOOK)
+	}
+
+	/** No step at all: the sneak key holds the body at an edge the run would take it over. */
+	private fun halt(cells: WarpCells, body: Body, cell: Long): Int = if (isSafe(cells, body, cell, NONE)) NONE else SNEAK
 
 	companion object {
 		const val NONE = 0
@@ -96,6 +125,9 @@ internal class MobFootwork(private val random: Random = Random()) {
 		const val NEAR_MARGIN = 0.95
 		private const val SPRINT_FROM = 0.8
 		private const val THROUGH_DISTANCE = 1.0
+
+		/** A run up to a mob is not to end nearer than this. */
+		private const val THROUGH_LEAST = 0.2
 		private const val LEAST_LOOK = 0.7
 
 		/** Farther off the view (degrees) the keys would not lead to the mob: the camera first. */
