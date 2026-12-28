@@ -2,6 +2,8 @@ package de.xclipsen.ircbridge.autominer.walk
 
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.autominer.VeinRegrowth
+import net.minecraft.SharedConstants
+import net.minecraft.server.Bootstrap
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -11,6 +13,11 @@ import kotlin.test.assertTrue
 
 /** [RoutePlanner]: rounds on small made-up lists and on the bundled one. */
 class RoutePlannerTest {
+	init {
+		SharedConstants.tryDetectVersion()
+		Bootstrap.bootStrap()
+	}
+
 	@Test
 	fun `a round takes the near spots in order and leaves the far one`() {
 		// Six Umber spots on a ring, 20 blocks apart, and one 300 blocks away.
