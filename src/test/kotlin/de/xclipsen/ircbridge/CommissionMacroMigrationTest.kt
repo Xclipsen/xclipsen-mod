@@ -2,6 +2,10 @@ package de.xclipsen.ircbridge
 
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import net.minecraft.SharedConstants
+import net.minecraft.server.Bootstrap
+import org.junit.jupiter.api.io.TempDir
+import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
@@ -9,10 +13,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import net.minecraft.SharedConstants
-import net.minecraft.server.Bootstrap
-import org.junit.jupiter.api.io.TempDir
-import org.slf4j.LoggerFactory
 
 class CommissionMacroMigrationTest {
 	/** The config's sounds are checked against the game's registry. */
