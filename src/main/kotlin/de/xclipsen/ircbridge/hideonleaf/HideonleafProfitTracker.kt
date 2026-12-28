@@ -183,9 +183,7 @@ object HideonleafProfitHudElement : XclipsenHudElement(
 ) {
 	private const val REFRESH_MS = 250L
 
-	private var cached: TrackerHud.Layout? = null
-	private var cachedExample = false
-	private var cachedAtMs = 0L
+	private val hud = TrackerHud.Cache(REFRESH_MS, ::buildLayout)
 
 	override fun isEnabled(config: BridgeConfig): Boolean =
 		config.hideonleafMacroEnabled && config.hideonleafMacroProfitHudEnabled
@@ -196,25 +194,11 @@ object HideonleafProfitHudElement : XclipsenHudElement(
 
 	override fun defaultY(context: GuiGraphicsExtractor): Float = 80f
 
-	override fun draw(context: GuiGraphicsExtractor, example: Boolean): Tuple<Float, Float> {
-		val now = System.currentTimeMillis()
-		val layout = cached?.takeIf { cachedExample == example && now - cachedAtMs < REFRESH_MS }
-			?: buildLayout(example, now).also {
-				cached = it
-				cachedExample = example
-				cachedAtMs = now
-			}
-		return TrackerHud.draw(context, layout)
-	}
+	override fun draw(context: GuiGraphicsExtractor, example: Boolean): Tuple<Float, Float> = hud.draw(context, example)
 
-	private fun buildLayout(example: Boolean, now: Long): TrackerHud.Layout {
-		val data = if (example) EXAMPLE else snapshot(now)
-		// Siblings inherit their parent's style, so the bold title is a sibling of an empty root, not the parent.
-		val title = Component.empty()
-			.append(text("Hideonleaf Profit", ChatFormatting.GOLD).withStyle(ChatFormatting.BOLD))
-			.append(text("  ", ChatFormatting.WHITE))
-			.append(if (data.running) text("● Running", ChatFormatting.GREEN) else text("■ Stopped", ChatFormatting.RED))
-		return TrackerHud.layout(title, rows(data))
+	private fun buildLayout(example: Boolean): TrackerHud.Layout {
+		val data = if (example) EXAMPLE else snapshot(System.currentTimeMillis())
+		return TrackerHud.layout(TrackerHud.title("Hideonleaf Profit", data.running), rows(data))
 	}
 
 	private fun rows(data: Snapshot): List<Row> {
@@ -268,10 +252,8 @@ object HideonleafProfitHudElement : XclipsenHudElement(
 		return rows
 	}
 
-	private fun rate(amount: Double, activeMs: Long, color: ChatFormatting): MutableComponent {
-		val perHour = HideonleafProfitMath.perHour(amount, activeMs) ?: return text("-/h", ChatFormatting.DARK_GRAY)
-		return text(HideonleafProfitMath.compact(perHour), color).append(text("/h", ChatFormatting.GRAY))
-	}
+	private fun rate(amount: Double, activeMs: Long, color: ChatFormatting): MutableComponent =
+		TrackerHud.rate(HideonleafProfitMath.perHour(amount, activeMs), color)
 
 	private fun label(name: String): MutableComponent = TrackerHud.label(name)
 

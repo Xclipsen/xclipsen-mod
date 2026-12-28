@@ -53,6 +53,8 @@ internal class WalkSearch(
 	private val climbs: WalkClimb? = null,
 	/** Jumps over gaps and up onto ledges as well. */
 	private val leaps: WalkLeap? = null,
+	/** And one warp onto a ledge or over a gap, where the way round is long. */
+	private val warps: WalkWarp? = null,
 	/** What it costs to end on a cell that is no goal instead ([TravelGoal.detour]), infinite where that will not do. */
 	private val instead: ((cell: Long) -> Double)? = null,
 	/** Chunks (`ChunkPos.pack`) that were loaded when the trip turned back from them: no border of the world but for want of another ([SEEN_COST]). */
@@ -74,8 +76,8 @@ internal class WalkSearch(
 	/** What a block of straight distance costs through the world that is not loaded ([BEYOND_COST], [AROUND_COST]); infinite when only a known way will do. */
 	private val beyondPrice: Double = BEYOND_COST,
 ) {
-	/** What the search does later, when nothing cheaper is left: looks for leaps off [node] towards [edges] (bits; no [leap] yet), or takes that one. */
-	private class Later(var node: Int, val leap: WalkLeap.Leap?, val price: Double, val edges: Int, var dearer: Double)
+	/** What the search does later, when nothing cheaper is left: looks for leaps off [node] towards [edges] (bits; no [leap] yet), or for [warps], or takes that leap. */
+	private class Later(var node: Int, val leap: WalkLeap.Leap?, val price: Double, val edges: Int, var dearer: Double, val warps: Boolean = false)
 
 	enum class Status { RUNNING, FOUND, EXHAUSTED }
 
@@ -288,7 +290,9 @@ internal class WalkSearch(
 		climbs?.from(x, y, z) { climb, price ->
 			if (bannedEdges?.contains(edgeKey(cell, climb.to)) != true) offer(node, false, climb.to, WalkClimb.CLIMB, price, price, climbCost)
 		}
-		if (leaps == null || edges == 0) return
+		if (edges == 0) return
+		if (warps != null && hasGoal) Later(node, null, warps.price, edges, 0.0, warps = true).let { defer(it, warpKey(it)) }
+		if (leaps == null) return
 		val scan = Later(node, null, 0.0, edges, 0.0)
 		defer(scan, scanKey(scan))
 	}
@@ -305,6 +309,12 @@ internal class WalkSearch(
 		scan.dearer = key - max(total - dearer[scan.node] + straight + least, leapsFrom)
 		return key
 	}
+
+	/** What a way with a warp off the cell of [scan] costs at least. */
+	private fun warpKey(scan: Later): Double = cost[scan.node] + leastWarped(heuristic(cellOf[scan.node]))
+
+	/** What the rest of a way costs at least that has a warp on it, [straight] from the goal. */
+	private fun leastWarped(straight: Double): Double = warps?.let { max(straight, straight - it.reach + it.price) } ?: Double.POSITIVE_INFINITY
 
 	/** What a way over [leap] from its start costs at least. */
 	private fun leapKey(leap: Later): Double {
@@ -326,7 +336,7 @@ internal class WalkSearch(
 		}
 		val map = stands.map
 		val guide = GoalGuide(moveCost > 1.0 || climbCost > 1.0, leaps != null) { plain, leaping -> field(map, plain, leaping) }
-		if (guide.onFoot(start) == Double.POSITIVE_INFINITY && guide.leaping(start) == Double.POSITIVE_INFINITY) return giveUp()
+		if (warps == null && guide.onFoot(start) == Double.POSITIVE_INFINITY && guide.leaping(start) == Double.POSITIVE_INFINITY) return giveUp()
 		this.guide = guide
 		val open = IntArrayList(heapNode, 0, heapSize)
 		heapSize = 0
@@ -351,7 +361,7 @@ internal class WalkSearch(
 	private fun takeUp(nodes: IntArrayList) {
 		for (at in 0 until nodes.size) {
 			val node = nodes.getInt(at)
-			if (node < 0) later[-1 - node].let { push(node, if (it.leap == null) scanKey(it) else leapKey(it)) }
+			if (node < 0) later[-1 - node].let { push(node, if (it.warps) warpKey(it) else if (it.leap == null) scanKey(it) else leapKey(it)) }
 			else if (!closed[node]) push(node, cost[node] + remaining(cellOf[node], cost[node]))
 		}
 	}
@@ -415,6 +425,7 @@ internal class WalkSearch(
 	 * is left, and one only flown when it would be taken next. Returns what that is worth in cells.
 	 */
 	private fun leapWork(what: Later): Int {
+		if (what.warps) return warpWork(what)
 		val leaps = leaps ?: return 0
 		val cell = cellOf[what.node]
 		val leap = what.leap
@@ -433,6 +444,25 @@ internal class WalkSearch(
 		if (!improves(what.node, leap, what.price)) return 0
 		if (leaps.flies(leap)) offer(what.node, false, leap.to, WalkLeap.LEAP, straight(cell, leap.to), what.price, moveCost)
 		return LEAP_FLIGHT_WORK
+	}
+
+	/** Looks for the warps over the edges of the cell of [scan], from there or from a few cells before it; none on a way that has one. */
+	private fun warpWork(scan: Later): Int {
+		val warps = warps ?: return 0
+		val cell = cellOf[scan.node]
+		var at = scan.node
+		while (at >= 0) {
+			if (kind[at].toInt() == WalkWarp.WARP) return 0
+			at = parent[at]
+		}
+		val least = cost[scan.node] - warps.reach + scan.price
+		for (direction in 0 until 8) {
+			if (scan.edges and (1 shl direction) == 0) continue
+			warps.over(cell, direction, ::isClosed, { to -> index.get(to).let { it < 0 || !closed[it] && cost[it] > least } }) { from, to ->
+				if (bannedEdges?.contains(edgeKey(from, to)) != true) offer(index.get(from), false, to, WalkWarp.WARP, scan.price, scan.price, 1.0)
+			}
+		}
+		return LEAP_SCAN_WORK
 	}
 
 	private fun isClosed(cell: Long): Boolean = index.get(cell).let { it >= 0 && closed[it] }
@@ -519,11 +549,15 @@ internal class WalkSearch(
 	/**
 	 * What the way costs at least from [cell], [spent] on the way there: with a [guide] what that knows. Leaps are only looked for once
 	 * no way is cheaper than [leapsFrom], so up to there the rest goes without them; of all that wait for that the best is first ([FIRST]),
-	 * or else a cell would be settled by whichever way came there first.
+	 * or else a cell would be settled by whichever way came there first. A warp leads where the [guide] knows of no way.
 	 */
 	private fun remaining(cell: Long, spent: Double): Double {
 		val straight = heuristic(cell)
 		val guide = guide ?: return straight
+		return min(leastWarped(straight), guided(cell, spent, straight, guide))
+	}
+
+	private fun guided(cell: Long, spent: Double, straight: Double, guide: GoalGuide): Double {
 		val onFoot = max(straight, guide.onFoot(cell))
 		if (leaps == null || spent + onFoot <= leapsFrom) return onFoot
 		val leaping = max(straight, guide.leaping(cell))

@@ -1,6 +1,5 @@
 package de.xclipsen.ircbridge
 
-import com.google.gson.JsonParser
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.inventory.ContainerScreen
 import net.minecraft.core.component.DataComponents
@@ -19,7 +18,6 @@ object AuctionHouseUnderbidFeature {
 	private const val MAX_LOCAL_STALE_MS = 60L * 60L * 1000L
 	private const val FAILURE_RETRY_MS = 30_000L
 	private const val MAX_CACHE_ENTRIES = 128
-	private val PET_RARITIES = listOf("COMMON", "UNCOMMON", "RARE", "EPIC", "LEGENDARY", "MYTHIC")
 	private val priceExecutor = Executors.newSingleThreadExecutor { runnable ->
 		Thread(runnable, "xclipsen-auction-prices").apply { isDaemon = true }
 	}
@@ -170,22 +168,14 @@ object AuctionHouseUnderbidFeature {
 			return rawId
 		}
 
-		val petInfoRaw = nbt.getString("petInfo").getOrNull()?.takeUnless { it.isBlank() } ?: return null
-		return runCatching {
-			val petInfo = JsonParser.parseString(petInfoRaw).asJsonObject
-			val petType = petInfo.get("type")?.asString?.uppercase() ?: return null
-			val petTier = petInfo.get("tier")?.asString?.uppercase() ?: return null
-			val rarityIndex = PET_RARITIES.indexOf(petTier)
-			if (rarityIndex < 0) return null
-			val baseId = "$petType;$rarityIndex"
-			val level = PET_LEVEL_PATTERN.find(stack.hoverName.string)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
-			when {
-				level == 200 -> "$baseId+200"
-				level == 100 -> "$baseId+100"
-				petType == "GOLDEN_DRAGON" && level != null && level >= 100 -> "$baseId+100"
-				else -> baseId
-			}
-		}.getOrNull()
+		val baseId = SkyBlockItemIds.petId(nbt) ?: return null
+		val level = PET_LEVEL_PATTERN.find(stack.hoverName.string)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
+		return when {
+			level == 200 -> "$baseId+200"
+			level == 100 -> "$baseId+100"
+			baseId.startsWith("GOLDEN_DRAGON;") && level != null && level >= 100 -> "$baseId+100"
+			else -> baseId
+		}
 	}
 
 	private fun formatCoins(value: Long): String = String.format(Locale.US, "%,d", value)

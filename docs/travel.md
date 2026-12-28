@@ -34,7 +34,8 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
   another one or `stop()`: `NO_WAY`, `STUCK`, `FALL` (a bad fall), `LAVA` ([below](#lava)) and `FOREIGN_TELEPORT` (a teleport after
   its own warp that went somewhere else). The last three are failsafe stops for a bot (`Failure.isFailsafe`).
 - `options = TravelOptions(warps = false)` walks all the way; `climbs` and `leaps` leave ladders and jumps over gaps out of it. Otherwise the traveler reads the AOTV, its ranges and the
-  mana itself (`gearNote` says what it may use and why not more).
+  mana itself (`gearNote` says what it may use and why not more). `manaReserve` is mana no warp touches, for a module that heals
+  or fights with it (0 unless it says so); as long as the action bar shows no mana, there is no warp with one.
 - `scrolls = true` lets a trip take one `/warp` of the island when that is quicker, and one more as the way out when nothing else works
   (`docs/travel-warps.md`). It is off by default: a `/warp` may change the server, so the module has to open its failsafe
   window for it (`isScrolling`) and to live with an island reset. Only `PathGoto` has it on; the miners keep it off.
@@ -193,6 +194,7 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 | `WalkFalls` | `update(…)`, `depth`, `stopReason(blocks, damage, harmful, sinceLast)` | An unplanned fall: depth from the last ground, and whether it ends the run (below). |
 | `WalkRescue` | `stands(…)`, `next(…)` → `Step`, `tick(…)` → `forward/left/jump/sneak`, `toKnownCell`, `toWay`, `ban`, `giveIn`, `price` | The way out of a stall (below). |
 | `HopScan` | `HopScan(cells, path)`; `step(…)`, `best(progress, pace, gear, late)`, `prepareTicks`, `covers` | Looks ahead along the path (20 blocks, a launch point every 2.5, every block right before water and in it) for the warp that covers the most path per tick, a few tries per tick; for each how far past its launch point the target stays in sight (`Launch.last`). |
+| `WalkWarp` | `over(edge, direction, …) { from, to -> }`, `price` | A warp of the Aspect of the Leech as a move of the search itself ([below](#in-the-rift)). |
 | `EtherwarpHops`, `EtherwarpStep` | `find`, `findTransmission`; `beginRunning`, `tick` → `Landed`/`Failed` | Which path cell a warp reaches from a point; one warp from the hotbar key to the landing. `Hop.replaces`: in place of a climb, a leap or a drop of the way, so it is needed however little it saves. |
 | `TravelRays`, `Transmission`, `Autostep`, `TravelKeys`, `PlayerCells` | | Where feet stand, where a transmission lands, the talisman's full-block step, which keys push the feet a way, other players as walls. |
 | `WalkKeys` | `activate`, `deactivate`, `forward/back/left/right/jump/sprint`, `playerPressing()` | The movement key states while a bot walks (also the Auto Miner's short steps while it mines, `AutoMinerBodyMoves`, never while a walk searches or runs) (`KeyMappingMixin`, after the Hideonleaf bot, before `AutomationInput`); `playerPressing` reads the player's real keys (`KeyMappingAccessor.xclipsenRawDown`). While it is active only its own `sprint` starts a sprint: no double tap of W (`ClientPlayerEntityMixin`), no Auto Sprint. |
@@ -495,6 +497,27 @@ transmission's wait only after 12 ticks: Hypixel says it for a shortened transmi
   one without collision too, and the player lands on top (feet at snow y + 1.05) and drops onto it. `WarpBlocks` therefore
   lets no snow layer pass, and `EtherwarpHops.floorTarget` aims at the snow itself (`EtherwarpRays.coverOf`) when the walk
   cell holds one or two layers.
+
+### In the Rift
+
+No AOTV works there (`noAbilities` in `pads.json`), only the Aspect of the Leech: `AotvItems.findLeech`, a transmission of 3, 4 or 5
+blocks for 60, 60 or 50 mana (the lore's cost counts first). `Traveler.readAotv` takes it on `THE_RIFT` alone; hand, camera, click,
+guards and landing are those of every transmission, and its teleport is the traveler's own.
+
+- **Where it lands** (eight teleports of tier 2, live 2026-12-28, all met exactly; `LeechTransmissionTest`): as an AOTV's
+  transmission with a range of 4. The point 4 blocks from the standing eye along the look gives the cell, the feet come to its
+  middle at a whole height, one block lower when that is free. So it goes up two blocks and more when the look does, and it may end in the air. The
+  server answered about 4 ticks after the click and takes all speed away. None of the eight met a wall: that it is cut short there as
+  the AOTV's is assumed.
+- **What it costs:** of 100 mana 2 come back a second, so 60 take 30 seconds. A fifteenth of that, 40 ticks, is the price of
+  a warp beside its flight (`WarpGear.manaTicks`, `Traveler.MANA_SHARE`): it has to save about 15 blocks at the Rift's speed. The way is planned for the feet
+  (`WarpGear.isRare`): no water, climb or lead of a chained warp counts on it.
+- **Where it is used:** `HopScan` still finds the one that cuts a corner of the way. But up a ledge or over a gap the way on foot
+  mostly begins somewhere else, so the search takes it as a move of its own (`WalkWarp`, one on a way): from a standing cell up to
+  three blocks before an edge or a wall, onto a cell behind it, when all of the feet's places in the first cell reach it. The feet
+  stop there and click (`Traveler.hopPast`), or click on the run before. Without the mana by then, or refused, another way is planned.
+- After a warp there is none until the action bar shows what it left (`AotvMana.isBehind`); with a `manaReserve` that goes for the AOTV too.
+- A goal that only two warps lead to, or one without the mana for it, is `NO_WAY`.
 
 ## Developer commands
 
