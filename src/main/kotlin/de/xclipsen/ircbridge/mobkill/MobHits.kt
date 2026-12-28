@@ -21,6 +21,8 @@ internal class MobHits {
 		/** Hits since it was last seen to take damage, and the tick of the first of these. */
 		var vain = 0
 		var vainSince = first
+		/** It flashed red since then. */
+		var flashed = false
 		var x = 0.0
 		var y = 0.0
 		var z = 0.0
@@ -46,7 +48,10 @@ internal class MobHits {
 	fun sent(id: Int, label: String, ruleId: String, tick: Long, state: State) {
 		val mob = mobs.getOrPut(id) { Mob(id, label, ruleId, tick).also { it.health = state.health } }
 		mob.last = tick
-		if (mob.vain++ == 0) mob.vainSince = tick
+		if (mob.vain++ == 0) {
+			mob.vainSince = tick
+			mob.flashed = false
+		}
 		mob.hits++
 		mob.place(state)
 	}
@@ -84,12 +89,14 @@ internal class MobHits {
 			// Without a health in its name the red flash has to do.
 			if (if (state.health != null && before != null) state.health < before else state.hurt) mob.vain = 0
 			if (state.health != null) mob.health = state.health
+			if (state.hurt) mob.flashed = true
 			if (!mob.answered && tick - mob.first > window) {
 				mob.answered = true
 				learn(mob.ruleId, killed = false)
 				results += mob.result(Outcome.SURVIVED)
 			}
-			if (mob.vain >= IMMUNE_HITS && tick - mob.vainSince >= IMMUNE_TICKS) {
+			val patience = if (mob.flashed && (state.health ?: 0.0) >= COARSE_HEALTH) COARSE_TICKS else IMMUNE_TICKS
+			if (mob.vain >= IMMUNE_HITS && mob.last - mob.vainSince >= patience) {
 				iterator.remove()
 				results += mob.result(Outcome.IMMUNE)
 			} else if (tick - mob.last > FORGET_TICKS) {
@@ -139,6 +146,10 @@ internal class MobHits {
 		const val CLEAVE_RADIUS = 4.5
 		const val IMMUNE_HITS = 6
 		const val IMMUNE_TICKS = 40L
+
+		/** From here on a label rounds the health ("1.2M"): many hits may not show in it, so a mob that flashes red gets longer. */
+		const val COARSE_HEALTH = 1_000_000.0
+		const val COARSE_TICKS = 300L
 		const val MEMORY = 6
 		const val SURVIVALS = 2
 		const val KILLS = 3
