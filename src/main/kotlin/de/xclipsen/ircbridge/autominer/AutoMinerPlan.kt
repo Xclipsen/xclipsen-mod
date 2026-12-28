@@ -15,11 +15,11 @@ import de.xclipsen.ircbridge.IslandType
  *   can be mined ([Plan.fallbackFamilies]: left standing it keeps Mithril spots), and the ability always on (Pickobulus
  *   onto Mithril; Mineshaft hunting, which keeps it off, does not run meanwhile).
  *
- * The Commission Macro ([commission]): only the ore of the chosen commission ([AutoMinerCommissions]), Fastest within it
+ * The Commission Macro ([commission]) and the Route Miner ([route]): only the ore of the chosen commission ([AutoMinerCommissions]) or of the route's spot, Fastest within it
  * (Pickobulus only onto that ore, as the targeting aims it at the request's families).
  */
 internal object AutoMinerPlan {
-	enum class Kind { VEIN, MINESHAFT, COMMISSIONS, GOURMAND }
+	enum class Kind { VEIN, MINESHAFT, COMMISSIONS, ROUTE, GOURMAND }
 
 	/** The stored settings a plan is made from. */
 	data class Settings(
@@ -64,10 +64,15 @@ internal object AutoMinerPlan {
 	 * The Commission Macro's plan: the ore of the chosen commission ([family], null while none is chosen: no targets)
 	 * where it is an ore ([AutoMinerTargets.usable]), Fastest within it, the pickaxe ability when [useAbility].
 	 */
-	fun commission(family: String?, island: IslandType?, glacite: Boolean, useAbility: Boolean): Plan = Plan(
-		Kind.COMMISSIONS, AutoMinerTargeting.Mode.FASTEST,
-		family?.let { AutoMinerTargets.usable(setOf(it), island, glacite) }.orEmpty(), useAbility = useAbility,
-	)
+	fun commission(family: String?, island: IslandType?, glacite: Boolean, useAbility: Boolean): Plan =
+		fastest(Kind.COMMISSIONS, setOfNotNull(family), island, glacite, useAbility)
+
+	/** The Route Miner's plan: the ore of the spot it stands at ([families], empty on the way), mined like a commission's. */
+	fun route(families: Set<String>, island: IslandType?, glacite: Boolean, useAbility: Boolean): Plan =
+		fastest(Kind.ROUTE, families, island, glacite, useAbility)
+
+	private fun fastest(kind: Kind, families: Set<String>, island: IslandType?, glacite: Boolean, useAbility: Boolean) =
+		Plan(kind, AutoMinerTargeting.Mode.FASTEST, AutoMinerTargets.usable(families, island, glacite), useAbility = useAbility)
 
 	private fun mode(fastest: Boolean) = if (fastest) AutoMinerTargeting.Mode.FASTEST else AutoMinerTargeting.Mode.BEST
 

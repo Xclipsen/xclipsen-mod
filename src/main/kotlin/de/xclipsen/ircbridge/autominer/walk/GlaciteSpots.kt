@@ -79,6 +79,16 @@ internal object GlaciteSpots {
 			return best
 		}
 
+		/** Blocks to walk from ([x], [y], [z]) (feet) to [cell]: as in [best], and from the spot nearest to [cell] on to it the same. */
+		fun way(x: Double, y: Double, z: Double, cell: Long): Double {
+			val toX = BlockPos.getX(cell) + 0.5
+			val toY = BlockPos.getY(cell).toDouble()
+			val toZ = BlockPos.getZ(cell) + 0.5
+			val first = all.minByOrNull { it.distanceTo(x, y, z) } ?: return Spot(cell, 0, 0).distanceTo(x, y, z) * DETOUR
+			val last = all.minBy { it.distanceTo(toX, toY, toZ) }
+			return (first.distanceTo(x, y, z) + last.distanceTo(toX, toY, toZ)) * DETOUR + walkFrom(first)[last.index]
+		}
+
 		private fun walk(from: Spot): DoubleArray {
 			val blocks = DoubleArray(size) { Double.POSITIVE_INFINITY }
 			val open = PriorityQueue<Pair<Double, Int>>(compareBy { it.first })

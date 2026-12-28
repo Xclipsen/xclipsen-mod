@@ -45,6 +45,15 @@ class RoutePlannerTest {
 	}
 
 	@Test
+	fun `one ore is mined out, several share the round`() {
+		assertEquals(Double.POSITIVE_INFINITY, RoutePlanner.longestStayTicks(listOf(2_400.0)))
+		val two = RoutePlanner.longestStayTicks(listOf(2_400.0, 2_400.0))
+		val thirteen = RoutePlanner.longestStayTicks(List(13) { 2_400.0 })
+		assertTrue(two in 1.0..600.0, "$two")
+		assertTrue(thirteen < two, "$thirteen")
+	}
+
+	@Test
 	fun `no ticked ore in the list means no round`() {
 		assertNull(RoutePlanner.plan(GlaciteSpots.list(), emptyList(), 1.0))
 		assertNull(RoutePlanner.plan(GlaciteSpots.list(), listOf(ore("mithril")), 1.0))

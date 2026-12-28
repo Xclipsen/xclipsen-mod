@@ -5,9 +5,12 @@ import de.xclipsen.ircbridge.autominer.AutoMinerDriver
 import de.xclipsen.ircbridge.autominer.AutoMinerOptions
 import de.xclipsen.ircbridge.autominer.CommissionMacro
 import de.xclipsen.ircbridge.autominer.CommissionMacroOptions
+import de.xclipsen.ircbridge.autominer.RouteMiner
+import de.xclipsen.ircbridge.autominer.RouteMinerOptions
 import com.mojang.authlib.GameProfile
 import de.xclipsen.ircbridge.CommissionTracker
 import de.xclipsen.ircbridge.HotbarSwapGuard
+import de.xclipsen.ircbridge.HypixelOres
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
@@ -274,12 +277,12 @@ object AutoTest {
 	/** `-Dxclipsen.autotest.scenario=mining`: the Dwarven Mines mining run. */
 	private val MINING = System.getProperty("xclipsen.autotest.scenario")?.trim()?.lowercase() == "mining"
 
-	enum class MinerMode { AUTO, MACRO, COMMISSION, SCRIPTED, NONE }
+	enum class MinerMode { AUTO, MACRO, COMMISSION, ROUTE, SCRIPTED, NONE }
 
 	/**
-	 * `-Dxclipsen.autotest.miner=auto|macro|commission|scripted|none`: who mines. auto takes the Auto Miner when its
-	 * command `/xclipsen miner start` exists and the [ScriptedMiner] otherwise; commission runs the Commission Macro; none
-	 * only stands there (manual checks).
+	 * `-Dxclipsen.autotest.miner=auto|macro|commission|route|scripted|none`: who mines. auto takes the Auto Miner when its
+	 * command `/xclipsen miner start` exists and the [ScriptedMiner] otherwise; commission runs the Commission Macro, route
+	 * the Route Miner; none only stands there (manual checks).
 	 */
 	private val MINER_REQUEST: MinerMode = System.getProperty("xclipsen.autotest.miner")?.trim()?.uppercase()
 		?.let { name -> MinerMode.entries.firstOrNull { it.name == name } } ?: MinerMode.AUTO
@@ -298,15 +301,17 @@ object AutoTest {
 	/** `-Dxclipsen.autotest.gourmandAt=<seconds>` starts the Mithril Gourmand that many seconds into the run. */
 	private val GOURMAND_AT_TICKS = System.getProperty("xclipsen.autotest.gourmandAt")?.toIntOrNull()?.takeIf { it >= 0 }?.times(20)
 
+	private val MINER_FIELD_PREFIXES = listOf("autoMiner", "commissionMacro", "routeMiner")
+
 	/**
-	 * `-Dxclipsen.autotest.minerConfig=autoMinerMode=fastest,commissionMacroEtherwarp=false` sets Auto Miner and Commission
-	 * Macro config fields (`autoMiner*` and `commissionMacro*` only: booleans, numbers, strings) for this run; nothing is
-	 * saved.
+	 * `-Dxclipsen.autotest.minerConfig=autoMinerMode=fastest,routeMinerOres=umber+ruby` sets config fields of the Auto Miner,
+	 * the Commission Macro and the Route Miner (`autoMiner*`, `commissionMacro*` and `routeMiner*` only: booleans, numbers,
+	 * strings, lists with `+`) for this run; nothing is saved.
 	 */
 	private val MINER_CONFIG: List<Pair<String, String>> = System.getProperty("xclipsen.autotest.minerConfig").orEmpty()
 		.split(',').mapNotNull { entry ->
 			val parts = entry.split('=', limit = 2).map(String::trim)
-			if (parts.size == 2 && (parts[0].startsWith("autoMiner") || parts[0].startsWith("commissionMacro"))) parts[0] to parts[1] else null
+			if (parts.size == 2 && MINER_FIELD_PREFIXES.any(parts[0]::startsWith)) parts[0] to parts[1] else null
 		}
 
 	private fun applyMinerConfig(config: de.xclipsen.ircbridge.BridgeConfig) {
@@ -324,6 +329,7 @@ object AutoTest {
 				java.lang.Float.TYPE -> value.toFloatOrNull()
 				java.lang.Double.TYPE -> value.toDoubleOrNull()
 				String::class.java -> value
+				MutableSet::class.java -> value.split('+').filterTo(LinkedHashSet(), String::isNotEmpty)
 				else -> null
 			}
 			if (parsed == null) {
@@ -381,13 +387,38 @@ object AutoTest {
 	 * position) at the first position as the miner starts and moves it to the next one every [DUMMY_MOVE_TICKS]: another
 	 * player in the Auto Miner's lines of sight.
 	 */
-	private val DUMMY_AT: List<Vec3> = System.getProperty("xclipsen.autotest.dummy").orEmpty().split(';').mapNotNull { entry ->
-		entry.split(',').mapNotNull { it.trim().toDoubleOrNull() }.takeIf { it.size == 3 }?.let { Vec3(it[0], it[1], it[2]) }
-	}
+	private val DUMMY_AT: List<Vec3> = positions("xclipsen.autotest.dummy")
 	private const val DUMMY_MOVE_TICKS = 300
 	private const val DUMMY_ENTITY_ID = -424_242
 	private val DUMMY_UUID = java.util.UUID.nameUUIDFromBytes("xclipsen-testmod-dummy-player".toByteArray())
 	private var dummy: RemotePlayer? = null
+
+	/**
+	 * `-Dxclipsen.autotest.mined=x,y,z;x,y,z`: spots (feet) other players emptied before the start. The ore around them is
+	 * bedrock for the whole run.
+	 */
+	private val MINED: List<Vec3> = positions("xclipsen.autotest.mined")
+	private const val MINED_RADIUS = 6
+
+	private fun positions(property: String): List<Vec3> = System.getProperty(property).orEmpty().split(';').mapNotNull { entry ->
+		entry.split(',').mapNotNull { it.trim().toDoubleOrNull() }.takeIf { it.size == 3 }?.let { Vec3(it[0], it[1], it[2]) }
+	}
+
+	private fun emptySpots(client: Minecraft) {
+		val server = client.singleplayerServer ?: return
+		if (MINED.isNotEmpty()) server.execute {
+			val level = server.playerList.players.firstOrNull()?.level() ?: return@execute
+			var blocks = 0
+			for (spot in MINED.map(BlockPos::containing)) {
+				for (pos in BlockPos.betweenClosed(spot.offset(-MINED_RADIUS, -MINED_RADIUS, -MINED_RADIUS), spot.offset(MINED_RADIUS, MINED_RADIUS, MINED_RADIUS))) {
+					if (HypixelOres.family(level.getBlockState(pos).block, IslandType.DWARVEN_MINES, true) == null) continue
+					level.setBlockAndUpdate(pos, Blocks.BEDROCK.defaultBlockState())
+					blocks++
+				}
+			}
+			LOGGER.info("[AutoTest] {} spots emptied, {} blocks", MINED.size, blocks)
+		}
+	}
 
 	private fun tickDummy(client: Minecraft) {
 		if (DUMMY_AT.isEmpty() || miner == MinerMode.NONE || runTicks % DUMMY_MOVE_TICKS != 1) return
@@ -536,6 +567,7 @@ object AutoTest {
 			player.connection.sendCommand("hlt set inputJitter $JITTER_TICKS")
 			SETTINGS.forEach { (key, value) -> player.connection.sendCommand("hlt set $key $value") }
 			player.connection.sendCommand("hlt mining kit")
+			emptySpots(client)
 			if (COMMISSIONS) player.connection.sendCommand("hlt mining commissions start" + if (COMMISSIONS_SET == "true") "" else " $COMMISSIONS_SET")
 			START_AT?.let { teleport(client, player.uuid, it) }
 			LOGGER.info("[AutoTest] mining run: settings {}, miner starts in {} ticks, run lasts {} s", SETTINGS, KIT_TO_START_TICKS, total / 20)
@@ -575,6 +607,7 @@ object AutoTest {
 				MinerMode.SCRIPTED -> ScriptedMiner.statusLine()
 				MinerMode.MACRO -> AutoMinerBot.statusLine(AutoMinerDriver)
 				MinerMode.COMMISSION -> AutoMinerBot.statusLine(CommissionMacro)
+				MinerMode.ROUTE -> AutoMinerBot.statusLine(RouteMiner)
 				else -> ""
 			}
 			LOGGER.info("[AutoTest t={}] miner {} fps={} | {}", runTicks, miner, client.fps, status)
@@ -590,6 +623,10 @@ object AutoTest {
 				MinerMode.COMMISSION -> {
 					LOGGER.info("[AutoTest] RUN Commission Macro: {}", AutoMinerBot.statusLine(CommissionMacro))
 					player.connection.sendCommand("xclipsen commissionmacro stop")
+				}
+				MinerMode.ROUTE -> {
+					LOGGER.info("[AutoTest] RUN Route Miner: {}", AutoMinerBot.statusLine(RouteMiner))
+					player.connection.sendCommand("xclipsen routeminer stop")
 				}
 				MinerMode.SCRIPTED -> ScriptedMiner.stop(client)
 				else -> Unit
@@ -638,6 +675,17 @@ object AutoTest {
 					CommissionMacroOptions.apply(config)
 				}
 				client.player?.connection?.sendCommand("xclipsen commissionmacro start")
+			}
+			MinerMode.ROUTE -> {
+				XclipsenIrcBridgeClient.instance?.config()?.let { config ->
+					if (!config.routeMinerModuleEnabled) {
+						config.routeMinerModuleEnabled = true
+						LOGGER.info("[AutoTest] enabled the Route Miner module for this run")
+					}
+					applyMinerConfig(config)
+					RouteMinerOptions.apply(config)
+				}
+				client.player?.connection?.sendCommand("xclipsen routeminer start")
 			}
 			MinerMode.SCRIPTED -> ScriptedMiner.start(client)
 			else -> Unit

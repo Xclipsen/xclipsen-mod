@@ -90,8 +90,6 @@ internal object AutoMinerDriver : MinerDriver {
 	/** The place the walk was last sent to: [portalCell] or [home]. */
 	private var headed: Long? = null
 	private val camp = CampReturn(::leaveVein) { AutoMinerBot.resumeTool("arrived at the Dwarven Base Camp") }
-	/** When the player came to the camp to warm up, or 0. */
-	private var warmSinceMs = 0L
 	/** Since when the player is back from the Mineshaft, or somewhere else, or 0. */
 	private var backSinceMs = 0L
 
@@ -313,7 +311,6 @@ internal object AutoMinerDriver : MinerDriver {
 		headed = null
 		portal.reset()
 		portalCell = null
-		warmSinceMs = 0L
 		backSinceMs = 0L
 	}
 
@@ -371,10 +368,7 @@ internal object AutoMinerDriver : MinerDriver {
 	/** Away from the vein ([home]), one tick with nothing to mine: to the portal and the wait there, the warming up at the camp, the way back. */
 	private fun tickAway(client: Minecraft, nowMs: Long): Boolean {
 		if (portal.phase == PortalTrip.Phase.WAITING) return true
-		if (AutoMinerBot.atBaseCamp() && LocationTracker.currentCold > WARM) {
-			if (warmSinceMs == 0L) warmSinceMs = nowMs
-			if (nowMs - warmSinceMs < MAX_WARM_MS) return true
-		}
+		if (camp.isWarming(nowMs)) return true
 		val walker = walk.walker
 		val goal = portalCell ?: home ?: return false
 		if (headed != goal) {
@@ -490,9 +484,6 @@ internal object AutoMinerDriver : MinerDriver {
 	/** The portal's hologram is looked for every this many ticks, and the walk lets go this close to it. Only a click enters it, and the run never clicks. */
 	private const val PORTAL_LOOK_TICKS = 5
 	private const val PORTAL_REACH = 3.0
-	/** At the camp the run waits until the Cold fell to this, at most so long. */
-	private const val WARM = 5
-	private const val MAX_WARM_MS = 10_000L
 	/** Back from the Mineshaft, the location settles this long. */
 	private const val BACK_SETTLE_MS = 3_000L
 	/** The walk's searches: spots this close need no long way (blocks of way, cells). */
