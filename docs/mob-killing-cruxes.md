@@ -2,7 +2,7 @@
 
 Shy, Volt, Shadow, Scribe and Frozille cannot be hurt for a while in every fight and take Rift Time from a player who goes on as with any
 other mob. They have fights of their own in `mobkill/crux`; the Splatter does not need one (its hearts are the bot's business), all other
-mobs are fought as before. The template "Rift Cruxes" puts the five on the list. The numbers come from eight videos read frame by frame (most
+mobs are fought as before; the Puff has [a farm](#puff). The template "Rift Cruxes" puts the five on the list. The numbers come from eight videos read frame by frame (most
 of 2023), guides and other mods; **none was measured with this bot**: see [What to measure](#what-to-measure).
 
 ## How it is built
@@ -46,6 +46,20 @@ Frozille 16 s); after it the mob is left alone for 10 s, or hit again where that
   before the first hit, is left alone. With ice left a second before the boom the feet run. After it the mob is still there and takes one more hit. Only with 100 % Living Metal in all four
   armor parts and 240 s of Rift Time; else it is skipped, said once in chat, and the Living Stillness is closed for all ways.
 
+## Puff
+
+A farm, not a fight, with a template of its own ("Puff"). Puffs only appear over a player who moves on the Mountaintop (read from the sidebar), hang there and vanish after 100 s. A killed one takes the next within 10 blocks along,
+one every half second, and the crux of each is likelier than the last one's, sure from the tenth on. `PuffFarm` decides, `PuffLaps` finds the way:
+
+1. **Collect**: laps with the shared traveler, as high up as there is room for them, only over cells without an edge within two blocks (below there is nothing), with jumps on straight and level parts.
+2. **Start** once 13 hang together, or the oldest of them for 80 s: with the Blowgun setting on, it stands and shoots the nearest one it sees (right click, about four shots; six without
+   any effect, and it takes another one). The mana for the heal item stays. Without a blowgun, a sight or the mana the weapon does it, as with any other mob, where one hangs within three blocks of the eyes. After 15 s without
+   success it runs on and tries again 5 s later.
+3. **Chain**: waits until none has gone for 2 s.
+
+Other mobs of the list come first. Drinking a Gravity Splash Potion (vending machine at `16 139 18`) before is worth it: Puffs appear twice as often. The bot does not do that by itself. Without the zone "Mountaintop" it says once
+that it has to go up there; it does not go by itself.
+
 ## What to measure
 
 `/xclipsen dev mobkilling status` shows the fights, the circles and the Rift Time lost per ability. The log (INFO, `xclipsen_mod/mobkilling`) has
@@ -65,4 +79,7 @@ order, the distance and the angle between the look and the mob.
 | `ScribeTactic.LOOK_TICKS`, `ON_IT_DEGREES` | 12, 7 | a look turns a block at once on the videos; how exact it has to be |
 | `ScribeTactic.PILLAR_BLOCKS`, `CruxFights.PILLAR_RADIUS` | 20, 12 | how far the Temporal Pillar pulls |
 | `CruxFights.METAL_KEY`, `LivingMetal` | `lm_evo` | how the armor tells its Living Metal (logged once) |
+| `CruxFights.SHOT_TICKS`, `PuffFarm.SHOT_BLOCKS` | 8, 24 | how fast and how far the blowgun shoots; whether it flies straight |
+| `CruxFights.PUFF_HALF` | 0.22 | whether the shot hits the head that shows or the stand under it |
+| `PuffFarm.BATCH` | 13 | whether more in one go is worth the wait |
 | `PhaseTactic.VAIN_TICKS` | 25 | hits that do nothing |

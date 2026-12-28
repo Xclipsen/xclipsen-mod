@@ -2,8 +2,10 @@ package de.xclipsen.ircbridge.mobkill.crux
 
 import de.xclipsen.ircbridge.EntityLabels
 import de.xclipsen.ircbridge.EspSkins
+import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.MobNametag
 import de.xclipsen.ircbridge.SkyBlockItemIds
+import de.xclipsen.ircbridge.automation.AotvMana
 import de.xclipsen.ircbridge.automation.AutomationDebug
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.EtherwarpRays
@@ -17,6 +19,7 @@ import de.xclipsen.ircbridge.automation.travel.WalkSearch
 import de.xclipsen.ircbridge.mobkill.MobFootwork
 import de.xclipsen.ircbridge.mobkill.MobHits
 import de.xclipsen.ircbridge.mobkill.MobScanner
+import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
@@ -26,10 +29,13 @@ import net.minecraft.core.particles.ParticleOptions
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.util.Mth
 import net.minecraft.world.entity.Display
+import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.phys.BlockHitResult
+import net.minecraft.world.phys.EntityHitResult
 import net.minecraft.world.phys.HitResult
+import net.minecraft.world.phys.Vec3
 import org.slf4j.LoggerFactory
 import java.util.Random
 import kotlin.jvm.optionals.getOrNull
@@ -57,6 +63,15 @@ internal interface CruxHost {
 	fun body(player: LocalPlayer): MobFootwork.Body
 	fun press(keys: Int)
 	fun takeWeapon(player: LocalPlayer): Boolean
+
+	/** An entry for Puffs is on; the hotbar slot (0..8) of the blowgun, or -1; the mana the heal item takes. */
+	val wantsPuffs: Boolean
+	val blowgunSlot: Int
+	val healMana: Int
+
+	/** Nothing to fight. */
+	fun isIdle(player: LocalPlayer): Boolean
+	fun aimPoint(entity: Entity): Vec3
 	fun announce(message: String)
 }
 
@@ -129,7 +144,15 @@ internal class CruxFights(private val host: CruxHost) {
 	private var stillTicks = 0
 	private var metalTick = Long.MIN_VALUE / 2
 	private var hasMetal = false
+	private var metalText = ""
+
+	/** No way was found: not looked for again before. */
+	private var nextLook = 0L
 	private val refused = HashSet<String>()
+	private val farm = PuffFarm()
+	private var puffOrder: PuffFarm.Order? = null
+	private var isOnTop = false
+	private var topTick = Long.MIN_VALUE / 2
 
 	fun clear() {
 		sessions.clear()
@@ -146,7 +169,13 @@ internal class CruxFights(private val host: CruxHost) {
 		track.clear()
 		goal = null
 		metalTick = Long.MIN_VALUE / 2
+		metalText = ""
+		nextLook = 0L
 		refused.clear()
+		farm.clear()
+		puffOrder = null
+		isOnTop = false
+		topTick = Long.MIN_VALUE / 2
 	}
 
 	private fun session(id: Int): Session? = sessions.firstOrNull { it.id == id }
@@ -157,6 +186,7 @@ internal class CruxFights(private val host: CruxHost) {
 	fun allows(seen: MobScanner.Seen, player: LocalPlayer): Boolean {
 		if (!host.inRift) return true
 		if (session(seen.id)?.tactic?.inPhase == true) return false
+		if (seen.label == CruxMobs.PUFF) return (puffOrder as? PuffFarm.Order.Sword)?.ids?.contains(seen.id) == true
 		if (seen.label == CruxMobs.FROZILLE) FrozilleTactic.problem(hasMetal(player), host.riftSeconds)?.let { problem ->
 			if (host.riftSeconds >= 0 && refused.add(problem)) host.announce("leaves the Frozilles alone: $problem.")
 			return false
@@ -213,6 +243,7 @@ internal class CruxFights(private val host: CruxHost) {
 			session?.foughtTick = host.tick
 		}
 		for (session in sessions.toList()) advance(session, player)
+		puffOrder = if (host.wantsPuffs) watchPuffs(player) else null
 		sessions.removeAll(::isPast)
 		zones = zones(player)
 	}
@@ -389,7 +420,9 @@ internal class CruxFights(private val host: CruxHost) {
 		metalTick = host.tick
 		val parts = listOf(EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET).map { part(player.getItemBySlot(it)) }
 		hasMetal = LivingMetal.isComplete(parts)
-		if (!hasMetal && refused.isEmpty()) LOGGER.info("Mob Killing: Living Metal in the armor: {}", parts.joinToString { "${it.id.ifEmpty { "-" }} ${LivingMetal.percent(it) ?: "?"} (${it.lore.filter { line -> '%' in line }})" })
+		val text = parts.joinToString { "${it.id.ifEmpty { "-" }} ${LivingMetal.percent(it) ?: "?"} (${it.lore.filter { line -> '%' in line }})" }
+		if (text != metalText) LOGGER.info("Mob Killing: Living Metal in the armor: {}", text)
+		metalText = text
 		return hasMetal
 	}
 
@@ -413,6 +446,7 @@ internal class CruxFights(private val host: CruxHost) {
 			hides && session?.order !is MobOrder.Avert -> hide(player)
 			session != null -> carryOut(client, player, session, busy)
 			zones.depth(player.x, player.y, player.z) > (if (isHeld) -EDGE else 0.0) -> leave(player)
+			puffOrder != null && puffOrder !is PuffFarm.Order.Sword && host.isIdle(player) -> farm(client, player, busy)
 			else -> {
 				release()
 				if (host.tick % CROSS_TICKS == 0L) lookAhead(player)
@@ -591,8 +625,8 @@ internal class CruxFights(private val host: CruxHost) {
 		travelFeet()
 		val traveler = host.traveler
 		val zones = zones
-		if (traveler.isSurveying || (traveler.status == Traveler.Status.RUNNING && goal?.let { zones.depth(it) <= 0.0 } == true)) return
-		goTo("out of the circle", OUT_BLOCKS) { RunLoop.out(it, zones) }
+		if (traveler.isSurveying || host.tick < nextLook || (traveler.status == Traveler.Status.RUNNING && goal?.let { zones.depth(it) <= 0.0 } == true)) return
+		goTo("out of the circle", OUT_BLOCKS) { search, _ -> RunLoop.out(search, zones) }
 	}
 
 	private fun seek(player: LocalPlayer, session: Session, order: MobOrder.Seek) {
@@ -626,19 +660,25 @@ internal class CruxFights(private val host: CruxHost) {
 	private fun run(player: LocalPlayer, session: Session) {
 		travelFeet()
 		if (track.isEmpty()) track += session.x to session.z
+		// It may come up after 13 ticks: the first steps do not wait for the way.
+		if (!host.traveler.isWalking) stepOff(player, session)
+		val chaser = session.x to session.z
+		val zones = zones
+		legs(player, "a run from the Shadow") { track -> { search, _ -> RunLoop.onward(search, RunLoop.Course(track, session.homeX, session.homeZ, zones, chaser)) } }
+	}
+
+	/** On and on: the next leg is looked for before the last one ends. [choose] gets where the feet were, and picks a cell on the planner's thread. */
+	private fun legs(player: LocalPlayer, label: String, choose: (List<Pair<Double, Double>>) -> (WalkSearch, WarpCells) -> Long?) {
 		if (host.tick % TRACK_TICKS == 0L) {
 			track += player.x to player.z
 			while (track.size > TRACK_SIZE) track.removeFirst()
 		}
 		val traveler = host.traveler
-		// It may come up after 13 ticks: the first steps do not wait for the way.
-		if (!traveler.isWalking) stepOff(player, session)
-		if (traveler.isSurveying) return
+		if (traveler.isSurveying || host.tick < nextLook) return
 		val left = goal?.let { Bearings.distance(player.x, player.z, BlockPos.getX(it) + 0.5, BlockPos.getZ(it) + 0.5) }
 		if (left != null && left > NEXT_LEG_BLOCKS && traveler.status == Traveler.Status.RUNNING && host.tick - legTick < LEG_TICKS) return
 		legTick = host.tick
-		val course = RunLoop.Course(track.toList(), session.homeX, session.homeZ, zones, session.x to session.z)
-		goTo("a run from the Shadow", RUN_BLOCKS) { RunLoop.onward(it, course) }
+		goTo(label, RUN_BLOCKS, choose(track.toList()))
 	}
 
 	private fun stepOff(player: LocalPlayer, session: Session) {
@@ -649,10 +689,11 @@ internal class CruxFights(private val host: CruxHost) {
 		step(player, dx, dz)
 	}
 
-	private fun goTo(label: String, blocks: Double, choose: (WalkSearch) -> Long?) {
+	private fun goTo(label: String, blocks: Double, choose: (WalkSearch, WarpCells) -> Long?) {
 		var found: Long? = null
-		host.traveler.survey(blocks, SURVEY_NODES, look = { search, _ -> found = choose(search) }) { search ->
+		host.traveler.survey(blocks, SURVEY_NODES, look = { search, cells -> found = choose(search, cells) }) { search ->
 			val cell = found
+			if (cell == null) nextLook = host.tick + NO_WAY_TICKS
 			if (!isHeld || hasFeet || search == null || cell == null) return@survey
 			goal = cell
 			host.traveler.goTo(TravelGoal.AnyOf(cell), label, search)
@@ -685,6 +726,76 @@ internal class CruxFights(private val host: CruxHost) {
 	private fun iceProblem(hit: HitResult?, order: MobOrder.Break): String? =
 		if (hit is BlockHitResult && hit.type == HitResult.Type.BLOCK && hit.blockPos.asLong() in order.due) null else "none of its ice under the crosshair"
 
+	// ── The Puffs ─────────────────────────────────────────────────────
+
+	private fun watchPuffs(player: LocalPlayer): PuffFarm.Order? {
+		if (host.tick - topTick >= TOP_TICKS) {
+			topTick = host.tick
+			isOnTop = LocationTracker.sidebarLines(Minecraft.getInstance()).any { ChatFormatting.stripFormatting(it)?.contains(TOP, ignoreCase = true) == true }
+		}
+		val puffs = host.mobs.filter { it.label == CruxMobs.PUFF && !it.isDead }.map { seen -> host.aimPoint(seen.entity).let { PuffFarm.Puff(seen.id, it.x, it.y, it.z, seen.health) } }
+		if (!isOnTop && puffs.isEmpty()) {
+			if (TOP !in refused && host.isIdle(player) && refused.add(TOP)) host.announce("Puffs only appear on the $TOP: go up there first.")
+			return null
+		}
+		val cells = host.cells ?: return null
+		return farm.order(PuffFarm.View(host.tick, player.x, player.eyeY, player.z, puffs, canShoot(player)) { TravelRays.lineOfSight(cells, player.x, player.eyeY, player.z, it.x, it.y, it.z) })
+	}
+
+	/** The blowgun is in its slot, and its mana does not come out of what the heal item needs. */
+	private fun canShoot(player: LocalPlayer): Boolean {
+		val slot = host.blowgunSlot
+		if (slot < 0 || player.inventory.getItem(slot).isEmpty) return false
+		return AotvMana.currentMana().let { it < 0 || it >= host.healMana + SHOT_MANA }
+	}
+
+	private fun farm(client: Minecraft, player: LocalPlayer, busy: Boolean) = when (val order = puffOrder) {
+		PuffFarm.Order.Laps -> {
+			take("Collecting Puffs")
+			travelFeet()
+			legs(player, "a lap for the Puffs") { track -> { search, cells -> PuffLaps.next(search, cells, track) } }
+			hop(player)
+		}
+		is PuffFarm.Order.Shoot -> {
+			take("Shooting a Puff")
+			shoot(client, player, order.id, busy)
+		}
+		PuffFarm.Order.Wait -> {
+			take("Waiting for the Puffs")
+			ownFeet()
+			host.press(MobFootwork.NONE)
+		}
+		is PuffFarm.Order.Sword, null -> Unit
+	}
+
+	/** Jumps on straight and level parts of the way, well off every edge. */
+	private fun hop(player: LocalPlayer) {
+		val cells = host.cells ?: return
+		if (host.traveler.phase != Traveler.Phase.WALKING || !player.onGround() || !player.isSprinting) return
+		val path = host.traveler.trip?.path?.cells ?: return
+		val from = path.indices.minByOrNull { square(BlockPos.getX(path[it]) + 0.5 - player.x) + square(BlockPos.getZ(path[it]) + 0.5 - player.z) + square(BlockPos.getY(path[it]) - player.y) } ?: return
+		if (PuffLaps.canHop(cells, path, from)) WalkKeys.jump = true
+	}
+
+	private fun shoot(client: Minecraft, player: LocalPlayer, id: Int, busy: Boolean) {
+		ownFeet()
+		host.press(MobFootwork.NONE)
+		val point = host.aimPoint(host.find(id)?.entity ?: return)
+		watchPoint(player, point.x, point.y, point.z)
+		val off = Bearings.angle(player.yRot.toDouble(), player.xRot.toDouble(), player.x, player.eyeY, player.z, point.x, point.y, point.z)
+		val distance = kotlin.math.sqrt(player.distanceToSqr(point.x, point.y - player.eyeHeight, point.z)).coerceAtLeast(1.0)
+		if (busy || host.tick < nextClick || off > Math.toDegrees(kotlin.math.atan(PUFF_HALF / distance))) return
+		if (!AutomationInput.selectHotbar(player, host.blowgunSlot) || !AutomationInput.canClickThisTick()) return
+		val cells = host.cells ?: return
+		val look = player.lookAngle
+		if (EtherwarpRays.interactableInUseReach(cells, player.x, player.eyeY, player.z, look.x, look.y, look.z)) return
+		// Nobody else's body right before the face.
+		if (AutomationInput.clickUse(client) { hit -> if (hit is EntityHitResult && host.find(hit.entity.id)?.label != CruxMobs.PUFF) "another entity under the crosshair" else null }) {
+			farm.shot(id)
+			nextClick = host.tick + SHOT_TICKS + random.nextInt(3)
+		}
+	}
+
 	// ── Helpers ───────────────────────────────────────────────────────
 
 	private fun distance(session: Session, player: LocalPlayer): Double = Bearings.distance(player.x, player.z, session.x, session.z)
@@ -697,7 +808,7 @@ internal class CruxFights(private val host: CruxHost) {
 		val tick = host.tick
 		return "doing=${doing ?: "-"}, " + sessions.joinToString(prefix = "fights=[", postfix = "]") { session ->
 			"${session.label} #${session.id} ${session.health ?: "?"}hp ${session.order::class.simpleName}" + (if (session.tactic.inPhase) " ${tick - session.tactic.since}t" else "") + (if (session.bumps > 0) " bumps=${session.bumps}" else "")
-		} + ", circles=[${zones.all.joinToString { "${it.label} ${d(it.radius)}" }}], shyLines=${names.count { ShyTactic.isLine(it.text) }}, timeLost=[${losses.describe()}]"
+		} + ", circles=[${zones.all.joinToString { "${it.label} ${d(it.radius)}" }}], shyLines=${names.count { ShyTactic.isLine(it.text) }}, puffs=${if (host.wantsPuffs) "${farm.describe()}${if (isOnTop) "" else ", not on top"}" else "-"}, timeLost=[${losses.describe()}]"
 	}
 
 	private companion object {
@@ -766,6 +877,7 @@ internal class CruxFights(private val host: CruxHost) {
 		const val OUT_BLOCKS = 40.0
 		const val RUN_BLOCKS = 40.0
 		const val SURVEY_NODES = 5_000
+		const val NO_WAY_TICKS = 10L
 
 		/** The next leg of a run is looked for this long before the last one ends, so the feet never stop. */
 		const val NEXT_LEG_BLOCKS = 7.0
@@ -776,5 +888,16 @@ internal class CruxFights(private val host: CruxHost) {
 		/** From the middle of the cube: two blocks before its side, all of it in reach. 5 to 7 clicks a second; how many the server takes is not known. */
 		const val ICE_BLOCKS = 3.2
 		const val ICE_CLICK_TICKS = 3L
+
+		/** Where the Puffs are, as the sidebar has it. */
+		const val TOP = "Mountaintop"
+		const val TOP_TICKS = 40L
+
+		/** The Berberis Blowgun takes 5 mana a shot (wiki). How fast it shoots is not known, a guess. */
+		const val SHOT_MANA = 5
+		const val SHOT_TICKS = 8L
+
+		/** Half of the head it is, about half a block wide (videos); the shot is taken as straight. */
+		const val PUFF_HALF = 0.22
 	}
 }

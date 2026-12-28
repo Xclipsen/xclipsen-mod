@@ -191,6 +191,7 @@ internal object MobKillingBot {
 			config.mobKillingRules.none { it.enabled && it.hasFilter() } -> "add a mob to the list first (/xclipsen mobkilling)"
 			weaponSlots(config).any { player.inventory.getItem(it).isEmpty } -> "put the weapon in hotbar slot ${weaponSlots(config).first { player.inventory.getItem(it).isEmpty } + 1}"
 			config.mobKillingHealSlot > 0 && player.inventory.getItem(config.mobKillingHealSlot - 1).isEmpty -> "put the heal item in hotbar slot ${config.mobKillingHealSlot}, or set it to None"
+			config.mobKillingBlowgunSlot > 0 && wantsPuffs(config) && player.inventory.getItem(config.mobKillingBlowgunSlot - 1).isEmpty -> "put the blowgun in hotbar slot ${config.mobKillingBlowgunSlot}, or set it to None"
 			else -> null
 		}
 	}
@@ -201,6 +202,8 @@ internal object MobKillingBot {
 		-> false
 		else -> true
 	}
+
+	private fun wantsPuffs(config: BridgeConfig): Boolean = config.mobKillingRules.any { it.enabled && it.isPuffs() }
 
 	/** The hotbar slots (0..8) of the module's weapon and of those the enabled rules name. */
 	private fun weaponSlots(config: BridgeConfig): List<Int> =
@@ -826,6 +829,15 @@ internal object MobKillingBot {
 		override fun takeWeapon(player: LocalPlayer): Boolean = AutomationInput.selectHotbar(player, (config()?.mobKillingWeaponSlot ?: 1) - 1)
 
 		override fun announce(message: String) = MobKillingBot.announce(message)
+
+		override val wantsPuffs: Boolean get() = rules.any { it.isPuffs() }
+		override val blowgunSlot: Int get() = (config()?.mobKillingBlowgunSlot ?: 0) - 1
+		override val healMana: Int
+			get() = ((config()?.mobKillingHealSlot ?: 0) - 1).takeIf { it >= 0 }?.let { slot -> Minecraft.getInstance().player?.inventory?.getItem(slot) }?.let(MobHealer::manaCost) ?: 0
+
+		override fun isIdle(player: LocalPlayer): Boolean = target == null && !onBreak && state != State.FLEE && candidates(player).isEmpty()
+
+		override fun aimPoint(entity: Entity): Vec3 = MobKillingBot.aimPoint(entity)
 	}
 
 	private fun weaponSlot(rule: MobKillingRule): Int = (if (rule.weaponSlot > 0) rule.weaponSlot else config()?.mobKillingWeaponSlot ?: 1) - 1
@@ -911,7 +923,7 @@ internal object MobKillingBot {
 	// ── Safety ────────────────────────────────────────────────────────
 
 	private fun failsafeOptions(config: BridgeConfig): BotFailsafe.Options = BotFailsafe.Options(
-		watchedSlots = weaponSlots(config).toIntArray(),
+		watchedSlots = (weaponSlots(config) + listOf(config.mobKillingBlowgunSlot - 1).filter { it >= 0 && wantsPuffs(config) }).distinct().toIntArray(),
 		// The fight costs health: the heal item sees to that, and outside the Rift nothing does (la, 2026-12-28).
 		lowHealthFraction = 0.0,
 		expectedMove = { tick -> traveler.ownTeleport(tick) },

@@ -210,6 +210,9 @@ internal object CruxMobs {
 	const val SCRIBE = "Scribe"
 	const val FROZILLE = "Frozille"
 
+	/** No fight, but a farm of its own ([PuffFarm]). */
+	const val PUFF = "Puff"
+
 	/** A new fight with the mob called [label], or null when it is fought like any other. */
 	fun tactic(label: String): MobTactic? = when (label) {
 		SHY -> ShyTactic()

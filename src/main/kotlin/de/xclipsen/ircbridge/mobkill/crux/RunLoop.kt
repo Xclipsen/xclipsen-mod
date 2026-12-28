@@ -13,10 +13,11 @@ import kotlin.math.abs
 internal object RunLoop {
 	/**
 	 * A run in a loop: where the feet were lately ([track], x and z, the newest last) and the middle of the place to stay around. No way leads
-	 * past the [chaser], if there is another.
+	 * past the [chaser] or through one of the [zones], if there is another; when it [isStrict] none ever leaves the cells that are allowed.
 	 */
 	class Course(
 		val track: List<Pair<Double, Double>>, val homeX: Double, val homeZ: Double, val zones: DangerZones = DangerZones.NONE, val chaser: Pair<Double, Double>? = null,
+		val isStrict: Boolean = false,
 	)
 
 	/** The nearest cell outside all [zones], or the one least deep in them when there is none outside; null when nothing is settled. */
@@ -55,8 +56,9 @@ internal object RunLoop {
 		for ((cell, _) in ahead) {
 			if (tried.any { near(it, cell, APART) } || left.any { near(it, cell, APART) }) continue
 			val path = search.pathTo(cell)?.cells ?: continue
-			if (course.chaser != null && meets(path, course.chaser)) {
-				if (past == null) past = cell
+			val leaves = (FIRST_STEPS until path.size).any { !room.contains(path[it]) }
+			if (leaves || (course.chaser != null && meets(path, course.chaser))) {
+				if (past == null && !course.isStrict) past = cell
 				left += cell
 				continue
 			}
@@ -139,6 +141,9 @@ internal object RunLoop {
 	const val NEAREST = 9.0
 	const val FARTHEST = 18.0
 	private const val TRIES = 8
+
+	/** Where the feet are is not chosen. */
+	private const val FIRST_STEPS = 3
 
 	/** So far from a Shadow the feet stay; both who were caught ran past within a block of it (videos). */
 	private const val KEEP_OFF = 3.0

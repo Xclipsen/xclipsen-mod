@@ -235,6 +235,14 @@ internal object SkyBlockSettings {
 				{ slotLabel(it, "") },
 				description = "The hotbar slot of the weapon it hits with (left click). A mob in the list can have its own.",
 			)
+			intSlider(
+				"Blowgun", 0, HOTBAR_SLOTS, 1,
+				{ it.mobKillingBlowgunSlot }, { config, value -> config.mobKillingBlowgunSlot = value },
+				{ slotLabel(it, "None") },
+				description = "The hotbar slot of a Berberis Blowgun, only for the Puffs on the Rift's Mountaintop: it shoots one once enough of them hang together. Without it the " +
+					"weapon takes those that hang low enough.",
+				enabledWhen = { config -> config.mobKillingRules.any { it.enabled && it.isPuffs() } },
+			)
 			macroToggleKey { MobKillingBot.toggleKey }
 			macroStartSetup(
 				{ it.mobKillingStartProfileId }, { config, value -> config.mobKillingStartProfileId = value },

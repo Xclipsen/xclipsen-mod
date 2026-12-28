@@ -42,6 +42,9 @@ class MobKillingRule {
 	/** Whether the rule asks for anything; one that does not would kill everything. */
 	fun hasFilter(): Boolean = name.isNotBlank() || entityTypeId.isNotBlank() || armorFilter() != MobArmor.ANY
 
+	/** Whether it asks for the Puffs of the Rift. */
+	fun isPuffs(): Boolean = name.trim().equals(CruxMobs.PUFF, ignoreCase = true)
+
 	/** How lists and messages name the mob. */
 	fun label(): String = name.ifBlank { entityTypeId.substringAfter(':').replace('_', ' ') }.ifBlank { "Any mob" }
 
@@ -106,6 +109,9 @@ enum class MobTemplate(val label: String, private val build: () -> List<MobKilli
 		"Rift Cruxes",
 		{ listOf(CruxMobs.SHY, CruxMobs.SHADOW, CruxMobs.VOLT, CruxMobs.SCRIBE, CruxMobs.FROZILLE).map(::exactly) },
 	),
+
+	/** The Mountaintop: no fight like the others, but laps, and then a shot ([de.xclipsen.ircbridge.mobkill.crux.PuffFarm]). */
+	RIFT_PUFFS("Puff", { listOf(exactly(CruxMobs.PUFF)) }),
 	;
 
 	/** Adds those of its mobs that [rules] does not have yet; how many. */
