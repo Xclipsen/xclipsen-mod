@@ -6,6 +6,7 @@ import de.xclipsen.ircbridge.automation.AotvMana
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpBlocks
+import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.component.DataComponents
@@ -110,6 +111,6 @@ internal class MobHealer {
 		fun manaCost(stack: ItemStack): Int = stack.get(DataComponents.LORE)?.lines()?.firstNotNullOfOrNull { manaIn(it.string) } ?: DEFAULT_MANA
 
 		/** The mana a line of an item's text names, or null. */
-		fun manaIn(line: String): Int? = MANA_COST.find(line)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
+		fun manaIn(line: String): Int? = MANA_COST.find(ChatFormatting.stripFormatting(line).orEmpty())?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
 	}
 }
