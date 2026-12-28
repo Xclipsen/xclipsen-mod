@@ -119,13 +119,14 @@ class WalkLedgeTest {
 	@Test
 	fun `a slide across a shaft one block wide is not stopped over it by a sneak`() {
 		// Golemforge at 27.4,74.5,-270.2: past the edge of a slab the slide still comes down on the ledge across the shaft, half a block
-		// lower. The way leads along the shaft, a step that way goes into it, and the sneak held the feet right over it.
+		// lower. The way leads along the shaft, a step that way goes into it, and the sneak held the feet right over it. With a corner of the
+		// body still on the slab it holds them there as before.
 		val grid = WalkGrid(60).box(-3, 99, -8, 0, 99, 8).box(2, 99, -8, 6, 99, 8, WalkGrid.SLAB)
 		val random = Random(11)
 		var across = 0
 		repeat(4_000) {
 			val speed = listOf(0.4, 0.5)[random.nextInt(2)]
-			val body = WalkBody(grid, 1.3 + random.nextDouble() * 0.3, 100.0, random.nextDouble() - 0.5, speed)
+			val body = WalkBody(grid, 1.15 + random.nextDouble() * 0.45, 100.0, random.nextDouble() - 0.5, speed)
 			body.vx = 0.05 + random.nextDouble() * 0.12
 			body.vz = (random.nextDouble() - 0.5) * 0.1
 			body.vy = -0.0784
