@@ -419,8 +419,7 @@ internal object MiningSettings {
 			macroToggleKey { RouteMiner.toggleKey }
 		}
 		// Every ticked ore gets about the same time of a round; other ores than before give a new route at the next start.
-		group("Ores") { RouteOre.entries.filterNot { it.isGemstone }.forEach { oreToggle(it) } }
-		group("Gemstones") { RouteOre.entries.filter { it.isGemstone }.forEach { oreToggle(it) } }
+		group("Ores") { RouteOre.entries.forEach { oreToggle(it) } }
 		group("Route") {
 			toggle(
 				"Use Pickobulus", { it.routeMinerUseAbility }, { config, value -> config.routeMinerUseAbility = value },
@@ -435,8 +434,6 @@ internal object MiningSettings {
 				description = "Plays a sound when a Glacite Mineshaft portal appears. The chat says so either way, and the macro goes on.",
 			)
 			soundWithPlay("Mineshaft Sound", RouteMinerOptions.mineshaftSoundFields, enabledWhen = { it.routeMinerMineshaftAlertEnabled })
-		}
-		group("Mining") {
 			minerLook(RouteMinerOptions.engine.fields)
 			minerIdleTimeout(
 				RouteMinerOptions.engine.fields,

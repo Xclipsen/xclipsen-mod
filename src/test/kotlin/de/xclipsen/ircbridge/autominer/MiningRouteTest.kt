@@ -32,7 +32,7 @@ class MiningRouteTest {
 	@Test
 	fun `the listed ores are the ones of the settings`() {
 		assertEquals(GlaciteSpots.list().spots.keys, RouteOre.entries.mapTo(HashSet()) { it.family })
-		for (ore in RouteOre.entries.filter { it.isGemstone }) assertEquals(HypixelOres.GEMSTONE_PREFIX + AutoMinerScoring.GEMSTONE_COLORS[ore.id], ore.family)
+		for (ore in RouteOre.entries.filter { HypixelOres.isGemstone(it.family) }) assertEquals(HypixelOres.GEMSTONE_PREFIX + AutoMinerScoring.GEMSTONE_COLORS[ore.id], ore.family)
 		RouteOre.entries.forEach { MiningRoute.regrowMs(it.family) }
 	}
 

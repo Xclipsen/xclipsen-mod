@@ -19,7 +19,6 @@ internal enum class RouteOre(val label: String, val family: String, val color: S
 
 	/** As the config stores it. */
 	val id = label.lowercase()
-	val isGemstone get() = family.startsWith("gemstone:")
 
 	companion object {
 		val DEFAULT = listOf(UMBER, TUNGSTEN)

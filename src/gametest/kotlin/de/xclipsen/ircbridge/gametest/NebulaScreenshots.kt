@@ -96,9 +96,9 @@ object NebulaScreenshots : ScreenshotProvider {
 
 		screens.register(
 			name = "nebula-routeminer",
-			description = "Mining with Route Miner selected: its Start tab, then the Gemstones tab (one switch per gemstone)",
+			description = "Mining with Route Miner selected: its Start tab, then the Ores tab (one switch per ore)",
 			needsWorld = true,
-			script = { selectTab("Gemstones") },
+			script = { selectTab("Ores") },
 		) { client -> openNebula(client, "MINING", "ROUTE_MINER") }
 
 		screens.register(
