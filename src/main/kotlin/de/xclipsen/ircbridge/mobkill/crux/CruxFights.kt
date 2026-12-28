@@ -26,6 +26,7 @@ import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.particles.ParticleOptions
+import net.minecraft.core.particles.ParticleTypes
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.util.Mth
 import net.minecraft.world.entity.Display
@@ -103,6 +104,15 @@ internal class CruxFights(private val host: CruxHost) {
 		var order: MobOrder = MobOrder.Hit
 		var bumps = 0
 		var bumpTick = -BUMP_TICKS
+
+		/** Signs of digging near it without a pause between them, the last one, and the last one of enough of them. */
+		var digs = 0
+		var signTick = -1L
+		var digTick = -1L
+		var openTick = -1L
+
+		/** The entity that wears its head, when that is not its own: for a Volt. */
+		var headId: Int? = null
 		var losses = 0
 		/** It had its phase: a few hits more and it is dead. */
 		var isDone = false
@@ -230,6 +240,10 @@ internal class CruxFights(private val host: CruxHost) {
 			}
 		}
 		names = near.distinctBy { it.entityId to it.text }
+		val volts = host.mobs.filter { it.label == CruxMobs.VOLT }
+		val heads = if (volts.isEmpty()) emptyList() else level.entitiesForRendering().filter { entity -> EspSkins.textureOf(entity)?.let(VoltTactic::isHead) == true }
+		fun headOf(volt: MobScanner.Seen): Entity? = heads.filter { it.distanceToSqr(volt.entity) <= HEAD_BESIDE * HEAD_BESIDE }.minByOrNull { it.distanceToSqr(volt.entity) }
+		for (session in sessions) if (session.label == CruxMobs.VOLT) session.headId = headOf(session.seen)?.id
 		for (session in sessions) {
 			names.filter { Bearings.distance(it.x, it.z, session.x, session.z) <= TAG_BESIDE && healthIn(it.text, session.label) != null }
 				.minByOrNull { Bearings.distance(it.x, it.z, session.x, session.z) }?.let { session.tagId = it.entityId }
@@ -237,8 +251,8 @@ internal class CruxFights(private val host: CruxHost) {
 		val lines = names.filter { ShyTactic.isLine(it.text) }
 		lineSince.keys.retainAll(lines.mapTo(HashSet()) { it.entityId })
 		for (line in lines) lineSince.putIfAbsent(line.entityId, host.tick)
-		for (seen in host.mobs) {
-			if (seen.label == CruxMobs.VOLT && session(seen.id) == null && VoltTactic.isStriking(EspSkins.textureOf(seen.entity))) sessions += Session(VoltTactic(isOurs = false), seen, host.tick)
+		for (volt in volts) {
+			if (session(volt.id) == null && VoltTactic.isStriking(headOf(volt)?.let(EspSkins::textureOf))) sessions += Session(VoltTactic(isOurs = false), volt, host.tick)
 		}
 	}
 
@@ -281,17 +295,23 @@ internal class CruxFights(private val host: CruxHost) {
 			session.blocksTick = tick
 			session.blocks.look(cells, session.x, session.y, session.z)
 		}
+		val blocks = session.blocks?.let { if (it.now.isEmpty() && session.label == CruxMobs.VOLT) safeSpots(session, cells) else it.now } ?: emptyList()
+		// One that comes back at the same place later is looked up anew, from where the feet are then.
+		session.ways.keys.retainAll(blocks.toSet())
 		val view = MobView(
 			tick, player.x, player.y, player.z, player.eyeY, player.yRot, player.xRot, session.x, session.y, session.z,
 			health = now,
-			texture = if (entity.isRemoved) null else EspSkins.textureOf(entity),
+			texture = (session.headId?.let { player.level().getEntity(it) } ?: entity.takeUnless { it.isRemoved })?.let(EspSkins::textureOf),
 			vainTicks = host.hits.vainTicks(session.id, tick),
 			names = names,
-			blocks = session.blocks?.let { blocks -> if (blocks.now.isEmpty() && session.label == CruxMobs.VOLT) safeSpots(session, cells) else blocks.now } ?: emptyList(),
+			blocks = blocks,
 			sees = { sees(player, it, session.tactic.watch) },
 			bumps = session.bumps,
 			losses = session.losses,
-			mobHeight = if (cells != null && tag != null) height(cells, tag.x, tag.y, tag.z) else null,
+			bumpTick = session.bumpTick,
+			digTick = session.digTick,
+			openTick = session.openTick,
+			isIdle = host.isIdle(player),
 			lastHit = host.hits.lastSent(session.id),
 			way = session.ways::get,
 			pace = host.traveler.physics.runSpeed,
@@ -303,7 +323,10 @@ internal class CruxFights(private val host: CruxHost) {
 			session.noticed.clear()
 			session.ways.clear()
 			host.hits.renew(session.id)
-			LOGGER.info("Mob Killing: {} (id {}) is in its phase at {} health, {} blocks away", session.label, session.id, session.health, d(distance(session, player)))
+			LOGGER.info(
+				"Mob Killing: {} (id {}) is in its phase at {} health, {} blocks away; a {}, head {}",
+				session.label, session.id, session.health, d(distance(session, player)), entity.type.toShortString(), view.texture?.take(8) ?: "not known",
+			)
 		} else if (before >= 0 && !session.tactic.inPhase) {
 			session.isDone = session.foughtTick >= 0
 			host.hits.renew(session.id)
@@ -342,19 +365,15 @@ internal class CruxFights(private val host: CruxHost) {
 	private fun safeSpots(session: Session, cells: WarpCells?): List<Long> {
 		if (cells == null) return emptyList()
 		return names.filter { it.text.trim().equals(SAFE, ignoreCase = true) && Bearings.distance(it.x, it.z, session.x, session.z) <= SAFE_BLOCKS }.mapNotNull { name ->
-			floor(cells, name.x, name.y, name.z, above = 0)?.let { BlockPos.asLong(Mth.floor(name.x), it, Mth.floor(name.z)) }
+			floor(cells, name.x, name.y, name.z)?.let { BlockPos.asLong(Mth.floor(name.x), it, Mth.floor(name.z)) }
 		}
 	}
 
-	/** How high over the ground ([x], [y], [z]) is; negative in it. */
-	private fun height(cells: WarpCells, x: Double, y: Double, z: Double): Double? =
-		floor(cells, x, y, z, above = GROUND_ABOVE)?.let { y - it - cells.info(Mth.floor(x), it, Mth.floor(z)).top }
-
-	/** The highest block with nothing on it from [above] blocks over ([x], [y], [z]) on down. */
-	private fun floor(cells: WarpCells, x: Double, y: Double, z: Double, above: Int): Int? {
+	/** The highest block with nothing on it from ([x], [y], [z]) on down. */
+	private fun floor(cells: WarpCells, x: Double, y: Double, z: Double): Int? {
 		val bx = Mth.floor(x)
 		val bz = Mth.floor(z)
-		val top = Mth.floor(y) + above
+		val top = Mth.floor(y)
 		return (top downTo top - GROUND_DEEP).firstOrNull { cells.info(bx, it, bz).top > 0.0 && cells.info(bx, it + 1, bz).top == 0.0 }
 	}
 
@@ -374,6 +393,7 @@ internal class CruxFights(private val host: CruxHost) {
 		pillar?.let { all += DangerZone(PILLAR, it.x, it.y, it.z, PILLAR_RADIUS) }
 		// A line that is stuck: out of its reach, instead of standing with the back to it for good.
 		names.filter { isStuck(it) }.forEach { all += DangerZone(CruxMobs.SHY, it.x, it.y, it.z, ShyTactic.RANGE) }
+		names.filter { GATE.containsMatchIn(it.text) }.forEach { all += DangerZone("a gate", it.x, it.y, it.z, GATE_RADIUS, GATE_HEIGHT) }
 		if (!hasMetal(player)) all += FrozilleTactic.COLD
 		return DangerZones(all)
 	}
@@ -399,33 +419,53 @@ internal class CruxFights(private val host: CruxHost) {
 		)
 	}
 
-	/** Sounds of the world: the flint and steel of a Shadow that comes up, and whatever else sounds near a mob in its phase. */
+	/** Sounds of the world: those of a Shadow that comes up, and whatever else sounds near a mob in its phase. */
 	fun onSound(id: String, x: Double, y: Double, z: Double) {
 		val player = Minecraft.getInstance().player ?: return
 		if (id.contains(BUMP_SOUND) && player.distanceToSqr(x, y, z) <= BUMP_BLOCKS * BUMP_BLOCKS) bump()
+		if (id.contains(UP_SOUND)) sessions.filter { near(it, x, z) }.forEach(::bump)
 		notice(id.substringAfter(':'), x, z)
 	}
 
 	fun onParticles(particle: ParticleOptions, x: Double, z: Double) {
-		if (sessions.any { it.tactic.inPhase }) BuiltInRegistries.PARTICLE_TYPE.getKey(particle.type)?.let { notice("*${it.path}", x, z) }
+		val type = particle.type
+		if (type === ParticleTypes.ENCHANT) {
+			sessions.filter { near(it, x, z) }.minByOrNull { Bearings.distance(it.x, it.z, x, z) }?.openTick = host.tick
+		} else if (type === ParticleTypes.BLOCK || type === ParticleTypes.LARGE_SMOKE) {
+			digger(x, z)?.let { session ->
+				session.digs = if (host.tick - session.signTick > DIG_PAUSE_TICKS) 1 else session.digs + 1
+				session.signTick = host.tick
+				if (session.digs >= DIG_SIGNS) session.digTick = host.tick
+			}
+		}
+		if (sessions.any { it.tactic.inPhase }) BuiltInRegistries.PARTICLE_TYPE.getKey(type)?.let { notice("*${it.path}", x, z) }
 	}
+
+	/** The fight with the Shadow that breaks the ground at ([x], [z]); null when it is nearer to another one. */
+	private fun digger(x: Double, z: Double): Session? {
+		val session = sessions.filter { it.label == CruxMobs.SHADOW && near(it, x, z) }.minByOrNull { Bearings.distance(it.x, it.z, x, z) } ?: return null
+		val away = Bearings.distance(session.x, session.z, x, z)
+		return session.takeIf { host.mobs.none { it.label == CruxMobs.SHADOW && it.id != session.id && Bearings.distance(it.entity.x, it.entity.z, x, z) < away } }
+	}
+
+	private fun near(session: Session, x: Double, z: Double): Boolean = Bearings.distance(session.x, session.z, x, z) <= NOTICE_BLOCKS
 
 	private fun notice(what: String, x: Double, z: Double) {
 		for (session in sessions) {
 			val since = session.tactic.since
-			if (since < 0 || Bearings.distance(session.x, session.z, x, z) > NOTICE_BLOCKS) continue
+			if (since < 0 || !near(session, x, z)) continue
 			val at = session.noticed[what] ?: if (session.noticed.size < MOST_NOTICED) longArrayOf(0, host.tick - since, 0).also { session.noticed[what] = it } else continue
 			at[0]++
 			at[2] = host.tick - since
 		}
 	}
 
-	private fun bump() {
-		for (session in sessions) {
-			if (session.label != CruxMobs.SHADOW || !session.tactic.inPhase || host.tick - session.bumpTick < BUMP_TICKS) continue
-			session.bumpTick = host.tick
-			session.bumps++
-		}
+	private fun bump() = sessions.forEach(::bump)
+
+	private fun bump(session: Session) {
+		if (session.label != CruxMobs.SHADOW || !session.tactic.inPhase || host.tick - session.bumpTick < BUMP_TICKS) return
+		session.bumpTick = host.tick
+		session.bumps++
 	}
 
 	private fun hasMetal(player: LocalPlayer): Boolean {
@@ -638,6 +678,8 @@ internal class CruxFights(private val host: CruxHost) {
 		travelFeet()
 		val traveler = host.traveler
 		val zones = zones
+		// The first steps do not wait for the way.
+		if (!traveler.isWalking) zones.deepest(player.x, player.y, player.z)?.let { stepOff(player, it.x, it.z) }
 		if (traveler.isSurveying || host.tick < nextLook || (traveler.status == Traveler.Status.RUNNING && goal?.let { zones.depth(it) <= 0.0 } == true)) return
 		goTo("out of the circle", OUT_BLOCKS) { search, _ -> RunLoop.out(search, zones) }
 	}
@@ -645,7 +687,8 @@ internal class CruxFights(private val host: CruxHost) {
 	private fun seek(player: LocalPlayer, session: Session, order: MobOrder.Seek) {
 		travelFeet()
 		val wanted = order.blocks.toList()
-		if (host.traveler.isSurveying) return
+		// The answer may be there since the order was given.
+		if (host.traveler.isSurveying || wanted.all(session.ways::containsKey)) return
 		val ways = HashMap<Long, Double>()
 		host.traveler.survey(SEEK_BLOCKS, SURVEY_NODES, look = { search, _ ->
 			for (block in wanted) ways[block] = search.costOf(BlockPos.offset(block, 0, 1, 0)).takeUnless(Double::isNaN) ?: Double.POSITIVE_INFINITY
@@ -674,7 +717,7 @@ internal class CruxFights(private val host: CruxHost) {
 		travelFeet()
 		if (track.isEmpty()) track += session.x to session.z
 		// It may come up after 13 ticks: the first steps do not wait for the way.
-		if (!host.traveler.isWalking) stepOff(player, session)
+		if (!host.traveler.isWalking) stepOff(player, session.x, session.z)
 		val chaser = session.x to session.z
 		val zones = zones
 		legs(player, "a run from the Shadow") { track -> { search, _ -> RunLoop.onward(search, RunLoop.Course(track, session.homeX, session.homeZ, zones, chaser)) } }
@@ -694,10 +737,10 @@ internal class CruxFights(private val host: CruxHost) {
 		goTo(label, RUN_BLOCKS, choose(track.toList()))
 	}
 
-	private fun stepOff(player: LocalPlayer, session: Session) {
+	/** Away from ([x], [z]), and into no other circle or gate. */
+	private fun stepOff(player: LocalPlayer, x: Double, z: Double) {
 		if (!WalkKeys.active) WalkKeys.activate()
-		val dx = player.x - session.x
-		val dz = player.z - session.z
+		val (dx, dz) = zones.away(player.x, player.y, player.z, x, z) ?: return host.press(MobFootwork.NONE)
 		HumanRotation.follow(player, Bearings.yaw(0.0, 0.0, dx, dz).toFloat(), 0.0f, slack = HumanRotation.LOOK_SLACK)
 		step(player, dx, dz)
 	}
@@ -846,6 +889,14 @@ internal class CruxFights(private val host: CruxHost) {
 		const val PILLAR = "Temporal Pillar"
 		const val PILLAR_RADIUS = 12.0
 
+		/** "Costs 3m00s ф Rift Time to enter!" and the like float in the gates between the Rift's areas: they take Rift Time, or let nobody through. */
+		val GATE = Regex("(Costs .*Rift Time|Secure .+) to enter", RegexOption.IGNORE_CASE)
+		const val GATE_RADIUS = 3.5
+		const val GATE_HEIGHT = 5.0
+
+		/** The head of a Volt is worn by an entity of its own, if not by the one that is hit. */
+		const val HEAD_BESIDE = 2.0
+
 		/** What floats over the emerald of a Volt, which was 2 to 6 blocks from it (videos). */
 		const val SAFE = "SAFE"
 		const val SAFE_BLOCKS = 9.0
@@ -854,8 +905,7 @@ internal class CruxFights(private val host: CruxHost) {
 		/** From the middle of a block: the feet are well on it. */
 		const val ON_BLOCK = 0.45
 
-		/** The ground under a tag is looked for from so far over it, as it may be in it, on down. */
-		const val GROUND_ABOVE = 2
+		/** The ground under a name is looked for so far down. */
 		const val GROUND_DEEP = 8
 
 		/** Mobs this near a circle are left alone: who hits them stands beside them. */
@@ -878,8 +928,13 @@ internal class CruxFights(private val host: CruxHost) {
 
 		/** The click of a Shadow that comes up is flint and steel (wiki); two within so many ticks are one. */
 		const val BUMP_SOUND = "flintandsteel"
+		const val UP_SOUND = "piston.extend"
 		const val BUMP_BLOCKS = 8.0
 		const val BUMP_TICKS = 12L
+
+		/** Broken ground and smoke: about three a tick while a Shadow digs (la), and none while it does not. */
+		const val DIG_SIGNS = 3
+		const val DIG_PAUSE_TICKS = 5L
 		const val NOTICE_BLOCKS = 6.0
 		const val MOST_NOTICED = 24
 

@@ -41,8 +41,8 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
   window for it (`isScrolling`) and to live with an island reset. Only `PathGoto` has it on; the miners keep it off.
 - Launch pads, portals and other slime are walls for every trip, whatever the options say (`docs/travel-pads.md`).
 - A module that picks its goal by the way there: `survey(maxBlocks) { costs -> … }` settles the cells around the feet, the
-  module picks one (`costs.costOf`, `forEachSettled`) and hands the survey on with `goTo(goal, label, costs)`, so nothing is
-  searched twice. Standing, the feet are held meanwhile (`hold()`); on a way they go on, the costs count from a little ahead of
+  module picks one (`costs.costOf`, `forEachSettled`; `start` counts them from a cell the module runs to meanwhile) and hands the survey on with `goTo(goal, label, costs)`, so nothing is
+  searched twice. The search goes outwards; with `isEnough` it ends as soon as the module knows which goal it takes. Standing, the feet are held meanwhile (`hold()`); on a way they go on, the costs count from a little ahead of
   them, and `goTo` turns off there. `costs` is null when the search failed on the run; the trip goes on then. A long look at
   the costs belongs in `look = { costs, cells -> … }`: it runs on the planner's thread, before the block with the costs.
   `autominer/walk/OreTrips` works like this, on far trips every 40 ticks on the run.

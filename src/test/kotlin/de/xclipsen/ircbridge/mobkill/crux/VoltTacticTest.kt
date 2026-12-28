@@ -19,6 +19,7 @@ class VoltTacticTest {
 		var saved = 0
 		override val blocks = ArrayList<Long>()
 		override val texture get() = if (!tells) null else if (since >= 0) STRIKING else HOSTILE
+		override val isOpen get() = since < 0
 
 		override fun takes(arena: CruxArena): Boolean {
 			if (since >= 0) return false
@@ -75,9 +76,10 @@ class VoltTacticTest {
 	}
 
 	@Test
-	fun `with an emerald behind a wall it walks out of the circle, and stays out`() {
+	fun `with an emerald behind a wall it walks out of the circle, and stays out while there are others to fight`() {
 		val volt = Volt(walled = setOf(0))
 		val arena = fight(volt)
+		arena.isIdle = false
 		var others = 0
 		arena.elsewhere = { others++ }
 		assertTrue(arena.run { volt.over })
@@ -86,6 +88,24 @@ class VoltTacticTest {
 		assertTrue(others > 100, "$others ticks for other mobs")
 		assertTrue(arena.orders.none { it is MobOrder.Shelter })
 		assertTrue(arena.run { volt.health <= 0.0 })
+	}
+
+	@Test
+	fun `with nothing else to fight it comes back for the next emerald`() {
+		val volt = Volt(spots = listOf(4 to 1, 0 to 5, 2 to 4), walled = setOf(0))
+		val arena = fight(volt)
+		assertTrue(arena.run { volt.over })
+		assertEquals(0, arena.secondsLost)
+		assertEquals(2, volt.saved)
+	}
+
+	@Test
+	fun `ten blocks of way are done in time`() {
+		// As on la's clip: it was refused, and the lightning struck on the way out.
+		val volt = Volt(spots = listOf(6 to -6, null, null))
+		val arena = fight(volt)
+		assertTrue(arena.run { volt.saved == 1 })
+		assertEquals(0, arena.secondsLost)
 	}
 
 	@Test
@@ -101,6 +121,7 @@ class VoltTacticTest {
 	fun `from the first emerald it still gets out when the second one is out of reach`() {
 		val volt = Volt(walled = setOf(1))
 		val arena = fight(volt)
+		arena.isIdle = false
 		assertTrue(arena.run { volt.over })
 		assertEquals(1, volt.saved)
 		assertTrue(arena.orders.last { it !is MobOrder.Hit } is MobOrder.KeepAway)
@@ -139,6 +160,15 @@ class VoltTacticTest {
 		val volt = Volt(tells = false)
 		val arena = fight(volt)
 		assertTrue(arena.run { volt.health <= 0.0 })
+		assertEquals(0, arena.secondsLost)
+	}
+
+	@Test
+	fun `the glyphs around it tell the end sooner than the time`() {
+		val volt = Volt(tells = false, phase = 232)
+		val arena = fight(volt)
+		assertTrue(arena.run { volt.over })
+		assertTrue(arena.run(2) { order == MobOrder.Hit })
 		assertEquals(0, arena.secondsLost)
 	}
 

@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.mobkill
 
 import de.xclipsen.ircbridge.mobkill.MobContest.PlayerView
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -8,8 +9,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MobTargetingTest {
-	private fun mob(id: Int, way: Double? = 10.0, distance: Double = way ?: 10.0, priority: Int = 5, attacks: Boolean = false) =
-		MobCandidate(id, priority, attacks, distance, way)
+	private fun mob(id: Int, way: Double? = 10.0, distance: Double = way ?: 10.0, priority: Int = 5, attacks: Boolean = false, group: Int = 1) =
+		MobCandidate(id, priority, attacks, distance, way, group)
 
 	private fun choose(vararg mobs: MobCandidate, current: Int? = null) = MobTargeting.choose(mobs.toList(), current)?.id
 
@@ -30,6 +31,14 @@ class MobTargetingTest {
 	}
 
 	@Test
+	fun `with a Wither Impact a group is worth a longer way`() {
+		assertEquals(2, choose(mob(1, way = 10.0), mob(2, way = 20.0, group = 3)))
+		assertEquals(1, choose(mob(1, way = 10.0), mob(2, way = 60.0, group = 3)), "but not any way")
+		assertEquals(1, choose(mob(1, way = 10.0), mob(2, way = null, distance = 12.0, group = 6)), "nor one nobody knows")
+		assertEquals(1, choose(mob(1, way = 10.0, priority = 6), mob(2, way = 10.0, group = 5)), "the priority goes before it")
+	}
+
+	@Test
 	fun `whoever attacks comes first of all`() {
 		assertEquals(3, choose(mob(1, way = 1.0), mob(2, way = 5.0, priority = 10), mob(3, way = 20.0, priority = 0, attacks = true)))
 		assertEquals(4, choose(mob(3, way = 20.0, attacks = true), mob(4, way = 6.0, attacks = true)))
@@ -44,6 +53,34 @@ class MobTargetingTest {
 		assertEquals(2, choose(mob(1, way = 20.0), mob(2, way = 19.0, priority = 6), current = 1), "a higher priority takes over at once")
 		assertEquals(1, choose(mob(1, way = 20.0, priority = 6), mob(2, way = 1.0), current = 1))
 		assertEquals(2, choose(mob(2, way = 30.0), mob(3, way = 31.0), current = 1), "the old one is gone")
+	}
+
+	@Test
+	fun `the search ends once nothing it could still find is chosen`() {
+		assertFalse(MobTargeting.isSure(listOf(mob(1, way = null)), reached = 50.0, currentId = null), "no way is known yet")
+		assertTrue(MobTargeting.isSure(emptyList(), reached = 0.0, currentId = null))
+		assertTrue(MobTargeting.isSure(listOf(mob(1, way = 8.0), mob(2, way = null)), reached = 8.0, currentId = null))
+		assertFalse(MobTargeting.isSure(listOf(mob(1, way = 8.0), mob(2, way = null, group = 3)), reached = 8.0, currentId = null), "a group a little farther off is worth more")
+		assertTrue(MobTargeting.isSure(listOf(mob(1, way = 8.0), mob(2, way = null, group = 3)), reached = 35.0, currentId = null))
+		assertFalse(MobTargeting.isSure(listOf(mob(1, way = 8.0), mob(2, way = null, priority = 6)), reached = 60.0, currentId = null), "only the first rank counts")
+		assertTrue(MobTargeting.isSure(listOf(mob(1, way = null), mob(2, way = 9.0, priority = 6)), reached = 9.0, currentId = null))
+		assertFalse(MobTargeting.isSure(listOf(mob(1, way = null), mob(2, way = 9.0)), reached = 10.0, currentId = 1), "the current one may be a little farther")
+	}
+
+	@Test
+	fun `ending the search early never changes the choice`() {
+		val random = Random(5)
+		var early = 0
+		repeat(2_000) {
+			val all = (1..random.nextInt(1, 9)).map { id ->
+				mob(id, way = random.nextDouble(1.0, 60.0), priority = 5 + random.nextInt(2), attacks = random.nextInt(8) == 0, group = random.nextInt(1, 4))
+			}
+			val current = random.nextInt(0, 10).takeIf { it > 0 }
+			val reached = (1..60).map(Int::toDouble).firstOrNull { far -> MobTargeting.isSure(all.map { it.over(it.way?.takeIf { way -> way <= far }) }, far, current) } ?: return@repeat
+			if (all.any { it.way!! > reached }) early++
+			assertEquals(MobTargeting.choose(all, current)?.id, MobTargeting.choose(all.map { it.over(it.way!!.coerceAtMost(reached)) }, current)?.id, "stopped at $reached of ${all.map { it.way }}")
+		}
+		assertTrue(early > 1_000, "it ended early only $early times")
 	}
 
 	@Test

@@ -47,8 +47,14 @@ internal class MobView(
 	val bumps: Int = 0,
 	/** How often this kind of mob took Rift Time since the fight began. */
 	val losses: Int = 0,
-	/** Its tag above the ground there, or null when that is not known. */
-	val mobHeight: Double? = null,
+	/** When the last of these came up, or -1. */
+	val bumpTick: Long = -1L,
+	/** When the ground broke open over a mob that digs the last time, or -1. */
+	val digTick: Long = -1L,
+	/** When the glyphs that fly around a crux mob that can be hurt were last seen at this one, or -1. */
+	val openTick: Long = -1L,
+	/** There is nothing else to fight. */
+	val isIdle: Boolean = true,
 	/** When the last click on it went out, or -1. */
 	val lastHit: Long = -1L,
 	/** Blocks of way to stand on a block of [blocks]: infinite when there is none, null when it was not looked for yet ([MobOrder.Seek]). */
