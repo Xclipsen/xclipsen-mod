@@ -235,6 +235,12 @@ internal object SkyBlockSettings {
 				{ slotLabel(it, "") },
 				description = "The hotbar slot of the weapon it hits with (left click). A mob in the list can have its own.",
 			)
+			toggle(
+				"Wither Impact",
+				{ it.mobKillingWitherImpact }, { config, value -> config.mobKillingWitherImpact = value },
+				description = "With a Hyperion that has all three Wither Scrolls as the weapon, the bot right-clicks into the mobs: it teleports up to 10 blocks and hits " +
+					"all around. Without the mana for it, it hits with the left click. Not in the Rift.",
+			)
 			intSlider(
 				"Blowgun", 0, HOTBAR_SLOTS, 1,
 				{ it.mobKillingBlowgunSlot }, { config, value -> config.mobKillingBlowgunSlot = value },

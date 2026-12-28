@@ -44,6 +44,7 @@ class MobKillingConfigTest {
 		mobKillingHealBelowPercent = 35
 		mobKillingBlowgunSlot = 7
 		mobKillingWarpWithHealMana = true
+		mobKillingWitherImpact = false
 		mobKillingBreaksEnabled = false
 		mobKillingHudEnabled = false
 		mobKillingAlarmSoundId = "minecraft:block.note_block.bell"
@@ -71,6 +72,7 @@ class MobKillingConfigTest {
 		assertEquals(50, config.mobKillingHealBelowPercent)
 		assertEquals(0, config.mobKillingBlowgunSlot)
 		assertFalse(config.mobKillingWarpWithHealMana)
+		assertTrue(config.mobKillingWitherImpact)
 		assertTrue(config.mobKillingBreaksEnabled)
 		ConfigSection.MOB_KILLING.toggle(config)
 		assertTrue(config.mobKillingModuleEnabled)

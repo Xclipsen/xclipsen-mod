@@ -78,6 +78,13 @@ internal class MobHits {
 		mobs[id]?.vain = 0
 	}
 
+	/** The last hit on [id] was none after all. */
+	fun takeBack(id: Int) {
+		val mob = mobs[id] ?: return
+		if (mob.hits <= 1) mobs.remove(id) else mob.hits--
+		mob.vain = (mob.vain - 1).coerceAtLeast(0)
+	}
+
 	/** A mob at ([x], [y], [z]) may have been hurt by a hit of ours on it or right beside it (Cleave). */
 	fun covers(id: Int, x: Double, y: Double, z: Double, tick: Long): Boolean = mobs.values.any { mob ->
 		tick - mob.last <= OWN_TICKS && (mob.id == id || square(mob.x - x) + square(mob.y - y) + square(mob.z - z) <= CLEAVE_RADIUS * CLEAVE_RADIUS)

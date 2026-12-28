@@ -107,7 +107,9 @@ internal class MobHealer {
 		private const val REFILL_TICKS = 100L
 		private val MANA_COST = Regex("Mana Cost: ([\\d,]+)")
 
-		fun manaCost(stack: ItemStack): Int = stack.get(DataComponents.LORE)?.lines()
-			?.firstNotNullOfOrNull { MANA_COST.find(it.string)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull() } ?: DEFAULT_MANA
+		fun manaCost(stack: ItemStack): Int = stack.get(DataComponents.LORE)?.lines()?.firstNotNullOfOrNull { manaIn(it.string) } ?: DEFAULT_MANA
+
+		/** The mana a line of an item's text names, or null. */
+		fun manaIn(line: String): Int? = MANA_COST.find(line)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
 	}
 }
