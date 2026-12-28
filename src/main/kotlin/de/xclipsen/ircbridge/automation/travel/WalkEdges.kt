@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.hypot
 
@@ -56,10 +57,11 @@ internal object WalkEdges {
 	 * Where [body] comes to rest with the keys up, [from] the height of the last ground it stood on: it [Rest.STAYS] on the
 	 * ground (steps down within [WalkCells.STEP_HEIGHT] included), [Rest.LANDS] after a fall no deeper than a planned drop
 	 * ([WalkPhysics.maxDrop]) where [way] goes on ([WalkFollower.onWay]: over the steps of a slope, off a drop), or [Rest.FALLS]
-	 * elsewhere or deeper. [Rest.HARMS]: something harmful or unloaded touches it on the way, or water it falls into where [way]
-	 * does not lead through it ([WalkFollower.throughWater]). With a [landing] the keys push it there through the fall
-	 * ([fallKeys], camera at [yaw]). [grazes] is called where it slides up onto something higher than [way] ([WalkFollower.above],
-	 * from where [body] was placed) or brushes something harmful ([brushesHarm]).
+	 * elsewhere or deeper, also when it slides on off a ledge beside the way and only then comes down on it. [Rest.HARMS]:
+	 * something harmful or unloaded touches it on the way, or water it falls into where [way] does not lead through it
+	 * ([WalkFollower.throughWater]). With a [landing] the keys push it there through the fall ([fallKeys], camera at [yaw]).
+	 * [grazes] is called where it slides up onto something higher than [way] ([WalkFollower.above], from where [body] was
+	 * placed) or brushes something harmful ([brushesHarm]).
 	 */
 	fun slide(
 		cells: WarpCells, body: WalkMotion, from: Double, way: WalkFollower?, landing: DoubleArray? = null, yaw: Float = 0.0f,
@@ -67,6 +69,7 @@ internal object WalkEdges {
 	): Rest {
 		var ground = from
 		var fell = false
+		var beside = false
 		var before = body.y
 		val deepest = (way?.physics?.maxDrop ?: 0) + DEEPER
 		repeat(MAX_TICKS) {
@@ -83,7 +86,12 @@ internal object WalkEdges {
 			before = body.y
 			if (fall > deepest) return Rest.FALLS
 			if (body.onGround) {
-				if (fall > WalkCells.STEP_HEIGHT + EPSILON) fell = true
+				if (fall > WalkCells.STEP_HEIGHT + EPSILON) {
+					fell = true
+					// Off a ledge beside the way is another fall, even when it ends on the way: the trip plans again up there.
+					if (beside) return Rest.FALLS
+					beside = fall > WalkPhysics.SHORT_DROP && way?.onWay(body.x, body.y, body.z, from) != true
+				}
 				ground = body.y
 				// The tick that leaves an edge still ends on the ground: only the next one falls.
 				if (hypot(body.vx, body.vz) * WalkFollower.coastFactor(body.friction) < AT_REST && supported(cells, body.x, body.y, body.z)) {
@@ -157,6 +165,16 @@ internal object WalkEdges {
 			false
 		}
 		return flags
+	}
+
+	/** [harmful], or the last move of [body] went through something harmful before it ended: on its turn from one axis to the other. */
+	fun meetsHarm(cells: WarpCells, body: WalkMotion, before: Double = body.y, falling: Boolean = false): Boolean = harmful(cells, body, before, falling) ||
+		body.cameThrough { x, y, z -> brushesHarm(cells, x, y, z, WalkCells.BODY_HALF_WIDTH - EPSILON) }
+
+	/** A body that goes straight from ([x], [z]) to ([toX], [toZ]) with its feet at [y] goes through something harmful on the way. */
+	fun harmBetween(cells: WarpCells, x: Double, y: Double, z: Double, toX: Double, toZ: Double): Boolean {
+		val steps = ceil(hypot(toX - x, toZ - z) / SAMPLE).toInt().coerceAtLeast(1)
+		return (0..steps).any { brushesHarm(cells, x + (toX - x) * it / steps, y, z + (toZ - z) * it / steps, WalkCells.BODY_HALF_WIDTH - EPSILON) }
 	}
 
 	/** The last move of [body] came close ([BRUSH]) to something harmful, wherever it went through ([WalkMotion.cameThrough]). */

@@ -249,12 +249,14 @@ Events: `CLIMB`, `LEAP` (start, done, failed).
     it does in the game, before the body moves in each tick, and has to land with a slow turn and with a quick one. It also has to land
     from 0.1 blocks further back and to either side (nine of ten flights stay that near to the one flown ahead); a tick that only just
     clears an edge is taken when there is no other and the camera rests. A wall on the way up ends the sprint in the flight as in the game, and
-    pressed against one at the take-off the body begins none.
+    pressed against one at the take-off the body begins none. Neither the run-up nor the flight touches anything harmful, with the
+    body's width and on the turn of every move from one axis to the other too (`WalkEdges.meetsHarm`): beside a campfire (lower than a
+    step, so the feet would run up onto it) the walk goes on along its way until the line is free.
   - When no tick is good it stops at the edge, held by sneak, goes back and jumps from a stand, once the Autostep talisman's step is
     back after the sneak; when no jump is good from there either, one more sneaking step brings it to the middle of the start, and
     then it gives up. Past the edge already sneak holds nobody: there it jumps when the tick before meant to. Sneak also holds the
     feet over a step down on the way back: where the start lies a step lower it lets go for one tick, and where no step leads there
-    it gives up at once.
+    or something harmful lies between it gives up at once.
 
 ### Water
 
@@ -421,7 +423,8 @@ missed (on Hypixel neither mobs nor players push it). What counts is where a fal
 - **How.** The run goes over the edge without stopping. The look ahead (`WalkEdges.slide`) decides how fast: the keys stay down as long as the flight, without keys
   or steered (then within a block of its landing), ends on the way or up to 2 blocks beside it with a straight walk onto it, from a step or two higher ground too; else
   the run slows down before the edge, also where it would carry over a hole the way goes down. A step above the drop that keys up would stop on is no landing, so the run
-  goes on over it, straight over the landing until the whole body is past the edge. Too fast for the landing at the edge already, the back key
+  goes on over it, straight over the landing until the whole body is past the edge. Nor is a ledge beside the way half way down, even when
+  the feet would slide off it (ice) and come down on the way after all. Too fast for the landing at the edge already, the back key
   brakes on the last ground. In the air the keys push back or aside to
   the landing only where the feet would miss it (`WalkEdges.fallKeys`). Where a ledge sticks out over the way below, the aim is up to a block in
   front of it, and never at a point with a ledge beside it (`WalkFollower.landing`). Where a block beside the

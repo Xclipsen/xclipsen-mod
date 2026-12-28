@@ -522,7 +522,7 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 
 	/**
 	 * The body runs on for [ticks] while the camera turns onto the landing; false when it leaves the ground on the way, runs into
-	 * something or gets [under] the ledge it is to jump onto.
+	 * something, touches harm or gets [under] the ledge it is to jump onto.
 	 */
 	fun runs(leap: WalkLeap.Leap, ticks: Int, sprint: Boolean): Boolean {
 		attributes(sprint)
@@ -532,7 +532,7 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 			goal = leap.look(body.x, body.z, inAir = false, goal)
 			turn()
 			push(camera, 1, 0, sprint, jump = false)
-			if (!body.onGround || body.collided) return false
+			if (!body.onGround || body.collided || WalkEdges.meetsHarm(cells, body)) return false
 			if (rises && abs(leap.toX - body.x) < UNDER && abs(leap.toZ - body.z) < UNDER && under(feet)) return false
 		}
 		return true
@@ -557,7 +557,7 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 		ticks = 1
 		while (!body.onGround) {
 			if (++ticks > MAX_TICKS || body.y < lowest) return false
-			if (WalkEdges.harmful(cells, body, before, falling = true) || rises && body.y < feet - UNDER_FLOOR && under(feet)) return false
+			if (WalkEdges.meetsHarm(cells, body, before, falling = true) || rises && body.y < feet - UNDER_FLOOR && under(feet)) return false
 			// Vines and ladders catch it: there it hangs.
 			if (WalkClimb.climbs(cells, floor(body.x).toInt(), floor(body.y).toInt(), floor(body.z).toInt())) return false
 			before = body.y
@@ -567,7 +567,7 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 			push(camera, keys.forward, keys.left, sprint, jump = false)
 		}
 		// Not on the floor above it either.
-		if (abs(body.y - feet) >= WalkCells.STEP_HEIGHT) return false
+		if (abs(body.y - feet) >= WalkCells.STEP_HEIGHT || WalkEdges.meetsHarm(cells, body, before)) return false
 		miss = hypot(leap.toX - body.x, leap.toZ - body.z)
 		if (miss > MAX_MISS) return false
 		return WalkEdges.slide(cells, body, body.y, null) == WalkEdges.Rest.STAYS && getsTo(leap)
