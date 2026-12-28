@@ -420,7 +420,7 @@ internal object MobKillingBot {
 	}
 
 	private fun answerHits(client: Minecraft, level: ClientLevel) {
-		val results = hits.update(tick, MobHits.window(ping(client))) { id ->
+		val results = hits.update(tick, hits.window(ping(client))) { id ->
 			val seen = scanner.find(id)
 			val entity = level.getEntity(id)
 			if (entity == null || MobScanner.isDead(entity) || seen?.isDead == true) null else stateOf(entity, seen)
@@ -556,7 +556,7 @@ internal object MobKillingBot {
 	// ── Which mob ─────────────────────────────────────────────────────
 
 	private fun candidates(player: LocalPlayer): List<MobScanner.Seen> {
-		val window = MobHits.window(ping(Minecraft.getInstance()))
+		val window = hits.window(ping(Minecraft.getInstance()))
 		return scanner.mobs.filter { seen ->
 			val rule = seen.rule
 			rule != null && !seen.isDead && !skips.has(seen.id, tick) && !contest.has(seen.id, tick) && !(hits.isOneHit(rule.id) && hits.isOpen(seen.id, tick, window)) &&
@@ -732,7 +732,7 @@ internal object MobKillingBot {
 		val entity = target.entity
 		val oneHit = hits.isOneHit(target.rule.id)
 		// One hit is out and most likely enough: on to the next one, its answer comes by itself.
-		if (oneHit && hits.on(target.id) > 0 && hits.isOpen(target.id, tick, MobHits.window(ping(client)))) return drop()
+		if (oneHit && hits.on(target.id) > 0 && hits.isOpen(target.id, tick, hits.window(ping(client)))) return drop()
 		if (attackers.isNotEmpty() && !attackers.containsKey(target.id) && hits.on(target.id) == 0 && candidates(player).any { attackers.containsKey(it.id) }) return drop()
 		val distance = bodyDistance(player, entity)
 		val reachable = isInReach(player, entity, distance)
@@ -975,7 +975,7 @@ internal object MobKillingBot {
 		val matched = scanner.mobs.filter { it.rule != null }
 		return "running=$isRunning, state=$state (${stateTicks}t), island=${LocationTracker.currentIsland}, kills=$kills, " +
 			"target=${target?.let { "${it.seen.label} #${it.id} hits=${hits.on(it.id)}" } ?: "-"}, mobs=${matched.size} of ${scanner.mobs.size}, attackers=${attackers.size}, " +
-			"skips=${skips.describe(tick)}, healed=${healer.healed}, riftTime=${if (riftSeconds < 0) "-" else "${riftSeconds}s"}, hearts=${hearts.size}, " +
+			"skips=${skips.describe(tick)}, healed=${healer.healed}, answer=${hits.window(ping(Minecraft.getInstance()))}t, riftTime=${if (riftSeconds < 0) "-" else "${riftSeconds}s"}, hearts=${hearts.size}, " +
 			"places=${patrol.places(LocationTracker.currentIsland.name).size}, break=${if (onBreak) "${breakUntil - tick}t" else "-"}, blocker=${startBlocker() ?: "-"}, lastStop=$lastStop | " +
 			"travel: ${traveler.statusLine()} | failsafe: ${failsafe.statusLine(isRunning, hopping = false, botGuards = listOf("server screen"))}"
 	}

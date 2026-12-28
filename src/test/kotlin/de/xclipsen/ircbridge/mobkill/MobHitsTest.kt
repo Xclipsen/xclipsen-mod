@@ -206,10 +206,10 @@ class MobHitsTest {
 
 	@Test
 	fun `the answer takes the ping there and back`() {
-		assertEquals(4L, MobHits.window(0))
-		assertEquals(4L, MobHits.window(-1))
-		assertEquals(8L, MobHits.window(100))
-		assertEquals(30L, MobHits.window(5_000))
+		assertEquals(10L, MobHits.guess(0), "unknown")
+		assertEquals(10L, MobHits.guess(1), "Hypixel's list for the others")
+		assertEquals(8L, MobHits.guess(100))
+		assertEquals(30L, MobHits.guess(5_000))
 	}
 
 	/** A click on the mob [id] every 5 ticks until it is given up; [each] changes it before every tick. The outcomes with their ticks. */
@@ -228,5 +228,26 @@ class MobHitsTest {
 
 	private companion object {
 		const val WINDOW = 6L
+	}
+
+	@Test
+	fun `the wait for an answer follows the last ones`() {
+		assertEquals(MobHits.guess(50), hits.window(50))
+		for (id in 1..4) {
+			world.health[id] = 100.0
+			world.hit(id, tick = id * 100L)
+			world.health.remove(id)
+			world.update(id * 100L + 7)
+		}
+		assertEquals(9L, hits.window(50))
+		// One whose first hit went past it.
+		world.health[5] = 100.0
+		world.hit(5, tick = 500)
+		world.hit(5, tick = 520)
+		world.health.remove(5)
+		world.update(528)
+		assertEquals(9L, hits.window(50))
+		hits.clear()
+		assertEquals(MobHits.guess(50), hits.window(50))
 	}
 }
