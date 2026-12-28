@@ -119,7 +119,7 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 				steer = ghost.update(sim.x, sim.y, sim.z, sim.vx, sim.vz, sim.onGround, sim.friction)
 				if (sim.collided || steer.water > 0.0 || steer.brake || steer.arrived || ++ticks > took + LOOK + FLIGHT) return false
 			} while (!sim.onGround)
-			if (ticks - took < KEY_DELAY || steer.offPath > LEAP_LANDING || abs(sim.y - level) > WalkCells.SLOPE_STEP + RISE || sim.friction > WalkFollower.NORMAL_FRICTION + 0.01) return false
+			if (ticks - took < KEY_DELAY || steer.offPath > (if (took == 0) LEAP_LANDING else ROW_LANDING) || abs(sim.y - level) > WalkCells.SLOPE_STEP + RISE || sim.friction > WalkFollower.NORMAL_FRICTION + 0.01) return false
 		}
 		return steer.progress - start >= ticks * from.physics.runSpeed * WalkPhysics.JUMP_GAIN
 	}
@@ -346,6 +346,8 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		private const val LANDING = WalkFollower.OFF_PATH - 0.3
 		/** A jump taken early has to land this close to the way. */
 		private const val LEAP_LANDING = 0.45
+		/** The [jumps] after the next one closer: the further ahead, the less it is flown as it was looked at. */
+		private const val ROW_LANDING = 0.35
 		private const val SLOWED = 0.92
 		/** Blocks of the way behind the last of the [jumps] that have to be as good as those before, for the slide. */
 		private const val AFTER_JUMPS = 2.0
