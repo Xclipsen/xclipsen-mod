@@ -198,7 +198,8 @@ settings for the run, `autoMiner<Field>=value,...`, `commissionMacro<Field>=valu
 lists with `+`, not saved), `XCLIPSEN_SIM_COMMISSIONS=1` (the fake commissions below, before the start, for the Commission Macro), `XCLIPSEN_SIM_WALK` (`<keys>:<ticks>,...` with `forward`, `back`, `left`, `right`, `jump`,
 `sneak`, `sprint` joined by `+`, or `stop`; repeated over the run, relative to the camera the miner turns),
 `XCLIPSEN_SIM_DUMMY` (`x,y,z;...`: a player only the client sees, `RemotePlayer` "SimDummy", moved to the next
-position every 15 s, for a player in the way of the Auto Miner) and
+position every 15 s, for a player in the way of the Auto Miner), `XCLIPSEN_SIM_MINED` (`x,y,z;...`: spots other players
+emptied, the ore around them is bedrock) and
 `XCLIPSEN_SIM_START_AT` (default `-55.5,143,137.5`, about 166 exposed Mithril in reach) are the mining options; latency, label, terrain and the fresh
 world work as for the Hideonleaf runs (`docs/hideonleaf-planner.md`). The world template is
 `build/sim-autotest/world-template-dwarven`. `report.txt` (`scripts/sim-mining-report.py`) shows blocks per family,

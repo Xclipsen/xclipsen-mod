@@ -18,8 +18,7 @@
 #                               route (the Route Miner), scripted or none
 #   XCLIPSEN_SIM_MINER_CONFIG   mining: miner settings for this run (not saved), autoMiner<Field>=value,
 #                               commissionMacro<Field>=value or routeMiner<Field>=value[,...]; lists with +
-#                               (routeMinerOres=umber+ruby)
-#                               (e.g. autoMinerMode=fastest,autoMinerMineshaftHunting=true)
+#                               (e.g. autoMinerMode=fastest,autoMinerMineshaftHunting=true or routeMinerOres=umber+ruby)
 #   XCLIPSEN_SIM_SET            mining, divan: sim settings for the run, key=value[,key=value...] (e.g. miningSpeed=3000,pingless=true)
 #   XCLIPSEN_SIM_SEED           divan: where the treasures lie (default 1)
 #   XCLIPSEN_SIM_GOURMAND_AT    mining: start the Mithril Gourmand this many seconds into the run
@@ -33,6 +32,7 @@
 #                               left, right, jump, sneak, sprint joined by '+', or stop (e.g. forward:20,stop:40,left+sneak:15)
 #   XCLIPSEN_SIM_DUMMY          mining: x,y,z[;x,y,z...] feet positions of a dummy player only the client sees, moved to the
 #                               next one every 15 s
+#   XCLIPSEN_SIM_MINED          mining: x,y,z[;x,y,z...] spots (feet) other players emptied: the ore around them is bedrock
 #   XCLIPSEN_SIM_LABEL          name of the run; output in build/sim-autotest/<label>/ (default: sim-<unix time>)
 #   XCLIPSEN_SIM_LATENCY        input latency in ticks; AutoTest adds a jitter of 0-1 (default 3: the Hypixel round trip)
 #   XCLIPSEN_SIM_VARIATION      macro route/target variation 0..1 (default: the macro default)
@@ -274,6 +274,7 @@ if [[ "$scenario" == mining ]]; then
 	esac
 	[[ -n "${XCLIPSEN_SIM_WALK:-}" ]] && gradle_args+=("-PautotestWalk=$XCLIPSEN_SIM_WALK")
 	[[ -n "${XCLIPSEN_SIM_DUMMY:-}" ]] && gradle_args+=("-PautotestDummy=$XCLIPSEN_SIM_DUMMY")
+	[[ -n "${XCLIPSEN_SIM_MINED:-}" ]] && gradle_args+=("-PautotestMined=$XCLIPSEN_SIM_MINED")
 	start_at="${XCLIPSEN_SIM_START_AT--55.5,143,137.5}"
 	[[ -n "$start_at" ]] && gradle_args+=("-PautotestStartAt=$start_at")
 elif (( travels == 1 )); then

@@ -10,6 +10,7 @@ import de.xclipsen.ircbridge.autominer.RouteMinerOptions
 import com.mojang.authlib.GameProfile
 import de.xclipsen.ircbridge.CommissionTracker
 import de.xclipsen.ircbridge.HotbarSwapGuard
+import de.xclipsen.ircbridge.HypixelOres
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
@@ -381,13 +382,38 @@ object AutoTest {
 	 * position) at the first position as the miner starts and moves it to the next one every [DUMMY_MOVE_TICKS]: another
 	 * player in the Auto Miner's lines of sight.
 	 */
-	private val DUMMY_AT: List<Vec3> = System.getProperty("xclipsen.autotest.dummy").orEmpty().split(';').mapNotNull { entry ->
-		entry.split(',').mapNotNull { it.trim().toDoubleOrNull() }.takeIf { it.size == 3 }?.let { Vec3(it[0], it[1], it[2]) }
-	}
+	private val DUMMY_AT: List<Vec3> = positions("xclipsen.autotest.dummy")
 	private const val DUMMY_MOVE_TICKS = 300
 	private const val DUMMY_ENTITY_ID = -424_242
 	private val DUMMY_UUID = java.util.UUID.nameUUIDFromBytes("xclipsen-testmod-dummy-player".toByteArray())
 	private var dummy: RemotePlayer? = null
+
+	/**
+	 * `-Dxclipsen.autotest.mined=x,y,z;x,y,z`: spots (feet) other players emptied before the start. The ore around them is
+	 * bedrock for the whole run.
+	 */
+	private val MINED: List<Vec3> = positions("xclipsen.autotest.mined")
+	private const val MINED_RADIUS = 6
+
+	private fun positions(property: String): List<Vec3> = System.getProperty(property).orEmpty().split(';').mapNotNull { entry ->
+		entry.split(',').mapNotNull { it.trim().toDoubleOrNull() }.takeIf { it.size == 3 }?.let { Vec3(it[0], it[1], it[2]) }
+	}
+
+	private fun emptySpots(client: Minecraft) {
+		val server = client.singleplayerServer ?: return
+		if (MINED.isNotEmpty()) server.execute {
+			val level = server.playerList.players.firstOrNull()?.level() ?: return@execute
+			var blocks = 0
+			for (spot in MINED.map(BlockPos::containing)) {
+				for (pos in BlockPos.withinManhattan(spot, MINED_RADIUS, MINED_RADIUS, MINED_RADIUS)) {
+					if (HypixelOres.family(level.getBlockState(pos).block, IslandType.DWARVEN_MINES, true) == null) continue
+					level.setBlockAndUpdate(pos, Blocks.BEDROCK.defaultBlockState())
+					blocks++
+				}
+			}
+			LOGGER.info("[AutoTest] {} spots emptied, {} blocks", MINED.size, blocks)
+		}
+	}
 
 	private fun tickDummy(client: Minecraft) {
 		if (DUMMY_AT.isEmpty() || miner == MinerMode.NONE || runTicks % DUMMY_MOVE_TICKS != 1) return
@@ -536,6 +562,7 @@ object AutoTest {
 			player.connection.sendCommand("hlt set inputJitter $JITTER_TICKS")
 			SETTINGS.forEach { (key, value) -> player.connection.sendCommand("hlt set $key $value") }
 			player.connection.sendCommand("hlt mining kit")
+			emptySpots(client)
 			if (COMMISSIONS) player.connection.sendCommand("hlt mining commissions start" + if (COMMISSIONS_SET == "true") "" else " $COMMISSIONS_SET")
 			START_AT?.let { teleport(client, player.uuid, it) }
 			LOGGER.info("[AutoTest] mining run: settings {}, miner starts in {} ticks, run lasts {} s", SETTINGS, KIT_TO_START_TICKS, total / 20)
