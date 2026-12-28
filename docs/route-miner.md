@@ -38,8 +38,9 @@ What counts of an edited route:
 - A waypoint whose name says no ore is mined for all ticked ores.
 - Switched-off waypoints and ones without a listed spot of any ore within 32 blocks are left out (`MiningRoute.isSpot`). With
   none left the start ends at once, with the reason.
-- Where nobody can stand on a waypoint, or no way leads there, the walk takes the nearest cell within 2 blocks, on later rounds at once
-  (`OreTrips.Place.reach`); without one the spot is left out for the run, with a chat line.
+- A waypoint that is no listed spot is taken from the nearest cell within 2 blocks a way leads to (`OreTrips.Place.reach`).
+  Once its chunk is loaded that is searched without a step; without such a cell the spot is left out for the run, with a
+  chat line.
 
 ## The run
 

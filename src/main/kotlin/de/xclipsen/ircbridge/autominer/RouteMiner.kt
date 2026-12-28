@@ -75,8 +75,6 @@ internal object RouteMiner : MinerDriver {
 	private var pace = 0
 	/** The walk is on its way to the run's spot. */
 	private var underWay = false
-	/** No way led to the run's spot itself: the walk takes the nearest cell beside it ([BESIDE_RADIUS]). */
-	private var beside = false
 
 	// ── Start / stop ─────────────────────────────────────────────────
 
@@ -120,7 +118,6 @@ internal object RouteMiner : MinerDriver {
 		walker.stop()
 		walker.place = null
 		underWay = false
-		beside = false
 	}
 
 	// ── The route ────────────────────────────────────────────────────
@@ -207,8 +204,7 @@ internal object RouteMiner : MinerDriver {
 		if (!run.isStarted) run.start(nearest(run, player), now)
 		if (underWay && walker.place == null) {
 			underWay = false
-			run.arrive(now, player.blockPosition().asLong().takeIf { beside })
-			beside = false
+			run.arrive(now)
 		}
 		if (!run.arrived) return true
 		if (MinerWalk.withinRadius(run.spot.cell, player.x, player.y, player.z, AWAY_RADIUS)) {
@@ -274,19 +270,16 @@ internal object RouteMiner : MinerDriver {
 		}
 		if (!underWay) {
 			underWay = true
-			walker.place = if (beside) OreTrips.Place(run.spot.cell, BESIDE_RADIUS) else OreTrips.Place(run.cell)
+			walker.place = OreTrips.Place(run.spot.cell, if (GlaciteSpots.list().isNear(run.spot.cell, 0.0)) 0.0 else BESIDE_RADIUS)
 			walker.pause("the next spot")
 			showNext(run.spot)
-			AutoMinerDebug.log { "ROUTE to ${run.at + 1}/${run.spots.size} ${run.spot.label} at ${BlockPos.of(run.cell).toShortString()}${if (beside) " or beside it" else ""}" }
+			AutoMinerDebug.log { "ROUTE to ${run.at + 1}/${run.spots.size} ${run.spot.label} at ${BlockPos.of(run.spot.cell).toShortString()}" }
 		}
 		val walks = walk.tickWaiting(client, nowMs)
 		if (walker.phase == OreTrips.Phase.NO_SPOT) {
-			val tryBeside = !beside
+			AutoMinerBot.announce("no way to spot ${run.at + 1} (${run.spot.label}): leaving it out.")
 			letGo()
 			walk.forgetGiveUps()
-			beside = tryBeside
-			if (tryBeside) return walks
-			AutoMinerBot.announce("no way to spot ${run.at + 1} (${run.spot.label}): leaving it out.")
 			if (!run.noWay(nowMs)) return noSpotLeft()
 		}
 		return walks
@@ -382,7 +375,7 @@ internal object RouteMiner : MinerDriver {
 	/** A player further from the spot (blocks) than this left it; a step of the engine stays within the smaller one. */
 	private const val AWAY_RADIUS = 4.0
 	private const val STEP_RADIUS = 2.5
-	/** A spot without a standing place or a way to it, as an edited one may be, is taken from the nearest cell within so many blocks. */
+	/** A spot the player set may have no standing place or no way to it: the nearest cell within so many blocks will do. */
 	private const val BESIDE_RADIUS = 2.0
 	/** Ore this close to the spot (blocks) is what the run mines there: its reach, the Mining Spread and Pickobulus. */
 	private const val SPOT_RADIUS = 9.0
