@@ -44,6 +44,7 @@ class MobKillingConfigTest {
 		mobKillingHealBelowPercent = 35
 		mobKillingBlowgunSlot = 7
 		mobKillingWarpWithHealMana = true
+		mobKillingWitherImpact = false
 		mobKillingBreaksEnabled = false
 		mobKillingHudEnabled = false
 		mobKillingAlarmSoundId = "minecraft:block.note_block.bell"
@@ -71,6 +72,7 @@ class MobKillingConfigTest {
 		assertEquals(50, config.mobKillingHealBelowPercent)
 		assertEquals(0, config.mobKillingBlowgunSlot)
 		assertFalse(config.mobKillingWarpWithHealMana)
+		assertTrue(config.mobKillingWitherImpact)
 		assertTrue(config.mobKillingBreaksEnabled)
 		ConfigSection.MOB_KILLING.toggle(config)
 		assertTrue(config.mobKillingModuleEnabled)
@@ -137,7 +139,7 @@ class MobKillingConfigTest {
 		assertEquals(listOf("Mobs", "Healing", "Safety", "Display"), module.groups.map { it.label })
 		assertEquals(
 			listOf(
-				"Open Mob List", "Weapon", "Blowgun", "Start/Stop Key", "Profile on Start", "Loadout on Start",
+				"Open Mob List", "Weapon", "Wither Impact", "Blowgun", "Start/Stop Key", "Profile on Start", "Loadout on Start",
 				"Heal Item", "Heal Below", "Warp With Heal Mana", "Random Breaks", "Alarm Sound", "HUD",
 			),
 			module.settings.map { it.label },

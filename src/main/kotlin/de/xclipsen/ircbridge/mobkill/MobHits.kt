@@ -78,6 +78,13 @@ internal class MobHits {
 		mobs[id]?.vain = 0
 	}
 
+	/** The last hit on [id] was none after all. */
+	fun takeBack(id: Int) {
+		val mob = mobs[id] ?: return
+		if (mob.hits <= 1) mobs.remove(id) else mob.hits--
+		mob.vain = (mob.vain - 1).coerceAtLeast(0)
+	}
+
 	/** The mob [from] goes on as the entity [to]. */
 	fun move(from: Int, to: Int) {
 		val mob = mobs.remove(from) ?: return

@@ -264,6 +264,8 @@ class BridgeConfig {
 	@JvmField var mobKillingBlowgunSlot: Int = 0
 	/** In the Rift: a warp may take the mana kept for the heal item while the health is nearly full. */
 	@JvmField var mobKillingWarpWithHealMana: Boolean = false
+	/** Right-clicks the weapon where it has the Wither Impact (a Hyperion with all three scrolls). */
+	@JvmField var mobKillingWitherImpact: Boolean = true
 	@JvmField var mobKillingBreaksEnabled: Boolean = true
 	@JvmField var mobKillingHudEnabled: Boolean = true
 	@JvmField var mobKillingAlarmSoundId: String = "minecraft:block.anvil.land"
@@ -692,6 +694,7 @@ class BridgeConfig {
 		it.mobKillingHealBelowPercent = mobKillingHealBelowPercent
 		it.mobKillingBlowgunSlot = mobKillingBlowgunSlot
 		it.mobKillingWarpWithHealMana = mobKillingWarpWithHealMana
+		it.mobKillingWitherImpact = mobKillingWitherImpact
 		it.mobKillingBreaksEnabled = mobKillingBreaksEnabled
 		it.mobKillingHudEnabled = mobKillingHudEnabled
 		it.mobKillingAlarmSoundId = mobKillingAlarmSoundId

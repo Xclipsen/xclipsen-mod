@@ -29,6 +29,14 @@ object SkyblockItems {
 	private const val LEECH_SWORD = "LEECH_SWORD"
 	const val HEALING_MELON = "HEALING_MELON"
 	const val HEALING_MELON_COST = 50
+	const val HYPERION = "HYPERION"
+
+	/** Of la's: with Ultimate Wise V. */
+	const val WITHER_IMPACT_COST = 108
+	const val WITHER_IMPACT_RANGE = 10
+	const val WITHER_IMPACT_RADIUS = 6.0
+	const val WITHER_IMPACT_DAMAGE = 234_005
+	private val WITH_HYPERION = System.getenv("XCLIPSEN_SIM_WEAPON") == "hyperion"
 
 	private const val FORAGING_SLOT = 0
 	private const val DRILL_SLOT = 0
@@ -69,13 +77,18 @@ object SkyblockItems {
 		SimPlayers.applySpeed(player)
 		for (slot in 0..8) player.inventory.setItem(slot, ItemStack.EMPTY)
 		setHelmet(player, false)
-		player.inventory.setItem(SWORD_SLOT, if (rift) leechSword() else aspectOfTheDragons())
+		player.inventory.setItem(SWORD_SLOT, if (rift) leechSword() else if (WITH_HYPERION) hyperion() else aspectOfTheDragons())
 		if (rift) player.inventory.setItem(MELON_SLOT, healingMelon()) else player.inventory.setItem(AOTV_SLOT, aspectOfTheVoid())
 		player.inventory.setSelectedSlot(SWORD_SLOT)
 		player.connection.send(ClientboundSetHeldSlotPacket(SWORD_SLOT))
 	}
 
-	fun isMobSword(stack: ItemStack): Boolean = skyblockId(stack).let { it == ASPECT_OF_THE_DRAGONS || it == LEECH_SWORD }
+	fun isMobSword(stack: ItemStack): Boolean = skyblockId(stack).let { it == ASPECT_OF_THE_DRAGONS || it == LEECH_SWORD || it == HYPERION }
+
+	private fun hyperion(): ItemStack = item(
+		Items.IRON_SWORD, "Heroic Hyperion", ChatFormatting.LIGHT_PURPLE, CompoundTag().apply { putString("id", HYPERION) },
+		listOf("§6Ability: Wither Impact  §e§lRIGHT CLICK", "§7Teleport §a$WITHER_IMPACT_RANGE blocks§7 ahead of you", "§8Mana Cost: §3$WITHER_IMPACT_COST", "", "§d§lMYTHIC DUNGEON SWORD"),
+	)
 
 	private fun aspectOfTheDragons(): ItemStack = item(
 		Items.DIAMOND_SWORD, "Aspect of the Dragons", ChatFormatting.GOLD, CompoundTag().apply { putString("id", ASPECT_OF_THE_DRAGONS) }, listOf("§6§lLEGENDARY SWORD"),
