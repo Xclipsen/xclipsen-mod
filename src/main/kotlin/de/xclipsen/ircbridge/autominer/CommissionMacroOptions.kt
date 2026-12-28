@@ -1,7 +1,6 @@
 package de.xclipsen.ircbridge.autominer
 
 import de.xclipsen.ircbridge.BridgeConfig
-import de.xclipsen.ircbridge.SoundCatalog
 import de.xclipsen.ircbridge.automation.safety.BotFailsafeAlert
 
 /**
@@ -11,7 +10,26 @@ import de.xclipsen.ircbridge.automation.safety.BotFailsafeAlert
  */
 object CommissionMacroOptions {
 	/** What the shared mining engine reads while the Commission Macro runs: look, picks, Max Runtime, failsafes, HUD. */
-	val engine = MinerSettings("Commission Macro")
+	val engine = MinerSettings(
+		"Commission Macro",
+		MinerFields(
+			moduleEnabled = BridgeConfig::commissionMacroModuleEnabled,
+			variationPercent = BridgeConfig::commissionMacroVariationPercent,
+			lookSpeedPercent = BridgeConfig::commissionMacroLookSpeedPercent,
+			idleTimeoutSeconds = BridgeConfig::commissionMacroIdleTimeoutSeconds,
+			maxRuntimeMinutes = BridgeConfig::commissionMacroMaxRuntimeMinutes,
+			failsafeRotation = BridgeConfig::commissionMacroFailsafeRotation,
+			failsafeStaffChat = BridgeConfig::commissionMacroFailsafeStaffChat,
+			failsafeNameMention = BridgeConfig::commissionMacroFailsafeNameMention,
+			failsafeChatWords = BridgeConfig::commissionMacroFailsafeChatWords,
+			failsafeLowHealth = BridgeConfig::commissionMacroFailsafeLowHealth,
+			failsafeAlert = BridgeConfig::commissionMacroFailsafeAlertEnabled,
+			failsafeSound = SoundFields(
+				BridgeConfig::commissionMacroFailsafeAlertSoundId, BridgeConfig::commissionMacroFailsafeAlertSoundVolume, BridgeConfig::commissionMacroFailsafeAlertSoundPitch,
+			),
+			statusHud = BridgeConfig::commissionMacroStatusHudEnabled,
+		),
+	)
 
 	val moduleEnabled: Boolean get() = engine.moduleEnabled
 
@@ -27,6 +45,10 @@ object CommissionMacroOptions {
 	@Volatile
 	var stopAtMineshaft = true
 
+	internal val mineshaftSoundFields = SoundFields(
+		BridgeConfig::commissionMacroMineshaftSoundId, BridgeConfig::commissionMacroMineshaftSoundVolume, BridgeConfig::commissionMacroMineshaftSoundPitch,
+		volumeFallback = AutoMinerOptions.DEFAULT_PORTAL_SOUND_VOLUME,
+	)
 	@Volatile
 	internal var mineshaftSound = BotFailsafeAlert.Sound(AutoMinerOptions.DEFAULT_PORTAL_SOUND_ID, AutoMinerOptions.DEFAULT_PORTAL_SOUND_VOLUME, 1.0f)
 
@@ -35,48 +57,17 @@ object CommissionMacroOptions {
 	var etherwarp = true
 
 	fun apply(config: BridgeConfig) {
-		engine.apply(
-			MinerSettings.Stored(
-				moduleEnabled = config.commissionMacroModuleEnabled,
-				variationPercent = config.commissionMacroVariationPercent,
-				lookSpeedPercent = config.commissionMacroLookSpeedPercent,
-				idleTimeoutSeconds = config.commissionMacroIdleTimeoutSeconds,
-				maxRuntimeMinutes = config.commissionMacroMaxRuntimeMinutes,
-				forcedRotation = config.commissionMacroFailsafeRotation,
-				staffChat = config.commissionMacroFailsafeStaffChat,
-				nameMention = config.commissionMacroFailsafeNameMention,
-				chatWords = config.commissionMacroFailsafeChatWords,
-				lowHealth = config.commissionMacroFailsafeLowHealth,
-				failsafeAlert = config.commissionMacroFailsafeAlertEnabled,
-				failsafeSoundId = config.commissionMacroFailsafeAlertSoundId,
-				failsafeSoundVolume = config.commissionMacroFailsafeAlertSoundVolume,
-				failsafeSoundPitch = config.commissionMacroFailsafeAlertSoundPitch,
-				statusHud = config.commissionMacroStatusHudEnabled,
-			),
-		)
+		engine.apply(config)
 		pigeonClaim = config.commissionMacroPigeonClaim
 		useAbility = config.commissionMacroUseAbility
 		stopAtMineshaft = config.commissionMacroStopAtMineshaft
-		mineshaftSound = AutoMinerOptions.sound(
-			config.commissionMacroMineshaftSoundId, config.commissionMacroMineshaftSoundVolume, config.commissionMacroMineshaftSoundPitch,
-		)
+		mineshaftSound = mineshaftSoundFields.read(config)
 		etherwarp = config.commissionMacroEtherwarp
 	}
 
 	/** Brings the Commission Macro's stored settings into range (config load and the ClickGUI's save). */
 	fun normalize(value: BridgeConfig) {
-		value.commissionMacroVariationPercent = value.commissionMacroVariationPercent.coerceIn(0, AutoMinerOptions.MAX_VARIATION_PERCENT)
-		value.commissionMacroLookSpeedPercent = value.commissionMacroLookSpeedPercent
-			.coerceIn(AutoMinerOptions.MIN_LOOK_SPEED_PERCENT, AutoMinerOptions.MAX_LOOK_SPEED_PERCENT)
-		value.commissionMacroIdleTimeoutSeconds = value.commissionMacroIdleTimeoutSeconds
-			.coerceIn(AutoMinerOptions.MIN_IDLE_TIMEOUT_SECONDS, AutoMinerOptions.MAX_IDLE_TIMEOUT_SECONDS)
-		value.commissionMacroMaxRuntimeMinutes = value.commissionMacroMaxRuntimeMinutes.coerceIn(0, AutoMinerOptions.MAX_RUNTIME_LIMIT_MINUTES)
-		value.commissionMacroFailsafeChatWords = AutoMinerOptions.normalizeChatWords(value.commissionMacroFailsafeChatWords)
-		value.commissionMacroMineshaftSoundId = SoundCatalog.normalizeSoundId(value.commissionMacroMineshaftSoundId)
-		value.commissionMacroMineshaftSoundVolume = AutoMinerOptions.soundVolume(value.commissionMacroMineshaftSoundVolume, AutoMinerOptions.DEFAULT_PORTAL_SOUND_VOLUME)
-		value.commissionMacroMineshaftSoundPitch = AutoMinerOptions.soundPitch(value.commissionMacroMineshaftSoundPitch)
-		value.commissionMacroFailsafeAlertSoundId = SoundCatalog.normalizeSoundId(value.commissionMacroFailsafeAlertSoundId)
-		value.commissionMacroFailsafeAlertSoundVolume = AutoMinerOptions.soundVolume(value.commissionMacroFailsafeAlertSoundVolume)
-		value.commissionMacroFailsafeAlertSoundPitch = AutoMinerOptions.soundPitch(value.commissionMacroFailsafeAlertSoundPitch)
+		engine.normalize(value)
+		mineshaftSoundFields.normalize(value)
 	}
 }

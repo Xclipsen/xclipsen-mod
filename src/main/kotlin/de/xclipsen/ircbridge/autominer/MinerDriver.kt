@@ -11,8 +11,8 @@ import net.minecraft.core.BlockPos
 import net.minecraft.world.level.block.state.BlockState
 
 /**
- * A module that runs the shared mining engine ([AutoMinerBot]): the stationary Auto Miner ([AutoMinerDriver]) or the
- * Commission Macro ([CommissionMacro]). The engine mines (targets, digging, the camera, body moves, the pickaxe ability,
+ * A module that runs the shared mining engine ([AutoMinerBot]): the stationary Auto Miner ([AutoMinerDriver]), the
+ * Commission Macro ([CommissionMacro]) or the Route Miner ([RouteMiner]). The engine mines (targets, digging, the camera, body moves, the pickaxe ability,
  * failsafes, input) with the driver's [settings]; the driver says what to mine ([plan]) and does what happens around the
  * mining: choosing the work, travelling there, claiming. Every hook runs on the client thread from the engine; the
  * defaults are the stationary miner's (nothing around the mining).
@@ -41,6 +41,7 @@ internal interface MinerDriver {
 		AutoMinerPlan.Kind.GOURMAND -> "Gourmand (${if (AutoMinerOptions.gourmandFastest) "Fastest" else "Best"})"
 		AutoMinerPlan.Kind.MINESHAFT -> "Mineshaft hunting${plan.wishedShaft?.let { " (${AutoMinerOptions.shaftLabel(it)})" } ?: ""}"
 		AutoMinerPlan.Kind.COMMISSIONS -> "Commissions"
+		AutoMinerPlan.Kind.ROUTE -> "Route"
 		AutoMinerPlan.Kind.VEIN -> if (plan.mode == AutoMinerTargeting.Mode.FASTEST) "Fastest" else "Best"
 	}
 
@@ -97,6 +98,12 @@ internal interface MinerDriver {
 
 	/** The driver holds the movement keys ([de.xclipsen.ircbridge.automation.travel.WalkKeys]) itself: a body step leaves them on. */
 	fun holdsMovementKeys(): Boolean = false
+
+	/**
+	 * The engine looked for its next target and found [pick], or none; false when the driver will not have it (its spot is
+	 * done): then nothing is mined.
+	 */
+	fun takes(pick: AutoMinerTargeting.TargetPick?): Boolean = true
 
 	/** The engine took ore in reach as its next target. */
 	fun onOreInReach() = Unit

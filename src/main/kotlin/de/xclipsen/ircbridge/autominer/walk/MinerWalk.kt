@@ -110,7 +110,8 @@ internal class MinerWalk(
 		val settings = settings() ?: return false
 		val phase = walker.phase
 		val starting = phase == OreTrips.Phase.IDLE || phase == OreTrips.Phase.ARRIVED || phase == OreTrips.Phase.PAUSED
-		if (starting && AutoMinerBot.stateTicks < WALK_DELAY_TICKS) return false
+		// On the way to a place there is nothing to wait for.
+		if (starting && walker.place == null && AutoMinerBot.stateTicks < WALK_DELAY_TICKS) return false
 		when {
 			phase == OreTrips.Phase.IDLE -> walker.start(settings)
 			walker.settings?.families != settings.families -> walker.retarget(settings)

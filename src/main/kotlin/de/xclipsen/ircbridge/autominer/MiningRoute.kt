@@ -1,0 +1,86 @@
+package de.xclipsen.ircbridge.autominer
+
+import de.xclipsen.ircbridge.IslandType
+import de.xclipsen.ircbridge.XclipsenWaypoint
+import de.xclipsen.ircbridge.XclipsenWaypointGroup
+import de.xclipsen.ircbridge.autominer.walk.RoutePlanner
+import net.minecraft.core.BlockPos
+import kotlin.math.max
+import kotlin.math.min
+
+/** A spot of the route: its place among the group's waypoints, the cell the feet go to, and what is mined there. */
+internal class RouteSpot(val waypoint: Int, val cell: Long, val families: Set<String>, val label: String, val regrowMs: Long)
+
+/**
+ * The Route Miner's route as what it is stored as: the ordered waypoint group [GROUP] on the Dwarven Mines, each waypoint
+ * the block to stand on, named after the ore mined there. The group is the route: whatever is changed in it counts from
+ * the next start. [stamp] keeps what the planner built and for what, so that only its own work is built anew ([check]).
+ * Pure, unit-tested.
+ */
+internal object MiningRoute {
+	const val GROUP = "Route Miner"
+
+	/** What a start does about the stored route: [BUILD] a new one, walk it as it is ([KEEP]), or that and say it is the player's own and not for the ticked ores ([EDITED]). */
+	enum class Check { BUILD, KEEP, EDITED }
+
+	fun find(groups: List<XclipsenWaypointGroup>): XclipsenWaypointGroup? =
+		groups.firstOrNull { it.island == IslandType.DWARVEN_MINES.name && it.name.equals(GROUP, ignoreCase = true) }
+
+	fun groupOf(route: RoutePlanner.Route): XclipsenWaypointGroup = XclipsenWaypointGroup().also { group ->
+		group.name = GROUP
+		group.island = IslandType.DWARVEN_MINES.name
+		group.ordered = true
+		group.waypoints = route.stops.mapTo(ArrayList()) { stop ->
+			val ore = RouteOre.entries.first { it.family == stop.family }
+			XclipsenWaypoint().also {
+				it.x = BlockPos.getX(stop.spot.cell)
+				it.y = BlockPos.getY(stop.spot.cell) - 1
+				it.z = BlockPos.getZ(stop.spot.cell)
+				it.name = ore.label
+				it.colorHex = ore.color
+			}
+		}
+	}
+
+	/** The spots of [group] in order, without its switched-off waypoints; one whose name says no ore is mined for all [ticked] ones. */
+	fun spots(group: XclipsenWaypointGroup, ticked: List<RouteOre>): List<RouteSpot> = group.waypoints.withIndex().filter { it.value.enabled }.map { (index, waypoint) ->
+		val ores = RouteOre.named(waypoint.name)?.let(::listOf) ?: ticked
+		RouteSpot(
+			index, BlockPos.asLong(waypoint.x, waypoint.y + 1, waypoint.z), ores.mapTo(LinkedHashSet()) { it.family },
+			if (ores.size == 1) ores.single().label else waypoint.name, ores.maxOfOrNull { regrowMs(it.family) } ?: 0L,
+		)
+	}
+
+	fun regrowMs(family: String): Long = checkNotNull(VeinRegrowth.regrowthMs(IslandType.DWARVEN_MINES, glacite = true, family))
+
+	/** For the config: [group] was built for [ores] at [miningSpeed] (0: not known yet). */
+	fun stamp(group: XclipsenWaypointGroup, ores: List<RouteOre>, miningSpeed: Int): String =
+		"${ores.joinToString(",") { it.id }}@$miningSpeed#${mark(group)}"
+
+	/**
+	 * A missing or empty route is built; so is one still as it was built ([stamp]) for other ores than the ticked ones or at a
+	 * very different Mining Speed, which decides how long a stay lasts. An edited one is never touched.
+	 */
+	fun check(group: XclipsenWaypointGroup?, stamp: String, ores: List<RouteOre>, miningSpeed: Int): Check {
+		if (group == null || group.waypoints.none { it.enabled }) return Check.BUILD
+		val builtFor = stamp.substringBefore('@')
+		val sameOres = builtFor == ores.joinToString(",") { it.id }
+		if (stamp.substringAfter('#', "") != mark(group)) {
+			val wanted = ores.mapTo(HashSet()) { it.family }
+			return if (spots(group, ores).flatMapTo(HashSet()) { it.families } == wanted) Check.KEEP else Check.EDITED
+		}
+		val builtAt = stamp.substringAfter('@').substringBefore('#').toIntOrNull() ?: 0
+		val sameSpeed = miningSpeed == 0 || max(miningSpeed, builtAt) <= min(miningSpeed, builtAt) * SAME_SPEED
+		return if (sameOres && sameSpeed) Check.KEEP else Check.BUILD
+	}
+
+	/** Changes with every edit that counts for the route. */
+	private fun mark(group: XclipsenWaypointGroup): String =
+		Integer.toHexString(group.waypoints.joinToString(";") { "${it.x},${it.y},${it.z},${it.name},${it.enabled}" }.hashCode())
+
+	/** Mining Speeds this close (times) make about the same route. */
+	private const val SAME_SPEED = 1.25
+
+	/** A longer text is no stamp (config load). */
+	const val MAX_STAMP_LENGTH = 200
+}

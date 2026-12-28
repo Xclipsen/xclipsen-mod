@@ -64,11 +64,11 @@ import kotlin.math.abs
 import kotlin.math.ceil
 
 /**
- * The shared mining engine of the Auto Miner and the Commission Macro: it mines the ore in reach on the mining islands
+ * The shared mining engine of the Auto Miner, the Commission Macro and the Route Miner: it mines the ore in reach on the mining islands
  * (Dwarven Mines with the Glacite Tunnels, Crystal Hollows, Gold Mine, Deep Caverns; never inside a Glacite Mineshaft)
- * for the module that started it, its [MinerDriver]: the stationary Auto Miner ([AutoMinerDriver]) or the Commission
+ * for the module that started it, its [MinerDriver]: the stationary Auto Miner ([AutoMinerDriver]), the Commission
  * Macro ([CommissionMacro]), which chooses the commission, travels to its ore (walking, etherwarping, `/warp camp`) and
- * claims. The driver gives the plan and the settings ([MinerSettings]); everything around the mining it does through its
+ * claims, or the Route Miner ([RouteMiner]), which goes round a fixed route of spots. The driver gives the plan and the settings ([MinerSettings]); everything around the mining it does through its
  * hooks. The player may walk, sneak, sprint and jump meanwhile ([AutomationInput.playerMovement]) while the engine keeps
  * the camera: it re-aims at the target from the moving eye every tick, keeps digging while the block stays in reach and
  * sight, lets it go otherwise, and picks from the new surroundings (the next block is checked again once the eye moved).
@@ -91,7 +91,7 @@ import kotlin.math.ceil
  * quiet stop); the run limit through [BotMaxRuntime].
  *
  * Client thread only. Started through the Macro Launcher (each module's row and toggle key, `/xclipsen miner start`,
- * `/xclipsen commissionmacro start`); one module runs at a time.
+ * `/xclipsen commissionmacro start`, `/xclipsen routeminer start`); one module runs at a time.
  */
 object AutoMinerBot {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/autominer")
@@ -358,6 +358,7 @@ object AutoMinerBot {
 		alarm.tick()
 		pollKey(client, AutoMinerDriver)
 		pollKey(client, CommissionMacro)
+		pollKey(client, RouteMiner)
 		if (!isRunning) return
 		tickRun(client)
 		if (isRunning) client.player?.let { MinerReplayTrace.onTick(it, settings.label, state.name) }
@@ -1728,7 +1729,7 @@ object AutoMinerBot {
 			// While the player of this client moves themselves they look for another spot.
 			if (MinerWalk.playerActive(System.currentTimeMillis())) inWay.cleared() else inWay.blocked(tick)
 		}
-		return picked
+		return picked.takeIf { driver.takes(it) }
 	}
 
 	/**
@@ -2113,8 +2114,8 @@ object AutoMinerBot {
 	)
 
 	/**
-	 * `/xclipsen dev miner status` and `/xclipsen dev commissionmacro status`: the engine as [module] last ran it, then the
-	 * module's own part. While the other module holds the engine, only [module]'s own part.
+	 * `/xclipsen dev miner status` (`commissionmacro`, `routeminer`): the engine as [module] last ran it, then the
+	 * module's own part. While another module holds the engine, only [module]'s own part.
 	 */
 	internal fun statusLine(module: MinerDriver): String {
 		if (driver !== module) {
@@ -2139,7 +2140,7 @@ object AutoMinerBot {
 			"debug=${AutoMinerDebug.statusText()} lastStop='${lastStopReason.ifEmpty { "none" }}' | targeting: ${AutoMinerTargeting.statusLine()}"
 	}
 
-	/** `/xclipsen dev miner failsafe` and `/xclipsen dev commissionmacro failsafe`: [module]'s failsafes. */
+	/** `/xclipsen dev miner failsafe` (`commissionmacro`, `routeminer`): [module]'s failsafes. */
 	internal fun failsafeStatusLine(module: MinerDriver): String {
 		val running = isRunning(module)
 		return failsafeFor(module).statusLine(

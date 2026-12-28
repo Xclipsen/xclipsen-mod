@@ -7,6 +7,7 @@ import com.google.gson.JsonObject
 import de.xclipsen.ircbridge.automation.travel.WarpMemory
 import de.xclipsen.ircbridge.autominer.AutoMinerOptions
 import de.xclipsen.ircbridge.autominer.CommissionMacroOptions
+import de.xclipsen.ircbridge.autominer.RouteMinerOptions
 import de.xclipsen.ircbridge.divan.DivanEndMode
 import de.xclipsen.ircbridge.divan.DivanTools
 import de.xclipsen.ircbridge.effects.EffectLevels
@@ -588,6 +589,7 @@ class BridgeConfigManager(
 		value.mineshaftAutoWarpWindowMs = value.mineshaftAutoWarpWindowMs.coerceIn(5_000L, 60_000L)
 		AutoMinerOptions.normalize(value)
 		CommissionMacroOptions.normalize(value)
+		RouteMinerOptions.normalize(value)
 		value.mineshaftAutoWarpInviteNames = MineshaftInviteList.normalize(normalizedTemplate(value.mineshaftAutoWarpInviteNames, ""))
 		value.mineshaftAutoWarpInviteTimeoutSeconds = value.mineshaftAutoWarpInviteTimeoutSeconds.coerceIn(10, 60)
 		value.slayerRngMeterDisplayEnabled = normalizedBoolean(value.slayerRngMeterDisplayEnabled)

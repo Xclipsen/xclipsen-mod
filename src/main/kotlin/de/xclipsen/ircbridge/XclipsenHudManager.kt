@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge
 import com.mojang.blaze3d.platform.InputConstants
 import de.xclipsen.ircbridge.autominer.AutoMinerHudElement
 import de.xclipsen.ircbridge.autominer.CommissionMacroHudElement
+import de.xclipsen.ircbridge.autominer.RouteMinerHudElement
 import de.xclipsen.ircbridge.hideonleaf.HideonleafProfitHudElement
 import de.xclipsen.ircbridge.minigame.ui.MinigameMatchHudElement
 import de.xclipsen.ircbridge.spotify.SpotifyLyricsHudElement
@@ -31,6 +32,7 @@ object XclipsenHudManager {
 		PickaxeAbilityReadyAlertHudElement,
 		AutoMinerHudElement,
 		CommissionMacroHudElement,
+		RouteMinerHudElement,
 		PestTimerHudElement,
 		DailiesHudElement,
 		MinigameMatchHudElement,

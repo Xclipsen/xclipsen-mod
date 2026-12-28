@@ -137,10 +137,8 @@ internal class MiningScene(
 		return family.takeIf { targetStates.getOrPut(state) { filter(state, family) } }
 	}
 
-	/** Expected extra blocks a break of [family] takes; until the spread is known a middling one, 0 without a spread. */
-	fun expectedExtra(family: String): Double = extraByFamily.getOrPut(family) {
-		if (HypixelOres.isSpreadFamily(family)) MiningSpreadFeature.expectedExtraBlocks(family) ?: DEFAULT_EXTRA_BLOCKS else 0.0
-	}
+	/** [expectedExtraOf] of [family], looked up once. */
+	fun expectedExtra(family: String): Double = extraByFamily.getOrPut(family) { expectedExtraOf(family) }
 
 	fun speed(state: BlockState?): Double? = family(state)?.let { speedByFamily.getOrPut(it) { MiningSpreadFeature.miningSpeed(it) } }
 
@@ -320,6 +318,10 @@ internal class MiningScene(
 		private const val DEFAULT_STRENGTH = 500
 		/** Expected extra blocks before the spread is known. */
 		private const val DEFAULT_EXTRA_BLOCKS = 1.5
+
+		/** Expected extra blocks a break of [family] takes; until the spread is known a middling one, 0 without a spread. */
+		fun expectedExtraOf(family: String): Double =
+			if (HypixelOres.isSpreadFamily(family)) MiningSpreadFeature.expectedExtraBlocks(family) ?: DEFAULT_EXTRA_BLOCKS else 0.0
 	}
 }
 
