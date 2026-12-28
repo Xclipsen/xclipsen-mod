@@ -210,6 +210,10 @@ Events: `CLIMB`, `LEAP` (start, done, failed).
   Before one a warp past it is tried.
   - The camera is at the wall before the feet go, and stays there. A ladder that goes on below the feet beside it takes a step aside, W
     climbs at once; only over the edge of a hole the feet sneak.
+  - No key of it leads over an edge: on the floor every tick is looked at ahead (`ClimbDrive.runsOff`), and where the body would
+    leave the floor elsewhere than into the column, sneak holds it. W is up as soon as the feet are beside the column; on the floor
+    they go back into it first, in the air the climb has failed two ticks later. On a rung at the floor a side key takes them to the
+    middle while W goes to the wall: the camera leads W up to six degrees aside, out of the column from its side.
   - Off to a floor beside it `ClimbDrive` turns to it on the ladder, a little before its height, and walks off with W: no S, no
     sneaking, no hop. The jump key only climbs on in the air, where nothing is in front of the feet to push against.
   - **With an AOTV and mana** a climb goes by transmission where that is quicker (`ClimbWarps`): up from 2 blocks, down from 3. From
