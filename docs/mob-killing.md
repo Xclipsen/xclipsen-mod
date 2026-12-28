@@ -9,7 +9,7 @@ Start: the B launcher, its own key, `/xclipsen mobkilling start|stop`. The list:
 
 | Piece | What it does |
 |---|---|
-| `MobKillingRule`, `MobTemplate` | one mob of the list; the templates (Hub Ghouls: Crypt Ghoul, Golden Ghoul; Rift Vampires: Thrall, Fledgling, Splatter; Rift Cruxes: Shy, Shadow, Volt, Scribe, Frozille; Puff) |
+| `MobKillingRule`, `MobTemplate` | one mob of the list; the templates (Hub Ghouls: Crypt Ghoul, Golden Ghoul; Zombie Slayer: the same, and the Revenant Slayer on; Rift Vampires: Thrall, Fledgling, Splatter; Rift Cruxes: Shy, Shadow, Volt, Scribe, Frozille; Puff) |
 | `MobScanner`, `MobMatcher` | the mobs of the loaded world every 5 ticks, each with the entry it matches (`EntityLabels`, `MobNametag`: the labels above it) |
 | `MobSuggestion` | the kinds of mobs around the player for the list's add view |
 | `MobTargeting`, `MobSkips`, `MobContest` | which mob is next, which ones rest, which ones another player is at |
@@ -20,8 +20,9 @@ Start: the B launcher, its own key, `/xclipsen mobkilling start|stop`. The list:
 | `MobPatrol` | the places mobs were seen and killed at |
 | `RiftState` | the Rift Time of the action bar, the Splatter and its hearts |
 | `crux/` | the Rift's mobs that cannot be hurt for a while, and the Puffs ([The Rift's cruxes](#the-rifts-cruxes)) |
+| `MobSlayer`, `slayer/` | Revenant quests: the own boss and minibosses, Maddox ([Revenant slayer](#revenant-slayer)) |
 | `MobKillingBot` | the run, tick by tick |
-| `MobKillingHudElement` | what it is doing, its mob and the Rift Time, above the loot of the run (`docs/loot-tracking.md`) |
+| `MobKillingHudElement` | what it is doing, its mob, the slayer quest and the Rift Time, above the loot of the run (`docs/loot-tracking.md`) |
 
 ## The list
 
@@ -36,8 +37,8 @@ slot of its own. When several entries fit, the highest priority counts, then the
 ## Which mob is next
 
 1. All loaded mobs that match count. Left out are those that rest, those another player is at, and slayer bosses whose label names
-   another player (`Spawned by:`).
-2. A mob that hurt the player in the last 5 s comes first, then the highest priority, then the shortest way. The ways to the nearest 24
+   another player (`<name>'s SLAYER BOSS`, before October 2026 `Spawned by:`; `SlayerOwnerTag`).
+2. With the Revenant slayer on, the own boss and then the own minibosses come before all. A mob that hurt the player in the last 5 s comes first, then the highest priority, then the shortest way. The ways to the nearest 24
    mobs come from one search over 72 blocks; one without a known way counts as 40 blocks plus twice its distance.
 3. The current one stays unless another of the same rank is 40 % and 5 blocks nearer.
 
@@ -110,6 +111,54 @@ Not measured on Hypixel yet: whether a look at the floor under the feet moves th
 - **Rift Time over**: it ends without the alarm one second before, and a world change in the last 20 s counts as that.
 
 Outside the Rift, **Random Breaks** let it stand still for 1 to 3 minutes every 20 to 40.
+
+## Revenant slayer
+
+With **Revenant Slayer** on (off by default; not in the Rift) the bot runs Revenant Horror quests while it kills the zombies of the list.
+The template "Zombie Slayer" adds the ghouls of the Crypts and turns it on. The boss comes where the player stands, and afterwards the
+bot goes on as before.
+
+| Part | What it does |
+|---|---|
+| `slayer/SlayerRun` | one run: when the next quest is started, what is the player's, lost quests, the coins spent. Pure, unit tested, as is all of `slayer/`. |
+| `slayer/SlayerQuestState`, `SlayerTexts` | the quest by the sidebar and Hypixel's chat lines |
+| `slayer/RevenantAttribution`, `OwnBossMemory` | whose the bosses and minibosses are |
+| `slayer/MaddoxFlow`, `MaddoxTexts` | the call and the clicks in his menus |
+| `slayer/AtonedDangers` | the TNT and the lightning of the boss of tier V |
+| `mobkill/MobSlayer` | shows all of them the game and carries out what they say |
+
+**Whom it fights.** `MobSlayer.rules` adds entries for the boss and the five minibosses to the run's list; the player's list stays as it is.
+
+- The own boss is the one whose label names the player, and it stays theirs when that label is not to be seen for a while. It comes before
+  everything, then the own minibosses: one that appears within 15 blocks and 3 s of the chat line, or right beside the player. No break
+  begins while the boss lives, another player hitting it changes nothing, and it is never left alone for more than 2 s.
+- A boss with another name, or with none, is never hit, neither with a click nor by a Wither Impact. A miniboss that is not known to be the
+  player's is left alone while another player is within 16 blocks, else it is taken like any mob of the list, before the ghouls.
+- **Boss Weapon** and **Miniboss Weapon** are hotbar slots, `Weapon` the module's. With a slot that holds no Hyperion everything there is a
+  left click, so a Reaper Falchion makes the kill itself: no Wither Impact is sent while an own miniboss is the next.
+- **Tier I to IV** take a Wither Impact like any mob. **Tier V** (Atoned Horror) takes no damage from abilities (la, 2026-12-28): only the
+  left click, and no Wither Impact at all while it lives, to save the mana.
+- **The boss of tier V** also puts a circle of other blocks under the player, whose TNT heals it: the feet leave it the shortest way and take
+  no step onto it. "Boom!" over its head announces lightning within 7 blocks after 5 s: the bot goes 10.5 blocks off, comes back after that.
+
+**The next quest.** Once one is over, lost ones too:
+
+1. It looks at the sidebar for a new one: 3 s, 6 s when the quest completed by itself, 30 s when Auto-Slayer has paid for one in this run.
+   Hypixel does not say in the open whether Auto-Slayer is on, so what counts is whether a quest comes.
+2. Else it stands still and sends `/call maddox` (`/call slayer` when nobody answers), follows the `[OPEN MENU]` link of his answer (only
+   `/cb <id>`) and clicks: `Slayer` → the Revenant Horror, `Revenant Horror` → the tier, `Confirm` → Confirm. The items are found by name and
+   text, each click comes 0.25 to 0.65 s after the menu. The tier is **Quest Tier** (IV) for the first quest, then that of the last one.
+3. An item that is not there, or a menu that does not come within 4 s: nothing is clicked, the menu is closed, the bot says it once and goes on
+   without a quest; it tries again after 30 s. Too few coins (**Minimum Purse** and the cost), nobody picking up, a fight: again after 10 to
+   60 s. No Abiphone, no reception, a locked tier: not again in this run.
+
+Any other menu stops the bot as before (`docs/bot-safety.md`). Another slayer's quest is never cancelled: the run does without the
+Revenant then. Two quests lost in a row end the run with the alarm. What the quests cost goes off the session's profit (`Costs` in the HUD).
+
+**Not known for sure**, and therefore in the log (INFO, `xclipsen_mod/mobkilling`): every line of his answers, each menu with the names and
+texts of its items (among them Auto-Slayer's), each label over the own boss once, the steps of a call. The names of the menus and items
+are from guides and other mods, not from a scan; so are the "Boom!", the blocks of the circle and the radius of the lightning. Neither is
+known whether a call during a fight is refused.
 
 ## The Rift's cruxes
 
@@ -213,4 +262,5 @@ The tests (`src/test/.../mobkill`) run the rules and, on a simulated body, the f
 - whether a Splatter lowers the most health there is, and the particles of its hearts;
 - that the run ends by itself with the Rift Time, now that its new sign in the action bar is known;
 - how Hypixel shows a mob that takes no damage, and how far the vanilla red flash can be trusted for it;
+- the Revenant slayer: Maddox' menus, the labels of the own boss, both attacks of tier V ([above](#revenant-slayer));
 - that the edge of the reach keeps the health up against real mobs with the player's own speed and ping.

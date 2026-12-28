@@ -75,7 +75,10 @@ class XclipsenTestmod : ModInitializer {
 		ServerLivingEntityEvents.ALLOW_DAMAGE.register { entity, source, _ -> SimPlayers.allowDamage(entity, source) }
 		ServerLivingEntityEvents.AFTER_DAMAGE.register { entity, source, _, _, _ -> if (entity is ServerPlayer) MobSimulation.onDamage(entity, source) }
 		ServerLivingEntityEvents.ALLOW_DEATH.register { entity, _, _ -> entity !is ServerPlayer || TravelSimulation.allowDeath(entity) }
-		CommandRegistrationCallback.EVENT.register { dispatcher, _, _ -> TestCommands.register(dispatcher) }
+		CommandRegistrationCallback.EVENT.register { dispatcher, _, _ ->
+			TestCommands.register(dispatcher)
+			SlayerSimulation.register(dispatcher)
+		}
 
 		UseItemCallback.EVENT.register { player, level, hand -> useAspectOfTheVoid(player, level, hand) }
 		// Right-clicking a block with the AOTV (a shovel) must teleport too and never make dirt paths.

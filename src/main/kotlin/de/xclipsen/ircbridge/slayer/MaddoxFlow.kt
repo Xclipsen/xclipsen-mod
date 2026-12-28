@@ -309,6 +309,8 @@ internal class MaddoxFlow(private val random: Random = Random()) {
 	}
 
 	companion object {
+		/** The most coins the purse can be told to keep. */
+		const val MOST_MIN_PURSE = 10_000_000
 		const val CALL_MADDOX = "call maddox"
 		const val CALL_SLAYER = "call slayer"
 		/** Hypixel's Auto-Slayer checks about 5 s after the kill; a second more before the bot calls. */

@@ -31,9 +31,16 @@ import kotlin.random.Random
  * What is assumed about Hypixel is listed in docs/testing.md. One player; server thread, except the volatile fields.
  */
 object MobSimulation {
-	private class Spot(val kind: MobKind, val home: Vec3) {
+	private class Spot(val kind: MobKind, val home: Vec3, val lines: List<() -> String?> = emptyList()) {
 		var mob: SimMob? = null
-		var label: SimMob.Label? = null
+		/** Its name, and what [lines] say above that. */
+		var labels: List<SimMob.Label> = emptyList()
+
+		fun drop() {
+			labels.forEach { it.discard() }
+			labels = emptyList()
+		}
+
 		/** The tick from which it is filled again. */
 		var due = 0
 	}
@@ -41,7 +48,7 @@ object MobSimulation {
 	private class Later(val tick: Int, val action: () -> Unit)
 
 	/** Everything of one run. */
-	private class Run(val player: ServerPlayer, val rift: Boolean, val start: Vec3, seed: Long, val spots: List<Spot>, val field: ChaseField, val ground: TripReference) {
+	private class Run(val player: ServerPlayer, val rift: Boolean, val start: Vec3, seed: Long, val spots: MutableList<Spot>, val field: ChaseField, val ground: TripReference) {
 		val random = Random(seed)
 		val since = player.level().server.tickCount
 		var time = RiftTime(SimSettings.RIFT_TIME.value)
@@ -88,7 +95,7 @@ object MobSimulation {
 				}
 				floor?.let { Spot(kind, Vec3.atBottomCenterOf(it)) }
 			}
-		}
+		}.toMutableList()
 		val rift = island == "rift"
 		level.server.gameRules.set(GameRules.NATURAL_HEALTH_REGENERATION, false, level.server)
 		InputLatency.reset(seed)
@@ -96,7 +103,31 @@ object MobSimulation {
 		run = Run(player, rift, at ?: MobSpots.start(island), seed, spots, ChaseField(ground), ground)
 		log("RUN island=$island seed=$seed speed=${SimSettings.SPEED.value} damage=${SimSettings.HIT_DAMAGE.value} spots=${spots.size}")
 		refresh()
+		SlayerSimulation.start(player, seed)
 		return null
+	}
+
+	/** A mob for the player only, which appears beside [at] and is after them until it dies or is [dismiss]ed, with more [lines] above its name. */
+	internal fun summon(kind: MobKind, at: Vec3, vararg lines: () -> String?): SimMob? {
+		val run = run ?: return null
+		val cell = BlockPos.containing(at)
+		val floor = (0 until SUMMON_TRIES).firstNotNullOfOrNull {
+			SimPortal.floorNear(run.player.level(), cell.offset(run.random.nextInt(-SUMMON_FAR, SUMMON_FAR + 1), 0, run.random.nextInt(-SUMMON_FAR, SUMMON_FAR + 1)), 1)
+				?.takeIf { run.field.steps(it.x + 0.5, it.y.toDouble(), it.z + 0.5) != ChaseField.NO_WAY }
+		} ?: cell
+		val spot = Spot(kind, Vec3.atBottomCenterOf(floor), lines.toList())
+		run.spots += spot
+		spawn(run, spot)
+		log("SUMMON ${kind.label} at ${text(spot.home)}")
+		return spot.mob
+	}
+
+	/** Takes all [summon]ed mobs away. */
+	internal fun dismiss() {
+		for (spot in run?.spots?.filter { it.kind.isSlayer } ?: return) {
+			spot.mob?.takeIf { !it.isGone }?.discard()
+			spot.drop()
+		}
 	}
 
 	/** As if the player had just come here: at the start with everything full. */
@@ -115,9 +146,10 @@ object MobSimulation {
 
 	fun stop(server: MinecraftServer) {
 		val run = run ?: return
+		SlayerSimulation.stop(server)
 		for (spot in run.spots) {
 			spot.mob?.discard()
-			spot.label?.discard()
+			spot.drop()
 		}
 		unlist(run)
 		run.hearts.clear()
@@ -153,17 +185,21 @@ object MobSimulation {
 			it.action()
 		}
 		tickPlayer(run, now)
+		SlayerSimulation.tick(run.player, now)
 		val wakes = run.spots.any { spot -> spot.mob?.let { !it.isGone && isAwake(run, it) && it.distanceTo(run.player) <= GIVE_UP } == true }
 		if (wakes && now % AIM_INTERVAL == 0) run.field.aim(run.player.x, run.player.y, run.player.z)
+		run.spots.removeIf { it.kind.isSlayer && it.mob?.isRemoved == true && it.labels.isEmpty() }
 		for (spot in run.spots) {
 			val mob = spot.mob
 			// Not by a hit of the player.
-			if (mob?.isRemoved == true) {
-				spot.label?.discard()
-				spot.label = null
-			}
+			if (mob?.isRemoved == true) spot.drop()
 			when {
-				mob == null || mob.isGone -> if (now >= spot.due && spot.label == null) spawn(run, spot)
+				mob == null || mob.isGone -> if (now >= spot.due && spot.labels.isEmpty() && !spot.kind.isSlayer) spawn(run, spot)
+				spot.kind.isSlayer && mob.distanceTo(run.player) > GIVE_UP -> {
+					log("FOLLOWS ${mob.kind.label}")
+					mob.teleportTo(run.player.x, run.player.y, run.player.z)
+				}
+				spot.kind.isSlayer -> steer(run, mob, now)
 				mob.y < mob.level().minY || mob.position().distanceTo(spot.home) > LEASH -> {
 					log("BACK ${mob.kind.label} from ${text(mob.position())}")
 					mob.chases = false
@@ -172,7 +208,8 @@ object MobSimulation {
 				}
 				else -> steer(run, mob, now)
 			}
-			spot.label?.follow()
+			if (spot.lines.isNotEmpty() && now % LINES_TICKS == 0) spot.labels.forEach { it.show() }
+			spot.labels.forEach { it.follow() }
 		}
 		unlist(run)
 		run.health = run.player.health
@@ -183,6 +220,7 @@ object MobSimulation {
 		val player = run.player
 		if (run.died) {
 			log("DIED at ${text(player.position())}")
+			SlayerSimulation.onDeath(player)
 			return refresh()
 		}
 		if (now % SECOND == 0 && player.health < player.maxHealth) player.heal(SimSettings.HEALTH_REGEN.value.toFloat())
@@ -216,7 +254,7 @@ object MobSimulation {
 		val level = run.player.level()
 		val mob = SimMob(spot.kind, level, spot.home)
 		mob.snapTo(spot.home.x, spot.home.y, spot.home.z, run.random.nextFloat() * 360.0f, 0.0f)
-		val label = SimMob.Label(mob)
+		val labels = listOf(SimMob.Label(mob)) + spot.lines.mapIndexed { index, text -> SimMob.Label(mob, index + 1, text) }
 		mob.dress(run.random)
 		if (spot.kind.body == MobKind.Body.PLAYER) {
 			val name = String(CharArray(NAME_LENGTH) { 'a' + run.random.nextInt(26) })
@@ -226,8 +264,8 @@ object MobSimulation {
 			run.listed[mob] = name
 		}
 		spot.mob = mob
-		spot.label = label
-		if (!level.addFreshEntity(mob) || !level.addFreshEntity(label)) log("SPAWN ${spot.kind.label} at ${text(spot.home)} failed")
+		spot.labels = labels
+		if (!level.addFreshEntity(mob) || !labels.all(level::addFreshEntity)) log("SPAWN ${spot.kind.label} at ${text(spot.home)} failed")
 	}
 
 	/** A client shows a player model only when its player list has an entry for it; Hypixel's have a random name, unlisted and hidden by a team. */
@@ -251,6 +289,7 @@ object MobSimulation {
 	private fun isAwake(run: Run, mob: SimMob): Boolean = mob.kind.isHostile || mob.provoked || run.hearts.isNotEmpty()
 
 	private fun steer(run: Run, mob: SimMob, now: Int) {
+		if (mob.isHeld) return mob.rest()
 		val player = run.player
 		val away = mob.distanceTo(player).toDouble()
 		val steps = if (isAwake(run, mob) && away <= GIVE_UP) run.field.steps(mob.x, mob.y, mob.z) else ChaseField.NO_WAY
@@ -290,16 +329,22 @@ object MobSimulation {
 	/** A left click on [mob]: the server gets to know it late, and the client the answer. */
 	fun onAttack(player: ServerPlayer, mob: SimMob) {
 		val run = run ?: return
-		val damage = if (SkyblockItems.isMobSword(player.mainHandItem)) SimSettings.HIT_DAMAGE.value else maxOf(1, SimSettings.HIT_DAMAGE.value / 10)
-		InputLatency.submit(player, "hit", trace = false) { _, _ -> strike(run, mob, damage, SimSettings.HIT_COOLDOWN.value) }
+		val weapon = SkyblockItems.skyblockId(player.mainHandItem)
+		val damage = when {
+			weapon == SkyblockItems.REAPER_FALCHION -> SkyblockItems.FALCHION_DAMAGE
+			SkyblockItems.isMobSword(player.mainHandItem) -> SimSettings.HIT_DAMAGE.value
+			else -> maxOf(1, SimSettings.HIT_DAMAGE.value / 10)
+		}
+		InputLatency.submit(player, "hit", trace = false) { _, _ -> strike(run, mob, damage, SimSettings.HIT_COOLDOWN.value, weapon, isAbility = false) }
 	}
 
-	private fun strike(run: Run, mob: SimMob, damage: Int, cooldown: Int) {
+	private fun strike(run: Run, mob: SimMob, damage: Int, cooldown: Int, weapon: String, isAbility: Boolean) {
 		val now = run.player.level().server.tickCount
+		if (isAbility && mob.kind == MobKind.ATONED_HORROR) return log("NOTHING ${mob.kind.label} takes no damage from abilities")
 		val hit = mob.life.hit(damage, now, cooldown, SimSettings.SHY_SHIELD.value)
 		mob.provoked = true
 		if (hit == MobLife.Hit.HURT || hit == MobLife.Hit.KILLED) {
-			run.later += Later(now + SimSettings.POSITION_DELAY.value) { answer(run, mob) }
+			run.later += Later(now + SimSettings.POSITION_DELAY.value) { answer(run, mob, weapon, isAbility) }
 		} else {
 			log("${hit.name} ${mob.kind.label}")
 		}
@@ -309,16 +354,21 @@ object MobSimulation {
 		AotvSimulation.witherImpact(player, SkyblockItems.WITHER_IMPACT_COST, SkyblockItems.WITHER_IMPACT_RANGE) { user ->
 			val mobs = run.spots.mapNotNull { it.mob }.filter { !it.isGone && it.distanceTo(user) <= SkyblockItems.WITHER_IMPACT_RADIUS }
 			log("IMPACT mobs=${mobs.size} at=${text(user.position())}")
-			mobs.forEach { strike(run, it, SkyblockItems.WITHER_IMPACT_DAMAGE, cooldown = 0) }
+			mobs.forEach { strike(run, it, SkyblockItems.WITHER_IMPACT_DAMAGE, cooldown = 0, SkyblockItems.HYPERION, isAbility = true) }
 		}
 
-	private fun answer(run: Run, mob: SimMob) {
+	private fun answer(run: Run, mob: SimMob, weapon: String, isAbility: Boolean) {
 		val spot = run.spots.firstOrNull { it.mob === mob } ?: return
 		val player = run.player
 		val source = player.level().damageSources().playerAttack(player)
 		player.level().broadcastDamageEvent(mob, source)
-		spot.label?.show()
-		if (mob.life.health <= 0) return kill(run, spot, mob)
+		spot.labels.forEach { it.show() }
+		if (mob.life.health <= 0) {
+			// Two hits on their way to it: the first one has it.
+			if (spot.labels.isEmpty()) return
+			kill(run, spot, mob)
+			return SlayerSimulation.onKill(player, mob, weapon, isAbility)
+		}
 		mob.knockback(KNOCKBACK, player.x - mob.x, player.z - mob.z, source, 1.0f)
 		if (mob.kind == MobKind.SPLATTER && mob.life.hits == BURST_AFTER) burst(run)
 	}
@@ -328,8 +378,7 @@ object MobSimulation {
 		log("KILL ${mob.kind.label} hits=${mob.life.hits} since=${now - run.lastKill} age=${now - mob.spawnedAt} at=${text(mob.position())}")
 		run.lastKill = now
 		spot.due = now + mob.kind.respawnSeconds * SECOND
-		spot.label?.discard()
-		spot.label = null
+		spot.drop()
 		mob.rest()
 		// An armor stand is gone at once, the others fall over first.
 		if (mob.kind.body == MobKind.Body.HEAD) mob.discard() else mob.health = 0.0f
@@ -397,6 +446,9 @@ object MobSimulation {
 	private const val FULL_HEALTH = 20
 	private const val MELON_HEALTH = 14.0f
 	private const val SPOT_SEARCH = 4
+	private const val SUMMON_TRIES = 20
+	private const val SUMMON_FAR = 3
+	private const val LINES_TICKS = 5
 	/** Blocks from the player at which a mob lets go, and from its spot at which it is put back. */
 	private const val GIVE_UP = 24.0
 	private const val LEASH = 32.0

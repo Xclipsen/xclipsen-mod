@@ -195,6 +195,7 @@ object SlayerOwnerTag {
  */
 object RevenantNames {
 	/** The T5 boss, which no ability hurts. */
+	const val HORROR = "Revenant Horror"
 	const val ATONED = "Atoned Horror"
 	private val BOSS = Regex("""^Revenant Horror(?:\s+(V|IV|III|II|I))?$""")
 

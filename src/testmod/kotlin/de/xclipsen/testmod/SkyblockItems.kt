@@ -36,6 +36,11 @@ object SkyblockItems {
 	const val WITHER_IMPACT_RANGE = 10
 	const val WITHER_IMPACT_RADIUS = 6.0
 	const val WITHER_IMPACT_DAMAGE = 234_005
+
+	/** For the minibosses, and the boss of tier 5: 80 hits. */
+	const val REAPER_FALCHION = "REAPER_SWORD"
+	const val FALCHION_DAMAGE = 125_000
+	const val FALCHION_SLOT = 4
 	private val WITH_HYPERION = System.getenv("XCLIPSEN_SIM_WEAPON") == "hyperion"
 
 	private const val FORAGING_SLOT = 0
@@ -79,11 +84,17 @@ object SkyblockItems {
 		setHelmet(player, false)
 		player.inventory.setItem(SWORD_SLOT, if (rift) leechSword() else if (WITH_HYPERION) hyperion() else aspectOfTheDragons())
 		if (rift) player.inventory.setItem(MELON_SLOT, healingMelon()) else player.inventory.setItem(AOTV_SLOT, aspectOfTheVoid())
+		if (!rift && SlayerSimulation.TIER > 0) player.inventory.setItem(FALCHION_SLOT, reaperFalchion())
 		player.inventory.setSelectedSlot(SWORD_SLOT)
 		player.connection.send(ClientboundSetHeldSlotPacket(SWORD_SLOT))
 	}
 
 	fun isMobSword(stack: ItemStack): Boolean = skyblockId(stack).let { it == ASPECT_OF_THE_DRAGONS || it == LEECH_SWORD || it == HYPERION }
+
+	private fun reaperFalchion(): ItemStack = item(
+		Items.DIAMOND_SWORD, "Reaper Falchion", ChatFormatting.DARK_PURPLE, CompoundTag().apply { putString("id", REAPER_FALCHION) },
+		listOf("§7Heal §c10❤ §7per hit.", "§7Deal §a+200% §7damage to Zombies.", "", "§5§lEPIC SWORD"),
+	)
 
 	private fun hyperion(): ItemStack = item(
 		Items.IRON_SWORD, "Heroic Hyperion", ChatFormatting.LIGHT_PURPLE, CompoundTag().apply { putString("id", HYPERION) },
