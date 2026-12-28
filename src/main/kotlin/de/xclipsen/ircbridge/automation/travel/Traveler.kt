@@ -1773,7 +1773,8 @@ internal class Traveler(
 		val etherwarp = aotv.etherwarp && AotvMana.affords(aotv.etherwarpManaCost, reserve)
 		val transmission = AotvMana.affords(aotv.transmissionManaCost, reserve)
 		if (!transmission && !etherwarp) {
-			return noGear("$mana mana is not enough for a transmission (${aotv.transmissionManaCost}${if (reserve > 0) " and $reserve to keep" else ""}): walking")
+			// Without the number where it is short most of the time: a line in the log for every one of them.
+			return noGear("${if (leech == null) "$mana" else "the"} mana is not enough for a transmission (${aotv.transmissionManaCost}${if (reserve > 0) " and $reserve to keep" else ""}): walking")
 		}
 		noteGear(
 			when {
