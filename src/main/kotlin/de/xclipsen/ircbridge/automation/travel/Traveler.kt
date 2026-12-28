@@ -1522,7 +1522,7 @@ internal class Traveler(
 
 	private fun climbDrive(trip: Trip): ClimbDrive? {
 		val to = trip.path.ownAt
-		return climbs(liveCells)?.between(trip.path.cells[to - 1], trip.path.cells[to])?.let { ClimbDrive(liveCells, it, random) }
+		return climbs(liveCells)?.between(trip.path.cells[to - 1], trip.path.cells[to])?.let { ClimbDrive(liveCells, it, physics, random) }
 	}
 
 	private fun climbGear(gear: WarpGear): ClimbWarps.Gear? {

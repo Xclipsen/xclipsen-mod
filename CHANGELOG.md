@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Commission Macro, Auto Miner and Divan Treasure Macro no longer run past a ladder or vines and over the edge beside them: starting from the very side of the ladder they missed it and held W on into the void. They step to its middle on the way to it now, and at a ladder no key leads over an edge. They no longer slide off the lower end of short vines that hang over a hole either.
 - Commission Macro, Auto Miner and Divan Treasure Macro know that soul sand and honey slow you down: a way leads around them where that is quicker, also when it is a few blocks longer.
 - Commission Macro, Auto Miner and Divan Treasure Macro look for a warp from the very edge of a drop, too. They could miss the one spot that shows the ground below, ran down instead and lost the warp in the water under it.
 - Auto Miner on Mithril: it no longer stands in one spot. It sneaks along its vein like a player: short steps with W, A or D while it keeps mining, back and forth over the whole vein, up and down one-block steps, never off a ledge. It takes the ore it is about to pass first and always waits for Titanium. A ready Pickobulus goes where it breaks the most: when a denser spot is only a few steps ahead, it waits for it, and the feet stand still for the throw. Your own movement keys stop its feet for two seconds.

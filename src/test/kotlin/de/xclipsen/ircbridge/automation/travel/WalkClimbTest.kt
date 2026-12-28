@@ -285,7 +285,7 @@ class WalkClimbTest {
 		world: BlockWorld, climb: Climb, body: BlockBody, seed: Long, jitter: Float = 0.0f, turn: Float = 25.0f, each: (BlockBody, ClimbDrive) -> Unit = { _, _ -> },
 	): Run {
 		val random = Random(seed)
-		val drive = ClimbDrive(world.cells, climb, random)
+		val drive = ClimbDrive(world.cells, climb, physics(step = body.stepHeight, speed = body.speed), random)
 		var camera = body.yaw
 		var ticks = 0
 		var widest = 0.0
@@ -295,7 +295,7 @@ class WalkClimbTest {
 			val left = net.minecraft.util.Mth.wrapDegrees(drive.yaw - camera)
 			camera += left.coerceIn(-turn, turn)
 			body.yaw = camera + (random.nextFloat() * 2 - 1) * jitter
-			val phase = drive.tick(body.x, body.y, body.z, body.vx, body.vz, body.yaw, body.onGround)
+			val phase = drive.tick(body.x, body.y, body.z, body.vx, body.vy, body.vz, body.yaw, body.onGround, body.friction)
 			if (phase == ClimbDrive.Phase.DONE || phase == ClimbDrive.Phase.FAILED) break
 			if (drive.left != side) changes++
 			side = drive.left
@@ -449,6 +449,90 @@ class WalkClimbTest {
 		assertEquals(ClimbDrive.Phase.FAILED, run.drive.phase)
 		assertTrue(run.drive.failure.startsWith("off the climb"), run.drive.failure)
 		assertTrue(ticks - pushedAt <= 3, "${ticks - pushedAt} ticks")
+	}
+
+	/** A pillar two blocks wide with [state] on its west side in x 0, z 0; on the free side of it the floor ends behind the pillar's front, and beyond is nothing. */
+	private fun pillar(state: BlockState): BlockWorld = BlockWorld().box(1, FLOOR - 1, -1, 6, TOP - 1, 0, stone).box(-3, FLOOR - 1, -1, 1, FLOOR - 1, 2, stone).box(0, FLOOR, 0, 0, TOP - 1, 0, state)
+
+	@Test
+	fun `from the side of its cell it does not run past the ladder over the edge`() {
+		// Golemforge, onto the ladder at (-18, 78, -264): two hundredths of a block beside the next cell, the camera a little that way.
+		for (state in listOf(ladder, vine)) for (speed in SPEEDS) for (step in listOf(WalkPhysics.VANILLA_STEP_HEIGHT, AUTOSTEP)) {
+			val world = pillar(state)
+			val climb = climbs(world, cell(0, FLOOR), speed, physics(step = step, speed = speed)).getValue(top)
+			for (offX in listOf(-0.48, -0.37, 0.0)) for (offZ in listOf(-0.48, 0.35, 0.48)) for (seed in 0L until 8) {
+				val body = bodyAt(world, cell(0, FLOOR), speed, step, offX, offZ)
+				body.yaw = EAST
+				val what = "$state at $speed, step $step, from $offX $offZ, seed $seed"
+				val run = drive(world, climb, body, seed, jitter = 1.0f) { b, _ -> assertTrue(b.y > FLOOR - 0.1, "over the edge at ${b.x} ${b.y} ${b.z}, $what") }
+				assertThere(world, climb, run, what)
+			}
+		}
+	}
+
+	@Test
+	fun `pushed onto the floor beside the ladder it goes back to it, and never over the edge`() {
+		var pushes = 0
+		for (state in listOf(ladder, vine)) for (speed in SPEEDS) for (seed in 0L until 8) for (from in listOf(cell(0, FLOOR), foot)) {
+			val world = pillar(state)
+			val climb = climbs(world, from, speed)[top] ?: continue
+			var pushed = false
+			val what = "$state at $speed from ${Traveler.short(from)}, seed $seed"
+			val run = drive(world, climb, bodyAt(world, from, speed, AUTOSTEP, 0.0, 0.1), seed) { b, drive ->
+				if (!pushed && b.onGround && b.y < FLOOR + 0.1 && drive.phase == ClimbDrive.Phase.CLIMB && drive.forward > 0) {
+					pushed = true
+					b.z = 1.3
+					b.vx = 0.0
+				}
+				assertTrue(b.y > FLOOR - 0.1, "over the edge at ${b.x} ${b.y} ${b.z}, $what")
+			}
+			if (pushed) pushes++
+			assertEquals(ClimbDrive.Phase.DONE, run.drive.phase, "$what: ${run.drive.failure} at ${run.body.x} ${run.body.y} ${run.body.z}")
+		}
+		assertTrue(pushes > 60, "$pushes pushed")
+	}
+
+	@Test
+	fun `where the ladder and its wall are gone no key takes it over the edge behind them`() {
+		val floor = BlockWorld().box(-3, FLOOR - 1, -1, 1, FLOOR - 1, 2, stone)
+		for (speed in SPEEDS) for (seed in 0L until 8) for (from in listOf(cell(0, FLOOR), foot)) {
+			val climb = climbs(pillar(ladder), from, speed)[top] ?: continue
+			val run = drive(floor, climb, bodyAt(floor, from, speed, AUTOSTEP, 0.0, 0.1), seed) { b, _ -> assertTrue(b.y > FLOOR - 0.1, "over the edge at ${b.x} ${b.y} ${b.z} at $speed, seed $seed") }
+			assertEquals(ClimbDrive.Phase.FAILED, run.drive.phase)
+		}
+	}
+
+	@Test
+	fun `on vines with nothing under them it does not slide off their lower end`() {
+		// Hub at (-261, 100, 66) up, Critter Safari at (19, 85, -53) down: two or three rungs over a hole.
+		val side = cell(0, FLOOR, 1)
+		val world = BlockWorld().box(1, FLOOR - 2, -3, 4, FLOOR + 1, 3, stone).box(-3, FLOOR - 1, 1, 0, FLOOR - 1, 3, stone).box(0, FLOOR - 1, 0, 0, FLOOR + 1, 0, vine)
+		val below = BlockWorld().box(1, FLOOR - 2, -3, 4, FLOOR + 1, 3, stone).box(-3, FLOOR - 1, 1, 0, FLOOR - 1, 3, stone).box(0, FLOOR, 0, 0, FLOOR + 1, 0, vine)
+		val over = cell(1, FLOOR + 2)
+		for (speed in SPEEDS) for (seed in 0L until 30) for ((where, from, to) in listOf(Triple(world, side, over), Triple(below, over, side))) {
+			val climb = climbs(where, from, speed).getValue(to)
+			val random = Random(seed)
+			val body = bodyAt(where, from, speed, AUTOSTEP, random.nextDouble() * 0.36 - 0.18, random.nextDouble() * 0.36 - 0.18)
+			body.yaw = random.nextFloat() * 360
+			val what = "${Traveler.short(from)} to ${Traveler.short(to)} at $speed, seed $seed"
+			val run = drive(where, climb, body, seed, jitter = 1.0f) { b, _ -> assertTrue(b.y > FLOOR - 1.5, "fell to ${b.x} ${b.y} ${b.z}, $what") }
+			assertEquals(ClimbDrive.Phase.DONE, run.drive.phase, "$what: ${run.drive.failure}")
+		}
+	}
+
+	@Test
+	fun `onto a wall one block wide, or a floor that wide beside it, it does not run on over it`() {
+		for (state in listOf(ladder, vine)) for (speed in SPEEDS) for (seed in 0L until 12) {
+			val world = BlockWorld().box(1, FLOOR, -3, 1, TOP - 1, 3, stone).box(-8, FLOOR - 1, -3, 6, FLOOR - 1, 3, stone).box(0, FLOOR, 0, 0, TOP - 1, 0, state).set(0, FLOOR + 4, 1, stone)
+			for (climb in climbs(world, if (state === vine) cell(0, FLOOR) else foot, speed).values) {
+				val what = "$state at $speed to ${Traveler.short(climb.to)}, seed $seed"
+				val run = drive(world, climb, bodyAt(world, climb.from, speed, AUTOSTEP, 0.0, 0.1), seed)
+				assertThere(world, climb, run, what)
+				// The walk has the keys now and holds it by sneak.
+				repeat(20) { run.body.tick(0, 0, false, false, it > 0) }
+				assertEquals(BlockPos.getY(climb.to).toDouble(), run.body.y, 0.05, "over it to ${run.body.x} ${run.body.y} ${run.body.z}, $what")
+			}
+		}
 	}
 
 	@Test
