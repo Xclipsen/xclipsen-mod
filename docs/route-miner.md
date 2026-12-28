@@ -28,7 +28,7 @@ and coloured after its ore. So it shows in the world, with the next spot highlig
 waypoints. `MiningRoute.check` compares it at every start:
 
 - No route, or none of its waypoints is on: a new one is planned.
-- Still as it was built, but for other ores or a Mining Speed more than a quarter apart: a new one is planned.
+- Still as it was built, but for other ores or a Mining Speed more than half apart (read with the tool in hand and without a Mining Speed Boost): a new one is planned.
 - Edited: it is walked as it is, whatever is ticked. When its ores are not the ticked ones, the chat says so. Deleting the
   group makes the next start plan a new one.
 

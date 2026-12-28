@@ -1729,7 +1729,7 @@ object AutoMinerBot {
 			// While the player of this client moves themselves they look for another spot.
 			if (MinerWalk.playerActive(System.currentTimeMillis())) inWay.cleared() else inWay.blocked(tick)
 		}
-		return picked.takeIf { driver.takes(it) }
+		return picked.takeIf { driver.takes(it, after) }
 	}
 
 	/**

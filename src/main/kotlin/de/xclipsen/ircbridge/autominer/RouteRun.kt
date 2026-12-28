@@ -36,10 +36,14 @@ internal class RouteRun(val spots: List<RouteSpot>, private val longestStayMs: L
 	var isDone = false
 		private set
 
-	/** Blocks of ore gone around the run since it arrived. */
+	/** The visit under way: it goes on when the player was taken away from the spot and the run came back ([lost]). */
+	private var begun = false
+	/** Blocks of ore gone around the run on this visit. */
 	private var blocks = 0
 	private var arrivedMs = 0L
+	/** Looks in a row that found nothing worth it, and the block that was dug during the last one. */
 	private var looks = 0
+	private var lookedDuring: Long? = null
 
 	var rounds = 0
 		private set
@@ -73,6 +77,8 @@ internal class RouteRun(val spots: List<RouteSpot>, private val longestStayMs: L
 		arrived = true
 		isDone = false
 		looks = 0
+		if (begun) return
+		begun = true
 		blocks = 0
 		arrivedMs = nowMs
 	}
@@ -84,7 +90,7 @@ internal class RouteRun(val spots: List<RouteSpot>, private val longestStayMs: L
 
 	/** The run is taken away from the spot it stands at (to the camp): what it began there counts as done, else it comes back. */
 	fun breakOff(nowMs: Long) {
-		if (arrived && blocks > 0) leave(nowMs) else lost()
+		if (begun && blocks > 0) leave(nowMs) else lost()
 	}
 
 	/** Once a tick at the spot: the longest stay is over some time. */
@@ -93,14 +99,19 @@ internal class RouteRun(val spots: List<RouteSpot>, private val longestStayMs: L
 		if (arrived && nowMs - maxOf(arrivedMs, visits[at].dueMs) > longestStayMs) isDone = true
 	}
 
-	/** The best next break gives [breakBlocks] of the [fullBreak] of its ore (null: there is nothing to mine). True to mine it. */
-	fun take(breakBlocks: Double?, fullBreak: Double, nowMs: Long): Boolean {
+	/**
+	 * The best next break gives [breakBlocks] of the [fullBreak] of its ore (null: there is nothing to mine). True to mine it.
+	 * Looks ahead [during] the dig of one block count as one, however often they are repeated.
+	 */
+	fun take(breakBlocks: Double?, fullBreak: Double, nowMs: Long, during: Long? = null): Boolean {
 		if (!arrived || isDone) return false
 		if (breakBlocks != null && breakBlocks >= LEAVE_SHARE * fullBreak) {
 			looks = 0
 			return true
 		}
-		if (++looks >= LEAVE_LOOKS && !waits(nowMs)) isDone = true
+		if (during == null || during != lookedDuring || looks == 0) looks++
+		lookedDuring = during
+		if (looks >= LEAVE_LOOKS && !waits(nowMs)) isDone = true
 		return false
 	}
 
@@ -143,6 +154,7 @@ internal class RouteRun(val spots: List<RouteSpot>, private val longestStayMs: L
 	private fun head(nowMs: Long): Boolean {
 		arrived = false
 		isDone = false
+		begun = false
 		val order = (1..spots.size).map { (at + it) % spots.size }.filter { !visits[it].noWay }
 		val next = order.firstOrNull { visits[it].dueMs <= nowMs } ?: order.minByOrNull { visits[it].dueMs } ?: return false
 		passedOver += order.indexOf(next)
@@ -156,7 +168,10 @@ internal class RouteRun(val spots: List<RouteSpot>, private val longestStayMs: L
 	}
 
 	/** Another server: whatever was mined on the last one is there again. */
-	fun forgetMined() = visits.forEach { it.dueMs = 0L }
+	fun forgetMined() {
+		visits.forEach { it.dueMs = 0L }
+		emptyInARow = 0
+	}
 
 	fun roundMs(nowMs: Long): Long = nowMs - roundStartMs
 

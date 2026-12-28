@@ -42,6 +42,15 @@ internal object MiningRoute {
 		}
 	}
 
+	/** Puts [route] into the route's group among [groups], a new one if there is none; how the player has it shown stays. */
+	fun store(route: RoutePlanner.Route, groups: MutableList<XclipsenWaypointGroup>): XclipsenWaypointGroup {
+		val planned = groupOf(route)
+		val group = find(groups) ?: return planned.also(groups::add)
+		group.waypoints = planned.waypoints
+		group.ordered = true
+		return group
+	}
+
 	/** The spots of [group] in order, without its switched-off waypoints; one whose name says no ore is mined for all [ticked] ones. */
 	fun spots(group: XclipsenWaypointGroup, ticked: List<RouteOre>): List<RouteSpot> = group.waypoints.withIndex().filter { it.value.enabled }.map { (index, waypoint) ->
 		val ores = RouteOre.named(waypoint.name)?.let(::listOf) ?: ticked
@@ -53,7 +62,7 @@ internal object MiningRoute {
 
 	fun regrowMs(family: String): Long = checkNotNull(VeinRegrowth.regrowthMs(IslandType.DWARVEN_MINES, glacite = true, family))
 
-	/** For the config: [group] was built for [ores] at [miningSpeed] (0: not known yet). */
+	/** For the config: [group] was built for [ores] at [miningSpeed] (0: not known). */
 	fun stamp(group: XclipsenWaypointGroup, ores: List<RouteOre>, miningSpeed: Int): String =
 		"${ores.joinToString(",") { it.id }}@$miningSpeed#${mark(group)}"
 
@@ -79,7 +88,7 @@ internal object MiningRoute {
 		Integer.toHexString(group.waypoints.joinToString(";") { "${it.x},${it.y},${it.z},${it.name},${it.enabled}" }.hashCode())
 
 	/** Mining Speeds this close (times) make about the same route. */
-	private const val SAME_SPEED = 1.25
+	private const val SAME_SPEED = 1.5
 
 	/** A longer text is no stamp (config load). */
 	const val MAX_STAMP_LENGTH = 200

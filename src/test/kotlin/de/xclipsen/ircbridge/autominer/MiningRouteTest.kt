@@ -47,6 +47,19 @@ class MiningRouteTest {
 	}
 
 	@Test
+	fun `a new route keeps how the player has the group shown`() {
+		val groups = mutableListOf(XclipsenWaypointGroup(), group(listOf(RouteOre.UMBER)).apply { showNames = false })
+		val stored = MiningRoute.store(planned(), groups)
+		assertEquals(2, groups.size)
+		assertEquals(groups[1], stored)
+		assertEquals(false, stored.showNames)
+		assertEquals(group().waypoints.map { it.name }, stored.waypoints.map { it.name })
+		assertEquals(groups[1], MiningRoute.store(planned(), groups))
+		val empty = mutableListOf<XclipsenWaypointGroup>()
+		assertEquals(MiningRoute.store(planned(), empty), empty.single())
+	}
+
+	@Test
 	fun `a waypoint counts with the ore of its name, one without for all ticked ores, a switched-off one not at all`() {
 		val group = XclipsenWaypointGroup().apply {
 			waypoints = mutableListOf(waypoint("ruby corner"), waypoint("Umber").apply { enabled = false }, waypoint("Waypoint"))

@@ -8,6 +8,7 @@ import de.xclipsen.ircbridge.LauncherMacro
 import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.MacroLauncher
 import de.xclipsen.ircbridge.MiningScene
+import de.xclipsen.ircbridge.MiningSpeedTracker
 import de.xclipsen.ircbridge.MiningSpreadFeature
 import de.xclipsen.ircbridge.WaypointFeature
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
@@ -96,7 +97,7 @@ internal object RouteMiner : MinerDriver {
 		throws.reset()
 		regrowth.reset()
 		walk.reset()
-		findRoute()
+		findRoute(player)
 		if (!CampReturn.isNeeded()) return false
 		camp.start(nowMs)
 		return true
@@ -123,10 +124,12 @@ internal object RouteMiner : MinerDriver {
 	// ── The route ────────────────────────────────────────────────────
 
 	/** Takes the stored route, or has a new one planned. */
-	private fun findRoute() {
+	private fun findRoute(player: LocalPlayer) {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return
 		ores = RouteMinerOptions.ores
-		miningSpeed = (MiningSpreadFeature.miningSpeed(null) ?: 0.0).roundToInt()
+		// With another item in hand or a Mining Speed Boost it is not the one of the run: as good as unknown.
+		val steady = player.inventory.selectedSlot == AutoMinerBot.toolSlot && !MiningSpeedTracker.isBoosted()
+		miningSpeed = if (steady) (MiningSpreadFeature.miningSpeed(null) ?: 0.0).roundToInt() else 0
 		val stored = MiningRoute.find(config.waypointGroups)
 		val check = MiningRoute.check(stored, config.routeMinerBuiltRoute, ores, miningSpeed)
 		if (stored != null && check != MiningRoute.Check.BUILD) {
@@ -149,9 +152,7 @@ internal object RouteMiner : MinerDriver {
 		val route = job.result ?: return AutoMinerBot.stop("found no route for the ticked ores", BotStopCause.END)
 		val mod = XclipsenIrcBridgeClient.instance ?: return
 		val config = mod.config()
-		val group = MiningRoute.groupOf(route)
-		val old = MiningRoute.find(config.waypointGroups)
-		if (old == null) config.waypointGroups.add(group) else config.waypointGroups[config.waypointGroups.indexOf(old)] = group
+		val group = MiningRoute.store(route, config.waypointGroups)
 		config.routeMinerBuiltRoute = MiningRoute.stamp(group, ores, miningSpeed)
 		try {
 			mod.saveCurrentConfig()
@@ -211,10 +212,10 @@ internal object RouteMiner : MinerDriver {
 	/** Nothing is mined on the way, nor once the spot is done. */
 	override fun pausesPicks(): Boolean = run?.let { !it.arrived || it.isDone } ?: true
 
-	override fun takes(pick: AutoMinerTargeting.TargetPick?): Boolean {
+	override fun takes(pick: AutoMinerTargeting.TargetPick?, after: BlockPos?): Boolean {
 		val run = run ?: return false
 		val fullBreak = pick?.let { RoutePlanner.fullBreak(MiningScene.expectedExtraOf(it.family)) } ?: 1.0
-		return run.take(pick?.expectedBlocks, fullBreak, System.currentTimeMillis())
+		return run.take(pick?.expectedBlocks, fullBreak, System.currentTimeMillis(), after?.asLong())
 	}
 
 	/** The run waits for ore it mined itself: no idle stop meanwhile. */
@@ -271,6 +272,7 @@ internal object RouteMiner : MinerDriver {
 		if (walker.phase == OreTrips.Phase.NO_SPOT) {
 			AutoMinerBot.announce("no way to spot ${run.at + 1} (${run.spot.label}): leaving it out.")
 			letGo()
+			walk.forgetGiveUps()
 			if (!run.noWay(nowMs)) return noSpotLeft()
 		}
 		return walks
@@ -308,9 +310,10 @@ internal object RouteMiner : MinerDriver {
 
 	override fun onTravelWorldChange() {
 		letGo()
+		camp.onWorldChange()
+		// Last: setting out for the camp counts the spot as mined.
 		run?.forgetMined()
 		regrowth.forgetMined()
-		camp.onWorldChange()
 	}
 
 	override fun expectedWorldChange(): String? = if (camp.expectsWorldChange()) "the server restarted" else null

@@ -76,6 +76,32 @@ class RouteRunTest {
 	}
 
 	@Test
+	fun `looks ahead while one block is dug count as one`() {
+		val run = run(2_000L, 2_000L)
+		run.arrive(now)
+		repeat(5) { assertFalse(run.take(null, 4.0, now, during = 7L)) }
+		assertFalse(run.isDone)
+		assertTrue(run.take(4.0, 4.0, now), "the fresh look after the break")
+		assertFalse(run.take(null, 4.0, now, during = 7L))
+		assertFalse(run.take(null, 4.0, now, during = 8L))
+		assertTrue(run.isDone)
+	}
+
+	@Test
+	fun `pushed away from the spot the visit goes on where it was`() {
+		val run = run(60_000L)
+		run.arrive(now)
+		run.blockGone()
+		run.lost()
+		assertFalse(run.arrived)
+		run.arrive(now)
+		run.leave(now)
+		assertEquals(0, run.foundEmpty)
+		run.arrive(now)
+		assertTrue(run.waits(now))
+	}
+
+	@Test
 	fun `a stay ends after the longest one, counted from when the ore is back`() {
 		val run = run(50_000L, longestStayMs = 20_000L)
 		run.visit(5)
@@ -155,6 +181,11 @@ class RouteRunTest {
 		run.forgetMined()
 		run.arrive(now)
 		assertFalse(run.waits(now))
+		run.visit(blocks = 0)
+		run.visit(blocks = 0, stayMs = 40_000L)
+		assertTrue(run.dryMs(now) > 0)
+		run.forgetMined()
+		assertEquals(0L, run.dryMs(now), "the empty spots were the old server's")
 	}
 
 	@Test

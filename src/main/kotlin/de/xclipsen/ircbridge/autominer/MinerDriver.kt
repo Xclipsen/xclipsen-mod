@@ -101,9 +101,9 @@ internal interface MinerDriver {
 
 	/**
 	 * The engine looked for its next target and found [pick], or none; false when the driver will not have it (its spot is
-	 * done): then nothing is mined.
+	 * done): then nothing is mined. [after]: it looked ahead while digging that block, and may do so again.
 	 */
-	fun takes(pick: AutoMinerTargeting.TargetPick?): Boolean = true
+	fun takes(pick: AutoMinerTargeting.TargetPick?, after: BlockPos?): Boolean = true
 
 	/** The engine took ore in reach as its next target. */
 	fun onOreInReach() = Unit

@@ -89,6 +89,11 @@ internal class MinerWalk(
 
 	fun stop() = walker.stop()
 
+	/** The driver heads for something else after its goal had no way: the walks given up on the way there are done with. */
+	fun forgetGiveUps() {
+		giveUps = 0
+	}
+
 	/**
 	 * Waiting without ore in reach: the walker searches the next spot and, once it walks, the run's state turns to
 	 * WALKING. True when the walk took this tick.
