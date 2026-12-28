@@ -185,19 +185,21 @@ XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_LATENCY=0 XCLIPSEN_SIM_SET=inputJitter
 XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_MINER=macro XCLIPSEN_SIM_GOURMAND_AT=10 XCLIPSEN_SIM_START_AT=-55.5,143,137.5 scripts/sim-autotest.sh 300
 XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_MINER_CONFIG=autoMinerMode=fastest,autoMinerMineshaftHunting=true XCLIPSEN_SIM_PORTAL_AT=60 scripts/sim-autotest.sh 90
 XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_MINER=commission XCLIPSEN_SIM_COMMISSIONS=1 scripts/sim-autotest.sh 240
+XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_MINER=route XCLIPSEN_SIM_MINER_CONFIG=routeMinerOres=umber+ruby scripts/sim-autotest.sh 900
 XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_WALK=left:8,stop:40,right:8,stop:40,jump:5,stop:40,forward+sneak:10,stop:40 scripts/sim-autotest.sh 240
 XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_DUMMY='-53.5,143,137.5;-55.5,143,139.5' scripts/sim-autotest.sh 240
 python3 -I scripts/miner-target-steps.py build/sim-autotest/<label>/client.log   # step distances of the target order
 ./gradlew runTestmodClient -PskipUpload -PtestmodWorld=dwarven -PtestmodDwarvenRegionDir=$PWD/data/dwarven-region   # manual
 ```
 
-`XCLIPSEN_SIM_MINER` (`auto`, `macro`, `commission`, `scripted`, `none`), `XCLIPSEN_SIM_SET` (`key=value,...`, see below),
-`XCLIPSEN_SIM_GOURMAND_AT`, `XCLIPSEN_SIM_PORTAL_AT` and `XCLIPSEN_SIM_INVENTORY_AT` (seconds into the run), `XCLIPSEN_SIM_MINER_CONFIG` (Auto Miner
-and Commission Macro settings for the run, `autoMiner<Field>=value,...` or `commissionMacro<Field>=value,...`, not
-saved), `XCLIPSEN_SIM_COMMISSIONS=1` (the fake commissions below, before the start, for the Commission Macro), `XCLIPSEN_SIM_WALK` (`<keys>:<ticks>,...` with `forward`, `back`, `left`, `right`, `jump`,
+`XCLIPSEN_SIM_MINER` (`auto`, `macro`, `commission`, `route`, `scripted`, `none`), `XCLIPSEN_SIM_SET` (`key=value,...`, see below),
+`XCLIPSEN_SIM_GOURMAND_AT`, `XCLIPSEN_SIM_PORTAL_AT` and `XCLIPSEN_SIM_INVENTORY_AT` (seconds into the run), `XCLIPSEN_SIM_MINER_CONFIG` (miner
+settings for the run, `autoMiner<Field>=value,...`, `commissionMacro<Field>=value,...` or `routeMiner<Field>=value,...`,
+lists with `+`, not saved), `XCLIPSEN_SIM_COMMISSIONS=1` (the fake commissions below, before the start, for the Commission Macro), `XCLIPSEN_SIM_WALK` (`<keys>:<ticks>,...` with `forward`, `back`, `left`, `right`, `jump`,
 `sneak`, `sprint` joined by `+`, or `stop`; repeated over the run, relative to the camera the miner turns),
 `XCLIPSEN_SIM_DUMMY` (`x,y,z;...`: a player only the client sees, `RemotePlayer` "SimDummy", moved to the next
-position every 15 s, for a player in the way of the Auto Miner) and
+position every 15 s, for a player in the way of the Auto Miner), `XCLIPSEN_SIM_MINED` (`x,y,z;...`: spots other players
+emptied, the ore around them is bedrock) and
 `XCLIPSEN_SIM_START_AT` (default `-55.5,143,137.5`, about 166 exposed Mithril in reach) are the mining options; latency, label, terrain and the fresh
 world work as for the Hideonleaf runs (`docs/hideonleaf-planner.md`). The world template is
 `build/sim-autotest/world-template-dwarven`. `report.txt` (`scripts/sim-mining-report.py`) shows blocks per family,
@@ -206,6 +208,8 @@ were spent (digging, waiting on a broken block, idle), the break times the serve
 ticks, the scripted miner's client-side times (start sent to break seen; 0t when the block went before the dig
 showed, as with pingless) and the regeneration delays. The client handles server packets once per frame; `carryOver`
 shortens the block after a break it saw late, which the report lists as `carried`.
+For `route`, the script also writes `miningSpeed` and `miningSpread` of `XCLIPSEN_SIM_SET` as the stats the mod once read
+in the SkyBlock menu (`mining-spread/model.json`), because the route is planned with them.
 
 **Frame rate.** Unattended runs (this scenario and the Hideonleaf one) draw no world, no HUD and no window by default and
 take no screenshots, so the client reaches about 100 fps (`maxFps` 120) and the bot's per-frame camera moves as in the

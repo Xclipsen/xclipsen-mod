@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge
 
 import de.xclipsen.ircbridge.automation.travel.LearnedWarp
 import de.xclipsen.ircbridge.autominer.AutoMinerOptions
+import de.xclipsen.ircbridge.autominer.RouteOre
 import de.xclipsen.ircbridge.autominer.AutoMinerTargets
 import de.xclipsen.ircbridge.effects.EffectLevels
 import de.xclipsen.ircbridge.effects.EffectSet
@@ -473,6 +474,34 @@ class BridgeConfig {
 	@JvmField var commissionMacroFailsafeAlertSoundVolume: Float = 1.0f
 	@JvmField var commissionMacroFailsafeAlertSoundPitch: Float = 1.0f
 	@JvmField var commissionMacroStatusHudEnabled: Boolean = true
+	/** Route Miner (Mining): the ticked ores of the Glacite Tunnels on a fixed round, on the Auto Miner's engine; read through RouteMinerOptions. Shared. */
+	@JvmField var routeMinerModuleEnabled: Boolean = false
+	@JvmField var routeMinerStartProfileId: String = ""
+	@JvmField var routeMinerStartLoadoutSlot: Int = 0
+	/** Ids of the ticked ores ([RouteOre]). */
+	@JvmField var routeMinerOres: MutableSet<String> = RouteOre.DEFAULT.mapTo(LinkedHashSet()) { it.id }
+	/** What the "Route Miner" waypoint group was built for, to tell an edited one ([de.xclipsen.ircbridge.autominer.MiningRoute.stamp]). */
+	@JvmField var routeMinerBuiltRoute: String = ""
+	@JvmField var routeMinerUseAbility: Boolean = true
+	@JvmField var routeMinerAotvTravel: Boolean = true
+	@JvmField var routeMinerMineshaftAlertEnabled: Boolean = true
+	@JvmField var routeMinerMineshaftSoundId: String = AutoMinerOptions.DEFAULT_PORTAL_SOUND_ID
+	@JvmField var routeMinerMineshaftSoundVolume: Float = AutoMinerOptions.DEFAULT_PORTAL_SOUND_VOLUME
+	@JvmField var routeMinerMineshaftSoundPitch: Float = 1.0f
+	@JvmField var routeMinerVariationPercent: Int = AutoMinerOptions.DEFAULT_VARIATION_PERCENT
+	@JvmField var routeMinerLookSpeedPercent: Int = 100
+	@JvmField var routeMinerIdleTimeoutSeconds: Int = AutoMinerOptions.DEFAULT_IDLE_TIMEOUT_SECONDS
+	@JvmField var routeMinerMaxRuntimeMinutes: Int = 0
+	@JvmField var routeMinerFailsafeRotation: Boolean = true
+	@JvmField var routeMinerFailsafeStaffChat: Boolean = true
+	@JvmField var routeMinerFailsafeNameMention: Boolean = true
+	@JvmField var routeMinerFailsafeChatWords: String = ""
+	@JvmField var routeMinerFailsafeLowHealth: Boolean = true
+	@JvmField var routeMinerFailsafeAlertEnabled: Boolean = true
+	@JvmField var routeMinerFailsafeAlertSoundId: String = AutoMinerOptions.DEFAULT_FAILSAFE_SOUND_ID
+	@JvmField var routeMinerFailsafeAlertSoundVolume: Float = 1.0f
+	@JvmField var routeMinerFailsafeAlertSoundPitch: Float = 1.0f
+	@JvmField var routeMinerStatusHudEnabled: Boolean = true
 	@JvmField var mineshaftAutoWarpInviteNames: String = ""
 	@JvmField var mineshaftAutoWarpInviteTimeoutSeconds: Int = 60
 	@JvmField var mineshaftAutoWarpAskWhenBusy: Boolean = true
@@ -885,6 +914,31 @@ class BridgeConfig {
 		it.commissionMacroFailsafeAlertSoundVolume = commissionMacroFailsafeAlertSoundVolume
 		it.commissionMacroFailsafeAlertSoundPitch = commissionMacroFailsafeAlertSoundPitch
 		it.commissionMacroStatusHudEnabled = commissionMacroStatusHudEnabled
+		it.routeMinerModuleEnabled = routeMinerModuleEnabled
+		it.routeMinerStartProfileId = routeMinerStartProfileId
+		it.routeMinerStartLoadoutSlot = routeMinerStartLoadoutSlot
+		it.routeMinerOres = LinkedHashSet(routeMinerOres)
+		it.routeMinerBuiltRoute = routeMinerBuiltRoute
+		it.routeMinerUseAbility = routeMinerUseAbility
+		it.routeMinerAotvTravel = routeMinerAotvTravel
+		it.routeMinerMineshaftAlertEnabled = routeMinerMineshaftAlertEnabled
+		it.routeMinerMineshaftSoundId = routeMinerMineshaftSoundId
+		it.routeMinerMineshaftSoundVolume = routeMinerMineshaftSoundVolume
+		it.routeMinerMineshaftSoundPitch = routeMinerMineshaftSoundPitch
+		it.routeMinerVariationPercent = routeMinerVariationPercent
+		it.routeMinerLookSpeedPercent = routeMinerLookSpeedPercent
+		it.routeMinerIdleTimeoutSeconds = routeMinerIdleTimeoutSeconds
+		it.routeMinerMaxRuntimeMinutes = routeMinerMaxRuntimeMinutes
+		it.routeMinerFailsafeRotation = routeMinerFailsafeRotation
+		it.routeMinerFailsafeStaffChat = routeMinerFailsafeStaffChat
+		it.routeMinerFailsafeNameMention = routeMinerFailsafeNameMention
+		it.routeMinerFailsafeChatWords = routeMinerFailsafeChatWords
+		it.routeMinerFailsafeLowHealth = routeMinerFailsafeLowHealth
+		it.routeMinerFailsafeAlertEnabled = routeMinerFailsafeAlertEnabled
+		it.routeMinerFailsafeAlertSoundId = routeMinerFailsafeAlertSoundId
+		it.routeMinerFailsafeAlertSoundVolume = routeMinerFailsafeAlertSoundVolume
+		it.routeMinerFailsafeAlertSoundPitch = routeMinerFailsafeAlertSoundPitch
+		it.routeMinerStatusHudEnabled = routeMinerStatusHudEnabled
 		it.mineshaftAutoWarpInviteNames = mineshaftAutoWarpInviteNames
 		it.mineshaftAutoWarpInviteTimeoutSeconds = mineshaftAutoWarpInviteTimeoutSeconds
 		it.mineshaftAutoWarpAskWhenBusy = mineshaftAutoWarpAskWhenBusy

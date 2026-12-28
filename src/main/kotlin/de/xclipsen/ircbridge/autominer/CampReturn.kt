@@ -32,6 +32,8 @@ internal class CampReturn(private val onBegin: () -> Unit, private val onArrived
 	/** A camp warp runs (the start's or a return's), and the last world change in it (the location settles first). */
 	private var active = false
 	private var worldMs = 0L
+	/** Since when the run warms up at the camp, or 0 ([isWarming]). */
+	private var warmSinceMs = 0L
 	/** Since when the travel waits for SkyBlock (limbo or a lobby after a restart), or 0. */
 	private var offSkyBlockSinceMs = 0L
 	private var why = ""
@@ -45,6 +47,7 @@ internal class CampReturn(private val onBegin: () -> Unit, private val onArrived
 		coldArmed = true
 		active = false
 		worldMs = 0L
+		warmSinceMs = 0L
 		offSkyBlockSinceMs = 0L
 		why = ""
 		coldReturns = 0
@@ -108,6 +111,13 @@ internal class CampReturn(private val onBegin: () -> Unit, private val onArrived
 		return true
 	}
 
+	/** At the camp and still cold: the run waits by its fire until the Cold fell to [WARM], for [MAX_WARM_MS] at most. */
+	fun isWarming(nowMs: Long): Boolean {
+		if (!AutoMinerBot.atBaseCamp() || LocationTracker.currentCold <= WARM) return false
+		if (warmSinceMs == 0L) warmSinceMs = nowMs
+		return nowMs - warmSinceMs < MAX_WARM_MS
+	}
+
 	/**
 	 * Warps back to the Base Camp ([WarpCommand]), from where the run goes into the tunnels again ([why] for the chat and the
 	 * logs). [switchState]: the engine still has to stop mining and switch to TRAVEL (it did itself for a restart).
@@ -115,6 +125,7 @@ internal class CampReturn(private val onBegin: () -> Unit, private val onArrived
 	private fun begin(why: String, switchState: Boolean = true) {
 		onBegin()
 		active = true
+		warmSinceMs = 0L
 		offSkyBlockSinceMs = 0L
 		this.why = why
 		if (why.startsWith("the server")) restartReturns++ else coldReturns++
@@ -185,6 +196,12 @@ internal class CampReturn(private val onBegin: () -> Unit, private val onArrived
 		/** The camp warp's destination ([WarpCommand]): the Base Camp, or already the tunnels. */
 		fun atCampOrTunnels(): Boolean =
 			!LocationTracker.isInMineshaft && AutoMinerBot.miningIsland() == IslandType.DWARVEN_MINES && (AutoMinerBot.atBaseCamp() || AutoMinerBot.inGlaciteTunnels())
+
+		/** A start that warps to the camp first (la 2026-12-20): anywhere on SkyBlock away from it and the tunnels, never from inside a Glacite Mineshaft. */
+		fun isNeeded(): Boolean = LocationTracker.isOnHypixelSkyBlock && !LocationTracker.isInMineshaft && !atCampOrTunnels()
+
+		private const val WARM = 5
+		private const val MAX_WARM_MS = 10_000L
 
 		/** The Cold that sends the run back to the Base Camp to warm up (Hypixel takes the player away at 100). */
 		private const val COLD_RETURN_AT = 85

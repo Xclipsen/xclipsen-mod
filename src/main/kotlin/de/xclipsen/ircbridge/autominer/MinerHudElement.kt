@@ -67,3 +67,11 @@ internal object CommissionMacroHudElement : MinerHudElement(
 	sample = listOf("Commission Macro: Walking", "Commission: Onyx Gemstone Collector 61%", "Blocks/min: 48.9 (322)", "Runtime: 6:35"),
 	enabled = { it.commissionMacroModuleEnabled && it.commissionMacroStatusHudEnabled },
 )
+
+internal object RouteMinerHudElement : MinerHudElement(
+	id = "route_miner_status",
+	displayName = "Route Miner Status",
+	module = RouteMiner,
+	sample = listOf("Route Miner: Mining", "Mode: Umber + Tungsten", "Spot: 4/13 Umber", "Round: 0:41 (last 2:54)", "Cold: 23", "Blocks/min: 61.2 (735)", "Runtime: 12:01"),
+	enabled = { it.routeMinerModuleEnabled && it.routeMinerStatusHudEnabled },
+)

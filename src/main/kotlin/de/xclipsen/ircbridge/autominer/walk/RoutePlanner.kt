@@ -20,7 +20,7 @@ internal object RoutePlanner {
 	 */
 	class Ore(val family: String, miningTicks: Double, spread: Double, val regrowTicks: Double) {
 		/** Ticks at a spot per block of it: by hand with the turns to the next one, less what Pickobulus takes meanwhile. */
-		val ticksPerBlock = (miningTicks + TURN_TICKS) / (1 + min(spread, MAX_SPREAD)) * if (HypixelOres.isGemstone(family)) GEMSTONES_BY_HAND else METALS_BY_HAND
+		val ticksPerBlock = (miningTicks + TURN_TICKS) / fullBreak(spread) * if (HypixelOres.isGemstone(family)) GEMSTONES_BY_HAND else METALS_BY_HAND
 	}
 
 	class Stop(val spot: GlaciteSpots.Spot, val family: String)
@@ -32,9 +32,8 @@ internal object RoutePlanner {
 	fun plan(list: GlaciteSpots.SpotList, ores: List<Ore>, ticksPerWalkedBlock: Double): Route? {
 		val listed = ores.filter { !list.spots[it.family].isNullOrEmpty() }
 		if (listed.isEmpty()) return null
-		val round = listed.maxOf { it.regrowTicks } * ROUND_REGROWTHS
-		// With many ores each gets its part of the round, so the round stays short; one ore alone is mined out.
-		val longestStay = if (listed.size == 1) Double.POSITIVE_INFINITY else min(round / listed.size, LONGEST_STAY_TICKS)
+		val round = roundTicks(listed.map { it.regrowTicks })
+		val longestStay = longestStayTicks(listed.map { it.regrowTicks })
 		val stops = ArrayList<Stop>()
 		val oreOf = ArrayList<Int>()
 		for ((i, ore) in listed.withIndex()) for (spot in list.spots.getValue(ore.family)) {
@@ -53,6 +52,12 @@ internal object RoutePlanner {
 			.maxBy { it.mining / max(it.ticks, round / ROUND_REGROWTHS) }
 		return Route(best.order.map { stops[it] }, best.ticks, longestStay)
 	}
+
+	private fun roundTicks(regrowTicks: Collection<Double>): Double = regrowTicks.max() * ROUND_REGROWTHS
+
+	/** The longest stay at a spot on a round of ores that grow back in [regrowTicks]: with many ores each gets its part of the round, so the round stays short; one ore alone is mined out. */
+	fun longestStayTicks(regrowTicks: Collection<Double>): Double =
+		if (regrowTicks.size < 2) Double.POSITIVE_INFINITY else min(roundTicks(regrowTicks) / regrowTicks.size, LONGEST_STAY_TICKS)
 
 	/** A round while it grows: [order] of the spots, [stay] and [ways] in ticks. */
 	private class Tour(private val stay: DoubleArray, private val ways: Array<DoubleArray>, private val oreOf: IntArray, ores: Int) {
@@ -128,6 +133,9 @@ internal object RoutePlanner {
 	 */
 	private const val METALS_BY_HAND = 0.83
 	private const val GEMSTONES_BY_HAND = 0.66
+	/** The blocks of a break with ore all around it: the mined one and its [spread]. */
+	fun fullBreak(spread: Double): Double = 1 + min(spread, MAX_SPREAD)
+
 	/** More Mining Spread than this finds no more blocks of a vein beside the mined one. */
 	private const val MAX_SPREAD = 4.0
 	/** So many of the biggest spots are tried as the first one, through all ores; of many ores two each. */

@@ -111,6 +111,16 @@ class AutoMinerPlanTest {
 	}
 
 	@Test
+	fun `the Route Miner mines the ore of its spot in the Glacite Tunnels, nothing on the way`() {
+		val plan = AutoMinerPlan.route(setOf(ruby), IslandType.DWARVEN_MINES, glacite = true, useAbility = true)
+		assertEquals(AutoMinerPlan.Kind.ROUTE, plan.kind)
+		assertEquals(Mode.FASTEST, plan.mode)
+		assertEquals(setOf(ruby), plan.families)
+		assertTrue(plan.useAbility)
+		assertTrue(AutoMinerPlan.route(emptySet(), IslandType.DWARVEN_MINES, glacite = true, useAbility = true).families.isEmpty())
+	}
+
+	@Test
 	fun `Mineshaft Hunting is the only hunting switch`() {
 		try {
 			AutoMinerOptions.apply(BridgeConfig().apply { autoMinerMineshaftHunting = true; autoMinerUseAbility = true })

@@ -95,6 +95,13 @@ object NebulaScreenshots : ScreenshotProvider {
 		) { client -> openNebula(client, "MINING", "COMMISSION_MACRO") }
 
 		screens.register(
+			name = "nebula-routeminer",
+			description = "Mining with Route Miner selected: its Start tab, then the Ores tab (one switch per ore)",
+			needsWorld = true,
+			script = { selectTab("Ores") },
+		) { client -> openNebula(client, "MINING", "ROUTE_MINER") }
+
+		screens.register(
 			name = "nebula-chscanner",
 			description = "Mining with CH Scanner selected: the four target groups, box style, tracer, chat and title",
 			needsWorld = true,

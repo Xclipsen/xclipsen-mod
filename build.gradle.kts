@@ -204,6 +204,7 @@ loom {
 				"autotestCommissions" to "xclipsen.autotest.commissions",
 				"autotestWalk" to "xclipsen.autotest.walk",
 				"autotestDummy" to "xclipsen.autotest.dummy",
+				"autotestMined" to "xclipsen.autotest.mined",
 			).forEach { (gradleProperty, systemProperty) ->
 				providers.gradleProperty(gradleProperty).orNull?.let { property(systemProperty, it) }
 			}

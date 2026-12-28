@@ -17,8 +17,8 @@ import de.xclipsen.ircbridge.automation.travel.Traveler
 import de.xclipsen.ircbridge.automation.travel.WalkPhysics
 import de.xclipsen.ircbridge.autominer.walk.GlaciteSpots
 import de.xclipsen.ircbridge.autominer.walk.MinerWalk
+import de.xclipsen.ircbridge.autominer.walk.OreThrows
 import de.xclipsen.ircbridge.autominer.walk.OreTrips
-import de.xclipsen.ircbridge.autominer.walk.PickobulusPolicy
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
@@ -47,7 +47,7 @@ import java.util.Locale
  * - Claim: the Royal Pigeon trip ([AutoMinerClaimTrip]) when commissions are done; without it the run stops once every
  *   mining commission is done.
  * - Pickobulus: never past what the commission still needs ([AutoMinerCommissions.pickobulusWaste]), and on a walk only
- *   when the throw is worth holding the ability no longer ([PickobulusPolicy]).
+ *   when the throw is worth holding the ability no longer ([OreThrows]).
  * - A Mineshaft portal: stops the run (Stop at Mineshaft) or only says so in chat; its sound plays either way.
  * - The way back ([CampReturn]): at 85 Cold, after a freeze to death or a restart Hypixel announced it warps to the Base Camp
  *   and walks back in. Any other world change or far teleport still stops it.
@@ -75,7 +75,7 @@ internal object CommissionMacro : MinerDriver {
 
 	private val walk = MinerWalk(::walkFamily, ::walkAllowed, ::walkSettings, { CommissionMacroOptions.etherwarp }, ::onNoSpot)
 	private val walker: OreTrips get() = walk.walker
-	/** The warp to the Dwarven Base Camp: of a start away from the tunnels ([needsCampWarp]), and the way back into them. */
+	/** The warp to the Dwarven Base Camp: of a start away from the tunnels ([CampReturn.isNeeded]), and the way back into them. */
 	private val camp = CampReturn(::setOut, ::atCamp)
 	/** The run set out from the Base Camp at this tick; the first block mined after it gives [campToOreTicks]. */
 	private var campStartTick = -1L
@@ -84,16 +84,14 @@ internal object CommissionMacro : MinerDriver {
 	private val walkNoSpot = HashMap<String, Long>()
 	/** Ticks per item of each commission ore, kept across runs of this session. */
 	private val pace = CommissionPace()
-	private val pickobulusPolicy = PickobulusPolicy.State()
-	/** The value of the throw [throwHoldMs] let go, for the policy's average once it is used. */
-	private var abilityValue = Double.NaN
+	private val throws = OreThrows()
 	private var claimTrips = 0
 	private var claimed = 0
 
 	// ── Start / stop ─────────────────────────────────────────────────
 
 	override fun startBlocker(): String? = when {
-		needsCampWarp() -> null
+		CampReturn.isNeeded() -> null
 		AutoMinerBot.miningIsland() != IslandType.DWARVEN_MINES -> "only works in the Glacite Tunnels"
 		!CommissionTracker.widgetSeen -> "the tab list shows no commissions: add the Commissions widget in /tab"
 		// All done: the Royal Pigeon trip claims them after the start (without a pigeon the run stops on it).
@@ -106,7 +104,7 @@ internal object CommissionMacro : MinerDriver {
 
 	override fun onStart(player: LocalPlayer, nowMs: Long): Boolean {
 		reset()
-		if (needsCampWarp()) {
+		if (CampReturn.isNeeded()) {
 			camp.start(nowMs)
 			return true
 		}
@@ -131,8 +129,7 @@ internal object CommissionMacro : MinerDriver {
 		campStartTick = -1L
 		campToOreTicks = -1L
 		camp.reset()
-		pickobulusPolicy.reset()
-		abilityValue = Double.NaN
+		throws.reset()
 		claimTrips = 0
 		claimed = 0
 		AutoMinerClaimTrip.resetRun()
@@ -338,33 +335,20 @@ internal object CommissionMacro : MinerDriver {
 
 	/**
 	 * No throw past the commission's end ([AutoMinerCommissions.pickobulusWaste]): it waits for the next commission. With
-	 * the walker on, [PickobulusPolicy] decides whether this throw goes now or the ready ability is held for a better spot
-	 * (the next one the walker finds); a throw is worth the mining ticks it saves on the commission's ore.
+	 * the walker on, [OreThrows] decides whether this throw goes now or the ready ability is held for a better spot
+	 * (the next one the walker finds).
 	 */
 	override fun throwHoldMs(aim: AutoMinerTargeting.PickobulusAim, plan: AutoMinerPlan.Plan, nowMs: Long, readySeenMs: Long, cooldownMs: Long): Long {
-		abilityValue = Double.NaN
+		throws.forgetThrow()
 		val waste = commission?.let { AutoMinerCommissions.pickobulusWaste(it, aim.targetBlocks) }
 		if (waste != null) {
 			AutoMinerDebug.sink.writeThrottled("pickoWaste", 100, "ABILITY Pickobulus held back: $waste")
 			return PICKOBULUS_WASTE_RECHECK_MS
 		}
-		if (!walkAllowed()) return 0L
-		val value = aim.targetBlocks * (plan.families.map(MinerWalk::oreTicks).average().takeUnless { it.isNaN() } ?: 0.0)
-		val readyTicks = if (readySeenMs == 0L) 0 else ((nowMs - readySeenMs) / MS_PER_TICK).toInt()
-		val decision = PickobulusPolicy.decide(value, readyTicks, cooldownMs / MS_PER_TICK, pickobulusPolicy)
-		AutoMinerDebug.sink.writeThrottled(
-			"pickobulus-policy", POLICY_LOG_TICKS,
-			"PICKOBULUS policy $decision value=${AutomationDebug.d2(value)}t blocks=${aim.targetBlocks} ready=${readyTicks}t " +
-				"average=${AutomationDebug.d2(pickobulusPolicy.average)} cooldown=${cooldownMs / 1000}s",
-		)
-		if (decision != PickobulusPolicy.Decision.THROW) return PICKOBULUS_HOLD_RECHECK_MS
-		abilityValue = value
-		return 0L
+		return if (walkAllowed()) throws.holdMs(aim.targetBlocks, plan.families, nowMs, readySeenMs, cooldownMs) else 0L
 	}
 
-	override fun onThrowUsed() {
-		if (!abilityValue.isNaN()) pickobulusPolicy.observeThrow(abilityValue)
-	}
+	override fun onThrowUsed() = throws.onUsed()
 
 	/** The walk's own warps, and Hypixel taking a frozen player to the Base Camp. */
 	override fun expectsTeleport(tick: Long): Boolean = walk.expectsTeleport(tick) || camp.expectsTeleport()
@@ -381,13 +365,6 @@ internal object CommissionMacro : MinerDriver {
 
 	/** Nothing is mined at the Base Camp: the walker heads for the tunnels' ore. */
 	override fun pausesPicks(): Boolean = atBaseCamp()
-
-	/**
-	 * A start that warps to the Base Camp first (la 2026-12-20): anywhere on SkyBlock away from the camp and
-	 * the tunnels, never from inside a Glacite Mineshaft.
-	 */
-	private fun needsCampWarp(): Boolean =
-		LocationTracker.isOnHypixelSkyBlock && !LocationTracker.isInMineshaft && !CampReturn.atCampOrTunnels()
 
 	/** TRAVEL: `/warp camp` ([CampReturn]) until the player stands at the Base Camp (or in the tunnels); then the run goes on as a start there. */
 	override fun tickTravel(client: Minecraft) = camp.tickTravel(client)
@@ -449,7 +426,7 @@ internal object CommissionMacro : MinerDriver {
 			"walk=${if (walkAllowed()) "on" else "off"} ${walk.statusText()} " +
 			"camp=${if (atBaseCamp()) "here" else "no"} campToOre=${campToOreTicks}t " +
 			"${camp.statusText()} " +
-			"pace=${pace.statusText()} pickobulusAverage=${AutomationDebug.d2(pickobulusPolicy.average)}t walker(${walker.statusLine()}) " +
+			"pace=${pace.statusText()} pickobulusAverage=${AutomationDebug.d2(throws.average)}t walker(${walker.statusLine()}) " +
 			"claims=$claimed in $claimTrips trips (${AutoMinerClaimTrip.statusLine()})"
 	}
 
@@ -460,9 +437,6 @@ internal object CommissionMacro : MinerDriver {
 	private const val WALK_NO_SPOT_MS = 60_000L
 	/** Where the Glacite Tunnels begin (block z; the Mithril rows end around 207, Bobby cache of 2026-12-19). */
 	private const val GLACITE_TUNNELS_MIN_Z = 208
-	private const val MS_PER_TICK = 50.0
-	/** A throw past the commission's end is looked at again after this long; one the policy holds after this. */
+	/** A throw past the commission's end is looked at again after this long. */
 	private const val PICKOBULUS_WASTE_RECHECK_MS = 5_000L
-	private const val PICKOBULUS_HOLD_RECHECK_MS = 1_000L
-	private const val POLICY_LOG_TICKS = 20
 }

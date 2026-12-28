@@ -21,10 +21,11 @@
 #   XCLIPSEN_SIM_WEAPON         mobs: hyperion = a Hyperion with the Wither Impact in the hub instead of the sword
 #   XCLIPSEN_SIM_SPEED          mobs: the player's Speed (default: 400 in the hub, 100 in the rift)
 #   XCLIPSEN_SIM_MINER          mining: auto (default: the Auto Miner via /xclipsen miner start when that command
-#                               exists, else the scripted miner), macro, commission (the Commission Macro), scripted or none
-#   XCLIPSEN_SIM_MINER_CONFIG   mining: Auto Miner and Commission Macro settings for this run (not saved),
-#                               autoMiner<Field>=value or commissionMacro<Field>=value[,...]
-#                               (e.g. autoMinerMode=fastest,autoMinerMineshaftHunting=true)
+#                               exists, else the scripted miner), macro, commission (the Commission Macro),
+#                               route (the Route Miner), scripted or none
+#   XCLIPSEN_SIM_MINER_CONFIG   mining: miner settings for this run (not saved), autoMiner<Field>=value,
+#                               commissionMacro<Field>=value or routeMiner<Field>=value[,...]; lists with +
+#                               (e.g. autoMinerMode=fastest,autoMinerMineshaftHunting=true or routeMinerOres=umber+ruby)
 #   XCLIPSEN_SIM_SET            mining, divan, mobs: sim settings for the run, key=value[,key=value...] (e.g. miningSpeed=3000,pingless=true)
 #   XCLIPSEN_SIM_SEED           divan: where the treasures lie; mobs: where they stroll and hearts fall (default 1)
 #   XCLIPSEN_SIM_GOURMAND_AT    mining: start the Mithril Gourmand this many seconds into the run
@@ -38,6 +39,7 @@
 #                               left, right, jump, sneak, sprint joined by '+', or stop (e.g. forward:20,stop:40,left+sneak:15)
 #   XCLIPSEN_SIM_DUMMY          mining: x,y,z[;x,y,z...] feet positions of a dummy player only the client sees, moved to the
 #                               next one every 15 s
+#   XCLIPSEN_SIM_MINED          mining: x,y,z[;x,y,z...] spots (feet) other players emptied: the ore around them is bedrock
 #   XCLIPSEN_SIM_LABEL          name of the run; output in build/sim-autotest/<label>/ (default: sim-<unix time>)
 #   XCLIPSEN_SIM_LATENCY        input latency in ticks; AutoTest adds a jitter of 0-1 (default 3: the Hypixel round trip)
 #   XCLIPSEN_SIM_VARIATION      macro route/target variation 0..1 (default: the macro default)
@@ -258,6 +260,17 @@ fi
 sed -i '/^maxFps:/d; /^inactivityFpsLimit:/d; /^simulationDistance:/d' "$run_dir/options.txt"
 printf '%s\n' 'maxFps:120' 'inactivityFpsLimit:"minimized"' "simulationDistance:$( [[ "$scenario" == travel || "$scenario" == divan ]] && echo 5 || echo 10)" >> "$run_dir/options.txt"
 
+# The Route Miner plans with the Mining Speed and Mining Spread the mod once read in the SkyBlock menu (MiningSpreadFeature);
+# the simulation has no such menu.
+stats="$run_dir/config/Xclipsen/mining-spread/model.json"
+rm -f -- "$stats"
+if [[ "$scenario" == mining && "${XCLIPSEN_SIM_MINER:-auto}" == route ]]; then
+	[[ "${XCLIPSEN_SIM_SET:-}" =~ (^|,)miningSpeed=([0-9]+) ]] && speed="${BASH_REMATCH[2]}" || speed=3000
+	[[ "${XCLIPSEN_SIM_SET:-}" =~ (^|,)miningSpread=([0-9]+) ]] && spread="${BASH_REMATCH[2]}" || spread=0
+	mkdir -p "${stats%/*}"
+	printf '{"schemaVersion":4,"menuSpeed":%s,"menuSpread":%s}\n' "$speed" "$spread" > "$stats"
+fi
+
 width="${window_size%x*}"
 height="${window_size#*x}"
 xmx=2G
@@ -288,6 +301,7 @@ if [[ "$scenario" == mining ]]; then
 	esac
 	[[ -n "${XCLIPSEN_SIM_WALK:-}" ]] && gradle_args+=("-PautotestWalk=$XCLIPSEN_SIM_WALK")
 	[[ -n "${XCLIPSEN_SIM_DUMMY:-}" ]] && gradle_args+=("-PautotestDummy=$XCLIPSEN_SIM_DUMMY")
+	[[ -n "${XCLIPSEN_SIM_MINED:-}" ]] && gradle_args+=("-PautotestMined=$XCLIPSEN_SIM_MINED")
 	start_at="${XCLIPSEN_SIM_START_AT--55.5,143,137.5}"
 	[[ -n "$start_at" ]] && gradle_args+=("-PautotestStartAt=$start_at")
 elif (( travels == 1 )); then

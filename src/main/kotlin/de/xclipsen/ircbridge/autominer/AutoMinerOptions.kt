@@ -1,7 +1,6 @@
 package de.xclipsen.ircbridge.autominer
 
 import de.xclipsen.ircbridge.BridgeConfig
-import de.xclipsen.ircbridge.SoundCatalog
 import de.xclipsen.ircbridge.automation.safety.BotChat
 import de.xclipsen.ircbridge.automation.safety.BotFailsafeAlert
 import java.util.Locale
@@ -13,7 +12,26 @@ import java.util.Locale
  */
 object AutoMinerOptions {
 	/** What the shared mining engine reads while the Auto Miner runs: look, picks, Max Runtime, failsafes, HUD. */
-	val engine = MinerSettings("Auto Miner")
+	val engine = MinerSettings(
+		"Auto Miner",
+		MinerFields(
+			moduleEnabled = BridgeConfig::autoMinerModuleEnabled,
+			variationPercent = BridgeConfig::autoMinerVariationPercent,
+			lookSpeedPercent = BridgeConfig::autoMinerLookSpeedPercent,
+			idleTimeoutSeconds = BridgeConfig::autoMinerIdleTimeoutSeconds,
+			maxRuntimeMinutes = BridgeConfig::autoMinerMaxRuntimeMinutes,
+			failsafeRotation = BridgeConfig::autoMinerFailsafeRotation,
+			failsafeStaffChat = BridgeConfig::autoMinerFailsafeStaffChat,
+			failsafeNameMention = BridgeConfig::autoMinerFailsafeNameMention,
+			failsafeChatWords = BridgeConfig::autoMinerFailsafeChatWords,
+			failsafeLowHealth = BridgeConfig::autoMinerFailsafeLowHealth,
+			failsafeAlert = BridgeConfig::autoMinerFailsafeAlertEnabled,
+			failsafeSound = SoundFields(
+				BridgeConfig::autoMinerFailsafeAlertSoundId, BridgeConfig::autoMinerFailsafeAlertSoundVolume, BridgeConfig::autoMinerFailsafeAlertSoundPitch,
+			),
+			statusHud = BridgeConfig::autoMinerStatusHudEnabled,
+		),
+	)
 
 	val moduleEnabled: Boolean get() = engine.moduleEnabled
 
@@ -30,6 +48,8 @@ object AutoMinerOptions {
 
 	@Volatile
 	var gourmandAlert = true
+	internal val gourmandSoundFields =
+		SoundFields(BridgeConfig::autoMinerGourmandAlertSoundId, BridgeConfig::autoMinerGourmandAlertSoundVolume, BridgeConfig::autoMinerGourmandAlertSoundPitch)
 	@Volatile
 	internal var gourmandSound = BotFailsafeAlert.Sound(DEFAULT_GOURMAND_SOUND_ID, 1.0f, 1.0f)
 
@@ -45,6 +65,10 @@ object AutoMinerOptions {
 	@Volatile
 	var warpsBack = true
 
+	internal val portalSoundFields = SoundFields(
+		BridgeConfig::autoMinerPortalAlertSoundId, BridgeConfig::autoMinerPortalAlertSoundVolume, BridgeConfig::autoMinerPortalAlertSoundPitch,
+		volumeFallback = DEFAULT_PORTAL_SOUND_VOLUME,
+	)
 	@Volatile
 	internal var portalSound = BotFailsafeAlert.Sound(DEFAULT_PORTAL_SOUND_ID, DEFAULT_PORTAL_SOUND_VOLUME, 1.0f)
 
@@ -71,57 +95,26 @@ object AutoMinerOptions {
 	const val DEFAULT_FAILSAFE_SOUND_ID = "minecraft:block.anvil.land"
 
 	fun apply(config: BridgeConfig) {
-		engine.apply(
-			MinerSettings.Stored(
-				moduleEnabled = config.autoMinerModuleEnabled,
-				variationPercent = config.autoMinerVariationPercent,
-				lookSpeedPercent = config.autoMinerLookSpeedPercent,
-				idleTimeoutSeconds = config.autoMinerIdleTimeoutSeconds,
-				maxRuntimeMinutes = config.autoMinerMaxRuntimeMinutes,
-				forcedRotation = config.autoMinerFailsafeRotation,
-				staffChat = config.autoMinerFailsafeStaffChat,
-				nameMention = config.autoMinerFailsafeNameMention,
-				chatWords = config.autoMinerFailsafeChatWords,
-				lowHealth = config.autoMinerFailsafeLowHealth,
-				failsafeAlert = config.autoMinerFailsafeAlertEnabled,
-				failsafeSoundId = config.autoMinerFailsafeAlertSoundId,
-				failsafeSoundVolume = config.autoMinerFailsafeAlertSoundVolume,
-				failsafeSoundPitch = config.autoMinerFailsafeAlertSoundPitch,
-				statusHud = config.autoMinerStatusHudEnabled,
-			),
-		)
+		engine.apply(config)
 		fastest = normalizeMode(config.autoMinerMode) == MODE_FASTEST
 		useAbility = config.autoMinerUseAbility
 		gourmandFastest = normalizeMode(config.autoMinerGourmandMode) == MODE_FASTEST
 		gourmandAlert = config.autoMinerGourmandAlertEnabled
-		gourmandSound = sound(config.autoMinerGourmandAlertSoundId, config.autoMinerGourmandAlertSoundVolume, config.autoMinerGourmandAlertSoundPitch)
+		gourmandSound = gourmandSoundFields.read(config)
 		mineshaftHunting = config.autoMinerMineshaftHunting
 		wishedShaft = normalizeWishedShaft(config.autoMinerWishedShaft).ifEmpty { null }
 		warpsBack = config.autoMinerWarpsBack
-		portalSound = sound(config.autoMinerPortalAlertSoundId, config.autoMinerPortalAlertSoundVolume, config.autoMinerPortalAlertSoundPitch)
+		portalSound = portalSoundFields.read(config)
 	}
 
 	/** Brings the Auto Miner's stored settings into range (config load and the ClickGUI's save). */
 	fun normalize(value: BridgeConfig) {
+		engine.normalize(value)
 		value.autoMinerMode = normalizeMode(value.autoMinerMode)
 		value.autoMinerGourmandMode = normalizeMode(value.autoMinerGourmandMode)
-		value.autoMinerVariationPercent = value.autoMinerVariationPercent.coerceIn(0, MAX_VARIATION_PERCENT)
-		value.autoMinerLookSpeedPercent = value.autoMinerLookSpeedPercent
-			.coerceIn(MIN_LOOK_SPEED_PERCENT, MAX_LOOK_SPEED_PERCENT)
-		value.autoMinerIdleTimeoutSeconds = value.autoMinerIdleTimeoutSeconds
-			.coerceIn(MIN_IDLE_TIMEOUT_SECONDS, MAX_IDLE_TIMEOUT_SECONDS)
 		value.autoMinerWishedShaft = normalizeWishedShaft(value.autoMinerWishedShaft)
-		value.autoMinerMaxRuntimeMinutes = value.autoMinerMaxRuntimeMinutes.coerceIn(0, MAX_RUNTIME_LIMIT_MINUTES)
-		value.autoMinerFailsafeChatWords = normalizeChatWords(value.autoMinerFailsafeChatWords)
-		value.autoMinerGourmandAlertSoundId = SoundCatalog.normalizeSoundId(value.autoMinerGourmandAlertSoundId)
-		value.autoMinerGourmandAlertSoundVolume = soundVolume(value.autoMinerGourmandAlertSoundVolume)
-		value.autoMinerGourmandAlertSoundPitch = soundPitch(value.autoMinerGourmandAlertSoundPitch)
-		value.autoMinerPortalAlertSoundId = SoundCatalog.normalizeSoundId(value.autoMinerPortalAlertSoundId)
-		value.autoMinerPortalAlertSoundVolume = soundVolume(value.autoMinerPortalAlertSoundVolume, DEFAULT_PORTAL_SOUND_VOLUME)
-		value.autoMinerPortalAlertSoundPitch = soundPitch(value.autoMinerPortalAlertSoundPitch)
-		value.autoMinerFailsafeAlertSoundId = SoundCatalog.normalizeSoundId(value.autoMinerFailsafeAlertSoundId)
-		value.autoMinerFailsafeAlertSoundVolume = soundVolume(value.autoMinerFailsafeAlertSoundVolume)
-		value.autoMinerFailsafeAlertSoundPitch = soundPitch(value.autoMinerFailsafeAlertSoundPitch)
+		gourmandSoundFields.normalize(value)
+		portalSoundFields.normalize(value)
 	}
 
 	/** "best" or "fastest" (any case); anything else is "best". */

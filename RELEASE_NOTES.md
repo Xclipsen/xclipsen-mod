@@ -20,7 +20,7 @@ The file is bundled into the core JAR and read by `ReleaseNotes.kt`; `ReleaseNot
 - New ClickGUI: Purple Sky design with search; press B for the new Macro Launcher
 - New Spotify Lyrics: the Spotify song and its synced lyrics as a SkyBlock HUD card, via Spotifast
 - New Mob Killing: kills your list of mobs, Hyperion too, Rift cruxes; /xclipsen mobkilling
-- New Auto Miner, Commission Macro: vein mining, Gourmand, shafts; autonomous Glacite commissions
+- New Mining Macros: Auto Miner, Commission Macro for Glacite, Route Miner round the ores you tick
 - Change Minigames: new look, a Minigame Hub with an Online tab and an Invites screen
 - Change Galatea: Hideonleaf left clicks, Follow Bullet, own key, less stuck; Honey Tree advice
 - New Mining: CH Scanner, Divan Macro, ores, warp invite/ask, Portal ESP, faster claims, ability block

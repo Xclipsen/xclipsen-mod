@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants
 import de.xclipsen.ircbridge.autominer.AutoMinerBot
 import de.xclipsen.ircbridge.autominer.AutoMinerDriver
 import de.xclipsen.ircbridge.autominer.CommissionMacro
+import de.xclipsen.ircbridge.autominer.RouteMiner
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.debug.PathGoto
 import de.xclipsen.ircbridge.divan.DivanTreasureMacro
@@ -66,6 +67,8 @@ internal fun normalizeMacroStartSetup(config: BridgeConfig) {
 	config.autoMinerStartLoadoutSlot = slot(config.autoMinerStartLoadoutSlot)
 	config.commissionMacroStartProfileId = profile(config.commissionMacroStartProfileId)
 	config.commissionMacroStartLoadoutSlot = slot(config.commissionMacroStartLoadoutSlot)
+	config.routeMinerStartProfileId = profile(config.routeMinerStartProfileId)
+	config.routeMinerStartLoadoutSlot = slot(config.routeMinerStartLoadoutSlot)
 	config.divanMacroStartProfileId = profile(config.divanMacroStartProfileId)
 	config.divanMacroStartLoadoutSlot = slot(config.divanMacroStartLoadoutSlot)
 	config.mobKillingStartProfileId = profile(config.mobKillingStartProfileId)
@@ -172,6 +175,19 @@ object MacroLauncher {
 		stop = { if (AutoMinerBot.isRunning(CommissionMacro)) AutoMinerBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
 	)
 
+	internal val routeMiner = LauncherMacro(
+		id = "routeminer",
+		label = "Route Miner",
+		section = ConfigSection.ROUTE_MINER,
+		icon = Items.COMPASS,
+		isRunning = { AutoMinerBot.isRunning(RouteMiner) },
+		blocker = { AutoMinerBot.startBlocker(RouteMiner) },
+		setup = { MacroStartSetup(it.routeMinerStartProfileId, it.routeMinerStartLoadoutSlot) },
+		// The engine announces why it did not start itself.
+		start = { client -> AutoMinerBot.start(client, RouteMiner) },
+		stop = { if (AutoMinerBot.isRunning(RouteMiner)) AutoMinerBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
+	)
+
 	internal val divan = LauncherMacro(
 		id = "divan",
 		label = "Divan Treasure Macro",
@@ -198,7 +214,7 @@ object MacroLauncher {
 		stop = { MobKillingBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
 	)
 
-	internal val macros: List<LauncherMacro> = listOf(experiments, hideonleaf, autoMiner, commissionMacro, divan, mobKilling)
+	internal val macros: List<LauncherMacro> = listOf(experiments, hideonleaf, autoMiner, commissionMacro, routeMiner, divan, mobKilling)
 
 	/** The macro a launcher click asked to start; it starts on the next tick, once the launcher has closed. */
 	private var pendingStart: LauncherMacro? = null

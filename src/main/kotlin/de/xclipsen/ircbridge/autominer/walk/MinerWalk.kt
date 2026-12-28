@@ -89,6 +89,11 @@ internal class MinerWalk(
 
 	fun stop() = walker.stop()
 
+	/** The driver heads for something else after its goal had no way: the walks given up on the way there are done with. */
+	fun forgetGiveUps() {
+		giveUps = 0
+	}
+
 	/**
 	 * Waiting without ore in reach: the walker searches the next spot and, once it walks, the run's state turns to
 	 * WALKING. True when the walk took this tick.
@@ -110,7 +115,8 @@ internal class MinerWalk(
 		val settings = settings() ?: return false
 		val phase = walker.phase
 		val starting = phase == OreTrips.Phase.IDLE || phase == OreTrips.Phase.ARRIVED || phase == OreTrips.Phase.PAUSED
-		if (starting && AutoMinerBot.stateTicks < WALK_DELAY_TICKS) return false
+		// On the way to a place there is nothing to wait for.
+		if (starting && walker.place == null && AutoMinerBot.stateTicks < WALK_DELAY_TICKS) return false
 		when {
 			phase == OreTrips.Phase.IDLE -> walker.start(settings)
 			walker.settings?.families != settings.families -> walker.retarget(settings)
