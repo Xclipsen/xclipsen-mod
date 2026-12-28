@@ -14,6 +14,7 @@ import de.xclipsen.ircbridge.effects.EffectSets
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTargets
 import de.xclipsen.ircbridge.minigame.client.MinigameProgress
+import de.xclipsen.ircbridge.mobkill.MobKillingRule
 import de.xclipsen.ircbridge.spotify.SpotifyLyricsOptions
 import net.fabricmc.loader.api.FabricLoader
 import org.slf4j.Logger
@@ -453,6 +454,14 @@ class BridgeConfigManager(
 		value.divanMacroAlarmSoundId = SoundCatalog.normalizeSoundId(value.divanMacroAlarmSoundId)
 		value.divanMacroAlarmSoundVolume = value.divanMacroAlarmSoundVolume.takeIf(Float::isFinite)?.coerceIn(0.0f, 2.0f) ?: 1.0f
 		value.divanMacroAlarmSoundPitch = value.divanMacroAlarmSoundPitch.takeIf(Float::isFinite)?.coerceIn(0.1f, 2.0f) ?: 1.0f
+		value.mobKillingRules = MobKillingRule.normalize(value.mobKillingRules)
+		value.mobKillingWeaponSlot = value.mobKillingWeaponSlot.coerceIn(1, 9)
+		value.mobKillingHealSlot = value.mobKillingHealSlot.coerceIn(0, 9)
+		value.mobKillingHealBelowPercent = value.mobKillingHealBelowPercent.coerceIn(10, 90)
+		value.mobKillingBlowgunSlot = value.mobKillingBlowgunSlot.coerceIn(0, 9)
+		value.mobKillingAlarmSoundId = SoundCatalog.normalizeSoundId(value.mobKillingAlarmSoundId)
+		value.mobKillingAlarmSoundVolume = value.mobKillingAlarmSoundVolume.takeIf(Float::isFinite)?.coerceIn(0.0f, 2.0f) ?: 1.0f
+		value.mobKillingAlarmSoundPitch = value.mobKillingAlarmSoundPitch.takeIf(Float::isFinite)?.coerceIn(0.1f, 2.0f) ?: 1.0f
 		value.timeChangerMode = value.timeChangerMode.coerceIn(0, ClientTimeChanger.modeCount - 1)
 		value.spotifyLyricsOffsetMs = SpotifyLyricsOptions.normalizeOffset(value.spotifyLyricsOffsetMs)
 		value.spotifyLyricsVisibleLines = SpotifyLyricsOptions.normalizeVisibleLines(value.spotifyLyricsVisibleLines)

@@ -9,6 +9,7 @@ import de.xclipsen.ircbridge.debug.PathGoto
 import de.xclipsen.ircbridge.divan.DivanTreasureMacro
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafJumpBoostOff
+import de.xclipsen.ircbridge.mobkill.MobKillingBot
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.minecraft.ChatFormatting
 import net.minecraft.client.KeyMapping
@@ -67,6 +68,8 @@ internal fun normalizeMacroStartSetup(config: BridgeConfig) {
 	config.commissionMacroStartLoadoutSlot = slot(config.commissionMacroStartLoadoutSlot)
 	config.divanMacroStartProfileId = profile(config.divanMacroStartProfileId)
 	config.divanMacroStartLoadoutSlot = slot(config.divanMacroStartLoadoutSlot)
+	config.mobKillingStartProfileId = profile(config.mobKillingStartProfileId)
+	config.mobKillingStartLoadoutSlot = slot(config.mobKillingStartLoadoutSlot)
 }
 
 /** What a launcher row shows and what a click on it does; [of] is pure, so it is testable without a client. */
@@ -182,7 +185,20 @@ object MacroLauncher {
 		stop = { DivanTreasureMacro.stop("stopped from the Macro Launcher", BotStopCause.USER) },
 	)
 
-	internal val macros: List<LauncherMacro> = listOf(experiments, hideonleaf, autoMiner, commissionMacro, divan)
+	internal val mobKilling = LauncherMacro(
+		id = "mobkilling",
+		label = MobKillingBot.LABEL,
+		section = ConfigSection.MOB_KILLING,
+		icon = Items.IRON_SWORD,
+		isRunning = { MobKillingBot.isRunning },
+		blocker = MobKillingBot::startBlocker,
+		setup = { MacroStartSetup(it.mobKillingStartProfileId, it.mobKillingStartLoadoutSlot) },
+		// The bot announces why it did not start itself.
+		start = { client -> MobKillingBot.start(client) },
+		stop = { MobKillingBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
+	)
+
+	internal val macros: List<LauncherMacro> = listOf(experiments, hideonleaf, autoMiner, commissionMacro, divan, mobKilling)
 
 	/** The macro a launcher click asked to start; it starts on the next tick, once the launcher has closed. */
 	private var pendingStart: LauncherMacro? = null

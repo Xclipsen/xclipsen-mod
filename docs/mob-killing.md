@@ -1,0 +1,196 @@
+# Mob Killing
+
+A bot that kills the mobs of a list on any island (`mobkill/`, module `MOB_KILLING` in SkyBlock, first built for the Rift Vampires).
+It walks and warps with the shared `Traveler` (`docs/travel.md`), hits with a left click and stops through the shared failsafes
+(`docs/bot-safety.md`). It sends nothing a player's own keys, mouse and hotbar would not send.
+
+Start: the B launcher, its own key, `/xclipsen mobkilling start|stop`. The list: `/xclipsen mobkilling`. State:
+`/xclipsen dev mobkilling status`. Not on private islands, in gardens, dungeons, Kuudra, the Dark Auction or Mineshafts.
+
+| Piece | What it does |
+|---|---|
+| `MobKillingRule`, `MobTemplate` | one mob of the list; the templates (Hub Ghouls: Crypt Ghoul, Golden Ghoul; Rift Vampires: Thrall, Fledgling, Splatter; Rift Cruxes: Shy, Shadow, Volt, Scribe, Frozille; Puff) |
+| `MobScanner`, `MobMatcher` | the mobs of the loaded world every 5 ticks, each with the entry it matches (`EntityLabels`, `MobNametag`: the labels above it) |
+| `MobSuggestion` | the kinds of mobs around the player for the list's add view |
+| `MobTargeting`, `MobSkips`, `MobContest` | which mob is next, which ones rest, which ones another player is at |
+| `MobHits` | the hits sent and what came of them: kills, one-hit mobs, mobs that take no damage |
+| `MobFootwork` | the keys in a fight |
+| `ImpactAim`, `MobImpacts` | the Wither Impact of a Hyperion: where to look, the mana, the teleport ([Wither Impact](#wither-impact)) |
+| `MobHealer` | the heal item |
+| `MobPatrol` | the places mobs were seen and killed at |
+| `RiftState` | the Rift Time of the action bar, the Splatter and its hearts |
+| `crux/` | the Rift's mobs that cannot be hurt for a while, and the Puffs ([The Rift's cruxes](#the-rifts-cruxes)) |
+| `MobKillingBot` | the run, tick by tick |
+| `MobKillingHudElement` | what it is doing, its mob and the Rift Time, above the loot of the run (`docs/loot-tracking.md`) |
+
+## The list
+
+An entry names a mob by what its label says without level and health (`[Lv30] Crypt Ghoul 2,000/2,000❤` is `Crypt Ghoul`), or, for
+mobs without a label, by type and armor. All filters that are set must fit. Each entry has a priority (0 to 10) and may have a weapon
+slot of its own. When several entries fit, the highest priority counts, then the upper one.
+
+- A real player never matches. Bodies shaped like a player and armor stands with a head count only when their label shows health: the
+  others are NPCs and decoration.
+- The screen edits a working copy. A running bot keeps the list it was started with.
+
+## Which mob is next
+
+1. All loaded mobs that match count. Left out are those that rest, those another player is at, and slayer bosses whose label names
+   another player (`Spawned by:`).
+2. A mob that hurt the player in the last 5 s comes first, then the highest priority, then the shortest way. The ways to the nearest 24
+   mobs come from one search over 72 blocks; one without a known way counts as 40 blocks plus twice its distance.
+3. The current one stays unless another of the same rank is 40 % and 5 blocks nearer.
+
+Another player is at a mob when they swing at it (5 blocks), when it takes damage that is not the bot's with them within 8 blocks, or
+when they stand within 3 blocks and look at it. That holds for 5 s. A mob the bot has hit already it keeps.
+
+A mob rests when nothing hurts it (15 s: 6 hits over 2 s without damage; over 15 s for one that flashes red and whose label rounds its
+health, from 1M on), when no way leads to it (20 s), when it could not be hit for
+5 s (10 s), or when the hearts do not do for a Splatter (15 s).
+
+## The fight
+
+- **One hit is enough** once an entry's first mob died of one: the bot runs at it, hits and goes on to the next one without waiting; the
+  kill is counted when it shows, up to 3 s later. Two survivors of the last six end that, three clean kills in a row bring it back.
+- **Others** are kept at the edge of the reach: back when they come closer, after them when they leave, sideways in between. No step
+  leads over an edge, into a wall, water or anything harmful, the run still in the body included; where it would, sneaking holds it.
+- 7 to 10 clicks a second, only with a mob of the list under the crosshair. A mob beside it that dies within 14 ticks counts as well (Cleave).
+- No mob in sight: it walks between the places where mobs turned up or died since the game was started (up to 40 per island, busy and
+  recent ones more often). After 10 minutes without one it ends.
+
+## Wither Impact
+
+A weapon whose text has "Ability: Wither Impact" (a Hyperion, Astraea, Scylla or Valkyrie with all three Wither Scrolls) is right-clicked
+into the mobs while there is the mana for it. By the wiki it moves the player up to 10 blocks ahead, then hits everything within 6 blocks,
+with a cooldown of 3 ticks. Off with **Wither Impact**; never in the Rift, where the item does not work.
+
+- **Where to look** (`ImpactAim`): at the floor beside one of the eight nearest mobs, or at the own feet; the landing is that of an instant
+  transmission of 10 blocks (`Transmission`). The look that hits the most mobs counts, turning around is worth half a mob. A mob counts
+  within 5 blocks of the landing with a free line to its chest. The landing needs harmless ground at most 2 blocks below it and no pad.
+- **Not at all** when a mob that another player is at, or another player's slayer boss, is within 6.5 blocks of the landing, and not with a
+  player, an NPC, a button or a chest under the crosshair.
+- **From how far**: up to 15 blocks, so the last part of a way to a mob is a click instead of steps.
+- **Mana** (`MobImpacts`): the cost in the item's text and, with a heal item, the mana for one heal; clicks the action bar does not show yet
+  are taken off. With less than half of the mana left a single mob in reach gets the left click, and so does everything without mana.
+- The next click waits for the teleport, but no longer than the server takes to answer, and at a mob that was hit once for the answer. The
+  failsafe takes one jump of up to 13 blocks within 2 s of a click for the bot's own.
+- A refusal ("NOT ENOUGH MANA") takes the hits of the last click back, when that was the last use click of all.
+- Mobs around a landing that flash or die right after it count as hit by the bot, also those the aim did not count on.
+
+Not measured on Hypixel yet: whether the hit goes through walls (the bot does not count on it), and whether a look at the floor under the
+feet moves the player to the middle of the block.
+
+## Health
+
+- Below **Heal Below** it right-clicks the item in the **Heal Item** slot. The health is the share of the bar.
+- Without the mana for it (what the item's text says, else 50) it runs from the mobs until there is some, 2 minutes at most.
+- In the Rift no warp with the Aspect of the Leech touches the mana for one heal (`TravelOptions.manaReserve`). A warp of tier 2 costs 60,
+  the melon 50, so with 100 mana the bot walks all the way. **Warp With Heal Mana** (off by default) lets a warp take it at 90 % health
+  or more.
+- No item left, or four uses without effect: in the Rift a stop with the alarm, everywhere else it says so once and fights on without.
+  With no heal item set it is the same once the health is low.
+- **Splatter** (Rift): it takes 8 hearts of the player's most when it is nearly dead, so it is hit only with more than those, healed up
+  before. The hearts it knocks out show as heart particles; the bot walks over them while some of its hearts are missing.
+- **Rift Time over**: it ends without the alarm one second before, and a world change in the last 20 s counts as that.
+
+Outside the Rift, **Random Breaks** let it stand still for 1 to 3 minutes every 20 to 40.
+
+## The Rift's cruxes
+
+Shy, Volt, Shadow, Scribe and Frozille cannot be hurt for a while in every fight and take Rift Time from a player who goes on as with any
+other mob. They have fights of their own in `mobkill/crux`; the Splatter does not need one (its hearts are the bot's business), all other
+mobs are fought as before; the Puff has [a farm](#puff). The template "Rift Cruxes" puts the five on the list. The numbers come from eight videos read frame by frame (most
+of 2023), guides and other mods; **none was measured with this bot**: see [What to measure](#what-to-measure-in-the-fights).
+
+### How it is built
+
+| Part | What it does |
+| --- | --- |
+| `MobTactic` | One per kind of mob, one instance per mob. Gets a `MobView` each tick, answers with a `MobOrder`. No Minecraft client, unit tested. |
+| `PhaseTactic` | What all share: hit until the phase begins, dodge, hit again. The time limit is here. |
+| `CruxFights` | The driver: shows the tactics the world and carries out their orders with the bot's own means (shared traveler, `MobFootwork`, `HumanRotation`, guarded clicks of `AutomationInput`). Keeps the danger zones and the losses. |
+| `RunLoop` | Picks cells of a survey: out of a circle, or on in a run that never leads into a dead end. |
+| `DangerZones` | Circles nobody walks into. The bot's survey leaves out mobs whose way leads through one. |
+| `WatchedBlocks` | Coal, ice or an emerald that was not there when the fight began. |
+
+`MobKillingBot` asks `CruxFights` in a few places: `watch` every tick, `look` with every scan, `tick` before its own states (true: the
+body is taken), `allows` and `isOpen` when it picks a mob, `hidden` so that a mob without a tag is not counted as dead. A mob with a new
+fight needs a class, a line in `CruxMobs` and tests in the arena (`CruxArena`, which plays the server's side).
+
+While `CruxFights` has the body there is no warp with the Aspect of the Leech (`allowTravel`): it would take the look, and the mana of the
+blowgun. The way to a mob may have one.
+
+The tag stays through every phase with the health it had. A phase begins
+
+- with the hit that takes the tag to the mark: Volt, Scribe;
+- with the **next** hit that counts, which does no damage: Shy, Shadow. One hit in about ten ticks counts;
+- when the mob shows it: a line, a head, blocks, a tag that sinks into the ground; or when hits did nothing for 25 ticks.
+
+A mob first seen below its mark had its phase already and is simply hit. Each phase has a limit (Shy 10 s, Volt and Scribe 20 s, Shadow 8 s,
+Frozille 16 s); after it the mob is left alone for 10 s, or hit again where that is safe. A tag that is gone for a second means the mob is.
+
+### Their fights
+
+- **Shy** (82 health, then one more hit): the look turns to the far side, level, in 0.3 to 0.5 s once the line ("Look away!", ...) is there, which leaves about 2 s. It follows the
+  Shy, which moves, and the feet go 4 blocks off. It turns back 0.3 s after the line is gone. If no line shows within 1.2 s of the last damage it turns all the same, for 4 s.
+  The line of *any* Shy within 12 blocks counts, also while the bot travels or fights something else: no look within 80 degrees of it, but to the middle of the widest gap
+  between them, or straight up when they are all around. A line that stays for more than 10 s becomes a circle of 12 blocks to keep out of.
+- **Volt** (69): hit on until the emerald shows (or 0.8 s), then onto it when the way takes under 2 s, else out of 7 + 3 blocks. A new emerald comes before each of the three strikes. Once
+  out of the circle it stays out, and the bot goes on with other mobs. Struck at 7 blocks or farther out the circle grows by 3. It comes back first when the head shows no
+  lightning any more, at the earliest after 12 s. Volts that others hit only have the circle.
+- **Shadow** (85, then one more hit): leaves with that hit, away from it, and runs on in a loop: at each leg to a cell that has another way back than the one there, not past the Shadow and not over its own track,
+  about 20 blocks around the place. Back when its tag is up for half a second, not before 4.3 s, after 8 s in any case. A hit that did not make it dig shows after 1.2 s: the next one then.
+- **Scribe** (66): looks at the coal blocks, the one nearest to the look first, and circles at 5.5 blocks from the first block on. A block that is hidden or does not turn in 12 ticks is
+  walked over. No fight within 20 blocks of the Temporal Pillar, no step within 12.
+- **Frozille** (no health tells, see below): the phase is on with nine new blocks of ice around it or the line "BOOM! in 9.5s" over its tag. One click per block, none again before 6 ticks; the island's own ice, remembered
+  before the first hit, is left alone. With ice left a second before the boom the feet run. After it the mob is still there and takes one more hit. Only with 100 % Living Metal in all four
+  armor parts and 240 s of Rift Time; else it is skipped, said once in chat, and the Living Stillness is closed for all ways.
+
+### Puff
+
+A farm, not a fight, with a template of its own ("Puff"). Puffs only appear over a player who moves on the Mountaintop (read from the sidebar), hang there and vanish after 100 s. A killed one takes the next within 10 blocks along,
+one every half second, and the crux of each is likelier than the last one's, sure from the tenth on. `PuffFarm` decides, `PuffLaps` finds the way:
+
+1. **Collect**: laps with the shared traveler, as high up as there is room for them, only over cells without an edge within two blocks (below there is nothing), with jumps on straight and level parts.
+2. **Start** once 13 hang together, or the oldest of them for 80 s: with the Blowgun setting on, it stands and shoots the nearest one it sees (right click, about four shots; six without
+   any effect, and it takes another one). The mana for the heal item stays. Without a blowgun, a sight or the mana the weapon does it, as with any other mob, where one hangs within three blocks of the eyes. With none to be
+   seen or reached it runs on and looks from there; after 15 s without success it tries again 5 s later.
+3. **Chain**: waits until none has gone for 2 s.
+
+Other mobs of the list come first. Drinking a Gravity Splash Potion (vending machine at `16 139 18`) before is worth it: Puffs appear twice as often. The bot does not do that by itself. Without the zone "Mountaintop" it says once
+that it has to go up there; it does not go by itself.
+
+### What to measure in the fights
+
+`/xclipsen dev mobkilling status` shows the fights, the circles and the Rift Time lost per ability. The log (INFO, `xclipsen_mod/mobkilling`) has
+a line at the beginning and end of each phase with the sounds and particles noticed near the mob, one for each emerald with the way to it, and one for each loss with the state, the
+order, the distance and the angle between the look and the mob.
+
+| Constant | Value | Open |
+| --- | --- | --- |
+| `ShyTactic.SAFE_DEGREES`, `RANGE` | 80 degrees, 12 blocks | 58 to 65 degrees were safe twice, 3 were not; nothing is known in between, nor from which distance a look counts |
+| `ShadowTactic.HEALTH` | 85 | it dug in at 71 to 75 and not at 98; with 23 damage it has 79 |
+| `ShadowTactic.DUG_BLOCKS` | 0.9 | how far the tag sinks |
+| `CruxFights.BUMP_SOUND` | flintandsteel | whether the click sounds at each bump, and how near |
+| `VoltTactic.RADIUS`, `RESERVE` | 7, 3 | the real circle: nobody on the videos walked away |
+| `VoltTactic.REACH_TICKS` | 40 | whether the emerald is reached in time; whether it is a block of the world (else the name `SAFE` tells) |
+| `FrozilleTactic.CUBE_BLOCKS` | 9 | whether the cube comes at 20 health at all: on the videos at 5, never at 31 or 23 |
+| `FrozilleTactic.AGAIN_TICKS`, `CruxFights.ICE_CLICK_TICKS` | 6, 3 | how many clicks the server takes; players break the cube in 4 to 5 s |
+| `ScribeTactic.LOOK_TICKS`, `ON_IT_DEGREES` | 12, 7 | a look turns a block at once on the videos; how exact it has to be |
+| `ScribeTactic.PILLAR_BLOCKS`, `CruxFights.PILLAR_RADIUS` | 20, 12 | how far the Temporal Pillar pulls |
+| `CruxFights.METAL_KEY`, `LivingMetal` | `lm_evo` | how the armor tells its Living Metal (logged once) |
+| `CruxFights.SHOT_TICKS`, `PuffFarm.SHOT_BLOCKS` | 8, 24 | how fast and how far the blowgun shoots; whether it flies straight |
+| `CruxFights.PUFF_HALF` | 0.22 | whether the shot hits the head that shows or the stand under it |
+| `PuffFarm.BATCH` | 13 | whether more in one go is worth the wait |
+| `PhaseTactic.VAIN_TICKS` | 25 | hits that do nothing |
+
+## What only the game can show
+
+The tests (`src/test/.../mobkill`) run the rules and, on a simulated body, the feet. Open until somebody has watched it in the game:
+
+- everything in the table [above](#what-to-measure-in-the-fights);
+- the labels of the Rift Vampires, and that a click on a Fledgling or on the Splatter's stand counts as a hit;
+- whether a Splatter lowers the most health there is, and the particles of its hearts;
+- the text of the Rift Time in the action bar, and what the world change at its end looks like;
+- how Hypixel shows a mob that takes no damage, and how far the vanilla red flash can be trusted for it;
+- that the edge of the reach keeps the health up against real mobs with the player's own speed and ping.

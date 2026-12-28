@@ -10,6 +10,7 @@ import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.debug.PathGoto
 import de.xclipsen.ircbridge.divan.DivanTreasureMacro
+import de.xclipsen.ircbridge.mobkill.MobKillingBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
@@ -113,6 +114,10 @@ object EtherwarpWaypointAssist {
 		if (DivanTreasureMacro.isRunning) {
 			DivanTreasureMacro.stop("paused by the etherwarp waypoint keybind", BotStopCause.USER)
 			feedback("Divan Treasure Macro paused for the etherwarp; start it again when you want.", ChatFormatting.YELLOW)
+		}
+		if (MobKillingBot.isRunning) {
+			MobKillingBot.stop("paused by the etherwarp waypoint keybind", BotStopCause.USER)
+			feedback("Mob Killing paused for the etherwarp; start it again when you want.", ChatFormatting.YELLOW)
 		}
 		PathGoto.stop("the etherwarp waypoint keybind took over", BotStopCause.USER)
 		target = next

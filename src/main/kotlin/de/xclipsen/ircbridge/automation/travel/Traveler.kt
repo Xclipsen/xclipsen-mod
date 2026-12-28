@@ -506,12 +506,15 @@ internal class Traveler(
 	/** On the way: walking or in a warp (prepared on the run, or in flight). */
 	private val isTravelling: Boolean get() = isWalking || phase == Phase.WARPING || phase == Phase.LAVA || phase == Phase.DIVING
 
+	/** A [survey] is under way; [hold], and [goTo] on held feet, end it without its answer. */
+	val isSurveying: Boolean get() = survey != null
+
 	/** The camera is the traveler's: on the way, or on the one up from under water. */
 	private val turnsCamera: Boolean get() = isTravelling || riseTicks > 0
 
 	/** The AOTV stays in hand: a warp is under way, or the way is long enough for another one soon. */
 	val keepsAotv: Boolean
-		get() = phase == Phase.WARPING || phase == Phase.LAVA || phase == Phase.MOVING && step.isActive || (phase == Phase.WALKING && gear?.isRare == false && tick >= nextHopCheck && remaining > KEEP_AOTV_BLOCKS)
+		get() = phase == Phase.WARPING || phase == Phase.LAVA || step.isActive || (phase == Phase.WALKING && gear?.isRare == false && tick >= nextHopCheck && remaining > KEEP_AOTV_BLOCKS)
 	private var remaining = 0.0
 
 	/** A chat or action-bar line: Hypixel's refusal of the warp ends its wait early ([EtherwarpStep.onMessage]), and what it says to a `/warp`. */

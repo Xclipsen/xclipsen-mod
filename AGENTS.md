@@ -15,7 +15,7 @@ These rules apply to the entire repository.
 ## Pull Requests
 
 - Every change goes through a PR against `main` from its own branch (global rules in `agent-rules/AGENTS.md`); work in a worktree under `/root/workspace/.worktrees/xclipsen-mod/<branch>`.
-- Merge gate: branch up to date with `main`, the GitHub CI (`Build Mod`, `./gradlew jar`) green, self-review without open findings → the thread squash-merges itself. Promoting a build to `dev` or `stable` still needs la's word (see "Loader and Release Channels").
+- Merge gate (global rules): `./gradlew jar` and the tests that fit the change (`./gradlew test --tests …`) green on `netcup`, no conflict with `main`, self-review without open findings → the thread squash-merges itself. No waiting for the GitHub CI: `Build Mod` runs only on `main`, after the merge. All unit tests run every night on `main` (`nachtlauf`) and before a build goes to `dev` or `stable` (`nachtlauf xclipsen-mod`). Promoting a build to `dev` or `stable` still needs la's word (see "Loader and Release Channels").
 - Test instance: none; builds reach the game through the `privat` channel.
 
 ## Project and Validation
@@ -23,7 +23,7 @@ These rules apply to the entire repository.
 - Never add or send dangerous packets that could result in anyone being banned from Minecraft servers.
 - The project is a client-only Fabric mod. Do not add server entrypoints or server-side requirements unless explicitly requested.
 - Use only the Gradle Wrapper (`./gradlew`). The project requires JDK 25.
-- By default, validate changes with `./gradlew jar`. This command corresponds to CI.
+- By default, validate changes with `./gradlew jar`. The GitHub CI on `main` runs the same command.
 - `./gradlew build` additionally runs the unit tests; like `jar`, it uploads the core build into `privat`.
 - Every successful `./gradlew jar` automatically signs the core JAR and uploads it into the `privat` release channel (task `uploadPrivateBuild`, finalizer of `jar`). The user has granted standing consent for this upload; it is how builds reach the user's game. On a machine without the release secrets, or offline, the task skips the upload with a note. `-PskipUpload` skips it on purpose.
 - Maintain target and dependency versions centrally in `gradle.properties` and do not duplicate them unnecessarily in the source code.
