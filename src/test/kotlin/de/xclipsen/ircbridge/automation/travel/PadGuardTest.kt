@@ -62,6 +62,27 @@ class PadGuardTest {
 	}
 
 	@Test
+	fun `a fall through the rim costs as much as standing there`() {
+		// A platform ten up, the pad hanging halfway down beside its near edge.
+		val guard = PadGuard(listOf(pad(dy = 6)))
+		val from = cell(5, 110, 0)
+		val to = cell(9, 100, 0)
+		fun way(grid: WalkGrid): LongArray? {
+			val cells = guard.past(grid, from, to)
+			val search = WalkSearch(cells, from, to, floorCost = cells::price, passing = cells::passing, physics = WalkPhysics(safeFallDistance = 20.0))
+			return if (search.runAll() == WalkSearch.Status.FOUND) search.partialPath()!!.cells else null
+		}
+		val platform = WalkGrid.floor().box(-2, 100, -1, 7, 109, 1)
+		assertFalse(fellAt(assertNotNull(way(platform)), 8), "off another side is not that far")
+		val walled = platform.box(-3, 100, -1, -3, 115, 1).box(-3, 100, -2, 9, 115, -2).box(-3, 100, 2, 9, 115, 2)
+		assertTrue(fellAt(assertNotNull(way(walled)), 8), "nowhere else")
+	}
+
+	/** The way [cells] drops several blocks into the column at [x]. */
+	private fun fellAt(cells: LongArray, x: Int): Boolean =
+		(1 until cells.size).any { BlockPos.getX(cells[it]) == x && BlockPos.getY(cells[it - 1]) - BlockPos.getY(cells[it]) > 3 }
+
+	@Test
 	fun `feet that fall through the rim of a pad under way see it open, and only there`() {
 		// A ledge three over the floor, the pad halfway down beside the fall.
 		val guard = PadGuard(listOf(pad(dy = 1)))

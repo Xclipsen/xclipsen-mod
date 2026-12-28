@@ -11,6 +11,7 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.core.BlockPos
 import net.minecraft.core.SectionPos
+import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.chunk.LevelChunk
 import net.minecraft.world.level.levelgen.structure.BoundingBox
@@ -84,6 +85,8 @@ internal class PadGuard(listed: List<TravelPad>?, private val blocks: PadBlocks 
 	private val pads = Long2ObjectOpenHashMap<Patch>()
 	/** And how far they are from the nearest pad, squared. */
 	private val margin = Long2IntOpenHashMap().apply { defaultReturnValue(FAR) }
+	/** The chunks with cells of [margin]. */
+	private val nearChunks = LongOpenHashSet()
 	private val lowest = Long2IntOpenHashMap().apply { defaultReturnValue(FAR) }
 
 	/** Sections read from [blocks], and for every section asked about those around it that were not loaded so far. */
@@ -117,6 +120,7 @@ internal class PadGuard(listed: List<TravelPad>?, private val blocks: PadBlocks 
 			val gap = dx * dx + dz * dz
 			if (gap <= MARGIN * MARGIN) margin.mergeInt(BlockPos.asLong(x + dx, cy, z + dz), gap, ::minOf)
 		}
+		for (cx in x - MARGIN shr 4..(x + MARGIN shr 4)) for (cz in z - MARGIN shr 4..(z + MARGIN shr 4)) nearChunks.add(ChunkPos.pack(cx, cz))
 	}
 
 	/** Once per tick on a live level: sections that were not loaded so far may be there now. */
@@ -177,20 +181,30 @@ internal class PadGuard(listed: List<TravelPad>?, private val blocks: PadBlocks 
 	/** [cells] for feet on one of [ways], each planned through [plan] or [past]: around their cells inside the margin what those open stays open. */
 	fun along(cells: WarpCells, vararg ways: LongArray): WarpCells = over(cells, ways.flatMap { way -> way.map { Stand(it, feet = true) } }, rimBeside(*ways))
 
+	/** A pad's margin reaches into the chunk of [cell], or one that the block beside it is in. */
+	private fun isNear(cell: Long): Boolean {
+		val x = BlockPos.getX(cell)
+		val z = BlockPos.getZ(cell)
+		return (x - 1 shr 4..(x + 1 shr 4)).any { cx -> (z - 1 shr 4..(z + 1 shr 4)).any { cz -> nearChunks.contains(ChunkPos.pack(cx, cz)) } }
+	}
+
 	/** Where a pad's rim is open beside its [Stand]s. */
 	private fun interface Rim {
 		fun opens(x: Int, y: Int, z: Int): Boolean
 	}
 
-	/** Where one of [ways] climbs or falls through a rim, though it may stand outside of it before and after. */
+	/** Where one of [ways] goes up or down beside a rim: it may stand outside of it before and after. A leap or warp, which goes further across, stays out of it. */
 	private fun rimBeside(vararg ways: LongArray): Rim {
 		val drops = ArrayList<BoundingBox>()
 		for (way in ways) for (at in 1 until way.size) {
 			val from = way[at - 1]
 			val to = way[at]
-			if (abs(BlockPos.getY(from) - BlockPos.getY(to)) <= 1) continue
-			// The head, and the ladder's column between the two.
-			val box = BoundingBox.fromCorners(BlockPos.of(from), BlockPos.of(to)).let { BoundingBox(it.minX() - 1, it.minY(), it.minZ() - 1, it.maxX() + 1, it.maxY() + 1, it.maxZ() + 1) }
+			for (y in minOf(BlockPos.getY(from), BlockPos.getY(to))..maxOf(BlockPos.getY(from), BlockPos.getY(to)) step 16) look(BlockPos.getX(to), y, BlockPos.getZ(to))
+			// Most of a way is far from every pad.
+			if (!isNear(from) && !isNear(to)) continue
+			if (BlockPos.getY(from) == BlockPos.getY(to) || abs(BlockPos.getX(from) - BlockPos.getX(to)) + abs(BlockPos.getZ(from) - BlockPos.getZ(to)) > MOST_ACROSS) continue
+			// The head, also as it steps up, and the ladder's column between the two.
+			val box = BoundingBox.fromCorners(BlockPos.of(from), BlockPos.of(to)).let { BoundingBox(it.minX() - 1, it.minY(), it.minZ() - 1, it.maxX() + 1, it.maxY() + 2, it.maxZ() + 1) }
 			if ((box.minX()..box.maxX()).any { x -> (box.minZ()..box.maxZ()).any { z -> (box.minY()..box.maxY()).any { y -> isRim(x, y, z) } } }) drops += box
 		}
 		return Rim { x, y, z -> drops.any { x in it.minX()..it.maxX() && y in it.minY()..it.maxY() && z in it.minZ()..it.maxZ() } && isRim(x, y, z) }
@@ -202,6 +216,9 @@ internal class PadGuard(listed: List<TravelPad>?, private val blocks: PadBlocks 
 
 		/** What standing in feet cell ([x], [y], [z]) costs because it is a wall to [plan], in blocks of way. */
 		fun price(x: Int, y: Int, z: Int): Double = if (isRimOnly(x, y, z) || isRimOnly(x, y + 1, z)) RIM_COST else 0.0
+
+		/** The same for a climb or fall through the column ([x], [z]) between the heights [low] and [high]. */
+		fun passing(x: Int, z: Int, low: Int, high: Int): Double = if ((low..high + 1).any { isRimOnly(x, it, z) }) RIM_COST else 0.0
 
 		private fun isRimOnly(x: Int, y: Int, z: Int): Boolean = isRim(x, y, z) && inside.none { it.opens(x, y, z) }
 
@@ -308,6 +325,9 @@ internal class PadGuard(listed: List<TravelPad>?, private val blocks: PadBlocks 
 
 		/** A cell of a pad's rim costs a search as much as so many blocks of way ([Past]): a slide from there is caught by the [keys] alone. */
 		const val RIM_COST = 50.0
+
+		/** Blocks from the foot of a climb to its end, or from an edge to where it is fallen down. */
+		private const val MOST_ACROSS = 2
 
 		/** Heights of body cells that count as on a pad: from one below its block (the head in a portal) to a jump above. */
 		const val BELOW = 1

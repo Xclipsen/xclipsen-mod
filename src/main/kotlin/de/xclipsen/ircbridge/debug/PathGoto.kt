@@ -71,6 +71,10 @@ internal object PathGoto {
 	private var goal: TravelGoal? = null
 	/** The block asked for, as long as its chunk was not loaded: the [goal] may yet be another cell ([aim]). */
 	private var typed: BlockPos? = null
+	/** What the trip to the [goal] before [aim] settled on another cell took: blocks on foot, warps, `/warp`s. */
+	private var walked = 0.0
+	private var warps = 0
+	private var scrolls = 0
 	/** From the arrival at a [goal] on the ground under water on. */
 	private var stay: UnderwaterStay? = null
 	/** The course under way, instead of a trip to [goal]. */
@@ -98,6 +102,9 @@ internal object PathGoto {
 			typed = before
 			return problem
 		}
+		walked = 0.0
+		warps = 0
+		scrolls = 0
 		ticks = 0
 		stay = null
 		if (isRunning) return null
@@ -213,7 +220,14 @@ internal object PathGoto {
 		if (inWay.stuck) return failsafeStop("player in the way", "a player is in the way for ${PlayerInWay.LIMIT_TICKS / 20} s")
 		val course = course
 		if (course == null) {
+			val before = goal
 			client.level?.let(::aim)?.let { return stop(it, BotStopCause.END) }
+			// In the first tick the last trip is still the one of another goto.
+			if (goal != before && ticks > 1) traveler.trip?.let {
+				walked += it.walked
+				warps += it.warps
+				scrolls += it.scrolls
+			}
 			goal?.let { traveler.goTo(it, label) }
 		} else if (!course.tick(client, player)) {
 			return stop("the course is over", BotStopCause.END, message = "The course is over:")
@@ -250,8 +264,8 @@ internal object PathGoto {
 		val wet = LiquidCells.surface(EtherwarpRays.levelCells(client.level ?: return), cell) != null
 		val trip = traveler.trip
 		val message = String.format(
-			Locale.ROOT, "Arrived at %s after %.1f s: %.0f blocks on foot, %d warps%s.", label, ticks / 20.0, trip?.walked ?: 0.0, trip?.warps ?: 0,
-			trip?.scrolls?.takeIf { it > 0 }?.let { ", $it by /warp" }.orEmpty(),
+			Locale.ROOT, "Arrived at %s after %.1f s: %.0f blocks on foot, %d warps%s.", label, ticks / 20.0, walked + (trip?.walked ?: 0.0), warps + (trip?.warps ?: 0),
+			(scrolls + (trip?.scrolls ?: 0)).takeIf { it > 0 }?.let { ", $it by /warp" }.orEmpty(),
 		)
 		if (!wet || client.player?.isUnderWater != true) return stop("arrived", BotStopCause.END, message = message)
 		stay = UnderwaterStay()

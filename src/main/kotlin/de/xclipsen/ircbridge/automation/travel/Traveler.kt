@@ -979,7 +979,7 @@ internal class Traveler(
 				climbs = if (options.climbs) WalkClimb(cells, physics, ladderGear) else null, leaps = if (options.leaps) WalkLeap(strict, physics, missed) else null,
 				warps = if (goal != null) warp?.invoke(cells) else null,
 				moveCost = if (water.warping) WARPED_MOVES else 1.0, climbCost = if (!water.warping) 1.0 else if (ladderGear != null) WARPED_CLIMBS else WARPED_MOVES,
-				beyondPrice = beyondPrice,
+				beyondPrice = beyondPrice, passing = past?.let { it::passing },
 			)
 		}
 
@@ -1600,7 +1600,7 @@ internal class Traveler(
 		}
 		val range = gear.transmissionRange
 		val yaw = drive.yaw
-		val warps = climbWarps ?: ClimbWarps(along(trip.path.cells), drive.climb).also {
+		val warps = climbWarps ?: ClimbWarps(along(trip.path.cells), drive.climb, pads::closed).also {
 			climbWarps = it
 			drive.upright = it.first(yaw, range)?.pitch ?: Float.NaN
 		}
