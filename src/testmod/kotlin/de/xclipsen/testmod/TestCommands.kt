@@ -22,7 +22,7 @@ import java.util.Locale
 
 /**
  * Fake Hypixel `/warp` plus the `/hlt` test controls; they only act inside the test worlds. The Hideonleaf controls
- * need the Galatea world, `/hlt mining ...` the Dwarven Mines world.
+ * need the Galatea world, `/hlt mining ...` the Dwarven Mines world, `/hlt mobs ...` the Hub's or the Rift's travel world.
  */
 object TestCommands {
 	fun register(dispatcher: CommandDispatcher<CommandSourceStack>) {
@@ -60,7 +60,8 @@ object TestCommands {
 				.then(settingsTree())
 				.then(presetTree())
 				.then(Commands.literal("reset").then(Commands.literal("settings").executes(::resetSettings)))
-				.then(miningTree()),
+				.then(miningTree())
+				.then(mobsTree()),
 		)
 	}
 
@@ -102,6 +103,37 @@ object TestCommands {
 					)
 					.then(Commands.literal("clear").executes { mining(it) { server, _ -> SimCommissions.clear(server) } }),
 			)
+
+	/** `/hlt mobs [status]|start [seed]|stop` in the Hub's and the Rift's travel world. */
+	private fun mobsTree(): LiteralArgumentBuilder<CommandSourceStack> =
+		Commands.literal("mobs")
+			.executes { mobs(it) { MobSimulation.status() } }
+			.then(Commands.literal("status").executes { mobs(it) { MobSimulation.status() } })
+			.then(
+				Commands.literal("start")
+					.executes { startMobs(it, 1) }
+					.then(Commands.argument("seed", IntegerArgumentType.integer(0)).executes { startMobs(it, IntegerArgumentType.getInteger(it, "seed")) }),
+			)
+			.then(
+				Commands.literal("stop").executes {
+					mobs(it) { server ->
+						MobSimulation.stop(server)
+						"§7Mobs gone."
+					}
+				},
+			)
+
+	private fun mobs(context: CommandContext<CommandSourceStack>, action: (net.minecraft.server.MinecraftServer) -> String): Int {
+		if (!requireTestWorld(context)) return 0
+		reply(context, action(context.source.server))
+		return 1
+	}
+
+	/** Every kind of the island, where the player stands. */
+	private fun startMobs(context: CommandContext<CommandSourceStack>, seed: Int): Int = mobs(context) {
+		val player = context.source.playerOrException
+		MobSimulation.start(player, MobKind.of(TestWorld.world?.travel?.name.orEmpty()), seed.toLong(), player.position()) ?: MobSimulation.status()
+	}
 
 	private fun mining(context: CommandContext<CommandSourceStack>, action: (net.minecraft.server.MinecraftServer, net.minecraft.server.level.ServerPlayer) -> String): Int {
 		if (!requireDwarven(context)) return 0

@@ -6,6 +6,7 @@ import de.xclipsen.ircbridge.DailiesCatalog
 import de.xclipsen.ircbridge.FireFreezeFeature
 import de.xclipsen.ircbridge.SlayerFeature
 import de.xclipsen.ircbridge.XclipsenSoundPickerRenderer
+import de.xclipsen.ircbridge.mobkill.MobKillingBot
 import net.minecraft.client.Minecraft
 
 /** Settings of the SkyBlock category modules. */
@@ -15,6 +16,10 @@ internal object SkyBlockSettings {
 	private const val MIN_CIRCLE_WIDTH = 1.0
 	private const val MAX_CIRCLE_WIDTH = 8.0
 	private const val CIRCLE_WIDTH_STEP = 0.1
+	private const val HOTBAR_SLOTS = 9
+	private const val MIN_HEAL_PERCENT = 10
+	private const val MAX_HEAL_PERCENT = 90
+	private const val HEAL_PERCENT_STEP = 5
 
 	/** Like the classic ClickGUI's `text.trim().toInt()`: no separators. */
 	private fun parseTrimmedInt(raw: String): Long? = raw.trim().toIntOrNull()?.toLong()
@@ -215,5 +220,72 @@ internal object SkyBlockSettings {
 		}
 	}
 
-	val modules: List<ModuleSettings> = listOf(auctionHouse, slayer, dailies, chimeraDrop, fireFreeze, experiments)
+	private fun slotLabel(slot: Int, none: String): String = if (slot == 0) none else "Slot $slot"
+
+	private val mobKillingHeals: ConfigCondition = { it.mobKillingHealSlot > 0 }
+
+	private val mobKilling = moduleSettings(ConfigSection.MOB_KILLING) {
+		group("Mobs") {
+			button("Open Mob List", description = "The mobs the bot kills: type a name, or pick from the ones around you. Also /xclipsen mobkilling.") { context ->
+				context.saveAndOpen { parent -> context.mod.openMobKillingScreen(parent) }
+			}
+			intSlider(
+				"Weapon", 1, HOTBAR_SLOTS, 1,
+				{ it.mobKillingWeaponSlot }, { config, value -> config.mobKillingWeaponSlot = value },
+				{ slotLabel(it, "") },
+				description = "The hotbar slot of the weapon it hits with (left click). A mob in the list can have its own.",
+			)
+			macroToggleKey { MobKillingBot.toggleKey }
+			macroStartSetup(
+				{ it.mobKillingStartProfileId }, { config, value -> config.mobKillingStartProfileId = value },
+				{ it.mobKillingStartLoadoutSlot }, { config, value -> config.mobKillingStartLoadoutSlot = value },
+			)
+		}
+		group("Healing") {
+			intSlider(
+				"Heal Item", 0, HOTBAR_SLOTS, 1,
+				{ it.mobKillingHealSlot }, { config, value -> config.mobKillingHealSlot = value },
+				{ slotLabel(it, "None") },
+				description = "The hotbar slot of a healing item it right-clicks, such as a Healing Melon or a wand. Without mana for it the bot keeps away from the mobs " +
+					"until there is some; in the Rift it stops with the alarm when the item is used up.",
+			)
+			intSlider(
+				"Heal Below", MIN_HEAL_PERCENT, MAX_HEAL_PERCENT, HEAL_PERCENT_STEP,
+				{ it.mobKillingHealBelowPercent }, { config, value -> config.mobKillingHealBelowPercent = value },
+				{ "$it %" },
+				description = "Heals once the health is below this share of the full health.",
+				enabledWhen = mobKillingHeals,
+			)
+			toggle(
+				"Warp With Heal Mana",
+				{ it.mobKillingWarpWithHealMana }, { config, value -> config.mobKillingWarpWithHealMana = value },
+				description = "In the Rift the bot always keeps the mana for one heal, so it warps with the Aspect of the Leech only when you have more than both cost. " +
+					"On: at 90 % health or more a warp may take that mana too.",
+				enabledWhen = mobKillingHeals,
+			)
+		}
+		group("Safety") {
+			toggle(
+				"Random Breaks",
+				{ it.mobKillingBreaksEnabled }, { config, value -> config.mobKillingBreaksEnabled = value },
+				description = "Stands still for 1 to 3 minutes every 20 to 40 minutes. Never in the Rift, where the time runs out.",
+			)
+			sound(
+				"Alarm Sound",
+				{ it.mobKillingAlarmSoundId }, { config, value -> config.mobKillingAlarmSoundId = value },
+				{ it.mobKillingAlarmSoundVolume }, { config, value -> config.mobKillingAlarmSoundVolume = value },
+				{ it.mobKillingAlarmSoundPitch }, { config, value -> config.mobKillingAlarmSoundPitch = value },
+				description = "Plays when the bot had to stop: a teleport or turn it did not make, a changed hotbar item, a death, staff or your name in chat, no heal item left.",
+			)
+		}
+		group("Display") {
+			toggle(
+				"HUD",
+				{ it.mobKillingHudEnabled }, { config, value -> config.mobKillingHudEnabled = value },
+				description = "Shows what the bot is doing, the kills, coins (Motes in the Rift), drops and their value, each per hour too.",
+			)
+		}
+	}
+
+	val modules: List<ModuleSettings> = listOf(auctionHouse, slayer, dailies, mobKilling, chimeraDrop, fireFreeze, experiments)
 }

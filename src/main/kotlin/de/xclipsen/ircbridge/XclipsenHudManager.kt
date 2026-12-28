@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.autominer.AutoMinerHudElement
 import de.xclipsen.ircbridge.autominer.CommissionMacroHudElement
 import de.xclipsen.ircbridge.hideonleaf.HideonleafProfitHudElement
 import de.xclipsen.ircbridge.minigame.ui.MinigameMatchHudElement
+import de.xclipsen.ircbridge.mobkill.MobKillingHudElement
 import de.xclipsen.ircbridge.spotify.SpotifyLyricsHudElement
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -31,6 +32,7 @@ object XclipsenHudManager {
 		PickaxeAbilityReadyAlertHudElement,
 		AutoMinerHudElement,
 		CommissionMacroHudElement,
+		MobKillingHudElement,
 		PestTimerHudElement,
 		DailiesHudElement,
 		MinigameMatchHudElement,
