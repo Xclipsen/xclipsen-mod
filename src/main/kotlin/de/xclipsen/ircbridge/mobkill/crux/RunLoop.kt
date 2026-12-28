@@ -37,7 +37,7 @@ internal object RunLoop {
 
 	/**
 	 * The next cell of a run: [NEAREST] to [FARTHEST] blocks of way ahead, not back over the [Course.track], and on a loop, that is with
-	 * another way back than the one there. [allows] tells what a cell has to be besides. Without a loop anywhere the one with the most room behind it; null when there is nowhere to go.
+	 * another way back than the one there; of several the one that keeps farthest off the [Course.chaser]. [allows] tells what a cell has to be besides. Without a loop anywhere the one with the most room behind it; null when there is nowhere to go.
 	 */
 	fun onward(search: WalkSearch, course: Course, allows: (Long) -> Boolean = { true }): Long? {
 		val room = LongOpenHashSet()
@@ -48,6 +48,8 @@ internal object RunLoop {
 			if (cost in NEAREST..FARTHEST) ahead += cell to score(cell, cost, course)
 		}
 		ahead.sortByDescending { it.second }
+		var loop: Long? = null
+		var loopOff = Double.NEGATIVE_INFINITY
 		var spare: Long? = null
 		var spareRoom = -1
 		var past: Long? = null
@@ -69,15 +71,21 @@ internal object RunLoop {
 				continue
 			}
 			val found = flood(room, cell, path, search)
-			if (found == LOOP) return cell
-			if (found > spareRoom) {
+			if (found == LOOP) {
+				if (course.chaser == null) return cell
+				// Every turn lets it catch up a little, and nothing brings that back.
+				if (off > loopOff) {
+					loopOff = off
+					loop = cell
+				}
+			} else if (found > spareRoom) {
 				spareRoom = found
 				spare = cell
 			}
 			tried += cell
 			if (tried.size >= TRIES) break
 		}
-		return spare ?: past
+		return loop ?: spare ?: past
 	}
 
 	/** How far the feet stay out of the reach of the [chaser] on that way, block for block behind them all along; negative when it gets to them. */

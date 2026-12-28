@@ -65,14 +65,14 @@ class RunLoopTest {
 
 	@Test
 	fun `never turns back into a chaser on its heels`() {
-		// Open ground, the Shadow four blocks behind and as fast as the feet: on every leg it stays behind, however the run turns.
+		// Open ground, the Shadow four blocks behind and as fast as the feet, for as long as it digs at most: about 65 blocks.
 		val grid = WalkGrid.floor(-70, 70, -70, 70)
 		var at = cell(0, 100, 4)
 		var chaserX = 0.5
 		var chaserZ = 0.5
 		val track = arrayListOf(chaserX to chaserZ)
 		var nearest = 100.0
-		repeat(8) {
+		repeat(5) {
 			val search = survey(grid, at)
 			val next = assertNotNull(RunLoop.onward(search, RunLoop.Course(track.takeLast(16).toList(), 0.5, 0.5, chaser = chaserX to chaserZ)))
 			search.pathTo(next)!!.cells.toList().zipWithNext { from, to ->
@@ -85,7 +85,7 @@ class RunLoopTest {
 			}
 			at = next
 		}
-		assertTrue(nearest >= 2.0, "$nearest blocks")
+		assertTrue(nearest >= 2.5, "$nearest blocks")
 	}
 
 	@Test
