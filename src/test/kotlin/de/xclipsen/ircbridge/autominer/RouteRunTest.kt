@@ -31,6 +31,18 @@ class RouteRunTest {
 	}
 
 	@Test
+	fun `a spot taken from beside it is walked to there from then on`() {
+		val run = run(0L, 0L)
+		assertEquals(0L, run.cell)
+		run.arrive(now, beside = 77L)
+		run.leave(now)
+		assertEquals(1L, run.cell)
+		run.visit(5)
+		assertEquals(77L, run.cell)
+		assertEquals(0L, run.spot.cell)
+	}
+
+	@Test
 	fun `a spot whose ore is not back yet is passed over`() {
 		val run = run(2_000L, 60_000L, 2_000L)
 		run.visit(5)

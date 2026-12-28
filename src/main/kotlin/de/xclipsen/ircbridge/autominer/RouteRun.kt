@@ -13,7 +13,7 @@ import java.util.Locale
  *   Timeout the run ends ([dryMs]).
  */
 internal class RouteRun(val spots: List<RouteSpot>, private val longestStayMs: Long) {
-	private class Visit {
+	private class Visit(var cell: Long) {
 		/** Its ore is back then; 0 before the first visit. */
 		var dueMs = 0L
 		/** The run mined there itself on the last visit (not only found it empty). */
@@ -23,12 +23,14 @@ internal class RouteRun(val spots: List<RouteSpot>, private val longestStayMs: L
 		var stayMs = 0L
 	}
 
-	private val visits = spots.map { Visit() }
+	private val visits = spots.map { Visit(it.cell) }
 
 	/** The spot the run is at or on its way to (an index of [spots]). */
 	var at = 0
 		private set
 	val spot: RouteSpot get() = spots[at]
+	/** Where the walk to the spot goes: its cell, or the one beside it the run came to stand on before ([arrive]). */
+	val cell: Long get() = visits[at].cell
 	var arrived = false
 		private set
 
@@ -73,7 +75,9 @@ internal class RouteRun(val spots: List<RouteSpot>, private val longestStayMs: L
 		roundStartMs = nowMs
 	}
 
-	fun arrive(nowMs: Long) {
+	/** The run is at the spot, or on the cell [beside] it, as no way leads to the spot itself. */
+	fun arrive(nowMs: Long, beside: Long? = null) {
+		beside?.let { visits[at].cell = it }
 		arrived = true
 		isDone = false
 		looks = 0

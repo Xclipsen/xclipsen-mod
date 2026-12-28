@@ -423,7 +423,7 @@ internal object MiningSettings {
 			button(
 				"Edit Route", enabledWhen = hasRoute,
 				description = "Opens the stored route in the waypoint editor: move, add, delete, reorder or switch off its spots. A spot named " +
-					"after an ore is for that ore, any other for all ticked ones.",
+					"after an ore is for that ore, any other for all ticked ones. The group keeps its name: by that the macro knows it.",
 			) { context ->
 				context.saveAndOpen { parent -> context.mod.openRouteEditorScreen(parent) }
 			}

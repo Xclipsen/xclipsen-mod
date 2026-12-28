@@ -80,11 +80,7 @@ internal object RouteMiner : MinerDriver {
 
 	// ── Start / stop ─────────────────────────────────────────────────
 
-	override fun startBlocker(): String? {
-		if (RouteMinerOptions.ores.isEmpty()) return "tick an ore in its settings first"
-		val waypoints = XclipsenIrcBridgeClient.instance?.config()?.waypointGroups?.let(MiningRoute::find)?.waypoints.orEmpty()
-		return if (waypoints.isEmpty() || waypoints.any(MiningRoute::isSpot)) null else "its route has no waypoint that is on and near ore: Edit Route or New Route in its settings"
-	}
+	override fun startBlocker(): String? = if (RouteMinerOptions.ores.isEmpty()) "tick an ore in its settings first" else null
 
 	override fun plan(island: IslandType?, gourmand: Boolean): AutoMinerPlan.Plan {
 		val here = run?.takeIf { it.arrived }?.spot
@@ -103,7 +99,7 @@ internal object RouteMiner : MinerDriver {
 		regrowth.reset()
 		walk.reset()
 		findRoute(player)
-		if (!CampReturn.isNeeded()) return false
+		if (hasNoRoute || !CampReturn.isNeeded()) return false
 		camp.start(nowMs)
 		return true
 	}
@@ -129,6 +125,9 @@ internal object RouteMiner : MinerDriver {
 
 	// ── The route ────────────────────────────────────────────────────
 
+	/** Neither a route nor one on its way: the stored one has no spot. */
+	private val hasNoRoute: Boolean get() = run == null && planning == null
+
 	/** Takes the stored route, or has a new one planned. */
 	private fun findRoute(player: LocalPlayer) {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return
@@ -142,7 +141,7 @@ internal object RouteMiner : MinerDriver {
 		val check = MiningRoute.check(stored, config.routeMinerBuiltRoute, ores, pace)
 		if (stored != null && check != MiningRoute.Check.BUILD) {
 			if (check != MiningRoute.Check.KEEP) {
-				val otherOres = if (check == MiningRoute.Check.OTHER_ORES) ", though other ores are ticked now" else ""
+				val otherOres = if (check == MiningRoute.Check.OTHER_ORES) ", though its ores are not the ticked ones" else ""
 				AutoMinerBot.announce("taking the route you edited$otherOres. New Route in its settings has one planned instead.")
 			}
 			val far = stored.waypoints.count { it.enabled && !MiningRoute.isSpot(it) }
@@ -176,7 +175,7 @@ internal object RouteMiner : MinerDriver {
 	}
 
 	private fun follow(group: XclipsenWaypointGroup) {
-		val spots = MiningRoute.spots(group, ores)
+		val spots = MiningRoute.spots(group, ores).ifEmpty { return }
 		val regrowTicks = spots.flatMapTo(HashSet()) { it.families }.map { MiningRoute.regrowMs(it) / MS_PER_TICK }
 		val longestStay = RoutePlanner.longestStayTicks(regrowTicks) * MS_PER_TICK
 		run = RouteRun(spots, if (longestStay.isFinite()) longestStay.toLong() else Long.MAX_VALUE)
@@ -201,14 +200,15 @@ internal object RouteMiner : MinerDriver {
 	override fun beforeMining(client: Minecraft, player: LocalPlayer): Boolean {
 		if (camp.checkCold()) return false
 		takePlanned()
+		if (hasNoRoute) AutoMinerBot.stop("its route has no waypoint that is on and near ore: Edit Route or New Route in its settings", BotStopCause.END)
 		if (!AutoMinerBot.isRunning(this)) return false
 		val run = run ?: return true
 		val now = System.currentTimeMillis()
 		if (!run.isStarted) run.start(nearest(run, player), now)
 		if (underWay && walker.place == null) {
 			underWay = false
+			run.arrive(now, player.blockPosition().asLong().takeIf { beside })
 			beside = false
-			run.arrive(now)
 		}
 		if (!run.arrived) return true
 		if (MinerWalk.withinRadius(run.spot.cell, player.x, player.y, player.z, AWAY_RADIUS)) {
@@ -274,10 +274,10 @@ internal object RouteMiner : MinerDriver {
 		}
 		if (!underWay) {
 			underWay = true
-			walker.place = OreTrips.Place(run.spot.cell, if (beside) BESIDE_RADIUS else 0.0)
+			walker.place = if (beside) OreTrips.Place(run.spot.cell, BESIDE_RADIUS) else OreTrips.Place(run.cell)
 			walker.pause("the next spot")
 			showNext(run.spot)
-			AutoMinerDebug.log { "ROUTE to ${run.at + 1}/${run.spots.size} ${run.spot.label} at ${BlockPos.of(run.spot.cell).toShortString()}" }
+			AutoMinerDebug.log { "ROUTE to ${run.at + 1}/${run.spots.size} ${run.spot.label} at ${BlockPos.of(run.cell).toShortString()}${if (beside) " or beside it" else ""}" }
 		}
 		val walks = walk.tickWaiting(client, nowMs)
 		if (walker.phase == OreTrips.Phase.NO_SPOT) {
