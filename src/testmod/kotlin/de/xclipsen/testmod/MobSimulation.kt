@@ -15,6 +15,7 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.GameType
 import net.minecraft.world.level.gamerules.GameRules
 import net.minecraft.world.phys.Vec3
+import net.minecraft.world.scores.Team
 import java.util.EnumSet
 import java.util.Locale
 import java.util.UUID
@@ -46,8 +47,8 @@ object MobSimulation {
 		var time = RiftTime(SimSettings.RIFT_TIME.value)
 		val hearts = ArrayList<SplatteredHearts>()
 		val later = ArrayList<Later>()
-		/** Player models whose entry in the player list goes with their body. */
-		val listed = ArrayList<SimMob>()
+		/** Player models and their names in the player list, which go with the body. */
+		val listed = HashMap<SimMob, String>()
 		var lastKill = since
 		var lastMelon = -1
 		/** The player's, before the next blow. */
@@ -218,17 +219,19 @@ object MobSimulation {
 		val label = SimMob.Label(mob)
 		mob.dress(run.random)
 		if (spot.kind.body == MobKind.Body.PLAYER) {
-			run.player.connection.send(listEntry(mob.uuid, run.random))
-			run.listed += mob
+			val name = String(CharArray(NAME_LENGTH) { 'a' + run.random.nextInt(26) })
+			val scoreboard = level.scoreboard
+			scoreboard.addPlayerToTeam(name, scoreboard.getPlayerTeam(TEAM) ?: scoreboard.addPlayerTeam(TEAM).apply { nameTagVisibility = Team.Visibility.NEVER })
+			run.player.connection.send(listEntry(mob.uuid, name))
+			run.listed[mob] = name
 		}
 		spot.mob = mob
 		spot.label = label
 		if (!level.addFreshEntity(mob) || !level.addFreshEntity(label)) log("SPAWN ${spot.kind.label} at ${text(spot.home)} failed")
 	}
 
-	/** A client shows a player model only when its player list has an entry for it; Hypixel's have a random name and are not listed. */
-	private fun listEntry(id: UUID, random: Random): ClientboundPlayerInfoUpdatePacket {
-		val name = String(CharArray(NAME_LENGTH) { 'a' + random.nextInt(26) })
+	/** A client shows a player model only when its player list has an entry for it; Hypixel's have a random name, unlisted and hidden by a team. */
+	private fun listEntry(id: UUID, name: String): ClientboundPlayerInfoUpdatePacket {
 		val packet = ClientboundPlayerInfoUpdatePacket(EnumSet.of(ClientboundPlayerInfoUpdatePacket.Action.ADD_PLAYER), emptyList())
 		(packet as Any as PlayerInfoUpdatePacketAccessor)
 			.xclipsenSimSetEntries(listOf(ClientboundPlayerInfoUpdatePacket.Entry(id, GameProfile(id, name), false, 0, GameType.SURVIVAL, null, false, 0, null)))
@@ -236,10 +239,13 @@ object MobSimulation {
 	}
 
 	private fun unlist(run: Run) {
-		val gone = run.listed.filter { it.isRemoved }
+		val gone = run.listed.filterKeys { it.isRemoved }
 		if (gone.isEmpty()) return
-		run.player.connection.send(ClientboundPlayerInfoRemovePacket(gone.map { it.uuid }))
-		run.listed -= gone.toSet()
+		run.player.connection.send(ClientboundPlayerInfoRemovePacket(gone.keys.map { it.uuid }))
+		for ((mob, name) in gone) {
+			run.player.level().scoreboard.removePlayerFromTeam(name)
+			run.listed -= mob
+		}
 	}
 
 	private fun isAwake(run: Run, mob: SimMob): Boolean = mob.kind.isHostile || mob.provoked || run.hearts.isNotEmpty()
@@ -395,4 +401,5 @@ object MobSimulation {
 	private const val PARTICLE_INTERVAL = 5
 	private const val PARTICLE_HEIGHT = 0.3
 	private const val NAME_LENGTH = 10
+	private const val TEAM = "xclipsen_npc"
 }
