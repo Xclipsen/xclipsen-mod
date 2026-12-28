@@ -117,6 +117,47 @@ class WalkLedgeTest {
 	}
 
 	@Test
+	fun `a slide across a shaft one block wide is not stopped over it by a sneak`() {
+		// Golemforge at 27.4,74.5,-270.2: past the edge of a slab the slide still comes down on the ledge across the shaft, half a block
+		// lower. The way leads along the shaft, a step that way goes into it, and the sneak held the feet right over it.
+		val grid = WalkGrid(60).box(-3, 99, -8, 0, 99, 8).box(2, 99, -8, 6, 99, 8, WalkGrid.SLAB)
+		val random = Random(11)
+		var across = 0
+		repeat(4_000) {
+			val speed = listOf(0.4, 0.5)[random.nextInt(2)]
+			val body = WalkBody(grid, 1.3 + random.nextDouble() * 0.3, 100.0, random.nextDouble() - 0.5, speed)
+			body.vx = 0.05 + random.nextDouble() * 0.12
+			body.vz = (random.nextDouble() - 0.5) * 0.1
+			body.vy = -0.0784
+			body.yaw = random.nextInt(40) - 20.0f
+			val slide = WalkMotion(grid).also {
+				it.place(body.x, body.y, body.z)
+				it.vx = body.vx
+				it.vy = body.vy
+				it.vz = body.vz
+				it.speed = speed
+			}
+			if (WalkEdges.slide(grid, slide, 100.0, null) != WalkEdges.Rest.STAYS) return@repeat
+			across++
+			val from = "${body.x} ${body.z} at ${body.vx} ${body.vz}, view ${body.yaw}"
+			val steering = WalkSteering(grid)
+			val input = WalkSteering.Body()
+			val steer = WalkFollower.Steer().also { steer ->
+				steer.targetX = 0.5
+				steer.targetZ = 4.5
+				steer.sprint = true
+			}
+			repeat(20) {
+				body.read(input, body.yaw, WalkPhysics(speed = speed))
+				steering.update(steer, input)
+				body.tick(steering.forward, steering.left, steering.jump, steering.sprint, steering.sneak)
+			}
+			assertTrue(body.y > 99.4, "from $from down to ${body.y}")
+		}
+		assertTrue(across > 300, "only $across")
+	}
+
+	@Test
 	fun `sneak holds a body a warp set down half a block over a slab`() {
 		BlockWorld.boot()
 		val world = BlockWorld().set(0, 99, 0, Blocks.STONE_SLAB.defaultBlockState())
