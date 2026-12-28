@@ -25,7 +25,7 @@ enum class EspBoxStyle(val serializedName: String, val displayName: String, val 
 
 /**
  * The shared x-ray ESP renderer: boxes seen through walls and tracers from the crosshair. Used by the Safari ESPs,
- * Visitor Helper, Sven 5 Solver and CH Scanner.
+ * Visitor Helper, Sven Solver and CH Scanner.
  */
 object SafariEspRenderer {
 	private val geometryBuffers = XclipsenGeometryBuffers()

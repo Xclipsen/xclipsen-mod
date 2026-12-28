@@ -204,6 +204,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			FairySoulTracker.shutdown()
 			DailiesFeature.shutdown()
 			WorldScanAnalyzer.shutdown()
+			SvenSolverFeature.shutdown()
 			CustomEspFeature.onWorldChange()
 			ChScannerFeature.onWorldChange()
 			HideonleafShardTracker.shutdown()
