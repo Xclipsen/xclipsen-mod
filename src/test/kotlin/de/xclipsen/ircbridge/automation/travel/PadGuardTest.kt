@@ -62,6 +62,18 @@ class PadGuardTest {
 	}
 
 	@Test
+	fun `feet that fall through the rim of a pad under way see it open, and only there`() {
+		// A ledge three over the floor, the pad halfway down beside the fall.
+		val guard = PadGuard(listOf(pad(dy = 1)))
+		val fall = longArrayOf(cell(7, 106, 0), cell(8, 98, 0))
+		val cells = guard.along(field(), fall)
+		assertFalse(WalkCells.standable(guard.plan(field()), 8, 100, 0))
+		assertTrue(WalkCells.standable(cells, 8, 100, 0))
+		assertFalse(WalkCells.standable(cells, 9, 100, 0), "closer to it")
+		assertFalse(WalkCells.standable(cells, 15, 100, 0), "the other side")
+	}
+
+	@Test
 	fun `nobody drops onto a pad`() {
 		// A ledge two up that ends one block before the patch, the floor below on both sides of it.
 		val grid = field().box(0, 100, -20, 9, 101, 20)

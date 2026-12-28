@@ -13,6 +13,7 @@ import net.minecraft.core.BlockPos
 import net.minecraft.core.SectionPos
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.chunk.LevelChunk
+import net.minecraft.world.level.levelgen.structure.BoundingBox
 import kotlin.math.abs
 
 /** Where slime and portal blocks are, listed as a pad or not. */
@@ -173,11 +174,30 @@ internal class PadGuard(listed: List<TravelPad>?, private val blocks: PadBlocks 
 
 	private fun stands(start: Long?, goals: LongArray): List<Stand> = listOfNotNull(start?.let { Stand(it, feet = true) }) + goals.map { Stand(it, feet = false) }
 
-	/** [cells] for feet on one of [ways], each planned through [plan]: around their cells inside the margin what those open stays open. */
-	fun along(cells: WarpCells, vararg ways: LongArray): WarpCells = over(cells, ways.flatMap { way -> way.map { Stand(it, feet = true) } })
+	/** [cells] for feet on one of [ways], each planned through [plan] or [past]: around their cells inside the margin what those open stays open. */
+	fun along(cells: WarpCells, vararg ways: LongArray): WarpCells = over(cells, ways.flatMap { way -> way.map { Stand(it, feet = true) } }, rimBeside(*ways))
+
+	/** Where a pad's rim is open beside its [Stand]s. */
+	private fun interface Rim {
+		fun opens(x: Int, y: Int, z: Int): Boolean
+	}
+
+	/** Where one of [ways] climbs or falls through a rim, though it may stand outside of it before and after. */
+	private fun rimBeside(vararg ways: LongArray): Rim {
+		val drops = ArrayList<BoundingBox>()
+		for (way in ways) for (at in 1 until way.size) {
+			val from = way[at - 1]
+			val to = way[at]
+			if (abs(BlockPos.getY(from) - BlockPos.getY(to)) <= 1) continue
+			// The head, and the ladder's column between the two.
+			val box = BoundingBox.fromCorners(BlockPos.of(from), BlockPos.of(to)).let { BoundingBox(it.minX() - 1, it.minY(), it.minZ() - 1, it.maxX() + 1, it.maxY() + 1, it.maxZ() + 1) }
+			if ((box.minX()..box.maxX()).any { x -> (box.minZ()..box.maxZ()).any { z -> (box.minY()..box.maxY()).any { y -> isRim(x, y, z) } } }) drops += box
+		}
+		return Rim { x, y, z -> drops.any { x in it.minX()..it.maxX() && y in it.minY()..it.maxY() && z in it.minZ()..it.maxZ() } && isRim(x, y, z) }
+	}
 
 	/** What [past] shows a search: [plan]'s world with the rim of every pad open as well, for its [price]. */
-	inner class Past(private val world: WarpCells, private val stands: List<Stand>) : WarpCells by over(world, stands, rim = true) {
+	inner class Past(private val world: WarpCells, private val stands: List<Stand>) : WarpCells by over(world, stands, ::isRim) {
 		private val inside = stands.filter { it.inside }
 
 		/** What standing in feet cell ([x], [y], [z]) costs because it is a wall to [plan], in blocks of way. */
@@ -187,16 +207,16 @@ internal class PadGuard(listed: List<TravelPad>?, private val blocks: PadBlocks 
 
 		/** The world for pulling a [way] of that search taut: the rim is open only where the way leads along it anyway. */
 		fun along(way: LongArray): WarpCells =
-			over(world, stands + way.filter { price(BlockPos.getX(it), BlockPos.getY(it), BlockPos.getZ(it)) > 0.0 }.map { Stand(it, feet = true) })
+			over(world, stands + way.filter { price(BlockPos.getX(it), BlockPos.getY(it), BlockPos.getZ(it)) > 0.0 }.map { Stand(it, feet = true) }, rimBeside(way))
 	}
 
-	private fun over(cells: WarpCells, stands: List<Stand>, rim: Boolean = false): WarpCells {
+	private fun over(cells: WarpCells, stands: List<Stand>, rim: Rim = Rim { _, _, _ -> false }): WarpCells {
 		val inside = stands.filter { it.inside }
 		return object : WarpCells {
 			override fun info(x: Int, y: Int, z: Int): WarpBlockInfo {
 				val info = cells.info(x, y, z)
 				// Floors and walls near a pad stay what they are: only a body must not go there.
-				return if (info.flags and WarpBlocks.PASSABLE == 0 || !closed(x, y, z) || rim && isRim(x, y, z) || inside.any { it.opens(x, y, z) }) info else WarpBlocks.UNKNOWN_INFO
+				return if (info.flags and WarpBlocks.PASSABLE == 0 || !closed(x, y, z) || rim.opens(x, y, z) || inside.any { it.opens(x, y, z) }) info else WarpBlocks.UNKNOWN_INFO
 			}
 
 			override fun flagsBeside(x: Int, y: Int, z: Int): Int = if (closed(x, y, z) && on(x, y, z)) WarpBlocks.UNKNOWN else cells.flagsBeside(x, y, z)
