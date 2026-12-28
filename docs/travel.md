@@ -423,7 +423,8 @@ missed (on Hypixel neither mobs nor players push it). What counts is where a fal
 - **How.** The run goes over the edge without stopping. The look ahead (`WalkEdges.slide`) decides how fast: the keys stay down as long as the flight, without keys
   or steered (then within a block of its landing), ends on the way or up to 2 blocks beside it with a straight walk onto it, from a step or two higher ground too; else
   the run slows down before the edge, also where it would carry over a hole the way goes down. A step above the drop that keys up would stop on is no landing, so the run
-  goes on over it, straight over the landing until the whole body is past the edge. Too fast for the landing at the edge already, the back key
+  goes on over it, straight over the landing until the whole body is past the edge. Nor is a ledge beside the way half way down, even when
+  the feet would slide off it (ice) and come down on the way after all. Too fast for the landing at the edge already, the back key
   brakes on the last ground. In the air the keys push back or aside to
   the landing only where the feet would miss it (`WalkEdges.fallKeys`). Where a ledge sticks out over the way below, the aim is up to a block in
   front of it, and never at a point with a ledge beside it (`WalkFollower.landing`). Where a block beside the
