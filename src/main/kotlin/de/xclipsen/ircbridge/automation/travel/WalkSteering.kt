@@ -295,6 +295,14 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 			!holds(coasting) || (pressed && slow && coasting == WalkEdges.Rest.STAYS && overGround(body)) -> {
 				sneak = true
 				jump = false
+				// The first step with it is a full one, and until the server takes the talisman's step height away no edge with ground a block
+				// below holds it: down there it is too fast for a narrow ledge. Then the sneak goes first and the keys follow once it holds.
+				if (pressed && body.onGround && ending != WalkEdges.Rest.HARMS && (!lastSneak || heldTicks <= HELD_TICKS) && !stopsSneaking(steer, body, keyYaw)) {
+					forward = 0
+					left = 0
+					sprint = false
+					return
+				}
 				// It holds at an edge, but not in front of a cactus: there only as far as a sneaking step stays clear, and only when no
 				// turn of the camera makes a full one possible first. The body crouches a tick after the key: until then a step is a full
 				// one. Feet that touch harm already must go on.
@@ -313,6 +321,17 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	/** The sneak key has something to hold on to: ground within a step below the feet, or in the air below where they left it. */
 	private fun overGround(body: Body): Boolean =
 		WalkEdges.supported(cells, body.x, if (body.onGround) body.y else body.y + body.fallen, body.z)
+
+	/** One tick of the keys as they are now together with the sneak key, and then that alone, leave the body at the height of its ground. */
+	private fun stopsSneaking(steer: WalkFollower.Steer, body: Body, yaw: Float): Boolean {
+		fun stops(yaw: Float): Boolean {
+			ahead.place(body)
+			ahead.holds = true
+			push(body, yaw, creeps = lastSneak, held = true, jumps = false)
+			return WalkEdges.slide(cells, ahead, body.y, steer.way) == WalkEdges.Rest.STAYS
+		}
+		return stops(yaw) && (yaw == body.yaw || stops(body.yaw))
+	}
 
 	/** Without a key the body stays on its ground, or comes down on the way, and touches nothing harmful on that. */
 	private fun slidesClear(steer: WalkFollower.Steer, body: Body): Boolean {
@@ -761,7 +780,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		/** So long a push aside out of harm counts as the last one. */
 		private const val ASIDE_TICKS = 6
 		private const val TO_AND_FRO = 3
-		/** The camera gets this long (ticks) to turn a full step out of harm before the feet creep. */
+		/** The camera gets this long (ticks) to turn a full step out of harm before the feet creep, and the server to take a step height away. */
 		private const val HELD_TICKS = 6
 		/** Keys that take a falling body this much deeper (blocks) than none miss the ground it is to land on. */
 		private const val PAST_LEDGE = 2.5
