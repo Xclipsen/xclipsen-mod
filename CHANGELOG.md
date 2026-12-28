@@ -2,10 +2,10 @@
 
 ## Unreleased
 
-- Commission Macro: when none of the ore it needs is near, it now only heads for spots that can be walked to. No way on foot leads to almost half of the spots it knew in the Glacite Tunnels; the new list also counts only ore that is in sight from the spot.
 - Commission Macro, Auto Miner and Divan Treasure Macro no longer drop into a gap one block wide they are sliding across: with the feet already past the edge they sneaked, which stopped them right over it instead of letting them come down on the other side.
 - Commission Macro, Auto Miner and Divan Treasure Macro no longer run past a ladder or vines and over the edge beside them: starting from the very side of the ladder they missed it and held W on into the void. They step to its middle on the way to it now, and at a ladder no key leads over an edge. They no longer slide off the lower end of short vines that hang over a hole either.
 - Commission Macro, Auto Miner and Divan Treasure Macro know that soul sand and honey slow you down: a way leads around them where that is quicker, also when it is a few blocks longer.
+- Commission Macro: when none of the ore it needs is near, it now only heads for spots that can be walked to. No way on foot leads to almost half of the spots it knew in the Glacite Tunnels; the new list also counts only ore that is in sight from the spot. Which one it picks goes by the way there, no longer by the straight distance.
 - Commission Macro, Auto Miner and Divan Treasure Macro look for a warp from the very edge of a drop, too. They could miss the one spot that shows the ground below, ran down instead and lost the warp in the water under it.
 - Auto Miner on Mithril: it no longer stands in one spot. It sneaks along its vein like a player: short steps with W, A or D while it keeps mining, back and forth over the whole vein, up and down one-block steps, never off a ledge. It takes the ore it is about to pass first and always waits for Titanium. A ready Pickobulus goes where it breaks the most: when a denser spot is only a few steps ahead, it waits for it, and the feet stand still for the throw. Your own movement keys stop its feet for two seconds.
 - Auto Miner on Mithril looks at the block that grows back next while nothing is in reach, instead of staring at the last one.
