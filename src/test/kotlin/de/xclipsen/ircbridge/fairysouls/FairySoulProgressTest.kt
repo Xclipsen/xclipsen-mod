@@ -6,6 +6,8 @@ import de.xclipsen.ircbridge.BridgeConfig
 import de.xclipsen.ircbridge.BridgeConfigManager
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.adoptRuntimeProgress
+import net.minecraft.SharedConstants
+import net.minecraft.server.Bootstrap
 import org.junit.jupiter.api.io.TempDir
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
@@ -169,5 +171,13 @@ class FairySoulProgressTest {
 		assertEquals(0, profile.found.getValue("hub_9_9_9").foundSince)
 		assertEquals(setOf("THE_PARK"), profile.counts.keys)
 		assertEquals(setOf("skyhanni"), profile.imported)
+	}
+
+	private companion object {
+		init {
+			// Loading a config checks its sound ids.
+			SharedConstants.tryDetectVersion()
+			Bootstrap.bootStrap()
+		}
 	}
 }

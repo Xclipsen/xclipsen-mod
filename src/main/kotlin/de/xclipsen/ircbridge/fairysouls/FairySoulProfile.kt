@@ -21,7 +21,7 @@ enum class SoulEvidence {
 
 	companion object {
 		/** What a whole chat line says about the soul clicked last; null for any other line. */
-		fun ofChat(line: String): SoulEvidence? = if ("Fairy Soul!" !in line) null else when (BotChat.plain(line)) {
+		fun ofChat(line: String): SoulEvidence? = if ("Fairy Soul" !in line) null else when (BotChat.plain(line)) {
 			"SOUL! You found a Fairy Soul!" -> CLICK
 			"You have already found that Fairy Soul!" -> ALREADY_FOUND
 			else -> null

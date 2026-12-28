@@ -120,7 +120,7 @@ class SoulImportTest {
 		SoulLedger.found(profile, hub.first { it.id == "hub_-262_102_67" }, SoulEvidence.ALREADY_FOUND, 1)
 		val both = mapOf(IslandType.HUB to places(SKYHANNI_HUB), IslandType.THE_RIFT to places("1,2,3"))
 		assertEquals(67, SoulImport.take(profile, both, FairySouls::on, 5))
-		assertEquals(0, SoulImport.take(profile, both, FairySouls::on, 6), "both lists the same: nothing new")
+		assertEquals(0, SoulImport.take(profile, both, FairySouls::on, 6), "the same list again")
 		assertEquals(68, profile.found.size)
 		assertEquals(SoulEvidence.ALREADY_FOUND, assertNotNull(profile.found["hub_-262_102_67"]).by)
 

@@ -10,7 +10,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SoulLedgerTest {
-	private val souls = (0 until 5).map { FairySoul("the_park_${it * 20}_70_0", IslandType.THE_PARK, BlockPos(it * 20, 70, 0), BlockPos(it * 20, 70, 1)) }
+	private val souls = (0 until 5).map { FairySoul("the_park_${it * 20}_70_0", IslandType.THE_PARK, BlockPos(it * 20, 70, 0), BlockPos(it * 20, 70, 1), emptySet(), null) }
 	private val profile = FairySoulProfile()
 
 	private fun find(index: Int, by: SoulEvidence, at: Long = 0) = SoulLedger.found(profile, souls[index], by, at)
@@ -143,7 +143,7 @@ class SoulLedgerTest {
 		find(0, SoulEvidence.CLICK, 50_000)
 		assertFalse(count(1, 40_000), "the same count, from before the find")
 		assertEquals(3, SoulLedger.status(profile, souls).left)
-		assertFalse(count(4, 30_000), "older than the last reading")
+		assertFalse(count(4, 50), "older than the last reading")
 	}
 
 	@Test
