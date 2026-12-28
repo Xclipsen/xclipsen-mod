@@ -25,7 +25,7 @@ internal class PuffFarm {
 
 		class Shoot(val id: Int) : Order
 
-		/** Kill any of these like any other mob, if one can be reached. */
+		/** Kill any of these like any other mob; never none. */
 		class Sword(val ids: Set<Int>) : Order
 
 		/** The chain runs. */
@@ -39,9 +39,12 @@ internal class PuffFarm {
 	private val firstSeen = HashMap<Int, Long>()
 
 	/** Those that hang together, when the first of them was to be killed. */
-	private var batch: Set<Int> = emptySet()
-	private var left = 0
+	private val batch = HashMap<Int, Puff>()
 	private var lastGone = 0L
+
+	/** Those of them that went since the last [order]: the shot or the chain took them. */
+	var gone: List<Puff> = emptyList()
+		private set
 
 	/** Shots on each since its health last fell. */
 	private val shots = HashMap<Int, Int>()
@@ -59,7 +62,8 @@ internal class PuffFarm {
 		step = Step.COLLECT
 		stepTick = 0L
 		firstSeen.clear()
-		batch = emptySet()
+		batch.clear()
+		gone = emptyList()
 		shots.clear()
 		health.clear()
 		target = null
@@ -85,32 +89,33 @@ internal class PuffFarm {
 		val group = largestGroup(view.puffs)
 		count = ids.size
 		together = group.size
+		gone = emptyList()
 		when (step) {
 			Step.COLLECT -> {
 				val oldest = group.maxOfOrNull { view.tick - firstSeen.getValue(it.id) } ?: 0L
 				if (view.tick < notBefore || !(group.size >= BATCH || (group.size >= LEAST && oldest >= OLD_TICKS))) return Order.Laps
 				enter(Step.START, view.tick)
-				batch = group.mapTo(HashSet()) { it.id }
-				left = batch.size
+				batch.clear()
+				group.associateByTo(batch) { it.id }
 				shots.clear()
 				target = null
 			}
 			Step.START, Step.CHAIN -> {
-				val now = batch.count { it in ids }
-				if (now < left) {
-					left = now
+				gone = batch.values.filter { it.id !in ids }
+				if (gone.isNotEmpty()) {
+					gone.forEach { batch.remove(it.id) }
 					lastGone = view.tick
 					if (step == Step.START) enter(Step.CHAIN, view.tick)
 				}
 			}
 		}
 		if (step == Step.CHAIN) {
-			if (left > 0 && view.tick - lastGone < CHAIN_QUIET_TICKS && view.tick - stepTick < CHAIN_LIMIT_TICKS) return Order.Wait
+			if (batch.isNotEmpty() && view.tick - lastGone < CHAIN_QUIET_TICKS && view.tick - stepTick < CHAIN_LIMIT_TICKS) return Order.Wait
 			enter(Step.COLLECT, view.tick)
 			return Order.Laps
 		}
 		if (view.tick - stepTick >= START_LIMIT_TICKS) {
-			// None to be seen or reached from here: from somewhere else, a little later.
+			// None to be seen or reached: a little later.
 			enter(Step.COLLECT, view.tick)
 			notBefore = view.tick + AGAIN_TICKS
 			return Order.Laps
@@ -126,7 +131,9 @@ internal class PuffFarm {
 			target = next?.id
 			if (next != null) return Order.Shoot(next.id)
 		}
-		return Order.Sword(hanging.filter { kotlin.math.abs(it.y - view.y) <= SWORD_HEIGHT }.mapTo(HashSet()) { it.id })
+		val low = hanging.filter { kotlin.math.abs(it.y - view.y) <= SWORD_HEIGHT }
+		// From somewhere else one may be seen or reached.
+		return if (low.isEmpty()) Order.Laps else Order.Sword(low.mapTo(HashSet()) { it.id })
 	}
 
 	private fun enter(step: Step, tick: Long) {

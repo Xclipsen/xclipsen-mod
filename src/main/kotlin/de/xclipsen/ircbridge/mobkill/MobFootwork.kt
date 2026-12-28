@@ -77,11 +77,12 @@ internal class MobFootwork(private val random: Random = Random()) {
 		return choices.firstOrNull(::safe) ?: halt
 	}
 
-	/** The keys that push the body most nearly towards ([dx], [dz]), whatever way it looks, and at most a right angle off that; none when every step there ends badly. */
+	/** The keys that push the body most nearly towards ([dx], [dz]), whatever way it looks, and at most a right angle off that, sprinting straight ahead; none when every step there ends badly. */
 	fun toward(cells: WarpCells, body: Body, dx: Double, dz: Double): Int {
 		val cell = WalkCells.standingCell(cells, body.x, body.y, body.z) ?: return NONE
-		val keys = ALL_WAYS.map { keys -> keys to direction(keys, body.yaw)!!.let { it[0] * dx + it[1] * dz } / hypot(dx, dz).coerceAtLeast(1.0E-6) }
+		val best = ALL_WAYS.map { keys -> keys to direction(keys, body.yaw)!!.let { it[0] * dx + it[1] * dz } / hypot(dx, dz).coerceAtLeast(1.0E-6) }
 			.filter { it.second > AT_LEAST_ALONG }.sortedByDescending { it.second }.firstOrNull { isSafe(cells, body, cell, it.first) }?.first ?: halt(cells, body, cell)
+		val keys = if (best == FORWARD && isSafe(cells, body, cell, FORWARD or SPRINT)) FORWARD or SPRINT else best
 		crouched = keys and SNEAK != 0
 		return keys
 	}
