@@ -35,15 +35,18 @@ internal object ImpactAim {
 			best = cast
 		}
 		consider(yaw, DOWN)
-		for (point in aims(x, y, z, near, first)) {
+		for (point in aims(x, y, z, near, bodies.filterNot { it.wanted }, first)) {
 			val look = EtherwarpRays.rotationTo(x, y + EtherwarpRays.STAND_EYE_HEIGHT, z, point[0], point[1] + ABOVE_FLOOR, point[2])
 			consider(look[0], look[1])
 		}
 		return best
 	}
 
-	/** The spots worth a look: the feet of the mobs and the middles between any two of them, those first around which the most stand. */
-	private fun aims(x: Double, y: Double, z: Double, near: List<Body>, first: Set<Int>): List<DoubleArray> {
+	/**
+	 * The spots worth a look: the feet of the mobs and the middles between any two of them, those first around which the most stand and none
+	 * of the [others], who must not be hit; and the feet of the nearest in any case, for where there is no ground around the rest.
+	 */
+	private fun aims(x: Double, y: Double, z: Double, near: List<Body>, others: List<Body>, first: Set<Int>): List<DoubleArray> {
 		val some = near.sortedWith(compareBy({ it.id !in first }, { distance(it, x, y, z) })).take(MAX_BODIES)
 		val points = ArrayList<DoubleArray>()
 		some.forEachIndexed { index, body ->
@@ -53,13 +56,16 @@ internal object ImpactAim {
 			}
 		}
 		if (points.size <= MAX_AIMS) return points
-		return points.map { point ->
+		val best = points.map { point ->
 			// It goes no farther than its range.
 			val away = sqrt((point[0] - x) * (point[0] - x) + (point[1] - y) * (point[1] - y) + (point[2] - z) * (point[2] - z))
 			val share = if (away > RANGE) RANGE / away else 1.0
-			val hit = near.filter { distance(it, x + (point[0] - x) * share, y + (point[1] - y) * share, z + (point[2] - z) * share) <= RADIUS }
-			point to if (hit.any { it.id in first }) hit.size else 0
-		}.sortedByDescending { it.second }.take(MAX_AIMS).map { it.first }
+			val end = doubleArrayOf(x + (point[0] - x) * share, y + (point[1] - y) * share, z + (point[2] - z) * share)
+			val hit = near.filter { distance(it, end[0], end[1], end[2]) <= RADIUS }
+			point to if (hit.any { it.id in first } && !spoils(others, end)) hit.size else 0
+		}.filter { it.second > 0 }.sortedByDescending { it.second }.take(MAX_AIMS).mapTo(ArrayList()) { it.first }
+		for (body in some.take(NEAREST_AIMS)) best += doubleArrayOf(body.x, body.y, body.z)
+		return best
 	}
 
 	/** What a click from the feet ([x], [y], [z]) with this look comes to; null when it must not or cannot be made. */
@@ -121,6 +127,7 @@ internal object ImpactAim {
 	private const val ABOVE_FLOOR = 0.05
 	private const val MAX_BODIES = 12
 	private const val MAX_AIMS = 10
+	private const val NEAREST_AIMS = 3
 	private const val MAX_DROP = 2
 
 	/** Turning around is worth half a mob. */

@@ -92,17 +92,18 @@ internal class MobImpacts {
 		if (shots.isEmpty()) return
 		fun off(shot: Shot) = distance(x - shot.cast.x, y - shot.cast.y, z - shot.cast.z)
 		val open = shots.filter { it.landed < 0 && tick - it.tick in 1..OWN_TICKS }
-		val shot = if (jumped) open.minByOrNull(::off) else open.firstOrNull { tick - it.tick >= STAY_TICKS && off(it) <= THERE }
+		val shot = if (jumped) open.minByOrNull(::off) else null
 		if (shot != null) {
 			// The server takes the clicks in order: none from before it is still to come.
 			for (other in open) if (other.tick <= shot.tick) other.landed = tick
-			shot.moved = jumped
+			shot.moved = true
 			shot.x = x
 			shot.y = y
 			shot.z = z
 		}
-		// The feet run on: they are not where a click that stays would leave them. Its teleport, if one comes later, is still ours.
-		flying?.let { if (it.landed >= 0 || it.stays && tick - it.tick >= STAY_TICKS || tick - it.tick > window.coerceAtMost(FLIGHT_TICKS)) flying = null }
+		// The feet run on: they may be where it leads before its teleport is, and are not where one that stays would leave them. Either way
+		// there is nothing to wait for, but a teleport that comes later is still ours.
+		flying?.let { if (it.landed >= 0 || (it.stays || off(it) <= THERE) && tick - it.tick >= STAY_TICKS || tick - it.tick > window.coerceAtMost(FLIGHT_TICKS)) flying = null }
 	}
 
 	/** Where the last click leads, while its teleport is still to come. */

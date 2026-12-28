@@ -53,6 +53,13 @@ class ImpactAimTest {
 	}
 
 	@Test
+	fun `a crowd that must be left alone does not hide the others`() {
+		val crowd = (0..5).map { mob(it, 0.5 + (it % 3 - 1) * 1.5, 8.5 + it / 3 * 2.0) } + mob(9, 0.5, 9.5, wanted = false)
+		val cast = assertNotNull(choose(crowd + mob(7, 0.5, -7.5) + mob(8, 1.5, -8.5), first = (0..8).toSet()))
+		assertEquals(setOf(7, 8), cast.ids.toSet())
+	}
+
+	@Test
 	fun `nothing is wanted or in range`() {
 		assertNull(choose(emptyList()))
 		assertNull(choose(listOf(mob(1, 0.5, 18.5))), "too far")

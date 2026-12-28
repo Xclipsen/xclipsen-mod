@@ -126,6 +126,16 @@ class MobImpactsTest {
 	}
 
 	@Test
+	fun `feet that run to where it leads are no teleport, and that one is still known later`() {
+		flying(0.5, 9)
+		fire(10)
+		for (tick in 11..14) assertTrue(flying(0.5 + (tick - 10) * 1.6, tick.toLong()), "tick $tick")
+		assertFalse(flying(8.0, 15))
+		flying(9.0, 16)
+		assertTrue(impacts.explains(0.5, 100.0, 8.5, 25))
+	}
+
+	@Test
 	fun `only a jump within its range and time is its own`() {
 		assertFalse(impacts.explains(0.5, 100.0, 8.5, 10))
 		fire(10)

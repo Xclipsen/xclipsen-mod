@@ -171,6 +171,10 @@ internal object MobKillingBot {
 	/** The cell the feet run to while the ways are searched, which lead on from there, and the way (x, z) to it; null: they stand. */
 	private var runUp: RunUp? = null
 	private var next: Next? = null
+	/** The Wither Impact the ways were last looked up for. */
+	private var lastCast: ImpactAim.Cast? = null
+	/** The sneak key is down for the bot's own steps. */
+	private var sneaks = false
 	/** When a fight looks for the ways to the mobs after it again. */
 	private var nextLook = 0L
 	private var nextClick = 0L
@@ -293,6 +297,8 @@ internal object MobKillingBot {
 		surveyTick = 0L
 		runUp = null
 		next = null
+		lastCast = null
+		sneaks = false
 		nextLook = 0L
 		emptySince = -1L
 		saidEmpty = false
@@ -401,12 +407,23 @@ internal object MobKillingBot {
 		noteHurt(player)
 		cruxes.watch(player)
 		answerHits(client, level)
+		// The traveler has its own sneak, and never lets go of one that is not.
+		if (sneaks && state != State.FIGHT && state != State.PICK && cruxes.doing == null) {
+			AutomationInput.sneak = false
+			sneaks = false
+		}
 		traveler.tick(client)
 		if (traveler.failure?.isFailsafe == true && traveler.status == Traveler.Status.FAILED) return travelStop()
 		// Its keys, hotbar slot and camera until the body is out and safe.
 		if (traveler.phase == Traveler.Phase.LAVA) return
 		// Nobody knows from where to go on until it has landed; the feet run on.
-		impacts.flight?.let { return runOn(player, it.x - player.x, it.z - player.z) }
+		impacts.flight?.let { cast ->
+			if (cast !== lastCast) {
+				lastCast = cast
+				landing(cast)?.let { floor -> lookAhead(player, candidates(player).filter { it.id !in cast.ids }, floor) }
+			}
+			return runOn(player, cast.x - player.x, cast.z - player.z)
+		}
 		allowTravel(player, config)
 		takeBreak(config)
 		val healing = heal(client, player, config) ?: return
@@ -765,7 +782,8 @@ internal object MobKillingBot {
 				else -> {
 					for (id in shut) skips.add(id, tick, ZONE_SKIP_TICKS, "its way leads into danger")
 					val open = near.filter { it.id !in shut }
-					if (state == State.FIGHT) next = Next(open, ways, search, tick) else decide(open, ways, search)
+					// In flight nobody sets out.
+					if (state == State.FIGHT || impacts.flight != null) next = Next(open, ways, search, tick) else decide(open, ways, search)
 				}
 			}
 		}
@@ -795,7 +813,7 @@ internal object MobKillingBot {
 		val nearest = mobs.map { it.entity }.sortedBy { bodyDistance(player, it) }
 		val entity = nearest.firstOrNull { aimPoint(it).let { at -> TravelRays.lineOfSight(cells, player.x, player.eyeY, player.z, at.x, at.y, at.z) } }
 			?: nearest.firstOrNull()?.takeIf { hasImpact(player) } ?: return null
-		val cell = ahead(player, entity, WalkPhysics.read(player).runSpeed * RUN_UP_TICKS) ?: return null
+		val cell = ahead(player, entity, (WalkPhysics.read(player).runSpeed * RUN_UP_TICKS).coerceAtMost(RUN_UP_BLOCKS)) ?: return null
 		val x = BlockPos.getX(cell) + 0.5
 		val z = BlockPos.getZ(cell) + 0.5
 		runUp = RunUp(x, z, x - player.x, z - player.z, entity)
@@ -1059,13 +1077,14 @@ internal object MobKillingBot {
 		if (now.ids.size < cast.ids.size && target.idle < IMPACT_PATIENCE_TICKS) return true
 		if (AutomationInput.clickUse(client) { fresh -> impactProblem(client, player, fresh, mobs, target, cost) }) {
 			nextClick = tick + IMPACT_TICKS + random.nextInt(IMPACT_SPREAD_TICKS + 1)
-			impacts.flight?.let { cast ->
-				val cells = cells ?: return true
-				val floor = (0..LANDING_BLOCKS).firstNotNullOfOrNull { WalkCells.standingCell(cells, cast.x, cast.y - it, cast.z) }
-				if (floor != null) lookAhead(player, mobs.filter { it.id !in cast.ids }, floor)
-			}
 		}
 		return true
+	}
+
+	/** The cell [cast] lets the feet down on. */
+	private fun landing(cast: ImpactAim.Cast): Long? {
+		val cells = cells ?: return null
+		return (0..LANDING_BLOCKS).firstNotNullOfOrNull { WalkCells.standingCell(cells, cast.x, cast.y - it, cast.z) }
 	}
 
 	/** What a click comes to with the look the camera has by now, if [target] is hit. */
@@ -1149,7 +1168,8 @@ internal object MobKillingBot {
 		WalkKeys.left = keys and MobFootwork.LEFT != 0
 		WalkKeys.right = keys and MobFootwork.RIGHT != 0
 		WalkKeys.sprint = keys and MobFootwork.SPRINT != 0
-		AutomationInput.sneak = keys and MobFootwork.SNEAK != 0
+		sneaks = keys and MobFootwork.SNEAK != 0
+		AutomationInput.sneak = sneaks
 	}
 
 	private fun isOver(target: Target): Boolean =
@@ -1246,8 +1266,10 @@ internal object MobKillingBot {
 		if (tick - emptySince > EMPTY_LIMIT_TICKS) return stop("no mob of the list for ${EMPTY_LIMIT_TICKS / 1200} minutes", BotStopCause.END)
 		val next = patrol.next(island.name, rules.mapTo(HashSet()) { it.label() }, player.x, player.z, tick, random, place)
 		if (next == null) {
-			if (!saidEmpty) announce("no mob of the list in sight; waiting.")
-			saidEmpty = true
+			if (!saidEmpty && tick - emptySince >= SAY_EMPTY_TICKS) {
+				announce("no mob of the list in sight; waiting.")
+				saidEmpty = true
+			}
 			return
 		}
 		place = next
@@ -1391,7 +1413,6 @@ internal object MobKillingBot {
 	private const val SURVEY_MORE = 8.0
 	private const val SURVEY_TICKS = 20L
 
-	/** The run while the ways are searched: about as long as that takes, and at most so far past its end (blocks; the way begins there). */
 	/** While a fight goes on the ways to the next mob are looked up this often, and good for so long. */
 	private const val NEXT_LOOK_TICKS = 20L
 	private const val NEXT_TICKS = 40L
@@ -1399,8 +1420,10 @@ internal object MobKillingBot {
 	private const val FIGHT_ENDS = 2.5
 	/** A new way is run into towards its cell so far along. */
 	private const val FIRST_CELLS = 3
+	/** The run while the ways are searched: they begin at most so far ahead, and it goes on so far past that. Farther off the traveler cannot take them ([Traveler.goTo]). */
 	private const val RUN_UP_TICKS = 5
-	private const val RUN_UP_PAST = 1.2
+	private const val RUN_UP_BLOCKS = 2.3
+	private const val RUN_UP_PAST = 2.0
 	private const val FAR_ON = 100.0
 	private const val LANDING_BLOCKS = 2
 	private const val MAX_CANDIDATES = 24
@@ -1461,6 +1484,7 @@ internal object MobKillingBot {
 	private const val HEART_TICKS = 200
 
 	private const val EMPTY_TICKS = 4L
+	private const val SAY_EMPTY_TICKS = 60L
 	private const val EMPTY_LIMIT_TICKS = 12_000L
 	private const val PATROL_RADIUS = 2.0
 
