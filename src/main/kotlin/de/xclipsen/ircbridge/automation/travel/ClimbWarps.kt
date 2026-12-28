@@ -13,7 +13,12 @@ import kotlin.math.floor
  *
  * Only landings in the column count, with a rung for the feet, or on the floor it ends on: never over a drop.
  */
-internal class ClimbWarps(private val cells: WarpCells, private val climb: WalkClimb.Climb) {
+internal class ClimbWarps(
+	private val cells: WarpCells,
+	private val climb: WalkClimb.Climb,
+	/** No warp may land there: too close to a pad. */
+	private val refused: (cell: Long) -> Boolean = { false },
+) {
 	/** What a plan knows of them: how far one goes, what it takes, and for how many there is mana. */
 	class Gear(val range: Double, val ticks: Double, val most: Int)
 
@@ -64,7 +69,7 @@ internal class ClimbWarps(private val cells: WarpCells, private val climb: WalkC
 
 	private fun lands(cell: Long): Boolean {
 		val y = BlockPos.getY(cell)
-		if (BlockPos.getX(cell) != climb.x || BlockPos.getZ(cell) != climb.z || gain(last, y.toDouble()) < 0.0) return false
+		if (BlockPos.getX(cell) != climb.x || BlockPos.getZ(cell) != climb.z || gain(last, y.toDouble()) < 0.0 || refused(cell)) return false
 		return WalkClimb.climbs(cells, climb.x, y, climb.z) || y == climb.toY
 	}
 

@@ -39,6 +39,7 @@ internal class CrossProfile(val name: String, val speed: Int = 400, val step: Do
 		fun of(name: String): CrossProfile = when (body(name)) {
 			"p1" -> CrossProfile(name)
 			"p1b" -> CrossProfile(name, jumpBoost = 0)
+			"p1j" -> CrossProfile(name, jumpBoost = 6)
 			"p2" -> CrossProfile(name, step = 0.6)
 			"p4" -> CrossProfile(name, speed = 100)
 			"p5" -> CrossProfile(name, speed = 200)
