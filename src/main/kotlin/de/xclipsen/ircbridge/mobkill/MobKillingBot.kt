@@ -358,6 +358,7 @@ internal object MobKillingBot {
 			impacts.onNoMana(tick, AutomationInput.lastUseClickTick).forEach(hits::takeBack)
 		}
 		if (overlay) RiftClock.seconds(text)?.let { if (island == IslandType.THE_RIFT) riftSeconds = it } else {
+			if (island == IslandType.THE_RIFT && RiftClock.isEnding(text)) riftSeconds = RiftClock.ENDING_SECONDS
 			cruxes.onMessage(text, state.label)
 			onChat(text)
 		}
