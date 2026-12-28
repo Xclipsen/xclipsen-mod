@@ -264,7 +264,9 @@ def main():
     outside = np.zeros_like(grid, bool)
     outside[args.max_y - origin[0] + 1:] = outside[:, :tunnels.TUNNELS_MIN_Z - origin[1]] = True
     grid[outside & (grid >= FIRST_ORE)] = SOLID
-    inside = np.flatnonzero((cells[:, 0] + origin[0] <= args.max_y) & (cells[:, 1] + origin[1] >= tunnels.TUNNELS_MIN_Z))
+    y, z, x = cells.T
+    # Not on ore, which somebody may mine, and with head room on deep snow as well.
+    inside = np.flatnonzero((y + origin[0] <= args.max_y) & (z + origin[1] >= tunnels.TUNNELS_MIN_Z) & (grid[y - 1, z, x] == SOLID) & (grid[y + 2, z, x] == OPEN))
 
     result, indices = {}, []
     for family in ORES:

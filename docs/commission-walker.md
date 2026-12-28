@@ -46,11 +46,11 @@ other failsafe stays on while walking (forced rotation, teleport, held slot, isl
 - `GlaciteSpots` loads `assets/xclipsen/data/glacite-spots.json` once: per ore family its spots, best first (`[x, y, z,
   blocks]`), and the ways between them (`[spot, spot, blocks walked]`). `scripts/glacite-spots.py` builds it from the merged
   Bobby caches of the Dwarven Mines (command in its head; two to four minutes): feet cells at z ≥ 208 and y ≤ 175 (higher up
-  stand the Dwarven Mines' houses, whose terracotta counts as Umber) that lead to the Base Camp and back on foot, without Jump Boost. Per ore the
+  stand the Dwarven Mines' houses, whose terracotta counts as Umber) that lead to the Base Camp and back on foot, without Jump Boost, and are no ore themselves. Per ore the
   cell that yields most is taken and its blocks count as gone, then the next one, so no block counts at two spots; "yields"
   is mined out by hand in the script (reach 4.5, a face in sight, Mining Spread) until a break brings less than half a full
-  one. 445 spots: Glacite 60 (best 246 blocks), Umber 57 (60), Tungsten 60 (72), Aquamarine 17 (74), Citrine 29 (55), Peridot
-  27 (52), Onyx 23 (52), the six other gemstones 172. The 963 ways are the ones no detour over other spots replaces within a
+  one. 444 spots: Glacite 60 (best 224 blocks), Umber 57 (60), Tungsten 60 (72), Aquamarine 17 (74), Citrine 29 (55), Peridot
+  27 (52), Onyx 23 (52), the six other gemstones 171. The 942 ways are the ones no detour over other spots replaces within a
   fifth; `SpotList.walkFrom` adds up the rest. On arrival the live search still picks the real spot.
 - `RoutePlanner` makes a closed round over these spots for the Route Miner (not in the game yet): 1.4 times the slowest
   regrowth long, about the same mining time for every ticked ore.
