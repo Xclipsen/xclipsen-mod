@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge.mobkill.crux
 
 import de.xclipsen.ircbridge.EntityLabels
 import de.xclipsen.ircbridge.EspSkins
+import de.xclipsen.ircbridge.MobNametag
 import de.xclipsen.ircbridge.SkyBlockItemIds
 import de.xclipsen.ircbridge.automation.AutomationDebug
 import de.xclipsen.ircbridge.automation.AutomationInput
@@ -76,6 +77,9 @@ internal class CruxFights(private val host: CruxHost) {
 		var z = seen.entity.z
 		val homeY = y
 		var health: Double? = seen.health
+
+		/** The entity that carries its tag: read in every tick, not only with the scan. */
+		var tagId: Int? = null
 		var foughtTick = -1L
 		var seenTick = startTick
 		var order: MobOrder = MobOrder.Hit
@@ -88,6 +92,9 @@ internal class CruxFights(private val host: CruxHost) {
 		val homeZ = z
 		val blocks = tactic.watch?.let { WatchedBlocks(it, x, y, z) }
 		var blocksTick = Long.MIN_VALUE / 2
+
+		/** Blocks of way onto the blocks of [MobOrder.Seek], infinite without one. */
+		val ways = HashMap<Long, Double>()
 		/** Sounds and particles near it in this phase: how often, and the ticks after its beginning of the first and the last. */
 		val noticed = LinkedHashMap<String, LongArray>()
 	}
@@ -183,13 +190,20 @@ internal class CruxFights(private val host: CruxHost) {
 			}
 		}
 		names = near.distinctBy { it.entityId to it.text }
+		for (session in sessions) {
+			names.filter { Bearings.distance(it.x, it.z, session.x, session.z) <= TAG_BESIDE && healthIn(it.text, session.label) != null }
+				.minByOrNull { Bearings.distance(it.x, it.z, session.x, session.z) }?.let { session.tagId = it.entityId }
+		}
 		val lines = names.filter { ShyTactic.isLine(it.text) }
 		lineSince.keys.retainAll(lines.mapTo(HashSet()) { it.entityId })
 		for (line in lines) lineSince.putIfAbsent(line.entityId, host.tick)
 		for (seen in host.mobs) {
-			if (seen.label == CruxMobs.VOLT && session(seen.id) == null && VoltTactic.isStriking(EspSkins.textureOf(seen.entity))) sessions += Session(VoltTactic(), seen, host.tick)
+			if (seen.label == CruxMobs.VOLT && session(seen.id) == null && VoltTactic.isStriking(EspSkins.textureOf(seen.entity))) sessions += Session(VoltTactic(isOurs = false), seen, host.tick)
 		}
 	}
+
+	/** The health in a tag with [text], if it is one of the mobs called [label]. */
+	private fun healthIn(text: String, label: String): Double? = MobNametag.parse(text)?.takeIf { it.name == label }?.health
 
 	/** Every tick, before the bot looks at what came of its hits: asks the tactics. */
 	fun watch(player: LocalPlayer) {
@@ -218,7 +232,8 @@ internal class CruxFights(private val host: CruxHost) {
 			session.y = entity.y
 			session.z = entity.z
 		}
-		val now = host.find(session.id)?.takeUnless { it.isDead }?.health
+		val tag = session.tagId?.let { player.level().getEntity(it) }
+		val now = tag?.let { EntityLabels.names(it) }?.firstNotNullOfOrNull { healthIn(it, session.label) }?.takeIf { it > 0.0 } ?: host.find(session.id)?.takeUnless { it.isDead }?.health
 		if (now != null) session.health = now
 		val cells = host.cells
 		if (session.blocks != null && cells != null && tick - session.blocksTick >= BLOCK_TICKS) {
@@ -231,16 +246,21 @@ internal class CruxFights(private val host: CruxHost) {
 			texture = if (entity.isRemoved) null else EspSkins.textureOf(entity),
 			vainTicks = host.hits.vainTicks(session.id, tick),
 			names = names,
-			blocks = session.blocks?.now ?: emptyList(),
+			blocks = session.blocks?.let { blocks -> if (blocks.now.isEmpty() && session.label == CruxMobs.VOLT) safeSpots(session, cells) else blocks.now } ?: emptyList(),
 			sees = { sees(player, it, session.tactic.watch) },
 			bumps = session.bumps,
 			losses = session.losses,
+			mobHeight = if (cells != null && tag != null) height(cells, tag.x, tag.y, tag.z) else null,
+			lastHit = host.hits.lastSent(session.id),
+			way = session.ways::get,
+			pace = host.traveler.physics.runSpeed,
 		)
 		val before = session.tactic.since
 		val order = session.tactic.order(view)
 		session.order = order
 		if (before < 0 && session.tactic.inPhase) {
 			session.noticed.clear()
+			session.ways.clear()
 			host.hits.renew(session.id)
 			LOGGER.info("Mob Killing: {} (id {}) is in its phase at {} health, {} blocks away", session.label, session.id, session.health, d(distance(session, player)))
 		} else if (before >= 0 && !session.tactic.inPhase) {
@@ -274,6 +294,26 @@ internal class CruxFights(private val host: CruxHost) {
 		return tick - session.seenTick > GONE_TICKS || (tick - maxOf(session.foughtTick, session.startTick) > if (session.isDone) DONE_TICKS else IDLE_TICKS)
 	}
 
+	/** The blocks under the names that say where a Volt does not strike, in case its emerald is none of the world's blocks. */
+	private fun safeSpots(session: Session, cells: WarpCells?): List<Long> {
+		if (cells == null) return emptyList()
+		return names.filter { it.text.trim().equals(SAFE, ignoreCase = true) && Bearings.distance(it.x, it.z, session.x, session.z) <= SAFE_BLOCKS }.mapNotNull { name ->
+			floor(cells, name.x, name.y, name.z, above = 0)?.let { BlockPos.asLong(Mth.floor(name.x), it, Mth.floor(name.z)) }
+		}
+	}
+
+	/** How high over the ground ([x], [y], [z]) is; negative in it. */
+	private fun height(cells: WarpCells, x: Double, y: Double, z: Double): Double? =
+		floor(cells, x, y, z, above = GROUND_ABOVE)?.let { y - it - cells.info(Mth.floor(x), it, Mth.floor(z)).top }
+
+	/** The highest block with nothing on it from [above] blocks over ([x], [y], [z]) on down. */
+	private fun floor(cells: WarpCells, x: Double, y: Double, z: Double, above: Int): Int? {
+		val bx = Mth.floor(x)
+		val bz = Mth.floor(z)
+		val top = Mth.floor(y) + above
+		return (top downTo top - GROUND_DEEP).firstOrNull { cells.info(bx, it, bz).top > 0.0 && cells.info(bx, it + 1, bz).top == 0.0 }
+	}
+
 	private fun sees(player: LocalPlayer, block: Long, watch: BlockWatch?): Boolean {
 		val cells = host.cells ?: return false
 		val x = BlockPos.getX(block) + 0.5
@@ -288,13 +328,13 @@ internal class CruxFights(private val host: CruxHost) {
 		val all = ArrayList<DangerZone>()
 		for (session in sessions) (session.order as? MobOrder.KeepAway)?.let { all += DangerZone(session.label, it.x, session.homeY, it.z, it.radius) }
 		pillar?.let { all += DangerZone(PILLAR, it.x, it.y, it.z, PILLAR_RADIUS) }
-		// A line that never ends: out of its reach, instead of standing with the back to it for good.
+		// A line that is stuck: out of its reach, instead of standing with the back to it for good.
 		names.filter { isStuck(it) }.forEach { all += DangerZone(CruxMobs.SHY, it.x, it.y, it.z, ShyTactic.RANGE) }
 		if (!hasMetal(player)) all += FrozilleTactic.COLD
 		return DangerZones(all)
 	}
 
-	private fun isStuck(line: NameAt): Boolean = lineSince[line.entityId]?.let { host.tick - it > PhaseTactic.LIMIT_TICKS } == true
+	private fun isStuck(line: NameAt): Boolean = lineSince[line.entityId]?.let { host.tick - it > ShyTactic.LINE_LIMIT_TICKS } == true
 
 	/** Chat of the server: "Shy removed 60s ф from you using Don't look at me!!". [doing] tells what the bot was at. */
 	fun onMessage(text: String, doing: String) {
@@ -368,9 +408,10 @@ internal class CruxFights(private val host: CruxHost) {
 		if (!hasFeet && traveler.phase in UNINTERRUPTED) return isHeld
 		if (host.fighting?.let { session(it.id) }?.order.let { it != null && it != MobOrder.Hit }) host.letGo()
 		val session = sessions.filter { needsBody(it, player) }.maxByOrNull { it.foughtTick }
+		val hides = hides(player)
 		when {
+			hides && session?.order !is MobOrder.Avert -> hide(player)
 			session != null -> carryOut(client, player, session, busy)
-			hides(player) -> hide(player)
 			zones.depth(player.x, player.y, player.z) > (if (isHeld) -EDGE else 0.0) -> leave(player)
 			else -> {
 				release()
@@ -407,8 +448,16 @@ internal class CruxFights(private val host: CruxHost) {
 			take("Running from the Shadow")
 			run(player, session)
 		}
+		is MobOrder.Seek -> {
+			take("Looking for the emerald")
+			seek(player, session, order)
+		}
+		is MobOrder.Shelter -> {
+			take("Standing on the emerald")
+			shelter(player, session, order.block)
+		}
 		is MobOrder.Gaze -> {
-			take("Turning the coal")
+			take(if (session.label == CruxMobs.SCRIBE) "Turning the coal" else "Waiting for the ${session.label}")
 			ownFeet()
 			watchPoint(player, order.x, order.y, order.z)
 			if (order.moving) circle(player, session.homeX, session.homeZ, CIRCLE_BLOCKS) else host.press(MobFootwork.NONE)
@@ -508,7 +557,8 @@ internal class CruxFights(private val host: CruxHost) {
 	/** A step towards ([dx], [dz]). */
 	private fun step(player: LocalPlayer, dx: Double, dz: Double) {
 		val cells = host.cells
-		host.press(if (cells == null || !player.onGround()) MobFootwork.NONE else host.footwork.toward(cells, host.body(player), dx, dz))
+		val keys = if (cells == null || !player.onGround()) MobFootwork.NONE else host.footwork.toward(cells, host.body(player), dx, dz)
+		host.press(if (keys == MobFootwork.FORWARD) keys or MobFootwork.SPRINT else keys)
 	}
 
 	private fun watchPoint(player: LocalPlayer, x: Double, y: Double, z: Double) {
@@ -545,6 +595,34 @@ internal class CruxFights(private val host: CruxHost) {
 		goTo("out of the circle", OUT_BLOCKS) { RunLoop.out(it, zones) }
 	}
 
+	private fun seek(player: LocalPlayer, session: Session, order: MobOrder.Seek) {
+		travelFeet()
+		val wanted = order.blocks.toList()
+		if (host.traveler.isSurveying) return
+		val ways = HashMap<Long, Double>()
+		host.traveler.survey(SEEK_BLOCKS, SURVEY_NODES, look = { search, _ ->
+			for (block in wanted) ways[block] = search.costOf(BlockPos.offset(block, 0, 1, 0)).takeUnless(Double::isNaN) ?: Double.POSITIVE_INFINITY
+		}) { search ->
+			if (search != null) session.ways += ways
+			LOGGER.info("Mob Killing: safe from the {} on {}, blocks of way {}", session.label, wanted.joinToString { BlockPos.of(it).toShortString() }, ways.values.joinToString(transform = ::d))
+		}
+	}
+
+	private fun shelter(player: LocalPlayer, session: Session, block: Long) {
+		travelFeet()
+		val traveler = host.traveler
+		val cell = BlockPos.offset(block, 0, 1, 0)
+		val isOn = abs(player.x - BlockPos.getX(cell) - 0.5) < ON_BLOCK && abs(player.z - BlockPos.getZ(cell) - 0.5) < ON_BLOCK && abs(player.y - BlockPos.getY(cell)) < 1.0
+		if (traveler.status == Traveler.Status.FAILED) {
+			// Out of the circle instead.
+			session.ways[block] = Double.POSITIVE_INFINITY
+			return
+		}
+		// Pushed off: the same goal once more.
+		if (!isOn && traveler.status == Traveler.Status.ARRIVED) traveler.hold()
+		if (!isOn || traveler.isWalking) traveler.goTo(TravelGoal.AnyOf(cell), "the safe block of the Volt")
+	}
+
 	private fun run(player: LocalPlayer, session: Session) {
 		travelFeet()
 		if (track.isEmpty()) track += session.x to session.z
@@ -553,12 +631,22 @@ internal class CruxFights(private val host: CruxHost) {
 			while (track.size > TRACK_SIZE) track.removeFirst()
 		}
 		val traveler = host.traveler
+		// It may come up after 13 ticks: the first steps do not wait for the way.
+		if (!traveler.isWalking) stepOff(player, session)
 		if (traveler.isSurveying) return
 		val left = goal?.let { Bearings.distance(player.x, player.z, BlockPos.getX(it) + 0.5, BlockPos.getZ(it) + 0.5) }
 		if (left != null && left > NEXT_LEG_BLOCKS && traveler.status == Traveler.Status.RUNNING && host.tick - legTick < LEG_TICKS) return
 		legTick = host.tick
-		val course = RunLoop.Course(track.toList(), session.homeX, session.homeZ, zones)
+		val course = RunLoop.Course(track.toList(), session.homeX, session.homeZ, zones, session.x to session.z)
 		goTo("a run from the Shadow", RUN_BLOCKS) { RunLoop.onward(it, course) }
+	}
+
+	private fun stepOff(player: LocalPlayer, session: Session) {
+		if (!WalkKeys.active) WalkKeys.activate()
+		val dx = player.x - session.x
+		val dz = player.z - session.z
+		HumanRotation.follow(player, Bearings.yaw(0.0, 0.0, dx, dz).toFloat(), 0.0f, slack = HumanRotation.LOOK_SLACK)
+		step(player, dx, dz)
 	}
 
 	private fun goTo(label: String, blocks: Double, choose: (WalkSearch) -> Long?) {
@@ -619,9 +707,24 @@ internal class CruxFights(private val host: CruxHost) {
 		/** Names are read this far around the player. */
 		const val NAME_BLOCKS = 16.0
 
+		/** A tag hangs over its mob. */
+		const val TAG_BESIDE = 1.5
+
 		/** The enderman of the Village Plaza that pulls in whoever comes near its circle of particles; its size is not known, a guess. */
 		const val PILLAR = "Temporal Pillar"
 		const val PILLAR_RADIUS = 12.0
+
+		/** What floats over the emerald of a Volt, which was 2 to 6 blocks from it (videos). */
+		const val SAFE = "SAFE"
+		const val SAFE_BLOCKS = 9.0
+		const val SEEK_BLOCKS = 16.0
+
+		/** From the middle of a block: the feet are well on it. */
+		const val ON_BLOCK = 0.45
+
+		/** The ground under a tag is looked for from so far over it, as it may be in it, on down. */
+		const val GROUND_ABOVE = 2
+		const val GROUND_DEEP = 8
 
 		/** Mobs this near a circle are left alone: who hits them stands beside them. */
 		const val FIGHT_ROOM = 3.0

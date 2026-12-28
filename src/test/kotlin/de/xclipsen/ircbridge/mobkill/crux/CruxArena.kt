@@ -1,7 +1,6 @@
 package de.xclipsen.ircbridge.mobkill.crux
 
 import net.minecraft.core.BlockPos
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -12,14 +11,20 @@ internal abstract class ArenaMob(val label: String, var health: Double) {
 	var y = 100.0
 	var z = 0.0
 
-	/** The health its tag shows, or null while it shows none. */
+	/** The health its tag shows; it stays there through all phases. */
 	open val tag: Double? get() = health.takeIf { it > 0.0 }
+	open val height: Double? = 0.5
 	open val texture: String? get() = null
 	open val names: List<NameAt> get() = emptyList()
 	open val blocks: Collection<Long> get() = emptyList()
 	open val bumps: Int get() = 0
 	open fun sees(block: Long): Boolean = true
-	abstract val isVulnerable: Boolean
+
+	/** A hit that counts, one in ten ticks: whether it did damage. */
+	abstract fun takes(arena: CruxArena): Boolean
+
+	/** Blocks of way for the player onto a block, infinite without one. */
+	open fun way(arena: CruxArena, block: Long): Double = Bearings.distance(arena.x, arena.z, BlockPos.getX(block) + 0.5, BlockPos.getZ(block) + 0.5)
 
 	/** A click on the block. */
 	open fun clicked(block: Long) = Unit
@@ -28,7 +33,7 @@ internal abstract class ArenaMob(val label: String, var health: Double) {
 
 /**
  * Plays a fight tick by tick on open ground: the player does what the [tactic] orders about as fast as the bot does, the [mob] what the
- * server would. The player starts 2.5 blocks south of the mob and looks at it.
+ * server would. The player starts 2.5 blocks south of the mob and looks at it. Names are read every five ticks, as by the bot.
  */
 internal class CruxArena(val tactic: MobTactic, val mob: ArenaMob) {
 	var tick = 0L
@@ -41,8 +46,10 @@ internal class CruxArena(val tactic: MobTactic, val mob: ArenaMob) {
 	var secondsLost = 0
 	private var losses = 0
 	var hits = 0
-	private var clicks = 0
+	private var lastClick = -1L
 	private var lastHit = -100L
+	private var names: List<NameAt> = emptyList()
+	private val ways = HashMap<Long, Double>()
 	private var vain = 0
 	private var vainSince = 0L
 	var order: MobOrder = MobOrder.Hit
@@ -67,9 +74,11 @@ internal class CruxArena(val tactic: MobTactic, val mob: ArenaMob) {
 		tick++
 		val fromX = x
 		val fromZ = z
+		if (tick % 5 == 0L) names = mob.names
 		val view = MobView(
 			tick, x, y, z, y + EYE, yaw, pitch, mob.x, mob.y, mob.z, mob.tag, mob.texture,
-			vainTicks = if (vain >= 6) tick - vainSince else 0, names = mob.names, blocks = mob.blocks, sees = mob::sees, bumps = mob.bumps, losses = losses,
+			vainTicks = if (vain >= 6) tick - vainSince else 0, names = names, blocks = mob.blocks, sees = mob::sees, bumps = mob.bumps, losses = losses,
+			mobHeight = mob.height, lastHit = lastClick, way = ways::get, pace = RUN,
 		)
 		val before = tactic.inPhase
 		order = tactic.order(view)
@@ -97,7 +106,10 @@ internal class CruxArena(val tactic: MobTactic, val mob: ArenaMob) {
 				if (hypot(x - order.x, z - order.z) < order.distance && order.pitch == 0.0f) walk(-sin(Math.toRadians(order.yaw.toDouble())), cos(Math.toRadians(order.yaw.toDouble())), WALK)
 			}
 			is MobOrder.KeepAway -> if (hypot(x - order.x, z - order.z) < order.radius + 0.5) walk(x - order.x, z - order.z, RUN) else elsewhere(this)
-			MobOrder.Run -> walk(-(z - mob.z), x - mob.x, RUN)
+			// Away from it, in an arc.
+			MobOrder.Run -> walk(x - mob.x - (z - mob.z) * 0.3, z - mob.z + (x - mob.x) * 0.3, RUN)
+			is MobOrder.Seek -> if (seeks++ >= 2) for (block in order.blocks) ways[block] = mob.way(this, block)
+			is MobOrder.Shelter -> walk(BlockPos.getX(order.block) + 0.5 - x, BlockPos.getZ(order.block) + 0.5 - z, RUN)
 			is MobOrder.Gaze -> {
 				look(order.x, order.y, order.z)
 				if (order.moving) walk(-(z - mob.z), x - mob.x, WALK)
@@ -115,14 +127,17 @@ internal class CruxArena(val tactic: MobTactic, val mob: ArenaMob) {
 		}
 	}
 
+	private var seeks = 0
+
 	private fun hit() {
 		look(mob.x, mob.y + 1.0, mob.z)
 		if (distance > 2.8) walk(mob.x - x, mob.z - z, RUN)
 		if (distance > 3.2 || angleTo(mob.x, mob.y + 1.0, mob.z) > 12.0 || tick % 3 != 0L || mob.health <= 0.0) return
-		clicks++
+		lastClick = tick
 		if (vain++ == 0) vainSince = tick
-		if (!mob.isVulnerable || tick - lastHit < 10) return
+		if (tick - lastHit < 10) return
 		lastHit = tick
+		if (!mob.takes(this)) return
 		hits++
 		vain = 0
 		mob.health -= damage

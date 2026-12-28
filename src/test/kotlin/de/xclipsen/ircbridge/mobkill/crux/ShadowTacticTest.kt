@@ -1,34 +1,52 @@
 package de.xclipsen.ircbridge.mobkill.crux
 
+import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class ShadowTacticTest {
-	/** Burrows after the third hit and bumps up behind the player at [at] ticks; who stands or walks slowly then is hit. */
-	private class Shadow(val at: List<Int> = listOf(60, 120, 180), val showsAtBumps: Boolean = false, val keepsTag: Boolean = false, val clicks: Boolean = true, val returns: Boolean = true) : ArenaMob("Shadow", 125.0) {
+	/**
+	 * At 85 health or less the next hit does nothing and makes it dig in, after [misses] that did not reach it; it follows as fast as a sprint and comes up at [at] ticks, where it
+	 * hits who is within 1.5 blocks. The tag stays all the time.
+	 */
+	private class Shadow(
+		val at: List<Int> = listOf(16, 49, 82), var misses: Int = 0, val peeks: Boolean = false, val tells: Boolean = true, val returns: Boolean = true, val clicks: Boolean = false,
+		val limit: Double = 85.0,
+	) : ArenaMob("Shadow", 125.0) {
 		var since = -1L
+		var hitTick = -1L
 		var over = false
-		var up = 0
+		var nearest = 100.0
 		override var bumps = 0
-		override val isVulnerable get() = since < 0
-		private var showsUntil = 0L
-		private var now = 0L
-		override val tag get() = if (since >= 0 && !keepsTag && now >= showsUntil) null else super.tag
+		private var up = 0.5
+		override val height get() = (up + 2.0).takeIf { tells }
+
+		override fun takes(arena: CruxArena): Boolean {
+			if (since >= 0) return false
+			if (over || health > limit) return true
+			if (misses-- > 0) return false
+			since = arena.tick + 4
+			hitTick = arena.tick
+			return false
+		}
 
 		override fun tick(arena: CruxArena) {
-			now = arena.tick
-			if (!over && since < 0 && arena.hits >= 3) since = arena.tick
-			if (since < 0) return
+			if (since < 0 || arena.tick < since) return
 			val ticks = (arena.tick - since).toInt()
+			up = (0.5 - ticks * 0.4).coerceAtLeast(-1.5)
+			nearest = minOf(nearest, arena.distance)
+			val length = hypot(arena.x - x, arena.z - z).coerceAtLeast(0.01)
+			x += (arena.x - x) / length * 0.28
+			z += (arena.z - z) / length * 0.28
 			if (ticks in at) {
-				up++
 				if (clicks) bumps++
-				if (showsAtBumps) showsUntil = arena.tick + 8
-				if (arena.speed < 0.25) arena.lose(60)
+				if (arena.distance < 1.5) arena.lose(60)
 			}
-			if (up >= 3 && ticks > at.last() + 10 && returns) {
+			if (peeks && at.any { ticks in it..it + 7 }) up = 0.5
+			if (returns && ticks >= at.last() + 11) {
+				up = 0.5
 				since = -1
 				over = true
 			}
@@ -38,70 +56,89 @@ class ShadowTacticTest {
 	private fun fight(shadow: Shadow) = CruxArena(ShadowTactic(), shadow)
 
 	@Test
-	fun `runs without a stop until it came up three times, then finishes it`() {
+	fun `runs from the hit on that does nothing, until it is up again, then finishes it`() {
 		val shadow = Shadow()
 		val arena = fight(shadow)
-		assertTrue(arena.run { order == MobOrder.Run })
-		assertEquals(3, arena.hits)
+		assertTrue(arena.run { shadow.hitTick >= 0 })
+		assertEquals(2, arena.hits)
+		assertTrue(arena.run(2) { order == MobOrder.Run }, "at once")
 		while (!shadow.over) {
 			assertEquals(MobOrder.Run, arena.order)
 			arena.step()
 		}
+		assertTrue(arena.run(12) { order == MobOrder.Hit })
+		assertTrue(arena.run { shadow.health <= 0.0 })
+		assertTrue(shadow.nearest > 2.0, "${shadow.nearest} blocks")
+		assertEquals(0, arena.secondsLost)
+		assertEquals(6, arena.hits)
+	}
+
+	@Test
+	fun `showing itself at a bump is not the end`() {
+		val shadow = Shadow(peeks = true)
+		val arena = fight(shadow)
+		assertTrue(arena.run { shadow.health <= 0.0 })
+		assertEquals(0, arena.secondsLost)
+		assertTrue(arena.orders.count { it == MobOrder.Run } >= 90)
+	}
+
+	@Test
+	fun `three bumps heard end it a little sooner`() {
+		fun ticks(clicks: Boolean) = fight(Shadow(clicks = clicks)).also { arena -> arena.run { mob.health <= 0.0 } }.orders.count { it == MobOrder.Run }
+		assertTrue(ticks(true) < ticks(false))
+	}
+
+	@Test
+	fun `a hit that missed is made up for`() {
+		val shadow = Shadow(misses = 1)
+		val arena = fight(shadow)
+		assertTrue(arena.run { order == MobOrder.Run })
+		val since = arena.tick
+		assertTrue(arena.run { order == MobOrder.Hit })
+		assertEquals(ShadowTactic.DIG_TICKS, arena.tick - since)
+		assertTrue(arena.run { shadow.health <= 0.0 })
+		assertEquals(0, arena.secondsLost)
+	}
+
+	@Test
+	fun `one that digs in later than expected is hit until it does`() {
+		val shadow = Shadow(limit = 60.0)
+		val arena = fight(shadow)
 		assertTrue(arena.run { shadow.health <= 0.0 })
 		assertEquals(0, arena.secondsLost)
 		assertEquals(6, arena.hits)
 	}
 
 	@Test
-	fun `a tag that shows for a moment at a bump is not the end`() {
-		val shadow = Shadow(showsAtBumps = true)
+	fun `with no ground to tell by the time has to do`() {
+		val shadow = Shadow(tells = false)
 		val arena = fight(shadow)
 		assertTrue(arena.run { shadow.health <= 0.0 })
 		assertEquals(0, arena.secondsLost)
+		assertTrue(arena.orders.count { it == MobOrder.Run } in ShadowTactic.BLIND_TICKS..ShadowTactic.BLIND_TICKS + 20)
 	}
 
 	@Test
-	fun `bumps nobody heard end with the tag back for a second`() {
-		val shadow = Shadow(clicks = false)
-		val arena = fight(shadow)
-		assertTrue(arena.run { shadow.over })
-		assertTrue(arena.run(60) { order == MobOrder.Hit })
-		assertTrue(arena.run { shadow.health <= 0.0 })
-		assertEquals(0, arena.secondsLost)
-	}
-
-	@Test
-	fun `with the tag there all the time the bumps count`() {
-		val shadow = Shadow(keepsTag = true)
-		val arena = fight(shadow)
+	fun `one that never comes up is no reason to run for good`() {
+		val arena = fight(Shadow(returns = false))
 		assertTrue(arena.run { order == MobOrder.Run })
-		assertTrue(arena.run { shadow.up == 3 })
-		assertTrue(arena.run(2) { order == MobOrder.Hit })
+		assertTrue(arena.run(200) { order == MobOrder.Hit })
 	}
 
 	@Test
-	fun `one that never comes back is let go`() {
-		val arena = fight(Shadow(at = emptyList(), returns = false))
+	fun `one that dies meanwhile is let go`() {
+		val arena = fight(Shadow())
 		assertTrue(arena.run { order == MobOrder.Run })
-		val since = arena.tick
-		assertTrue(arena.run { !tactic.inPhase })
-		assertEquals(ShadowTactic.NO_SIGN_TICKS, arena.tick - since)
+		arena.mob.health = 0.0
+		assertTrue(arena.run(30) { order == MobOrder.Hit })
 	}
 
 	@Test
-	fun `one that shows its tag and is never done is left after 35 seconds`() {
-		val arena = fight(Shadow(at = listOf(60), keepsTag = true, clicks = false, returns = false))
-		assertTrue(arena.run { order is MobOrder.Leave })
-	}
-
-	@Test
-	fun `the last hit makes the tag vanish and is no burrowing`() {
+	fun `sinking tells also when the click was not noticed`() {
 		val tactic = ShadowTactic()
-		fun view(tick: Long, health: Double?) = MobView(tick, 0.0, 100.0, 2.0, 101.62, 180.0f, 0.0f, 0.0, 100.0, 0.0, health)
-		assertEquals(MobOrder.Hit, tactic.order(view(1, 33.0)))
-		assertEquals(MobOrder.Hit, tactic.order(view(2, null)))
-		val fresh = ShadowTactic()
-		assertEquals(MobOrder.Hit, fresh.order(view(1, 79.0)))
-		assertIs<MobOrder.Run>(fresh.order(view(2, null)), "gone before the tag showed the third hit")
+		fun view(tick: Long, health: Double, height: Double) = MobView(tick, 0.0, 100.0, 2.0, 101.62, 180.0f, 0.0f, 0.0, 100.0, 0.0, health, mobHeight = height)
+		for (tick in 1L..20L) assertEquals(MobOrder.Hit, tactic.order(view(tick, 102.0, if (tick % 8 < 4) 0.3 else 0.8)))
+		assertEquals(MobOrder.Hit, tactic.order(view(21, 79.0, 0.5)))
+		assertIs<MobOrder.Run>(tactic.order(view(24, 79.0, -0.9)))
 	}
 }

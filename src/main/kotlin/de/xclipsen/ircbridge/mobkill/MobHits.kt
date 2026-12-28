@@ -52,6 +52,9 @@ internal class MobHits {
 	/** Our hits on [id] so far. */
 	fun on(id: Int): Int = mobs[id]?.hits ?: 0
 
+	/** When the last hit on [id] went out, or -1. */
+	fun lastSent(id: Int): Long = mobs[id]?.last ?: -1L
+
 	/** For how long hits on [id] have done nothing; 0 while they do, or too few went out to tell. */
 	fun vainTicks(id: Int, tick: Long): Long = mobs[id]?.takeIf { it.vain >= IMMUNE_HITS }?.let { tick - it.vainSince } ?: 0L
 

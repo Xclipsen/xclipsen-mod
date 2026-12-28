@@ -11,8 +11,13 @@ import kotlin.math.abs
  * runs on the planner's thread.
  */
 internal object RunLoop {
-	/** A run in a loop: where the feet were lately ([track], x and z, the newest last) and the middle of the place to stay around. */
-	class Course(val track: List<Pair<Double, Double>>, val homeX: Double, val homeZ: Double, val zones: DangerZones = DangerZones.NONE)
+	/**
+	 * A run in a loop: where the feet were lately ([track], x and z, the newest last) and the middle of the place to stay around. No way leads
+	 * past the [chaser], if there is another.
+	 */
+	class Course(
+		val track: List<Pair<Double, Double>>, val homeX: Double, val homeZ: Double, val zones: DangerZones = DangerZones.NONE, val chaser: Pair<Double, Double>? = null,
+	)
 
 	/** The nearest cell outside all [zones], or the one least deep in them when there is none outside; null when nothing is settled. */
 	fun out(search: WalkSearch, zones: DangerZones): Long? {
@@ -44,10 +49,17 @@ internal object RunLoop {
 		ahead.sortByDescending { it.second }
 		var spare: Long? = null
 		var spareRoom = -1
+		var past: Long? = null
 		val tried = ArrayList<Long>()
+		val left = ArrayList<Long>()
 		for ((cell, _) in ahead) {
-			if (tried.any { near(it, cell, APART) }) continue
+			if (tried.any { near(it, cell, APART) } || left.any { near(it, cell, APART) }) continue
 			val path = search.pathTo(cell)?.cells ?: continue
+			if (course.chaser != null && meets(path, course.chaser)) {
+				if (past == null) past = cell
+				left += cell
+				continue
+			}
 			val found = flood(room, cell, path, search)
 			if (found == LOOP) return cell
 			if (found > spareRoom) {
@@ -57,7 +69,14 @@ internal object RunLoop {
 			tried += cell
 			if (tried.size >= TRIES) break
 		}
-		return spare
+		return spare ?: past
+	}
+
+	/** The way gets nearer to the chaser than [KEEP_OFF], and nearer than it began. */
+	private fun meets(path: LongArray, chaser: Pair<Double, Double>): Boolean {
+		fun off(cell: Long) = Bearings.distance(BlockPos.getX(cell) + 0.5, BlockPos.getZ(cell) + 0.5, chaser.first, chaser.second)
+		val least = minOf(KEEP_OFF, off(path.first()) - NEARER)
+		return path.any { off(it) < least }
 	}
 
 	/** Far from where the feet just came from, and not too far from home. */
@@ -120,6 +139,10 @@ internal object RunLoop {
 	const val NEAREST = 9.0
 	const val FARTHEST = 18.0
 	private const val TRIES = 8
+
+	/** So far from a Shadow the feet stay; both who were caught ran past within a block of it (videos). */
+	private const val KEEP_OFF = 3.0
+	private const val NEARER = 0.75
 	private const val APART = 3.0
 
 	/** The way there is closed for the way back, but for its first and last cells, and up to so many blocks to both sides: what is no wider is a lane, not a place. */

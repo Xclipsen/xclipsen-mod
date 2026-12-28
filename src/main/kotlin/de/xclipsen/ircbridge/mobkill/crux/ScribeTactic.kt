@@ -3,9 +3,10 @@ package de.xclipsen.ircbridge.mobkill.crux
 import net.minecraft.core.BlockPos
 
 /**
- * The Scribe rises at [HEALTH], cannot be hurt and draws a pattern of coal blocks under it with a beam. A block turns to gold when the player looks at
- * it or walks over it, also while it still draws. After that the beam follows the player for 20 s each second, so the feet go round
- * it from then on. Blocks nobody can see from here, or that a look does not turn, are walked over. All gold: it comes down again.
+ * The Scribe rises with the hit that takes it to [HEALTH], cannot be hurt and draws a pattern of 17 to 28 coal blocks under it with a beam, the first
+ * after 15 to 18 ticks. A block turns to gold when the player looks at it or walks over it, also while it still draws. The beam costs 20 s each second who stands
+ * in it, so the feet go round the pattern from the first block on. Blocks nobody can see from here, or that a look does not turn, are walked
+ * over. All gold: it comes down again. Players take 7 to 10 s for it.
  */
 internal class ScribeTactic : PhaseTactic(HEALTH, SOLVE_LIMIT_TICKS) {
 	override val watch = BlockWatch(CruxBlock.COAL, radius = PATTERN_RADIUS, below = 4, above = 3, natural = 12)
@@ -20,6 +21,8 @@ internal class ScribeTactic : PhaseTactic(HEALTH, SOLVE_LIMIT_TICKS) {
 	private var stepSince = 0L
 	private val unreached = HashSet<Long>()
 	private var hiddenSince = -1L
+
+	override fun starts(view: MobView, ago: Long): Boolean = true
 
 	override fun shows(view: MobView): Boolean = view.blocks.isNotEmpty()
 
@@ -42,7 +45,7 @@ internal class ScribeTactic : PhaseTactic(HEALTH, SOLVE_LIMIT_TICKS) {
 	private fun isDrawing(view: MobView): Boolean = newTick < 0 || view.tick - newTick < DRAWING_TICKS
 
 	override fun dodge(view: MobView, elapsed: Long): MobOrder {
-		val moving = !isDrawing(view)
+		val moving = known.isNotEmpty()
 		val coal = view.blocks
 		aim?.let { block ->
 			if (block !in coal) aim = null else if (Bearings.angleTo(view, block) <= ON_IT_DEGREES) looked.merge(block, 1, Int::plus)
@@ -62,7 +65,7 @@ internal class ScribeTactic : PhaseTactic(HEALTH, SOLVE_LIMIT_TICKS) {
 		}
 		if (coal.isEmpty()) return MobOrder.Gaze(view.mobX, view.y, view.mobZ, moving)
 		if (hiddenSince < 0) hiddenSince = view.tick
-		if (view.tick - hiddenSince >= HIDDEN_TICKS && moving) {
+		if (view.tick - hiddenSince >= HIDDEN_TICKS && !isDrawing(view)) {
 			if (unreached.containsAll(coal)) {
 				// Everything was tried once: from the top.
 				unreached.clear()
@@ -78,10 +81,10 @@ internal class ScribeTactic : PhaseTactic(HEALTH, SOLVE_LIMIT_TICKS) {
 	private fun gaze(block: Long, moving: Boolean) = MobOrder.Gaze(BlockPos.getX(block) + 0.5, BlockPos.getY(block) + 1.0, BlockPos.getZ(block) + 0.5, moving)
 
 	companion object {
-		/** "65 or 66" on the forum; the third hit of 23. */
+		/** "65 or 66" on the forum; on the videos it was over at 57 and less, and not yet at 76 and more. */
 		const val HEALTH = 66.0
 
-		/** The wiki says within about 5 blocks; the largest pattern on the screenshots is 9 by 9. */
+		/** The largest pattern on the videos is 9 by 9. */
 		private const val PATTERN_RADIUS = 6
 
 		/** It is still drawing as long as a new block turned up this recently. A guess. */
@@ -98,8 +101,8 @@ internal class ScribeTactic : PhaseTactic(HEALTH, SOLVE_LIMIT_TICKS) {
 		/** No pattern at all by then: it did not begin, hits tell. */
 		private const val NOTHING_TICKS = 160L
 
-		/** Up to 28 blocks to look at, some to walk over. A guess. */
-		const val SOLVE_LIMIT_TICKS = 700L
+		/** Twice what the players of the videos took. */
+		const val SOLVE_LIMIT_TICKS = 400L
 
 		/** The Temporal Pillar of the plaza pulls in whoever comes close: no fight within so many blocks of it. A guess of the research. */
 		const val PILLAR_BLOCKS = 20.0

@@ -64,6 +64,27 @@ class RunLoopTest {
 	}
 
 	@Test
+	fun `no way leads past the chaser`() {
+		// In the west lane, the chaser two blocks north: on to the south, though the feet came from there.
+		val grid = town()
+		val start = cell(-10, 100, 0)
+		val search = survey(grid, start)
+		val track = (1..10).map { x(start) to z(start) + it }
+		val next = assertNotNull(RunLoop.onward(search, RunLoop.Course(track, x(start), z(start), chaser = x(start) to z(start) - 2.0)))
+		assertTrue(BlockPos.getZ(next) > 0, "to z ${BlockPos.getZ(next)}")
+		assertTrue(search.pathTo(next)!!.cells.all { hypot(x(it) - x(start), z(it) - z(start) + 2.0) >= 1.2 })
+		// Without one it goes on north.
+		assertTrue(BlockPos.getZ(assertNotNull(RunLoop.onward(search, RunLoop.Course(track, x(start), z(start))))) < 0)
+	}
+
+	@Test
+	fun `with no other way it goes past the chaser rather than nowhere`() {
+		val lane = WalkGrid.floor(-30, 30, -5, 5).also { it.box(-30, 100, -5, 30, 103, 5).carve(0, 100, -1, 25, 103, 1) }
+		val search = survey(lane, cell(1, 100, 0))
+		assertNotNull(RunLoop.onward(search, RunLoop.Course(emptyList(), 1.5, 0.5, chaser = 4.5 to 0.5)))
+	}
+
+	@Test
 	fun `keeps out of a circle, and out of one by the shortest way`() {
 		val grid = WalkGrid.floor(-30, 30, -30, 30)
 		val zones = DangerZones(listOf(DangerZone("Volt", 0.5, 100.0, 0.5, 10.0)))

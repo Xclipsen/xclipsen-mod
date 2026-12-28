@@ -7,6 +7,9 @@ internal enum class CruxBlock(private val names: Set<String>) {
 
 	/** The Frozille's cube; the guides say "ice" without naming the kind. */
 	ICE(setOf("ice", "packed_ice", "blue_ice", "frosted_ice")),
+
+	/** Where the lightning of a Volt does not strike. */
+	EMERALD(setOf("emerald_block")),
 	;
 
 	fun matches(name: String): Boolean = name in names
@@ -28,7 +31,7 @@ internal class MobView(
 	val x: Double, val y: Double, val z: Double, val eyeY: Double, val yaw: Float, val pitch: Float,
 	/** The feet of the mob, or where they were when it was last seen. */
 	val mobX: Double, val mobY: Double, val mobZ: Double,
-	/** By its tag; null while no tag of it shows. */
+	/** By its tag, which stays through every phase; null while no tag of it shows: dead, or out of sight. */
 	val health: Double?,
 	/** The texture of the head it shows, or null. */
 	val texture: String? = null,
@@ -44,6 +47,14 @@ internal class MobView(
 	val bumps: Int = 0,
 	/** How often this kind of mob took Rift Time since the fight began. */
 	val losses: Int = 0,
+	/** Its tag above the ground there, or null when that is not known. */
+	val mobHeight: Double? = null,
+	/** When the last click on it went out, or -1. */
+	val lastHit: Long = -1L,
+	/** Blocks of way to stand on a block of [blocks]: infinite when there is none, null when it was not looked for yet ([MobOrder.Seek]). */
+	val way: (Long) -> Double? = { null },
+	/** Blocks the feet run in a tick. */
+	val pace: Double = 0.28,
 )
 
 /** What a [MobTactic] wants done in a tick. */
@@ -57,8 +68,14 @@ internal sealed interface MobOrder {
 	/** Stay [radius] blocks away from ([x], [z]) as long as this order stands, and go on with others. */
 	class KeepAway(val x: Double, val z: Double, val radius: Double) : MobOrder
 
-	/** Keep running, in a loop and never into a dead end. */
+	/** Keep running away from the mob, in a loop and never into a dead end. */
 	data object Run : MobOrder
+
+	/** Find out how long the way onto each of these [blocks] is. */
+	class Seek(val blocks: Collection<Long>) : MobOrder
+
+	/** Get onto this block and stay on it. */
+	class Shelter(val block: Long) : MobOrder
 
 	/** No hits: look at the point ([x], [y], [z]); with [moving] the feet go round the mob meanwhile, else they rest. */
 	class Gaze(val x: Double, val y: Double, val z: Double, val moving: Boolean) : MobOrder
@@ -96,9 +113,10 @@ internal interface MobTactic {
 }
 
 /**
- * A mob that cannot be hurt for a while once its health falls to [below]. That time begins when the tag crosses the mark, when the mob
- * [shows] it otherwise, or when hits do nothing any more, and ends when it [isOver], or after [limit] ticks: then the mob is left alone
- * and the fight begins anew. The health is always the tag's: others may hit the mob, too.
+ * A mob that cannot be hurt for a while once its health is down to [below]. For some that time begins with the very hit that takes it there, for
+ * others with the next one, which does nothing ([starts]); or the mob [shows] it, or hits do nothing any more. It ends when it [isOver], when the
+ * mob is gone, or after [limit] ticks: then the mob is left alone and the fight begins anew. The health is always the tag's: others may hit
+ * the mob, too.
  */
 internal abstract class PhaseTactic(private val below: Double, private val limit: Long) : MobTactic {
 	final override var since = -1L
@@ -106,36 +124,63 @@ internal abstract class PhaseTactic(private val below: Double, private val limit
 	final override val inPhase: Boolean get() = since >= 0
 
 	/** Its health was seen above the mark, and not below it since: it still has its phase before it. */
-	protected var isArmed = false
+	private var isArmed = false
+
+	/** When the tag fell to the mark, or farther after that, with the phase still to come; or -1. And what it showed then. */
+	protected var ripeTick = -1L
 		private set
+	protected var ripeHealth = 0.0
+		private set
+	private var goneTicks = 0
+
+	/** Set by [isOver]: it was no phase after all, that one is still to come. */
+	protected var wasNone = false
 
 	final override fun order(view: MobView): MobOrder {
 		if (since < 0) {
 			if (!begins(view)) return MobOrder.Hit
 			since = view.tick
+			goneTicks = 0
+			wasNone = false
 			begin(view)
 		}
 		val elapsed = view.tick - since
-		if (isOver(view, elapsed)) {
-			since = -1L
+		goneTicks = if (view.health == null) goneTicks + 1 else 0
+		if (isOver(view, elapsed) || goneTicks >= GONE_TICKS) {
+			end()
+			if (wasNone) ripeTick = view.tick
 			return MobOrder.Hit
 		}
 		if (elapsed > limit) {
-			since = -1L
+			end()
 			return MobOrder.Leave(LEAVE_TICKS, "its phase did not end")
 		}
-		return dodge(view, elapsed).also { if (it is MobOrder.Leave) since = -1L }
+		return dodge(view, elapsed).also { if (it is MobOrder.Leave) end() }
+	}
+
+	private fun end() {
+		since = -1L
+		ripeTick = -1L
 	}
 
 	private fun begins(view: MobView): Boolean {
-		val shows = shows(view)
-		val health = view.health
-		val crossed = isArmed && health != null && health <= below
-		if (health != null) isArmed = health > below
-		return crossed || shows || view.vainTicks >= VAIN_TICKS
+		if (view.health != null) {
+			if (view.health > below) {
+				isArmed = true
+				ripeTick = -1L
+			} else if (isArmed || (ripeTick >= 0 && view.health < ripeHealth)) {
+				isArmed = false
+				ripeTick = view.tick
+				ripeHealth = view.health
+			}
+		}
+		return shows(view) || view.vainTicks >= VAIN_TICKS || (ripeTick >= 0 && starts(view, view.tick - ripeTick))
 	}
 
-	/** The mob is at it, whatever its health. */
+	/** Whether the phase is on, [ago] ticks after the tag fell to the mark. */
+	protected abstract fun starts(view: MobView, ago: Long): Boolean
+
+	/** The mob is at it, whatever its health. Asked every tick outside of a phase. */
 	protected abstract fun shows(view: MobView): Boolean
 
 	protected open fun begin(view: MobView) = Unit
@@ -146,14 +191,14 @@ internal abstract class PhaseTactic(private val below: Double, private val limit
 	protected abstract fun dodge(view: MobView, elapsed: Long): MobOrder
 
 	companion object {
-		/** Hits that do nothing for so long mean that nothing hurts it now: two hits of the server's one in ten ticks, and the way there and back. A guess. */
+		/** Hits that do nothing for so long mean that nothing hurts it now: one hit counts in 9 to 13 ticks (videos), so two of them. */
 		const val VAIN_TICKS = 25L
+
+		/** The tag stays through all phases (videos): without it for so long the mob is dead or gone. */
+		const val GONE_TICKS = 20
 
 		/** For so long a mob whose phase did not end is left alone. A guess. */
 		const val LEAVE_TICKS = 200L
-
-		/** No phase takes longer, a guess of the research; those that take work have their own limit. */
-		const val LIMIT_TICKS = 400L
 	}
 }
 

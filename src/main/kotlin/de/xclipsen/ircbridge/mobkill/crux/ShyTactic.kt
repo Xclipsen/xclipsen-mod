@@ -1,13 +1,13 @@
 package de.xclipsen.ircbridge.mobkill.crux
 
 /**
- * The Shy cannot be hurt for some seconds once it is down to [HEALTH], shows one of four lines instead of, or beside, its tag, and at the
- * end takes 60 s from everyone who looks its way. The server only knows where the player looks, so the view turns to the other side at
- * once, level, and the feet go a few blocks that way. It turns back when the line is gone for a moment and the tag shows again.
+ * The Shy cannot be hurt for about 3 s once it is down to [HEALTH] and hit once more: that hit does nothing, a moment later one of four lines
+ * shows above its tag, and with the end of that line it takes 60 s from everyone who looks its way. The view turns to the other side as soon as the line is there,
+ * level, and follows the Shy, which moves meanwhile; the feet go a few blocks off. It turns back when the line is gone.
  *
  * No other Shy in its phase within [RANGE] may be looked at either, whoever fights it: [CruxFights] sees to that at any time.
  */
-internal class ShyTactic : PhaseTactic(HEALTH, LIMIT_TICKS) {
+internal class ShyTactic : PhaseTactic(HEALTH, LINE_LIMIT_TICKS) {
 	/** When one of the lines was last seen, or -1. */
 	private var lineTick = -1L
 
@@ -16,6 +16,9 @@ internal class ShyTactic : PhaseTactic(HEALTH, LIMIT_TICKS) {
 
 	override fun shows(view: MobView): Boolean = view.names.any { isLine(it.text) && Bearings.distance(it.x, it.z, view.mobX, view.mobZ) <= OWN_LINE }
 
+	/** The line tells, and leaves two seconds. Only when it is not there long after it should be: turn anyway, the names may have changed. */
+	override fun starts(view: MobView, ago: Long): Boolean = ago >= NO_LINE_TICKS && view.lastHit - ripeTick >= COUNTS_TICKS
+
 	override fun begin(view: MobView) {
 		lineTick = -1L
 		turned = null
@@ -23,9 +26,7 @@ internal class ShyTactic : PhaseTactic(HEALTH, LIMIT_TICKS) {
 
 	override fun isOver(view: MobView, elapsed: Long): Boolean {
 		if (lines(view).isNotEmpty()) lineTick = view.tick
-		if (elapsed < SHORTEST_TICKS) return false
-		if (lineTick >= 0 && view.tick - lineTick < QUIET_TICKS) return false
-		return (lineTick >= 0 && view.health != null) || elapsed >= UNSEEN_TICKS
+		return if (lineTick >= 0) view.tick - lineTick >= QUIET_TICKS else elapsed >= UNSEEN_TICKS
 	}
 
 	override fun dodge(view: MobView, elapsed: Long): MobOrder {
@@ -37,14 +38,14 @@ internal class ShyTactic : PhaseTactic(HEALTH, LIMIT_TICKS) {
 	private fun lines(view: MobView): List<NameAt> = view.names.filter { isLine(it.text) && Bearings.distance(view.x, view.z, it.x, it.z) <= RANGE }
 
 	companion object {
-		/** One forum post; at 23 damage it is the second hit, and a third one still lands. */
+		/** One forum post; on the videos it was over at 60 and less, and not yet at 83 and more. */
 		const val HEALTH = 82.0
 
 		/** So near a line counts. SkyHanni warns from 8 blocks on, the distance the server checks is not known: 8 and a reserve. */
 		const val RANGE = 12.0
 
-		/** Look at least so many degrees past a Shy in its phase. Not known: "even slightly in their general direction" costs. To be measured. */
-		const val SAFE_DEGREES = 90.0
+		/** Look at least so many degrees past a Shy in its phase. On the videos 58 to 65 were safe twice and 3 cost 60 s; nothing is known in between. */
+		const val SAFE_DEGREES = 80.0
 
 		/** The line hangs over its own Shy. */
 		private const val OWN_LINE = 2.5
@@ -52,16 +53,22 @@ internal class ShyTactic : PhaseTactic(HEALTH, LIMIT_TICKS) {
 		/** The feet go so far from it; whether the distance matters is not known. */
 		const val STEP_AWAY = 4.0
 
-		/** "Several seconds" (wiki), 5 s (a guide of 2023): no phase is over sooner than this. */
-		const val SHORTEST_TICKS = 40L
+		/** The line came 12 to 17 ticks after the hit that took it below the mark (videos), and a reserve. */
+		const val NO_LINE_TICKS = 24L
 
-		/** The look is checked a little before the ding that ends it: turn back only when the line is gone for so long. */
-		const val QUIET_TICKS = 10L
+		/** A click so long after a hit that counted counts itself (videos: 9 to 13 ticks). */
+		private const val COUNTS_TICKS = 10L
 
-		/** Over by then when no line was seen, or no tag came back: 5 s and a reserve of 3. */
-		const val UNSEEN_TICKS = 160L
+		/** The look is checked in the moment the line vanishes (videos). Names are read every 5 ticks. */
+		const val QUIET_TICKS = 6L
 
-		/** Its four lines, exact names of an entity (wiki, SkyHanni). */
+		/** Over by then when no line was seen: from the hit on it takes 3 s (videos), and a reserve. */
+		const val UNSEEN_TICKS = 80L
+
+		/** The line shows for 40 to 46 ticks (videos). One that shows so long is stuck. */
+		const val LINE_LIMIT_TICKS = 200L
+
+		/** Its four lines, exact names of an entity of its own (wiki, SkyHanni, videos). For a frame or two before that it is called "Armor Stand": too short to be of use. */
 		private val LINES = setOf("Don't look at me!", "Look away!", "Eek!", "I'm ugly! :(")
 
 		fun isLine(text: String): Boolean = LINES.any { it.equals(text.trim(), ignoreCase = true) }

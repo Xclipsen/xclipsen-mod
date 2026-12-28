@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 
 class ScribeTacticTest {
 	/**
-	 * Draws a hollow X on 9 by 9 row by row, two blocks in five ticks. A block turns once the look was on it for three ticks, unless it is [hidden],
+	 * Draws a hollow X on 9 by 9 row by row, two blocks in five ticks, from 16 on. A block turns once the look was on it for three ticks, unless it is [hidden],
 	 * or when somebody walks over it. Afterwards the beam takes 20 s a second from who stands still.
 	 */
 	private class Scribe(val hidden: Set<Long> = emptySet(), val stubborn: Set<Long> = emptySet(), val plan: List<Long> = X) : ArenaMob("Scribe", 130.0) {
@@ -20,7 +20,7 @@ class ScribeTacticTest {
 		val coal = LinkedHashSet<Long>()
 		private val looked = HashMap<Long, Int>()
 		var still = 0
-		override val isVulnerable get() = since < 0
+		override fun takes(arena: CruxArena) = since < 0
 		override val blocks get() = coal
 		override fun sees(block: Long) = block !in hidden
 
@@ -28,7 +28,7 @@ class ScribeTacticTest {
 			if (!over && since < 0 && health <= 66.0) since = arena.tick
 			if (since < 0) return
 			val ticks = arena.tick - since
-			if (ticks > 10 && ticks % 5 < 2 && drawn < plan.size) coal += plan[drawn++]
+			if (ticks > 15 && ticks % 5 < 2 && drawn < plan.size) coal += plan[drawn++]
 			coal.removeAll { block ->
 				val on = arena.angleTo(BlockPos.getX(block) + 0.5, BlockPos.getY(block) + 1.0, BlockPos.getZ(block) + 0.5) < 6.0 && block !in hidden && block !in stubborn
 				if (on) looked.merge(block, 1, Int::plus)
@@ -50,7 +50,7 @@ class ScribeTacticTest {
 	}
 
 	@Test
-	fun `turns the whole pattern with the look, moves on after the drawing and finishes it`() {
+	fun `turns the whole pattern with the look, always on the move, and finishes it`() {
 		val scribe = Scribe()
 		val arena = CruxArena(ScribeTactic(), scribe)
 		assertTrue(arena.run { tactic.inPhase })
@@ -60,7 +60,7 @@ class ScribeTacticTest {
 		assertTrue(arena.run { scribe.health <= 0.0 })
 		assertEquals(0, arena.secondsLost)
 		assertEquals(6, arena.hits)
-		assertTrue(arena.orders.any { it is MobOrder.Gaze && !it.moving }, "it stands while the beam draws")
+		assertTrue(arena.orders.filterIsInstance<MobOrder.Gaze>().count { !it.moving } < 25, "it stands only until the first block")
 	}
 
 	@Test
@@ -84,7 +84,7 @@ class ScribeTacticTest {
 	@Test
 	fun `a block that stays coal whatever is done ends with the time limit`() {
 		val scribe = object : ArenaMob("Scribe", 60.0) {
-			override val isVulnerable = false
+			override fun takes(arena: CruxArena) = false
 			override val blocks = listOf(BlockPos.asLong(3, 99, 3))
 			override fun tick(arena: CruxArena) = Unit
 		}
