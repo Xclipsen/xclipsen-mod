@@ -558,9 +558,10 @@ internal object MobKillingBot {
 		if (warps != traveler.options.warps || reserve != traveler.options.manaReserve) traveler.options = TravelOptions(warps = warps, manaReserve = reserve)
 	}
 
-	/** A right click at a player or an NPC opens a menu; at a mob the item is used all the same. */
+	/** A right click at a player or an NPC opens a menu, and one at an armor stand never gets to the item; at another mob the item is used all the same. */
 	private fun takesUseClick(entity: Entity): String? =
-		if (entity is ArmorStand || entity.isRemoved || scanner.find(entity.id)?.let { it.rule != null || it.health != null } == true) null
+		if (entity is ArmorStand && !entity.isRemoved) "an armor stand under the crosshair"
+		else if (entity.isRemoved || scanner.find(entity.id)?.let { it.rule != null || it.health != null } == true) null
 		else if (entity is Player || entity.type === EntityTypes.VILLAGER) "a player or NPC under the crosshair" else null
 
 	/** The mana no warp may take: in the Rift, where it is little, what the heal item costs. */
@@ -839,7 +840,8 @@ internal object MobKillingBot {
 			enter(State.TRAVEL)
 			return
 		}
-		aim(player, entity)
+		// Past a mob that is an armor stand while the heal item is used ([takesUseClick]).
+		aim(player, entity, over = healing && entity is ArmorStand)
 		press(player, entity, distance, oneHit)
 		if (healing) return
 		if (!AutomationInput.selectHotbar(player, weaponSlot(target.rule))) return
@@ -955,14 +957,14 @@ internal object MobKillingBot {
 		return "another entity under the crosshair (${entity.type.descriptionId}, ${AutomationDebug.d2(entity.distanceTo(player).toDouble())})"
 	}
 
-	private fun aim(player: LocalPlayer, entity: Entity) {
+	private fun aim(player: LocalPlayer, entity: Entity, over: Boolean) {
 		val point = aimPoint(entity)
 		// The camera trails a moving goal: a little ahead of the body.
 		val ahead = (HumanRotation.lagSeconds * 20.0).coerceAtMost(MAX_LEAD_TICKS)
 		val x = point.x + (entity.x - entity.xOld) * ahead
 		val z = point.z + (entity.z - entity.zOld) * ahead
 		val look = EtherwarpRays.rotationTo(player.x, player.eyeY, player.z, x, point.y, z)
-		HumanRotation.follow(player, look[0], look[1], slack = HumanRotation.LOOK_SLACK)
+		HumanRotation.follow(player, look[0], if (over) OVER_PITCH else look[1], slack = HumanRotation.LOOK_SLACK)
 	}
 
 	private fun press(player: LocalPlayer, entity: Entity, distance: Double, through: Boolean) {
@@ -1254,6 +1256,8 @@ internal object MobKillingBot {
 	private const val IMPACT_CARE = 24.0f
 	/** So long it waits for the look that hits the most. */
 	private const val IMPACT_PATIENCE_TICKS = 12
+	/** A look over the head of whatever stands in front. */
+	private const val OVER_PITCH = -60.0f
 	private const val NO_HIT_TICKS = 100
 	private const val NO_HIT_SKIP_TICKS = 200L
 	private const val NO_WAY_SKIP_TICKS = 400L

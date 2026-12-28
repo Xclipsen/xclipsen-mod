@@ -92,6 +92,7 @@ internal class MobHealer {
 		val level = client.level ?: return State.BUSY
 		val look = player.lookAngle
 		if (EtherwarpRays.interactableInUseReach(EtherwarpRays.levelCells(level), player.x, player.eyeY, player.z, look.x, look.y, look.z)) return State.BUSY
+		if ((client.hitResult as? EntityHitResult)?.entity?.let(taker) != null) return State.BUSY
 		if (AutomationInput.clickUse(client) { fresh -> (fresh as? EntityHitResult)?.entity?.let(taker) ?: WarpBlocks.useClickTaker(client.level, fresh) }) {
 			usedTick = tick
 			healthBefore = player.health

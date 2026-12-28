@@ -82,7 +82,8 @@ feet moves the player to the middle of the block.
 
 ## Health
 
-- Below **Heal Below** it right-clicks the item in the **Heal Item** slot. The health is the share of the bar.
+- Below **Heal Below** it right-clicks the item in the **Heal Item** slot. The health is the share of the bar. The client gives a right click at an
+  armor stand to that and not to the item, so with a mob that is one (a head on an unseen stand) the bot looks over it meanwhile.
 - Without the mana for it (what the item's text says, else 50) it runs from the mobs until there is some, 2 minutes at most.
 - In the Rift no warp with the Aspect of the Leech touches the mana for one heal (`TravelOptions.manaReserve`). A warp of tier 2 costs 60,
   the melon 50, so with 100 mana the bot walks all the way. **Warp With Heal Mana** (off by default) lets a warp take it at 90 % health
