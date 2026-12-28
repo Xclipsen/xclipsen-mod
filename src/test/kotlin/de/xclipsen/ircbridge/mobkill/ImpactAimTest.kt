@@ -53,11 +53,24 @@ class ImpactAimTest {
 	}
 
 	@Test
-	fun `nothing is out of range, behind a wall or not wanted`() {
+	fun `nothing is wanted or in range`() {
 		assertNull(choose(emptyList()))
 		assertNull(choose(listOf(mob(1, 0.5, 18.5))), "too far")
+	}
+
+	@Test
+	fun `a wall stops the teleport but not the hit`() {
 		val walled = WalkGrid.floor().box(-20, 100, 3, 40, 104, 3)
-		assertNull(choose(listOf(mob(1, 0.5, 5.5)), cells = walled), "a wall between")
+		val cast = assertNotNull(choose(listOf(mob(1, 0.5, 5.5)), cells = walled))
+		assertTrue(cast.z < 3.0, "landed at ${cast.z}")
+		assertNull(choose(listOf(mob(1, 0.5, 9.5)), cells = walled), "too far behind it")
+	}
+
+	@Test
+	fun `it lands between two mobs when that hits both`() {
+		val cast = assertNotNull(choose(listOf(mob(1, -3.5, 8.5), mob(2, 4.5, 8.5))))
+		assertEquals(setOf(1, 2), cast.ids.toSet())
+		assertTrue(abs(cast.x - 0.5) <= 1.5, "landed at ${cast.x} ${cast.z}")
 	}
 
 	@Test

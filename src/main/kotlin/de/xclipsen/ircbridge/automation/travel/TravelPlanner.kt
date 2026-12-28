@@ -52,10 +52,13 @@ internal object TravelPlanner {
 			cancelled = true
 		}
 
-		/** Runs [search] to its end, for [work]. */
-		fun search(search: WalkSearch): WalkSearch {
+		/** Runs [search] to its end, for [work], or until it has come so far that [isEnough]. */
+		fun search(search: WalkSearch, isEnough: ((WalkSearch) -> Boolean)? = null): WalkSearch {
 			search.pause = { if (cancelled) throw CancellationException() }
-			while (search.run(SLICE) == WalkSearch.Status.RUNNING) if (cancelled) throw CancellationException()
+			while (search.run(if (isEnough == null) SLICE else SHORT_SLICE) == WalkSearch.Status.RUNNING) {
+				if (cancelled) throw CancellationException()
+				if (isEnough?.invoke(search) == true) break
+			}
 			return search
 		}
 
@@ -105,6 +108,7 @@ internal object TravelPlanner {
 	}
 
 	private const val SLICE = 2_000
+	private const val SHORT_SLICE = 250
 	private const val TRIES = 3
 	private const val QUEUE = 8
 }

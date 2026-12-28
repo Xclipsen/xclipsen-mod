@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.automation.travel.WalkCells
 import de.xclipsen.ircbridge.automation.travel.WalkFollower
 import de.xclipsen.ircbridge.automation.travel.WalkMotion
 import de.xclipsen.ircbridge.automation.travel.WalkSteering
+import it.unimi.dsi.fastutil.doubles.DoubleArrayList
 import net.minecraft.core.BlockPos
 import java.util.Random
 import kotlin.math.abs
@@ -16,7 +17,8 @@ import kotlin.math.sin
 /**
  * The feet in a fight: up to the mob, and one that takes several hits is kept at the edge of the reach, where most mobs cannot hit
  * back: closer the body backs off, farther it follows, in between it steps sideways. No step leads over an edge, into a wall, water or
- * anything harmful, wherever the run still in the body takes it ([WalkCells.lineWalkable]); a run that would, ends in a sneak. Pure.
+ * anything harmful, wherever the run still in the body takes it ([WalkCells.lineWalkable]); a run that would, ends in a sneak. With a
+ * Wither Impact the feet never stop ([onward]). Pure.
  */
 internal class MobFootwork(private val random: Random = Random()) {
 	class Body(
@@ -61,10 +63,7 @@ internal class MobFootwork(private val random: Random = Random()) {
 			if (rest <= THROUGH_DISTANCE) return halt
 			return intArrayOf(FORWARD or SPRINT, FORWARD).firstOrNull { restAfter(it) >= THROUGH_LEAST && safe(it) } ?: halt
 		}
-		if (tick >= sideUntil) {
-			sideUntil = tick + SIDE_TICKS + random.nextInt(SIDE_TICKS)
-			toRight = random.nextBoolean()
-		}
+		chooseSide(tick)
 		val side = if (toRight) RIGHT else LEFT
 		val other = if (toRight) LEFT else RIGHT
 		val back = if (body.speed > FAST) BACK or SNEAK else BACK
@@ -85,6 +84,51 @@ internal class MobFootwork(private val random: Random = Random()) {
 		val keys = if (best == FORWARD && isSafe(cells, body, cell, FORWARD or SPRINT)) FORWARD or SPRINT else best
 		crouched = keys and SNEAK != 0
 		return keys
+	}
+
+	/**
+	 * The keys of feet that run on whatever the hands and the camera do: towards ([dx], [dz]), and within [ROUND] blocks of that around
+	 * it, on a side that changes now and then.
+	 */
+	fun onward(cells: WarpCells, body: Body, dx: Double, dz: Double, tick: Long): Int {
+		val away = hypot(dx, dz)
+		if (away > ROUND) return toward(cells, body, dx, dz)
+		chooseSide(tick)
+		// In the outer half of the circle a little inwards, in the inner one outwards.
+		val inwards = away / ROUND - 0.5
+		val length = away.coerceAtLeast(1.0E-6)
+		// With the mob under the feet any way out will do: the one they run, or where they look.
+		val x = if (away > 0.1) dx / length else -body.vz
+		val z = if (away > 0.1) dz / length else body.vx
+		val turn = if (toRight) 1.0 else -1.0
+		val keys = toward(cells, body, x * inwards - z * turn, z * inwards + x * turn)
+		return if (keys and MOVES != 0) keys else toward(cells, body, x * inwards + z * turn, z * inwards - x * turn)
+	}
+
+	private fun chooseSide(tick: Long) {
+		if (tick < sideUntil) return
+		sideUntil = tick + SIDE_TICKS + random.nextInt(SIDE_TICKS)
+		toRight = random.nextBoolean()
+	}
+
+	/** The cell the body can run to straight on, up to [blocks] towards ([dx], [dz]) or a little off that way; null when it cannot get [AHEAD_LEAST] blocks far. */
+	fun ahead(cells: WarpCells, body: Body, dx: Double, dz: Double, blocks: Double): Long? {
+		val cell = WalkCells.standingCell(cells, body.x, body.y, body.z) ?: return null
+		val away = hypot(dx, dz)
+		if (away < AHEAD_LEAST) return null
+		val ground = DoubleArrayList()
+		for (share in doubleArrayOf(1.0, 0.5)) {
+			val far = blocks.coerceAtMost(away) * share
+			if (far < AHEAD_LEAST) return null
+			for (turn in AHEAD_TURNS) {
+				val x = body.x + (dx * cos(turn) - dz * sin(turn)) / away * far
+				val z = body.z + (dz * cos(turn) + dx * sin(turn)) / away * far
+				ground.clear()
+				if (!WalkCells.lineWalkable(cells, body.x, body.z, x, z, BlockPos.getY(cell), body.y, stepUp = body.stepHeight, moving = true, stepDown = WalkCells.STEP_HEIGHT, ground = ground)) continue
+				WalkCells.standingCell(cells, x, if (ground.isEmpty) body.y else ground.getDouble(ground.size - 1), z)?.let { return it }
+			}
+		}
+		return null
 	}
 
 	/** How far the body still comes once it has pressed [keys] for this tick and lets go of them. */
@@ -118,6 +162,7 @@ internal class MobFootwork(private val random: Random = Random()) {
 		const val RIGHT = 8
 		const val SPRINT = 16
 		const val SNEAK = 32
+		private const val MOVES = FORWARD or BACK or LEFT or RIGHT
 		private val ALL_WAYS = intArrayOf(FORWARD, BACK, LEFT, RIGHT, FORWARD or LEFT, FORWARD or RIGHT, BACK or LEFT, BACK or RIGHT)
 		private const val AT_LEAST_ALONG = 0.05
 
@@ -130,6 +175,11 @@ internal class MobFootwork(private val random: Random = Random()) {
 		/** A run up to a mob is not to end nearer than this. */
 		private const val THROUGH_LEAST = 0.2
 		private const val LEAST_LOOK = 0.7
+
+		/** This near to a mob the feet that run on go around it. */
+		private const val ROUND = 3.0
+		private const val AHEAD_LEAST = 1.0
+		private val AHEAD_TURNS = doubleArrayOf(0.0, 0.6, -0.6)
 
 		/** Farther off the view (degrees) the keys would not lead to the mob: the camera first. */
 		private const val FACING_DEGREES = 40.0

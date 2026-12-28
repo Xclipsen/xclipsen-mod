@@ -20,6 +20,9 @@ internal class MobImpacts {
 		var x = cast.x
 		var y = cast.y
 		var z = cast.z
+
+		/** It leads hardly anywhere: maybe no teleport comes at all. */
+		val stays = sqrt((cast.x - fromX) * (cast.x - fromX) + (cast.y - fromY) * (cast.y - fromY) + (cast.z - fromZ) * (cast.z - fromZ)) <= THERE
 	}
 
 	private val shots = ArrayDeque<Shot>()
@@ -98,11 +101,12 @@ internal class MobImpacts {
 			shot.y = y
 			shot.z = z
 		}
-		flying?.let { if (it.landed >= 0 || tick - it.tick > window.coerceAtMost(FLIGHT_TICKS)) flying = null }
+		// The feet run on: they are not where a click that stays would leave them. Its teleport, if one comes later, is still ours.
+		flying?.let { if (it.landed >= 0 || it.stays && tick - it.tick >= STAY_TICKS || tick - it.tick > window.coerceAtMost(FLIGHT_TICKS)) flying = null }
 	}
 
-	/** The last click's teleport is still to come. */
-	val isFlying: Boolean get() = flying != null
+	/** Where the last click leads, while its teleport is still to come. */
+	val flight: ImpactAim.Cast? get() = flying?.cast
 
 	/** The feet at ([x], [y], [z]) at [tick] are where a click of ours may have led: until its teleport was there, and a moment longer. */
 	fun explains(x: Double, y: Double, z: Double, tick: Long): Boolean = shots.any {
