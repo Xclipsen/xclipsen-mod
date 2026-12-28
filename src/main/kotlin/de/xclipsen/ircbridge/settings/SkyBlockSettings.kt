@@ -275,7 +275,7 @@ internal object SkyBlockSettings {
 			toggle(
 				"HUD",
 				{ it.mobKillingHudEnabled }, { config, value -> config.mobKillingHudEnabled = value },
-				description = "Shows the kills, kills per hour and what the bot is doing while it runs.",
+				description = "Shows what the bot is doing, the kills, coins (Motes in the Rift), drops and their value, each per hour too.",
 			)
 		}
 	}

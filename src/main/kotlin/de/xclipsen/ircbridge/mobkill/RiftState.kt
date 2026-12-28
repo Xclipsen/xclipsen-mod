@@ -17,6 +17,23 @@ internal object RiftClock {
 }
 
 /**
+ * A Splatter takes 8 hearts of the player's most when it is nearly dead, and whoever has no more than those then is thrown into the
+ * Oubliette. So it is only hit with more, until that is over. Pure.
+ */
+internal object Splatter {
+	private const val NAME = "Splatter"
+
+	/** Health (two a heart) that is not enough. */
+	const val TAKES = 16f
+
+	/** With this much health left it has done it: players name 67, the wiki 30 % of its 160. */
+	private const val OVER = 48.0
+
+	fun needsHearts(label: String, mobHealth: Double?, ownHealth: Float): Boolean =
+		label.equals(NAME, ignoreCase = true) && ownHealth <= TAKES && (mobHealth == null || mobHealth > OVER)
+}
+
+/**
  * The hearts a Splatter knocks out of the player: they lie around as heart particles and give back their share of the health when
  * walked over. Collected from the particles the server sends. Pure.
  */

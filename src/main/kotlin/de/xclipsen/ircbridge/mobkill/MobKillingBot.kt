@@ -8,6 +8,7 @@ import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.MacroLauncher
 import de.xclipsen.ircbridge.MacroRowState
+import de.xclipsen.ircbridge.WaypointFeature
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import de.xclipsen.ircbridge.XclipsenKeys
 import de.xclipsen.ircbridge.automation.AutomationDebug
@@ -36,6 +37,7 @@ import de.xclipsen.ircbridge.automation.travel.WalkPhysics
 import de.xclipsen.ircbridge.automation.travel.WalkSearch
 import de.xclipsen.ircbridge.mixin.LivingEntitySwingAccessor
 import de.xclipsen.ircbridge.mixin.SwingStateAccessor
+import de.xclipsen.ircbridge.loot.LootTracker
 import it.unimi.dsi.fastutil.longs.LongSet
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.minecraft.ChatFormatting
@@ -77,7 +79,14 @@ internal object MobKillingBot {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/mobkilling")
 	const val LABEL = "Mob Killing"
 
-	private enum class State { PICK, TRAVEL, FIGHT, FLEE, HEARTS, PATROL }
+	private enum class State(val label: String) {
+		PICK("Looking around"),
+		TRAVEL("On the way"),
+		FIGHT("Fighting"),
+		FLEE("Waiting for mana"),
+		HEARTS("Collecting hearts"),
+		PATROL("Looking for mobs"),
+	}
 
 	/** The mob it is after, and where its body was when the way to it was planned. */
 	private class Target(val seen: MobScanner.Seen, val rule: MobKillingRule) {
@@ -145,7 +154,9 @@ internal object MobKillingBot {
 	private var nextBreak = Long.MAX_VALUE
 	private var breakUntil = 0L
 	private var fleeSince = -1L
-	private var riftSeconds = -1
+	/** The Rift Time left by the action bar, or -1. */
+	var riftSeconds = -1
+		private set
 	private var lastStop = "-"
 	var kills = 0
 		private set
@@ -153,6 +164,10 @@ internal object MobKillingBot {
 	private var pads = PadGuard(null)
 	private var padsLevel: ClientLevel? = null
 	private var cells: WarpCells? = null
+
+	/** For the HUD: what it is at, and the mob it is after. */
+	val doing: String get() = if (onBreak) "On a break" else state.label
+	val targetLabel: String? get() = target?.seen?.label
 
 	private fun config(): BridgeConfig? = XclipsenIrcBridgeClient.instance?.config()
 
@@ -206,6 +221,7 @@ internal object MobKillingBot {
 		forget()
 		isRunning = true
 		kills = 0
+		LootTracker.start(LootTracker.DEFAULT_SOURCE, island.name, WaypointFeature.islandDisplayName(island))
 		tick = HotbarSwapGuard.currentTick()
 		startTick = tick
 		lastScan = Long.MIN_VALUE / 2
@@ -242,6 +258,7 @@ internal object MobKillingBot {
 		if (!isRunning) return
 		isRunning = false
 		lastStop = reason
+		LootTracker.stop()
 		traveler.stop()
 		WalkKeys.deactivate()
 		AutomationInput.deactivate()
@@ -415,6 +432,7 @@ internal object MobKillingBot {
 
 	private fun killed(label: String, x: Double, y: Double, z: Double) {
 		kills++
+		LootTracker.countKill(label)
 		patrol.record(island.name, x, y, z, tick)
 		LOGGER.debug("Mob Killing: kill {} of {}", kills, label)
 	}
@@ -428,14 +446,20 @@ internal object MobKillingBot {
 		if (player.maxHealth > fullHealth) fullHealth = player.maxHealth
 		val inRift = island == IslandType.THE_RIFT
 		val slot = config.mobKillingHealSlot - 1
-		val below = config.mobKillingHealBelowPercent / 100.0
+		val low = config.mobKillingHealBelowPercent / 100.0
+		val target = target?.takeIf { state == State.TRAVEL || state == State.FIGHT }?.takeIf { needsHearts(player, it.id) }
+		if (target != null && (slot < 0 || player.maxHealth <= Splatter.TAKES)) {
+			giveUp(target, NO_HEARTS_SKIP_TICKS, "too few hearts for it")
+			return false
+		}
+		val below = if (target == null) low else maxOf(low, NEARLY_FULL)
 		if (slot < 0) {
-			if (!inRift || player.health > player.maxHealth * below) return false
+			if (!inRift || player.health > player.maxHealth * low) return false
 			stop("low health and no heal item is set", BotStopCause.FAILSAFE)
 			return null
 		}
 		// The way with the AOTV waits for the hands.
-		if (player.health <= player.maxHealth * below && traveler.keepsAotv && traveler.phase == Traveler.Phase.WALKING) {
+		if (player.health <= player.maxHealth * low && traveler.keepsAotv && traveler.phase == Traveler.Phase.WALKING) {
 			traveler.hold()
 			enter(State.PICK)
 		}
@@ -449,11 +473,21 @@ internal object MobKillingBot {
 			MobHealer.State.NO_ITEM -> stop("no heal item left", BotStopCause.FAILSAFE)
 			MobHealer.State.USELESS -> stop("the heal item does nothing", BotStopCause.FAILSAFE)
 			MobHealer.State.NO_MANA -> {
-				if (state != State.FLEE) startFleeing()
+				if (target != null && player.health > player.maxHealth * low) {
+					giveUp(target, NO_HEARTS_SKIP_TICKS, "no mana for the hearts it needs")
+				} else if (state != State.FLEE) {
+					startFleeing()
+				}
 				return false
 			}
 		}
 		return null
+	}
+
+	/** Whether the mob [id] is a Splatter that must not be hit with the hearts there are now. */
+	private fun needsHearts(player: LocalPlayer, id: Int): Boolean {
+		val seen = scanner.find(id) ?: return false
+		return island == IslandType.THE_RIFT && Splatter.needsHearts(seen.label, seen.health, player.health)
 	}
 
 	private fun startFleeing() {
@@ -932,6 +966,9 @@ internal object MobKillingBot {
 	private const val NO_HIT_SKIP_TICKS = 200L
 	private const val NO_WAY_SKIP_TICKS = 400L
 	private const val IMMUNE_SKIP_TICKS = 300L
+	private const val NO_HEARTS_SKIP_TICKS = 300L
+	/** Heals up to here before a Splatter. */
+	private const val NEARLY_FULL = 0.9
 
 	private const val FLEE_BLOCKS = 40.0
 	private const val FLEE_FAR = 24.0
