@@ -145,11 +145,12 @@ bot goes on as before.
 
 1. It looks at the sidebar for a new one: 3 s, 6 s when the quest completed by itself, 30 s when Auto-Slayer has paid for one in this run.
    Hypixel does not say in the open whether Auto-Slayer is on, so what counts is whether a quest comes.
-2. Else it stands still and sends `/call maddox` (`/call slayer` when nobody answers), follows the `[OPEN MENU]` link of his answer (only
+2. Else, once no mob that has hit it in the last 5 s is alive and its health is above **Heal Below**, it stands still and sends `/call maddox` (`/call slayer` when nobody answers), follows the `[OPEN MENU]` link of his answer (only
    `/cb <id>`) and clicks: `Slayer` → the Revenant Horror, `Revenant Horror` → the tier, `Confirm` → Confirm. The items are found by name and
    text, each click comes 0.25 to 0.65 s after the menu. The tier is **Quest Tier** (IV) for the first quest, then that of the last one.
 3. An item that is not there, or a menu that does not come within 4 s: nothing is clicked, the menu is closed, the bot says it once and goes on
-   without a quest; it tries again after 30 s. Too few coins (**Minimum Purse** and the cost), nobody picking up, a fight: again after 10 to
+   without a quest; it tries again after 30 s. The same when its health gets low meanwhile. A menu that comes up to 5 s too late is closed,
+   no alarm. Too few coins (**Minimum Purse** and the cost), nobody picking up, a fight: again after 10 to
    60 s. No Abiphone, no reception, a locked tier: not again in this run.
 
 Any other menu stops the bot as before (`docs/bot-safety.md`). Another slayer's quest is never cancelled: the run does without the

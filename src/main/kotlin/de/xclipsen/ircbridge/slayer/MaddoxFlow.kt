@@ -63,6 +63,8 @@ internal class MaddoxFlow(private val random: Random = Random()) {
 	var workingCall: String? = null
 		private set
 
+	/** What the tier item says the quest costs. */
+	private var price: Double? = null
 	private var phaseSinceMs = 0L
 	/** When the last call went out (-1: none yet); the screen exemption counts from it. */
 	private var callAtMs = -1L
@@ -99,6 +101,7 @@ internal class MaddoxFlow(private val random: Random = Random()) {
 		startsAtBegin = starts
 		problem = ""
 		cost = null
+		price = null
 		triedFallback = false
 		link = ""
 		pendingClick = null
@@ -165,6 +168,7 @@ internal class MaddoxFlow(private val random: Random = Random()) {
 				if (click != null) {
 					if (nowMs < clickAtMs) return Action.None
 					pendingClick = null
+					if (phase == Phase.MENU_CONFIRM) cost = price
 					to(next(phase), nowMs, "clicked ${click.title} slot ${click.slot}")
 					return click
 				}
@@ -227,7 +231,7 @@ internal class MaddoxFlow(private val random: Random = Random()) {
 				MaddoxTexts.tierProblem(tierItem)?.let { problem ->
 					return unavailable(nowMs, "Revenant Horror ${SlayerTiers.roman(tier)}: $problem", if (MaddoxTexts.isLocked(tierItem)) 0L else RETRY_MS, close = true)
 				}
-				cost = MaddoxTexts.cost(tierItem.lore)
+				price = MaddoxTexts.cost(tierItem.lore)
 			}
 			else -> MaddoxTexts.confirmItem(items)
 		}
@@ -250,9 +254,14 @@ internal class MaddoxFlow(private val random: Random = Random()) {
 			Phase.MENU_TIER -> title == MaddoxTexts.REVENANT_TITLE || title == MaddoxTexts.SLAYER_TITLE
 			Phase.MENU_CONFIRM -> title == MaddoxTexts.CONFIRM_TITLE || title == MaddoxTexts.REVENANT_TITLE
 			Phase.WAIT_START -> title == MaddoxTexts.CONFIRM_TITLE
+			// What was asked for before the call ended may come late; it is only closed.
+			Phase.DONE, Phase.FAILED, Phase.UNAVAILABLE -> nowMs - phaseSinceMs <= LATE_MS && title in TITLES
 			else -> false
 		}
 	}
+
+	/** Breaks a call off for [why]; a menu of ours is closed. */
+	fun hangUp(why: String, nowMs: Long): Action = if (busy) failed(nowMs, why) else Action.None
 
 	/** Ends the restart (the bot stopped or the world changed): a menu of ours is closed. */
 	fun abort(reason: String, nowMs: Long): Action {
@@ -331,6 +340,9 @@ internal class MaddoxFlow(private val random: Random = Random()) {
 		const val START_MS = 5_000L
 		/** The screen policy accepts the menus this long after the call, never later. */
 		const val ACCEPT_WINDOW_MS = 30_000L
+		/** A menu that was asked for before the call ended may come so much later. */
+		const val LATE_MS = 5_000L
+		val TITLES = setOf(MaddoxTexts.SLAYER_TITLE, MaddoxTexts.REVENANT_TITLE, MaddoxTexts.CONFIRM_TITLE)
 		/** A refusal that may pass (no pick-up, a low purse) is tried again after this long. */
 		const val RETRY_MS = 60_000L
 		const val COMBAT_RETRY_MS = 10_000L

@@ -68,6 +68,29 @@ class SlayerRunTest {
 	}
 
 	@Test
+	fun `the next quest may start in the same moment the last one ends`() {
+		val run = run()
+		run.go(5_000, quest("Slay the boss!"))
+		run.onChat("  SLAYER QUEST COMPLETE!", now)
+		run.onChat("  SLAYER QUEST STARTED!", now)
+		assertNull(run.go(60_000, quest("(0/40k) Combat XP")))
+		assertEquals(Phase.DONE, run.flow.phase)
+	}
+
+	@Test
+	fun `when Maddox takes the XP of a quest that was over before, his menu still counts`() {
+		val run = run()
+		assertEquals(Action.Command("call maddox"), run.go(20_000, quest("Boss slain!")))
+		run.onChat("✆ Maddox: Hello!", now)
+		run.flow.onLink("/cb 1234abcd-12ab-34cd-56ef-1234567890ab", now)
+		assertNotNull(run.go(5_000, quest("Boss slain!")))
+		run.onChat("  SLAYER QUEST COMPLETE!", now)
+		assertNull(run.go(200, none))
+		assertEquals(Phase.LINK, run.flow.phase)
+		assertTrue(run.flow.acceptsScreen("Slayer", now))
+	}
+
+	@Test
 	fun `once Auto-Slayer has paid for a quest it gets more time`() {
 		val run = run()
 		run.go(5_000, quest("Slay the boss!"))
@@ -156,6 +179,7 @@ class SlayerRunTest {
 		)
 		for ((title, item) in menus) {
 			run.flow.onMenu(title, listOf(item), now)
+			assertNull(run.flow.cost)
 			assertEquals(Action.Click(item.slot, title), run.go(5_000, none))
 		}
 		assertEquals(0.0, run.takeCosts())

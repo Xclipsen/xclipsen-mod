@@ -69,6 +69,7 @@ internal class MobSlayer(private val host: SlayerHost) {
 	private val dangers = AtonedDangers()
 	private var boss: Entity? = null
 	private var bossId = NO_BOSS
+	private var bossName = ""
 	private val seenLabels = HashSet<String>()
 	private val refused = HashSet<String>()
 	private var lastDetail = ""
@@ -155,7 +156,8 @@ internal class MobSlayer(private val host: SlayerHost) {
 		val now = System.currentTimeMillis()
 		val others = level.players().filter { it !== player && it.uuid.version() == REAL_PLAYER && !it.isSpectator }
 		val mobs = host.mobs.mapNotNull { seen ->
-			val name = seen.facts.nametags.firstOrNull { RevenantNames.isBoss(it.name) || RevenantNames.isMiniboss(it.name) }?.name ?: return@mapNotNull null
+			// The label of the own boss may be missing for a look, or say something else during its countdown.
+			val name = seen.facts.nametags.firstOrNull { RevenantNames.isBoss(it.name) || RevenantNames.isMiniboss(it.name) }?.name ?: bossName.takeIf { seen.id == bossId } ?: return@mapNotNull null
 			val entity = seen.entity
 			val owner = seen.facts.summoner ?: if (RevenantNames.isBoss(name)) SlayerOwnerTag.ownerOf(labelsAbove(level, entity)) else null
 			RevenantAttribution.Mob(seen.id, entity.uuid, entity.x, entity.y, entity.z, name, owner, others.any { it.distanceTo(entity) <= OTHERS_BLOCKS })
@@ -167,6 +169,7 @@ internal class MobSlayer(private val host: SlayerHost) {
 		val labels = boss?.let { labelsAbove(level, it) }.orEmpty()
 		if (own != null && own.id != bossId) LOGGER.info("Mob Killing: own boss {} (id {}, tier {})", own.name, own.id, run.bossTier)
 		bossId = own?.id ?: NO_BOSS
+		bossName = own?.name.orEmpty()
 		// How the labels look and what they say in the fight is not known for sure.
 		for (label in labels) if (seenLabels.size < MOST_LABELS && seenLabels.add(label.replace(NUMBER, "#"))) LOGGER.info("Mob Killing: label of the own boss: {}", label)
 		if (own != null && run.isMeleeOnly) dangers.follow(own.x, own.z, labels.any { it.startsWith(AtonedDangers.BOOM) }, host.tick) else dangers.clear()
@@ -222,10 +225,20 @@ internal class MobSlayer(private val host: SlayerHost) {
 			LOGGER.info("Mob Killing: slayer quest for {} coins", coins.toLong())
 		}
 		report(client, run.flow)
-		if (!run.flow.busy) return false
+		if (!run.flow.busy) {
+			// One of Maddox' menus that came too late.
+			if (client.gui.screen()?.let(::expects) == true) close()
+			return false
+		}
 		doing = "Starting a slayer quest"
 		stand()
 		return true
+	}
+
+	/** The health is low: a call is broken off, so that the bot can heal and fight; a new try comes later. */
+	fun hangUp(client: Minecraft) {
+		val run = run ?: return
+		apply(client, run.flow.hangUp("low health", System.currentTimeMillis()))
 	}
 
 	private fun stand() {
@@ -278,7 +291,7 @@ internal class MobSlayer(private val host: SlayerHost) {
 	/** Closes the menu if it is one of Maddox'. */
 	private fun close() {
 		val client = Minecraft.getInstance()
-		if (openMenu(client)?.let(::title) in TITLES) client.player?.closeContainer()
+		if (openMenu(client)?.let(::title) in MaddoxFlow.TITLES) client.player?.closeContainer()
 	}
 
 	// ── The T5 boss ───────────────────────────────────────────────────
@@ -373,7 +386,6 @@ internal class MobSlayer(private val host: SlayerHost) {
 		fun isOwnRule(rule: MobKillingRule): Boolean = rule.id.startsWith(ID)
 
 		private const val ID = "slayer "
-		private val TITLES = setOf(MaddoxTexts.SLAYER_TITLE, MaddoxTexts.REVENANT_TITLE, MaddoxTexts.CONFIRM_TITLE)
 		private const val NO_BOSS = -1
 		private const val NO_CELL = Long.MIN_VALUE
 		private const val REAL_PLAYER = 4

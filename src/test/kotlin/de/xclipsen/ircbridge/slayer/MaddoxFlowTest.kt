@@ -7,6 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MaddoxFlowTest {
@@ -82,12 +83,13 @@ class MaddoxFlowTest {
 		flow.onMenu("Revenant Horror", tierMenu, now)
 		val (tier, at2) = tickUntilAction(flow, now)
 		assertEquals(Action.Click(14, "Revenant Horror"), tier)
-		assertEquals(50_000.0, flow.cost)
+		assertNull(flow.cost)
 		now = at2 + 300
 		flow.onMenu("Confirm", confirmMenu, now)
 		val (confirm, at3) = tickUntilAction(flow, now)
 		assertEquals(Action.Click(11, "Confirm"), confirm)
 		assertEquals(Phase.WAIT_START, flow.phase)
+		assertEquals(50_000.0, flow.cost)
 		assertEquals(Action.Close, flow.tick(at3 + 500, true, 1, 1e9))
 		assertEquals(Phase.DONE, flow.phase)
 	}
@@ -171,6 +173,10 @@ class MaddoxFlowTest {
 		assertEquals(Action.Close, action)
 		assertEquals(Phase.FAILED, flow.phase)
 		assertTrue(at2 - linked >= MaddoxFlow.MENU_MS)
+		// It may still come: ours to close, but never read, and nobody else's.
+		assertTrue(flow.acceptsScreen("Slayer", at2 + 500))
+		assertFalse(flow.reads("Slayer") || flow.acceptsScreen("Bazaar", at2 + 500))
+		assertFalse(flow.acceptsScreen("Slayer", at2 + MaddoxFlow.LATE_MS + 1))
 	}
 
 	@Test
@@ -197,6 +203,19 @@ class MaddoxFlowTest {
 		assertIs<Action.Close>(flow.abort("stopped", linked + 200))
 		assertFalse(flow.busy)
 		assertEquals(Phase.IDLE, flow.phase)
+	}
+
+	@Test
+	fun `hung up in a menu, it is closed, and only a new try calls again`() {
+		val flow = flow()
+		assertEquals(Action.None, flow.hangUp("low health", 0))
+		flow.begin(0, 1, 0, 0, 0)
+		val (_, at) = tickUntilAction(flow, 0)
+		val linked = follow(flow, at + 100)
+		assertEquals(Action.Close, flow.hangUp("low health", linked + 100))
+		assertEquals(Phase.FAILED, flow.phase)
+		assertEquals("low health", flow.problem)
+		assertEquals(Action.None, tickUntilAction(flow, linked + 150).first)
 	}
 
 	@Test

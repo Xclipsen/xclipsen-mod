@@ -43,6 +43,9 @@ internal class SlayerQuestState {
 		private set
 	var failures = 0
 		private set
+	/** [starts] when the last quest ended: one more by now is the next quest. */
+	var startsAtEnd = 0
+		private set
 	private var missingReads = 0
 	/** False from an end until a new quest shows (its start line, or the sidebar's grinding or boss block later on). */
 	private var questSinceEnd = true
@@ -67,7 +70,7 @@ internal class SlayerQuestState {
 	fun revenantTier(): Int? = sidebar?.takeIf { it.type == SlayerType.REVENANT }?.tier
 
 	private fun freshStart(nowMs: Long): Boolean =
-		startedAtMs > 0L && nowMs - startedAtMs <= START_GRACE_MS && (endedAtMs < startedAtMs)
+		startedAtMs > 0L && nowMs - startedAtMs <= START_GRACE_MS && questSinceEnd
 
 	/** One read of the sidebar; two reads in a row without a quest block clear it (a single empty read is a redraw). */
 	fun onSidebar(quest: SidebarQuest?, nowMs: Long) {
@@ -117,6 +120,7 @@ internal class SlayerQuestState {
 			return
 		}
 		questSinceEnd = false
+		startsAtEnd = starts
 		val type = sidebar?.type ?: chatType
 		if (type == SlayerType.REVENANT || type == null) sidebar?.tier?.let { lastRevenantTier = it }
 		end = kind

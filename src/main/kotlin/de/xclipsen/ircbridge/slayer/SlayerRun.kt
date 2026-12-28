@@ -91,14 +91,16 @@ internal class SlayerRun(private val tier: Int, private val minPurse: Long, rand
 	fun takeCosts(): Double = owed.also { owed = 0.0 }
 
 	private fun noteEnds(nowMs: Long) {
+		// Maddox takes the XP of a quest that ended before: his menu comes all the same.
+		val isCalling = flow.busy
 		if (quest.completes != seenCompletes) {
 			seenCompletes = quest.completes
 			losses = 0
-			begin(nowMs, autoMs())
+			if (!isCalling) begin(nowMs, autoMs(), quest.startsAtEnd)
 		}
 		if (quest.failures != seenFailures) {
 			seenFailures = quest.failures
-			if (++losses >= MAX_LOSSES) stopReason = "$MAX_LOSSES slayer quests lost in a row" else begin(nowMs, autoMs())
+			if (++losses >= MAX_LOSSES) stopReason = "$MAX_LOSSES slayer quests lost in a row" else if (!isCalling) begin(nowMs, autoMs(), quest.startsAtEnd)
 		}
 	}
 
@@ -111,15 +113,15 @@ internal class SlayerRun(private val tier: Int, private val minPurse: Long, rand
 		if (idleSinceMs < 0) idleSinceMs = nowMs
 		if (!mayStart || nowMs - idleSinceMs < if (flow.phase == MaddoxFlow.Phase.IDLE) SETTLE_MS else RETRY_MS) return
 		idleSinceMs = -1L
-		begin(nowMs, autoMs = 0L)
+		begin(nowMs, autoMs = 0L, quest.starts)
 	}
 
 	/** How long Auto-Slayer has for the next quest. Hypixel does not say whether it is on: with it a quest completes, without it the XP waits at Maddox. */
 	private fun autoMs(): Long =
 		if (quest.end != SlayerQuestState.End.COMPLETE) MaddoxFlow.LOOK_MS else if (quest.autoSlayerAtMs > 0) MaddoxFlow.AUTO_ON_WAIT_MS else MaddoxFlow.AUTO_WAIT_MS
 
-	private fun begin(nowMs: Long, autoMs: Long) {
-		flow.begin(nowMs, quest.lastRevenantTier ?: tier, autoMs, quest.starts, minPurse)
+	private fun begin(nowMs: Long, autoMs: Long, starts: Int) {
+		flow.begin(nowMs, quest.lastRevenantTier ?: tier, autoMs, starts, minPurse)
 		isBooked = false
 	}
 

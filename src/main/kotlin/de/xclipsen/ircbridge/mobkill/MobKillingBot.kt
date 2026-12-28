@@ -440,8 +440,10 @@ internal object MobKillingBot {
 		}
 		allowTravel(player, config)
 		takeBreak(config)
+		val isLow = player.health <= player.maxHealth * config.mobKillingHealBelowPercent / 100.0
+		if (isLow) slayer.hangUp(client)
 		val healing = if (slayer.isInMenu) false else heal(client, player, config) ?: return
-		val calls = slayer.tick(client, player, mayStart = state != State.FLEE && !healing && !onBreak)
+		val calls = slayer.tick(client, player, mayStart = state != State.FLEE && !healing && !isLow && !onBreak && attackers.keys.none { scanner.find(it)?.isDead == false })
 		slayer.stopReason?.let { return stop(it, BotStopCause.FAILSAFE) }
 		if (calls || cruxes.tick(client, player, healing)) {
 			emptySince = -1L
