@@ -31,6 +31,7 @@ Create a new module only when its purpose is clearly distinct. Before writing a 
 | X-ray box (fill, wireframe or both) and tracer around an entity or block | `SafariEspRenderer.renderBoxes` / `renderBox` with `EspBoxStyle` (Safari ESPs, Visitor Helper, Sven 5 Solver) |
 | A macro (a bot that plays for the player) the B launcher can start and stop | one `LauncherMacro` in `MacroLauncher.macros`: `isRunning`, a cheap `blocker` (why it cannot start now), `setup` (its "Profile on Start" / "Loadout on Start" fields, declared with `macroStartSetup` in its settings and checked in `normalizeMacroStartSetup`), `start` (runs after the loadout swap; the profile follows once the macro runs), `stop`. Its own key and commands start it through `MacroLauncher.start` / `startOrCancel`, never `start` directly |
 | Equip a loadout before an automated action | `ProfilesFeature.equipLoadoutForMacro` (sends `/loadouts`, clicks through the loadout-key safety checks, closes the menu, waits for "You equipped"); `activateProfileForMacro` for a profile |
+| A way through SkyBlock menus (open one, click on, read, close) | `automation/MenuWalk`, one per way: a command or an NPC the caller just clicked, `isOwn(title)` and a pure `step(title, items, clicked)` that answers `Click`, `Done`, `Wait` or `Fail`; see the notes below the table and `HideonleafJumpBoostOff`. Loadouts keep their own flow in `ProfilesFeature` |
 | A `/warp` of a bot | `automation/travel`: `WarpCommand` for a module's own warp with its retries (the Commission Macro's `/warp camp`), `TripWarp` for the shortcut or the way out of a trip, `Warps` for the destinations. Never send the command yourself: the limits, answers and locked destinations are there (`docs/travel-warps.md`) |
 | Launch pads, portals and lifts on a bot's way | `automation/travel`: `TravelPads` (the list per island, places without AOTV and Etherwarp) and `PadGuard` (closes them for the search and the warps, keeps a slide off them); not connected to a walker yet (`docs/travel-pads.md`) |
 | A bot's genuine inputs (use/attack clicks, held keys, hotbar swaps) | `automation/AutomationInput` (`activate` while the bot runs): `clickUse`/`clickAttack` with a guard on the fresh crosshair, `holdUse`, `holdAttack`/`releaseAttack` (renewed every tick; vanilla's own `continueDestroyBlock` digs while the guard accepts the block; a dig vanilla already counts on the same block starts again only after a release and a `clickAttack`, see `AutoMinerBot`), `selectHotbar`. `playerMovement` lets the player's own sneak pass through like the movement keys (the Auto Miner; off for bots that steer the body). Camera turns through `HumanRotation` |
@@ -52,6 +53,13 @@ Create a new module only when its purpose is clearly distinct. Before writing a 
 | The price of any item by id (both Bazaar sides, else the lowest BIN) | `loot/ItemPrices.quotes(ids, sellOffer)`: cached, looked up in the background. The id of an item, pets, books and runes included, is `SkyBlockItemIds.priceId` |
 | A plain-text tracker HUD (columns, rates, title with the run state) | `TrackerHud` in `TrackerSupport.kt`: `Row`, `layout`, `title`, `rate` and `Cache`, which rebuilds the rows a few times per second instead of per frame. `TrackerFormat` has the number and time formats, `TrackerFileStore` the per-account file |
 | The hover texts of a chat message ("[Sacks]" item lists, …) | `ChatHover.texts(message)` |
+
+`MenuWalk` notes: call `tick()` every client tick, **also after its end** (it closes a menu that comes late), and `cancel()`
+when the module stops or the world changes. The step finds items by name and lore, never by a fixed slot, and gets only the
+chest's own slots. `Click(item, opens = true)` opens the next menu and is repeated after 20 ticks without an answer;
+`opens = false` (a toggle, an exchange) goes out again only once the item has changed. `onDone` gets null or a `Failure`
+with its `Cause` and a sentence for chat; what a walk came to read is in `lastMenu`. Pauses and limits are `MenuWalk.Options`. A
+bot also passes `expects(screen)` to its screen check (`docs/bot-safety.md`). Tests use `FakeMenuWorld` with a trimmed scan.
 
 Examples in the code: Pickobulus Helper and Block Abilities in Mineshaft are toggles inside Pickaxe Cooldown. Duplico ESP and Hideyho ESP share one
 `safariEspMode` field (`settings/SafariSettings.kt`).
