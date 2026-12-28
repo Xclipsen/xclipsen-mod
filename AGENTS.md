@@ -14,8 +14,8 @@ These rules apply to the entire repository.
 
 ## Pull Requests
 
-- Every change goes through a PR against `main` from its own branch (global rules in `agent-rules/AGENTS.md`); work in a worktree under `/root/workspace/.worktrees/xclipsen-mod/<branch>`.
-- Merge gate (global rules): `./gradlew jar` and the tests that fit the change (`./gradlew test --tests …`) green on `netcup`, no conflict with `main`, self-review without open findings → the thread squash-merges itself. No waiting for the GitHub CI: `Build Mod` runs only on `main`, after the merge. All unit tests run every night on `main` (`nachtlauf`) and before a build goes to `dev` or `stable` (`nachtlauf xclipsen-mod`). Promoting a build to `dev` or `stable` still needs la's word (see "Loader and Release Channels").
+- PRs, worktrees and the merge gate follow the global rules (`agent-rules/AGENTS.md`). The checks that fit here: `./gradlew jar -PskipUpload` and the tests of the changed code and what uses it (`./gradlew test --tests …`).
+- The GitHub CI (`Build Mod`) runs only on `main`, after the merge. All unit tests run every night on `main` on `netcup` (`nachtlauf`) and before a build goes to `dev` or `stable` (`nachtlauf xclipsen-mod` there). Promoting a build to `dev` or `stable` still needs la's word (see "Loader and Release Channels").
 - Test instance: none; builds reach the game through the `privat` channel.
 
 ## Project and Validation
@@ -23,9 +23,8 @@ These rules apply to the entire repository.
 - Never add or send dangerous packets that could result in anyone being banned from Minecraft servers.
 - The project is a client-only Fabric mod. Do not add server entrypoints or server-side requirements unless explicitly requested.
 - Use only the Gradle Wrapper (`./gradlew`). The project requires JDK 25.
-- By default, validate changes with `./gradlew jar`. The GitHub CI on `main` runs the same command.
-- `./gradlew build` additionally runs the unit tests; like `jar`, it uploads the core build into `privat`.
-- Every successful `./gradlew jar` automatically signs the core JAR and uploads it into the `privat` release channel (task `uploadPrivateBuild`, finalizer of `jar`). The user has granted standing consent for this upload; it is how builds reach the user's game. On a machine without the release secrets, or offline, the task skips the upload with a note. `-PskipUpload` skips it on purpose.
+- Validate changes with `./gradlew jar -PskipUpload`; `./gradlew build -PskipUpload` additionally runs all unit tests.
+- **Checks never upload.** Without `-PskipUpload`, every successful `jar` or `build` signs the core JAR and uploads it into the `privat` release channel (task `uploadPrivateBuild`), and the backend keeps only the newest 10 builds there. Upload only when la should try something in the game: one `./gradlew jar` at the end, then tell la which version it is and what to try. No need to ask before that upload (la, 2026-12-28). `./gradlew test` never uploads; with `CI` set, without the release secrets or offline, the task skips the upload with a note.
 - Maintain target and dependency versions centrally in `gradle.properties` and do not duplicate them unnecessarily in the source code.
 - Unit tests live in `src/test` (pure logic, run by `./gradlew test` and `build`); headless client screenshots of screens run through `scripts/client-screenshots.sh` (`docs/testing.md`). Add tests for new parsing, rules, and state logic, and screenshot targets for new or changed screens. Neither replaces an in-game test: do not present a successful build or screenshot as one; mixins, rendering, Hypixel detection, and runtime behavior must be checked manually as needed.
 - How new features, settings, HUD elements, commands, and screens plug into the mod is described in `docs/developer-guide.md`. Keep it current when you change one of those integration points.
@@ -129,8 +128,9 @@ These rules apply to the entire repository.
 ## Loader and Release Channels
 
 - Users install only the loader (`loader/`, pure Java, mod id `xclipsen_mod`, JAR `xclipsen-mod-X.Y.Z.jar`, version `loader_mod_version`). On every start it fetches the core mod (the root project, mod id `xclipsen_mod_core`) of its channel from the mod backend, verifies the Ed25519 signature and adds it to Fabric's mod list before Mixin starts. Design and facts: `docs/loader-plan.md`; backend side: `docs/releases.md` in the backend repository.
-- Channels: `privat` (every `./gradlew jar` build, only for allowlisted accounts) → `dev` (opt-in) → `stable` (default). Builds are promoted on the backend admin page `https://api.xclipsen.de/admin/releases`; promoting never rebuilds, the same signed JAR moves on.
-- New work always goes into `privat` first. Agents upload there on their own, without asking (every `./gradlew jar` does it). A build moves on to `dev` only when la explicitly says so for that build, and from `dev` to `stable` likewise; never promote on your own.
+- State (2026-12-28): the GitHub `latest` release is still the old all-in-one mod `v1.4.5`; the loader exists only as the pre-release `v2.0.0-pre.1`.
+- Channels: `privat` (builds la should try, only for allowlisted accounts) → `dev` (opt-in) → `stable` (default). Builds are promoted on the backend admin page `https://api.xclipsen.de/admin/releases`; promoting never rebuilds, the same signed JAR moves on.
+- New work always goes into `privat` first. Agents upload there on their own, without asking, but only a build la should try (see "Project and Validation"). A build moves on to `dev` only when la explicitly says so for that build, and from `dev` to `stable` likewise; never promote on your own.
 - `./gradlew jar` builds the core as `X.Y.Z-dev.<UTC date>.<UTC time>` of the next release `X.Y.Z` (`mod_version`); `./gradlew jar -Prelease` builds `X.Y.Z` itself. Only release versions can reach `stable`.
 - The signing key and the upload token live only in `~/.config/xclipsen-release/` (chmod 600) on lab, ionos and netcup. Never commit, log or print them; the loader contains only the public key.
 - The loader runs before the game's logging and Gson exist: keep it free of Minecraft, Kotlin and Gson dependencies, and never let it crash the game (fall back to the cached core or start without it).
