@@ -136,7 +136,10 @@ class MobKillingConfigTest {
 		assertTrue(module.usesTabs)
 		assertEquals(listOf("Mobs", "Healing", "Safety", "Display"), module.groups.map { it.label })
 		assertEquals(
-			listOf("Open Mob List", "Weapon", "Blowgun", "Start/Stop Key", "Profile on Start", "Loadout on Start", "Heal Item", "Heal Below", "Warp With Heal Mana", "Random Breaks", "Alarm Sound", "HUD"),
+			listOf(
+				"Open Mob List", "Weapon", "Blowgun", "Start/Stop Key", "Profile on Start", "Loadout on Start",
+				"Heal Item", "Heal Below", "Warp With Heal Mana", "Random Breaks", "Alarm Sound", "HUD",
+			),
 			module.settings.map { it.label },
 		)
 		assertIs<ButtonSetting>(setting("Open Mob List"))
@@ -159,6 +162,7 @@ class MobKillingConfigTest {
 		assertEquals("Slot 6", text("Heal Item", 6.0))
 		assertEquals("35 %", text("Heal Below", 35.0))
 		assertFalse(setting("Heal Below").isEnabled(config), "without a heal item there is no share")
+		assertFalse(setting("Warp With Heal Mana").isEnabled(config), "nor mana for it")
 		config.mobKillingHealSlot = 6
 		assertTrue(setting("Heal Below").isEnabled(config))
 		assertEquals("None", text("Blowgun", 0.0))

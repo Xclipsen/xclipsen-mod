@@ -148,6 +148,7 @@ internal object MobKillingBot {
 	private var knownMobs = HashSet<Int>()
 	/** Mobs that hurt the player, and when. */
 	private val attackers = HashMap<Int, Long>()
+	private var hurtTime = 0
 	private var surveyTick = 0L
 	private var nextClick = 0L
 	private var fullHealth = 0f
@@ -158,6 +159,8 @@ internal object MobKillingBot {
 	private var nextBreak = Long.MAX_VALUE
 	private var breakUntil = 0L
 	private var fleeSince = -1L
+	/** The heal item is used up, or does nothing. */
+	private var healsNoMore = false
 	/** The Rift Time left by the action bar, or -1. */
 	var riftSeconds = -1
 		private set
@@ -222,6 +225,7 @@ internal object MobKillingBot {
 		rules = config.mobKillingRules.filter { it.enabled && it.hasFilter() }.map(MobKillingRule::copy)
 		failsafe.start(player, failsafeOptions(config))
 		healer.start(player, config.mobKillingHealSlot - 1)
+		healsNoMore = false
 		AutomationInput.activate()
 		if (AutomationDebug.sink == null) AutomationDebug.sink = trace
 		traveler.options = TravelOptions(manaReserve = manaReserve(player, config))
@@ -253,6 +257,7 @@ internal object MobKillingBot {
 		target = null
 		place = null
 		heart = null
+		hurtTime = 0
 		surveyTick = 0L
 		emptySince = -1L
 		saidEmpty = false
@@ -422,7 +427,10 @@ internal object MobKillingBot {
 
 	/** Whoever just hurt the player is dealt with first: the one the server names, or else the nearest that could have. */
 	private fun noteHurt(player: LocalPlayer) {
-		if (player.hurtTime <= 0 || player.hurtTime != player.hurtDuration) return
+		// By the end of the tick of the blow it has already gone down by one.
+		val before = hurtTime
+		hurtTime = player.hurtTime
+		if (hurtTime <= before) return
 		val source = player.lastDamageSource?.entity?.id?.let(scanner::find)?.takeIf { it.rule != null }
 		val attacker = source ?: scanner.mobs.filter { it.rule != null && bodyDistance(player, it.entity) <= ATTACK_RANGE }.minByOrNull { bodyDistance(player, it.entity) }
 		attacker?.let { attackers[it.id] = tick }
@@ -462,7 +470,7 @@ internal object MobKillingBot {
 	private fun heal(client: Minecraft, player: LocalPlayer, config: BridgeConfig): Boolean? {
 		if (player.maxHealth > fullHealth) fullHealth = player.maxHealth
 		val inRift = island == IslandType.THE_RIFT
-		val slot = config.mobKillingHealSlot - 1
+		val slot = if (healsNoMore) -1 else config.mobKillingHealSlot - 1
 		val low = config.mobKillingHealBelowPercent / 100.0
 		val target = target?.takeIf { state == State.TRAVEL || state == State.FIGHT }?.takeIf { needsHearts(player, it.id) }
 		if (target != null && (slot < 0 || player.maxHealth <= Splatter.TAKES)) {
@@ -487,8 +495,8 @@ internal object MobKillingBot {
 				return false
 			}
 			MobHealer.State.BUSY -> return true
-			MobHealer.State.NO_ITEM -> stop("no heal item left", BotStopCause.FAILSAFE)
-			MobHealer.State.USELESS -> stop("the heal item does nothing", BotStopCause.FAILSAFE)
+			MobHealer.State.NO_ITEM -> return healsNoMore(inRift, "no heal item left")
+			MobHealer.State.USELESS -> return healsNoMore(inRift, "the heal item does nothing")
 			MobHealer.State.NO_MANA -> {
 				if (target != null && player.health > player.maxHealth * low) {
 					giveUp(target, NO_HEARTS_SKIP_TICKS, "no mana for the hearts it needs")
@@ -498,7 +506,18 @@ internal object MobKillingBot {
 				return false
 			}
 		}
-		return null
+	}
+
+	/** In the Rift low health without a heal item is the end; elsewhere the bot goes on as if none were set. */
+	private fun healsNoMore(inRift: Boolean, why: String): Boolean? {
+		if (inRift) {
+			stop(why, BotStopCause.FAILSAFE)
+			return null
+		}
+		healsNoMore = true
+		announce("$why; going on without healing.")
+		if (state == State.FLEE) enter(State.PICK)
+		return false
 	}
 
 	/** Sets what the traveler may use now. The ways of a crux fight are on foot: a warp takes the look, and the mana of the blowgun. */
@@ -565,9 +584,12 @@ internal object MobKillingBot {
 		return scanner.mobs.filter { seen ->
 			val rule = seen.rule
 			rule != null && !seen.isDead && cruxes.allows(seen, player) && !skips.has(seen.id, tick) && !contest.has(seen.id, tick) && !(hits.isOneHit(rule.id) && hits.isOpen(seen.id, tick, window)) &&
-				seen.facts.summoner.let { it == null || it.equals(player.plainTextName, ignoreCase = true) } && (!onBreak || attackers.containsKey(seen.id))
+				!isOthersBoss(seen, player) && (!onBreak || attackers.containsKey(seen.id))
 		}
 	}
+
+	/** A slayer boss that another player summoned. */
+	private fun isOthersBoss(seen: MobScanner.Seen, player: LocalPlayer): Boolean = seen.facts.summoner.let { it != null && !it.equals(player.plainTextName, ignoreCase = true) }
 
 	/** Prices the ways to all mobs at once and sets out for the one that is reached first. */
 	private fun pick(player: LocalPlayer) {
@@ -577,30 +599,57 @@ internal object MobKillingBot {
 		if (mobs.isEmpty()) return idle(player)
 		emptySince = -1L
 		saidEmpty = false
-		survey(player, mobs)
+		val beside = leading(mobs).filter { closeEnough(player, it.entity) }.minByOrNull { bodyDistance(player, it.entity) } ?: return survey(player, mobs)
+		target = Target(beside, beside.rule ?: return)
+		startFight()
 	}
 
-	private fun survey(player: LocalPlayer, mobs: List<MobScanner.Seen>) {
+	/** Whoever attacks, and a crux mob whose phase is over. */
+	private fun comesFirst(id: Int): Boolean = attackers.containsKey(id) || cruxes.isOpen(id)
+
+	/** Those of [mobs] that come before all others, however far: [comesFirst], or else the highest priority. */
+	private fun leading(mobs: List<MobScanner.Seen>): List<MobScanner.Seen> {
+		val first = mobs.maxOfOrNull(::rank)
+		return mobs.filter { rank(it) == first }
+	}
+
+	private fun rank(seen: MobScanner.Seen): Int = (seen.rule?.priority ?: 0) + if (comesFirst(seen.id)) ATTACKER_RANK else 0
+
+	/**
+	 * The ways to [mobs], as far around the feet as the nearest that counts most likely needs: all of [SURVEY_BLOCKS] takes a good part of
+	 * a second, in which the feet stand. Only when none of those is in there, everything is looked at.
+	 */
+	private fun survey(player: LocalPlayer, mobs: List<MobScanner.Seen>, all: Boolean = false) {
 		surveyTick = tick
+		val leading = leading(mobs)
+		val nearest = leading.minOfOrNull { bodyDistance(player, it.entity) } ?: return
+		val blocks = if (all) SURVEY_BLOCKS else (nearest * SURVEY_SHARE + SURVEY_MORE).coerceAtMost(SURVEY_BLOCKS)
 		val reach = player.entityInteractionRange() - STAND_MARGIN
-		val near = mobs.sortedBy { if (attackers.containsKey(it.id)) -1.0 else bodyDistance(player, it.entity) }.take(MAX_CANDIDATES)
+		val near = if (mobs.size <= MAX_CANDIDATES) mobs else mobs.sortedWith(compareBy({ -rank(it) }, { bodyDistance(player, it.entity) })).take(MAX_CANDIDATES)
 		val points = near.associate { it.id to aimPoint(it.entity) }
 		val ways = HashMap<Int, Way>()
 		val zones = cruxes.zones
 		val shut = HashSet<Int>()
-		traveler.survey(SURVEY_BLOCKS, SURVEY_NODES, look = { search, cells ->
+		traveler.survey(blocks, SURVEY_NODES, look = { search, cells ->
 			ways.clear()
 			shut.clear()
 			for ((id, point) in points) {
 				val stands = ReachStands.find(cells, point.x, point.y, point.z, reach, apart = STAND_APART)
 				var cost = Double.POSITIVE_INFINITY
-				stands.forEach { cell -> cost = minOf(cost, search.costOf(cell)) }
-				if (cost < Double.POSITIVE_INFINITY && cost < Double.MAX_VALUE) ways[id] = Way(cost, stands)
+				// NaN for a place the search has not come to.
+				stands.forEach { cell -> search.costOf(cell).let { if (it < cost) cost = it } }
+				if (cost < Double.MAX_VALUE) ways[id] = Way(cost, stands)
 				if (leadsInto(zones, search, stands)) shut += id
 			}
 		}) { search ->
-			for (id in shut) skips.add(id, tick, ZONE_SKIP_TICKS, "its way leads into danger")
-			if (isRunning && search != null) decide(near.filter { it.id !in shut }, ways, search) else if (state == State.PICK) enter(State.PICK)
+			when {
+				!isRunning || search == null -> Unit
+				blocks < SURVEY_BLOCKS && leading.none { it.id in ways } -> survey(player, near, all = true)
+				else -> {
+					for (id in shut) skips.add(id, tick, ZONE_SKIP_TICKS, "its way leads into danger")
+					decide(near.filter { it.id !in shut }, ways, search)
+				}
+			}
 		}
 	}
 
@@ -616,7 +665,7 @@ internal object MobKillingBot {
 		val player = Minecraft.getInstance().player ?: return
 		val open = mobs.filter { !MobScanner.isDead(it.entity) }
 		val choice = MobTargeting.choose(
-			open.map { MobCandidate(it.id, it.rule?.priority ?: 0, attackers.containsKey(it.id) || cruxes.isOpen(it.id), bodyDistance(player, it.entity), ways[it.id]?.cost) },
+			open.map { MobCandidate(it.id, it.rule?.priority ?: 0, comesFirst(it.id), bodyDistance(player, it.entity), ways[it.id]?.cost) },
 			target?.id,
 		) ?: return enter(State.PICK)
 		val current = target
@@ -648,7 +697,7 @@ internal object MobKillingBot {
 	private fun travel(player: LocalPlayer, healing: Boolean) {
 		val target = target ?: return enter(State.PICK)
 		if (isOver(target)) return drop()
-		if (closeEnough(player, target)) return startFight()
+		if (closeEnough(player, target.entity)) return startFight()
 		if (!healing && !traveler.keepsAotv && bodyDistance(player, target.entity) < WEAPON_BLOCKS) AutomationInput.selectHotbar(player, weaponSlot(target.rule))
 		when (traveler.status) {
 			Traveler.Status.FAILED -> {
@@ -656,6 +705,8 @@ internal object MobKillingBot {
 				return giveUp(target, NO_WAY_SKIP_TICKS, "no way")
 			}
 			Traveler.Status.ARRIVED -> {
+				// Knocked up by a blow.
+				if (!player.onGround()) return
 				if (++target.arrivals > MAX_ARRIVALS) return giveUp(target, NO_WAY_SKIP_TICKS, "out of reach")
 				head(target, standsAt(player, target.entity))
 			}
@@ -676,11 +727,11 @@ internal object MobKillingBot {
 	}
 
 	/** In reach, or straight ahead over ground the feet need no plan for. */
-	private fun closeEnough(player: LocalPlayer, target: Target): Boolean {
+	private fun closeEnough(player: LocalPlayer, entity: Entity): Boolean {
 		if (!player.onGround() || traveler.phase == Traveler.Phase.WARPING || traveler.phase == Traveler.Phase.MOVING || traveler.phase == Traveler.Phase.RESCUING) return false
-		val distance = bodyDistance(player, target.entity)
+		val distance = bodyDistance(player, entity)
 		if (distance > CHASE_BLOCKS) return false
-		return isInReach(player, target.entity, distance) || isStraight(player, target.entity)
+		return isInReach(player, entity, distance) || isStraight(player, entity)
 	}
 
 	private fun isInReach(player: LocalPlayer, entity: Entity, distance: Double): Boolean {
@@ -723,8 +774,7 @@ internal object MobKillingBot {
 		val oneHit = hits.isOneHit(target.rule.id)
 		// One hit is out and most likely enough: on to the next one, its answer comes by itself.
 		if (oneHit && hits.on(target.id) > 0 && hits.isOpen(target.id, tick, MobHits.window(ping(client)))) return drop()
-		val attacker = attackers.keys.firstOrNull { it != target.id && scanner.find(it) != null }
-		if (attacker != null && hits.on(target.id) == 0 && !attackers.containsKey(target.id)) return drop()
+		if (attackers.isNotEmpty() && !comesFirst(target.id) && hits.on(target.id) == 0 && candidates(player).any { attackers.containsKey(it.id) }) return drop()
 		val distance = bodyDistance(player, entity)
 		val reachable = isInReach(player, entity, distance)
 		target.lost = if (reachable || (distance <= CHASE_BLOCKS && isStraight(player, entity))) 0 else target.lost + 1
@@ -760,7 +810,7 @@ internal object MobKillingBot {
 		if (entity.id == target.id) return null
 		if (entity is Player && entity.uuid.version() == 4) return "a player under the crosshair"
 		val seen = scanner.find(entity.id)
-		if (seen?.rule != null) return if (contest.has(entity.id, tick) || skips.has(entity.id, tick)) "a mob that is left alone" else null
+		if (seen?.rule != null) return if (contest.has(entity.id, tick) || skips.has(entity.id, tick) || isOthersBoss(seen, player)) "a mob that is left alone" else null
 		// Hypixel's mobs may be hit through a body of their own inside the one that shows.
 		if (entity !is Player && entity.boundingBox.intersects(target.entity.boundingBox) && entity.boundingBox.center.distanceTo(target.entity.boundingBox.center) < SAME_BODY) return null
 		return "another entity under the crosshair (${entity.type.descriptionId}, ${AutomationDebug.d2(entity.distanceTo(player).toDouble())})"
@@ -1020,10 +1070,14 @@ internal object MobKillingBot {
 	private const val RIFT_OVER_SECONDS = 20
 	private const val ATTACKER_TICKS = 100L
 	private const val ATTACK_RANGE = 4.0
+	/** Above every priority. */
+	private const val ATTACKER_RANK = 1_000
 
 	/** Blocks of way and cells a survey looks at. */
 	private const val SURVEY_BLOCKS = 72.0
 	private const val SURVEY_NODES = 12_000
+	private const val SURVEY_SHARE = 1.6
+	private const val SURVEY_MORE = 8.0
 	private const val SURVEY_TICKS = 20L
 	private const val MAX_CANDIDATES = 24
 

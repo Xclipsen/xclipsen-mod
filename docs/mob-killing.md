@@ -64,8 +64,8 @@ health, from 1M on), when no way leads to it (20 s), when it could not be hit fo
 - In the Rift no warp with the Aspect of the Leech touches the mana for one heal (`TravelOptions.manaReserve`). A warp of tier 2 costs 60,
   the melon 50, so with 100 mana the bot walks all the way. **Warp With Heal Mana** (off by default) lets a warp take it at 90 % health
   or more.
-- No item left, or four uses without effect: a stop with the alarm. Without a heal item it stops with low health in the Rift and
-  fights on everywhere else.
+- No item left, or four uses without effect: in the Rift a stop with the alarm, everywhere else it says so once and fights on without.
+  With no heal item set it is the same once the health is low.
 - **Splatter** (Rift): it takes 8 hearts of the player's most when it is nearly dead, so it is hit only with more than those, healed up
   before. The hearts it knocks out show as heart particles; the bot walks over them while some of its hearts are missing.
 - **Rift Time over**: it ends without the alarm one second before, and a world change in the last 20 s counts as that.

@@ -70,6 +70,12 @@ internal class MobKillingScreen(
 
 	// ── Base hooks ────────────────────────────────────────────────────
 
+	override fun init() {
+		super.init()
+		// The compact layout is only known from here on.
+		if (adding) openDetail()
+	}
+
 	override fun footerActions(): List<FooterAction> = listOf(
 		deleteAction,
 		FooterAction(
@@ -225,7 +231,7 @@ internal class MobKillingScreen(
 					enabledWhen = { hasRoom() && rules.none(suggestion.rule::sameMobs) },
 				) { add(suggestion.rule.copy()) }
 			}
-			button("Look Again", description = "Look for the mobs around you once more.") {
+			button("Refresh This List", description = "Look for the mobs around you once more.") {
 				lookAround()
 				panel.setForm(viewForm())
 			}
@@ -338,7 +344,7 @@ internal class MobKillingScreen(
 		setSubtitle("${rules.count { it.enabled }} of ${rules.size} on${if (MobKillingBot.isRunning) " · changes count from the next start" else ""}")
 		val rule = selected
 		val problem = rule?.let(::problemOf)
-		ruleNote = problem ?: rule?.let { "Kills: ${summaryOf(it)}" }.orEmpty()
+		ruleNote = problem ?: rule?.let { "Fits: ${summaryOf(it)}" }.orEmpty()
 		ruleNoteError = problem != null
 	}
 
@@ -351,7 +357,7 @@ internal class MobKillingScreen(
 	}
 
 	private fun summaryOf(rule: MobKillingRule): String = buildList {
-		if (rule.name.isNotBlank()) add("${matchLabel(rule.matchMode()).lowercase(Locale.ROOT)} \"${rule.name}\"")
+		if (rule.name.isNotBlank()) add("name ${matchVerb(rule.matchMode())} \"${rule.name}\"")
 		if (rule.entityTypeId.isNotBlank()) add(rule.entityTypeId.removePrefix("minecraft:"))
 		when (val armor = rule.armorFilter()) {
 			MobArmor.ANY -> Unit
@@ -361,6 +367,12 @@ internal class MobKillingScreen(
 		}
 		if (rule.weaponSlot > 0) add("slot ${rule.weaponSlot}")
 	}.joinToString(" · ")
+
+	private fun matchVerb(mode: EspNameMatchMode): String = when (mode) {
+		EspNameMatchMode.CONTAINS -> "contains"
+		EspNameMatchMode.EXACT -> "is"
+		EspNameMatchMode.STARTS_WITH -> "starts with"
+	}
 
 	private fun matchLabel(mode: EspNameMatchMode): String = when (mode) {
 		EspNameMatchMode.CONTAINS -> "Contains"

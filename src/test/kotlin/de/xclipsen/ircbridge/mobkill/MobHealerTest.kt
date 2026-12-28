@@ -95,6 +95,11 @@ class MobHealerTest {
 		assertEquals(50, MobHealer.manaCost(item("HEALING_MELON")))
 		assertEquals(80, MobHealer.manaCost(item("WAND", "Heals 60/s for 7s.", "Mana Cost: 80", "Cooldown: 1s")))
 		assertEquals(1_200, MobHealer.manaCost(item("WAND", "Mana Cost: 1,200")))
+		player.inventory.setItem(MELON_SLOT, item("WAND", "Mana Cost: 80"))
+		start()
+		assertEquals(80, healer.cost, "what a warp must leave")
+		start(slot = -1)
+		assertEquals(0, healer.cost, "no heal item, nothing to keep")
 	}
 
 	private fun item(id: String, vararg lore: String): ItemStack = ItemStack(bound(Items.PAPER)).also { stack ->
