@@ -337,6 +337,21 @@ object AotvSimulation {
 		)
 	}
 
+	/** The right click of a Hyperion: up to [range] blocks ahead as the AOTV goes, not at all with the floor right below the look, and then [blow]. */
+	fun witherImpact(player: ServerPlayer, cost: Int, range: Int, blow: (ServerPlayer) -> Unit) {
+		val feet = player.position()
+		val look = hypixelLook(player)
+		InputLatency.submit(player, "wither impact") { target, _ ->
+			if (!hasMana(target, cost)) return@submit
+			spend(target, cost)
+			TransmissionPredictor(target).predict(feet, STAND_EYE_HEIGHT, look, range).landing?.let {
+				TravelSimulation.onWarp()
+				teleport(target, it)
+			}
+			blow(target)
+		}
+	}
+
 	private class TransmissionResult(val landing: Vec3?, val steps: Int, val shortened: Boolean)
 
 	/**

@@ -18,6 +18,7 @@
 #                               golden_ghoul, thrall, fledgling, splatter, shy)
 #   XCLIPSEN_SIM_BOT            mobs: scripted = the simplest fighter there is instead of the mod's Mob Killing
 #   XCLIPSEN_SIM_HEAL_WARPS     mobs: 1 = Mob Killing's Warp With Heal Mana on
+#   XCLIPSEN_SIM_WEAPON         mobs: hyperion = a Hyperion with the Wither Impact in the hub instead of the sword
 #   XCLIPSEN_SIM_SPEED          mobs: the player's Speed (default: 400 in the hub, 100 in the rift)
 #   XCLIPSEN_SIM_MINER          mining: auto (default: the Auto Miner via /xclipsen miner start when that command
 #                               exists, else the scripted miner), macro, commission (the Commission Macro), scripted or none

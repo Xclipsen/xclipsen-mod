@@ -342,7 +342,7 @@ python3 -I scripts/sim-mobs-report.py build/sim-autotest/<label>/client.log
   the start with everything full and started again after 5 s, up to five times. `[MobSim]` lines in `client.log` are the server's side,
   `[MobRun]` the run's.
 - **Who fights**: the mod's Mob Killing (`ModFighter` sets its config: the mobs of the run, the slots, no breaks;
-  `XCLIPSEN_SIM_HEAL_WARPS=1` turns on Warp With Heal Mana). `XCLIPSEN_SIM_BOT=scripted` takes `ScriptedFighter` instead, to compare: it
+  `XCLIPSEN_SIM_HEAL_WARPS=1` turns on Warp With Heal Mana; `XCLIPSEN_SIM_WEAPON=hyperion` gives it a Hyperion in the Hub). `XCLIPSEN_SIM_BOT=scripted` takes `ScriptedFighter` instead, to compare: it
   learns from the server which mobs there are, walks there with the `Traveler`, stands still and clicks. A class of the mod that reads the
   wall clock has to be in `SimClockMixin`. The Shys are only there when `XCLIPSEN_SIM_MOBS` names them.
 - **Player**: preset `p1` (la's body) with a sword and the AOTV in the Hub, preset `rift` in the Rift: Speed 100, 100 mana with 2 per

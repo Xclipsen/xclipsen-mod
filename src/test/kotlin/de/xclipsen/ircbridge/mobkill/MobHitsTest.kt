@@ -226,6 +226,20 @@ class MobHitsTest {
 		return seen
 	}
 
+	@Test
+	fun `a hit that is taken back says nothing about the mob`() {
+		val world = World()
+		world.health[1] = 100.0
+		world.hit(1, 10)
+		world.hits.takeBack(1)
+		assertEquals(0, world.hits.on(1))
+		assertTrue(world.update(200).isEmpty())
+		world.hit(1, 210)
+		world.hit(1, 214)
+		world.hits.takeBack(1)
+		assertEquals(1, world.hits.on(1))
+	}
+
 	private companion object {
 		const val WINDOW = 6L
 	}

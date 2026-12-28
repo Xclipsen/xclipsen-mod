@@ -50,7 +50,7 @@ object MobSimulation {
 		/** Player models and their names in the player list, which go with the body. */
 		val listed = HashMap<SimMob, String>()
 		var lastKill = since
-		var lastMelon = -1
+		var lastUse = -1
 		/** The player's, before the next blow. */
 		var health = 0.0f
 		var died = false
@@ -291,17 +291,26 @@ object MobSimulation {
 	fun onAttack(player: ServerPlayer, mob: SimMob) {
 		val run = run ?: return
 		val damage = if (SkyblockItems.isMobSword(player.mainHandItem)) SimSettings.HIT_DAMAGE.value else maxOf(1, SimSettings.HIT_DAMAGE.value / 10)
-		InputLatency.submit(player, "hit", trace = false) { _, _ ->
-			val now = player.level().server.tickCount
-			val hit = mob.life.hit(damage, now, SimSettings.HIT_COOLDOWN.value, SimSettings.SHY_SHIELD.value)
-			mob.provoked = true
-			if (hit == MobLife.Hit.HURT || hit == MobLife.Hit.KILLED) {
-				run.later += Later(now + SimSettings.POSITION_DELAY.value) { answer(run, mob) }
-			} else {
-				log("${hit.name} ${mob.kind.label}")
-			}
+		InputLatency.submit(player, "hit", trace = false) { _, _ -> strike(run, mob, damage, SimSettings.HIT_COOLDOWN.value) }
+	}
+
+	private fun strike(run: Run, mob: SimMob, damage: Int, cooldown: Int) {
+		val now = run.player.level().server.tickCount
+		val hit = mob.life.hit(damage, now, cooldown, SimSettings.SHY_SHIELD.value)
+		mob.provoked = true
+		if (hit == MobLife.Hit.HURT || hit == MobLife.Hit.KILLED) {
+			run.later += Later(now + SimSettings.POSITION_DELAY.value) { answer(run, mob) }
+		} else {
+			log("${hit.name} ${mob.kind.label}")
 		}
 	}
+
+	private fun witherImpact(run: Run, player: ServerPlayer) =
+		AotvSimulation.witherImpact(player, SkyblockItems.WITHER_IMPACT_COST, SkyblockItems.WITHER_IMPACT_RANGE) { user ->
+			val mobs = run.spots.mapNotNull { it.mob }.filter { !it.isGone && it.distanceTo(user) <= SkyblockItems.WITHER_IMPACT_RADIUS }
+			log("IMPACT mobs=${mobs.size} at=${text(user.position())}")
+			mobs.forEach { strike(run, it, SkyblockItems.WITHER_IMPACT_DAMAGE, cooldown = 0) }
+		}
 
 	private fun answer(run: Run, mob: SimMob) {
 		val spot = run.spots.firstOrNull { it.mob === mob } ?: return
@@ -342,14 +351,19 @@ object MobSimulation {
 		log("SPLATTER spots=${spots.joinToString(";") { text(Vec3(it.x, it.y, it.z)) }}")
 	}
 
-	/** A right click with [stack] in the hand: true when it was the melon's. */
+	/** A right click with [stack] in the hand: true when it was the melon's or the Hyperion's. */
 	fun onUse(player: ServerPlayer, stack: ItemStack): Boolean {
-		if (SkyblockItems.skyblockId(stack) != SkyblockItems.HEALING_MELON) return false
+		val id = SkyblockItems.skyblockId(stack)
+		if (id != SkyblockItems.HEALING_MELON && id != SkyblockItems.HYPERION) return false
 		val run = run ?: return false
 		val tick = player.level().server.tickCount
 		// One click can arrive as a use on the block and a use of the item.
-		if (run.lastMelon == tick) return true
-		run.lastMelon = tick
+		if (run.lastUse == tick) return true
+		run.lastUse = tick
+		if (id == SkyblockItems.HYPERION) {
+			witherImpact(run, player)
+			return true
+		}
 		InputLatency.submit(player, "healing melon") { user, _ ->
 			if (!AotvSimulation.hasMana(user, SkyblockItems.HEALING_MELON_COST)) return@submit log("MELON without mana")
 			AotvSimulation.spend(user, SkyblockItems.HEALING_MELON_COST)

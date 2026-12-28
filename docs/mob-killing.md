@@ -9,12 +9,13 @@ Start: the B launcher, its own key, `/xclipsen mobkilling start|stop`. The list:
 
 | Piece | What it does |
 |---|---|
-| `MobKillingRule`, `MobTemplate` | one mob of the list; the templates (Rift Vampires: Thrall, Fledgling, Splatter; Rift Cruxes: Shy, Shadow, Volt, Scribe, Frozille; Puff) |
+| `MobKillingRule`, `MobTemplate` | one mob of the list; the templates (Hub Ghouls: Crypt Ghoul, Golden Ghoul; Rift Vampires: Thrall, Fledgling, Splatter; Rift Cruxes: Shy, Shadow, Volt, Scribe, Frozille; Puff) |
 | `MobScanner`, `MobMatcher` | the mobs of the loaded world every 5 ticks, each with the entry it matches (`EntityLabels`, `MobNametag`: the labels above it) |
 | `MobSuggestion` | the kinds of mobs around the player for the list's add view |
 | `MobTargeting`, `MobSkips`, `MobContest` | which mob is next, which ones rest, which ones another player is at |
 | `MobHits` | the hits sent and what came of them: kills, one-hit mobs, mobs that take no damage |
 | `MobFootwork` | the keys in a fight |
+| `ImpactAim`, `MobImpacts` | the Wither Impact of a Hyperion: where to look, the mana, the teleport ([Wither Impact](#wither-impact)) |
 | `MobHealer` | the heal item |
 | `MobPatrol` | the places mobs were seen and killed at |
 | `RiftState` | the Rift Time of the action bar, the Splatter and its hearts |
@@ -56,6 +57,26 @@ health, from 1M on), when no way leads to it (20 s), when it could not be hit fo
 - 7 to 10 clicks a second, only with a mob of the list under the crosshair. A mob beside it that dies within 14 ticks counts as well (Cleave).
 - No mob in sight: it walks between the places where mobs turned up or died since the game was started (up to 40 per island, busy and
   recent ones more often). After 10 minutes without one it ends.
+
+## Wither Impact
+
+A weapon whose text has "Ability: Wither Impact" (a Hyperion, Astraea, Scylla or Valkyrie with all three Wither Scrolls) is right-clicked
+into the mobs while there is the mana for it. By the wiki it moves the player up to 10 blocks ahead, then hits everything within 6 blocks,
+with a cooldown of 3 ticks. Off with **Wither Impact**; never in the Rift, where the item does not work.
+
+- **Where to look** (`ImpactAim`): at the floor beside one of the eight nearest mobs, or at the own feet; the landing is that of an instant
+  transmission of 10 blocks (`Transmission`). The look that hits the most mobs counts, turning around is worth half a mob. A mob counts
+  within 5 blocks of the landing with a free line to its chest. The landing needs harmless ground at most 2 blocks below it and no pad.
+- **Not at all** when a mob that another player is at, or another player's slayer boss, is within 6.5 blocks of the landing, and not with a
+  player, an NPC, a button or a chest under the crosshair.
+- **From how far**: up to 15 blocks, so the last part of a way to a mob is a click instead of steps.
+- **Mana** (`MobImpacts`): the cost in the item's text and, with a heal item, the mana for one heal; clicks the action bar does not show yet
+  are taken off. With less than half of the mana left a single mob in reach gets the left click, and so does everything without mana.
+- The next click waits for the teleport, and at a mob that was hit once for the answer. The failsafe takes a jump of up to 13 blocks within
+  2 s of a click for the bot's own.
+
+Not measured on Hypixel yet: whether the hit goes through walls (the bot does not count on it), and whether a look at the floor under the
+feet moves the player to the middle of the block.
 
 ## Health
 
