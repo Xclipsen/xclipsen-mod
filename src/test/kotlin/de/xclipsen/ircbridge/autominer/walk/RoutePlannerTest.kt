@@ -34,8 +34,8 @@ class RoutePlannerTest {
 	fun `every ticked ore of the list has a stop and about the same time`() {
 		// Glacite spots are five times as big as the Umber ones.
 		val glacite = (0 until 4).joinToString(",") { "[$it,130,300,200]" }
-		val umber = (0 until 8).joinToString(",") { "[$it,130,320,40]" }
-		val ways = (0 until 11).joinToString(",") { "[$it,${it + 1},15]" }
+		val umber = (0 until 12).joinToString(",") { "[$it,130,320,40]" }
+		val ways = (0 until 15).joinToString(",") { "[$it,${it + 1},15]" }
 		val list = GlaciteSpots.parse("""{"spots":{"glacite":[$glacite],"umber":[$umber]},"ways":[$ways]}""")
 		val ores = listOf(ore("umber"), ore("glacite"), ore("tungsten"))
 		val route = assertNotNull(RoutePlanner.plan(list, ores, 1.0))

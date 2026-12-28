@@ -76,9 +76,12 @@ internal object GlaciteSpots {
 		val root = JsonParser.parseString(json).asJsonObject
 		val result = LinkedHashMap<String, List<Spot>>()
 		var count = 0
-		for ((family, entries) in root.getAsJsonObject("spots").entrySet().take(MAX_FAMILIES)) {
+		val ores = root.getAsJsonObject("spots")
+		require(ores.size() <= MAX_FAMILIES) { "${ores.size()} ores" }
+		for ((family, entries) in ores.entrySet()) {
 			require(family.length <= MAX_FAMILY_LENGTH && family.all { it.isLetterOrDigit() || it == ':' || it == '_' }) { "bad family '$family'" }
-			result[family] = entries.asJsonArray.take(MAX_SPOTS).map { element ->
+			require(entries.asJsonArray.size() <= MAX_SPOTS) { "${entries.asJsonArray.size()} spots of $family" }
+			result[family] = entries.asJsonArray.map { element ->
 				val entry = element.asJsonArray
 				require(entry.size() == 4) { "a spot is [x, y, z, blocks]" }
 				val x = entry[0].asInt
@@ -89,7 +92,9 @@ internal object GlaciteSpots {
 			}
 		}
 		val ways = List(count) { IntArrayList() }
-		for (element in root.getAsJsonArray("ways").take(MAX_WAYS)) {
+		val listed = root.getAsJsonArray("ways")
+		require(listed.size() <= MAX_WAYS) { "${listed.size()} ways" }
+		for (element in listed) {
 			val way = element.asJsonArray.map { it.asInt }
 			require(way.size == 3 && way[0] in ways.indices && way[1] in ways.indices && way[2] in 0..MAX_WAY) { "bad way $way" }
 			ways[way[0]].run { add(way[1]); add(way[2]) }

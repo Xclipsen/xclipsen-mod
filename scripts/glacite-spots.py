@@ -72,7 +72,7 @@ def load(path):
 
 
 def walkable(grid, camp):
-    """The cells a player gets to from [camp] and back from (up to two blocks up with Jump Boost, up to six down) and the ways between neighbours."""
+    """The cells a player gets to from [camp] and back from (a block up, without Jump Boost, and up to six down) and the ways between neighbours."""
     clear = grid == OPEN
     stands = np.zeros_like(clear)
     stands[1:-1] = ~clear[:-2] & (grid[:-2] != NOWHERE) & clear[1:-1] & clear[2:]
@@ -83,18 +83,18 @@ def walkable(grid, camp):
     y, z, x = cells.T
     rows, columns, costs = [], [], []
     for dz, dx in ((0, 1), (1, 0), (0, -1), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)):
-        for dy in range(-6, 3):
+        for dy in range(-6, 2):
             to = number[y + dy, z + dz, x + dx]
             ok = to >= 0
-            for up in range(1, dy + 1):                     # head room to rise
-                ok &= clear[y + 1 + up, z, x]
+            if dy > 0:                                      # head room to jump
+                ok &= clear[y + 2, z, x]
             for down in range(dy, 2):                       # an open shaft to fall
                 ok &= clear[y + down, z + dz, x + dx]
             for body in range(max(0, dy), max(0, dy) + 2):  # no corner cut
                 ok &= clear[y + body, z + dz, x] & clear[y + body, z, x + dx] | (dz == 0 or dx == 0)
             rows.append(np.flatnonzero(ok))
             columns.append(to[ok])
-            costs.append(np.full(ok.sum(), np.hypot(dz, dx) + {1: 0.3, 2: 1.0}.get(dy, 0.0)))
+            costs.append(np.full(ok.sum(), np.hypot(dz, dx) + (0.3 if dy > 0 else 0.0)))
     graph = sparse.csr_matrix((np.concatenate(costs), (np.concatenate(rows), np.concatenate(columns))), shape=(len(cells),) * 2)
     _, part = csgraph.connected_components(graph, connection='strong')
     home = np.argmin(np.abs(cells - camp).sum(1))
@@ -272,7 +272,7 @@ def main():
         indices += [int(inside[i]) for i, _ in spots]
         result[family] = [[int(c) for c in (cells[inside[i]] + origin)[[2, 0, 1]]] + [blocks] for i, blocks in spots]
         found = [blocks for _, blocks in spots]
-        print(f'{family:<20} {len(found):>3} spots, {sum(found):>5} blocks, median {np.median(found):.0f}, best {max(found)}', flush=True)
+        print(f'{family:<20} {len(found):>3} spots, {sum(found):>5} blocks, median {np.median(found or [0]):.0f}, best {max(found, default=0)}', flush=True)
     links = ways(graph, np.array(indices), args.stretch)
     print(f'{len(indices)} spots, {len(links)} ways')
 

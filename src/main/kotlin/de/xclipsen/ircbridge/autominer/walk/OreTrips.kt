@@ -111,7 +111,7 @@ internal class OreTrips(
 	private var noSpotSince = 0L
 	/** Spots left alone, until when. */
 	private val excluded = Long2LongOpenHashMap()
-	/** Listed spots a far trip reached, until when ([FAR_REVISIT_TICKS]): two mined-out ones never send it to and fro. */
+	/** Listed spots a far trip reached, until when ([FAR_REVISIT_TICKS]), with the ones [FAR_REST] around them: two mined-out ones never send it to and fro. */
 	private val farVisited = Long2LongOpenHashMap()
 	private var others: List<DoubleArray> = emptyList()
 	private val playerCells = PlayerCells()
@@ -305,13 +305,15 @@ internal class OreTrips(
 		val spot = GlaciteSpots.best(
 			settings.families, player.x, player.y, player.z, traveler.ticksPerBlock(), settings.ticksPerOre, FAR_MIN_DISTANCE,
 		) { cell ->
-			farVisited.get(cell) > tick || isExcluded(excluded, cell, tick) || nearOther(others, cell, settings.playerRadius) || settings.spotAllowed?.invoke(cell) == false
+			restsFar(cell) || isExcluded(excluded, cell, tick) || nearOther(others, cell, settings.playerRadius) || settings.spotAllowed?.invoke(cell) == false
 		} ?: return false
 		log("FAR SPOT ${short(spot.cell)} ores=${spot.blocks} ${Traveler.fmt(spot.distanceTo(player.x, player.y, player.z))} blocks away: on the way in legs")
 		nextFarSurvey = tick + FAR_SURVEY_TICKS
 		travel(spot.cell, near(spot.cell, FAR_ARRIVED), null)
 		return true
 	}
+
+	private fun restsFar(cell: Long): Boolean = farVisited.long2LongEntrySet().any { it.longValue > tick && BlockPos.of(it.longKey).closerThan(BlockPos.of(cell), FAR_REST) }
 
 	private fun near(cell: Long, radius: Double) = TravelGoal.Near(BlockPos.getX(cell) + 0.5, BlockPos.getY(cell).toDouble(), BlockPos.getZ(cell) + 0.5, radius)
 
@@ -425,6 +427,7 @@ internal class OreTrips(
 		/** After so many trips to a [place] that were given up there is no way ([Phase.NO_SPOT]). */
 		const val PLACE_TRIES = 3
 		const val FAR_REVISIT_TICKS = 6_000L
+		const val FAR_REST = 10.0
 		const val FAR_SURVEY_TICKS = 40L
 		const val TRIP_OVERHEAD_TICKS = 20.0
 

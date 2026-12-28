@@ -9,7 +9,7 @@ import kotlin.math.min
  * every ore gets about the same mining time and which takes somewhat longer than the ore needs to grow back
  * ([ROUND_REGROWTHS]), so each spot is full again on the next visit.
  *
- * From each of the biggest spots a tour grows: the next spot is one of the ore that has the least mining time so far, the
+ * From some of the biggest spots of every ore a tour grows: the next spot is one of the ore that has the least mining time so far, the
  * one that leaves the largest share of the round to mining, put where it is the smallest detour; crossed ways are turned
  * round ([uncross]). The best of these tours wins. Pure, and a few milliseconds of work; not for the client thread.
  */
@@ -46,7 +46,9 @@ internal object RoutePlanner {
 			val walk = list.walkFrom(stops[from].spot)
 			DoubleArray(stops.size) { if (it == from) 0.0 else walk[stops[it].spot.index] * ticksPerWalkedBlock + TRIP_TICKS }
 		}
-		val best = stops.indices.sortedByDescending { stay[it] }.take(STARTS)
+		// Best first per ore.
+		val starts = stops.indices.groupBy { oreOf[it] }.values.flatMap { it.take(max(2, STARTS / listed.size)) }
+		val best = starts
 			.map { Tour(stay, ways, oreOf.toIntArray(), listed.size).apply { grow(it, round) } }
 			.maxBy { it.mining / max(it.ticks, round / ROUND_REGROWTHS) }
 		return Route(best.order.map { stops[it] }, best.ticks, longestStay)
@@ -128,7 +130,7 @@ internal object RoutePlanner {
 	private const val GEMSTONES_BY_HAND = 0.66
 	/** More Mining Spread than this finds no more blocks of a vein beside the mined one. */
 	private const val MAX_SPREAD = 4.0
-	/** So many of the biggest spots are tried as the first one. */
+	/** So many of the biggest spots are tried as the first one, through all ores; of many ores two each. */
 	private const val STARTS = 16
 	private const val MAX_STOPS = 40
 }
