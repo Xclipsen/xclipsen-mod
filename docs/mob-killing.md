@@ -130,7 +130,7 @@ bot goes on as before.
 **Whom it fights.** `MobSlayer.rules` adds entries for the boss and the five minibosses to the run's list; the player's list stays as it is.
 
 - The own boss is the one whose label names the player, and it stays theirs when that label is not to be seen for a while. It comes before
-  everything, then the own minibosses: one that appears within 15 blocks and 3 s of the chat line, or right beside the player. No break
+  everything, then the own minibosses: one that shows up within 15 blocks of the player and 3 s of the chat line. No break
   begins while the boss lives, another player hitting it changes nothing, and it is never left alone for more than 2 s.
 - A boss with another name, or with none, is never hit, neither with a click nor by a Wither Impact. A miniboss that is not known to be the
   player's is left alone while another player is within 16 blocks, else it is taken like any mob of the list, before the ghouls.
