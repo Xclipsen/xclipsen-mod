@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge.mobkill
 
 import de.xclipsen.ircbridge.EspNameMatchMode
 import de.xclipsen.ircbridge.EspRule
+import de.xclipsen.ircbridge.mobkill.crux.CruxMobs
 import java.util.UUID
 
 /** Which armor a mob must wear: any, none, a material (by vanilla item id) or an item id part. */
@@ -99,6 +100,12 @@ enum class MobTemplate(val label: String, private val build: () -> List<MobKilli
 		"Rift Vampires",
 		{ listOf(MobKillingRule.named("Thrall"), MobKillingRule.named("Fledgling"), MobKillingRule.named("Splatter", priority = 3)) },
 	),
+
+	/** The mobs of the Rift that cannot be hurt for a while and need a fight of their own ([de.xclipsen.ircbridge.mobkill.crux.CruxMobs]). */
+	RIFT_CRUXES(
+		"Rift Cruxes",
+		{ listOf(CruxMobs.SHY, CruxMobs.SHADOW, CruxMobs.VOLT, CruxMobs.SCRIBE, CruxMobs.FROZILLE).map(::exactly) },
+	),
 	;
 
 	/** Adds those of its mobs that [rules] does not have yet; how many. */
@@ -106,5 +113,10 @@ enum class MobTemplate(val label: String, private val build: () -> List<MobKilli
 		val missing = build().filter { new -> rules.none(new::sameMobs) }.take((MobKillingRule.MAX_RULES - rules.size).coerceAtLeast(0))
 		rules += missing
 		return missing.size
+	}
+
+	private companion object {
+		/** Names like "Shadow" are part of others'. */
+		fun exactly(name: String): MobKillingRule = MobKillingRule.named(name).also { it.nameMatchMode = EspNameMatchMode.EXACT }
 	}
 }

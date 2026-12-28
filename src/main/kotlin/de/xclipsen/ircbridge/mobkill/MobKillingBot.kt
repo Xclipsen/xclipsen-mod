@@ -38,6 +38,9 @@ import de.xclipsen.ircbridge.automation.travel.WalkSearch
 import de.xclipsen.ircbridge.mixin.LivingEntitySwingAccessor
 import de.xclipsen.ircbridge.mixin.SwingStateAccessor
 import de.xclipsen.ircbridge.loot.LootTracker
+import de.xclipsen.ircbridge.mobkill.crux.CruxFights
+import de.xclipsen.ircbridge.mobkill.crux.CruxHost
+import de.xclipsen.ircbridge.mobkill.crux.DangerZones
 import it.unimi.dsi.fastutil.longs.LongSet
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.minecraft.ChatFormatting
@@ -130,6 +133,7 @@ internal object MobKillingBot {
 	private val footwork = MobFootwork(random)
 	private val healer = MobHealer()
 	private val hearts = HeartSpots()
+	private val cruxes = CruxFights(CruxBody)
 
 	var isRunning = false
 		private set
@@ -166,7 +170,7 @@ internal object MobKillingBot {
 	private var cells: WarpCells? = null
 
 	/** For the HUD: what it is at, and the mob it is after. */
-	val doing: String get() = if (onBreak) "On a break" else state.label
+	val doing: String get() = if (onBreak) "On a break" else cruxes.doing ?: state.label
 	val targetLabel: String? get() = target?.seen?.label
 
 	private fun config(): BridgeConfig? = XclipsenIrcBridgeClient.instance?.config()
@@ -240,6 +244,7 @@ internal object MobKillingBot {
 		skips.clear()
 		contest.clear()
 		hearts.clear()
+		cruxes.clear()
 		knownMobs = HashSet()
 		attackers.clear()
 		target = null
@@ -298,7 +303,10 @@ internal object MobKillingBot {
 		if (!isRunning) return
 		traveler.onMessage(text)
 		if (text.contains("NOT ENOUGH MANA", ignoreCase = true) || text.contains("not have enough mana", ignoreCase = true)) healer.onNoMana()
-		if (overlay) RiftClock.seconds(text)?.let { if (island == IslandType.THE_RIFT) riftSeconds = it } else onChat(text)
+		if (overlay) RiftClock.seconds(text)?.let { if (island == IslandType.THE_RIFT) riftSeconds = it } else {
+			cruxes.onMessage(text, state.label)
+			onChat(text)
+		}
 	}
 
 	/** Chat of the server and of players: only the failsafe's checks. */
@@ -312,10 +320,13 @@ internal object MobKillingBot {
 	val wantsParticles: Boolean get() = isRunning && island == IslandType.THE_RIFT
 
 	fun onParticles(packet: ClientboundLevelParticlesPacket) {
-		if (packet.particle.type !== ParticleTypes.HEART) return
+		if (packet.particle.type !== ParticleTypes.HEART) return cruxes.onParticles(packet.particle, packet.x, packet.z)
 		val player = Minecraft.getInstance().player ?: return
 		hearts.seen(packet.x, packet.y, packet.z, player.x, player.z, tick)
 	}
+
+	/** Sounds of the world, before a volume setting of the player's changes them; only wanted in the Rift ([wantsParticles]). */
+	fun onSound(id: String, x: Double, y: Double, z: Double) = cruxes.onSound(id, x, y, z)
 
 	fun onTick(client: Minecraft) {
 		alert.tick(client)
@@ -339,6 +350,7 @@ internal object MobKillingBot {
 		refreshWorld(level)
 		if (tick - lastScan >= MobScanner.INTERVAL_TICKS) look(level, player)
 		noteHurt(player)
+		cruxes.watch(player)
 		answerHits(client, level)
 		traveler.tick(client)
 		if (traveler.failure?.isFailsafe == true && traveler.status == Traveler.Status.FAILED) return travelStop()
@@ -346,6 +358,7 @@ internal object MobKillingBot {
 		if (traveler.phase == Traveler.Phase.LAVA) return
 		takeBreak(config)
 		val healing = heal(client, player, config) ?: return
+		if (cruxes.tick(client, player, healing)) return
 		when (state) {
 			State.PICK -> pick(player)
 			State.TRAVEL -> travel(player, healing)
@@ -372,13 +385,14 @@ internal object MobKillingBot {
 		lastScan = tick
 		val before = scanner.mobs
 		scanner.scan(level, player, rules)
+		cruxes.look(level, player)
 		// Cleave: a mob beside the one that was hit died with it.
 		for (seen in before) {
 			if (seen.rule == null || !MobScanner.isDead(seen.entity) || hits.on(seen.id) > 0 || !hits.covers(seen.id, seen.entity.x, seen.entity.y, seen.entity.z, tick)) continue
 			killed(seen.label, seen.entity.x, seen.entity.y, seen.entity.z)
 		}
 		for (seen in scanner.mobs) {
-			if (seen.rule != null && knownMobs.add(seen.id)) patrol.record(island.name, seen.entity.x, seen.entity.y, seen.entity.z, tick)
+			if (seen.rule != null && cruxes.allows(seen, player) && knownMobs.add(seen.id)) patrol.record(island.name, seen.entity.x, seen.entity.y, seen.entity.z, tick)
 		}
 		skips.prune(tick)
 		contest.prune(tick)
@@ -414,7 +428,7 @@ internal object MobKillingBot {
 		val results = hits.update(tick, MobHits.window(ping(client))) { id ->
 			val seen = scanner.find(id)
 			val entity = level.getEntity(id)
-			if (entity == null || MobScanner.isDead(entity) || seen?.isDead == true) null else stateOf(entity, seen)
+			cruxes.hidden(id) ?: if (entity == null || MobScanner.isDead(entity) || seen?.isDead == true) null else stateOf(entity, seen)
 		}
 		for (result in results) when (result.outcome) {
 			MobHits.Outcome.KILL -> killed(result.label, result.x, result.y, result.z)
@@ -474,7 +488,7 @@ internal object MobKillingBot {
 			MobHealer.State.NO_MANA -> {
 				if (target != null && player.health > player.maxHealth * low) {
 					giveUp(target, NO_HEARTS_SKIP_TICKS, "no mana for the hearts it needs")
-				} else if (state != State.FLEE) {
+				} else if (state != State.FLEE && cruxes.doing == null) {
 					startFleeing()
 				}
 				return false
@@ -533,7 +547,7 @@ internal object MobKillingBot {
 		val window = MobHits.window(ping(Minecraft.getInstance()))
 		return scanner.mobs.filter { seen ->
 			val rule = seen.rule
-			rule != null && !seen.isDead && !skips.has(seen.id, tick) && !contest.has(seen.id, tick) && !(hits.isOneHit(rule.id) && hits.isOpen(seen.id, tick, window)) &&
+			rule != null && !seen.isDead && cruxes.allows(seen, player) && !skips.has(seen.id, tick) && !contest.has(seen.id, tick) && !(hits.isOneHit(rule.id) && hits.isOpen(seen.id, tick, window)) &&
 				seen.facts.summoner.let { it == null || it.equals(player.plainTextName, ignoreCase = true) } && (!onBreak || attackers.containsKey(seen.id))
 		}
 	}
@@ -555,17 +569,29 @@ internal object MobKillingBot {
 		val near = mobs.sortedBy { if (attackers.containsKey(it.id)) -1.0 else bodyDistance(player, it.entity) }.take(MAX_CANDIDATES)
 		val points = near.associate { it.id to aimPoint(it.entity) }
 		val ways = HashMap<Int, Way>()
+		val zones = cruxes.zones
+		val shut = HashSet<Int>()
 		traveler.survey(SURVEY_BLOCKS, SURVEY_NODES, look = { search, cells ->
 			ways.clear()
+			shut.clear()
 			for ((id, point) in points) {
 				val stands = ReachStands.find(cells, point.x, point.y, point.z, reach, apart = STAND_APART)
 				var cost = Double.POSITIVE_INFINITY
 				stands.forEach { cell -> cost = minOf(cost, search.costOf(cell)) }
 				if (cost < Double.POSITIVE_INFINITY && cost < Double.MAX_VALUE) ways[id] = Way(cost, stands)
+				if (leadsInto(zones, search, stands)) shut += id
 			}
 		}) { search ->
-			if (isRunning && search != null) decide(near, ways, search) else if (state == State.PICK) enter(State.PICK)
+			for (id in shut) skips.add(id, tick, ZONE_SKIP_TICKS, "its way leads into danger")
+			if (isRunning && search != null) decide(near.filter { it.id !in shut }, ways, search) else if (state == State.PICK) enter(State.PICK)
 		}
+	}
+
+	/** The nearest of [stands] lies behind a circle no step must lead into. Planner's thread. */
+	private fun leadsInto(zones: DangerZones, search: WalkSearch, stands: LongSet): Boolean {
+		if (zones.isEmpty) return false
+		val nearest = stands.filter { !search.costOf(it).isNaN() }.minByOrNull(search::costOf) ?: return false
+		return search.pathTo(nearest)?.let { zones.cross(it.cells) } == true
 	}
 
 	private fun decide(mobs: List<MobScanner.Seen>, ways: Map<Int, Way>, search: WalkSearch) {
@@ -573,7 +599,7 @@ internal object MobKillingBot {
 		val player = Minecraft.getInstance().player ?: return
 		val open = mobs.filter { !MobScanner.isDead(it.entity) }
 		val choice = MobTargeting.choose(
-			open.map { MobCandidate(it.id, it.rule?.priority ?: 0, attackers.containsKey(it.id), bodyDistance(player, it.entity), ways[it.id]?.cost) },
+			open.map { MobCandidate(it.id, it.rule?.priority ?: 0, attackers.containsKey(it.id) || cruxes.isOpen(it.id), bodyDistance(player, it.entity), ways[it.id]?.cost) },
 			target?.id,
 		) ?: return enter(State.PICK)
 		val current = target
@@ -734,12 +760,18 @@ internal object MobKillingBot {
 	}
 
 	private fun press(player: LocalPlayer, entity: Entity, distance: Double, through: Boolean) {
+		val cells = cells ?: return
+		press(if (player.onGround()) footwork.keys(cells, bodyOf(player), entity.x, entity.z, distance, player.entityInteractionRange(), through, tick) else MobFootwork.NONE)
+	}
+
+	private fun bodyOf(player: LocalPlayer): MobFootwork.Body {
 		val motion = player.deltaMovement
-		val physics = traveler.physics
 		val speed = WalkPhysics.read(player).speed
 		val friction = player.level().getBlockState(player.blockPosBelowThatAffectsMyMovement).block.friction.toDouble()
-		val body = MobFootwork.Body(player.x, player.y, player.z, motion.x, motion.z, player.yRot, speed, physics.stepHeight, friction)
-		val keys = if (player.onGround()) footwork.keys(cells ?: return, body, entity.x, entity.z, distance, player.entityInteractionRange(), through, tick) else MobFootwork.NONE
+		return MobFootwork.Body(player.x, player.y, player.z, motion.x, motion.z, player.yRot, speed, traveler.physics.stepHeight, friction)
+	}
+
+	private fun press(keys: Int) {
 		WalkKeys.forward = keys and MobFootwork.FORWARD != 0
 		WalkKeys.back = keys and MobFootwork.BACK != 0
 		WalkKeys.left = keys and MobFootwork.LEFT != 0
@@ -749,7 +781,7 @@ internal object MobKillingBot {
 	}
 
 	private fun isOver(target: Target): Boolean =
-		MobScanner.isDead(target.entity) || scanner.find(target.id)?.let { it.isDead || it.rule == null } ?: true || skips.has(target.id, tick) || (contest.has(target.id, tick) && hits.on(target.id) == 0)
+		MobScanner.isDead(target.entity) || scanner.find(target.id)?.let { it.isDead || it.rule == null } ?: true || skips.has(target.id, tick) || cruxes.hidden(target.id) != null || (contest.has(target.id, tick) && hits.on(target.id) == 0)
 
 	private fun drop() {
 		leaveFight()
@@ -763,6 +795,37 @@ internal object MobKillingBot {
 		drop()
 		// So the same goal again is a new try.
 		traveler.hold()
+	}
+
+	/** What the fights with the Rift's crux mobs ([CruxFights]) use of the bot. */
+	private object CruxBody : CruxHost {
+		override val tick: Long get() = MobKillingBot.tick
+		override val inRift: Boolean get() = island == IslandType.THE_RIFT
+		override val riftSeconds: Int get() = MobKillingBot.riftSeconds
+		override val traveler: Traveler get() = MobKillingBot.traveler
+		override val cells: WarpCells? get() = MobKillingBot.cells
+		override val hits: MobHits get() = MobKillingBot.hits
+		override val footwork: MobFootwork get() = MobKillingBot.footwork
+		override val mobs: List<MobScanner.Seen> get() = scanner.mobs
+		override val fighting: MobScanner.Seen? get() = target?.takeIf { state == State.FIGHT }?.seen
+
+		override fun find(id: Int): MobScanner.Seen? = scanner.find(id)
+
+		override fun letGo() {
+			// A round leads on elsewhere after a moment, not to the same place again at once.
+			if (state == State.PATROL) emptySince = MobKillingBot.tick
+			drop()
+		}
+
+		override fun skip(id: Int, ticks: Long, why: String) = skips.add(id, MobKillingBot.tick, ticks, why)
+
+		override fun body(player: LocalPlayer): MobFootwork.Body = bodyOf(player)
+
+		override fun press(keys: Int) = MobKillingBot.press(keys)
+
+		override fun takeWeapon(player: LocalPlayer): Boolean = AutomationInput.selectHotbar(player, (config()?.mobKillingWeaponSlot ?: 1) - 1)
+
+		override fun announce(message: String) = MobKillingBot.announce(message)
 	}
 
 	private fun weaponSlot(rule: MobKillingRule): Int = (if (rule.weaponSlot > 0) rule.weaponSlot else config()?.mobKillingWeaponSlot ?: 1) - 1
@@ -792,7 +855,7 @@ internal object MobKillingBot {
 
 	private fun idle(player: LocalPlayer) {
 		if (emptySince < 0) emptySince = tick
-		if (onBreak) {
+		if (onBreak || cruxes.isWaiting) {
 			emptySince = tick
 			if (traveler.phase != Traveler.Phase.HOLDING) traveler.hold()
 			return
@@ -923,7 +986,7 @@ internal object MobKillingBot {
 		val matched = scanner.mobs.filter { it.rule != null }
 		return "running=$isRunning, state=$state (${stateTicks}t), island=${LocationTracker.currentIsland}, kills=$kills, " +
 			"target=${target?.let { "${it.seen.label} #${it.id} hits=${hits.on(it.id)}" } ?: "-"}, mobs=${matched.size} of ${scanner.mobs.size}, attackers=${attackers.size}, " +
-			"skips=${skips.describe(tick)}, healed=${healer.healed}, riftTime=${if (riftSeconds < 0) "-" else "${riftSeconds}s"}, hearts=${hearts.size}, " +
+			"skips=${skips.describe(tick)}, healed=${healer.healed}, cruxes: ${cruxes.statusLine()}, riftTime=${if (riftSeconds < 0) "-" else "${riftSeconds}s"}, hearts=${hearts.size}, " +
 			"places=${patrol.places(LocationTracker.currentIsland.name).size}, break=${if (onBreak) "${breakUntil - tick}t" else "-"}, blocker=${startBlocker() ?: "-"}, lastStop=$lastStop | " +
 			"travel: ${traveler.statusLine()} | failsafe: ${failsafe.statusLine(isRunning, hopping = false, botGuards = listOf("server screen"))}"
 	}
@@ -966,6 +1029,7 @@ internal object MobKillingBot {
 	private const val NO_WAY_SKIP_TICKS = 400L
 	private const val IMMUNE_SKIP_TICKS = 300L
 	private const val NO_HEARTS_SKIP_TICKS = 300L
+	private const val ZONE_SKIP_TICKS = 40L
 	/** Heals up to here before a Splatter. */
 	private const val NEARLY_FULL = 0.9
 

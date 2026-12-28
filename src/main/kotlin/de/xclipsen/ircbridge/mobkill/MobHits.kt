@@ -52,6 +52,14 @@ internal class MobHits {
 	/** Our hits on [id] so far. */
 	fun on(id: Int): Int = mobs[id]?.hits ?: 0
 
+	/** For how long hits on [id] have done nothing; 0 while they do, or too few went out to tell. */
+	fun vainTicks(id: Int, tick: Long): Long = mobs[id]?.takeIf { it.vain >= IMMUNE_HITS }?.let { tick - it.vainSince } ?: 0L
+
+	/** The hits on [id] that did nothing so far do not count: it could not be hurt then. */
+	fun renew(id: Int) {
+		mobs[id]?.vain = 0
+	}
+
 	/** A mob at ([x], [y], [z]) may have been hurt by a hit of ours on it or right beside it (Cleave). */
 	fun covers(id: Int, x: Double, y: Double, z: Double, tick: Long): Boolean = mobs.values.any { mob ->
 		tick - mob.last <= OWN_TICKS && (mob.id == id || square(mob.x - x) + square(mob.y - y) + square(mob.z - z) <= CLEAVE_RADIUS * CLEAVE_RADIUS)

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Mob Killing fights the Rift's Shy, Volt, Shadow, Scribe and Frozille the way each needs it; the new template "Rift Cruxes" adds all five. It turns its back on a Shy that does not want to be looked at (and never looks towards anyone else's), leaves the circle of a Volt's lightning and takes others meanwhile, keeps running until a Shadow has come up three times, looks at the Scribe's coal blocks and walks over the hidden ones, and breaks the Frozille's ice block by block, or runs when it will not be done in time. Frozilles only with 100 % Living Metal in all four armor parts. The numbers come from guides and are not measured yet; `/xclipsen dev mobkilling status` counts the Rift Time lost per ability.
 - Commission Macro, Auto Miner and Divan Treasure Macro no longer drop into a gap one block wide they are sliding across: with the feet already past the edge they sneaked, which stopped them right over it instead of letting them come down on the other side.
 - Commission Macro, Auto Miner and Divan Treasure Macro no longer run past a ladder or vines and over the edge beside them: starting from the very side of the ladder they missed it and held W on into the void. They step to its middle on the way to it now, and at a ladder no key leads over an edge. They no longer slide off the lower end of short vines that hang over a hole either.
 - Commission Macro, Auto Miner and Divan Treasure Macro know that soul sand and honey slow you down: a way leads around them where that is quicker, also when it is a few blocks longer.

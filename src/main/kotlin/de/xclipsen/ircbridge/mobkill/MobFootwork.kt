@@ -35,19 +35,12 @@ internal class MobFootwork(private val random: Random = Random()) {
 	fun keys(cells: WarpCells, body: Body, mobX: Double, mobZ: Double, distance: Double, reach: Double, through: Boolean, tick: Long): Int {
 		val cell = WalkCells.standingCell(cells, body.x, body.y, body.z) ?: return NONE
 		val coast = WalkFollower.coastFactor(body.friction)
+		fun safe(keys: Int): Boolean = leads(cells, body, cell, coast, keys)
 		val dx = mobX - body.x
 		val dz = mobZ - body.z
 		// Where the run comes to rest if the keys are let go now.
 		val rest = distance + hypot(dx - body.vx * coast, dz - body.vz * coast) - hypot(dx, dz)
 		val off = abs(turnTo(body.yaw, dx, dz))
-		fun safe(keys: Int): Boolean {
-			val along = direction(keys, body.yaw) ?: return true
-			val length = maxOf(LEAST_LOOK, (hypot(body.vx, body.vz) + body.speed * if (keys and SNEAK != 0) SNEAK_SHARE else 1.0) * coast)
-			return WalkCells.lineWalkable(
-				cells, body.x, body.z, body.x + along[0] * length, body.z + along[1] * length, BlockPos.getY(cell), body.y,
-				stepUp = body.stepHeight, moving = true, stepDown = WalkCells.STEP_HEIGHT,
-			)
-		}
 		if (off > FACING_DEGREES) return NONE
 		if (through) {
 			if (rest <= THROUGH_DISTANCE) return NONE
@@ -69,6 +62,24 @@ internal class MobFootwork(private val random: Random = Random()) {
 		return choices.firstOrNull(::safe) ?: NONE
 	}
 
+	/** The keys that push the body most nearly towards ([dx], [dz]), whatever way it looks, and at most a right angle off that; [NONE] when every step there ends badly. */
+	fun toward(cells: WarpCells, body: Body, dx: Double, dz: Double): Int {
+		val cell = WalkCells.standingCell(cells, body.x, body.y, body.z) ?: return NONE
+		val coast = WalkFollower.coastFactor(body.friction)
+		return ALL_WAYS.map { keys -> keys to direction(keys, body.yaw)!!.let { it[0] * dx + it[1] * dz } / hypot(dx, dz).coerceAtLeast(1.0E-6) }
+			.filter { it.second > AT_LEAST_ALONG }.sortedByDescending { it.second }.firstOrNull { leads(cells, body, cell, coast, it.first) }?.first ?: NONE
+	}
+
+	/** The step the [keys] make, with the slide after it, ends on ground. */
+	private fun leads(cells: WarpCells, body: Body, cell: Long, coast: Double, keys: Int): Boolean {
+		val along = direction(keys, body.yaw) ?: return true
+		val length = maxOf(LEAST_LOOK, (hypot(body.vx, body.vz) + body.speed * if (keys and SNEAK != 0) SNEAK_SHARE else 1.0) * coast)
+		return WalkCells.lineWalkable(
+			cells, body.x, body.z, body.x + along[0] * length, body.z + along[1] * length, BlockPos.getY(cell), body.y,
+			stepUp = body.stepHeight, moving = true, stepDown = WalkCells.STEP_HEIGHT,
+		)
+	}
+
 	companion object {
 		const val NONE = 0
 		const val FORWARD = 1
@@ -77,6 +88,8 @@ internal class MobFootwork(private val random: Random = Random()) {
 		const val RIGHT = 8
 		const val SPRINT = 16
 		const val SNEAK = 32
+		private val ALL_WAYS = intArrayOf(FORWARD, BACK, LEFT, RIGHT, FORWARD or LEFT, FORWARD or RIGHT, BACK or LEFT, BACK or RIGHT)
+		private const val AT_LEAST_ALONG = 0.05
 
 		/** The band the body is kept in, below the reach. */
 		const val FAR_MARGIN = 0.45

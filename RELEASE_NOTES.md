@@ -15,10 +15,10 @@ The file is bundled into the core JAR and read by `ReleaseNotes.kt`; `ReleaseNot
 
 ## Unreleased
 
-- New Sven 5 Solver: marks the wolf to hit in your Sven V fight, Alpha Chief included
+- New Mob Killing: kills the mobs on your list; the Rift's cruxes get fights of their own
 - New Sound and Particle Manager: 0 to 200%, sets per profile; /xclipsen sounds, particles
 - New ClickGUI: Purple Sky design with search; press B for the new Macro Launcher
-- New Spotify Lyrics: the Spotify song and its synced lyrics as a SkyBlock HUD card, via Spotifast
+- New: Sven 5 Solver marks the wolf to hit; Spotify Lyrics shows synced lyrics on the HUD
 - New Auto Miner, Commission Macro: vein mining, Gourmand, shafts; autonomous Glacite commissions
 - Change Minigames: new look, a Minigame Hub with an Online tab and an Invites screen
 - Change Hideonleaf: left clicks, Click Distance, Follow Bullet, Jump Boost off, own key, less stuck
