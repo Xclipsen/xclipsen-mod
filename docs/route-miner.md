@@ -27,13 +27,19 @@ and coloured after its ore. So it shows in the world, with the next spot highlig
 `routeMinerBuiltRoute` in the config is the stamp of the planner's last work: the ores, the pace (ticks a block with the player's
 Mining Speed and Mining Spread, `MiningRoute.pace`) and a mark of the waypoints. `MiningRoute.check` compares it at every start:
 
-- No route, or none of its waypoints is on: a new one is planned.
+- No route: a new one is planned. New Route in the settings empties the group (`MiningRoute.clear`) for that.
 - Still as it was built, but for other ores or a pace more than half apart: a new one is planned. The pace only counts when both
   stats are known, with the tool in hand and without a Mining Speed Boost; a route planned before that is planned anew then.
-- Edited: it is walked as it is, whatever is ticked. When its ores are not the ticked ones, the chat says so. Deleting the
-  group makes the next start plan a new one.
+- Edited: it is walked as it is, whatever is ticked, and the chat says so. Edit Route in the settings opens the waypoint
+  editor on it.
 
-A waypoint whose name says no ore is mined for all ticked ores. Switched-off waypoints are left out.
+What counts of an edited route:
+
+- A waypoint whose name says no ore is mined for all ticked ores.
+- Switched-off waypoints and ones without a listed spot of any ore within 32 blocks are left out (`MiningRoute.isSpot`). With
+  none left there is no start, with the reason.
+- Where nobody can stand on a waypoint, or no way leads there, the walk takes the nearest cell within 2 blocks
+  (`OreTrips.Place.reach`); without one the spot is left out for the run, with a chat line.
 
 ## The run
 
@@ -43,7 +49,7 @@ A waypoint whose name says no ore is mined for all ticked ores. Switched-off way
   stay (the round's length shared by the ores, 30 s at most).
 - A spot that is not due back is passed over. With none due, the run waits at the one due first; that is no idle stop. A
   spot others emptied is left at once and counts as mined. With every spot empty for the Idle Timeout the run stops.
-- A spot without a way is left out for the rest of the run. With none left the run stops.
+- With no spot left that a way leads to, the run stops.
 - At 85 Cold, after a freeze to death or a restart: Base Camp, warm up, on with the next spot (`CampReturn`).
 - A Glacite Mineshaft portal: a chat line and, with Mineshaft Alert, a sound. The run goes on (la 2026-12-28).
 - The failsafes are the engine's and the walk's.

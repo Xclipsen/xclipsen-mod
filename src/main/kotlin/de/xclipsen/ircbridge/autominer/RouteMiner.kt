@@ -75,10 +75,16 @@ internal object RouteMiner : MinerDriver {
 	private var pace = 0
 	/** The walk is on its way to the run's spot. */
 	private var underWay = false
+	/** No way led to the run's spot itself: the walk takes the nearest cell beside it ([BESIDE_RADIUS]). */
+	private var beside = false
 
 	// ── Start / stop ─────────────────────────────────────────────────
 
-	override fun startBlocker(): String? = if (RouteMinerOptions.ores.isEmpty()) "tick an ore in its settings first" else null
+	override fun startBlocker(): String? {
+		if (RouteMinerOptions.ores.isEmpty()) return "tick an ore in its settings first"
+		val waypoints = XclipsenIrcBridgeClient.instance?.config()?.waypointGroups?.let(MiningRoute::find)?.waypoints.orEmpty()
+		return if (waypoints.isEmpty() || waypoints.any(MiningRoute::isSpot)) null else "its route has no waypoint that is on and near ore: Edit Route or New Route in its settings"
+	}
 
 	override fun plan(island: IslandType?, gourmand: Boolean): AutoMinerPlan.Plan {
 		val here = run?.takeIf { it.arrived }?.spot
@@ -118,6 +124,7 @@ internal object RouteMiner : MinerDriver {
 		walker.stop()
 		walker.place = null
 		underWay = false
+		beside = false
 	}
 
 	// ── The route ────────────────────────────────────────────────────
@@ -134,9 +141,12 @@ internal object RouteMiner : MinerDriver {
 		val stored = MiningRoute.find(config.waypointGroups)
 		val check = MiningRoute.check(stored, config.routeMinerBuiltRoute, ores, pace)
 		if (stored != null && check != MiningRoute.Check.BUILD) {
-			if (check == MiningRoute.Check.EDITED) {
-				AutoMinerBot.announce("keeping the route you edited, though other ores are ticked now. Delete the waypoint group \"${MiningRoute.GROUP}\" for a new one.")
+			if (check != MiningRoute.Check.KEEP) {
+				val otherOres = if (check == MiningRoute.Check.OTHER_ORES) ", though other ores are ticked now" else ""
+				AutoMinerBot.announce("taking the route you edited$otherOres. New Route in its settings has one planned instead.")
 			}
+			val far = stored.waypoints.count { it.enabled && !MiningRoute.isSpot(it) }
+			if (far > 0) AutoMinerBot.announce("$far of its waypoints ${if (far == 1) "is" else "are"} far from any ore of the Glacite Tunnels: left out.")
 			follow(stored)
 			return
 		}
@@ -197,6 +207,7 @@ internal object RouteMiner : MinerDriver {
 		if (!run.isStarted) run.start(nearest(run, player), now)
 		if (underWay && walker.place == null) {
 			underWay = false
+			beside = false
 			run.arrive(now)
 		}
 		if (!run.arrived) return true
@@ -263,16 +274,19 @@ internal object RouteMiner : MinerDriver {
 		}
 		if (!underWay) {
 			underWay = true
-			walker.place = OreTrips.Place(run.spot.cell)
+			walker.place = OreTrips.Place(run.spot.cell, if (beside) BESIDE_RADIUS else 0.0)
 			walker.pause("the next spot")
 			showNext(run.spot)
 			AutoMinerDebug.log { "ROUTE to ${run.at + 1}/${run.spots.size} ${run.spot.label} at ${BlockPos.of(run.spot.cell).toShortString()}" }
 		}
 		val walks = walk.tickWaiting(client, nowMs)
 		if (walker.phase == OreTrips.Phase.NO_SPOT) {
-			AutoMinerBot.announce("no way to spot ${run.at + 1} (${run.spot.label}): leaving it out.")
+			val tryBeside = !beside
 			letGo()
 			walk.forgetGiveUps()
+			beside = tryBeside
+			if (tryBeside) return walks
+			AutoMinerBot.announce("no way to spot ${run.at + 1} (${run.spot.label}): leaving it out.")
 			if (!run.noWay(nowMs)) return noSpotLeft()
 		}
 		return walks
@@ -368,6 +382,8 @@ internal object RouteMiner : MinerDriver {
 	/** A player further from the spot (blocks) than this left it; a step of the engine stays within the smaller one. */
 	private const val AWAY_RADIUS = 4.0
 	private const val STEP_RADIUS = 2.5
+	/** A spot without a standing place or a way to it, as an edited one may be, is taken from the nearest cell within so many blocks. */
+	private const val BESIDE_RADIUS = 2.0
 	/** Ore this close to the spot (blocks) is what the run mines there: its reach, the Mining Spread and Pickobulus. */
 	private const val SPOT_RADIUS = 9.0
 }

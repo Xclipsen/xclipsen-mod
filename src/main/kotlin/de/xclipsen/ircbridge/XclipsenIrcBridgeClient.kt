@@ -17,6 +17,7 @@ import de.xclipsen.ircbridge.autominer.CommissionMacroOptions
 import de.xclipsen.ircbridge.autominer.RouteMiner
 import de.xclipsen.ircbridge.autominer.RouteMinerOptions
 import de.xclipsen.ircbridge.autominer.MinerDriver
+import de.xclipsen.ircbridge.autominer.MiningRoute
 import de.xclipsen.ircbridge.autominer.AutoMinerDebug
 import de.xclipsen.ircbridge.autominer.AutoMinerOptions
 import de.xclipsen.ircbridge.autominer.vein.VeinLineOverlay
@@ -1781,13 +1782,17 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		client.execute { client.gui.setScreen(MobKillingScreen(parent, this)) }
 	}
 
-	fun openWaypointEditorScreen(parent: Screen?) {
-		openWaypointScreen(Minecraft.getInstance(), parent)
+	/** The waypoint editor, on the group [groupIndex] of the config if there is one. */
+	fun openWaypointEditorScreen(parent: Screen?, groupIndex: Int = -1) {
+		openWaypointScreen(Minecraft.getInstance(), parent, groupIndex)
 	}
 
-	private fun openWaypointScreen(client: Minecraft?, parent: Screen?) {
+	/** The waypoint editor on the Route Miner's route. */
+	fun openRouteEditorScreen(parent: Screen?) = openWaypointEditorScreen(parent, config.waypointGroups.indexOf(MiningRoute.find(config.waypointGroups)))
+
+	private fun openWaypointScreen(client: Minecraft?, parent: Screen?, groupIndex: Int = -1) {
 		if (client == null) return
-		client.execute { client.gui.setScreen(WaypointScreen(parent, this)) }
+		client.execute { client.gui.setScreen(WaypointScreen(parent, this, groupIndex)) }
 	}
 
 	fun openProfilesEditorScreen(parent: Screen?) {
