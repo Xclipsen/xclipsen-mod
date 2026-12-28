@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.mobkill
 
 import de.xclipsen.ircbridge.MobNametag
+import de.xclipsen.ircbridge.slayer.SlayerOwnerTag
 import java.util.Locale
 
 /**
@@ -31,12 +32,8 @@ data class MobFacts(
 
 	val displayName: String get() = nametag?.name ?: typeId.substringAfter(':')
 
-	/** Its label names the player who called it ("Spawned by: Steve"), such as a slayer boss. */
-	val summoner: String? get() = names.firstNotNullOfOrNull { SPAWNED_BY.find(it)?.groupValues?.get(1) }
-
-	private companion object {
-		val SPAWNED_BY = Regex("""Spawned by:\s*(\w{1,16})""", RegexOption.IGNORE_CASE)
-	}
+	/** Its label names the player who called it, such as a slayer boss ([SlayerOwnerTag]). */
+	val summoner: String? get() = SlayerOwnerTag.ownerOf(names)
 }
 
 /** Which rule an entity matches. Pure. */

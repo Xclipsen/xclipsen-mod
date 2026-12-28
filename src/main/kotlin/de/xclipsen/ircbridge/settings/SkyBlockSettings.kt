@@ -7,7 +7,10 @@ import de.xclipsen.ircbridge.FireFreezeFeature
 import de.xclipsen.ircbridge.SlayerFeature
 import de.xclipsen.ircbridge.XclipsenSoundPickerRenderer
 import de.xclipsen.ircbridge.mobkill.MobKillingBot
+import de.xclipsen.ircbridge.slayer.MaddoxFlow
+import de.xclipsen.ircbridge.slayer.SlayerTiers
 import net.minecraft.client.Minecraft
+import java.util.Locale
 
 /** Settings of the SkyBlock category modules. */
 internal object SkyBlockSettings {
@@ -20,6 +23,7 @@ internal object SkyBlockSettings {
 	private const val MIN_HEAL_PERCENT = 10
 	private const val MAX_HEAL_PERCENT = 90
 	private const val HEAL_PERCENT_STEP = 5
+	private const val PURSE_STEP = 100_000
 
 	/** Like the classic ClickGUI's `text.trim().toInt()`: no separators. */
 	private fun parseTrimmedInt(raw: String): Long? = raw.trim().toIntOrNull()?.toLong()
@@ -223,6 +227,13 @@ internal object SkyBlockSettings {
 	private fun slotLabel(slot: Int, none: String): String = if (slot == 0) none else "Slot $slot"
 
 	private val mobKillingHeals: ConfigCondition = { it.mobKillingHealSlot > 0 }
+	private val mobKillingSlayer: ConfigCondition = { it.mobKillingSlayerEnabled }
+
+	private fun purseLabel(coins: Int): String = when {
+		coins == 0 -> "None"
+		coins < 1_000_000 -> "${coins / 1_000}k coins"
+		else -> String.format(Locale.ROOT, "%.1fM coins", coins / 1_000_000.0)
+	}
 
 	private val mobKilling = moduleSettings(ConfigSection.MOB_KILLING) {
 		group("Mobs") {
@@ -253,6 +264,47 @@ internal object SkyBlockSettings {
 			macroStartSetup(
 				{ it.mobKillingStartProfileId }, { config, value -> config.mobKillingStartProfileId = value },
 				{ it.mobKillingStartLoadoutSlot }, { config, value -> config.mobKillingStartLoadoutSlot = value },
+			)
+			toggle(
+				"HUD",
+				{ it.mobKillingHudEnabled }, { config, value -> config.mobKillingHudEnabled = value },
+				description = "Shows what the bot is doing, the kills, coins (Motes in the Rift), drops and their value, each per hour too.",
+			)
+		}
+		group("Slayer") {
+			toggle(
+				"Revenant Slayer",
+				{ it.mobKillingSlayerEnabled }, { config, value -> config.mobKillingSlayerEnabled = value },
+				description = "Runs Revenant Horror quests while it kills the zombies of your list: your own boss first, then your own minibosses. When a quest is over and " +
+					"Auto-Slayer starts no new one, it calls Maddox on your Abiphone and clicks through his menus. Not in the Rift.",
+			)
+			intSlider(
+				"Quest Tier", SlayerTiers.MIN, SlayerTiers.MAX, 1,
+				{ it.mobKillingSlayerTier }, { config, value -> config.mobKillingSlayerTier = value },
+				{ "Tier ${SlayerTiers.roman(it)}" },
+				description = "The tier of the first quest; after a quest the same tier comes again. The boss of tier V takes no damage from abilities: the bot only left-clicks it.",
+				enabledWhen = mobKillingSlayer,
+			)
+			intSlider(
+				"Boss Weapon", 0, HOTBAR_SLOTS, 1,
+				{ it.mobKillingBossWeaponSlot }, { config, value -> config.mobKillingBossWeaponSlot = value },
+				{ slotLabel(it, "Weapon") },
+				description = "The hotbar slot of the weapon for your own boss, such as a melee weapon for tier V.",
+				enabledWhen = mobKillingSlayer,
+			)
+			intSlider(
+				"Miniboss Weapon", 0, HOTBAR_SLOTS, 1,
+				{ it.mobKillingMinibossWeaponSlot }, { config, value -> config.mobKillingMinibossWeaponSlot = value },
+				{ slotLabel(it, "Weapon") },
+				description = "The hotbar slot of the weapon for the minibosses, such as a Reaper Falchion: the bot left-clicks them with it.",
+				enabledWhen = mobKillingSlayer,
+			)
+			intSlider(
+				"Minimum Purse", 0, MaddoxFlow.MOST_MIN_PURSE, PURSE_STEP,
+				{ it.mobKillingSlayerMinPurse }, { config, value -> config.mobKillingSlayerMinPurse = value },
+				::purseLabel,
+				description = "No new quest when its cost would leave fewer coins than this in the purse.",
+				enabledWhen = mobKillingSlayer,
 			)
 		}
 		group("Healing") {
@@ -290,13 +342,6 @@ internal object SkyBlockSettings {
 				{ it.mobKillingAlarmSoundVolume }, { config, value -> config.mobKillingAlarmSoundVolume = value },
 				{ it.mobKillingAlarmSoundPitch }, { config, value -> config.mobKillingAlarmSoundPitch = value },
 				description = "Plays when the bot had to stop: a teleport or turn it did not make, a changed hotbar item, a death, staff or your name in chat, no heal item left.",
-			)
-		}
-		group("Display") {
-			toggle(
-				"HUD",
-				{ it.mobKillingHudEnabled }, { config, value -> config.mobKillingHudEnabled = value },
-				description = "Shows what the bot is doing, the kills, coins (Motes in the Rift), drops and their value, each per hour too.",
 			)
 		}
 	}
