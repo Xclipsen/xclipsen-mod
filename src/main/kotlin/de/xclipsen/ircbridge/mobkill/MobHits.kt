@@ -32,7 +32,12 @@ internal class MobHits {
 		var oneHit = false
 	}
 
+	private class Killed(val hits: Int, val tick: Long)
+
 	private val mobs = LinkedHashMap<Int, Mob>()
+
+	/** Kills already reported, for as long as the mob may still be seen falling over. */
+	private val killed = HashMap<Int, Killed>()
 	private val rules = HashMap<String, Rule>()
 
 	val ids: Set<Int> get() = mobs.keys
@@ -49,8 +54,8 @@ internal class MobHits {
 	/** The answer to a first hit is still under way: whether the mob needs another one is not known yet. */
 	fun isOpen(id: Int, tick: Long, window: Long): Boolean = mobs[id]?.let { it.hits == 1 && tick - it.last <= window } == true
 
-	/** Our hits on [id] so far. */
-	fun on(id: Int): Int = mobs[id]?.hits ?: 0
+	/** Our hits on [id] so far, also for a while after they killed it. */
+	fun on(id: Int): Int = mobs[id]?.hits ?: killed[id]?.hits ?: 0
 
 	/** A mob at ([x], [y], [z]) may have been hurt by a hit of ours on it or right beside it (Cleave). */
 	fun covers(id: Int, x: Double, y: Double, z: Double, tick: Long): Boolean = mobs.values.any { mob ->
@@ -59,6 +64,7 @@ internal class MobHits {
 
 	/** Goes through the mobs that were hit; [look] tells what is to be seen of one. [window]: ticks until the server's answer to a hit is here. */
 	fun update(tick: Long, window: Long, look: (Int) -> State?): List<Result> {
+		killed.values.removeIf { tick - it.tick > CREDIT_TICKS }
 		if (mobs.isEmpty()) return emptyList()
 		val results = ArrayList<Result>()
 		val iterator = mobs.values.iterator()
@@ -69,6 +75,7 @@ internal class MobHits {
 				iterator.remove()
 				if (tick - mob.last > CREDIT_TICKS) continue
 				if (!mob.answered) learn(mob.ruleId, killed = mob.hits == 1)
+				killed[mob.id] = Killed(mob.hits, tick)
 				results += mob.result(Outcome.KILL)
 				continue
 			}
@@ -111,6 +118,7 @@ internal class MobHits {
 
 	fun clear() {
 		mobs.clear()
+		killed.clear()
 		rules.clear()
 	}
 
