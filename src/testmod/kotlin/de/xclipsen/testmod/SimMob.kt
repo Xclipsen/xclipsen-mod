@@ -76,16 +76,18 @@ class SimMob(val kind: MobKind, level: ServerLevel, val home: Vec3) : LivingEnti
 				for (slot in ARMOR) getItemBySlot(slot).set(DataComponents.DYED_COLOR, DyedItemColor(RED))
 			}
 			MobKind.FLEDGLING -> setUUID(npcId(random))
-			MobKind.SPLATTER, MobKind.SHY -> {
-				setItemSlot(EquipmentSlot.HEAD, ItemStack(Items.PLAYER_HEAD))
-				isInvisible = true
-			}
+			MobKind.SPLATTER, MobKind.SHY -> setItemSlot(EquipmentSlot.HEAD, ItemStack(Items.PLAYER_HEAD))
 		}
 	}
 
 	private fun wear(weapon: Item, vararg armor: Item) {
 		setItemSlot(EquipmentSlot.MAINHAND, ItemStack(weapon))
 		ARMOR.zip(armor).forEach { (slot, item) -> setItemSlot(slot, ItemStack(item)) }
+	}
+
+	/** Asked in the first tick; without it that takes the flag away again. */
+	override fun updateInvisibilityStatus() {
+		isInvisible = kind.body == MobKind.Body.HEAD
 	}
 
 	override fun getMainArm(): HumanoidArm = HumanoidArm.RIGHT
