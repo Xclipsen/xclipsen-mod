@@ -3,10 +3,13 @@ package de.xclipsen.ircbridge.hideonleaf
 import de.xclipsen.ircbridge.TrackerCounts
 
 import de.xclipsen.ircbridge.TrackerFormat
+import de.xclipsen.ircbridge.loot.ActiveClock
+import de.xclipsen.ircbridge.loot.ProfitMath
 
 /**
- * Pure parts of the Hideonleaf macro profit tracker ([HideonleafProfitTracker]): chat and action-bar parsing, the
- * bot-time clock and the rate maths. Nothing here touches Minecraft, so it is unit tested.
+ * Pure parts of the Hideonleaf macro profit tracker ([HideonleafProfitTracker]): chat and action-bar parsing and the
+ * tallies. The bot-time clock ([ActiveClock]) and the rate maths ([ProfitMath]) are shared with the loot tracker.
+ * Nothing here touches Minecraft, so it is unit tested.
  */
 internal object HideonleafProfitChat {
 	private val CAUGHT = Regex("^You caught (?:x(\\d{1,5}) |an? )?Hideonleaf Shards?!?$")
@@ -88,51 +91,32 @@ internal class HideonleafProfitSession(lifetime: HideonleafProfitTotals = Hideon
 		private set
 	var lifetime = lifetime.sanitized()
 		private set
-	var running = false
-		private set
-	/** Start of the not yet booked running time (the run start or the last [checkpoint]). */
-	private var openSinceMs = 0L
-	private var runStartMs = 0L
-	private var lastStopMs = 0L
+	private val clock = ActiveClock(LATE_GRACE_MS)
+	val running: Boolean get() = clock.running
 	private var lastXpKey: String? = null
 
 	fun start(nowMs: Long) {
-		if (running) return
-		running = true
-		runStartMs = nowMs
-		openSinceMs = nowMs
+		if (!clock.start(nowMs)) return
 		session.runs++
 		lifetime.runs++
 	}
 
-	fun stop(nowMs: Long) {
-		if (!running) return
-		checkpoint(nowMs)
-		running = false
-		lastStopMs = nowMs
-	}
+	fun stop(nowMs: Long) = book(clock.stop(nowMs))
 
 	/** Books the running time so far into both tallies (before saving the lifetime). */
-	fun checkpoint(nowMs: Long) {
-		if (!running) return
-		val elapsed = (nowMs - openSinceMs).coerceAtLeast(0L)
-		session.activeMs += elapsed
-		lifetime.activeMs += elapsed
-		openSinceMs = maxOf(openSinceMs, nowMs)
-	}
+	fun checkpoint(nowMs: Long) = book(clock.checkpoint(nowMs))
 
-	fun sessionActiveMs(nowMs: Long): Long = session.activeMs + openMs(nowMs)
+	fun sessionActiveMs(nowMs: Long): Long = session.activeMs + clock.openMs(nowMs)
 
-	fun lifetimeActiveMs(nowMs: Long): Long = lifetime.activeMs + openMs(nowMs)
+	fun lifetimeActiveMs(nowMs: Long): Long = lifetime.activeMs + clock.openMs(nowMs)
 
 	/** Time of the current run, or 0 while stopped. */
-	fun currentRunMs(nowMs: Long): Long = if (running) (nowMs - runStartMs).coerceAtLeast(0L) else 0L
+	fun currentRunMs(nowMs: Long): Long = clock.currentRunMs(nowMs)
 
 	/** Epoch ms of the last stop, 0 before the first. */
-	fun lastStopMs(): Long = lastStopMs
+	fun lastStopMs(): Long = clock.lastStopMs
 
-	fun acceptsEvents(nowMs: Long): Boolean =
-		running || (lastStopMs > 0L && nowMs - lastStopMs in 0L..LATE_GRACE_MS)
+	fun acceptsEvents(nowMs: Long): Boolean = clock.acceptsEvents(nowMs)
 
 	fun onShards(amount: Int, nowMs: Long): Boolean {
 		if (amount <= 0 || !acceptsEvents(nowMs)) return false
@@ -174,11 +158,8 @@ internal class HideonleafProfitSession(lifetime: HideonleafProfitTotals = Hideon
 	fun resetSession(nowMs: Long) {
 		checkpoint(nowMs)
 		session = HideonleafProfitTotals()
-		if (running) {
-			session.runs = 1
-			runStartMs = nowMs
-		}
-		lastStopMs = 0L
+		if (running) session.runs = 1
+		clock.restartTally(nowMs)
 	}
 
 	/** Replaces the lifetime (loaded from disk for a new account); time already running is booked from now on. */
@@ -187,19 +168,20 @@ internal class HideonleafProfitSession(lifetime: HideonleafProfitTotals = Hideon
 		lifetime = loaded.sanitized()
 	}
 
-	private fun openMs(nowMs: Long): Long = if (running) (nowMs - openSinceMs).coerceAtLeast(0L) else 0L
+	private fun book(elapsedMs: Long) {
+		session.activeMs += elapsedMs
+		lifetime.activeMs += elapsedMs
+	}
 
 	companion object {
-		const val LATE_GRACE_MS = 15_000L
+		const val LATE_GRACE_MS = ActiveClock.LATE_GRACE_MS
 	}
 }
 
 internal object HideonleafProfitMath {
-	/** Below this much bot time rates are not shown: one early kill would read as hundreds per hour. */
-	const val MIN_RATE_MS = 60_000L
+	const val MIN_RATE_MS = ProfitMath.MIN_RATE_MS
 
-	fun perHour(amount: Double, activeMs: Long): Double? =
-		if (activeMs < MIN_RATE_MS) null else amount * 3_600_000.0 / activeMs
+	fun perHour(amount: Double, activeMs: Long): Double? = ProfitMath.perHour(amount, activeMs)
 
 	fun perKill(amount: Double, kills: Long): Double? = if (kills <= 0L) null else amount / kills
 
