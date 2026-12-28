@@ -35,11 +35,11 @@ other failsafe stays on while walking (forced rotation, teleport, held slot, isl
   none in reach it picks an open commission whose ore the walker may still look for (`walkable`) instead of waiting.
   Fastest first (la 2026-12-20, `CommissionMacro.ticksLeft`): within each group the one with the fewest estimated ticks
   left wins: its amount left (one drop per block assumed) × the ore's mining ticks, plus the way to its best listed spot
-  (`GlaciteSpots`, straight distance × 1.4 at the walk's pace; none with its ore in reach). The current one stays within
+  (`GlaciteSpots`, at the walk's pace; none with its ore in reach). The current one stays within
   10 % of the fastest; a commission without a known amount comes after the estimated ones, by progress.
 - Far trips (`Settings.farSpots`, on in the macro): when even the wide search finds none of the goal in the loaded
-  area, the walk goes to the best listed spot of it (`GlaciteSpots.best`: ores over the way there plus their
-  mining, at least 48 blocks away, not excluded or by another player, z ≥ 208), leg by leg as the world loads
+  area, the walk goes to the best listed spot of it (`SpotList.best`: ores over the way there plus their
+  mining; the way is 1.4 × the straight line to the nearest listed spot of any ore and the listed ways from there on; at least 48 blocks away, not excluded or by another player, z ≥ 208), leg by leg as the world loads
   ([travel.md](travel.md#how-a-trip-works)). On the run a normal spot search looks every 40 ticks for ore that came into the
   loaded area; the feet turn to it and the far trip ends (outcome "new goal"). Within 3 blocks of the
   spot it arrives (the listed spots within 10 blocks then rest for 6000 ticks, so two mined-out ones never send it to and fro).

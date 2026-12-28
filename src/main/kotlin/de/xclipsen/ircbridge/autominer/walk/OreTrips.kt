@@ -298,16 +298,17 @@ internal class OreTrips(
 	}
 
 	/**
-	 * Nothing of the goal in the loaded area: a trip to the best listed spot of it ([GlaciteSpots.best], further than the
+	 * Nothing of the goal in the loaded area: a trip to the best listed spot of it ([GlaciteSpots.SpotList.best], further than the
 	 * ore index reaches, not excluded, not by another player); true when it began.
 	 */
 	private fun startFarTrip(player: LocalPlayer, settings: Settings): Boolean {
-		val spot = GlaciteSpots.best(
+		val pick = GlaciteSpots.list().best(
 			settings.families, player.x, player.y, player.z, traveler.ticksPerBlock(), settings.ticksPerOre, FAR_MIN_DISTANCE,
 		) { cell ->
 			restsFar(cell) || isExcluded(excluded, cell, tick) || nearOther(others, cell, settings.playerRadius) || settings.spotAllowed?.invoke(cell) == false
 		} ?: return false
-		log("FAR SPOT ${short(spot.cell)} ores=${spot.blocks} ${Traveler.fmt(spot.distanceTo(player.x, player.y, player.z))} blocks away: on the way in legs")
+		val spot = pick.spot
+		log("FAR SPOT ${short(spot.cell)} ores=${spot.blocks} ${Traveler.fmt(pick.way)} blocks to walk: on the way in legs")
 		nextFarSurvey = tick + FAR_SURVEY_TICKS
 		travel(spot.cell, near(spot.cell, FAR_ARRIVED), null)
 		return true

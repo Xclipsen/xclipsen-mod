@@ -57,17 +57,28 @@ class GlaciteSpotsTest {
 
 	@Test
 	fun `best weighs ores against the way there and leaves out near and skipped spots`() {
-		val umber = GlaciteSpots.spots("umber")
-		val first = umber.first()
+		val list = GlaciteSpots.list()
+		val first = list.spots.getValue("umber").first()
 		val x = BlockPos.getX(first.cell) + 0.5
 		val y = BlockPos.getY(first.cell).toDouble()
 		val z = BlockPos.getZ(first.cell) + 0.5
 		// Standing on the best one, it is the pick (no way to go), unless it lies within the minimum distance.
-		assertEquals(first.cell, GlaciteSpots.best(listOf("umber"), x, y, z, 5.0, 10.0, 0.0) { false }?.cell)
-		val away = assertNotNull(GlaciteSpots.best(listOf("umber"), x, y, z, 5.0, 10.0, 48.0) { false })
-		assertTrue(away.distanceTo(x, y, z) >= 48.0)
-		assertNull(GlaciteSpots.best(listOf("umber"), x, y, z, 5.0, 10.0, 0.0) { true })
-		assertNull(GlaciteSpots.best(listOf("mithril"), x, y, z, 5.0, 10.0, 0.0) { false })
+		val here = assertNotNull(list.best(listOf("umber"), x, y, z, 5.0, 10.0, 0.0) { false })
+		assertEquals(first.cell, here.spot.cell)
+		assertEquals(0.0, here.way)
+		val away = assertNotNull(list.best(listOf("umber"), x, y, z, 5.0, 10.0, 48.0) { false })
+		assertTrue(away.spot.distanceTo(x, y, z) >= 48.0)
+		assertNull(list.best(listOf("umber"), x, y, z, 5.0, 10.0, 0.0) { true })
+		assertNull(list.best(listOf("mithril"), x, y, z, 5.0, 10.0, 0.0) { false })
+	}
+
+	@Test
+	fun `best takes the shorter way, not the shorter distance`() {
+		// Glacite nearby; one Umber spot 30 blocks off behind a wall (300 to walk), the other 60 off on an open way.
+		val list = GlaciteSpots.parse("""{"spots":{"glacite":[[0,130,300,50]],"umber":[[30,130,300,50],[-60,130,300,50]]},"ways":[[0,1,300],[0,2,70]]}""")
+		val pick = assertNotNull(list.best(listOf("umber"), 0.5, 130.0, 310.5, 5.0, 10.0, 0.0) { false })
+		assertEquals(BlockPos.asLong(-60, 130, 300), pick.spot.cell)
+		assertEquals(10 * 1.4 + 70, pick.way, 1e-9)
 	}
 
 	private companion object {

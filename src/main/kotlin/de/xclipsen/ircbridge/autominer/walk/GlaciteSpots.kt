@@ -28,12 +28,57 @@ internal object GlaciteSpots {
 		}
 	}
 
-	/** The [spots] of every ore and, per [Spot.index], the ways from there: the next spot's index and the blocks to walk, in turn. */
+	/** [spot] and the blocks to walk to it. */
+	class Pick(val spot: Spot, val way: Double)
+
+	/** The [spots] of every ore (by HypixelOres family name, best first) and, per [Spot.index], the ways from there: the next spot's index and the blocks to walk, in turn. */
 	class SpotList(val spots: Map<String, List<Spot>>, private val ways: List<IntArray>) {
 		val size: Int get() = ways.size
+		private val all = spots.values.flatten()
+		private val walks = arrayOfNulls<DoubleArray>(size)
 
-		/** Walked blocks from [from] to every spot by [Spot.index], over other spots where the list has no way of its own (up to a fifth too long). */
-		fun walkFrom(from: Spot): DoubleArray {
+		/**
+		 * Walked blocks from [from] to every spot by [Spot.index], over other spots where the list has no way of its own (up to a fifth too long).
+		 * Kept per spot: not to be changed.
+		 */
+		fun walkFrom(from: Spot): DoubleArray = walks[from.index] ?: walk(from).also { walks[from.index] = it }
+
+		/**
+		 * The listed spot of [families] that gives the most blocks per tick of the way there from ([x], [y], [z]): its blocks
+		 * over the way in [ticksPerBlock] plus their mining ([ticksPerOre] each). The way: to the nearest spot of any ore,
+		 * [DETOUR] times the straight line, and on over the listed ways. Spots within [minDistance] (the area the walker just
+		 * searched) and the ones [skip] rejects are left out; null when none is left.
+		 */
+		fun best(
+			families: Collection<String>,
+			x: Double,
+			y: Double,
+			z: Double,
+			ticksPerBlock: Double,
+			ticksPerOre: Double,
+			minDistance: Double,
+			skip: (Long) -> Boolean,
+		): Pick? {
+			val nearest = all.minByOrNull { it.distanceTo(x, y, z) } ?: return null
+			val toNearest = nearest.distanceTo(x, y, z) * DETOUR
+			val walk = walkFrom(nearest)
+			var best: Pick? = null
+			var bestRate = 0.0
+			for (family in families) {
+				for (spot in spots[family].orEmpty()) {
+					if (spot.distanceTo(x, y, z) < minDistance || skip(spot.cell)) continue
+					val way = toNearest + walk[spot.index]
+					val rate = spot.blocks / (way * ticksPerBlock + spot.blocks * ticksPerOre)
+					if (rate > bestRate) {
+						bestRate = rate
+						best = Pick(spot, way)
+					}
+				}
+			}
+			return best
+		}
+
+		private fun walk(from: Spot): DoubleArray {
 			val blocks = DoubleArray(size) { Double.POSITIVE_INFINITY }
 			val open = PriorityQueue<Pair<Double, Int>>(compareBy { it.first })
 			blocks[from.index] = 0.0
@@ -54,9 +99,6 @@ internal object GlaciteSpots {
 
 	@Volatile
 	private var loaded: SpotList? = null
-
-	/** The spots of [family] (a HypixelOres family name), best first; empty for other families. */
-	fun spots(family: String): List<Spot> = list().spots[family].orEmpty()
 
 	fun list(): SpotList = loaded ?: load().also { loaded = it }
 
@@ -103,41 +145,10 @@ internal object GlaciteSpots {
 		return SpotList(result, ways.map { it.toIntArray() })
 	}
 
-	/**
-	 * The listed spot of [families] that gives the most blocks per tick of the way there from ([x], [y], [z]): its blocks
-	 * over the straight distance times [DETOUR] in [ticksPerBlock] plus their mining ([ticksPerOre] each). Spots within
-	 * [minDistance] (the area the walker just searched) and the ones [skip] rejects are left out; null when none is left.
-	 */
-	fun best(
-		families: Collection<String>,
-		x: Double,
-		y: Double,
-		z: Double,
-		ticksPerBlock: Double,
-		ticksPerOre: Double,
-		minDistance: Double,
-		skip: (Long) -> Boolean,
-	): Spot? {
-		var best: Spot? = null
-		var bestRate = 0.0
-		for (family in families) {
-			for (spot in spots(family)) {
-				val distance = spot.distanceTo(x, y, z)
-				if (distance < minDistance || skip(spot.cell)) continue
-				val rate = spot.blocks / (distance * DETOUR * ticksPerBlock + spot.blocks * ticksPerOre)
-				if (rate > bestRate) {
-					bestRate = rate
-					best = spot
-				}
-			}
-		}
-		return best
-	}
-
 	private val LOGGER = LoggerFactory.getLogger("XclipsenGlaciteSpots")
 	private const val RESOURCE = "/assets/xclipsen/data/glacite-spots.json"
-	/** Tunnel ways bend: the walk is about this much longer than the straight line. */
-	const val DETOUR = 1.4
+	/** Tunnel ways bend: the walk to the nearest spot is about this much longer than the straight line. */
+	private const val DETOUR = 1.4
 	private const val MAX_FAMILIES = 16
 	private const val MAX_FAMILY_LENGTH = 32
 	private const val MAX_SPOTS = 256
