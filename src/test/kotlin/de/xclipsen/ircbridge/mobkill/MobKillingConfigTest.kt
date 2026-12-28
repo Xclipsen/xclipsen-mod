@@ -42,6 +42,7 @@ class MobKillingConfigTest {
 		mobKillingWeaponSlot = 4
 		mobKillingHealSlot = 6
 		mobKillingHealBelowPercent = 35
+		mobKillingBlowgunSlot = 7
 		mobKillingWarpWithHealMana = true
 		mobKillingBreaksEnabled = false
 		mobKillingHudEnabled = false
@@ -68,6 +69,7 @@ class MobKillingConfigTest {
 		assertEquals(1, config.mobKillingWeaponSlot)
 		assertEquals(0, config.mobKillingHealSlot)
 		assertEquals(50, config.mobKillingHealBelowPercent)
+		assertEquals(0, config.mobKillingBlowgunSlot)
 		assertFalse(config.mobKillingWarpWithHealMana)
 		assertTrue(config.mobKillingBreaksEnabled)
 		ConfigSection.MOB_KILLING.toggle(config)
@@ -106,6 +108,7 @@ class MobKillingConfigTest {
 			mobKillingWeaponSlot = 0
 			mobKillingHealSlot = 12
 			mobKillingHealBelowPercent = 100
+			mobKillingBlowgunSlot = 10
 			mobKillingAlarmSoundId = " block.anvil.land "
 			mobKillingAlarmSoundVolume = Float.NaN
 			mobKillingAlarmSoundPitch = 9.0f
@@ -117,6 +120,7 @@ class MobKillingConfigTest {
 		assertEquals(1, normal.mobKillingWeaponSlot)
 		assertEquals(9, normal.mobKillingHealSlot)
 		assertEquals(90, normal.mobKillingHealBelowPercent)
+		assertEquals(9, normal.mobKillingBlowgunSlot)
 		assertEquals("minecraft:block.anvil.land", normal.mobKillingAlarmSoundId)
 		assertEquals(1.0f, normal.mobKillingAlarmSoundVolume)
 		assertEquals(2.0f, normal.mobKillingAlarmSoundPitch)
@@ -133,7 +137,7 @@ class MobKillingConfigTest {
 		assertEquals(listOf("Mobs", "Healing", "Safety", "Display"), module.groups.map { it.label })
 		assertEquals(
 			listOf(
-				"Open Mob List", "Weapon", "Start/Stop Key", "Profile on Start", "Loadout on Start",
+				"Open Mob List", "Weapon", "Blowgun", "Start/Stop Key", "Profile on Start", "Loadout on Start",
 				"Heal Item", "Heal Below", "Warp With Heal Mana", "Random Breaks", "Alarm Sound", "HUD",
 			),
 			module.settings.map { it.label },
@@ -145,7 +149,7 @@ class MobKillingConfigTest {
 	@Test
 	fun `the sliders cover what the config allows`(@TempDir directory: Path) {
 		val manager = manager(directory)
-		assertEquals(listOf("Weapon", "Heal Item", "Heal Below"), sliders.map { it.label })
+		assertEquals(listOf("Weapon", "Blowgun", "Heal Item", "Heal Below"), sliders.map { it.label })
 		for (slider in sliders) for (value in listOf(slider.min, slider.max)) {
 			val config = BridgeConfig()
 			slider.set(config, value)
@@ -161,6 +165,10 @@ class MobKillingConfigTest {
 		assertFalse(setting("Warp With Heal Mana").isEnabled(config), "nor mana for it")
 		config.mobKillingHealSlot = 6
 		assertTrue(setting("Heal Below").isEnabled(config))
+		assertEquals("None", text("Blowgun", 0.0))
+		assertFalse(setting("Blowgun").isEnabled(config), "only for Puffs")
+		MobTemplate.RIFT_PUFFS.addTo(config.mobKillingRules)
+		assertTrue(setting("Blowgun").isEnabled(config))
 	}
 
 	@Test

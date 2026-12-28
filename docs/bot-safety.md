@@ -109,7 +109,7 @@ server, world change, staff chat, name mention, a full inventory. Only the trave
 other trip it gives up counts: after more than 5 in a row it stops too. Other players do not stop it (la 2026-12-20): the
 traveler goes around one in the way, and where that does not work the trip counts as given up.
 
-Mob Killing (`mobkill/MobKillingBot`) passes: the weapon slots of its enabled entries watched, the held slot, death, forced rotation,
+Mob Killing (`mobkill/MobKillingBot`) passes: the weapon slots of its enabled entries (and the blowgun's with an entry for Puffs) watched, the held slot, death, forced rotation,
 island, server, world change, staff chat, name mention, and a full inventory as a warning. Only the traveler's own warps explain a
 teleport. Damage and low health are no guards: the fight costs health, and its heal item sees to that (la 2026-12-28). Other players do
 not stop it; it leaves their mobs alone. Its own failsafe stops: no heal item left, a heal item without effect, no mana for one

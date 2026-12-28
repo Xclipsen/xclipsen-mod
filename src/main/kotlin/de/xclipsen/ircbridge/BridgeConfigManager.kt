@@ -458,6 +458,7 @@ class BridgeConfigManager(
 		value.mobKillingWeaponSlot = value.mobKillingWeaponSlot.coerceIn(1, 9)
 		value.mobKillingHealSlot = value.mobKillingHealSlot.coerceIn(0, 9)
 		value.mobKillingHealBelowPercent = value.mobKillingHealBelowPercent.coerceIn(10, 90)
+		value.mobKillingBlowgunSlot = value.mobKillingBlowgunSlot.coerceIn(0, 9)
 		value.mobKillingAlarmSoundId = SoundCatalog.normalizeSoundId(value.mobKillingAlarmSoundId)
 		value.mobKillingAlarmSoundVolume = value.mobKillingAlarmSoundVolume.takeIf(Float::isFinite)?.coerceIn(0.0f, 2.0f) ?: 1.0f
 		value.mobKillingAlarmSoundPitch = value.mobKillingAlarmSoundPitch.takeIf(Float::isFinite)?.coerceIn(0.1f, 2.0f) ?: 1.0f

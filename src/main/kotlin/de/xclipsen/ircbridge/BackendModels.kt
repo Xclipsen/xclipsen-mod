@@ -260,6 +260,8 @@ class BridgeConfig {
 	/** Hotbar slot 1..9 of the heal item, 0 for none. */
 	@JvmField var mobKillingHealSlot: Int = 0
 	@JvmField var mobKillingHealBelowPercent: Int = 50
+	/** Hotbar slot 1..9 of the blowgun for the Puffs of the Rift, 0 for none: then the weapon has to do. */
+	@JvmField var mobKillingBlowgunSlot: Int = 0
 	/** In the Rift: a warp may take the mana kept for the heal item while the health is nearly full. */
 	@JvmField var mobKillingWarpWithHealMana: Boolean = false
 	@JvmField var mobKillingBreaksEnabled: Boolean = true
@@ -688,6 +690,7 @@ class BridgeConfig {
 		it.mobKillingWeaponSlot = mobKillingWeaponSlot
 		it.mobKillingHealSlot = mobKillingHealSlot
 		it.mobKillingHealBelowPercent = mobKillingHealBelowPercent
+		it.mobKillingBlowgunSlot = mobKillingBlowgunSlot
 		it.mobKillingWarpWithHealMana = mobKillingWarpWithHealMana
 		it.mobKillingBreaksEnabled = mobKillingBreaksEnabled
 		it.mobKillingHudEnabled = mobKillingHudEnabled

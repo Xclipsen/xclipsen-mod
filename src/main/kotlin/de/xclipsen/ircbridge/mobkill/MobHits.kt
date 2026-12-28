@@ -13,7 +13,7 @@ internal class MobHits {
 	/** What is to be seen of a mob now; null in [update] once it is dead or gone. */
 	class State(val health: Double?, val hurt: Boolean, val x: Double, val y: Double, val z: Double)
 
-	private class Mob(val id: Int, val label: String, val ruleId: String, val first: Long) {
+	private class Mob(var id: Int, val label: String, val ruleId: String, val first: Long) {
 		var last = first
 		var hits = 0
 		var answered = false
@@ -66,6 +66,24 @@ internal class MobHits {
 
 	/** Our hits on [id] so far, also for a while after they killed it. */
 	fun on(id: Int): Int = mobs[id]?.hits ?: killed[id]?.hits ?: 0
+
+	/** When the last hit on [id] went out, or -1. */
+	fun lastSent(id: Int): Long = mobs[id]?.last ?: -1L
+
+	/** For how long hits on [id] have done nothing; 0 while they do, or too few went out to tell. */
+	fun vainTicks(id: Int, tick: Long): Long = mobs[id]?.takeIf { it.vain >= IMMUNE_HITS }?.let { tick - it.vainSince } ?: 0L
+
+	/** The hits on [id] that did nothing so far do not count: it could not be hurt then. */
+	fun renew(id: Int) {
+		mobs[id]?.vain = 0
+	}
+
+	/** The mob [from] goes on as the entity [to]. */
+	fun move(from: Int, to: Int) {
+		val mob = mobs.remove(from) ?: return
+		mob.id = to
+		mobs[to] = mob
+	}
 
 	/** A mob at ([x], [y], [z]) may have been hurt by a hit of ours on it or right beside it (Cleave). */
 	fun covers(id: Int, x: Double, y: Double, z: Double, tick: Long): Boolean = mobs.values.any { mob ->

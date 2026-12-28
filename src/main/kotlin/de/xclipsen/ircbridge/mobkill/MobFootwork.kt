@@ -45,34 +45,16 @@ internal class MobFootwork(private val random: Random = Random()) {
 
 	private fun choose(cells: WarpCells, body: Body, dx: Double, dz: Double, distance: Double, reach: Double, through: Boolean, tick: Long): Int {
 		val cell = WalkCells.standingCell(cells, body.x, body.y, body.z) ?: return NONE
-		val coast = WalkFollower.coastFactor(body.friction)
-		val push = body.speed * WalkMotion.groundPush(body.friction)
-
-		/** How far the body still comes once it has pressed [keys] for this tick and lets go of them. */
-		fun run(keys: Int): DoubleArray {
-			val along = direction(keys, body.yaw) ?: return doubleArrayOf(body.vx * coast, body.vz * coast)
-			val share = push * if (keys and SPRINT != 0) WalkSteering.SPRINT_FACTOR else if (keys and SNEAK != 0 && crouched) SNEAK_SHARE else 1.0
-			return doubleArrayOf((body.vx + along[0] * share) * coast, (body.vz + along[1] * share) * coast)
-		}
 
 		/** Blocks to the mob's body where it comes to rest then; less than none once it is past the mob. */
 		fun restAfter(keys: Int): Double {
-			val (x, z) = run(keys)
+			val (x, z) = run(body, keys)
 			val away = hypot(dx, dz)
 			val left = hypot(dx - x, dz - z)
 			return distance - away + if (x * dx + z * dz > away * away) -left else left
 		}
-		fun walkable(x: Double, z: Double): Boolean = WalkCells.lineWalkable(
-			cells, body.x, body.z, body.x + x, body.z + z, BlockPos.getY(cell), body.y, stepUp = body.stepHeight, moving = true, stepDown = WalkCells.STEP_HEIGHT,
-		)
-		fun safe(keys: Int): Boolean {
-			val (x, z) = run(keys)
-			if (!walkable(x, z)) return false
-			val along = direction(keys, body.yaw) ?: return true
-			return hypot(x, z) >= LEAST_LOOK || walkable(along[0] * LEAST_LOOK, along[1] * LEAST_LOOK)
-		}
-		// The sneak key holds the body at an edge the run would take it over.
-		val halt = if (safe(NONE)) NONE else SNEAK
+		fun safe(keys: Int): Boolean = isSafe(cells, body, cell, keys)
+		val halt = halt(cells, body, cell)
 		if (abs(turnTo(body.yaw, dx, dz)) > FACING_DEGREES) return halt
 		val rest = restAfter(NONE)
 		if (through) {
@@ -95,6 +77,39 @@ internal class MobFootwork(private val random: Random = Random()) {
 		return choices.firstOrNull(::safe) ?: halt
 	}
 
+	/** The keys that push the body most nearly towards ([dx], [dz]), whatever way it looks, and at most a right angle off that, sprinting straight ahead; none when every step there ends badly. */
+	fun toward(cells: WarpCells, body: Body, dx: Double, dz: Double): Int {
+		val cell = WalkCells.standingCell(cells, body.x, body.y, body.z) ?: return NONE
+		val best = ALL_WAYS.map { keys -> keys to direction(keys, body.yaw)!!.let { it[0] * dx + it[1] * dz } / hypot(dx, dz).coerceAtLeast(1.0E-6) }
+			.filter { it.second > AT_LEAST_ALONG }.sortedByDescending { it.second }.firstOrNull { isSafe(cells, body, cell, it.first) }?.first ?: halt(cells, body, cell)
+		val keys = if (best == FORWARD && isSafe(cells, body, cell, FORWARD or SPRINT)) FORWARD or SPRINT else best
+		crouched = keys and SNEAK != 0
+		return keys
+	}
+
+	/** How far the body still comes once it has pressed [keys] for this tick and lets go of them. */
+	private fun run(body: Body, keys: Int): DoubleArray {
+		val coast = WalkFollower.coastFactor(body.friction)
+		val along = direction(keys, body.yaw) ?: return doubleArrayOf(body.vx * coast, body.vz * coast)
+		val push = body.speed * WalkMotion.groundPush(body.friction)
+		val share = push * if (keys and SPRINT != 0) WalkSteering.SPRINT_FACTOR else if (keys and SNEAK != 0 && crouched) SNEAK_SHARE else 1.0
+		return doubleArrayOf((body.vx + along[0] * share) * coast, (body.vz + along[1] * share) * coast)
+	}
+
+	private fun walkable(cells: WarpCells, body: Body, cell: Long, x: Double, z: Double): Boolean = WalkCells.lineWalkable(
+		cells, body.x, body.z, body.x + x, body.z + z, BlockPos.getY(cell), body.y, stepUp = body.stepHeight, moving = true, stepDown = WalkCells.STEP_HEIGHT,
+	)
+
+	private fun isSafe(cells: WarpCells, body: Body, cell: Long, keys: Int): Boolean {
+		val (x, z) = run(body, keys)
+		if (!walkable(cells, body, cell, x, z)) return false
+		val along = direction(keys, body.yaw) ?: return true
+		return hypot(x, z) >= LEAST_LOOK || walkable(cells, body, cell, along[0] * LEAST_LOOK, along[1] * LEAST_LOOK)
+	}
+
+	/** No step at all: the sneak key holds the body at an edge the run would take it over. */
+	private fun halt(cells: WarpCells, body: Body, cell: Long): Int = if (isSafe(cells, body, cell, NONE)) NONE else SNEAK
+
 	companion object {
 		const val NONE = 0
 		const val FORWARD = 1
@@ -103,6 +118,8 @@ internal class MobFootwork(private val random: Random = Random()) {
 		const val RIGHT = 8
 		const val SPRINT = 16
 		const val SNEAK = 32
+		private val ALL_WAYS = intArrayOf(FORWARD, BACK, LEFT, RIGHT, FORWARD or LEFT, FORWARD or RIGHT, BACK or LEFT, BACK or RIGHT)
+		private const val AT_LEAST_ALONG = 0.05
 
 		/** The band the body is kept in, below the reach. */
 		const val FAR_MARGIN = 0.45

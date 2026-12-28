@@ -105,7 +105,7 @@ internal object MobRun {
 		watchFall(player)
 		BOT.tick(client)
 		if (ticks % STATUS_TICKS == 0) {
-			log("STATUS ${BOT.statusLine()}")
+			log("STATUS ${text(player.position())} ${BOT.statusLine()}")
 			AutoTest.screenshot(client)
 		}
 		if (ticks < total && keepsGoing(client)) return false
@@ -159,9 +159,11 @@ internal object MobRun {
 			top = if (top.isNaN()) at.y else maxOf(top, at.y)
 			return
 		}
-		if (top - at.y > FALL) log(String.format(Locale.ROOT, "FALL %.1f to %.1f,%.1f,%.1f", top - at.y, at.x, at.y, at.z))
+		if (top - at.y > FALL) log("FALL ${String.format(Locale.ROOT, "%.1f", top - at.y)} to ${text(at)}")
 		top = at.y
 	}
+
+	private fun text(at: Vec3) = String.format(Locale.ROOT, "%.1f,%.1f,%.1f", at.x, at.y, at.z)
 
 	private fun log(text: String) = LOGGER.info("[MobRun t={}] {}", ticks, text)
 
