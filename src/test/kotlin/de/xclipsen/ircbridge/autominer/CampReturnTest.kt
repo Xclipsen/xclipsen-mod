@@ -8,21 +8,26 @@ import kotlin.test.assertTrue
 class CampReturnTest {
 	private val camp = CampReturn({}, {})
 
+	init {
+		// Its default asks the running game.
+		AutoMinerDebug.set(false)
+	}
+
 	@Test
-	fun `an announced restart is expected until the run is over`() {
+	fun `an announced restart is expected until the next run`() {
+		val now = System.currentTimeMillis()
 		assertFalse(camp.expectsWorldChange())
-		camp.onMessage("§c[Important] §eThis server will restart soon: §bScheduled Reboot", overlay = false)
+		camp.restart.onMessage("§c[Important] §eThis server will restart soon: §bScheduled Reboot", now - 60_000)
 		assertTrue(camp.expectsWorldChange())
-		// Also for a second change: the evacuation may lead through a lobby.
+		// Also for a second world change: the evacuation may lead through a lobby.
 		assertTrue(camp.expectsWorldChange())
 		camp.reset()
 		assertFalse(camp.expectsWorldChange())
 	}
 
 	@Test
-	fun `neither the action bar nor another line announces one`() {
-		camp.onMessage("[Important] This server will restart soon", overlay = true)
-		camp.onMessage("[MVP+] Steve: [Important] This server will restart soon", overlay = false)
+	fun `an announcement more than 5 minutes ago is about another server`() {
+		camp.restart.onMessage("[Important] This server will restart soon", System.currentTimeMillis() - 301_000)
 		assertFalse(camp.expectsWorldChange())
 	}
 }

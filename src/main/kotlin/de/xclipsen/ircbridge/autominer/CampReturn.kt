@@ -23,7 +23,8 @@ import kotlin.math.abs
 internal class CampReturn(private val onBegin: () -> Unit, private val onArrived: (LocalPlayer) -> Unit) {
 	private val warp = WarpCommand(WarpCommand.Rules.MODULE) { line -> AutoMinerDebug.log { "CAMP $line" } }
 
-	private val restart = ServerRestart { line -> AutoMinerDebug.log { line } }
+	/** Fed by [onMessage]; the test feeds it itself, as [AutoMinerBot] needs a running client. */
+	internal val restart = ServerRestart { line -> AutoMinerDebug.log { line } }
 
 	/** When the chat last said the player froze to death, and when the sidebar last showed the Cold near 100. */
 	private var frozeMs = 0L
