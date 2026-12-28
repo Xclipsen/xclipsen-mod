@@ -40,7 +40,7 @@ object MobSimulation {
 	private class Later(val tick: Int, val action: () -> Unit)
 
 	/** Everything of one run. */
-	private class Run(val player: ServerPlayer, val rift: Boolean, val start: Vec3, val seed: Long, val spots: List<Spot>, val field: ChaseField, val ground: TripReference) {
+	private class Run(val player: ServerPlayer, val rift: Boolean, val start: Vec3, seed: Long, val spots: List<Spot>, val field: ChaseField, val ground: TripReference) {
 		val random = Random(seed)
 		val since = player.level().server.tickCount
 		var time = RiftTime(SimSettings.RIFT_TIME.value)
@@ -50,6 +50,8 @@ object MobSimulation {
 		val listed = ArrayList<SimMob>()
 		var lastKill = since
 		var lastMelon = -1
+		/** The player's, before the next blow. */
+		var health = 0.0f
 		var died = false
 	}
 
@@ -88,6 +90,7 @@ object MobSimulation {
 		}
 		val rift = island == "rift"
 		level.server.gameRules.set(GameRules.NATURAL_HEALTH_REGENERATION, false, level.server)
+		InputLatency.reset(seed)
 		SkyblockItems.giveMobKit(player, rift)
 		run = Run(player, rift, at ?: MobSpots.start(island), seed, spots, ChaseField(ground), ground)
 		log("RUN island=$island seed=$seed speed=${SimSettings.SPEED.value} damage=${SimSettings.HIT_DAMAGE.value} spots=${spots.size}")
@@ -115,6 +118,7 @@ object MobSimulation {
 			spot.mob?.discard()
 			spot.label?.discard()
 		}
+		unlist(run)
 		run.hearts.clear()
 		showHearts(run)
 		server.gameRules.set(GameRules.NATURAL_HEALTH_REGENERATION, true, server)
@@ -162,13 +166,15 @@ object MobSimulation {
 				mob.y < mob.level().minY || mob.position().distanceTo(spot.home) > LEASH -> {
 					log("BACK ${mob.kind.label} from ${text(mob.position())}")
 					mob.chases = false
+					mob.provoked = false
 					mob.teleportTo(spot.home.x, spot.home.y, spot.home.z)
 				}
 				else -> steer(run, mob, now)
 			}
 			spot.label?.follow()
 		}
-		run.listed.removeIf { mob -> mob.isRemoved.also { if (it) run.player.connection.send(ClientboundPlayerInfoRemovePacket(listOf(mob.uuid))) } }
+		unlist(run)
+		run.health = run.player.health
 		targets = run.spots.mapNotNull { it.mob }.filter { !it.isGone && !it.life.isShielded(now) }.map { it.id }
 	}
 
@@ -227,6 +233,13 @@ object MobSimulation {
 		(packet as Any as PlayerInfoUpdatePacketAccessor)
 			.xclipsenSimSetEntries(listOf(ClientboundPlayerInfoUpdatePacket.Entry(id, GameProfile(id, name), false, 0, GameType.SURVIVAL, null, false, 0, null)))
 		return packet
+	}
+
+	private fun unlist(run: Run) {
+		val gone = run.listed.filter { it.isRemoved }
+		if (gone.isEmpty()) return
+		run.player.connection.send(ClientboundPlayerInfoRemovePacket(gone.map { it.uuid }))
+		run.listed -= gone.toSet()
 	}
 
 	private fun isAwake(run: Run, mob: SimMob): Boolean = mob.kind.isHostile || mob.provoked || run.hearts.isNotEmpty()
@@ -320,7 +333,7 @@ object MobSimulation {
 		for (place in places) if (spots.size < SplatteredHearts.COUNT && spots.all { hypot(it.x - place.x, it.z - place.z) >= BURST_NEAR }) spots += place
 		run.hearts += SplatteredHearts(spots, now + SimSettings.SPLATTER_TIME.value)
 		showHearts(run)
-		log("SPLATTER spots=${spots.joinToString(";") { text(Vec3(it.x, it.y, it.z)) }} health=${player.health}/${player.maxHealth}")
+		log("SPLATTER spots=${spots.joinToString(";") { text(Vec3(it.x, it.y, it.z)) }}")
 	}
 
 	/** A right click with [stack] in the hand: true when it was the melon's. */
@@ -343,11 +356,13 @@ object MobSimulation {
 
 	// ── What happens to the player ──────────────────────────────────────
 
-	/** Fabric's AFTER_DAMAGE. */
-	fun onDamage(player: ServerPlayer, source: DamageSource, taken: Float) {
-		if (run?.player !== player) return
+	/** Fabric's AFTER_DAMAGE, whose amount is the blow's: right after another one only what it has more than that counts. */
+	fun onDamage(player: ServerPlayer, source: DamageSource) {
+		val run = run?.takeIf { it.player === player } ?: return
 		val by = (source.entity as? SimMob)?.kind?.label ?: source.msgId
-		log("HURT ${"%.2f".format(Locale.ROOT, taken)} by $by health=${"%.1f".format(Locale.ROOT, player.health)}/${player.maxHealth.toInt()}${riftClock?.let { " rift=$it" } ?: ""}")
+		val left = if (run.died) 0.0f else player.health
+		log("HURT ${"%.2f".format(Locale.ROOT, run.health - left)} by $by health=${"%.1f".format(Locale.ROOT, left)}/${player.maxHealth.toInt()}${riftClock?.let { " rift=$it" } ?: ""}")
+		run.health = left
 	}
 
 	/** Out of health: Hypixel would send them somewhere else; here the run goes on from its start in the next tick. */

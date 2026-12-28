@@ -41,7 +41,8 @@ internal object MobRun {
 	private val KINDS = System.getenv("XCLIPSEN_SIM_MOBS").orEmpty()
 
 	private const val SETTLE_TICKS = 60
-	private const val START_TICKS = 60
+	private const val MOBS_AFTER = 20
+	private const val START_TICKS = 80
 	private const val RESTART_TICKS = 100
 	private const val MAX_RESTARTS = 5
 	private const val STATUS_TICKS = 100
@@ -60,13 +61,14 @@ internal object MobRun {
 	/** From the first start of the bot to the end of the run. */
 	var isRunning = false
 		private set
-	val drawsNothing: Boolean get() = isRunning && !AutoTest.RENDER_WORLD
+	/** From the bot's start until the client closes, as [TravelTrips.drawsNothing]. */
+	val drawsNothing: Boolean get() = ticks > 0 && !AutoTest.RENDER_WORLD
 
 	/** Instead of each frame, or before it. */
 	fun onFrame() {
-		if (!isRunning) return
+		if (ticks == 0) return
 		if (SimClock.running) SimClock.frame(Minecraft.getInstance()) else if (drawsNothing) Thread.sleep(TravelTrips.FRAME_MS)
-		BOT.onFrame()
+		if (isRunning) BOT.onFrame()
 	}
 
 	/** True once the run is over. */
@@ -83,10 +85,12 @@ internal object MobRun {
 			if (ready < SETTLE_TICKS) return false
 			prepared = true
 			ready = 0
-			prepare(client, player, island.name)
+			applySettings(player, island.name)
 			return false
 		}
 		if (!isRunning) {
+			// The server has taken the commands by then.
+			if (ready == MOBS_AFTER) startMobs(client, player, island.name)
 			if (ready < START_TICKS || !player.onGround()) return false
 			isRunning = true
 			TickTimes.records = true
@@ -97,7 +101,10 @@ internal object MobRun {
 		ticks++
 		watchFall(player)
 		BOT.tick(client)
-		if (ticks % STATUS_TICKS == 0) log("STATUS ${BOT.statusLine()}")
+		if (ticks % STATUS_TICKS == 0) {
+			log("STATUS ${BOT.statusLine()}")
+			AutoTest.screenshot(client)
+		}
 		if (ticks < total && keepsGoing(client)) return false
 		TickTimes.records = false
 		if (BOT.isRunning) BOT.stop("the run is over")
@@ -108,14 +115,16 @@ internal object MobRun {
 		return true
 	}
 
-	private fun prepare(client: Minecraft, player: LocalPlayer, island: String) {
+	private fun applySettings(player: LocalPlayer, island: String) {
 		val send = player.connection::sendCommand
 		send("hlt preset ${if (island == "rift") "rift" else "p1"}")
 		SPEED?.let { send("hlt set speed $it") }
 		AutoTest.SETTINGS.forEach { (key, value) -> send("hlt set $key $value") }
+	}
+
+	private fun startMobs(client: Minecraft, player: LocalPlayer, island: String) {
 		val server = client.singleplayerServer ?: return
 		val id = player.uuid
-		// Behind the commands, which the server takes one tick after the other.
 		server.execute {
 			val target = server.playerList.getPlayer(id) ?: return@execute
 			MobSimulation.start(target, MobKind.select(island, KINDS), SEED, AutoTest.START_AT)?.let { LOGGER.error("[MobRun] {}", it) }

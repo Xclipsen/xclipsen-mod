@@ -51,7 +51,7 @@ def main() -> int:
                     hurt[blow[2]] += float(blow[1])
                     hurts[blow[2]] += 1
                 else:
-                    events[f"{kind} {text.split(' health=')[0]}" if kind in ("MELON", "RIFT") else kind] += 1
+                    events["MELON without mana" if text == "without mana" else kind] += 1
             elif match := RUN.search(line):
                 ticks = max(ticks, int(match[1]))
                 kind, text = match[2], match[3]
@@ -89,7 +89,7 @@ def main() -> int:
     print(f"bot stops: {len(stops)}")
     for stop in stops:
         print(f"  {stop}")
-    rest = ", ".join(f"{name.strip()} {count}" for name, count in sorted(events.items()) if name not in ("END",))
+    rest = ", ".join(f"{name} {count}" for name, count in sorted(events.items()) if name != "END")
     print(f"other events: {rest or 'none'}")
     return 0
 

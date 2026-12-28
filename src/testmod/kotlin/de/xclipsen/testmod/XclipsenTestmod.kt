@@ -73,7 +73,7 @@ class XclipsenTestmod : ModInitializer {
 		ServerPlayConnectionEvents.DISCONNECT.register { handler, _ -> MiningSimulation.onPlayerLeave(handler.player) }
 		ServerPlayerEvents.AFTER_RESPAWN.register { _, newPlayer, alive -> SimPlayers.onRespawn(newPlayer, alive) }
 		ServerLivingEntityEvents.ALLOW_DAMAGE.register { entity, source, _ -> SimPlayers.allowDamage(entity, source) }
-		ServerLivingEntityEvents.AFTER_DAMAGE.register { entity, source, _, taken, _ -> if (entity is ServerPlayer) MobSimulation.onDamage(entity, source, taken) }
+		ServerLivingEntityEvents.AFTER_DAMAGE.register { entity, source, _, _, _ -> if (entity is ServerPlayer) MobSimulation.onDamage(entity, source) }
 		ServerLivingEntityEvents.ALLOW_DEATH.register { entity, _, _ -> entity !is ServerPlayer || TravelSimulation.allowDeath(entity) }
 		CommandRegistrationCallback.EVENT.register { dispatcher, _, _ -> TestCommands.register(dispatcher) }
 
