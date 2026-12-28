@@ -25,10 +25,24 @@ object SkyblockItems {
 	/** The Mithril Gourmand's drop (SkyBlock id per the item catalog). */
 	const val TASTY_MITHRIL = "MITHRIL_GOURMAND"
 	const val DEFAULT_TUNED_TRANSMISSION = 4
+	private const val ASPECT_OF_THE_DRAGONS = "ASPECT_OF_THE_DRAGON"
+	private const val LEECH_SWORD = "LEECH_SWORD"
+	const val HEALING_MELON = "HEALING_MELON"
+	const val HEALING_MELON_COST = 50
+	const val HYPERION = "HYPERION"
+
+	/** Of la's: with Ultimate Wise V. */
+	const val WITHER_IMPACT_COST = 108
+	const val WITHER_IMPACT_RANGE = 10
+	const val WITHER_IMPACT_RADIUS = 6.0
+	const val WITHER_IMPACT_DAMAGE = 234_005
+	private val WITH_HYPERION = System.getenv("XCLIPSEN_SIM_WEAPON") == "hyperion"
 
 	private const val FORAGING_SLOT = 0
 	private const val DRILL_SLOT = 0
 	private const val AOTV_SLOT = 2
+	const val SWORD_SLOT = 0
+	const val MELON_SLOT = 3
 
 	fun skyblockId(stack: ItemStack): String =
 		stack.get(DataComponents.CUSTOM_DATA)?.copyTag()?.getStringOr("id", "") ?: ""
@@ -56,6 +70,41 @@ object SkyblockItems {
 		player.inventory.setItem(AOTV_SLOT, aspectOfTheVoid())
 		player.inventory.setSelectedSlot(DRILL_SLOT)
 		player.connection.send(ClientboundSetHeldSlotPacket(DRILL_SLOT))
+	}
+
+	/** For the mobs ([MobSimulation]): a sword, and the AOTV; in the [rift], where that does not work, the Healing Melon. */
+	fun giveMobKit(player: ServerPlayer, rift: Boolean) {
+		SimPlayers.applySpeed(player)
+		for (slot in 0..8) player.inventory.setItem(slot, ItemStack.EMPTY)
+		setHelmet(player, false)
+		player.inventory.setItem(SWORD_SLOT, if (rift) leechSword() else if (WITH_HYPERION) hyperion() else aspectOfTheDragons())
+		if (rift) player.inventory.setItem(MELON_SLOT, healingMelon()) else player.inventory.setItem(AOTV_SLOT, aspectOfTheVoid())
+		player.inventory.setSelectedSlot(SWORD_SLOT)
+		player.connection.send(ClientboundSetHeldSlotPacket(SWORD_SLOT))
+	}
+
+	fun isMobSword(stack: ItemStack): Boolean = skyblockId(stack).let { it == ASPECT_OF_THE_DRAGONS || it == LEECH_SWORD || it == HYPERION }
+
+	private fun hyperion(): ItemStack = item(
+		Items.IRON_SWORD, "Heroic Hyperion", ChatFormatting.LIGHT_PURPLE, CompoundTag().apply { putString("id", HYPERION) },
+		listOf("§6Ability: Wither Impact  §e§lRIGHT CLICK", "§7Teleport §a$WITHER_IMPACT_RANGE blocks§7 ahead of you", "§8Mana Cost: §3$WITHER_IMPACT_COST", "", "§d§lMYTHIC DUNGEON SWORD"),
+	)
+
+	private fun aspectOfTheDragons(): ItemStack = item(
+		Items.DIAMOND_SWORD, "Aspect of the Dragons", ChatFormatting.GOLD, CompoundTag().apply { putString("id", ASPECT_OF_THE_DRAGONS) }, listOf("§6§lLEGENDARY SWORD"),
+	)
+
+	private fun leechSword(): ItemStack = item(
+		Items.IRON_SWORD, "Leech Sword", ChatFormatting.GREEN, CompoundTag().apply { putString("id", LEECH_SWORD) }, listOf("§7Rift Damage: §5+3", "", "§a§lUNCOMMON SWORD"),
+	)
+
+	private fun healingMelon(): ItemStack = item(
+		Items.MELON_SLICE, "Healing Melon", ChatFormatting.BLUE, CompoundTag().apply { putString("id", HEALING_MELON) },
+		listOf("§6Ability: Succulence  §e§lRIGHT CLICK", "§7Heals for §c7❤§7.", "§8Mana Cost: §3$HEALING_MELON_COST", "", "§9§lRARE"),
+	).apply {
+		// It is used, not eaten.
+		remove(DataComponents.FOOD)
+		remove(DataComponents.CONSUMABLE)
 	}
 
 	fun tastyMithril(): ItemStack = item(

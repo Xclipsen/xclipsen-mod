@@ -24,6 +24,7 @@ Create a new module only when its purpose is clearly distinct. Before writing a 
 | Mining island incl. area fallback | `PickobulusHelperFeature.resolveMiningIsland()` (also used by `MiningSpreadFeature`) |
 | Commissions, mining speed | `CommissionTracker`, `MiningSpeedTracker` |
 | Glacite corpses | `FrozenCorpseDetector`; the whole shaft at once: `MineshaftCorpseWidget` (tab list "Frozen Corpses:") |
+| The labels above mobs (Hypixel's armor stands and text displays): which one belongs to which mob, and its name, level and health | `EntityLabels.associate(entities)` / `names(entity)` on a bounded tick interval, `MobNametag.parse(text)` (Custom ESP, Mob Killing). `names` always holds the type's name, too (`Zombie`), also for a mob without a label |
 | Tab list widgets ("Commissions:", "Powders:", …) | `TabListLines.read(client)`: plain lines in display order |
 | Hypixel party (members, leader, joins, their own mineshafts) from chat | `MineshaftPartyTracker`, `MineshaftChat.partyEvent` / `shaftReport` (`MineshaftAutoWarpLogic.kt`) |
 | World/session changed, stale async results | `ClientSessionLifecycle` |
@@ -66,7 +67,7 @@ There are exactly ten categories (`ConfigCategory.kt`), in two sidebar groups. A
 | Islands | `GALATEA` | it only works on Galatea / Torrhus Canyon | Hideonleaf Helper, Hideonleaf Macro, Foraging Cleanup, Sven 5 Solver |
 | Islands | `SAFARI` | it only works in the Safari | Floor Drop ESP, Duplico ESP, Hideyho ESP |
 | Islands | `DUNGEON` | it only works in dungeons / Party Finder | M5, Dungeon AutoKick, Door, Red Vignette |
-| General | `SKYBLOCK` | SkyBlock gameplay that is not tied to one of the island categories | Slayer, Fire Freeze, Dailies, Experimentation (Private Island), Auction House, Chimera Drop, Deployble, Item Update Fix |
+| General | `SKYBLOCK` | SkyBlock gameplay that is not tied to one of the island categories | Slayer, Fire Freeze, Dailies, Experimentation (Private Island), Auction House, Chimera Drop, Deployble, Item Update Fix, Mob Killing |
 | General | `VISUALS` | client-side rendering that works anywhere | Custom ESP, Waypoints, Crosshair, Inventory Preview, Mob Model, Time Changer, Spotify Lyrics, Sound Manager, Particle Manager |
 | General | `CONTROLS` | keybinds, input, movement | Profiles, Macro Launcher, Auto Sprint |
 | General | `SOCIAL` | chat, other players, IRC, online play | IRC Bridge, Chat, Minigames, Silent Disconnect |
@@ -82,7 +83,7 @@ multi-island feature goes where it is mainly used (Floor Drop ESP: Galatea, Torr
 |---|---|---|
 | Plain options (toggles, values, colours, sounds) | **Settings in the detail column** (default), see §2.5 | Pickaxe Cooldown |
 | A small editor that fits in a row | A setting kind in the shared model (add one if none fits) | Crosshair grid (`cellGrid`), Auto Set Spawn heights (`actionValue`) |
-| A **collection of records** (add/remove/reorder), or a canvas/editor | A **sub-screen**, opened by a `button` in the detail panel (§6.2) | Waypoints, Custom ESP rules, Profiles, Dailies, HUD editor |
+| A **collection of records** (add/remove/reorder), or a canvas/editor | A **sub-screen**, opened by a `button` in the detail panel (§6.2) | Waypoints, Custom ESP rules, Profiles, Dailies, Mob Killing's mob list, HUD editor |
 | Something shown in-game | A **HUD element** (§3) | Pickaxe cooldown HUD |
 | Actions and diagnostics | A **subcommand** of `/xclipsen` (§4), plus `/xclipsen dev <feature> status` | `/xclipsen miningspread stats` |
 
@@ -92,7 +93,7 @@ You only declare groups; the layout chooses. `SettingsForm.usesTabs` is true whe
 and at least 8 settings** (`TAB_THRESHOLD = 8`; a `sound` with its volume and pitch counts once). Otherwise groups are
 shown as captions. An unlabeled `group { }` is only allowed as the module's single group. Tabbed today: Commissions,
 Pest Timer, Mousemat, Hideonleaf Helper, Hideonleaf Macro, Auto Miner, Commission Macro, Dungeon AutoKick, Slayer, Fire Freeze, Dailies,
-Experimentation.
+Experimentation, Mob Killing.
 
 ### e) Shared or account-scoped?
 
@@ -120,7 +121,7 @@ its name to `ACCOUNT_FIELDS` in `BridgeConfigManager.kt`. Today that set holds `
 | HUD | `XclipsenHudElement.kt`, `XclipsenHudManager.kt`, `XclipsenHudEditorScreen.kt` |
 | World rendering | `XclipsenWorldRenderUtils`, `XclipsenGeometryBuffers` |
 | Network | `ClientBackendBridgeService.kt` (mod backend + IRC bridge), `ModBackendSessionLogin.kt`, `minigame/client/MinigameNetwork.kt` |
-| Sub-packages | `mixin/` (Kotlin mixins, listed in `src/main/resources/xclipsen-mod.mixins.json`), `minigame/{core,games,client,ui}` (`docs/minigames.md`), `hideonleaf/`, `automation/` (shared input, rotation and etherwarp helpers; `automation/travel/`: shared walking and warping, imports no feature module; `automation/safety/`: the bot failsafes, `docs/bot-safety.md`), `debug/` (debug-trace upload to the mod backend), `loot/` (loot and profit tally of the bots, item prices by id, `docs/loot-tracking.md`), `divan/` (Divan Treasure Macro and its Metal Detector solver) |
+| Sub-packages | `mixin/` (Kotlin mixins, listed in `src/main/resources/xclipsen-mod.mixins.json`), `minigame/{core,games,client,ui}` (`docs/minigames.md`), `hideonleaf/`, `automation/` (shared input, rotation and etherwarp helpers; `automation/travel/`: shared walking and warping, imports no feature module; `automation/safety/`: the bot failsafes, `docs/bot-safety.md`), `debug/` (debug-trace upload to the mod backend), `loot/` (loot and profit tally of the bots, item prices by id, `docs/loot-tracking.md`), `divan/` (Divan Treasure Macro and its Metal Detector solver), `mobkill/` (Mob Killing, `docs/mob-killing.md`) |
 | Java | only `src/main/java/net/minecraft/...` for package-private helpers |
 | Tests | `src/test` (JUnit), `src/gametest` (headless client screenshots), `src/testmod` (dev-only fake Hypixel) |
 

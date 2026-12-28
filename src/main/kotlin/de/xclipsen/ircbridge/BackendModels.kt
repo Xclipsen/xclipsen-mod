@@ -8,6 +8,7 @@ import de.xclipsen.ircbridge.effects.EffectLevels
 import de.xclipsen.ircbridge.effects.EffectSet
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.minigame.client.MinigameProgress
+import de.xclipsen.ircbridge.mobkill.MobKillingRule
 import de.xclipsen.ircbridge.spotify.SpotifyLyricsOptions
 
 class BackendLinkCompleteRequest {
@@ -250,6 +251,27 @@ class BridgeConfig {
 	/** Box and "Treasure" label on the solved spot while the Metal Detector is held in the Mines of Divan. */
 	@JvmField var divanTreasureDisplayEnabled: Boolean = true
 	@JvmField var divanTreasureTracerEnabled: Boolean = false
+	@JvmField var mobKillingModuleEnabled: Boolean = false
+	/** The mobs of the Mob Killing module, in the order of its list. */
+	@JvmField var mobKillingRules: MutableList<MobKillingRule> = mutableListOf()
+	@JvmField var mobKillingStartProfileId: String = ""
+	@JvmField var mobKillingStartLoadoutSlot: Int = 0
+	/** Hotbar slot 1..9 of the weapon. */
+	@JvmField var mobKillingWeaponSlot: Int = 1
+	/** Hotbar slot 1..9 of the heal item, 0 for none. */
+	@JvmField var mobKillingHealSlot: Int = 0
+	@JvmField var mobKillingHealBelowPercent: Int = 50
+	/** Hotbar slot 1..9 of the blowgun for the Puffs of the Rift, 0 for none: then the weapon has to do. */
+	@JvmField var mobKillingBlowgunSlot: Int = 0
+	/** In the Rift: a warp may take the mana kept for the heal item while the health is nearly full. */
+	@JvmField var mobKillingWarpWithHealMana: Boolean = false
+	/** Right-clicks the weapon where it has the Wither Impact (a Hyperion with all three scrolls). */
+	@JvmField var mobKillingWitherImpact: Boolean = true
+	@JvmField var mobKillingBreaksEnabled: Boolean = true
+	@JvmField var mobKillingHudEnabled: Boolean = true
+	@JvmField var mobKillingAlarmSoundId: String = "minecraft:block.anvil.land"
+	@JvmField var mobKillingAlarmSoundVolume: Float = 1.0f
+	@JvmField var mobKillingAlarmSoundPitch: Float = 1.0f
 	@JvmField var waypointsModuleEnabled: Boolean = true
 	@JvmField var waypointFormatVersion: Int = 0
 	@JvmField var waypointGroups: MutableList<XclipsenWaypointGroup> = mutableListOf()
@@ -692,6 +714,21 @@ class BridgeConfig {
 		it.divanMacroAlarmSoundPitch = divanMacroAlarmSoundPitch
 		it.divanTreasureDisplayEnabled = divanTreasureDisplayEnabled
 		it.divanTreasureTracerEnabled = divanTreasureTracerEnabled
+		it.mobKillingModuleEnabled = mobKillingModuleEnabled
+		it.mobKillingRules = mobKillingRules.map(MobKillingRule::copy).toMutableList()
+		it.mobKillingStartProfileId = mobKillingStartProfileId
+		it.mobKillingStartLoadoutSlot = mobKillingStartLoadoutSlot
+		it.mobKillingWeaponSlot = mobKillingWeaponSlot
+		it.mobKillingHealSlot = mobKillingHealSlot
+		it.mobKillingHealBelowPercent = mobKillingHealBelowPercent
+		it.mobKillingBlowgunSlot = mobKillingBlowgunSlot
+		it.mobKillingWarpWithHealMana = mobKillingWarpWithHealMana
+		it.mobKillingWitherImpact = mobKillingWitherImpact
+		it.mobKillingBreaksEnabled = mobKillingBreaksEnabled
+		it.mobKillingHudEnabled = mobKillingHudEnabled
+		it.mobKillingAlarmSoundId = mobKillingAlarmSoundId
+		it.mobKillingAlarmSoundVolume = mobKillingAlarmSoundVolume
+		it.mobKillingAlarmSoundPitch = mobKillingAlarmSoundPitch
 		it.waypointsModuleEnabled = waypointsModuleEnabled
 		it.waypointFormatVersion = waypointFormatVersion
 		it.waypointGroups = waypointGroups.map(XclipsenWaypointGroup::copy).toMutableList()

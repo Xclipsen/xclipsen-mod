@@ -51,6 +51,7 @@ object SimSettings {
 		WORLD("World"),
 		MINING("Mining"),
 		TRAVEL("Travel"),
+		MOBS("Mobs"),
 	}
 
 	/** One typed setting; [value] only changes through [set], which rejects values outside the bounds. */
@@ -516,6 +517,26 @@ object SimSettings {
 	/** Hypixel: median 20.0, 5 % of the time below 18.7, minimum 10.4 (2026-12-19). The client keeps its 20. */
 	val SERVER_TPS = int("serverTps", Category.TRAVEL, 20, 5, 20, "", "Server ticks per second.")
 
+	// ── Mobs (the Hub's and the Rift's world, see MobSimulation) ───────────
+
+	/** One hit for a Crypt Ghoul, four for a Golden Ghoul. In the Rift 20 and what the sword adds (wiki): 23 with the Leech Sword. */
+	val HIT_DAMAGE = int("hitDamage", Category.MOBS, 6000, 1, 1_000_000, "", "Damage of a hit with the kit's sword; a tenth with anything else.")
+
+	/** Vanilla's; Hypixel's is said to be the same. */
+	val HIT_COOLDOWN = int("hitCooldown", Category.MOBS, 10, 0, 100, "ticks", "A mob takes no other hit for so long after one.")
+
+	/** About what 2,404 health gain on Hypixel; none is known of in the Rift. */
+	val HEALTH_REGEN = double("healthRegen", Category.MOBS, 0.1, 0.0, 20.0, "HP/s", "Health the player gains by themselves (20 HP = full).")
+
+	/** Wiki: 8 minutes without any bonus. */
+	val RIFT_TIME = int("riftTime", Category.MOBS, 480, 20, 3600, "s", "Rift Time at the start and after it ran out.")
+
+	/** Wiki: "momentarily"; not measured. */
+	val SHY_SHIELD = int("shyShield", Category.MOBS, 60, 0, 1200, "ticks", "How long a Shy is out of reach once half its health is gone.")
+
+	/** Wiki: "temporarily"; not measured. */
+	val SPLATTER_TIME = int("splatterTime", Category.MOBS, 200, 20, 12_000, "ticks", "How long the hearts a Splatter knocked out stay on the ground; then the player has them back.")
+
 	// ── Presets ─────────────────────────────────────────────────────────
 
 	class Assignment<T : Any>(val setting: Setting<T>, val value: T) {
@@ -581,6 +602,10 @@ object SimSettings {
 			),
 			profile("p10", "bad line: 4 to 12 ticks for a warp, 15 server ticks per second.", INPUT_JITTER to 8, SERVER_TPS to 15),
 			profile("p11", "mana for five etherwarps, then on foot.", MAX_MANA to 5 * AotvSimulation.ETHERWARP_COST, MANA_REGEN to 0.0),
+			profile(
+				"rift", "the Rift: Speed 100, no Autostep, no Jump Boost, 100 mana with 2 per second, 23 damage a hit.", SPEED to 100, STEP_HEIGHT to 0.6,
+				JUMP_BOOST to 0, SAFE_FALL to 3.0, MAX_MANA to 100, MANA_REGEN to 2.0 / AotvSimulation.MANA_REGEN_PER_PULSE, HIT_DAMAGE to 23, HEALTH_REGEN to 0.0,
+			),
 			profile("p12", "trouble: 5 % silent refusals, a lag back about every 20 s.", WARP_REFUSE_CHANCE to 0.05, LAG_BACK_BLOCKS to 3.0, LAG_BACK_EVERY to 400),
 		)
 	}
