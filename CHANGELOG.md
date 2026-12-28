@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Pathfinding in the Rift warps with the Aspect of the Leech from your hotbar: up a ledge, over a gap or past a corner, where the way on foot is clearly longer. Its 60 mana take half a minute to come back, so it is no substitute for walking, and a macro can keep mana for something else that no warp touches. For now only `/xclipsen dev path goto` runs there.
 - Commission Macro, Auto Miner and Divan Treasure Macro no longer drop into a gap one block wide they are sliding across: with the feet already past the edge they sneaked, which stopped them right over it instead of letting them come down on the other side.
 - Commission Macro, Auto Miner and Divan Treasure Macro no longer run past a ladder or vines and over the edge beside them: starting from the very side of the ladder they missed it and held W on into the void. They step to its middle on the way to it now, and at a ladder no key leads over an edge. They no longer slide off the lower end of short vines that hang over a hole either.
 - Commission Macro, Auto Miner and Divan Treasure Macro know that soul sand and honey slow you down: a way leads around them where that is quicker, also when it is a few blocks longer.

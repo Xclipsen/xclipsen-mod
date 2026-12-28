@@ -405,6 +405,7 @@ walker; the travel simulation above and the game stay the proof.
 scripts/cross-walks.sh                              # every island and player, 60 drawn ways an island on top of the lists
 scripts/cross-walks.sh hub,crimson                  # two islands
 scripts/cross-walks.sh hub 40,60 p1,p1w             # trips and players: p1, p1b, p2, p4 to p8 as above, on foot; w = with warps, s = with /warp (p1s, p1ws)
+scripts/cross-walks.sh rift "" rift,riftw          # the Rift's own player: Speed 105, no talisman, 100 mana; w = with the Aspect of the Leech (4 blocks, 60 mana)
 scripts/cross-walks.sh trace hub 40a p1             # every tick of one walk, with the walker's own log lines
 scripts/cross-walks.sh replay crimson build/sim-autotest/<label>-crimson/client.log     # does the body here move like the client's?
 XCLIPSEN_CROSS_COMPARE="before=<out folder>" scripts/cross-walks.sh     # both side by side
@@ -520,7 +521,7 @@ RECORD end why='by command' ticks=1660 walked=305.2 warped=107.0 teleported=0.0 
 - `MOVE`: one per client tick. `p` feet at the end of the tick, `v` velocity after it, `g` on ground, `s` sneak key, `r` sprinting,
   `u=1` only while a screen or the chat is open, `k` and `f` as in the `CAM` replay line.
 - `ATTR`, `HELD` (SkyBlock id), `GROUND` (block that carries the feet): at the start and when they change.
-- `WARP`: a use click with an AOTV or AOTE left the client. `sneak` ticks the sneak key was down, `to` predicted feet position and
+- `WARP`: a use click with an AOTV, AOTE or Aspect of the Leech left the client. `sneak` ticks the sneak key was down, `to` predicted feet position and
   `d` its distance (`-` = the ray finds none), `open` earlier clicks without an answer yet. `WARPCHAT`: Hypixel's refusal (no other
   chat is written). `WARPNONE`: no teleport within 30 ticks, or a later click was answered.
 - `SERVERPOS`: every server position packet that moves the player: `d` distance, `click` ticks from the click to the first tick at

@@ -319,6 +319,20 @@ class CrossWalkTest {
 	}
 
 	@Test
+	fun `in the Rift the leech spares a long way round, once and only with the mana for it`() {
+		// Three blocks up at x 40, the steps far off.
+		island { x, y, z -> if (y < if (x < 40) FLOOR + (if (z >= 55) (x - 37).coerceAtLeast(0) else 0) else FLOOR + 3) 2 else 1 }
+		for ((name, warps) in listOf("leech" to 1, "leech with a reserve" to 0, "leech without mana" to 0)) {
+			val (status, reason, off, events) = scene(name)
+			assertEquals("ARRIVED", status, "$name: $reason $events")
+			assertTrue(off.toDouble() < 3.5, "$name: $off blocks from the goal: $events")
+			assertEquals(warps, Regex("AOTV landed").findAll(events).count(), "$name: $events")
+			// Without the mana nothing is clicked either: the server would only turn it down.
+			assertTrue("refused" !in events && "FALL" !in events, "$name: $events")
+		}
+	}
+
+	@Test
 	fun `goes down a narrow shaft by transmission`() {
 		// One block wide through sixteen of stone into a tunnel, too narrow for the feet at Speed 400 by hand.
 		island { x, y, z -> if (y >= FLOOR + 16 || y in FLOOR..FLOOR + 1 && x in 4..40 && z == 10) if (x == 40 && z == 10 && y < FLOOR + 2) 6 else 1 else if (x == 40 && z == 10 && y >= FLOOR) 6 else 2 }

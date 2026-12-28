@@ -53,7 +53,8 @@ import kotlin.math.sqrt
  * - SURFACING: a goal given up with the head under water is FAILED only once the head is out of it, or as soon as the air
  *   does not last for that. A failsafe ([Failure.isFailsafe]) waits for nothing.
  * - WARPING: long ways are shortened by etherwarps and instant transmissions onto path cells further along, when
- *   [TravelOptions.warps] is on and the hotbar has an AOTV and the mana ([currentGear]). While the feet run on, [HopScan]
+ *   [TravelOptions.warps] is on and the hotbar has an AOTV (in the Rift: an Aspect of the Leech, for detours only) and the
+ *   mana ([currentGear]). While the feet run on, [HopScan]
  *   looks for the launch point ahead that brings the walk furthest; shortly before it the warp is prepared on the run
  *   ([EtherwarpStep.beginRunning]: AOTV in hand, camera on the target, sneak only right before an etherwarp's click) and
  *   clicked as soon as it hits. The feet stay on the path all the while. In flight the next hop is planned from the
@@ -68,7 +69,8 @@ import kotlin.math.sqrt
  * - MOVING: a part of the way that is no walk; a [MoveDrive] has the keys and the camera until the feet stand at its other
  *   end. A ladder or vines ([WalkClimb], [ClimbDrive]) are walked up to like the end of a way, and an etherwarp to beyond them
  *   is tried first (most are taken on the run before, as the climb counts as a long way). A jump up or over a gap ([WalkLeap],
- *   [LeapDrive]) is taken from the run when the feet come along its line. One that fails is left out of the next plan.
+ *   [LeapDrive]) is taken from the run when the feet come along its line. One that fails is left out of the next plan. In the Rift
+ *   the way itself may lead over one warp ([WalkWarp]), clicked standing where it begins or on the run before.
  * - Trouble: no progress along the path is a stall ([WalkRescue.stands]). Within [CLOSE_ENOUGH] of the end it is an
  *   arrival. Otherwise [WalkRescue] says what comes next: a step back, one aside, a warp, a jump, the `/warp` out, and then the goal is given
  *   up ([Failure.STUCK]). Feet that left the path (pushed, fell, slid) go back onto it, or on a new one when it is too far
@@ -172,6 +174,8 @@ internal class Traveler(
 	private var lastWarpLandTick = Long.MIN_VALUE / 2
 	/** The warp click whose teleport already came (or never will), so it explains no further one. */
 	private var landedClickTick = -1L
+	/** When the last warp landed, for the mana the action bar shows ([AotvMana.isBehind]). */
+	private var landedMs = 0L
 
 	/**
 	 * A position jump at [tick] ([HotbarSwapGuard]) is the traveler's own warp: clicked and not landed yet, also when the
@@ -186,6 +190,8 @@ internal class Traveler(
 	private fun warpLanded(tick: Long) {
 		lastWarpLandTick = tick
 		landedClickTick = step.clickTick
+		landedMs = System.currentTimeMillis()
+		if (countsMana) gearTick = Long.MIN_VALUE / 2
 	}
 
 	private var tick = 0L
@@ -290,7 +296,10 @@ internal class Traveler(
 	private val step = EtherwarpStep { line -> log("WARP $line") }
 
 	/** The way out of lava, since when it is on (-1 on dry ground), what it interrupted, and whether the trip goes on after it. */
-	private val escape = LavaEscape({ x, y, z -> offPads.info(x, y, z) }, step, { warpLanded(HotbarSwapGuard.currentTick()) }, log)
+	private val escape = LavaEscape({ x, y, z -> offPads.info(x, y, z) }, step, {
+		warpLanded(HotbarSwapGuard.currentTick())
+		readAotv() != null
+	}, log)
 	private var lavaTick = -1L
 	private var interrupted: Phase? = null
 	private val lavaGuard = LavaGuard()
@@ -502,7 +511,7 @@ internal class Traveler(
 
 	/** The AOTV stays in hand: a warp is under way, or the way is long enough for another one soon. */
 	val keepsAotv: Boolean
-		get() = phase == Phase.WARPING || phase == Phase.LAVA || phase == Phase.MOVING && step.isActive || (phase == Phase.WALKING && gear != null && tick >= nextHopCheck && remaining > KEEP_AOTV_BLOCKS)
+		get() = phase == Phase.WARPING || phase == Phase.LAVA || phase == Phase.MOVING && step.isActive || (phase == Phase.WALKING && gear?.isRare == false && tick >= nextHopCheck && remaining > KEEP_AOTV_BLOCKS)
 	private var remaining = 0.0
 
 	/** A chat or action-bar line: Hypixel's refusal of the warp ends its wait early ([EtherwarpStep.onMessage]), and what it says to a `/warp`. */
@@ -613,14 +622,14 @@ internal class Traveler(
 	private fun beginScroll(way: Double?) {
 		val goal = state.goal ?: return
 		choosesScroll = false
-		val pace = (1.0 / physics.runSpeed.coerceAtLeast(0.05) + BENDS_TICKS) * if (currentGear() != null) WARPED_PACE else 1.0
+		val pace = (1.0 / physics.runSpeed.coerceAtLeast(0.05) + BENDS_TICKS) * if (currentGear()?.isRare == false) WARPED_PACE else 1.0
 		tripWarp.begin(goal, pace, way?.let { it * pace })
 	}
 
 	/** What the water on the way takes longer than land, in blocks of running, where no warp leads over it. */
 	private fun swims(): Double {
 		val path = way ?: return 0.0
-		return if (currentGear() != null) 0.0 else WaterWay(water).extra(liveCells, path, ticksPerBlock())?.first() ?: 0.0
+		return if (currentGear()?.isRare == false) 0.0 else WaterWay(water).extra(liveCells, path, ticksPerBlock())?.first() ?: 0.0
 	}
 
 	/** A `/warp` set the feet down elsewhere: whatever was searched and seen before counts no more, and the trip goes on from here. */
@@ -933,6 +942,12 @@ internal class Traveler(
 		private val options = this@Traveler.options
 		private val floorCost = floorCost(world)
 		private val ladderGear = gear?.let(::climbGear)
+		/** The one warp a way may lead over when the mana is scarce. */
+		private val warp: ((WarpCells) -> WalkWarp)? = gear?.takeIf { it.isRare }?.let {
+			val price = pace().let { pace -> (pace.transmissionTicks + STAND_WARP_TICKS) / pace.ticksPerBlock }
+			val refused = LongOpenHashSet(badWarpTargets);
+			{ cells -> WalkWarp(cells, it.transmissionRange, price) { target -> refused.contains(target) || landsBadly(target) } }
+		}
 		/** What the walk to a goal is guided by: the pads are ground to it, so it says at most too little. */
 		private val stands = goal?.let { StandCache.source(world, physics, ladderGear) }
 		private val lava = LavaEdges(cells)
@@ -955,6 +970,7 @@ internal class Traveler(
 				cells, start, maxNodes = maxNodes, maxBlocks = maxBlocks, bannedEdges = banned, floorCost = floorCost, physics = physics,
 				goals = goals, instead = goal?.let { it::detour }, insteadWithin = goal?.reach ?: 0, seen = seen, water = water, stands = if (goal != null) stands else null,
 				climbs = if (options.climbs) WalkClimb(cells, physics, ladderGear) else null, leaps = if (options.leaps) WalkLeap(cells, physics, missed) else null,
+				warps = if (goal != null) warp?.invoke(cells) else null,
 				moveCost = if (water.warping) WARPED_MOVES else 1.0, climbCost = if (!water.warping) 1.0 else if (ladderGear != null) WARPED_CLIMBS else WARPED_MOVES,
 				beyondPrice = beyondPrice,
 			)
@@ -983,8 +999,9 @@ internal class Traveler(
 		val goal = state.goal ?: return
 		dropPlan()
 		// After a refused warp none is tried for a while; the few ticks after any other are over when the way is there.
-		val gear = if (nextHopCheck - tick > HOP_FAILED_PAUSE_TICKS) null else currentGear()
-		val sight = Sight(player, level, goal, gear)
+		val any = if (nextHopCheck - tick > HOP_FAILED_PAUSE_TICKS) null else currentGear()
+		val sight = Sight(player, level, goal, any)
+		val gear = any?.takeUnless { it.isRare }
 		val old = way
 		val rest = if (back == null || old == null) null else LongOpenHashSet(old.cells, back, old.cells.size - back)
 		val water = water
@@ -1513,12 +1530,19 @@ internal class Traveler(
 		val leap = isLeap(trip)
 		// The leap is off, a way without it is being searched.
 		if (isBarred(trip) && plan?.required == true) return true
-		if (launch != null || (!leap && tick >= nextHopCheck && hopPast(player, steer.progress, "past a climb"))) return true
-		beginMove(player, trip, if (leap) leapAhead ?: leapDrive(trip) else climbDrive(trip))
+		if (launch != null) return true
+		val warp = isWarp(trip)
+		if (!leap && tick >= nextHopCheck &&
+			if (warp) hopPast(player, steer.progress, "as planned") else hopPast(player, steer.progress, "past a climb", leastGain(HOP_OUT_BLOCKS))
+		) return true
+		// A warp without the mana for it by now, or with something in between: another way is planned.
+		beginMove(player, trip, if (warp) null else if (leap) leapAhead ?: leapDrive(trip) else climbDrive(trip))
 		return false
 	}
 
 	private fun isLeap(trip: Trip): Boolean = trip.path.kindAt(trip.path.ownAt) == WalkLeap.LEAP
+
+	private fun isWarp(trip: Trip): Boolean = trip.path.kindAt(trip.path.ownAt) == WalkWarp.WARP
 
 	private fun climbDrive(trip: Trip): ClimbDrive? {
 		val to = trip.path.ownAt
@@ -1526,10 +1550,10 @@ internal class Traveler(
 	}
 
 	private fun climbGear(gear: WarpGear): ClimbWarps.Gear? {
-		if (gear.transmissionSlot < 0) return null
+		if (gear.transmissionSlot < 0 || gear.isRare) return null
 		val mana = AotvMana.currentMana()
 		val cost = Minecraft.getInstance().player?.let(AotvItems::findAotv)?.transmissionManaCost ?: return null
-		return ClimbWarps.Gear(gear.transmissionRange, flightTicks + CLIMB_WARP_TICKS, if (mana < 0) UNKNOWN_MANA_WARPS else mana / cost.coerceAtLeast(1))
+		return ClimbWarps.Gear(gear.transmissionRange, flightTicks + CLIMB_WARP_TICKS, if (mana < 0) UNKNOWN_MANA_WARPS else (mana - options.manaReserve) / cost.coerceAtLeast(1))
 	}
 
 	/** On from rung to rung by transmission while [drive] keeps its keys down; true while the camera is theirs. */
@@ -1562,7 +1586,7 @@ internal class Traveler(
 				}
 			}
 		}
-		val gear = currentGear()?.takeIf { it.transmissionSlot >= 0 && tick >= nextHopCheck }
+		val gear = currentGear()?.takeIf { it.transmissionSlot >= 0 && !it.isRare && tick >= nextHopCheck }
 		if (gear == null) {
 			drive.upright = Float.NaN
 			return false
@@ -1665,7 +1689,7 @@ internal class Traveler(
 		pressMove(player, next)
 	}
 
-	private fun moveName(trip: Trip): String = if (isLeap(trip)) "leap" else "climb"
+	private fun moveName(trip: Trip): String = if (isLeap(trip)) "leap" else if (isWarp(trip)) "warp" else "climb"
 
 	private fun pressMove(player: LocalPlayer, drive: MoveDrive, looks: Boolean = true) {
 		val motion = player.deltaMovement
@@ -1721,10 +1745,10 @@ internal class Traveler(
 	 * What the walk may teleport with, read from the hotbar and the action bar every [GEAR_TICKS] at most: the Aspect of the
 	 * Void or End ([AotvItems.findAotv], one with Etherwarp first) for an etherwarp when it has Etherwarp and there is mana
 	 * for one, and for an instant transmission when there is mana for that (unknown mana tries, a refusal then pauses the
-	 * warps). Null: the walk goes on on foot.
+	 * warps); in the Rift the Aspect of the Leech ([AotvItems.findLeech]) for a short one. Null: the walk goes on on foot.
 	 */
-	private fun currentGear(): WarpGear? {
-		if (tick - gearTick >= GEAR_TICKS || tick < gearTick) {
+	private fun currentGear(every: Long = GEAR_TICKS): WarpGear? {
+		if (tick - gearTick >= every || tick < gearTick) {
 			gearTick = tick
 			gear = readGear()
 		}
@@ -1735,26 +1759,44 @@ internal class Traveler(
 
 	private fun readAotv(): WarpGear? {
 		val client = Minecraft.getInstance()
-		val aotv = client.player?.let(AotvItems::findAotv) ?: return noGear("no Aspect of the Void or End in the hotbar: walking")
-		TravelPads.noAbilities(
+		// The one Aspect that works in the Rift, and only there.
+		val leech = if (LocationTracker.currentIsland == IslandType.THE_RIFT) client.player?.let(AotvItems::findLeech) else null
+		val aotv = leech ?: client.player?.let(AotvItems::findAotv) ?: return noGear("no Aspect of the Void or End in the hotbar: walking")
+		if (leech == null) TravelPads.noAbilities(
 			LocationTracker.currentIsland,
 			place = { LocationTracker.sidebarLines(client).firstNotNullOfOrNull(LocationTracker::zoneFromSidebarLine) },
 			menuItem = { client.player?.let { SkyBlockItemIds.of(it.inventory.getItem(MENU_SLOT)) } },
 		)?.let { return noGear("no abilities here ($it): walking") }
 		val mana = AotvMana.currentMana()
-		val etherwarp = aotv.etherwarp && mana !in 0 until aotv.etherwarpManaCost
-		if (mana in 0 until aotv.transmissionManaCost && !etherwarp) {
-			return noGear("$mana mana is not enough for a transmission (${aotv.transmissionManaCost}): walking")
+		val reserve = options.manaReserve
+		if ((leech != null || reserve > 0) && AotvMana.isBehind(landedMs)) return noGear("the mana left after a warp is not shown yet: walking")
+		val etherwarp = aotv.etherwarp && AotvMana.affords(aotv.etherwarpManaCost, reserve)
+		val transmission = AotvMana.affords(aotv.transmissionManaCost, reserve)
+		if (!transmission && !etherwarp) {
+			return noGear("$mana mana is not enough for a transmission (${aotv.transmissionManaCost}${if (reserve > 0) " and $reserve to keep" else ""}): walking")
 		}
 		noteGear(
 			when {
+				leech != null -> "the Aspect of the Leech: ${aotv.transmissionRange.toInt()} blocks for ${aotv.transmissionManaCost} mana"
 				etherwarp -> "etherwarps and transmissions"
 				aotv.etherwarp -> "$mana mana: transmissions only until an etherwarp's ${aotv.etherwarpManaCost}"
 				else -> "no Etherwarp on the Aspect: transmissions only"
 			},
 		)
-		val transmission = mana !in 0 until aotv.transmissionManaCost
-		return WarpGear(if (etherwarp) aotv.slot else -1, aotv.etherwarpRange, if (transmission) aotv.slot else -1, aotv.transmissionRange)
+		return WarpGear(
+			if (etherwarp) aotv.slot else -1, aotv.etherwarpRange, if (transmission) aotv.slot else -1, aotv.transmissionRange,
+			if (leech != null) AotvMana.refillTicks(aotv.transmissionManaCost) * MANA_SHARE else 0.0,
+		)
+	}
+
+	/** With little mana, or some to keep, no warp is planned before the action bar shows what the last one left. */
+	private val countsMana: Boolean get() = options.manaReserve > 0 || gear?.isRare == true
+
+	/** [least] blocks for a warp of the AOTV; one that is rare ([WarpGear.isRare]) is worth its mana, by the time of its click still about that. */
+	private fun leastGain(least: Double): Double {
+		if (currentGear()?.isRare != true) return least
+		val pace = pace()
+		return maxOf(least, pace.minSaved(pace.transmissionTicks, least) - HopScan.SPACING)
 	}
 
 	private fun noGear(note: String): WarpGear? {
@@ -1769,7 +1811,8 @@ internal class Traveler(
 		log("WARP GEAR $note")
 	}
 
-	private fun pace(): HopScan.Pace = HopScan.Pace(ticksPerBlock(), flightTicks + ETHERWARP_OVERHEAD_TICKS, flightTicks + TRANSMISSION_OVERHEAD_TICKS, water, physics)
+	private fun pace(): HopScan.Pace =
+		HopScan.Pace(ticksPerBlock(), flightTicks + ETHERWARP_OVERHEAD_TICKS, flightTicks + TRANSMISSION_OVERHEAD_TICKS + (gear?.manaTicks ?: 0.0), water, physics)
 
 	/** On the run: one more look ahead for a warp, and its preparation once the feet are close enough to its launch point. */
 	private fun planHop(player: LocalPlayer, steer: WalkFollower.Steer) {
@@ -1878,7 +1921,7 @@ internal class Traveler(
 		) { cell ->
 			// The way as it is by then: a new piece may have taken over since.
 			val path = trip?.path
-			path != null && !lava.harms(cell) && landingIndex(path, cell)?.let { path.cellArc(it) - rescue.progress >= HopScan.MIN_LANDING_GAIN } == true
+			path != null && !lava.harms(cell) && landingIndex(path, cell)?.let { path.cellArc(it) - rescue.progress >= leastGain(HopScan.MIN_LANDING_GAIN) } == true
 		}
 		beganHop(found, note)
 	}
@@ -1891,7 +1934,7 @@ internal class Traveler(
 		val progress = rescue.progress
 		val from = path.cellAt(progress)
 		val hop = if (current.hop.isTransmission) {
-			EtherwarpHops.findTransmission(liveCells, x, y, z, path, from, gear.transmissionRange, HopScan.MIN_TRANSMISSION_BLOCKS, skip = { noWarpTarget(it, lava) })
+			EtherwarpHops.findTransmission(liveCells, x, y, z, path, from, gear.transmissionRange, leastGain(HopScan.MIN_TRANSMISSION_BLOCKS), skip = { noWarpTarget(it, lava) })
 		} else {
 			badWarpTargets.add(current.hop.target)
 			EtherwarpHops.find(liveCells, x, y + EtherwarpRays.SNEAK_EYE_HEIGHT, z, path, from, gear.range, HopScan.MIN_ETHERWARP_BLOCKS, skip = { noWarpTarget(it, lava) })
@@ -1968,6 +2011,8 @@ internal class Traveler(
 	/** The warp before its click: [EtherwarpStep] turns and clicks. */
 	private fun prepareHop(client: Minecraft, player: LocalPlayer, trip: Trip, steer: WalkFollower.Steer) {
 		val current = launch ?: return
+		// The caller may have used some since.
+		if (options.manaReserve > 0 && (currentGear(every = 1L)?.slotFor(current.hop) ?: -1) < 0) return cancelHop("no mana to spare")
 		val stride = stride(player)
 		step.atLaunch = steer.progress > current.arc - LAUNCH_SLOWDOWN
 		step.atLast = !current.hop.isTransmission && steer.progress + stride.stop > current.last
@@ -2052,7 +2097,7 @@ internal class Traveler(
 		}
 		val rest = next.rest
 		if (rest.cells.size < 2) return
-		val gear = currentGear()
+		val gear = if (countsMana) null else currentGear()
 		if (next.launch == null && gear != null && tick >= nextHopCheck) {
 			val pace = pace()
 			// Two looks per tick: the camera is to turn on well before the landing.
@@ -2395,15 +2440,15 @@ internal class Traveler(
 	}
 
 	/** Past a stall or a climb by the AOTV: standing, onto the furthest cell of the way it reaches from here. */
-	private fun hopPast(player: LocalPlayer, progress: Double, note: String): Boolean {
+	private fun hopPast(player: LocalPlayer, progress: Double, note: String, least: Double = HOP_OUT_BLOCKS): Boolean {
 		val path = trip?.path?.takeIf { follower != null } ?: return false
 		val gear = currentGear() ?: return false
 		val from = path.cellAt(progress)
 		val eyeY = player.y + EtherwarpRays.SNEAK_EYE_HEIGHT
 		val lava = LavaEdges(liveCells)
 		val skip = { target: Long -> noWarpTarget(target, lava) }
-		val hop = (if (gear.slot >= 0) EtherwarpHops.find(liveCells, player.x, eyeY, player.z, path, from, gear.range, HOP_OUT_BLOCKS, skip = skip) else null)
-			?: (if (gear.transmissionSlot >= 0) EtherwarpHops.findTransmission(liveCells, player.x, player.y, player.z, path, from, gear.transmissionRange, HOP_OUT_BLOCKS, skip = skip) else null)
+		val hop = (if (gear.slot >= 0) EtherwarpHops.find(liveCells, player.x, eyeY, player.z, path, from, gear.range, least, skip = skip) else null)
+			?: (if (gear.transmissionSlot >= 0) EtherwarpHops.findTransmission(liveCells, player.x, player.y, player.z, path, from, gear.transmissionRange, least, skip = skip) else null)
 			?: return false
 		val found = HopScan.Launch(hop, progress, path.cellArc(hop.pathIndex))
 		launch = found
@@ -2614,6 +2659,14 @@ internal class Traveler(
 		/** What a warp costs beside its flight: slowing down to a sneak and running up again, the click's delay. */
 		private const val ETHERWARP_OVERHEAD_TICKS = 6.0
 		private const val TRANSMISSION_OVERHEAD_TICKS = 1.5
+		/**
+		 * What the mana of a warp with the Aspect of the Leech is worth: this share of the ticks it takes to come back. 60 of 100 mana
+		 * are back after 30 seconds, so a warp has to save two seconds of walking. More would never see one, less spends the mana on
+		 * every other corner and has none where the detour is long.
+		 */
+		private const val MANA_SHARE = 1.0 / 15.0
+		/** One the way is planned over ([WalkWarp]) is clicked standing: so long it takes to stop, to look there and to run up again. */
+		private const val STAND_WARP_TICKS = 10.0
 		/** Beside its flight a transmission along a ladder takes this long. */
 		private const val CLIMB_WARP_TICKS = 5.0
 		private const val UNKNOWN_MANA_WARPS = 3

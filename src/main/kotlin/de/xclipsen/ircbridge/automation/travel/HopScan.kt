@@ -10,8 +10,12 @@ import kotlin.math.hypot
  * What the walker may teleport with right now: the Etherwarp AOTV's hotbar [slot] and its etherwarp [range] (-1 and
  * 0 without one or without the mana for an etherwarp), and the AOTV/AOTE for an instant transmission
  * ([transmissionSlot], [transmissionRange]; -1 without one or its mana). When neither works there is no gear at all.
+ * [manaTicks]: ticks of walking the mana of a transmission is worth, 0 for the AOTV, whose mana is soon back.
  */
-internal class WarpGear(val slot: Int, val range: Double, val transmissionSlot: Int = -1, val transmissionRange: Double = 0.0) {
+internal class WarpGear(val slot: Int, val range: Double, val transmissionSlot: Int = -1, val transmissionRange: Double = 0.0, val manaTicks: Double = 0.0) {
+	/** Too dear to count on: the way is planned for the feet, and a warp shortens it here and there. */
+	val isRare: Boolean get() = manaTicks > 0.0
+
 	/** Hotbar slot of the item for [hop], -1 when it is gone or its mana is short by now. */
 	fun slotFor(hop: EtherwarpHops.Hop): Int = if (hop.isTransmission) transmissionSlot else slot
 }

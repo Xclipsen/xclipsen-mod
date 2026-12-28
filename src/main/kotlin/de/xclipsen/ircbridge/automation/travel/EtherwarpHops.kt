@@ -129,7 +129,6 @@ internal object EtherwarpHops {
 		val left = remaining[fromIndex]
 		val most = extra?.get(fromIndex) ?: 0.0
 		if (left + most < minSaved) return null
-		val eyeY = feetY + EtherwarpRays.STAND_EYE_HEIGHT
 		val rotation = FloatArray(2)
 		var checks = 0
 		for (index in size - 1 downTo fromIndex + 1) {
@@ -137,25 +136,33 @@ internal object EtherwarpHops {
 			if (saved + most - (extra?.get(index) ?: 0.0) < minSaved) return null
 			val cell = path.cells[index]
 			if (skip?.invoke(cell) == true) continue
-			val x = BlockPos.getX(cell)
-			val y = BlockPos.getY(cell)
-			val z = BlockPos.getZ(cell)
-			val aimX = x + 0.5
-			val aimY = y + TRANSMISSION_AIM_HEIGHT
-			val aimZ = z + 0.5
-			val dx = aimX - feetX
-			val dy = aimY - eyeY
-			val dz = aimZ - feetZ
-			val distance = sqrt(dx * dx + dy * dy + dz * dz)
-			if (distance > range + 1.0) continue
-			if (LiquidCells.wet(cells, x, y, z)) continue
-			val floor = cells.info(x, y - 1, z)
-			if (floor.aotv and TransmissionFlags.PASSABLE != 0 || floor.aotv and TransmissionFlags.FULL_CUBE == 0) continue
+			val distance = transmissionDistance(cells, feetX, feetY, feetZ, cell, range)
+			if (distance.isNaN()) continue
 			if (++checks > maxChecks) return null
-			if (!Transmission.aimOnto(cells, feetX, feetY, feetZ, aimX, aimY, aimZ, range, cell, rotation)) continue
-			return Hop(cell, cell, index, rotation[0], rotation[1], saved, distance, doubleArrayOf(aimX, aimY, aimZ), path.movesBetween(fromIndex, index))
+			val aim = aimTransmission(cells, feetX, feetY, feetZ, cell, range, rotation) ?: continue
+			return Hop(cell, cell, index, rotation[0], rotation[1], saved, distance, aim, path.movesBetween(fromIndex, index))
 		}
 		return null
+	}
+
+	/** Blocks from the standing eye to where a transmission onto [cell] aims; NaN when it is out of [range] or stands on no full block. */
+	fun transmissionDistance(cells: WarpCells, feetX: Double, feetY: Double, feetZ: Double, cell: Long, range: Double): Double {
+		val x = BlockPos.getX(cell)
+		val y = BlockPos.getY(cell)
+		val z = BlockPos.getZ(cell)
+		val dx = x + 0.5 - feetX
+		val dy = y + TRANSMISSION_AIM_HEIGHT - feetY - EtherwarpRays.STAND_EYE_HEIGHT
+		val dz = z + 0.5 - feetZ
+		val distance = sqrt(dx * dx + dy * dy + dz * dz)
+		if (distance > range + TRANSMISSION_BEYOND || LiquidCells.wet(cells, x, y, z)) return Double.NaN
+		val floor = cells.info(x, y - 1, z)
+		return if (floor.aotv and TransmissionFlags.PASSABLE != 0 || floor.aotv and TransmissionFlags.FULL_CUBE == 0) Double.NaN else distance
+	}
+
+	/** The point a transmission from the feet onto [cell] aims at, its look written into [rotation]; null when none lands there. */
+	fun aimTransmission(cells: WarpCells, feetX: Double, feetY: Double, feetZ: Double, cell: Long, range: Double, rotation: FloatArray): DoubleArray? {
+		val aim = doubleArrayOf(BlockPos.getX(cell) + 0.5, BlockPos.getY(cell) + TRANSMISSION_AIM_HEIGHT, BlockPos.getZ(cell) + 0.5)
+		return aim.takeIf { Transmission.aimOnto(cells, feetX, feetY, feetZ, aim[0], aim[1], aim[2], range, cell, rotation) }
 	}
 
 	/**
@@ -216,4 +223,6 @@ internal object EtherwarpHops {
 	const val MAX_TRANSMISSION_CHECKS = 12
 	/** A transmission aims at this height above a landing cell's floor: the middle of the band that lands on it. */
 	const val TRANSMISSION_AIM_HEIGHT = 1.0
+	/** The middle of the cell a transmission lands in lies at most so many blocks beyond its range. */
+	const val TRANSMISSION_BEYOND = 1.0
 }
