@@ -131,7 +131,7 @@ internal class ClimbDrive(
 	private var isOffWall = false
 	/** The height at which the camera began to turn away. */
 	private var leftAt = 0.0
-	private val ahead = WalkMotion(cells)
+	private val motion = WalkMotion(cells)
 
 	init {
 		wander()
@@ -197,24 +197,24 @@ internal class ClimbDrive(
 	 * rungs hold it, and on the way down it is to fall.
 	 */
 	private fun runsOff(x: Double, y: Double, z: Double, vx: Double, vy: Double, vz: Double, bodyYaw: Float, friction: Double): Boolean {
-		ahead.place(x, y, z)
-		ahead.vx = vx
-		ahead.vy = vy
-		ahead.vz = vz
-		ahead.onGround = true
-		ahead.fallen = 0.0
-		ahead.friction = friction
-		ahead.speed = physics.speed
-		ahead.stepHeight = physics.stepHeight
-		ahead.gravity = physics.gravity
-		ahead.jumpStrength = physics.jumpStrength
+		motion.place(x, y, z)
+		motion.vx = vx
+		motion.vy = vy
+		motion.vz = vz
+		motion.onGround = true
+		motion.fallen = 0.0
+		motion.friction = friction
+		motion.speed = physics.speed
+		motion.stepHeight = physics.stepHeight
+		motion.gravity = physics.gravity
+		motion.jumpStrength = physics.jumpStrength
 		val push = TravelKeys.keyPush(bodyYaw, forward, left, TravelKeys.keyInputScale(forward, left, crouched, SNEAK_SPEED))
-		ahead.tick(push[0], push[1], jump)
+		motion.tick(push[0], push[1], jump)
 		repeat(AHEAD_TICKS) {
-			if (isInColumn(ahead.x, ahead.z) && (!climb.isUp || WalkClimb.climbs(cells, climb.x, floor(ahead.y).toInt(), climb.z))) return false
-			if (y - ahead.y > WalkCells.SLOPE_STEP + EDGE_DEPTH) return true
-			if (ahead.onGround && hypot(ahead.vx, ahead.vz) * COAST < WalkEdges.AT_REST) return false
-			ahead.tick(0.0, 0.0)
+			if (isInColumn(motion.x, motion.z) && (!climb.isUp || WalkClimb.climbs(cells, climb.x, floor(motion.y).toInt(), climb.z))) return false
+			if (y - motion.y > WalkCells.SLOPE_STEP + EDGE_DEPTH) return true
+			if (motion.onGround && hypot(motion.vx, motion.vz) * COAST < WalkEdges.AT_REST) return false
+			motion.tick(0.0, 0.0)
 		}
 		return false
 	}
@@ -333,9 +333,9 @@ internal class ClimbDrive(
 		if (!atEdge && !inColumn && onGround) {
 			// On the floor beside the column W would run on past it: back into it first, unless the wall is in between by now.
 			val isPast = (x - middleX) * wallX + (z - middleZ) * wallZ > WALL_ROOM
-			return if (abs(y - climb.fromY) < AT_FLOOR && !isPast) begin(Phase.ENTER) else fail("beside the climb at ${Traveler.fmt(y)}")
+			return if (abs(y - climb.fromY) <= 1.0 && !isPast) begin(Phase.ENTER) else fail("beside the climb at ${Traveler.fmt(y)}")
 		}
-		if (!atEdge && offColumn(y, x, z, onGround, !inColumn && y < climb.fromY - AT_FLOOR)) return
+		if (!atEdge && offColumn(y, x, z, onGround, !inColumn && y < climb.fromY - 1.0)) return
 		// Off an edge the body sinks before it climbs.
 		if (y > bestY + GAIN || phaseTicks <= SINK_TICKS) {
 			bestY = y
@@ -453,10 +453,10 @@ internal class ClimbDrive(
 		}
 		// Until it touches the floor's edge the jump key keeps it at that height.
 		jump = climb.isUp && inColumn && !onGround && y < endFeet
-		// Down, the last rung is the last hold: there it goes on over to the floor sneaking.
-		sneak = endsOnRung && inColumn && !onGround && y < endFeet + HOLD_HEIGHT
 		// Under what is over the way out it slides on.
 		if (inColumn && !onGround && y > endFeet && !Transmission.noCollision(cells, x + outX * PROBE, y, z + outZ * PROBE)) return
+		// Down, the last rung is the last hold: there it goes on over to the floor sneaking.
+		sneak = endsOnRung && inColumn && !onGround && y < endFeet + HOLD_HEIGHT
 		val drift = if (onGround) COAST else DRIFT
 		press(
 			outX + if (outX == 0) offPlate(x - middleX + vx * drift, wallX) else 0.0,
@@ -541,8 +541,6 @@ internal class ClimbDrive(
 		private const val SLIDE_OFF = 0.03
 		private const val PAST = 1.3
 		private const val ENTER_TICKS = 80
-		/** A shelf or a step this far under the first cell is still its floor. */
-		private const val AT_FLOOR = 1.2
 
 		/** The middle of the body this far over the upper cell before the way goes on. */
 		const val INSIDE = 0.2
