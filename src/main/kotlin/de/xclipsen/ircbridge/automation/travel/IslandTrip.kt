@@ -196,8 +196,8 @@ internal class IslandTrip(
 	}
 
 	fun statusLine(): String =
-		"state=${state.name.lowercase()} to=${target?.label ?: "-"} warp=${chosen?.id ?: "-"} sends=$sends expectsMove=$expectsMove settling=$isSettling " +
-			"waiting=${waitingFor.ifEmpty { "-" }} failure=${failure?.let { "${it.name.lowercase()} ($failureText)" } ?: "-"}"
+		"state=${state.name.lowercase()}, to=${target?.label ?: "-"}, warp=${chosen?.id ?: "-"}, sends=$sends, expectsMove=$expectsMove, settling=$isSettling, " +
+			"waiting=${waitingFor.ifEmpty { "-" }}, failure=${failure?.let { "${it.name.lowercase()} ($failureText)" } ?: "-"}"
 
 	// ── Choosing ────────────────────────────────────────────────────────
 

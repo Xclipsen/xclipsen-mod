@@ -145,7 +145,7 @@ once the Fast Travel menu was open or the warp was tried.
 
 The bot calls it all the time it runs, not only on a trip: it also watches for an announced restart. `trip` below is
 `IslandTrip(log = trace::write)`, `failsafe` the bot's `BotFailsafe` with `stayOnIsland`, `stayOnServer` and `stopOnWorldChange`.
-`debug/PathIsland` is these lines and nothing else.
+`debug/PathIsland` does the same.
 
 ```kotlin
 // every client tick, before everything else and also without a player
