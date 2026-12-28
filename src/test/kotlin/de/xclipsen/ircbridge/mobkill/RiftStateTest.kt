@@ -15,6 +15,13 @@ class RiftStateTest {
 		assertEquals(120, RiftClock.seconds("2mф Left"))
 		assertEquals(0, RiftClock.seconds("0sф Left"))
 		assertEquals(65, RiftClock.seconds("1m5s\u03c6 Left"), "the Greek letter")
+		assertEquals(392, RiftClock.seconds("§a6m32s\uE020 Left     §b120/120✎ Mana"), "the sign of the server's own font")
+	}
+
+	@Test
+	fun `the last warning in the chat`() {
+		assertTrue(RiftClock.isEnding("  §5§lTHE RIFT IS COLLAPSING"))
+		assertFalse(RiftClock.isEnding("You do not have enough time left to enter this area!"))
 	}
 
 	@Test
@@ -23,6 +30,7 @@ class RiftStateTest {
 		assertNull(RiftClock.seconds("1,200/1,200❤   350/350✎ Mana"))
 		assertNull(RiftClock.seconds("ф Left"))
 		assertNull(RiftClock.seconds("Healing Melon 5s"))
+		assertNull(RiftClock.seconds("§bCooldown 5s\uE010"))
 	}
 
 	@Test

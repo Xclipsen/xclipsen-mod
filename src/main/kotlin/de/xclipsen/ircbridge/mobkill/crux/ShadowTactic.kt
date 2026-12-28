@@ -2,25 +2,20 @@ package de.xclipsen.ircbridge.mobkill.crux
 
 /**
  * The Shadow digs in when it is down to [HEALTH] and hit once more, which does nothing: it follows the player underground about as fast as one
- * sprints, its tag at the height of the ground, comes up three times where the player just was, 60 s each, and is back 5 to 6 s later. Both who were caught on
- * the videos ran past within a block of it at the first time. So the feet leave with that very hit, away from it, and run on in a loop
- * until it is up again.
+ * sprints, comes up three times where the player just was, 60 s each, and is back 7 to 8 s later. The ground breaks open over it all that time,
+ * with particles and sounds, and nothing else around it does that: that tells when it is down, whoever hit it. So the feet leave with that very
+ * hit, away from it, and run on in a loop until it is up again; if the ground stays whole it was not that hit, and the next one is.
  */
 internal class ShadowTactic : PhaseTactic(HEALTH, LIMIT_TICKS) {
-	/** How high its tag hovers over the ground when it is up. */
-	private var usual = Double.NaN
 	private var bumpsBefore = 0
 	private var hasDug = false
-	private var upSince = -1L
 
-	/** The tag follows it into the ground. */
-	private fun isDown(view: MobView): Boolean = view.mobHeight != null && !usual.isNaN() && view.mobHeight <= usual - DUG_BLOCKS
+	/** When it last came up for good. */
+	private var upTick = Long.MIN_VALUE / 2
 
-	override fun shows(view: MobView): Boolean {
-		if (ripeTick >= 0 && isDown(view)) return true
-		if (view.mobHeight != null) usual = if (usual.isNaN()) view.mobHeight else usual + (view.mobHeight - usual) * SMOOTH
-		return false
-	}
+	private fun isDown(view: MobView): Boolean = view.digTick >= 0 && view.tick - view.digTick < QUIET_TICKS
+
+	override fun shows(view: MobView): Boolean = isDown(view) && view.digTick - upTick > SETTLE_TICKS && (view.health == null || view.health <= HEALTH)
 
 	/** The next hit that counts makes it dig. If that one missed, or was not it, the next one again. */
 	override fun starts(view: MobView, ago: Long): Boolean = view.lastHit >= ripeTick + COUNTS_TICKS
@@ -30,56 +25,43 @@ internal class ShadowTactic : PhaseTactic(HEALTH, LIMIT_TICKS) {
 
 	override fun begin(view: MobView) {
 		bumpsBefore = view.bumps
-		hasDug = isDown(view)
-		upSince = -1L
+		hasDug = false
 	}
 
 	override fun isOver(view: MobView, elapsed: Long): Boolean {
-		if (isDown(view)) {
-			hasDug = true
-			upSince = -1L
-		} else if (upSince < 0) {
-			upSince = view.tick
-		}
-		if (elapsed >= BLIND_TICKS || isHurt(view)) {
-			wasNone = !hasDug
-			return true
-		}
-		// Whether it dug cannot be told: the time has to do.
-		if (view.mobHeight == null || usual.isNaN()) return false
+		if (isDown(view) && view.digTick - upTick > SETTLE_TICKS) hasDug = true
 		if (!hasDug) {
-			wasNone = elapsed >= DIG_TICKS
+			wasNone = elapsed >= DIG_TICKS || isHurt(view)
 			return wasNone
 		}
-		val up = view.tick - upSince
-		return upSince >= 0 && if (view.bumps - bumpsBefore >= BUMPS) up >= UP_TICKS / 2 else elapsed >= SHORTEST_TICKS && up >= UP_TICKS
+		val isUp = isHurt(view) || if (view.bumps - bumpsBefore >= BUMPS) view.tick - view.bumpTick >= UP_TICKS else !isDown(view)
+		if (isUp) upTick = view.tick
+		return isUp
 	}
 
 	override fun dodge(view: MobView, elapsed: Long): MobOrder = MobOrder.Run
 
 	companion object {
-		/** It dug in with 71 to 75 left and not with 98 and more (videos); with 23 a hit it has 79 then. A guess in between. */
+		/** It dug in with 71 to 75 left and not with 98 and more (videos), and at 79 (la, 23 a hit). A guess in between. */
 		const val HEALTH = 85.0
 
 		/** A click so long after the tag fell counts: one hit in 9 to 13 ticks does (videos). */
 		private const val COUNTS_TICKS = 10L
 
-		/** Its tag sinks from a block above its head to the ground (videos): at least so far. A guess. */
-		const val DUG_BLOCKS = 0.9
-		private const val SMOOTH = 0.1
+		/** The ground breaks open 10 ticks after the hit (la); without that by now it does not dig. */
+		const val DIG_TICKS = 18L
 
-		/** It sinks 3 to 10 ticks after the hit (videos), and a reserve for the way there and back. */
-		const val DIG_TICKS = 24L
+		/** Down it breaks the ground every tick or two; a bump may be a pause of 10. */
+		const val QUIET_TICKS = 20L
+
+		/** What still flies about after it is up is no digging. */
+		const val SETTLE_TICKS = 30L
+
+		/** 52, 95 and 139 ticks after the hit (la). */
 		const val BUMPS = 3
 
-		/** Up for so long it is up for good; whether it shows itself at a bump is not known. */
-		const val UP_TICKS = 10L
-
-		/** Digging, the first bump after 13 ticks at the earliest, two more in 31 to 35 each, back 10 later (videos): never sooner. */
-		const val SHORTEST_TICKS = 85L
-
-		/** Back 5 to 6 s after it dug in (videos), and a reserve. */
-		const val BLIND_TICKS = 160L
+		/** It clicks, comes up 5 ticks later and is out of the ground 10 after that (la). */
+		const val UP_TICKS = 15L
 		const val LIMIT_TICKS = 240L
 	}
 }

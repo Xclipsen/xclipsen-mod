@@ -4,7 +4,7 @@ import kotlin.math.abs
 
 /** What the action bar says about the Rift Time left. Pure. */
 internal object RiftClock {
-	/** Seconds left in "6m40s ф Left" or "45sф Left", or null when [text] tells none. */
+	/** Seconds left in "6m40s ф Left" or "45sф Left", or null when [text] tells none. The sign is one of the server's own font by now (U+E020). */
 	fun seconds(text: String): Int? {
 		val match = PATTERN.find(text.replace(FORMATTING, "")) ?: return null
 		val minutes = match.groupValues[1].toIntOrNull()
@@ -12,8 +12,13 @@ internal object RiftClock {
 		return if (minutes == null && seconds == null) null else (minutes ?: 0) * 60 + (seconds ?: 0)
 	}
 
+	/** The chat's last warning, whatever the action bar shows: ten seconds from now the server sends everybody back to the Hub. */
+	fun isEnding(text: String): Boolean = text.contains("THE RIFT IS COLLAPSING", ignoreCase = true)
+
+	const val ENDING_SECONDS = 10
+
 	private val FORMATTING = Regex("§.")
-	private val PATTERN = Regex("""(?:(\d{1,3})m\s*)?(?:(\d{1,3})s\s*)?[фφ]""")
+	private val PATTERN = Regex("""(?:(\d{1,3})m\s*)?(?:(\d{1,3})s\s*)?(?:[фφ]|[\uE000-\uF8FF]\s*Left)""")
 }
 
 /**

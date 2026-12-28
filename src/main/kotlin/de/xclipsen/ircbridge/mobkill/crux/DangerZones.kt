@@ -22,6 +22,9 @@ internal class DangerZones(val all: List<DangerZone>) {
 	/** How deep ([x], [y], [z]) lies in the deepest of them; negative outside of all. */
 	fun depth(x: Double, y: Double, z: Double): Double = all.maxOfOrNull { it.depth(x, y, z) } ?: Double.NEGATIVE_INFINITY
 
+	/** The one ([x], [y], [z]) lies deepest in, or nearest to; null without any at that height. */
+	fun deepest(x: Double, y: Double, z: Double): DangerZone? = all.filter { it.depth(x, y, z) > Double.NEGATIVE_INFINITY }.maxByOrNull { it.depth(x, y, z) }
+
 	fun depth(cell: Long): Double = depth(BlockPos.getX(cell) + 0.5, BlockPos.getY(cell).toDouble(), BlockPos.getZ(cell) + 0.5)
 
 	/** Whether a way over [cells] from the index [from] on leads into one of them; along the rim it may go. */

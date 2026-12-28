@@ -8,47 +8,43 @@ import kotlin.test.assertTrue
 
 class ShadowTacticTest {
 	/**
-	 * At 85 health or less the next hit does nothing and makes it dig in, after [misses] that did not reach it; it follows as fast as a sprint and comes up at [at] ticks, where it
-	 * hits who is within 1.5 blocks. The tag stays all the time.
+	 * At 85 health or less the next hit does nothing and makes it dig in, after [misses] that did not reach it: 10 ticks later the ground breaks open. It follows as fast as
+	 * a sprint and comes up at [at] ticks after the hit, where it hits who is within 1.5 blocks; out of the ground 10 later. The tag stays all the time.
 	 */
 	private class Shadow(
-		val at: List<Int> = listOf(16, 49, 82), var misses: Int = 0, val peeks: Boolean = false, val tells: Boolean = true, val returns: Boolean = true, val clicks: Boolean = false,
-		val limit: Double = 85.0,
+		val at: List<Int> = listOf(52, 95, 139), var misses: Int = 0, val rests: Boolean = false, val returns: Boolean = true, val clicks: Boolean = true, val limit: Double = 85.0,
 	) : ArenaMob("Shadow", 125.0) {
-		var since = -1L
 		var hitTick = -1L
 		var over = false
+		var upTick = -1L
 		var nearest = 100.0
+		var signs = false
 		override var bumps = 0
-		private var up = 0.5
-		override val height get() = (up + 2.0).takeIf { tells }
+		override val digs get() = signs
+		override val isOpen get() = !signs
 
 		override fun takes(arena: CruxArena): Boolean {
-			if (since >= 0) return false
+			if (hitTick >= 0 && !over) return false
 			if (over || health > limit) return true
 			if (misses-- > 0) return false
-			since = arena.tick + 4
 			hitTick = arena.tick
 			return false
 		}
 
 		override fun tick(arena: CruxArena) {
-			if (since < 0 || arena.tick < since) return
-			val ticks = (arena.tick - since).toInt()
-			up = (0.5 - ticks * 0.4).coerceAtLeast(-1.5)
+			val ticks = (arena.tick - hitTick).toInt()
+			// What it threw up falls for a little longer.
+			signs = hitTick >= 0 && (if (over) arena.tick - upTick < 9 else ticks >= 10 && !(rests && at.any { ticks in it..it + 9 }))
+			if (hitTick < 0 || over || ticks < 10) return
 			nearest = minOf(nearest, arena.distance)
 			val length = hypot(arena.x - x, arena.z - z).coerceAtLeast(0.01)
 			x += (arena.x - x) / length * 0.28
 			z += (arena.z - z) / length * 0.28
-			if (ticks in at) {
-				if (clicks) bumps++
-				if (arena.distance < 1.5) arena.lose(60)
-			}
-			if (peeks && at.any { ticks in it..it + 7 }) up = 0.5
-			if (returns && ticks >= at.last() + 11) {
-				up = 0.5
-				since = -1
+			if (clicks && ticks + 4 in at) bumps++
+			if (ticks in at && arena.distance < 1.5) arena.lose(60)
+			if (returns && ticks >= at.last() + 10) {
 				over = true
+				upTick = arena.tick
 			}
 		}
 	}
@@ -66,7 +62,7 @@ class ShadowTacticTest {
 			assertEquals(MobOrder.Run, arena.order)
 			arena.step()
 		}
-		assertTrue(arena.run(12) { order == MobOrder.Hit })
+		assertTrue(arena.run(5) { order == MobOrder.Hit })
 		assertTrue(arena.run { shadow.health <= 0.0 })
 		assertTrue(shadow.nearest > 2.0, "${shadow.nearest} blocks")
 		assertEquals(0, arena.secondsLost)
@@ -74,18 +70,22 @@ class ShadowTacticTest {
 	}
 
 	@Test
-	fun `showing itself at a bump is not the end`() {
-		val shadow = Shadow(peeks = true)
+	fun `a pause at a bump is not the end`() {
+		val shadow = Shadow(rests = true, clicks = false)
 		val arena = fight(shadow)
 		assertTrue(arena.run { shadow.health <= 0.0 })
 		assertEquals(0, arena.secondsLost)
-		assertTrue(arena.orders.count { it == MobOrder.Run } >= 90)
+		assertTrue(arena.orders.count { it == MobOrder.Run } >= 149)
 	}
 
 	@Test
-	fun `three bumps heard end it a little sooner`() {
-		fun ticks(clicks: Boolean) = fight(Shadow(clicks = clicks)).also { arena -> arena.run { mob.health <= 0.0 } }.orders.count { it == MobOrder.Run }
-		assertTrue(ticks(true) < ticks(false))
+	fun `with no bump to be heard whole ground ends it`() {
+		val shadow = Shadow(clicks = false)
+		val arena = fight(shadow)
+		assertTrue(arena.run { shadow.over })
+		assertTrue(arena.run(35) { order == MobOrder.Hit })
+		assertTrue(arena.run { shadow.health <= 0.0 })
+		assertEquals(0, arena.secondsLost)
 	}
 
 	@Test
@@ -110,19 +110,10 @@ class ShadowTacticTest {
 	}
 
 	@Test
-	fun `with no ground to tell by the time has to do`() {
-		val shadow = Shadow(tells = false)
-		val arena = fight(shadow)
-		assertTrue(arena.run { shadow.health <= 0.0 })
-		assertEquals(0, arena.secondsLost)
-		assertTrue(arena.orders.count { it == MobOrder.Run } in ShadowTactic.BLIND_TICKS..ShadowTactic.BLIND_TICKS + 20)
-	}
-
-	@Test
 	fun `one that never comes up is no reason to run for good`() {
-		val arena = fight(Shadow(returns = false))
+		val arena = fight(Shadow(returns = false, clicks = false))
 		assertTrue(arena.run { order == MobOrder.Run })
-		assertTrue(arena.run(200) { order == MobOrder.Hit })
+		assertTrue(arena.run(260) { order is MobOrder.Leave })
 	}
 
 	@Test
@@ -134,11 +125,13 @@ class ShadowTacticTest {
 	}
 
 	@Test
-	fun `sinking tells also when the click was not noticed`() {
+	fun `ground that breaks tells also when the click was not noticed, but not while it is still whole and healthy`() {
 		val tactic = ShadowTactic()
-		fun view(tick: Long, health: Double, height: Double) = MobView(tick, 0.0, 100.0, 2.0, 101.62, 180.0f, 0.0f, 0.0, 100.0, 0.0, health, mobHeight = height)
-		for (tick in 1L..20L) assertEquals(MobOrder.Hit, tactic.order(view(tick, 102.0, if (tick % 8 < 4) 0.3 else 0.8)))
-		assertEquals(MobOrder.Hit, tactic.order(view(21, 79.0, 0.5)))
-		assertIs<MobOrder.Run>(tactic.order(view(24, 79.0, -0.9)))
+		fun view(tick: Long, health: Double, dig: Long) = MobView(tick, 0.0, 100.0, 2.0, 101.62, 180.0f, 0.0f, 0.0, 100.0, 0.0, health, digTick = dig)
+		assertEquals(MobOrder.Hit, tactic.order(view(1, 102.0, dig = 1)), "another one's")
+		assertEquals(MobOrder.Hit, tactic.order(view(40, 79.0, dig = 1)))
+		assertIs<MobOrder.Run>(tactic.order(view(60, 79.0, dig = 60)))
+		assertIs<MobOrder.Run>(tactic.order(view(78, 79.0, dig = 60)))
+		assertEquals(MobOrder.Hit, tactic.order(view(81, 79.0, dig = 60)))
 	}
 }

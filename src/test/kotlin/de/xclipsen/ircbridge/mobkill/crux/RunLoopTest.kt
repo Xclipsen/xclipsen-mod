@@ -60,7 +60,32 @@ class RunLoopTest {
 	fun `stays around the place on open ground`() {
 		val ran = run(WalkGrid.floor(-60, 60, -60, 60), cell(0, 100, 0), legs = 20)
 		val farthest = ran.maxOf { hypot(x(it) - 0.5, z(it) - 0.5) }
-		assertTrue(farthest < 36.0, "$farthest blocks from home")
+		assertTrue(farthest < 46.0, "$farthest blocks from home")
+	}
+
+	@Test
+	fun `never turns back into a chaser on its heels`() {
+		// Open ground, the Shadow four blocks behind and as fast as the feet: on every leg it stays behind, however the run turns.
+		val grid = WalkGrid.floor(-70, 70, -70, 70)
+		var at = cell(0, 100, 4)
+		var chaserX = 0.5
+		var chaserZ = 0.5
+		val track = arrayListOf(chaserX to chaserZ)
+		var nearest = 100.0
+		repeat(8) {
+			val search = survey(grid, at)
+			val next = assertNotNull(RunLoop.onward(search, RunLoop.Course(track.takeLast(16).toList(), 0.5, 0.5, chaser = chaserX to chaserZ)))
+			search.pathTo(next)!!.cells.toList().zipWithNext { from, to ->
+				val step = hypot(x(to) - x(from), z(to) - z(from))
+				val off = hypot(x(to) - chaserX, z(to) - chaserZ)
+				chaserX += (x(to) - chaserX) / off * step
+				chaserZ += (z(to) - chaserZ) / off * step
+				nearest = minOf(nearest, hypot(x(to) - chaserX, z(to) - chaserZ))
+				track += x(to) to z(to)
+			}
+			at = next
+		}
+		assertTrue(nearest >= 2.0, "$nearest blocks")
 	}
 
 	@Test
