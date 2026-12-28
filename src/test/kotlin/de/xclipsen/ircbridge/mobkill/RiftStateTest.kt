@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge.mobkill
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -13,6 +14,7 @@ class RiftStateTest {
 		assertEquals(45, RiftClock.seconds("45sф Left"))
 		assertEquals(120, RiftClock.seconds("2mф Left"))
 		assertEquals(0, RiftClock.seconds("0sф Left"))
+		assertEquals(65, RiftClock.seconds("1m5s\u03c6 Left"), "the Greek letter")
 	}
 
 	@Test
@@ -21,6 +23,16 @@ class RiftStateTest {
 		assertNull(RiftClock.seconds("1,200/1,200❤   350/350✎ Mana"))
 		assertNull(RiftClock.seconds("ф Left"))
 		assertNull(RiftClock.seconds("Healing Melon 5s"))
+	}
+
+	@Test
+	fun `a Splatter is hit only with more hearts than it takes, until it has taken them`() {
+		assertTrue(Splatter.needsHearts("Splatter", 160.0, ownHealth = Splatter.TAKES))
+		assertFalse(Splatter.needsHearts("Splatter", 160.0, ownHealth = Splatter.TAKES + 1))
+		assertTrue(Splatter.needsHearts("Splatter", 70.0, ownHealth = 4f), "it is still to come")
+		assertFalse(Splatter.needsHearts("Splatter", 50.0, ownHealth = 4f), "it is over")
+		assertTrue(Splatter.needsHearts("splatter", null, ownHealth = 4f), "without a health to be seen it may still come")
+		assertFalse(Splatter.needsHearts("Thrall", 5.0, ownHealth = 4f))
 	}
 
 	private val hearts = HeartSpots()
