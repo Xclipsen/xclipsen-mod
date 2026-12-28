@@ -12,12 +12,13 @@ import kotlin.math.hypot
 
 /**
  * Gets a body that fell into lava, or is about to, onto a safe stand: the click of the AOTV that [LavaRescue] finds goes through
- * the walk's own [step], and until it lands, or without one, the body swims for the nearest bank. [warped] hears of every landing.
+ * the walk's own [step], and until it lands, or without one, the body swims for the nearest bank. [warped] hears of every landing
+ * and says whether there is anything to warp with again.
  */
 internal class LavaEscape(
 	private val cells: WarpCells,
 	private val step: EtherwarpStep,
-	private val warped: () -> Unit,
+	private val warped: () -> Boolean,
 	private val log: (String) -> Unit,
 ) {
 	enum class State {
@@ -93,8 +94,8 @@ internal class LavaEscape(
 	private fun landed() {
 		landed = true
 		aim?.let(rescue::landed)
-		warped()
 		drop()
+		if (!warped()) use(null)
 	}
 
 	private fun drop() {

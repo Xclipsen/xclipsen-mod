@@ -93,8 +93,10 @@ internal object PathStatus {
 	/** Feather Falling of the boots from the item data: whether an attribute shows it is what the status is for. */
 	private fun featherFalling(player: LocalPlayer): String = WalkPhysics.featherFalling(player)?.toString() ?: "?"
 
-	private fun aotv(player: LocalPlayer): String {
-		val found = AotvItems.findAotv(player) ?: return "none"
+	private fun aotv(player: LocalPlayer): String =
+		listOfNotNull(AotvItems.findAotv(player), AotvItems.findLeech(player)).joinToString(", ") { aspect(player, it) }.ifEmpty { "none" }
+
+	private fun aspect(player: LocalPlayer, found: AotvItems.Aotv): String {
 		val stack = player.inventory.getItem(found.slot)
 		val (etherCost, instantCost) = AotvItems.loreManaCosts(stack)
 		val ether = if (found.etherwarp) "etherwarp ${found.etherwarpRange.toInt()} blocks for ${etherCost ?: "?"} mana" else "no etherwarp"

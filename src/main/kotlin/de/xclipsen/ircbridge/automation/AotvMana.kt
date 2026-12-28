@@ -13,6 +13,12 @@ internal object AotvMana {
 	/** Mana from the last action bar, or -1 when unknown or older than a few seconds. */
 	fun currentMana(): Int = if (mana >= 0 && System.currentTimeMillis() - manaAtMs <= MANA_STALE_MS) mana else -1
 
+	/** Whether the mana pays [cost] and leaves [reserve]. Unknown mana tries, the server says no then; not with some to keep. */
+	fun affords(cost: Int, reserve: Int = 0): Boolean = currentMana().let { if (it < 0) reserve <= 0 else it >= cost + reserve }
+
+	/** The mana shown is from before [ms]: what a warp that landed then took is not off it yet. */
+	fun isBehind(ms: Long): Boolean = currentMana() >= 0 && manaAtMs < ms
+
 	fun onActionBar(message: Component) {
 		val match = MANA_PATTERN.find(message.string) ?: return
 		val value = match.groupValues[1].replace(",", "").toIntOrNull() ?: return
@@ -34,6 +40,9 @@ internal object AotvMana {
 		maxMana > 0 -> maxMana * DEFAULT_REGEN_FRACTION_PER_SECOND / 20.0
 		else -> 1.0
 	}
+
+	/** Ticks until [cost] mana is back at the base regeneration; the learned one may be from before the Rift, where all mana is little. */
+	fun refillTicks(cost: Int): Double = cost * 20.0 / ((if (maxMana > 0) maxMana else BASE_MANA) * DEFAULT_REGEN_FRACTION_PER_SECOND)
 
 	private fun observeRegen(value: Int, now: Long) {
 		if (value == regenLastMana) return
@@ -106,6 +115,7 @@ internal object AotvMana {
 	private const val MAX_OBSERVED_COST = 400
 	private const val MAX_OBSERVATIONS = 5
 	private const val DEFAULT_REGEN_FRACTION_PER_SECOND = 0.02
+	private const val BASE_MANA = 100
 	private const val REGEN_MIN_SAMPLE_MS = 300L
 	private const val REGEN_MAX_SAMPLE_MS = 3_000L
 	private const val REGEN_MIN_PER_TICK = 0.05

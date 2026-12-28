@@ -18,7 +18,7 @@ internal object AotvNoInteract {
 
 	/** Whether a use click of [player] skips entities right now. */
 	fun active(player: LocalPlayer?): Boolean =
-		AutomationInput.active && player != null && AotvItems.isAotv(player.mainHandItem)
+		AutomationInput.active && player != null && AotvItems.transmits(player.mainHandItem)
 
 	/** The crosshair result a use click of [player] acts on: [hit], or the block-only pick for an entity hit. */
 	fun effectiveHit(hit: HitResult?, player: LocalPlayer?): HitResult? {
