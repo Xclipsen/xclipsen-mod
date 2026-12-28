@@ -40,6 +40,13 @@ class EtherwarpStepTest {
 	}
 
 	@Test
+	fun `a transmission of four blocks that lands elsewhere is seen once the teleport came`() {
+		assertEquals(LandingVerdict.ELSEWHERE, EtherwarpStep.landingVerdict(moved = 2.6, teleported = true, onLanding = false, ticksSinceClick = 4, least = 2.0))
+		assertEquals(LandingVerdict.WAIT, EtherwarpStep.landingVerdict(moved = 2.6, teleported = false, onLanding = false, ticksSinceClick = 4, least = 2.0))
+		assertEquals(LandingVerdict.WAIT, EtherwarpStep.landingVerdict(moved = 0.4, teleported = true, onLanding = false, ticksSinceClick = 4, least = 2.0))
+	}
+
+	@Test
 	fun `a click the crosshair guard dropped is no refusal`() {
 		assertTrue(EtherwarpStep.clickDropped(clickTick = 120L, droppedTick = 120L, pending = false))
 		// Still queued: vanilla has not consumed it yet.

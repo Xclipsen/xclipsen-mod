@@ -15,7 +15,8 @@ import kotlin.math.sqrt
  * body walks by itself ([WalkCells.lineWalkable], the whole body plus a margin; stairs, slopes, slabs and snow up and down
  * are that ground), and keeps both ends of every jump and drop, so a staircase of grid steps becomes one straight line and
  * the walker never zig-zags. Positions along the polyline are arc lengths ([arcs], [pointAt], [cellArc]). A climb
- * ([WalkClimb.CLIMB]) or leap ([WalkLeap.LEAP]) is a segment too, as long as what is run in its time; the feet walk [walked]. Pure.
+ * ([WalkClimb.CLIMB]), leap ([WalkLeap.LEAP]) or warp ([WalkWarp.WARP]) is a segment too, as long as what is run in its time; the
+ * feet walk [walked]. Pure.
  */
 internal class WalkPath private constructor(
 	/** The search's cells, start first, and the kind of the move into each ([WalkCells.WALK], [WalkCells.JUMP], ...). */
@@ -68,8 +69,8 @@ internal class WalkPath private constructor(
 	/** Index of the last cell up to [index] that a climb or leap leads to; 0 when there is none. */
 	fun ownBefore(index: Int): Int = (index downTo 1).firstOrNull(::isOwn) ?: 0
 
-	/** The move into cell [index] is no walk: [ClimbDrive] or [LeapDrive] has the keys over it. */
-	private fun isOwn(index: Int): Boolean = kinds[index].toInt() == WalkClimb.CLIMB || kinds[index].toInt() == WalkLeap.LEAP
+	/** The move into cell [index] is no walk: [ClimbDrive] or [LeapDrive] has the keys over it, or it is a warp. */
+	private fun isOwn(index: Int): Boolean = kindAt(index).let { it == WalkClimb.CLIMB || it == WalkLeap.LEAP || it == WalkWarp.WARP }
 
 	/** Between the cells [from] and [to] the feet climb, leap or drop. */
 	fun movesBetween(from: Int, to: Int): Boolean = (from + 1..to).any { isOwn(it) || kindAt(it) == WalkCells.DROP }
@@ -105,6 +106,7 @@ internal class WalkPath private constructor(
 		when (kinds[index].toInt()) {
 			WalkClimb.CLIMB -> WalkClimb.length(BlockPos.getY(cells[index - 1]), BlockPos.getY(cells[index]))
 			WalkLeap.LEAP -> WalkLeap.length(cells[index - 1], cells[index])
+			WalkWarp.WARP -> WalkWarp.LENGTH
 			else -> horizontal(cells[index - 1], cells[index])
 		}
 

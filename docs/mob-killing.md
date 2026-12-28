@@ -60,6 +60,9 @@ health, from 1M on), when no way leads to it (20 s), when it could not be hit fo
 
 - Below **Heal Below** it right-clicks the item in the **Heal Item** slot. The health is the share of the bar.
 - Without the mana for it (what the item's text says, else 50) it runs from the mobs until there is some, 2 minutes at most.
+- In the Rift no warp with the Aspect of the Leech touches the mana for one heal (`TravelOptions.manaReserve`). A warp of tier 2 costs 60,
+  the melon 50, so with 100 mana the bot walks all the way. **Warp With Heal Mana** (off by default) lets a warp take it at 90 % health
+  or more.
 - No item left, or four uses without effect: a stop with the alarm. Without a heal item it stops with low health in the Rift and
   fights on everywhere else.
 - **Splatter** (Rift): it takes 8 hearts of the player's most when it is nearly dead, so it is hit only with more than those, healed up
