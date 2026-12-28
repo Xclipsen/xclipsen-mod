@@ -20,7 +20,7 @@ import net.minecraft.world.level.Level
 
 /**
  * Server side of the dev testmod: a fake Hypixel SkyBlock server inside the `galatea_test` (Hideonleaf),
- * `dwarven_test` (mining) and `travel_<island>` (travel) singleplayer worlds. Every handler is a no-op in other worlds.
+ * `dwarven_test` (mining) and `travel_<island>` (travel, mobs) singleplayer worlds. Every handler is a no-op in other worlds.
  */
 class XclipsenTestmod : ModInitializer {
 	override fun onInitialize() {
@@ -38,6 +38,7 @@ class XclipsenTestmod : ModInitializer {
 		ServerLifecycleEvents.SERVER_STOPPING.register { server ->
 			MiningSimulation.onServerStopping(server)
 			SimPickobulus.restoreAll(server)
+			MobSimulation.stop(server)
 		}
 		ServerLifecycleEvents.SERVER_STOPPED.register { _ ->
 			if (TestWorld.active) LocationBridge.publish(null, "")
@@ -47,6 +48,7 @@ class XclipsenTestmod : ModInitializer {
 			AotvSimulation.reset()
 			TravelSimulation.reset()
 			SimDivan.reset()
+			MobSimulation.reset()
 			SimPlayers.reset()
 			InputLatency.reset()
 			SimSettings.onServerStopped()
@@ -60,6 +62,7 @@ class XclipsenTestmod : ModInitializer {
 			SimPlayers.tickAttributes(server)
 			TravelSimulation.tick(server)
 			SimDivan.tick(server)
+			MobSimulation.tick(server)
 		}
 		ServerEntityEvents.ENTITY_LOAD.register { entity, _ -> HideonleafSimulation.onEntityLoad(entity) }
 		ServerPlayConnectionEvents.JOIN.register { handler, _, _ ->
@@ -70,6 +73,7 @@ class XclipsenTestmod : ModInitializer {
 		ServerPlayConnectionEvents.DISCONNECT.register { handler, _ -> MiningSimulation.onPlayerLeave(handler.player) }
 		ServerPlayerEvents.AFTER_RESPAWN.register { _, newPlayer, alive -> SimPlayers.onRespawn(newPlayer, alive) }
 		ServerLivingEntityEvents.ALLOW_DAMAGE.register { entity, source, _ -> SimPlayers.allowDamage(entity, source) }
+		ServerLivingEntityEvents.AFTER_DAMAGE.register { entity, source, _, _, _ -> if (entity is ServerPlayer) MobSimulation.onDamage(entity, source) }
 		ServerLivingEntityEvents.ALLOW_DEATH.register { entity, _, _ -> entity !is ServerPlayer || TravelSimulation.allowDeath(entity) }
 		CommandRegistrationCallback.EVENT.register { dispatcher, _, _ -> TestCommands.register(dispatcher) }
 
@@ -87,6 +91,10 @@ class XclipsenTestmod : ModInitializer {
 		// with shulkerHitDeflects. Nothing ever takes damage.
 		AttackEntityCallback.EVENT.register { player, level, _, entity, _ ->
 			if (level.isClientSide() || !TestWorld.active) return@register InteractionResult.PASS
+			if (entity is SimMob && player is ServerPlayer) {
+				MobSimulation.onAttack(player, entity)
+				return@register InteractionResult.FAIL
+			}
 			val tags = entity.entityTags()
 			if (HideonleafSimulation.BULLET_TAG in tags && player is ServerPlayer) HideonleafSimulation.onUseClick(player)
 			if (HideonleafSimulation.SHULKER_TAG in tags && player is ServerPlayer && SimSettings.SHULKER_HIT_DEFLECTS.value) {
@@ -101,6 +109,7 @@ class XclipsenTestmod : ModInitializer {
 		// One right click with the drill arrives as a use on the block and a use of the item; the ability takes it once.
 		if (hand == InteractionHand.MAIN_HAND && SimPickaxeAbility.onUse(player)) return InteractionResult.SUCCESS
 		val stack = player.getItemInHand(hand)
+		if (MobSimulation.onUse(player, stack)) return InteractionResult.SUCCESS
 		if (SkyblockItems.skyblockId(stack) != SkyblockItems.ASPECT_OF_THE_VOID) {
 			val deflects = SimSettings.RIGHT_CLICK_DEFLECTS.value && hand == InteractionHand.MAIN_HAND && HideonleafSimulation.onUseClick(player)
 			return if (deflects) InteractionResult.SUCCESS else InteractionResult.PASS

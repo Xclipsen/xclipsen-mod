@@ -43,6 +43,7 @@ class XclipsenTestmodClient : ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(::onEndTick)
 		ClientPlayConnectionEvents.DISCONNECT.register { _, _ -> desired = null }
 		TravelTrips.register()
+		if (MobRun.wanted) TickTimes.register()
 		// Pingless mining: an instant block breaks on the client at once (see MiningPrediction).
 		AttackBlockCallback.EVENT.register { player, level, _, pos, _ -> MiningPrediction.onAttackBlock(player, level, pos) }
 	}
