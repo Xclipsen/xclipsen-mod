@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge
 
+import de.xclipsen.ircbridge.slayer.SlayerOwnerTag
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
@@ -229,9 +230,9 @@ object SvenSolverFeature {
 	/** The owner marker nearest to [tag] names [owner]. */
 	private fun isOwned(level: ClientLevel, tag: ArmorStand, owner: String): Boolean {
 		val marker = level.getEntitiesOfClass(ArmorStand::class.java, tag.boundingBox.inflate(MARKER_RANGE_XZ, MARKER_RANGE_Y, MARKER_RANGE_XZ)) {
-			SvenSolverRules.markerOwner(label(it)) != null
+			SlayerOwnerTag.owner(label(it)) != null
 		}.minByOrNull { tag.distanceToSqr(it) }
-		return SvenSolverRules.isOwnedBy(marker?.let(::label), owner)
+		return SlayerOwnerTag.isPlayer(marker?.let { SlayerOwnerTag.owner(label(it)) }, owner)
 	}
 
 	private fun label(stand: ArmorStand): String {

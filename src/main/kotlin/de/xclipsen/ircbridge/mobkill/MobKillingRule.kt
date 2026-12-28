@@ -97,9 +97,17 @@ class MobKillingRule {
 }
 
 /** Ready-made lists of mobs, added to the player's own. */
-enum class MobTemplate(val label: String, private val build: () -> List<MobKillingRule>) {
+enum class MobTemplate(
+	val label: String,
+	private val build: () -> List<MobKillingRule>,
+	/** It also turns the Revenant slayer on ([MobSlayer]), which knows its boss and minibosses itself. */
+	val withSlayer: Boolean = false,
+) {
 	/** The Crypts below the Hub's Graveyard. */
 	HUB_GHOULS("Hub Ghouls", { listOf(MobKillingRule.named("Crypt Ghoul"), MobKillingRule.named("Golden Ghoul", priority = 6)) }),
+
+	/** Quests of the Revenant Horror, with the zombies above for them. */
+	ZOMBIE_SLAYER("Zombie Slayer", { HUB_GHOULS.build() }, withSlayer = true),
 
 	/** Stillgore Château. The Splatters come last: they do nothing until they are hit, and then cost hearts. */
 	RIFT_VAMPIRES(

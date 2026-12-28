@@ -268,6 +268,12 @@ class BridgeConfig {
 	/** Right-clicks the weapon where it has the Wither Impact (a Hyperion with all three scrolls). */
 	@JvmField var mobKillingWitherImpact: Boolean = true
 	@JvmField var mobKillingBreaksEnabled: Boolean = true
+	/** Revenant quests from Maddox: the tier of a fresh one, the weapons for the boss and the minibosses (hotbar slot 1..9, 0: the module's), and the coins the purse keeps. */
+	@JvmField var mobKillingSlayerEnabled: Boolean = false
+	@JvmField var mobKillingSlayerTier: Int = 4
+	@JvmField var mobKillingBossWeaponSlot: Int = 0
+	@JvmField var mobKillingMinibossWeaponSlot: Int = 0
+	@JvmField var mobKillingSlayerMinPurse: Int = 0
 	@JvmField var mobKillingHudEnabled: Boolean = true
 	@JvmField var mobKillingAlarmSoundId: String = "minecraft:block.anvil.land"
 	@JvmField var mobKillingAlarmSoundVolume: Float = 1.0f
@@ -725,6 +731,11 @@ class BridgeConfig {
 		it.mobKillingWarpWithHealMana = mobKillingWarpWithHealMana
 		it.mobKillingWitherImpact = mobKillingWitherImpact
 		it.mobKillingBreaksEnabled = mobKillingBreaksEnabled
+		it.mobKillingSlayerEnabled = mobKillingSlayerEnabled
+		it.mobKillingSlayerTier = mobKillingSlayerTier
+		it.mobKillingBossWeaponSlot = mobKillingBossWeaponSlot
+		it.mobKillingMinibossWeaponSlot = mobKillingMinibossWeaponSlot
+		it.mobKillingSlayerMinPurse = mobKillingSlayerMinPurse
 		it.mobKillingHudEnabled = mobKillingHudEnabled
 		it.mobKillingAlarmSoundId = mobKillingAlarmSoundId
 		it.mobKillingAlarmSoundVolume = mobKillingAlarmSoundVolume

@@ -34,6 +34,8 @@ class LootTotals {
 	@JvmField var runs: Long = 0L
 	/** Coins gained in the purse (see [BalanceWatcher]). */
 	@JvmField var coins: Double = 0.0
+	/** Coins a bot spent of its own accord (slayer quests); taken off the profit. */
+	@JvmField var costs: Double = 0.0
 	/** Motes gained in the Rift; never part of [coins] or the profit. */
 	@JvmField var motes: Double = 0.0
 	/** Kills by mob label. */
@@ -48,6 +50,7 @@ class LootTotals {
 		copy.activeMs = activeMs.coerceAtLeast(0L)
 		copy.runs = runs.coerceAtLeast(0L)
 		copy.coins = coins.takeIf(Double::isFinite)?.coerceIn(0.0, MAX_BALANCE) ?: 0.0
+		copy.costs = costs.takeIf(Double::isFinite)?.coerceIn(0.0, MAX_BALANCE) ?: 0.0
 		copy.motes = motes.takeIf(Double::isFinite)?.coerceIn(0.0, MAX_BALANCE) ?: 0.0
 		copy.kills = sanitizedCounts(kills)
 		val rawItems: Map<*, *>? = items
@@ -147,6 +150,12 @@ internal class ProfitTally(private val maxPlaces: Int = MAX_PLACES) : ItemSink {
 	fun addCoins(amount: Double, nowMs: Long): Boolean {
 		if (!amount.isFinite() || amount <= 0.0 || !acceptsEvents(nowMs)) return false
 		for (totals in targets()) totals.coins = (totals.coins + amount).coerceAtMost(LootTotals.MAX_BALANCE)
+		return true
+	}
+
+	fun addCosts(amount: Double, nowMs: Long): Boolean {
+		if (!amount.isFinite() || amount <= 0.0 || !acceptsEvents(nowMs)) return false
+		for (totals in targets()) totals.costs = (totals.costs + amount).coerceAtMost(LootTotals.MAX_BALANCE)
 		return true
 	}
 

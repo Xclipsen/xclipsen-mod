@@ -58,6 +58,7 @@ object MobKillingScreenshots : ScreenshotProvider {
 			it.uiLastCategory = "SKYBLOCK"
 			it.uiLastSection = SECTION
 			it.mobKillingHealSlot = 6
+			it.mobKillingSlayerEnabled = true
 		}
 		return XclipsenNebulaScreen(client.gui.screen(), mod())
 	}
@@ -88,7 +89,7 @@ object MobKillingScreenshots : ScreenshotProvider {
 			parkAndCapture("overlay")
 		}
 		expectModule()
-		for (tab in listOf("Healing", "Safety", "Display")) {
+		for (tab in listOf("Slayer", "Healing", "Safety")) {
 			clickModuleTab(tab)
 			parkAndCapture("tab-${tab.lowercase()}")
 		}

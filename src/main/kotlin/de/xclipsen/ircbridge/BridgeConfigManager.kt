@@ -16,6 +16,8 @@ import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTargets
 import de.xclipsen.ircbridge.minigame.client.MinigameProgress
 import de.xclipsen.ircbridge.mobkill.MobKillingRule
+import de.xclipsen.ircbridge.slayer.MaddoxFlow
+import de.xclipsen.ircbridge.slayer.SlayerTiers
 import de.xclipsen.ircbridge.spotify.SpotifyLyricsOptions
 import net.fabricmc.loader.api.FabricLoader
 import org.slf4j.Logger
@@ -460,6 +462,10 @@ class BridgeConfigManager(
 		value.mobKillingHealSlot = value.mobKillingHealSlot.coerceIn(0, 9)
 		value.mobKillingHealBelowPercent = value.mobKillingHealBelowPercent.coerceIn(10, 90)
 		value.mobKillingBlowgunSlot = value.mobKillingBlowgunSlot.coerceIn(0, 9)
+		value.mobKillingSlayerTier = value.mobKillingSlayerTier.coerceIn(SlayerTiers.MIN, SlayerTiers.MAX)
+		value.mobKillingBossWeaponSlot = value.mobKillingBossWeaponSlot.coerceIn(0, 9)
+		value.mobKillingMinibossWeaponSlot = value.mobKillingMinibossWeaponSlot.coerceIn(0, 9)
+		value.mobKillingSlayerMinPurse = value.mobKillingSlayerMinPurse.coerceIn(0, MaddoxFlow.MOST_MIN_PURSE)
 		value.mobKillingAlarmSoundId = SoundCatalog.normalizeSoundId(value.mobKillingAlarmSoundId)
 		value.mobKillingAlarmSoundVolume = value.mobKillingAlarmSoundVolume.takeIf(Float::isFinite)?.coerceIn(0.0f, 2.0f) ?: 1.0f
 		value.mobKillingAlarmSoundPitch = value.mobKillingAlarmSoundPitch.takeIf(Float::isFinite)?.coerceIn(0.1f, 2.0f) ?: 1.0f
