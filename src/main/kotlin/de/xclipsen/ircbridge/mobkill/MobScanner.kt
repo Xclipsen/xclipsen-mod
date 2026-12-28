@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.mobkill
 
 import de.xclipsen.ircbridge.EntityLabels
+import de.xclipsen.ircbridge.EspRule
 import de.xclipsen.ircbridge.MobNametag
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet
@@ -62,7 +63,8 @@ internal class MobScanner {
 			if (body == MobFacts.Body.REAL_PLAYER) continue
 			val above = labels[entity.id].orEmpty()
 			above.forEach { labelled.add(it.labelId) }
-			add(entity, EntityLabels.names(entity) + above.map { it.text }, body)
+			val own = if (entity.hasCustomName() || entity is Player) EntityLabels.names(entity) else emptyList()
+			add(entity, own + above.filterNot { isTypeName(level.getEntity(it.labelId), it.text) }.map { it.text }, body)
 		}
 		// A mob that is only a head on an armor stand: the label belongs to no living entity then.
 		for (label in entities) {
@@ -89,6 +91,10 @@ internal class MobScanner {
 		.filter { label.y - it.y in -STAND_ABOVE..STAND_BELOW && horizontalSquared(it, label) <= STAND_BESIDE * STAND_BESIDE }
 		.minByOrNull { horizontalSquared(it, label) + if (it === label) 0.0 else BESIDE_ITSELF }
 
+	/** Whether [text] is no label but what every entity of this type is called ("Zombie", "Armor Stand"). */
+	private fun isTypeName(entity: Entity?, text: String): Boolean =
+		entity != null && !entity.hasCustomName() && text == EspRule.cleanText(entity.type.description.string, TYPE_NAME_LENGTH)
+
 	private fun horizontalSquared(a: Entity, b: Entity): Double = (a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z)
 
 	private fun armorIds(entity: Entity): List<String> {
@@ -103,6 +109,7 @@ internal class MobScanner {
 
 		fun isDead(entity: Entity): Boolean = entity.isRemoved || (entity is LivingEntity && entity !is ArmorStand && entity.isDeadOrDying)
 
+		private const val TYPE_NAME_LENGTH = 128
 		private const val STAND_ABOVE = 0.5
 		private const val STAND_BELOW = 3.0
 		private const val STAND_BESIDE = 0.8
