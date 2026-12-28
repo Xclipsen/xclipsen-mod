@@ -440,7 +440,8 @@ internal object MobKillingBot {
 		}
 		allowTravel(player, config)
 		takeBreak(config)
-		val isLow = player.health <= player.maxHealth * config.mobKillingHealBelowPercent / 100.0
+		// Without a heal item waiting for more health is no use.
+		val isLow = !healsNoMore && config.mobKillingHealSlot > 0 && player.health <= player.maxHealth * config.mobKillingHealBelowPercent / 100.0
 		if (isLow) slayer.hangUp(client)
 		val healing = if (slayer.isInMenu) false else heal(client, player, config) ?: return
 		val calls = slayer.tick(client, player, mayStart = state != State.FLEE && !healing && !isLow && !onBreak && attackers.keys.none { scanner.find(it)?.isDead == false })
