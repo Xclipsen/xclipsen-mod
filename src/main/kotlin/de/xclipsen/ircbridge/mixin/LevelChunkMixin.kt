@@ -8,6 +8,7 @@ import de.xclipsen.ircbridge.automation.travel.StandCache
 import de.xclipsen.ircbridge.autominer.AutoMinerBot
 import de.xclipsen.ircbridge.autominer.vein.VeinLineOverlay
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
+import de.xclipsen.ircbridge.mobkill.MobKillingBot
 import net.minecraft.core.BlockPos
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.chunk.LevelChunk
@@ -35,6 +36,7 @@ abstract class LevelChunkMixin {
 		AutoMinerBot.onBlockStateChanged(pos, oldState, newState)
 		VeinLineOverlay.onBlockStateChanged(pos, newState)
 		HideonleafBot.onBlockChanged(pos)
+		MobKillingBot.onBlockChanged(pos, newState)
 		StandCache.blockChanged(pos)
 	}
 }

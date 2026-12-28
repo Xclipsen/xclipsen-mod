@@ -55,6 +55,7 @@ object LootHud {
 				if (data.otherDropsValue > 0.0) text(TrackerFormat.compact(data.otherDropsValue), ChatFormatting.GOLD) else null,
 			)
 		}
+		if (data.costs > 0.0) rows += TrackerHud.Row(label("Costs"), text("-" + TrackerFormat.compact(data.costs), ChatFormatting.RED))
 		if (showCoins) {
 			rows += TrackerHud.Row(
 				label("Profit"),

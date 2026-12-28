@@ -2,6 +2,9 @@ package de.xclipsen.testmod
 
 import java.util.Locale
 
+/** No island: those of [SlayerSimulation]. */
+private const val SLAYER = "slayer"
+
 /**
  * The mobs of [MobSimulation], with the numbers of hypixelskyblock.minecraft.wiki (December 2026). [speed] (blocks per second),
  * [notices] (blocks from which it goes for the player) and the vampires' [respawnSeconds] are assumed.
@@ -30,6 +33,14 @@ enum class MobKind(
 	FLEDGLING("rift", "Fledgling", 8, null, 210, Body.PLAYER, 2.0f, 10, 5.0, 12.0, 8),
 	SPLATTER("rift", "Splatter", 6, null, 160, Body.HEAD, 2.0f, 6, 3.0, 12.0, 8),
 	SHY("rift", "Shy", 1, null, 110, Body.HEAD, 0.0f, 4, 1.5, 6.0, 8),
+
+	/** [SlayerSimulation]'s, which come and go with its quest. They hit less than on Hypixel, where the armor is made for them. */
+	REVENANT_CHAMPION(SLAYER, "Revenant Champion", 165, "☠", 90_000, Body.ZOMBIE, 0.4f, 0, 4.5, 64.0, 0),
+	DEFORMED_REVENANT(SLAYER, "Deformed Revenant", 260, "☠", 360_000, Body.ZOMBIE, 0.4f, 0, 4.5, 64.0, 0),
+	ATONED_CHAMPION(SLAYER, "Atoned Champion", 600, "☠", 600_000, Body.ZOMBIE, 0.4f, 0, 4.5, 64.0, 0),
+	ATONED_REVENANT(SLAYER, "Atoned Revenant", 700, "☠", 2_400_000, Body.ZOMBIE, 0.4f, 0, 4.5, 64.0, 0),
+	REVENANT_HORROR(SLAYER, "Revenant Horror IV", 217, "☠", 1_500_000, Body.ZOMBIE, 0.4f, 0, 4.5, 64.0, 0),
+	ATONED_HORROR(SLAYER, "Atoned Horror", 377, "☠", 10_000_000, Body.ZOMBIE, 0.4f, 0, 4.5, 64.0, 0),
 	;
 
 	/** ZOMBIE, PLAYER: a player model with a UUID of version 2, like every NPC of Hypixel; HEAD: a head on an unseen armor stand. */
@@ -37,6 +48,9 @@ enum class MobKind(
 
 	/** Goes for the player on its own; a Splatter only once somebody hits it or has left hearts lying around. */
 	val isHostile: Boolean get() = this != SPLATTER
+
+	val isSlayer: Boolean get() = island == SLAYER
+	val isSlayerBoss: Boolean get() = this == REVENANT_HORROR || this == ATONED_HORROR
 
 	/** `[Lv5] Thrall 190/190❤` or `[Lv33] ༕ Crypt Ghoul 2,000/2,000❤`, with Hypixel's colors. */
 	fun nametag(health: Int): String {

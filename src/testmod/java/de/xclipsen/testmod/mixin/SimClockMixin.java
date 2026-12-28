@@ -37,6 +37,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 		"de.xclipsen.ircbridge.autominer.RouteMiner",
 		"de.xclipsen.ircbridge.autominer.walk.MinerWalk",
 		"de.xclipsen.ircbridge.mobkill.MobImpacts",
+		"de.xclipsen.ircbridge.mobkill.MobSlayer",
 		"net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl",
 	},
 	priority = 2000

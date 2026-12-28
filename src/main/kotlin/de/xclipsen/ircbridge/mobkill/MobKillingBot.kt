@@ -61,6 +61,7 @@ import net.minecraft.world.entity.EntityTypes
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.entity.player.Player
+import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.EntityHitResult
 import net.minecraft.world.phys.HitResult
@@ -83,7 +84,8 @@ import kotlin.math.sqrt
  * its feet run on all the while: as it aims, while the teleport is on its way, and while the next way is searched (la, 2026-12-28).
  * Low health is healed with the player's heal item ([MobHealer]); while that waits for mana the bot keeps away from the mobs. In the
  * Rift it walks over the hearts a Splatter knocked out ([HeartSpots]) and ends when the Rift Time does. Vanilla sends every packet:
- * keys and clicks go through the key mappings. [BotFailsafe] guards the run. Client thread.
+ * keys and clicks go through the key mappings. With the Revenant slayer on, [MobSlayer] brings the quests, and its boss and
+ * minibosses come before everything else. [BotFailsafe] guards the run. Client thread.
  */
 internal object MobKillingBot {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/mobkilling")
@@ -148,6 +150,7 @@ internal object MobKillingBot {
 	private val burst = SplatterBurst()
 	private val cruxes = CruxFights(CruxBody)
 	private val impacts = MobImpacts()
+	private val slayer = MobSlayer(CruxBody)
 
 	var isRunning = false
 		private set
@@ -202,8 +205,9 @@ internal object MobKillingBot {
 	private var cells: WarpCells? = null
 
 	/** For the HUD: what it is at, and the mob it is after. */
-	val doing: String get() = if (onBreak) "On a break" else cruxes.doing ?: state.label
+	val doing: String get() = if (onBreak) "On a break" else slayer.doing ?: cruxes.doing ?: state.label
 	val targetLabel: String? get() = target?.seen?.label
+	val questLabel: String? get() = slayer.questLabel
 
 	private fun config(): BridgeConfig? = XclipsenIrcBridgeClient.instance?.config()
 
@@ -240,9 +244,9 @@ internal object MobKillingBot {
 
 	private fun wantsPuffs(config: BridgeConfig): Boolean = config.mobKillingRules.any { it.enabled && it.isPuffs() }
 
-	/** The hotbar slots (0..8) of the module's weapon and of those the enabled rules name. */
+	/** The hotbar slots (0..8) of the module's weapon, of those the enabled rules name and of the slayer's. */
 	private fun weaponSlots(config: BridgeConfig): List<Int> =
-		(listOf(config.mobKillingWeaponSlot) + config.mobKillingRules.filter { it.enabled && it.weaponSlot > 0 }.map { it.weaponSlot }).distinct().map { it - 1 }
+		(listOf(config.mobKillingWeaponSlot) + config.mobKillingRules.filter { it.enabled && it.weaponSlot > 0 }.map { it.weaponSlot } + slayer.weaponSlots(config)).distinct().map { it - 1 }
 
 	/** Starts the run (through [MacroLauncher.start], or the simulation); why it does not, or null. */
 	fun start(client: Minecraft): String? {
@@ -254,7 +258,7 @@ internal object MobKillingBot {
 		val player = client.player ?: return "no player"
 		val config = config() ?: return "config unavailable"
 		island = LocationTracker.currentIsland
-		rules = config.mobKillingRules.filter { it.enabled && it.hasFilter() }.map(MobKillingRule::copy)
+		val listed = config.mobKillingRules.filter { it.enabled && it.hasFilter() }.map(MobKillingRule::copy)
 		failsafe.start(player, failsafeOptions(config))
 		healer.start(player, config.mobKillingHealSlot - 1)
 		healsNoMore = false
@@ -262,6 +266,7 @@ internal object MobKillingBot {
 		if (AutomationDebug.sink == null) AutomationDebug.sink = trace
 		traveler.options = TravelOptions(manaReserve = manaReserve(player, config))
 		forget()
+		rules = listed + slayer.start(client, config)
 		isRunning = true
 		kills = 0
 		LootTracker.start(LootTracker.DEFAULT_SOURCE, island.name, WaypointFeature.islandDisplayName(island))
@@ -272,7 +277,7 @@ internal object MobKillingBot {
 		planBreak(config)
 		enter(State.PICK)
 		LOGGER.info("Mob Killing started on {} with {}", island, rules.joinToString { it.label() })
-		announce("started: ${rules.joinToString { it.label() }}.")
+		announce("started: ${listed.joinToString { it.label() }}${if (slayer.isOn) ", and the Revenant slayer" else ""}.")
 		return null
 	}
 
@@ -312,6 +317,7 @@ internal object MobKillingBot {
 		if (!isRunning) return
 		isRunning = false
 		lastStop = reason
+		slayer.stop()
 		LootTracker.stop()
 		traveler.stop()
 		WalkKeys.deactivate()
@@ -350,8 +356,9 @@ internal object MobKillingBot {
 	/** Mouse turning is ignored while the bot has the camera. */
 	fun locksMouse(): Boolean = isRunning
 
-	fun onGameMessage(text: String, overlay: Boolean) {
+	fun onGameMessage(message: Component, overlay: Boolean) {
 		if (!isRunning) return
+		val text = message.string
 		traveler.onMessage(text)
 		if (text.contains("NOT ENOUGH MANA", ignoreCase = true) || text.contains("not have enough mana", ignoreCase = true)) {
 			healer.onNoMana()
@@ -360,6 +367,7 @@ internal object MobKillingBot {
 		if (overlay) RiftClock.seconds(text)?.let { if (island == IslandType.THE_RIFT) riftSeconds = it } else {
 			if (island == IslandType.THE_RIFT && RiftClock.isEnding(text)) riftSeconds = RiftClock.ENDING_SECONDS
 			cruxes.onMessage(text, state.label)
+			slayer.onMessage(message)
 			onChat(text)
 		}
 	}
@@ -369,6 +377,11 @@ internal object MobKillingBot {
 		if (!isRunning) return
 		val result = failsafe.onChat(text) ?: return
 		if (result.stops) stop(result.message, BotStopCause.FAILSAFE) else announce(result.message)
+	}
+
+	/** For every block that changes in the client's world: the slayer boss of tier V announces its TNT with some. */
+	fun onBlockChanged(pos: BlockPos, state: BlockState) {
+		if (isRunning) slayer.onBlockChanged(pos, state)
 	}
 
 	/** Particle packets are only wanted for the Splatter's hearts. */
@@ -427,8 +440,13 @@ internal object MobKillingBot {
 		}
 		allowTravel(player, config)
 		takeBreak(config)
-		val healing = heal(client, player, config) ?: return
-		if (cruxes.tick(client, player, healing)) {
+		// Without a heal item waiting for more health is no use.
+		val isLow = !healsNoMore && config.mobKillingHealSlot > 0 && player.health <= player.maxHealth * config.mobKillingHealBelowPercent / 100.0
+		if (isLow) slayer.hangUp(client)
+		val healing = if (slayer.isInMenu) false else heal(client, player, config) ?: return
+		val calls = slayer.tick(client, player, mayStart = state != State.FLEE && !healing && !isLow && !onBreak && attackers.keys.none { scanner.find(it)?.isDead == false })
+		slayer.stopReason?.let { return stop(it, BotStopCause.FAILSAFE) }
+		if (calls || cruxes.tick(client, player, healing)) {
 			emptySince = -1L
 			return
 		}
@@ -464,6 +482,7 @@ internal object MobKillingBot {
 		val before = scanner.mobs
 		scanner.scan(level, player, rules)
 		cruxes.look(level, player)
+		slayer.look(level, player)
 		// Cleave, or a Wither Impact: a mob beside the one that was hit died with it.
 		for (seen in before) {
 			if (seen.rule == null || !MobScanner.isDead(seen.entity) || hits.on(seen.id) > 0) continue
@@ -471,7 +490,7 @@ internal object MobKillingBot {
 			killed(seen.id, seen.label, seen.entity.x, seen.entity.y, seen.entity.z)
 		}
 		for (seen in scanner.mobs) {
-			val entry = seen.rule?.takeIf { seen.id !in knownMobs && cruxes.allows(seen, player) }?.label() ?: continue
+			val entry = seen.rule?.takeIf { seen.id !in knownMobs && !MobSlayer.isOwnRule(it) && cruxes.allows(seen, player) }?.label() ?: continue
 			knownMobs[seen.id] = entry
 			patrol.record(island.name, entry, seen.entity.x, seen.entity.y, seen.entity.z, tick)
 		}
@@ -527,7 +546,7 @@ internal object MobKillingBot {
 			MobHits.Outcome.SURVIVED -> Unit
 			MobHits.Outcome.IMMUNE -> {
 				LOGGER.info("Mob Killing: nothing hurts {} (id {}), back to it later", result.label, result.id)
-				skips.add(result.id, tick, IMMUNE_SKIP_TICKS, "immune")
+				skip(result.id, IMMUNE_SKIP_TICKS, "immune")
 				attackers.remove(result.id)
 			}
 		}
@@ -585,7 +604,7 @@ internal object MobKillingBot {
 			MobHealer.State.NO_MANA -> {
 				if (target != null && player.health > player.maxHealth * low) {
 					giveUp(target, NO_HEARTS_SKIP_TICKS, "no mana for the hearts it needs")
-				} else if (state != State.FLEE && cruxes.doing == null) {
+				} else if (state != State.FLEE && cruxes.doing == null && slayer.doing == null) {
 					startFleeing()
 				}
 				return false
@@ -674,13 +693,16 @@ internal object MobKillingBot {
 		val window = hits.window(ping(Minecraft.getInstance()))
 		return scanner.mobs.filter { seen ->
 			val rule = seen.rule
-			rule != null && !seen.isDead && cruxes.allows(seen, player) && !skips.has(seen.id, tick) && !contest.has(seen.id, tick) && !(hits.isOneHit(rule.id) && hits.isOpen(seen.id, tick, window)) &&
-				!isOthersBoss(seen, player) && (!onBreak || attackers.containsKey(seen.id))
+			rule != null && !seen.isDead && cruxes.allows(seen, player) && !skips.has(seen.id, tick) && !isTaken(seen.id) && !(hits.isOneHit(rule.id) && hits.isOpen(seen.id, tick, window)) &&
+				!isOthersBoss(seen, player) && (!onBreak || attackers.containsKey(seen.id) || slayer.isOwn(seen.id))
 		}
 	}
 
-	/** A slayer boss that another player summoned. */
-	private fun isOthersBoss(seen: MobScanner.Seen, player: LocalPlayer): Boolean = seen.facts.summoner.let { it != null && !it.equals(player.plainTextName, ignoreCase = true) }
+	/** Another player is at the mob [id]. The player's own boss and minibosses stay theirs all the same. */
+	private fun isTaken(id: Int): Boolean = contest.has(id, tick) && !slayer.isOwn(id)
+
+	/** A slayer boss that another player summoned, or a miniboss that is most likely theirs. */
+	private fun isOthersBoss(seen: MobScanner.Seen, player: LocalPlayer): Boolean = slayer.isForeign(seen.id) || seen.facts.summoner.let { it != null && !it.equals(player.plainTextName, ignoreCase = true) }
 
 	/** Sets out for the mob that is reached first: with the ways the last fight looked up already, or else it prices those to all mobs at once. */
 	private fun pick(player: LocalPlayer) {
@@ -718,8 +740,8 @@ internal object MobKillingBot {
 		keepRunningUp(player)
 	}
 
-	/** Whoever attacks, and a crux mob whose phase is over. */
-	private fun comesFirst(id: Int): Boolean = attackers.containsKey(id) || cruxes.isOpen(id)
+	/** The player's own slayer boss and minibosses, whoever attacks, and a crux mob whose phase is over. */
+	private fun comesFirst(id: Int): Boolean = slayer.isOwn(id) || attackers.containsKey(id) || cruxes.isOpen(id)
 
 	/** Those of [mobs] that come before all others, however far: [comesFirst], or else the highest priority. */
 	private fun leading(mobs: List<MobScanner.Seen>): List<MobScanner.Seen> {
@@ -986,6 +1008,7 @@ internal object MobKillingBot {
 		// One hit is out and most likely enough: on to the next one, its answer comes by itself.
 		if (oneHit && hits.on(target.id) > 0 && hits.isOpen(target.id, tick, hits.window(ping(client)))) return drop()
 		if (attackers.isNotEmpty() && !comesFirst(target.id) && hits.on(target.id) == 0 && candidates(player).any { attackers.containsKey(it.id) }) return drop()
+		if (slayer.isOn && candidates(player).any { slayer.isOwn(it.id) && rank(it) > rank(target.seen) }) return drop()
 		// The hands are at the heal item meanwhile, and the feet keep the mob off.
 		if (!healing && impact(client, player, target)) return
 		val distance = bodyDistance(player, entity)
@@ -1025,8 +1048,8 @@ internal object MobKillingBot {
 		return Target(seen, seen.rule ?: return null).takeIf { pays(player, it, cast) }
 	}
 
-	/** The config, where Wither Impacts are on and work. */
-	private fun impactConfig(): BridgeConfig? = config()?.takeIf { it.mobKillingWitherImpact && island != IslandType.THE_RIFT }
+	/** The config, where Wither Impacts are on and work: not in the Rift, and not while a slayer boss lives that no ability hurts. */
+	private fun impactConfig(): BridgeConfig? = config()?.takeIf { it.mobKillingWitherImpact && island != IslandType.THE_RIFT && !slayer.isMeleeOnly }
 
 	/** One of the weapons has the Wither Impact. */
 	private fun hasImpact(player: LocalPlayer): Boolean = impactConfig()?.let { config -> weaponSlots(config).any { impacts.cost(it, player.inventory.getItem(it)) != null } } == true
@@ -1048,7 +1071,7 @@ internal object MobKillingBot {
 		return scanner.mobs.mapNotNull { seen ->
 			val entity = seen.entity
 			val wants = seen.id in wanted
-			if (MobScanner.isDead(entity) || !wants && !isOthersBoss(seen, player) && !(contest.has(seen.id, tick) && hits.on(seen.id) == 0)) null
+			if (MobScanner.isDead(entity) || !wants && !isOthersBoss(seen, player) && !(isTaken(seen.id) && hits.on(seen.id) == 0)) null
 			else ImpactAim.Body(seen.id, entity.x, entity.y, entity.z, entity.bbHeight.toDouble(), wants)
 		}
 	}
@@ -1120,7 +1143,7 @@ internal object MobKillingBot {
 		if (entity.id == target.id) return null
 		if (entity is Player && entity.uuid.version() == 4) return "a player under the crosshair"
 		val seen = scanner.find(entity.id)
-		if (seen?.rule != null) return if (contest.has(entity.id, tick) || skips.has(entity.id, tick) || isOthersBoss(seen, player) || needsHearts(player, entity.id)) "a mob that is left alone" else null
+		if (seen?.rule != null) return if (isTaken(entity.id) || skips.has(entity.id, tick) || isOthersBoss(seen, player) || needsHearts(player, entity.id)) "a mob that is left alone" else null
 		// Hypixel's mobs may be hit through a body of their own inside the one that shows.
 		if (entity !is Player && entity.boundingBox.intersects(target.entity.boundingBox) && entity.boundingBox.center.distanceTo(target.entity.boundingBox.center) < SAME_BODY) return null
 		return "another entity under the crosshair (${entity.type.descriptionId}, ${AutomationDebug.d2(entity.distanceTo(player).toDouble())})"
@@ -1138,7 +1161,7 @@ internal object MobKillingBot {
 
 	private fun press(player: LocalPlayer, entity: Entity, distance: Double, through: Boolean) {
 		val cells = cells ?: return
-		press(if (player.onGround()) footwork.keys(cells, bodyOf(player), entity.x, entity.z, distance, player.entityInteractionRange(), through, tick) else MobFootwork.NONE)
+		press(if (player.onGround()) slayer.steer(player, footwork.keys(cells, bodyOf(player), entity.x, entity.z, distance, player.entityInteractionRange(), through, tick)) else MobFootwork.NONE)
 	}
 
 	/** The feet run towards ([dx], [dz]) and around what is there, whatever the hands and the camera do. */
@@ -1174,7 +1197,7 @@ internal object MobKillingBot {
 	}
 
 	private fun isOver(target: Target): Boolean =
-		MobScanner.isDead(target.entity) || scanner.find(target.id)?.let { it.isDead || it.rule == null } ?: true || skips.has(target.id, tick) || cruxes.hidden(target.id) != null || (contest.has(target.id, tick) && hits.on(target.id) == 0)
+		MobScanner.isDead(target.entity) || scanner.find(target.id)?.let { it.isDead || it.rule == null } ?: true || skips.has(target.id, tick) || cruxes.hidden(target.id) != null || (isTaken(target.id) && hits.on(target.id) == 0)
 
 	private fun drop() {
 		leaveFight()
@@ -1182,16 +1205,19 @@ internal object MobKillingBot {
 		enter(State.PICK)
 	}
 
+	/** Leaves the mob [id] alone for [ticks]; the player's own slayer boss, which the quest hangs on, never for long. */
+	private fun skip(id: Int, ticks: Long, why: String) = skips.add(id, tick, if (slayer.isOwn(id)) ticks.coerceAtMost(OWN_SKIP_TICKS) else ticks, why)
+
 	private fun giveUp(target: Target, ticks: Long, why: String) {
-		skips.add(target.id, tick, ticks, why)
+		skip(target.id, ticks, why)
 		attackers.remove(target.id)
 		drop()
 		// So the same goal again is a new try.
 		traveler.hold()
 	}
 
-	/** What the fights with the Rift's crux mobs ([CruxFights]) use of the bot. */
-	private object CruxBody : CruxHost {
+	/** What the fights with the Rift's crux mobs ([CruxFights]) and the slayer ([MobSlayer]) use of the bot. */
+	private object CruxBody : CruxHost, SlayerHost {
 		override val tick: Long get() = MobKillingBot.tick
 		override val inRift: Boolean get() = island == IslandType.THE_RIFT
 		override val riftSeconds: Int get() = MobKillingBot.riftSeconds
@@ -1303,7 +1329,7 @@ internal object MobKillingBot {
 
 	/** Every now and then it stands still for a while, once nothing is after it. */
 	private fun takeBreak(config: BridgeConfig) {
-		if (tick < nextBreak || onBreak || attackers.isNotEmpty() || state == State.FIGHT || state == State.FLEE) return
+		if (tick < nextBreak || onBreak || attackers.isNotEmpty() || state == State.FIGHT || state == State.FLEE || slayer.waits) return
 		if (traveler.phase == Traveler.Phase.WARPING || traveler.phase == Traveler.Phase.MOVING) return
 		breakUntil = tick + BREAK_TICKS + random.nextInt(2 * BREAK_TICKS)
 		planBreak(config)
@@ -1334,7 +1360,7 @@ internal object MobKillingBot {
 	private fun screenStop(client: Minecraft): Pair<String, BotStopCause>? {
 		val screen = client.gui.screen() ?: return null
 		val own = BotScreenPolicy.isOwnMenu(screen, BotOwnInput.msSincePress())
-		val cause = BotScreenPolicy.stopCause(BotScreenPolicy.kindOf(screen), travelling = false, hopping = false, ownMenu = own) ?: return null
+		val cause = BotScreenPolicy.stopCause(BotScreenPolicy.kindOf(screen), travelling = false, hopping = false, expectedMenu = slayer.expects(screen), ownMenu = own) ?: return null
 		return BotScreenPolicy.stopReason(screen, cause) to cause
 	}
 
@@ -1391,7 +1417,7 @@ internal object MobKillingBot {
 		val matched = scanner.mobs.filter { it.rule != null }
 		return "running=$isRunning, state=$state (${stateTicks}t), island=${LocationTracker.currentIsland}, kills=$kills, " +
 			"target=${target?.let { "${it.seen.label} #${it.id} hits=${hits.on(it.id)}" } ?: "-"}, mobs=${matched.size} of ${scanner.mobs.size}, attackers=${attackers.size}, " +
-			"skips=${skips.describe(tick)}, healed=${healer.healed}, answer=${hits.window(ping(Minecraft.getInstance()))}t, impacts=${impacts.count}, cruxes: ${cruxes.statusLine()}, riftTime=${if (riftSeconds < 0) "-" else "${riftSeconds}s"}, hearts=${hearts.size}, " +
+			"skips=${skips.describe(tick)}, healed=${healer.healed}, answer=${hits.window(ping(Minecraft.getInstance()))}t, impacts=${impacts.count}, cruxes: ${cruxes.statusLine()}, slayer: ${slayer.statusLine()}, riftTime=${if (riftSeconds < 0) "-" else "${riftSeconds}s"}, hearts=${hearts.size}, " +
 			"places=${patrol.places(LocationTracker.currentIsland.name).size}, break=${if (onBreak) "${breakUntil - tick}t" else "-"}, blocker=${startBlocker() ?: "-"}, lastStop=$lastStop | " +
 			"travel: ${traveler.statusLine()} | failsafe: ${failsafe.statusLine(isRunning, hopping = false, botGuards = listOf("server screen"))}"
 	}
@@ -1469,6 +1495,7 @@ internal object MobKillingBot {
 	private const val NO_HIT_SKIP_TICKS = 200L
 	private const val NO_WAY_SKIP_TICKS = 400L
 	private const val IMMUNE_SKIP_TICKS = 300L
+	private const val OWN_SKIP_TICKS = 40L
 	private const val NO_HEARTS_SKIP_TICKS = 300L
 	private const val ZONE_SKIP_TICKS = 40L
 	/** Heals up to here before a Splatter. */
