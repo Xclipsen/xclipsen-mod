@@ -52,8 +52,8 @@ other failsafe stays on while walking (forced rotation, teleport, held slot, isl
   one. 444 spots: Glacite 60 (best 224 blocks), Umber 57 (60), Tungsten 60 (72), Aquamarine 17 (74), Citrine 29 (55), Peridot
   27 (52), Onyx 23 (52), the six other gemstones 171. The 942 ways are the ones no detour over other spots replaces within a
   fifth; `SpotList.walkFrom` adds up the rest. On arrival the live search still picks the real spot.
-- `RoutePlanner` makes a closed round over these spots for the Route Miner (not in the game yet): 1.4 times the slowest
-  regrowth long, about the same mining time for every ticked ore.
+- `RoutePlanner` makes a closed round over these spots for the Route Miner ([route-miner.md](route-miner.md)): 1.4 times the
+  slowest regrowth long, about the same mining time for every ticked ore.
 - `tickWaiting` → `MinerWalk.tickWaiting`: after 12 ticks without a pick, 2 s without the player's own input (`playerActive`:
   their movement keys by the real key state, or the bot's `lastPlayerInputTick`: a turn of the free mouse, an own key
   or button press, an own hotbar change or a deliberate mouse turn against the lock) and with the run's tool in hand

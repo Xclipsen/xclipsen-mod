@@ -81,6 +81,15 @@ class GlaciteSpotsTest {
 		assertEquals(10 * 1.4 + 70, pick.way, 1e-9)
 	}
 
+	@Test
+	fun `the way to a place leads over the listed spots`() {
+		// As above: 30 blocks off behind a wall, 300 to walk.
+		val list = GlaciteSpots.parse("""{"spots":{"glacite":[[0,130,300,50]],"umber":[[30,130,300,50]]},"ways":[[0,1,300]]}""")
+		assertEquals(300.0, list.way(0.5, 130.0, 300.5, BlockPos.asLong(30, 130, 300)), 1e-9)
+		// A place of the player's own, 5 blocks beside the listed one, from 10 beside the first.
+		assertEquals((10 + 5) * 1.4 + 300, list.way(0.5, 130.0, 310.5, BlockPos.asLong(35, 130, 300)), 1e-9)
+	}
+
 	private companion object {
 		val ORES = listOf("glacite", "umber", "tungsten") +
 			listOf("blue", "brown", "green", "black", "red", "lime", "light_blue", "orange", "purple", "yellow").map { "gemstone:$it" }

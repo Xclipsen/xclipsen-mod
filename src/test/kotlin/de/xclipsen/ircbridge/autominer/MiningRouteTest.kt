@@ -9,12 +9,19 @@ import de.xclipsen.ircbridge.XclipsenWaypointGroup
 import de.xclipsen.ircbridge.autominer.MiningRoute.Check
 import de.xclipsen.ircbridge.autominer.walk.GlaciteSpots
 import de.xclipsen.ircbridge.autominer.walk.RoutePlanner
+import net.minecraft.SharedConstants
+import net.minecraft.server.Bootstrap
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class MiningRouteTest {
+	init {
+		SharedConstants.tryDetectVersion()
+		Bootstrap.bootStrap()
+	}
+
 	private val ores = listOf(RouteOre.UMBER, RouteOre.RUBY)
 
 	private fun planned(ores: List<RouteOre> = this.ores): RoutePlanner.Route =

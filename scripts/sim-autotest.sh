@@ -14,9 +14,11 @@
 #                               four Keepers, over when the macro stops (give it 900 seconds)
 #   XCLIPSEN_SIM_ISLAND         travel: the island, a trip list of src/testmod/resources/xclipsen_testmod_trips
 #   XCLIPSEN_SIM_MINER          mining: auto (default: the Auto Miner via /xclipsen miner start when that command
-#                               exists, else the scripted miner), macro, commission (the Commission Macro), scripted or none
-#   XCLIPSEN_SIM_MINER_CONFIG   mining: Auto Miner and Commission Macro settings for this run (not saved),
-#                               autoMiner<Field>=value or commissionMacro<Field>=value[,...]
+#                               exists, else the scripted miner), macro, commission (the Commission Macro),
+#                               route (the Route Miner), scripted or none
+#   XCLIPSEN_SIM_MINER_CONFIG   mining: miner settings for this run (not saved), autoMiner<Field>=value,
+#                               commissionMacro<Field>=value or routeMiner<Field>=value[,...]; lists with +
+#                               (routeMinerOres=umber+ruby)
 #                               (e.g. autoMinerMode=fastest,autoMinerMineshaftHunting=true)
 #   XCLIPSEN_SIM_SET            mining, divan: sim settings for the run, key=value[,key=value...] (e.g. miningSpeed=3000,pingless=true)
 #   XCLIPSEN_SIM_SEED           divan: where the treasures lie (default 1)

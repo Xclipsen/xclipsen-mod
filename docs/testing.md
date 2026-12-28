@@ -185,16 +185,17 @@ XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_LATENCY=0 XCLIPSEN_SIM_SET=inputJitter
 XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_MINER=macro XCLIPSEN_SIM_GOURMAND_AT=10 XCLIPSEN_SIM_START_AT=-55.5,143,137.5 scripts/sim-autotest.sh 300
 XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_MINER_CONFIG=autoMinerMode=fastest,autoMinerMineshaftHunting=true XCLIPSEN_SIM_PORTAL_AT=60 scripts/sim-autotest.sh 90
 XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_MINER=commission XCLIPSEN_SIM_COMMISSIONS=1 scripts/sim-autotest.sh 240
+XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_MINER=route XCLIPSEN_SIM_MINER_CONFIG=routeMinerOres=umber+ruby scripts/sim-autotest.sh 900
 XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_WALK=left:8,stop:40,right:8,stop:40,jump:5,stop:40,forward+sneak:10,stop:40 scripts/sim-autotest.sh 240
 XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_DUMMY='-53.5,143,137.5;-55.5,143,139.5' scripts/sim-autotest.sh 240
 python3 -I scripts/miner-target-steps.py build/sim-autotest/<label>/client.log   # step distances of the target order
 ./gradlew runTestmodClient -PskipUpload -PtestmodWorld=dwarven -PtestmodDwarvenRegionDir=$PWD/data/dwarven-region   # manual
 ```
 
-`XCLIPSEN_SIM_MINER` (`auto`, `macro`, `commission`, `scripted`, `none`), `XCLIPSEN_SIM_SET` (`key=value,...`, see below),
-`XCLIPSEN_SIM_GOURMAND_AT`, `XCLIPSEN_SIM_PORTAL_AT` and `XCLIPSEN_SIM_INVENTORY_AT` (seconds into the run), `XCLIPSEN_SIM_MINER_CONFIG` (Auto Miner
-and Commission Macro settings for the run, `autoMiner<Field>=value,...` or `commissionMacro<Field>=value,...`, not
-saved), `XCLIPSEN_SIM_COMMISSIONS=1` (the fake commissions below, before the start, for the Commission Macro), `XCLIPSEN_SIM_WALK` (`<keys>:<ticks>,...` with `forward`, `back`, `left`, `right`, `jump`,
+`XCLIPSEN_SIM_MINER` (`auto`, `macro`, `commission`, `route`, `scripted`, `none`), `XCLIPSEN_SIM_SET` (`key=value,...`, see below),
+`XCLIPSEN_SIM_GOURMAND_AT`, `XCLIPSEN_SIM_PORTAL_AT` and `XCLIPSEN_SIM_INVENTORY_AT` (seconds into the run), `XCLIPSEN_SIM_MINER_CONFIG` (miner
+settings for the run, `autoMiner<Field>=value,...`, `commissionMacro<Field>=value,...` or `routeMiner<Field>=value,...`,
+lists with `+`, not saved), `XCLIPSEN_SIM_COMMISSIONS=1` (the fake commissions below, before the start, for the Commission Macro), `XCLIPSEN_SIM_WALK` (`<keys>:<ticks>,...` with `forward`, `back`, `left`, `right`, `jump`,
 `sneak`, `sprint` joined by `+`, or `stop`; repeated over the run, relative to the camera the miner turns),
 `XCLIPSEN_SIM_DUMMY` (`x,y,z;...`: a player only the client sees, `RemotePlayer` "SimDummy", moved to the next
 position every 15 s, for a player in the way of the Auto Miner) and
