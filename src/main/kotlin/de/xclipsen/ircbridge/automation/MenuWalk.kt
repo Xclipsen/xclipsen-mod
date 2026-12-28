@@ -137,8 +137,8 @@ internal class MenuWalk(
 	fun expects(screen: Screen?): Boolean =
 		screen != null && BotScreenPolicy.isServerMenu(screen) && expects(ClientMenuWorld.title(screen))
 
-	/** Only while the walk waits for a menu, is in one, or closes one that comes late; never before its command. */
-	fun expects(title: String): Boolean = (phase == Phase.MENU || lateTicks > 0) && isOwn(title)
+	/** Only while the walk runs (before its command, one that came late for an earlier walk) or still closes a late menu. */
+	fun expects(title: String): Boolean = (isRunning || lateTicks > 0) && isOwn(title)
 
 	fun statusText(): String = "${phase.name.lowercase()}:${ticks}t"
 

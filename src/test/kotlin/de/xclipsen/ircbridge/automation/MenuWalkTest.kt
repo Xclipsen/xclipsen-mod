@@ -113,7 +113,6 @@ class MenuWalkTest {
 		world.otherScreen = true
 		world.run(walk, 20)
 		assertTrue(world.sent.isEmpty())
-		assertFalse(walk.expects("Quest Log"), "nothing asked for yet")
 		world.otherScreen = false
 		world.run(walk)
 		assertEquals(listOf("quests"), world.sent)
@@ -292,7 +291,7 @@ class MenuWalkTest {
 		world.commandAllowed = false
 		val walk = walk()
 		world.later { world.show("Quest Log", questLog) }
-		world.run(walk, 10)
+		world.run(walk, 10) { if (world.open != null) assertTrue(walk.expects("Quest Log"), "a bot must not stop on it") }
 		assertEquals(1, world.closes)
 		world.commandAllowed = true
 		world.run(walk)
