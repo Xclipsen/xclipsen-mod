@@ -74,7 +74,7 @@ other failsafe stays on while walking (forced rotation, teleport, held slot, isl
 - Pickobulus with Walk to Ore goes through `PickobulusPolicy` (value = commission-ore blocks in the aim's prediction ×
   their mining ticks; cooldown measured from the last use to the next ready).
 - AOTV Travel (the option, la 2026-12-20; on the run since 2026-12-25): the traveler may warp along the way
-  ([travel.md](travel.md#warps)); the `WARP` and `AOTV` events take the tool back in hand afterwards.
+  ([travel.md](travel.md#warps)); `MinerWalk` takes the tool back in hand afterwards.
 - The way back (`CampReturn`, shared with the Auto Miner): at 85 Cold (`LocationTracker.currentCold`, the sidebar's "Cold: -N❄") it warps to the
   Base Camp (`AutoMinerBot.travel`, `WarpCommand`), whose campfire resets the Cold, and walks back in; the next cold
   return waits until the Cold fell to 50. A freeze to death ("You froze to death", or the Cold at 95+ just before the
@@ -84,7 +84,7 @@ other failsafe stays on while walking (forced rotation, teleport, held slot, isl
   3 s more for the location, then warps to the camp and walks in. Any other world
   change or far teleport still stops the run.
 - `/xclipsen dev commissionmacro status` shows the live `attributes(step= gravity= jump= …)`, `walk=on|off trips=
-  arrived= giveUps= warps= (transmissions=) pickobulusAverage=`, `cold=`, `returns(…)`, `restart=` and the walker's `statusLine()` (with `autostep=` and the `planning(…)`
+  arrived= giveUps= warps= (transmissions=) warpFails= gear= pickobulusAverage=`, `cold=`, `returns(…)`, `restart=` and the walker's `statusLine()` (with `autostep=` and the `planning(…)`
   attributes); the debug trace (`[AMDBG]`) logs `WALKER …` lines and one `WALK TRIP …` line per trip.
 
 ## Miner walk
@@ -92,8 +92,9 @@ other failsafe stays on while walking (forced rotation, teleport, held slot, isl
 `autominer/walk/MinerWalk` drives an `OreTrips` for a module on the mining engine: the waiting and walking
 ticks above, the player's own input (`playerActive`, 2 s), the tool in hand, the walk failsafes, the trip counts and the
 throw's wait after an arrival. The driver gives when the walk may run (`allowed`), what to walk to (`settings`) and
-what happens without a spot (`onNoSpot`) and whether it may warp (`warps`; events `WARP`/`AOTV` through `listener`); far spots
-and the camp stay the Commission Macro's.
+what happens without a spot (`onNoSpot`) and whether it may warp (`warps`); far spots and the camp stay the Commission Macro's.
+The walk counts its warps, takes the tool back in hand once no further one is near, and tells the driver which teleports are its own
+(`expectsTeleport`).
 
 ## In the Auto Miner
 
@@ -122,9 +123,12 @@ The Auto Miner leaves its vein only for a while (la 2026-12-25) and comes back t
   (`MineshaftPortals.own`) and lets go within 3 blocks of it (it slides on a little), hands and mouse free. It never goes in: a portal takes a click, and
   nothing here clicks. Only a known way counts; without one the run says so and waits where it stands. A world change now is the player going in
   (`MinerDriver.expectedWorldChange`): the engine stays in `TRAVEL` and touches nothing until they are back in the tunnels or at the
-  camp for 3 s; anywhere else the run ends. A portal out of sight for 2 s is gone. Then the run walks back.
-- 85 Cold in the tunnels (`CampReturn`): the warp to the Base Camp, there until the Cold is at 5 or below (10 s at most), and back on
-  foot. A freeze to death goes on the same way.
+  camp for 3 s; anywhere else the run ends. A portal out of sight for 2 s is gone. Then the run goes back.
+- 85 Cold in the tunnels (`CampReturn`): the warp to the Base Camp, there until the Cold is at 5 or below (10 s at most), and back. A
+  freeze to death goes on the same way.
+
+Both ways back may warp with the AOTV (Warps on the Way Back, `autoMinerWarpsBack`, on by default, la 2026-12-28); without the item, the
+mana or where abilities are off the walk goes on foot, and no warp starts within 12 blocks of `home`. The way to the portal stays on foot: it is short and ends beside something a click enters.
 
 The walk to a fixed place is `OreTrips.place`: while it is set, every search of the walker (a start, a resume, a retry) leads there
 instead of to a spot. With a `reach` (the portal) it is searched for around the player first and leads to the walkable cell nearest to

@@ -28,8 +28,10 @@ import org.slf4j.LoggerFactory
  *   failsafes stop the run: a bad fall ([Traveler.Failure.FALL]) or one without a way back (after any other fall the walk
  *   goes on from its landing), [WALK_MAX_GIVE_UPS] walks given up in a row, [WALK_STILL_TICKS] without movement, a teleport
  *   after the walker's own warp landing elsewhere. Arrived, the engine mines.
+ * - Warping ([warps]): the walker takes the AOTV itself; the run's tool goes back in hand once no further warp is near
+ *   ([takeToolBack]). The driver expects the walk's teleports ([expectsTeleport]) and passes on what Hypixel says to a warp ([onMessage]).
  * - The driver says when the walk may run ([allowed]), what to walk to ([settings]) and whether it may warp ([warps]); its
- *   far spots, the warps' events ([listener]) and what happens without a spot ([onNoSpot]) stay the driver's.
+ *   far spots and what happens without a spot ([onNoSpot]) stay the driver's.
  */
 internal class MinerWalk(
 	familyOf: (BlockState) -> String?,
@@ -41,16 +43,9 @@ internal class MinerWalk(
 	private val warps: () -> Boolean = { false },
 	/** The walker found no spot for these ore families (at this time, ms). */
 	private val onNoSpot: (Set<String>, Long) -> Unit = { _, _ -> },
-	/** Besides the walker's own warp, the driver holds an item of its own right now (the tool still on its way back). */
-	private val ownItem: () -> Boolean = { false },
-	/** Right after the walker's tick on a walk, before the failsafes (the driver takes its tool back). */
-	private val afterTick: (LocalPlayer) -> Unit = {},
 ) {
 	val walker = OreTrips(familyOf, stepsRotation = false) { line -> AutoMinerDebug.log { "WALKER $line" } }
 		.also { it.listener = ::onEvent }
-
-	/** The driver's own part of every walker event, after the walk's counts. */
-	var listener: ((Traveler.Event) -> Unit)? = null
 
 	/** Walks given up in a row (an excluded spot); an arrival resets it. */
 	var giveUps = 0
@@ -59,6 +54,15 @@ internal class MinerWalk(
 		private set
 	var arrivals = 0
 		private set
+	/** The walk's own etherwarps and instant transmissions, and those that did not come off. */
+	var warpCount = 0
+		private set
+	var warpFails = 0
+		private set
+	/** Of [warpCount], the instant transmissions. */
+	private var transmissions = 0
+	/** A warp held the AOTV: the run's tool goes back in hand once the warp is over. */
+	private var toolBack = false
 	/** Last tick the walk moved the player (or did not drive the keys). */
 	private var moveTick = 0L
 	/** When the last walk arrived; a Pickobulus throw waits for the player to stand ([holdsAbility]). */
@@ -75,6 +79,10 @@ internal class MinerWalk(
 		moveTick = 0L
 		trips = 0
 		arrivals = 0
+		warpCount = 0
+		warpFails = 0
+		transmissions = 0
+		toolBack = false
 		endTick = Long.MIN_VALUE / 2
 		recovering = false
 	}
@@ -98,6 +106,7 @@ internal class MinerWalk(
 			walker.pause("another item in hand")
 			return false
 		}
+		toolBack = false
 		val settings = settings() ?: return false
 		val phase = walker.phase
 		val starting = phase == OreTrips.Phase.IDLE || phase == OreTrips.Phase.ARRIVED || phase == OreTrips.Phase.PAUSED
@@ -126,8 +135,8 @@ internal class MinerWalk(
 			AutoMinerBot.setState(AutoMinerBot.State.MINING, "walk not allowed here")
 			return
 		}
-		// The walker's own warp holds the AOTV, and the driver may still be taking the tool back after it ([ownItem]).
-		val ownItem = walker.traveler.phase == Traveler.Phase.WARPING || ownItem()
+		// The walker's own warp holds the AOTV, until the tool is back in hand after it.
+		val ownItem = walker.traveler.phase == Traveler.Phase.WARPING || toolBack
 		if (playerActive(now) || (!toolInHand(client) && !ownItem)) {
 			walker.pause("your own input")
 			recovering = false
@@ -141,7 +150,7 @@ internal class MinerWalk(
 		}
 		tickWalker(client)
 		if (stopOnFailure()) return
-		afterTick(player)
+		takeToolBack(player)
 		val tick = HotbarSwapGuard.currentTick()
 		// Under way again on a new plan: a spot missing later has nothing to do with the fall.
 		if (tick - fallTick > REPLAN_START_TICKS && walker.traveler.phase == Traveler.Phase.WALKING) recovering = false
@@ -170,6 +179,21 @@ internal class MinerWalk(
 		if (walker.traveler.options.warps != warps) walker.traveler.options = TravelOptions(warps)
 		walker.tick(client)
 	}
+
+	/** After the walker's own warps the tool goes back in hand ([toolBack]), once no further one is near. */
+	private fun takeToolBack(player: LocalPlayer) {
+		if (toolBack && !walker.traveler.keepsAotv && AutomationInput.selectHotbar(player, AutoMinerBot.toolSlot)) toolBack = false
+	}
+
+	/** The walk's own warps: [de.xclipsen.ircbridge.autominer.MinerDriver.expectsTeleport]. */
+	fun expectsTeleport(tick: Long): Boolean = walker.traveler.ownTeleport(tick)
+
+	/** For the log of a teleport: [de.xclipsen.ircbridge.autominer.MinerDriver.describeTeleports]. */
+	fun describeTeleports(tick: Long): String? =
+		walker.traveler.lastWarpClickTick.takeIf { it >= 0 }?.let { "the walk's last AOTV click ${tick - it}t ago" }
+
+	/** Hypixel's refusal of a warp may come in the chat or the action bar (mana). */
+	fun onMessage(text: String) = walker.traveler.onMessage(text)
 
 	/** A bad fall, lava, or a teleport that was not the walk's own warp, ends the run; true when it did. */
 	private fun stopOnFailure(): Boolean {
@@ -214,7 +238,9 @@ internal class MinerWalk(
 	}
 
 	/** For the status line: the counts and the walker's own state. */
-	fun statusText(): String = "trips=$trips arrived=$arrivals giveUps=$giveUps"
+	fun statusText(): String =
+		"trips=$trips arrived=$arrivals giveUps=$giveUps warps=$warpCount (transmissions=$transmissions) warpFails=$warpFails " +
+			"gear='${walker.traveler.gearNote.ifEmpty { "not read yet" }}'"
 
 	private fun onEvent(event: Traveler.Event) {
 		val trip = event.trip
@@ -246,8 +272,26 @@ internal class MinerWalk(
 				LOGGER.info("Walk fall: {}", event.detail)
 			}
 			"PLAYER" -> AutoMinerBot.inWay.blocked(HotbarSwapGuard.currentTick())
+			// WARP: an etherwarp; AOTV: an instant transmission (the plain right click).
+			"WARP", "AOTV" -> {
+				AutoMinerDebug.log { "WALK ${event.kind} #${trip?.id ?: 0} ${event.detail}" }
+				onWarp(event.detail, transmission = event.kind == "AOTV")
+			}
 		}
-		listener?.invoke(event)
+	}
+
+	private fun onWarp(detail: String, transmission: Boolean) {
+		when {
+			detail.startsWith("landed") || detail.startsWith("elsewhere") -> {
+				warpCount++
+				if (transmission) transmissions++
+			}
+			detail.startsWith("refused") || detail.startsWith("failed") -> warpFails++
+			// Given up on the run before the click: the AOTV may be in hand already.
+			detail.startsWith("cancelled") -> Unit
+			else -> return
+		}
+		toolBack = true
 	}
 
 	companion object {
