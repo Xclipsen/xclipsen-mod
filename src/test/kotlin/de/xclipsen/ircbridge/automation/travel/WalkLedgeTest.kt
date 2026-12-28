@@ -117,10 +117,16 @@ class WalkLedgeTest {
 	}
 
 	/** Torrhus Canyon at -667.7,113,258: a floor, a ledge one block wide and a block lower along its edge, and a pit behind that. */
-	private val torrhus get() = WalkGrid(60).box(-9, 92, -9, 9, 92, 9).box(-9, 99, -9, 9, 99, 0).box(-9, 98, 1, 9, 98, 1)
+	private val torrhus = WalkGrid(60).box(-9, 92, -9, 9, 92, 9).box(-9, 99, -9, 9, 99, 0).box(-9, 98, 1, 9, 98, 1)
+
+	private fun alongTorrhus(): WalkFollower {
+		val search = WalkSearch(torrhus, WalkGrid.cell(-8, 100, 0), WalkGrid.cell(8, 100, 0))
+		assertEquals(WalkSearch.Status.FOUND, search.runAll())
+		return WalkFollower(torrhus, WalkPath.smooth(torrhus, assertNotNull(search.partialPath())))
+	}
 
 	/** 30 ticks of steps from around the edge of the floor of [torrhus] towards the pit; the talisman's step height goes [after] ticks of sneaking. */
-	private fun stepsOff(random: Random, after: Int): Pair<WalkBody, String> {
+	private fun stepsOff(way: WalkFollower, random: Random, after: Int): Pair<WalkBody, String> {
 		val body = WalkBody(torrhus, 0.5, 100.0, 0.2 + random.nextDouble(), listOf(0.4, 0.5)[random.nextInt(2)])
 		body.vz = random.nextDouble() * 0.14
 		body.vy = -0.0784
@@ -129,6 +135,7 @@ class WalkLedgeTest {
 		val steer = WalkFollower.Steer().also { steer ->
 			steer.targetX = 0.5 + (random.nextDouble() - 0.5) * 6.0
 			steer.targetZ = 4.0
+			steer.way = way
 		}
 		val at = "%.3f moving %.3f to %.2f at speed %.1f".format(body.z, body.vz, steer.targetX, body.speed)
 		var sneaked = 0
@@ -147,8 +154,9 @@ class WalkLedgeTest {
 		// The body crouches a tick after the key, and a step height of more than a block lets it go down where a sneak holds it otherwise.
 		// Sneak and forward key in the same tick took it over the ledge as well, eight blocks down.
 		val random = Random(17)
+		val way = alongTorrhus()
 		repeat(4_000) {
-			val (body, at) = stepsOff(random, after = 2)
+			val (body, at) = stepsOff(way, random, after = 2)
 			assertTrue(body.deepestFall < 1.1, "fell ${body.deepestFall} from $at")
 		}
 	}
@@ -156,8 +164,9 @@ class WalkLedgeTest {
 	@Test
 	fun `a step height that stays while sneaking keeps no feet at an edge for good`() {
 		val random = Random(23)
+		val way = alongTorrhus()
 		repeat(500) {
-			val (body, at) = stepsOff(random, after = 30)
+			val (body, at) = stepsOff(way, random, after = 30)
 			assertTrue(body.y < 99.5, "stands at ${body.z} from $at")
 		}
 	}

@@ -296,8 +296,11 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 				sneak = true
 				jump = false
 				// The first step with it is a full one, and until the server takes the talisman's step height away no edge with ground a block
-				// below holds it: down there it is too fast for a narrow ledge. Then the sneak goes first and the keys follow once it holds.
-				if (pressed && body.onGround && ending != WalkEdges.Rest.HARMS && (!lastSneak || heldTicks <= HELD_TICKS) && !stopsSneaking(steer, body, keyYaw)) {
+				// below holds it: down there it is too fast for a narrow ledge, and on it goes. Where that leads deep down the sneak goes
+				// first, and the keys follow once it holds.
+				if (pressed && body.onGround && ending != WalkEdges.Rest.HARMS && pressedY < body.y - WalkPhysics.SHORT_DROP &&
+					(!lastSneak || heldTicks <= HELD_TICKS) && !stopsSneaking(steer, body, keyYaw)
+				) {
 					forward = 0
 					left = 0
 					sprint = false
