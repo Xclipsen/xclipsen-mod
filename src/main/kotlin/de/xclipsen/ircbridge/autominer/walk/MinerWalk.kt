@@ -61,7 +61,7 @@ internal class MinerWalk(
 		private set
 	/** Of [warpCount], the instant transmissions. */
 	private var transmissions = 0
-	/** A warp held the AOTV: the run's tool goes back in hand once the warp is over. */
+	/** A warp takes or held the AOTV: the run's tool goes back in hand once the warp is over. */
 	private var toolBack = false
 	/** Last tick the walk moved the player (or did not drive the keys). */
 	private var moveTick = 0L
@@ -180,9 +180,12 @@ internal class MinerWalk(
 		walker.tick(client)
 	}
 
-	/** After the walker's own warps the tool goes back in hand ([toolBack]), once no further one is near. */
+	/**
+	 * After the walker's own warps the tool goes back in hand ([toolBack]), once no further one is near. A warp may end in the
+	 * tick it asked for the AOTV: the tool is still in hand then, the swap yet to come.
+	 */
 	private fun takeToolBack(player: LocalPlayer) {
-		if (toolBack && !walker.traveler.keepsAotv && AutomationInput.selectHotbar(player, AutoMinerBot.toolSlot)) toolBack = false
+		if (toolBack && !walker.traveler.keepsAotv && !AutomationInput.hasPendingHotbarSwap && AutomationInput.selectHotbar(player, AutoMinerBot.toolSlot)) toolBack = false
 	}
 
 	/** The walk's own warps: [de.xclipsen.ircbridge.autominer.MinerDriver.expectsTeleport]. */
@@ -287,8 +290,8 @@ internal class MinerWalk(
 				if (transmission) transmissions++
 			}
 			detail.startsWith("refused") || detail.startsWith("failed") -> warpFails++
-			// Given up on the run before the click: the AOTV may be in hand already.
-			detail.startsWith("cancelled") -> Unit
+			// On its way, on a climb while the traveler walks on; or given up on the run before the click. The AOTV may be in hand already.
+			detail.startsWith("start") || detail.startsWith("cancelled") -> Unit
 			else -> return
 		}
 		toolBack = true

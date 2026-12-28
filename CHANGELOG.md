@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Commission Macro and Auto Miner no longer take their own Aspect of the Void for your input: a warp up or down a ladder, or one given up in the moment the item was taken, paused the walk for two seconds, on a ladder over and over again.
 - Commission Macro, Auto Miner and Divan Treasure Macro no longer drop into a gap one block wide they are sliding across: with the feet already past the edge they sneaked, which stopped them right over it instead of letting them come down on the other side.
 - Commission Macro, Auto Miner and Divan Treasure Macro no longer run past a ladder or vines and over the edge beside them: starting from the very side of the ladder they missed it and held W on into the void. They step to its middle on the way to it now, and at a ladder no key leads over an edge. They no longer slide off the lower end of short vines that hang over a hole either.
 - Commission Macro, Auto Miner and Divan Treasure Macro know that soul sand and honey slow you down: a way leads around them where that is quicker, also when it is a few blocks longer.
