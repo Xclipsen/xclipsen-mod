@@ -29,6 +29,7 @@ class PuffFarmTest {
 		val chains = ArrayList<Int>()
 		var vanished = 0
 		var shots = 0
+		val gone = ArrayList<Int>()
 		private var dying: PuffFarm.Puff? = null
 		private var dyingAt = 0L
 
@@ -66,6 +67,7 @@ class PuffFarmTest {
 				dying = null
 			}
 			order = farm.order(PuffFarm.View(tick, 0.0, 101.6, 0.0, puffs.values.toList(), canShoot, sees))
+			farm.gone.mapTo(gone) { it.id }
 			when (val order = order) {
 				PuffFarm.Order.Laps -> if (++laps % every == 0) add((nextId % 5) * apart, 101.6 + height, (nextId % 3) * apart)
 				is PuffFarm.Order.Shoot -> if (tick % 9 == 0L) {
@@ -95,6 +97,8 @@ class PuffFarmTest {
 		assertTrue(top.run { order == PuffFarm.Order.Wait })
 		assertEquals(4, top.shots)
 		assertTrue(top.run { order == PuffFarm.Order.Laps })
+		assertEquals(13, top.gone.toSet().size, "each of them is told once")
+		assertEquals(13, top.gone.size)
 		assertTrue(top.puffs.isEmpty(), "at once when the last one is gone")
 		assertTrue(top.run(20) { chains.isNotEmpty() })
 		assertEquals(listOf(13), top.chains)
@@ -167,16 +171,20 @@ class PuffFarmTest {
 	@Test
 	fun `with none in reach it runs on and tries again later`() {
 		val top = Top(canShoot = false)
-		assertTrue(top.run { order is PuffFarm.Order.Sword })
-		assertTrue(assertIs<PuffFarm.Order.Sword>(top.order).ids.isEmpty())
-		val since = top.tick
-		assertTrue(top.run { order == PuffFarm.Order.Laps })
-		assertEquals(PuffFarm.START_LIMIT_TICKS, top.tick - since)
-		repeat(50) {
+		assertTrue(top.run { puffs.size == 13 })
+		repeat(100) {
 			top.step()
 			assertEquals(PuffFarm.Order.Laps, top.order)
 		}
+		// On the way one comes into sight.
 		top.canShoot = true
+		top.step()
+		assertIs<PuffFarm.Order.Shoot>(top.order)
+		top.canShoot = false
+		repeat(250) { top.step() }
+		top.canShoot = true
+		top.step()
+		assertEquals(PuffFarm.Order.Laps, top.order, "not right after it gave up")
 		assertTrue(top.run(200) { order is PuffFarm.Order.Shoot })
 	}
 
@@ -231,6 +239,13 @@ class PuffFarmTest {
 	fun `on a ledge there is no lap`() {
 		val grid = WalkGrid(bottom = 40).box(-20, 99, -1, 20, 99, 1)
 		assertNull(PuffLaps.next(survey(grid, cell(0, 100, 0)), grid, emptyList()))
+	}
+
+	@Test
+	fun `from a ledge it goes to the open ground first`() {
+		val grid = top()
+		val next = assertNotNull(PuffLaps.next(survey(grid, cell(24, 100, 0)), grid, emptyList()))
+		assertFalse(PuffLaps.nearEdge(grid, next))
 	}
 
 	@Test

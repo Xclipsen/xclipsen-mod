@@ -152,6 +152,7 @@ internal object MobKillingBot {
 	private var target: Target? = null
 	private var lastScan = 0L
 	private var knownMobs = HashSet<Int>()
+	private val counted = HashSet<Int>()
 	/** Mobs that hurt the player, and when. */
 	private val attackers = HashMap<Int, Long>()
 	private var hurtTime = 0
@@ -261,6 +262,7 @@ internal object MobKillingBot {
 		cruxes.clear()
 		impacts.clear()
 		knownMobs = HashSet()
+		counted.clear()
 		attackers.clear()
 		target = null
 		place = null
@@ -381,7 +383,10 @@ internal object MobKillingBot {
 		allowTravel(player, config)
 		takeBreak(config)
 		val healing = heal(client, player, config) ?: return
-		if (cruxes.tick(client, player, healing)) return
+		if (cruxes.tick(client, player, healing)) {
+			emptySince = -1L
+			return
+		}
 		when (state) {
 			State.PICK -> pick(player)
 			State.TRAVEL -> travel(player, healing)
@@ -412,7 +417,7 @@ internal object MobKillingBot {
 		// Cleave: a mob beside the one that was hit died with it.
 		for (seen in before) {
 			if (seen.rule == null || !MobScanner.isDead(seen.entity) || hits.on(seen.id) > 0 || !hits.covers(seen.id, seen.entity.x, seen.entity.y, seen.entity.z, tick)) continue
-			killed(seen.label, seen.entity.x, seen.entity.y, seen.entity.z)
+			killed(seen.id, seen.label, seen.entity.x, seen.entity.y, seen.entity.z)
 		}
 		for (seen in scanner.mobs) {
 			if (seen.rule != null && cruxes.allows(seen, player) && knownMobs.add(seen.id)) patrol.record(island.name, seen.entity.x, seen.entity.y, seen.entity.z, tick)
@@ -460,7 +465,7 @@ internal object MobKillingBot {
 			cruxes.hidden(id) ?: if (entity == null || MobScanner.isDead(entity) || seen?.isDead == true) null else stateOf(entity, seen)
 		}
 		for (result in results) when (result.outcome) {
-			MobHits.Outcome.KILL -> killed(result.label, result.x, result.y, result.z)
+			MobHits.Outcome.KILL -> killed(result.id, result.label, result.x, result.y, result.z)
 			MobHits.Outcome.SURVIVED -> Unit
 			MobHits.Outcome.IMMUNE -> {
 				LOGGER.info("Mob Killing: nothing hurts {} (id {}), back to it later", result.label, result.id)
@@ -472,7 +477,9 @@ internal object MobKillingBot {
 
 	private fun stateOf(entity: Entity, seen: MobScanner.Seen?) = MobHits.State(seen?.health, isHurt(entity), entity.x, entity.y, entity.z)
 
-	private fun killed(label: String, x: Double, y: Double, z: Double) {
+	/** Counts each mob once: a Puff of a chain may have been hit as well. */
+	private fun killed(id: Int, label: String, x: Double, y: Double, z: Double) {
+		if (!counted.add(id)) return
 		kills++
 		LootTracker.countKill(label)
 		patrol.record(island.name, x, y, z, tick)
@@ -1011,6 +1018,8 @@ internal object MobKillingBot {
 		override fun takeWeapon(player: LocalPlayer): Boolean = AutomationInput.selectHotbar(player, (config()?.mobKillingWeaponSlot ?: 1) - 1)
 
 		override fun announce(message: String) = MobKillingBot.announce(message)
+
+		override fun killed(id: Int, label: String, x: Double, y: Double, z: Double) = MobKillingBot.killed(id, label, x, y, z)
 
 		override val wantsPuffs: Boolean get() = rules.any { it.isPuffs() }
 		override val blowgunSlot: Int get() = (config()?.mobKillingBlowgunSlot ?: 0) - 1

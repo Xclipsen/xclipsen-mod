@@ -73,6 +73,9 @@ internal interface CruxHost {
 	fun isIdle(player: LocalPlayer): Boolean
 	fun aimPoint(entity: Entity): Vec3
 	fun announce(message: String)
+
+	/** A mob died of what was done here and not of a hit in [hits]. */
+	fun killed(id: Int, label: String, x: Double, y: Double, z: Double)
 }
 
 /**
@@ -149,6 +152,11 @@ internal class CruxFights(private val host: CruxHost) {
 	/** No way was found: not looked for again before. */
 	private var nextLook = 0L
 	private val refused = HashSet<String>()
+
+	/** Searches in a row that found no room for a lap; after [MOST_MISSES] the Puffs rest until [lapsFrom]. */
+	@Volatile
+	private var misses = 0
+	private var lapsFrom = 0L
 	private val farm = PuffFarm()
 	private var puffOrder: PuffFarm.Order? = null
 	private var isOnTop = false
@@ -172,6 +180,8 @@ internal class CruxFights(private val host: CruxHost) {
 		metalText = ""
 		nextLook = 0L
 		refused.clear()
+		misses = 0
+		lapsFrom = 0L
 		farm.clear()
 		puffOrder = null
 		isOnTop = false
@@ -199,7 +209,7 @@ internal class CruxFights(private val host: CruxHost) {
 	fun isOpen(id: Int): Boolean = session(id)?.let { it.isDone && !it.tactic.inPhase } == true
 
 	/** A mob of ours is in its phase near here: worth waiting for. */
-	val isWaiting: Boolean get() = sessions.any { it.foughtTick >= 0 && it.tactic.inPhase }
+	val isWaiting: Boolean get() = puffOrder != null || sessions.any { it.foughtTick >= 0 && it.tactic.inPhase }
 
 	/** What the bot's [MobHits] should see of a mob in its phase, whose tag or body may be gone without it being dead; null for all others. */
 	fun hidden(id: Int): MobHits.State? = session(id)?.takeIf { it.tactic.inPhase }?.let { MobHits.State(null, false, it.x, it.y, it.z) }
@@ -313,10 +323,13 @@ internal class CruxFights(private val host: CruxHost) {
 	/** It came back as another entity: one of its kind close by that was hurt already and nobody else's. */
 	private fun adopt(session: Session, player: LocalPlayer) {
 		val last = session.health ?: return
-		session.seen = host.mobs.filter { seen ->
+		val next = host.mobs.filter { seen ->
 			seen.label == session.label && session(seen.id) == null && (seen.health ?: return@filter false) <= last &&
 				minOf(Bearings.distance(seen.entity.x, seen.entity.z, session.x, session.z), Bearings.distance(seen.entity.x, seen.entity.z, player.x, player.z)) <= ADOPT_BLOCKS
 		}.minByOrNull { it.entity.distanceToSqr(player) } ?: return
+		// The old one is no kill.
+		host.hits.move(session.id, next.id)
+		session.seen = next
 	}
 
 	private fun isPast(session: Session): Boolean {
@@ -592,7 +605,7 @@ internal class CruxFights(private val host: CruxHost) {
 	private fun step(player: LocalPlayer, dx: Double, dz: Double) {
 		val cells = host.cells
 		val keys = if (cells == null || !player.onGround()) MobFootwork.NONE else host.footwork.toward(cells, host.body(player), dx, dz)
-		host.press(if (keys == MobFootwork.FORWARD) keys or MobFootwork.SPRINT else keys)
+		host.press(keys)
 	}
 
 	private fun watchPoint(player: LocalPlayer, x: Double, y: Double, z: Double) {
@@ -738,8 +751,16 @@ internal class CruxFights(private val host: CruxHost) {
 			if (TOP !in refused && host.isIdle(player) && refused.add(TOP)) host.announce("Puffs only appear on the $TOP: go up there first.")
 			return null
 		}
+		if (misses >= MOST_MISSES) {
+			misses = 0
+			lapsFrom = host.tick + NO_ROOM_TICKS
+			if (refused.add(NO_ROOM)) host.announce(NO_ROOM)
+		}
+		if (host.tick < lapsFrom) return null
 		val cells = host.cells ?: return null
-		return farm.order(PuffFarm.View(host.tick, player.x, player.eyeY, player.z, puffs, canShoot(player)) { TravelRays.lineOfSight(cells, player.x, player.eyeY, player.z, it.x, it.y, it.z) })
+		val order = farm.order(PuffFarm.View(host.tick, player.x, player.eyeY, player.z, puffs, canShoot(player)) { TravelRays.lineOfSight(cells, player.x, player.eyeY, player.z, it.x, it.y, it.z) })
+		for (gone in farm.gone) host.killed(gone.id, CruxMobs.PUFF, gone.x, gone.y, gone.z)
+		return order
 	}
 
 	/** The blowgun is in its slot, and its mana does not come out of what the heal item needs. */
@@ -753,7 +774,7 @@ internal class CruxFights(private val host: CruxHost) {
 		PuffFarm.Order.Laps -> {
 			take("Collecting Puffs")
 			travelFeet()
-			legs(player, "a lap for the Puffs") { track -> { search, cells -> PuffLaps.next(search, cells, track) } }
+			legs(player, "a lap for the Puffs") { track -> { search, cells -> PuffLaps.next(search, cells, track).also { misses = if (it == null) misses + 1 else 0 } } }
 			hop(player)
 		}
 		is PuffFarm.Order.Shoot -> {
@@ -892,6 +913,10 @@ internal class CruxFights(private val host: CruxHost) {
 		/** Where the Puffs are, as the sidebar has it. */
 		const val TOP = "Mountaintop"
 		const val TOP_TICKS = 40L
+
+		const val NO_ROOM = "no room here to run for Puffs away from every edge: go to open ground on the Mountaintop."
+		const val MOST_MISSES = 10
+		const val NO_ROOM_TICKS = 600L
 
 		/** The Berberis Blowgun takes 5 mana a shot (wiki). How fast it shoots is not known, a guess. */
 		const val SHOT_MANA = 5

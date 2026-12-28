@@ -151,8 +151,8 @@ one every half second, and the crux of each is likelier than the last one's, sur
 
 1. **Collect**: laps with the shared traveler, as high up as there is room for them, only over cells without an edge within two blocks (below there is nothing), with jumps on straight and level parts.
 2. **Start** once 13 hang together, or the oldest of them for 80 s: with the Blowgun setting on, it stands and shoots the nearest one it sees (right click, about four shots; six without
-   any effect, and it takes another one). The mana for the heal item stays. Without a blowgun, a sight or the mana the weapon does it, as with any other mob, where one hangs within three blocks of the eyes. After 15 s without
-   success it runs on and tries again 5 s later.
+   any effect, and it takes another one). The mana for the heal item stays. Without a blowgun, a sight or the mana the weapon does it, as with any other mob, where one hangs within three blocks of the eyes. With none to be
+   seen or reached it runs on and looks from there; after 15 s without success it tries again 5 s later.
 3. **Chain**: waits until none has gone for 2 s.
 
 Other mobs of the list come first. Drinking a Gravity Splash Potion (vending machine at `16 139 18`) before is worth it: Puffs appear twice as often. The bot does not do that by itself. Without the zone "Mountaintop" it says once

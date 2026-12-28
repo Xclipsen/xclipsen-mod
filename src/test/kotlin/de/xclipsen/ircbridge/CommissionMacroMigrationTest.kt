@@ -2,6 +2,8 @@ package de.xclipsen.ircbridge
 
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import net.minecraft.SharedConstants
+import net.minecraft.server.Bootstrap
 import org.junit.jupiter.api.io.TempDir
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
@@ -13,6 +15,12 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class CommissionMacroMigrationTest {
+	/** The config's sounds are checked against the game's registry. */
+	init {
+		SharedConstants.tryDetectVersion()
+		Bootstrap.bootStrap()
+	}
+
 	private fun settings(json: String): JsonObject = JsonParser.parseString(json).asJsonObject
 
 	/** The config as the load reads it from [json]: the stored Auto Miner fields, the rest defaults. */

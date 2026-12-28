@@ -26,7 +26,21 @@ internal object PuffLaps {
 		// The higher, the more of them; but a lap needs room.
 		val floor = byHeight.keys.sortedDescending().firstOrNull { top -> byHeight.subMap(top - BAND, true, top, true).values.sum() >= ROOM }?.let { it - BAND }
 		val high = if (floor == null) safe else LongOpenHashSet().also { high -> safe.forEach { cell -> if (BlockPos.getY(cell) >= floor) high.add(cell) } }
-		return lap(search, high, track) ?: lap(search, safe, track)
+		return lap(search, high, track) ?: lap(search, safe, track) ?: nearest(search, safe)
+	}
+
+	/** From a ledge or a narrow path the way to the open ground goes along an edge first: straight to where it is over. */
+	private fun nearest(search: WalkSearch, room: LongOpenHashSet): Long? {
+		var best: Long? = null
+		var least = Double.POSITIVE_INFINITY
+		room.forEach { cell ->
+			val cost = search.costOf(cell)
+			if (cost >= LEAVE && cost < least) {
+				least = cost
+				best = cell
+			}
+		}
+		return best
 	}
 
 	private fun lap(search: WalkSearch, room: LongOpenHashSet, track: List<Pair<Double, Double>>): Long? {
@@ -69,6 +83,7 @@ internal object PuffLaps {
 	}
 
 	private const val SURVEY_WAY = 36.0
+	private const val LEAVE = 3.0
 
 	/** Laps stay within so many blocks of the highest place with room for so many cells. */
 	private const val BAND = 4

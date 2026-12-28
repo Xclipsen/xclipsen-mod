@@ -13,7 +13,7 @@ internal class MobHits {
 	/** What is to be seen of a mob now; null in [update] once it is dead or gone. */
 	class State(val health: Double?, val hurt: Boolean, val x: Double, val y: Double, val z: Double)
 
-	private class Mob(val id: Int, val label: String, val ruleId: String, val first: Long) {
+	private class Mob(var id: Int, val label: String, val ruleId: String, val first: Long) {
 		var last = first
 		var hits = 0
 		var answered = false
@@ -83,6 +83,13 @@ internal class MobHits {
 		val mob = mobs[id] ?: return
 		if (mob.hits <= 1) mobs.remove(id) else mob.hits--
 		mob.vain = (mob.vain - 1).coerceAtLeast(0)
+	}
+
+	/** The mob [from] goes on as the entity [to]. */
+	fun move(from: Int, to: Int) {
+		val mob = mobs.remove(from) ?: return
+		mob.id = to
+		mobs[to] = mob
 	}
 
 	/** A mob at ([x], [y], [z]) may have been hurt by a hit of ours on it or right beside it (Cleave). */

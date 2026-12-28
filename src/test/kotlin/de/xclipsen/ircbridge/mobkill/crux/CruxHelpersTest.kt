@@ -21,10 +21,36 @@ class CruxHelpersTest {
 		val feet = MobFootwork()
 		val ground = WalkGrid.floor()
 		// South is yaw 0.
-		assertEquals(MobFootwork.FORWARD, feet.toward(ground, body(0.5, 0.5, 0.0f), 0.0, 1.0))
+		assertEquals(MobFootwork.FORWARD or MobFootwork.SPRINT, feet.toward(ground, body(0.5, 0.5, 0.0f), 0.0, 1.0))
 		assertEquals(MobFootwork.BACK, feet.toward(ground, body(0.5, 0.5, 0.0f), 0.0, -1.0))
 		assertEquals(MobFootwork.LEFT, feet.toward(ground, body(0.5, 0.5, 0.0f), 1.0, 0.0))
 		assertEquals(MobFootwork.FORWARD or MobFootwork.RIGHT, feet.toward(ground, body(0.5, 0.5, 90.0f), -3.0, -3.0))
+	}
+
+	@Test
+	fun `sprints only as far from an edge as the sprint needs`() {
+		// The ground ends at z 6; the body runs towards it at a high Speed.
+		val ground = WalkGrid.floor(z1 = 5)
+		val seen = HashSet<Int>()
+		for (step in 0..50) {
+			val z = 0.5 + step * 0.1
+			val keys = MobFootwork().toward(ground, MobFootwork.Body(0.5, 100.0, z, 0.0, 0.0, 0.0f, 0.5, 0.6), 0.0, 1.0)
+			if (keys and MobFootwork.SPRINT != 0) assertTrue(z < 5.0, "sprints at $z")
+			seen += keys
+		}
+		assertTrue(MobFootwork.FORWARD in seen, "$seen")
+	}
+
+	@Test
+	fun `a mob that goes on as another entity is no kill`() {
+		val hits = MobHits()
+		val alive = MobHits.State(82.0, false, 0.0, 100.0, 0.0)
+		hits.sent(7, "Shy", "rule", 10, alive)
+		hits.move(7, 9)
+		assertEquals(1, hits.on(9))
+		assertEquals(0, hits.on(7))
+		assertTrue(hits.update(12, 4) { id -> if (id == 9) alive else null }.isEmpty())
+		assertEquals(listOf(9), hits.update(13, 4) { null }.map { it.id })
 	}
 
 	@Test
