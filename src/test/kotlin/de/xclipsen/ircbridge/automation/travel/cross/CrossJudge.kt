@@ -140,7 +140,7 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 			asked = (if (up) first.first else first.second) >= SWING - 0.05 && (if (up) second.second else second.first) >= SWING - 0.05
 		}
 		val jumped = (maxOf(begin, from - 1)..top).any { ticks[it].keys.jump() }
-		if (jumped && sprintJumps.any { top in it }) return
+		if (isJumping(top) || isJumping(now)) return
 		val size = abs(ticks[top].y - ticks[now].y)
 		if (asked && !(jumped && autostep)) return
 		val beside = ticks[top].off
@@ -291,7 +291,7 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 			val rises = at.y - before.y > 0.1
 			val (dx, dz) = way.direction(at.along)
 			val against = at.speed > 0.05 && (at.x - before.x) * dx + (at.z - before.z) * dz < -0.05
-			if (!rises && !against) continue
+			if (!rises && !against || rises && isJumping(i)) continue
 			val fresh = i - last > 10
 			last = i
 			if (!fresh) continue
@@ -325,6 +325,9 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 			add("jump with autostep", cause, i, rise)
 		}
 	}
+
+	/** In a sprint jump, or on the ground between two of them. */
+	private fun isJumping(tick: Int): Boolean = sprintJumps.any { tick in it.first - 1..it.last }
 
 	private fun isSprintJump(tick: Int): Boolean {
 		val at = ticks[tick]

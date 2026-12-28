@@ -342,11 +342,17 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 			jumping = inRow
 			return inRow && (jumpsOn || body.vy > 0.0)
 		}
-		if (forward != 1 || left != 0 || !sprint || !body.sprinting || starts || !steer.clear || aside > JUMP_ASIDE) return false
+		if (starts || !body.sprinting || !isStraight(steer, body)) return false
 		val pace = pace(steer)?.takeIf { it.jumps(body, this, if (inRow) 1 else row.count) } ?: return false
 		jumping = true
 		jumpsOn = !inRow || pace.jumps(body, this, 2)
 		return true
+	}
+
+	/** The keys sprint straight ahead with the camera about along the way, where a sprint jump would go. */
+	fun isStraight(steer: WalkFollower.Steer, body: Body): Boolean {
+		val yaw = TravelKeys.keyYaw(body.yaw, body.yawSpeed, body.targetYaw)
+		return forward == 1 && left == 0 && sprint && steer.clear && abs(Mth.wrapDegrees(EtherwarpRays.yawOf(steer.targetX - body.x, steer.targetZ - body.z) - yaw)) <= JUMP_ASIDE
 	}
 
 	/** The sneak key has something to hold on to: ground within a step below the feet, or in the air below where they left it. */

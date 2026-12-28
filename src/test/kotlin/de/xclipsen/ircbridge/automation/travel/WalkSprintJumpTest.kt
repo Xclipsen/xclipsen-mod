@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
 import kotlin.math.hypot
 import kotlin.test.Test
@@ -51,7 +52,7 @@ class WalkSprintJumpTest {
 
 	@Test
 	fun `a long straight way takes less time, in one row of jumps, and a fast run stays as it was`() {
-		val grid = WalkGrid.floor(x1 = 70)
+		val grid = WalkGrid.floor(x1 = 70).box(-2, 99, -5, 70, 99, 5, FLOOR)
 		val goal = cell(60, 100, 0)
 		val sprint = run(grid, goal, jumps = false)
 		val jumps = run(grid, goal)
@@ -80,8 +81,9 @@ class WalkSprintJumpTest {
 	}
 
 	@Test
-	fun `three blocks of head room are enough, and a jump comes down before a step of the way`() {
+	fun `three blocks of head room and a tunnel one block wide are enough, and a jump comes down before a step of the way`() {
 		assertEquals(1, run(WalkGrid.floor(x1 = 70).box(-2, 103, -20, 70, 103, 20), cell(56, 100, 0)).rows.size)
+		assertEquals(1, run(WalkGrid.floor(x1 = 70).box(-2, 100, 1, 70, 102, 1).box(-2, 100, -1, 70, 102, -1), cell(56, 100, 0)).rows.size)
 		// A drop of three blocks and a block up that has to be jumped: the row ends before both.
 		for (grid in listOf(WalkGrid(80).box(-2, 99, -5, 30, 99, 5).box(31, 96, -5, 70, 96, 5), WalkGrid.floor(x1 = 70).box(30, 100, -20, 70, 100, 20))) {
 			val end = WalkCells.standingCell(grid, 60.5, if (grid.info(60, 100, 0) === WalkGrid.AIR) 97.0 else 101.0, 0.5)
@@ -119,5 +121,7 @@ class WalkSprintJumpTest {
 	private companion object {
 		/** Speed 105, as in the Rift. */
 		const val RIFT = 0.105
+		/** The game's friction is a float: a hair more than 0.6. */
+		val FLOOR = WarpBlockInfo(WalkGrid.STONE.flags, WalkGrid.STONE.aotv, WalkGrid.STONE.boxes, "stone", friction = 0.6f.toDouble())
 	}
 }

@@ -22,8 +22,8 @@ internal class WalkView(private val cells: WarpCells, private val path: WalkPath
 	/** The [room] of every block of the way looked at so far. */
 	private val rooms = arrayOfNulls<Room>(path.length.toInt() + 1)
 
-	/** Whether the feet get along beside the way: anywhere there, not with an edge, harm or walls close to it, or on the way to a jump or drop only where it goes. */
-	enum class Room { WIDE, TIGHT, NONE }
+	/** Whether the feet get along beside the way: anywhere there, not with walls ([WALLED]) or an edge or harm close to it, or on the way to a jump or drop only where it goes. */
+	enum class Room { WIDE, WALLED, TIGHT, NONE }
 
 	fun resume(other: WalkView) {
 		yaw = other.yaw
@@ -57,11 +57,9 @@ internal class WalkView(private val cells: WarpCells, private val path: WalkPath
 	private fun room(block: Int): Room = rooms[block] ?: run {
 		val arc = block.toDouble()
 		path.pointAt(arc, point)
-		when {
-			path.segmentKind(path.segmentAt(arc)) != WalkCells.WALK -> Room.NONE
-			WalkCells.penalty(cells, floor(point[0]).toInt(), floor(point[1] + EPSILON).toInt(), floor(point[2]).toInt()) > MOST_PENALTY -> Room.TIGHT
-			else -> Room.WIDE
-		}
+		if (path.segmentKind(path.segmentAt(arc)) != WalkCells.WALK) return@run Room.NONE
+		val penalty = WalkCells.penalty(cells, floor(point[0]).toInt(), floor(point[1] + EPSILON).toInt(), floor(point[2]).toInt())
+		if (penalty <= MOST_PENALTY) Room.WIDE else if (penalty < WalkCells.EDGE_PENALTY) Room.WALLED else Room.TIGHT
 	}.also { rooms[block] = it }
 
 	/** Straight on from ([x], [z]) the feet stay within [CLOSE] of the way up to [to]. */

@@ -114,11 +114,12 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 			val took = ticks
 			do {
 				look(head(steer, 0.0f))
+				if (ticks == took && !keys.isStraight(steer, body)) return false
 				push(jump = ticks == took)
 				steer = ghost.update(sim.x, sim.y, sim.z, sim.vx, sim.vz, sim.onGround, sim.friction)
 				if (sim.collided || steer.water > 0.0 || steer.brake || steer.arrived || ++ticks > took + LOOK + FLIGHT) return false
 			} while (!sim.onGround)
-			if (ticks - took < KEY_DELAY || steer.offPath > LEAP_LANDING || abs(sim.y - level) > WalkCells.SLOPE_STEP + RISE || sim.friction != WalkFollower.NORMAL_FRICTION) return false
+			if (ticks - took < KEY_DELAY || steer.offPath > LEAP_LANDING || abs(sim.y - level) > WalkCells.SLOPE_STEP + RISE || sim.friction > WalkFollower.NORMAL_FRICTION + 0.01) return false
 		}
 		return steer.progress - start >= ticks * from.physics.runSpeed * WalkPhysics.JUMP_GAIN
 	}
