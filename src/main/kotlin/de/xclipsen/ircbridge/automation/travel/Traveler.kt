@@ -2265,7 +2265,8 @@ internal class Traveler(
 	private fun steerKeys(player: LocalPlayer, steer: WalkFollower.Steer, friction: Double = frictionUnder(player), release: Boolean = standsForHop) {
 		readBody(player, friction)
 		if (swimming.afloat) return swimKeys(steer.takeUnless { release })
-		steering.update(steer, body, release, aims = launch != null)
+		// With an AOTV warps cover the ground, and they begin on it. Near a pad every tick needs keys to go by.
+		steering.update(steer, body, release, aims = launch != null, sprintJumps = gear?.isRare != false && !pads.isNear)
 		// Jump at a planned step, or once when the feet push against an unplanned lip for a few ticks and nothing else gets over it: a lip, no wall.
 		val bump = !release && !steering.sneak && !steering.waits && player.horizontalCollision && player.onGround() && !body.waitsForAutostep &&
 			rescue.standing in BUMP_JUMP_TICKS + 1..BUMP_JUMP_TICKS + 2 && player.deltaMovement.horizontalDistance() < BUMP_SPEED &&

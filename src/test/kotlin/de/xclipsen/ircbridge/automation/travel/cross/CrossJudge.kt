@@ -26,6 +26,8 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 	/** Every up and down of half a block and more within a second, asked for or not. */
 	var swings = 0
 		private set
+	/** The sprint jumps on ground the way only walks over: each from the tick that leaves the ground to the one that lands. */
+	val sprintJumps: List<IntRange> = (1 until ticks.size).filter(::isSprintJump).map { from -> from..((from until ticks.size).firstOrNull { ticks[it].ground } ?: (ticks.size - 1)) }
 
 	/** First tick of the first leg and the last one before the coasting. */
 	private val begin = track.legs.firstOrNull()?.from ?: 0
@@ -38,6 +40,7 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 		dips()
 		down()
 		jumps()
+		rows()
 		standing()
 		plans()
 		falls()
@@ -137,6 +140,7 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 			asked = (if (up) first.first else first.second) >= SWING - 0.05 && (if (up) second.second else second.first) >= SWING - 0.05
 		}
 		val jumped = (maxOf(begin, from - 1)..top).any { ticks[it].keys.jump() }
+		if (jumped && sprintJumps.any { top in it }) return
 		val size = abs(ticks[top].y - ticks[now].y)
 		if (asked && !(jumped && autostep)) return
 		val beside = ticks[top].off
@@ -308,7 +312,7 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 		if (!autostep) return
 		for (i in begin + 1..end) {
 			val at = ticks[i]
-			if (!at.keys.jump() || ticks[i - 1].keys.jump() || !ticks[i - 1].ground) continue
+			if (!at.keys.jump() || ticks[i - 1].keys.jump() || !ticks[i - 1].ground || isSprintJump(i)) continue
 			val way = at.way
 			val rise = way?.let { it.ground(at.along + 1.2) - at.y } ?: 0.0
 			val cause = when {
@@ -319,6 +323,25 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 				else -> "nothing to jump at"
 			}
 			add("jump with autostep", cause, i, rise)
+		}
+	}
+
+	private fun isSprintJump(tick: Int): Boolean {
+		val at = ticks[tick]
+		val way = at.way ?: return false
+		return at.keys.jump() && at.keys.forward() && at.sprinting && !at.ground && ticks[tick - 1].ground && way.range(at.along - 0.5, at.along + 1.6).none { it > 0 && way.kinds[it].toInt() == WalkCells.JUMP }
+	}
+
+	/** Sprint jumps come in rows and bring the body on faster than the run: a single one, or a row that does not, is none a player makes. */
+	private fun rows() {
+		var at = 0
+		while (at < sprintJumps.size) {
+			val from = at
+			while (at + 1 < sprintJumps.size && sprintJumps[at + 1].first <= sprintJumps[at].last + 1) at++
+			val row = sprintJumps[from].first..sprintJumps[at].last
+			val gain = row.sumOf { i -> ticks[i].speed.let { if (it.isNaN()) 0.0 else it } } / (row.count() * run)
+			if (at == from) add("sprint jump", "a single one", row.first, gain) else if (gain < 1.0) add("sprint jump", "a row slower than the run", row.first, gain)
+			at++
 		}
 	}
 

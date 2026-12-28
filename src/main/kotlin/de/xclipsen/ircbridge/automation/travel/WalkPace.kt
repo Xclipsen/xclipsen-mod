@@ -6,6 +6,7 @@ import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import net.minecraft.core.BlockPos
 import net.minecraft.util.Mth
+import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
@@ -17,7 +18,8 @@ import kotlin.math.hypot
  * side for up to [MOST_ASIDE]. What gets furthest along the way counts, bumps, drops and landings beside it taken off, when it
  * is worth [GAIN] and the next tick would be too late for it. Never backwards and never a stop. Beside something harmful the keys
  * of that run go up where the walk's do ([WalkSteering.holds]), so a rim it would have to brake at is slowed down for before the bend. In the
- * same way it finds the tick to take off in for a jump of the way ([leap]).
+ * same way it finds the tick to take off in for a jump of the way ([leap]), and whether a slow run gets on faster in sprint jumps
+ * ([jumps]).
  */
 internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 	private val seen = Seen(cells)
@@ -93,27 +95,46 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		return best
 	}
 
+	/**
+	 * The run of [walk] gets on faster in [count] sprint jumps from here ([WalkPhysics.sprintJumps]): it flies all of them ahead. Each one has
+	 * to come down on the way, about on the same height, past nothing it touches, and only on ways with room for that and nothing harmful
+	 * around, so the feet land well too when the keys go up in the air.
+	 */
+	fun jumps(from: WalkSteering.Body, walk: WalkSteering, count: Int): Boolean {
+		val row = from.physics.sprintJumps ?: return false
+		val blocks = count * row.length + AFTER_JUMPS
+		if (!way.roomToJump(blocks)) return false
+		seen.forget()
+		var steer = begin(from, walk)
+		val start = steer.progress
+		if (harmAhead(start, start + blocks)) return false
+		var ticks = 0
+		repeat(count) {
+			val level = sim.y
+			val took = ticks
+			do {
+				look(head(steer, 0.0f))
+				push(jump = ticks == took)
+				steer = ghost.update(sim.x, sim.y, sim.z, sim.vx, sim.vz, sim.onGround, sim.friction)
+				if (sim.collided || steer.water > 0.0 || steer.brake || steer.arrived || ++ticks > took + LOOK + FLIGHT) return false
+			} while (!sim.onGround)
+			if (ticks - took < KEY_DELAY || steer.offPath > LEAP_LANDING || abs(sim.y - level) > WalkCells.SLOPE_STEP + RISE || sim.friction != WalkFollower.NORMAL_FRICTION) return false
+		}
+		return steer.progress - start >= ticks * from.physics.runSpeed * WalkPhysics.JUMP_GAIN
+	}
+
 	/** Runs ahead from [from] with the keys turned by [turn] for [count] ticks after [delay] of them, and along the way before and after; in tick [leap] it jumps. It gives up once it cannot [beat] a run before it any more, one that only [looks] for trouble once there is none in time. */
 	private fun run(
 		from: WalkSteering.Body, walk: WalkSteering, turn: Float, count: Int, delay: Int, leap: Int = -1,
 		beat: Double = Double.NEGATIVE_INFINITY, looks: Boolean = false,
 	) {
-		ghost.resume(way)
-		keys.resume(walk)
-		sim.place(from)
-		sim.sprinting = from.sprinting
-		sim.fallen = from.fallen
-		body.stepHeight = from.stepHeight
-		body.physics = from.physics
-		yaw = from.yaw.toDouble()
-		yawSpeed = from.yawSpeed
 		trouble = LOOK
 		leaves = false
 		landing = Double.MAX_VALUE
 		val pace = from.physics.runSpeed
 		val path = way.path
 		var lost = 0.0
-		var steer = ghost.update(sim.x, sim.y, sim.z, sim.vx, sim.vz, sim.onGround, sim.friction)
+		var steer = begin(from, walk)
 		val start = steer.progress
 		val harm = harmAhead(start, start + LOOK * pace + HARM_BESIDE)
 		worth = worth(steer, start)
@@ -130,23 +151,8 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 			if (steer.arrived || (tick >= until && (sim.onGround || drops))) break
 			if (path.segmentKind(steer.segment) == WalkCells.JUMP || steer.water > 0.0) leaves = true
 			if (looks && (leaves || tick > NEAR && trouble > NEAR && sim.onGround)) return
-			val aim = EtherwarpRays.yawOf(steer.lookX - sim.x, steer.lookZ - sim.z)
-			body.x = sim.x
-			body.y = sim.y
-			body.z = sim.z
-			body.vx = sim.vx
-			body.vy = sim.vy
-			body.vz = sim.vz
-			body.onGround = sim.onGround
-			body.fallen = sim.fallen
-			body.sprinting = sim.sprinting
-			body.stopsSprint = sim.stopsSprint
-			body.friction = sim.friction
-			body.yaw = yaw.toFloat()
-			body.yawSpeed = yawSpeed
-			body.targetYaw = aim
 			val turned = tick >= delay && tick < delay + count
-			keys.head(steer, body, if (turned) turn else 0.0f)
+			val aim = head(steer, if (turned) turn else 0.0f)
 			val held = harm && tick < until && sim.onGround && !drops && !steer.jump && tick != leap && !keys.holds(steer, body)
 			look(aim)
 			val fast = hypot(sim.vx, sim.vz) / KEEP
@@ -166,12 +172,10 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 				keys.takeOver(0)
 				trouble = minOf(trouble, tick)
 			}
-			val push = TravelKeys.keyPush(yaw.toFloat(), keys.forward, keys.left, TravelKeys.keyInputScale(keys.forward, keys.left, sneaking = false, 1.0))
-			sim.sprinting = keys.forward > 0 && !sim.stopsSprint && (keys.sprint || sim.sprinting)
 			val jump = sim.onGround && (steer.jump || tick == leap)
 			// Up in a jump is on the way.
 			if (sim.onGround) leapt = jump
-			sim.tick(push[0], push[1], jump, yaw.toFloat())
+			push(jump)
 			val moved = hypot(sim.x - x, sim.z - z)
 			val back = (steer.progress - BESIDE).coerceAtLeast(0.0)
 			val on = minOf(path.length, steer.progress + moved + BESIDE)
@@ -208,6 +212,48 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 			}
 		}
 		worth -= lost
+	}
+
+	/** [sim], [ghost], [keys] and the camera are where [from] and [walk] are now. */
+	private fun begin(from: WalkSteering.Body, walk: WalkSteering): WalkFollower.Steer {
+		ghost.resume(way)
+		keys.resume(walk)
+		sim.place(from)
+		sim.sprinting = from.sprinting
+		sim.fallen = from.fallen
+		body.stepHeight = from.stepHeight
+		body.physics = from.physics
+		yaw = from.yaw.toDouble()
+		yawSpeed = from.yawSpeed
+		return ghost.update(sim.x, sim.y, sim.z, sim.vx, sim.vz, sim.onGround, sim.friction)
+	}
+
+	/** The [keys] of [sim] for its next tick along [steer], turned by [turn]; returns where its camera turns to. */
+	private fun head(steer: WalkFollower.Steer, turn: Float): Float {
+		val aim = EtherwarpRays.yawOf(steer.lookX - sim.x, steer.lookZ - sim.z)
+		body.x = sim.x
+		body.y = sim.y
+		body.z = sim.z
+		body.vx = sim.vx
+		body.vy = sim.vy
+		body.vz = sim.vz
+		body.onGround = sim.onGround
+		body.fallen = sim.fallen
+		body.sprinting = sim.sprinting
+		body.stopsSprint = sim.stopsSprint
+		body.friction = sim.friction
+		body.yaw = yaw.toFloat()
+		body.yawSpeed = yawSpeed
+		body.targetYaw = aim
+		keys.head(steer, body, turn)
+		return aim
+	}
+
+	/** One tick of [sim] with its [keys]. */
+	private fun push(jump: Boolean) {
+		val push = TravelKeys.keyPush(yaw.toFloat(), keys.forward, keys.left, TravelKeys.keyInputScale(keys.forward, keys.left, sneaking = false, 1.0))
+		sim.sprinting = keys.forward > 0 && !sim.stopsSprint && (keys.sprint || sim.sprinting)
+		sim.tick(push[0], push[1], jump, yaw.toFloat())
 	}
 
 	private fun harmAhead(from: Double, to: Double): Boolean = (way.path.cellAt(from)..way.path.cellAt(to)).any {
@@ -300,6 +346,10 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 		/** A jump taken early has to land this close to the way. */
 		private const val LEAP_LANDING = 0.45
 		private const val SLOWED = 0.92
+		/** Blocks of the way behind the last of the [jumps] that have to be as good as those before, for the slide. */
+		private const val AFTER_JUMPS = 2.0
+		/** A jump key held down jumps again only after so many ticks (vanilla): under a low ceiling the body is down before that, and nobody hammers the key there. */
+		private const val KEY_DELAY = 10
 		/** What a turn has to bring, letting go more than that, and what may be lost by waiting for the next tick (ticks of the run). */
 		private const val GAIN = 0.3
 		private const val FREE = 0.5

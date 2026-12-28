@@ -168,16 +168,22 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	private var drops = false
 	/** The body of the last [rest] only lands there with the keys through the fall. */
 	private var steered = false
+	/** In a sprint jump of a row ([sprintJump]), and the key stays down for the next one. */
+	private var jumping = false
+	private var jumpsOn = false
+
 	/** In the air off a planned drop, and it comes down on the way: whatever lies below on the way there is passed. */
 	var landsBelow = false
 		private set
 
 	/**
 	 * The keys along [steer] ([release]: none of them, the body only slides on); [aims]: the camera is on a warp's target, not on
-	 * its turn along the way.
+	 * its turn along the way. [sprintJumps]: it may go on in sprint jumps where that is faster.
 	 */
-	fun update(steer: WalkFollower.Steer, body: Body, release: Boolean = false, aims: Boolean = false) {
+	fun update(steer: WalkFollower.Steer, body: Body, release: Boolean = false, aims: Boolean = false, sprintJumps: Boolean = false) {
 		remember(body)
+		val inRow = jumping
+		jumping = false
 		sneak = false
 		walks = false
 		lost = false
@@ -277,6 +283,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		val sinks = pressed && drops && body.onGround && ending == WalkEdges.Rest.STAYS && coasting == WalkEdges.Rest.LANDS && steer.way?.sinks() == true
 		if (pressed && holds(ending) && !past && !lets && !sinks) {
 			heldTicks = 0
+			if (sprintJumps && moves && !jump && !aims && !drops && bend == 0.0f) jump = sprintJump(steer, body, inRow)
 			return
 		}
 		if (moves) heldTicks++
@@ -322,6 +329,24 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		left = 0
 		sprint = false
 		jump = false
+	}
+
+	/**
+	 * The jump key of a run that gets on faster in sprint jumps ([WalkPace.jumps]). It begins them only for a whole row, straight ahead with the
+	 * forward key alone and the camera along the way, and each one of it ([inRow]) only as long as the next is good too. As with a player's hand
+	 * the key stays down from one to the next, and goes up in the air before the last one lands.
+	 */
+	private fun sprintJump(steer: WalkFollower.Steer, body: Body, inRow: Boolean): Boolean {
+		val row = body.physics.sprintJumps ?: return false
+		if (!body.onGround) {
+			jumping = inRow
+			return inRow && (jumpsOn || body.vy > 0.0)
+		}
+		if (forward != 1 || left != 0 || !sprint || !body.sprinting || starts || !steer.clear || aside > JUMP_ASIDE) return false
+		val pace = pace(steer)?.takeIf { it.jumps(body, this, if (inRow) 1 else row.count) } ?: return false
+		jumping = true
+		jumpsOn = !inRow || pace.jumps(body, this, 2)
+		return true
 	}
 
 	/** The sneak key has something to hold on to: ground within a step below the feet, or in the air below where they left it. */
@@ -501,6 +526,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		this.forward = forward
 		this.left = left
 		this.sprint = sprint
+		if (forward <= 0) jumping = false
 	}
 
 	/** A new tick: the keys are those of the one before, and none so far. */
@@ -758,6 +784,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		private const val COMES_ROUND = 40.0
 		/** A slide that ends this much (blocks) short of its length runs into something. */
 		private const val HITS = 0.1
+		/** A sprint jump goes where the camera looks: the way may lie so many degrees off that. */
+		private const val JUMP_ASIDE = 12.0
 		/** A camera with less than this left to turn (degrees) holds nothing up. */
 		private const val TURN_LEFT = 20.0
 		/** A way further off the camera than this (degrees) takes the side or back keys alone. */

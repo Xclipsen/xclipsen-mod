@@ -532,7 +532,7 @@ XCLIPSEN_CROSS_REACH=0 scripts/cross-walks.sh                             # to t
   use them (`XCLIPSEN_TRIP_DIR` there; the other way round `XCLIPSEN_CROSS_LISTS=src/testmod/resources/xclipsen_testmod_trips`). Trips named `Tour n` belong together: goals in a row without a new start.
   `places/<island>.tsv` beside them holds the places between which more ways are drawn.
 - **What it judges** (`CrossJudge`): stutter up and down that the planned way does not ask for, to and fro, speed dips, going up or
-  back on the way down, jumps with Autostep, standing, stalls, late and frequent plans, unplanned falls (apart from them: a ledge that ends a planned
+  back on the way down, jumps with Autostep, sprint jumps that come alone or in a row slower than the run, standing, stalls, late and frequent plans, unplanned falls (apart from them: a ledge that ends a planned
   drop part way down), harm (what a move only goes through, too), key changes, view
   against movement, the forward key down while the view is more than 60 degrees off where the body is 2.5 blocks later (`runs before it looks`),
   turns of 120 degrees and more within half a second with it down (`turns round on the run`; mostly spiral stairs, whose way turns like that), how calm the view is (share of the run it rests,
