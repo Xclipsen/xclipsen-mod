@@ -92,6 +92,7 @@ feet moves the player to the middle of the block.
   With no heal item set it is the same once the health is low.
 - **Splatter** (Rift): it takes 8 hearts of the player's most when it is nearly dead, so it is hit only with more than those, healed up
   before. The hearts it knocks out show as heart particles; the bot walks over them while some of its hearts are missing.
+  The one that has just taken them is finished off first, before the hearts are picked up: it has little health left then.
 - **Rift Time over**: it ends without the alarm one second before, and a world change in the last 20 s counts as that.
 
 Outside the Rift, **Random Breaks** let it stand still for 1 to 3 minutes every 20 to 40.

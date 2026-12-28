@@ -33,6 +33,26 @@ internal object Splatter {
 		label.equals(NAME, ignoreCase = true) && ownHealth <= TAKES && (mobHealth == null || mobHealth > OVER)
 }
 
+/** The Splatter that has just taken its hearts: nearly dead, whatever its label still says, and harmless to hit from then on. Pure. */
+internal class SplatterBurst {
+	private var most = 0f
+
+	/** The id of that Splatter, or -1. */
+	var by = -1
+		private set
+
+	/** Once a tick with the most health there is now; [fighting]: the mob that is being hit, or -1. */
+	fun tick(maxHealth: Float, fighting: Int) {
+		if (maxHealth <= Splatter.TAKES && most > Splatter.TAKES) by = fighting
+		most = maxHealth
+	}
+
+	fun clear() {
+		most = 0f
+		by = -1
+	}
+}
+
 /**
  * The hearts a Splatter knocks out of the player: they lie around as heart particles and give back their share of the health when
  * walked over. Collected from the particles the server sends. Pure.

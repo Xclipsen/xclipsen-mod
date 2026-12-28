@@ -138,6 +138,7 @@ internal object MobKillingBot {
 	private val footwork = MobFootwork(random)
 	private val healer = MobHealer()
 	private val hearts = HeartSpots()
+	private val burst = SplatterBurst()
 	private val cruxes = CruxFights(CruxBody)
 	private val impacts = MobImpacts()
 
@@ -259,6 +260,7 @@ internal object MobKillingBot {
 		skips.clear()
 		contest.clear()
 		hearts.clear()
+		burst.clear()
 		cruxes.clear()
 		impacts.clear()
 		knownMobs = HashSet()
@@ -500,6 +502,7 @@ internal object MobKillingBot {
 	/** Heals when the health is low; true while the hands are at it, null when this tick is over with it. */
 	private fun heal(client: Minecraft, player: LocalPlayer, config: BridgeConfig): Boolean? {
 		if (player.maxHealth > fullHealth) fullHealth = player.maxHealth
+		burst.tick(player.maxHealth, target?.takeIf { state == State.FIGHT }?.id ?: -1)
 		val inRift = island == IslandType.THE_RIFT
 		val slot = if (healsNoMore) -1 else config.mobKillingHealSlot - 1
 		val low = config.mobKillingHealBelowPercent / 100.0
@@ -573,7 +576,7 @@ internal object MobKillingBot {
 	/** Whether the mob [id] is a Splatter that must not be hit with the hearts there are now. */
 	private fun needsHearts(player: LocalPlayer, id: Int): Boolean {
 		val seen = scanner.find(id) ?: return false
-		return island == IslandType.THE_RIFT && Splatter.needsHearts(seen.label, seen.health, player.health)
+		return island == IslandType.THE_RIFT && id != burst.by && Splatter.needsHearts(seen.label, seen.health, player.health)
 	}
 
 	private fun startFleeing() {
