@@ -514,7 +514,7 @@ internal class Traveler(
 
 	/** The AOTV stays in hand: a warp is under way, or the way is long enough for another one soon. */
 	val keepsAotv: Boolean
-		get() = phase == Phase.WARPING || phase == Phase.LAVA || phase == Phase.MOVING && step.isActive || (phase == Phase.WALKING && gear?.isRare == false && tick >= nextHopCheck && remaining > KEEP_AOTV_BLOCKS)
+		get() = phase == Phase.WARPING || phase == Phase.LAVA || step.isActive || (phase == Phase.WALKING && gear?.isRare == false && tick >= nextHopCheck && remaining > KEEP_AOTV_BLOCKS)
 	private var remaining = 0.0
 
 	/** A chat or action-bar line: Hypixel's refusal of the warp ends its wait early ([EtherwarpStep.onMessage]), and what it says to a `/warp`. */
