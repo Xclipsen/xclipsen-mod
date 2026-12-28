@@ -6,11 +6,13 @@ import de.xclipsen.ircbridge.EspNameMatchMode
 import de.xclipsen.ircbridge.EspRule
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
+import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.MenuClicks
 import de.xclipsen.ircbridge.automation.SentCommands
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.travel.TravelGoal
 import de.xclipsen.ircbridge.automation.travel.Traveler
+import de.xclipsen.ircbridge.automation.travel.WalkKeys
 import de.xclipsen.ircbridge.loot.LootTracker
 import de.xclipsen.ircbridge.slayer.AtonedDangers
 import de.xclipsen.ircbridge.slayer.MaddoxFlow
@@ -228,7 +230,10 @@ internal class MobSlayer(private val host: SlayerHost) {
 
 	private fun stand() {
 		host.letGo()
-		if (host.traveler.phase != Traveler.Phase.HOLDING) host.traveler.hold()
+		// The feet may still run on after a Wither Impact.
+		if (host.traveler.phase == Traveler.Phase.HOLDING && !WalkKeys.active) return
+		host.traveler.hold()
+		AutomationInput.sneak = false
 	}
 
 	/** Every step of a call goes to the log; that there is no quest for a while, to the player, once for each reason. */
