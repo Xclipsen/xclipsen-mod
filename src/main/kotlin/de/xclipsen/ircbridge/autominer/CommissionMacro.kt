@@ -211,7 +211,7 @@ internal object CommissionMacro : MinerDriver {
 	/**
 	 * Fastest commission first (la 2026-12-20): the estimated ticks to finish [commission] here: the items it still needs
 	 * at the ore's [pace], plus the way to its ore:
-	 * none in reach, else the best listed spot's distance ([GlaciteSpots]) at the walk's pace. Null when the amount is
+	 * none in reach, else the one to the best listed spot ([GlaciteSpots]) at the walk's pace. Null when the amount is
 	 * unknown (the most advanced then).
 	 */
 	private fun ticksLeft(commission: CommissionTracker.Commission, inReach: Set<String>, player: LocalPlayer): Double? {
@@ -220,8 +220,8 @@ internal object CommissionMacro : MinerDriver {
 		val travel = if (family in inReach) {
 			0.0
 		} else {
-			GlaciteSpots.best(listOf(family), player.x, player.y, player.z, walker.traveler.ticksPerBlock(), MinerWalk.oreTicks(family), 0.0) { false }
-				?.let { spot -> spot.distanceTo(player.x, player.y, player.z) * GlaciteSpots.DETOUR * walker.traveler.ticksPerBlock() }
+			GlaciteSpots.list().best(listOf(family), player.x, player.y, player.z, walker.traveler.ticksPerBlock(), MinerWalk.oreTicks(family), 0.0) { false }
+				?.let { it.way * walker.traveler.ticksPerBlock() }
 				?: return null
 		}
 		return left * pace.ticksPerItem(family, MiningSpreadFeature.miningSpeed(family)) + travel
