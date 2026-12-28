@@ -550,7 +550,7 @@ object CustomEspFeature {
 		val tabLines = client.connection?.onlinePlayers.orEmpty().mapNotNull { entry ->
 			entry.tabListDisplayName?.string?.let { EspRule.cleanText(it, 160) }
 		}
-		val scoreboardLines = LocationTracker.sidebarLines(client)
+		val scoreboardLines = LocationTracker.sidebarLines(client).map { EspRule.cleanText(it, 160) }
 		val bossbarLines = (client.gui.hud.bossOverlay as BossHealthOverlayAccessor).xclipsenEvents().values.map { event ->
 			EspRule.cleanText(event.name.string, 160)
 		}

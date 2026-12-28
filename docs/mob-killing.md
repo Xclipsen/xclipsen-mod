@@ -24,7 +24,7 @@ Start: the B launcher, its own key, `/xclipsen mobkilling start|stop`. The list:
 ## The list
 
 An entry names a mob by what its label says without level and health (`[Lv30] Crypt Ghoul 2,000/2,000❤` is `Crypt Ghoul`), or, for
-mobs without a label, by type and armor. All filters that are set must fit. Each entry has a priority (1 to 10) and may have a weapon
+mobs without a label, by type and armor. All filters that are set must fit. Each entry has a priority (0 to 10) and may have a weapon
 slot of its own. When several entries fit, the highest priority counts, then the upper one.
 
 - A real player never matches. Bodies shaped like a player and armor stands with a head count only when their label shows health: the

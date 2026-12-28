@@ -72,8 +72,8 @@ internal class MobHits {
 		tick - mob.last <= OWN_TICKS && (mob.id == id || square(mob.x - x) + square(mob.y - y) + square(mob.z - z) <= CLEAVE_RADIUS * CLEAVE_RADIUS)
 	}
 
-	/** Goes through the mobs that were hit; [look] tells what is to be seen of one. [window]: ticks until the server's answer to a hit is here. */
-	fun update(tick: Long, window: Long, look: (Int) -> State?): List<Result> {
+	/** Goes through the mobs that were hit; [look] tells what is to be seen of one. [window]: ticks until the server's answer to a hit is here; [inSight]: whether a mob that was there last and is gone has died. */
+	fun update(tick: Long, window: Long, inSight: (x: Double, z: Double) -> Boolean = { _, _ -> true }, look: (Int) -> State?): List<Result> {
 		killed.values.removeIf { tick - it.tick > CREDIT_TICKS }
 		if (mobs.isEmpty()) return emptyList()
 		val results = ArrayList<Result>()
@@ -83,7 +83,7 @@ internal class MobHits {
 			val state = look(mob.id)
 			if (state == null) {
 				iterator.remove()
-				if (tick - mob.last > CREDIT_TICKS) continue
+				if (tick - mob.last > CREDIT_TICKS || !inSight(mob.x, mob.z)) continue
 				noteAnswer(mob, tick)
 				if (!mob.answered) learn(mob.ruleId, killed = mob.hits == 1)
 				killed[mob.id] = Killed(mob.hits, tick)

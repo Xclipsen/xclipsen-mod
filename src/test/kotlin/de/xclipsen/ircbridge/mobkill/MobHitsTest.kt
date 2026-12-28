@@ -250,4 +250,13 @@ class MobHitsTest {
 		hits.clear()
 		assertEquals(MobHits.guess(50), hits.window(50))
 	}
+
+	@Test
+	fun `a mob that is only out of sight is no kill`() {
+		world.health[1] = 100.0
+		world.hit(1, tick = 0)
+		assertTrue(hits.update(3, WINDOW, inSight = { _, _ -> false }) { null }.isEmpty())
+		assertEquals(0, hits.on(1))
+		assertFalse(hits.isOneHit("ghoul"))
+	}
 }
