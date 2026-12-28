@@ -21,7 +21,7 @@ The file is bundled into the core JAR and read by `ReleaseNotes.kt`; `ReleaseNot
 - New Spotify Lyrics: the Spotify song and its synced lyrics as a SkyBlock HUD card, via Spotifast
 - New Auto Miner, Commission Macro: vein mining, Gourmand, shafts; autonomous Glacite commissions
 - Change Minigames: new look, a Minigame Hub with an Online tab and an Invites screen
-- Change Hideonleaf: left clicks, Click Distance, Follow Bullet, Jump Boost off, own key, less stuck
-- Fix Honey Trees: right "lather now" advice and reliably learned attract times
+- Change Galatea: Hideonleaf left clicks, Follow Bullet, own key, less stuck; Honey Tree advice
 - New Mining: CH Scanner, Divan Macro, ores, warp invite/ask, Portal ESP, faster claims, ability block
+- New Rift: pathfinding warps with the Aspect of the Leech where walking takes much longer
 - Removed: the broken Wormhole Finder and the outdated Purple Terracotta highlight

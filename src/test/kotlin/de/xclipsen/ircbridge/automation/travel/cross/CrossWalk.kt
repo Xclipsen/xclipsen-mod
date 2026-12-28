@@ -28,7 +28,7 @@ import java.util.SplittableRandom
 import kotlin.math.floor
 
 /** The player of a walk, as the simulation's profiles (docs/testing.md): P1 is la, each other one changes one thing. */
-internal class CrossProfile(val name: String, val speed: Int = 400, val step: Double = 1.2, val jumpBoost: Int = 4) {
+internal class CrossProfile(val name: String, val speed: Int = 400, val step: Double = 1.2, val jumpBoost: Int = 4, val mana: Int = 1362, val leech: Boolean = false) {
 	/** Walks all the way: no AOTV. */
 	val foot: Boolean get() = !name.removeSuffix("s").endsWith("w")
 	/** Takes a `/warp` where it is quicker. */
@@ -45,6 +45,8 @@ internal class CrossProfile(val name: String, val speed: Int = 400, val step: Do
 			"p6" -> CrossProfile(name, speed = 300)
 			"p7" -> CrossProfile(name, speed = 500)
 			"p8" -> CrossProfile(name, step = 0.6, jumpBoost = 0)
+			// In the Rift, where only the Aspect of the Leech warps.
+			"rift" -> CrossProfile(name, speed = 105, step = 0.6, jumpBoost = 0, mana = 100, leech = true)
 			else -> error("no profile $name")
 		}
 
@@ -63,7 +65,7 @@ internal class CrossWalk(
 	view: Int = VIEW, private val reach: Double = CrossTraveler.GOAL_REACHED,
 ) {
 	private val speed = profile.speed / 1000.0
-	val player = CrossPlayer.create()
+	val player = CrossPlayer.create(profile.leech)
 	private val level = CrossLevel.create(terrain, dimension, view, player)
 	private val client = CrossMinecraft.create(level, player)
 	private val random = SplittableRandom(seed)
@@ -73,7 +75,7 @@ internal class CrossWalk(
 	val track = CrossTrack(speed * 1.3 * 2.16)
 
 	private var tick = 0
-	var mana = MAX_MANA
+	var mana = profile.mana
 	/** Ticks the server answers a warp later than usual. */
 	var late = 0
 	/** What the server sends and when it is there: teleports, the talisman's step height, chat. */
@@ -178,7 +180,7 @@ internal class CrossWalk(
 		val from = body
 		packets.filter { it.due <= tick }.also { packets.removeAll(it) }.forEach { it.apply() }
 		if (body !== from) landed = true
-		if (tick % MANA_TICKS == 0) mana = minOf(MAX_MANA, mana + MANA_PULSE)
+		if (tick % MANA_TICKS == 0) mana = minOf(profile.mana, mana + profile.mana / MANA_PULSE)
 		if (tick % (MANA_TICKS / 2) == 0) showMana()
 		clicks()
 		val keys = Input(WalkKeys.forward, WalkKeys.back, WalkKeys.left, WalkKeys.right, WalkKeys.jump, AutomationInput.sneak, WalkKeys.sprint).takeIf { WalkKeys.active || AutomationInput.sneak } ?: Input.EMPTY
@@ -237,8 +239,8 @@ internal class CrossWalk(
 		val x = player.x
 		val y = player.y
 		val z = player.z
-		val etherwarp = player.lastSentInput.shift()
-		val cost = if (etherwarp) ETHERWARP_MANA else TRANSMISSION_MANA
+		val etherwarp = player.lastSentInput.shift() && !profile.leech
+		val cost = if (etherwarp) ETHERWARP_MANA else if (profile.leech) LEECH_MANA else TRANSMISSION_MANA
 		val delay = 3 + random.nextInt(2) + late
 		if (mana < cost) return send(2) { walker.onMessage("You do not have enough mana to do this!") }
 		var tx = 0
@@ -256,7 +258,7 @@ internal class CrossWalk(
 			ty = BlockPos.getY(landing)
 			tz = BlockPos.getZ(landing)
 		} else {
-			val landing = Transmission.landingCell(cells, x, y, z, player.yRot, player.xRot, TRANSMISSION_RANGE)
+			val landing = Transmission.landingCell(cells, x, y, z, player.yRot, player.xRot, if (profile.leech) LEECH_RANGE else TRANSMISSION_RANGE)
 			if (landing == EtherwarpRays.NONE) {
 				track.warp("blocked")
 				return send(2) { walker.onMessage("There are blocks in the way!") }
@@ -314,7 +316,7 @@ internal class CrossWalk(
 		level.look(x, z)
 	}
 
-	private fun showMana() = AotvMana.onActionBar(Component.literal("40/40❤     %,d/%,d✎ Mana".format(java.util.Locale.ROOT, mana, MAX_MANA)))
+	private fun showMana() = AotvMana.onActionBar(Component.literal("40/40❤     %,d/%,d✎ Mana".format(java.util.Locale.ROOT, mana, profile.mana)))
 
 	private fun record(keys: Input, landed: Boolean) {
 		val feet = BlockPos.containing(body.x, body.y + 1.0E-4, body.z)
@@ -369,13 +371,15 @@ internal class CrossWalk(
 		private const val VOID = 20
 		/** Three seconds in fire or lava end a walk: nobody lives on from there. */
 		private const val BURNT = 60
-		private const val MAX_MANA = 1362
-		private const val MANA_PULSE = 38
+		/** This part of all mana comes back at every pulse. */
+		private const val MANA_PULSE = 35
 		private const val MANA_TICKS = 20
 		private const val ETHERWARP_MANA = 81
 		private const val TRANSMISSION_MANA = 21
 		private const val ETHERWARP_RANGE = 61.0
 		private const val TRANSMISSION_RANGE = 12.0
+		private const val LEECH_MANA = 60
+		private const val LEECH_RANGE = 4.0
 		private const val ANSWER_TICKS = 4
 		private const val SCROLL_TICKS = 30
 	}

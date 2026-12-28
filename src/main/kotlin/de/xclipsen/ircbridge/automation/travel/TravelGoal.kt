@@ -98,7 +98,7 @@ internal sealed interface TravelGoal {
 
 /** How a [Traveler] may travel. */
 internal class TravelOptions(
-	/** Etherwarps and instant transmissions with the hotbar's AOTV; false walks all the way. */
+	/** Etherwarps and instant transmissions with the hotbar's AOTV, in the Rift with its Aspect of the Leech; false walks all the way. */
 	val warps: Boolean = true,
 	/** Ladders and vines where no warp leads past them; false stays on the ground. */
 	val climbs: Boolean = true,
@@ -109,4 +109,6 @@ internal class TravelOptions(
 	 * the server: only for a caller that lets it ([Traveler.isScrolling]) and finds nothing there it would miss after it.
 	 */
 	val scrolls: Boolean = false,
+	/** Mana no warp touches, out of lava neither: the caller needs it. As long as the action bar shows none, there is no warp then. */
+	val manaReserve: Int = 0,
 )
