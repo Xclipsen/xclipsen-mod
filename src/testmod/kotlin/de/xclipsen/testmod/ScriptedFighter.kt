@@ -32,7 +32,7 @@ internal object ScriptedFighter : MobBot {
 	private const val ON_HEART = 0.5
 	private const val SKIP_TICKS = 200L
 
-	private val traveler = Traveler(stepsRotation = false) { LOGGER.debug("{}", it) }
+	private val traveler = Traveler(stepsRotation = false) { LOGGER.info("[MobRun] TRAVEL {}", it) }
 	private var tick = 0L
 	private var clicked = 0L
 	private var healed = 0L
