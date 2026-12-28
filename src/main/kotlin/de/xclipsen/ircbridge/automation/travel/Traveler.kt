@@ -968,11 +968,15 @@ internal class Traveler(
 			start: Long, maxNodes: Int, maxBlocks: Double, water: WaterWay, goals: LongSet = LongSets.EMPTY_SET, goal: TravelGoal? = null,
 			physics: WalkPhysics = this.physics,
 		): WalkSearch {
-			val cells = pads.plan(cells, start, *goals.toLongArray())
+			val strict = pads.plan(this.cells, start, *goals.toLongArray())
+			// Only the trip itself may squeeze past a pad, and not with a leap.
+			val past = goal?.let { pads.past(this.cells, start, *goals.toLongArray()) }
+			val cells = past ?: strict
 			return WalkSearch(
-				cells, start, maxNodes = maxNodes, maxBlocks = maxBlocks, bannedEdges = banned, floorCost = floorCost, physics = physics,
+				cells, start, maxNodes = maxNodes, maxBlocks = maxBlocks, bannedEdges = banned, physics = physics,
+				floorCost = if (past == null) floorCost else { x, y, z -> floorCost(x, y, z) + past.price(x, y, z) },
 				goals = goals, instead = goal?.let { it::detour }, insteadWithin = goal?.reach ?: 0, seen = seen, water = water, stands = if (goal != null) stands else null,
-				climbs = if (options.climbs) WalkClimb(cells, physics, ladderGear) else null, leaps = if (options.leaps) WalkLeap(cells, physics, missed) else null,
+				climbs = if (options.climbs) WalkClimb(cells, physics, ladderGear) else null, leaps = if (options.leaps) WalkLeap(strict, physics, missed) else null,
 				warps = if (goal != null) warp?.invoke(cells) else null,
 				moveCost = if (water.warping) WARPED_MOVES else 1.0, climbCost = if (!water.warping) 1.0 else if (ladderGear != null) WARPED_CLIMBS else WARPED_MOVES,
 				beyondPrice = beyondPrice,
@@ -1026,7 +1030,7 @@ internal class Traveler(
 				val raw = search.partialPath()?.takeIf { search.found || it.cells.size > 1 }
 				// The feet stand and coast at the end of a leg if the next one is late: not in or beside fire or lava.
 				val end = if (search.found) raw else raw?.endAwayFromHarm(search.cells)
-				val way = end?.let { WalkPath.smooth(search.cells, it) }
+				val way = end?.let { WalkPath.smooth((search.cells as? PadGuard.Past)?.along(it.cells) ?: search.cells, it) }
 				if (way != null && prices.again(sight.cells, way, endsShort = !search.found)) continue
 				return@submit Way(way, search.found, search.leadsOn, stays = raw != null && way == null, search.settled, if (isCut) null else search.promise, search.nowhere, roomOf(search))
 			}

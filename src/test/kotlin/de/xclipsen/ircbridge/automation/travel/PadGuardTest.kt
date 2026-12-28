@@ -41,6 +41,27 @@ class PadGuardTest {
 	}
 
 	@Test
+	fun `a search leads past a pad along its rim only where nothing else leads on`() {
+		val guard = PadGuard(listOf(pad()))
+		fun past(grid: WalkGrid, from: Long, to: Long): WalkPath? {
+			val cells = guard.past(grid, from, to)
+			val search = WalkSearch(cells, from, to, floorCost = cells::price)
+			if (search.runAll() != WalkSearch.Status.FOUND) return null
+			val raw = search.partialPath()!!
+			return WalkPath.smooth(cells.along(raw.cells), raw)
+		}
+		val from = cell(0, 100, 0)
+		val to = cell(24, 100, 0)
+		val open = assertNotNull(path(guard.plan(field()), from, to))
+		assertEquals(open.length, assertNotNull(past(field(), from, to)).length, 1.0E-9, "the way round it is as before")
+		// Between walls: a whole block stays free beside the pad, or only half of one.
+		fun corridor(wide: Int) = field().box(-20, 100, -wide - 1, 40, 103, -wide - 1).box(-20, 100, wide + 1, 40, 103, wide + 1)
+		assertNull(path(guard.plan(corridor(3)), from, to))
+		assertTrue(clearance(assertNotNull(past(corridor(3), from, to))) >= 1.3)
+		assertNull(past(corridor(2), from, to))
+	}
+
+	@Test
 	fun `nobody drops onto a pad`() {
 		// A ledge two up that ends one block before the patch, the floor below on both sides of it.
 		val grid = field().box(0, 100, -20, 9, 101, 20)
