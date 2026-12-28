@@ -330,10 +330,11 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 	/** In a sprint jump, or on the ground between two of them. */
 	private fun isJumping(tick: Int): Boolean = sprintJumps.any { tick in it.first - 1..it.last }
 
-	/** The way has a jump of its own where this flight goes. */
+	/** The way has a jump of its own where this flight goes, or it is a leap. */
 	private fun isPlannedJump(flight: IntRange): Boolean {
 		val at = ticks[flight.first]
 		val way = at.way ?: return true
+		if (at.phase == Traveler.Phase.MOVING.name) return true
 		val to = ticks[flight.last].takeIf { it.way === way }?.along ?: (at.along + FLIGHT)
 		return way.range(at.along - 0.5, maxOf(to, at.along + 1.1) + 0.5).any { it > 0 && way.kinds[it].toInt() == WalkCells.JUMP }
 	}
