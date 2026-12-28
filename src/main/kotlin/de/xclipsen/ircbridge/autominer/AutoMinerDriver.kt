@@ -35,8 +35,8 @@ import net.minecraft.world.phys.Vec3
  * never claims, and it leaves its vein only for a while:
  * - A Mineshaft portal of a hunting run ([PortalTrip]): the alarm, the walk there, the wait for the player. The shaft is theirs;
  *   once they are back in the tunnels, or the portal is gone, the run goes back.
- * - 85 Cold ([CampReturn]): the warp to the Base Camp, warming up, and the way back on foot.
- * Both end at the place where it mined ([home]).
+ * - 85 Cold ([CampReturn]): the warp to the Base Camp, warming up, and the way back.
+ * Both end at the place where it mined ([home]). Only on the way there the walk may warp ([AutoMinerOptions.warpsBack]).
  *
  * The vein (la 2026-12-20) is the ore under the crosshair at the start, else the most common ore in reach
  * ([AutoMinerTargets.veinOf]), and stays until the next start. With no ore in reach at the start it is chosen once some
@@ -69,7 +69,7 @@ internal object AutoMinerDriver : MinerDriver {
 	private var startX = 0.0
 	private var startY = 0.0
 	private var startZ = 0.0
-	private val walk = MinerWalk(HypixelOres::family, ::walkAllowed, ::walkSettings)
+	private val walk = MinerWalk(HypixelOres::family, ::walkAllowed, ::walkSettings, ::warpsAllowed)
 	/** The vein's blocks mined around the start, until they are due back. */
 	private val regrowth = VeinRegrowth()
 	/** The Mithril vein of this run and its standing line; empty while it mines no Mithril. */
@@ -231,6 +231,13 @@ internal object AutoMinerDriver : MinerDriver {
 	private fun walkAllowed(): Boolean {
 		val current = AutoMinerBot.plan ?: return false
 		return current.families.isNotEmpty() && AutoMinerBot.miningIsland() != null && (home != null || !AutoMinerBot.atBaseCamp())
+	}
+
+	/** Warps only on the way back, and none starts at the vein: the last blocks are on foot, and so is the short way to a portal, which ends beside it. */
+	private fun warpsAllowed(): Boolean {
+		val home = home?.takeIf { AutoMinerOptions.warpsBack && portalCell == null } ?: return false
+		val player = Minecraft.getInstance().player ?: return false
+		return !MinerWalk.withinRadius(home, player.x, player.y, player.z, NO_WARP_RADIUS)
 	}
 
 	/** The plan's ore; spots only on the line, without one within [WALK_RADIUS] of the start, the ores they count anywhere in reach of them. */
@@ -424,10 +431,13 @@ internal object AutoMinerDriver : MinerDriver {
 		AutoMinerBot.resumeTool("back from the Mineshaft")
 	}
 
-	/** Hypixel's camp teleport of a frozen player, and its warp. */
-	override fun expectsTeleport(tick: Long): Boolean = AutoMinerBot.inGlaciteTunnels() && camp.expectsTeleport()
+	/** The walk's own warps, and in the tunnels Hypixel's camp teleport of a frozen player and its warp. */
+	override fun expectsTeleport(tick: Long): Boolean = walk.expectsTeleport(tick) || AutoMinerBot.inGlaciteTunnels() && camp.expectsTeleport()
+
+	override fun describeTeleports(tick: Long): String? = walk.describeTeleports(tick)
 
 	override fun onMessage(text: String, overlay: Boolean) {
+		walk.onMessage(text)
 		if (home != null || AutoMinerBot.inGlaciteTunnels()) camp.onMessage(text, overlay)
 	}
 
@@ -471,6 +481,8 @@ internal object AutoMinerDriver : MinerDriver {
 	private const val MS_PER_TICK = 50.0
 	/** How far from the start (blocks, feet to spot) the walk may take the player (la 2026-12-20: about 6). */
 	const val WALK_RADIUS = 6.0
+	/** On the way back no warp starts this close (blocks) to the place in the vein. */
+	private const val NO_WARP_RADIUS = 12.0
 	/** Mined blocks count for the regrowth wait this far from the start: what the walk area's spots reach. */
 	private const val REGROWTH_RADIUS = WALK_RADIUS + OreSpots.DEFAULT_REACH
 	/** Feet this far below a block's top (snow, a slab) still stand in the cell above it. */

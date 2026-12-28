@@ -385,6 +385,13 @@ internal object MiningSettings {
 				XclipsenSoundPickerRenderer.preview(config.autoMinerPortalAlertSoundId, config.autoMinerPortalAlertSoundVolume, config.autoMinerPortalAlertSoundPitch)
 			}
 		}
+		group("Travel") {
+			toggle(
+				"Warps on the Way Back", { it.autoMinerWarpsBack }, { config, value -> config.autoMinerWarpsBack = value },
+				description = "Teleports back to the vein from the Dwarven Base Camp and from a Mineshaft portal with the Aspect of the Void or " +
+					"End from your hotbar while it has the mana. Off, or without the mana, it walks. At the vein it never teleports.",
+			)
+		}
 		group("Safety") {
 			intSlider(
 				"Max Runtime", 0, AutoMinerOptions.MAX_RUNTIME_LIMIT_MINUTES, AUTO_MINER_SLIDER_STEP,

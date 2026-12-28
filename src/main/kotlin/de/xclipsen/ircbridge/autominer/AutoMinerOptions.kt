@@ -41,6 +41,10 @@ object AutoMinerOptions {
 	@Volatile
 	var wishedShaft: String? = null
 
+	/** On the way back to its vein (from the Base Camp or a Mineshaft portal) the walk may warp with the AOTV. */
+	@Volatile
+	var warpsBack = true
+
 	@Volatile
 	internal var portalSound = BotFailsafeAlert.Sound(DEFAULT_PORTAL_SOUND_ID, DEFAULT_PORTAL_SOUND_VOLUME, 1.0f)
 
@@ -93,6 +97,7 @@ object AutoMinerOptions {
 		gourmandSound = sound(config.autoMinerGourmandAlertSoundId, config.autoMinerGourmandAlertSoundVolume, config.autoMinerGourmandAlertSoundPitch)
 		mineshaftHunting = config.autoMinerMineshaftHunting
 		wishedShaft = normalizeWishedShaft(config.autoMinerWishedShaft).ifEmpty { null }
+		warpsBack = config.autoMinerWarpsBack
 		portalSound = sound(config.autoMinerPortalAlertSoundId, config.autoMinerPortalAlertSoundVolume, config.autoMinerPortalAlertSoundPitch)
 	}
 
