@@ -24,5 +24,4 @@ The file is bundled into the core JAR and read by `ReleaseNotes.kt`; `ReleaseNot
 - Change Minigames: new look, a Minigame Hub with an Online tab and an Invites screen
 - Change Galatea: Hideonleaf left clicks, Follow Bullet, own key, less stuck; Honey Tree advice
 - New Mining: CH Scanner, Divan Macro, ores, warp invite/ask, Portal ESP, faster claims, ability block
-- New Rift: pathfinding warps with the Aspect of the Leech where walking takes much longer
 - Removed: the broken Wormhole Finder and the outdated Purple Terracotta highlight
