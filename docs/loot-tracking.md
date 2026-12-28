@@ -96,7 +96,7 @@ object MobKillingProfitHudElement : XclipsenHudElement(id = "mob_killing_profit"
 
 Rows: place (not for the lifetime), kills (per mob when there are several, at most three), coins, Motes, drops value, the
 most valuable drops (count and value; `~` an approximate price, `…` a lookup still running, `?` unpriced), `+N more`,
-profit, bot time and the price side with its notes. The Motes row shows in the Rift and in every tally that has some. A
+the costs once there are some, profit, bot time and the price side with its notes. The Motes row shows in the Rift and in every tally that has some. A
 tally with Motes but neither coins nor valued drops leaves the coin, profit and price rows out, and its Drops row counts
 the items. Rates show `-/h` during the first minute of bot time.
 
@@ -129,7 +129,8 @@ The sidebar is read every 10 ticks while a run counts: `Purse: 423,085,776 (+5)`
 137,242` (formatting codes anywhere). One `BalanceWatcher` each:
 
 - the first reading after a start, a world change or 5 s without the line is only the baseline;
-- losses never count (purchases, death penalties, bank deposits, a vampire quest paid in Motes);
+- losses never count (purchases, death penalties, bank deposits, a vampire quest paid in Motes); what a bot spends of its
+  own accord it books itself (`bookCosts`: the quests of the Revenant slayer), and that comes off the profit;
 - gains only count when no server container screen is open and none closed in the last 3 s (NPC sales, Bazaar,
   Auction House, bank, trades, the Motes Grubber);
 - a single gain above 1,000,000 coins or 50,000 Motes per reading (half a second) is a jump that killing mobs cannot
@@ -181,7 +182,7 @@ Chat drops without a known id use the id learned from the inventory or a guess f
 
 ## Tallies and files
 
-Each tally holds bot time, runs, coins, Motes, kills by label and items by id (name, count, Rift mark; at most 512
+Each tally holds bot time, runs, coins, costs, Motes, kills by label and items by id (name, count, Rift mark; at most 512
 kinds, then the least counted kind makes room). Rates are per hour of bot time only and null during the first minute. A
 run books into the session, its place and the lifetime at once.
 
@@ -191,7 +192,7 @@ File: `config/Xclipsen/loot/<profile-uuid>.<source>.json`, e.g. `…/loot/0f1e�
 {
   "version": 1,
   "lifetime": {
-    "activeMs": 4320000, "runs": 2, "coins": 1281400.0, "motes": 0.0,
+    "activeMs": 4320000, "runs": 2, "coins": 1281400.0, "costs": 0.0, "motes": 0.0,
     "kills": { "Crypt Ghoul": 1100, "Golden Ghoul": 104 },
     "items": { "GOLDEN_POWDER": { "name": "Golden Powder", "count": 12, "rift": false } }
   },
