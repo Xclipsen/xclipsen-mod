@@ -287,9 +287,9 @@ internal class EtherwarpStep(
 
 	private fun tickSettle(player: LocalPlayer): Result {
 		sneak(!transmission)
-		if (!usable(player)) return fail("the Aspect of the Void left hotbar slot ${slot + 1}")
+		if (!usable(player)) return fail("the Aspect left hotbar slot ${slot + 1}")
 		if (!AutomationInput.selectHotbar(player, slot)) {
-			return if (phaseTicks > SELECT_TIMEOUT_TICKS) fail("could not take the Aspect of the Void") else Result.Running
+			return if (phaseTicks > SELECT_TIMEOUT_TICKS) fail("could not take the Aspect") else Result.Running
 		}
 		val motion = player.deltaMovement
 		val still = player.onGround() && motion.x * motion.x + motion.z * motion.z < STILL_SPEED_SQ
@@ -305,7 +305,7 @@ internal class EtherwarpStep(
 
 	private fun tickAim(client: Minecraft, player: LocalPlayer): Result {
 		sneak(!transmission)
-		if (!usable(player)) return fail("the Aspect of the Void left hotbar slot ${slot + 1}")
+		if (!usable(player)) return fail("the Aspect left hotbar slot ${slot + 1}")
 		if (player.inventory.selectedSlot != slot) {
 			AutomationInput.selectHotbar(player, slot)
 			return Result.Running
@@ -360,7 +360,7 @@ internal class EtherwarpStep(
 		jump = 0.0
 		teleportsAtClick = serverTeleports
 		refusal = null
-		AotvMana.beginCostObservation(!transmission)
+		if (AotvItems.isAotv(player.inventory.getItem(slot))) AotvMana.beginCostObservation(!transmission)
 		log(
 			"${if (transmission) "TRANSMISSION CLICK" else "CLICK"} at ${AutomationDebug.xyz(player.x, player.y, player.z)} onto ${short(target)} " +
 				"rot=${AutomationDebug.rot(player.yRot, player.xRot)}${if (transmission) "" else " clear=${clearance(player)}"}",
@@ -371,9 +371,9 @@ internal class EtherwarpStep(
 
 	/** A running warp until its click: hand, camera, sneak and click, each as early as it can, while the caller runs on. */
 	private fun tickPrepare(client: Minecraft, player: LocalPlayer): Result {
-		if (!usable(player)) return fail("the Aspect of the Void left hotbar slot ${slot + 1}")
+		if (!usable(player)) return fail("the Aspect left hotbar slot ${slot + 1}")
 		val held = AutomationInput.selectHotbar(player, slot)
-		if (!held && phaseTicks > SELECT_TIMEOUT_TICKS) return fail("could not take the Aspect of the Void")
+		if (!held && phaseTicks > SELECT_TIMEOUT_TICKS) return fail("could not take the Aspect")
 		val level = client.level ?: return Result.Running
 		val cells = cells(level)
 		// The camera follows the moving aim a little late: it aims from where the feet are by the time it is there.
@@ -578,7 +578,7 @@ internal class EtherwarpStep(
 		lastZ = player.z
 		if (running && !transmission && !staySneaking && !AutomationInput.hasPendingClick() && phaseTicks > SNEAK_RELEASE_TICKS) sneak(false)
 		val teleported = serverTeleports != teleportsAtClick
-		val verdict = landingVerdict(if (running) jump else moved, teleported, landedOn(player), phaseTicks)
+		val verdict = landingVerdict(if (running) jump else moved, teleported, landedOn(player), phaseTicks, if (transmission) range / 2.0 else JUMP_DISTANCE)
 		if (verdict == LandingVerdict.LANDED) return Result.Landed(ticks)
 		if (verdict == LandingVerdict.ELSEWHERE) {
 			val own = if (transmission) moved <= range + TRANSMISSION_SLACK else landedOnRay(player)
@@ -672,10 +672,10 @@ internal class EtherwarpStep(
 		return Result.Failed(reason, refused, surprise, elsewhere, noMana)
 	}
 
-	/** The item in [slot] still does this step's teleport: an Etherwarp AOTV, or any AOTV/AOTE for a transmission. */
+	/** The item in [slot] still does this step's teleport: an Etherwarp AOTV, or any Aspect for a transmission. */
 	private fun usable(player: LocalPlayer): Boolean {
 		val stack = player.inventory.getItem(slot)
-		return if (transmission) AotvItems.isAotv(stack) else AotvItems.hasEtherwarp(stack)
+		return if (transmission) AotvItems.transmits(stack) else AotvItems.hasEtherwarp(stack)
 	}
 
 	private fun setPhase(next: Phase) {
@@ -719,11 +719,12 @@ internal class EtherwarpStep(
 		 * tick since, as they run on until the teleport), [teleported] once a server position packet
 		 * came, [onLanding] the feet on the landing cell, [ticksSinceClick]. A teleport onto the landing cell is the warp at
 		 * any distance (a target two or three blocks away moves the feet that little); a jump beyond [JUMP_DISTANCE] is a
-		 * teleport too, on the landing cell or [LandingVerdict.ELSEWHERE].
+		 * teleport too, on the landing cell or [LandingVerdict.ELSEWHERE]; once the position packet came, one beyond [least] is, as
+		 * some transmissions go only a few blocks.
 		 */
-		internal fun landingVerdict(moved: Double, teleported: Boolean, onLanding: Boolean, ticksSinceClick: Int): LandingVerdict = when {
+		internal fun landingVerdict(moved: Double, teleported: Boolean, onLanding: Boolean, ticksSinceClick: Int, least: Double = JUMP_DISTANCE): LandingVerdict = when {
 			teleported && onLanding -> LandingVerdict.LANDED
-			moved > JUMP_DISTANCE && (teleported || ticksSinceClick > 1) -> if (onLanding) LandingVerdict.LANDED else LandingVerdict.ELSEWHERE
+			moved > JUMP_DISTANCE && (teleported || ticksSinceClick > 1) || teleported && moved > least -> if (onLanding) LandingVerdict.LANDED else LandingVerdict.ELSEWHERE
 			else -> LandingVerdict.WAIT
 		}
 
