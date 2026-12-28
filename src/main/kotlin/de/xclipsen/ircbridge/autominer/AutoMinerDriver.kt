@@ -233,8 +233,12 @@ internal object AutoMinerDriver : MinerDriver {
 		return current.families.isNotEmpty() && AutoMinerBot.miningIsland() != null && (home != null || !AutoMinerBot.atBaseCamp())
 	}
 
-	/** Warps only on the way back to the vein: at the vein every step is on foot, and so is the short way to a portal, which ends beside it. */
-	private fun warpsAllowed(): Boolean = AutoMinerOptions.warpsBack && home != null && portalCell == null
+	/** Warps only on the way back, and none starts at the vein: the last blocks are on foot, and so is the short way to a portal, which ends beside it. */
+	private fun warpsAllowed(): Boolean {
+		val home = home?.takeIf { AutoMinerOptions.warpsBack && portalCell == null } ?: return false
+		val player = Minecraft.getInstance().player ?: return false
+		return !MinerWalk.withinRadius(home, player.x, player.y, player.z, NO_WARP_RADIUS)
+	}
 
 	/** The plan's ore; spots only on the line, without one within [WALK_RADIUS] of the start, the ores they count anywhere in reach of them. */
 	private fun walkSettings(): OreTrips.Settings? {
@@ -477,6 +481,8 @@ internal object AutoMinerDriver : MinerDriver {
 	private const val MS_PER_TICK = 50.0
 	/** How far from the start (blocks, feet to spot) the walk may take the player (la 2026-12-20: about 6). */
 	const val WALK_RADIUS = 6.0
+	/** On the way back no warp starts this close (blocks) to the place in the vein. */
+	private const val NO_WARP_RADIUS = 12.0
 	/** Mined blocks count for the regrowth wait this far from the start: what the walk area's spots reach. */
 	private const val REGROWTH_RADIUS = WALK_RADIUS + OreSpots.DEFAULT_REACH
 	/** Feet this far below a block's top (snow, a slab) still stand in the cell above it. */

@@ -128,7 +128,7 @@ The Auto Miner leaves its vein only for a while (la 2026-12-25) and comes back t
   freeze to death goes on the same way.
 
 Both ways back may warp with the AOTV (Warps on the Way Back, `autoMinerWarpsBack`, on by default, la 2026-12-28); without the item, the
-mana or where abilities are off the walk goes on foot. The way to the portal stays on foot: it is short and ends beside something a click enters.
+mana or where abilities are off the walk goes on foot, and no warp starts within 12 blocks of `home`. The way to the portal stays on foot: it is short and ends beside something a click enters.
 
 The walk to a fixed place is `OreTrips.place`: while it is set, every search of the walker (a start, a resume, a retry) leads there
 instead of to a spot. With a `reach` (the portal) it is searched for around the player first and leads to the walkable cell nearest to
