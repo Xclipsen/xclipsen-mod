@@ -32,7 +32,9 @@ class MobImpactsTest {
 
 	private fun sword(vararg lore: String) = ItemStack(Items.IRON_SWORD).also { stack -> stack.set(DataComponents.LORE, ItemLore(lore.map { Component.literal(it) })) }
 
-	private val hyperion = sword("Damage: +339", "Ability: Shadow Fury", "Mana Cost: 50", "Ability: Wither Impact  RIGHT CLICK", "Teleport 10 blocks ahead of you", "Mana Cost: 108")
+	private val hyperion by lazy {
+		sword("Damage: +339", "Ability: Shadow Fury", "Mana Cost: 50", "Ability: Wither Impact  RIGHT CLICK", "Teleport 10 blocks ahead of you", "Mana Cost: 108")
+	}
 
 	private fun mana(now: Int) = AotvMana.onActionBar(Component.literal("20/20❤     $now/1,000✎ Mana"))
 

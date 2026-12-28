@@ -139,7 +139,7 @@ class MobKillingConfigTest {
 		assertEquals(listOf("Mobs", "Healing", "Safety", "Display"), module.groups.map { it.label })
 		assertEquals(
 			listOf(
-				"Open Mob List", "Weapon", "Blowgun", "Start/Stop Key", "Profile on Start", "Loadout on Start",
+				"Open Mob List", "Weapon", "Wither Impact", "Blowgun", "Start/Stop Key", "Profile on Start", "Loadout on Start",
 				"Heal Item", "Heal Below", "Warp With Heal Mana", "Random Breaks", "Alarm Sound", "HUD",
 			),
 			module.settings.map { it.label },
