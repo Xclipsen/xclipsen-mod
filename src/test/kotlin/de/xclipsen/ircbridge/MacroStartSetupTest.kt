@@ -15,12 +15,16 @@ class MacroStartSetupTest {
 			hideonleafMacroStartLoadoutSlot = ProfilesFeature.LOADOUT_SLOT_COUNT
 			autoExperimentsStartProfileId = "a"
 			autoExperimentsStartLoadoutSlot = 1
+			mobKillingStartProfileId = "b"
+			mobKillingStartLoadoutSlot = 3
 		}
 		normalizeMacroStartSetup(config)
 		assertEquals("b", config.hideonleafMacroStartProfileId)
 		assertEquals(ProfilesFeature.LOADOUT_SLOT_COUNT, config.hideonleafMacroStartLoadoutSlot)
 		assertEquals("a", config.autoExperimentsStartProfileId)
 		assertEquals(1, config.autoExperimentsStartLoadoutSlot)
+		assertEquals("b", config.mobKillingStartProfileId)
+		assertEquals(3, config.mobKillingStartLoadoutSlot)
 	}
 
 	@Test
@@ -29,12 +33,16 @@ class MacroStartSetupTest {
 			hideonleafMacroStartProfileId = "deleted"
 			hideonleafMacroStartLoadoutSlot = ProfilesFeature.LOADOUT_SLOT_COUNT + 1
 			autoExperimentsStartLoadoutSlot = -3
+			mobKillingStartProfileId = "deleted"
+			mobKillingStartLoadoutSlot = -1
 		}
 		normalizeMacroStartSetup(config)
 		assertEquals("", config.hideonleafMacroStartProfileId)
 		assertEquals(0, config.hideonleafMacroStartLoadoutSlot)
 		assertEquals("", config.autoExperimentsStartProfileId)
 		assertEquals(0, config.autoExperimentsStartLoadoutSlot)
+		assertEquals("", config.mobKillingStartProfileId)
+		assertEquals(0, config.mobKillingStartLoadoutSlot)
 	}
 
 	@Test
