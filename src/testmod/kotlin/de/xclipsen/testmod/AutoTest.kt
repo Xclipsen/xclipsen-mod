@@ -39,7 +39,7 @@ import org.slf4j.LoggerFactory
  * `-Dxclipsen.autotest.scenario=mining` runs the Dwarven Mines mining scenario instead ([tickMining]): the same
  * latency, start position, screenshots and shutdown, with the Auto Miner (`/xclipsen miner start`, once it exists) or
  * the [ScriptedMiner]. `-Dxclipsen.autotest.scenario=travel` runs the fixed trips of the island ([TravelTrips]),
- * `=divan` the Divan Treasure Macro in the Crystal Hollows ([tickDivan]).
+ * `=divan` the Divan Treasure Macro in the Crystal Hollows ([tickDivan]), `=mobs` a bot that kills mobs ([MobRun]).
  */
 object AutoTest {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_testmod/autotest")
@@ -100,6 +100,11 @@ object AutoTest {
 		}
 		if (DIVAN) {
 			tickDivan(client, total)
+			return
+		}
+		if (MobRun.wanted) {
+			readyTicks = if (client.level == null) 0 else readyTicks + 1
+			finished = MobRun.tick(client, total)
 			return
 		}
 		val player = client.player
@@ -198,7 +203,7 @@ object AutoTest {
 	 * shaft): on a glass platform under the feet that goes [PLATFORM_TICKS] after the start, in the last ticks of the
 	 * warmup (20 ticks), so the player drops as the bot begins.
 	 */
-	private val START_AT: Vec3? = System.getProperty("xclipsen.autotest.startAt")
+	val START_AT: Vec3? = System.getProperty("xclipsen.autotest.startAt")
 		?.split(',')?.mapNotNull { it.trim().toDoubleOrNull() }?.takeIf { it.size == 3 }?.let { Vec3(it[0], it[1], it[2]) }
 	private const val MOVE_SETTLE_TICKS = 20
 	private const val PLATFORM_TICKS = 18
@@ -284,7 +289,7 @@ object AutoTest {
 	private val SETTING_VALUE = Regex("[A-Za-z0-9_.\\-]{1,20}")
 
 	/** `-Dxclipsen.autotest.set=key=value,key=value`: sim settings for this run (`/hlt set`), reset to default at the end. */
-	private val SETTINGS: List<Pair<String, String>> = System.getProperty("xclipsen.autotest.set").orEmpty()
+	val SETTINGS: List<Pair<String, String>> = System.getProperty("xclipsen.autotest.set").orEmpty()
 		.split(',').mapNotNull { entry ->
 			val parts = entry.split('=', limit = 2).map { it.trim() }
 			if (parts.size != 2 || !SETTING_KEY.matches(parts[0]) || !SETTING_VALUE.matches(parts[1])) null else parts[0] to parts[1]
@@ -428,7 +433,7 @@ object AutoTest {
 	}
 
 	/** Headless runs never grab the mouse, and vanilla only digs with it grabbed ([de.xclipsen.testmod.mixin.MouseHandlerGrabMixin]). */
-	val forcesMouseGrab: Boolean get() = (MINING || TRAVEL || DIVAN) && enabled && started && !finished
+	val forcesMouseGrab: Boolean get() = (MINING || TRAVEL || DIVAN) && enabled && started && !finished || MobRun.isRunning
 
 	// ── Travel scenario ─────────────────────────────────────────────────
 

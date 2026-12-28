@@ -40,9 +40,14 @@ internal class MobHealer {
 	var healed = 0
 		private set
 
+	/** The mana one use takes, 0 without a heal item. */
+	var cost = 0
+		private set
+
 	/** [slot] 0..8, or -1 for none. */
 	fun start(player: LocalPlayer, slot: Int) {
 		itemId = if (slot < 0) "" else SkyBlockItemIds.of(player.inventory.getItem(slot))
+		cost = if (slot < 0) 0 else manaCost(player.inventory.getItem(slot))
 		usedTick = -1L
 		uses = 0
 		emptyUntil = 0L

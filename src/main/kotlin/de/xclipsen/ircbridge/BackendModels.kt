@@ -260,6 +260,8 @@ class BridgeConfig {
 	/** Hotbar slot 1..9 of the heal item, 0 for none. */
 	@JvmField var mobKillingHealSlot: Int = 0
 	@JvmField var mobKillingHealBelowPercent: Int = 50
+	/** In the Rift: a warp may take the mana kept for the heal item while the health is nearly full. */
+	@JvmField var mobKillingWarpWithHealMana: Boolean = false
 	@JvmField var mobKillingBreaksEnabled: Boolean = true
 	@JvmField var mobKillingHudEnabled: Boolean = true
 	@JvmField var mobKillingAlarmSoundId: String = "minecraft:block.anvil.land"
@@ -686,6 +688,7 @@ class BridgeConfig {
 		it.mobKillingWeaponSlot = mobKillingWeaponSlot
 		it.mobKillingHealSlot = mobKillingHealSlot
 		it.mobKillingHealBelowPercent = mobKillingHealBelowPercent
+		it.mobKillingWarpWithHealMana = mobKillingWarpWithHealMana
 		it.mobKillingBreaksEnabled = mobKillingBreaksEnabled
 		it.mobKillingHudEnabled = mobKillingHudEnabled
 		it.mobKillingAlarmSoundId = mobKillingAlarmSoundId

@@ -191,6 +191,7 @@ object TravelSimulation {
 		if (!TestWorld.travels) return true
 		player.health = player.maxHealth
 		note("DIED at ${text(player.position())}")
+		MobSimulation.onDeath()
 		return false
 	}
 

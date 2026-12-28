@@ -217,7 +217,7 @@ internal object MobKillingBot {
 		healer.start(player, config.mobKillingHealSlot - 1)
 		AutomationInput.activate()
 		if (AutomationDebug.sink == null) AutomationDebug.sink = trace
-		traveler.options = TravelOptions()
+		traveler.options = TravelOptions(manaReserve = manaReserve(player, config))
 		forget()
 		isRunning = true
 		kills = 0
@@ -344,6 +344,7 @@ internal object MobKillingBot {
 		if (traveler.failure?.isFailsafe == true && traveler.status == Traveler.Status.FAILED) return travelStop()
 		// Its keys, hotbar slot and camera until the body is out and safe.
 		if (traveler.phase == Traveler.Phase.LAVA) return
+		manaReserve(player, config).let { if (it != traveler.options.manaReserve) traveler.options = TravelOptions(manaReserve = it) }
 		takeBreak(config)
 		val healing = heal(client, player, config) ?: return
 		when (state) {
@@ -481,6 +482,12 @@ internal object MobKillingBot {
 			}
 		}
 		return null
+	}
+
+	/** The mana no warp may take: in the Rift, where it is little, what the heal item costs. */
+	private fun manaReserve(player: LocalPlayer, config: BridgeConfig): Int {
+		if (island != IslandType.THE_RIFT || config.mobKillingWarpWithHealMana && player.health >= player.maxHealth * NEARLY_FULL) return 0
+		return healer.cost
 	}
 
 	/** Whether the mob [id] is a Splatter that must not be hit with the hearts there are now. */

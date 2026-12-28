@@ -19,9 +19,9 @@ The file is bundled into the core JAR and read by `ReleaseNotes.kt`; `ReleaseNot
 - New Sound and Particle Manager: 0 to 200%, sets per profile; /xclipsen sounds, particles
 - New ClickGUI: Purple Sky design with search; press B for the new Macro Launcher
 - New Spotify Lyrics: the Spotify song and its synced lyrics as a SkyBlock HUD card, via Spotifast
-- New Mob Killing: kills the mobs of your list, Rift Vampires too; /xclipsen mobkilling
+- New Mob Killing: kills your list of mobs, Rift Vampires too, Leech warps; /xclipsen mobkilling
 - New Auto Miner, Commission Macro: vein mining, Gourmand, shafts; autonomous Glacite commissions
 - Change Minigames: new look, a Minigame Hub with an Online tab and an Invites screen
-- Change Galatea: Hideonleaf left clicks, Follow Bullet, own key; honey tree times learned right
+- Change Galatea: Hideonleaf left clicks, Follow Bullet, own key, less stuck; Honey Tree advice
 - New Mining: CH Scanner, Divan Macro, ores, warp invite/ask, Portal ESP, faster claims, ability block
 - Removed: the broken Wormhole Finder and the outdated Purple Terracotta highlight

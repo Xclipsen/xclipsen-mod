@@ -325,6 +325,44 @@ macro's own lines (every trip with ticks, warps and stalls) and its last status.
 How often readings come, where the chest shows up, what a Keeper answers and where they stand on the ground is assumed: the
 scenario proves that the macro's steps work together and that it gets everywhere, not that Hypixel behaves this way.
 
+## Mob simulation (Hub and Rift)
+
+`XCLIPSEN_SIM_SCENARIO=mobs` lets a bot kill Hypixel's mobs in the travel world of the Hub or the Rift, on game time and without
+pictures, and counts what came of it:
+
+```bash
+XCLIPSEN_SIM_SCENARIO=mobs XCLIPSEN_SIM_ISLAND=rift scripts/sim-autotest.sh 600                 # all vampires, Speed 100
+XCLIPSEN_SIM_SCENARIO=mobs XCLIPSEN_SIM_ISLAND=hub XCLIPSEN_SIM_SPEED=250 XCLIPSEN_SIM_SEED=2 scripts/sim-autotest.sh 600
+XCLIPSEN_SIM_SCENARIO=mobs XCLIPSEN_SIM_ISLAND=rift XCLIPSEN_SIM_MOBS=splatter,shy scripts/sim-autotest.sh 300
+python3 -I scripts/sim-mobs-report.py build/sim-autotest/<label>/client.log
+```
+
+- **Report** (`report.txt`): kills per hour and per kind with the hits each took, time between kills, damage by what did it, drops (also planned ones) of
+  more than 3 blocks, client tick p50/p99 (wall clock), and every stop of the bot with its status line. A bot that stops is sent back to
+  the start with everything full and started again after 5 s, up to five times. `[MobSim]` lines in `client.log` are the server's side,
+  `[MobRun]` the run's.
+- **Who fights**: the mod's Mob Killing (`ModFighter` sets its config: the mobs of the run, the slots, no breaks;
+  `XCLIPSEN_SIM_HEAL_WARPS=1` turns on Warp With Heal Mana). `XCLIPSEN_SIM_BOT=scripted` takes `ScriptedFighter` instead, to compare: it
+  learns from the server which mobs there are, walks there with the `Traveler`, stands still and clicks. A class of the mod that reads the
+  wall clock has to be in `SimClockMixin`. The Shys are only there when `XCLIPSEN_SIM_MOBS` names them.
+- **Player**: preset `p1` (la's body) with a sword and the AOTV in the Hub, preset `rift` in the Rift: Speed 100, 100 mana with 2 per
+  second, a Leech Sword (23 damage) and the Healing Melon in hotbar slot 4 instead of the AOTV. `XCLIPSEN_SIM_SPEED` and `XCLIPSEN_SIM_SET`
+  change that; the category Mobs of `SimSettings` has the damage, the hit cooldown, the Rift Time and the vampires' times.
+- **By hand**: `/hlt preset rift` and `/hlt mobs start [seed]` in the world `travel_hub` or `travel_rift` (`-PtestmodWorld=`), then
+  `/hlt mobs status` and `stop`.
+- **What the client sees** is built like Hypixel's: a zombie, a player model with a UUID of version 2 that is not in the player list, or a
+  head on an unseen armor stand, and the name with the health on a second armor stand, whose entity id follows the mob's. Hits, melon and
+  warps reach the server with the latency of the travel profiles, and the answer to a hit comes `positionDelay` later.
+- **Places** (`MobSpots`): the ghouls stand in the Graveyard's crypts. The Stillgore Château (chunks 10 to 17, 2 to 9) is missing in the
+  Rift's map, so the vampires stand around the Village Plaza, and the Shys of the Wyld Woods with them.
+
+From hypixelskyblock.minecraft.wiki (December 2026): names, levels, health, what a hit takes in hearts and Rift Time, the melon, the
+Splatter's hearts, 14 s until a Crypt Ghoul is back, 8 minutes of Rift Time whose last 10 s no mob takes. **Assumed, never measured**: how
+fast the mobs walk, from where they notice the player (the ghouls' 8 blocks are the wiki's), their pause between hits (vanilla's), 8 s until
+a vampire is back, 3 s of the Shy's shield from half its health on, how long a Splatter's hearts lie there (10 s) and where, that a picked
+heart also heals, the hit cooldown (vanilla's 10 ticks), the health regeneration and the damage per hit in the Hub. Left out: the 60 s of
+Rift Time a Shy takes from whoever goes on looking at it, and where a player without hearts or Rift Time ends up (here: back at the start).
+
 ## Travel simulation (fixed trips per island)
 
 `scripts/sim-travel.sh [islands] [trips]` sends the mod's walker over fixed trips on SkyBlock's islands and judges how it got
@@ -405,6 +443,7 @@ walker; the travel simulation above and the game stay the proof.
 scripts/cross-walks.sh                              # every island and player, 60 drawn ways an island on top of the lists
 scripts/cross-walks.sh hub,crimson                  # two islands
 scripts/cross-walks.sh hub 40,60 p1,p1w             # trips and players: p1, p1b, p2, p4 to p8 as above, on foot; w = with warps, s = with /warp (p1s, p1ws)
+scripts/cross-walks.sh rift "" rift,riftw          # the Rift's own player: Speed 105, no talisman, 100 mana; w = with the Aspect of the Leech (4 blocks, 60 mana)
 scripts/cross-walks.sh trace hub 40a p1             # every tick of one walk, with the walker's own log lines
 scripts/cross-walks.sh replay crimson build/sim-autotest/<label>-crimson/client.log     # does the body here move like the client's?
 XCLIPSEN_CROSS_COMPARE="before=<out folder>" scripts/cross-walks.sh     # both side by side
@@ -520,7 +559,7 @@ RECORD end why='by command' ticks=1660 walked=305.2 warped=107.0 teleported=0.0 
 - `MOVE`: one per client tick. `p` feet at the end of the tick, `v` velocity after it, `g` on ground, `s` sneak key, `r` sprinting,
   `u=1` only while a screen or the chat is open, `k` and `f` as in the `CAM` replay line.
 - `ATTR`, `HELD` (SkyBlock id), `GROUND` (block that carries the feet): at the start and when they change.
-- `WARP`: a use click with an AOTV or AOTE left the client. `sneak` ticks the sneak key was down, `to` predicted feet position and
+- `WARP`: a use click with an AOTV, AOTE or Aspect of the Leech left the client. `sneak` ticks the sneak key was down, `to` predicted feet position and
   `d` its distance (`-` = the ray finds none), `open` earlier clicks without an answer yet. `WARPCHAT`: Hypixel's refusal (no other
   chat is written). `WARPNONE`: no teleport within 30 ticks, or a later click was answered.
 - `SERVERPOS`: every server position packet that moves the player: `d` distance, `click` ticks from the click to the first tick at
