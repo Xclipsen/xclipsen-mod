@@ -575,16 +575,33 @@ internal object MobKillingBot {
 		if (mobs.isEmpty()) return idle(player)
 		emptySince = -1L
 		saidEmpty = false
-		survey(player, mobs)
+		val beside = leading(mobs).filter { closeEnough(player, it.entity) }.minByOrNull { bodyDistance(player, it.entity) } ?: return survey(player, mobs)
+		target = Target(beside, beside.rule ?: return)
+		startFight()
 	}
 
-	private fun survey(player: LocalPlayer, mobs: List<MobScanner.Seen>) {
+	/** Those of [mobs] that come before all others, however far: whoever attacks, or else the highest priority. */
+	private fun leading(mobs: List<MobScanner.Seen>): List<MobScanner.Seen> {
+		val first = mobs.maxOfOrNull(::rank)
+		return mobs.filter { rank(it) == first }
+	}
+
+	private fun rank(seen: MobScanner.Seen): Int = (seen.rule?.priority ?: 0) + if (attackers.containsKey(seen.id)) ATTACKER_RANK else 0
+
+	/**
+	 * The ways to [mobs], as far around the feet as the nearest that counts most likely needs: all of [SURVEY_BLOCKS] takes a good part of
+	 * a second, in which the feet stand. Only when none of those is in there, everything is looked at.
+	 */
+	private fun survey(player: LocalPlayer, mobs: List<MobScanner.Seen>, all: Boolean = false) {
 		surveyTick = tick
+		val leading = leading(mobs)
+		val nearest = leading.minOfOrNull { bodyDistance(player, it.entity) } ?: return
+		val blocks = if (all) SURVEY_BLOCKS else (nearest * SURVEY_SHARE + SURVEY_MORE).coerceAtMost(SURVEY_BLOCKS)
 		val reach = player.entityInteractionRange() - STAND_MARGIN
-		val near = if (mobs.size <= MAX_CANDIDATES) mobs else mobs.sortedWith(compareBy({ !attackers.containsKey(it.id) }, { -(it.rule?.priority ?: 0) }, { bodyDistance(player, it.entity) })).take(MAX_CANDIDATES)
+		val near = if (mobs.size <= MAX_CANDIDATES) mobs else mobs.sortedWith(compareBy({ -rank(it) }, { bodyDistance(player, it.entity) })).take(MAX_CANDIDATES)
 		val points = near.associate { it.id to aimPoint(it.entity) }
 		val ways = HashMap<Int, Way>()
-		traveler.survey(SURVEY_BLOCKS, SURVEY_NODES, look = { search, cells ->
+		traveler.survey(blocks, SURVEY_NODES, look = { search, cells ->
 			ways.clear()
 			for ((id, point) in points) {
 				val stands = ReachStands.find(cells, point.x, point.y, point.z, reach, apart = STAND_APART)
@@ -594,7 +611,11 @@ internal object MobKillingBot {
 				if (cost < Double.MAX_VALUE) ways[id] = Way(cost, stands)
 			}
 		}) { search ->
-			if (isRunning && search != null) decide(near, ways, search) else if (state == State.PICK) enter(State.PICK)
+			when {
+				!isRunning || search == null -> Unit
+				blocks < SURVEY_BLOCKS && leading.none { it.id in ways } -> survey(player, near, all = true)
+				else -> decide(near, ways, search)
+			}
 		}
 	}
 
@@ -635,7 +656,7 @@ internal object MobKillingBot {
 	private fun travel(player: LocalPlayer, healing: Boolean) {
 		val target = target ?: return enter(State.PICK)
 		if (isOver(target)) return drop()
-		if (closeEnough(player, target)) return startFight()
+		if (closeEnough(player, target.entity)) return startFight()
 		if (!healing && !traveler.keepsAotv && bodyDistance(player, target.entity) < WEAPON_BLOCKS) AutomationInput.selectHotbar(player, weaponSlot(target.rule))
 		when (traveler.status) {
 			Traveler.Status.FAILED -> {
@@ -643,6 +664,8 @@ internal object MobKillingBot {
 				return giveUp(target, NO_WAY_SKIP_TICKS, "no way")
 			}
 			Traveler.Status.ARRIVED -> {
+				// Knocked up by a blow.
+				if (!player.onGround()) return
 				if (++target.arrivals > MAX_ARRIVALS) return giveUp(target, NO_WAY_SKIP_TICKS, "out of reach")
 				head(target, standsAt(player, target.entity))
 			}
@@ -663,11 +686,11 @@ internal object MobKillingBot {
 	}
 
 	/** In reach, or straight ahead over ground the feet need no plan for. */
-	private fun closeEnough(player: LocalPlayer, target: Target): Boolean {
+	private fun closeEnough(player: LocalPlayer, entity: Entity): Boolean {
 		if (!player.onGround() || traveler.phase == Traveler.Phase.WARPING || traveler.phase == Traveler.Phase.MOVING || traveler.phase == Traveler.Phase.RESCUING) return false
-		val distance = bodyDistance(player, target.entity)
+		val distance = bodyDistance(player, entity)
 		if (distance > CHASE_BLOCKS) return false
-		return isInReach(player, target.entity, distance) || isStraight(player, target.entity)
+		return isInReach(player, entity, distance) || isStraight(player, entity)
 	}
 
 	private fun isInReach(player: LocalPlayer, entity: Entity, distance: Double): Boolean {
@@ -961,10 +984,14 @@ internal object MobKillingBot {
 	private const val RIFT_OVER_SECONDS = 20
 	private const val ATTACKER_TICKS = 100L
 	private const val ATTACK_RANGE = 4.0
+	/** Above every priority. */
+	private const val ATTACKER_RANK = 1_000
 
 	/** Blocks of way and cells a survey looks at. */
 	private const val SURVEY_BLOCKS = 72.0
 	private const val SURVEY_NODES = 12_000
+	private const val SURVEY_SHARE = 1.6
+	private const val SURVEY_MORE = 8.0
 	private const val SURVEY_TICKS = 20L
 	private const val MAX_CANDIDATES = 24
 
