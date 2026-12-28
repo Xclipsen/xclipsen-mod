@@ -497,6 +497,9 @@ internal class Traveler(
 	/** On the way: walking or in a warp (prepared on the run, or in flight). */
 	private val isTravelling: Boolean get() = isWalking || phase == Phase.WARPING || phase == Phase.LAVA || phase == Phase.DIVING
 
+	/** A [survey] is under way; [hold], and [goTo] on held feet, end it without its answer. */
+	val isSurveying: Boolean get() = survey != null
+
 	/** The camera is the traveler's: on the way, or on the one up from under water. */
 	private val turnsCamera: Boolean get() = isTravelling || riseTicks > 0
 

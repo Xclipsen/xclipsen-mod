@@ -136,7 +136,6 @@ internal object MobKillingBot {
 	/** Mobs that hurt the player, and when. */
 	private val attackers = HashMap<Int, Long>()
 	private var surveyTick = 0L
-	private var surveying = false
 	private var nextClick = 0L
 	private var fullHealth = 0f
 	private var place: MobPatrol.Place? = null
@@ -230,7 +229,6 @@ internal object MobKillingBot {
 		target = null
 		place = null
 		heart = null
-		surveying = false
 		surveyTick = 0L
 		emptySince = -1L
 		saidEmpty = false
@@ -334,7 +332,7 @@ internal object MobKillingBot {
 		val healing = heal(client, player, config) ?: return
 		when (state) {
 			State.PICK -> pick(player)
-			State.TRAVEL -> travel(player)
+			State.TRAVEL -> travel(player, healing)
 			State.FIGHT -> fight(client, player, healing)
 			State.FLEE -> flee(player)
 			State.HEARTS -> collectHearts(player)
@@ -468,7 +466,7 @@ internal object MobKillingBot {
 	/** Away from all mobs until there is mana for the heal item again. */
 	private fun flee(player: LocalPlayer) {
 		if (tick - fleeSince > FLEE_LIMIT_TICKS) return stop("could not heal: no mana", BotStopCause.FAILSAFE)
-		if (surveying) return
+		if (traveler.isSurveying) return
 		val near = scanner.mobs.filter { it.rule != null }.minOfOrNull { bodyDistance(player, it.entity) } ?: return
 		val stands = traveler.status != Traveler.Status.RUNNING || traveler.phase == Traveler.Phase.HOLDING
 		if (near < FLEE_AGAIN && (stands || stateTicks > FLEE_LOOK_TICKS)) {
@@ -481,7 +479,6 @@ internal object MobKillingBot {
 	private fun runAway() {
 		val mobs = scanner.mobs.filter { it.rule != null }.map { it.entity.position() }
 		var best = Long.MIN_VALUE
-		surveying = true
 		traveler.survey(FLEE_BLOCKS, SURVEY_NODES, look = { search, _ ->
 			var bestScore = Double.NEGATIVE_INFINITY
 			search.forEachSettled { cell, cost ->
@@ -493,7 +490,6 @@ internal object MobKillingBot {
 				}
 			}
 		}) { search ->
-			surveying = false
 			if (state == State.FLEE && search != null && best != Long.MIN_VALUE) traveler.goTo(TravelGoal.AnyOf(best), "away from the mobs", search)
 		}
 	}
@@ -511,7 +507,7 @@ internal object MobKillingBot {
 
 	/** Prices the ways to all mobs at once and sets out for the one that is reached first. */
 	private fun pick(player: LocalPlayer) {
-		if (surveying) return
+		if (traveler.isSurveying) return
 		if (pickUpHearts(player)) return
 		val mobs = candidates(player)
 		if (mobs.isEmpty()) return idle(player)
@@ -521,7 +517,6 @@ internal object MobKillingBot {
 	}
 
 	private fun survey(player: LocalPlayer, mobs: List<MobScanner.Seen>) {
-		surveying = true
 		surveyTick = tick
 		val reach = player.entityInteractionRange() - STAND_MARGIN
 		val near = mobs.sortedBy { if (attackers.containsKey(it.id)) -1.0 else bodyDistance(player, it.entity) }.take(MAX_CANDIDATES)
@@ -536,7 +531,6 @@ internal object MobKillingBot {
 				if (cost < Double.POSITIVE_INFINITY && cost < Double.MAX_VALUE) ways[id] = Way(cost, stands)
 			}
 		}) { search ->
-			surveying = false
 			if (isRunning && search != null) decide(near, ways, search) else if (state == State.PICK) enter(State.PICK)
 		}
 	}
@@ -575,11 +569,11 @@ internal object MobKillingBot {
 
 	// ── The way there ─────────────────────────────────────────────────
 
-	private fun travel(player: LocalPlayer) {
+	private fun travel(player: LocalPlayer, healing: Boolean) {
 		val target = target ?: return enter(State.PICK)
 		if (isOver(target)) return drop()
 		if (closeEnough(player, target)) return startFight()
-		if (!traveler.keepsAotv && bodyDistance(player, target.entity) < WEAPON_BLOCKS) AutomationInput.selectHotbar(player, weaponSlot(target.rule))
+		if (!healing && !traveler.keepsAotv && bodyDistance(player, target.entity) < WEAPON_BLOCKS) AutomationInput.selectHotbar(player, weaponSlot(target.rule))
 		when (traveler.status) {
 			Traveler.Status.FAILED -> {
 				LOGGER.info("Mob Killing: no way to {} (id {}): {}", target.seen.label, target.id, traveler.failureText)
@@ -593,7 +587,7 @@ internal object MobKillingBot {
 				val moved = hypot(target.entity.x - target.goalX, target.entity.z - target.goalZ) + abs(target.entity.y - target.goalY)
 				if (moved > MOVED_BLOCKS && tick - target.goalTick >= MOVED_TICKS) {
 					head(target, standsAt(player, target.entity))
-				} else if (tick - surveyTick >= SURVEY_TICKS && !surveying && traveler.phase == Traveler.Phase.WALKING) {
+				} else if (tick - surveyTick >= SURVEY_TICKS && !traveler.isSurveying && traveler.phase == Traveler.Phase.WALKING) {
 					survey(player, candidates(player).ifEmpty { return })
 				}
 			}
@@ -785,7 +779,7 @@ internal object MobKillingBot {
 
 	private fun walkRound(player: LocalPlayer) {
 		if (candidates(player).isNotEmpty()) {
-			if (!surveying) survey(player, candidates(player))
+			if (!traveler.isSurveying) survey(player, candidates(player))
 			return
 		}
 		when (traveler.status) {
