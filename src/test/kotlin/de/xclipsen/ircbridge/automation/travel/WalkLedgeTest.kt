@@ -590,6 +590,18 @@ class WalkLedgeTest {
 	}
 
 	@Test
+	fun `a jump right after a step down is no fall`() {
+		val falls = WalkFalls()
+		falls.update(0.0, 106.0, 0.0, true, 4.5)
+		falls.update(0.0, 104.4, 0.0, false, 4.5)
+		assertEquals(1.6, falls.depthAt(103.9), 1e-9)
+		falls.update(0.0, 104.0, 0.0, true, 4.5)
+		// Still that of the step, which has landed; the feet are on their way up from there.
+		assertEquals(2.0, falls.depth, 1e-9)
+		assertTrue(falls.depthAt(104.82) < 0.0)
+	}
+
+	@Test
 	fun `a fall that starts in the air where a warp ended counts from there`() {
 		val falls = WalkFalls()
 		assertFalse(falls.update(0.0, 100.0, 0.0, true, 4.5))

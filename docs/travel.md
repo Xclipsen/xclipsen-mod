@@ -340,7 +340,7 @@ missed (on Hypixel neither mobs nor players push it). What counts is where a fal
   there (`WalkEdges.RIM`). Between something harmful and a wall it costs twice as much: there is no room to keep away, and the way
   around is quicker than creeping through. Lava further down costs as much as any other edge. No warp lands right beside either,
   and no leg ends there.
-- **In it** (phase `LAVA`), or falling past every step with only lava below: everything else stops. An AOTV in the hotbar with
+- **In it** (phase `LAVA`), or falling past every step with only lava below (`WalkFalls.depthAt`: a step down that has landed counts no more when a leap begins right after it): everything else stops. An AOTV in the hotbar with
   mana for it gets the body out, **also when the options say no warps**: those are about travelling, this is an emergency.
   `LavaRescue.aim` looks for the click with the least turning (an etherwarp or a transmission onto dry ground, or straight up to
   aim again from the air; the next time leaning to the side, out from under what is above), about 10 ticks from the lava to the stand. A shore the way goes on from comes before a rock in the lava.

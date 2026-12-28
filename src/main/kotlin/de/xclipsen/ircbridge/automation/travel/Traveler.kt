@@ -1308,7 +1308,7 @@ internal class Traveler(
 	/** In lava, or off the way and falling with nothing but lava below. A warp that is about to land comes first. */
 	private fun meetsLava(player: LocalPlayer): Boolean {
 		if (escapes || step.isLanding && step.flightTicks <= LavaEscape.ANSWER_TICKS) return false
-		return player.isInLava || !player.onGround() && falls.depth > WalkCells.SLOPE_STEP &&
+		return player.isInLava || !player.onGround() && falls.depthAt(player.y) > WalkCells.SLOPE_STEP &&
 			LiquidCells.overLava(liveCells, player.blockX, player.blockY, player.blockZ) &&
 			follower?.let { steering.landsBelow || it.onWay(player.x, player.y, player.z, falls.fromY) } != true
 	}
