@@ -4,7 +4,7 @@ import java.util.Random
 import kotlin.math.abs
 
 /**
- * Where mobs turned up and died in this session, by island, and which of these places to walk to while none is in sight: busy and
+ * Where mobs turned up and died since the game was started, by island (an island is the same on every server), and which of these places to walk to while none is in sight: busy and
  * recent ones more often. Pure.
  */
 internal class MobPatrol {

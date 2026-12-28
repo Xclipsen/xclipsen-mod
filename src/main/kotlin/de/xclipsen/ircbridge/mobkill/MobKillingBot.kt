@@ -274,7 +274,6 @@ internal object MobKillingBot {
 	}
 
 	fun onWorldChange(disconnect: Boolean) {
-		patrol.clear()
 		if (!isRunning) return
 		when {
 			disconnect -> stop("disconnected", BotScreenPolicy.disconnectCause(Minecraft.getInstance().gui.screen() is PauseScreen), disconnect = true)
