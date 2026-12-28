@@ -13,7 +13,7 @@ internal object RiftClock {
 	}
 
 	private val FORMATTING = Regex("§.")
-	private val PATTERN = Regex("""(?:(\d{1,3})m\s*)?(?:(\d{1,3})s\s*)?ф""")
+	private val PATTERN = Regex("""(?:(\d{1,3})m\s*)?(?:(\d{1,3})s\s*)?[фφ]""")
 }
 
 /**
