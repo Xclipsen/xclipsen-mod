@@ -291,7 +291,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 			}
 			// The sneak before a warp's click holds the feet at an edge, and the slide along it may lead into a cactus or a fire beside that.
 			(drops || body.sneaks && coasting == WalkEdges.Rest.HARMS) && !slow && body.onGround && !holds(coasting) && brakes(steer, body, keyYaw) -> return
-			!holds(coasting) || (pressed && slow && coasting == WalkEdges.Rest.STAYS) -> {
+			// With the feet past the edge already nothing holds them: a sneak only stops them over the hole they still slide across.
+			!holds(coasting) || (pressed && slow && coasting == WalkEdges.Rest.STAYS && overGround(body)) -> {
 				sneak = true
 				jump = false
 				// It holds at an edge, but not in front of a cactus: there only as far as a sneaking step stays clear, and only when no
@@ -308,6 +309,10 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		sprint = false
 		jump = false
 	}
+
+	/** The sneak key has something to hold on to: ground within a step below the feet, or in the air below where they left it. */
+	private fun overGround(body: Body): Boolean =
+		WalkEdges.supported(cells, body.x, if (body.onGround) body.y else body.y + body.fallen, body.z)
 
 	/** Without a key the body stays on its ground, or comes down on the way, and touches nothing harmful on that. */
 	private fun slidesClear(steer: WalkFollower.Steer, body: Body): Boolean {
