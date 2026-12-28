@@ -307,7 +307,7 @@ internal class OreTrips(
 		) { cell ->
 			farVisited.get(cell) > tick || isExcluded(excluded, cell, tick) || nearOther(others, cell, settings.playerRadius) || settings.spotAllowed?.invoke(cell) == false
 		} ?: return false
-		log("FAR SPOT ${short(spot.cell)} ores=${spot.ores} ${Traveler.fmt(spot.distanceTo(player.x, player.y, player.z))} blocks away: on the way in legs")
+		log("FAR SPOT ${short(spot.cell)} ores=${spot.blocks} ${Traveler.fmt(spot.distanceTo(player.x, player.y, player.z))} blocks away: on the way in legs")
 		nextFarSurvey = tick + FAR_SURVEY_TICKS
 		travel(spot.cell, near(spot.cell, FAR_ARRIVED), null)
 		return true

@@ -1,20 +1,24 @@
 package de.xclipsen.ircbridge.autominer.walk
 
 import com.google.gson.JsonParser
+import it.unimi.dsi.fastutil.ints.IntArrayList
 import net.minecraft.core.BlockPos
 import org.slf4j.LoggerFactory
+import java.util.PriorityQueue
 import kotlin.math.sqrt
 
 /**
- * The Glacite Tunnels' fixed mining spots per ore (la 2026-12-20): Aquamarine, Citrine, Onyx and Peridot (as
- * `gemstone:<glass colour>`), Glacite, Umber and Tungsten, each a standing cell with the exposed ores of that family in
- * reach. `scripts/glacite-spots.py` builds them from a Bobby cache of the tunnels into
- * `assets/xclipsen/data/glacite-spots.json`; the ores there are fixed and grow back, so the list holds. The Commission
- * Macro's walker travels to the best of them ([best]) when no spot of a commission's ore is in the loaded area, and
- * picks the actual spot by the live ore index once it is there. Loaded once on first use (a few kilobytes).
+ * The Glacite Tunnels' fixed mining spots per ore (la 2026-12-20): Glacite, Umber, Tungsten and the ten gemstones (as
+ * `gemstone:<glass colour>`), each a standing cell with the blocks of that ore it yields until mining there is hardly
+ * worth it, every block at one spot only; and the ways between the spots. `scripts/glacite-spots.py` builds them from a
+ * Bobby cache of the tunnels into `assets/xclipsen/data/glacite-spots.json`; the ores there are fixed and grow back, so
+ * the list holds. The Commission Macro's walker travels to the best of them ([best]) when no spot of a commission's ore is
+ * in the loaded area, and picks the actual spot by the live ore index once it is there; [RoutePlanner] makes a round of
+ * them. Loaded once on first use (20 kilobytes).
  */
 internal object GlaciteSpots {
-	class Spot(val cell: Long, val ores: Int) {
+	/** [index]: its place in the whole list, through all ores. */
+	class Spot(val cell: Long, val blocks: Int, val index: Int) {
 		/** Straight distance from ([x], [y], [z]) (feet) to the spot's standing cell. */
 		fun distanceTo(x: Double, y: Double, z: Double): Double {
 			val dx = BlockPos.getX(cell) + 0.5 - x
@@ -24,43 +28,78 @@ internal object GlaciteSpots {
 		}
 	}
 
+	/** The [spots] of every ore and, per [Spot.index], the ways from there: the next spot's index and the blocks to walk, in turn. */
+	class SpotList(val spots: Map<String, List<Spot>>, private val ways: List<IntArray>) {
+		val size: Int get() = ways.size
+
+		/** Walked blocks from [from] to every spot by [Spot.index], over other spots where the list has no way of its own (up to a fifth too long). */
+		fun walkFrom(from: Spot): DoubleArray {
+			val blocks = DoubleArray(size) { Double.POSITIVE_INFINITY }
+			val open = PriorityQueue<Pair<Double, Int>>(compareBy { it.first })
+			blocks[from.index] = 0.0
+			open += 0.0 to from.index
+			while (true) {
+				val (walked, spot) = open.poll() ?: return blocks
+				if (walked > blocks[spot]) continue
+				val ways = ways[spot]
+				for (i in ways.indices step 2) {
+					val there = walked + ways[i + 1]
+					if (there >= blocks[ways[i]]) continue
+					blocks[ways[i]] = there
+					open += there to ways[i]
+				}
+			}
+		}
+	}
+
 	@Volatile
-	private var loaded: Map<String, List<Spot>>? = null
+	private var loaded: SpotList? = null
 
 	/** The spots of [family] (a HypixelOres family name), best first; empty for other families. */
-	fun spots(family: String): List<Spot> = all()[family].orEmpty()
+	fun spots(family: String): List<Spot> = list().spots[family].orEmpty()
 
-	fun all(): Map<String, List<Spot>> = loaded ?: load().also { loaded = it }
+	fun list(): SpotList = loaded ?: load().also { loaded = it }
 
-	private fun load(): Map<String, List<Spot>> = try {
+	private fun load(): SpotList = try {
 		val stream = requireNotNull(GlaciteSpots::class.java.getResourceAsStream(RESOURCE)) { "bundled $RESOURCE is missing" }
 		stream.bufferedReader().use { parse(it.readText()) }
 	} catch (exception: Exception) {
 		LOGGER.error("Failed to load the Glacite Tunnels spot list", exception)
-		emptyMap()
+		SpotList(emptyMap(), emptyList())
 	}
 
-	/** The spot list JSON (`{"spots": {"glacite": [[x, y, z, ores], …], …}}`), bounded and checked; throws on a bad file. */
-	internal fun parse(json: String): Map<String, List<Spot>> {
-		val spots = JsonParser.parseString(json).asJsonObject.getAsJsonObject("spots")
-		val result = HashMap<String, List<Spot>>()
-		for ((family, entries) in spots.entrySet().take(MAX_FAMILIES)) {
+	/**
+	 * The spot list JSON (`{"spots": {"glacite": [[x, y, z, blocks], …], …}, "ways": [[spot, spot, blocks walked], …]}`),
+	 * bounded and checked; throws on a bad file.
+	 */
+	internal fun parse(json: String): SpotList {
+		val root = JsonParser.parseString(json).asJsonObject
+		val result = LinkedHashMap<String, List<Spot>>()
+		var count = 0
+		for ((family, entries) in root.getAsJsonObject("spots").entrySet().take(MAX_FAMILIES)) {
 			require(family.length <= MAX_FAMILY_LENGTH && family.all { it.isLetterOrDigit() || it == ':' || it == '_' }) { "bad family '$family'" }
 			result[family] = entries.asJsonArray.take(MAX_SPOTS).map { element ->
 				val entry = element.asJsonArray
-				require(entry.size() == 4) { "a spot is [x, y, z, ores]" }
+				require(entry.size() == 4) { "a spot is [x, y, z, blocks]" }
 				val x = entry[0].asInt
 				val y = entry[1].asInt
 				val z = entry[2].asInt
 				require(x in COORDINATE_RANGE && z in COORDINATE_RANGE && y in Y_RANGE) { "spot $x,$y,$z out of range" }
-				Spot(BlockPos.asLong(x, y, z), entry[3].asInt.coerceIn(0, MAX_ORES))
+				Spot(BlockPos.asLong(x, y, z), entry[3].asInt.coerceIn(0, MAX_BLOCKS), count++)
 			}
 		}
-		return result
+		val ways = List(count) { IntArrayList() }
+		for (element in root.getAsJsonArray("ways").take(MAX_WAYS)) {
+			val way = element.asJsonArray.map { it.asInt }
+			require(way.size == 3 && way[0] in ways.indices && way[1] in ways.indices && way[2] in 0..MAX_WAY) { "bad way $way" }
+			ways[way[0]].run { add(way[1]); add(way[2]) }
+			ways[way[1]].run { add(way[0]); add(way[2]) }
+		}
+		return SpotList(result, ways.map { it.toIntArray() })
 	}
 
 	/**
-	 * The listed spot of [families] that gives the most ores per tick of the way there from ([x], [y], [z]): its ores
+	 * The listed spot of [families] that gives the most blocks per tick of the way there from ([x], [y], [z]): its blocks
 	 * over the straight distance times [DETOUR] in [ticksPerBlock] plus their mining ([ticksPerOre] each). Spots within
 	 * [minDistance] (the area the walker just searched) and the ones [skip] rejects are left out; null when none is left.
 	 */
@@ -80,7 +119,7 @@ internal object GlaciteSpots {
 			for (spot in spots(family)) {
 				val distance = spot.distanceTo(x, y, z)
 				if (distance < minDistance || skip(spot.cell)) continue
-				val rate = spot.ores / (distance * DETOUR * ticksPerBlock + spot.ores * ticksPerOre)
+				val rate = spot.blocks / (distance * DETOUR * ticksPerBlock + spot.blocks * ticksPerOre)
 				if (rate > bestRate) {
 					bestRate = rate
 					best = spot
@@ -97,7 +136,9 @@ internal object GlaciteSpots {
 	private const val MAX_FAMILIES = 16
 	private const val MAX_FAMILY_LENGTH = 32
 	private const val MAX_SPOTS = 256
-	private const val MAX_ORES = 1000
+	private const val MAX_BLOCKS = 1000
+	private const val MAX_WAYS = 20_000
+	private const val MAX_WAY = 10_000
 	private val COORDINATE_RANGE = -30_000_000..30_000_000
 	private val Y_RANGE = -64..320
 }
