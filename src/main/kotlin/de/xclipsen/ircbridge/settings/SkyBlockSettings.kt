@@ -264,6 +264,13 @@ internal object SkyBlockSettings {
 				description = "Heals once the health is below this share of the full health.",
 				enabledWhen = mobKillingHeals,
 			)
+			toggle(
+				"Warp With Heal Mana",
+				{ it.mobKillingWarpWithHealMana }, { config, value -> config.mobKillingWarpWithHealMana = value },
+				description = "In the Rift the bot always keeps the mana for one heal, so it warps with the Aspect of the Leech only when you have more than both cost. " +
+					"On: at 90 % health or more a warp may take that mana too.",
+				enabledWhen = mobKillingHeals,
+			)
 		}
 		group("Safety") {
 			toggle(

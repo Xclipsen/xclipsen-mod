@@ -61,6 +61,9 @@ health, from 1M on), when no way leads to it (20 s), when it could not be hit fo
 
 - Below **Heal Below** it right-clicks the item in the **Heal Item** slot. The health is the share of the bar.
 - Without the mana for it (what the item's text says, else 50) it runs from the mobs until there is some, 2 minutes at most.
+- In the Rift no warp with the Aspect of the Leech touches the mana for one heal (`TravelOptions.manaReserve`). A warp of tier 2 costs 60,
+  the melon 50, so with 100 mana the bot walks all the way. **Warp With Heal Mana** (off by default) lets a warp take it at 90 % health
+  or more.
 - No item left, or four uses without effect: a stop with the alarm. Without a heal item it stops with low health in the Rift and
   fights on everywhere else.
 - **Splatter** (Rift): it takes 8 hearts of the player's most when it is nearly dead, so it is hit only with more than those, healed up
@@ -90,6 +93,9 @@ of 2023), guides and other mods; **none was measured with this bot**: see [What 
 `MobKillingBot` asks `CruxFights` in a few places: `watch` every tick, `look` with every scan, `tick` before its own states (true: the
 body is taken), `allows` and `isOpen` when it picks a mob, `hidden` so that a mob without a tag is not counted as dead. A mob with a new
 fight needs a class, a line in `CruxMobs` and tests in the arena (`CruxArena`, which plays the server's side).
+
+While `CruxFights` has the body there is no warp with the Aspect of the Leech (`allowTravel`): it would take the look, and the mana of the
+blowgun. The way to a mob may have one.
 
 The tag stays through every phase with the health it had. A phase begins
 

@@ -301,7 +301,8 @@ internal class CrossPlayer private constructor() : LocalPlayer(none(), none(), n
 		private const val SPRINT = 1.3
 		private const val BURN_TICKS = 160
 
-		fun create(): CrossPlayer = blank<CrossPlayer>().also {
+		/** With an Aspect of the Void in the hotbar, or a [leech]. */
+		fun create(leech: Boolean = false): CrossPlayer = blank<CrossPlayer>().also {
 			put(it, Entity::class.java, "position", Vec3.ZERO)
 			put(it, Entity::class.java, "blockPosition", BlockPos.ZERO)
 			put(it, Entity::class.java, "chunkPosition", ChunkPos(0, 0))
@@ -311,7 +312,7 @@ internal class CrossPlayer private constructor() : LocalPlayer(none(), none(), n
 			put(it, Player::class.java, "inventory", Inventory(it, EntityEquipment()))
 			// A warp from standing feet asks whether the server has the camera ([HumanRotation.rotationSent]).
 			put(it, LocalPlayer::class.java, "connection", blank<ClientPacketListener>().also { loaded -> put(loaded, ClientPacketListener::class.java, "clientLoaded", true) })
-			it.inventory.setItem(AOTV_SLOT, aspectOfTheVoid())
+			it.inventory.setItem(AOTV_SLOT, if (leech) aspectOfTheLeech() else aspectOfTheVoid())
 		}
 
 		private const val AOTV_SLOT = 2
@@ -319,6 +320,10 @@ internal class CrossPlayer private constructor() : LocalPlayer(none(), none(), n
 		/** A server's data gives items their components; the walks need none of them. */
 		@Suppress("DEPRECATION")
 		private fun bound(item: Item): Item = item.also { if (!it.builtInRegistryHolder().areComponentsBound()) it.builtInRegistryHolder().bindComponents(DataComponentMap.EMPTY) }
+
+		private fun aspectOfTheLeech(): ItemStack = ItemStack(bound(Items.DIAMOND_SHOVEL)).also { stack ->
+			stack.set(DataComponents.CUSTOM_DATA, CustomData.of(CompoundTag().apply { putString("id", "ASPECT_OF_THE_LEECH_2") }))
+		}
 
 		/** la's item, as the simulation gives it: Etherwarp, 12 and 61 blocks, half the mana. */
 		private fun aspectOfTheVoid(): ItemStack = ItemStack(bound(Items.DIAMOND_SHOVEL)).also { stack ->

@@ -6,6 +6,7 @@ import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.travel.BlockWorld
 import de.xclipsen.ircbridge.automation.travel.StayAfloat
 import de.xclipsen.ircbridge.automation.travel.TravelGoal
+import de.xclipsen.ircbridge.automation.travel.TravelOptions
 import de.xclipsen.ircbridge.automation.travel.Traveler
 import de.xclipsen.ircbridge.automation.travel.WalkKeys
 import net.minecraft.client.Minecraft
@@ -179,6 +180,12 @@ class CrossScenes : Function<String, String> {
 			// Through a pool that hangs in the air and off its open side.
 			"pool" -> play(terrain, "p1", BlockPos(8, FLOOR + 10, 30), BlockPos(100, FLOOR, 8), BlockPos(100, FLOOR, 8)) { _, _, _ -> true }
 			"channel" -> play(terrain, "p1", BlockPos(4, SHORE, 32), BlockPos(168, SHORE, 32), BlockPos(168, SHORE, 32)) { _, _, _ -> true }
+			// Up a ledge in the Rift: with the mana for it, with some to keep, or with the mana gone before the feet are there.
+			"leech", "leech with a reserve", "leech without mana" -> play(terrain, "riftw", BlockPos(30, FLOOR, 10), BlockPos(60, FLOOR + 3, 10), BlockPos(60, FLOOR + 3, 10), island = IslandType.THE_RIFT) { walk, traveler, _ ->
+				if (scene == "leech with a reserve") traveler.options = TravelOptions(manaReserve = 50)
+				if (scene == "leech without mana" && walk.player.x > 32.0) walk.mana = 0
+				false
+			}
 			// The feet get nowhere until the traveler warps them out, which it does standing.
 			"stuck" -> play(terrain, "p1w", BlockPos(8, FLOOR, 10), BlockPos(16, FLOOR, 10), BlockPos(16, FLOOR, 10)) { walk, traveler, _ ->
 				(traveler.phase == Traveler.Phase.WARPING).also { if (!it) walk.place(8.5, FLOOR.toDouble(), 10.5) }

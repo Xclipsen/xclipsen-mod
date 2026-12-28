@@ -43,6 +43,7 @@ class MobKillingConfigTest {
 		mobKillingHealSlot = 6
 		mobKillingHealBelowPercent = 35
 		mobKillingBlowgunSlot = 7
+		mobKillingWarpWithHealMana = true
 		mobKillingBreaksEnabled = false
 		mobKillingHudEnabled = false
 		mobKillingAlarmSoundId = "minecraft:block.note_block.bell"
@@ -69,6 +70,7 @@ class MobKillingConfigTest {
 		assertEquals(0, config.mobKillingHealSlot)
 		assertEquals(50, config.mobKillingHealBelowPercent)
 		assertEquals(0, config.mobKillingBlowgunSlot)
+		assertFalse(config.mobKillingWarpWithHealMana)
 		assertTrue(config.mobKillingBreaksEnabled)
 		ConfigSection.MOB_KILLING.toggle(config)
 		assertTrue(config.mobKillingModuleEnabled)
@@ -134,7 +136,7 @@ class MobKillingConfigTest {
 		assertTrue(module.usesTabs)
 		assertEquals(listOf("Mobs", "Healing", "Safety", "Display"), module.groups.map { it.label })
 		assertEquals(
-			listOf("Open Mob List", "Weapon", "Blowgun", "Start/Stop Key", "Profile on Start", "Loadout on Start", "Heal Item", "Heal Below", "Random Breaks", "Alarm Sound", "HUD"),
+			listOf("Open Mob List", "Weapon", "Blowgun", "Start/Stop Key", "Profile on Start", "Loadout on Start", "Heal Item", "Heal Below", "Warp With Heal Mana", "Random Breaks", "Alarm Sound", "HUD"),
 			module.settings.map { it.label },
 		)
 		assertIs<ButtonSetting>(setting("Open Mob List"))

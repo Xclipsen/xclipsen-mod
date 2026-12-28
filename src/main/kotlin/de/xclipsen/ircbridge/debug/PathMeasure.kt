@@ -144,7 +144,7 @@ internal object PathMeasure {
 			lastUseTick = tick
 			val player = client.player ?: return
 			val stack = player.mainHandItem
-			if (!AotvItems.isAotv(stack)) return
+			if (!AotvItems.transmits(stack)) return
 			// The server knows the sneak key as of the last input packet.
 			val ether = player.lastSentInput.shift() && AotvItems.hasEtherwarp(stack)
 			recording.warpClick(

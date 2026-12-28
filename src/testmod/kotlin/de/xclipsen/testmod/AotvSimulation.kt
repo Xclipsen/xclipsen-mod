@@ -51,7 +51,7 @@ object AotvSimulation {
 	// Ether Transwarp −81 and Instant Transmission −21 after their mana-cost reductions.
 	// SimSettings.INFINITE_MANA and SimSettings.MANA_REGEN adjust the pool for tests.
 	const val MAX_MANA = 1362
-	private const val MANA_REGEN_PER_PULSE = 38.0
+	const val MANA_REGEN_PER_PULSE = 38.0
 	private const val MANA_REGEN_INTERVAL = 20
 	private const val ACTION_BAR_INTERVAL = 10
 	const val ETHERWARP_COST = 81
@@ -96,8 +96,9 @@ object AotvSimulation {
 			}
 			mana[player.uuid] = next
 			if (sendBar) {
-				val bar = "§c${grouped(DISPLAY_HEALTH)}/${grouped(DISPLAY_HEALTH)}❤     §a$DISPLAY_DEFENSE❈ Defense     " +
-					"§b${grouped(next.toInt())}/${grouped(maxMana)}✎ Mana"
+				// The Rift shows its time there and leaves the health to the hearts.
+				val left = MobSimulation.riftClock?.let { "§a§l${it}ф Left" } ?: "§c${grouped(DISPLAY_HEALTH)}/${grouped(DISPLAY_HEALTH)}❤     §a$DISPLAY_DEFENSE❈ Defense"
+				val bar = "$left     §b${grouped(next.toInt())}/${grouped(maxMana)}✎ Mana"
 				player.sendSystemMessage(Component.literal(bar), true)
 			}
 		}
@@ -135,14 +136,14 @@ object AotvSimulation {
 	/** Hypixel shows thousands separators, e.g. "1,362". */
 	private fun grouped(value: Int): String = "%,d".format(java.util.Locale.ROOT, value)
 
-	private fun hasMana(player: ServerPlayer, cost: Int): Boolean {
+	fun hasMana(player: ServerPlayer, cost: Int): Boolean {
 		if (SimSettings.INFINITE_MANA.value || mana(player) >= cost) return true
 		player.sendSystemMessage(Component.literal("§cYou do not have enough mana to do this!"))
 		TestWorld.LOGGER.info("[HideonleafSim] {} lacks mana ({} < {})", player.plainTextName, mana(player), cost)
 		return false
 	}
 
-	private fun spend(player: ServerPlayer, cost: Int) {
+	fun spend(player: ServerPlayer, cost: Int) {
 		if (SimSettings.INFINITE_MANA.value) return
 		mana[player.uuid] = (mana(player) - cost).toDouble()
 	}

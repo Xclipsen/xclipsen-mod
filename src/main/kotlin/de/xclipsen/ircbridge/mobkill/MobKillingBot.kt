@@ -224,7 +224,7 @@ internal object MobKillingBot {
 		healer.start(player, config.mobKillingHealSlot - 1)
 		AutomationInput.activate()
 		if (AutomationDebug.sink == null) AutomationDebug.sink = trace
-		traveler.options = TravelOptions()
+		traveler.options = TravelOptions(manaReserve = manaReserve(player, config))
 		forget()
 		isRunning = true
 		kills = 0
@@ -359,6 +359,7 @@ internal object MobKillingBot {
 		if (traveler.failure?.isFailsafe == true && traveler.status == Traveler.Status.FAILED) return travelStop()
 		// Its keys, hotbar slot and camera until the body is out and safe.
 		if (traveler.phase == Traveler.Phase.LAVA) return
+		allowTravel(player, config)
 		takeBreak(config)
 		val healing = heal(client, player, config) ?: return
 		if (cruxes.tick(client, player, healing)) return
@@ -498,6 +499,19 @@ internal object MobKillingBot {
 			}
 		}
 		return null
+	}
+
+	/** Sets what the traveler may use now. The ways of a crux fight are on foot: a warp takes the look, and the mana of the blowgun. */
+	private fun allowTravel(player: LocalPlayer, config: BridgeConfig) {
+		val warps = cruxes.doing == null
+		val reserve = manaReserve(player, config)
+		if (warps != traveler.options.warps || reserve != traveler.options.manaReserve) traveler.options = TravelOptions(warps = warps, manaReserve = reserve)
+	}
+
+	/** The mana no warp may take: in the Rift, where it is little, what the heal item costs. */
+	private fun manaReserve(player: LocalPlayer, config: BridgeConfig): Int {
+		if (island != IslandType.THE_RIFT || config.mobKillingWarpWithHealMana && player.health >= player.maxHealth * NEARLY_FULL) return 0
+		return healer.cost
 	}
 
 	/** Whether the mob [id] is a Splatter that must not be hit with the hearts there are now. */
@@ -832,8 +846,7 @@ internal object MobKillingBot {
 
 		override val wantsPuffs: Boolean get() = rules.any { it.isPuffs() }
 		override val blowgunSlot: Int get() = (config()?.mobKillingBlowgunSlot ?: 0) - 1
-		override val healMana: Int
-			get() = ((config()?.mobKillingHealSlot ?: 0) - 1).takeIf { it >= 0 }?.let { slot -> Minecraft.getInstance().player?.inventory?.getItem(slot) }?.let(MobHealer::manaCost) ?: 0
+		override val healMana: Int get() = healer.cost
 
 		override fun isIdle(player: LocalPlayer): Boolean = target == null && !onBreak && state != State.FLEE && candidates(player).isEmpty()
 

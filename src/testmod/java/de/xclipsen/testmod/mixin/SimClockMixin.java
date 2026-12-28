@@ -26,6 +26,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 		"de.xclipsen.ircbridge.automation.safety.BotFailsafe",
 		"de.xclipsen.ircbridge.automation.safety.BotFailsafeAlert",
 		"de.xclipsen.ircbridge.automation.safety.BotOwnInput",
+		"de.xclipsen.ircbridge.automation.travel.Traveler",
 		"de.xclipsen.ircbridge.automation.travel.TripWarp",
 		"de.xclipsen.ircbridge.automation.travel.WarpWatch",
 		"de.xclipsen.ircbridge.autominer.AutoMinerBot",
