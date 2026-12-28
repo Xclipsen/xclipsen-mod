@@ -323,7 +323,7 @@ internal object MobKillingBot {
 		traveler.onMessage(text)
 		if (text.contains("NOT ENOUGH MANA", ignoreCase = true) || text.contains("not have enough mana", ignoreCase = true)) {
 			healer.onNoMana()
-			impacts.onNoMana(tick).forEach(hits::takeBack)
+			impacts.onNoMana(tick, AutomationInput.lastUseClickTick).forEach(hits::takeBack)
 		}
 		if (overlay) RiftClock.seconds(text)?.let { if (island == IslandType.THE_RIFT) riftSeconds = it } else {
 			cruxes.onMessage(text, state.label)
@@ -367,6 +367,7 @@ internal object MobKillingBot {
 		screenStop(client)?.let { (reason, cause) -> return stop(reason, cause) }
 		// The way out of the Rift is a teleport: over before it comes.
 		if (riftSeconds in 0..RIFT_LAST_SECONDS) return stop("the Rift Time is over", BotStopCause.END)
+		impacts.track(player.x, player.y, player.z, tick, hits.window(ping(client)))
 		failsafe.check(player, moveGuards = true, nearbyPlayers = false)?.let { return stop(it, BotStopCause.FAILSAFE) }
 		HumanRotation.onTick(player)
 		refreshWorld(level)
@@ -379,7 +380,7 @@ internal object MobKillingBot {
 		// Its keys, hotbar slot and camera until the body is out and safe.
 		if (traveler.phase == Traveler.Phase.LAVA) return
 		// Nobody knows from where to go on until it has landed.
-		if (impacts.isFlying(player.x, player.y, player.z, tick)) return press(MobFootwork.NONE)
+		if (impacts.isFlying) return press(MobFootwork.NONE)
 		allowTravel(player, config)
 		takeBreak(config)
 		val healing = heal(client, player, config) ?: return
@@ -414,9 +415,10 @@ internal object MobKillingBot {
 		val before = scanner.mobs
 		scanner.scan(level, player, rules)
 		cruxes.look(level, player)
-		// Cleave: a mob beside the one that was hit died with it.
+		// Cleave, or a Wither Impact: a mob beside the one that was hit died with it.
 		for (seen in before) {
-			if (seen.rule == null || !MobScanner.isDead(seen.entity) || hits.on(seen.id) > 0 || !hits.covers(seen.id, seen.entity.x, seen.entity.y, seen.entity.z, tick)) continue
+			if (seen.rule == null || !MobScanner.isDead(seen.entity) || hits.on(seen.id) > 0) continue
+			if (!seen.entity.let { hits.covers(seen.id, it.x, it.y, it.z, tick) || impacts.covers(it.x, it.y, it.z, tick) }) continue
 			killed(seen.id, seen.label, seen.entity.x, seen.entity.y, seen.entity.z)
 		}
 		for (seen in scanner.mobs) {
@@ -427,11 +429,16 @@ internal object MobKillingBot {
 		attackers.values.removeIf { tick - it > ATTACKER_TICKS }
 		val others = level.players().filter { it !== player && it.uuid.version() == 4 && !it.isSpectator }
 		if (others.isEmpty()) return
+		val impact = hasImpact(player)
 		for (seen in scanner.mobs) {
-			if (seen.rule == null) continue
+			// A Wither Impact hits what is not in the list as well.
+			if (seen.rule == null && !(impact && seen.health != null && seen.entity.distanceTo(player) <= IMPACT_CARE)) continue
 			val entity = seen.entity
 			val views = others.filter { it.distanceTo(entity) <= MobContest.DAMAGE_RANGE }.map { MobContest.PlayerView(it.distanceTo(entity).toDouble(), facing(it, entity), isSwinging(it)) }
-			if (views.isNotEmpty()) contest.observe(seen.id, tick, isHurt(entity), hits.covers(seen.id, entity.x, entity.y, entity.z, tick), views)
+			if (views.isEmpty()) continue
+			// An impact reaches far: it explains the red flash, not somebody else's sword.
+			val hurt = isHurt(entity) && !impacts.covers(entity.x, entity.y, entity.z, tick)
+			contest.observe(seen.id, tick, hurt, hits.covers(seen.id, entity.x, entity.y, entity.z, tick), views)
 		}
 	}
 
@@ -821,7 +828,8 @@ internal object MobKillingBot {
 		// One hit is out and most likely enough: on to the next one, its answer comes by itself.
 		if (oneHit && hits.on(target.id) > 0 && hits.isOpen(target.id, tick, hits.window(ping(client)))) return drop()
 		if (attackers.isNotEmpty() && !comesFirst(target.id) && hits.on(target.id) == 0 && candidates(player).any { attackers.containsKey(it.id) }) return drop()
-		if (impact(client, player, target, healing)) return
+		// The hands are at the heal item meanwhile, and the feet keep the mob off.
+		if (!healing && impact(client, player, target)) return
 		val distance = bodyDistance(player, entity)
 		val reachable = isInReach(player, entity, distance)
 		target.lost = if (reachable || (distance <= CHASE_BLOCKS && isStraight(player, entity))) 0 else target.lost + 1
@@ -854,9 +862,15 @@ internal object MobKillingBot {
 		return Target(seen, seen.rule ?: return null).takeIf { pays(player, it, cast) }
 	}
 
+	/** The config, where Wither Impacts are on and work. */
+	private fun impactConfig(): BridgeConfig? = config()?.takeIf { it.mobKillingWitherImpact && island != IslandType.THE_RIFT }
+
+	/** One of the weapons has the Wither Impact. */
+	private fun hasImpact(player: LocalPlayer): Boolean = impactConfig()?.let { config -> weaponSlots(config).any { impacts.cost(it, player.inventory.getItem(it)) != null } } == true
+
 	/** What a Wither Impact with the weapon for [rule]'s mobs costs, or null when there is none or not the mana for it. */
 	private fun impactCost(player: LocalPlayer, rule: MobKillingRule): Int? {
-		val config = config()?.takeIf { it.mobKillingWitherImpact && island != IslandType.THE_RIFT } ?: return null
+		val config = impactConfig() ?: return null
 		val slot = weaponSlot(rule)
 		val cost = impacts.cost(slot, player.inventory.getItem(slot)) ?: return null
 		return cost.takeIf { impacts.affords(it, if (healsNoMore || config.mobKillingHealSlot <= 0) 0 else healer.cost, tick) }
@@ -881,14 +895,14 @@ internal object MobKillingBot {
 		cast.ids.size > 1 || !isInReach(player, target.entity, bodyDistance(player, target.entity)) || AotvMana.currentMana().let { it < 0 || it * 2 > AotvMana.maxMana }
 
 	/** Right-clicks a Hyperion at [target] and whatever stands around it; true when this tick of the fight was for that. */
-	private fun impact(client: Minecraft, player: LocalPlayer, target: Target, healing: Boolean): Boolean {
+	private fun impact(client: Minecraft, player: LocalPlayer, target: Target): Boolean {
 		val cost = impactCost(player, target.rule) ?: return false
 		val mobs = candidates(player)
 		val cast = aimImpact(player, mobs, setOf(target.id))?.takeIf { pays(player, target, it) } ?: return false
 		target.lost = 0
 		press(MobFootwork.NONE)
 		HumanRotation.follow(player, cast.yaw, cast.pitch, slack = HumanRotation.LOOK_SLACK)
-		if (healing || !AutomationInput.selectHotbar(player, weaponSlot(target.rule))) return true
+		if (!AutomationInput.selectHotbar(player, weaponSlot(target.rule))) return true
 		if (++target.idle > NO_HIT_TICKS) {
 			giveUp(target, NO_HIT_SKIP_TICKS, "could not hit it")
 			return true
@@ -911,7 +925,7 @@ internal object MobKillingBot {
 	private fun impactProblem(client: Minecraft, player: LocalPlayer, fresh: HitResult?, mobs: List<MobScanner.Seen>, target: Target, cost: Int): String? {
 		((fresh as? EntityHitResult)?.entity?.let(::takesUseClick) ?: WarpBlocks.useClickTaker(client.level, fresh))?.let { return it }
 		val cast = impactNow(player, mobs, target) ?: return "the look has left the mob"
-		impacts.fired(cast, cost, player.x, player.y, player.z, HotbarSwapGuard.currentTick())
+		impacts.fired(cast, cost, player.x, player.y, player.z, HotbarSwapGuard.currentTick(), AutomationInput.lastUseClickTick)
 		target.idle = 0
 		for (id in cast.ids) {
 			val seen = scanner.find(id) ?: continue
@@ -1236,6 +1250,8 @@ internal object MobKillingBot {
 	private const val IMPACT_TICKS = 4
 	private const val IMPACT_SPREAD_TICKS = 2
 	private const val IMPACT_LOOK_TICKS = 3
+	/** So far around the player other players' mobs are watched for it. */
+	private const val IMPACT_CARE = 24.0f
 	/** So long it waits for the look that hits the most. */
 	private const val IMPACT_PATIENCE_TICKS = 12
 	private const val NO_HIT_TICKS = 100

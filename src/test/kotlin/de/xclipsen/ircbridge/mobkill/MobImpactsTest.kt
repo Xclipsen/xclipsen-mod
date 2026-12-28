@@ -40,9 +40,12 @@ class MobImpactsTest {
 
 	private fun cast(x: Double, z: Double) = ImpactAim.Cast(0.0f, 30.0f, x, 100.0, z, listOf(7, 8))
 
-	private fun fire(tick: Long, z: Double = 8.5, ms: Long = System.currentTimeMillis()) = impacts.fired(cast(0.5, z), 108, 0.5, 100.0, 0.5, tick, ms)
+	private fun fire(tick: Long, z: Double = 8.5, ms: Long = System.currentTimeMillis()) = impacts.fired(cast(0.5, z), 108, 0.5, 100.0, 0.5, tick, tick, ms)
 
-	private fun flying(z: Double, tick: Long) = impacts.isFlying(0.5, 100.0, z, tick)
+	private fun flying(z: Double, tick: Long, window: Long = 30): Boolean {
+		impacts.track(0.5, 100.0, z, tick, window)
+		return impacts.isFlying
+	}
 
 	@Test
 	fun `only a blade with the ability has a cost, the one below its name`() {
@@ -70,11 +73,21 @@ class MobImpactsTest {
 	fun `without mana it waits and takes its hits back`() {
 		mana(1_000)
 		fire(10)
-		assertEquals(listOf(7, 8), impacts.onNoMana(14))
+		assertEquals(listOf(7, 8), impacts.onNoMana(14, lastClick = 10))
 		assertEquals(0, impacts.count)
 		assertFalse(impacts.affords(108, 0, 20))
 		assertTrue(impacts.affords(108, 0, 60))
-		assertEquals(emptyList(), impacts.onNoMana(61), "of something else")
+		assertEquals(emptyList(), impacts.onNoMana(61, lastClick = 10), "of something else")
+	}
+
+	@Test
+	fun `a refusal costs one click, and only ours`() {
+		fire(10)
+		fire(15)
+		assertEquals(emptyList(), impacts.onNoMana(18, lastClick = 17), "the heal item was clicked after it")
+		assertEquals(listOf(7, 8), impacts.onNoMana(18, lastClick = 15))
+		assertEquals(emptyList(), impacts.onNoMana(19, lastClick = 10), "the same refusal again")
+		assertEquals(1, impacts.count)
 	}
 
 	@Test
@@ -95,6 +108,9 @@ class MobImpactsTest {
 		fire(20)
 		assertTrue(flying(0.5, 40))
 		assertFalse(flying(0.5, 46))
+		fire(50)
+		assertTrue(flying(0.5, 56, window = 6))
+		assertFalse(flying(0.5, 57, window = 6), "no longer than the server takes to answer")
 	}
 
 	@Test
@@ -105,5 +121,37 @@ class MobImpactsTest {
 		assertTrue(impacts.explains(0.5, 100.0, 12.5, 14), "it may land otherwise than expected")
 		assertFalse(impacts.explains(0.5, 100.0, 30.5, 14))
 		assertFalse(impacts.explains(0.5, 100.0, 8.5, 60))
+	}
+
+	@Test
+	fun `one click explains one teleport`() {
+		flying(0.5, 9)
+		fire(10)
+		assertFalse(flying(8.5, 14))
+		assertTrue(impacts.explains(0.5, 100.0, 8.5, 14))
+		assertTrue(impacts.explains(0.5, 100.0, 8.5, 16), "the turn that comes with it")
+		assertFalse(impacts.explains(0.5, 100.0, 3.5, 20), "somebody else's")
+	}
+
+	@Test
+	fun `a late teleport is known after the next click`() {
+		flying(0.5, 9)
+		fire(10)
+		assertFalse(flying(0.5, 20, window = 8))
+		fire(21, z = 4.5)
+		assertTrue(flying(8.5, 22), "the first one's")
+		assertTrue(impacts.explains(0.5, 100.0, 8.5, 22))
+		assertFalse(flying(4.5, 27))
+	}
+
+	@Test
+	fun `whatever stands around the landing may be hurt by it`() {
+		flying(0.5, 9)
+		fire(10)
+		assertTrue(impacts.covers(0.5, 100.0, 14.5, 12))
+		flying(6.5, 13)
+		assertFalse(impacts.covers(0.5, 100.0, 14.5, 14), "it landed elsewhere")
+		assertTrue(impacts.covers(0.5, 100.0, 12.5, 14))
+		assertFalse(impacts.covers(0.5, 100.0, 12.5, 40))
 	}
 }

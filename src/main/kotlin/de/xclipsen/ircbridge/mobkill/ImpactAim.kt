@@ -51,23 +51,25 @@ internal object ImpactAim {
 		if (EtherwarpRays.interactableInUseReach(cells, x, y + eye, z, look[0], look[1], look[2])) return null
 		val feet = doubleArrayOf(x, y, z)
 		if (Transmission.predictInto(cells, x, y, z, eye, look[0], look[1], look[2], RANGE, feet)) {
+			if (!holds(cells, feet)) return null
 			// Hypixel lands either way ([Transmission]).
 			val other = DoubleArray(3)
-			if (!holds(cells, feet) || Transmission.predictInto(cells, x, y, z, eye, look[0], look[1], look[2], RANGE, other, closeFloor = false) && !holds(cells, other)) return null
+			if (Transmission.predictInto(cells, x, y, z, eye, look[0], look[1], look[2], RANGE, other, closeFloor = false) && (!holds(cells, other) || spoils(bodies, other))) return null
 		} else if (pitch < STAY_PITCH || WalkCells.standingCell(cells, x, y, z) == null) {
 			return null
 		}
+		if (spoils(bodies, feet)) return null
 		val ids = ArrayList<Int>()
 		for (body in bodies) {
-			val distance = distance(body, feet[0], feet[1], feet[2])
-			if (!body.wanted) {
-				if (distance <= SPARE_RADIUS) return null
-			} else if (distance <= RADIUS && TravelRays.lineOfSight(cells, feet[0], feet[1] + eye, feet[2], body.x, body.y + body.height * CHEST, body.z)) {
-				ids += body.id
-			}
+			if (body.wanted && distance(body, feet[0], feet[1], feet[2]) <= RADIUS &&
+				TravelRays.lineOfSight(cells, feet[0], feet[1] + eye, feet[2], body.x, body.y + body.height * CHEST, body.z)
+			) ids += body.id
 		}
 		return if (ids.isEmpty()) null else Cast(yaw, pitch, feet[0], feet[1], feet[2], ids)
 	}
+
+	/** A mob that must not be hit is around the feet. */
+	private fun spoils(bodies: List<Body>, feet: DoubleArray): Boolean = bodies.any { !it.wanted && distance(it, feet[0], feet[1], feet[2]) <= SPARE_RADIUS }
 
 	/** Solid, harmless ground at most [MAX_DROP] blocks below the feet. */
 	private fun holds(cells: WarpCells, feet: DoubleArray): Boolean {

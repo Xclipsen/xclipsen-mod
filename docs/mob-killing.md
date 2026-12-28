@@ -72,8 +72,10 @@ with a cooldown of 3 ticks. Off with **Wither Impact**; never in the Rift, where
 - **From how far**: up to 15 blocks, so the last part of a way to a mob is a click instead of steps.
 - **Mana** (`MobImpacts`): the cost in the item's text and, with a heal item, the mana for one heal; clicks the action bar does not show yet
   are taken off. With less than half of the mana left a single mob in reach gets the left click, and so does everything without mana.
-- The next click waits for the teleport, and at a mob that was hit once for the answer. The failsafe takes a jump of up to 13 blocks within
-  2 s of a click for the bot's own.
+- The next click waits for the teleport, but no longer than the server takes to answer, and at a mob that was hit once for the answer. The
+  failsafe takes one jump of up to 13 blocks within 2 s of a click for the bot's own.
+- A refusal ("NOT ENOUGH MANA") takes the hits of the last click back, when that was the last use click of all.
+- Mobs around a landing that flash or die right after it count as hit by the bot, also those the aim did not count on.
 
 Not measured on Hypixel yet: whether the hit goes through walls (the bot does not count on it), and whether a look at the floor under the
 feet moves the player to the middle of the block.
