@@ -10,7 +10,6 @@ import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.inventory.AbstractContainerMenu
 import net.minecraft.world.inventory.Slot
-import net.minecraft.network.chat.HoverEvent
 import net.minecraft.network.chat.Component
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -750,26 +749,11 @@ object SlayerFeature {
 			return false
 		}
 
-		return collectHoverTexts(message).any { hoverText ->
+		return ChatHover.texts(message).any { hoverText ->
 			val normalized = normalize(hoverText)
 			normalized.contains("Autopet Rule", ignoreCase = true) &&
 				normalized.contains("When: Any Slayer Boss spawns", ignoreCase = true)
 		}
-	}
-
-	private fun collectHoverTexts(text: Component): List<String> {
-		val result = mutableListOf<String>()
-		collectHoverTexts(text, result)
-		return result
-	}
-
-	private fun collectHoverTexts(text: Component, result: MutableList<String>) {
-		val hoverEvent = text.style.hoverEvent
-		if (hoverEvent is HoverEvent.ShowText) {
-			result += hoverEvent.value().string
-		}
-
-		text.siblings.forEach { sibling -> collectHoverTexts(sibling, result) }
 	}
 
 	private fun normalize(raw: String): String {
