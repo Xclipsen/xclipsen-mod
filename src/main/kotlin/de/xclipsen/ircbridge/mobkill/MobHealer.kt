@@ -32,7 +32,7 @@ internal class MobHealer {
 		/** The slot is empty or holds something else than at the start. */
 		NO_ITEM,
 
-		/** Used [MAX_USES] times without any effect. */
+		/** Used [MAX_USES] times without any effect, or somebody has been in the way of the click for [TAKEN_TICKS]. */
 		USELESS,
 	}
 
@@ -41,6 +41,9 @@ internal class MobHealer {
 	private var healthBefore = 0f
 	private var uses = 0
 	private var emptyUntil = 0L
+
+	/** Since when somebody under the crosshair would take the click, or -1. */
+	private var takenSince = -1L
 	var healed = 0
 		private set
 
@@ -55,6 +58,7 @@ internal class MobHealer {
 		usedTick = -1L
 		uses = 0
 		emptyUntil = 0L
+		takenSince = -1L
 		healed = 0
 	}
 
@@ -81,6 +85,7 @@ internal class MobHealer {
 		}
 		if (slot < 0 || player.health > player.maxHealth * below || player.health >= player.maxHealth) {
 			uses = 0
+			takenSince = -1L
 			return State.FINE
 		}
 		val stack = player.inventory.getItem(slot)
@@ -92,7 +97,11 @@ internal class MobHealer {
 		val level = client.level ?: return State.BUSY
 		val look = player.lookAngle
 		if (EtherwarpRays.interactableInUseReach(EtherwarpRays.levelCells(level), player.x, player.eyeY, player.z, look.x, look.y, look.z)) return State.BUSY
-		if ((client.hitResult as? EntityHitResult)?.entity?.let(taker) != null) return State.BUSY
+		if ((client.hitResult as? EntityHitResult)?.entity?.let(taker) != null) {
+			if (takenSince < 0) takenSince = tick
+			return if (tick - takenSince > TAKEN_TICKS) State.USELESS else State.BUSY
+		}
+		takenSince = -1L
 		if (AutomationInput.clickUse(client) { fresh -> (fresh as? EntityHitResult)?.entity?.let(taker) ?: WarpBlocks.useClickTaker(client.level, fresh) }) {
 			usedTick = tick
 			healthBefore = player.health
@@ -106,6 +115,7 @@ internal class MobHealer {
 		const val DEFAULT_MANA = 50
 		private const val MAX_USES = 4
 		private const val ANSWER_TICKS = 25L
+		private const val TAKEN_TICKS = 100L
 		private const val REFILL_TICKS = 100L
 		private val MANA_COST = Regex("Mana Cost: ([\\d,]+)")
 

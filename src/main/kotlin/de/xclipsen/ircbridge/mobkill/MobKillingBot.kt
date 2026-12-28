@@ -161,6 +161,8 @@ internal object MobKillingBot {
 	private var surveyTick = 0L
 	private var nextClick = 0L
 	private var fullHealth = 0f
+	/** When an armor stand was last in the way of the heal item. */
+	private var standTick = 0L
 	private var place: MobPatrol.Place? = null
 	private var heart: HeartSpots.Spot? = null
 	private var emptySince = -1L
@@ -502,7 +504,9 @@ internal object MobKillingBot {
 	/** Heals when the health is low; true while the hands are at it, null when this tick is over with it. */
 	private fun heal(client: Minecraft, player: LocalPlayer, config: BridgeConfig): Boolean? {
 		if (player.maxHealth > fullHealth) fullHealth = player.maxHealth
-		burst.tick(player.maxHealth, target?.takeIf { state == State.FIGHT }?.id ?: -1)
+		burst.tick(player.maxHealth) {
+			scanner.mobs.filter { it.label.equals(Splatter.NAME, ignoreCase = true) && hits.on(it.id) > 0 && tick - hits.lastSent(it.id) <= BURST_TICKS }.maxByOrNull { hits.lastSent(it.id) }?.id ?: -1
+		}
 		val inRift = island == IslandType.THE_RIFT
 		val slot = if (healsNoMore) -1 else config.mobKillingHealSlot - 1
 		val low = config.mobKillingHealBelowPercent / 100.0
@@ -634,6 +638,11 @@ internal object MobKillingBot {
 	/** Prices the ways to all mobs at once and sets out for the one that is reached first. */
 	private fun pick(player: LocalPlayer) {
 		if (traveler.isSurveying) return
+		// The Splatter that has just taken the hearts is nearly dead, and they lie around it.
+		scanner.find(burst.by)?.takeIf { !it.isDead && !skips.has(it.id, tick) && closeEnough(player, it.entity) }?.let {
+			target = Target(it, it.rule ?: return@let)
+			return startFight()
+		}
 		if (pickUpHearts(player)) return
 		val mobs = candidates(player)
 		if (mobs.isEmpty()) return idle(player)
@@ -843,8 +852,9 @@ internal object MobKillingBot {
 			enter(State.TRAVEL)
 			return
 		}
-		// Past a mob that is an armor stand while the heal item is used ([takesUseClick]).
-		aim(player, entity, over = healing && entity is ArmorStand)
+		// Past an armor stand while the heal item is used ([takesUseClick]).
+		if (healing && (client.hitResult as? EntityHitResult)?.entity is ArmorStand) standTick = tick
+		aim(player, entity, over = healing && (entity is ArmorStand || tick - standTick <= STAND_TICKS))
 		press(player, entity, distance, oneHit)
 		if (healing) return
 		if (!AutomationInput.selectHotbar(player, weaponSlot(target.rule))) return
@@ -901,6 +911,8 @@ internal object MobKillingBot {
 
 	/** Right-clicks a Hyperion at [target] and whatever stands around it; true when this tick of the fight was for that. */
 	private fun impact(client: Minecraft, player: LocalPlayer, target: Target): Boolean {
+		// In reach the left click does it where the right one goes to an armor stand, or does not leave for some other reason.
+		if ((target.entity is ArmorStand || target.idle > IMPACT_TRY_TICKS) && isInReach(player, target.entity, bodyDistance(player, target.entity))) return false
 		val cost = impactCost(player, target.rule) ?: return false
 		val mobs = candidates(player)
 		val cast = aimImpact(player, mobs, setOf(target.id))?.takeIf { pays(player, target, it) } ?: return false
@@ -1259,6 +1271,10 @@ internal object MobKillingBot {
 	private const val IMPACT_CARE = 24.0f
 	/** So long it waits for the look that hits the most. */
 	private const val IMPACT_PATIENCE_TICKS = 12
+	private const val IMPACT_TRY_TICKS = 40
+	/** The most health goes down so long after the last hit on a Splatter at most. */
+	private const val BURST_TICKS = 40L
+	private const val STAND_TICKS = 20L
 	/** A look over the head of whatever stands in front. */
 	private const val OVER_PITCH = -60.0f
 	private const val NO_HIT_TICKS = 100

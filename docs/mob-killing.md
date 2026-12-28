@@ -68,7 +68,8 @@ with a cooldown of 3 ticks. Off with **Wither Impact**; never in the Rift, where
   transmission of 10 blocks (`Transmission`). The look that hits the most mobs counts, turning around is worth half a mob. A mob counts
   within 5 blocks of the landing with a free line to its chest. The landing needs harmless ground at most 2 blocks below it and no pad.
 - **Not at all** when a mob that another player is at, or another player's slayer boss, is within 6.5 blocks of the landing, and not with a
-  player, an NPC, a button or a chest under the crosshair.
+  player, an NPC, an armor stand, a button or a chest under the crosshair. A mob in reach that is an armor stand, or that no click left for in
+  2 s, gets the left click.
 - **From how far**: up to 15 blocks, so the last part of a way to a mob is a click instead of steps.
 - **Mana** (`MobImpacts`): the cost in the item's text and, with a heal item, the mana for one heal; clicks the action bar does not show yet
   are taken off. With less than half of the mana left a single mob in reach gets the left click, and so does everything without mana.
@@ -83,7 +84,7 @@ feet moves the player to the middle of the block.
 ## Health
 
 - Below **Heal Below** it right-clicks the item in the **Heal Item** slot. The health is the share of the bar. The client gives a right click at an
-  armor stand to that and not to the item, so with a mob that is one (a head on an unseen stand) the bot looks over it meanwhile.
+  armor stand to that and not to the item, so the bot looks over a mob that is one (a head on an unseen stand), or one in the way, meanwhile.
 - Without the mana for it (what the item's text says, else 50) it runs from the mobs until there is some, 2 minutes at most.
 - In the Rift no warp with the Aspect of the Leech touches the mana for one heal (`TravelOptions.manaReserve`). A warp of tier 2 costs 60,
   the melon 50, so with 100 mana the bot walks all the way. **Warp With Heal Mana** (off by default) lets a warp take it at 90 % health

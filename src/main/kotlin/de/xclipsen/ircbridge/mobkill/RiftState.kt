@@ -21,7 +21,7 @@ internal object RiftClock {
  * Oubliette. So it is only hit with more, until that is over. Pure.
  */
 internal object Splatter {
-	private const val NAME = "Splatter"
+	const val NAME = "Splatter"
 
 	/** Health (two a heart) that is not enough. */
 	const val TAKES = 16f
@@ -41,9 +41,9 @@ internal class SplatterBurst {
 	var by = -1
 		private set
 
-	/** Once a tick with the most health there is now; [fighting]: the mob that is being hit, or -1. */
-	fun tick(maxHealth: Float, fighting: Int) {
-		if (maxHealth <= Splatter.TAKES && most > Splatter.TAKES) by = fighting
+	/** Once a tick with the most health there is now; [lastHit] tells the Splatter that was hit last, or -1. */
+	fun tick(maxHealth: Float, lastHit: () -> Int) {
+		if (maxHealth <= Splatter.TAKES && most > Splatter.TAKES) by = lastHit()
 		most = maxHealth
 	}
 

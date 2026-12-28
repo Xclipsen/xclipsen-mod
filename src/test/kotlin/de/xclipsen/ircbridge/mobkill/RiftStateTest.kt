@@ -53,17 +53,17 @@ class RiftStateTest {
 	@Test
 	fun `the Splatter that took the hearts is known`() {
 		val burst = SplatterBurst()
-		burst.tick(20f, fighting = 7)
+		burst.tick(20f) { 7 }
 		assertEquals(-1, burst.by)
-		burst.tick(4f, fighting = 7)
+		burst.tick(4f) { 7 }
 		assertEquals(7, burst.by)
-		burst.tick(4f, fighting = 8)
+		burst.tick(4f) { 8 }
 		assertEquals(7, burst.by, "the next one has not done it yet")
-		burst.tick(20f, fighting = 8)
-		burst.tick(4f, fighting = 8)
+		burst.tick(20f) { 8 }
+		burst.tick(4f) { 8 }
 		assertEquals(8, burst.by)
 		burst.clear()
-		burst.tick(4f, fighting = 9)
+		burst.tick(4f) { 9 }
 		assertEquals(-1, burst.by, "so little from the start says nothing")
 	}
 
