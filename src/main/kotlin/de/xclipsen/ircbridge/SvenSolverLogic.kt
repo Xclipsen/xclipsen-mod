@@ -42,6 +42,7 @@ internal object SvenSolverRules {
 		"SLAYER BOSS!", "SLAYER QUEST", "NICE! SLAYER BOSS SLAIN!", "SLAYER BOSS SLAIN!", "MINIBOSS!", "Your Slayer Quest",
 		"YOU COCOONED YOUR SLAYER BOSS", "This enemy is currently immune",
 	)
+	private val STATE_LINE = Regex("""^(?:[^A-Za-z]|Stunned|Vulnerable|Protected|Possessed|Immune|\ds\b)+$""")
 	private val BLOODFRENZY_REMOVED = Regex("""^Removed \d+ Bloodfrenzy!""")
 
 	/** A name tag or chat line without formatting codes, trimmed. */
@@ -72,9 +73,13 @@ internal object SvenSolverRules {
 
 	private fun number(pattern: Regex, label: String): Int = pattern.find(label)?.groupValues?.get(1)?.toIntOrNull() ?: 0
 
-	/** A label for the fight log: owner lines of other players lose the name. */
+	/** A label for the fight log: only the fight's own texts are kept, any other may hold a player's name. */
 	fun logLabel(label: String, player: String): String {
-		val owner = SlayerOwnerTag.owner(label) ?: return label
+		val owner = SlayerOwnerTag.owner(label)
+		if (owner == null) {
+			val known = bossTag(label) != null || wolfKind(label) != null || timer(label) != null || STATE_LINE.matches(label)
+			return if (known) label else "other text (${label.length} characters)"
+		}
 		return if (SlayerOwnerTag.isPlayer(owner, player)) "own SLAYER BOSS" else "other SLAYER BOSS"
 	}
 
@@ -136,14 +141,18 @@ internal object SvenSoulPlan {
 	}
 }
 
-/** Which chief the visible Packmaster Soul is gliding to, read from its last positions. */
+/** Which chief the airborne Packmaster Soul is gliding to, read from its last positions. */
 internal class SvenFlight {
 	private val xs = DoubleArray(WINDOW)
 	private val zs = DoubleArray(WINDOW)
 	private var count = 0
+	/** The chief ahead in the last tick, and for how many ticks before that. */
+	private var last: Int? = null
+	private var steady = 0
 
 	fun clear() {
 		count = 0
+		last = null
 	}
 
 	/** One tick of the visible boss; the chief it heads for, or null while its way does not single one out. */
@@ -156,7 +165,10 @@ internal class SvenFlight {
 		zs[slot] = z
 		count = if (count >= 2 * WINDOW) count - WINDOW + 1 else count + 1
 		val length = hypot(dx, dz)
-		if (!full || length < MIN_DISTANCE) return null
+		if (!full || length < MIN_DISTANCE) {
+			last = null
+			return null
+		}
 
 		var best: Int? = null
 		var bestAngle = Double.MAX_VALUE
@@ -174,7 +186,10 @@ internal class SvenFlight {
 				secondAngle = angle
 			}
 		}
-		return best?.takeIf { bestAngle <= MAX_ANGLE && secondAngle - bestAngle >= MIN_LEAD }
+		val ahead = best?.takeIf { bestAngle <= MAX_ANGLE && secondAngle - bestAngle >= MIN_LEAD }
+		steady = if (ahead != null && ahead == last) steady + 1 else 0
+		last = ahead
+		return ahead?.takeIf { steady >= STEADY_TICKS }
 	}
 
 	private companion object {
@@ -183,6 +198,7 @@ internal class SvenFlight {
 		const val ARRIVED = 0.5
 		const val MAX_ANGLE = 20.0
 		const val MIN_LEAD = 15.0
+		const val STEADY_TICKS = 3
 	}
 }
 

@@ -13,6 +13,7 @@ import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.animal.wolf.Wolf
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.entity.player.Player
+import net.minecraft.world.entity.projectile.EvokerFangs
 import java.util.Locale
 import kotlin.math.hypot
 
@@ -54,6 +55,7 @@ object SvenSolverFeature {
 	private const val SPITS_POSSESSED = 3
 	private const val SPIT_RANGE = 5.0
 	private const val FANG_RANGE = 8.0
+	private const val ARRIVED_RANGE = 1.5
 	/** How long the chief the boss glided to stays known after the last sign of it. */
 	private const val FLIGHT_MEMORY_TICKS = 10
 	/** The fight log goes on this long after the boss is gone, to show what becomes of its wolves. */
@@ -62,7 +64,8 @@ object SvenSolverFeature {
 	private const val MAX_LOG_EVENTS_PER_TICK = 64
 	private val DEFAULT_RGB = ClientColor.parseRgb(DEFAULT_COLOR_HEX) ?: 0
 
-	private class TrackedWolf(val id: Int, val kind: SvenWolfKind) {
+	/** [sure]: the entity spawned right before the tag. Otherwise it is only the nearest wolf and looked for again. */
+	private class TrackedWolf(val id: Int, val kind: SvenWolfKind, val sure: Boolean) {
 		var lastX = Double.NaN
 		var lastZ = Double.NaN
 	}
@@ -141,7 +144,7 @@ object SvenSolverFeature {
 			bossId = boss.id
 			scanCooldown = 0
 			loggedLabels.clear()
-			if (config.svenSolverFightLogEnabled) SvenFightLog.start(bossTag(tag)?.tier ?: 0)
+			SvenFightLog.stop("next boss")
 		}
 		logTail = LOG_TAIL_TICKS
 
@@ -152,9 +155,10 @@ object SvenSolverFeature {
 		val bossTag = bossTag(tag) ?: return
 		val timer = entity<ArmorStand>(level, timerId)?.let { SvenSolverRules.timer(label(it)) }
 		tier = bossTag.tier
+		if (config.svenSolverFightLogEnabled) SvenFightLog.start(tier)
 		val alive = aliveWolves(level)
 		val choice = if (tier == SOUL_TIER) {
-			soulTarget(boss, tag, bossTag, timer, alive)
+			soulTarget(level, boss, tag, bossTag, timer, alive)
 		} else {
 			SvenPupPlan.target(alive, timer?.protectedPercent ?: 0, bossTag.healthShare, targetId)
 		}
@@ -169,11 +173,12 @@ object SvenSolverFeature {
 		if (SvenFightLog.active) logTick(level, boss, tag, previous)
 	}
 
-	private fun soulTarget(boss: Wolf, tag: ArmorStand, bossTag: SvenBossTag, timer: SvenTimer?, chiefs: List<SvenWolf>): SvenTarget {
+	private fun soulTarget(level: ClientLevel, boss: Wolf, tag: ArmorStand, bossTag: SvenBossTag, timer: SvenTimer?, chiefs: List<SvenWolf>): SvenTarget {
 		if (boss.isInvisible) {
 			hiddenTicks++
 			flight.clear()
 			if (hiddenTicks == 1) flyingTo?.let(acting::add)
+			if (hiddenTicks > SETTLE_TICKS) howlingWithFangs(level)?.let(acting::add)
 			val possessed = scores.update(chiefs, tag.x, tag.z, souls, acting)
 			return SvenSoulPlan.target(true, timer, bossTag.healthShare, possessed, null)
 		}
@@ -181,14 +186,25 @@ object SvenSolverFeature {
 		hiddenTicks = 0
 		scores.clear()
 		spitTicks.clear()
-		val heading = flight.update(boss.x, boss.z, chiefs)
-		if (heading != null) {
-			flyingTo = heading
+		val airborne = boss.isNoGravity || !boss.onGround()
+		val heading = if (airborne) flight.update(boss.x, boss.z, chiefs) else null.also { flight.clear() }
+		if (heading != null) flyingTo = heading
+		if (heading != null || airborne && isAt(boss, chiefs.firstOrNull { it.id == flyingTo })) {
 			flightTick = tick
 		} else if (tick - flightTick > FLIGHT_MEMORY_TICKS || chiefs.none { it.id == flyingTo }) {
 			flyingTo = null
 		}
 		return SvenSoulPlan.target(false, timer, bossTag.healthShare, null, flyingTo)
+	}
+
+	/** The boss hovers over [chief]: it stays the target although the flight is over. */
+	private fun isAt(boss: Wolf, chief: SvenWolf?): Boolean = chief != null && hypot(chief.x - boss.x, chief.z - boss.z) <= ARRIVED_RANGE
+
+	/** Your Howling Wolf with evoker fangs around it: only the possessed one calls them. */
+	private fun howlingWithFangs(level: ClientLevel): Int? {
+		val howling = wolves.values.firstOrNull { it.kind == SvenWolfKind.HOWLING } ?: return null
+		val wolf = entity<Wolf>(level, howling.id) ?: return null
+		return howling.id.takeIf { level.getEntitiesOfClass(EvokerFangs::class.java, wolf.boundingBox.inflate(FANG_RANGE)).isNotEmpty() }
 	}
 
 	/** Your boss's wolves that can be hit, with what their movement gives away. */
@@ -222,24 +238,17 @@ object SvenSolverFeature {
 		if (souls.size < MAX_SOULS_PER_TICK) souls += SvenSoul(packet.x(), packet.y(), packet.z())
 	}
 
-	/** Sound hook, on the client thread: the attacks only a possessed Howling or Ranger Wolf has. */
+	/** Sound hook, on the client thread: only a possessed Ranger Wolf spits several times in a row. */
 	fun onSound(id: String, x: Double, y: Double, z: Double) {
 		if (SvenFightLog.active) logEvent(x, y, z) { "SOUND $id" }
 		if (hiddenTicks <= SETTLE_TICKS) return
-		when (id) {
-			"minecraft:entity.evoker_fangs.attack" -> chiefNear(SvenWolfKind.HOWLING, x, y, z, FANG_RANGE)?.let(acting::add)
-			"minecraft:entity.llama.spit" -> {
-				val ranger = chiefNear(SvenWolfKind.RANGER, x, y, z, SPIT_RANGE) ?: return
-				while (spitTicks.isNotEmpty() && tick - spitTicks.first() > SPIT_WINDOW_TICKS) spitTicks.removeFirst()
-				spitTicks.addLast(tick)
-				if (spitTicks.size >= SPITS_POSSESSED) acting += ranger
-			}
-		}
-	}
-
-	private fun chiefNear(kind: SvenWolfKind, x: Double, y: Double, z: Double, range: Double): Int? {
-		val level = Minecraft.getInstance().level ?: return null
-		return wolves.values.firstOrNull { it.kind == kind && (level.getEntity(it.id)?.distanceToSqr(x, y, z) ?: Double.MAX_VALUE) <= range * range }?.id
+		if (id != "minecraft:entity.llama.spit") return
+		val level = Minecraft.getInstance().level ?: return
+		val ranger = wolves.values.firstOrNull { it.kind == SvenWolfKind.RANGER } ?: return
+		if ((level.getEntity(ranger.id)?.distanceToSqr(x, y, z) ?: Double.MAX_VALUE) > SPIT_RANGE * SPIT_RANGE) return
+		while (spitTicks.isNotEmpty() && tick - spitTicks.first() > SPIT_WINDOW_TICKS) spitTicks.removeFirst()
+		spitTicks.addLast(tick)
+		if (spitTicks.size >= SPITS_POSSESSED) acting += ranger.id
 	}
 
 	/** Only for the fight log: Hypixel's slayer lines. */
@@ -342,9 +351,12 @@ object SvenSolverFeature {
 		for (stand in stands) {
 			val label = label(stand)
 			val kind = SvenSolverRules.wolfKind(label)
-			if (kind != null && stand.id !in wolves && SvenSolverRules.isAlive(label)) {
-				val wolf = wolfAt(level, stand) { candidate -> candidate.id != bossId && wolves.values.none { it.id == candidate.id } }
-				if (wolf != null && isOwned(level, stand, wolf, owner)) wolves[stand.id] = TrackedWolf(wolf.id, kind)
+			val known = wolves[stand.id]
+			if (kind != null && known?.sure != true && SvenSolverRules.isAlive(label)) {
+				val wolf = wolfAt(level, stand) { candidate -> candidate.id != bossId && wolves.values.none { it.sure && it.id == candidate.id } }
+				if (wolf != null && wolf.id != known?.id && isOwned(level, stand, wolf, owner)) {
+					wolves[stand.id] = TrackedWolf(wolf.id, kind, sure = wolf.id == stand.id - 1)
+				}
 			}
 			if (SvenFightLog.active && isNearFight(level, stand.x, stand.y, stand.z) && loggedLabels.put(stand.id, label) != label) {
 				SvenFightLog.line("LABEL #${stand.id} ${position(stand)} ${SvenSolverRules.logLabel(label, owner)}")

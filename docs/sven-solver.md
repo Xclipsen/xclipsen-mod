@@ -39,7 +39,7 @@ videos. No video could be watched.
 ## Fight log
 
 Settings > Write Fight Log (off by default). One file per fight in `config/Xclipsen/sven-log`, the last 20 are kept,
-nothing is uploaded and other players' names are left out. Each line starts with the tick: `BOSS` and one line per wolf
+nothing is uploaded and any text that is not the fight's own is left out, as it may name a player. Each line starts with the tick: `BOSS` and one line per wolf
 every tick, `TARGET` when it changes, `LABEL` for new texts near the fight, `PARTICLE`, `SOUND`, `CHAT`, and `AFTER`
 for the wolves that are left in the three seconds after the boss is gone.
 

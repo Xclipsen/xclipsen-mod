@@ -58,7 +58,10 @@ class SvenSolverLogicTest {
 	fun `the fight log names no other player`() {
 		assertEquals("own SLAYER BOSS", SvenSolverRules.logLabel("Xclipsen's SLAYER BOSS", "xclipsen"))
 		assertEquals("other SLAYER BOSS", SvenSolverRules.logLabel("Derailious' SLAYER BOSS", "Xclipsen"))
-		assertEquals("03:59", SvenSolverRules.logLabel("03:59", "Xclipsen"))
+		for (own in listOf("03:59", "[Lv381] ☠ Explosive Wolf 7.6M/8M❤", "☠ Packmaster Soul 1M/60M❤", "Stunned (2s)")) {
+			assertEquals(own, SvenSolverRules.logLabel(own, "Xclipsen"))
+		}
+		assertEquals("other text (29 characters)", SvenSolverRules.logLabel("[Lv100] Someone's Golden Drag", "Xclipsen"))
 		assertTrue(SvenSolverRules.isLoggedChat("SLAYER BOSS! The ☠ Packmaster Soul spawned!"))
 		assertTrue(SvenSolverRules.isLoggedChat("Removed 3 Bloodfrenzy!"))
 		assertFalse(SvenSolverRules.isLoggedChat("[MVP+] Someone: SLAYER BOSS! lol"))
@@ -122,6 +125,10 @@ class SvenSolverLogicTest {
 		flight.clear()
 		for (step in 0..10) heading = flight.update(-step * 0.2, step * 0.2, all)
 		assertNull(heading, "between two chiefs")
+
+		flight.clear()
+		for (step in 0..6) heading = flight.update(step * 0.2, 0.0, all)
+		assertNull(heading, "a moment in its direction is not enough")
 	}
 
 	@Test
