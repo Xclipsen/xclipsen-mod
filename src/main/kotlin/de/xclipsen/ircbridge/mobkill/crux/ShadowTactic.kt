@@ -10,12 +10,16 @@ internal class ShadowTactic : PhaseTactic(HEALTH, LIMIT_TICKS) {
 	private var bumpsBefore = 0
 	private var hasDug = false
 
+	/** When it dug in, or -1. It does so once. */
+	private var firstDig = -1L
+
 	/** When it last came up for good. */
 	private var upTick = Long.MIN_VALUE / 2
 
 	private fun isDown(view: MobView): Boolean = view.digTick >= 0 && view.tick - view.digTick < QUIET_TICKS
 
-	override fun shows(view: MobView): Boolean = isDown(view) && view.digTick - upTick > SETTLE_TICKS && (view.health == null || view.health <= HEALTH)
+	override fun shows(view: MobView): Boolean = isDown(view) && view.digTick - upTick > SETTLE_TICKS && (view.health == null || view.health <= HEALTH) &&
+		(firstDig < 0 || view.tick - firstDig <= LIMIT_TICKS)
 
 	/** The next hit that counts makes it dig. If that one missed, or was not it, the next one again. */
 	override fun starts(view: MobView, ago: Long): Boolean = view.lastHit >= ripeTick + COUNTS_TICKS
@@ -29,7 +33,10 @@ internal class ShadowTactic : PhaseTactic(HEALTH, LIMIT_TICKS) {
 	}
 
 	override fun isOver(view: MobView, elapsed: Long): Boolean {
-		if (isDown(view) && view.digTick - upTick > SETTLE_TICKS) hasDug = true
+		if (isDown(view) && view.digTick - upTick > SETTLE_TICKS) {
+			hasDug = true
+			if (firstDig < 0) firstDig = view.tick
+		}
 		if (!hasDug) {
 			wasNone = elapsed >= DIG_TICKS || isHurt(view)
 			return wasNone

@@ -12,8 +12,8 @@ internal object RiftClock {
 		return if (minutes == null && seconds == null) null else (minutes ?: 0) * 60 + (seconds ?: 0)
 	}
 
-	/** The chat's last warning, whatever the action bar shows: ten seconds from now the server sends everybody back to the Hub. */
-	fun isEnding(text: String): Boolean = text.contains("THE RIFT IS COLLAPSING", ignoreCase = true)
+	/** The chat's last warning, a line of its own (players' lines begin with their name), whatever the action bar shows: ten seconds from now the server sends everybody back to the Hub. */
+	fun isEnding(text: String): Boolean = text.replace(FORMATTING, "").trim() == "THE RIFT IS COLLAPSING"
 
 	const val ENDING_SECONDS = 10
 

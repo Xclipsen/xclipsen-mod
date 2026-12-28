@@ -295,13 +295,16 @@ internal class CruxFights(private val host: CruxHost) {
 			session.blocksTick = tick
 			session.blocks.look(cells, session.x, session.y, session.z)
 		}
+		val blocks = session.blocks?.let { if (it.now.isEmpty() && session.label == CruxMobs.VOLT) safeSpots(session, cells) else it.now } ?: emptyList()
+		// One that comes back at the same place later is looked up anew, from where the feet are then.
+		session.ways.keys.retainAll(blocks.toSet())
 		val view = MobView(
 			tick, player.x, player.y, player.z, player.eyeY, player.yRot, player.xRot, session.x, session.y, session.z,
 			health = now,
 			texture = (session.headId?.let { player.level().getEntity(it) } ?: entity.takeUnless { it.isRemoved })?.let(EspSkins::textureOf),
 			vainTicks = host.hits.vainTicks(session.id, tick),
 			names = names,
-			blocks = session.blocks?.let { blocks -> if (blocks.now.isEmpty() && session.label == CruxMobs.VOLT) safeSpots(session, cells) else blocks.now } ?: emptyList(),
+			blocks = blocks,
 			sees = { sees(player, it, session.tactic.watch) },
 			bumps = session.bumps,
 			losses = session.losses,
@@ -390,7 +393,7 @@ internal class CruxFights(private val host: CruxHost) {
 		pillar?.let { all += DangerZone(PILLAR, it.x, it.y, it.z, PILLAR_RADIUS) }
 		// A line that is stuck: out of its reach, instead of standing with the back to it for good.
 		names.filter { isStuck(it) }.forEach { all += DangerZone(CruxMobs.SHY, it.x, it.y, it.z, ShyTactic.RANGE) }
-		names.filter { it.text.contains(GATE, ignoreCase = true) }.forEach { all += DangerZone("a gate", it.x, it.y, it.z, GATE_RADIUS, GATE_HEIGHT) }
+		names.filter { GATE.containsMatchIn(it.text) }.forEach { all += DangerZone("a gate", it.x, it.y, it.z, GATE_RADIUS, GATE_HEIGHT) }
 		if (!hasMetal(player)) all += FrozilleTactic.COLD
 		return DangerZones(all)
 	}
@@ -426,17 +429,23 @@ internal class CruxFights(private val host: CruxHost) {
 
 	fun onParticles(particle: ParticleOptions, x: Double, z: Double) {
 		val type = particle.type
-		if (type === ParticleTypes.BLOCK || type === ParticleTypes.LARGE_SMOKE || type === ParticleTypes.ENCHANT) for (session in sessions) {
-			if (!near(session, x, z)) continue
-			if (type === ParticleTypes.ENCHANT) {
-				session.openTick = host.tick
-			} else {
+		if (type === ParticleTypes.ENCHANT) {
+			sessions.filter { near(it, x, z) }.minByOrNull { Bearings.distance(it.x, it.z, x, z) }?.openTick = host.tick
+		} else if (type === ParticleTypes.BLOCK || type === ParticleTypes.LARGE_SMOKE) {
+			digger(x, z)?.let { session ->
 				session.digs = if (host.tick - session.signTick > DIG_PAUSE_TICKS) 1 else session.digs + 1
 				session.signTick = host.tick
 				if (session.digs >= DIG_SIGNS) session.digTick = host.tick
 			}
 		}
 		if (sessions.any { it.tactic.inPhase }) BuiltInRegistries.PARTICLE_TYPE.getKey(type)?.let { notice("*${it.path}", x, z) }
+	}
+
+	/** The fight with the Shadow that breaks the ground at ([x], [z]); null when it is nearer to another one. */
+	private fun digger(x: Double, z: Double): Session? {
+		val session = sessions.filter { it.label == CruxMobs.SHADOW && near(it, x, z) }.minByOrNull { Bearings.distance(it.x, it.z, x, z) } ?: return null
+		val away = Bearings.distance(session.x, session.z, x, z)
+		return session.takeIf { host.mobs.none { it.label == CruxMobs.SHADOW && it.id != session.id && Bearings.distance(it.entity.x, it.entity.z, x, z) < away } }
 	}
 
 	private fun near(session: Session, x: Double, z: Double): Boolean = Bearings.distance(session.x, session.z, x, z) <= NOTICE_BLOCKS
@@ -728,11 +737,10 @@ internal class CruxFights(private val host: CruxHost) {
 		goTo(label, RUN_BLOCKS, choose(track.toList()))
 	}
 
-	/** Straight away from ([x], [z]). */
+	/** Away from ([x], [z]), and into no other circle or gate. */
 	private fun stepOff(player: LocalPlayer, x: Double, z: Double) {
 		if (!WalkKeys.active) WalkKeys.activate()
-		val dx = player.x - x
-		val dz = player.z - z
+		val (dx, dz) = zones.away(player.x, player.y, player.z, x, z) ?: return host.press(MobFootwork.NONE)
 		HumanRotation.follow(player, Bearings.yaw(0.0, 0.0, dx, dz).toFloat(), 0.0f, slack = HumanRotation.LOOK_SLACK)
 		step(player, dx, dz)
 	}
@@ -882,7 +890,7 @@ internal class CruxFights(private val host: CruxHost) {
 		const val PILLAR_RADIUS = 12.0
 
 		/** "Costs 3m00s ф Rift Time to enter!" and the like float in the gates between the Rift's areas: they take Rift Time, or let nobody through. */
-		const val GATE = " to enter"
+		val GATE = Regex("(Costs .*Rift Time|Secure .+) to enter", RegexOption.IGNORE_CASE)
 		const val GATE_RADIUS = 3.5
 		const val GATE_HEIGHT = 5.0
 

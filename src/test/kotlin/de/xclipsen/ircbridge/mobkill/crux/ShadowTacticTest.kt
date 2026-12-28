@@ -133,5 +133,8 @@ class ShadowTacticTest {
 		assertIs<MobOrder.Run>(tactic.order(view(60, 79.0, dig = 60)))
 		assertIs<MobOrder.Run>(tactic.order(view(78, 79.0, dig = 60)))
 		assertEquals(MobOrder.Hit, tactic.order(view(81, 79.0, dig = 60)))
+		assertIs<MobOrder.Run>(tactic.order(view(120, 79.0, dig = 120)), "it was not up yet")
+		assertEquals(MobOrder.Hit, tactic.order(view(145, 79.0, dig = 120)))
+		assertEquals(MobOrder.Hit, tactic.order(view(400, 60.0, dig = 400)), "it digs once: another one's")
 	}
 }

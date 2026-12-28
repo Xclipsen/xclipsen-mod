@@ -21,6 +21,7 @@ class RiftStateTest {
 	@Test
 	fun `the last warning in the chat`() {
 		assertTrue(RiftClock.isEnding("  §5§lTHE RIFT IS COLLAPSING"))
+		assertFalse(RiftClock.isEnding("[42] somebody: THE RIFT IS COLLAPSING"), "a player")
 		assertFalse(RiftClock.isEnding("You do not have enough time left to enter this area!"))
 	}
 

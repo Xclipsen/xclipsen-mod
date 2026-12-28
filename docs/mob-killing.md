@@ -146,7 +146,7 @@ Frozille 16 s); after it the mob is left alone for 10 s, or hit again where that
   never so that a Shadow behind the feet, as fast as they are, could catch up on the turn. While it is down the ground breaks open over it (`block` and `large_smoke` particles, about three a tick, from 10 ticks after
   the hit on); with no sign of that within 18 ticks it did not dig, and the next hit is that one. It clicks (flint and steel) and comes up 5 ticks later, 52, 95 and 139 ticks after the hit; 15 ticks after the third click it is
   up for good, or when the ground is whole for a second.
-- **Gates** between the areas ("Costs 3m00s Rift Time to enter!", "Secure ... to enter"): no way and no run leads within 3.5 blocks of such a line. They take Rift Time or let nobody through.
+- **Gates** between the areas ("Costs 3m00s Rift Time to enter!", "Secure ... to enter"): no way, no run and no first step leads within 3.5 blocks of such a line. They take Rift Time or let nobody through.
 - **Scribe** (66): looks at the coal blocks, the one nearest to the look first, and circles at 5.5 blocks from the first block on. A block that is hidden or does not turn in 12 ticks is
   walked over. No fight within 20 blocks of the Temporal Pillar, no step within 12.
 - **Frozille** (no health tells, see below): the phase is on with nine new blocks of ice around it or the line "BOOM! in 9.5s" over its tag. One click per block, none again before 6 ticks; the island's own ice, remembered

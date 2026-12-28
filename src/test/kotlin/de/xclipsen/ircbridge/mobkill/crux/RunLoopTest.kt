@@ -8,6 +8,7 @@ import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RunLoopTest {
@@ -107,6 +108,30 @@ class RunLoopTest {
 		val lane = WalkGrid.floor(-30, 30, -5, 5).also { it.box(-30, 100, -5, 30, 103, 5).carve(0, 100, -1, 25, 103, 1) }
 		val search = survey(lane, cell(1, 100, 0))
 		assertNotNull(RunLoop.onward(search, RunLoop.Course(emptyList(), 1.5, 0.5, chaser = 4.5 to 0.5)))
+	}
+
+	@Test
+	fun `rather past the chaser than through a gate`() {
+		// A lane with the gate on one side and the chaser on the other.
+		val lane = WalkGrid.floor(-30, 30, -5, 5).also { it.box(-30, 100, -5, 30, 103, 5).carve(-25, 100, -1, 25, 103, 1) }
+		val search = survey(lane, cell(0, 100, 0))
+		val gate = DangerZones(listOf(DangerZone("a gate", -5.5, 100.0, 0.5, 3.5)))
+		val next = assertNotNull(RunLoop.onward(search, RunLoop.Course(emptyList(), 0.5, 0.5, gate, chaser = 4.5 to 0.5)))
+		assertTrue(BlockPos.getX(next) > 0, "to x ${BlockPos.getX(next)}")
+	}
+
+	@Test
+	fun `the first steps lead away and into no other circle`() {
+		val volt = DangerZone("Volt", 0.0, 100.0, 0.0, 10.0)
+		fun away(vararg zones: DangerZone) = DangerZones(zones.toList()).away(5.0, 100.0, 0.0, 0.0, 0.0)
+		val straight = assertNotNull(away(volt))
+		assertEquals(1.0, straight.first, 1.0E-9)
+		val aside = assertNotNull(away(volt, DangerZone("a gate", 10.0, 100.0, 0.0, 3.5)))
+		assertTrue(aside.first in 0.0..0.9, "past the gate: $aside")
+		val shut = assertNotNull(away(volt, DangerZone("a gate", 10.0, 100.0, 3.0, 5.0)))
+		assertTrue(shut.second < 0.0, "to the open side: $shut")
+		assertNull(away(volt, DangerZone("a gate", 8.0, 100.0, 0.0, 2.9), DangerZone("a gate", 5.0, 100.0, 5.0, 4.5), DangerZone("a gate", 5.0, 100.0, -5.0, 4.5)))
+		assertNotNull(DangerZones(listOf(volt)).away(0.0, 100.0, 0.0, 0.0, 0.0), "from its very middle")
 	}
 
 	@Test

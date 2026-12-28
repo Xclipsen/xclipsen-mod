@@ -52,8 +52,11 @@ internal object RunLoop {
 		var loopOff = Double.NEGATIVE_INFINITY
 		var spare: Long? = null
 		var spareRoom = -1
+		// With no way that is good all along: one past the chaser, and only then one through a zone.
 		var past: Long? = null
 		var pastOff = Double.NEGATIVE_INFINITY
+		var through: Long? = null
+		var throughOff = Double.NEGATIVE_INFINITY
 		val tried = ArrayList<Long>()
 		val left = ArrayList<Long>()
 		for ((cell, _) in ahead) {
@@ -62,10 +65,12 @@ internal object RunLoop {
 			val leaves = (FIRST_STEPS until path.size).any { !room.contains(path[it]) }
 			val off = course.chaser?.let { off(path, it) } ?: Double.POSITIVE_INFINITY
 			if (leaves || off < 0.0) {
-				// Without any other the one that keeps the farthest from the chaser.
-				if (off > pastOff && !course.isStrict) {
+				if (!leaves && off > pastOff) {
 					pastOff = off
 					past = cell
+				} else if (leaves && off > throughOff) {
+					throughOff = off
+					through = cell
 				}
 				left += cell
 				continue
@@ -85,7 +90,7 @@ internal object RunLoop {
 			tried += cell
 			if (tried.size >= TRIES) break
 		}
-		return loop ?: spare ?: past
+		return loop ?: spare ?: if (course.isStrict) null else past ?: through
 	}
 
 	/** How far the feet stay out of the reach of the [chaser] on that way, block for block behind them all along; negative when it gets to them. */
