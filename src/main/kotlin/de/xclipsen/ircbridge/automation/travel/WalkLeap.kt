@@ -442,6 +442,7 @@ internal class LeapReach(physics: WalkPhysics) {
  */
 internal class LeapFlight(private val cells: WarpCells, private val physics: WalkPhysics) {
 	private val body = WalkMotion(cells)
+	private val edge = WalkMotion(cells)
 	private val keys = AirKeys()
 	/** The camera's yaw, where it turns to, and how much of the rest of that it does in a tick. */
 	private var camera = 0.0f
@@ -477,7 +478,7 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 		val x = BlockPos.getX(leap.from) + 0.5 + dx
 		val z = BlockPos.getZ(leap.from) + 0.5 + dz
 		val yaw = EtherwarpRays.yawOf(leap.toX - x, leap.toZ - z)
-		for (sprint in SPRINTS) for (run in 0..MAX_WAIT) {
+		for (sprint in SPRINTS) {
 			body.place(x, WalkCells.feetY(cells, leap.from), z)
 			body.vx = 0.0
 			// The pull that holds a standing body on its ground.
@@ -490,8 +491,17 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 			goal = yaw
 			turns = TURNS
 			body.stopsSprint = false
-			if (!runs(leap, run, sprint)) break
-			if (lands(leap, sprint)) return true
+			for (run in 0..MAX_WAIT) {
+				if (run > 0 && !runs(leap, 1, sprint)) break
+				// The next try runs on from here.
+				edge.become(body)
+				val camera = camera
+				val goal = goal
+				if (lands(leap, sprint)) return true
+				body.become(edge)
+				this.camera = camera
+				this.goal = goal
+			}
 		}
 		return false
 	}

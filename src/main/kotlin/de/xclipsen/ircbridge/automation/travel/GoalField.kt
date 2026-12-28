@@ -4,9 +4,9 @@ import it.unimi.dsi.fastutil.ints.IntArrayList
 import net.minecraft.core.BlockPos
 import java.util.BitSet
 import kotlin.math.ceil
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 /**
  * What the rest of a way costs at least, for one [WalkSearch] after the other to the same goal: [field] of the goal with climbs and leaps for the time
@@ -254,8 +254,13 @@ internal class GoalField(
 	}
 
 	/** What the way on from there to where the field runs [towards] costs at least. */
-	private fun ahead(x: Int, z: Int): Int =
-		if (towards == NOWHERE) 0 else units(hypot((x - BlockPos.getX(towards)).toDouble(), (z - BlockPos.getZ(towards)).toDouble()))
+	private fun ahead(x: Int, z: Int): Int {
+		if (towards == NOWHERE) return 0
+		val dx = (x - BlockPos.getX(towards)).toDouble()
+		val dz = (z - BlockPos.getZ(towards)).toDouble()
+		// Asked for at every place: `hypot` alone took more than half of the time of a field.
+		return units(sqrt(dx * dx + dz * dz))
+	}
 
 	private fun index(x: Int, z: Int): Int = map.index(x shr 4, z shr 4)
 

@@ -94,6 +94,37 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		flew = false
 	}
 
+	/** The body is where [other] is, moves like it and came the same way. */
+	fun become(other: WalkMotion) {
+		x = other.x
+		y = other.y
+		z = other.z
+		vx = other.vx
+		vy = other.vy
+		vz = other.vz
+		onGround = other.onGround
+		fallen = other.fallen
+		friction = other.friction
+		speed = other.speed
+		sprinting = other.sprinting
+		stopsSprint = other.stopsSprint
+		stepHeight = other.stepHeight
+		gravity = other.gravity
+		jumpStrength = other.jumpStrength
+		holds = other.holds
+		collided = other.collided
+		turnX = other.turnX
+		turnZ = other.turnZ
+		diagonal = other.diagonal
+		leftX = other.leftX
+		leftY = other.leftY
+		leftZ = other.leftZ
+		fromX = other.fromX
+		fromZ = other.fromZ
+		stood = other.stood
+		flew = other.flew
+	}
+
 	/**
 	 * The last move came through a place that [test] holds for: where it began, its turn (both where it is [diagonal]) or its end,
 	 * at the height where it ended. The turn of a step up counts from the height before: a little off, the feet miss the step.

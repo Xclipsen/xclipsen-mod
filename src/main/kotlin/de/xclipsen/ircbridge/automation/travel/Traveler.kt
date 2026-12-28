@@ -971,10 +971,10 @@ internal class Traveler(
 			start: Long, maxNodes: Int, maxBlocks: Double, water: WaterWay, goals: LongSet = LongSets.EMPTY_SET, goal: TravelGoal? = null,
 			physics: WalkPhysics = this.physics,
 		): WalkSearch {
-			val strict = pads.plan(this.cells, start, *goals.toLongArray())
+			val strict = KeptCells(pads.plan(this.cells, start, *goals.toLongArray()))
 			// Only the trip itself may squeeze past a pad, and not with a leap.
 			val past = goal?.let { pads.past(this.cells, start, *goals.toLongArray()) }
-			val cells = past ?: strict
+			val cells = past?.let(::KeptCells) ?: strict
 			return WalkSearch(
 				cells, start, maxNodes = maxNodes, maxBlocks = maxBlocks, bannedEdges = banned, physics = physics,
 				floorCost = if (past == null) floorCost else { x, y, z -> floorCost(x, y, z) + past.price(x, y, z) },
@@ -1033,7 +1033,7 @@ internal class Traveler(
 				val raw = search.partialPath()?.takeIf { search.found || it.cells.size > 1 }
 				// The feet stand and coast at the end of a leg if the next one is late: not in or beside fire or lava.
 				val end = if (search.found) raw else raw?.endAwayFromHarm(search.cells)
-				val way = end?.let { WalkPath.smooth((search.cells as? PadGuard.Past)?.along(it.cells) ?: search.cells, it) }
+				val way = end?.let { WalkPath.smooth(((search.cells as? KeptCells)?.cells as? PadGuard.Past)?.along(it.cells) ?: search.cells, it) }
 				if (way != null && prices.again(sight.cells, way, endsShort = !search.found)) continue
 				return@submit Way(way, search.found, search.leadsOn, stays = raw != null && way == null, search.settled, if (isCut) null else search.promise, search.nowhere, roomOf(search))
 			}

@@ -6,6 +6,7 @@ import net.minecraft.core.BlockPos
 import net.minecraft.util.Mth
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.VineBlock
+import java.lang.reflect.Modifier
 import java.util.Random
 import kotlin.math.sqrt
 import kotlin.test.Test
@@ -478,5 +479,24 @@ class WalkLeapTest {
 		const val FLOOR = 64
 		const val AUTOSTEP_BACK = 5
 		val EAST = (0 until 8).first { WalkCells.DIRECTIONS_X[it] == 1 && WalkCells.DIRECTIONS_Z[it] == 0 }
+	}
+
+	@Test
+	fun `a body that becomes another one moves on like it`() {
+		val one = WalkMotion(gap(3).cells)
+		val other = WalkMotion(gap(3).cells)
+		// Every state it has, whatever comes to it later: only what is worked out anew in each move is its own.
+		val states = WalkMotion::class.java.declaredFields.filter { !Modifier.isStatic(it.modifiers) && !Modifier.isFinal(it.modifiers) && it.name != "boxes" && it.name != "boxCount" }
+		states.forEachIndexed { number, field ->
+			field.isAccessible = true
+			field.set(one, when (field.type) {
+				Boolean::class.java -> !field.getBoolean(one)
+				Int::class.java -> number + 1
+				else -> number + 0.5
+			})
+		}
+		other.become(one)
+		for (field in states) assertEquals(field.get(one), field.get(other), field.name)
+		assertTrue(states.size > 20)
 	}
 }

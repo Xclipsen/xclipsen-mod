@@ -208,4 +208,43 @@ class GoalFieldTest {
 		assertTrue(others * 20 < none, "$others of $none end elsewhere")
 		assertTrue(led * 3 < alone, "$led cells instead of $alone")
 	}
+
+	@Test
+	fun `a long search for a goal that is dearer than it looks comes to an end sooner, with a way little worse`() {
+		val grid = WalkGrid(90).box(-64, 99, -64, 63, 99, 63)
+		val random = SplittableRandom(7)
+		val dear = DoubleArray(128 * 128) { 0.8 + random.nextInt(6) / 12.5 }
+		val map = StandMap(grid, WalkPhysics.VANILLA, -4, -4, 8, Array(64) { ChunkStands.read(grid, it % 8 - 4, it / 8 - 4, 95, 105) })
+		// The guide knows nothing of what these floors cost.
+		fun search(stands: StandSource?) = WalkSearch(
+			grid, cell(-60, 100, -20), cell(60, 100, 20), floorCost = { x, _, z -> dear[(z + 64) * 128 + x + 64] }, leaps = WalkLeap(grid, WalkPhysics.VANILLA), stands = stands, guideFrom = 1,
+		).also { it.runAll() }
+		val best = search(null)
+		val hurried = search(StandSource { map })
+		assertTrue(best.found && hurried.found)
+		assertTrue(hurried.settled < best.settled * 0.8, "${hurried.settled} cells, all the way ${best.settled}")
+		val cost = assertNotNull(best.partialPath()).cost
+		assertTrue(assertNotNull(hurried.partialPath()).cost in cost - 0.01..cost * 1.1, "costs ${hurried.partialPath()?.cost} instead of $cost")
+	}
+
+	@Test
+	fun `kept cells say what the world says and ask it once`() {
+		var asked = 0
+		val grid = heap(SplittableRandom(8))
+		val kept = KeptCells { x, y, z ->
+			asked++
+			grid.info(x, y, z)
+		}
+		val random = SplittableRandom(9)
+		val blocks = HashSet<Long>()
+		repeat(200_000) {
+			// Far apart as well: those share their place among the cubes at hand.
+			val x = random.nextInt(-20, 20) + random.nextInt(2) * 320
+			val y = random.nextInt(85, 115)
+			val z = random.nextInt(-20, 20) - random.nextInt(2) * 320
+			blocks += cell(x, y, z)
+			assertTrue(kept.info(x, y, z) === grid.info(x, y, z), "$x $y $z")
+		}
+		assertEquals(blocks.size, asked)
+	}
 }
