@@ -31,8 +31,8 @@ internal interface MobBot {
 internal object MobRun {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_testmod/mobs")
 
-	/** The one place that says who fights: the Mob Killing bot takes this over. */
-	private val BOT: MobBot = ScriptedFighter
+	/** Who fights: the mod's Mob Killing, or with `XCLIPSEN_SIM_BOT=scripted` the simplest one there is, to compare. */
+	private val BOT: MobBot = if (System.getenv("XCLIPSEN_SIM_BOT") == "scripted") ScriptedFighter else ModFighter
 
 	/** `-Dxclipsen.autotest.scenario=mobs`. */
 	val wanted = System.getProperty("xclipsen.autotest.scenario")?.trim()?.lowercase() == "mobs"
@@ -63,6 +63,9 @@ internal object MobRun {
 		private set
 	/** From the bot's start until the client closes, as [TravelTrips.drawsNothing]. */
 	val drawsNothing: Boolean get() = ticks > 0 && !AutoTest.RENDER_WORLD
+
+	/** The mobs of this run: those asked for, or all of the [island] but the Shy, whose shield takes looking away from it. */
+	fun kinds(island: String): List<MobKind> = MobKind.select(island, KINDS).filter { it != MobKind.SHY || KINDS.isNotBlank() }
 
 	/** Instead of each frame, or before it. */
 	fun onFrame() {
@@ -127,7 +130,7 @@ internal object MobRun {
 		val id = player.uuid
 		server.execute {
 			val target = server.playerList.getPlayer(id) ?: return@execute
-			MobSimulation.start(target, MobKind.select(island, KINDS), SEED, AutoTest.START_AT)?.let { LOGGER.error("[MobRun] {}", it) }
+			MobSimulation.start(target, kinds(island), SEED, AutoTest.START_AT)?.let { LOGGER.error("[MobRun] {}", it) }
 		}
 	}
 
