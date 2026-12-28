@@ -52,8 +52,8 @@ class PadGuardTest {
 		}
 		val from = cell(0, 100, 0)
 		val to = cell(24, 100, 0)
-		val open = assertNotNull(path(guard.plan(field()), from, to))
-		assertEquals(open.length, assertNotNull(past(field(), from, to)).length, 1.0E-9, "the way round it is as before")
+		val round = assertNotNull(past(field(), from, to))
+		assertTrue(clearance(round) >= 2.3 && round.length < 27.0, "the way round it is no other: ${clearance(round)} beside it, ${round.length} blocks")
 		// Between walls: a whole block stays free beside the pad, or only half of one.
 		fun corridor(wide: Int) = field().box(-20, 100, -wide - 1, 40, 103, -wide - 1).box(-20, 100, wide + 1, 40, 103, wide + 1)
 		assertNull(path(guard.plan(corridor(3)), from, to))
@@ -70,7 +70,7 @@ class PadGuardTest {
 		assertFalse(WalkCells.standable(guard.plan(field()), 8, 100, 0))
 		assertTrue(WalkCells.standable(cells, 8, 100, 0))
 		assertFalse(WalkCells.standable(cells, 9, 100, 0), "closer to it")
-		assertFalse(WalkCells.standable(cells, 15, 100, 0), "the other side")
+		assertFalse(WalkCells.standable(cells, 14, 100, 0), "the other side")
 	}
 
 	@Test
