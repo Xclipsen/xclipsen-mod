@@ -36,6 +36,7 @@ import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRunStats
 import de.xclipsen.ircbridge.hideonleaf.HideonleafProfitTracker
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTelemetry
+import de.xclipsen.ircbridge.loot.LootTracker
 import de.xclipsen.ircbridge.minigame.client.MinigameCommands
 import de.xclipsen.ircbridge.minigame.client.MinigameController
 import de.xclipsen.ircbridge.mobkill.MobKillingBot
@@ -153,6 +154,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HideonleafShardTracker.init()
 		HideonleafProfitTracker.init()
 		ExperimentsProfitTracker.init()
+		LootTracker.init()
 		HideonleafBot.init()
 		AutoMinerBot.init()
 		CommissionMacro.init()
@@ -202,6 +204,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			MobKillingBot.shutdown()
 			HideonleafProfitTracker.shutdown()
 			ExperimentsProfitTracker.shutdown()
+			LootTracker.shutdown()
 			HideonleafTelemetry.shutdown()
 			HideonleafDebugUpload.shutdown()
 			PathGoto.stop("client closing", BotStopCause.USER)
@@ -264,6 +267,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			AutoMinerBot.onGameMessage(message, overlay)
 			HideonleafProfitTracker.onGameMessage(message, overlay)
 			ExperimentsProfitTracker.onGameMessage(message, overlay)
+			LootTracker.onGameMessage(message, overlay)
 			HideonleafTelemetry.onGameMessage(message, overlay)
 			MiningDiagnostics.onGameMessage(message, overlay)
 			PathGoto.onGameMessage(message, overlay)
@@ -604,6 +608,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("shardtracker", ::shardTrackerDiagnosticLine))
 							.then(devStatusCommand("macroprofit", HideonleafProfitTracker::statusLine))
 							.then(devStatusCommand("experimentsprofit", ExperimentsProfitTracker::statusLine))
+							.then(devStatusCommand("loot", LootTracker::statusLine))
 							.then(devStatusCommand("macros", MacroLauncher::statusLine))
 							.then(
 								devStatusCommand("hideonleaf", HideonleafBot::statusLine).then(
@@ -1545,6 +1550,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HideonleafShardTracker.onTick()
 		HideonleafProfitTracker.onTick()
 		ExperimentsProfitTracker.onTick()
+		LootTracker.onTick(client)
 		AuctionHouseUnderbidFeature.onTick(client)
 		MortDoorBarrierFeature.onTick(client)
 		ForagingCleanupFeature.onTick(client)
@@ -1736,6 +1742,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HideonleafShardTracker.onWorldChange()
 		HideonleafProfitTracker.onWorldChange()
 		ExperimentsProfitTracker.onWorldChange()
+		LootTracker.onWorldChange()
 		DungeonAutoKickFeature.onDisconnect()
 		PartyFinderFeature.onDisconnect()
 		DeploybleFeature.onWorldChange()

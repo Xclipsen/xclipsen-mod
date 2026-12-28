@@ -121,7 +121,7 @@ class TrackerFileStore<T : Any>(
 
 /**
  * The profit trackers' HUD text: a title and rows in up to three aligned columns (label, value, extra), plain shadowed
- * text. Build the [Layout] at most every few hundred ms, not per frame.
+ * text. Build the [Layout] at most every few hundred ms, not per frame: a HUD element keeps it in a [Cache].
  */
 object TrackerHud {
 	private const val COLUMN_GAP = 6
@@ -130,6 +130,25 @@ object TrackerHud {
 	class Row(val label: Component, val value: Component, val extra: Component? = null)
 
 	class Layout(val title: Component, val rows: List<Row>, val valueX: Int, val extraX: Int, val width: Int)
+
+	/** A HUD element's [Layout], made by [build] at most every [refreshMs] and when the HUD editor's example flag changes. */
+	class Cache(private val refreshMs: Long = 250L, private val build: (example: Boolean) -> Layout) {
+		private var cached: Layout? = null
+		private var cachedExample = false
+		private var cachedAtMs = 0L
+
+		/** Draws the layout at the HUD origin and returns its size; rebuilds it first when it is too old. */
+		fun draw(context: GuiGraphicsExtractor, example: Boolean): Tuple<Float, Float> {
+			val now = System.currentTimeMillis()
+			val layout = cached?.takeIf { cachedExample == example && now - cachedAtMs < refreshMs }
+				?: build(example).also {
+					cached = it
+					cachedExample = example
+					cachedAtMs = now
+				}
+			return draw(context, layout)
+		}
+	}
 
 	fun layout(title: Component, rows: List<Row>): Layout {
 		val font = Minecraft.getInstance().font
@@ -160,4 +179,17 @@ object TrackerHud {
 	fun text(value: String, color: ChatFormatting): MutableComponent = Component.literal(value).withStyle(color)
 
 	fun label(name: String): MutableComponent = text(name, ChatFormatting.GRAY)
+
+	/** "36.6K/h" in [color], or a dark gray "-/h" while there is no rate yet (the first minute of bot time). */
+	fun rate(perHour: Double?, color: ChatFormatting): MutableComponent =
+		if (perHour == null) text("-/h", ChatFormatting.DARK_GRAY)
+		else text(TrackerFormat.compact(perHour), color).append(text("/h", ChatFormatting.GRAY))
+
+	/** The title of a bot's tracker HUD: a bold gold [name], then "● Running" or "■ Stopped". */
+	fun title(name: String, running: Boolean): Component =
+		// Siblings inherit their parent's style, so the bold title is a sibling of an empty root, not the parent.
+		Component.empty()
+			.append(text(name, ChatFormatting.GOLD).withStyle(ChatFormatting.BOLD))
+			.append(text("  ", ChatFormatting.WHITE))
+			.append(if (running) text("● Running", ChatFormatting.GREEN) else text("■ Stopped", ChatFormatting.RED))
 }
