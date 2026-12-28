@@ -1,5 +1,6 @@
 name: Build Mod
 
+# Not on pull requests (la, 2026-12-28): the threads build and test themselves before the merge.
 on:
   workflow_dispatch:
   push:
@@ -7,7 +8,6 @@ on:
       - main
       - master
       - "release/**"
-  pull_request:
 
 jobs:
   build:

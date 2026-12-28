@@ -514,10 +514,10 @@ item copies, world or entity scans.
 
 | Command | Does | Uploads to `privat`? |
 |---|---|---|
-| `./gradlew test` | JUnit tests in `src/test` (benchmarks excluded) | no |
-| `./gradlew jar` | CI-equivalent build, signs the core | **yes** (`uploadPrivateBuild`; standing consent) |
-| `./gradlew build` | tests + jar | **yes** |
-| `… -PskipUpload` | skip the upload on purpose (also skipped with `CI` set or without secrets) | no |
+| `./gradlew test` (`--tests …` for some) | JUnit tests in `src/test` (benchmarks excluded) | no |
+| `./gradlew jar -PskipUpload` | CI-equivalent build: the check before a merge | no |
+| `./gradlew build -PskipUpload` | all unit tests + jar; runs every night on `main` | no |
+| `./gradlew jar` (or `build`) without the flag | the same build, signed and uploaded (`uploadPrivateBuild`): only when la should try it | **yes** (skipped with `CI` set or without secrets) |
 
 - **Unit tests:** `src/test/kotlin/de/xclipsen/ircbridge/<package>/…Test.kt`, JUnit 5 + `kotlin.test`, pure logic, no
   client. Good models: `settings/SettingsModelTest.kt`, `settings/SettingsLayoutTest.kt`. Put parsing, rules and
@@ -550,7 +550,8 @@ item copies, world or entity scans.
 - [ ] Network off the client thread, results via `client.execute` + `ClientSessionLifecycle`, right backend, no secrets.
 - [ ] UI: Nebula tokens and `accentPalette`, shared widgets, no raw neutrals, no emoji, English text, `XclipsenMotion` only.
 - [ ] No per-frame allocation; detection cached on tick intervals.
-- [ ] `./gradlew build` green (uploads to `privat`), screenshot target added for UI changes, manual checks listed in the PR.
+- [ ] `./gradlew jar -PskipUpload` and the tests that fit the change green, screenshot target added for UI changes, manual checks listed in the PR.
+- [ ] Only if la should try it in game: one `./gradlew jar` at the end (uploads to `privat`), then tell la the version.
 - [ ] README/CHANGELOG updated and one `RELEASE_NOTES.md` line added for player-visible changes; `docs/nebula-ui-plan.md` or `plan.md` markers kept current
       if you worked on them.
 

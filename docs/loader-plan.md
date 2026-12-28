@@ -63,7 +63,7 @@ Nutzer installieren einmal den Loader. Jede neue Mod-Version ist beim nächsten 
 ## Sicherheit
 
 - Jede JAR trägt eine Ed25519-Signatur. Der Public Key ist im Loader fest eingebaut.
-- Der private Schlüssel und das Backend-Upload-Token liegen auf lab und ionos unter `~/.config/xclipsen-release/` (chmod 600), nie im Repo, Log oder Chat.
+- Der private Schlüssel und das Backend-Upload-Token liegen auf lab, ionos und netcup unter `~/.config/xclipsen-release/` (chmod 600), nie im Repo, Log oder Chat.
 - Fehlen die Dateien, überspringt die Upload-Task den Schritt mit einem Hinweis.
 - Der Loader sendet nur die MC-Version, die Loader-Version und den Kanal, bei `privat` zusätzlich die Join-Prüfung.
 
@@ -93,7 +93,7 @@ Nutzer installieren einmal den Loader. Jede neue Mod-Version ist beim nächsten 
 ## Dev-Workflow
 
 - Die Gradle-Task `copyPrismMods` entfällt.
-- Nach jedem erfolgreichen `./gradlew jar` lädt eine Task den Build automatisch signiert in den Kanal `privat` hoch.
+- Nach jedem erfolgreichen `./gradlew jar` lädt eine Task den Build automatisch signiert in den Kanal `privat` hoch. Seit 2026-12-28 bauen Threads zum Prüfen mit `-PskipUpload` und laden nur hoch, was la ausprobieren soll (`AGENTS.md`).
 - **AGENTS.md:** la hat zugestimmt, diese Änderungen im Umsetzungs-PR vorzunehmen:
   - Die copyPrismMods-Regel wird durch „nach `./gradlew jar` automatisch Upload in `privat`“ ersetzt.
   - Ein neuer Abschnitt zu Loader, Kanälen, Signatur und Secrets kommt dazu.
