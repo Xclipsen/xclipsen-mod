@@ -297,9 +297,18 @@ class CrossWalkTest {
 		val end = scene("shut off")
 		val (status, reason, off, events) = end
 		assertEquals("NO_WAY", status, "$reason $events")
-		assertEquals("true", end.last(), "nothing leads there from anywhere")
+		assertEquals(listOf("true", "false"), end.takeLast(2), "nothing leads there from anywhere, and the tunnel goes on: $reason")
 		assertTrue("no way leads to" in reason, reason)
 		assertTrue(off.toDouble() < 12.0, "gave up $off blocks from the start: $events")
+	}
+
+	@Test
+	fun `feet in a hole and a goal in another are both shut off`() {
+		tunnels(176, depth = 80) { x, z -> x in 58..62 && z in 2..4 || x in 80..84 && z in 36..40 }
+		val end = scene("shut off")
+		val (status, reason, _, events) = end
+		assertEquals("NO_WAY", status, "$reason $events")
+		assertEquals(listOf("true", "true"), end.takeLast(2), "$reason $events")
 	}
 
 	@Test

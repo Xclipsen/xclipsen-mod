@@ -228,6 +228,22 @@ class WalkLeapTest {
 	}
 
 	@Test
+	fun `over a gap the feet may not come back, from a ledge they do`() {
+		fun survey(world: BlockWorld, physics: WalkPhysics) = WalkSearch(world.cells, cell(-5), maxBlocks = 60.0, physics = physics, leaps = WalkLeap(world.cells, physics)).also { while (it.run(1_000) == WalkSearch.Status.RUNNING) Unit }
+		// Boots: a miss into the gap does no harm.
+		val soft = WalkPhysics(stepHeight = 1.2, safeFallDistance = 8.0, speed = 0.4)
+		val level = survey(gap(3, deep = 5), soft)
+		assertEquals(1, leapsOf(assertNotNull(level.pathTo(cell(8)))))
+		assertFalse(level.leadsBack(cell(8)), "over there may be no room for the run-up")
+		val lower = survey(gap(3, deep = 5).box(4, FLOOR - 2, -4, 15, FLOOR - 1, 9, Blocks.AIR.defaultBlockState()).box(4, FLOOR - 3, -4, 15, FLOOR - 3, 9, stone), soft)
+		assertEquals(1, leapsOf(assertNotNull(lower.pathTo(cell(8, FLOOR - 2)))))
+		assertFalse(lower.leadsBack(cell(8, FLOOR - 2)))
+		val ledge = survey(ledge(2), physics(boost = 2))
+		assertEquals(1, leapsOf(assertNotNull(ledge.pathTo(cell(5, FLOOR + 2)))))
+		assertTrue(ledge.leadsBack(cell(5, FLOOR + 2)), "down again they only have to walk")
+	}
+
+	@Test
 	fun `the search finds the leap again on its path`() {
 		val physics = physics()
 		val world = gap(6)

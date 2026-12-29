@@ -243,6 +243,8 @@ class GoalFieldTest {
 				assertTrue(place in pocket && start !in pocket, name)
 				assertTrue(led.settled <= plain.settled, "$name: ${led.settled} cells instead of ${plain.settled}")
 				if (led.settled == 0) atOnce++
+				// Whether the feet are shut in only a search knows that went everywhere.
+				assertEquals(led.settled == plain.settled, led.sawAll, name)
 				// Nothing the feet get to is in there.
 				plain.forEachSettled { cell, _ -> assertTrue(cell !in pocket, "$name: ${describe(cells, cell)}") }
 			}

@@ -175,6 +175,10 @@ internal class Traveler(
 	var isShutOff = false
 		get() = field && failure == Failure.NO_WAY
 		private set
+	/** Given up with [Failure.NO_WAY] as the feet are shut in: all they get to is known, and it is little ([SHUT_IN_CELLS]). */
+	var isShutIn = false
+		get() = field && failure == Failure.NO_WAY
+		private set
 
 	/** Tick ([HotbarSwapGuard]) of the last warp click, for the caller's own-move window; -1 before. */
 	val lastWarpClickTick: Long get() = step.clickTick
@@ -428,6 +432,7 @@ internal class Traveler(
 		}
 		tripWarp.cancel()
 		newGoal = true
+		isShutIn = false
 		this.known = known
 		groundWaits = 0
 		replanWaitUntil = 0L
@@ -1088,7 +1093,7 @@ internal class Traveler(
 	}
 
 	private fun roomOf(search: WalkSearch): LongSet? {
-		if (!search.nowhere || search.pocket != null || search.settled >= SHUT_IN_CELLS) return null
+		if (!search.sawAll || search.settled >= SHUT_IN_CELLS) return null
 		return LongOpenHashSet().also { cells -> search.forEachSettled { cell, _ -> cells.add(cell) } }
 	}
 
@@ -1167,7 +1172,7 @@ internal class Traveler(
 		if (found?.pocket != null && !newGoal) {
 			// From where the plan begins none leads there, but from here one may: past a drop there is no way back.
 			if (plan.ahead && distanceTo(player, plan.start) > SURVEY_SLIDE) return replan(player, plan.reason, From.FEET, leg = true)
-			return noWay(player, "no way leads to ${state.label} from anywhere around", pocket = found.pocket)
+			return noWay(player, "no way leads to ${state.label} from anywhere around", found.room, found.pocket)
 		}
 		if (found != null && !newGoal && state.knowsGoal) {
 			// What was seen of the way out there did not keep what it promised: is there a known one?
@@ -1224,6 +1229,8 @@ internal class Traveler(
 			// On a slab the feet are in the block under their cell.
 			if (pocket != null) pocket.contains(cell) || pocket.contains(BlockPos.offset(cell, 0, 1, 0)) else if (room != null) !room.contains(cell) else goal != null && goal.distance(it.x, it.y, it.z) < far
 		}
+		// Not when a `/warp` leads out.
+		isShutIn = room != null && status == Status.FAILED
 	}
 
 	// ── Etherwarps where no way on foot leads on ────────────────────────
