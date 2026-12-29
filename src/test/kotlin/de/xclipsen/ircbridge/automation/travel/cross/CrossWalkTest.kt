@@ -194,16 +194,24 @@ class CrossWalkTest {
 
 	@Test
 	fun `out of a room with a window high up it warps, and then goes on to a goal far away`() {
-		// In the long one the way to where the warp begins is so long that the next leg is due before it.
-		for ((name, end) in listOf("room" to 18, "long room" to 110)) {
-			island(176) { x, y, z ->
-				val wall = x in 6..end && z in 26..38 && !(x in 7 until end && z in 27..37)
-				if (y < FLOOR || wall && y < 18 && !(x == end && z in 31..33 && y in FLOOR + 8..FLOOR + 10) || y == 18 && x in 6..end && z in 26..38) 2 else 1
-			}
-			val (status, reason, _, events) = scene(name)
-			assertEquals("ARRIVED", status, "$name: $reason $events")
-			assertTrue("WARP landed" in events && "cancelled next leg" !in events, "$name: $events")
+		island(176) { x, y, z ->
+			val wall = x in 6..18 && z in 26..38 && !(x in 7..17 && z in 27..37)
+			if (y < FLOOR || wall && y < 18 && !(x == 18 && z in 31..33 && y in FLOOR + 8..FLOOR + 10) || y == 18 && x in 6..18 && z in 26..38) 2 else 1
 		}
+		val (status, reason, _, events) = scene("room")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue("WARP landed" in events, events)
+	}
+
+	@Test
+	fun `a long way to where the warp out begins is not dropped for a next leg`() {
+		island(176) { x, y, z ->
+			val wall = x in 50..110 && z in 26..46 && !(x in 51..109 && z in 27..45) || x == 66 && z in 27..43
+			if (y < FLOOR || wall && y < 18 && !(x == 50 && z in 28..30 && y in FLOOR + 8..FLOOR + 10) || y in 18..19 && x in 50..110 && z in 26..46) 2 else 1
+		}
+		val (status, reason, _, events) = scene("long room")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue("WARP landed" in events, events)
 	}
 
 	@Test

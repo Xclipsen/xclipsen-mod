@@ -199,7 +199,12 @@ class CrossScenes : Function<String, String> {
 				traveler.options = TravelOptions(warpWays = true)
 				true
 			}
-			"room", "long room" -> play(terrain, "p1w", BlockPos(12, FLOOR, 32), BlockPos(168, FLOOR, 32), BlockPos(168, FLOOR, 32), view = if (scene == "room") 4 else 8) { _, traveler, _ ->
+			"room" -> play(terrain, "p1w", BlockPos(12, FLOOR, 32), BlockPos(168, FLOOR, 32), BlockPos(168, FLOOR, 32), view = 4) { _, traveler, _ ->
+				traveler.options = TravelOptions(warpWays = true)
+				true
+			}
+			// The window shows only from the other end of the room: a next leg is due before the feet are there.
+			"long room" -> play(terrain, "p1w", BlockPos(107, FLOOR, 32), BlockPos(168, FLOOR, 32), BlockPos(168, FLOOR, 32), view = 2) { _, traveler, _ ->
 				traveler.options = TravelOptions(warpWays = true)
 				true
 			}
