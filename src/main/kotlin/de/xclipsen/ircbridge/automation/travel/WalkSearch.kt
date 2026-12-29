@@ -446,12 +446,13 @@ internal class WalkSearch(
 		return field
 	}
 
-	/** False when a goal is no place on the [map]. */
+	/** False when neither a goal nor a cell that does [instead] is a place on the [map]. */
 	private fun beginAtGoals(field: GoalField, map: StandMap): Boolean {
 		var areKnown = true
 		for (goal in goalCells) {
-			if (!field.begin(goal, 0.0)) areKnown = false
-			if (instead != null) map.forEachNear(goal, insteadWithin) { cell -> instead.invoke(cell).let { if (it < Double.MAX_VALUE) field.begin(cell, it) } }
+			var isKnown = field.begin(goal, 0.0)
+			if (instead != null) map.forEachNear(goal, insteadWithin) { cell -> instead.invoke(cell).let { if (it < Double.MAX_VALUE && field.begin(cell, it)) isKnown = true } }
+			if (!isKnown) areKnown = false
 		}
 		return areKnown
 	}
