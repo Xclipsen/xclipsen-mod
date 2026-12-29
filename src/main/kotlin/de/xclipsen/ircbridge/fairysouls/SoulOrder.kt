@@ -1,9 +1,8 @@
 package de.xclipsen.ircbridge.fairysouls
 
+import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.automation.travel.WarpChoice
-import de.xclipsen.ircbridge.automation.travel.Warps
-import net.minecraft.core.BlockPos
-import kotlin.math.hypot
+import de.xclipsen.ircbridge.automation.travel.WarpPlace
 
 /**
  * In which order the bot goes to an island's souls: the surely missing ones on a short round. Where it cannot be told which
@@ -48,7 +47,8 @@ internal object SoulOrder {
 		if (souls.size < 2) return souls
 		val size = souls.size
 		// [size] is the start; a way may be longer in one direction only, the round is short enough with the forward one.
-		val ways = Array(size + 1) { from -> DoubleArray(size) { to -> if (from == size) way(souls[to], x, y, z) else way(souls[from].near, souls[to]) } }
+		val places = souls.map(::place) + WarpPlace(x, y, z)
+		val ways = Array(size + 1) { from -> DoubleArray(size) { to -> way(souls[to].island, places[from], places[to]) } }
 		val order = IntArray(size)
 		val taken = BooleanArray(size)
 		var at = size
@@ -108,19 +108,13 @@ internal object SoulOrder {
 	/** What comes before [index]: the start is the last row of the ways. */
 	private fun before(order: IntArray, index: Int): Int = if (index == 0) order.size else order[index - 1]
 
-	private fun way(from: BlockPos, to: FairySoul): Double = way(to, from.x + 0.5, from.y.toDouble(), from.z + 0.5)
+	/** The guessed blocks of way between two places of [island], as the shared pathfinding guesses it for a `/warp`. */
+	private fun way(island: IslandType, from: WarpPlace, to: WarpPlace): Double =
+		// Infinite: no way on foot leads there, so only once everything on this side is done.
+		WarpChoice.guess(island, from, to, ticksPerBlock = 1.0).takeIf { it.isFinite() }
+			?: (WarpChoice.guess(island, from, to, ticksPerBlock = 1.0, pockets = false) + OTHER_PART_BLOCKS)
 
-	/** The guessed blocks of way to [soul], as the shared pathfinding guesses it for a `/warp` ([WarpChoice]). */
-	private fun way(soul: FairySoul, x: Double, y: Double, z: Double): Double {
-		val toX = soul.near.x + 0.5
-		val toY = soul.near.y.toDouble()
-		val toZ = soul.near.z + 0.5
-		var blocks = WarpChoice.estimate(hypot(toX - x, toZ - z), toY - y, ticksPerBlock = 1.0)
-		if (Warps.leadsAround(soul.island, x, y, z, toX, toY, toZ)) blocks += WarpChoice.AROUND_BLOCKS
-		// No way on foot leads there: only once everything on this side is done.
-		if (Warps.pocket(soul.island, x, y, z) !== Warps.pocket(soul.island, toX, toY, toZ)) blocks += OTHER_PART_BLOCKS
-		return blocks
-	}
+	private fun place(soul: FairySoul) = WarpPlace(soul.near.x + 0.5, soul.near.y.toDouble(), soul.near.z + 0.5)
 
 	private const val OTHER_PART_BLOCKS = 1_000.0
 	private const val MIN_GAIN = 0.01

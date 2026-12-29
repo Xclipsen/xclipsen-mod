@@ -1364,15 +1364,7 @@ object WaypointFeature {
 
 	fun selectableIslands(): List<IslandType> = IslandType.entries.filter(::isRenderableIsland)
 
-	fun islandDisplayName(island: IslandType): String = when (island) {
-		IslandType.THE_FARMING_ISLANDS -> "The Farming Islands"
-		IslandType.SPIDER_DEN -> "Spider's Den"
-		IslandType.WINTER -> "Jerry's Workshop"
-		IslandType.CATACOMBS -> "Dungeons"
-		IslandType.KUUDRA_ARENA -> "Kuudra's Hollow"
-		IslandType.MINESHAFT -> "Glacite Mineshafts"
-		else -> island.name.lowercase(Locale.ROOT).split('_').joinToString(" ") { word -> word.replaceFirstChar(Char::uppercase) }
-	}
+	fun islandDisplayName(island: IslandType): String = island.displayName
 
 	private fun skyblockerIslandId(island: IslandType): String = when (island) {
 		IslandType.PRIVATE_ISLAND, IslandType.PRIVATE_ISLAND_GUEST -> "dynamic"

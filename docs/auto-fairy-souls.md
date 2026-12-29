@@ -83,8 +83,8 @@ not when all souls there are known to be found, and only with the profile's id: 
 | `ANSWER` | 1 s, then again, 3 clicks at most | `PICK` |
 | `RESPAWN` | after a death, until the player stands on the island again | `GO` with the same soul |
 
-**The order** (`SoulOrder`): known found ones never. Missing and unsure ones by the shortest round: always the nearest next (`WarpChoice`'s
-guess of the way, so `/warp`s count), then 2-opt and moving short stretches. Only when at most half of the unsure ones can be missing do
+**The order** (`SoulOrder`): known found ones never. Missing and unsure ones by the shortest round: always the nearest next (`WarpChoice.guess`,
+without `/warp`s; what no way on foot leads to comes last), then 2-opt and moving short stretches. Only when at most half of the unsure ones can be missing do
 those of the newest SkyBlock version (`since`) come first, and among older ones the round. It is planned again after every soul.
 
 **Left out** for this run, with the reason: no way there, stuck, no place to click from, nothing hangs there, 3 clicks without an answer,
@@ -179,7 +179,7 @@ menu walk, death, break, start blocker, last stop, the traveler and the failsafe
 
 ## State and how to go on
 
-As of 2026-12-29, branch `feat/fairy-souls-bot`, no PR yet. **Everything of the bot is written and nothing was ever compiled, tested or
+As of 2026-12-29, branch `feat/fairy-souls-bot` with `main` up to #198 merged in, no PR yet. **Everything of the bot is written and nothing was ever compiled, tested or
 run**: the server was shut down before the first build. Before anything else:
 
 ```

@@ -13,13 +13,15 @@ player could type. Nothing else is sent, never more often than the limits below,
 | `WarpFlight` | pure: from the command to standing at the landing, by the position of every tick |
 | `WarpMemory` | what is locked (per account) and what was measured (shared) |
 | `TripWarp` | the rules of a trip and the interface for the traveler |
+| `IslandTrip` | brings a bot to [another island](#to-another-island) with `Rules.MODULE`: choice, locked warps, lobby change, restart, loop guard |
+| `ServerRestart` | pure: whether Hypixel announced a restart of this server (chat, sidebar). The client feeds `WarpWatch.restart` all the time, for every bot; the miners' `CampReturn` has its own |
 | `WarpObserver` | pure: looks on at every warp, also the player's own, by commands, chat and arrival, and teaches `WarpMemory` |
 | `WarpWatch` | the client's side of it: the observer, the open Fast Travel menu, the last fight. Sends nothing |
 | `WarpWorld` | what they see of the game, so the rules can be tested without it |
 
 ## In the traveler
 
-`Traveler` has one `TripWarp`, used when the module says `TravelOptions(scrolls = true)`; so far only `/xclipsen dev path goto` and the last stage of `/xclipsen dev path course` do.
+`Traveler` has one `TripWarp`, used when the module says `TravelOptions(scrolls = true)`; so far Auto Fairy Souls, `/xclipsen dev path goto` and the last stage of `/xclipsen dev path course` do.
 It never moves the player; it says when to.
 
 - **A trip begins** (`Traveler.beginScroll`, once per trip): `begin(goal, ticksPerBlock, wayTicks)` as soon as the feet are on their
@@ -54,6 +56,7 @@ found belongs to the server.
   Glacite Walkers are player entities, as peaceful NPCs are), no open screen, no item on the cursor, not
   riding, 1 s after any command, 5 s after any warp (also the player's), 30 s after a trip's warp, 4 in 5 minutes, 20 in an
   hour, 1 per trip. The modules' own warps count for 4 and 20 as well. In the Crystal Hollows only a warp seen to keep the server.
+  An `IslandTrip` keeps the 1 s, the 5 s, the 8 s after a fight and the 60 s after a refusal, but waits for no number.
 - **Answers**:
 
   | Hypixel | Bot |
@@ -112,9 +115,94 @@ The rule before guessed the straight line × 1.25, from a landing × 1.6, and kn
 `/xclipsen dev path warps` lists every destination with these values, what holds a warp back right now, and the last trip's
 choice with its numbers and its end. It needs developer mode and sends nothing.
 
+## To another island
+
+`IslandTrip` (one per bot) takes the player to an island by `/warp` from anywhere on SkyBlock. It presses no key and opens no menu:
+an island no unlocked warp leads to is `NO_WARP` (there is no way through the portals yet). First user besides
+`/xclipsen dev path island` will be Auto Fairy Souls.
+
+- **Target**: `Target(island, place)`. With a place the usable warp with the shortest [guessed way](#guessed-ways) to it is taken,
+  and only one that lands in the same closed part of the island (`pockets`); without one the island's first warp in the list. Name the
+  place the bot goes to next: `/warp barn` leads to no place in the Mushroom Desert. A locked or unknown warp is remembered and the
+  next best one tried.
+- **Arrived**: on the island, in the part of the place, for 1 s without a screen. For 3 s after a world change nothing is believed, as
+  the tab list may still name the old island. At the target already it is `ARRIVED` at once and sends nothing.
+- **Held back** as listed under [Rules](#rules), but by a mob that only stands there for 10 s at most.
+
+| `failure` | When | Alarm (`isFailsafe`) |
+|---|---|---|
+| `NO_WARP` | no unlocked warp leads to the island, or to that part of it | no |
+| `NOT_FROM_HERE` | in a Mineshaft, the Catacombs, Kuudra's arena or the Rift: a warp would end the visit | no |
+| `REFUSED` | turned down or not answered: 3 commands 6 s apart, a minute's pause, 3 more. The next trip waits a minute as well | no |
+| `BLOCKED` | a fight (or riding, an item on the cursor) held it back for 60 s: walk away, then `start` again | no |
+| `TOO_OFTEN` | a fourth warp to the same target within 10 minutes; one Hypixel turned down does not count | no |
+| `NO_ARRIVAL` | "Warping..." three times and never there | yes |
+| `LEFT_SKYBLOCK` | in a lobby or limbo for 20 s | yes |
+
+`blocker(target, now)` says before a start why no trip can lead there from here, for a list of islands the bot leaves out. What is locked is only known
+once the Fast Travel menu was open or the warp was tried.
+
+### In a bot
+
+The bot calls it all the time it runs, not only on a trip: an announced restart may move the player at any time. Between its runs it
+calls nothing, the client itself watches for announcements and world changes (`WarpWatch.restart`). `trip` below is
+`IslandTrip(log = trace::write)`, `failsafe` the bot's `BotFailsafe` with `stayOnIsland`, `stayOnServer` and `stopOnWorldChange`.
+`debug/PathIsland` does the same.
+
+```kotlin
+// every client tick, before everything else and also without a player
+val now = System.currentTimeMillis()
+val onTrip = trip.state == IslandTrip.State.GOING
+val state = trip.tick(now)
+if (trip.expectsMove) failsafe.allowTeleports()
+client.gui.screen()?.let { screen ->
+	BotScreenPolicy.stopCause(BotScreenPolicy.kindOf(screen), travelling = onTrip, hopping = false)?.let { return stop(…, it) }
+}
+if (player != null && !trip.skipsGuards) {
+	failsafe.check(player, moveGuards = !trip.expectsMove)?.let { return stop(it, BotStopCause.FAILSAFE) }
+}
+if (onTrip) when (state) {
+	IslandTrip.State.ARRIVED -> failsafe.start(player, options) // this island, server and hotbar from now on; no window left
+	IslandTrip.State.FAILED -> if (trip.failure?.isFailsafe == true) return stop(trip.failureText, BotStopCause.FAILSAFE) else …
+	else -> return // the bot moves nothing meanwhile
+}
+
+// every chat line, not the action bar
+trip.onMessage(text, now)
+
+// world change, not a disconnect, placed behind LocationTracker.reset() in resetPlayerRuntimeState
+trip.onWorldChange(now)
+if (trip.expectsMove) {
+	failsafe.allowTeleports()
+	failsafe.adoptLocation() // the island and server it stays on are the next ones that show
+	// An announced restart took the player off the island: back to it from wherever they are now.
+	if (trip.state != IslandTrip.State.GOING) trip.start(target, now)
+}
+failsafe.onWorldChange()?.let { return stop(it, BotStopCause.FAILSAFE) }
+```
+
+- **`expectsMove`** is true from a command to the arrival, 10 s after an unanswered one, and for 20 s after an announced restart moved the
+  player. While the trip only waits (a fight, the pause) it is false: a teleport or world change then is somebody else's and raises the
+  alarm.
+- **`skipsGuards`**, for 3 s after a world change and as long as a trip waits in a lobby or limbo, is there for the guards that ignore
+  `moveGuards`. `BotFailsafe`'s hotbar guard is one: it compares the watched slots every 10 ticks, and the inventory of the new world is
+  empty until the server has sent it, a lobby's another one, so it could stop the bot with "slot 1 now holds nothing". Leave the whole
+  `check` out while it is true; a world change nobody expects still stops the bot in `onWorldChange`.
+- **Death** is the bot's: the trip does not expect that teleport. Where the player comes back, `start` to the same target sends nothing
+  when it is the same part of the island and warps back otherwise; the loop guard ends that after three warps.
+- A warp within the island is the traveler's and has [its own window](#in-the-traveler). A pause a player would make before typing the
+  command is the bot's, before `start`.
+
+`/xclipsen dev path island <island or destination>` does one trip with these failsafes (developer mode); `island stop` ends it, `island status`
+shows the state, the guards and every island no trip can lead to. Its lines (`ISLAND TRIP`, `WARP`) are in `latest.log`.
+
 ## Not verified in game
 
 No trip has used a warp on Hypixel yet, only in the offline crossings (players `p1s`, `p1ws`: `docs/testing.md`). Open: whether the body
 still moves after a landing (the last choice says it), the 50 ticks a warp takes, the wording of a refusal in a fight (the line is logged), whether a warp on the same island ever changes the server,
 and whether the list's landings are right where only one source gave them.
 The Commission Macro's `/warp camp` runs through the same `WarpCommand` as before.
+
+No `IslandTrip` has run on Hypixel either. Open: how long after a world change the inventory, the tab list and the island are there (3 s are
+assumed), what `/warp winter` answers outside the season, where the landings of `bayou`, `lotus`, `dungeon_hub` and `safari` are, and where
+a restart puts the player.

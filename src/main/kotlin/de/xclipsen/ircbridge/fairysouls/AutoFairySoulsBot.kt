@@ -29,6 +29,7 @@ import de.xclipsen.ircbridge.automation.travel.StayAfloat
 import de.xclipsen.ircbridge.automation.travel.TravelGoal
 import de.xclipsen.ircbridge.automation.travel.TravelOptions
 import de.xclipsen.ircbridge.automation.travel.Traveler
+import de.xclipsen.ircbridge.automation.travel.WarpWatch
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.minecraft.ChatFormatting
 import net.minecraft.client.KeyMapping
@@ -93,7 +94,6 @@ internal object AutoFairySoulsBot : SoulBody {
 	/** The last tick's place, to see a jump before [BotFailsafe] judges it. */
 	private var last: Vec3? = null
 	private var deathTick = NEVER
-	private var restartMs = 0L
 
 	/** The armor stand of the soul it is after, and the tick of the last click on it. */
 	private var stand: Entity? = null
@@ -244,7 +244,8 @@ internal object AutoFairySoulsBot : SoulBody {
 			isComingBack || deathWatch.check(tick) == DeathWatch.Verdict.DEATH -> if (!isComingBack) died()
 			// Its own `/warp`: on another server of the island it goes on.
 			traveler.isScrolling -> failsafe.onWorldChange()?.let { stop(it, BotStopCause.FAILSAFE) }
-			System.currentTimeMillis() - restartMs < RESTART_WINDOW_MS -> stop("the server restarted; start it again when you are back", BotStopCause.END)
+			// Everyone is taken off the server, no reason for an alarm.
+			WarpWatch.restart.movedPlayer -> stop("the server restarted; start it again when you are back", BotStopCause.END)
 			else -> stop(failsafe.onWorldChange() ?: "the world changed", BotStopCause.FAILSAFE)
 		}
 	}
@@ -267,7 +268,6 @@ internal object AutoFairySoulsBot : SoulBody {
 		traveler.onMessage(text)
 		if (overlay) return
 		if (deathWatch.onMessage(text, tick)) LOGGER.info("Auto Fairy Souls: {}", BotChat.plain(text))
-		if (BotChat.plain(text).startsWith(RESTART_ANNOUNCEMENT)) restartMs = System.currentTimeMillis()
 		onChat(text)
 	}
 
@@ -291,7 +291,6 @@ internal object AutoFairySoulsBot : SoulBody {
 		val run = run ?: return
 		val config = config()
 		if (config == null || !config.autoFairySoulsModuleEnabled) return stop("module disabled", BotStopCause.USER)
-		if (LocationTracker.serverClosingSeconds >= 0) restartMs = System.currentTimeMillis()
 		// A `/warp` of the trip and the way back from a death may change the server.
 		val moved = traveler.isScrolling || isComingBack
 		if (moved) failsafe.allowTeleports()
@@ -580,8 +579,6 @@ internal object AutoFairySoulsBot : SoulBody {
 	private const val SETTLE_TICKS = 40L
 	private const val RESPAWN_TICKS = 600L
 	private const val CHAT_CLOSE_TICKS = 5
-	private const val RESTART_ANNOUNCEMENT = "[Important] This server will restart soon"
-	private const val RESTART_WINDOW_MS = 5 * 60_000L
 	private const val HOTBAR = 9
 	private const val TITLE_STAY_TICKS = 60
 	private val AIM_MS = 140..260

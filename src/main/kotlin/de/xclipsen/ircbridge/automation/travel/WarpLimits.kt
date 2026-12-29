@@ -14,6 +14,9 @@ internal class WarpLimits {
 
 		/** The same command once more after no answer: the first one is no warp to keep a distance to. */
 		RETRY,
+
+		/** The way to another island ([IslandTrip]): no quota, a bot has to get there. */
+		ISLAND,
 	}
 
 	/** What the player is doing right now. Times are of the last one, [NEVER] without one. */
@@ -63,14 +66,17 @@ internal class WarpLimits {
 		pausedUntilMs = now + PAUSE_MS
 	}
 
-	/** Why no warp may be sent at [now], or null. The [situation] is only read when the last warps allow one. */
-	fun blocker(now: Long, kind: Kind, situation: () -> Situation): String? =
+	/**
+	 * Why no warp may be sent at [now], or null. The [situation] is only read when the last warps allow one. [heldMs]: so long it
+	 * has held an [Kind.ISLAND] warp back; a mob that only stands there does so for [NEAR_MS] at most.
+	 */
+	fun blocker(now: Long, kind: Kind, heldMs: Long = 0L, situation: () -> Situation): String? =
 		times(now, kind).firstOrNull { now < it.second }?.first ?: situation().let {
 			when {
 				it.screenOpen -> "an open screen"
 				it.itemOnCursor -> "an item on the cursor"
 				it.riding -> "riding"
-				it.hostileNear -> "a hostile mob within ${HOSTILE_RANGE.toInt()} blocks"
+				it.hostileNear && (kind != Kind.ISLAND || heldMs < NEAR_MS) -> "a hostile mob within ${HOSTILE_RANGE.toInt()} blocks"
 				now < it.lastFightMs + FIGHT_MS -> "a fight"
 				now < it.lastCommandMs + COMMAND_GAP_MS -> "the gap after the last command"
 				else -> null
@@ -87,8 +93,8 @@ internal class WarpLimits {
 		"the gap after the last warp" to if (kind == Kind.RETRY) now else lastWarpMs + WARP_GAP_MS,
 		"the gap after the last trip warp" to if (kind == Kind.TRIP) lastTripWarpMs + TRIP_GAP_MS else now,
 		"the pause after a refusal" to pausedUntilMs,
-		"$PER_FEW warps in ${FEW_MS / 60_000} minutes" to quotaEnds(PER_FEW, FEW_MS),
-		"$PER_HOUR warps in an hour" to quotaEnds(PER_HOUR, HOUR_MS),
+		"$PER_FEW warps in ${FEW_MS / 60_000} minutes" to if (kind == Kind.ISLAND) now else quotaEnds(PER_FEW, FEW_MS),
+		"$PER_HOUR warps in an hour" to if (kind == Kind.ISLAND) now else quotaEnds(PER_HOUR, HOUR_MS),
 	)
 
 	/** When the [count]-th newest warp is [ms] old, so that there are fewer than [count] in that time. */
@@ -103,6 +109,7 @@ internal class WarpLimits {
 		fun isMobTag(name: String?): Boolean = name != null && '❤' in name
 
 		const val FIGHT_MS = 8_000L
+		const val NEAR_MS = 10_000L
 		const val COMMAND_GAP_MS = 1_000L
 		const val WARP_GAP_MS = 5_000L
 		const val TRIP_GAP_MS = 30_000L

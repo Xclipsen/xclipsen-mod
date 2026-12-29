@@ -11,11 +11,12 @@ import net.minecraft.world.entity.player.Inventory
 /**
  * Looks on at every warp, a bot's as well as the player's own, and keeps what a bot has to know before the next one:
  * when the last one was ([limits]), what is locked, where a destination lands and how long it takes ([memory]), and when
- * the player was last in a fight. Reads outgoing commands, chat and the position ([WarpObserver]) and an open Fast Travel
- * menu; sends nothing. Client thread.
+ * the player was last in a fight, and whether the server is about to restart ([restart]). Reads outgoing commands, chat and
+ * the position ([WarpObserver]) and an open Fast Travel menu; sends nothing. Client thread.
  */
 internal object WarpWatch {
 	val limits = WarpLimits()
+	val restart = ServerRestart()
 
 	private var locked: () -> MutableMap<String, Long> = HashMap<String, Long>().let { map -> { map } }
 	private var learned: () -> MutableMap<String, LearnedWarp> = HashMap<String, LearnedWarp>().let { map -> { map } }
@@ -44,18 +45,27 @@ internal object WarpWatch {
 	/** Every command leaving the client, without its slash (read-only hook in `ClientCommonPacketListenerMixin`). */
 	fun onCommand(command: String, now: Long) = observer.onCommand(command, now)
 
-	fun onMessage(text: String, now: Long) = observer.onMessage(text, now)
+	fun onMessage(text: String, now: Long) {
+		observer.onMessage(text, now)
+		restart.onMessage(text, now)
+	}
 
 	fun onTick(client: Minecraft) {
 		ticks++
 		watchFight(client)
 		if (ticks % MENU_TICKS == 0) readMenu(client)
-		observer.onTick(System.currentTimeMillis())
+		val now = System.currentTimeMillis()
+		observer.onTick(now)
+		restart.tick(now)
 	}
+
+	/** Another world, not a disconnect: before the bots hear of it and the sidebar's values are reset. */
+	fun onWorldChange() = restart.onWorldChange(System.currentTimeMillis())
 
 	fun onDisconnect() {
 		observer.forget()
 		memory.onDisconnect()
+		restart.reset()
 	}
 
 	/** A new hit on the player (falls and, in lava, those nobody dealt aside) or one of the player on a mob. */

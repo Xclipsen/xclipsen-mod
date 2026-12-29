@@ -4,7 +4,6 @@ import de.xclipsen.ircbridge.IslandType
 import net.minecraft.core.BlockPos
 import java.util.Locale
 import java.util.Random
-import kotlin.math.hypot
 
 /**
  * The `/warp` of a trip, one instance per traveler: chosen once when the trip starts ([begin]), sent while the player
@@ -191,18 +190,13 @@ internal class TripWarp(
 	// ── Choosing ────────────────────────────────────────────────────────
 
 	/**
-	 * Ticks from ([x], [y], [z]), a landing or where the feet are, to the [goal] without a map; infinite when no way on foot
-	 * leads there because one of the two is in a pocket of the island ([Warps.pocket]). Once the trip's own warp led nowhere,
-	 * the pockets are in doubt too.
+	 * Ticks from ([x], [y], [z]), a landing or where the feet are, to the [goal] ([WarpChoice.guess]). Once the trip's own warp
+	 * led nowhere, the pockets are in doubt too.
 	 */
 	private fun guess(goal: TravelGoal, island: IslandType, x: Double, y: Double, z: Double): Double {
 		val cell = goal.nearest(x, y, z)
-		val gx = BlockPos.getX(cell) + 0.5
-		val gy = BlockPos.getY(cell).toDouble()
-		val gz = BlockPos.getZ(cell) + 0.5
-		if (took == null && Warps.pocket(island, x, y, z) !== Warps.pocket(island, gx, gy, gz)) return Double.POSITIVE_INFINITY
-		val around = if (Warps.leadsAround(island, x, y, z, gx, gy, gz)) WarpChoice.AROUND_BLOCKS else 0.0
-		return WarpChoice.estimate(hypot(gx - x, gz - z) + around, gy - y, ticksPerBlock)
+		val at = WarpPlace(BlockPos.getX(cell) + 0.5, BlockPos.getY(cell).toDouble(), BlockPos.getZ(cell) + 0.5)
+		return WarpChoice.guess(island, WarpPlace(x, y, z), at, ticksPerBlock, pockets = took == null)
 	}
 
 	private fun candidates(now: Long, leadsOut: (WarpPlace) -> Boolean = { true }): List<WarpChoice.Candidate> {
@@ -240,7 +234,7 @@ internal class TripWarp(
 		if (hopping) return "another teleport"
 		if (flight != null && command.sends == 0) return "the last warp"
 		val kind = if (retry) WarpLimits.Kind.RETRY else if (isStuck) WarpLimits.Kind.STUCK else WarpLimits.Kind.TRIP
-		return limits.blocker(now, kind, world::situation) ?: if (!retry && pause-- > 0) "a short pause" else null
+		return limits.blocker(now, kind, situation = world::situation) ?: if (!retry && pause-- > 0) "a short pause" else null
 	}
 
 	private fun draw(ticks: IntRange): Int = ticks.first + random.nextInt(ticks.last - ticks.first + 1)
