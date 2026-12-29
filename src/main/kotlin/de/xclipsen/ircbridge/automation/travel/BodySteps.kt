@@ -72,7 +72,7 @@ internal class BodySteps(private val points: List<BodyStep>) {
 		if (at < 0) begin(0, cells, body, body.y)
 		while (isAt(body) && at < points.lastIndex) begin(at + 1, cells, body, to.y)
 		if (isAt(body)) state = State.THERE
-		problem = trouble(cells, body)
+		problem = trouble(cells, body, water)
 		if (problem.isNotEmpty()) return State.FAILED.also { state = it }
 		if (state == State.RUNS) ticks++
 		if (!isAimed) aim(body)
@@ -106,7 +106,7 @@ internal class BodySteps(private val points: List<BodyStep>) {
 		ticks = 0
 		across = hypot(to.x - body.x, to.z - body.z)
 		distance = max(across, abs(to.y - body.y))
-		isLong = isLong || distance > FAR
+		isLong = isLong || isWet && distance > FAR
 		level = height
 		isAimed = false
 		land()
@@ -139,10 +139,11 @@ internal class BodySteps(private val points: List<BodyStep>) {
 	}
 
 	/** Why it cannot go on, or empty. */
-	private fun trouble(cells: WarpCells, body: WalkSteering.Body): String = when {
+	private fun trouble(cells: WarpCells, body: WalkSteering.Body, water: LiquidPhysics): String = when {
 		cells.flags(floor(body.x).toInt(), floor(body.y).toInt(), floor(body.z).toInt()) and WarpBlocks.HARMFUL != 0 -> "it got into something harmful"
 		body.y < minOf(level, to.y) - TOO_DEEP -> "it fell past the place to land on"
 		body.onGround && !isWet && body.y - to.y > body.physics.maxDrop + WalkCells.STEP_HEIGHT -> "the fall is too deep"
+		isLong && water.swim > TOO_FAST -> "Depth Strider is too fast for that long swim"
 		hypot(to.x - body.x, to.z - body.z) > across + ASTRAY -> "it came off the way"
 		body.eyesUnder && body.air < RESERVE -> "its breath ran low"
 		ticks > TICKS + TICKS_PER_BLOCK * distance -> "it got no further on the way"
@@ -207,14 +208,13 @@ internal class BodySteps(private val points: List<BodyStep>) {
 		val dz = to.z - body.z
 		val off = hypot(dx, dz)
 		val far = hypot(off, to.y - body.y)
-		// With Depth Strider a tick of a key goes too far. The fast swim then gets into the middle of no shaft.
-		val isCoarse = water.wade > CLOSE
-		if (body.eyesUnder && isLong && far > PASSED && !(isCoarse && off > CLOSE / 2.0 && off <= BESIDE)) return dash(body, water, dx, to.y - body.y, dz, off)
+		if (body.eyesUnder && isLong && far > PASSED) return dash(body, water, dx, to.y - body.y, dz, off)
 		val height = if (off > BESIDE) level else to.y
 		val ahead = if (body.onGround) body.y else body.y + body.vy * SINKS_ON
 		// Before a long way under water it breathes in.
 		val breathes = !body.eyesUnder && body.air < RESTED && to.y < body.y - 1.0
-		// The slow swim takes slow ticks for it: those right after the sneak key, which hold it at no rim. That key pulls it down, so on the way up they are few.
+		// With Depth Strider a tick of a key goes too far, so it goes in slow ones: those right after the sneak key, which hold it at no rim. That key pulls it down, so on the way up they are few.
+		val isCoarse = water.wade > CLOSE
 		val step = water.wade * if (isCoarse) body.sneakSpeed else 1.0
 		val axes = TravelKeys.keyAxes(body.yaw, dx - body.vx * water.coast, dz - body.vz * water.coast, max(CENTRED, step / 2.0))
 		val rises = (breathes || ahead < height) && !(body.onGround && body.water <= LiquidCells.JUMP_DEPTH)
@@ -246,8 +246,7 @@ internal class BodySteps(private val points: List<BodyStep>) {
 		val axes = when {
 			!body.swimming -> FORWARD
 			off <= BESIDE -> TravelKeys.keyAxes(body.yaw, dx - body.vx * coast, dz - body.vz * coast, water.swim / 2.0)
-			// With Depth Strider it would be too fast for the turns.
-			abs(Mth.wrapDegrees(toYaw - body.yaw)) < TURN_AWAY && hypot(body.vx, body.vz) < CRUISE -> FORWARD
+			abs(Mth.wrapDegrees(toYaw - body.yaw)) < TURN_AWAY -> FORWARD
 			else -> NO_AXES
 		}
 		// The look alone turns it slowly: sneak and jump key pull it down and up. The sneak key also keeps the sprint while no other one is down.
@@ -267,7 +266,9 @@ internal class BodySteps(private val points: List<BodyStep>) {
 
 		/** So near is near enough while it swims with a sprint. */
 		const val PASSED = 0.7
-		const val CRUISE = 0.25
+
+		/** Blocks a tick: faster than any player swims without Depth Strider, and too fast for a tunnel. */
+		const val TOO_FAST = 0.25
 		const val TURN_TICKS = 5.0
 
 		/** From so far off it still goes across before it goes up or down. */

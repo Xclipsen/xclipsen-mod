@@ -166,6 +166,14 @@ class BodyStepsTest {
 	}
 
 	@Test
+	fun `a long way under water is not begun with Depth Strider`() {
+		val world = world().box(-1, 60, -1, 1, 89, 1, still)
+		val run = run(world, 0.5, 89.0, 0.5, 0.4, BodyStep(0.5, 61.0, 0.5), strider = 1.0)
+		run.tick()
+		assertEquals("Depth Strider is too fast for that long swim", run.steps.problem)
+	}
+
+	@Test
 	fun `carried off it gives up`() {
 		val world = world().box(-9, 79, -9, 9, 79, 9, stone).box(-3, 80, -3, 9, 89, 9, still)
 		val run = run(world, 0.5, 86.0, 0.5, 0.4, BodyStep(0.5, 81.0, 0.5))

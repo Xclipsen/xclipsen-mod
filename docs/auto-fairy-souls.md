@@ -180,7 +180,7 @@ any soul. A place in another closed part of the island is reached by the same tr
   `WalkMotion` and the same keys, comes to rest on the point's block, or falls into the water there. A fall deeper than the body takes
   (`WalkPhysics.maxDrop`) is none. In the air it steers against its own speed: at Speed 400 one full step flies past a ledge one block wide.
 - *In water* it goes across at the height of the point before, then up or down, both by looking ahead where the body coasts to. The sprint
-  swim is only for more than 20 blocks. `WalkMotion` knows no water: nothing is tried out there, every tick is steered by where the body is.
+  swim is only for more than 20 blocks (one soul), and not begun with Depth Strider, which is too fast for a tunnel. `WalkMotion` knows no water: nothing is tried out there, every tick is steered by where the body is.
 - *Breath*: a dive begins with full air. With 2 bubbles left it gives up and comes up.
 - It gives up as well when it takes too long, comes more than 2 blocks off the way, falls past the point or into something harmful. All keys
   go up, the `Traveler` takes the body (up in water, out of lava), and the recipe begins anew; after the second time the soul is left out.

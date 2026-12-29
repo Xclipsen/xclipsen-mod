@@ -849,10 +849,11 @@ class SoulRunTest {
 		val run = game.play()
 		assertEquals("no way there", run.leftOut.singleOrNull()?.reason)
 		assertEquals(90.0, game.x)
-		val first = listOf("near 210", "leg 40", "leg 80", "leg 120", "leg 100", "leg 90", "leg 130", "leg 110", "leg 100")
+		val first = listOf("near 210", "leg 40", "leg 80", "leg 120", "leg 100", "leg 90", "leg 130", "leg 110", "leg 100", "reach 210")
 		assertEquals(first, game.trips.take(first.size))
-		// The second time from there, and not once more over the usual way.
+		// The second time from there, and not once more over the usual way or to anywhere in reach.
 		assertEquals(1, game.trips.count { it.startsWith("near") })
+		assertEquals(1, game.trips.count { it.startsWith("reach") })
 		assertEquals(0, game.exits)
 	}
 
@@ -955,6 +956,6 @@ class SoulRunTest {
 		val run = game.play()
 		assertEquals(1, game.exits)
 		assertEquals(3, run.foundNow, run.summary("Safari"))
-		assertEquals(listOf("near 60", "leg 90", "leg 460", "leg 420"), game.trips.drop(2).take(4))
+		assertEquals(listOf("near 60", "reach 60", "leg 90", "reach 90", "leg 460", "leg 420"), game.trips.drop(2).take(6))
 	}
 }
