@@ -176,9 +176,9 @@ class DigStepsTest {
 		repeat(10) { steps.tick() }
 		assertEquals(1, dropped.charges)
 		dropped.clickDropped = true
+		dropped.opens = true
 		steps.tick()
 		dropped.clickDropped = false
-		dropped.opens = true
 		steps.toEnd()
 		assertEnd(State.DONE, "", steps, dropped)
 		assertEquals(2, dropped.charges)

@@ -284,7 +284,7 @@ class SoulRunTest {
 		val game = Game(counted(0))
 		game.behindBlocks()
 		// It closed again before the bot was through, and once the others are taken it is the same.
-		game.noWay = { it === souls[0] && game.trips.last() == "leg 29" }
+		game.noWay = { it === souls[0] && !game.trips.last().startsWith("cell") }
 		val run = game.play()
 		assertEquals(2, run.foundNow)
 		assertTrue(game.trips.count { it.startsWith("dig") } == 2, "${game.trips}")

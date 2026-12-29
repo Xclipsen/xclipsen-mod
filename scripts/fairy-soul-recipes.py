@@ -74,7 +74,7 @@ DIGS = {
     # Through the ice of the lake beside the feet, down to the wall and through that on the same breath. No one says what breaks it.
     'dwarven_mines_-19_121_397': [
         {'go': [-6, 132, 391]}, {'dig': [[-7, 131, 391]]}, {'move': [-6.5, 124, 391.5]},
-        {'dig': [[-9, 125, 391], [-9, 124, 391], [-10, 125, 391], [-10, 124, 391]]}, {'move': [-12.5, 123, 391.5]}, {'go': [-20, 120, 396]},
+        {'dig': [[-9, 125, 391], [-9, 124, 391], [-10, 125, 391], [-10, 124, 391]]}, {'move': [-10.5, 123, 391.5]}, {'go': [-20, 120, 396]},
     ],
     # The gap behind the leaves is one and a half blocks high: crouched as far into it as the stairs over it let the body, the point being
     # beyond them. Only from there the head is in sight.
