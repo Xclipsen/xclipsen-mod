@@ -327,6 +327,17 @@ class PlanAheadTest {
 	}
 
 	@Test
+	fun `a search that only makes something better gives way to the next one`() {
+		val extra = TravelPlanner.submit<WalkSearch>(isExtra = true) { search(WalkSearch({ _, y, _ -> grid.info(0, y, 0) }, start, cell(0, 200, 0), maxNodes = Int.MAX_VALUE)) }
+		assertFalse(extra.isCancelled)
+		val next = TravelPlanner.submit<WalkSearch> { search(WalkSearch(grid, start, goal)) }
+		assertTrue(extra.isCancelled)
+		assertNotNull(await(next).result)
+		TravelPlanner.submit<WalkSearch> { search(WalkSearch(grid, start, goal)) }
+		assertFalse(next.isCancelled, "one that is waited for does not")
+	}
+
+	@Test
 	fun `the planner sees players where they were when it was asked`() {
 		val players = PlayerCells()
 		val nobody = AABB(-9.0, 0.0, -9.0, -8.0, 1.0, -8.0)

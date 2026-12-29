@@ -540,7 +540,8 @@ XCLIPSEN_CROSS_REACH=0 scripts/cross-walks.sh                             # to t
   client: objects of the game's classes that were never constructed, with the few methods the walker reads. The keys move
   `BlockBody` on the island's real block shapes; only the chunks within 10 chunks of the player are loaded. `CrossLoader`
   loads the mod once per thread and gives it a clock and random seeds of its own, so a walk is the same every time. A search of
-  the planner's thread runs at once and its result shows after a tick per 5,000 cells (`CrossClock`), about what it takes in the game.
+  the planner's thread runs at once and its result shows after a tick per 5,000 cells (`CrossClock`), about what it takes in the game;
+  a look for leaps counts for 4 cells, one flown for 20. `JAVA_TOOL_OPTIONS=-Dcross.plans=<file>` writes down beside that what each plan really took.
   When the walker reads something new from the game, the walks fail with a `NullPointerException` in the game's method: override
   that one in `CrossGame`.
 - **Unit tests** (`CrossWalkTest`) play it on small made-up islands, also what no trip of the lists brings about, such as a new goal

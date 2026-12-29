@@ -7,6 +7,9 @@ import de.xclipsen.ircbridge.automation.travel.TravelPlanner
 import de.xclipsen.ircbridge.automation.travel.WalkSearch
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
+import java.io.File
+import java.lang.management.ManagementFactory
+import java.util.Locale
 import java.util.SplittableRandom
 import java.util.WeakHashMap
 import java.util.concurrent.Executor
@@ -15,8 +18,13 @@ import java.util.concurrent.Executor
 internal object CrossClock {
 	private const val START = 1_000_000_000_000L
 
-	/** The planner looks at about 100 cells per millisecond (as in the simulation's client). */
+	/**
+	 * The planner gets through about 100 cells ([WalkSearch.work]) in a millisecond, as a real client does: a plan over 58,000 cells and as
+	 * many leaps took it 5 s. Beside it stands what a plan really took on this machine, with `-Dcross.plans=<file>`.
+	 */
 	private const val NANOS_PER_CELL = 10_000L
+	private val PLANS = System.getProperty("cross.plans")?.let(::File)
+	private val threads = ManagementFactory.getThreadMXBean()
 	/** Places of the search's guide looked at in the time of one cell. */
 	private const val PLACES_PER_CELL = 12
 	/** Threads that look up chunks for that guide, as on a processor with eight. */
@@ -34,6 +42,9 @@ internal object CrossClock {
 	private val due = WeakHashMap<TravelPlanner.Job<*>, Long>()
 	/** Until then the planner has work: one job after the other. */
 	private var busy = START
+	/** The planner's last job, and when it began: once it is cancelled the next one does not wait for it. */
+	private var last: TravelPlanner.Job<*>? = null
+	private var began = START
 	/** Until then the threads beside it have chunks to look up; what they looked up so far, in cells. */
 	private var looking = START
 	private var looked = 0L
@@ -48,6 +59,7 @@ internal object CrossClock {
 	fun restart(seed: Long) {
 		nanos = START
 		busy = START
+		last = null
 		looking = START
 		due.clear()
 		this.seed = seed
@@ -77,9 +89,13 @@ internal object CrossClock {
 			return
 		}
 		val before = cells + looks()
-		val begin = maxOf(nanos, busy)
+		val begin = maxOf(nanos, if (last?.isCancelled == true) began else busy)
+		last = work
+		began = begin
 		inJob = { begin + (cells + looks() - before) * NANOS_PER_CELL }
+		val cpu = threads.currentThreadCpuTime
 		work.run()
+		PLANS?.appendText("%d cells by the clock, %.1f ms\n".format(Locale.ROOT, cells + looks() - before, (threads.currentThreadCpuTime - cpu) / 1.0E6))
 		busy = checkNotNull(inJob)()
 		inJob = null
 		looked = looks()
@@ -99,7 +115,7 @@ internal object CrossClock {
 		return search.run(budget).also { cells += work(search) - before }
 	}
 
-	private fun work(search: WalkSearch): Int = search.settled + search.guided / PLACES_PER_CELL
+	private fun work(search: WalkSearch): Int = search.work + search.guided / PLACES_PER_CELL
 
 	/** Chunks looked up for the searches, and rays of the looks for etherwarps, in cells. */
 	private fun looks(): Long = StandCache.reads.toLong() * StandCache.READ_CELLS + StandCache.finds.toLong() * StandCache.FIND_CELLS + EtherwarpWay.looked / RAYS_PER_CELL

@@ -77,11 +77,17 @@ internal class WalkSearch(
 	private val beyondPrice: Double = BEYOND_COST,
 	/** Extra cost of a climb or a deeper fall through the column (x, z) between two heights, beside that of the cell it ends on ([PadGuard.Past.passing]). */
 	private val passing: ((x: Int, z: Int, low: Int, high: Int) -> Double)? = null,
+	/** The feet stand until it is over: a hard search soon settles for a way that is nearly the best ([HURRY]). Else that has time. */
+	isUrgent: Boolean = true,
+	/** A way that costs as much will not do, and none such is looked for in a hurry. */
+	private val limit: Double = Double.MAX_VALUE,
 	/** The body warps, only not right now: this search does not know all it can do, and takes no goal for shut off ([pocket]). */
 	private val lacksWarps: Boolean = false,
 ) {
 	/** What the search does later, when nothing cheaper is left: looks for leaps off [node] towards [edges] (bits; no [leap] yet), or for [warps], or takes that leap. */
 	private class Later(var node: Int, val leap: WalkLeap.Leap?, val price: Double, val edges: Int, var dearer: Double, val warps: Boolean = false)
+
+	private class Hurry(val work: Int, val weight: Double)
 
 	enum class Status { RUNNING, FOUND, EXHAUSTED }
 
@@ -136,6 +142,19 @@ internal class WalkSearch(
 	/** What the way to the last of them costs: without a goal every cell that is nearer is settled. */
 	var reached = 0.0
 		private set
+
+	/** What the search took so far, in cells settled: where a body jumps high, looking for leaps and flying them takes far more than all the rest. */
+	var work = 0
+		private set
+
+	/** So many times over counts what the rest of a way costs by the [guide], and how often that went up already ([HURRY]). */
+	private var weight = 1.0
+	private var hurries = 0
+	/** A body that warps, or will again: a little longer way has other warps on it, which mostly costs more than a shorter search saves. It is never in a hurry. */
+	private val warping = moveCost > 1.0 || warps != null || lacksWarps
+	private val patience = if (warping || limit < Double.MAX_VALUE) Double.POSITIVE_INFINITY else (HURRIED_SPEED / physics.runSpeed).coerceIn(1.0, MOST_PATIENCE) * if (isUrgent) 1.0 else UNHURRIED
+	/** [work] when the [guide] came. */
+	private var guidedFrom = 0
 
 	/** Settled node on dry ground closest to a goal ([nearestGoal]; A* fallback when the cap is hit). */
 	private var closestNode = -1
@@ -195,7 +214,7 @@ internal class WalkSearch(
 	fun run(budget: Int): Status {
 		var left = budget
 		while (status == Status.RUNNING && left-- > 0) {
-			if (settled >= asksAt) {
+			if (counted >= asksAt) {
 				askTheWay()
 				continue
 			}
@@ -203,7 +222,8 @@ internal class WalkSearch(
 				looksAt = Int.MAX_VALUE
 				if (stands?.map?.let(::isShutOff) == true) break
 			}
-			if (heapSize == 0 && !aside.isEmpty && borderNode < 0 && insteadNode < 0) goWithout()
+			if (guide != null && leaps != null && hurries < HURRY.size && work - guidedFrom >= HURRY[hurries].work * patience) hurry()
+			if (heapSize == 0 && !aside.isEmpty && borderNode < 0 && insteadNode < 0 && limit == Double.MAX_VALUE) goWithout()
 			if (heapSize == 0) {
 				if (hasGoal && borderNode < 0 && insteadNode < 0) giveUp()
 				end()
@@ -212,23 +232,26 @@ internal class WalkSearch(
 			val key = heapKey[0]
 			val node = pop()
 			if (node >= 0 && closed[node]) continue
-			val most = min(borderCost, insteadCost)
+			val most = min(limit, min(weighted(borderNode, borderCost), weighted(insteadNode, insteadCost)))
 			if (key >= most) {
 				// What is only this dear for [moveCost] is still to be looked at: the rest of the heap is gone through for it.
 				if (moveCost > 1.0 || climbCost > 1.0) {
-					if ((if (node >= 0) cost[node] - dearer[node] + plainly(cellOf[node]) else key - later[-1 - node].dearer) >= most) continue
+					if ((if (node >= 0) cost[node] - dearer[node] + plainly(cellOf[node]) * weight else key - later[-1 - node].dearer) >= most) continue
 				} else {
 					end()
 					break
 				}
 			}
 			if (node < 0) {
-				left -= leapWork(later[-1 - node])
+				val took = leapWork(later[-1 - node])
+				left -= took
+				work += took
 				continue
 			}
 			closed[node] = true
 			settled++
 			reached = cost[node]
+			work++
 			val cell = cellOf[node]
 			if (hasGoal) {
 				// The heuristic never exceeds the distance: only a cell it calls nearer can be nearer.
@@ -262,10 +285,17 @@ internal class WalkSearch(
 		return status
 	}
 
+	/** What a way over [node] that costs [whole] by an estimate from there on is worth against the keys of the others. */
+	private fun weighted(node: Int, whole: Double): Double {
+		if (node < 0 || weight == 1.0) return whole
+		val spent = cost[node] - dearer[node]
+		return spent + (whole - spent) * weight
+	}
+
 	private fun end() {
-		if (insteadCost <= borderCost) goalNode = insteadNode
+		if (insteadCost <= borderCost && insteadCost < limit) goalNode = insteadNode
 		status = if (found) Status.FOUND else Status.EXHAUSTED
-		sawAll = !found && borderNode < 0
+		sawAll = !found && borderNode < 0 && limit == Double.MAX_VALUE
 		// No way there, or only one out of the loaded world for a goal in it: does any lead there at all?
 		if (hasGoal && !found && stands?.work() == 0 && goalCells.none { isUnknown(cells, BlockPos.getX(it), BlockPos.getY(it), BlockPos.getZ(it)) }) isShutOff(stands.map)
 	}
@@ -331,13 +361,13 @@ internal class WalkSearch(
 		val straight = heuristic(cell)
 		var key = max(total + straight + least * moveCost, leapsFrom)
 		// With leaps the rest is no longer than without: mostly that is enough to know.
-		guide?.let { if (total + it.onFoot(cell) - RUN_BACK > key) key = max(key, total + it.leaping(cell) - RUN_BACK) }
-		scan.dearer = key - max(total - dearer[scan.node] + straight + least, leapsFrom)
+		guide?.let { if (total + it.onFoot(cell) - RUN_BACK > key) key = max(key, total + it.leaping(cell) * weight - RUN_BACK) }
+		scan.dearer = key - max(total - dearer[scan.node] + (straight + least) * weight, leapsFrom)
 		return key
 	}
 
 	/** What a way with a warp off the cell of [scan] costs at least. */
-	private fun warpKey(scan: Later): Double = cost[scan.node] + leastWarped(heuristic(cellOf[scan.node]))
+	private fun warpKey(scan: Later): Double = cost[scan.node] + leastWarped(heuristic(cellOf[scan.node])) * weight
 
 	/** What the rest of a way costs at least that has a warp on it, [straight] from the goal. */
 	private fun leastWarped(straight: Double): Double = warps?.let { max(straight, straight - it.reach + it.price) } ?: Double.POSITIVE_INFINITY
@@ -356,8 +386,8 @@ internal class WalkSearch(
 		asksAt = Int.MAX_VALUE
 		val stands = stands?.takeIf { hasGoal } ?: return
 		// What takes longer than the search has so far may well take longer than all of it. Others may be at it as well: it is asked again soon.
-		if (stands.work() * LOOK_ODDS > settled) {
-			asksAt = settled + ASK_AGAIN
+		if (stands.work() * LOOK_ODDS > counted) {
+			asksAt = counted + ASK_AGAIN
 			return
 		}
 		val map = stands.map
@@ -367,13 +397,27 @@ internal class WalkSearch(
 			return
 		}
 		this.guide = guide
+		guidedFrom = work
 		looksAt = took + LOOK_AROUND
+		sortAgain()
+	}
+
+	/** The [guide] takes leaps for possible that are none, so many ways look better than the best one is. From here on those that are nearly there come first. */
+	private fun hurry() {
+		weight = HURRY[hurries++].weight
+		sortAgain()
+	}
+
+	private fun sortAgain() {
 		val open = IntArrayList(heapNode, 0, heapSize)
 		heapSize = 0
 		takeUp(open)
 	}
 
-	/** What the search took so far, in cells. */
+	/** After so much of this the [guide] is asked for. */
+	private val counted: Int get() = if (warping) settled else work
+
+	/** What the search took so far, in cells, but for the leaps it only looked for. */
 	private val took: Int get() = settled + (leaps?.flown ?: 0) * LEAP_FLIGHT_WORK
 	/** From then on it looks whether it [isShutOff]. */
 	private var looksAt = Int.MAX_VALUE
@@ -381,8 +425,8 @@ internal class WalkSearch(
 
 	/** The goals lie in a [pocket], and then the search is over: from there that is quickly told, while it would go through everything else before. */
 	private fun isShutOff(map: StandMap): Boolean {
-		// A warp may lead there from anywhere.
-		if (hasLookedAround || lacksWarps || warps != null) return false
+		// A warp may lead there from anywhere, and below a [limit] a way is known.
+		if (hasLookedAround || lacksWarps || warps != null || limit < Double.MAX_VALUE) return false
 		hasLookedAround = true
 		val field = GoalField(map, physics, water?.least(physics.runSpeed), if (climbs == null) null else 1.0, null)
 		if (!beginAtGoals(field, map)) return false
@@ -392,6 +436,10 @@ internal class WalkSearch(
 			if (leaps == null) false else if (++tried > MOST_TRIED || leaps.flown - flown >= MOST_FLOWN) null else leaps.flies(from, to)
 		}
 		guided += field.settled
+		// No reason to hurry.
+		val spent = ((leaps?.flown ?: 0) - flown) * LEAP_FLIGHT_WORK
+		work += spent
+		guidedFrom += spent
 		if (pocket == null) return false
 		isHopeless = true
 		borderNode = -1
@@ -407,6 +455,7 @@ internal class WalkSearch(
 	/** Where the [guide] led there is no way: the rest is looked at without one, to come as near to a goal as it goes. */
 	private fun goWithout() {
 		guide = null
+		weight = 1.0
 		giveUp()
 		val open = IntArrayList(aside)
 		aside.clear()
@@ -618,13 +667,13 @@ internal class WalkSearch(
 	private fun remaining(cell: Long, spent: Double): Double {
 		val straight = heuristic(cell)
 		val guide = guide ?: return straight
-		return min(leastWarped(straight), guided(cell, spent, straight, guide))
+		return min(leastWarped(straight) * weight, guided(cell, spent, straight, guide))
 	}
 
 	private fun guided(cell: Long, spent: Double, straight: Double, guide: GoalGuide): Double {
 		val onFoot = max(straight, guide.onFoot(cell))
 		if (leaps == null || spent + onFoot <= leapsFrom) return onFoot
-		val leaping = max(straight, guide.leaping(cell))
+		val leaping = max(straight, guide.leaping(cell)) * weight
 		return max(leaping, leapsFrom - spent + (spent + leaping) * FIRST)
 	}
 
@@ -660,6 +709,12 @@ internal class WalkSearch(
 
 	/** The search found a goal (A*). */
 	val found: Boolean get() = goalNode >= 0
+
+	/** The way [found] may cost a little more than the best one ([HURRY]). */
+	val isHurried: Boolean get() = found && weight > 1.0
+
+	/** What the way [found] costs from its [cell] on, to an end [instead] of a goal with what that costs. */
+	fun rest(cell: Long): Double = index.get(cell).let { if (it < 0) 0.0 else (if (goalNode == insteadNode) insteadCost else cost[goalNode]) - cost[it] }
 
 	/** The cell a way leads to so that a body gets to [cell]: the surface over ground under water ([LiquidCells.surface]), else itself. */
 	fun over(cell: Long): Long = if (water == null) cell else LiquidCells.surface(cells, cell) ?: cell
@@ -859,6 +914,13 @@ internal class WalkSearch(
 		private const val LOOK_ODDS = 2
 		/** So many cells later it looks again whether that is done by now. */
 		private const val ASK_AGAIN = 1_000
+		/** After so much [work] by a [GoalGuide] the rest of a way counts so many times over: the way costs at most as many times what the best one does, mostly next to nothing more. */
+		private val HURRY = arrayOf(Hurry(5_000, 1.2), Hurry(15_000, 1.5), Hurry(40_000, 2.0))
+		/** Blocks a tick of a body for which that holds; a slower one takes longer for a longer way, and for it all comes later, at most so many times. */
+		private const val HURRIED_SPEED = 1.1
+		private const val MOST_PATIENCE = 3.0
+		/** And so many times later for feet that are still on their way: a longer one costs them more than a longer search. */
+		private const val UNHURRIED = 20.0
 		/** After so much of a search by a [GoalGuide], in cells, it looks whether the goals lie in a [pocket]: most ways are found before. */
 		private const val LOOK_AROUND = 5_000
 		/** So many leaps are looked at, and flown, at most to find that out. */

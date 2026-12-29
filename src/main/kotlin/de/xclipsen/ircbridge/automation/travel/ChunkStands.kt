@@ -4,6 +4,7 @@ import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import it.unimi.dsi.fastutil.ints.IntArrayList
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
 import net.minecraft.core.BlockPos
 import java.io.IOException
 
@@ -46,6 +47,38 @@ internal class NearCells(private val cells: WarpCells, private val low: Int, hig
 	private companion object {
 		const val BESIDE = 3
 		const val WIDTH = 16 + 2 * BESIDE
+	}
+}
+
+/** [cells] that look up every block once, for a search: it asks for most of them hundreds of times, and each look is a long one. One thread. */
+internal class KeptCells(val cells: WarpCells) : WarpCells {
+	private val cubes = Long2ObjectOpenHashMap<Array<WarpBlockInfo?>>()
+	/** The cubes asked for last, by their place among those around. */
+	private val near = arrayOfNulls<Array<WarpBlockInfo?>>(NEAR * NEAR * NEAR)
+	private val nearKeys = LongArray(NEAR * NEAR * NEAR)
+
+	override fun info(x: Int, y: Int, z: Int): WarpBlockInfo {
+		val key = BlockPos.asLong(x shr BITS, y shr BITS, z shr BITS)
+		val slot = ((y shr BITS and NEAR - 1) * NEAR + (z shr BITS and NEAR - 1)) * NEAR + (x shr BITS and NEAR - 1)
+		val cube = near[slot].takeIf { nearKeys[slot] == key } ?: cube(key).also {
+			near[slot] = it
+			nearKeys[slot] = key
+		}
+		val at = (((y and SIZE - 1) shl BITS) + (z and SIZE - 1) shl BITS) + (x and SIZE - 1)
+		return cube[at] ?: cells.info(x, y, z).also { cube[at] = it }
+	}
+
+	private fun cube(key: Long): Array<WarpBlockInfo?> = cubes.get(key) ?: arrayOfNulls<WarpBlockInfo>(SIZE * SIZE * SIZE).also { cubes.put(key, it) }
+
+	override fun flagsBeside(x: Int, y: Int, z: Int): Int = cells.flagsBeside(x, y, z)
+
+	override fun mayHaveLava(chunkX: Int, chunkZ: Int): Boolean = cells.mayHaveLava(chunkX, chunkZ)
+
+	private companion object {
+		const val BITS = 3
+		const val SIZE = 1 shl BITS
+		/** Cubes in a row that are kept at hand. */
+		const val NEAR = 4
 	}
 }
 
