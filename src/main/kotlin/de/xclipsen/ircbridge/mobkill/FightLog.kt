@@ -90,6 +90,11 @@ internal class FightLog {
 		blowTick = tick
 	}
 
+	/** The mob [from] goes on as the entity [to] ([MobHits.move]). */
+	fun move(from: Int, to: Int) {
+		open[to] = open.remove(from) ?: return
+	}
+
 	/** The player's health at [tick], after [hurt]: what it loses right after a blow is that one's. */
 	fun health(tick: Long, now: Double) {
 		if (now < health && tick - blowTick <= DAMAGE_TICKS) blow?.let { it.numbers.damage += health - now }

@@ -546,7 +546,7 @@ internal object MobKillingBot {
 	/** Numbers of the fights with mobs one hit does not kill, for the log and the status line: only what is known of the target and the player anyway. */
 	private fun measure(player: LocalPlayer) {
 		fights.health(tick, player.health.toDouble())
-		val target = target?.takeUnless { hits.isOneHit(it.rule.id) } ?: return
+		val target = target?.takeUnless { it.id in counted || hits.isOneHit(it.rule.id) } ?: return
 		val entity = target.entity
 		fights.follow(
 			target.id, target.rule.label(), tick, atIt = state == State.FIGHT, hits.on(target.id),
@@ -676,6 +676,8 @@ internal object MobKillingBot {
 
 	private fun startFleeing() {
 		if (fleeSince < 0) fleeSince = tick
+		// No time to look for a way out, and the mana is for the heal item again.
+		shutIn.clear()
 		leaveFight()
 		enter(State.FLEE)
 		runAway()
@@ -1274,6 +1276,11 @@ internal object MobKillingBot {
 
 		override fun find(id: Int): MobScanner.Seen? = scanner.find(id)
 
+		override fun move(from: Int, to: Int) {
+			hits.move(from, to)
+			fights.move(from, to)
+		}
+
 		override fun letGo() {
 			// A round leads on elsewhere after a moment, not to the same place again at once.
 			if (state == State.PATROL) emptySince = MobKillingBot.tick
@@ -1357,8 +1364,8 @@ internal object MobKillingBot {
 			Traveler.Status.RUNNING -> Unit
 			Traveler.Status.FAILED -> {
 				if (staysShutIn()) return
-				// Out of a hole no way leads anywhere: the place is as good as before.
-				if (!traveler.isShutIn) place?.let { patrol.forget(island.name, it) }
+				// Out of a hole no way leads anywhere: the place is as good as before, and to be tried again.
+				if (traveler.isShutIn) place = null else place?.let { patrol.forget(island.name, it) }
 				enter(State.PICK)
 				traveler.hold()
 			}
@@ -1380,6 +1387,7 @@ internal object MobKillingBot {
 	private fun takeBreak(config: BridgeConfig) {
 		if (tick < nextBreak || onBreak || attackers.isNotEmpty() || state == State.FIGHT || state == State.FLEE || slayer.waits) return
 		if (traveler.phase == Traveler.Phase.WARPING || traveler.phase == Traveler.Phase.MOVING) return
+		shutIn.clear()
 		breakUntil = tick + BREAK_TICKS + random.nextInt(2 * BREAK_TICKS)
 		planBreak(config)
 		nextBreak += breakUntil - tick

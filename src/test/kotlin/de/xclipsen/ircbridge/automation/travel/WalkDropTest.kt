@@ -399,6 +399,11 @@ class WalkDropTest {
 		assertFalse(survey.costOf(cell(12, 97, 0)).isNaN())
 		assertFalse(survey.leadsBack(cell(12, 97, 0)), "down in the hole")
 		assertFalse(survey.leadsBack(cell(80, 97, 0)), "never came there")
+		// One and a half down onto slabs: a cell lower, and out of a jump's reach.
+		val slabs = WalkGrid(30).box(-20, 99, -6, 0, 99, 6).box(1, 97, -6, 20, 97, 6).box(1, 98, -6, 20, 98, 6, WalkGrid.SLAB)
+		val onto = WalkSearch(slabs, cell(-6, 100, 0), maxBlocks = 40.0, physics = boots()).also { it.runAll() }
+		assertFalse(onto.costOf(cell(8, 99, 0)).isNaN())
+		assertFalse(onto.leadsBack(cell(8, 99, 0)), "on the slabs")
 	}
 
 	@Test

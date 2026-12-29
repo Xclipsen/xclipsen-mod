@@ -62,6 +62,16 @@ class FightLogTest {
 	}
 
 	@Test
+	fun `a mob that comes back as another entity is one fight`() {
+		fight(1, tick = 0, ticks = 30, every = 20, damage = 1.0)
+		log.move(1, 7)
+		log.move(5, 8)
+		fight(7, tick = 100, ticks = 30, every = 20, damage = 1.0)
+		assertContains(assertNotNull(log.over(7, "killed", 20)), "killed: 3 s, hits 20, blows taken 4")
+		assertTrue(log.end().isEmpty())
+	}
+
+	@Test
 	fun `only the health lost right after a blow is its damage`() {
 		log.health(0, 20.0)
 		log.hurt(1, "Fledgling", 10, 1.6)

@@ -1166,10 +1166,11 @@ internal class Traveler(
 
 	/** No way leads to the goal from this part of the island; one may from a place nearer to it, or from any out of the [room] the feet are shut in. */
 	private fun noWay(player: LocalPlayer, text: String, room: LongSet? = null) {
-		isShutIn = room != null
 		val goal = state.goal
 		val far = goalDistance(player)
 		giveUp(Failure.NO_WAY, text) { if (room != null) !room.contains(BlockPos.containing(it.x, it.y, it.z).asLong()) else goal != null && goal.distance(it.x, it.y, it.z) < far }
+		// Not when a `/warp` leads out.
+		isShutIn = room != null && status == Status.FAILED
 	}
 
 	/** With the [way] now [found] the trip only goes round in circles ([TravelState.isLost], [turnsAgain]) and is given up. */

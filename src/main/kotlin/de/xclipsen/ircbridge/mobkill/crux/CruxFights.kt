@@ -58,6 +58,9 @@ internal interface CruxHost {
 	val fighting: MobScanner.Seen?
 	fun find(id: Int): MobScanner.Seen?
 
+	/** The mob [from] goes on as the entity [to]. */
+	fun move(from: Int, to: Int)
+
 	/** Ends what the bot is at: from now on the body is not its own, until [CruxFights.tick] is false. */
 	fun letGo()
 	fun skip(id: Int, ticks: Long, why: String)
@@ -351,7 +354,7 @@ internal class CruxFights(private val host: CruxHost) {
 				minOf(Bearings.distance(seen.entity.x, seen.entity.z, session.x, session.z), Bearings.distance(seen.entity.x, seen.entity.z, player.x, player.z)) <= ADOPT_BLOCKS
 		}.minByOrNull { it.entity.distanceToSqr(player) } ?: return
 		// The old one is no kill.
-		host.hits.move(session.id, next.id)
+		host.move(session.id, next.id)
 		session.seen = next
 	}
 

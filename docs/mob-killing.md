@@ -64,7 +64,7 @@ health, from 1M on), when no way leads to it (20 s), when it could not be hit fo
 **No way out** (`ShutIn`): when a trip is given up because the feet are shut in (`Traveler.isShutIn`: all they get to is known, and less than 1000
 cells), the bot tries the other mobs and places for 35 s more. In that time a warp of the Aspect of the Leech may take the mana kept for the heal
 item, whose 60 mana take 30 s to come back. If none leads out either, it stops with the alarm: "shut in: no way out of here, on foot or by warp". A
-fight or a way to a mob starts the time over. Outside the Rift no warp is planned out of a closed hole, so there it only stops.
+fight, a way to a mob, running from the mobs or a break starts the time over. Outside the Rift no warp is planned out of a closed hole, so there it only stops.
 
 ## The fight
 
@@ -109,7 +109,8 @@ Not measured on Hypixel yet: whether a look at the floor under the feet moves th
 - Below **Heal Below** it right-clicks the item in the **Heal Item** slot. The health is the share of the bar. The client gives a right click at an
   armor stand to that and not to the item, so the bot looks over a mob that is one (a head on an unseen stand), or one in the way, meanwhile.
 - Without the mana for it (what the item's text says, else 50) it runs from the mobs until there is some, 2 minutes at most. It only goes where the
-  way back is open: nothing on the way there goes down farther than a step or a jump leads up again (`WalkSearch.leadsBack`), ladders aside.
+  way back is open: nothing on the way there goes down farther than a step or a jump leads up again, ladders aside, and no leap crosses a gap
+  (`WalkSearch.leadsBack`).
 - In the Rift no warp with the Aspect of the Leech touches the mana for one heal (`TravelOptions.manaReserve`). A warp of tier 2 costs 60,
   the melon 50, so with 100 mana the bot walks all the way. **Warp With Heal Mana** (off by default) lets a warp take it at 90 % health
   or more.
