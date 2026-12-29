@@ -265,8 +265,8 @@ internal class WalkSearch(
 	private fun end() {
 		if (insteadCost <= borderCost) goalNode = insteadNode
 		status = if (found) Status.FOUND else Status.EXHAUSTED
-		// Before the feet leave the loaded world for a goal in it: does any way lead there at all?
-		if (leadsOn && stands?.work() == 0 && goalCells.none { isUnknown(cells, BlockPos.getX(it), BlockPos.getY(it), BlockPos.getZ(it)) }) isShutOff(stands.map)
+		// No way there, or only one out of the loaded world for a goal in it: does any lead there at all?
+		if (hasGoal && !found && stands?.work() == 0 && goalCells.none { isUnknown(cells, BlockPos.getX(it), BlockPos.getY(it), BlockPos.getZ(it)) }) isShutOff(stands.map)
 	}
 
 	/** Runs to the end (tests, the unbounded reference search). */
