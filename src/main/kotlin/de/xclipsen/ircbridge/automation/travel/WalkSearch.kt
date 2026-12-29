@@ -77,6 +77,10 @@ internal class WalkSearch(
 	private val beyondPrice: Double = BEYOND_COST,
 	/** Extra cost of a climb or a deeper fall through the column (x, z) between two heights, beside that of the cell it ends on ([PadGuard.Past.passing]). */
 	private val passing: ((x: Int, z: Int, low: Int, high: Int) -> Double)? = null,
+	/** The feet stand until it is over: a hard search soon settles for a way that is nearly the best ([HURRY]). Else that has time. */
+	isUrgent: Boolean = true,
+	/** A way that costs as much will not do, and none such is looked for in a hurry. */
+	private val limit: Double = Double.MAX_VALUE,
 ) {
 	/** What the search does later, when nothing cheaper is left: looks for leaps off [node] towards [edges] (bits; no [leap] yet), or for [warps], or takes that leap. */
 	private class Later(var node: Int, val leap: WalkLeap.Leap?, val price: Double, val edges: Int, var dearer: Double, val warps: Boolean = false)
@@ -144,7 +148,7 @@ internal class WalkSearch(
 	/** So many times over counts what the rest of a way costs by the [guide], and how often that went up already ([HURRY]). */
 	private var weight = 1.0
 	private var hurries = 0
-	private val patience = (HURRIED_SPEED / physics.runSpeed).coerceIn(1.0, MOST_PATIENCE)
+	private val patience = if (limit < Double.MAX_VALUE) Double.POSITIVE_INFINITY else (HURRIED_SPEED / physics.runSpeed).coerceIn(1.0, MOST_PATIENCE) * if (isUrgent) 1.0 else UNHURRIED
 	/** [work] when the [guide] came. */
 	private var guidedFrom = 0
 
@@ -208,7 +212,7 @@ internal class WalkSearch(
 		while (status == Status.RUNNING && left-- > 0) {
 			if (work >= asksAt) askTheWay()
 			if (guide != null && leaps != null && hurries < HURRY.size && work - guidedFrom >= HURRY[hurries].work * patience) hurry()
-			if (heapSize == 0 && !aside.isEmpty && borderNode < 0 && insteadNode < 0) goWithout()
+			if (heapSize == 0 && !aside.isEmpty && borderNode < 0 && insteadNode < 0 && limit == Double.MAX_VALUE) goWithout()
 			if (heapSize == 0) {
 				if (hasGoal && borderNode < 0 && insteadNode < 0) giveUp()
 				if (insteadCost <= borderCost) goalNode = insteadNode
@@ -218,7 +222,7 @@ internal class WalkSearch(
 			val key = heapKey[0]
 			val node = pop()
 			if (node >= 0 && closed[node]) continue
-			val most = min(weighted(borderNode, borderCost), weighted(insteadNode, insteadCost))
+			val most = min(limit, min(weighted(borderNode, borderCost), weighted(insteadNode, insteadCost)))
 			if (key >= most) {
 				// What is only this dear for [moveCost] is still to be looked at: the rest of the heap is gone through for it.
 				if (moveCost > 1.0 || climbCost > 1.0) {
@@ -644,6 +648,12 @@ internal class WalkSearch(
 	/** The search found a goal (A*). */
 	val found: Boolean get() = goalNode >= 0
 
+	/** The way [found] may cost a little more than the best one ([HURRY]). */
+	val isHurried: Boolean get() = found && weight > 1.0
+
+	/** What the way [found] costs from its [cell] on. */
+	fun rest(cell: Long): Double = index.get(cell).let { if (it < 0) 0.0 else cost[goalNode] - cost[it] }
+
 	/** The cell a way leads to so that a body gets to [cell]: the surface over ground under water ([LiquidCells.surface]), else itself. */
 	fun over(cell: Long): Long = if (water == null) cell else LiquidCells.surface(cells, cell) ?: cell
 
@@ -825,6 +835,8 @@ internal class WalkSearch(
 		/** Blocks a tick of a body for which that holds; a slower one takes longer for a longer way, and for it all comes later, at most so many times. */
 		private const val HURRIED_SPEED = 1.1
 		private const val MOST_PATIENCE = 3.0
+		/** And so many times later for feet that are still on their way: a longer one costs them more than a longer search. */
+		private const val UNHURRIED = 20.0
 		/** So many cells are looked at for the place nearest to a goal once no way leads there. */
 		private const val HOPELESS_NODES = 10_000
 

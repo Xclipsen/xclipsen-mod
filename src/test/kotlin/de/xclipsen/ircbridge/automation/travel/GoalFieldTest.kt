@@ -7,6 +7,7 @@ import net.minecraft.core.BlockPos
 import java.util.SplittableRandom
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -216,8 +217,9 @@ class GoalFieldTest {
 		val dear = DoubleArray(256 * 256) { 0.8 + random.nextInt(6) / 12.5 }
 		val map = StandMap(grid, bodies[1], -8, -8, 16, Array(256) { ChunkStands.read(grid, it % 16 - 8, it / 16 - 8, 95, 105) })
 		// The guide knows nothing of what these floors cost.
-		fun search(stands: StandSource?) = WalkSearch(
+		fun search(stands: StandSource?, isUrgent: Boolean = true, limit: Double = Double.MAX_VALUE) = WalkSearch(
 			grid, cell(-120, 100, -40), cell(120, 100, 40), floorCost = { x, _, z -> dear[(z + 128) * 256 + x + 128] }, physics = bodies[1], leaps = WalkLeap(grid, bodies[1]), stands = stands, guideFrom = 1, maxNodes = 100_000,
+			isUrgent = isUrgent, limit = limit,
 		).also { it.runAll() }
 		val best = search(null)
 		val hurried = search(StandSource { map })
@@ -225,6 +227,14 @@ class GoalFieldTest {
 		assertTrue(hurried.settled < best.settled * 0.8, "${hurried.settled} cells, all the way ${best.settled}")
 		val cost = assertNotNull(best.partialPath()).cost
 		assertTrue(assertNotNull(hurried.partialPath()).cost in cost - 0.01..cost * 1.1, "costs ${hurried.partialPath()?.cost} instead of $cost")
+		// Nobody waits for the next ones: they find the best way, or say that there is none below a limit.
+		assertTrue(hurried.isHurried)
+		assertEquals(hurried.partialPath()?.cost, hurried.rest(hurried.start))
+		for (calm in listOf(search(StandSource { map }, isUrgent = false), search(StandSource { map }, limit = cost + 1.0))) {
+			assertTrue(calm.found && !calm.isHurried)
+			assertEquals(cost, assertNotNull(calm.partialPath()).cost, 0.01)
+		}
+		assertFalse(search(StandSource { map }, limit = cost - 0.01).found)
 	}
 
 	@Test

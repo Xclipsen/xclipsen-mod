@@ -29,7 +29,8 @@ internal object TravelPlanner {
 	/** A piece of [work] with a search in it, done on the planner's thread. */
 	class Job<T : Any>(private val work: Job<T>.() -> T) : Runnable {
 		@Volatile
-		private var cancelled = false
+		var isCancelled = false
+			private set
 
 		/** What came of it once it is done; the client thread may read it from then on. */
 		@Volatile
@@ -49,14 +50,14 @@ internal object TravelPlanner {
 		val isDone: Boolean get() = result != null || failed
 
 		fun cancel() {
-			cancelled = true
+			isCancelled = true
 		}
 
 		/** Runs [search] to its end, for [work], or until it has come so far that [isEnough]. */
 		fun search(search: WalkSearch, isEnough: ((WalkSearch) -> Boolean)? = null): WalkSearch {
-			search.pause = { if (cancelled) throw CancellationException() }
+			search.pause = { if (isCancelled) throw CancellationException() }
 			while (search.run(if (isEnough == null) SLICE else SHORT_SLICE) == WalkSearch.Status.RUNNING) {
-				if (cancelled) throw CancellationException()
+				if (isCancelled) throw CancellationException()
 				if (isEnough?.invoke(search) == true) break
 			}
 			return search
@@ -65,7 +66,7 @@ internal object TravelPlanner {
 		override fun run() {
 			val began = System.nanoTime()
 			repeat(TRIES) {
-				if (cancelled) return
+				if (isCancelled) return
 				try {
 					val done = work()
 					millis = (System.nanoTime() - began) / 1.0E6
@@ -91,8 +92,14 @@ internal object TravelPlanner {
 		{ runnable -> Thread(runnable, "xclipsen-travel-planner").apply { isDaemon = true } },
 	)
 
-	fun <T : Any> submit(work: Job<T>.() -> T): Job<T> {
+	/** The last job when nobody waits for it. */
+	private var extra: Job<*>? = null
+
+	/** On the client thread. An [isExtra] job only makes better what is there already: the next one cancels it. */
+	fun <T : Any> submit(isExtra: Boolean = false, work: Job<T>.() -> T): Job<T> {
 		val job = Job(work)
+		extra?.cancel()
+		extra = job.takeIf { isExtra }
 		try {
 			executor.execute(job)
 		} catch (_: RejectedExecutionException) {
