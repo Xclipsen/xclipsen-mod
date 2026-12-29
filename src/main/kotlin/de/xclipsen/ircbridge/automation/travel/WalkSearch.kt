@@ -77,6 +77,8 @@ internal class WalkSearch(
 	private val beyondPrice: Double = BEYOND_COST,
 	/** Extra cost of a climb or a deeper fall through the column (x, z) between two heights, beside that of the cell it ends on ([PadGuard.Past.passing]). */
 	private val passing: ((x: Int, z: Int, low: Int, high: Int) -> Double)? = null,
+	/** The body warps, only not right now: this search does not know all it can do, and takes no goal for shut off ([pocket]). */
+	private val lacksWarps: Boolean = false,
 ) {
 	/** What the search does later, when nothing cheaper is left: looks for leaps off [node] towards [edges] (bits; no [leap] yet), or for [warps], or takes that leap. */
 	private class Later(var node: Int, val leap: WalkLeap.Leap?, val price: Double, val edges: Int, var dearer: Double, val warps: Boolean = false)
@@ -193,12 +195,18 @@ internal class WalkSearch(
 	fun run(budget: Int): Status {
 		var left = budget
 		while (status == Status.RUNNING && left-- > 0) {
-			if (settled >= asksAt) askTheWay()
+			if (settled >= asksAt) {
+				askTheWay()
+				continue
+			}
+			if (took >= looksAt) {
+				looksAt = Int.MAX_VALUE
+				if (stands?.map?.let(::isShutOff) == true) break
+			}
 			if (heapSize == 0 && !aside.isEmpty && borderNode < 0 && insteadNode < 0) goWithout()
 			if (heapSize == 0) {
 				if (hasGoal && borderNode < 0 && insteadNode < 0) giveUp()
-				if (insteadCost <= borderCost) goalNode = insteadNode
-				status = if (found) Status.FOUND else Status.EXHAUSTED
+				end()
 				break
 			}
 			val key = heapKey[0]
@@ -210,8 +218,7 @@ internal class WalkSearch(
 				if (moveCost > 1.0 || climbCost > 1.0) {
 					if ((if (node >= 0) cost[node] - dearer[node] + plainly(cellOf[node]) else key - later[-1 - node].dearer) >= most) continue
 				} else {
-					if (insteadCost <= borderCost) goalNode = insteadNode
-					status = if (found) Status.FOUND else Status.EXHAUSTED
+					end()
 					break
 				}
 			}
@@ -253,6 +260,14 @@ internal class WalkSearch(
 			expand(node, cell)
 		}
 		return status
+	}
+
+	private fun end() {
+		if (insteadCost <= borderCost) goalNode = insteadNode
+		status = if (found) Status.FOUND else Status.EXHAUSTED
+		sawAll = !found && borderNode < 0
+		// No way there, or only one out of the loaded world for a goal in it: does any lead there at all?
+		if (hasGoal && !found && stands?.work() == 0 && goalCells.none { isUnknown(cells, BlockPos.getX(it), BlockPos.getY(it), BlockPos.getZ(it)) }) isShutOff(stands.map)
 	}
 
 	/** Runs to the end (tests, the unbounded reference search). */
@@ -347,11 +362,41 @@ internal class WalkSearch(
 		}
 		val map = stands.map
 		val guide = GoalGuide(moveCost > 1.0 || climbCost > 1.0, leaps != null) { plain, leaping -> field(map, plain, leaping) }
-		if (warps == null && guide.onFoot(start) == Double.POSITIVE_INFINITY && guide.leaping(start) == Double.POSITIVE_INFINITY) return giveUp()
+		if (warps == null && guide.onFoot(start) == Double.POSITIVE_INFINITY && guide.leaping(start) == Double.POSITIVE_INFINITY) {
+			if (!isShutOff(map)) giveUp()
+			return
+		}
 		this.guide = guide
+		looksAt = took + LOOK_AROUND
 		val open = IntArrayList(heapNode, 0, heapSize)
 		heapSize = 0
 		takeUp(open)
+	}
+
+	/** What the search took so far, in cells. */
+	private val took: Int get() = settled + (leaps?.flown ?: 0) * LEAP_FLIGHT_WORK
+	/** From then on it looks whether it [isShutOff]. */
+	private var looksAt = Int.MAX_VALUE
+	private var hasLookedAround = false
+
+	/** The goals lie in a [pocket], and then the search is over: from there that is quickly told, while it would go through everything else before. */
+	private fun isShutOff(map: StandMap): Boolean {
+		// A warp may lead there from anywhere.
+		if (hasLookedAround || lacksWarps || warps != null) return false
+		hasLookedAround = true
+		val field = GoalField(map, physics, water?.least(physics.runSpeed), if (climbs == null) null else 1.0, null)
+		if (!beginAtGoals(field, map)) return false
+		val flown = leaps?.flown ?: 0
+		var tried = 0
+		pocket = field.pocket(start, pause) { from, to ->
+			if (leaps == null) false else if (++tried > MOST_TRIED || leaps.flown - flown >= MOST_FLOWN) null else leaps.flies(from, to)
+		}
+		guided += field.settled
+		if (pocket == null) return false
+		isHopeless = true
+		borderNode = -1
+		status = Status.EXHAUSTED
+		return true
 	}
 
 	private fun giveUp() {
@@ -388,6 +433,10 @@ internal class WalkSearch(
 	var isHopeless = false
 		private set
 
+	/** All cells a way leads from to a goal, or to what does [instead], when that is known and [start] is not among them: then none does from anywhere else either. */
+	var pocket: LongSet? = null
+		private set
+
 	/** What the way to the goals, to a cell that does [instead] or to the border of the known world costs at least from everywhere; [plain]: without [moveCost] and [climbCost]. */
 	private fun field(map: StandMap, plain: Boolean, leaping: Boolean): GoalField {
 		val climbCost = if (climbs == null) null else if (plain) 1.0 else climbCost
@@ -400,11 +449,15 @@ internal class WalkSearch(
 		return field
 	}
 
-	private fun beginAtGoals(field: GoalField, map: StandMap) {
+	/** False when neither a goal nor a cell that does [instead] is a place on the [map]. */
+	private fun beginAtGoals(field: GoalField, map: StandMap): Boolean {
+		var areKnown = true
 		for (goal in goalCells) {
-			field.begin(goal, 0.0)
-			if (instead != null) map.forEachNear(goal, insteadWithin) { cell -> instead.invoke(cell).let { if (it < Double.MAX_VALUE) field.begin(cell, it) } }
+			var isKnown = field.begin(goal, 0.0)
+			if (instead != null) map.forEachNear(goal, insteadWithin) { cell -> instead.invoke(cell).let { if (it < Double.MAX_VALUE && field.begin(cell, it)) isKnown = true } }
+			if (!isKnown) areKnown = false
 		}
+		return areKnown
 	}
 
 	/** What is remembered of the ways to the goals beyond the loaded world. */
@@ -682,6 +735,10 @@ internal class WalkSearch(
 	/** Every cell the feet get to is known, no goal is among them and no way leads out. */
 	val nowhere: Boolean get() = status == Status.EXHAUSTED && (settled < maxNodes || isHopeless) && !leadsOn && goalNode < 0
 
+	/** The search went to every cell the feet get to: no goal is among them, and none leads out of the known world. One that ends early for a [pocket] does not know. */
+	var sawAll = false
+		private set
+
 	/** What the way over the settled cell nearest to a goal would cost if it went straight on from there. */
 	private val closestCost: Double
 		get() = if (closestNode < 0 || status == Status.EXHAUSTED && (settled < maxNodes || isHopeless)) Double.MAX_VALUE else cost[closestNode] - dearer[closestNode] + closestDistance * beyondPrice
@@ -802,6 +859,11 @@ internal class WalkSearch(
 		private const val LOOK_ODDS = 2
 		/** So many cells later it looks again whether that is done by now. */
 		private const val ASK_AGAIN = 1_000
+		/** After so much of a search by a [GoalGuide], in cells, it looks whether the goals lie in a [pocket]: most ways are found before. */
+		private const val LOOK_AROUND = 5_000
+		/** So many leaps are looked at, and flown, at most to find that out. */
+		private const val MOST_TRIED = 5_000
+		private const val MOST_FLOWN = 1_000
 		/** So many cells are looked at for the place nearest to a goal once no way leads there. */
 		private const val HOPELESS_NODES = 10_000
 

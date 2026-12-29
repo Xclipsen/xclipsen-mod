@@ -170,6 +170,10 @@ internal class Traveler(
 	val failure: Failure? get() = state.failure
 	/** Why the goal was given up, for the player. */
 	val failureText: String get() = state.failureText
+	/** Given up with [Failure.NO_WAY] as nothing leads to the goal from anywhere around ([WalkSearch.pocket]), not only from where the feet are. */
+	var isShutOff = false
+		get() = field && failure == Failure.NO_WAY
+		private set
 	/** Given up with [Failure.NO_WAY] as the feet are shut in: all they get to is known, and it is little ([SHUT_IN_CELLS]). */
 	var isShutIn = false
 		get() = field && failure == Failure.NO_WAY
@@ -322,6 +326,8 @@ internal class Traveler(
 	private var nextHopCheck = 0L
 	private var gear: WarpGear? = null
 	private var gearTick = Long.MIN_VALUE / 2
+	/** There is none only because the mana is short right now, or not shown yet. */
+	private var lacksMana = false
 	/** What the walk may teleport with, or why it goes on foot. */
 	var gearNote = ""
 		private set
@@ -366,6 +372,8 @@ internal class Traveler(
 		val nowhere: Boolean = false,
 		/** All of that when it is so little that the feet are shut in ([SHUT_IN_CELLS]). */
 		val room: LongSet? = null,
+		/** No way leads to the goal but from these few cells around it ([WalkSearch.pocket]). */
+		val pocket: LongSet? = null,
 	)
 
 	private class Survey(val maxBlocks: Double, val maxNodes: Int, val start: Long?, val isEnough: ((WalkSearch) -> Boolean)?, val look: (WalkSearch, WarpCells) -> Unit, val done: (WalkSearch?) -> Unit) {
@@ -676,17 +684,17 @@ internal class Traveler(
 	}
 
 	/** Nothing works from here any more: the trip takes a `/warp` out of it ([scrollOut]), or is given up. */
-	private fun giveUp(failure: Failure, text: String, leadsOut: (WarpPlace) -> Boolean = { true }) {
-		if (!scrollOut(text, leadsOut = leadsOut)) fail(failure, text)
+	private fun giveUp(failure: Failure, text: String, isShutOff: Boolean = false, leadsOut: (WarpPlace) -> Boolean = { true }) {
+		if (!scrollOut(text, strictly = isShutOff, leadsOut = leadsOut)) fail(failure, text, isShutOff = isShutOff)
 	}
 
 	/**
-	 * The one `/warp` out of [trouble], to a landing that [leadsOut] of it, or [urgent] ([TripWarp.stuck]): the feet
+	 * The one `/warp` out of [trouble], to a landing that [leadsOut] of it, [strictly] or not, or [urgent] ([TripWarp.stuck]): the feet
 	 * stand until it lands. False when there is none.
 	 */
-	private fun scrollOut(trouble: String, urgent: Boolean = false, leadsOut: (WarpPlace) -> Boolean = { true }): Boolean {
+	private fun scrollOut(trouble: String, urgent: Boolean = false, strictly: Boolean = false, leadsOut: (WarpPlace) -> Boolean = { true }): Boolean {
 		if (choosesScroll) beginScroll(null)
-		if (!options.scrolls || !tripWarp.stuck(urgent = urgent, leadsOut = leadsOut)) return false
+		if (!options.scrolls || !tripWarp.stuck(urgent = urgent, strictly = strictly, leadsOut = leadsOut)) return false
 		log("STUCK: $trouble")
 		this.trouble = trouble
 		letGo()
@@ -943,7 +951,7 @@ internal class Traveler(
 	// ── Search ──────────────────────────────────────────────────────────
 
 	/** Everything a search needs from the client as it is now, for the planner's thread ([TravelPlanner]); with a [goal] whether the trip knows what lies around that. */
-	private inner class Sight(player: LocalPlayer, level: ClientLevel, goal: TravelGoal? = null, gear: WarpGear? = null) {
+	private inner class Sight(player: LocalPlayer, level: ClientLevel, goal: TravelGoal? = null, gear: WarpGear? = null, private val lacksWarps: Boolean = false) {
 		private val world = ChunkCells.around(level, player.blockX, player.blockZ)
 		val cells = if (aroundPlayers) playerCells.copy().over(world) else world
 		private val island = LocationTracker.currentIsland
@@ -989,7 +997,7 @@ internal class Traveler(
 				climbs = if (options.climbs) WalkClimb(cells, physics, ladderGear) else null, leaps = if (options.leaps) WalkLeap(strict, physics, missed) else null,
 				warps = if (goal != null) warp?.invoke(cells) else null,
 				moveCost = if (water.warping) WARPED_MOVES else 1.0, climbCost = if (!water.warping) 1.0 else if (ladderGear != null) WARPED_CLIMBS else WARPED_MOVES,
-				beyondPrice = beyondPrice, passing = past?.let { it::passing },
+				beyondPrice = beyondPrice, passing = past?.let { it::passing }, lacksWarps = lacksWarps,
 			)
 		}
 
@@ -1016,8 +1024,9 @@ internal class Traveler(
 		val goal = state.goal ?: return
 		dropPlan()
 		// After a refused warp none is tried for a while; the few ticks after any other are over when the way is there.
-		val any = if (nextHopCheck - tick > HOP_FAILED_PAUSE_TICKS) null else currentGear()
-		val sight = Sight(player, level, goal, any)
+		val isPaused = nextHopCheck - tick > HOP_FAILED_PAUSE_TICKS
+		val any = if (isPaused) null else currentGear()
+		val sight = Sight(player, level, goal, any, lacksWarps = any == null && (isPaused || lacksMana))
 		val gear = any?.takeUnless { it.isRare }
 		val old = way
 		val rest = if (back == null || old == null) null else LongOpenHashSet(old.cells, back, old.cells.size - back)
@@ -1042,7 +1051,7 @@ internal class Traveler(
 				val end = if (search.found) raw else raw?.endAwayFromHarm(search.cells)
 				val way = end?.let { WalkPath.smooth((search.cells as? PadGuard.Past)?.along(it.cells) ?: search.cells, it) }
 				if (way != null && prices.again(sight.cells, way, endsShort = !search.found)) continue
-				return@submit Way(way, search.found, search.leadsOn, stays = raw != null && way == null, search.settled, if (isCut) null else search.promise, search.nowhere, roomOf(search))
+				return@submit Way(way, search.found, search.leadsOn, stays = raw != null && way == null, search.settled, if (isCut) null else search.promise, search.nowhere, roomOf(search), search.pocket)
 			}
 			error("unreachable")
 		}
@@ -1052,7 +1061,7 @@ internal class Traveler(
 	}
 
 	private fun roomOf(search: WalkSearch): LongSet? {
-		if (!search.nowhere || search.settled >= SHUT_IN_CELLS) return null
+		if (!search.sawAll || search.settled >= SHUT_IN_CELLS) return null
 		return LongOpenHashSet().also { cells -> search.forEachSettled { cell, _ -> cells.add(cell) } }
 	}
 
@@ -1124,6 +1133,11 @@ internal class Traveler(
 		if (found != null && !found.found && !getsNearer(plan, found.path) && (state.missed.giveIn() || rescue.giveIn())) {
 			return searchWay(player, plan.start, plan.reason, plan.ahead, plan.required)
 		}
+		if (found?.pocket != null && !newGoal) {
+			// From where the plan begins none leads there, but from here one may: past a drop there is no way back.
+			if (plan.ahead && distanceTo(player, plan.start) > SURVEY_SLIDE) return replan(player, plan.reason, From.FEET, leg = true)
+			return noWay(player, "no way leads to ${state.label} from anywhere around", found.room, found.pocket)
+		}
 		if (found != null && !newGoal && state.knowsGoal) {
 			// What was seen of the way out there did not keep what it promised: is there a known one?
 			if (found.leadsOn && found.promise != null && !state.looksOn(plan.behind + found.promise)) return searchWay(player, plan.start, plan.reason, plan.ahead, plan.required)
@@ -1164,11 +1178,18 @@ internal class Traveler(
 
 	private fun wayBehind(): Double = trip?.let { it.walked + it.warpSaved } ?: 0.0
 
-	/** No way leads to the goal from this part of the island; one may from a place nearer to it, or from any out of the [room] the feet are shut in. */
-	private fun noWay(player: LocalPlayer, text: String, room: LongSet? = null) {
+	/**
+	 * No way leads to the goal from this part of the island; one may from a place nearer to it, or from any out of the [room] the feet are shut in.
+	 * With a [pocket] one only does from in there.
+	 */
+	private fun noWay(player: LocalPlayer, text: String, room: LongSet? = null, pocket: LongSet? = null) {
 		val goal = state.goal
 		val far = goalDistance(player)
-		giveUp(Failure.NO_WAY, text) { if (room != null) !room.contains(BlockPos.containing(it.x, it.y, it.z).asLong()) else goal != null && goal.distance(it.x, it.y, it.z) < far }
+		giveUp(Failure.NO_WAY, text, isShutOff = pocket != null) {
+			val cell = BlockPos.containing(it.x, it.y, it.z).asLong()
+			// On a slab the feet are in the block under their cell.
+			if (pocket != null) pocket.contains(cell) || pocket.contains(BlockPos.offset(cell, 0, 1, 0)) else if (room != null) !room.contains(cell) else goal != null && goal.distance(it.x, it.y, it.z) < far
+		}
 		// Not when a `/warp` leads out.
 		isShutIn = room != null && status == Status.FAILED
 	}
@@ -1788,12 +1809,12 @@ internal class Traveler(
 		)?.let { return noGear("no abilities here ($it): walking") }
 		val mana = AotvMana.currentMana()
 		val reserve = options.manaReserve
-		if ((leech != null || reserve > 0) && AotvMana.isBehind(landedMs)) return noGear("the mana left after a warp is not shown yet: walking")
+		if ((leech != null || reserve > 0) && AotvMana.isBehind(landedMs)) return noGear("the mana left after a warp is not shown yet: walking", lacksMana = true)
 		val etherwarp = aotv.etherwarp && AotvMana.affords(aotv.etherwarpManaCost, reserve)
 		val transmission = AotvMana.affords(aotv.transmissionManaCost, reserve)
 		if (!transmission && !etherwarp) {
 			// Without the number where it is short most of the time: a line in the log for every one of them.
-			return noGear("${if (leech == null) "$mana" else "the"} mana is not enough for a transmission (${aotv.transmissionManaCost}${if (reserve > 0) " and $reserve to keep" else ""}): walking")
+			return noGear("${if (leech == null) "$mana" else "the"} mana is not enough for a transmission (${aotv.transmissionManaCost}${if (reserve > 0) " and $reserve to keep" else ""}): walking", lacksMana = true)
 		}
 		noteGear(
 			when {
@@ -1819,7 +1840,8 @@ internal class Traveler(
 		return maxOf(least, pace.minSaved(pace.transmissionTicks, least) - HopScan.SPACING)
 	}
 
-	private fun noGear(note: String): WarpGear? {
+	private fun noGear(note: String, lacksMana: Boolean = false): WarpGear? {
+		this.lacksMana = lacksMana
 		noteGear(note)
 		return null
 	}
@@ -2548,7 +2570,8 @@ internal class Traveler(
 	}
 
 	/** Gives the goal up; the caller decides what happens next. It may let go of the body then: under water that comes up first, unless there is an alarm to give. */
-	private fun fail(failure: Failure, text: String, outcome: String = "gave up") {
+	private fun fail(failure: Failure, text: String, outcome: String = "gave up", isShutOff: Boolean = false) {
+		this.isShutOff = isShutOff
 		val up = if (failure.isFailsafe) null else ticksToAir()
 		if (up == null) {
 			state.fail(failure, text, tick, outcome)

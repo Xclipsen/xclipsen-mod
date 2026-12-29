@@ -146,7 +146,8 @@ there the search for a place to click it from goes on as always.
 than 24 blocks away or once nothing else is left; the second time it is left out. Two different souls in a row from the same place, with none reached in between, mean that
 the bot is stuck: `SoulExit` takes the usable `/warp` of the island (`WarpMemory`) with the shortest guessed way on to a soul, one it did
 not take before if there is one, never one that lands right there or in the same closed part. Neither soul counts as failed then; if both
-fail in a row again after that, it is theirs and not the place's fault. The shared `WarpLimits` are waited for, up to 5 minutes; a fight or
+fail in a row again after that, it is theirs and not the place's fault. A soul that nothing leads to from anywhere (`Traveler.isShutOff`)
+never counts for that. The shared `WarpLimits` are waited for, up to 5 minutes; a fight or
 a mob within 8 blocks may hold the command back for 60 s. From the command to the arrival the failsafes leave out what they leave out
 during a trip's own `/warp`. The next time it is stuck after three tries, all souls still open there are left out: on one island the run
 ends and says so, over all islands it goes on with the next one. Without a usable `/warp` the souls are left out as "stuck here, no /warp
