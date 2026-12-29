@@ -116,14 +116,16 @@ internal class CreepDrive(
 				}
 			}
 		}
-		return found.sortedBy { it.price }.firstOrNull { leads(it, x, y, z, friction) }
+		return found.sortedBy { it.price }.firstOrNull { leads(it, x, y, z, friction) } ?:
+			// Walls stand where that corner would be: against one of them the feet may stop as far from the spot as a tap goes.
+			(0 until 16).map { Tap(it * 22.5f, 1, 0, 1, single, 0.0) }.firstOrNull { leads(it, x, y, z, friction) }
 	}
 
 	/** Blocks a tick of the keys moves a sneaking body from a stand, until it stands again. */
 	private fun step(forward: Int, left: Int, friction: Double): Double =
 		TravelKeys.keyInputScale(forward, left, sneaking = true, sneakSpeed) * physics.speed * WalkMotion.groundPush(friction) / (1.0 - friction * WalkMotion.AIR_KEEP)
 
-	/** After [tap] the body stands where it is to, at the height it was: no wall and no edge held it. */
+	/** After [tap] the body stands as far from the spot as it is to, at the height it was. */
 	private fun leads(tap: Tap, x: Double, y: Double, z: Double, friction: Double): Boolean {
 		motion.place(x, y, z)
 		motion.vx = 0.0
@@ -141,7 +143,7 @@ internal class CreepDrive(
 		val push = TravelKeys.keyPush(tap.yaw, tap.forward, tap.left, TravelKeys.keyInputScale(tap.forward, tap.left, sneaking = true, sneakSpeed))
 		for (tick in 0 until tap.ticks + SLIDE_TICKS) {
 			if (tick < tap.ticks) motion.tick(push[0], push[1]) else motion.tick(0.0, 0.0)
-			if (abs(motion.y - y) > SAME_HEIGHT || motion.collided) return false
+			if (abs(motion.y - y) > SAME_HEIGHT) return false
 			if (tick >= tap.ticks && hypot(motion.vx, motion.vz) < STILL) break
 		}
 		return abs(hypot(toX - motion.x, toZ - motion.z) - tap.rest) <= CLOSE
