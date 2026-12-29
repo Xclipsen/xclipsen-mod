@@ -7,6 +7,7 @@ import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.server.network.ServerGamePacketListenerImpl
+import net.minecraft.world.level.Level
 import net.minecraft.world.phys.Vec3
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.math.floor
@@ -23,6 +24,8 @@ import kotlin.random.Random
 object TravelSimulation {
 	/** The lobby the client is told; written on the server thread. */
 	var serverName = "travel1A"
+	/** The tab list's area the client is told, "" for none. */
+	var area = ""
 	private const val LOCATION_INTERVAL = 20
 	/** A longer step in one tick is a teleport, not walking. */
 	private const val WALK_STEP = 3.0
@@ -31,6 +34,9 @@ object TravelSimulation {
 	private const val SAME_PLACE = 1.0
 	private const val PUSH_UP = 0.1
 	private const val DEEP = 64
+	private val AWAY = Vec3(500.5, 100.0, 500.5)
+	private const val AWAY_TICKS = 5
+	private const val UNKNOWN_TICKS = 15
 
 	/** What it did in the trip, one line each ("LAGBACK from ..."), for its log; the client takes them. */
 	val events = ConcurrentLinkedQueue<String>()
@@ -43,6 +49,15 @@ object TravelSimulation {
 	private val held = ArrayDeque<Held>()
 	private var releasing = false
 	private var lastTickNanos = 0L
+
+	/** To another server: when the player leaves this one and where they arrive; until [unknownUntil] the client is told no island. */
+	private class Move(val to: Vec3, val leaves: Int) {
+		var left = false
+	}
+
+	private var move: Move? = null
+	private var unknownUntil = 0
+	private var servers = 1
 
 	private var inTrip = false
 	private var walked = 0.0
@@ -94,6 +109,8 @@ object TravelSimulation {
 		held.clear()
 		events.clear()
 		trail.clear()
+		move = null
+		unknownUntil = 0
 		lastTickNanos = 0L
 	}
 
@@ -124,7 +141,10 @@ object TravelSimulation {
 	}
 
 	/** The player is being teleported by their warp. */
-	fun onWarp() = note(WARP)
+	fun onWarp(player: ServerPlayer) {
+		note(WARP)
+		SimFairySouls.onWarp(player, command = false)
+	}
 
 	private fun note(event: String) {
 		if (inTrip) events += event
@@ -143,6 +163,43 @@ object TravelSimulation {
 		if (share <= 0.0) return false
 		val place = BlockPos.asLong(Math.floorDiv(x, 3), 0, Math.floorDiv(z, 3))
 		return Random(place * 31 + seed).nextDouble() < share
+	}
+
+	// ── Another server of the island ────────────────────────────────────
+
+	/** Whether the player is on the way from one server of the island to the next. */
+	val isBetweenServers: Boolean get() = move?.left == true
+
+	/** The player goes to [to], with [SimSettings.WARP_NEW_SERVER] on another server of the island, [delay] ticks from now. */
+	fun moveTo(player: ServerPlayer, to: Vec3, delay: Int = 0) {
+		if (!SimSettings.WARP_NEW_SERVER.value) return AotvSimulation.teleport(player, to)
+		val server = player.level().server
+		move = Move(to, server.tickCount + delay)
+		if (delay == 0) changeServer(server)
+	}
+
+	private fun changeServer(server: MinecraftServer) {
+		val move = move ?: return
+		val player = server.playerList.players.firstOrNull() ?: return
+		if (!move.left && server.tickCount >= move.leaves) {
+			// The client makes a new world only for another dimension: out for a moment and back in. Far out in the End there is nothing.
+			place(player, server.getLevel(Level.END) ?: return, AWAY)
+			move.left = true
+			serverName = "travel${++servers}A"
+			LocationBridge.publish(null)
+			held.clear()
+			unknownUntil = server.tickCount + AWAY_TICKS + UNKNOWN_TICKS
+			TestWorld.LOGGER.info("[TravelSim] {} is sent to {}", player.plainTextName, serverName)
+		} else if (move.left && server.tickCount >= move.leaves + AWAY_TICKS) {
+			this.move = null
+			place(player, server.overworld(), move.to)
+			SimFairySouls.sendProfileId(player)
+		}
+	}
+
+	private fun place(player: ServerPlayer, level: ServerLevel, at: Vec3) {
+		player.teleportTo(level, at.x, at.y, at.z, emptySet(), player.yRot, player.xRot, false)
+		player.resetFallDistance()
 	}
 
 	// ── Position packets ────────────────────────────────────────────────
@@ -179,19 +236,21 @@ object TravelSimulation {
 		if (TestWorld.travels) {
 			InputLatency.tick(server)
 			AotvSimulation.tick(server)
-			if (now % LOCATION_INTERVAL == 0) LocationBridge.publish(TestWorld.world?.island, serverName)
+			changeServer(server)
+			if (now % LOCATION_INTERVAL == 0 && now >= unknownUntil) TestWorld.world?.let { LocationBridge.publish(LocationBridge.Location(it.island, serverName, area)) }
 		}
 		if (inTrip) server.playerList.players.firstOrNull()?.let { disturb(it, now) }
 		releasePositions(now)
 		slowDown(server)
 	}
 
-	/** Never lets the player die in a trip: the driver ends it ("DIED"). */
+	/** Never lets the player die in a trip: the driver ends it ("DIED"). Among the Fairy Souls they respawn. */
 	fun allowDeath(player: ServerPlayer): Boolean {
 		if (!TestWorld.travels) return true
 		player.health = player.maxHealth
 		note("DIED at ${text(player.position())}")
 		MobSimulation.onDeath()
+		SimFairySouls.onDeath(player)
 		return false
 	}
 

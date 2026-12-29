@@ -329,6 +329,62 @@ macro's own lines (every trip with ticks, warps and stalls) and its last status.
 How often readings come, where the chest shows up, what a Keeper answers and where they stand on the ground is assumed: the
 scenario proves that the macro's steps work together and that it gets everywhere, not that Hypixel behaves this way.
 
+## Fairy Soul simulation (every stored island)
+
+`XCLIPSEN_SIM_SCENARIO=fairysouls` runs Auto Fairy Souls on one island of the travel simulation, on la's body with mana and latency, on
+the wall clock, until the bot stops or the time is up:
+
+```bash
+XCLIPSEN_SIM_SCENARIO=fairysouls scripts/sim-autotest.sh 900                                              # Spider's Den, nothing found yet
+XCLIPSEN_SIM_SCENARIO=fairysouls XCLIPSEN_SIM_ISLAND=the_end scripts/sim-autotest.sh 600
+XCLIPSEN_SIM_SCENARIO=fairysouls XCLIPSEN_SIM_SET=soulsFound=8,soulsUnknown=2,soulDeathAt=3 scripts/sim-autotest.sh 900
+XCLIPSEN_SIM_SCENARIO=fairysouls XCLIPSEN_SIM_BOT=check XCLIPSEN_SIM_SET=soulsFound=3,soulsUnknown=1 scripts/sim-autotest.sh 180    # no bot
+```
+
+- **Souls** (`SimFairySouls`): every soul of the mod's own list (`FairySouls`) for the island, a hidden armor stand whose head fills the listed
+  block. It is there while the player is within 48 blocks, with portal particles while it is missing and crit ones once it is found. A right or a
+  left click within 4 blocks of the eye (vanilla's 3 and one for a player on the move) is answered in the chat, with `SOUL! You found a
+  Fairy Soul!` or `You have already found that Fairy Soul!`.
+- **Counts**: the tab list has `Area:`, `Fairy Souls: x/y` and `Profile:`. `/quests` opens the Quest Log, `/sbmenu` the SkyBlock Menu;
+  from there clicks lead to the "Fairy Souls Guide" as in the scans of 2026-12-28 (`SoulPages`: titles, slots, names, lore). Nothing can be
+  taken out of a menu. `/profileid` answers with the profile's id, a new one for every start of the world, so no list of an earlier run counts.
+- **By hand**, in a travel world: `/hlt souls start [seed]`, `status`, `die` and `stop`.
+- **The bot** is started with `/xclipsen fairysouls start`, `BOT` lines name its goals and what it leaves out.
+  `autoFairySoulsModuleEnabled` is switched on for the run and `autoFairySoulsBreaksEnabled` off, other fields with
+  `XCLIPSEN_SIM_MINER_CONFIG=autoFairySouls<Field>=value`. When it does not start, the run ends at once
+  with `RESULT FAILED: no bot ran`; a stop by its failsafe is exit code 1 as well. The latency is the one of la's body p1 (1 tick and up to
+  one more), or `XCLIPSEN_SIM_LATENCY`.
+- **`XCLIPSEN_SIM_BOT=check`** needs no bot (`SoulCheck`): it goes to the guide with `MenuWalk` from the Quest Log and from the SkyBlock Menu, clicks a
+  soul that is found without the mod's knowledge, a missing one with the right and one with the left button, and opens the guide again.
+  After every step the mod's own tracker (`FairySoulTracker`) must have read what the server knows: `RUN CHECK ok` or `FAILED` per step. The
+  tab list counts the souls only for the step about it, so that the guide's counts can only come from the guide.
+- **Report** (`report.txt`): souls found, seconds per soul, warps, `/warp`s, deaths, menus opened, stalls (3 s within 0.75 blocks without a
+  menu), and for every soul left why, as the server saw it; the bot's own lines are above it. A click on a soul the mod knew to be found is a
+  double visit: `RESULT FAILED` and exit code 1. One that was found without the mod's knowledge may be visited once (`unsure`). Likewise
+  a failure: no find although souls were open, a stop with a problem, an open soul on the mod's list of found ones, and a disturbance
+  (`soulDeathAt`, `soulDeathInMenu`, `soulStrayAt`) that never came. A run cut by the time limit is `ok` with one find, and says so.
+
+| `XCLIPSEN_SIM_SET` | Default | Meaning |
+|---|---|---|
+| `soulsFound`, `soulsUnknown` | 0 | Souls found before the start, drawn with `XCLIPSEN_SIM_SEED`, and how many of them the mod does not know |
+| `soulClicks` | 1 | Clicks a soul takes (1 or 2) |
+| `soulMenuLag`, `soulAnswerDelay` | 5, 3 | Ticks until a menu opens and until a soul answers |
+| `soulStandUp`, `soulStandAside` | -1.25, 0 | Where the armor stand's feet are, from the listed block's floor and middle |
+| `soulDeathAt`, `soulDeathTimes` | 0, 1 | The player dies beside the n-th missing soul they come to, so many times, and stands at the island's spawn |
+| `soulDeathInMenu` | 0 | The player dies as the n-th menu has opened (2 = the guide after `/quests`); not opening the guide again is a failure |
+| `soulStrayAt` | 0 | Beside the n-th missing soul they come to the server moves the player to the spawn without a word; the bot has to stop with a failsafe |
+| `warpNewServer` | false | A `/warp`, and the move of `soulStrayAt`, leads to another server of the island: a new world on the client, another server name, and the island is unknown for 1 s |
+| `warpServerTicks` | 10 | Ticks from "Warping..." to that server; 0: before the client's next tick, as when the client hangs |
+| `soulMenuFewer` | 0 | The guide leaves so many found souls out of the island's count. When it then counts fewer than the mod knows and `soulTab` is off, each known one may be clicked once (`doubted`) |
+| `soulTab` | true | The tab list has the line `Fairy Souls: x/y`, always with the right count |
+| `soulOthersFound` | true | The guide counts every other island as full (off: as empty) |
+
+`XCLIPSEN_SIM_SOULS_FOUND=id+id?` names the souls found before the start instead, with a `?` behind one the mod does not know.
+
+Assumed and not measured: what a soul's entity is and how high it hangs, its particles, how many clicks it takes, that `/quests` opens the
+Quest Log, every delay, whether the tab list counts the island, and the lines and the place after a death. There are no mobs. Souls behind
+something that Hypixel opens for a player (a wall for TNT, a gate, a quest) hang where the list says, behind the closed terrain.
+
 ## Mob simulation (Hub and Rift)
 
 `XCLIPSEN_SIM_SCENARIO=mobs` lets a bot kill Hypixel's mobs in the travel world of the Hub or the Rift, on game time and without
