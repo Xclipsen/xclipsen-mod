@@ -71,6 +71,6 @@ internal object SoulRecipes {
 	private const val RESOURCE = "/assets/xclipsen/data/fairy-soul-recipes.json"
 	private const val FORMAT = 1
 
-	/** Blocks between two places of a way; the longest there is, a fall, has 17. */
-	private const val MAX_GAP = 20.0
+	/** Blocks between two places of a way; the longest there is, up through the Lotus Atoll, has 30. */
+	private const val MAX_GAP = 32.0
 }

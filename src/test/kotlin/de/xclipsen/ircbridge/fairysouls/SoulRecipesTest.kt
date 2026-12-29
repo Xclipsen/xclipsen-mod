@@ -44,7 +44,7 @@ class SoulRecipesTest {
 	fun `a recipe with a mistake is refused`() {
 		fun parse(steps: String, id: String = "safari_-76_40_-32", more: String = "") = SoulRecipes.parse("""{"format":1,"recipes":[{"id":"$id","steps":$steps}$more]}""")
 		assertEquals(2, parse("""[{"along":[[0,70,0],[10,70,0]]},{"go":[12,70,0]}]""").single().steps.size)
-		for (steps in listOf("[]", """[{"fly":[0,70,0]}]""", """[{"along":[[0,70,0]]}]""", """[{"along":[[0,70,0],[30,70,0]]}]""", """[{"go":[0,900,0]}]""")) assertFailsWith<IllegalArgumentException>(steps) { parse(steps) }
+		for (steps in listOf("[]", """[{"fly":[0,70,0]}]""", """[{"along":[[0,70,0]]}]""", """[{"along":[[0,70,0],[40,70,0]]}]""", """[{"go":[0,900,0]}]""")) assertFailsWith<IllegalArgumentException>(steps) { parse(steps) }
 		assertFailsWith<IllegalArgumentException> { parse("""[{"go":[0,70,0]}]""", id = "safari_1_2_3") }
 		assertFailsWith<IllegalArgumentException> { parse("""[{"go":[0,70,0]}]""", more = """,{"id":"safari_-76_40_-32","steps":[{"go":[0,70,0]}]}""") }
 	}

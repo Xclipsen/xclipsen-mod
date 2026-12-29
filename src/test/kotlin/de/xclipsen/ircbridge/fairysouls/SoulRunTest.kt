@@ -785,13 +785,13 @@ class SoulRunTest {
 	}
 
 	@Test
-	fun `an armor stand behind a wall does not end the recipe`() {
+	fun `an armor stand behind a wall is looked for once and then at the end of the recipe`() {
 		val game = byRecipe()
-		// From x 160 on it is seen, but no way leads there before the end.
-		game.seesFrom = 60
+		// From x 120 on it is seen, but no way leads there before the end.
+		game.seesFrom = 100
 		game.noWay = { game.trips.last().let { it.startsWith("near") || it.startsWith("stand") && game.x < 200 } }
 		assertEquals(1, game.play().foundNow)
-		assertEquals(listOf("leg 160", "stand 210", "leg 200", "stand 210"), game.trips.takeLast(4))
+		assertEquals(listOf("leg 120", "stand 210", "leg 160", "leg 200", "leg 210", "stand 210"), game.trips.takeLast(6))
 	}
 
 	@Test

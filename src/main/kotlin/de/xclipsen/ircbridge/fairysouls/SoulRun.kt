@@ -192,6 +192,9 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 	private var recipe: RecipeWalk? = null
 	private val byRecipe = HashSet<String>()
 
+	/** The stand was looked for on the way of [recipe] already: once, in case it is seen and no way leads there yet. The end of the way is at it. */
+	private var lookedEarly = false
+
 	/** The souls no way led to, the last time each: they come up once more. */
 	private val postponed = HashMap<String, NoWay>()
 
@@ -300,6 +303,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 	/** From the place of its way nearest to the feet on. */
 	private fun begin(recipe: SoulRecipe): Boolean {
 		byRecipe += recipe.soul.id
+		lookedEarly = false
 		return RecipeWalk(recipe, body::isLoaded).also { this.recipe = it }.let { follow(recipe.soul, it.goOn(body.x, body.y, body.z)) }
 	}
 
@@ -344,13 +348,14 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 		}
 	}
 
-	/** On a leg of [recipe]. At the end of each the armor stand is looked for, which may hang behind a wall before that. */
+	/** On a leg of [recipe]. */
 	private fun go(soul: FairySoul, recipe: RecipeWalk) {
 		when {
 			body.trip == SoulBody.Trip.FAILED -> if (!body.hasNoWay || !follow(soul, recipe.fallBack(body.x, body.y, body.z))) failed(soul, SoulBody.Stand.MIDDLE)
 			body.trip == SoulBody.Trip.ARRIVED || recipe.isClose(body.x, body.y, body.z) -> {
 				lastNoWay = null
-				if (!goToStand(soul, SoulBody.Stand.MIDDLE)) follow(soul, recipe.goOn(body.x, body.y, body.z))
+				if (!lookedEarly && goToStand(soul, SoulBody.Stand.MIDDLE)) lookedEarly = true
+				else follow(soul, recipe.goOn(body.x, body.y, body.z))
 			}
 		}
 	}

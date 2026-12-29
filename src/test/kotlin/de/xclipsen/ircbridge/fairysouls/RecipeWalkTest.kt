@@ -44,29 +44,39 @@ class RecipeWalkTest {
 	}
 
 	@Test
-	fun `without a way it tries half as far, down to the next place`() {
+	fun `without a way it tries half as far, down to the next place, and that is the end`() {
 		val walk = walk()
 		assertEquals(40, walk.goOn(0))
 		assertEquals(20, walk.fallBack(0))
 		assertEquals(10, walk.fallBack(0))
-		// There it looks as far ahead as ever.
+		// From there it looks as far ahead as ever, but not again to where no way led.
 		assertEquals(50, walk.goOn(10))
 		assertEquals(30, walk.fallBack(10))
+		// Except to the very next place.
 		assertEquals(20, walk.fallBack(10))
 		assertNull(walk.fallBack(10))
 	}
 
 	@Test
-	fun `carried off it joins the way anew, but not for ever`() {
+	fun `carried off it joins the way anew, and does not try the same place for ever`() {
 		val walk = walk()
 		walk.goOn(0)
 		assertEquals(80, walk.goOn(40))
 		// A `/warp` was to help and led back to the start.
-		assertEquals(40, walk.fallBack(0))
-		assertEquals(80, walk.goOn(40))
-		var tries = 0
-		while (walk.fallBack(if (tries % 2 == 0) 0 else 40) != null) tries++
-		assertTrue(tries in 3..10, "$tries")
+		assertEquals(20, walk.fallBack(0))
+		assertEquals(60, walk.goOn(20))
+		assertEquals(100, walk.goOn(60))
+		assertEquals(20, walk.fallBack(0))
+		assertEquals(60, walk.goOn(20))
+		assertEquals(90, walk.goOn(60))
+		assertEquals(10, walk.fallBack(0))
+		var legs = 0
+		var at = 10
+		while (true) {
+			val goal = walk.goOn(at) ?: break
+			at = if (goal <= 60) goal else walk.fallBack(0) ?: break
+			assertTrue(++legs < 30)
+		}
 	}
 
 	@Test
