@@ -199,7 +199,7 @@ class CrossScenes : Function<String, String> {
 				traveler.options = TravelOptions(warpWays = true)
 				true
 			}
-			"room" -> play(terrain, "p1w", BlockPos(12, FLOOR, 32), BlockPos(168, FLOOR, 32), BlockPos(168, FLOOR, 32), view = 4) { _, traveler, _ ->
+			"room", "long room" -> play(terrain, "p1w", BlockPos(12, FLOOR, 32), BlockPos(168, FLOOR, 32), BlockPos(168, FLOOR, 32), view = if (scene == "room") 4 else 8) { _, traveler, _ ->
 				traveler.options = TravelOptions(warpWays = true)
 				true
 			}

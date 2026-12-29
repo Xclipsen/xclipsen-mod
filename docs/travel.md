@@ -531,11 +531,12 @@ long as the goal is not loaded it comes nearer on foot first, as every trip does
 - **The way** it finds is one like any other, its warps moves of the kind `WalkWarp.WARP`: the feet stop where one begins, wait up to 10
   seconds if the mana is not there, and click (`Traveler.hopPast`), or click on the run before. A walk ends up to a quarter block beside the middle of its cell. When the aim is
   not there, the trip looks for another one from right there. A warp that is refused or lands elsewhere is not tried again. Five looks a trip at most.
-- **What it costs:** up to 400,000 rays on the planner's thread, as many again for the way out, never longer than four seconds each, while the feet stand.
-  What it finds is right; what it does not find may still be there, as places are tried in steps.
-- **How far it gets:** of 61 Fairy Souls on twelve islands that no way on foot leads to but a warp or a few do, the offline walker with the option on gets to 54, together with the
-  check for goals in a pocket, without which such trips first wander about (2026-12-29). Half of the looks took up to about a second, those over wide open ground up to 11. Two of the others hang on
-  an aim from the very middle of a cell, where the feet do not come to rest; for the rest the rays run out or the aim is lost at the click.
+- **What it costs:** up to 2,500,000 rays on the planner's thread, a cell of a search counting as ten, or three seconds, for the way to the goal and the one out together. The
+  feet stand meanwhile. What it finds is right; what it does not find may still be there, as places are tried in steps, those next to the goal first, also for leaps.
+- **How far it gets:** of 61 Fairy Souls on twelve islands that no way on foot leads to but a warp or a few should, the offline walker gets to none without the option and to 54 with it
+  (2026-12-29). Half of the looks took no more than 3 ticks, three of four less than a second, the longest 3.4 seconds. For two of the other seven (Hub, Torrhus Canyon) the warp shows only
+  from the very middle of a cell, where the feet do not come to rest: the aim is gone at the click. For four (Crimson Isle, Galatea, Spider's Den, the Park) the look
+  ends without a warp. In the last one (the Park) it finds one out of there, and the next leg leads right back.
 
 ### In the Rift
 

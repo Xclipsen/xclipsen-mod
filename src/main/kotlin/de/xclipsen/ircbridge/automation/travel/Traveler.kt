@@ -1127,7 +1127,10 @@ internal class Traveler(
 		nextLegCheck = tick + NEXT_LEG_TICKS
 		// Players that were in the way are behind.
 		aroundPlayers = false
-		val start = minOf(cellAhead(AHEAD_TICKS, NEXT_LEG_LEAD), path.returnsUntil(cellAhead(AHEAD_TICKS)))
+		val first = cellAhead(AHEAD_TICKS)
+		// From before a warp of the way nothing else leads on: that is what it is for.
+		if (options.warpWays && (first + 1 until path.cells.size).any { path.kindAt(it) == WalkWarp.WARP }) return
+		val start = minOf(cellAhead(AHEAD_TICKS, NEXT_LEG_LEAD), path.returnsUntil(first))
 		searchWay(player, path.cells[start], "next leg", ahead = true, required = false)
 	}
 
