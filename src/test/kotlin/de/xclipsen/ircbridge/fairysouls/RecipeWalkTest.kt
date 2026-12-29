@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.fairysouls
 
 import de.xclipsen.ircbridge.IslandType
+import de.xclipsen.ircbridge.automation.travel.BodyStep
 import net.minecraft.core.BlockPos
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -33,6 +34,23 @@ class RecipeWalkTest {
 		loaded = { it.x <= 60 }
 		val walk = walk()
 		assertEquals(listOf(40, 60, 70), listOf(0, 40, 60).map { walk.goOn(it) })
+	}
+
+	@Test
+	fun `where the body goes on by itself there is no goal, and the one before is that very cell`() {
+		val moves = listOf(BodyStep(12.5, 60.0, 0.5))
+		val walk = walk(SoulStep.Along(straight.take(3)), SoulStep.Go(BlockPos(12, 70, 0)), SoulStep.Move(moves), SoulStep.Go(BlockPos(15, 60, 0)))
+		assertEquals(20, walk.goOn(0))
+		assertTrue(walk.hasMovesAhead && !walk.isExact)
+		assertEquals(12, walk.goOn(20))
+		assertTrue(walk.hasMovesAhead && walk.isExact && walk.moves == null)
+		assertNull(walk.goOn(12))
+		assertEquals(moves, walk.moves)
+		assertFalse(walk.hasMovesAhead)
+		assertEquals(15, walk.goOn(12))
+		assertTrue(!walk.isExact && walk.moves == null)
+		assertNull(walk.goOn(15))
+		assertNull(walk.moves)
 	}
 
 	@Test

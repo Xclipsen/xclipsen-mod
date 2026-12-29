@@ -5,8 +5,9 @@
 
 RECIPES_JSON is data/research/auto-fairy-souls/recipes/recipes.json (kept on netcup, not in this repository). Taken from it are the souls
 that rest on SkyHanni's way: those without a way on the stored map (`only`: there the usual way is not even tried) and those the map does
-not have at all. The way itself is SkyHanni's graph's, from where the island is entered to the soul. A recipe with a word the mod does not
-know yet (WORDS) stays out, and the bot goes to that soul as to any other.
+not have at all. The way itself is SkyHanni's graph's, from where the island is entered to the soul. And those behind water or down a
+ledge (`only` as well): there the body goes by itself from a cell the Traveler reaches, one `move` (feet, not a cell) after the other. A
+recipe with a word the mod does not know yet (WORDS) stays out, and the bot goes to that soul as to any other.
 
 --check writes nothing and fails when the bundled file is not what the two inputs give. Both are untrusted input, hence -I. After an update
 put the revision into src/main/resources/assets/xclipsen/licenses.
@@ -21,8 +22,10 @@ import sys
 DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src/main/resources/assets/xclipsen/data')
 FILE = os.path.join(DATA, 'fairy-soul-recipes.json')
 
-# The steps SoulRecipes knows. `along` is SkyHanni's way and comes first; the recipes only name what comes after it.
-WORDS = {'go'}
+# The words of the recipes that can be told SoulRecipes. `along` is SkyHanni's way and comes first; the recipes only name what comes after it.
+WORDS = {'go', 'walk', 'fall', 'sink', 'swim'}
+# Bends on the way to a point the recipes leave out: the steps go straight from one to the next.
+BENDS = {('torrhus_canyon_-618_125_179', (-624.5, 122, 186.5)): [[-631.5, 119, 189.5], [-630.5, 121.5, 187.5], [-629.5, 122, 186.5]]}
 # A node of the graph so near to a soul's listed `near` is that soul's.
 NODE = 1.0
 
@@ -63,17 +66,36 @@ def way(repo, soul):
     return [list(places[name]) for name in reversed(names)]
 
 
+def middle(cell):
+    return [cell[0] + 0.5, cell[1], cell[2] + 0.5]
+
+
+def steps(recipe):
+    """The steps as SoulRecipes reads them."""
+    found = []
+    for step in recipe.get('steps', []):
+        if step['do'] == 'go':
+            found.append({'go': step['to']})
+            continue
+        to = middle(step['toCell']) if step['do'] == 'fall' else middle([step['column'][0], step['toY'], step['column'][1]]) if 'column' in step else step['to']
+        found += [{'move': point} for point in [*BENDS.get((recipe['id'], tuple(to)), []), to]]
+    # In water the soul is clicked from where the last move ends; on the ground the place to do that is looked for from its cell.
+    if found and 'move' in found[-1] and recipe['click']['how'] not in ('swim', 'wade'):
+        found.append({'go': [math.floor(value) for value in found[-1]['move']]})
+    return found
+
+
 def build(recipes, souls, repo):
     lines = []
-    wanted = [(recipe, True) for recipe in recipes['souls'] if recipe['kind'] == 'graph'] + [(recipe, False) for recipe in recipes['withoutTerrain']]
+    wanted = [(recipe, True) for recipe in recipes['souls'] if recipe['kind'] in ('graph', 'water', 'drop')] + [(recipe, False) for recipe in recipes['withoutTerrain']]
     for recipe, only in wanted:
         soul = souls.get(recipe['id']) or sys.exit(f"{recipe['id']} is not in the list")
-        steps = recipe.get('steps', [])
-        unknown = sorted({step['do'] for step in steps} - WORDS)
+        unknown = sorted({step['do'] for step in recipe.get('steps', [])} - WORDS)
         if unknown:
             print(f"{recipe['id']} stays out: the mod does not know {', '.join(unknown)} yet")
             continue
-        lines.append({'id': recipe['id'], **({'only': True} if only else {}), 'steps': [{'along': way(repo, soul)}, *({step['do']: step['to']} for step in steps)]})
+        along = [] if recipe.get('kind') in ('water', 'drop') else [{'along': way(repo, soul)}]
+        lines.append({'id': recipe['id'], **({'only': True} if only else {}), 'steps': along + steps(recipe)})
     return {'format': 1, 'recipes': sorted(lines, key=lambda line: line['id'])}
 
 

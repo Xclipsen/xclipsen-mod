@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.fairysouls
 
+import de.xclipsen.ircbridge.automation.travel.BodyStep
 import net.minecraft.core.BlockPos
 import java.util.Locale
 
@@ -64,15 +65,18 @@ internal interface SoulBody {
 	val counts: SoulCountWalk.Result
 	val countsProblem: String
 
-	/** The way there ([goNear], [goToStand]). */
+	/** The way there ([goNear], [goToStand], [move]). */
 	val trip: Trip
 	val tripProblem: String
 
 	/** It failed because no way leads there; one may lead to other places. */
 	val hasNoWay: Boolean
 
-	/** Sets out for [at], or as near to it as a way leads, on the way to [soul]. */
-	fun goNear(soul: FairySoul, at: BlockPos)
+	/** Sets out for [at], or as near to it as a way leads, on the way to [soul]; [isExact]: only for that cell itself. */
+	fun goNear(soul: FairySoul, at: BlockPos, isExact: Boolean = false)
+
+	/** The body goes by itself from one of the [points] to the next, and stays at the last one until it is to do something else. */
+	fun move(points: List<BodyStep>)
 
 	/** The world around [at] is there to look for ways in. */
 	fun isLoaded(at: BlockPos): Boolean
@@ -86,7 +90,7 @@ internal interface SoulBody {
 	/** Once the way to a [Stand.SPOT] or [Stand.HOP] is over: a tick of the steps to the spot itself; true when the feet rest there. */
 	fun step(soul: FairySoul): Boolean
 
-	/** At a [Stand.SPOT] or [Stand.HOP]: the body is in lava, or fell off it. */
+	/** At a [Stand.SPOT] or [Stand.HOP], or where [move] ended: the body is in lava, or did not stay there. */
 	val isOffSpot: Boolean
 
 	/** Turns to [soul] and clicks it as soon as it is under the crosshair. */
@@ -132,6 +136,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 		GO("On the way"),
 		STAND("Next to a soul"),
 		STEP("Stepping to the spot"),
+		MOVE("Swimming or dropping"),
 		CLICK("Clicking"),
 		ANSWER("Waiting for the answer"),
 		FREE("Getting out"),
@@ -168,6 +173,10 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 
 	/** The kind of place it goes to or stands at. */
 	private var stand = SoulBody.Stand.MIDDLE
+
+	/** It clicks from where the recipe's last move ended, which the body holds by itself; and how many moves went wrong for the current soul. */
+	private var isHeld = false
+	private var badMoves = 0
 
 	/** The places of the other kinds were looked for since the way next to the soul was over. */
 	private var isSearched = false
@@ -230,6 +239,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 			State.GO -> go(current ?: return enter(State.PICK))
 			State.STAND -> stand(current ?: return enter(State.PICK))
 			State.STEP -> step(current ?: return enter(State.PICK))
+			State.MOVE -> move(current ?: return enter(State.PICK))
 			State.CLICK -> click(current ?: return enter(State.PICK))
 			State.ANSWER -> answer(current ?: return enter(State.PICK))
 			State.FREE -> free()
@@ -276,6 +286,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 		current = soul
 		currentTick = body.tick
 		clicks = 0
+		badMoves = 0
 		forgetStands()
 		setOut(soul)
 	}
@@ -290,14 +301,15 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 
 	private fun setOut(soul: FairySoul) {
 		recipe = null
+		isHeld = false
 		val known = recipeOf(soul)
 		if (known != null && (known.isOnlyWay || soul.id in byRecipe) && begin(known)) return
 		if (goToStand(soul, SoulBody.Stand.MIDDLE)) return
 		goNear(soul, soul.near)
 	}
 
-	private fun goNear(soul: FairySoul, at: BlockPos) {
-		body.goNear(soul, at)
+	private fun goNear(soul: FairySoul, at: BlockPos, isExact: Boolean = false) {
+		body.goNear(soul, at, isExact)
 		enter(State.GO)
 	}
 
@@ -308,10 +320,18 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 		return RecipeWalk(recipe, body::isLoaded).also { this.recipe = it }.let { follow(recipe.soul, it.goOn(body.x, body.y, body.z)) }
 	}
 
-	/** To the [next] goal of the recipe; without one it is over, and what comes next is as without any. */
+	/** To the [next] goal of the recipe, or what the body does there by itself; without either it is over, and what comes next is as without any. */
 	private fun follow(soul: FairySoul, next: BlockPos?): Boolean {
-		if (next != null) goNear(soul, next) else recipe = null
-		return next != null
+		val moves = recipe?.moves
+		when {
+			next != null -> goNear(soul, next, recipe?.isExact == true)
+			moves != null -> {
+				body.move(moves)
+				enter(State.MOVE)
+			}
+			else -> recipe = null
+		}
+		return recipe != null
 	}
 
 	private fun goToStand(soul: FairySoul, kind: SoulBody.Stand): Boolean {
@@ -355,10 +375,29 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 			body.trip == SoulBody.Trip.FAILED -> if (!body.hasNoWay || !follow(soul, recipe.fallBack(body.x, body.y, body.z))) failed(soul, SoulBody.Stand.MIDDLE)
 			body.trip == SoulBody.Trip.ARRIVED || recipe.isClose(body.x, body.y, body.z) -> {
 				lastNoWay = null
-				if (!lookedEarly && goToStand(soul, SoulBody.Stand.MIDDLE)) lookedEarly = true
+				if (!lookedEarly && !recipe.hasMovesAhead && goToStand(soul, SoulBody.Stand.MIDDLE)) lookedEarly = true
 				else follow(soul, recipe.goOn(body.x, body.y, body.z))
 			}
 		}
+	}
+
+	/** While the body goes by itself. A recipe that ends with that ends where the soul is clicked from. */
+	private fun move(soul: FairySoul) {
+		when (body.trip) {
+			SoulBody.Trip.RUNNING -> Unit
+			SoulBody.Trip.ARRIVED -> if (!follow(soul, recipe?.goOn(body.x, body.y, body.z))) {
+				isHeld = true
+				aim()
+			}
+			SoulBody.Trip.FAILED -> moveAgain(soul, body.tripProblem)
+		}
+	}
+
+	/** Once more by the recipe from its start, and then no more. */
+	private fun moveAgain(soul: FairySoul, reason: String) {
+		if (++badMoves >= MOST_MOVES) return leaveOut(soul, reason)
+		body.hold()
+		setOut(soul)
 	}
 
 	private fun stand(soul: FairySoul) {
@@ -463,6 +502,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 
 	/** It cannot be clicked from here: the next place, up to [MOST_STANDS] of one kind and then those of the next. */
 	private fun tryElsewhere(soul: FairySoul, reason: String) {
+		if (isHeld) return moveAgain(soul, reason)
 		body.cell?.let(badStands.getValue(stand)::add)
 		val next = if (++tries[stand.ordinal] < MOST_STANDS) stand else after(stand)
 		if (next == null || !goToAnyStand(soul, next)) leaveOut(soul, if (body.sees(soul)) reason else "nothing hangs there")
@@ -470,7 +510,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 
 	/** At an exact spot the way is over and gets the body out of nothing any more: the next one, or the end for this soul, does. */
 	private fun isOffSpot(soul: FairySoul): Boolean {
-		if (stand == SoulBody.Stand.MIDDLE || !body.isOffSpot) return false
+		if (stand == SoulBody.Stand.MIDDLE && !isHeld || !body.isOffSpot) return false
 		tryElsewhere(soul, "it did not stay at the exact spot to click it from")
 		return true
 	}
@@ -612,6 +652,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 		/** Four seconds of small steps. */
 		private const val STEP_TICKS = 80L
 		private const val MOST_STANDS = 3
+		private const val MOST_MOVES = 2
 		private const val ANSWER_TICKS = 20L
 		private const val MOST_CLICKS = 3
 		const val MOST_DEATHS = 3

@@ -3,7 +3,10 @@ package de.xclipsen.ircbridge.fairysouls
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.automation.travel.WarpPlace
 import de.xclipsen.ircbridge.automation.travel.Warps
+import de.xclipsen.ircbridge.automation.travel.BodyStep
 import net.minecraft.core.BlockPos
+import net.minecraft.world.phys.Vec3
+import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -14,7 +17,31 @@ import kotlin.test.assertTrue
 
 /** The bundled ways to the hard souls. */
 class SoulRecipesTest {
-	private val recipes = SoulRecipes.parse(SoulRecipes.resource())
+	private val all = SoulRecipes.parse(SoulRecipes.resource())
+	private val recipes = all.filter { it.steps.none { step -> step is SoulStep.Move } }
+
+	@Test
+	fun `where the body goes by itself it begins right beside the start, one short way after the other, and ends at the soul`() {
+		val recipes = all - recipes.toSet()
+		assertEquals(14, recipes.size)
+		for (recipe in recipes) {
+			val id = recipe.soul.id
+			assertTrue(recipe.isOnlyWay, id)
+			recipe.steps.forEachIndexed { index, step ->
+				if (step !is SoulStep.Move) return@forEachIndexed
+				val from = assertIs<SoulStep.Go>(recipe.steps[index - 1], id).at
+				val points = listOf(BodyStep(from.x + 0.5, from.y.toDouble(), from.z + 0.5)) + step.points
+				// Across a few blocks at a time, however far it goes up or down.
+				points.zipWithNext { a, b -> assertTrue(hypot(a.x - b.x, a.z - b.z) < 10.0, "$id: ${a.x} ${a.y} ${a.z} to ${b.x} ${b.y} ${b.z}") }
+			}
+			val end = when (val last = recipe.steps.last()) {
+				is SoulStep.Go -> Vec3.atCenterOf(last.at)
+				is SoulStep.Move -> last.points.last().let { Vec3(it.x, it.y, it.z) }
+				is SoulStep.Along -> error(id)
+			}
+			assertTrue(end.distanceTo(Vec3.atCenterOf(recipe.soul.at)) < 4.5, id)
+		}
+	}
 
 	@Test
 	fun `every way is whole, from where the island is entered to its soul`() {
@@ -44,7 +71,8 @@ class SoulRecipesTest {
 	fun `a recipe with a mistake is refused`() {
 		fun parse(steps: String, id: String = "safari_-76_40_-32", more: String = "") = SoulRecipes.parse("""{"format":1,"recipes":[{"id":"$id","steps":$steps}$more]}""")
 		assertEquals(2, parse("""[{"along":[[0,70,0],[10,70,0]]},{"go":[12,70,0]}]""").single().steps.size)
-		for (steps in listOf("[]", """[{"fly":[0,70,0]}]""", """[{"along":[[0,70,0]]}]""", """[{"along":[[0,70,0],[40,70,0]]}]""", """[{"go":[0,900,0]}]""")) assertFailsWith<IllegalArgumentException>(steps) { parse(steps) }
+		for (steps in listOf("[]", """[{"fly":[0,70,0]}]""", """[{"along":[[0,70,0]]}]""", """[{"along":[[0,70,0],[40,70,0]]}]""", """[{"go":[0,900,0]}]""", """[{"move":[0.5,70,0.5]}]""")) assertFailsWith<IllegalArgumentException>(steps) { parse(steps) }
+		assertEquals(2, assertIs<SoulStep.Move>(parse("""[{"go":[0,70,0]},{"move":[0.5,60,0.5]},{"move":[2.5,60,0.5]}]""").single().steps.last()).points.size)
 		assertFailsWith<IllegalArgumentException> { parse("""[{"go":[0,70,0]}]""", id = "safari_1_2_3") }
 		assertFailsWith<IllegalArgumentException> { parse("""[{"go":[0,70,0]}]""", more = """,{"id":"safari_-76_40_-32","steps":[{"go":[0,70,0]}]}""") }
 	}

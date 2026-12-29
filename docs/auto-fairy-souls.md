@@ -20,7 +20,7 @@ Recording runs always, also with every module off, and only looks on: no command
 | `AutoFairySoulsBot` | the bot in the game: start, stop, failsafes, menus, deaths, the click. Implements `SoulBody` |
 | `SoulRun` | the run, state by state (pure, behind `SoulBody`) |
 | `SoulOrder` | which soul next (pure) |
-| `SoulRecipes` | the known ways to 31 hard souls, from `assets/xclipsen/data/fairy-soul-recipes.json` |
+| `SoulRecipes` | the known ways to 45 hard souls, from `assets/xclipsen/data/fairy-soul-recipes.json` |
 | `RecipeWalk` | the next goal on such a way (pure) |
 | `SoulCountWalk` | the way through the menus to the counts, a `MenuWalk` |
 | `SoulExit` | the `/warp` out of a place no way leads on from |
@@ -28,6 +28,7 @@ Recording runs always, also with every module off, and only looks on: no command
 | `SoulStands` | the cells it can be clicked from, and where to aim (pure) |
 | `SoulSpots` | the exact places where no middle of a cell will do: beside it, over an edge, in a jump (pure) |
 | `automation/travel/SpotSteps` | the last centimetres to such a place, one sneaked tick of a key at a time (pure, knows nothing of souls) |
+| `automation/travel/BodySteps` | short ways through water and down onto a ledge, from one known point to the next (pure, knows nothing of souls) |
 | `DeathWatch` | tells a death from a foreign teleport (pure) |
 | `RandomBreaks` | 1 to 3 minutes every 20 to 40 (pure) |
 | `SoulMarks`, `AutoFairySoulsHudElement`, `AutoFairySoulsCommands` | boxes of the souls left out, HUD, commands |
@@ -81,6 +82,7 @@ not when all souls there are known to be found, and only with the profile's id: 
 | `COUNT` | only if the island's count is unknown or older than 10 minutes: `/quests` > "Quest Log" > "Fairy Souls Guide". If `/quests` opens nothing, once over `/sbmenu`. If it cannot be read the chat says so, and the run goes on with what is known | `PICK` |
 | `PICK` | plans the round anew and takes its first soul | `GO`, `STAND`, or `DONE` with nothing left |
 | `GO` | the shared `Traveler` with `/warp`s to within 2.5 blocks of the listed place (`near`), or by a recipe (below) leg by leg | `STAND` once the armor stand is loaded and can be clicked from somewhere |
+| `MOVE` | where a recipe says so the body goes on by itself, through water or down onto a ledge. What goes wrong there is tried once more from the start of the recipe | `GO`, or `CLICK` where the recipe ends in the water |
 | `STAND` | the `Traveler` to the quickest of the cells that see the stand within reach | `CLICK`, or `STEP` for an exact spot |
 | `STEP` | small sneaked steps to the spot in that cell, 4 s at most; else another place, 3 at most | `CLICK` |
 | `CLICK` | turns to it and right-clicks with the stand under the crosshair, never beside it. Another place after 3 s without a click that goes out, or at once if a block is in front of every look at it; 3 places of a kind at most | `ANSWER` |
@@ -102,12 +104,13 @@ during a trip's own `/warp`. After three tries the run ends the next time it is 
 left out as "stuck here, no /warp leads out".
 
 **By a recipe** it goes to a soul the `Traveler` finds no way to or gets stuck on the way to, before that counts against the soul, once a run; where the stored map has no way at all
-(`only`) it does not try without. A soul the usual way leads to never needs its recipe. A recipe is a row of steps, and the mod knows two words:
+(`only`) it does not try without. A soul the usual way leads to never needs its recipe. A recipe is a row of steps, and the mod knows three words:
 
 | Word | Meaning |
 |---|---|
 | `along` | follow SkyHanni's way, a list of places from where the island is entered to the soul |
-| `go` | to this feet cell, or within 2.5 blocks of it |
+| `go` | to this feet cell, or within 2.5 blocks of it; to the very cell where a `move` comes next |
+| `move` | the body by itself straight to these feet, given as a point |
 
 The way is only a guide: each leg is a goal for the `Traveler`, always the farthest place up to 40 blocks ahead whose chunk is loaded. If no
 way leads there it tries half as far, down to the very next place; without a way to that one the soul waits as with no way there. It joins
@@ -115,6 +118,21 @@ the way at the place nearest to the feet, a block of height counting as three, a
 blocks before the end of a leg the next one is named on the run. As soon as the armor stand is loaded, a way to it is looked for as ever:
 once on the way, where the soul may still hang behind a wall and the recipe goes on, and at the end. Deaths and the ten minutes count as for
 any soul.
+
+**By itself** (`BodySteps`) the body goes where the `Traveler` knows no way: along `move`s, short straight ways nobody searches. That takes
+14 souls behind or under water, or below a ledge. The `Traveler` lets go of everything meanwhile.
+
+- *On the ground* it sneaks to the point with `SpotSteps`. It leaves an edge only from where the whole fall, tried out before with
+  `WalkMotion` and the same keys, comes to rest on the point's block, or falls into the water there. A fall deeper than the body takes
+  (`WalkPhysics.maxDrop`) is none. In the air it steers against its own speed: at Speed 400 one full step flies past a ledge one block wide.
+- *In water* it goes across at the height of the point before, then up or down, both by looking ahead where the body coasts to. The sprint
+  swim is only for more than 20 blocks. `WalkMotion` knows no water: nothing is tried out there, every tick is steered by where the body is.
+- *Breath*: a dive begins with full air. With 2 bubbles left it gives up and comes up.
+- It gives up as well when it takes too long, comes more than 2 blocks off the way, falls past the point or into something harmful. All keys
+  go up, the `Traveler` takes the body (up in water, out of lava), and the recipe begins anew; after the second time the soul is left out.
+- Where the recipe ends in the water the soul is clicked from there, with the body held at the point. The rules of the click are the same.
+- The failsafe looks for jumps of more than 6 blocks in a tick. A fall has less than 4, so none of this trips it, and a foreign teleport
+  still does.
 
 **Left out** for this run, with the reason: no way there, stuck, no place to click from, nothing hangs there, 3 clicks without an answer,
 never under the crosshair, something in front of it, 3 deaths, more than 10 minutes, an answer that cannot be told to belong to it (then the menu is read
@@ -230,7 +248,8 @@ menu walk, death, break, start blocker, last stop, the traveler and the failsafe
 - whether `/quests` opens the menu directly, and what its items are called
 - whether a soul is a marker armor stand (then nothing is under the crosshair, and `SoulStand` does not take it)
 - whether a click with the held item in hand does anything else
-- whether SkyHanni's ways hold: 23 of the 31 souls with a recipe hang where the stored maps have nothing, so nobody has seen the `Traveler` go there. The log has a line
-  `on the known way to ...` for every leg
+- whether SkyHanni's ways hold: 23 of the 45 souls with a recipe hang where the stored maps have nothing, so nobody has seen the `Traveler` go there. The log has a line
+  `on the known way to ...` for every leg, and `by itself from ...` for the ways through water and down
+- whether the server corrects the body on those: offline everything was tried with a simulated one only
 - which souls end as "no place to click it from", and whether a click from a spot counts: the places come from the armor stand's box as it
   hangs there, offline only a guess (`SoulSpotsTest` has the ground around 14 souls and two guesses)

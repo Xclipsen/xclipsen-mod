@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.fairysouls
 
 import de.xclipsen.ircbridge.IslandType
+import de.xclipsen.ircbridge.automation.travel.BodyStep
 import net.minecraft.core.BlockPos
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -77,9 +78,11 @@ class SoulRunTest {
 			stops++
 		}
 
-		override fun goNear(soul: FairySoul, at: BlockPos) {
-			if (at == soul.near) go(soul, "near") else go(soul, "leg", at.x)
+		override fun goNear(soul: FairySoul, at: BlockPos, isExact: Boolean) {
+			if (at == soul.near) go(soul, "near") else go(soul, if (isExact) "cell" else "leg", at.x)
 		}
+
+		override fun move(points: List<BodyStep>) = go(goal!!, "move", points.last().x.toInt())
 
 		override fun isLoaded(at: BlockPos): Boolean = true
 
@@ -95,6 +98,9 @@ class SoulRunTest {
 		val kinds = HashMap<String, Set<SoulBody.Stand>>()
 		val offSpot = HashSet<String>()
 		var steps = 0
+
+		/** Why the body does not get where it goes by itself; empty: it does. */
+		var brokenMoves = ""
 
 		/** Whether there is a place of the kind outside of these cells, and the kinds asked for. */
 		var has: (SoulBody.Stand, Set<Long>) -> Boolean = { _, _ -> true }
@@ -159,6 +165,10 @@ class SoulRunTest {
 			val goal = goal
 			if (goal != null && trip == SoulBody.Trip.RUNNING && tick >= arrives) {
 				when {
+					trips.last().startsWith("move") && brokenMoves.isNotEmpty() -> {
+						trip = SoulBody.Trip.FAILED
+						tripProblem = brokenMoves
+					}
 					goal.id in broken || noWay(goal) -> {
 						trip = SoulBody.Trip.FAILED
 						hasNoWay = goal.id !in broken
@@ -818,6 +828,47 @@ class SoulRunTest {
 		game.broken[game.all[0].id] = "it got stuck."
 		assertEquals("it got stuck", game.play().leftOut.singleOrNull()?.reason)
 		assertEquals(listOf("leg 40"), game.trips)
+	}
+
+	/** To x 200, from there by itself through water to 208, and on from there or not. */
+	private fun throughWater(vararg more: SoulStep): Game = byRecipe(only = true).also {
+		val moves = SoulStep.Move(listOf(BodyStep(204.5, 60.0, 0.5), BodyStep(208.5, 65.0, 0.5)))
+		it.recipe = SoulRecipe(it.all[0], true, listOf(SoulStep.Go(BlockPos(200, 70, 0)), moves, *more))
+	}
+
+	@Test
+	fun `the body goes by itself from the very cell on, and what comes next is as ever`() {
+		val game = throughWater(SoulStep.Go(BlockPos(209, 65, 0)))
+		// The armor stand is there all the time, but no other way leads to it.
+		game.seesFrom = 500
+		assertEquals(1, game.play().foundNow)
+		assertEquals(listOf("cell 200", "move 208", "leg 209", "stand 210"), game.trips)
+	}
+
+	@Test
+	fun `a recipe that ends with that ends where the soul is clicked from`() {
+		val game = throughWater()
+		assertEquals(1, game.play().foundNow)
+		assertEquals(listOf("cell 200", "move 208"), game.trips)
+	}
+
+	@Test
+	fun `what goes wrong there is tried once more from the start, and then the soul is left out`() {
+		val once = listOf("cell 200", "move 208")
+		val stuck = throughWater()
+		stuck.brokenMoves = "its breath ran low"
+		assertEquals("its breath ran low", stuck.play().leftOut.singleOrNull()?.reason)
+		assertEquals(once + once, stuck.trips)
+		// Not to be seen from there, or not held there.
+		val blind = throughWater()
+		blind.covered += blind.all[0].id
+		assertEquals("something is in front of it from every place tried", blind.play().leftOut.singleOrNull()?.reason)
+		assertEquals(once + once, blind.trips)
+		val carried = throughWater()
+		carried.answers = { _, _ -> null }
+		carried.fallen = { carried.clicks.isNotEmpty() }
+		assertEquals(0, carried.play().foundNow)
+		assertEquals(once + once, carried.trips)
 	}
 
 	@Test
