@@ -122,7 +122,7 @@ class SoulLedgerTest {
 		find(0, SoulEvidence.CLICK, 1_000)
 		assertFalse(count(0, 2_000), "the menu has not heard of the find")
 		check(listOf(0), listOf(1, 2, 3, 4), listOf(), left = 4)
-		assertTrue(count(1, 3_000))
+		assertFalse(count(1, 3_000), "it has caught up, which is no news")
 		check(listOf(0), listOf(1, 2, 3, 4), listOf(), left = 4)
 		// After that the menu is right: the find was not one, or another profile's.
 		assertTrue(count(0, 1_000 + SoulLedger.LAG_MS))
@@ -146,23 +146,79 @@ class SoulLedgerTest {
 		assertFalse(count(4, 50), "older than the last reading")
 	}
 
+	private val park = listOf(IslandType.THE_PARK)
+
 	@Test
 	fun `an answer without a click only asks for a new count`() {
-		assertFalse(SoulLedger.stray(profile, IslandType.THE_PARK), "nothing was read yet")
 		find(0, SoulEvidence.ALREADY_FOUND)
 		count(1, 100)
-		profile.counts[IslandType.HUB.name] = SoulCount(3, 81, 100)
-		assertTrue(SoulLedger.unread(profile, listOf(IslandType.THE_PARK, IslandType.HUB)).isEmpty())
-		assertTrue(SoulLedger.stray(profile, IslandType.THE_PARK))
-		assertFalse(SoulLedger.stray(profile, IslandType.THE_PARK), "known already")
+		check(listOf(0), listOf(1, 2, 3, 4), listOf(), left = 4)
+		SoulLedger.stray(profile, park, 200)
 		check(listOf(0), listOf(), listOf(1, 2, 3, 4), left = null)
 		assertEquals(1, profile.found.size)
-		assertEquals(listOf(IslandType.THE_PARK), SoulLedger.unread(profile, listOf(IslandType.THE_PARK, IslandType.HUB)))
-		assertTrue(SoulLedger.stray(profile, null))
-		assertEquals(2, SoulLedger.unread(profile, listOf(IslandType.THE_PARK, IslandType.HUB)).size)
 		// The same count again is news then.
-		assertTrue(count(1, 200))
+		assertTrue(count(1, 200 + SoulLedger.LAG_MS))
 		check(listOf(0), listOf(1, 2, 3, 4), listOf(), left = 4)
+		assertTrue(profile.strays.isEmpty())
+	}
+
+	@Test
+	fun `a count behind an answer without a click does not settle anything`() {
+		find(0, SoulEvidence.ALREADY_FOUND)
+		count(1, 100)
+		SoulLedger.stray(profile, park, 1_000)
+		assertFalse(count(1, 4_000), "the tab list has not heard of the find")
+		check(listOf(0), listOf(), listOf(1, 2, 3, 4), left = null)
+		assertTrue(count(2, 7_000), "now it has")
+		check(listOf(0), listOf(), listOf(1, 2, 3, 4), left = 3)
+	}
+
+	@Test
+	fun `the first count after an answer without a click has to wait`() {
+		find(0, SoulEvidence.ALREADY_FOUND)
+		SoulLedger.stray(profile, park, 1_000)
+		assertFalse(count(1, 4_000), "with or without the find?")
+		check(listOf(0), listOf(), listOf(1, 2, 3, 4), left = null)
+		assertTrue(count(2, 1_000 + SoulLedger.LAG_MS))
+		check(listOf(0), listOf(), listOf(1, 2, 3, 4), left = 3)
+	}
+
+	@Test
+	fun `a backup's counts have to be read again`() {
+		find(0, SoulEvidence.ALREADY_FOUND)
+		count(1, 100)
+		SoulLedger.restored(profile)
+		check(listOf(0), listOf(), listOf(1, 2, 3, 4), left = null)
+		assertTrue(count(1, 50_000))
+		check(listOf(0), listOf(1, 2, 3, 4), listOf(), left = 4)
+	}
+
+	@Test
+	fun `a full count from before the list grew does not cover the new soul`() {
+		// An update of the mod added the fifth.
+		for (index in 0..3) find(index, SoulEvidence.ALREADY_FOUND)
+		assertTrue(count(4, 100, total = 4))
+		assertEquals(4, profile.found.size, "the new one is not marked")
+		check(listOf(0, 1, 2, 3), listOf(), listOf(4), left = null, outdated = true)
+		assertTrue(count(4, 200))
+		check(listOf(0, 1, 2, 3), listOf(4), listOf(), left = 1)
+	}
+
+	@Test
+	fun `a full count of a menu that knows more souls covers the whole list`() {
+		assertTrue(count(6, 100, total = 6))
+		check(listOf(0, 1, 2, 3, 4), listOf(), listOf(), left = 0, outdated = true)
+		assertEquals(5, profile.found.size)
+	}
+
+	@Test
+	fun `a count that takes a find back is news`() {
+		count(1, 100)
+		find(0, SoulEvidence.CLICK, 200)
+		assertEquals(3, SoulLedger.status(profile, souls).left)
+		assertTrue(count(1, 200 + SoulLedger.LAG_MS), "the number is the old one, but the disk still adds the find to it")
+		assertEquals(4, SoulLedger.status(profile, souls).left)
+		assertFalse(count(1, 300 + SoulLedger.LAG_MS))
 	}
 
 	@Test
@@ -228,7 +284,7 @@ class SoulLedgerTest {
 		find(0, SoulEvidence.ALREADY_FOUND)
 		count(1, 1_000)
 		assertEquals("menu 1/5 5m ago; known 1, missing 4, unsure 0", FairySoulTracker.islandStatus(profile, souls, 301_000))
-		SoulLedger.stray(profile, IslandType.THE_PARK)
+		SoulLedger.stray(profile, park, 2_000)
 		assertEquals("menu 1/5 5s ago (read again); known 1, missing 0, unsure 4", FairySoulTracker.islandStatus(profile, souls, 6_000))
 	}
 }

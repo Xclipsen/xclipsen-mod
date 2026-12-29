@@ -50,16 +50,13 @@ class SoulCount() {
 	@JvmField var total: Int = 0
 	@JvmField var at: Long = 0L
 
-	/** A soul was found since that could not be told: the count has to be read again. */
-	@JvmField var stale: Boolean = false
-
 	constructor(found: Int, total: Int, at: Long) : this() {
 		this.found = found
 		this.total = total
 		this.at = at
 	}
 
-	fun copy(): SoulCount = SoulCount(found, total, at).also { it.stale = stale }
+	fun copy(): SoulCount = SoulCount(found, total, at)
 }
 
 /** What is known of one SkyBlock profile's Fairy Souls (Gson); [SoulLedger] reads and writes it. */
@@ -70,12 +67,19 @@ class FairySoulProfile() {
 	/** By [IslandType] name. */
 	@JvmField var counts: MutableMap<String, SoulCount> = LinkedHashMap()
 
+	/**
+	 * By [IslandType] name, when an answer came about a soul that could not be told: the island's count has to be read again.
+	 * Goes with the first count that has it.
+	 */
+	@JvmField var strays: MutableMap<String, Long> = LinkedHashMap()
+
 	/** The other mods' lists that were taken over already ([SoulImport.Source]). */
 	@JvmField var imported: MutableSet<String> = LinkedHashSet()
 
 	fun copy(): FairySoulProfile = FairySoulProfile().also {
 		it.found = found.mapValuesTo(LinkedHashMap()) { (_, soul) -> soul.copy() }
 		it.counts = counts.mapValuesTo(LinkedHashMap()) { (_, count) -> count.copy() }
+		it.strays = LinkedHashMap(strays)
 		it.imported = LinkedHashSet(imported)
 	}
 
@@ -102,8 +106,11 @@ class FairySoulProfile() {
 						it.found[soul] = FoundSoul((entry.by as SoulEvidence?) ?: SoulEvidence.IMPORT, entry.foundSince.coerceAtLeast(0L))
 					}
 					for ((island, count) in (profile.counts as Map<*, *>?).orEmpty()) {
-						if (island !is String || count !is SoulCount || IslandType.entries.none { type -> type.name == island }) continue
+						if (island !is String || count !is SoulCount || !isIsland(island)) continue
 						if (count.total in 1..MAX_TOTAL && count.found in 0..count.total) it.counts[island] = count
+					}
+					for ((island, at) in (profile.strays as Map<*, *>?).orEmpty()) {
+						if (island is String && at is Long && isIsland(island)) it.strays[island] = at.coerceAtLeast(0L)
 					}
 					(profile.imported as Set<*>?).orEmpty().filterIsInstance<String>().filterTo(it.imported) { source ->
 						SoulImport.Source.entries.any { known -> known.id == source }
@@ -112,5 +119,7 @@ class FairySoulProfile() {
 			}
 			return result
 		}
+
+		private fun isIsland(name: String): Boolean = IslandType.entries.any { it.name == name }
 	}
 }

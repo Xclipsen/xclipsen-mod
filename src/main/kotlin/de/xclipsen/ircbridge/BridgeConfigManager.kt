@@ -14,6 +14,7 @@ import de.xclipsen.ircbridge.divan.DivanTools
 import de.xclipsen.ircbridge.effects.EffectLevels
 import de.xclipsen.ircbridge.effects.EffectSets
 import de.xclipsen.ircbridge.fairysouls.FairySoulProfile
+import de.xclipsen.ircbridge.fairysouls.SoulLedger
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTargets
 import de.xclipsen.ircbridge.minigame.client.MinigameProgress
@@ -177,12 +178,7 @@ class BridgeConfigManager(
 	@Synchronized
 	fun saveFairySoulProgress(profileId: UUID, progress: Map<String, FairySoulProfile>) {
 		val path = playerPath(profileId)
-		val player = try {
-			if (Files.exists(path)) readJsonObject(path) else JsonObject()
-		} catch (_: JsonParseException) {
-			// The load kept a copy of the broken file; new finds must not wait for the next save of the settings.
-			JsonObject()
-		}
+		val player = if (Files.exists(path)) readOrSetAside(path) else JsonObject()
 		player.add(FAIRY_SOUL_PROGRESS_FIELD, GSON.toJsonTree(FairySoulProfile.normalizeAll(progress)))
 		writeJsonAtomically(path, player)
 	}
@@ -302,6 +298,25 @@ class BridgeConfigManager(
 	}
 
 	/**
+	 * The JSON in [path] for a save that must not wait for the next save of the settings. A file with broken JSON goes to the
+	 * backups and an empty object takes its place. A disk error is thrown: the file may be fine.
+	 */
+	private fun readOrSetAside(path: Path): JsonObject {
+		// Read first, parse then: Gson reports a failed read and broken JSON as the same exception, with an IOException in both.
+		val text = String(Files.readAllBytes(path), Charsets.UTF_8)
+		return try {
+			GSON.fromJson(text, JsonObject::class.java) ?: JsonObject()
+		} catch (exception: JsonParseException) {
+			val stamp = LocalDateTime.now().format(BACKUP_TIMESTAMP_FORMAT)
+			val copy = backupsDir.resolve("unreadable-$stamp").resolve("players").resolve(path.fileName)
+			Files.createDirectories(copy.parent)
+			Files.copy(path, copy, StandardCopyOption.REPLACE_EXISTING)
+			logger.warn("{} is broken and starts anew; a copy is at {}", path, copy, exception)
+			JsonObject()
+		}
+	}
+
+	/**
 	 * The found Fairy Souls of an account whose files could not be read: from its own file when that one is fine, else from its
 	 * newest backup. Only they are brought back; it takes weeks to find them again.
 	 */
@@ -321,6 +336,7 @@ class BridgeConfigManager(
 				FairySoulProfile.normalizeAll(GSON.fromJson(field, BridgeConfig::class.java).fairySoulProgress)
 			}.getOrNull()
 			if (saved.isNullOrEmpty()) continue
+			if (file != own) saved.values.forEach(SoulLedger::restored)
 			logger.info("Took the found Fairy Souls from {}", file)
 			return saved
 		}

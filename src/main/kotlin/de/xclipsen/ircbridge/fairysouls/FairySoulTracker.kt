@@ -52,10 +52,7 @@ internal object FairySoulTracker {
 	private var guide: OpenGuide? = null
 	private var tab: ShownCount? = null
 	private var dirty = false
-
-	/** The last save failed: the next world change tries again. */
-	@Volatile
-	private var unsaved = false
+	private val saver = FairySoulSaver(executor) { account, progress -> XclipsenIrcBridgeClient.instance?.persistFairySouls(account, progress) }
 
 	/** The files looked at since the game started, by account, profile and mod: one that is missing is looked for once. */
 	private val tried = HashSet<String>()
@@ -94,14 +91,18 @@ internal object FairySoulTracker {
 		logger.info("Fairy Soul: {}, {} ms after a click on {}", lastAnswer, click?.let { now - it.at }, click?.what)
 		val profile = SkyBlockProfile.id?.let(::profile) ?: return
 		val island = LocationTracker.currentIsland
-		val news = when {
-			soul != null -> SoulLedger.found(profile, soul, by, now)
-			island in FairySouls.islands -> SoulLedger.stray(profile, island)
-			// Fishing, the Garden and the like give souls that no island's count has.
-			island != IslandType.NONE && island != IslandType.UNKNOWN -> false
-			else -> SoulLedger.stray(profile, null)
+		if (soul != null) {
+			if (SoulLedger.found(profile, soul, by, now)) dirty = true
+			return
 		}
-		if (news) dirty = true
+		val islands = when (island) {
+			in FairySouls.islands -> listOf(island)
+			IslandType.NONE, IslandType.UNKNOWN -> FairySouls.islands
+			// Fishing, the Garden and the like give souls that no island's count has.
+			else -> return
+		}
+		SoulLedger.stray(profile, islands, now)
+		dirty = true
 	}
 
 	fun onTick(client: Minecraft) {
@@ -185,32 +186,26 @@ internal object FairySoulTracker {
 	private fun save() {
 		val bridge = XclipsenIrcBridgeClient.instance ?: return
 		val account = bridge.activePlayerProfileId() ?: return
-		val snapshot = FairySoulProfile.copyAll(bridge.config().fairySoulProgress)
-		try {
-			executor.execute {
-				try {
-					bridge.persistFairySouls(account, snapshot)
-					unsaved = false
-				} catch (exception: Exception) {
-					unsaved = true
-					logger.error("Failed to save the found Fairy Souls", exception)
-				}
-			}
-			dirty = false
-		} catch (_: RejectedExecutionException) {
-			// Stays dirty: the next look tries again.
-		}
+		saver.save(account, bridge.config().fairySoulProgress)
+		dirty = false
+	}
+
+	/** Everything found is on the disk when this returns, for a reload and for the end of the game; false when that failed. */
+	fun flush(): Boolean {
+		if (dirty) save()
+		return saver.flush()
 	}
 
 	fun onWorldChange() {
-		if (dirty || unsaved) save()
+		if (dirty) save() else saver.retry()
 		click = null
 		guide = null
 		tab = null
 	}
 
 	fun shutdown() {
-		onWorldChange()
+		// Not left to the executor's daemon thread, which ends with the game.
+		flush()
 		executor.shutdown()
 	}
 
@@ -219,7 +214,7 @@ internal object FairySoulTracker {
 		val profile = id?.let { progress()?.get(it) } ?: FairySoulProfile()
 		val now = System.currentTimeMillis()
 		val general = "profile=${id ?: "unknown"}, name=${SkyBlockProfile.name ?: "unknown"}, found=${profile.found.size}/${FairySouls.all.size}, " +
-			"toRead=${SoulLedger.unread(profile, FairySouls.islands).size} islands, imported=${profile.imported.joinToString("+").ifEmpty { "none" }}, " +
+			"toRead=${FairySouls.islands.count { SoulLedger.status(profile, FairySouls.on(it)).left == null }} islands, imported=${profile.imported.joinToString("+").ifEmpty { "none" }}, " +
 			"tab=${tab?.let { "${it.found}/${it.total}" } ?: "none"}, lastAnswer=$lastAnswer"
 		return general + FairySouls.islands.joinToString("") { ", $it=${islandStatus(profile, FairySouls.on(it), now)}" }
 	}
@@ -228,8 +223,8 @@ internal object FairySoulTracker {
 	internal fun islandStatus(profile: FairySoulProfile, souls: List<FairySoul>, now: Long): String {
 		val count = profile.counts[souls.first().island.name]
 		val status = SoulLedger.status(profile, souls)
-		val menu = count?.let { "menu ${it.found}/${it.total} ${DurationText.format(now - it.at)} ago${if (it.stale) " (read again)" else ""}" } ?: "menu not read"
-		return "$menu; known ${status.found.size}, missing ${status.missing.size}, unsure ${status.unsure.size}${if (status.outdated) "; list out of date" else ""}"
+		val menu = count?.let { "menu ${it.found}/${it.total} ${DurationText.format(now - it.at)} ago${if (status.left == null) " (read again)" else ""}" } ?: "menu not read"
+		return "$menu; known ${status.found.size}, missing ${status.missing.size}, unsure ${status.unsure.size}${if (status.outdated) "; the list has ${souls.size}" else ""}"
 	}
 
 	/** Four looks a second; the tab list, which is sorted anew each time, every three seconds. */

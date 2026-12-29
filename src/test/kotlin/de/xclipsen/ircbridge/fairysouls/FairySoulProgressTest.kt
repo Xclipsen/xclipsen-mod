@@ -8,14 +8,17 @@ import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.adoptRuntimeProgress
 import net.minecraft.SharedConstants
 import net.minecraft.server.Bootstrap
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.io.TempDir
 import org.slf4j.LoggerFactory
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -37,7 +40,9 @@ class FairySoulProgressTest {
 	private fun progress(vararg souls: String) = mutableMapOf(
 		pear to FairySoulProfile().also {
 			for (id in souls) it.found[id] = FoundSoul(SoulEvidence.CLICK, 1_000)
-			it.counts[IslandType.HUB.name] = SoulCount(80, 81, 900).also { count -> count.stale = true }
+			it.counts[IslandType.HUB.name] = SoulCount(80, 81, 900)
+			it.counts[IslandType.THE_PARK.name] = SoulCount(0, 12, 900)
+			it.strays[IslandType.HUB.name] = 950
 			it.imported += SoulImport.Source.SKYHANNI.id
 		},
 	)
@@ -63,7 +68,7 @@ class FairySoulProgressTest {
 		assertEquals(SoulEvidence.CLICK, assertNotNull(loaded.found[soul]).by)
 		assertEquals(1_000, loaded.found.getValue(soul).foundSince)
 		assertEquals(listOf(80, 81), loaded.counts.getValue("HUB").let { listOf(it.found, it.total) })
-		assertTrue(loaded.counts.getValue("HUB").stale)
+		assertEquals(mapOf("HUB" to 950L), loaded.strays.toMap())
 		assertEquals(setOf("skyhanni"), loaded.imported)
 		assertTrue(manager().load(other).fairySoulProgress.isEmpty(), "another account")
 	}
@@ -86,9 +91,11 @@ class FairySoulProgressTest {
 		val copy = config.copy()
 		copy.fairySoulProgress.getValue(pear).found.clear()
 		copy.fairySoulProgress.getValue(pear).counts.getValue("HUB").found = 0
+		copy.fairySoulProgress.getValue(pear).strays.clear()
 		copy.fairySoulProgress.getValue(pear).imported.clear()
 		assertEquals(setOf(soul), known(config))
 		assertEquals(80, config.fairySoulProgress.getValue(pear).counts.getValue("HUB").found)
+		assertEquals(1, config.fairySoulProgress.getValue(pear).strays.size)
 		assertEquals(1, config.fairySoulProgress.getValue(pear).imported.size)
 	}
 
@@ -119,16 +126,75 @@ class FairySoulProgressTest {
 			Files.writeString(accountFile, broken)
 			assertEquals(setOf(soul), known(manager().load(account)), "'$broken'")
 		}
-		// A find after such a start is written although the file is still broken.
-		Files.writeString(accountFile, "{\"visitorSpokenTo\": [")
-		val manager = manager()
-		manager.load(account)
-		manager.saveFairySoulProgress(account, progress(soul, "hub_-262_102_67"))
-		assertEquals(2, known(manager().load(account)).size)
-
 		Files.writeString(accountFile, "{")
 		Files.writeString(daily, "{")
 		assertEquals(setOf("hub_1_2_3"), known(manager().load(account)), "the next one that can be read")
+	}
+
+	/** The files the mod set aside because they could not be read. */
+	private fun setAside(): List<String> = Files.walk(dir.resolve("backups")).use { files ->
+		files.filter { "unreadable-" in it.toString() && it.fileName == accountFile.fileName }.map { Files.readString(it) }.toList()
+	}
+
+	@Test
+	fun `a find is written although the account file broke, and a copy stays`() {
+		for (broken in listOf("{\"visitorSpokenTo\": [\"Jacob\"", "{\"visitorSpokenTo\": oops]", "[]", "\u0000\u0000\u0000")) {
+			played()
+			Files.writeString(accountFile, broken)
+			manager().saveFairySoulProgress(account, progress(soul, "hub_-262_102_67"))
+			assertEquals(2, known(manager().load(account)).size, broken)
+			assertTrue(broken in setAside(), broken)
+		}
+	}
+
+	@Test
+	fun `a disk error is no broken file`() {
+		// Reading it fails with an I/O error.
+		val failing = Path.of("/proc/self/mem")
+		assumeTrue(Files.exists(failing))
+		played()
+		val content = Files.readString(accountFile)
+		Files.delete(accountFile)
+		Files.createSymbolicLink(accountFile, failing)
+		assertFailsWith<IOException> { manager().saveFairySoulProgress(account, progress(soul, "hub_-262_102_67")) }
+		assertTrue(Files.isSymbolicLink(accountFile), "it was replaced")
+
+		// The next try finds it well, with everything else in it.
+		Files.delete(accountFile)
+		Files.writeString(accountFile, content)
+		manager().saveFairySoulProgress(account, progress(soul, "hub_-262_102_67"))
+		assertEquals(2, known(manager().load(account)).size)
+		assertEquals(JsonParser.parseString(content).asJsonObject.keySet(), json(accountFile).keySet())
+		assertTrue(setAside().isEmpty())
+	}
+
+	@Test
+	fun `counts from a backup have to be read again and those of the own file not`() {
+		played()
+		fun left(island: IslandType): Int? = SoulLedger.status(manager().load(account).fairySoulProgress.getValue(pear), FairySouls.on(island)).left
+		assertEquals(12, left(IslandType.THE_PARK))
+		Files.writeString(dir.resolve("config.json"), "{\"schemaVersion\": 2, ")
+		assertEquals(12, left(IslandType.THE_PARK), "only the settings are broken")
+		Files.writeString(accountFile, "{")
+		assertEquals(null, left(IslandType.THE_PARK), "what was found since the backup is not in it")
+	}
+
+	@Test
+	fun `a reload keeps a find that was not on the disk yet`() {
+		played()
+		val manager = manager()
+		val config = manager.load(account)
+		val background = ArrayList<Runnable>()
+		val saver = FairySoulSaver({ background.add(it) }, manager::saveFairySoulProgress)
+		saver.save(account, config.fairySoulProgress)
+		config.fairySoulProgress.getValue(pear).found["hub_-262_102_67"] = FoundSoul(SoulEvidence.CLICK, 2_000)
+		saver.save(account, config.fairySoulProgress)
+		assertEquals(setOf(soul), known(manager.load(account)), "the background has not come to it")
+
+		assertTrue(saver.flush())
+		assertEquals(setOf(soul, "hub_-262_102_67"), known(manager.load(account)))
+		background.forEach(Runnable::run)
+		assertEquals(setOf(soul, "hub_-262_102_67"), known(manager.load(account)), "an older state came after it")
 	}
 
 	@Test
@@ -159,6 +225,7 @@ class FairySoulProgressTest {
 				"$pear": {
 					"found": {"hub_9_9_9": {"by": "CLICK", "foundSince": -5}, "$soul": {"by": "MAGIC"}, "Hub 1": {"by": "CLICK"}, "hub_1_1_1": null},
 					"counts": {"HUB": {"found": 82, "total": 81, "at": 1}, "THE_PARK": {"found": 1, "total": 12, "at": 1}, "NARNIA": {"found": 1, "total": 2}, "WINTER": null},
+					"strays": {"HUB": 5, "THE_PARK": -3, "NARNIA": 1, "WINTER": null},
 					"imported": ["skyhanni", "elsewhere", null]
 				}
 			}}""",
@@ -170,6 +237,7 @@ class FairySoulProgressTest {
 		assertEquals(mapOf("hub_9_9_9" to SoulEvidence.CLICK, soul to SoulEvidence.IMPORT), profile.found.mapValues { it.value.by })
 		assertEquals(0, profile.found.getValue("hub_9_9_9").foundSince)
 		assertEquals(setOf("THE_PARK"), profile.counts.keys)
+		assertEquals(mapOf("HUB" to 5L, "THE_PARK" to 0L), profile.strays.toMap())
 		assertEquals(setOf("skyhanni"), profile.imported)
 	}
 

@@ -12,9 +12,9 @@ internal class IslandSouls(
 	val missing: List<FairySoul>,
 	/** Found or not; the ones most likely found already last. */
 	val unsure: List<FairySoul>,
-	/** How many are still to be found; null while the game's count is not known. */
+	/** How many are still to be found; null while the game's count has to be read, for the first time or again. */
 	val left: Int?,
-	/** The game counts another number of souls than the list has: the list is out of date. */
+	/** The game's count is over another number of souls than the list has: one of the two is out of date. */
 	val outdated: Boolean = false,
 )
 
@@ -43,40 +43,49 @@ internal object SoulLedger {
 		return true
 	}
 
-	/** An answer about a soul that could not be told: the counts of [island], or of all when it is null, have to be read again. */
-	fun stray(profile: FairySoulProfile, island: IslandType?): Boolean {
-		val counts = (if (island == null) profile.counts.values.toList() else listOfNotNull(profile.counts[island.name])).filter { !it.stale }
-		counts.forEach { it.stale = true }
-		return counts.isNotEmpty()
+	/** An answer at [now] about a soul that could not be told: the counts of the [islands] it may be on have to be read again. */
+	fun stray(profile: FairySoulProfile, islands: Collection<IslandType>, now: Long) {
+		for (island in islands) profile.strays[island.name] = now
+	}
+
+	/** The [profile] comes from a backup: souls were found since, so its counts have to be read again. */
+	fun restored(profile: FairySoulProfile) {
+		for (island in profile.counts.keys) profile.strays.putIfAbsent(island, 0L)
 	}
 
 	/**
 	 * Takes the game's count [found]/[total] of an island with the listed [souls], as it was at [at] (for a menu: when it
-	 * opened); true when that is news. For [LAG_MS] after a find a lower count is only behind the chat.
+	 * opened); true when that is news. For [LAG_MS] after a find a count without it is only behind the chat.
 	 */
 	fun count(profile: FairySoulProfile, souls: List<FairySoul>, found: Int, total: Int, at: Long): Boolean {
 		val island = souls.firstOrNull()?.island?.name ?: return false
 		if (total <= 0 || found !in 0..total) return false
 		val old = profile.counts[island]
 		if (old != null && at < old.at) return false
+		val before = old?.let { countNow(profile, souls, it) }
 		val justFound = souls.any { soul -> profile.found[soul.id]?.let { it.by == SoulEvidence.CLICK && at - it.foundSince < LAG_MS } == true }
-		if (justFound && (old == null || found < countNow(profile, souls, old))) return false
+		if (justFound && (before == null || found < before)) return false
+		val stray = profile.strays[island]
+		if (stray != null && at - stray < LAG_MS && (before == null || found <= before)) return false
 		profile.counts[island] = SoulCount(found, total, at)
-		var news = old == null || old.stale || old.found != found || old.total != total
-		if (found == total) for (soul in souls) if (soul.id !in profile.found) news = found(profile, soul, SoulEvidence.ISLAND_FULL, at) || news
+		profile.strays.remove(island)
+		var news = old == null || stray != null || before != found || old.total != total
+		// A total from before the list grew says nothing about the new souls.
+		if (found == total && total >= souls.size) for (soul in souls) if (soul.id !in profile.found) news = found(profile, soul, SoulEvidence.ISLAND_FULL, at) || news
 		return news
 	}
 
 	/** What is found, missing and unsure of one island's [souls]. */
 	fun status(profile: FairySoulProfile, souls: List<FairySoul>): IslandSouls {
 		val (known, rest) = souls.partition { it.id in profile.found }
-		val count = souls.firstOrNull()?.let { profile.counts[it.island.name] } ?: return IslandSouls(known, emptyList(), rest, null)
+		val island = souls.firstOrNull()?.island?.name
+		val count = profile.counts[island] ?: return IslandSouls(known, emptyList(), rest, null)
 		val found = countNow(profile, souls, count)
 		val left = count.total - found
 		val outdated = count.total != souls.size
 		return when {
-			left == 0 -> IslandSouls(souls, emptyList(), emptyList(), 0, outdated)
-			count.stale -> IslandSouls(known, emptyList(), rest, null, outdated)
+			left == 0 && count.total >= souls.size -> IslandSouls(souls, emptyList(), emptyList(), 0, outdated)
+			island in profile.strays || count.total < souls.size -> IslandSouls(known, emptyList(), rest, null, outdated)
 			found == 0 -> IslandSouls(emptyList(), souls, emptyList(), left, outdated)
 			known.size > found -> {
 				// Some of the known ones are not found: doubt the weakest evidence first, a whole kind at once.
@@ -88,10 +97,6 @@ internal object SoulLedger {
 			else -> IslandSouls(known, emptyList(), rest, left, outdated)
 		}
 	}
-
-	/** The islands whose count was never read or has to be read again. */
-	fun unread(profile: FairySoulProfile, islands: Collection<IslandType>): List<IslandType> =
-		islands.filter { profile.counts[it.name]?.stale != false }
 
 	/** The game's count with what was found since it was read. */
 	private fun countNow(profile: FairySoulProfile, souls: List<FairySoul>, count: SoulCount): Int {

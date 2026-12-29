@@ -1855,7 +1855,11 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	}
 
 	private fun reloadConfig(context: CommandContext<FabricClientCommandSource>): Int {
+		val soulsSaved = FairySoulTracker.flush()
+		val live = config
 		config = configManager.load(Minecraft.getInstance().user.profileId)
+		// What the disk did not take is only known here.
+		if (!soulsSaved) config.fairySoulProgress = live.fairySoulProgress
 		applyConfigToFeatures()
 		context.source.sendFeedback(Component.literal("IRC bridge config reloaded: ${configManager.path()}"))
 		return 1

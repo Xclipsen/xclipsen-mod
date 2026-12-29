@@ -14,7 +14,8 @@ no packet of its own. Package `fairysouls/`, plus `SkyBlockProfile`.
 | `SoulLedger` | puts the evidence together (pure) |
 | `FairySoulMenu` | reads the counts of the open "Fairy Souls Guide" and of the tab list (pure) |
 | `SoulImport` | what SkyHanni and Skyblocker wrote down before, once per profile |
-| `FairySoulTracker` | the callbacks, the tick and the saving |
+| `FairySoulSaver` | writes the newest state, in the background or at once |
+| `FairySoulTracker` | the callbacks and the tick |
 
 The game counts 295 souls. 18 of them have no fixed place on these islands ("Miscellaneous" 17, The Rift 1) and are not in the list.
 
@@ -31,7 +32,7 @@ Weakest first; stronger evidence replaces weaker, never the other way round, and
 
 An answer in the chat belongs to the soul clicked last, at most 3 s before: the one within 3 blocks of the clicked entity, if it is at
 least a block nearer than the next (two souls in the Hub are 2.4 blocks apart). When that is not clear, nothing is marked; the island's
-count only has to be read again.
+count only has to be read again (`strays`).
 
 ## What is missing
 
@@ -40,14 +41,16 @@ x of y is the game's count for an island, K how many souls of it are known to be
 | State | Meaning |
 |---|---|
 | not read, or to be read again | K are found, the rest is unsure |
+| y smaller than the list | the count is from before the list grew: as if not read |
 | x = y | all are found, and are marked so |
 | x = 0 | all are missing |
 | K = x | the rest is missing |
 | K < x | the rest is unsure: some of them are found. The last find that makes K = x settles it |
 | K > x | some of the K are not found: the weakest evidence becomes unsure, a whole kind at once. They come last |
 
-For 10 s after a find a lower count is ignored, because menu and tab list are behind the chat. A menu says what was so when it opened.
-If the game counts another number of souls than the list has, the status says that the list is out of date.
+For 10 s after a find a count without it is ignored, because menu and tab list are behind the chat: a lower one after a `CLICK`, one that
+is not higher after an answer without a clear click. A menu says what was so when it opened. If the game counts another number of souls
+than the list has, the status says so: the count or the list is out of date.
 
 The tab list does not say which count it shows. Its number is only taken when its total is the island's own.
 
@@ -63,9 +66,11 @@ removed or moved since. A missing or strange file is ignored and looked for agai
 
 ## Saving
 
-Finds are saved in the background, a few ticks after they were made. A ClickGUI that was open meanwhile does not take them back
-(`adoptRuntimeProgress`). The account's file has a daily backup (`backups/daily/player-<uuid>-<date>.json`, the newest 7); if the file
-cannot be read at the start, the found souls come back from the newest backup that can.
+Finds are saved in the background, a few ticks after they were made (`FairySoulSaver`), and at once before `/xclipsen reload` and when the
+game closes. What could not be written is tried again at the next world change. A ClickGUI that was open meanwhile does not take finds
+back (`adoptRuntimeProgress`). The account's file has a daily backup (`backups/daily/player-<uuid>-<date>.json`, the newest 7); if the file
+cannot be read at the start, the found souls come back from the newest backup that can, and the counts have to be read again. A save that
+finds broken JSON there keeps a copy (`backups/unreadable-<time>`) and starts the file anew; after a disk error it leaves the file alone.
 
 ## The list
 
