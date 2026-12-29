@@ -1,12 +1,14 @@
 package de.xclipsen.testmod
 
 import de.xclipsen.ircbridge.BridgeConfig
+import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.SkyBlockProfile
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import de.xclipsen.ircbridge.fairysouls.AutoFairySoulsBot
 import de.xclipsen.ircbridge.fairysouls.FairySoulProfile
 import de.xclipsen.ircbridge.fairysouls.FairySoulTracker
+import de.xclipsen.ircbridge.fairysouls.FairySouls
 import de.xclipsen.ircbridge.fairysouls.FoundSoul
 import de.xclipsen.ircbridge.fairysouls.SoulEvidence
 import net.minecraft.client.KeyMapping
@@ -59,6 +61,7 @@ internal object SoulRun {
 	private var botSeen = false
 	/** The bot's goal and the souls it has left out, as last logged. */
 	private var goal: String? = null
+	private var place: String? = null
 	private var leftOut = ""
 	/** Ticks it has been turning to a soul. */
 	private var aiming = 0
@@ -78,7 +81,9 @@ internal object SoulRun {
 	fun tick(client: Minecraft, total: Int): Boolean {
 		val player = client.player
 		val island = TestWorld.world?.travel
-		if (player == null || client.level == null || island == null || LocationTracker.currentIsland.name != island.type) return false
+		if (player == null || client.level == null || island == null) return false
+		// Later the bot may be on its way to another one.
+		if (phase < Phase.RUN && LocationTracker.currentIsland.name != island.type) return false
 		ticks++
 		when (phase) {
 			Phase.SETTLE -> if (ticks >= SETTLE_TICKS) {
@@ -148,8 +153,13 @@ internal object SoulRun {
 		next(Phase.RUN)
 		log("START ${LocationTracker.currentIsland}: ${FairySoulTracker.statusLine()}")
 		if (CHECK) return SoulCheck.start()
+		val islands = SimIslands.islands.map { it.type }
 		config()?.let {
 			it.autoFairySoulsModuleEnabled = true
+			it.autoFairySoulsAllIslands = islands.size > 1
+			it.autoFairySoulsIslandsOff = FairySouls.islands.map(IslandType::name).filterTo(LinkedHashSet()) { name -> name !in islands }
+			// What an earlier run was not let through to.
+			it.travelWarpsLocked.clear()
 			it.autoFairySoulsBreaksEnabled = false
 			AutoTest.applyMinerConfig(it)
 		}
@@ -160,11 +170,14 @@ internal object SoulRun {
 		if (!AutoFairySoulsBot.isRunning) return !botSeen && runTicks < START_TICKS
 		botSeen = true
 		val now = AutoFairySoulsBot.soulLabel
+		val on = AutoFairySoulsBot.placeLabel
+		if (on != place) log("BOT is after ${on ?: "the next island"}")
+		place = on
 		if (now == goal) return true
 		goal = now
 		// The bot itself names them only when it stops.
 		val all = AutoFairySoulsBot.statusLine().substringAfter("leftOut=[").substringBefore("], menu=")
-		if (all != leftOut) log("BOT left out ${all.removePrefix(leftOut).removePrefix(", ")}")
+		if (all != leftOut && all.isNotEmpty()) log("BOT left out ${all.removePrefix(leftOut).removePrefix(", ")}")
 		leftOut = all
 		if (now != null) log("BOT goes to $now")
 		return true
@@ -212,7 +225,7 @@ internal object SoulRun {
 			botRan = botSeen || CHECK,
 			problem = if (!botSeen || AutoFairySoulsBot.isRunning) null else AutoFairySoulsBot.statusLine().substringAfter("lastStop=").substringBefore(" | ").takeIf { it != THROUGH },
 			cut = reason.takeIf { it == TIME_UP },
-			believed = FairySoulTracker.souls(LocationTracker.currentIsland).found.map { it.id },
+			believed = SimIslands.islands.flatMap { FairySoulTracker.souls(IslandType.valueOf(it.type)).found }.map { it.id },
 		)
 		if (AutoFairySoulsBot.isRunning) client.player?.connection?.sendCommand("$COMMAND stop")
 		next(Phase.LET_GO)

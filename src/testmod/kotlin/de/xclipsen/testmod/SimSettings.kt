@@ -571,6 +571,15 @@ object SimSettings {
 	val SOUL_TAB = bool("soulTab", Category.SOULS, true, "The tab list has the line \"Fairy Souls: x/y\" (off: as without its widget).")
 	val SOUL_OTHERS_FOUND = bool("soulOthersFound", Category.SOULS, true, "The guide counts every other island as full (off: as empty).")
 
+	val SOUL_DEATH_HUB = bool("soulDeathHub", Category.SOULS, false, "Every death leads to the Hub, which has to be one of the run's islands.")
+
+	val TIA_WAITING = int("tiaWaiting", Category.SOULS, 0, 0, 60, "exchanges", "How often Tia could have taken 5 souls before the run and nobody went to her.")
+
+	/** Nobody has seen yet whether her menu stays open. */
+	val TIA_MENU_CLOSES = bool("tiaMenuCloses", Category.SOULS, false, "Tia's menu closes after every exchange (off: it opens anew).")
+	val TIA_TALKS_FIRST = bool("tiaTalksFirst", Category.SOULS, false, "Tia only talks at the first click on her.")
+	val TIA_FOREIGN_MENU = bool("tiaForeignMenu", Category.SOULS, false, "Tia's menu has another title and other items than the bot knows.")
+
 	// ── Presets ─────────────────────────────────────────────────────────
 
 	class Assignment<T : Any>(val setting: Setting<T>, val value: T) {

@@ -18,7 +18,10 @@ class SimSoulStats {
 	private class Stall(val ticks: Int, val at: String)
 
 	/** How the run ended on the client: with a [problem] the bot stopped itself, or it was [cut] off; the mod's list has [believed] as found. */
-	class End(val botRan: Boolean = true, val problem: String? = null, val cut: String? = null, val believed: Collection<String> = emptyList())
+	class End(val botRan: Boolean = true, val problem: String? = null, val cut: String? = null, val believed: Collection<String> = emptyList()) {
+		/** The bot came to its own end. */
+		val isDone: Boolean get() = botRan && problem == null && cut == null
+	}
 
 	private var start = 0
 	private var lastFind = 0
@@ -26,6 +29,12 @@ class SimSoulStats {
 	/** The souls the mod knows to be found, and since when. */
 	private val known = HashMap<String, Int>()
 	private val findTicks = ArrayList<Int>()
+	private val foundIds = HashSet<String>()
+	/** Where the player is and since when, and the ticks on every island. */
+	private var island: String? = null
+	private var islandSince = 0
+	private val islandTicks = LinkedHashMap<String, Int>()
+	private var portals = 0
 	private val doubles = ArrayList<String>()
 	/** The guide counts fewer souls than the mod knows: it has to look at some again, but at each only once. */
 	private var mayDoubt = false
@@ -59,6 +68,10 @@ class SimSoulStats {
 		doubted.clear()
 		lostCounts = false
 		findTicks.clear()
+		foundIds.clear()
+		island = null
+		islandTicks.clear()
+		portals = 0
 		doubles.clear()
 		unsure.clear()
 		stray = null
@@ -88,6 +101,7 @@ class SimSoulStats {
 	fun onAnswer(id: String, found: Boolean, now: Int) {
 		tally(id).answers++
 		if (found) {
+			foundIds += id
 			findTicks += now - lastFind
 			lastFind = now
 		} else if (id !in known) {
@@ -104,6 +118,22 @@ class SimSoulStats {
 	fun onWarp(command: Boolean, now: Int) {
 		if (command) warpCommands++ else warps++
 		countAfterStray(now)
+	}
+
+	fun onPortal() {
+		portals++
+	}
+
+	/** The player is on [name] now. */
+	fun onIsland(name: String, now: Int) {
+		leaveIsland(now)
+		island = name
+		islandSince = now
+	}
+
+	private fun leaveIsland(now: Int) {
+		island?.let { islandTicks.merge(it, now - islandSince, Int::plus) }
+		islandSince = now
 	}
 
 	/** The server moved the player away from [id] without a word: the bot has to stop. */
@@ -157,14 +187,20 @@ class SimSoulStats {
 		if (lostCounts) add("the guide was not opened again after a death in a menu")
 	}
 
-	/** The report, one line each; [before] souls were found at the start of [ids], [missing] are still to be found. */
-	fun report(now: Int, ids: List<String>, before: Int, missing: List<String>): List<String> = buildList {
+	/** The report, one line each; [before] souls were found at the start of [ids], [missing] are still to be found. With several [islands] one line for each. */
+	fun report(now: Int, ids: List<String>, before: Int, missing: List<String>, islands: Map<String, List<String>> = emptyMap()): List<String> = buildList {
 		anchor?.let { endStall(now, it) }
 		anchor = null
 		add("souls: ${ids.size - missing.size} of ${ids.size} found ($before before the start, $finds now), ${missing.size} left")
 		val each = if (findTicks.isEmpty()) "no find" else "${seconds((lastFind - start) / finds)} per soul, fastest ${seconds(findTicks.min())}, slowest ${seconds(findTicks.max())}"
 		add("time: ${seconds(now - start)}, $each")
-		add("ways: $warps warps, $warpCommands /warp, ${deaths.size} deaths${list(deaths)}")
+		add("ways: $warps warps, $warpCommands /warp, ${if (portals > 0) "$portals portals, " else ""}${deaths.size} deaths${list(deaths)}")
+		leaveIsland(now)
+		if (islands.size > 1) for ((name, souls) in islands) {
+			val open = souls.count { it in missing }
+			val found = souls.count { it in foundIds }
+			add("island $name: $found of ${found + open} found now, ${souls.size - found - open} before, ${seconds(islandTicks[name] ?: 0)} there")
+		}
 		add("menus: ${if (menus.isEmpty()) "none" else menus.entries.joinToString { "${it.key} ${it.value}" }}")
 		add("stalls: ${stalls.size}, ${seconds(stalls.sumOf { it.ticks })} in all${list(stalls.sortedByDescending { it.ticks }.take(LISTED).map { "${seconds(it.ticks)} at ${it.at}" })}")
 		stray?.let { (id, at) -> add("stray: moved away from $id after ${seconds(at - start)}, then ${if (afterStray == 0) "nothing more" else "$afterStray clicks and warps"}") }

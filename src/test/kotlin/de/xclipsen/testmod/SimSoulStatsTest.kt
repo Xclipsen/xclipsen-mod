@@ -167,4 +167,44 @@ class SimSoulStatsTest {
 		stats.onAnswer("a", true, 20)
 		assertEquals(listOf("soulDeathAt never happened"), stats.failures(end, never = listOf("soulDeathAt")))
 	}
+
+	@Test
+	fun `several islands have a line each`() {
+		val stats = SimSoulStats()
+		stats.reset(0, setOf("a"))
+		stats.onIsland("HUB", 0)
+		stats.onAnswer("b", true, 20)
+		stats.onIsland("THE_PARK", 100)
+		stats.onPortal()
+		stats.onIsland("HUB", 160)
+		val report = stats.report(200, ids, 1, listOf("c", "d"), mapOf("HUB" to listOf("a", "b"), "THE_PARK" to listOf("c", "d")))
+		assertTrue("ways: 0 warps, 0 /warp, 1 portals, 0 deaths" in report, report.toString())
+		assertEquals(
+			listOf("island HUB: 1 of 1 found now, 1 before, 7.0 s there", "island THE_PARK: 0 of 2 found now, 0 before, 3.0 s there"),
+			report.filter { it.startsWith("island") },
+		)
+	}
+
+	@Test
+	fun `a key that stays down after the end is a failure`() {
+		val stats = SimSoulStats()
+		stats.reset(0)
+		assertEquals(listOf("still pressed after the end: key.sneak"), stats.failures(end, held = listOf("key.sneak")))
+	}
+
+	@Test
+	fun `Tia takes five a click and never fewer`() {
+		assertEquals(2, SimTiaTrade.left(287))
+		val trade = SimTiaTrade(2)
+		repeat(9) { trade.onFound() }
+		assertEquals(listOf("11 souls still wait for Tia"), trade.failures(isDone = true))
+		assertTrue(trade.failures(isDone = false).isEmpty())
+		assertTrue(trade.click())
+		assertTrue(trade.click())
+		assertEquals("tia: 10 souls exchanged with 2 clicks, 0 of them with fewer than 5 left, 1 left", trade.report())
+		assertTrue(trade.failures(isDone = true).isEmpty())
+		assertEquals(false, trade.click())
+		assertEquals(1, trade.waiting)
+		assertEquals(listOf("1 clicks at Tia with fewer than 5 souls left"), trade.failures(isDone = true))
+	}
 }

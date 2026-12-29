@@ -23,7 +23,7 @@ import java.util.UUID
 import kotlin.math.sqrt
 
 /**
- * The Fairy Souls of a travel world's island (`/hlt souls start`, scenario `fairysouls` of [AutoTest]), for the Auto Fairy Souls bot
+ * The Fairy Souls of a run's islands ([SimIslands]; `/hlt souls start`, scenario `fairysouls` of [AutoTest]), for the Auto Fairy Souls bot
  * and the mod's own tracker: an armor stand with the soul's head at every place of the mod's list, its answer to a click, the menus
  * from the SkyBlock Menu to the "Fairy Souls Guide" ([SoulPages]), the tab list's count, `/profileid`, and a death on demand. It proves how the
  * steps play together, not how Hypixel plays: how high a soul hangs, its particles, when answers and menus come and what the tab list
@@ -51,8 +51,12 @@ internal object SimFairySouls {
 	private val tab = SimTabLines("area")
 	@Volatile
 	private var profileId = UUID.randomUUID().toString()
-	private var area: SoulArea? = null
 	private var state: SimSoulState? = null
+	/** The souls of every island of the run, by their ids. */
+	private var islands: Map<IslandType, List<String>> = emptyMap()
+	/** Where the player was in the last tick. */
+	private var island: IslandType? = null
+	private var diedAt = -DEAD_TICKS
 	private var hung: List<Hung> = emptyList()
 	private var tabDue = false
 	private var lastClick: Pair<Int, String>? = null
@@ -73,34 +77,35 @@ internal object SimFairySouls {
 	/** The SkyBlock profile, another one for every server, so that no list of an earlier run counts. */
 	val profile: String get() = profileId
 	private val isRunning: Boolean get() = state != null
+	private val here: IslandType? get() = SimIslands.here?.let { IslandType.valueOf(it.island.type) }
 
-	/** Hangs the souls of the world's island; [wanted] as in [SimSoulState.before]. Null when they hang, else why not. */
+	/** Hangs the souls of the run's islands; [wanted] as in [SimSoulState.before]. Null when they hang, else why not. */
 	fun start(server: MinecraftServer, player: ServerPlayer, seed: Long, wanted: String = ""): String? {
 		stop(server)
-		val island = TestWorld.world?.travel?.let { IslandType.valueOf(it.type) } ?: return "souls hang only in the travel worlds"
-		val souls = FairySouls.on(island)
-		val here = SoulArea.of(island)
-		if (souls.isEmpty() || here == null) return "there are no Fairy Souls on $island"
+		if (SimIslands.islands.isEmpty()) return "souls hang only in the travel worlds"
+		val on = SimIslands.islands.map { IslandType.valueOf(it.type) }.associateWith { FairySouls.on(it) }
+		on.entries.firstOrNull { it.value.isEmpty() || SoulArea.of(it.key) == null }?.let { return "there are no Fairy Souls on ${it.key}" }
+		if (SimSettings.SOUL_DEATH_HUB.value && IslandType.HUB !in on) return "soulDeathHub needs the Hub among the islands"
+		val souls = on.values.flatten()
 		val ids = souls.map { it.id }
 		val found = try {
 			SimSoulState.before(ids, wanted, SimSettings.SOULS_FOUND.value, SimSettings.SOULS_UNKNOWN.value, seed)
 		} catch (exception: IllegalArgumentException) {
 			return exception.message
 		}
-		area = here
+		islands = on.mapValues { (_, souls) -> souls.map { it.id } }
 		state = SimSoulState(ids, found.found, SimSettings.SOUL_CLICKS.value)
 		hung = souls.map(::Hung)
-		stats.reset(server.tickCount, found.known, mayDoubt = !SimSettings.SOUL_TAB.value && shown(found.found.size) < found.known.size)
+		stats.reset(server.tickCount, found.known, mayDoubt = !SimSettings.SOUL_TAB.value && islands.values.any { here -> shown(here.count { it in found.found }) < here.count { it in found.known } })
 		menusOpened = 0
 		deathsLeft = if (SimSettings.SOUL_DEATH_AT.value > 0) SimSettings.SOUL_DEATH_TIMES.value else 0
 		strays = SimSettings.SOUL_STRAY_AT.value > 0
 		listOf(SimSettings.SOUL_DEATH_AT, SimSettings.SOUL_DEATH_IN_MENU, SimSettings.SOUL_STRAY_AT).filter { it.value > 0 }.mapTo(awaited) { it.key }
 		before = found
-		tabDue = true
-		TravelSimulation.area = here.label
+		SimTia.start(SimTiaTrade.left(found().values.sum()) + SimSettings.TIA_WAITING.value * SimTiaTrade.PRICE)
 		player.sendSystemMessage(Component.literal("§aYou are playing on profile: §e$PROFILE_NAME"))
 		sendProfileId(player)
-		log("START $island: ${ids.size} souls, ${found.found.size} found before${found.unknown.let { if (it.isEmpty()) "" else ", not known to the mod: ${it.joinToString()}" }}, seed $seed")
+		log("START ${on.keys.joinToString()}: ${ids.size} souls, ${found.found.size} found before${found.unknown.let { if (it.isEmpty()) "" else ", not known to the mod: ${it.joinToString()}" }}, seed $seed")
 		return null
 	}
 
@@ -108,11 +113,13 @@ internal object SimFairySouls {
 	fun stop(server: MinecraftServer) {
 		hung.forEach { it.stand?.discard() }
 		tab.remove(server)
+		SimTia.clear()
 		clear()
 	}
 
 	fun reset() {
 		clear()
+		SimTia.clear()
 		tab.reset()
 		profileId = UUID.randomUUID().toString()
 	}
@@ -120,7 +127,9 @@ internal object SimFairySouls {
 	private fun clear() {
 		hung = emptyList()
 		state = null
-		area = null
+		islands = emptyMap()
+		island = null
+		diedAt = -DEAD_TICKS
 		before = null
 		tasks.clear()
 		approached.clear()
@@ -133,14 +142,17 @@ internal object SimFairySouls {
 
 	fun status(): String {
 		val state = state ?: return "§7No souls hang here; /hlt souls start"
-		return "§d${area?.label}: ${state.found.size}/${state.ids.size} found, ${hung.count { it.stand != null }} in sight"
+		return "§d${islands.keys.joinToString { it.displayName }}: ${state.found.size}/${state.ids.size} found, ${hung.count { it.stand != null }} in sight"
 	}
 
 	/** Writes the run's report into the log; [held]: the keys that are down after the end. */
 	fun report(server: MinecraftServer, end: SimSoulStats.End, held: List<String>) {
 		val state = state ?: return
-		stats.report(server.tickCount, state.ids, before?.found?.size ?: 0, state.missing).forEach { log("RUN $it") }
-		val failures = stats.failures(end, state.missing, awaited, held)
+		stats.report(server.tickCount, state.ids, before?.found?.size ?: 0, state.missing, islands.mapKeys { it.key.name }).forEach { log("RUN $it") }
+		val tia = SimTia.trade.takeIf { IslandType.HUB in islands }
+		tia?.let { log("RUN ${it.report()}") }
+		// In a row it goes to her at the end, if it knows her menu.
+		val failures = stats.failures(end, state.missing, awaited, held) + tia?.failures(isDone = end.isDone && islands.size > 1 && !SimSettings.TIA_FOREIGN_MENU.value).orEmpty()
 		log("RUN RESULT ${if (failures.isEmpty()) "ok" else "FAILED: ${failures.joinToString()}"}${end.cut?.let { " (the run was cut: $it)" } ?: ""}")
 	}
 
@@ -148,6 +160,13 @@ internal object SimFairySouls {
 		if (!isRunning || TravelSimulation.isBetweenServers) return
 		val player = server.playerList.players.firstOrNull() ?: return
 		val now = server.tickCount
+		if (island != here) {
+			island = here
+			tabDue = true
+			TravelSimulation.area = here?.let(SoulArea::of)?.label.orEmpty()
+			here?.let { stats.onIsland(it.name, now) }
+		}
+		SimTia.tick(player)
 		if (now % HANG_INTERVAL == 0) hung.forEach { hang(player, it) }
 		if (now % PARTICLE_INTERVAL == 0) hung.forEach { sparkle(player, it) }
 		stats.onTick(now, player.x, player.y, player.z, player.containerMenu !== player.inventoryMenu)
@@ -158,14 +177,14 @@ internal object SimFairySouls {
 		watchNear(player)
 	}
 
-	private fun later(server: MinecraftServer, ticks: Int, run: (ServerPlayer) -> Unit) {
+	fun later(server: MinecraftServer, ticks: Int, run: (ServerPlayer) -> Unit) {
 		tasks += Task(server.tickCount + ticks, run)
 	}
 
 	// ── Souls ───────────────────────────────────────────────────────────
 
 	private fun hang(player: ServerPlayer, hung: Hung) {
-		val away = hung.soul.at.distSqr(player.blockPosition())
+		val away = if (hung.soul.island == here) hung.soul.at.distSqr(player.blockPosition()) else Double.MAX_VALUE
 		val stand = hung.stand
 		if (stand != null) {
 			if (away <= GONE * GONE && !stand.isRemoved) return
@@ -217,7 +236,10 @@ internal object SimFairySouls {
 		later(server, SimSettings.SOUL_ANSWER_DELAY.value) { clicker ->
 			stats.onAnswer(soul.id, answer == SimSoulState.Answer.FOUND, server.tickCount)
 			clicker.sendSystemMessage(Component.literal(answer.line))
-			tabDue = tabDue || answer == SimSoulState.Answer.FOUND
+			if (answer == SimSoulState.Answer.FOUND) {
+				tabDue = true
+				SimTia.trade?.onFound()
+			}
 			log("ANSWER ${soul.id} $answer, ${state.found.size}/${state.ids.size}")
 		}
 	}
@@ -242,13 +264,16 @@ internal object SimFairySouls {
 		if (isRunning) stats.onWarp(command, player.level().server.tickCount)
 	}
 
+	fun onPortal() = stats.onPortal()
+
 	// ── Death ───────────────────────────────────────────────────────────
 
 	private fun watchNear(player: ServerPlayer) {
 		val state = state ?: return
 		val eye = player.eyePosition
-		for (id in state.missing) {
-			val soul = hung.first { it.soul.id == id }.soul
+		for (soul in hung.map { it.soul }) {
+			val id = soul.id
+			if (soul.island != here || state.isFound(id)) continue
 			val away = sqrt(Vec3.atCenterOf(soul.at).distanceToSqr(eye))
 			if (away > NEAR) continue
 			stats.onNear(id, away)
@@ -270,7 +295,7 @@ internal object SimFairySouls {
 		awaited -= SimSettings.SOUL_STRAY_AT.key
 		stats.onStray(soul, player.level().server.tickCount)
 		log("STRAY at $soul: moved to the spawn without a word")
-		TravelSimulation.moveTo(player, TestWorld.landing)
+		TravelSimulation.moveTo(player, SimIslands.here?.landing ?: TestWorld.landing)
 	}
 
 	/** `/hlt souls die`, or a death the terrain brought: true when the souls hang here and the player is back at the island's spawn. */
@@ -280,8 +305,12 @@ internal object SimFairySouls {
 		return true
 	}
 
-	/** SkyBlock has no death screen: the line in the chat, and the player stands at the spawn with full health. */
+	/** SkyBlock has no death screen: the line in the chat, and the player stands at the spawn with full health, or with [SimSettings.SOUL_DEATH_HUB] in the Hub. */
 	private fun die(player: ServerPlayer, soul: String?) {
+		val now = player.level().server.tickCount
+		// Still falling, or burning, on the way to the Hub.
+		if (now - diedAt < DEAD_TICKS) return
+		diedAt = now
 		val at = player.position()
 		player.sendSystemMessage(Component.literal("§c ☠ §r§7You died."))
 		player.sendSystemMessage(Component.literal("§cYou died and lost 1,000 coins!"))
@@ -289,7 +318,9 @@ internal object SimFairySouls {
 		player.clearFire()
 		val inMenu = player.containerMenu !== player.inventoryMenu
 		if (inMenu) player.closeContainer()
-		AotvSimulation.teleport(player, TestWorld.landing)
+		val hub = if (SimSettings.SOUL_DEATH_HUB.value) SimIslands.place(player.level().server, IslandType.HUB.name) else null
+		// In the next tick: vanilla is still at work on what killed them.
+		if (hub != null && hub !== SimIslands.here) TravelSimulation.moveTo(player, hub.landing, 1, hub) else AotvSimulation.teleport(player, SimIslands.here?.landing ?: TestWorld.landing)
 		stats.onDeath(soul, player.level().server.tickCount, inMenu)
 		log("DEATH at ${number(at.x)},${number(at.y)},${number(at.z)}${soul?.let { ", soul $it" } ?: ""}${if (inMenu) ", in a menu" else ""}")
 	}
@@ -304,7 +335,7 @@ internal object SimFairySouls {
 	}
 
 	private fun show(player: ServerPlayer, page: SoulPage) {
-		val items = SoulPages.items(page, found() ?: return).associateBy { it.slot }
+		val items = SoulPages.items(page, found()).associateBy { it.slot }
 		stats.onMenu(page)
 		log("MENU ${page.title}")
 		SimMenu.open(player, page.title, SoulPages.SIZE / 9, items.mapValues { (_, item) -> stack(item) }) { clicker, slot ->
@@ -324,9 +355,9 @@ internal object SimFairySouls {
 	private fun shown(found: Int): Int = (found - SimSettings.SOUL_MENU_FEWER.value).coerceAtLeast(0)
 
 	/** By area, what the guide counts. */
-	private fun found(): Map<SoulArea, Int>? {
-		val here = shown(state?.found?.size ?: return null)
-		return SoulArea.entries.associateWith { if (it == area) here else if (SimSettings.SOUL_OTHERS_FOUND.value) it.total else 0 }
+	private fun found(): Map<SoulArea, Int> = SoulArea.entries.associateWith { area ->
+		val souls = islands[area.island]
+		if (souls != null) shown(souls.count { state?.isFound(it) == true }) else if (SimSettings.SOUL_OTHERS_FOUND.value) area.total else 0
 	}
 
 	private fun stack(item: SoulPageItem): ItemStack {
@@ -354,12 +385,13 @@ internal object SimFairySouls {
 
 	private fun showTab(server: MinecraftServer) {
 		val state = state ?: return
-		val area = area ?: return
+		val area = here?.let(SoulArea::of) ?: return
+		val found = islands[here].orEmpty().count(state::isFound)
 		tabDue = false
 		tab.show(
 			server,
 			listOfNotNull(
-				"§b§lArea: §r§7${area.label}", " Fairy Souls: §e${state.found.size}§7/§d${area.total}".takeIf { SimSettings.SOUL_TAB.value }, "§e§lProfile: §r§a$PROFILE_NAME",
+				"§b§lArea: §r§7${area.label}", " Fairy Souls: §e$found§7/§d${area.total}".takeIf { SimSettings.SOUL_TAB.value }, "§e§lProfile: §r§a$PROFILE_NAME",
 			).map { Component.literal(it) },
 		)
 	}
@@ -385,4 +417,6 @@ internal object SimFairySouls {
 	private const val DEADLY = 5.0
 	private const val MENU_DEATH_TICKS = 3
 	private const val BESIDE = 2
+	/** A death takes so long: another one in it is none. */
+	private const val DEAD_TICKS = 3
 }
