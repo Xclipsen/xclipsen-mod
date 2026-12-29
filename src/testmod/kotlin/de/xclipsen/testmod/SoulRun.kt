@@ -11,7 +11,11 @@ import de.xclipsen.ircbridge.fairysouls.FoundSoul
 import de.xclipsen.ircbridge.fairysouls.SoulEvidence
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
+import net.minecraft.world.phys.BlockHitResult
+import net.minecraft.world.phys.EntityHitResult
+import net.minecraft.world.phys.Vec3
 import org.slf4j.LoggerFactory
+import java.util.Locale
 
 /**
  * An unattended run for the Fairy Souls of [SimFairySouls] (`scripts/sim-autotest.sh` with `XCLIPSEN_SIM_SCENARIO=fairysouls`,
@@ -41,6 +45,7 @@ internal object SoulRun {
 	private const val STATUS_TICKS = 100
 	/** From the command to the running bot: it may ask for a menu first. */
 	private const val START_TICKS = 100
+	private const val AIM_TICKS = 25
 
 	private var phase = Phase.SETTLE
 	private var ticks = 0
@@ -49,6 +54,8 @@ internal object SoulRun {
 	/** The bot's goal and the souls it has left out, as last logged. */
 	private var goal: String? = null
 	private var leftOut = ""
+	/** Ticks it has been turning to a soul. */
+	private var aiming = 0
 	/** Set by the server's answer: why the souls do not hang; empty when they do. */
 	private var answer: String? = null
 
@@ -82,6 +89,7 @@ internal object SoulRun {
 			}
 			Phase.RUN -> {
 				runTicks++
+				if (!CHECK) watchAim(client, player)
 				if (runTicks % STATUS_TICKS == 0) log("STATUS ${player.position()} fps=${client.fps}")
 				val over = if (CHECK) SoulCheck.tick(client) else !botGoesOn()
 				if (over || runTicks >= total) finish(client, if (!over) "the time is up" else if (CHECK || botSeen) null else "the bot did not start, see the chat")
@@ -142,6 +150,21 @@ internal object SoulRun {
 		if (now != null) log("BOT goes to $now")
 		return true
 	}
+
+	/** While the bot does not get its click off: what is under the crosshair instead of the soul. */
+	private fun watchAim(client: Minecraft, player: LocalPlayer) {
+		aiming = if (AutoFairySoulsBot.isRunning && AutoFairySoulsBot.doing == "Clicking") aiming + 1 else 0
+		if (aiming == 0 || aiming % AIM_TICKS != 0) return
+		val eye = player.eyePosition
+		val under = when (val hit = client.hitResult) {
+			is BlockHitResult -> "${hit.type.name.lowercase()} ${hit.blockPos.toShortString()} ${client.level?.getBlockState(hit.blockPos)?.block?.descriptionId} at ${text(hit.location)}"
+			is EntityHitResult -> "${hit.entity.type.descriptionId} at ${text(hit.location)}, %.2f blocks away".format(Locale.ROOT, hit.location.distanceTo(eye))
+			else -> "nothing"
+		}
+		log("BOT aims at $goal for $aiming ticks from the eye ${text(eye)} rot=%.2f/%.2f: $under".format(Locale.ROOT, player.yRot, player.xRot))
+	}
+
+	private fun text(at: Vec3) = "%.3f,%.3f,%.3f".format(Locale.ROOT, at.x, at.y, at.z)
 
 	private fun fail(reason: String): Boolean {
 		log("RUN RESULT FAILED: $reason")
