@@ -3,7 +3,9 @@ package de.xclipsen.ircbridge.fairysouls
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.automation.FakeMenuWorld
 import de.xclipsen.ircbridge.automation.MenuItem
+import de.xclipsen.ircbridge.automation.travel.BodyStep
 import de.xclipsen.ircbridge.automation.travel.IslandTrip
+import net.minecraft.core.BlockPos
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -98,7 +100,7 @@ class IslandRunTest {
 
 		override fun collect(island: IslandType): SoulRun {
 			this.island = island
-			return SoulRun(this, readsCounts = false)
+			return SoulRun(this, readsCounts = false) { null }
 		}
 
 		val collected = ArrayList<IslandType>()
@@ -146,6 +148,12 @@ class IslandRunTest {
 
 		override fun goNear(soul: FairySoul) = go(soul)
 		override fun goInReach(soul: FairySoul) = go(soul)
+
+		override fun goAlong(soul: FairySoul, at: BlockPos, isExact: Boolean) = error("there is no recipe")
+
+		override fun isLoaded(at: BlockPos): Boolean = error("there is no recipe")
+
+		override fun move(points: List<BodyStep>) = error("there is no recipe")
 
 		private fun go(soul: FairySoul) {
 			assertEquals(soul.island, at, "walks to ${soul.id} from another island")

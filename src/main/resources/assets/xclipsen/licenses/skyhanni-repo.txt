@@ -2,7 +2,8 @@ Visitor NPC data adapted from SkyHanni-REPO constants/Garden.json
 https://github.com/hannibal002/SkyHanni-REPO
 Revision: 0c31cc286f653605bf12f423beb90424eeee31cd
 
-The places near the Fairy Souls ("near" in fairy-souls.json) adapted from SkyHanni-REPO constants/island_graphs
+The places near the Fairy Souls ("near" in fairy-souls.json) and the ways to some of them ("along" in fairy-soul-recipes.json) adapted from
+SkyHanni-REPO constants/island_graphs
 https://github.com/hannibal002/SkyHanni-REPO
 Revision: 65460a51b354ffa92bf1f2aee0167d838d63ed54
 
