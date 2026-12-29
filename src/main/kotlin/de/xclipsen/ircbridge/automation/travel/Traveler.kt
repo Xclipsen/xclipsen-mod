@@ -20,6 +20,7 @@ import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
 import net.minecraft.tags.FluidTags
 import net.minecraft.util.Mth
+import net.minecraft.world.entity.ai.attributes.Attributes
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.ceil
@@ -328,6 +329,8 @@ internal class Traveler(
 	private var warpLooks = 0
 	/** Ticks the feet have stood at the start of a warp of the way ([waitsForWarp]). */
 	private var warpWaits = 0
+	/** The cell whose middle the feet crept to for the warp of the way ([creeps]). */
+	private var crept: Long? = null
 	/** The feet landed off the way ([trackFall]): it goes on from there with a new one. */
 	private var fellBeside = false
 	/** Drawn per walk: how far ahead the walk looks, and how high over the ground there. */
@@ -983,7 +986,7 @@ internal class Traveler(
 		/** A search from [start] with the prices of [water], to be made on the planner's thread; it reads the pads as walls ([PadGuard.plan]). */
 		fun search(
 			start: Long, maxNodes: Int, maxBlocks: Double, water: WaterWay, goals: LongSet = LongSets.EMPTY_SET, goal: TravelGoal? = null,
-			physics: WalkPhysics = this.physics,
+			physics: WalkPhysics = this.physics, leaping: Boolean = options.leaps,
 		): WalkSearch {
 			val strict = pads.plan(this.cells, start, *goals.toLongArray())
 			// Only the trip itself may squeeze past a pad, and not with a leap.
@@ -993,7 +996,7 @@ internal class Traveler(
 				cells, start, maxNodes = maxNodes, maxBlocks = maxBlocks, bannedEdges = banned, physics = physics,
 				floorCost = if (past == null) floorCost else { x, y, z -> floorCost(x, y, z) + past.price(x, y, z) },
 				goals = goals, instead = goal?.let { it::detour }, insteadWithin = goal?.reach ?: 0, seen = seen, water = water, stands = if (goal != null) stands else null,
-				climbs = if (options.climbs) WalkClimb(cells, physics, ladderGear) else null, leaps = if (options.leaps) WalkLeap(strict, physics, missed) else null,
+				climbs = if (options.climbs) WalkClimb(cells, physics, ladderGear) else null, leaps = if (options.leaps && leaping) WalkLeap(strict, physics, missed) else null,
 				warps = if (goal != null) warp?.invoke(cells) else null,
 				moveCost = if (water.warping) WARPED_MOVES else 1.0, climbCost = if (!water.warping) 1.0 else if (ladderGear != null) WARPED_CLIMBS else WARPED_MOVES,
 				beyondPrice = beyondPrice, passing = past?.let { it::passing },
@@ -1008,8 +1011,8 @@ internal class Traveler(
 			val map = checkNotNull(stands).map
 			return EtherwarpWay(
 				cells, start, map, gear,
-				field = { GoalField(map, physics, water.least(physics.runSpeed), if (options.climbs) 1.0 else null, if (options.leaps) 1.0 else null) },
-				walk = { from, to -> search(from, PLAN_NODES, Double.MAX_VALUE, water, to?.cells ?: LongSets.EMPTY_SET, to) },
+				field = { leaps -> GoalField(map, physics, water.least(physics.runSpeed), if (options.climbs) 1.0 else null, if (options.leaps && leaps) 1.0 else null) },
+				walk = { from, to, leaps -> search(from, PLAN_NODES, Double.MAX_VALUE, water, to?.cells ?: LongSets.EMPTY_SET, to, leaping = leaps) },
 				run = { search, isEnough -> job.search(search, isEnough) },
 				skip = { refused.contains(it) || landsBadly(it) }, banned, feet, pause = job::pause,
 			)
@@ -1254,6 +1257,7 @@ internal class Traveler(
 			this.stranded = stranded
 			return
 		}
+		crept = null
 		state.warpsOn(goalDistance(player), wayBehind(), found.found)
 		trip?.path = way
 		legStartTick = tick
@@ -1269,6 +1273,24 @@ internal class Traveler(
 			return false
 		}
 		coast(player)
+		return true
+	}
+
+	/** The warp ahead only shows from the middle of its cell and not from where the feet came to rest in it: true once they creep there, which they try once ([CreepDrive]). */
+	private fun creeps(player: LocalPlayer, trip: Trip): Boolean {
+		val from = trip.path.cells[trip.path.ownAt - 1]
+		if (!options.warpWays || crept == from || !player.onGround()) return false
+		val range = currentGear()?.takeIf { it.slot >= 0 }?.range ?: return false
+		val target = EtherwarpHops.floorTarget(liveCells, trip.path.cells[trip.path.ownAt])
+		if (target == EtherwarpRays.NONE || noWarpTarget(target, LavaEdges(liveCells))) return false
+		val shows = { x: Double, y: Double, z: Double -> EtherwarpHops.shows(liveCells, x, y + EtherwarpRays.SNEAK_EYE_HEIGHT, z, target, range) }
+		val x = BlockPos.getX(from) + 0.5
+		val z = BlockPos.getZ(from) + 0.5
+		if (!shows(x, player.y, z)) return false
+		crept = from
+		log("CREEP to the middle of ${short(from)} from ${fmt(player.x)},${fmt(player.z)}: only from there it sees ${short(target)}")
+		state.phase = Phase.MOVING
+		pressMove(player, CreepDrive(liveCells, x, z, player.xRot, physics, player.getAttributeValue(Attributes.SNEAKING_SPEED), shows).also { drive = it })
 		return true
 	}
 
@@ -1652,8 +1674,9 @@ internal class Traveler(
 		val warp = isWarp(trip)
 		if (warp && waitsForWarp(player, trip)) return false
 		if (!leap && tick >= nextHopCheck &&
-			if (warp) hopPast(player, steer.progress, "as planned") else hopPast(player, steer.progress, "past a climb", leastGain(HOP_OUT_BLOCKS))
+			if (warp) hopPast(player, steer.progress, "as planned", if (options.warpWays) PLANNED_WARP_BLOCKS else HOP_OUT_BLOCKS) else hopPast(player, steer.progress, "past a climb", leastGain(HOP_OUT_BLOCKS))
 		) return true
+		if (warp && creeps(player, trip)) return false
 		// A warp without the mana for it by now, or with something in between: another way is planned.
 		beginMove(player, trip, if (warp) null else if (leap) leapAhead ?: leapDrive(trip) else climbDrive(trip))
 		return false
@@ -1842,6 +1865,12 @@ internal class Traveler(
 		if (!current.isDone && !current.hasFailed) return
 		if (step.isActive) step.finish(keepCamera = true)
 		drive = null
+		if (current is CreepDrive) {
+			// The warp is tried from there, however near they got.
+			log("CREPT to ${fmt(player.x)},${fmt(player.z)}${if (current.hasFailed) ": ${current.failure}" else ""}")
+			state.phase = Phase.WALKING
+			return
+		}
 		val to = trip.path.ownAt
 		val name = moveName(trip)
 		if (current.isDone) {
@@ -2733,6 +2762,8 @@ internal class Traveler(
 		private const val RESCUE_COAST_TICKS = 12
 		/** A warp out of a stall is worth it from this many blocks of way on. */
 		private const val HOP_OUT_BLOCKS = 4.0
+		/** Where no way on foot leads on ([TravelOptions.warpWays]) even the next ledge is. */
+		private const val PLANNED_WARP_BLOCKS = 0.5
 		/**
 		 * With warps a climb or a leap costs so many times its time: they go past most of a way round it (at 1 some walks took four
 		 * times as long as round it, at 6 as long as at 3).
