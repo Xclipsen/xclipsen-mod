@@ -523,6 +523,9 @@ long as the goal is not loaded it comes nearer on foot first, as every trip does
   came to rest, the trip looks for another one from right there. A warp that is refused or lands elsewhere is not tried again. Five looks a trip at most.
 - **What it costs:** up to 400,000 rays on the planner's thread, as many again for the way out, never longer than four seconds each, while the feet stand.
   What it finds is right; what it does not find may still be there, as places are tried in steps.
+- **How far it gets:** of 61 Fairy Souls on twelve islands that no way on foot leads to but a warp or a few do, the offline walker with the option on gets to 54, together with the
+  check for goals in a pocket, without which such trips first wander about (2026-12-29). Half of the looks took up to about a second, those over wide open ground up to 11. Two of the others hang on
+  an aim from the very middle of a cell, where the feet do not come to rest; for the rest the rays run out or the aim is lost at the click.
 
 ### In the Rift
 

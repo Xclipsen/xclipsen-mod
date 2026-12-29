@@ -365,6 +365,7 @@ internal class EtherwarpWay(
 		private val places: Places
 		private val taken = LongOpenHashSet()
 		private val spaced = LongOpenHashSet()
+		private val rims = LongOpenHashSet()
 		private var at = 0
 		private var spacing = 0
 
@@ -381,7 +382,7 @@ internal class EtherwarpWay(
 			places = sorted(found, costs)
 		}
 
-		/** The next [most] that a warp may land on, not more than one of them in a cube of [spacing] blocks. */
+		/** The next [most] that a warp may land on: in a cube of [spacing] blocks the cheapest, and the cheapest at an edge, as from afar mostly only the side of a block shows. */
 		fun next(most: Int, spacing: Int): List<Landing> {
 			if (spacing != this.spacing) at = 0
 			this.spacing = spacing
@@ -389,12 +390,14 @@ internal class EtherwarpWay(
 			while (at < places.size && landings.size < most) {
 				val cell = places.cells[at]
 				val cost = places.costs[at++]
-				if (taken.contains(cell) || dead.contains(cell) || spacing > 1 && spaced.contains(coarse(cell, spacing))) continue
+				val cube = coarse(cell, spacing)
+				if (taken.contains(cell) || dead.contains(cell) || spacing > 1 && spaced.contains(cube) && rims.contains(cube)) continue
 				val target = EtherwarpHops.floorTarget(cells, cell)
 				if (target == EtherwarpRays.NONE || !WalkCells.standable(cells, cell) || skip(target)) continue
+				val sides = openSides(target)
+				if (spacing > 1 && !(if (sides == TOP_ONLY) spaced else rims).add(cube)) continue
 				taken.add(cell)
-				if (spacing > 1) spaced.add(coarse(cell, spacing))
-				landings += Landing(cell, target, cost, openSides(target))
+				landings += Landing(cell, target, cost, sides)
 			}
 			return landings
 		}
@@ -561,6 +564,7 @@ internal class EtherwarpWay(
 		private const val AIM_RAYS = 12
 
 		private const val TOP = 0
+		private const val TOP_ONLY = 1 shl TOP
 		private val SIDES = arrayOf(intArrayOf(0, 1, 0), intArrayOf(-1, 0, 0), intArrayOf(1, 0, 0), intArrayOf(0, 0, -1), intArrayOf(0, 0, 1), intArrayOf(0, -1, 0))
 		/** Just inside a side: the ray ends in the block and not in the one before it. */
 		private const val INSIDE = 0.5
