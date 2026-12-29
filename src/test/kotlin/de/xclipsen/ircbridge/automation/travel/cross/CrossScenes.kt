@@ -44,6 +44,7 @@ class CrossScenes : Function<String, String> {
 			}
 			// How far from the start it gives up.
 			"closed" -> play(terrain, "p1", BlockPos(60, FLOOR, 3), BlockPos(82, FLOOR, 22), BlockPos(60, FLOOR, 3), view = 4) { _, _, _ -> true }
+			"shut off" -> play(terrain, "p1", BlockPos(60, FLOOR, 3), BlockPos(82, FLOOR, 38), BlockPos(60, FLOOR, 3), view = 4) { _, _, _ -> true }
 			"leaps" -> play(terrain, "p1", BlockPos(8, FLOOR, 10), BlockPos(100, FLOOR + 3, 10), BlockPos(100, FLOOR + 3, 10)) { _, _, _ -> true }
 			"leap down" -> play(terrain, "p1", BlockPos(8, FLOOR + 6, 10), BlockPos(100, FLOOR + 4, 10), BlockPos(100, FLOOR + 4, 10)) { _, _, _ -> true }
 			// While the feet are on the ladder: other jumps, then a new goal.
