@@ -41,6 +41,7 @@ Galatea, Dungeon Hub, Rift, Farming Islands, Critter Safari, Golemforge, Torrhus
   planned either, except in the Rift: Mob Killing stops there (`Traveler.isShutIn`).
 - `WalkSearch.leadsBack` also says no where another way would lead back (2 to 20 % of the places in the Rift): fine for a flight, too strict for anything else.
 - It hesitates about 0.3 s where a narrow way turns right before a drop (57 times on 224 ways on foot, most in The End), and rarely slides off an edge at Speed 500.
+  In the shaft at (503, 78, 288) of the stored Crystal Hollows it takes about 0.5 s too long. An earlier state hung there in 2 of 24 walks (`42a`, `44b`), this one in none of 24.
 - Backwater Bayou has no map, Lotus Atoll only the rim. Crystal Hollows and Garden differ by lobby and player: there it knows what it has seen itself.
 - Mobs and players are not in the plan. On Hypixel they do not push; a player who stands in the way is walked around.
 
