@@ -253,8 +253,10 @@ class CrossWalkTest {
 	fun `for a goal shut off well inside the loaded world it goes nowhere`() {
 		// The same with a room two chunks inside of what is known. It may set off before the chunks around are looked up.
 		tunnels(176, depth = 80) { x, z -> x in 3..170 && z in 2..4 || x in 80..84 && z in 36..40 }
-		val (status, reason, off, events) = scene("shut off")
+		val end = scene("shut off")
+		val (status, reason, off, events) = end
 		assertEquals("NO_WAY", status, "$reason $events")
+		assertEquals("true", end.last(), "nothing leads there from anywhere")
 		assertTrue("no way leads to" in reason, reason)
 		assertTrue(off.toDouble() < 12.0, "gave up $off blocks from the start: $events")
 	}
