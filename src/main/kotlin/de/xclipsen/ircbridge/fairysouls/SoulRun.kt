@@ -108,8 +108,8 @@ internal interface SoulBody {
  * ([SoulOrder]), next to it, a click, the answer. A soul that does not work out is left out for this run with the reason and
  * never tried again; after every soul the rest is looked at anew. It ends once nothing is left to find or to try.
  *
- * That no way leads to a soul is held against the place first: the soul comes up once more, from elsewhere or once nothing
- * else is left. Two of them in a row from the same place mean that the bot is stuck there, and it gets out by `/warp`.
+ * That no way leads to a soul is held against the place first: the soul comes up once more, after those not tried yet, from
+ * elsewhere or once nothing else is left. Two of them in a row from the same place mean that the bot is stuck there, and it gets out by `/warp`.
  *
  * The rules only: [SoulBody] is the game, and the failsafes are the bot's. Client thread.
  */
@@ -172,6 +172,9 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 
 	/** The souls no way led to, the last time each: they come up once more. */
 	private val postponed = HashMap<String, NoWay>()
+
+	/** All souls no way led to before, also where it was the place's fault: to look for one again takes long, so the others come first. */
+	private val doubted = HashSet<String>()
 
 	/** The last trip, if it found no way and the bot has not got anywhere since. */
 	private var lastNoWay: NoWay? = null
@@ -237,7 +240,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 			return enter(State.COUNT)
 		}
 		val (here, others) = left().partition { soul -> postponed[soul.id]?.let(::isHere) == true }
-		val soul = others.firstOrNull() ?: here.firstOrNull { postponed.getValue(it.id).reason == NO_WAY }
+		val soul = others.firstOrNull { it.id !in doubted } ?: others.firstOrNull() ?: here.firstOrNull { postponed.getValue(it.id).reason == NO_WAY }
 		if (soul == null) {
 			here.forEach { out[it.id] = LeftOut(it, postponed.getValue(it.id).reason) }
 			// An answer that belongs to no soul for sure may have been the last one: the end waits for the counts.
@@ -310,6 +313,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		if (body.hasNoWay && next != null && goToAnyStand(soul, next)) return
 		if (!body.hasNoWay) return leaveOut(soul, body.tripProblem)
 		val failure = NoWay(soul, body.x, body.y, body.z)
+		doubted += soul.id
 		val last = lastNoWay
 		// For the same two it got out once already, and there is still no way to them: that is not the place's fault.
 		if (last != null && last.soul.id != soul.id && isHere(last) && !(last.soul.id in freed && soul.id in freed)) return getOut(last, failure)
