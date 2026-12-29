@@ -16,7 +16,12 @@ internal class IslandSouls(
 	val left: Int?,
 	/** The game's count is over another number of souls than the list has: one of the two is out of date. */
 	val outdated: Boolean = false,
-)
+	/** How many there are: the game's number where it counts more than the list has. */
+	val total: Int = found.size + missing.size + unsure.size,
+) {
+	/** "78/81", or "3+/81" while only so many are known for sure. */
+	val label: String get() = left?.let { "${total - it}/$total" } ?: "${found.size}+/$total"
+}
 
 /** Puts together what clicks, the game's counts and other mods' lists say about a profile's souls. Never forgets a soul. Pure. */
 internal object SoulLedger {
@@ -83,18 +88,19 @@ internal object SoulLedger {
 		val found = countNow(profile, souls, count)
 		val left = count.total - found
 		val outdated = count.total != souls.size
+		val total = maxOf(count.total, souls.size)
 		return when {
-			left == 0 && count.total >= souls.size -> IslandSouls(souls, emptyList(), emptyList(), 0, outdated)
-			island in profile.strays || count.total < souls.size -> IslandSouls(known, emptyList(), rest, null, outdated)
-			found == 0 -> IslandSouls(emptyList(), souls, emptyList(), left, outdated)
+			left == 0 && count.total >= souls.size -> IslandSouls(souls, emptyList(), emptyList(), 0, outdated, total)
+			island in profile.strays || count.total < souls.size -> IslandSouls(known, emptyList(), rest, null, outdated, total)
+			found == 0 -> IslandSouls(emptyList(), souls, emptyList(), left, outdated, total)
 			known.size > found -> {
 				// Some of the known ones are not found: doubt the weakest evidence first, a whole kind at once.
 				val doubtful = LinkedHashSet<FairySoul>()
 				for (by in SoulEvidence.entries) if (doubtful.size < known.size - found) known.filterTo(doubtful) { profile.found[it.id]?.by == by }
-				IslandSouls(known.filter { it !in doubtful }, emptyList(), rest + doubtful, left, outdated)
+				IslandSouls(known.filter { it !in doubtful }, emptyList(), rest + doubtful, left, outdated, total)
 			}
-			known.size == found -> IslandSouls(known, rest, emptyList(), left, outdated)
-			else -> IslandSouls(known, emptyList(), rest, left, outdated)
+			known.size == found -> IslandSouls(known, rest, emptyList(), left, outdated, total)
+			else -> IslandSouls(known, emptyList(), rest, left, outdated, total)
 		}
 	}
 

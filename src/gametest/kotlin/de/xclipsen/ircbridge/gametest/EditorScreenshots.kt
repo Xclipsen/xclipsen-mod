@@ -204,6 +204,7 @@ object EditorScreenshots : ScreenshotProvider {
 		config.pestTimerModuleEnabled = true
 		config.pestTimerHudEnabled = true
 		config.dailiesHudEnabled = false
+		config.autoFairySoulsModuleEnabled = true
 		config.hudElements = mutableMapOf()
 		mod.saveAndApplyConfig(config)
 		return XclipsenHudEditorScreen(null, mod)
