@@ -212,6 +212,19 @@ internal class TravelState(
 	}
 
 	/**
+	 * Where no way on foot leads on one by etherwarps does, [toGoal] or out of there, with [distance] blocks to the goal and [way]
+	 * behind the trip. What was tried from this side of the warps counts no more.
+	 */
+	fun warpsOn(distance: Double, way: Double, toGoal: Boolean) {
+		val trip = trip ?: return
+		trip.inLegs = !toGoal
+		nearest(distance, way)
+		emptyLegs = 0
+		looksAnew()
+		forgetTrouble()
+	}
+
+	/**
 	 * A way was found with [distance] blocks to the goal and [way] blocks behind the trip. True when it only goes round in
 	 * circles: what was seen of the world is forgotten once it is unloaded, so a trip may head for the same dead end again. One
 	 * that leads [toGoal] may go round as far as it wants.

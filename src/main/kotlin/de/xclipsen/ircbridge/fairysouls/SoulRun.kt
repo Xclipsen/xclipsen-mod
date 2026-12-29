@@ -84,6 +84,9 @@ internal interface SoulBody : CountBody, WalkBody {
 	/** [Trip.FAILED] because no way leads there; one may lead to other places. */
 	val hasNoWay: Boolean
 
+	/** And none does from anywhere else, as far as the island is known: that says nothing about the place the player is at. */
+	val isShutOff: Boolean
+
 	/** Sets out for an open place of the island by `/warp`, from where the ways to [souls] are looked for anew; [hold] ends it. */
 	fun getOut(souls: List<FairySoul>)
 	val exit: Exit
@@ -350,7 +353,8 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 					if (goToAnyStand(soul, SoulBody.Stand.SPOT)) return
 				}
 				if (body.tick - arrivedTick <= SEARCH_TICKS) return
-				if (body.sees(soul)) leaveOut(soul, "no place to click it from") else if (isAround) noWay(soul) else leaveOut(soul, "nothing hangs there")
+				// From afar only what is on this side of it was looked at.
+				if (isAround) noWay(soul) else leaveOut(soul, if (body.sees(soul)) "no place to click it from" else "nothing hangs there")
 			}
 		}
 	}
@@ -413,7 +417,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 	/** The way failed: without one it goes to a place of another kind, from [next] on, if there is any. A recipe is another way, whatever stopped this one. */
 	private fun failed(soul: FairySoul, next: SoulBody.Stand?) {
 		if (body.hasNoWay && next != null && goToAnyStand(soul, next)) return
-		if (body.hasNoWay && pocketOf != null && pocketOf != soul.id) return getOut(NoWay(soul, body.x, body.y, body.z))
+		if (body.hasNoWay && !body.isShutOff && pocketOf != null && pocketOf != soul.id) return getOut(NoWay(soul, body.x, body.y, body.z))
 		if (soul.id !in byRecipe && recipeOf(soul)?.let(::begin) == true) return
 		if (!body.hasNoWay) return leaveOut(soul, body.tripProblem)
 		if (!body.sees(soul) && around.add(soul.id)) {
@@ -430,12 +434,13 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 		doubted += soul.id
 		val last = lastNoWay
 		// For the same two it got out once already, and there is still no way to them: that is not the place's fault.
-		if (last != null && last.soul.id != soul.id && isHere(last) && !(last.soul.id in freed && soul.id in freed)) {
+		if (!body.isShutOff && last != null && last.soul.id != soul.id && isHere(last) && !(last.soul.id in freed && soul.id in freed)) {
 			forgive(last)
 			pocketOf = null
 			return getOut(last, failure)
 		}
 		count(failure)
+		if (body.isShutOff) lastNoWay = last
 		// Its own recipe led no further than here: the second try is only one from outside.
 		if (pocketOf == soul.id && soul.id !in out) getOut() else next()
 	}

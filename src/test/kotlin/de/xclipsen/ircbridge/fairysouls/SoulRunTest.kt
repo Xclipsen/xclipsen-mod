@@ -33,6 +33,7 @@ class SoulRunTest {
 		/** Whether no way leads to a soul from where the player is. */
 		var noWay: (FairySoul) -> Boolean = { false }
 		override var hasNoWay = false
+		override var isShutOff = false
 
 		/** What a `/warp` out does, and where it leads. */
 		var ways: (Int) -> SoulBody.Exit = { SoulBody.Exit.OUT }
@@ -321,6 +322,30 @@ class SoulRunTest {
 		assertEquals(1, game.trips.count { it == "reach 30" })
 		assertEquals(listOf("no way there"), run.leftOut.map { it.reason })
 		assertEquals(8, run.foundNow)
+	}
+
+	@Test
+	fun `seen from afar with no place to click it from it still gets its second try from elsewhere`() {
+		val game = many()
+		game.noWay = { it === game.all[0] && game.x < 25 }
+		game.inReach = { true }
+		// From the other side of the gap none of it can be clicked.
+		game.has = { _, _ -> game.trips.last() != "reach 30" }
+		val run = game.play()
+		assertEquals(9, run.foundNow, run.summary("Safari"))
+		assertEquals(listOf("near 30", "reach 30", "near 60"), game.trips.take(3))
+		assertEquals(listOf("near 30", "stand 30"), game.trips.takeLast(2))
+	}
+
+	@Test
+	fun `souls that are shut off from everywhere are not the place's fault`() {
+		val game = many()
+		game.noWay = { it !== game.all[0] && it.at.x < 100 }
+		game.isShutOff = true
+		val run = game.play()
+		assertEquals(0, game.exits)
+		assertEquals("", run.problem)
+		assertEquals(game.all.count { it.at.x < 100 } - 1, run.leftOut.size)
 	}
 
 	@Test
@@ -971,6 +996,25 @@ class SoulRunTest {
 		assertEquals(1, run.foundNow)
 		assertEquals(setOf("stuck here, no /warp leads out"), run.leftOut.map { it.reason }.toSet())
 		assertTrue(run.isDone)
+	}
+
+	@Test
+	fun `a soul nothing leads to from anywhere is not a reason to get out of there`() {
+		val game = pockets()
+		game.isShutOff = true
+		game.noWay = { it === game.all[8] }
+		val run = game.play()
+		assertEquals(0, game.exits)
+		assertEquals(listOf(game.all[8]), run.leftOut.map { it.soul })
+	}
+
+	@Test
+	fun `without an answer to three clicks from where the recipe ends it is over, and not all done again`() {
+		val game = throughWater()
+		game.answers = { _, _ -> null }
+		assertEquals("no answer to 3 clicks", game.play().leftOut.singleOrNull()?.reason)
+		assertEquals(3, game.clicks.size)
+		assertEquals(listOf("cell 200", "move 208"), game.trips)
 	}
 
 	@Test

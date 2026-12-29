@@ -129,7 +129,7 @@ item or line ends the visit with a message and the whole menu in the log (`Tia's
 |---|---|---|
 | `COUNT` | only after an answer that belongs to no soul for sure: the guide again | `PICK` |
 | `PICK` | plans the round anew and takes its first soul | `GO`, `STAND`, or `DONE` with nothing left |
-| `GO` | the shared `Traveler` with `/warp`s to within 2.5 blocks of the listed place (`near`), or by a recipe (below) leg by leg | `STAND` once the armor stand is loaded and can be clicked from somewhere |
+| `GO` | the shared `Traveler` with `/warp`s, and etherwarps where [no way on foot leads](travel.md#where-no-way-on-foot-leads) (`SOUL_TRIPS`), to within 2.5 blocks of the listed place (`near`), or by a recipe (below) leg by leg | `STAND` once the armor stand is loaded and can be clicked from somewhere |
 | `MOVE` | where a recipe says so the body goes on by itself, through water or down onto a ledge. What goes wrong there is tried once more from the start of the recipe | `GO`, or `CLICK` where the recipe ends in the water |
 | `STAND` | the `Traveler` to the quickest of the cells that see the stand within reach | `CLICK`, or `STEP` for an exact spot |
 | `STEP` | small sneaked steps to the spot in that cell, 4 s at most; else another place, 3 at most | `CLICK` |
@@ -142,15 +142,16 @@ item or line ends the visit with a message and the whole menu in the log (`Tia's
 unsure ones by the shortest round: always the nearest next (`WarpChoice.guess`, without `/warp`s; what no way on foot leads to comes
 last), then 2-opt and moving short stretches. Only when at most half of the unsure ones can be missing do those of the newest SkyBlock version (`since`) come first, and among older ones the round. It is planned again after every soul.
 
-**No way next to it** does not mean out of reach: a soul may hang behind a fence or over a gap. So with its armor stand not seen yet the
+**No way next to it**, not by etherwarps either, does not mean out of reach: a soul may hang behind a fence or over a gap. So with its armor stand not seen yet the
 bot goes on to any place within 5.5 blocks of it (feet to soul) that a way does lead to, once per soul, and again after a `/warp` out. From
-there the search for a place to click it from goes on as always.
+there the search for a place to click it from goes on as always. When that finds none, the soul has seen one side of it only: it counts as no way there.
 
 **No way there**, not even that, is held against the place first. The soul waits and comes up once more, after all that were not tried yet, from more
 than 24 blocks away or once nothing else is left; the second time it is left out. Two different souls in a row from the same place, with none reached in between, mean that
 the bot is stuck: `SoulExit` takes the usable `/warp` of the island (`WarpMemory`) with the shortest guessed way on to a soul, one it did
 not take before if there is one, never one that lands right there or in the same closed part. Neither soul counts as failed then; if both
-fail in a row again after that, it is theirs and not the place's fault. The shared `WarpLimits` are waited for, up to 5 minutes; a fight or
+fail in a row again after that, it is theirs and not the place's fault. A soul that nothing leads to from anywhere (`Traveler.isShutOff`)
+never counts for that. The shared `WarpLimits` are waited for, up to 5 minutes; a fight or
 a mob within 8 blocks may hold the command back for 60 s. From the command to the arrival the failsafes leave out what they leave out
 during a trip's own `/warp`. The next time it is stuck after three tries, all souls still open there are left out: on one island the run
 ends and says so, over all islands it goes on with the next one. Without a usable `/warp` the souls are left out as "stuck here, no /warp
@@ -186,7 +187,7 @@ any soul. A place in another closed part of the island is reached by the same tr
   go up, the `Traveler` takes the body (up in water, out of lava), and the recipe begins anew; after the second time the soul is left out.
 - Where the recipe ends in the water the soul is clicked from there, with the body held at the point. The rules of the click are the same.
 - *Out again*: hardly any place a `move` leads to has a way on. So the first soul no way leads to from there is not held against that soul: the bot gets out by
-  `/warp` at once, and not as one of the three tries. If the recipe itself leads no further after a `move`, the soul's second try begins outside as well.
+  `/warp` at once, and not as one of the three tries (a soul nothing leads to from anywhere is left out of that as well). If the recipe itself leads no further after a `move`, the soul's second try begins outside as well.
 - The failsafe looks for jumps of more than 6 blocks in a tick. A fall has less than 4, so none of this trips it, and a foreign teleport
   still does.
 

@@ -15,13 +15,13 @@ class CrossWalkTest {
 	@TempDir
 	lateinit var folder: File
 
-	/** Writes an island of [width] by [DEPTH] blocks whose corner is at [west], 60, [north]; [block]: 1 air, 2 stone, 3 stairs, 4 water, 5 lava, 6 a ladder on a wall to the east, 7 slime. */
-	private fun island(width: Int = WIDTH, west: Int = 0, north: Int = 0, block: (x: Int, y: Int, z: Int) -> Int) {
+	/** Writes an island of [width] by [depth] blocks whose corner is at [west], 60, [north]; [block]: 1 air, 2 stone, 3 stairs, 4 water, 5 lava, 6 a ladder on a wall to the east, 7 slime. */
+	private fun island(width: Int = WIDTH, west: Int = 0, north: Int = 0, depth: Int = DEPTH, block: (x: Int, y: Int, z: Int) -> Int) {
 		val names = listOf("void", "air", "stone", "oak_stairs[facing=east]", "water", "lava", "ladder[facing=west]", "slime_block")
-		val states = ByteArray(HEIGHT * DEPTH * width * 2)
-		for (y in 0 until HEIGHT) for (z in 0 until DEPTH) for (x in 0 until width) states[((y * DEPTH + z) * width + x) * 2] = block(x, y, z).toByte()
+		val states = ByteArray(HEIGHT * depth * width * 2)
+		for (y in 0 until HEIGHT) for (z in 0 until depth) for (x in 0 until width) states[((y * depth + z) * width + x) * 2] = block(x, y, z).toByte()
 		File(folder, "test.bin").writeBytes(states)
-		File(folder, "test.json").writeText("""{"x0":$west,"y0":60,"z0":$north,"shape":[$HEIGHT,$DEPTH,$width],"names":[${names.joinToString(",") { "\"$it\"" }}]}""")
+		File(folder, "test.json").writeText("""{"x0":$west,"y0":60,"z0":$north,"shape":[$HEIGHT,$depth,$width],"names":[${names.joinToString(",") { "\"$it\"" }}]}""")
 		File(folder, "pads.csv").writeText("island,kind,block,leads_to,x1,x2,y1,y2,z1,z2,source\n")
 	}
 
@@ -32,7 +32,7 @@ class CrossWalkTest {
 	}
 
 	/** Tunnels in stone, high enough to run: [open] says where. */
-	private fun tunnels(width: Int, open: (x: Int, z: Int) -> Boolean) = island(width) { x, y, z -> if (y in FLOOR until FLOOR + 5 && open(x, z)) 1 else 2 }
+	private fun tunnels(width: Int, depth: Int = DEPTH, open: (x: Int, z: Int) -> Boolean) = island(width, depth = depth) { x, y, z -> if (y in FLOOR until FLOOR + 5 && open(x, z)) 1 else 2 }
 
 	/** How the scene [name] of [CrossScenes] ends: arrived or what failed, the reason, how far the feet are from the goal, and the events on the way. */
 	private fun scene(name: String): List<String> {
@@ -174,6 +174,47 @@ class CrossWalkTest {
 	}
 
 	@Test
+	fun `up a tower no way leads to it warps, once there is mana for it, and only when it may`() {
+		island { x, y, z -> if (y < FLOOR || y < FLOOR + 12 && x in 96..104 && z in 28..36) 2 else 1 }
+		for (name in listOf("tower", "tower without mana", "tower with a soul")) {
+			val (status, reason, off, events, height) = scene(name)
+			assertEquals("ARRIVED", status, "$name: $reason $events")
+			assertTrue(off.toDouble() < 3.5 && height.toDouble() > 75.9, "$name: $off blocks off at $height, $events")
+		}
+		assertTrue(legs(walk("p1w", places = "8,${60 + FLOOR},32;100,${72 + FLOOR},32")).single()[6].startsWith("no_way"))
+	}
+
+	@Test
+	fun `over a gap too wide for one warp it takes the pillar in it`() {
+		island(176) { x, y, z -> if (y < FLOOR && (x < 40 || x > 146) || y < FLOOR + 3 && x in 88..98 && z in 27..37) 2 else 1 }
+		val (status, reason, _, events) = scene("gap")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue(Regex("WARP landed").findAll(events).count() >= 2, events)
+	}
+
+	@Test
+	fun `out of a room with a window high up it warps, and then goes on to a goal far away`() {
+		island(176) { x, y, z ->
+			val wall = x in 6..18 && z in 26..38 && !(x in 7..17 && z in 27..37)
+			if (y < FLOOR || wall && y < 18 && !(x == 18 && z in 31..33 && y in FLOOR + 8..FLOOR + 10) || y == 18 && x in 6..18 && z in 26..38) 2 else 1
+		}
+		val (status, reason, _, events) = scene("room")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue("WARP landed" in events, events)
+	}
+
+	@Test
+	fun `a long way to where the warp out begins is not dropped for a next leg`() {
+		island(176) { x, y, z ->
+			val wall = x in 50..110 && z in 26..46 && !(x in 51..109 && z in 27..45) || x == 66 && z in 27..43
+			if (y < FLOOR || wall && y < 18 && !(x == 50 && z in 28..30 && y in FLOOR + 8..FLOOR + 10) || y in 18..19 && x in 50..110 && z in 26..46) 2 else 1
+		}
+		val (status, reason, _, events) = scene("long room")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue("WARP landed" in events, events)
+	}
+
+	@Test
 	fun `a warp that ends over a ledge beside a pit comes down on it`() {
 		// A step down to the last two blocks before the pit: the warp often ends a block over them, with the run still in the keys.
 		val low = FLOOR + 6
@@ -242,11 +283,32 @@ class CrossWalkTest {
 
 	@Test
 	fun `a goal shut off in the loaded world gets one look at the rest and no tour`() {
-		// The goal's room has no door, and the tunnel beside it leads on out of sight, to a dead end 110 blocks from the start.
+		// The goal's room has no door, but nobody knows what is a chunk behind it. The tunnel beside it leads on out of sight, to a dead end 110 blocks from the start.
 		tunnels(176) { x, z -> x in 3..170 && z in 2..4 || x in 80..84 && z in 20..24 }
 		val (status, reason, off, events) = scene("closed")
 		assertEquals("NO_WAY", status, "$reason $events")
 		assertTrue(off.toDouble() < 45.0, "gave up $off blocks from the start: $events")
+	}
+
+	@Test
+	fun `for a goal shut off well inside the loaded world it goes nowhere`() {
+		// The same with a room two chunks inside of what is known. It may set off before the chunks around are looked up.
+		tunnels(176, depth = 80) { x, z -> x in 3..170 && z in 2..4 || x in 80..84 && z in 36..40 }
+		val end = scene("shut off")
+		val (status, reason, off, events) = end
+		assertEquals("NO_WAY", status, "$reason $events")
+		assertEquals(listOf("true", "false"), end.takeLast(2), "nothing leads there from anywhere, and the tunnel goes on: $reason")
+		assertTrue("no way leads to" in reason, reason)
+		assertTrue(off.toDouble() < 12.0, "gave up $off blocks from the start: $events")
+	}
+
+	@Test
+	fun `feet in a hole and a goal in another are both shut off`() {
+		tunnels(176, depth = 80) { x, z -> x in 58..62 && z in 2..4 || x in 80..84 && z in 36..40 }
+		val end = scene("shut off")
+		val (status, reason, _, events) = end
+		assertEquals("NO_WAY", status, "$reason $events")
+		assertEquals(listOf("true", "true"), end.takeLast(2), "$reason $events")
 	}
 
 	@Test

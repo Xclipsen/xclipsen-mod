@@ -9,6 +9,7 @@ import de.xclipsen.ircbridge.automation.travel.TravelGoal
 import de.xclipsen.ircbridge.automation.travel.TravelOptions
 import de.xclipsen.ircbridge.automation.travel.Traveler
 import de.xclipsen.ircbridge.automation.travel.WalkKeys
+import de.xclipsen.ircbridge.fairysouls.SOUL_TRIPS
 import net.minecraft.client.Minecraft
 import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
@@ -44,6 +45,7 @@ class CrossScenes : Function<String, String> {
 			}
 			// How far from the start it gives up.
 			"closed" -> play(terrain, "p1", BlockPos(60, FLOOR, 3), BlockPos(82, FLOOR, 22), BlockPos(60, FLOOR, 3), view = 4) { _, _, _ -> true }
+			"shut off" -> play(terrain, "p1", BlockPos(60, FLOOR, 3), BlockPos(82, FLOOR, 38), BlockPos(60, FLOOR, 3), view = 4) { _, _, _ -> true }
 			"leaps" -> play(terrain, "p1", BlockPos(8, FLOOR, 10), BlockPos(100, FLOOR + 3, 10), BlockPos(100, FLOOR + 3, 10)) { _, _, _ -> true }
 			"leap down" -> play(terrain, "p1", BlockPos(8, FLOOR + 6, 10), BlockPos(100, FLOOR + 4, 10), BlockPos(100, FLOOR + 4, 10)) { _, _, _ -> true }
 			// While the feet are on the ladder: other jumps, then a new goal.
@@ -186,6 +188,26 @@ class CrossScenes : Function<String, String> {
 				if (scene == "leech without mana" && walk.player.x > 32.0) walk.mana = 0
 				false
 			}
+			// Where no way on foot leads to: up a tower (with the mana gone as well), over a pillar in a gap too wide for one warp, and out of a
+			// room to a goal that is not loaded yet.
+			"tower", "tower without mana", "tower with a soul" -> play(terrain, "p1w", BlockPos(8, FLOOR, 32), BlockPos(100, FLOOR + 12, 32), BlockPos(100, FLOOR + 12, 32)) { walk, traveler, _ ->
+				traveler.options = if (scene == "tower with a soul") SOUL_TRIPS else TravelOptions(warpWays = true)
+				if (scene == "tower without mana") walk.mana = 0
+				true
+			}
+			"gap" -> play(terrain, "p1w", BlockPos(8, FLOOR, 32), BlockPos(168, FLOOR, 32), BlockPos(168, FLOOR, 32)) { _, traveler, _ ->
+				traveler.options = TravelOptions(warpWays = true)
+				true
+			}
+			"room" -> play(terrain, "p1w", BlockPos(12, FLOOR, 32), BlockPos(168, FLOOR, 32), BlockPos(168, FLOOR, 32), view = 4) { _, traveler, _ ->
+				traveler.options = TravelOptions(warpWays = true)
+				true
+			}
+			// The window shows only from the other end of the room: a next leg is due before the feet are there.
+			"long room" -> play(terrain, "p1w", BlockPos(107, FLOOR, 32), BlockPos(168, FLOOR, 32), BlockPos(168, FLOOR, 32), view = 2) { _, traveler, _ ->
+				traveler.options = TravelOptions(warpWays = true)
+				true
+			}
 			// The feet get nowhere until the traveler warps them out, which it does standing.
 			"stuck" -> play(terrain, "p1w", BlockPos(8, FLOOR, 10), BlockPos(16, FLOOR, 10), BlockPos(16, FLOOR, 10)) { walk, traveler, _ ->
 				(traveler.phase == Traveler.Phase.WARPING).also { if (!it) walk.place(8.5, FLOOR.toDouble(), 10.5) }
@@ -206,9 +228,16 @@ class CrossScenes : Function<String, String> {
 		val events = ArrayList<String>()
 		var asked = !known
 		var acted = false
+		var isShutOff = false
+		var isShutIn = false
 		walk.onTick = {
 			val traveler = (walk.walker as CrossTraveler).traveler
 			traveler.listener = { events += "${it.kind} ${if (it.detail == "end") it.trip?.outcome else it.detail}" }
+			// Gone once it is stopped.
+			if (traveler.status == Traveler.Status.FAILED) {
+				isShutOff = traveler.isShutOff
+				isShutIn = traveler.isShutIn
+			}
 			if (!asked) asked = survey(traveler, first) else if (!acted) acted = act(walk, traveler, last)
 		}
 		walk.run(start, if (stay > 0) listOf(first, last) else listOf(first), stay) { 1200 }
@@ -216,7 +245,7 @@ class CrossScenes : Function<String, String> {
 		val traveler = (walk.walker as CrossTraveler).traveler
 		val feet = if (stay > 0 && first == last) walk.track.ticks.last() else walk.track.ticks[walk.track.legs.last().to - 1]
 		val off = sqrt((feet.x - last.x - 0.5).let { it * it } + (feet.z - last.z - 0.5).let { it * it })
-		return listOf(walk.track.legs.last().outcome.uppercase().substringBefore(':'), traveler.failureText, off, events, feet.y).joinToString("\t")
+		return listOf(walk.track.legs.last().outcome.uppercase().substringBefore(':'), traveler.failureText, off, events, feet.y, isShutOff, isShutIn).joinToString("\t")
 	}
 
 	private fun survey(traveler: Traveler, goal: BlockPos): Boolean {
