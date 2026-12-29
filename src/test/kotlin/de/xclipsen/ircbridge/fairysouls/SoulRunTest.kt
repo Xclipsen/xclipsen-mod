@@ -9,9 +9,11 @@ import kotlin.test.assertTrue
 
 /** The rules of a run, with a game that only counts ticks. */
 class SoulRunTest {
-	private val souls = (1..3).map { FairySoul("safari_${it * 30}_70_0", IslandType.SAFARI, BlockPos(it * 30, 70, 0), BlockPos(it * 30, 70, 1), emptySet(), null) }
+	private val souls = souls(3)
 
-	private inner class Game(val profile: FairySoulProfile = FairySoulProfile()) : SoulBody {
+	private fun souls(count: Int) = (1..count).map { FairySoul("safari_${it * 30}_70_0", IslandType.SAFARI, BlockPos(it * 30, 70, 0), BlockPos(it * 30, 70, 1), emptySet(), null) }
+
+	private inner class Game(val profile: FairySoulProfile = FairySoulProfile(), val all: List<FairySoul> = souls) : SoulBody {
 		override var tick = 1_000L
 		override var x = 0.0
 		override val y = 70.0
@@ -27,10 +29,24 @@ class SoulRunTest {
 		override var clickDropped = false
 		override var isBack = true
 
+		/** Whether no way leads to a soul from where the player is. */
+		var noWay: (FairySoul) -> Boolean = { false }
+		override var hasNoWay = false
+
+		/** What a `/warp` out does, and where it leads. */
+		var ways: (Int) -> SoulBody.Exit = { SoulBody.Exit.OUT }
+		var opens = 500.0
+		override var exit = SoulBody.Exit.RUNNING
+		override var exitProblem = ""
+		var exits = 0
+
 		/** Ids whose way fails with this reason, that have no armor stand, or cannot be clicked from anywhere. */
-		val noWay = HashMap<String, String>()
+		val broken = HashMap<String, String>()
 		val gone = HashSet<String>()
 		val hidden = HashSet<String>()
+
+		/** Ids no look meets, wherever the bot stands. */
+		val covered = HashSet<String>()
 
 		/** What the click number so and so on a soul says; no entry: nothing. */
 		var answers: (FairySoul, Int) -> SoulEvidence? = { _, _ -> SoulEvidence.CLICK }
@@ -45,9 +61,10 @@ class SoulRunTest {
 		private var goal: FairySoul? = null
 		private var arrives = 0L
 		private var next = false
+		private var opensAt = -1L
 		lateinit var run: SoulRun
 
-		override fun status() = SoulLedger.status(profile, souls)
+		override fun status() = SoulLedger.status(profile, all)
 
 		override fun readCounts() {
 			reads++
@@ -79,12 +96,21 @@ class SoulRunTest {
 		override fun click(soul: FairySoul): SoulBody.Click {
 			if (soul.id in gone) return SoulBody.Click.NO_STAND
 			if (soul.id in hidden) return SoulBody.Click.NOT_YET
+			if (soul.id in covered) return SoulBody.Click.NO_SIGHT
 			clicks += soul.id
 			next = true
 			return SoulBody.Click.SENT
 		}
 
-		override fun hold() = Unit
+		override fun getOut(souls: List<FairySoul>) {
+			exits++
+			exit = SoulBody.Exit.RUNNING
+			opensAt = tick + 40
+		}
+
+		override fun hold() {
+			opensAt = -1
+		}
 
 		override fun say(text: String) {
 			said += text
@@ -97,9 +123,10 @@ class SoulRunTest {
 			val goal = goal
 			if (goal != null && trip == SoulBody.Trip.RUNNING && tick >= arrives) {
 				when {
-					goal.id in noWay -> {
+					goal.id in broken || noWay(goal) -> {
 						trip = SoulBody.Trip.FAILED
-						tripProblem = noWay.getValue(goal.id)
+						hasNoWay = goal.id !in broken
+						tripProblem = broken[goal.id].orEmpty()
 					}
 					goal.id in deadly -> {
 						this.goal = null
@@ -112,10 +139,14 @@ class SoulRunTest {
 					}
 				}
 			}
+			if (tick == opensAt) {
+				exit = ways(exits)
+				if (exit == SoulBody.Exit.OUT) x = opens
+			}
 			run.tick()
 			if (!next) return
 			next = false
-			val soul = souls.first { it.id == clicks.last() }
+			val soul = all.first { it.id == clicks.last() }
 			val by = answers(soul, clicks.count { it == soul.id }) ?: return
 			SoulLedger.found(profile, soul, by, tick * 50)
 			run.onAnswer(by, soul)
@@ -131,6 +162,12 @@ class SoulRunTest {
 	private fun counted(found: Int, vararg known: Int) = FairySoulProfile().also { profile ->
 		known.forEach { SoulLedger.found(profile, souls[it], SoulEvidence.ALREADY_FOUND, 0) }
 		SoulLedger.count(profile, souls, found, souls.size, 1)
+	}
+
+	/** Nine souls, none found. */
+	private fun many(): Game {
+		val all = souls(9)
+		return Game(FairySoulProfile().also { SoulLedger.count(it, all, 0, all.size, 1) }, all)
 	}
 
 	@Test
@@ -163,13 +200,126 @@ class SoulRunTest {
 	}
 
 	@Test
-	fun `a soul without a way is left out at once with its reason, the rest is taken`() {
+	fun `a soul the trip to fails is left out at once with its reason, the rest is taken`() {
 		val game = Game(counted(0))
-		game.noWay[souls[0].id] = "no way there"
+		game.broken[souls[0].id] = "it got stuck."
 		val run = game.play()
 		assertEquals(listOf(souls[1].id, souls[2].id), game.clicks)
 		assertEquals(1, game.trips.count { it.endsWith(" 30") })
-		assertEquals("Safari: 2 found now, 0 already found, 1 left out: 30 70 0 (no way there).", run.summary("Safari"))
+		assertEquals("Safari: 2 found now, 0 already found, 1 left out: 30 70 0 (it got stuck).", run.summary("Safari"))
+	}
+
+	@Test
+	fun `a soul no way leads to comes up once more from elsewhere`() {
+		val game = Game(counted(0))
+		// From the start it is behind a wall, from the others' side it is not.
+		game.noWay = { it === souls[0] && game.x < 30 }
+		val run = game.play()
+		assertEquals(3, run.foundNow)
+		assertEquals(0, game.exits)
+
+		val shut = Game(counted(0))
+		shut.noWay = { it === souls[0] }
+		val end = shut.play()
+		assertEquals(2, shut.trips.count { it == "near 30" })
+		assertEquals("Safari: 2 found now, 0 already found, 1 left out: 30 70 0 (no way there).", end.summary("Safari"))
+		assertEquals(0, shut.exits)
+	}
+
+	@Test
+	fun `the last soul is tried once more from the same place`() {
+		val game = Game(counted(2, 1, 2))
+		var fails = 1
+		game.noWay = { fails-- > 0 }
+		assertEquals(1, game.play().foundNow)
+	}
+
+	@Test
+	fun `two souls no way leads to from the same place are the place's fault, and it gets out`() {
+		val game = many()
+		// A pit around the first soul: once in there nothing else can be reached.
+		game.noWay = { game.x < 40 && it !== game.all[0] }
+		game.run = SoulRun(game, readsCounts = false)
+		while (game.run.state != SoulRun.State.FREE) game.step()
+		assertEquals(listOf("near 30", "stand 30", "near 60", "near 90"), game.trips)
+		assertNull(game.run.current)
+		repeat(5_000) { if (!game.run.isDone) game.step() }
+		assertEquals(9, game.run.foundNow)
+		assertEquals(1, game.exits)
+		assertEquals("", game.run.problem)
+	}
+
+	@Test
+	fun `what failed in the pit does not count for a soul that had failed elsewhere before`() {
+		val game = many()
+		// No way leads to the first soul from the start, and the second one hangs in a pit.
+		game.noWay = { it === game.all[0] && game.x < 30 || it !== game.all[1] && game.x in 55.0..65.0 }
+		val run = game.play()
+		assertEquals(1, game.exits)
+		assertEquals(9, run.foundNow, run.summary("Safari"))
+		assertTrue(run.leftOut.isEmpty())
+	}
+
+	@Test
+	fun `without a warp out they are left out for that reason, once each from there`() {
+		val game = many()
+		game.noWay = { game.x < 40 && it !== game.all[0] }
+		game.ways = { SoulBody.Exit.NO_WARP }
+		val run = game.play()
+		assertEquals(1, run.foundNow)
+		assertEquals(setOf("stuck here, no /warp leads out"), run.leftOut.map { it.reason }.toSet())
+		assertEquals(8, run.leftOut.size)
+		assertEquals(10, game.trips.size)
+		assertEquals("", run.problem)
+	}
+
+	@Test
+	fun `it gets out three times at most and then ends with the reason`() {
+		val game = many()
+		game.noWay = { true }
+		val run = game.play()
+		assertEquals(3, game.exits)
+		assertEquals("stuck again after 3 times /warp", run.problem)
+		assertEquals(9, run.leftOut.size)
+		val summary = run.summary("Safari")
+		assertTrue(summary.startsWith("Safari: 0 found now, 0 already found, 9 left out: ") && summary.endsWith(" 70 0 (stuck again after 3 times /warp) and 4 more."), summary)
+	}
+
+	@Test
+	fun `a warp that does not come off is one of the three and named in the end`() {
+		val game = many()
+		game.noWay = { true }
+		game.ways = { SoulBody.Exit.FAILED }
+		game.exitProblem = "no /warp for 60 s because of a fight"
+		val run = game.play()
+		assertEquals(3, game.exits)
+		assertEquals("stuck here, no way out in 3 tries (no /warp for 60 s because of a fight)", run.problem)
+	}
+
+	@Test
+	fun `two souls that really have no way cost one warp and not the run`() {
+		val game = many()
+		game.noWay = { it === game.all[0] || it === game.all[1] }
+		val run = game.play()
+		assertEquals(1, game.exits)
+		assertEquals(7, run.foundNow)
+		assertEquals(listOf("no way there", "no way there"), run.leftOut.map { it.reason })
+		assertEquals("", run.problem)
+	}
+
+	@Test
+	fun `a death on the way out ends it`() {
+		val game = many()
+		game.noWay = { game.x < 20 }
+		game.run = SoulRun(game, readsCounts = false)
+		while (game.run.state != SoulRun.State.FREE) game.step()
+		game.run.onDeath()
+		assertEquals(SoulRun.State.RESPAWN, game.run.state)
+		game.x = 300.0
+		game.step()
+		assertEquals(SoulRun.State.PICK, game.run.state)
+		repeat(5_000) { if (!game.run.isDone) game.step() }
+		assertEquals(9, game.run.foundNow)
 	}
 
 	@Test
@@ -219,6 +369,18 @@ class SoulRunTest {
 			assertEquals("it never came under the crosshair", run.leftOut.singleOrNull()?.reason, "feet in $cell: ${game.trips}")
 			assertEquals(3, game.trips.count { it == "stand 30" })
 		}
+	}
+
+	@Test
+	fun `a place the soul cannot be seen from is left after a few ticks`() {
+		val game = Game(counted(2, 1, 2))
+		game.covered += souls[0].id
+		val before = game.tick
+		val run = game.play()
+		assertEquals("something is in front of it from every place tried", run.leftOut.singleOrNull()?.reason)
+		assertEquals(3, game.trips.count { it == "stand 30" })
+		// Four trips of 20 ticks, and next to nothing at each of the three places.
+		assertTrue(game.tick - before < 130, "${game.tick - before} ticks")
 	}
 
 	@Test
