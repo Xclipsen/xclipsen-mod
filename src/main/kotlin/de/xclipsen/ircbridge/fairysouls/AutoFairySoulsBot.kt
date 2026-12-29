@@ -151,11 +151,13 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 	private var isHopping = false
 	private val body = WalkSteering.Body()
 
-	/** What the body does by itself ([move]), with its air, and the least air and health meanwhile for the log. */
+	/** What the body does by itself ([move]), with its air. */
 	private var moves: BodySteps? = null
 	private var air = AirGauge()
-	private var leastAir = 0.0
-	private var leastHealth = 0.0f
+
+	/** For the log: the least since the body was last let go ([hold]). */
+	private var leastAir = Int.MAX_VALUE
+	private var leastHealth = Float.MAX_VALUE
 
 	/** Waiting for the profile's id before a start ([askProfile]). */
 	private var asking: Asking? = null
@@ -457,6 +459,8 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		}
 		// Hypixel said no: it waits, and stays afloat meanwhile.
 		if (isGoing && traveler.phase == Traveler.Phase.IDLE) traveler.hold()
+		leastAir = minOf(leastAir, player.airSupply)
+		leastHealth = minOf(leastHealth, player.health)
 		HumanRotation.onTick(player)
 		traveler.tick(client)
 		tickWayOut()
@@ -724,8 +728,6 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		traveler.stop()
 		air = AirGauge()
 		moves = BodySteps(points)
-		leastAir = Double.MAX_VALUE
-		leastHealth = Float.MAX_VALUE
 		LOGGER.info("Auto Fairy Souls: by itself from {} {} {} to {}", x.toInt(), y.toInt(), z.toInt(), points.joinToString { "${it.x} ${it.y} ${it.z}" })
 	}
 
@@ -735,8 +737,6 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		readBody(level, player)
 		air.sample(player.airSupply, body.eyesUnder)
 		body.air = air.ticks
-		leastAir = minOf(leastAir, body.air)
-		leastHealth = minOf(leastHealth, player.health)
 		moves.update(EtherwarpRays.levelCells(level), body, LiquidPhysics.read(player, body.physics.speed), !HumanRotation.isActive || HumanRotation.isSettled(player))
 		if (!moves.yaw.isNaN()) HumanRotation.setTarget(player, moves.yaw, if (moves.pitch.isNaN()) player.xRot else moves.pitch, durationMs = EntityClick.AIM_MS)
 		press(moves.keys)
@@ -842,7 +842,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		spots = emptyMap()
 		if (spot == null && moves == null) return
 		spot = null
-		moves?.let { LOGGER.info("Auto Fairy Souls: by itself: {} at {} {} {}, least air {}, least health {}", it.problem.ifEmpty { it.state.name.lowercase() }, x.toInt(), y.toInt(), z.toInt(), leastAir.toInt(), leastHealth) }
+		moves?.let { LOGGER.info("Auto Fairy Souls: by itself: {} at {} {} {}, least air {}, least health {}", it.problem.ifEmpty { it.state.name.lowercase() }, x.toInt(), y.toInt(), z.toInt(), leastAir, leastHealth) }
 		moves = null
 		spotSteps = SpotSteps()
 		isPlaced = false
@@ -899,6 +899,8 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 	override fun hold() {
 		stand = null
 		leaveSpot()
+		leastAir = Int.MAX_VALUE
+		leastHealth = Float.MAX_VALUE
 		noWay.clear()
 		if (partGoal != null) {
 			islandTrip.stop()
@@ -919,10 +921,10 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		val entity = stand
 		val player = Minecraft.getInstance().player
 		LOGGER.info(
-			"Fairy Soul taken: {} {} after {} clicks and {} ticks; {} texture {} (known {}), offset {}, {} blocks from the eyes, answer {} ticks after the click",
+			"Fairy Soul taken: {} {} after {} clicks and {} ticks; {} texture {} (known {}), offset {}, {} blocks from the eyes, answer {} ticks after the click, least air {}, least health {}",
 			soul.id, by, clicks, ticks, entity?.let { BuiltInRegistries.ENTITY_TYPE.getKey(it.type) }, entity?.let(EspSkins::textureOf), entity?.let(EspSkins::textureOf) in SoulStand.TEXTURES,
 			entity?.let { String.format(Locale.ROOT, "%.2f %.2f %.2f", it.x - soul.at.x, it.y - soul.at.y, it.z - soul.at.z) },
-			if (entity == null || player == null) null else AutomationDebug.d2(sqrt(entity.boundingBox.distanceToSqr(player.eyePosition))), EntityClick.ticksSince,
+			if (entity == null || player == null) null else AutomationDebug.d2(sqrt(entity.boundingBox.distanceToSqr(player.eyePosition))), EntityClick.ticksSince, leastAir, leastHealth,
 		)
 	}
 
