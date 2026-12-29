@@ -3,82 +3,105 @@ package de.xclipsen.ircbridge.fairysouls
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.travel.LiquidCells
 import de.xclipsen.ircbridge.automation.travel.ReachStands
+import de.xclipsen.ircbridge.automation.travel.Transmission
 import de.xclipsen.ircbridge.automation.travel.WalkCells
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import kotlin.math.abs
+import kotlin.math.hypot
 
-/** Whether nothing the crosshair would stop at lies between two points: the outlines of the blocks, as the game's own pick sees them. */
+/** Whether a line between two points meets nothing the crosshair would stop at: the outlines of the blocks, as the game itself picks them. */
 internal fun interface SoulSight {
 	fun isFree(from: Vec3, to: Vec3): Boolean
 }
 
-/** From which cells, and where to, a soul's armor stand can be clicked ([SoulSpots]: from which exact places in them). Pure. */
+/** From where, and where to, a soul's armor stand can be clicked. Pure. */
 internal object SoulStands {
 	/**
-	 * The feet cells the armor stand [box] can be clicked from, none of them inside it or one of [without]: those that reach it
-	 * from wherever in the cell the feet come to rest, and only without any, those that do from about their middle. From the
-	 * middle [sight] has to be free as well.
+	 * The feet cells the armor stand [box] can be clicked from, none of them inside it or one of [without]: those it is in
+	 * [sight] from wherever in the cell the feet come to rest, and only without any, those with a free look from their middle.
 	 */
-	fun find(cells: WarpCells, sight: SoulSight, box: AABB, without: Set<Long> = emptySet()): LongOpenHashSet =
-		find(cells, sight, box, without, STAND_REACH).ifEmpty { find(cells, sight, box, without, MIDDLE_REACH) }
-
-	private fun find(cells: WarpCells, sight: SoulSight, box: AABB, without: Set<Long>, reach: Double): LongOpenHashSet {
-		val stands = LongOpenHashSet()
+	fun find(cells: WarpCells, sight: SoulSight, box: AABB, without: Set<Long> = emptySet()): LongOpenHashSet {
+		val near = LongOpenHashSet()
 		for (part in PARTS) {
 			val y = box.minY + (box.maxY - box.minY) * part
-			stands.addAll(ReachStands.find(cells, (box.minX + box.maxX) / 2, y, (box.minZ + box.maxZ) / 2, reach))
+			near.addAll(ReachStands.find(cells, (box.minX + box.maxX) / 2, y, (box.minZ + box.maxZ) / 2, MIDDLE_REACH))
 		}
-		val all = stands.iterator()
-		while (all.hasNext()) {
-			val cell = all.nextLong()
-			if (cell in without || isInside(cells, cell, box) || aim(sight, eyeOver(cells, cell), box) == null) all.remove()
+		val good = LongOpenHashSet()
+		val tight = LongOpenHashSet()
+		for (cell in near.toLongArray()) {
+			if (cell in without || isInside(cells, cell, box)) continue
+			val x = BlockPos.getX(cell) + 0.5
+			val y = WalkCells.feetY(cells, cell)
+			val z = BlockPos.getZ(cell) + 0.5
+			fun sees(dx: Double, dz: Double) = sees(sight, Vec3(x + dx, y + WalkCells.EYE_HEIGHT, z + dz), box)
+			if (!sees(0.0, 0.0)) continue
+			val everywhere = SLACK.all { dx -> SLACK.all { dz -> !Transmission.noCollision(cells, x + dx, y, z + dz) || sees(dx, dz) } }
+			(if (everywhere) good else tight).add(cell)
 		}
-		return stands
+		return good.ifEmpty { tight }
 	}
-
-	private fun eyeOver(cells: WarpCells, cell: Long): Vec3 =
-		Vec3(BlockPos.getX(cell) + 0.5, WalkCells.feetY(cells, cell) + WalkCells.EYE_HEIGHT, BlockPos.getZ(cell) + 0.5)
 
 	/** The cell of a body with its feet at ([x], [y], [z]), as [find] and the way there name it: on a slab the one above. */
 	fun cellOf(cells: WarpCells, x: Double, y: Double, z: Double): Long? = LiquidCells.standingCell(cells, x, y, z)
 
+	/** Whether [box] can be clicked from an eye at [eye]: one of a few looks all over it meets it in [sight] and within the reach. */
+	fun sees(sight: SoulSight, eye: Vec3, box: AABB): Boolean = glance(sight, eye, box) != null
+
+	/** The first of those looks: where to look to click [box], but maybe right beside an edge. [aim] looks closer and takes ten times as long. */
+	fun glance(sight: SoulSight, eye: Vec3, box: AABB): Vec3? {
+		if (box.contains(eye)) return box.center
+		if (box.distanceToSqr(eye) > REACH * REACH) return null
+		for (part in GLANCES) {
+			val at = Vec3(box.minX + (box.maxX - box.minX) * part.x, box.minY + (box.maxY - box.minY) * part.y, box.minZ + (box.maxZ - box.minZ) * part.z)
+			val face = box.clip(eye, at).orElse(at)
+			if (face.distanceToSqr(eye) <= REACH * REACH && sight.isFree(eye, face)) return face
+		}
+		return null
+	}
+
 	/**
-	 * Where on [box] to look from an eye at [eye] to click it, in [sight] and within the reach, or null: the nearest place on
-	 * the way to its middle axis, and only without any there, one on the way to its corners.
+	 * Where to look from an eye at [eye] to click [box], or null when it cannot be clicked from there: of all looks that meet it
+	 * in [sight] and within the reach the one farthest from those that meet something else, an edge of a block above all.
 	 */
 	fun aim(sight: SoulSight, eye: Vec3, box: AABB): Vec3? {
-		if (box.distanceToSqr(eye) > REACH * REACH) return null
-		if (box.contains(eye)) return Vec3((box.minX + box.maxX) / 2, (box.minY + box.maxY) / 2, (box.minZ + box.maxZ) / 2)
-		return nearest(sight, eye, box, AXIS) ?: nearest(sight, eye, box, CORNERS)
+		if (box.contains(eye)) return box.center
+		val (free, others) = looks(eye, box).partition { it.at != null && sight.isFree(eye, it.at) }
+		return free.maxByOrNull { look -> others.minOfOrNull { hypot(it.right - look.right, it.up - look.up) } ?: 0.0 }?.at
 	}
 
-	private fun nearest(sight: SoulSight, eye: Vec3, box: AABB, parts: List<Vec3>): Vec3? {
-		var best: Vec3? = null
-		var bestDistance = REACH * REACH
-		for (part in parts) {
-			val face = face(eye, box, part)
-			val distance = face.distanceToSqr(eye)
-			if (distance > bestDistance || !sight.isFree(eye, face)) continue
-			best = face
-			bestDistance = distance
+	/** A look that goes [right] and [up] of the one to the middle of a box (blocks at its distance), and where it enters the box ([at]; null: not at all, or too far away). */
+	private class Look(val right: Double, val up: Double, val at: Vec3?)
+
+	/** Looks from [eye] all over [box] and right beside it, those to its middle first. */
+	private fun looks(eye: Vec3, box: AABB): List<Look> {
+		val middle = box.center.subtract(eye)
+		val ahead = middle.normalize()
+		val right = if (hypot(ahead.x, ahead.z) < STRAIGHT_UP) Vec3(1.0, 0.0, 0.0) else Vec3(-ahead.z, 0.0, ahead.x).normalize()
+		val up = right.cross(ahead)
+		val distance = middle.length()
+		var wide = 0.0
+		var high = 0.0
+		for (x in listOf(box.minX, box.maxX)) for (y in listOf(box.minY, box.maxY)) for (z in listOf(box.minZ, box.maxZ)) {
+			val corner = Vec3(x, y, z).subtract(eye)
+			// A corner beside the eyes would be endlessly far out.
+			val scale = distance / corner.dot(ahead).coerceAtLeast(distance / WIDEST)
+			wide = maxOf(wide, abs(corner.dot(right)) * scale)
+			high = maxOf(high, abs(corner.dot(up)) * scale)
 		}
-		return best
+		val step = maxOf(STEP, wide / MOST_STEPS, high / MOST_STEPS)
+		val columns = (wide / step).toInt() + 1
+		val rows = (high / step).toInt() + 1
+		val looks = ArrayList<Look>((2 * columns + 1) * (2 * rows + 1))
+		for (row in -rows..rows) for (column in -columns..columns) {
+			val way = middle.add(right.scale(column * step)).add(up.scale(row * step)).normalize()
+			looks += Look(column * step, row * step, box.clip(eye, eye.add(way.scale(REACH))).orElse(null))
+		}
+		looks.sortBy { hypot(it.right, it.up) }
+		return looks
 	}
-
-	/** Where a look from [eye] to the point of [box] at [part] (shares of its size) enters it. */
-	private fun face(eye: Vec3, box: AABB, part: Vec3): Vec3 {
-		val dx = box.minX + (box.maxX - box.minX) * part.x - eye.x
-		val dy = box.minY + (box.maxY - box.minY) * part.y - eye.y
-		val dz = box.minZ + (box.maxZ - box.minZ) * part.z - eye.z
-		val share = maxOf(enters(eye.x, dx, box.minX, box.maxX), enters(eye.y, dy, box.minY, box.maxY), enters(eye.z, dz, box.minZ, box.maxZ))
-		return Vec3(eye.x + dx * share, eye.y + dy * share, eye.z + dz * share)
-	}
-
-	private fun enters(from: Double, way: Double, min: Double, max: Double): Double =
-		if (from < min) (min - from) / way else if (from > max) (max - from) / way else 0.0
 
 	/** Whether a look from [eye] along [look] (one block long) meets [box] in [sight] and within the reach. */
 	fun isOn(sight: SoulSight, eye: Vec3, look: Vec3, box: AABB): Boolean =
@@ -97,19 +120,23 @@ internal object SoulStands {
 	/** Vanilla's reach for entities, from the eye to the hitbox. */
 	const val REACH = 3.0
 
-	/** From the eye to the middle axis of the hitbox, which is a quarter of a block behind its face. */
-	private const val STAND_REACH = 3.1
-
-	/** As [ReachStands] takes half a block off for the feet's place in the cell: 3 blocks from its middle to the axis. */
+	/** As [ReachStands] takes half a block off for the feet's place in the cell: 3 blocks from its middle to the axis of the hitbox. */
 	private const val MIDDLE_REACH = 3.5
 	private const val BODY_HEIGHT = 1.8
 
 	/** Feet rarely come to rest farther from the middle of their cell. */
 	private const val REST_SLACK = 0.2
-	private val PARTS = doubleArrayOf(0.5, 0.85, 0.15, 0.7, 0.3).toList()
-	private val AXIS = PARTS.map { Vec3(0.5, it, 0.5) }
+	private val SLACK = doubleArrayOf(-0.25, 0.25).toList()
 
-	/** Not quite at the sides: the camera is exact, but not to the last digit. */
-	private val SIDES = doubleArrayOf(0.12, 0.5, 0.88).toList()
-	private val CORNERS = SIDES.flatMap { x -> SIDES.flatMap { z -> PARTS.map { y -> Vec3(x, y, z) } } }.filter { it.x != 0.5 || it.z != 0.5 }
+	/** Heights of the hitbox a place next to it is looked for from. */
+	private val PARTS = doubleArrayOf(0.5, 0.85, 0.15, 0.7, 0.3).toList()
+
+	/** Shares of the hitbox's size: along its middle axis first, then near its corners and sides. */
+	private val GLANCES = doubleArrayOf(0.5, 0.12, 0.88).toList().let { sides -> sides.flatMap { x -> sides.flatMap { z -> PARTS.map { y -> Vec3(x, y, z) } } } }
+
+	/** Blocks between two [looks], at the distance of the hitbox; more for a hitbox right in front of the eyes. */
+	private const val STEP = 0.06
+	private const val MOST_STEPS = 17
+	private const val WIDEST = 3.0
+	private const val STRAIGHT_UP = 1.0E-3
 }
