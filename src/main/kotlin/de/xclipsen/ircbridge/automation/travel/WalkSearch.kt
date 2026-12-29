@@ -77,6 +77,8 @@ internal class WalkSearch(
 	private val beyondPrice: Double = BEYOND_COST,
 	/** Extra cost of a climb or a deeper fall through the column (x, z) between two heights, beside that of the cell it ends on ([PadGuard.Past.passing]). */
 	private val passing: ((x: Int, z: Int, low: Int, high: Int) -> Double)? = null,
+	/** The body warps, only not right now: this search does not know all it can do, and takes no goal for shut off ([pocket]). */
+	private val lacksWarps: Boolean = false,
 ) {
 	/** What the search does later, when nothing cheaper is left: looks for leaps off [node] towards [edges] (bits; no [leap] yet), or for [warps], or takes that leap. */
 	private class Later(var node: Int, val leap: WalkLeap.Leap?, val price: Double, val edges: Int, var dearer: Double, val warps: Boolean = false)
@@ -379,7 +381,7 @@ internal class WalkSearch(
 	/** The goals lie in a [pocket], and then the search is over: from there that is quickly told, while it would go through everything else before. */
 	private fun isShutOff(map: StandMap): Boolean {
 		// A warp may lead there from anywhere.
-		if (hasLookedAround || warps != null) return false
+		if (hasLookedAround || lacksWarps || warps != null) return false
 		hasLookedAround = true
 		val field = GoalField(map, physics, water?.least(physics.runSpeed), if (climbs == null) null else 1.0, null)
 		if (!beginAtGoals(field, map)) return false
