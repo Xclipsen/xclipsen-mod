@@ -38,6 +38,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 		/** Blocks the feet are below the last ground they stood on, in the air ([WalkFalls.depth]). */
 		var fallen = 0.0
 		var sprinting = false
+		/** The last move ran into something: a sprint neither goes on nor begins in the next tick ([WalkMotion.stopsSprint]). */
+		var stopsSprint = false
 		/** It crouches now, and the share of their push the keys have then. */
 		var sneaking = false
 		var sneakSpeed = 0.3
@@ -69,6 +71,7 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 			vz = motion.z
 			onGround = player.onGround()
 			sprinting = player.isSprinting
+			stopsSprint = player.horizontalCollision && !player.minorHorizontalCollision
 			sneaking = player.isCrouching
 			sneakSpeed = player.getAttributeValue(Attributes.SNEAKING_SPEED)
 			stepHeight = player.maxUpStep().toDouble()
@@ -732,8 +735,8 @@ internal class WalkSteering(private val cells: WarpCells, private val random: ja
 	/** One tick of [ahead] with the keys read at [yaw]. */
 	private fun push(body: Body, yaw: Float, creeps: Boolean, held: Boolean, jumps: Boolean) {
 		val input = TravelKeys.keyPush(yaw, forward, left, TravelKeys.keyInputScale(forward, left, creeps, body.sneakSpeed))
-		// Vanilla keeps sprinting as long as the forward key is down.
-		ahead.sprinting = !creeps && forward > 0 && (sprint || body.sprinting)
+		// Vanilla keeps sprinting as long as the forward key is down and nothing is in the way.
+		ahead.sprinting = !creeps && forward > 0 && !ahead.stopsSprint && (sprint || body.sprinting)
 		ahead.tick(input[0], input[1], jumps, yaw, held)
 	}
 
