@@ -170,6 +170,10 @@ internal class Traveler(
 	val failure: Failure? get() = state.failure
 	/** Why the goal was given up, for the player. */
 	val failureText: String get() = state.failureText
+	/** Given up with [Failure.NO_WAY] as the feet are shut in: all they get to is known, and it is little ([SHUT_IN_CELLS]). */
+	var isShutIn = false
+		get() = field && failure == Failure.NO_WAY
+		private set
 
 	/** Tick ([HotbarSwapGuard]) of the last warp click, for the caller's own-move window; -1 before. */
 	val lastWarpClickTick: Long get() = step.clickTick
@@ -409,6 +413,7 @@ internal class Traveler(
 		}
 		tripWarp.cancel()
 		newGoal = true
+		isShutIn = false
 		this.known = known
 		groundWaits = 0
 		replanWaitUntil = 0L
@@ -1164,6 +1169,8 @@ internal class Traveler(
 		val goal = state.goal
 		val far = goalDistance(player)
 		giveUp(Failure.NO_WAY, text) { if (room != null) !room.contains(BlockPos.containing(it.x, it.y, it.z).asLong()) else goal != null && goal.distance(it.x, it.y, it.z) < far }
+		// Not when a `/warp` leads out.
+		isShutIn = room != null && status == Status.FAILED
 	}
 
 	/** With the [way] now [found] the trip only goes round in circles ([TravelState.isLost], [turnsAgain]) and is given up. */

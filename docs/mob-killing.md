@@ -18,6 +18,8 @@ Start: the B launcher, its own key, `/xclipsen mobkilling start|stop`. The list:
 | `ImpactAim`, `MobImpacts` | the Wither Impact of a Hyperion: where to look, the mana, the teleport ([Wither Impact](#wither-impact)) |
 | `MobHealer` | the heal item |
 | `MobPatrol` | the places mobs were seen and killed at |
+| `ShutIn` | how long no way has led out of where it stands |
+| `FightLog` | the numbers of the fights that take several hits ([Numbers of the fights](#numbers-of-the-fights)) |
 | `RiftState` | the Rift Time of the action bar, the Splatter and its hearts |
 | `crux/` | the Rift's mobs that cannot be hurt for a while, and the Puffs ([The Rift's cruxes](#the-rifts-cruxes)) |
 | `MobSlayer`, `slayer/` | Revenant quests: the own boss and minibosses, Maddox ([Revenant slayer](#revenant-slayer)) |
@@ -58,6 +60,11 @@ when they stand within 3 blocks and look at it. That holds for 5 s. A mob the bo
 A mob rests when nothing hurts it (15 s: 6 hits over 2 s without damage; over 15 s for one that flashes red and whose label rounds its
 health, from 1M on), when no way leads to it (20 s), when it could not be hit for
 5 s (10 s), or when the hearts do not do for a Splatter (15 s).
+
+**No way out** (`ShutIn`): when a trip is given up because the feet are shut in (`Traveler.isShutIn`: all they get to is known, and less than 1000
+cells), the bot tries the other mobs and places for 35 s more. In that time a warp of the Aspect of the Leech may take the mana kept for the heal
+item, whose 60 mana take 30 s to come back. If none leads out either, it stops with the alarm: "shut in: no way out of here, on foot or by warp". A
+fight, a way to a mob, running from the mobs or a break starts the time over. Outside the Rift no warp is planned out of a closed hole, so there it only stops.
 
 ## The fight
 
@@ -101,7 +108,9 @@ Not measured on Hypixel yet: whether a look at the floor under the feet moves th
 
 - Below **Heal Below** it right-clicks the item in the **Heal Item** slot. The health is the share of the bar. The client gives a right click at an
   armor stand to that and not to the item, so the bot looks over a mob that is one (a head on an unseen stand), or one in the way, meanwhile.
-- Without the mana for it (what the item's text says, else 50) it runs from the mobs until there is some, 2 minutes at most.
+- Without the mana for it (what the item's text says, else 50) it runs from the mobs until there is some, 2 minutes at most. It only goes where the
+  way back is open: nothing on the way there goes down farther than a step or a jump leads up again, ladders aside, and no leap crosses a gap
+  (`WalkSearch.leadsBack`).
 - In the Rift no warp with the Aspect of the Leech touches the mana for one heal (`TravelOptions.manaReserve`). A warp of tier 2 costs 60,
   the melon 50, so with 100 mana the bot walks all the way. **Warp With Heal Mana** (off by default) lets a warp take it at 90 % health
   or more.
@@ -256,6 +265,25 @@ order, the distance and the angle between the look and the mob.
 | `CruxFights.PUFF_HALF` | 0.22 | whether the shot hits the head that shows or the stand under it |
 | `PuffFarm.BATCH` | 13 | whether more in one go is worth the wait |
 | `PhaseTactic.VAIN_TICKS` | 25 | hits that do nothing |
+
+## Numbers of the fights
+
+How fast a Fledgling runs and how often it hits is only assumed in the simulation. So the bot measures it (`FightLog`), from its target, the player and
+the blows it notes anyway; nothing is searched for it. Every fight that took two hits or more is one line in the log (INFO, `xclipsen_mod/mobkilling`), here with
+made-up numbers:
+
+`Mob Killing fight: Fledgling killed: 14.2 s, hits 31, blows taken 5 (10 health, from 1.6 blocks, 2.9 at most, every 20 ticks), runs up at 5 blocks/s`
+
+`/xclipsen dev mobkilling status` has the same for all fights of the run with a kind (`measured=[...]`), averages for one fight.
+
+- The name is that of the entry in the list, so no player's name gets into it. "left" instead of "killed": given up, out of sight for 10 s, or the run ended.
+- The hits are the clicks that left at it, not those that did damage: a vanilla server, and the simulation, takes no more than one every
+  half a second.
+- The time counts the ticks at the mob, not the way there. The blows are those the server or the distance puts down to this mob, also on the way and while it flees.
+- The health is what the bar loses within 3 ticks of a blow. Outside the Rift that is a share of the real health.
+- Distance, ticks between two blows (up to 100) and speed are the middle value. The distance goes from the eyes to the mob's body as the client shows it.
+- The speed counts only ticks in which the mob has run straight at the player for more than 5, from 16 to 3 blocks away.
+- Mobs that die of one hit are left out.
 
 ## What only the game can show
 

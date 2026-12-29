@@ -637,6 +637,24 @@ internal class WalkSearch(
 		return backtrack(node)
 	}
 
+	/**
+	 * The feet can also come back the way found to settled [cell]: nothing on it goes down farther than they step or jump up again, but for
+	 * ladders and vines, and no leap leads over a gap but onto something higher. There may be another way back where this says no.
+	 */
+	fun leadsBack(cell: Long): Boolean {
+		var node = index.get(cell)
+		if (node < 0 || !closed[node]) return false
+		val reach = max(physics.stepHeight, physics.jumpReach)
+		while (parent[node] >= 0) {
+			val from = parent[node]
+			val kind = kind[node].toInt()
+			val down = LiquidCells.feetY(cells, cellOf[from]) - LiquidCells.feetY(cells, cellOf[node])
+			if (kind == WalkLeap.LEAP && down >= 0.0 || kind != WalkClimb.CLIMB && down > reach) return false
+			node = from
+		}
+		return true
+	}
+
 	/** No goal found, but [partialPath] ends at the border of the loaded world, where the way may go on. */
 	val leadsOn: Boolean get() = goalNode < 0 && borderNode >= 0 && borderCost - borderDoubt <= closestCost
 
