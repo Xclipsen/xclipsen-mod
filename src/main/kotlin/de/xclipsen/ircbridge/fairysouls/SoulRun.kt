@@ -153,9 +153,9 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 	private var asked = false
 	private var arrivedTick = -1L
 
-	/** The feet cells the current soul could not be clicked from, by the kind of place each was, and how often that was so. */
+	/** The feet cells the current soul could not be clicked from, by the kind of place each was, and how often that was so with each kind. */
 	private val badStands = SoulBody.Stand.entries.associateWith { HashSet<Long>() }
-	private var tries = 0
+	private val tries = IntArray(SoulBody.Stand.entries.size)
 
 	/** The kind of place it goes to or stands at. */
 	private var stand = SoulBody.Stand.MIDDLE
@@ -269,7 +269,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 
 	private fun forgetStands() {
 		badStands.values.forEach { it.clear() }
-		tries = 0
+		tries.fill(0)
 	}
 
 	private fun setOut(soul: FairySoul) {
@@ -284,6 +284,8 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		enter(State.STAND)
 		return true
 	}
+
+	private fun after(kind: SoulBody.Stand): SoulBody.Stand? = SoulBody.Stand.entries.getOrNull(kind.ordinal + 1)
 
 	/** To a place of the kind [from], and only without any of that kind to one that needs more. */
 	private fun goToAnyStand(soul: FairySoul, from: SoulBody.Stand): Boolean = SoulBody.Stand.entries.any { it >= from && goToStand(soul, it) }
@@ -320,7 +322,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 				body.hold()
 				aim()
 			}
-			SoulBody.Trip.FAILED -> failed(soul, SoulBody.Stand.entries.getOrNull(stand.ordinal + 1))
+			SoulBody.Trip.FAILED -> failed(soul, after(stand))
 		}
 	}
 
@@ -405,10 +407,11 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		if (ticks > STEP_TICKS) tryElsewhere(soul, "the exact spot to click it from was not reached")
 	}
 
-	/** It cannot be clicked from here: the next place, up to [MOST_STANDS] of them. */
+	/** It cannot be clicked from here: the next place, up to [MOST_STANDS] of one kind and then those of the next. */
 	private fun tryElsewhere(soul: FairySoul, reason: String) {
 		body.cell?.let(badStands.getValue(stand)::add)
-		if (++tries >= MOST_STANDS || !goToAnyStand(soul, stand)) leaveOut(soul, if (body.sees(soul)) reason else "nothing hangs there")
+		val next = if (++tries[stand.ordinal] < MOST_STANDS) stand else after(stand)
+		if (next == null || !goToAnyStand(soul, next)) leaveOut(soul, if (body.sees(soul)) reason else "nothing hangs there")
 	}
 
 	/** At an exact spot the way is over and gets the body out of nothing any more: the next one, or the end for this soul, does. */

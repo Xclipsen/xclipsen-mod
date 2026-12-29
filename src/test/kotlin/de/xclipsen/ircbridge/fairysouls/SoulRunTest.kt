@@ -564,6 +564,19 @@ class SoulRunTest {
 	}
 
 	@Test
+	fun `three bad middles do not hide an exact spot`() {
+		val game = Game(counted(2, 1, 2))
+		game.kinds[souls[0].id] = setOf(SoulBody.Stand.MIDDLE, SoulBody.Stand.SPOT)
+		game.covered += souls[0].id
+		game.run = SoulRun(game, readsCounts = false)
+		while (!game.run.isDone && !game.trips.any { it == "spot 30" }) game.step()
+		game.covered.clear()
+		repeat(200) { if (!game.run.isDone) game.step() }
+		assertEquals(listOf("near 30", "stand 30", "stand 30", "stand 30", "spot 30"), game.trips)
+		assertEquals(1, game.run.foundNow)
+	}
+
+	@Test
 	fun `the exact spots are looked for once after the way, when the armor stand is there`() {
 		for (isLate in listOf(false, true)) {
 			val game = Game(counted(2, 1, 2))
