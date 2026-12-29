@@ -6,7 +6,7 @@ import kotlin.random.Random
  * What the server knows of the player's Fairy Souls on one island with the souls [ids]: which are [found], and what a click on one
  * does. A soul not found yet takes [clicksNeeded] clicks. Pure.
  */
-internal class SimSoulState(val ids: List<String>, found: Collection<String>, private val clicksNeeded: Int) {
+class SimSoulState(val ids: List<String>, found: Collection<String>, private val clicksNeeded: Int) {
 	/** Hypixel's answers, whole lines. */
 	enum class Answer(val line: String) {
 		FOUND("§d§lSOUL! §r§fYou found a §r§dFairy Soul§r§f!"),

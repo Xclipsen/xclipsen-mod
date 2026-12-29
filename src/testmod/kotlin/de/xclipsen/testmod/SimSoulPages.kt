@@ -1,13 +1,12 @@
 package de.xclipsen.testmod
 
 import de.xclipsen.ircbridge.IslandType
-import de.xclipsen.ircbridge.fairysouls.ShownCount
 
 /**
  * An area of the "Fairy Souls Guide", as la's scan of 2026-12-28 has it: its [slot], its name in the menu and how many souls it
  * counts. [island] is null for the two whose souls have no fixed place.
  */
-internal enum class SoulArea(val slot: Int, val label: String, val total: Int, val island: IslandType?, val more: List<String> = emptyList()) {
+enum class SoulArea(val slot: Int, val label: String, val total: Int, val island: IslandType?, val more: List<String> = emptyList()) {
 	MISCELLANEOUS(
 		10, "Miscellaneous", 17, null,
 		listOf(" §7Dungeons: §d8", " §7Fishing: §d5", " §7Garden: §d2", " §7Placeable: §d1", " §7Glacite Mineshafts: §d1"),
@@ -37,7 +36,7 @@ internal enum class SoulArea(val slot: Int, val label: String, val total: Int, v
 }
 
 /** The menus between the SkyBlock Menu and the Fairy Souls Guide, by their titles. */
-internal enum class SoulPage(val title: String) {
+enum class SoulPage(val title: String) {
 	SKYBLOCK_MENU("SkyBlock Menu"),
 	CHAPTERS("Quests & Chapters"),
 	QUEST_LOG("Quest Log"),
@@ -45,7 +44,7 @@ internal enum class SoulPage(val title: String) {
 }
 
 /** One item of a [SoulPage], with Hypixel's own texts. A click leads to the menu [opens], [closes] it, or does nothing. */
-internal class SoulPageItem(
+class SoulPageItem(
 	val slot: Int, val icon: Icon, val name: String, val lore: List<String> = emptyList(), val opens: SoulPage? = null, val closes: Boolean = false,
 ) {
 	enum class Icon { SOUL, HEAD, PAPER, BOOK, QUILL, CLOCK, PLATE, ARROW, BARRIER }
@@ -55,12 +54,12 @@ internal class SoulPageItem(
  * What the server's menus show, slot by slot (scans of 2026-12-28). Only what leads to the guide, and some of its neighbours, among
  * them one with nearly the same last line; the slots between are black glass. Pure.
  */
-internal object SoulPages {
+object SoulPages {
 	/** Six rows. */
 	const val SIZE = 54
 
-	/** The page's items; [counts] has every area. */
-	fun items(page: SoulPage, counts: Map<SoulArea, ShownCount>): List<SoulPageItem> = when (page) {
+	/** The page's items; [found]: how many souls the player has found, for every area. */
+	fun items(page: SoulPage, found: Map<SoulArea, Int>): List<SoulPageItem> = when (page) {
 		SoulPage.SKYBLOCK_MENU -> listOf(
 			SoulPageItem(21, SoulPageItem.Icon.BOOK, "§aRecipe Book", listOf("§eClick to view!")),
 			SoulPageItem(
@@ -89,7 +88,7 @@ internal object SoulPages {
 			SoulPageItem(4, SoulPageItem.Icon.QUILL, "§aQuest Log", listOf("§8/quests", "", "§7View your active quests, progress,", "§7and rewards.")),
 			SoulPageItem(
 				10, SoulPageItem.Icon.SOUL, "§eFind all Fairy Souls",
-				listOf("", " §c✖ §eFound: §d${counts.values.sumOf { it.found }}§7/§d${counts.values.sumOf { it.total }}", "", "§7Forever ongoing quest...", "", "§eClick to view details!"),
+				listOf("", " §c✖ §eFound: §d${found.values.sum()}§7/§d${SoulArea.entries.sumOf { it.total }}", "", "§7Forever ongoing quest...", "", "§eClick to view details!"),
 				opens = SoulPage.GUIDE,
 			),
 			SoulPageItem(11, SoulPageItem.Icon.PAPER, "§eSelect a Faction", listOf("", " §c✖ §eTalk to Elle.")),
@@ -98,8 +97,7 @@ internal object SoulPages {
 			CLOSE,
 		)
 		SoulPage.GUIDE -> SoulArea.entries.map { area ->
-			val count = counts.getValue(area)
-			SoulPageItem(area.slot, SoulPageItem.Icon.HEAD, "§d${area.label}", listOf("§7Fairy Souls: §e${count.found}§7/§d${count.total}") + area.more)
+			SoulPageItem(area.slot, SoulPageItem.Icon.HEAD, "§d${area.label}", listOf("§7Fairy Souls: §e${found.getValue(area)}§7/§d${area.total}") + area.more)
 		} + back("Quest Log", SoulPage.QUEST_LOG) + CLOSE
 	}
 

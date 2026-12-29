@@ -6,7 +6,7 @@ import java.util.Locale
  * What a run of the Auto Fairy Souls bot did, as the server saw it: finds and their times, warps, menu reads, deaths, stalls, and
  * clicks on souls the mod knew to be found ("double visits", the one thing that must never happen). Ticks count from [reset]. Pure.
  */
-internal class SimSoulStats {
+class SimSoulStats {
 	private class Tally {
 		var clicks = 0
 		var answers = 0

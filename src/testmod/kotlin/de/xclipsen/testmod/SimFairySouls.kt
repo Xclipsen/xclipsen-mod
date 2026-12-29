@@ -4,7 +4,6 @@ import de.xclipsen.ircbridge.EspSkins
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.fairysouls.FairySoul
 import de.xclipsen.ircbridge.fairysouls.FairySouls
-import de.xclipsen.ircbridge.fairysouls.ShownCount
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.particles.ParticleTypes
 import net.minecraft.network.chat.Component
@@ -284,7 +283,7 @@ internal object SimFairySouls {
 	}
 
 	private fun show(player: ServerPlayer, page: SoulPage) {
-		val items = SoulPages.items(page, counts() ?: return)
+		val items = SoulPages.items(page, found() ?: return)
 		val chest = SimpleContainer(SoulPages.SIZE)
 		for (slot in 0 until SoulPages.SIZE) chest.setItem(slot, stack(Items.BLACK_STAINED_GLASS_PANE, " "))
 		for (item in items) chest.setItem(item.slot, stack(item))
@@ -307,9 +306,10 @@ internal object SimFairySouls {
 		override fun quickMoveStack(player: Player, index: Int): ItemStack = ItemStack.EMPTY
 	}
 
-	private fun counts(): Map<SoulArea, ShownCount>? {
-		val state = state ?: return null
-		return SoulArea.entries.associateWith { ShownCount(if (it == area) state.found.size else if (SimSettings.SOUL_OTHERS_FOUND.value) it.total else 0, it.total) }
+	/** By area, what the guide counts. */
+	private fun found(): Map<SoulArea, Int>? {
+		val here = state?.found?.size ?: return null
+		return SoulArea.entries.associateWith { if (it == area) here else if (SimSettings.SOUL_OTHERS_FOUND.value) it.total else 0 }
 	}
 
 	private fun stack(item: SoulPageItem): ItemStack {
