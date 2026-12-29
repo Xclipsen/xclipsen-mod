@@ -795,6 +795,24 @@ class SoulRunTest {
 	}
 
 	@Test
+	fun `stuck on the usual way it goes by the recipe too, but only once`() {
+		val game = byRecipe()
+		val id = game.all[0].id
+		game.broken[id] = "it got stuck."
+		game.run = SoulRun(game, readsCounts = false) { game.recipe }
+		while (game.trips.size < 2) game.step()
+		assertEquals(listOf("near 210", "leg 40"), game.trips)
+		game.broken.clear()
+		repeat(500) { if (!game.run.isDone) game.step() }
+		assertEquals(1, game.run.foundNow)
+		// Stuck on that way as well, the soul is left out.
+		val again = byRecipe()
+		again.broken[id] = "it got stuck."
+		assertEquals("it got stuck", again.play().leftOut.singleOrNull()?.reason)
+		assertEquals(listOf("near 210", "leg 40"), again.trips)
+	}
+
+	@Test
 	fun `what stops a leg other than a missing way ends it as before`() {
 		val game = byRecipe(only = true)
 		game.broken[game.all[0].id] = "it got stuck."

@@ -70,6 +70,7 @@ internal interface SoulBody {
 
 	/** It failed because no way leads there; one may lead to other places. */
 	val hasNoWay: Boolean
+
 	/** Sets out for [at], or as near to it as a way leads, on the way to [soul]. */
 	fun goNear(soul: FairySoul, at: BlockPos)
 
@@ -119,7 +120,7 @@ internal interface SoulBody {
  * That no way leads to a soul is held against the place first: the soul comes up once more, after those not tried yet, from
  * elsewhere or once nothing else is left. Two of them in a row from the same place mean that the bot is stuck there, and it gets out by `/warp`.
  *
- * Where no way leads to a soul but a recipe is known ([recipeOf]), it follows that ([RecipeWalk]) and is next to it at the end like after any
+ * Where no way leads to a soul, or the bot gets stuck on it, but a recipe is known ([recipeOf]), it follows that ([RecipeWalk]) and is next to it at the end like after any
  * other way.
  *
  * The rules only: [SoulBody] is the game, and the failsafes are the bot's. Client thread.
@@ -378,11 +379,11 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 		}
 	}
 
-	/** The way failed: without one it goes to a place of another kind, from [next] on, if there is any. */
+	/** The way failed: without one it goes to a place of another kind, from [next] on, if there is any. A recipe is another way, whatever stopped this one. */
 	private fun failed(soul: FairySoul, next: SoulBody.Stand?) {
 		if (body.hasNoWay && next != null && goToAnyStand(soul, next)) return
-		if (!body.hasNoWay) return leaveOut(soul, body.tripProblem)
 		if (soul.id !in byRecipe && recipeOf(soul)?.let(::begin) == true) return
+		if (!body.hasNoWay) return leaveOut(soul, body.tripProblem)
 		val failure = NoWay(soul, body.x, body.y, body.z)
 		doubted += soul.id
 		val last = lastNoWay

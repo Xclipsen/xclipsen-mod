@@ -101,7 +101,7 @@ a mob within 8 blocks may hold the command back for 60 s. From the command to th
 during a trip's own `/warp`. After three tries the run ends the next time it is stuck, and says so. Without a usable `/warp` the souls are
 left out as "stuck here, no /warp leads out".
 
-**By a recipe** it goes to a soul the `Traveler` finds no way to, before that counts as "no way there"; where the stored map has no way at all
+**By a recipe** it goes to a soul the `Traveler` finds no way to or gets stuck on the way to, before that counts against the soul, once a run; where the stored map has no way at all
 (`only`) it does not try without. A soul the usual way leads to never needs its recipe. A recipe is a row of steps, and the mod knows two words:
 
 | Word | Meaning |
