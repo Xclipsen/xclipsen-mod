@@ -115,9 +115,9 @@ object NebulaScreenshots : ScreenshotProvider {
 
 		screens.register(
 			name = "nebula-sven",
-			description = "Galatea with Sven 5 Solver selected: its toggles, box style and colour",
+			description = "SkyBlock with Sven Solver selected: its toggles, box style, colour and fight log",
 			needsWorld = true,
-		) { client -> openNebula(client, "GALATEA", "SVEN_SOLVER") }
+		) { client -> openNebula(client, "SKYBLOCK", "SVEN_SOLVER") }
 
 		screens.register(
 			name = "nebula-spotify",

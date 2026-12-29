@@ -15,7 +15,7 @@ The file is bundled into the core JAR and read by `ReleaseNotes.kt`; `ReleaseNot
 
 ## Unreleased
 
-- New Sven 5 Solver: marks the wolf to hit in your Sven V fight, Alpha Chief included
+- New Sven Solver: marks the wolf to hit in your Sven fight, tiers I to V, pups and chiefs
 - New Sound and Particle Manager: 0 to 200%, sets per profile; /xclipsen sounds, particles
 - New ClickGUI: Purple Sky design with search; press B for the new Macro Launcher
 - New Spotify Lyrics: the Spotify song and its synced lyrics as a SkyBlock HUD card, via Spotifast
@@ -23,5 +23,5 @@ The file is bundled into the core JAR and read by `ReleaseNotes.kt`; `ReleaseNot
 - New Mining Macros: Auto Miner, Commission Macro for Glacite, Route Miner round the ores you tick
 - Change Minigames: new look, a Minigame Hub with an Online tab and an Invites screen
 - Change Galatea: Hideonleaf left clicks, Follow Bullet, own key, less stuck; Honey Tree advice
-- New Mining: CH Scanner, Divan Macro, ores, warp invite/ask, Portal ESP, faster claims, ability block
+- New Mining: CH Scanner, Divan Macro, ores, Golemforge, shaft warp, Portal ESP, claims, ability block
 - Removed: the broken Wormhole Finder and the outdated Purple Terracotta highlight

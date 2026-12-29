@@ -6,6 +6,7 @@ import de.xclipsen.ircbridge.autominer.RouteOre
 import de.xclipsen.ircbridge.autominer.AutoMinerTargets
 import de.xclipsen.ircbridge.effects.EffectLevels
 import de.xclipsen.ircbridge.effects.EffectSet
+import de.xclipsen.ircbridge.fairysouls.FairySoulProfile
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.minigame.client.MinigameProgress
 import de.xclipsen.ircbridge.mobkill.MobKillingRule
@@ -143,6 +144,9 @@ class BridgeConfig {
 	@JvmField var svenSolverColorHex: String = SvenSolverFeature.DEFAULT_COLOR_HEX
 	/** [EspBoxStyle.serializedName] of the target's box. */
 	@JvmField var svenSolverBoxStyle: String = EspBoxStyle.BOX.serializedName
+	/** Hides Hypixel's glow on your boss and its wolves that are not the target. */
+	@JvmField var svenSolverOnlyTargetGlows: Boolean = true
+	@JvmField var svenSolverFightLogEnabled: Boolean = false
 	@JvmField var floorDropEspModuleEnabled: Boolean = true
 	@JvmField var floorDropEspTracerEnabled: Boolean = true
 	@JvmField var duplicoEspModuleEnabled: Boolean = false
@@ -552,6 +556,8 @@ class BridgeConfig {
 	@JvmField var minigameProgress: MinigameProgress = MinigameProgress()
 	/** `/warp` destinations this account has not unlocked, by id with the time Hypixel said so (account progress). */
 	@JvmField var travelWarpsLocked: MutableMap<String, Long> = mutableMapOf()
+	/** The found Fairy Souls per SkyBlock profile id ([SkyBlockProfile]; account progress). */
+	@JvmField var fairySoulProgress: MutableMap<String, FairySoulProfile> = mutableMapOf()
 	/** Where `/warp` destinations land and how long they take, as measured in the game. */
 	@JvmField var travelWarpsLearned: MutableMap<String, LearnedWarp> = mutableMapOf()
 	/** Interface module: the Nebula UI accent, canonical uppercase `#RRGGBB`. */
@@ -622,6 +628,8 @@ class BridgeConfig {
 		it.svenSolverTracerEnabled = svenSolverTracerEnabled
 		it.svenSolverColorHex = svenSolverColorHex
 		it.svenSolverBoxStyle = svenSolverBoxStyle
+		it.svenSolverOnlyTargetGlows = svenSolverOnlyTargetGlows
+		it.svenSolverFightLogEnabled = svenSolverFightLogEnabled
 		it.floorDropEspModuleEnabled = floorDropEspModuleEnabled
 		it.floorDropEspTracerEnabled = floorDropEspTracerEnabled
 		it.duplicoEspModuleEnabled = duplicoEspModuleEnabled
@@ -992,6 +1000,7 @@ class BridgeConfig {
 		it.minigameSounds = minigameSounds
 		it.minigameProgress = minigameProgress.copy()
 		it.travelWarpsLocked = travelWarpsLocked.toMutableMap()
+		it.fairySoulProgress = FairySoulProfile.copyAll(fairySoulProgress)
 		it.travelWarpsLearned = travelWarpsLearned.mapValues { entry -> entry.value.copy() }.toMutableMap()
 		it.uiAccentColor = uiAccentColor
 		it.uiAnimationsEnabled = uiAnimationsEnabled

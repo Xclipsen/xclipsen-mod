@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.IslandType
 import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -38,6 +39,18 @@ class WarpChoiceTest {
 		assertEquals("camp", decide(WarpPlace(92.0, 121.0, 445.0), lissandra, SPEED_400, wayTicks = 240.0).chosen?.warp?.id)
 		assertNull(decide(WarpPlace(-95.0, 188.0, -57.0), WarpPlace(-132.0, 174.0, -51.0), SPEED_400).chosen)
 		assertNull(decide(WarpPlace(-95.0, 188.0, -57.0), WarpPlace(-38.0, 200.0, -131.0), SPEED_400).chosen)
+	}
+
+	@Test
+	fun `no way on foot leads out of a closed part, unless that is in doubt`() {
+		val island = IslandType.DWARVEN_MINES
+		val from = assertNotNull(camp.landing)
+		val to = assertNotNull(forge.landing)
+		assertTrue(WarpChoice.guess(island, from, to, 1.0).isInfinite())
+		assertEquals(estimate(from, to, 2.0), WarpChoice.guess(island, from, to, 2.0, pockets = false))
+		val village = assertNotNull(Warps.byName("dwarves")?.landing)
+		val peak = WarpPlace(-100.0, 210.0, -50.0)
+		assertEquals(estimate(village, peak, 1.0) + WarpChoice.AROUND_BLOCKS, WarpChoice.guess(island, village, peak, 1.0), 0.001)
 	}
 
 	@Test

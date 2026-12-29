@@ -380,7 +380,8 @@ object LocationTracker {
 		return if (normalized.contains("garden")) normalized else null
 	}
 
-	private fun islandFromArea(raw: String): IslandType? {
+	/** The island of the tab list's "Area:" name; null for one the mod does not know. */
+	internal fun islandFromArea(raw: String): IslandType? {
 		val area = raw.trim().lowercase(Locale.ROOT).replace('’', '\'')
 		AREA_TO_ISLAND[area]?.let { return it }
 		return when {
@@ -389,7 +390,7 @@ object LocationTracker {
 			area.contains("crystal hollows") -> IslandType.CRYSTAL_HOLLOWS
 			area.contains("dwarven mines") || area.contains("glacite tunnels") || area.contains("great glacite lake") -> IslandType.DWARVEN_MINES
 			area.contains("deep caverns") -> IslandType.DEEP_CAVERNS
-			area.contains("gold mine") -> IslandType.GOLD_MINES
+			area.contains("gold mine") || area.contains("golemforge") -> IslandType.GOLD_MINES
 			else -> null
 		}
 	}
@@ -415,6 +416,7 @@ object LocationTracker {
 		"the garden" to IslandType.GARDEN,
 		"gold mine" to IslandType.GOLD_MINES,
 		"gold mines" to IslandType.GOLD_MINES,
+		"golemforge" to IslandType.GOLD_MINES,
 		"deep caverns" to IslandType.DEEP_CAVERNS,
 		"dwarven mines" to IslandType.DWARVEN_MINES,
 		"crystal hollows" to IslandType.CRYSTAL_HOLLOWS,
