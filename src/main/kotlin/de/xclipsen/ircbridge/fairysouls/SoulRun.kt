@@ -146,7 +146,12 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 			asked = false
 			return enter(State.COUNT)
 		}
-		val soul = SoulOrder.plan(body.status(), out.keys, body.x, body.y, body.z).firstOrNull() ?: return enter(State.DONE)
+		val soul = SoulOrder.plan(body.status(), out.keys, body.x, body.y, body.z).firstOrNull()
+		if (soul == null) {
+			// An answer that belongs to no soul for sure may have been the last one: the end waits for the counts.
+			if (recountTick < 0) enter(State.DONE)
+			return
+		}
 		current = soul
 		currentTick = body.tick
 		clicks = 0

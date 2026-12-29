@@ -255,6 +255,21 @@ class SoulRunTest {
 	}
 
 	@Test
+	fun `an unclear answer of the last soul is cleared up by the counts before the end`() {
+		val game = Game(counted(2, 1, 2))
+		game.answers = { _, _ -> null }
+		game.run = SoulRun(game, readsCounts = false)
+		while (game.clicks.isEmpty()) game.step()
+		game.run.onAnswer(SoulEvidence.CLICK, null)
+		repeat(1_000) { if (game.reads == 0) game.step() }
+		assertEquals(SoulRun.State.COUNT, game.run.state)
+		SoulLedger.count(game.profile, souls, 3, 3, game.tick * 50)
+		game.counts = SoulCountWalk.Result.READ
+		repeat(5) { game.step() }
+		assertTrue(game.run.isDone)
+	}
+
+	@Test
 	fun `the player's own click on another soul counts and does not disturb`() {
 		val game = Game(counted(0))
 		game.run = SoulRun(game, readsCounts = false)

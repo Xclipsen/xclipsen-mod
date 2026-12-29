@@ -32,8 +32,12 @@ internal class SoulCountWalk(
 		problem = ""
 		walk = open(QUESTS_COMMAND, "the Quest Log") { failure ->
 			// The first menu never came: maybe there is no such command. Everything later would go wrong this way, too.
-			if (failure?.cause == MenuWalk.Cause.NOT_OPENED) walk = open(MENU_COMMAND, "the SkyBlock Menu", ::done) else done(failure)
+			if (failure?.cause == MenuWalk.Cause.NOT_OPENED) goAround() else done(failure)
 		}
+	}
+
+	private fun goAround() {
+		walk = open(MENU_COMMAND, "the SkyBlock Menu", ::done)
 	}
 
 	private fun open(command: String, label: String, onDone: (MenuWalk.Failure?) -> Unit): MenuWalk {
