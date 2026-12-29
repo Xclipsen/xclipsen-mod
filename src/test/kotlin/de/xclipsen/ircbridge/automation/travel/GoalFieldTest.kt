@@ -217,7 +217,7 @@ class GoalFieldTest {
 		val map = StandMap(grid, WalkPhysics.VANILLA, -8, -8, 16, Array(256) { ChunkStands.read(grid, it % 16 - 8, it / 16 - 8, 95, 105) })
 		// The guide knows nothing of what these floors cost.
 		fun search(stands: StandSource?) = WalkSearch(
-			grid, cell(-120, 100, -40), cell(120, 100, 40), floorCost = { x, _, z -> dear[(z + 128) * 256 + x + 128] }, leaps = WalkLeap(grid, WalkPhysics.VANILLA), stands = stands, guideFrom = 1,
+			grid, cell(-120, 100, -40), cell(120, 100, 40), floorCost = { x, _, z -> dear[(z + 128) * 256 + x + 128] }, leaps = WalkLeap(grid, WalkPhysics.VANILLA), stands = stands, guideFrom = 1, maxNodes = 100_000,
 		).also { it.runAll() }
 		val best = search(null)
 		val hurried = search(StandSource { map })
