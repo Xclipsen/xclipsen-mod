@@ -217,7 +217,7 @@ class CrossScenes : Function<String, String> {
 		val traveler = (walk.walker as CrossTraveler).traveler
 		val feet = if (stay > 0 && first == last) walk.track.ticks.last() else walk.track.ticks[walk.track.legs.last().to - 1]
 		val off = sqrt((feet.x - last.x - 0.5).let { it * it } + (feet.z - last.z - 0.5).let { it * it })
-		return listOf(walk.track.legs.last().outcome.uppercase().substringBefore(':'), traveler.failureText, off, events, feet.y).joinToString("\t")
+		return listOf(walk.track.legs.last().outcome.uppercase().substringBefore(':'), traveler.failureText, off, events, feet.y, traveler.isShutOff).joinToString("\t")
 	}
 
 	private fun survey(traveler: Traveler, goal: BlockPos): Boolean {
