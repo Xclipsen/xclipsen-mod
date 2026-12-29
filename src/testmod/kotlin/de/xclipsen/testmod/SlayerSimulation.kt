@@ -5,24 +5,15 @@ import com.mojang.brigadier.arguments.StringArgumentType
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.commands.Commands
 import net.minecraft.core.BlockPos
-import net.minecraft.core.component.DataComponents
 import net.minecraft.network.chat.ClickEvent
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.numbers.BlankFormat
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerPlayer
-import net.minecraft.world.SimpleContainer
-import net.minecraft.world.SimpleMenuProvider
-import net.minecraft.world.entity.player.Inventory
-import net.minecraft.world.entity.player.Player
-import net.minecraft.world.inventory.ChestMenu
-import net.minecraft.world.inventory.ContainerInput
-import net.minecraft.world.inventory.MenuType
 import net.minecraft.world.item.DyeColor
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
-import net.minecraft.world.item.component.ItemLore
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.Vec3
@@ -346,35 +337,13 @@ object SlayerSimulation {
 		TestWorld.LOGGER.warn("[SlayerSim] UNEXPECTED {}", what)
 	}
 
-	private fun item(item: Item, name: String, vararg lore: String): ItemStack = ItemStack(item).apply {
-		set(DataComponents.CUSTOM_NAME, Component.literal(name))
-		if (lore.isNotEmpty()) set(DataComponents.LORE, ItemLore(lore.map { Component.literal(it) }))
-	}
+	private fun item(item: Item, name: String, vararg lore: String): ItemStack = SimMenu.button(ItemStack(item), name, lore.asList())
 
 	/** A menu of buttons, of which only the one at [right] is to be clicked: that leads to [next]. */
-	private fun open(player: ServerPlayer, title: String, rows: Int, items: Map<Int, ItemStack>, right: Int, next: (ServerPlayer) -> Unit) {
-		val container = SimpleContainer(rows * 9)
-		for (slot in 0 until rows * 9) container.setItem(slot, items[slot] ?: item(Items.STAINED_GLASS_PANE.pick(DyeColor.BLACK), " "))
-		val type = if (rows == 3) MenuType.GENERIC_9x3 else if (rows == 4) MenuType.GENERIC_9x4 else MenuType.GENERIC_9x6
-		player.openMenu(SimpleMenuProvider({ id, inventory, _ ->
-			Buttons(type, id, inventory, container, rows) { clicker, slot ->
-				if (slot == right) later(clicker, MENU_TICKS, next) else unexpected("click on slot $slot of $title")
-			}
-		}, Component.literal(title)))
-	}
-
-	private class Buttons(type: MenuType<ChestMenu>, id: Int, inventory: Inventory, container: SimpleContainer, private val rows: Int, private val onClick: (ServerPlayer, Int) -> Unit) :
-		ChestMenu(type, id, inventory, container, rows) {
-		override fun clicked(slotId: Int, button: Int, input: ContainerInput, player: Player) {
-			if (player is ServerPlayer && slotId in 0 until rows * 9 && input == ContainerInput.PICKUP) onClick(player, slotId)
-			// The client has predicted that the item moves.
-			sendAllDataToRemote()
+	private fun open(player: ServerPlayer, title: String, rows: Int, items: Map<Int, ItemStack>, right: Int, next: (ServerPlayer) -> Unit) =
+		SimMenu.open(player, title, rows, items) { clicker, slot ->
+			if (slot == right) later(clicker, MENU_TICKS, next) else unexpected("click on slot $slot of $title")
 		}
-
-		override fun quickMoveStack(player: Player, index: Int): ItemStack = ItemStack.EMPTY
-
-		override fun stillValid(player: Player): Boolean = true
-	}
 
 	// ── The sidebar ─────────────────────────────────────────────────────
 

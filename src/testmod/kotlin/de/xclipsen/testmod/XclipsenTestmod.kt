@@ -39,6 +39,7 @@ class XclipsenTestmod : ModInitializer {
 			MiningSimulation.onServerStopping(server)
 			SimPickobulus.restoreAll(server)
 			MobSimulation.stop(server)
+			SimFairySouls.stop(server)
 		}
 		ServerLifecycleEvents.SERVER_STOPPED.register { _ ->
 			if (TestWorld.active) LocationBridge.publish(null, "")
@@ -48,6 +49,7 @@ class XclipsenTestmod : ModInitializer {
 			AotvSimulation.reset()
 			TravelSimulation.reset()
 			SimDivan.reset()
+			SimFairySouls.reset()
 			MobSimulation.reset()
 			SimPlayers.reset()
 			InputLatency.reset()
@@ -62,6 +64,7 @@ class XclipsenTestmod : ModInitializer {
 			SimPlayers.tickAttributes(server)
 			TravelSimulation.tick(server)
 			SimDivan.tick(server)
+			SimFairySouls.tick(server)
 			MobSimulation.tick(server)
 		}
 		ServerEntityEvents.ENTITY_LOAD.register { entity, _ -> HideonleafSimulation.onEntityLoad(entity) }
@@ -87,7 +90,7 @@ class XclipsenTestmod : ModInitializer {
 		}
 		UseEntityCallback.EVENT.register { player, level, _, entity, _ ->
 			if (level.isClientSide() || !TestWorld.active || player !is ServerPlayer) return@register InteractionResult.PASS
-			if (SimDivan.onUseEntity(player, entity)) return@register InteractionResult.SUCCESS
+			if (SimDivan.onUseEntity(player, entity) || SimFairySouls.onClick(player, entity)) return@register InteractionResult.SUCCESS
 			if (SimSettings.RIGHT_CLICK_DEFLECTS.value && HideonleafSimulation.onBulletInteract(player, entity)) InteractionResult.SUCCESS else InteractionResult.PASS
 		}
 		// Hypixel takes a left click on the bullet as a deflect (same range/cone rules); a left click on the shulker only
@@ -98,6 +101,7 @@ class XclipsenTestmod : ModInitializer {
 				MobSimulation.onAttack(player, entity)
 				return@register InteractionResult.FAIL
 			}
+			if (player is ServerPlayer && SimFairySouls.onClick(player, entity)) return@register InteractionResult.FAIL
 			val tags = entity.entityTags()
 			if (HideonleafSimulation.BULLET_TAG in tags && player is ServerPlayer) HideonleafSimulation.onUseClick(player)
 			if (HideonleafSimulation.SHULKER_TAG in tags && player is ServerPlayer && SimSettings.SHULKER_HIT_DEFLECTS.value) {

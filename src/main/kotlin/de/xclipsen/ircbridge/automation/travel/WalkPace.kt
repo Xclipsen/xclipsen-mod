@@ -140,6 +140,7 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 			body.onGround = sim.onGround
 			body.fallen = sim.fallen
 			body.sprinting = sim.sprinting
+			body.stopsSprint = sim.stopsSprint
 			body.friction = sim.friction
 			body.yaw = yaw.toFloat()
 			body.yawSpeed = yawSpeed
@@ -166,7 +167,7 @@ internal class WalkPace(cells: WarpCells, val way: WalkFollower) {
 				trouble = minOf(trouble, tick)
 			}
 			val push = TravelKeys.keyPush(yaw.toFloat(), keys.forward, keys.left, TravelKeys.keyInputScale(keys.forward, keys.left, sneaking = false, 1.0))
-			sim.sprinting = keys.forward > 0 && (keys.sprint || sim.sprinting)
+			sim.sprinting = keys.forward > 0 && !sim.stopsSprint && (keys.sprint || sim.sprinting)
 			val jump = sim.onGround && (steer.jump || tick == leap)
 			// Up in a jump is on the way.
 			if (sim.onGround) leapt = jump

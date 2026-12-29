@@ -286,6 +286,10 @@ class BridgeConfig {
 	@JvmField var autoFairySoulsModuleEnabled: Boolean = false
 	@JvmField var autoFairySoulsStartProfileId: String = ""
 	@JvmField var autoFairySoulsStartLoadoutSlot: Int = 0
+	/** One island after another by `/warp`, instead of stopping after the one the player is on. */
+	@JvmField var autoFairySoulsAllIslands: Boolean = false
+	/** The [IslandType] names a run over all islands leaves out. */
+	@JvmField var autoFairySoulsIslandsOff: MutableSet<String> = LinkedHashSet()
 	/** Boxes and labels on the souls the last run left out. */
 	@JvmField var autoFairySoulsShowLeftOut: Boolean = true
 	@JvmField var autoFairySoulsHudEnabled: Boolean = true
@@ -762,6 +766,8 @@ class BridgeConfig {
 		it.autoFairySoulsModuleEnabled = autoFairySoulsModuleEnabled
 		it.autoFairySoulsStartProfileId = autoFairySoulsStartProfileId
 		it.autoFairySoulsStartLoadoutSlot = autoFairySoulsStartLoadoutSlot
+		it.autoFairySoulsAllIslands = autoFairySoulsAllIslands
+		it.autoFairySoulsIslandsOff = LinkedHashSet(autoFairySoulsIslandsOff)
 		it.autoFairySoulsShowLeftOut = autoFairySoulsShowLeftOut
 		it.autoFairySoulsHudEnabled = autoFairySoulsHudEnabled
 		it.autoFairySoulsBreaksEnabled = autoFairySoulsBreaksEnabled

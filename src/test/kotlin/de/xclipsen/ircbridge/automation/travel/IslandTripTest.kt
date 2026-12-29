@@ -98,6 +98,18 @@ class IslandTripTest {
 	}
 
 	@Test
+	fun `a world change in the very tick of the command is its own already`() {
+		trip.start(end, world.now)
+		runToSend()
+		// Before the next tick.
+		world.now -= FakeWarpWorld.TICK_MS
+		changeWorld()
+		assertTrue(trip.expectsMove)
+		stand("end")
+		assertEquals(State.ARRIVED, run(10_000))
+	}
+
+	@Test
 	fun `at the target already nothing is sent`() {
 		trip.start(Target(IslandType.HUB), world.now)
 		assertEquals(State.ARRIVED, tick())
@@ -321,6 +333,25 @@ class IslandTripTest {
 		assertEquals(Failure.LEFT_SKYBLOCK, trip.failure)
 		assertTrue(Failure.LEFT_SKYBLOCK.isFailsafe)
 		assertEquals(1, world.commands.size)
+	}
+
+	@Test
+	fun `once stopped, a failure in a lobby rests nobody's guards any more`() {
+		trip.start(end, world.now)
+		runToSend()
+		say("Warping...")
+		changeWorld()
+		run(21_000)
+		assertEquals(Failure.LEFT_SKYBLOCK, trip.failure)
+		// Until the bot has stopped on it, its hotbar guard would see the lobby's items.
+		assertTrue(trip.skipsGuards)
+		trip.stop()
+		assertFalse(trip.skipsGuards)
+		assertNull(trip.failure)
+		// Back on SkyBlock, the next run begins without a trip.
+		stand("hub")
+		run(1_000)
+		assertFalse(trip.skipsGuards)
 	}
 
 	@Test

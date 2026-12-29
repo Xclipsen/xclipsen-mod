@@ -52,6 +52,7 @@ object SimSettings {
 		MINING("Mining"),
 		TRAVEL("Travel"),
 		MOBS("Mobs"),
+		SOULS("Fairy Souls"),
 	}
 
 	/** One typed setting; [value] only changes through [set], which rejects values outside the bounds. */
@@ -506,6 +507,11 @@ object SimSettings {
 	val NO_WARP_X = int("noWarpX", Category.TRAVEL, 0, -30_000, 30_000, "", "Middle of the area without warps.")
 	val NO_WARP_Z = int("noWarpZ", Category.TRAVEL, 0, -30_000, 30_000, "", "Middle of the area without warps.")
 
+	val WARP_NEW_SERVER = bool("warpNewServer", Category.TRAVEL, false, "A /warp leads to another server of the island: a new world for the client, and the island is unknown for a moment.")
+
+	/** Not measured. With 0 the new world is there before the client's next tick, as after a hang of the client. */
+	val WARP_SERVER_TICKS = int("warpServerTicks", Category.TRAVEL, 10, 0, 200, "ticks", "From \"Warping...\" to the other server of warpNewServer.")
+
 	val LAG_BACK_BLOCKS = double("lagBackBlocks", Category.TRAVEL, 0.0, 0.0, 5.0, "blocks", "How far a lag back sets the player back along their own way (0 = off).")
 	val LAG_BACK_AFTER = int("lagBackAfter", Category.TRAVEL, 15, 0, 1000, "blocks", "Walked blocks from the start of a trip to its lag back.")
 	val LAG_BACK_TIMES = int("lagBackTimes", Category.TRAVEL, 0, 0, 100, "", "Lag backs at that place: each time the player comes past it again.")
@@ -536,6 +542,34 @@ object SimSettings {
 
 	/** Wiki: "temporarily"; not measured. */
 	val SPLATTER_TIME = int("splatterTime", Category.MOBS, 200, 20, 12_000, "ticks", "How long the hearts a Splatter knocked out stay on the ground; then the player has them back.")
+
+	// ── Fairy Souls (the travel worlds, see SimFairySouls) ──────────────
+
+	val SOULS_FOUND = int("soulsFound", Category.SOULS, 0, 0, 100, "", "Souls of the island found before the start, drawn with the run's seed.")
+	val SOULS_UNKNOWN = int("soulsUnknown", Category.SOULS, 0, 0, 100, "", "How many of soulsFound the mod does not know of.")
+
+	/** Not known: some players say a soul takes two. */
+	val SOUL_CLICKS = int("soulClicks", Category.SOULS, 1, 1, 2, "", "Clicks a soul takes.")
+
+	/** Not measured. */
+	val SOUL_MENU_LAG = int("soulMenuLag", Category.SOULS, 5, 0, 200, "ticks", "From a command or a click to the menu it opens.")
+	val SOUL_ANSWER_DELAY = int("soulAnswerDelay", Category.SOULS, 3, 0, 200, "ticks", "From a click on a soul to its line in the chat, on top of inputLatency.")
+
+	/** Not measured: with -1.25 the head fills the listed block. */
+	val SOUL_STAND_UP = double("soulStandUp", Category.SOULS, -1.25, -3.0, 3.0, "blocks", "Feet of a soul's armor stand above the listed block's floor.")
+	val SOUL_STAND_ASIDE = double("soulStandAside", Category.SOULS, 0.0, -3.0, 3.0, "blocks", "How far east of the listed block's middle the stand is.")
+
+	val SOUL_DEATH_AT = int("soulDeathAt", Category.SOULS, 0, 0, 100, "", "The player dies beside the n-th missing soul they come to (0 = never).")
+	val SOUL_DEATH_TIMES = int("soulDeathTimes", Category.SOULS, 1, 1, 20, "", "How often they die at that soul.")
+
+	val SOUL_DEATH_IN_MENU = int("soulDeathInMenu", Category.SOULS, 0, 0, 20, "", "The player dies as the n-th menu has opened (0 = never).")
+
+	/** Beside a soul, where the bot turns slowly: nothing there explains a jump. */
+	val SOUL_STRAY_AT = int("soulStrayAt", Category.SOULS, 0, 0, 100, "", "The server moves the player to the spawn without a word, beside the n-th missing soul they come to (0 = never).")
+
+	val SOUL_MENU_FEWER = int("soulMenuFewer", Category.SOULS, 0, 0, 100, "", "How many of the found souls the guide leaves out of the island's count.")
+	val SOUL_TAB = bool("soulTab", Category.SOULS, true, "The tab list has the line \"Fairy Souls: x/y\" (off: as without its widget).")
+	val SOUL_OTHERS_FOUND = bool("soulOthersFound", Category.SOULS, true, "The guide counts every other island as full (off: as empty).")
 
 	// ── Presets ─────────────────────────────────────────────────────────
 

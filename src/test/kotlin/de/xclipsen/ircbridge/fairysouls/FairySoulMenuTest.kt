@@ -36,6 +36,19 @@ class FairySoulMenuTest {
 	}
 
 	@Test
+	fun `the souls without a fixed place, and the sum over all entries`() {
+		val others = FairySoulMenu.others(guide.items)
+		assertEquals(mapOf(FairySoulMenu.MISCELLANEOUS to ShownCount(4, 17), FairySoulMenu.RIFT to ShownCount(0, 1)), others)
+		assertEquals(106, FairySoulMenu.total(FairySoulMenu.counts(guide.items), others))
+		assertNull(FairySoulMenu.total(FairySoulMenu.counts(guide.items), others - FairySoulMenu.RIFT))
+		assertNull(FairySoulMenu.total(FairySoulMenu.counts(guide.items.drop(3)), others))
+		for (hints in listOf(UnplacedSouls.hints(others), UnplacedSouls.hints(emptyMap()))) assertEquals(7, hints.size)
+		assertTrue("Miscellaneous 4/17 and The Rift 0/1" in UnplacedSouls.hints(others).first())
+		assertEquals(6, UnplacedSouls.hints(others + (FairySoulMenu.RIFT to ShownCount(1, 1))).size)
+		assertTrue(UnplacedSouls.hints(others.mapValues { ShownCount(it.value.total, it.value.total) }).isEmpty())
+	}
+
+	@Test
 	fun `the other menus have no counts`() {
 		assertEquals(4, menus.size)
 		for (menu in menus - guide) assertTrue(FairySoulMenu.counts(menu.items).isEmpty(), menu.title)

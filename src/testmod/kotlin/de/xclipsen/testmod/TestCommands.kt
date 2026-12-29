@@ -33,6 +33,15 @@ object TestCommands {
 				.then(Commands.literal("camp").executes(::warpCamp))
 				.then(Commands.argument("destination", StringArgumentType.word()).executes { travelWarp(it, StringArgumentType.getString(it, "destination")) }),
 		)
+		dispatcher.register(Commands.literal("sbmenu").executes { soulPage(it, SoulPage.SKYBLOCK_MENU) })
+		dispatcher.register(Commands.literal("quests").executes { soulPage(it, SoulPage.QUEST_LOG) })
+		dispatcher.register(
+			Commands.literal("profileid").executes {
+				if (!requireTestWorld(it)) return@executes 0
+				SimFairySouls.sendProfileId(it.source.playerOrException)
+				1
+			},
+		)
 		dispatcher.register(
 			Commands.literal("hlt")
 				.then(Commands.literal("kit").executes(::kit))
@@ -61,7 +70,8 @@ object TestCommands {
 				.then(presetTree())
 				.then(Commands.literal("reset").then(Commands.literal("settings").executes(::resetSettings)))
 				.then(miningTree())
-				.then(mobsTree()),
+				.then(mobsTree())
+				.then(soulsTree()),
 		)
 	}
 
@@ -107,8 +117,8 @@ object TestCommands {
 	/** `/hlt mobs [status]|start [seed]|stop` in the Hub's and the Rift's travel world. */
 	private fun mobsTree(): LiteralArgumentBuilder<CommandSourceStack> =
 		Commands.literal("mobs")
-			.executes { mobs(it) { MobSimulation.status() } }
-			.then(Commands.literal("status").executes { mobs(it) { MobSimulation.status() } })
+			.executes { inWorld(it) { MobSimulation.status() } }
+			.then(Commands.literal("status").executes { inWorld(it) { MobSimulation.status() } })
 			.then(
 				Commands.literal("start")
 					.executes { startMobs(it, 1) }
@@ -116,21 +126,52 @@ object TestCommands {
 			)
 			.then(
 				Commands.literal("stop").executes {
-					mobs(it) { server ->
+					inWorld(it) { server ->
 						MobSimulation.stop(server)
 						"§7Mobs gone."
 					}
 				},
 			)
 
-	private fun mobs(context: CommandContext<CommandSourceStack>, action: (net.minecraft.server.MinecraftServer) -> String): Int {
+	/** `/hlt souls [status]|start [seed]|stop|die` in the travel worlds of islands with Fairy Souls. */
+	private fun soulsTree(): LiteralArgumentBuilder<CommandSourceStack> =
+		Commands.literal("souls")
+			.executes { inWorld(it) { SimFairySouls.status() } }
+			.then(Commands.literal("status").executes { inWorld(it) { SimFairySouls.status() } })
+			.then(
+				Commands.literal("start")
+					.executes { startSouls(it, 1) }
+					.then(Commands.argument("seed", IntegerArgumentType.integer(0)).executes { startSouls(it, IntegerArgumentType.getInteger(it, "seed")) }),
+			)
+			.then(
+				Commands.literal("stop").executes {
+					inWorld(it) { server ->
+						SimFairySouls.stop(server)
+						"§7Souls gone."
+					}
+				},
+			)
+			.then(Commands.literal("die").executes { context -> inWorld(context) { if (SimFairySouls.onDeath(context.source.playerOrException)) "§7Dead." else SimFairySouls.status() } })
+
+	private fun startSouls(context: CommandContext<CommandSourceStack>, seed: Int): Int = inWorld(context) { server ->
+		SimFairySouls.start(server, context.source.playerOrException, seed.toLong()) ?: SimFairySouls.status()
+	}
+
+	private fun soulPage(context: CommandContext<CommandSourceStack>, page: SoulPage): Int {
+		if (!requireTestWorld(context)) return 0
+		if (SimFairySouls.open(context.source.playerOrException, page)) return 1
+		context.source.sendFailure(Component.literal("No Fairy Souls hang here."))
+		return 0
+	}
+
+	private fun inWorld(context: CommandContext<CommandSourceStack>, action: (net.minecraft.server.MinecraftServer) -> String): Int {
 		if (!requireTestWorld(context)) return 0
 		reply(context, action(context.source.server))
 		return 1
 	}
 
 	/** Every kind of the island, where the player stands. */
-	private fun startMobs(context: CommandContext<CommandSourceStack>, seed: Int): Int = mobs(context) {
+	private fun startMobs(context: CommandContext<CommandSourceStack>, seed: Int): Int = inWorld(context) {
 		val player = context.source.playerOrException
 		MobSimulation.start(player, MobKind.of(TestWorld.world?.travel?.name.orEmpty()), seed.toLong(), player.position()) ?: MobSimulation.status()
 	}
@@ -189,7 +230,8 @@ object TestCommands {
 		}
 		val player = context.source.playerOrException
 		player.sendSystemMessage(Component.literal("§7Warping..."))
-		AotvSimulation.teleport(player, Vec3(landing.x, landing.y, landing.z))
+		SimFairySouls.onWarp(player, command = true)
+		TravelSimulation.moveTo(player, Vec3(landing.x, landing.y, landing.z), SimSettings.WARP_SERVER_TICKS.value)
 		return 1
 	}
 

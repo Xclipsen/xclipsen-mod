@@ -650,6 +650,53 @@ class SoulRunTest {
 	}
 
 	@Test
+	fun `away for another reason than a death, it goes on with the same soul as often as it takes`() {
+		val game = Game(counted(0))
+		game.run = SoulRun(game, readsCounts = false)
+		repeat(5) {
+			repeat(5) { game.step() }
+			game.isBack = false
+			game.run.onAway()
+			repeat(50) { game.step() }
+			assertEquals(SoulRun.State.RESPAWN, game.run.state)
+			game.isBack = true
+			game.step()
+			assertEquals(souls[0], game.run.current)
+		}
+		repeat(2_000) { if (!game.run.isDone) game.step() }
+		assertTrue(game.run.leftOut.isEmpty())
+		assertEquals(3, game.run.foundNow)
+	}
+
+	@Test
+	fun `a long wait for the way back is not the soul's time`() {
+		val game = Game(counted(0))
+		game.run = SoulRun(game, readsCounts = false)
+		repeat(5) { game.step() }
+		val soul = game.run.current
+		game.isBack = false
+		game.run.onAway()
+		repeat(12_500) { game.step() }
+		game.isBack = true
+		repeat(2) { game.step() }
+		assertEquals(soul, game.run.current)
+		repeat(2_000) { if (!game.run.isDone) game.step() }
+		assertTrue(game.run.leftOut.isEmpty(), "${game.run.leftOut.map { it.reason }}")
+		assertEquals(3, game.run.foundNow)
+	}
+
+	@Test
+	fun `a soul an NPC sells is left out before the first step`() {
+		val sold = FairySoul("safari_9_70_0", IslandType.SAFARI, BlockPos(9, 70, 0), BlockPos(9, 70, 1), setOf("coins"), null)
+		val all = souls + sold
+		val game = Game(FairySoulProfile().also { SoulLedger.count(it, all, 0, all.size, 1) }, all)
+		val run = game.play()
+		assertEquals("an NPC wants coins for it", run.leftOut.single().reason)
+		assertTrue(game.trips.none { it.endsWith(" 9") }, "${game.trips}")
+		assertEquals(3, run.foundNow)
+	}
+
+	@Test
 	fun `an old count is read first, and a menu that fails does not stop the run`() {
 		val game = Game()
 		game.run = SoulRun(game, readsCounts = true)

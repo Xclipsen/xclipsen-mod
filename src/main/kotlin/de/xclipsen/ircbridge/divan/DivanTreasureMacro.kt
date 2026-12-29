@@ -11,6 +11,7 @@ import de.xclipsen.ircbridge.automation.AutomationDebug
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
+import de.xclipsen.ircbridge.automation.NamedNpc
 import de.xclipsen.ircbridge.automation.safety.BotFailsafe
 import de.xclipsen.ircbridge.automation.safety.BotFailsafeAlert
 import de.xclipsen.ircbridge.automation.safety.BotMaxRuntime
@@ -30,8 +31,6 @@ import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
 import net.minecraft.world.entity.Entity
-import net.minecraft.world.entity.LivingEntity
-import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.inventory.ContainerInput
 import net.minecraft.world.item.ItemStack
@@ -610,39 +609,12 @@ internal object DivanTreasureMacro {
 		nextKeeper(player)
 	}
 
-	/**
-	 * The Keeper NPC for [tool]: the entity under its "Keeper of …" name stand (Hypixel's NPC body), or the stand itself
-	 * when no body stands within [KEEPER_BODY_RADIUS] of it.
-	 */
+	/** The Keeper NPC for [tool], or its name stand. */
 	private fun findKeeper(player: LocalPlayer, tool: ScavengedTool): Entity? {
 		if (stateTicks % KEEPER_SCAN_TICKS != 1 && keeperEntityId >= 0) {
 			player.level().getEntity(keeperEntityId)?.takeIf { it.isAlive }?.let { return it }
 		}
-		val level = Minecraft.getInstance().level ?: return null
-		var stand: ArmorStand? = null
-		for (entity in level.entitiesForRendering()) {
-			if (entity !is ArmorStand) continue
-			val name = entity.customName?.string ?: continue
-			if (ScavengedTool.ofKeeperName(name) == tool) {
-				stand = entity
-				break
-			}
-		}
-		val found = stand ?: return null
-		var body: Entity? = null
-		var bodyDistance = Double.MAX_VALUE
-		for (entity in level.entitiesForRendering()) {
-			if (entity is ArmorStand || entity === player || entity !is LivingEntity) continue
-			val dx = entity.x - found.x
-			val dz = entity.z - found.z
-			val horizontal = dx * dx + dz * dz
-			if (horizontal > KEEPER_BODY_RADIUS * KEEPER_BODY_RADIUS || entity.y > found.y + 0.5 || entity.y < found.y - 3.5) continue
-			if (horizontal < bodyDistance) {
-				bodyDistance = horizontal
-				body = entity
-			}
-		}
-		return body ?: found
+		return NamedNpc.find(Minecraft.getInstance().level ?: return null) { ScavengedTool.ofKeeperName(it) == tool }
 	}
 
 	// ── Backpack ──────────────────────────────────────────────────────
@@ -889,7 +861,6 @@ internal object DivanTreasureMacro {
 	private const val KEEPER_TIMEOUT_TICKS = 600
 	private const val KEEPER_SEARCH_TICKS = 40
 	private const val KEEPER_SCAN_TICKS = 20
-	private const val KEEPER_BODY_RADIUS = 1.0
 	/** Vanilla's entity interaction range is 3 blocks; a little less from the eye to the body's middle. */
 	private const val KEEPER_REACH = 2.8
 	/** Not into the Keeper's body, and far enough off that the view on it does not go steeply down. */

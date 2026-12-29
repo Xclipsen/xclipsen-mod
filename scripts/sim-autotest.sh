@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs the Hideonleaf bot (or, with XCLIPSEN_SIM_SCENARIO=mining, a miner in the Dwarven Mines, with divan the Divan Treasure
-# Macro in the Crystal Hollows, with mobs a bot that kills mobs, or with travel the fixed trips of an island: start those with scripts/sim-travel.sh) unattended in the testmod's fake Hypixel (`runTestmodAuto`)
+# Macro in the Crystal Hollows, with mobs a bot that kills mobs, with fairysouls Auto Fairy Souls on an island, or with travel the fixed
+# trips of an island: start those with scripts/sim-travel.sh) unattended in the testmod's fake Hypixel (`runTestmodAuto`)
 # on a virtual X display (Xvfb, Mesa software rendering) and prints its run statistics. See docs/hideonleaf-planner.md
 # and, for mining and travel, docs/testing.md. Gradle always runs with -PskipUpload: a sim run never uploads a build into
 # the privat release channel.
@@ -12,11 +13,17 @@
 #                               server-side mining; the report shows blocks, blocks/min, powder, break and regen times;
 #                               travel: the trips of XCLIPSEN_SIM_ISLAND; divan: a Metal Detector game with 12 treasures and the
 #                               four Keepers, over when the macro stops (give it 900 seconds); mobs: a bot that kills the mobs of
-#                               XCLIPSEN_SIM_ISLAND, with a report of kills, damage, falls and stops
-#   XCLIPSEN_SIM_ISLAND         travel: the island, a trip list of src/testmod/resources/xclipsen_testmod_trips; mobs: hub or rift
+#                               XCLIPSEN_SIM_ISLAND, with a report of kills, damage, falls and stops; fairysouls: the bot collects the
+#                               Fairy Souls of XCLIPSEN_SIM_ISLAND, with a report of finds, times, warps, stalls and double visits. Ends
+#                               with exit code 1 when a soul the mod knew to be found was clicked again, or without a bot
+#   XCLIPSEN_SIM_ISLAND         travel: the island, a trip list of src/testmod/resources/xclipsen_testmod_trips; mobs: hub or rift;
+#                               fairysouls: an island with souls and a trip list (default spiders_den)
 #   XCLIPSEN_SIM_MOBS           mobs: only these kinds, e.g. thrall,splatter (default: all of the island but the shy; crypt_ghoul,
 #                               golden_ghoul, thrall, fledgling, splatter, shy)
-#   XCLIPSEN_SIM_BOT            mobs: scripted = the simplest fighter there is instead of the mod's Mob Killing
+#   XCLIPSEN_SIM_BOT            mobs: scripted = the simplest fighter there is instead of the mod's Mob Killing; fairysouls: check = no
+#                               bot, but the menus, the tab list and three clicks, and whether the mod's own tracker reads them rightly
+#   XCLIPSEN_SIM_SOULS_FOUND    fairysouls: ids of the souls found before the start, id+id, with ? at the end for one the mod does not
+#                               know of (default: drawn, sim settings soulsFound and soulsUnknown)
 #   XCLIPSEN_SIM_HEAL_WARPS     mobs: 1 = Mob Killing's Warp With Heal Mana on
 #   XCLIPSEN_SIM_WEAPON         mobs: hyperion = a Hyperion with the Wither Impact in the hub instead of the sword
 #   XCLIPSEN_SIM_SLAYER         mobs: 4 or 5 = Revenant Horror quests of this tier in the hub, and a Reaper Falchion
@@ -26,9 +33,11 @@
 #                               route (the Route Miner), scripted or none
 #   XCLIPSEN_SIM_MINER_CONFIG   mining: miner settings for this run (not saved), autoMiner<Field>=value,
 #                               commissionMacro<Field>=value or routeMiner<Field>=value[,...]; lists with +
-#                               (e.g. autoMinerMode=fastest,autoMinerMineshaftHunting=true or routeMinerOres=umber+ruby)
-#   XCLIPSEN_SIM_SET            mining, divan, mobs: sim settings for the run, key=value[,key=value...] (e.g. miningSpeed=3000,pingless=true)
-#   XCLIPSEN_SIM_SEED           divan: where the treasures lie; mobs: where they stroll and hearts fall (default 1)
+#                               (e.g. autoMinerMode=fastest,autoMinerMineshaftHunting=true or routeMinerOres=umber+ruby);
+#                               fairysouls: the same for autoFairySouls<Field>=value
+#   XCLIPSEN_SIM_SET            mining, divan, mobs, fairysouls: sim settings for the run, key=value[,key=value...] (e.g. miningSpeed=3000,pingless=true)
+#   XCLIPSEN_SIM_SEED           divan: where the treasures lie; mobs: where they stroll and hearts fall; fairysouls: which souls are
+#                               found before the start (default 1)
 #   XCLIPSEN_SIM_GOURMAND_AT    mining: start the Mithril Gourmand this many seconds into the run
 #   XCLIPSEN_SIM_PORTAL_AT      mining: send the mineshaft portal line this many seconds into the run
 #   XCLIPSEN_SIM_INVENTORY_AT   mining: open the inventory this many seconds into the run (the miner has to stop)
@@ -42,7 +51,8 @@
 #                               next one every 15 s
 #   XCLIPSEN_SIM_MINED          mining: x,y,z[;x,y,z...] spots (feet) other players emptied: the ore around them is bedrock
 #   XCLIPSEN_SIM_LABEL          name of the run; output in build/sim-autotest/<label>/ (default: sim-<unix time>)
-#   XCLIPSEN_SIM_LATENCY        input latency in ticks; AutoTest adds a jitter of 0-1 (default 3: the Hypixel round trip)
+#   XCLIPSEN_SIM_LATENCY        input latency in ticks; AutoTest adds a jitter of 0-1 (default 3: the Hypixel round trip;
+#                               fairysouls: 1, la's body p1)
 #   XCLIPSEN_SIM_VARIATION      macro route/target variation 0..1 (default: the macro default)
 #   XCLIPSEN_SIM_TERRAIN        Bobby world folder with the Galatea regions for a fresh world (default: data/galatea-region
 #                               when it exists, else the testmod default on lab); mining: the merged Dwarven Mines regions
@@ -52,7 +62,8 @@
 #   XCLIPSEN_SIM_START_AT       x,y,z: put the player there on a platform that goes as the bot starts (e.g. above a shaft);
 #                               mining: on the ground, no platform (default -55.5,143,137.5, a Mithril-rich spot; empty = landing);
 #                               divan: likewise (default 668.5,65,301.5, outside the Mines of Divan but in sight of the scanner);
-#                               mobs: likewise (default: the way down to the crypts, or the middle of the Rift's village)
+#                               mobs: likewise (default: the way down to the crypts, or the middle of the Rift's village);
+#                               fairysouls: likewise (default: the island's spawn)
 #   XCLIPSEN_SIM_FOLLOW         Follow Bullet for this run: true or false (default: the macro default, false)
 #   XCLIPSEN_SIM_CLICK_DISTANCE Click Distance in blocks for this run (default: the macro default, 2.0)
 #   XCLIPSEN_SIM_SETTINGS       sim settings file ({"version":1,"settings":{...}}, see SimSettings) for this run;
@@ -127,10 +138,11 @@ fi
 
 scenario="${XCLIPSEN_SIM_SCENARIO:-hideonleaf}"
 [[ "$scenario" != divan ]] || XCLIPSEN_SIM_ISLAND=crystal_hollows
+[[ "$scenario" != fairysouls ]] || XCLIPSEN_SIM_ISLAND="${XCLIPSEN_SIM_ISLAND:-spiders_den}"
 case "$scenario" in
 	hideonleaf) level_id=galatea_test; template_name=world-template; default_terrain="$root/data/galatea-region" ;;
 	mining) level_id=dwarven_test; template_name=world-template-dwarven; default_terrain="$root/data/dwarven-region" ;;
-	travel | divan | mobs)
+	travel | divan | mobs | fairysouls)
 		island="${XCLIPSEN_SIM_ISLAND:-}"
 		if ! [[ "$island" =~ ^[a-z0-9_]{1,32}$ ]]; then
 			echo "XCLIPSEN_SIM_ISLAND must be the name of a trip list, got '$island'." >&2
@@ -152,12 +164,12 @@ case "$scenario" in
 		default_terrain="$root/data/islands/$island"
 		[[ -d "$default_terrain" ]] || default_terrain="$root/data/$island-region"
 		;;
-	*) echo "XCLIPSEN_SIM_SCENARIO must be hideonleaf, mining, divan, mobs or travel, got '$scenario'." >&2; exit 2 ;;
+	*) echo "XCLIPSEN_SIM_SCENARIO must be hideonleaf, mining, divan, mobs, fairysouls or travel, got '$scenario'." >&2; exit 2 ;;
 esac
 
 # In the terrain of an island ("travel_<island>").
 travels=0
-[[ "$scenario" != travel && "$scenario" != divan && "$scenario" != mobs ]] || travels=1
+[[ "$scenario" != travel && "$scenario" != divan && "$scenario" != mobs && "$scenario" != fairysouls ]] || travels=1
 
 seconds="${1:-300}"
 if ! [[ "$seconds" =~ ^[0-9]+$ ]] || (( seconds < 10 || seconds > 1800 )); then
@@ -259,7 +271,7 @@ fi
 # server need not look after more chunks than it must; the view stays as far as it is, the walker plans over what it sees. Mobs move
 # as far as the simulation goes.
 sed -i '/^maxFps:/d; /^inactivityFpsLimit:/d; /^simulationDistance:/d' "$run_dir/options.txt"
-printf '%s\n' 'maxFps:120' 'inactivityFpsLimit:"minimized"' "simulationDistance:$( [[ "$scenario" == travel || "$scenario" == divan ]] && echo 5 || echo 10)" >> "$run_dir/options.txt"
+printf '%s\n' 'maxFps:120' 'inactivityFpsLimit:"minimized"' "simulationDistance:$( [[ "$scenario" == travel || "$scenario" == divan || "$scenario" == fairysouls ]] && echo 5 || echo 10)" >> "$run_dir/options.txt"
 
 # The Route Miner plans with the Mining Speed and Mining Spread the mod once read in the SkyBlock menu (MiningSpreadFeature);
 # the simulation has no such menu.
@@ -277,12 +289,13 @@ height="${window_size#*x}"
 xmx=2G
 (( travels == 0 )) || xmx=1200m
 [[ "$scenario" != mobs ]] || xmx=1536m
+latency="${XCLIPSEN_SIM_LATENCY:-$([[ "$scenario" == fairysouls ]] && echo 1 || echo 3)}"
 gradle_args=(
 	runTestmodAuto --console=plain
 	# Never upload a build into the privat release channel from a sim run (jar's uploadPrivateBuild finalizer).
 	-PskipUpload
 	"-PautotestSeconds=$seconds"
-	"-PautotestLatency=${XCLIPSEN_SIM_LATENCY:-3}"
+	"-PautotestLatency=$latency"
 	"-PtestmodAutoRunDir=$run_dir"
 	"-PtestmodAutoXmx=${XCLIPSEN_CLIENT_XMX:-$xmx}"
 	"-PtestmodAutoGraphicsBackend=${XCLIPSEN_GRAPHICS_BACKEND:-OPENGL}"
@@ -310,9 +323,10 @@ elif (( travels == 1 )); then
 	if [[ "$scenario" == divan ]]; then
 		gradle_args+=("-PautotestStartAt=${XCLIPSEN_SIM_START_AT:-668.5,65,301.5}")
 		[[ -n "${XCLIPSEN_SIM_SET:-}" ]] && gradle_args+=("-PautotestSet=$XCLIPSEN_SIM_SET")
-	elif [[ "$scenario" == mobs ]]; then
+	elif [[ "$scenario" == mobs || "$scenario" == fairysouls ]]; then
 		[[ -n "${XCLIPSEN_SIM_START_AT:-}" ]] && gradle_args+=("-PautotestStartAt=$XCLIPSEN_SIM_START_AT")
 		[[ -n "${XCLIPSEN_SIM_SET:-}" ]] && gradle_args+=("-PautotestSet=$XCLIPSEN_SIM_SET")
+		[[ "$scenario" == fairysouls && -n "${XCLIPSEN_SIM_MINER_CONFIG:-}" ]] && gradle_args+=("-PautotestMinerConfig=$XCLIPSEN_SIM_MINER_CONFIG")
 	fi
 else
 	[[ -n "$terrain" ]] && gradle_args+=("-PtestmodBobbyRegionDir=$terrain")
@@ -330,7 +344,7 @@ export VK_DRIVER_FILES="${VK_DRIVER_FILES:-/usr/share/vulkan/icd.d/lvp_icd.json}
 
 log_file="$out_dir/gradle.log"
 launch_file="$out_dir/launch"
-echo "Sim run '$label' ($scenario): ${seconds}s bot time, latency ${XCLIPSEN_SIM_LATENCY:-3}, variation ${XCLIPSEN_SIM_VARIATION:-default}," \
+echo "Sim run '$label' ($scenario): ${seconds}s bot time, latency $latency, variation ${XCLIPSEN_SIM_VARIATION:-default}," \
 	"$( (( fresh )) && echo "fresh world from ${terrain:-the testmod default}" || echo "template world")"
 start_s=$SECONDS
 # So that every log written from here on is this run's.
@@ -347,7 +361,7 @@ set +e
 } > "$log_file" 2>&1 &
 run_pid=$!
 tail -n +1 --pid="$run_pid" -f "$log_file" 2>/dev/null \
-	| grep --line-buffered -E '\[AutoTest|\[Trips\] CLOCK|\[Trips[^]]*\] (START|TRIP|FINISHED)|\[TerrainDump\]|\[MiningSim\] (RUN|CHAT)|\[MobRun[^]]*\] (START|SEEN|STOP|RESTART|FALL|PERF|FINISHED)|BUILD (SUCCESSFUL|FAILED)|What went wrong' || true
+	| grep --line-buffered -E '\[AutoTest|\[Trips\] CLOCK|\[Trips[^]]*\] (START|TRIP|FINISHED)|\[TerrainDump\]|\[MiningSim\] (RUN|CHAT)|\[MobRun[^]]*\] (START|SEEN|STOP|RESTART|FALL|PERF|FINISHED)|\[SoulRun[^]]*\] (START|RUN|END)|\[SimFairySouls\] (START|ANSWER|DEATH|RUN)|BUILD (SUCCESSFUL|FAILED)|What went wrong' || true
 wait "$run_pid"
 status=$?
 set -e
@@ -377,6 +391,17 @@ if [[ "$scenario" == travel ]]; then
 	exit 0 # scripts/sim-travel.sh reports over all islands.
 elif [[ -f "$out_dir/client.log" && "$scenario" == divan ]]; then
 	grep -E 'SimDivan\]|xclipsen/DivanTreasureMacro|RUN Divan' "$out_dir/client.log" | tee "$out_dir/report.txt"
+elif [[ -f "$out_dir/client.log" && "$scenario" == fairysouls ]]; then
+	# The bot's own lines say why it left a soul out; the last ones are the report.
+	grep -E 'SimFairySouls\]|\[SoulRun[^]]*\] (START|BOT|RUN|END)|xclipsen(_mod)?/[A-Za-z]*[Ff]airy-?[Ss]oul' "$out_dir/client.log" | tee "$out_dir/report.txt" || true
+	# After a move of the server (soulStrayAt) a failsafe has to stop the bot, else none may.
+	strays=0 failsafes=0
+	grep -q 'RUN stray:' "$out_dir/report.txt" && strays=1
+	grep -q 'stopped (failsafe)' "$out_dir/report.txt" && failsafes=1
+	if ! grep -q 'RUN RESULT ok' "$out_dir/report.txt" || grep -qE 'RUN (RESULT|CHECK) FAILED' "$out_dir/report.txt" || (( strays != failsafes )); then
+		echo "The run is no good: see the RUN lines above." >&2
+		exit 1
+	fi
 elif [[ -f "$out_dir/client.log" && "$scenario" == mobs ]]; then
 	python3 -I "$root/scripts/sim-mobs-report.py" "$out_dir/client.log" | tee "$out_dir/report.txt"
 elif [[ -f "$out_dir/client.log" && "$scenario" == mining ]]; then
