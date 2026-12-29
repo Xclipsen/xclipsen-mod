@@ -45,9 +45,9 @@ Galatea, Dungeon Hub, Rift, Farming Islands, Critter Safari, Golemforge, Torrhus
 | Idea | Why | Where to begin |
 |---|---|---|
 | What la's test on Hypixel shows | the only thing that is not measured | recordings in the log, `scripts/path-report.py` ([docs/testing.md](testing.md#path-recording-how-a-player-really-moves)); replay the trip with `cross-walks.sh trace` |
-| The plan counts time with warps, not blocks on foot | the way on foot is often not the best one for a warping body; needed before the two below | `WalkSearch`: plan with and without deep drops, let `HopScan` estimate both, take the quicker. A fixed price for drops did not work (#169, branch `fix/travel-drop-price`) |
+| The plan counts time with warps, not blocks on foot | the way on foot is often not the best one for a warping body; needed before the next two | `WalkSearch`: plan with and without deep drops, let `HopScan` estimate both, take the quicker. A fixed price for drops did not work (#169, branch `fix/travel-drop-price`) |
 | Etherwarps onto places beside the way | 2.8 % less time with the AOTV | #164 (draft, `feat/travel-side-landings`), its text says what has to hold first |
-| A quick first way with the AOTV, too | up to 2 s less standing | `WalkSearch.HURRY` and `warping`; it needs the better way behind it to look at the warps, so after the first idea |
+| A quick first way with the AOTV, too | up to 2 s less standing | `WalkSearch.HURRY` and `warping`. A little longer way has other warps on it, so its time has to be known first: after the second idea |
 | `/path` and `goto` take `warpWays` | NPCs and goals on ledges | set it in `NpcPath` and `PathGoto`, try the 61 places of Auto Fairy Souls first; the feet stand up to 3 s for the look |
 | Lifts and launch pads as part of a way | opens the Deep Caverns, The Park, the Golemforge | the pads and where they lead are known (`docs/travel-pads.md`); how they throw is not measured |
 | Corners right before a drop | the hesitation above | plan drops off a run that land a few blocks out, or price such corners |
@@ -65,7 +65,7 @@ Galatea, Dungeon Hub, Rift, Farming Islands, Critter Safari, Golemforge, Torrhus
 **What is not in the repo.** The walks need the island maps in `data/islands` of the main clone on `netcup` (100 MB; made again from Bobby caches with `scripts/bobby-island-report.py`,
 [docs/testing.md](testing.md#terrain-of-all-islands)); what is derived from them in `data/cross-walks` (1.5 GB) makes itself again. The log of the whole rebuild, with every number and decision, is
 `data/research/pathfinding/plan.md` there; beside it `test-list.md` (la's test, step by step), `cross/final/stellen.md` and `cross/side-landings/stellen.md` (every known odd spot with the command that shows it) and
-the helpers of single investigations. `data/` is on no other machine: do not delete it.
+the helpers of single investigations. Most of `data/` is on no other machine: do not delete it.
 
 ## Use it in a module
 
