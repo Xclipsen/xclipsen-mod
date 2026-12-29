@@ -280,6 +280,15 @@ class IslandRunTest {
 	}
 
 	@Test
+	fun `given up on the way back to the only island it says why`() {
+		val game = Game(end to 3).apply { at = end }
+		game.events[1] = { game.at = hub }
+		game.failures[end] = ArrayDeque(List(9) { IslandTrip.Failure.BLOCKED })
+		game.start(only = end).play()
+		assertEquals("no luck with The End", game.run.problem)
+	}
+
+	@Test
 	fun `fewer than five are no reason to go to her`() {
 		val game = Game(end to 2).apply { waiting = 1 }.start().play()
 		assertEquals(listOf(end), game.travels)
