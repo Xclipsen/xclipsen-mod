@@ -250,9 +250,8 @@ left out, menu walk, Tia, death, break, start blocker, last stop, the trip betwe
 
 ## Simulation
 
-`XCLIPSEN_SIM_SCENARIO=fairysouls scripts/sim-autotest.sh` hangs the souls of an island into the test world, with menus, tab list and
-answers (`docs/testing.md`, "Fairy Soul simulation"); `XCLIPSEN_SIM_BOT=check` tests the reading alone. It knows one island: the row, the portals and Tia have only
-unit tests.
+`XCLIPSEN_SIM_SCENARIO=fairysouls scripts/sim-autotest.sh` hangs the souls of an island, or of several with `/warp` and portals between
+them and Tia in the Hub, into the test world, with menus, tab list and answers (`docs/testing.md`, "Fairy Soul simulation"); `XCLIPSEN_SIM_BOT=check` tests the reading alone.
 
 ## What only the game can show
 

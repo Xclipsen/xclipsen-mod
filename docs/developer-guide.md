@@ -44,7 +44,9 @@ Create a new module only when its purpose is clearly distinct. Before writing a 
 | The hotbar's AOTV, its ranges, mana and costs | `AotvItems.findAotv(player)`, in the Rift `findLeech(player)` (the Aspect of the Leech, the only one that works there); `AotvMana.currentMana()` (action bar), `affords(cost, reserve)`, `manaRegenPerTick()`. A module that needs mana for something else says how much in `TravelOptions.manaReserve`, and no warp touches it |
 | Where a player stands (feet cell and height on slabs and layers), where an instant transmission lands | `automation/travel`: `TravelRays`, `Transmission` |
 | Where to stand to click an NPC, a chest or a lever | `automation/travel/ReachStands.find(cells, x, y, z, reach, apart)`: the feet cells that see it in reach; travel to `TravelGoal.AnyOf` them (the Divan Treasure Macro's Keepers) |
-| An NPC of Hypixel's by the name above it | `automation/NamedNpc.find(level, isNamed)`: its body, never a real player who stands in it, or the name stand |
+| An NPC of Hypixel's by the name above it | `automation/NamedNpc.find(level, isNamed)`: its body, never a real player who stands in it, or the name stand; `findAll` for a name several have, `at` for whoever stands at a place |
+| Up to an NPC | `automation/travel/NpcApproach` (pure): to its known place, then next to it. Where the NPCs of SkyBlock stand: `path/NpcList` |
+| A command that goes somewhere and does nothing else | a `PathJob` for `path/PathBot`, which has the traveler, the failsafes, the stops and the hooks (`/path <npc>`, `/xclipsen dev path goto`) |
 | A vanilla key mapping (Options, Controls) | `KeyMappingHelper.registerKeyMapping` with `XclipsenKeys.CATEGORY`; never register the category again (vanilla throws) |
 | A macro's variation (0..1): a weighted pick among near-best options | `automation/NearBestChoice` (Hideonleaf through `HideonleafVariation`, `AutoMinerScoring.pickIndex`); variation 0 takes the best without drawing |
 | Which ore block in reach to mine (reach, open face, Breaking Power, expected Mining Spread, visibility, break time) | `MiningScene` (pure parts in `MiningSearchCore`) with a `MiningValueModel` for the goal: the Next Block Advisor's `NextBlockValue`, the Auto Miner's modes in `AutoMinerScoring`; a macro calls `AutoMinerTargeting.pick` / `lookForThrow` (Pickobulus, on the planner's thread) (a `Trail` of its last targets adds the human-like order: vein, direction, distance, camera turn; what a mined block leaves behind, air or bedrock, is `HypixelOres.leavesAir`; its turn time comes from `lookSpeed`; other players' inflated hitboxes are `MiningScene.obstacles` for the line of sight, `playerInLine` checks a held target) |
@@ -341,7 +343,7 @@ object PickaxeAbilityReadyAlertHudElement : XclipsenHudElement(
 
 ## 4. Commands
 
-Everything hangs off the `xclipsen` literal in `ClientCommandRegistrationCallback.EVENT` (`XclipsenIrcBridgeClient`).
+Everything hangs off the `xclipsen` literal in `ClientCommandRegistrationCallback.EVENT` (`XclipsenIrcBridgeClient`); only `/path` is also there on its own (`AGENTS.md`).
 `/irc` and `/i` are legacy roots. Never add a new root.
 
 ```kotlin

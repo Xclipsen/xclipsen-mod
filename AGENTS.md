@@ -116,7 +116,7 @@ These rules apply to the entire repository.
 
 ## Commands
 
-- Implement all command handling for new features exclusively as a subcommand of `/xclipsen`, for example `/xclipsen <feature> ...`. Do not register new top-level commands or top-level aliases.
+- Implement all command handling for new features exclusively as a subcommand of `/xclipsen`, for example `/xclipsen <feature> ...`. Do not register new top-level commands or top-level aliases. The one exception is `/path`, the short form of `/xclipsen path` (la, 2026-12-29).
 - For every feature with status or detection logic, provide a suitable diagnostic command under `/xclipsen dev <feature> status`, for example `/xclipsen dev pickaxecd status`.
 - Register new subcommands with the Fabric Client Command API and Brigadier on the existing `xclipsen` command tree. Do not manually parse new command namespaces through `ClientSendMessageEvents.ALLOW_COMMAND`.
 - Use appropriate Brigadier argument types with explicit bounds. Offer limited values as literals or with suggestions, and additionally validate player, ID, and code arguments semantically.

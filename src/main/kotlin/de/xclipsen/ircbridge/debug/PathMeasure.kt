@@ -16,6 +16,7 @@ import de.xclipsen.ircbridge.automation.travel.EtherwarpStep
 import de.xclipsen.ircbridge.automation.travel.Transmission
 import de.xclipsen.ircbridge.automation.travel.WalkPhysics
 import de.xclipsen.ircbridge.hideonleaf.HideonleafItems
+import de.xclipsen.ircbridge.path.PathBot
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands as ClientCommandManager
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource
 import net.minecraft.client.Minecraft
@@ -73,7 +74,7 @@ internal object PathMeasure {
 	private val nextTick: Long
 		get() = tick + 1
 
-	/** One line of the path trace, for [PathGoto] and [PathCourse] too. */
+	/** One line of the path trace, for [PathBot] and [PathCourse] too. */
 	fun write(message: String) {
 		val now = tick
 		LOGGER.info("[{} t={}] {}", TAG, now, message)
@@ -268,6 +269,8 @@ internal object PathMeasure {
 		val status = PathStatus.line(client, player)
 		write("STATUS $status")
 		DevStatusFormatter.format("path", status).forEach(context.source::sendFeedback)
+		DevStatusFormatter.format("path run", PathBot.statusLine()).forEach(context.source::sendFeedback)
+		context.source.sendFeedback(Component.literal(PathBot.failsafeLine()))
 		val sneaking = player.isShiftKeyDown
 		sneakLook.arm(tick, if (sneaking) null else player.getAttributeValue(Attributes.STEP_HEIGHT))
 		say(if (sneaking) "You are sneaking: keep it for a second, the step height is read again." else "Now sneak for a second (within 30 s): the step height while sneaking is read too.")

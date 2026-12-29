@@ -5,8 +5,6 @@ import de.xclipsen.ircbridge.automation.travel.WalkSearch
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
 import java.util.TreeMap
-import kotlin.math.abs
-import kotlin.math.hypot
 
 /**
  * The laps under which the Puffs appear: round and round as high up as there is room, only over cells with no edge near them, as below the Mountaintop
@@ -65,23 +63,6 @@ internal object PuffLaps {
 		return false
 	}
 
-	/** Whether a jump at full speed from the cell [from] of a [path] lands on it: straight and level ahead, and no edge near. */
-	fun canHop(cells: WarpCells, path: LongArray, from: Int): Boolean {
-		val to = from + HOP_CELLS
-		if (from < 0 || to > path.lastIndex) return false
-		val x = BlockPos.getX(path[from]).toDouble()
-		val z = BlockPos.getZ(path[from]).toDouble()
-		val dx = BlockPos.getX(path[to]) - x
-		val dz = BlockPos.getZ(path[to]) - z
-		val length = hypot(dx, dz)
-		if (length < 1.0) return false
-		return (from..to).all { index ->
-			val cell = path[index]
-			val off = abs((BlockPos.getX(cell) - x) * dz - (BlockPos.getZ(cell) - z) * dx) / length
-			BlockPos.getY(cell) == BlockPos.getY(path[from]) && off <= STRAIGHT && !nearEdge(cells, cell) && cells.info(BlockPos.getX(cell), BlockPos.getY(cell) + 2, BlockPos.getZ(cell)).top == 0.0
-		}
-	}
-
 	private const val SURVEY_WAY = 36.0
 	private const val LEAVE = 3.0
 
@@ -90,8 +71,4 @@ internal object PuffLaps {
 	private const val ROOM = 80
 	const val EDGE_CELLS = 2
 	private const val DEEP = 3
-
-	/** A sprinted jump goes a good four blocks; the slide after it included. */
-	const val HOP_CELLS = 7
-	private const val STRAIGHT = 0.8
 }

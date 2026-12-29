@@ -49,6 +49,8 @@ slot of its own. When several entries fit, the highest priority counts, then the
   its click leaves, or from the landing of a Wither Impact, again every second. They are good for 2 s.
 - When there is nothing to go by yet, the feet run up to 5 ticks' way on towards the nearest mob in sight, and the search begins at the
   cell they run to (`Traveler.survey`, `start`). A mob that comes into reach meanwhile is fought at once.
+- **On the way** a slow player sprint-jumps where that is faster (`docs/travel.md`), but none begins that would come down within 5.5 blocks
+  of the target: about the last 12 are run, as a fight begins with the feet on the ground.
 
 Another player is at a mob when they swing at it (5 blocks), when it takes damage that is not the bot's with them within 8 blocks, or
 when they stand within 3 blocks and look at it. That holds for 5 s. A mob the bot has hit already it keeps.
@@ -222,7 +224,7 @@ Frozille 16 s); after it the mob is left alone for 10 s, or hit again where that
 A farm, not a fight, with a template of its own ("Puff"). Puffs only appear over a player who moves on the Mountaintop (read from the sidebar), hang there and vanish after 100 s. A killed one takes the next within 10 blocks along,
 one every half second, and the crux of each is likelier than the last one's, sure from the tenth on. `PuffFarm` decides, `PuffLaps` finds the way:
 
-1. **Collect**: laps with the shared traveler, as high up as there is room for them, only over cells without an edge within two blocks (below there is nothing), with jumps on straight and level parts.
+1. **Collect**: laps with the shared traveler, as high up as there is room for them, only over cells without an edge within two blocks (below there is nothing). Sprint jumps on the straight stretches are the walker's (`docs/travel.md`), only where they are faster than the sprint.
 2. **Start** once 13 hang together, or the oldest of them for 80 s: with the Blowgun setting on, it stands and shoots the nearest one it sees (right click, about four shots; six without
    any effect, and it takes another one). The mana for the heal item stays. Without a blowgun, a sight or the mana the weapon does it, as with any other mob, where one hangs within three blocks of the eyes. With none to be
    seen or reached it runs on and looks from there; after 15 s without success it tries again 5 s later.

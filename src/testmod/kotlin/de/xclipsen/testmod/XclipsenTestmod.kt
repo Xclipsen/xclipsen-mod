@@ -90,7 +90,7 @@ class XclipsenTestmod : ModInitializer {
 		}
 		UseEntityCallback.EVENT.register { player, level, _, entity, _ ->
 			if (level.isClientSide() || !TestWorld.active || player !is ServerPlayer) return@register InteractionResult.PASS
-			if (SimDivan.onUseEntity(player, entity) || SimFairySouls.onClick(player, entity)) return@register InteractionResult.SUCCESS
+			if (SimDivan.onUseEntity(player, entity) || SimFairySouls.onClick(player, entity) || SimTia.onClick(player, entity)) return@register InteractionResult.SUCCESS
 			if (SimSettings.RIGHT_CLICK_DEFLECTS.value && HideonleafSimulation.onBulletInteract(player, entity)) InteractionResult.SUCCESS else InteractionResult.PASS
 		}
 		// Hypixel takes a left click on the bullet as a deflect (same range/cone rules); a left click on the shulker only

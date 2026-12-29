@@ -557,6 +557,13 @@ internal class WalkFollower(
 		return true
 	}
 
+	/** The next [blocks] of the way are good for sprint jumps: ground to walk on without an edge or harm beside it, no bend worth a turn, and not its end. */
+	fun roomToJump(blocks: Double): Boolean {
+		val to = steer.progress + blocks
+		if (view.room(steer.progress, to) > WalkView.Room.WALLED) return false
+		return (segment..last).takeWhile { path.arcs[it - 1] < to }.all { path.segmentKind(it) == WalkCells.WALK && (path.arcs[it] >= to || turnAngle(it) <= JUMP_TURN) }
+	}
+
 	/** Feet at height [y] are more than a step over the end of the way. */
 	private fun isAbove(y: Double): Boolean = y - path.pointFeet(last) > WalkCells.STEP_HEIGHT
 
@@ -760,7 +767,7 @@ internal class WalkFollower(
 				val along = ahead(result, x, z, heading, EtherwarpRays.yawOf(point[0] - x, point[2] - z))
 				val wanted = when (view.room(result.progress, result.progress + physics.runSpeed * ROOM_LEAD)) {
 					WalkView.Room.WIDE -> view.rest(x, z, result.progress, speed * LOOK_LEAD)
-					WalkView.Room.TIGHT -> view.follow(along, LOOK_CALM)
+					WalkView.Room.WALLED, WalkView.Room.TIGHT -> view.follow(along, LOOK_CALM)
 					WalkView.Room.NONE -> view.follow(along)
 				}
 				val yaw = Math.toRadians(ahead(result, x, z, heading, wanted).toDouble())
@@ -950,6 +957,9 @@ internal class WalkFollower(
 
 		/** Turns sharper than this (degrees) end a straight stretch. */
 		const val SHARP_TURN = 40.0
+
+		/** Sprint jumps go on over a turn of up to so many degrees ([roomToJump]). */
+		private const val JUMP_TURN = 20.0
 
 		/** Shares of the body's run: from the first on the feet run (it is half of what a run keeps from tick to tick), below the second they stand. */
 		private const val RUN_SHARE = 0.267

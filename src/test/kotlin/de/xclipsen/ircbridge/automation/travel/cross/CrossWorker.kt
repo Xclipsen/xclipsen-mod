@@ -89,7 +89,7 @@ class CrossWorker : Function<String, String> {
 		track.legs.lastOrNull()?.takeIf { it.outcome != "arrived" }?.let { it.outcome += wholeMap(terrain, profile, track, it) }
 		val judge = CrossJudge(terrain, track, profile.step >= 1.0)
 		val findings = judge.judge()
-		track.legs.forEachIndexed { index, leg -> out.append(summary(head, index + 1, track, leg, places[index], if (index == 0) judge.swings else 0)) }
+		track.legs.forEachIndexed { index, leg -> out.append(summary(head, index + 1, track, leg, places[index], if (index == 0) judge.swings else 0, judge.sprintJumps.count { it.first in leg.from until leg.to })) }
 		for (it in findings) {
 			out.append("F\t$head\t${it.kind}\t${it.cause}\t${it.place}\t${it.floor}\t${it.tick - track.legs.first().from}\t${fmt(it.x)},${fmt(it.y)},${fmt(it.z)}\t${fmt(it.amount)}\n")
 		}
@@ -119,7 +119,7 @@ class CrossWorker : Function<String, String> {
 		return " | whole map: from the start ${from(track.ticks[leg.from])}, from the end ${from(track.ticks[leg.to - 1])}"
 	}
 
-	private fun summary(head: String, number: Int, track: CrossTrack, leg: CrossTrack.Leg, start: BlockPos, swings: Int): String {
+	private fun summary(head: String, number: Int, track: CrossTrack, leg: CrossTrack.Leg, start: BlockPos, swings: Int, jumps: Int): String {
 		val ticks = track.ticks.subList(leg.from.coerceAtMost(track.ticks.size), leg.to.coerceAtMost(track.ticks.size))
 		var walked = 0.0
 		var flown = 0.0
@@ -147,7 +147,7 @@ class CrossWorker : Function<String, String> {
 		val rests = track.ticks.getOrNull((track.legs.getOrNull(number)?.from ?: track.ticks.size) - 1)
 		val beside = if (rests == null) 0.0 else hypot(rests.x - leg.goal.x - 0.5, rests.z - leg.goal.z - 0.5)
 		return "W\t$head\t$number\t${leg.outcome}\t${ticks.size}\t${fmt(walked)}\t${fmt(flown)}\t${fmt(hypot((leg.goal.x - start.x).toDouble(), (leg.goal.z - start.z).toDouble()))}\t" +
-			"$replans\t${events.count { it.kind == "LEG" }}\t${ticks.count { it.landed }}\t$slow\t$first\t$keys\t$rest\t$moving\t${ticks.count { it.hurt }}\t$swings\t${start.x},${start.y},${start.z}\t${leg.goal.x},${leg.goal.y},${leg.goal.z}\t${fmt(beside)}\t${fmt(turned)}\t${pans(ticks)}\n"
+			"$replans\t${events.count { it.kind == "LEG" }}\t${ticks.count { it.landed }}\t$slow\t$first\t$keys\t$rest\t$moving\t${ticks.count { it.hurt }}\t$swings\t${start.x},${start.y},${start.z}\t${leg.goal.x},${leg.goal.y},${leg.goal.z}\t${fmt(beside)}\t${fmt(turned)}\t${pans(ticks)}\t$jumps\n"
 	}
 
 	/** How often the view turns more than [PAN] degrees within [PAN_TICKS]; a turn that goes on counts once. */
