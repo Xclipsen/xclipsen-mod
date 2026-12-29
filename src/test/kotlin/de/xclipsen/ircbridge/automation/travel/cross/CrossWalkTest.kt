@@ -202,7 +202,7 @@ class CrossWalkTest {
 			}
 			val (status, reason, _, events) = scene(name)
 			assertEquals("ARRIVED", status, "$name: $reason $events")
-			assertTrue("WARP landed" in events, "$name: $events")
+			assertTrue("WARP landed" in events && "cancelled next leg" !in events, "$name: $events")
 		}
 	}
 
