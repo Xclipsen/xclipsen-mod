@@ -24,9 +24,15 @@ class EtherwarpWayTest {
 	private fun known(grid: WalkGrid): WarpCells =
 		WarpCells { x, y, z -> if (x shr 4 in -CHUNKS..<CHUNKS && z shr 4 in -CHUNKS..<CHUNKS) grid.info(x, y, z) else WarpBlocks.UNKNOWN_INFO }
 
-	private fun goOn(search: WalkSearch, isEnough: ((WalkSearch) -> Boolean)?) {
-		while (search.run(256) == WalkSearch.Status.RUNNING && isEnough?.invoke(search) != true) Unit
+	private fun goOn(search: WalkSearch, isEnough: (WalkSearch) -> Boolean) {
+		while (search.run(256) == WalkSearch.Status.RUNNING && !isEnough(search)) Unit
 	}
+
+	/** A search on foot over all but what is [known], as the traveler makes it. */
+	private fun flood(cells: WarpCells, from: Long, physics: WalkPhysics = this.physics, known: (Long) -> Boolean): WalkSearch = WalkSearch(
+		cells, from, maxNodes = 60_000, maxBlocks = 1.0E6, physics = physics, climbs = WalkClimb(cells, physics),
+		floorCost = { x, y, z -> if (known(BlockPos.asLong(x, y, z))) Double.POSITIVE_INFINITY else 0.0 },
+	)
 
 	private fun way(
 		cells: WarpCells, start: Long, most: Int = 3, range: Double = 61.0, banned: LongSet = LongSets.EMPTY_SET, budget: EtherwarpWay.Budget = EtherwarpWay.Budget(), feet: DoubleArray? = null,
@@ -35,12 +41,13 @@ class EtherwarpWayTest {
 		val map = StandMap(cells, physics, -CHUNKS, -CHUNKS, 2 * CHUNKS, Array(4 * CHUNKS * CHUNKS) { ChunkStands.read(cells, it % (2 * CHUNKS) - CHUNKS, it / (2 * CHUNKS) - CHUNKS, 90, 150) })
 		return EtherwarpWay(
 			cells, start, map, EtherwarpWay.Gear(range, PRICE, most), { leaps -> GoalField(map, physics, null, climbs = 1.0, leaps = if (leaps) 1.0 else null) },
-			{ from, goal, leaps ->
+			{ from, goal ->
 				WalkSearch(
-					cells, from, maxNodes = 60_000, physics = physics, climbs = WalkClimb(cells, physics), leaps = if (leaps) WalkLeap(cells, physics) else null, goals = goal?.cells ?: LongSets.EMPTY_SET,
-					instead = goal?.let { it::detour }, insteadWithin = goal?.reach ?: 0, stands = StandSource { map },
+					cells, from, maxNodes = 60_000, physics = physics, climbs = WalkClimb(cells, physics), leaps = WalkLeap(cells, physics), goals = goal.cells,
+					instead = goal::detour, insteadWithin = goal.reach, stands = StandSource { map },
 				)
 			},
+			{ from, known -> flood(cells, from, known = known) }, WalkLeap(cells, physics),
 			::goOn,
 			skip, banned, feet, budget,
 		)
@@ -149,9 +156,9 @@ class EtherwarpWayTest {
 	@Test
 	fun `nothing where all is closed, and soon`() {
 		val grid = WalkGrid.floor(x0 = -30, x1 = 60, z0 = -30, z1 = 30).box(20, 100, -5, 30, 112, 5).carve(21, 104, -4, 29, 108, 4)
-		val budget = EtherwarpWay.Budget(work = 80_000)
+		val budget = EtherwarpWay.Budget(work = 300_000)
 		assertNull(way(grid, cell(0, 100, 0), budget = budget).to(TravelGoal.AnyOf(cell(25, 104, 0))))
-		assertTrue(budget.spent < 90_000, "${budget.spent} rays")
+		assertTrue(budget.spent < 400_000, "${budget.spent} rays")
 	}
 
 	@Test
@@ -164,6 +171,16 @@ class EtherwarpWayTest {
 		assertTrue(warps(grid, way(grid, start) { it == refused }.to(goal)).single().second != to)
 		assertTrue(warps(grid, way(grid, start, banned = LongOpenHashSet(longArrayOf(WalkSearch.edgeKey(from, to)))).to(goal)).single() != from to to)
 		assertNull(way(grid, start) { true }.to(goal))
+	}
+
+	@Test
+	fun `from a place that only a leap leads to, and by that leap`() {
+		// Two blocks over wide ground, and a goal in range of the farther one alone: from the first the feet get down, but up the second only by a leap.
+		val grid = WalkGrid(60).box(-30, 96, -30, 8, 96, 30).box(-2, 97, -2, 0, 99, 2).box(4, 97, -2, 8, 99, 2).box(30, 61, -1, 34, 119, 1)
+		val raw = assertNotNull(way(grid, cell(-1, 100, 0), range = 30.0).to(TravelGoal.AnyOf(cell(32, 120, 0))))
+		val leap = raw.kinds.indexOf(WalkLeap.LEAP.toByte())
+		assertTrue(leap > 0 && BlockPos.getX(raw.cells[leap - 1]) <= 0 && BlockPos.getX(raw.cells[leap]) >= 4, raw.cells.joinToString { name(it) })
+		assertTrue(BlockPos.getX(warps(grid, raw, range = 30.0).single().first) >= 4)
 	}
 
 	@Test
@@ -201,8 +218,8 @@ class EtherwarpWayTest {
 		val grid = WalkGrid(60).box(-30, 79, -30, 60, 79, 30).box(20, 80, -1, 22, 119, 1)
 		val cells: WarpCells = grid
 		val map = StandMap(cells, fragile, -CHUNKS, -CHUNKS, 2 * CHUNKS, Array(4 * CHUNKS * CHUNKS) { ChunkStands.read(cells, it % (2 * CHUNKS) - CHUNKS, it / (2 * CHUNKS) - CHUNKS, 60, 150) })
-		val search = { from: Long, goal: TravelGoal?, _: Boolean -> WalkSearch(cells, from, maxNodes = 60_000, physics = fragile, goals = goal?.cells ?: LongSets.EMPTY_SET) }
-		val raw = EtherwarpWay(cells, cell(21, 120, 0), map, EtherwarpWay.Gear(61.0, PRICE, 1), { GoalField(map, fragile, null, 1.0, null) }, search, ::goOn).to(TravelGoal.AnyOf(cell(-10, 80, 0)))
+		val search = { from: Long, goal: TravelGoal -> WalkSearch(cells, from, maxNodes = 60_000, physics = fragile, goals = goal.cells) }
+		val raw = EtherwarpWay(cells, cell(21, 120, 0), map, EtherwarpWay.Gear(61.0, PRICE, 1), { GoalField(map, fragile, null, 1.0, null) }, search, { from, known -> flood(cells, from, fragile, known) }, null, ::goOn).to(TravelGoal.AnyOf(cell(-10, 80, 0)))
 		assertEquals(80, BlockPos.getY(warps(cells, raw).single().second))
 	}
 

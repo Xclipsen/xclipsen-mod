@@ -21,8 +21,8 @@ internal object CrossClock {
 	private const val PLACES_PER_CELL = 12
 	/** Threads that look up chunks for that guide, as on a processor with eight. */
 	private const val LOOKERS = 2
-	/** Rays of a look for etherwarps in the time of one cell. */
-	private const val RAYS_PER_CELL = 2
+	/** Rays of a look for etherwarps in the time of one cell: 0.6 to 0.8 µs each against 11 for a cell. */
+	private const val RAYS_PER_CELL = 10
 	private var nanos = START
 	private var seed = 1L
 	/** One for each class that draws: another class with luck of its own does not change what the others get. */

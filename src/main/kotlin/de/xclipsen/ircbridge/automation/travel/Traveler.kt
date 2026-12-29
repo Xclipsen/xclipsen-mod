@@ -983,10 +983,10 @@ internal class Traveler(
 			beyondPrice = if (!knowsGoal) WalkSearch.BEYOND_COST else if (state.looked) Double.POSITIVE_INFINITY else WalkSearch.AROUND_COST
 		}
 
-		/** A search from [start] with the prices of [water], to be made on the planner's thread; it reads the pads as walls ([PadGuard.plan]). */
+		/** A search from [start] with the prices of [water], to be made on the planner's thread; it reads the pads as walls ([PadGuard.plan]). With [known] on foot alone, and not over what is known already ([WarpGround]). */
 		fun search(
 			start: Long, maxNodes: Int, maxBlocks: Double, water: WaterWay, goals: LongSet = LongSets.EMPTY_SET, goal: TravelGoal? = null,
-			physics: WalkPhysics = this.physics, leaping: Boolean = options.leaps,
+			physics: WalkPhysics = this.physics, known: ((cell: Long) -> Boolean)? = null,
 		): WalkSearch {
 			val strict = pads.plan(this.cells, start, *goals.toLongArray())
 			// Only the trip itself may squeeze past a pad, and not with a leap.
@@ -994,9 +994,9 @@ internal class Traveler(
 			val cells = past ?: strict
 			return WalkSearch(
 				cells, start, maxNodes = maxNodes, maxBlocks = maxBlocks, bannedEdges = banned, physics = physics,
-				floorCost = if (past == null) floorCost else { x, y, z -> floorCost(x, y, z) + past.price(x, y, z) },
+				floorCost = if (known != null) { x, y, z -> if (known(BlockPos.asLong(x, y, z))) Double.POSITIVE_INFINITY else floorCost(x, y, z) } else if (past == null) floorCost else { x, y, z -> floorCost(x, y, z) + past.price(x, y, z) },
 				goals = goals, instead = goal?.let { it::detour }, insteadWithin = goal?.reach ?: 0, seen = seen, water = water, stands = if (goal != null) stands else null,
-				climbs = if (options.climbs) WalkClimb(cells, physics, ladderGear) else null, leaps = if (options.leaps && leaping) WalkLeap(strict, physics, missed) else null,
+				climbs = if (options.climbs) WalkClimb(cells, physics, ladderGear) else null, leaps = if (options.leaps && known == null) WalkLeap(strict, physics, missed) else null,
 				warps = if (goal != null) warp?.invoke(cells) else null,
 				moveCost = if (water.warping) WARPED_MOVES else 1.0, climbCost = if (!water.warping) 1.0 else if (ladderGear != null) WARPED_CLIMBS else WARPED_MOVES,
 				beyondPrice = beyondPrice, passing = past?.let { it::passing },
@@ -1012,7 +1012,9 @@ internal class Traveler(
 			return EtherwarpWay(
 				cells, start, map, gear,
 				field = { leaps -> GoalField(map, physics, water.least(physics.runSpeed), if (options.climbs) 1.0 else null, if (options.leaps && leaps) 1.0 else null) },
-				walk = { from, to, leaps -> search(from, PLAN_NODES, Double.MAX_VALUE, water, to?.cells ?: LongSets.EMPTY_SET, to, leaping = leaps) },
+				walk = { from, to -> search(from, PLAN_NODES, Double.MAX_VALUE, water, to.cells, to) },
+				flood = { from, known -> search(from, PLAN_NODES, FLOOD_BLOCKS, water, known = known) },
+				leaps = if (options.leaps) WalkLeap(pads.plan(cells, start), physics, missed) else null,
 				run = { search, isEnough -> job.search(search, isEnough) },
 				skip = { refused.contains(it) || landsBadly(it) }, banned, feet, pause = job::pause,
 			)
@@ -2789,6 +2791,8 @@ internal class Traveler(
 		const val FALL_DEPTH = 1.5
 		const val TRIP_SLACK_TICKS = 100.0
 		const val PLAN_NODES = 150_000
+		/** More than any way: a flood goes on no cell that costs this much. */
+		private const val FLOOD_BLOCKS = 1.0E6
 		/** Feet that left the way go back onto it when that takes no more than this. */
 		private const val BACK_BLOCKS = 24.0
 

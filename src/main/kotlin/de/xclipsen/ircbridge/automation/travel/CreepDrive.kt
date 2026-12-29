@@ -67,12 +67,13 @@ internal class CreepDrive(
 			return
 		}
 		val next = tap ?: run {
-			if (isEnough(x, y, z) || hypot(toX - x, toZ - z) <= CLOSE) {
+			val off = hypot(toX - x, toZ - z)
+			if (isEnough(x, y, z) || off <= CLOSE) {
 				isDone = true
 				return
 			}
-			if (++taps > MOST_TAPS) return fail("${Traveler.fmt(hypot(toX - x, toZ - z))} beside the spot after ${taps - 1} steps")
-			best(x, y, z, bodyYaw, friction)?.also { tap = it } ?: return fail("no step leads onto the spot")
+			if (++taps > MOST_TAPS) return fail("${Traveler.fmt(off)} beside the spot after ${taps - 1} steps")
+			best(x, y, z, bodyYaw, friction)?.also { tap = it } ?: return fail("no step leads nearer than ${Traveler.fmt(off)} to the spot")
 		}
 		yaw = next.yaw
 		if (abs(Mth.wrapDegrees(next.yaw - bodyYaw)) > MAX_OFF) return
@@ -126,7 +127,8 @@ internal class CreepDrive(
 	private fun leads(tap: Tap, x: Double, y: Double, z: Double, friction: Double): Boolean {
 		motion.place(x, y, z)
 		motion.vx = 0.0
-		motion.vy = 0.0
+		// What gravity left a body that stands.
+		motion.vy = -physics.gravity * WalkMotion.FALL_KEEP
 		motion.vz = 0.0
 		motion.onGround = true
 		motion.fallen = 0.0
