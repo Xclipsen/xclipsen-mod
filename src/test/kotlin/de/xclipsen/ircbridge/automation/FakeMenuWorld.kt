@@ -18,6 +18,8 @@ internal class FakeMenuWorld(var lag: Int = 4) : MenuWorld {
 	var onCommand: (String) -> Unit = {}
 	var onClick: (MenuItem) -> Unit = {}
 	private var nextId = 1
+	/** The item of the last click, until the server answers. */
+	private var cursor: MenuItem? = null
 	private val due = ArrayList<Pair<Int, () -> Unit>>()
 
 	override val screenOpen: Boolean get() = open != null || otherScreen
@@ -38,6 +40,13 @@ internal class FakeMenuWorld(var lag: Int = 4) : MenuWorld {
 		if (menu.id != menuId || item == null) return false
 		clicks += menu.title to index
 		actedAt += tick
+		// The client picks the item up itself, against what it has on the cursor; the server puts everything back.
+		put(menuId, index, cursor)
+		cursor = item
+		later {
+			put(menuId, index, item)
+			cursor = null
+		}
 		onClick(item)
 		return true
 	}
@@ -46,6 +55,12 @@ internal class FakeMenuWorld(var lag: Int = 4) : MenuWorld {
 		open = null
 		closes++
 		actedAt += tick
+	}
+
+	/** Shows [item] in slot [index] of the menu [menuId], if that is still open; null empties the slot. */
+	fun put(menuId: Int, index: Int, item: MenuItem?) {
+		val menu = open?.takeIf { it.id == menuId } ?: return
+		open = menu.copy(items = (menu.items.filter { it.index != index } + listOfNotNull(item?.copy(index = index))).sortedBy { it.index })
 	}
 
 	/** Escape: the client closes whatever is open and tells the server. */

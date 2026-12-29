@@ -10,7 +10,7 @@ internal sealed interface MenuStep {
 	/**
 	 * Click [item], one of the items the step was given. [opens]: it opens the next menu or page, so it is clicked again
 	 * when none came (a lost click). Else it does something in this menu (a toggle, an exchange) and is never clicked
-	 * again before the menu shows the item changed.
+	 * again before its slot has shown something else. After a click the slot is empty until the server answers.
 	 */
 	data class Click(val item: MenuItem, val opens: Boolean) : MenuStep
 
@@ -33,7 +33,8 @@ internal sealed interface MenuStep {
  * ([MenuCloses] tells the two apart).
  *
  * One walk per way. The owner calls [tick] every client tick, also after the end: a menu that comes late is still closed.
- * [onDone] runs once, with null or the failure, after the menu was closed; not after [cancel]. A bot passes [expects] to
+ * [onDone] runs once, with null or the failure, after the menu was closed; not after [cancel]. A walk that follows
+ * another takes over closing its late menu ([previous]). A bot passes [expects] to
  * [BotScreenPolicy.stopCause] (`docs/bot-safety.md`).
  */
 internal class MenuWalk(
@@ -45,6 +46,8 @@ internal class MenuWalk(
 	private val options: Options = Options(),
 	private val world: MenuWorld = ClientMenuWorld,
 	private val random: Random = Random,
+	/** The owner's last walk: ended if it still runs, and a menu of it that comes late is closed by this one. */
+	previous: MenuWalk? = null,
 	private val onDone: (Failure?) -> Unit,
 ) {
 	/** Times in client ticks. */
@@ -81,8 +84,8 @@ internal class MenuWalk(
 
 	private enum class Phase { SEND, MENU, ENDED }
 
-	/** A change is a new menu, a new page or new content, which gets a pause before its first click. */
-	private data class Key(val id: Int, val title: String, val items: Int)
+	/** One menu, or one page of it. */
+	private data class Page(val id: Int, val title: String)
 
 	private var phase = if (command == null) Phase.MENU else Phase.SEND
 	private var ticks = 0
@@ -90,17 +93,31 @@ internal class MenuWalk(
 	private var pause = 0
 	private var openTicks = 0
 	private var goneTicks = 0
+	/** Ticks left in which a menu that comes late is closed; [isLate] knows it by its title. */
+	private var lateTicks = 0
+	private var isLate = isOwn
+
+	init {
+		if (previous != null) {
+			previous.cancel()
+			lateTicks = previous.lateTicks
+			isLate = previous.isLate
+			previous.lateTicks = 0
+		}
+	}
+
 	/** [MenuWorld.closes] as of the last tick: one more is the player's. */
 	private var closes = world.closes
-	private var key: Key? = null
+	private var page: Page? = null
+	/** The page and its number of items the walk last paused for: a change is a new menu or new content. */
+	private var pausedFor: Pair<Page?, Int>? = null
 	private var openClicks = 0
-	/** The menu of the last opening click, its tick and item: no second one until the menu changes or [RETRY_TICKS] pass. */
-	private var openKey: Key? = null
+	/** An opening click went out and no other menu or page has come yet; its tick and item. */
+	private var unanswered = false
 	private var openTick = 0
 	private var openName = ""
-	/** The last item clicked without opening anything, as it looked then. */
-	private var pressed: MenuItem? = null
-	private var lateTicks = 0
+	/** By slot, the items of this page clicked without opening anything, as they looked then ([forgetChanged]). */
+	private val pressed = HashMap<Int, MenuItem>()
 	private val pressedNames = LinkedHashSet<String>()
 
 	val isRunning: Boolean get() = phase != Phase.ENDED
@@ -112,26 +129,24 @@ internal class MenuWalk(
 	/** Names of the items clicked without opening anything, in order. */
 	val clicked: Set<String> get() = pressedNames
 
-	/** An opening click went out and its menu or page has not come yet. */
-	private val unanswered: Boolean get() = key != null && key == openKey
-
 	fun tick(now: Long = System.currentTimeMillis()) {
-		if (phase == Phase.ENDED) {
-			if (lateTicks > 0) {
-				lateTicks--
-				if (closeOwn()) lateTicks = 0
-			}
+		val closedLate = closeLate()
+		if (!isRunning) return
+		if (++ticks > options.totalTicks) return fail(limitCause())
+		if (closedLate) {
+			pause = random.nextInt(options.clickPause)
 			return
 		}
-		if (++ticks > options.totalTicks) return fail(limitCause())
-		if (command != null && phase == Phase.SEND) return send(command, now)
 		val menu = ownMenu()
-		if (interrupted(menu)) return fail(Cause.CLOSED)
+		if (phase == Phase.MENU) {
+			if (interrupted(menu)) return fail(Cause.CLOSED)
+			if (menu != null) look(menu)
+		}
 		if (pause > 0) {
 			pause--
 			return
 		}
-		if (menu == null) noMenu() else walk(menu)
+		if (command != null && phase == Phase.SEND) send(command, now) else if (menu == null) noMenu() else walk(menu)
 	}
 
 	/** Ends the walk without [onDone]; closes its menu, also one that is still on its way. */
@@ -143,14 +158,13 @@ internal class MenuWalk(
 	fun expects(screen: Screen?): Boolean =
 		screen != null && BotScreenPolicy.isServerMenu(screen) && expects(ClientMenuWorld.title(screen))
 
-	/** Only while the walk runs (before its command, one that came late for an earlier walk) or still closes a late menu. */
-	fun expects(title: String): Boolean = (isRunning || lateTicks > 0) && isOwn(title)
+	/** Only from the walk's command (or start, without one) to its end, and while a menu that comes late is still closed. */
+	fun expects(title: String): Boolean = (phase == Phase.MENU && isOwn(title)) || (lateTicks > 0 && isLate(title))
 
 	fun statusText(): String = "${phase.name.lowercase()}:${ticks}t"
 
 	private fun send(command: String, now: Long) {
-		// Its own menu before the command came late for an earlier walk.
-		closeOwn()
+		// Any screen now is the player's, also a menu the walk would know: they close it.
 		if (world.screenOpen || !world.maySend(command, now)) return
 		world.send(command, now)
 		phase = Phase.MENU
@@ -165,14 +179,36 @@ internal class MenuWalk(
 		return closed || (menu == null && world.screenOpen)
 	}
 
-	private fun walk(menu: OpenMenu) {
+	/** Every tick, also in a pause: which page is open, and what has changed on it. */
+	private fun look(menu: OpenMenu) {
 		goneTicks = 0
 		lastMenu = menu
+		val current = Page(menu.id, menu.title)
+		if (current == page) return forgetChanged(menu)
+		page = current
+		unanswered = false
+		pressed.clear()
+	}
+
+	/**
+	 * Drops a clicked item once its slot shows something else: the server has answered. The client itself moves a clicked
+	 * item to the cursor before any answer, which leaves the slot empty or, with one still on the cursor, puts that one
+	 * there; neither counts.
+	 */
+	private fun forgetChanged(menu: OpenMenu) {
+		if (pressed.isEmpty()) return
+		val changed = menu.items.filter { shown ->
+			val look = pressed[shown.index]
+			look != null && look != shown && pressed.values.none { it.name == shown.name && it.lore == shown.lore }
+		}
+		changed.forEach { pressed.remove(it.index) }
+	}
+
+	private fun walk(menu: OpenMenu) {
 		// No click on the tick a menu, a page or its content arrives.
-		val current = Key(menu.id, menu.title, menu.items.size)
-		if (current != key) {
-			key = current
-			pressed = null
+		val content = page to menu.items.size
+		if (content != pausedFor) {
+			pausedFor = content
 			pause = random.nextInt(options.menuPause)
 			return
 		}
@@ -197,21 +233,22 @@ internal class MenuWalk(
 		val item = step.item
 		if (step.opens) {
 			if (unanswered && ticks - openTick < RETRY_TICKS) return
-		} else if (item == pressed) {
+		} else if (item.index in pressed) {
+			// Not answered yet, whatever the client shows there meanwhile.
 			return
 		}
 		// Read once more right before the click: only an item that is there now, in this menu's own slots.
 		val fresh = world.menu() ?: return
-		if (fresh.id != menu.id || fresh.title != menu.title || fresh.items.none { it.index == item.index && it.name == item.name }) return
+		if (fresh.id != menu.id || fresh.title != menu.title || item !in fresh.items) return
 		if (step.opens) {
 			if (++openClicks > options.openClicks) return fail(Cause.NOT_ANSWERED)
-			openKey = key
+			unanswered = true
 			openTick = ticks
 			openName = item.name
 		}
 		if (!world.click(menu.id, item.index)) return end(Failure(Cause.STEP, "the menu could not be clicked"))
 		if (!step.opens) {
-			pressed = item
+			pressed[item.index] = item
 			pressedNames += item.name
 		}
 		pause = random.nextInt(options.clickPause)
@@ -243,17 +280,27 @@ internal class MenuWalk(
 		val asked = phase == Phase.MENU
 		phase = Phase.ENDED
 		if (!asked) return
-		val closed = closeOwn()
-		if (unanswered || (lastMenu == null && !closed)) lateTicks = LATE_TICKS
+		val menu = ownMenu()
+		if (menu != null) world.close()
+		// The menu of the command, or of the last opening click, is still on its way.
+		val coming = if (menu == null) unanswered || lastMenu == null else unanswered && Page(menu.id, menu.title) == page
+		lateTicks = if (coming) LATE_TICKS else 0
+		isLate = isOwn
+	}
+
+	/** Closes a menu that comes late for an ended walk; once this walk has asked for one, a menu it knows is its answer. */
+	private fun closeLate(): Boolean {
+		if (lateTicks == 0) return false
+		lateTicks--
+		val menu = world.menu() ?: return false
+		if (!isLate(menu.title) || (phase == Phase.MENU && isOwn(menu.title))) return false
+		world.close()
+		closes = world.closes
+		lateTicks = 0
+		return true
 	}
 
 	private fun ownMenu(): OpenMenu? = world.menu()?.takeIf { isOwn(it.title) }
-
-	private fun closeOwn(): Boolean {
-		if (ownMenu() == null) return false
-		world.close()
-		return true
-	}
 
 	private companion object {
 		/** Ticks after the server closed the walk's menu until no next one is expected any more. */

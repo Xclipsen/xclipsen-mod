@@ -70,7 +70,7 @@ internal object HideonleafJumpBoostOff {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return false
 		if (!config.hideonleafMacroDisableJumpBoost || client.player?.hasEffect(MobEffects.JUMP_BOOST) != true) return false
 		request = Request(onDone)
-		walk = menuWalk(ClientMenuWorld) { error -> if (error != null) finish(error) }
+		walk = menuWalk(ClientMenuWorld, previous = walk) { error -> if (error != null) finish(error) }
 		lastState = "running"
 		LOGGER.info("Hideonleaf: Jump Boost is active, switching it off through /{}", COMMAND)
 		return true
@@ -102,17 +102,24 @@ internal object HideonleafJumpBoostOff {
 		current.ticks++
 		if (walk.isRunning) return walk.tick()
 		// The menus are done: the effect has to end.
-		when {
-			current.ticks > DEADLINE_TICKS -> finish("Jump Boost is still active after switching off ${switchedOff.joinToString(" and ")}")
-			!player.hasEffect(MobEffects.JUMP_BOOST) -> finish(null)
-			// Both were off already: a Jump Boost switched off just before may still end, else it has another source.
-			switchedOff.isEmpty() && ++current.effectTicks > FOREIGN_EFFECT_TICKS ->
-				finish("Jump Boost and Rabbit are already off in /$COMMAND, so the Jump Boost comes from something else")
-		}
+		if (!player.hasEffect(MobEffects.JUMP_BOOST)) return finish(null)
+		effectProblem(current.ticks, ++current.effectTicks, switchedOff)?.let(::finish)
+	}
+
+	/**
+	 * Why Jump Boost, still active [ticks] after the start and [effectTicks] after the menus, will not end any more, or null
+	 * while it may. Pure.
+	 */
+	internal fun effectProblem(ticks: Int, effectTicks: Int, switchedOff: Set<String>): String? = when {
+		// Both were off already: a Jump Boost switched off just before may still end, else it has another source.
+		switchedOff.isEmpty() && (effectTicks > FOREIGN_EFFECT_TICKS || ticks > DEADLINE_TICKS) ->
+			"Jump Boost and Rabbit are already off in /$COMMAND, so the Jump Boost comes from something else"
+		ticks > DEADLINE_TICKS -> "Jump Boost is still active after switching off ${switchedOff.joinToString(" and ")}"
+		else -> null
 	}
 
 	/** The way through /boostercookie; [onDone] gets null once every Jump Boost toggle is off, else the reason, a sentence. */
-	internal fun menuWalk(world: MenuWorld, onDone: (String?) -> Unit): MenuWalk {
+	internal fun menuWalk(world: MenuWorld, previous: MenuWalk? = null, onDone: (String?) -> Unit): MenuWalk {
 		lateinit var walk: MenuWalk
 		walk = MenuWalk(
 			label = "the Booster Cookie menu",
@@ -127,6 +134,7 @@ internal object HideonleafJumpBoostOff {
 			},
 			options = MENU_OPTIONS,
 			world = world,
+			previous = previous,
 			onDone = { failure -> onDone(failure?.let { reason(it, walk) }) },
 		)
 		return walk

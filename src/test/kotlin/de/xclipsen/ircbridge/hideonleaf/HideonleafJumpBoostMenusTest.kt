@@ -46,6 +46,31 @@ class HideonleafJumpBoostMenusTest {
 	}
 
 	@Test
+	fun `a second start closes the late menu of a cancelled one before its own command`() {
+		world.run(walk, 2)
+		walk.cancel()
+		world.commandAllowed = false
+		val second = HideonleafJumpBoostOff.menuWalk(world, previous = walk) { ends += it }
+		world.run(second, 20)
+		assertEquals(1L, world.closes)
+		assertNull(world.open)
+		world.commandAllowed = true
+		world.run(second)
+		assertEquals(listOf<String?>(null), ends)
+		assertEquals(2, world.sent.size)
+	}
+
+	@Test
+	fun `a Jump Boost that stays without a toggle switched off comes from something else`() {
+		val foreign = "Jump Boost and Rabbit are already off in /boostercookie, so the Jump Boost comes from something else"
+		assertNull(HideonleafJumpBoostOff.effectProblem(ticks = 100, effectTicks = 20, switchedOff = emptySet()))
+		assertEquals(foreign, HideonleafJumpBoostOff.effectProblem(ticks = 100, effectTicks = 21, switchedOff = emptySet()))
+		assertEquals(foreign, HideonleafJumpBoostOff.effectProblem(ticks = 201, effectTicks = 3, switchedOff = emptySet()))
+		assertNull(HideonleafJumpBoostOff.effectProblem(ticks = 200, effectTicks = 90, switchedOff = setOf("Rabbit")))
+		assertEquals("Jump Boost is still active after switching off Rabbit", HideonleafJumpBoostOff.effectProblem(ticks = 201, effectTicks = 90, switchedOff = setOf("Rabbit")))
+	}
+
+	@Test
 	fun `its reasons name the menu that failed`() {
 		world.onClick = {}
 		world.run(walk)

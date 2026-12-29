@@ -57,9 +57,10 @@ Create a new module only when its purpose is clearly distinct. Before writing a 
 | The hover texts of a chat message ("[Sacks]" item lists, …) | `ChatHover.texts(message)` |
 
 `MenuWalk` notes: call `tick()` every client tick, **also after its end** (it closes a menu that comes late), and `cancel()`
-when the module stops or the world changes. The step finds items by name and lore, never by a fixed slot, and gets only the
+when the module stops or the world changes; give the next walk the last one as `previous`. The step finds items by name and lore, never by a fixed slot, and gets only the
 chest's own slots. `Click(item, opens = true)` opens the next menu and is repeated after 20 ticks without an answer;
-`opens = false` (a toggle, an exchange) goes out again only once the item has changed. `onDone` gets null or a `Failure`
+`opens = false` (a toggle, an exchange) goes out again only once its slot has shown something else. After a click the slot is
+empty until the server answers, so a step waits when its item is missing. `onDone` gets null or a `Failure`
 with its `Cause` and a sentence for chat; what a walk came to read is in `lastMenu`. Pauses and limits are `MenuWalk.Options`.
 The player closing a menu or opening a screen ends the walk at once; `MenuCloses` tells their close from the server's. A
 bot also passes `expects(screen)` to its screen check (`docs/bot-safety.md`). Tests use `FakeMenuWorld` with a trimmed scan.

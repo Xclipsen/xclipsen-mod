@@ -60,8 +60,14 @@ class MenuWalkTest {
 		command: String? = "quests",
 		options: MenuWalk.Options = MenuWalk.Options(),
 		isOwn: (String) -> Boolean = { it == "Quest Log" || it == "Fairy Souls Guide" },
+		previous: MenuWalk? = null,
 		step: (String, List<MenuItem>, Set<String>) -> MenuStep = ::soulStep,
-	) = MenuWalk("the Quest Log", command, isOwn, step, options, world) { ends += it }
+	) = MenuWalk("the Quest Log", command, isOwn, step, options, world, previous = previous) { ends += it }
+
+	/** An item of an NPC's menu that is exchanged in place, as Tia the Fairy may have. */
+	private fun offer(left: Int, index: Int = 22, name: String = "Exchange Fairy Souls") = MenuItem(index, name, listOf("Souls: $left", "Click to exchange!"))
+
+	private fun offerWalk(step: (String, List<MenuItem>, Set<String>) -> MenuStep) = walk(command = null, isOwn = { it == "Fairy" }, step = step)
 
 	private fun failure(): MenuWalk.Failure = assertNotNull(ends.single(), "the walk succeeded")
 
@@ -160,21 +166,70 @@ class MenuWalkTest {
 
 	@Test
 	fun `a click that opens nothing goes out again only once the item has changed`() {
-		fun offer(left: Int) = MenuItem(22, "Exchange Fairy Souls", listOf("Souls: $left", "Click to exchange!"))
 		world.onClick = { item ->
 			val left = item.lore.first().substringAfter(": ").toInt() - 5
-			// The answer takes longer than the pause after a click.
-			world.later(15) { world.open = world.open?.copy(items = listOf(offer(left))) }
+			// The answer takes longer than the pause after a click, and another item comes in between.
+			world.later(12) { world.put(1, 40, MenuItem(40, "Your Souls", emptyList())) }
+			world.later(30) { world.put(1, 22, offer(left)) }
 		}
-		val walk = walk(command = null, isOwn = { it == "Fairy" }, step = { _, items, _ ->
-			val item = items.single()
-			if (item.lore.first() == "Souls: 0") MenuStep.Done else MenuStep.Click(item, opens = false)
-		})
-		world.later { world.show("Fairy", listOf(offer(10))) }
+		val walk = offerWalk { _, items, _ ->
+			val item = items.firstOrNull { it.name == "Exchange Fairy Souls" }
+			if (item == null) MenuStep.Wait else if (item.lore.first() == "Souls: 0") MenuStep.Done else MenuStep.Click(item, opens = false)
+		}
+		world.show("Fairy", listOf(offer(10)))
 		world.run(walk)
 		assertNull(ends.single())
-		assertEquals(2, world.clicks.size)
+		assertEquals(2, world.clicks.size, "clicks at ${world.actedAt}")
 		assertEquals(setOf("Exchange Fairy Souls"), walk.clicked)
+	}
+
+	@Test
+	fun `two items that change nothing are clicked once each, however slow the server is`() {
+		for (lag in listOf(2, 15, 40)) {
+			ends.clear()
+			world.clicks.clear()
+			world.lag = lag
+			world.onClick = {}
+			world.show("Fairy", listOf(offer(5), offer(5, index = 24, name = "Exchange Rift Souls")))
+			// Turn and turn about: a guard for the last click alone would let both through again.
+			world.run(offerWalk { _, items, _ -> items.getOrNull(world.tick % 2)?.let { MenuStep.Click(it, opens = false) } ?: MenuStep.Wait })
+			assertEquals(MenuWalk.Cause.TOO_LONG, failure().cause)
+			assertEquals(listOf(22, 24), world.clicks.map { it.second }.sorted(), "lag $lag")
+		}
+	}
+
+	@Test
+	fun `an item that showed something else in between may be clicked again`() {
+		world.onClick = {
+			world.later(5) { world.put(1, 22, MenuItem(22, "Loading...", emptyList())) }
+			world.later(6) { world.put(1, 22, offer(5)) }
+		}
+		world.show("Fairy", listOf(offer(5)))
+		world.run(offerWalk { _, items, _ ->
+			val item = items.firstOrNull { it.name == "Exchange Fairy Souls" }
+			if (world.clicks.size == 2) MenuStep.Done else if (item == null) MenuStep.Wait else MenuStep.Click(item, opens = false)
+		})
+		assertNull(ends.single())
+		assertEquals(2, world.clicks.size)
+	}
+
+	@Test
+	fun `a late item in the old menu does not make the walk forget the next one on its way`() {
+		// The guide takes 18 ticks; meanwhile the Quest Log gets one more item.
+		world.onClick = {
+			world.later(6) { world.put(1, 12, MenuItem(12, "Hotspotting", emptyList())) }
+			world.later(18) { world.show("Fairy Souls Guide", guide) }
+		}
+		var clickedAt = 0
+		val walk = walk(options = MenuWalk.Options(menuPause = 1..1, clickPause = 1..1))
+		world.run(walk) {
+			if (world.clicks.isNotEmpty() && clickedAt == 0) clickedAt = world.tick - 1
+			if (clickedAt > 0 && world.tick == clickedAt + 15) walk.cancel()
+		}
+		assertEquals(1, world.clicks.size, "not clicked again early")
+		assertTrue(walk.expects("Fairy Souls Guide"))
+		world.runOn(walk, 10)
+		assertNull(world.open, "the guide still came and was closed")
 	}
 
 	@Test
@@ -322,14 +377,35 @@ class MenuWalkTest {
 	}
 
 	@Test
-	fun `a menu of an earlier walk that comes before the command is closed`() {
+	fun `a menu of an earlier walk that comes before the command is closed, and the command waits a moment`() {
+		val earlier = walk()
+		world.run(earlier, 2)
+		earlier.cancel()
+		val walk = walk(options = MenuWalk.Options(clickPause = 8..8), previous = earlier)
 		world.commandAllowed = false
-		val walk = walk()
-		world.later { world.show("Quest Log", questLog) }
-		world.run(walk, 10) { if (world.open != null) assertTrue(walk.expects("Quest Log"), "a bot must not stop on it") }
-		assertEquals(1L, world.closes)
-		world.commandAllowed = true
+		world.run(walk, 10) {
+			world.commandAllowed = world.closes > 0
+			if (world.open != null) assertTrue(walk.expects("Quest Log"), "a bot must not stop on it")
+		}
+		// Command of the earlier walk at 1, its menu closed at 5.
+		assertEquals(listOf(1, 5), world.actedAt)
 		world.run(walk)
+		assertEquals(14, world.actedAt[2])
+		assertEquals(2, world.sent.size)
+		assertNull(ends.single())
+	}
+
+	@Test
+	fun `a menu the player has open before the command is theirs to close`() {
+		world.show("Quest Log", questLog)
+		val walk = walk()
+		world.run(walk, 50)
+		assertTrue(world.sent.isEmpty())
+		assertEquals(0L, world.closes)
+		assertFalse(walk.expects("Quest Log"))
+		world.escape()
+		world.run(walk)
+		assertEquals(listOf("quests"), world.sent)
 		assertNull(ends.single())
 	}
 
