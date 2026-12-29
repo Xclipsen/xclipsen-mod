@@ -2,14 +2,13 @@ package de.xclipsen.testmod
 
 import de.xclipsen.ircbridge.BridgeConfig
 import de.xclipsen.ircbridge.LocationTracker
-import de.xclipsen.ircbridge.MacroLauncher
 import de.xclipsen.ircbridge.SkyBlockProfile
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
+import de.xclipsen.ircbridge.fairysouls.AutoFairySoulsBot
 import de.xclipsen.ircbridge.fairysouls.FairySoulProfile
 import de.xclipsen.ircbridge.fairysouls.FairySoulTracker
 import de.xclipsen.ircbridge.fairysouls.FoundSoul
 import de.xclipsen.ircbridge.fairysouls.SoulEvidence
-import net.fabricmc.fabric.api.client.command.v2.ClientCommands
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
 import org.slf4j.LoggerFactory
@@ -31,8 +30,7 @@ internal object SoulRun {
 	/** `id+id?`: the souls found before the start, see [SimSoulState.before]. */
 	private val FOUND = System.getenv("XCLIPSEN_SIM_SOULS_FOUND").orEmpty()
 
-	/** The bot's command and its row in the Macro Launcher. */
-	private const val COMMAND = "fairysouls"
+	private const val COMMAND = "xclipsen fairysouls"
 
 	private enum class Phase { SETTLE, SETTINGS, SOULS, PROFILE, RUN, OVER }
 
@@ -47,9 +45,10 @@ internal object SoulRun {
 	private var phase = Phase.SETTLE
 	private var ticks = 0
 	private var runTicks = 0
-	/** The command went out; the bot was seen at work. */
-	private var botAsked = false
 	private var botSeen = false
+	/** The bot's goal and the souls it has left out, as last logged. */
+	private var goal: String? = null
+	private var leftOut = ""
 	/** Set by the server's answer: why the souls do not hang; empty when they do. */
 	private var answer: String? = null
 
@@ -122,30 +121,25 @@ internal object SoulRun {
 		next(Phase.RUN)
 		log("START ${LocationTracker.currentIsland}: ${FairySoulTracker.statusLine()}")
 		if (CHECK) return SoulCheck.start()
-		if (ClientCommands.getActiveDispatcher()?.root?.getChild("xclipsen")?.getChild(COMMAND)?.getChild("start") == null) {
-			return finish(client, "there is no /xclipsen $COMMAND start: this build has no Auto Fairy Souls bot (XCLIPSEN_SIM_BOT=check runs without one)")
+		config()?.let {
+			it.autoFairySoulsModuleEnabled = true
+			it.autoFairySoulsBreaksEnabled = false
+			AutoTest.applyMinerConfig(it)
 		}
-		config()?.let(::switchOn)
-		botAsked = true
-		player.connection.sendCommand("xclipsen $COMMAND start")
-	}
-
-	/** The bot's module on and its breaks off, for this session only. Its fields are found by name: they came after this code. */
-	private fun switchOn(config: BridgeConfig) {
-		for (field in config.javaClass.declaredFields) {
-			if (!field.name.startsWith("autoFairySouls") || field.type != java.lang.Boolean.TYPE) continue
-			val value = if (field.name.endsWith("ModuleEnabled")) true else if (field.name.endsWith("BreaksEnabled")) false else continue
-			field.isAccessible = true
-			field.setBoolean(config, value)
-			log("${field.name} = $value for this run")
-		}
-		AutoTest.applyMinerConfig(config)
+		player.connection.sendCommand("$COMMAND start")
 	}
 
 	private fun botGoesOn(): Boolean {
-		// Without its row in the launcher nobody can tell: the time ends the run.
-		val bot = MacroLauncher.macros.firstOrNull { it.id == COMMAND }
-		if (bot == null || bot.isRunning()) botSeen = true else if (botSeen || runTicks >= START_TICKS) return false
+		if (!AutoFairySoulsBot.isRunning) return !botSeen && runTicks < START_TICKS
+		botSeen = true
+		val now = AutoFairySoulsBot.soulLabel
+		if (now == goal) return true
+		goal = now
+		// The bot itself names them only when it stops.
+		val all = AutoFairySoulsBot.statusLine().substringAfter("leftOut=[").substringBefore("], menu=")
+		if (all != leftOut) log("BOT left out ${all.removePrefix(leftOut).removePrefix(", ")}")
+		leftOut = all
+		if (now != null) log("BOT goes to $now")
 		return true
 	}
 
@@ -160,7 +154,7 @@ internal object SoulRun {
 		if (CHECK) SoulCheck.stop()
 		if (CHECK && reason != null) log("RUN CHECK FAILED: $reason")
 		log("RUN mod: ${FairySoulTracker.statusLine()}")
-		if (botAsked) client.player?.connection?.sendCommand("xclipsen $COMMAND stop")
+		if (AutoFairySoulsBot.isRunning) client.player?.connection?.sendCommand("$COMMAND stop")
 		next(Phase.OVER)
 		val server = client.singleplayerServer ?: return
 		val ran = botSeen || CHECK

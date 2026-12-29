@@ -349,9 +349,9 @@ XCLIPSEN_SIM_SCENARIO=fairysouls XCLIPSEN_SIM_BOT=check XCLIPSEN_SIM_SET=soulsFo
   from there clicks lead to the "Fairy Souls Guide" as in the scans of 2026-12-28 (`SoulPages`: titles, slots, names, lore). Nothing can be
   taken out of a menu. `/profileid` answers with the profile's id, a new one for every start of the world, so no list of an earlier run counts.
 - **By hand**, in a travel world: `/hlt souls start [seed]`, `status`, `die` and `stop`.
-- **The bot** is started with `/xclipsen fairysouls start`; its row in the Macro Launcher (id `fairysouls`) says whether it runs.
+- **The bot** is started with `/xclipsen fairysouls start`, `BOT` lines name its goals and what it leaves out.
   `autoFairySoulsModuleEnabled` is switched on for the run and `autoFairySoulsBreaksEnabled` off, other fields with
-  `XCLIPSEN_SIM_MINER_CONFIG=autoFairySouls<Field>=value`. Without the bot in the build, or when it does not start, the run ends at once
+  `XCLIPSEN_SIM_MINER_CONFIG=autoFairySouls<Field>=value`. When it does not start, the run ends at once
   with `RESULT FAILED: no bot ran`; a stop by its failsafe is exit code 1 as well.
 - **`XCLIPSEN_SIM_BOT=check`** needs no bot (`SoulCheck`): it goes to the guide with `MenuWalk` from the Quest Log and from the SkyBlock Menu, clicks a
   soul that is found without the mod's knowledge, a missing one with the right and one with the left button, and opens the guide again.
