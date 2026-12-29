@@ -395,6 +395,74 @@ class SoulRunTest {
 	}
 
 	@Test
+	fun `where no middle of a cell will do it steps to an exact spot and clicks from there`() {
+		val game = Game(counted(2, 1, 2))
+		game.kinds[souls[0].id] = setOf(SoulBody.Stand.SPOT, SoulBody.Stand.HOP)
+		game.run = SoulRun(game, readsCounts = false)
+		while (game.run.state != SoulRun.State.STEP) game.step()
+		assertEquals(listOf("near 30", "spot 30"), game.trips)
+		assertEquals(emptyList(), game.clicks)
+		repeat(100) { if (!game.run.isDone) game.step() }
+		assertEquals(1, game.run.foundNow)
+		assertTrue(game.steps in 10..20, "${game.steps}")
+	}
+
+	@Test
+	fun `the middle of a cell comes first and a jump last`() {
+		for ((kinds, trip) in listOf(SoulBody.Stand.entries.toSet() to "stand 30", setOf(SoulBody.Stand.HOP) to "hop 30")) {
+			val game = Game(counted(2, 1, 2))
+			game.kinds[souls[0].id] = kinds
+			assertEquals(1, game.play().foundNow)
+			assertEquals(trip, game.trips.last())
+			assertEquals(SoulBody.Stand.MIDDLE in kinds, game.steps == 0)
+		}
+	}
+
+	@Test
+	fun `without a way to the middle of a cell it tries a spot before the soul has none`() {
+		val game = Game(counted(2, 1, 2))
+		game.kinds[souls[0].id] = setOf(SoulBody.Stand.MIDDLE, SoulBody.Stand.SPOT)
+		game.noWay = { game.trips.last().startsWith("stand") }
+		assertEquals(1, game.play().foundNow)
+		assertEquals(listOf("near 30", "stand 30", "spot 30"), game.trips)
+	}
+
+	@Test
+	fun `a spot the steps do not get to is a failed try, and after three the soul is left out`() {
+		val game = Game(counted(2, 1, 2))
+		game.kinds[souls[0].id] = setOf(SoulBody.Stand.SPOT)
+		game.offSpot += souls[0].id
+		val before = game.tick
+		val run = game.play()
+		assertEquals("the exact spot to click it from was not reached", run.leftOut.single().reason)
+		assertEquals(3, game.trips.count { it == "spot 30" })
+		assertEquals(emptyList(), game.clicks)
+		assertTrue(game.tick - before in 240..360, "${game.tick - before} ticks")
+	}
+
+	@Test
+	fun `a soul that is not to be seen from the spot is tried from another`() {
+		val game = Game(counted(2, 1, 2))
+		game.kinds[souls[0].id] = setOf(SoulBody.Stand.SPOT)
+		game.covered += souls[0].id
+		assertEquals("something is in front of it from every place tried", game.play().leftOut.single().reason)
+		assertEquals(3, game.trips.count { it == "spot 30" })
+	}
+
+	@Test
+	fun `a death on the last steps does not end it`() {
+		val game = Game(counted(2, 1, 2))
+		game.kinds[souls[0].id] = setOf(SoulBody.Stand.SPOT)
+		game.run = SoulRun(game, readsCounts = false)
+		while (game.run.state != SoulRun.State.STEP) game.step()
+		game.x = 0.0
+		game.run.onDeath()
+		repeat(300) { if (!game.run.isDone) game.step() }
+		assertEquals(listOf("near 30", "spot 30", "near 30", "spot 30"), game.trips)
+		assertEquals(1, game.run.foundNow)
+	}
+
+	@Test
 	fun `a soul that answered is not clicked again, however wrong the count is`() {
 		// The count says one is found, but all three are.
 		val game = Game(counted(1))

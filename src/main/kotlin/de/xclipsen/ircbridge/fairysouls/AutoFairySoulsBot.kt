@@ -60,7 +60,6 @@ import net.minecraft.world.phys.Vec3
 import org.slf4j.LoggerFactory
 import java.util.Locale
 import kotlin.math.sqrt
-import kotlin.random.Random
 
 /**
  * The module Auto Fairy Souls (docs/auto-fairy-souls.md): goes to the Fairy Souls the player's profile still misses on the
@@ -123,7 +122,7 @@ internal object AutoFairySoulsBot : SoulBody {
 	/** The exact spots of the way it is on by their cells, and the one it steps to or stands at ([step]). */
 	private var spots: Map<Long, SoulSpot> = emptyMap()
 	private var spot: SoulSpot? = null
-	private val spotSteps = SpotSteps()
+	private var spotSteps = SpotSteps()
 
 	/** The feet came to rest at [spot]: no more keys. */
 	private var isPlaced = false
@@ -548,7 +547,7 @@ internal object AutoFairySoulsBot : SoulBody {
 			// The click takes its own aim, from where the feet really are.
 			HumanRotation.clear()
 		}
-		if (spotSteps.isStuck) HumanRotation.setTarget(player, player.yRot + TURNS.random() * if (Random.nextBoolean()) 1 else -1, player.xRot, durationMs = AIM_MS)
+		if (spotSteps.isStuck) HumanRotation.setTarget(player, player.yRot + spotSteps.turn, player.xRot, durationMs = AIM_MS)
 		press(keys)
 		return false
 	}
@@ -582,6 +581,7 @@ internal object AutoFairySoulsBot : SoulBody {
 		spots = emptyMap()
 		if (spot == null) return
 		spot = null
+		spotSteps = SpotSteps()
 		isPlaced = false
 		isHopping = false
 		WalkKeys.deactivate()
@@ -775,9 +775,6 @@ internal object AutoFairySoulsBot : SoulBody {
 	private const val HOTBAR = 9
 	private const val TITLE_STAY_TICKS = 60
 	private val AIM_MS = 140..260
-
-	/** Degrees the camera turns when the keys do not get the feet any closer to the spot. */
-	private val TURNS = 12..35
 	private val NO_KEYS = PadKeys.Keys(0, 0)
 	private val REPORTED = setOf("FALL", "STALL", "LAVA_IN", "LAVA_OUT", "SCROLL")
 }

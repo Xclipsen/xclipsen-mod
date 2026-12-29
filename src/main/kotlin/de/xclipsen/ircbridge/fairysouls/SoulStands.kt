@@ -57,7 +57,7 @@ internal object SoulStands {
 		for (part in GLANCES) {
 			val at = Vec3(box.minX + (box.maxX - box.minX) * part.x, box.minY + (box.maxY - box.minY) * part.y, box.minZ + (box.maxZ - box.minZ) * part.z)
 			val face = box.clip(eye, at).orElse(at)
-			if (face.distanceToSqr(eye) <= REACH * REACH && sight.isFree(eye, face)) return face
+			if (face.distanceToSqr(eye) <= REACH * REACH && meets(sight, eye, face)) return face
 		}
 		return null
 	}
@@ -68,7 +68,7 @@ internal object SoulStands {
 	 */
 	fun aim(sight: SoulSight, eye: Vec3, box: AABB): Vec3? {
 		if (box.contains(eye)) return box.center
-		val (free, others) = looks(eye, box).partition { it.at != null && sight.isFree(eye, it.at) }
+		val (free, others) = looks(eye, box).partition { it.at != null && meets(sight, eye, it.at) }
 		return free.maxByOrNull { look -> others.minOfOrNull { hypot(it.right - look.right, it.up - look.up) } ?: 0.0 }?.at
 	}
 
@@ -105,7 +105,10 @@ internal object SoulStands {
 
 	/** Whether a look from [eye] along [look] (one block long) meets [box] in [sight] and within the reach. */
 	fun isOn(sight: SoulSight, eye: Vec3, look: Vec3, box: AABB): Boolean =
-		box.contains(eye) || box.clip(eye, eye.add(look.scale(REACH))).map { sight.isFree(eye, it) }.orElse(false)
+		box.contains(eye) || box.clip(eye, eye.add(look.scale(REACH))).map { meets(sight, eye, it) }.orElse(false)
+
+	/** The soul is what the look from [eye] meets first at [face], where it enters its box: with a block right there too the game takes the block. */
+	private fun meets(sight: SoulSight, eye: Vec3, face: Vec3): Boolean = sight.isFree(eye, face.add(face.subtract(eye).normalize().scale(AHEAD)))
 
 	/** Whether a body in [cell], wherever in it the feet come to rest, may stand in [box]. */
 	private fun isInside(cells: WarpCells, cell: Long, box: AABB): Boolean =
@@ -123,6 +126,9 @@ internal object SoulStands {
 	/** As [ReachStands] takes half a block off for the feet's place in the cell: 3 blocks from its middle to the axis of the hitbox. */
 	private const val MIDDLE_REACH = 3.5
 	private const val BODY_HEIGHT = 1.8
+
+	/** Blocks between the soul's box and what is behind it, for the look to end at the soul for sure. */
+	private const val AHEAD = 0.01
 
 	/** Feet rarely come to rest farther from the middle of their cell. */
 	private const val REST_SLACK = 0.2

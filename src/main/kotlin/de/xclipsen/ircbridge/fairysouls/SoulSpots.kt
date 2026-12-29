@@ -143,6 +143,7 @@ internal class SoulSpots(private val cells: WarpCells, private val sight: SoulSi
 
 	/** The best [Hop] of a body at rest at feet ([x], [y], [z]); null when it does not work from there. */
 	fun hop(x: Double, y: Double, z: Double, physics: WalkPhysics): Hop? {
+		if (SoulStands.isInside(x, y, z, box, BESIDE_STAND)) return null
 		val eyes = jump(x, y, z, physics).map { Vec3(x, it + UPPER_EYES, z) }.filter { box.distanceToSqr(it) <= SoulStands.REACH * SoulStands.REACH }
 		if (eyes.size < HOP_TICKS) return null
 		return eyes.mapNotNull { eye ->
