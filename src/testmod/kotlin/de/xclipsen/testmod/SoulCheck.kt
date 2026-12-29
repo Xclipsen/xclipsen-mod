@@ -83,7 +83,7 @@ internal object SoulCheck {
 			return true
 		}
 		if (ticks < step.limit) return false
-		SoulRun.log("RUN CHECK FAILED: ${step.name}${walkEnd?.let { " ($it)" } ?: ""}; the mod: ${FairySoulTracker.statusLine()}")
+		SoulRun.log("RUN CHECK FAILED: ${step.name}${walkEnd?.takeIf(String::isNotEmpty)?.let { " ($it)" } ?: ""}; the mod: ${FairySoulTracker.statusLine()}")
 		return true
 	}
 

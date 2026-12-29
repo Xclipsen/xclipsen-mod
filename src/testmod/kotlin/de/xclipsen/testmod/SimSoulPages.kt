@@ -65,7 +65,12 @@ internal object SoulPages {
 			SoulPageItem(21, SoulPageItem.Icon.BOOK, "§aRecipe Book", listOf("§eClick to view!")),
 			SoulPageItem(
 				23, SoulPageItem.Icon.QUILL, "§aQuests & Chapters",
-				listOf("§7Each island has its own series of", "§bChapters §7for you to complete!", "", "§eClick to view!"), opens = SoulPage.CHAPTERS,
+				listOf(
+					"§7Each island has its own series of", "§bChapters §7for you to complete!", "", "§7Complete tasks within a Chapter to",
+					"§7earn small §6rewards§7, or complete", "§7entire Chapters to earn big ones!", "", "§7Some islands also have §aQuests §7for",
+					"§7you to complete! Some items can only", "§7be obtained through Quests.", "", "§eClick to view!",
+				),
+				opens = SoulPage.CHAPTERS,
 			),
 			SoulPageItem(24, SoulPageItem.Icon.CLOCK, "§aCalendar and Events", listOf("§eClick to view!")),
 			CLOSE,
