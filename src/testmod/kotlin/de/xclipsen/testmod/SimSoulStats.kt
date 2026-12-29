@@ -1,7 +1,6 @@
 package de.xclipsen.testmod
 
 import java.util.Locale
-import kotlin.math.sqrt
 
 /**
  * What a run of the Auto Fairy Souls bot did, as the server saw it: finds and their times, warps, menu reads, deaths, stalls, and
@@ -153,7 +152,5 @@ internal class SimSoulStats {
 		/** Ticks an answer and the click after it may cross each other. */
 		const val LATE_TICKS = 20
 		private const val LISTED = 8
-
-		fun distance(dx: Double, dy: Double, dz: Double): Double = sqrt(dx * dx + dy * dy + dz * dz)
 	}
 }

@@ -23,6 +23,8 @@ import kotlin.random.Random
 object TravelSimulation {
 	/** The lobby the client is told; written on the server thread. */
 	var serverName = "travel1A"
+	/** The tab list's area the client is told, "" for none. */
+	var area = ""
 	private const val LOCATION_INTERVAL = 20
 	/** A longer step in one tick is a teleport, not walking. */
 	private const val WALK_STEP = 3.0
@@ -124,7 +126,10 @@ object TravelSimulation {
 	}
 
 	/** The player is being teleported by their warp. */
-	fun onWarp() = note(WARP)
+	fun onWarp() {
+		note(WARP)
+		SimFairySouls.onWarp(command = false)
+	}
 
 	private fun note(event: String) {
 		if (inTrip) events += event
@@ -179,19 +184,20 @@ object TravelSimulation {
 		if (TestWorld.travels) {
 			InputLatency.tick(server)
 			AotvSimulation.tick(server)
-			if (now % LOCATION_INTERVAL == 0) LocationBridge.publish(TestWorld.world?.island, serverName)
+			if (now % LOCATION_INTERVAL == 0) TestWorld.world?.let { LocationBridge.publish(LocationBridge.Location(it.island, serverName, area)) }
 		}
 		if (inTrip) server.playerList.players.firstOrNull()?.let { disturb(it, now) }
 		releasePositions(now)
 		slowDown(server)
 	}
 
-	/** Never lets the player die in a trip: the driver ends it ("DIED"). */
+	/** Never lets the player die in a trip: the driver ends it ("DIED"). Among the Fairy Souls they respawn. */
 	fun allowDeath(player: ServerPlayer): Boolean {
 		if (!TestWorld.travels) return true
 		player.health = player.maxHealth
 		note("DIED at ${text(player.position())}")
 		MobSimulation.onDeath()
+		SimFairySouls.onDeath(player)
 		return false
 	}
 

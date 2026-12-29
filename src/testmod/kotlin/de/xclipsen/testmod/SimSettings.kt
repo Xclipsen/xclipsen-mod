@@ -52,6 +52,7 @@ object SimSettings {
 		MINING("Mining"),
 		TRAVEL("Travel"),
 		MOBS("Mobs"),
+		SOULS("Fairy Souls"),
 	}
 
 	/** One typed setting; [value] only changes through [set], which rejects values outside the bounds. */
@@ -536,6 +537,27 @@ object SimSettings {
 
 	/** Wiki: "temporarily"; not measured. */
 	val SPLATTER_TIME = int("splatterTime", Category.MOBS, 200, 20, 12_000, "ticks", "How long the hearts a Splatter knocked out stay on the ground; then the player has them back.")
+
+	// ── Fairy Souls (the travel worlds, see SimFairySouls) ──────────────
+
+	val SOULS_FOUND = int("soulsFound", Category.SOULS, 0, 0, 100, "", "Souls of the island found before the start, drawn with the run's seed.")
+	val SOULS_UNKNOWN = int("soulsUnknown", Category.SOULS, 0, 0, 100, "", "How many of soulsFound the mod does not know of.")
+
+	/** Not known: some players say a soul takes two. */
+	val SOUL_CLICKS = int("soulClicks", Category.SOULS, 1, 1, 2, "", "Clicks a soul takes.")
+
+	/** Not measured. */
+	val SOUL_MENU_LAG = int("soulMenuLag", Category.SOULS, 5, 0, 200, "ticks", "From a command or a click to the menu it opens.")
+	val SOUL_ANSWER_DELAY = int("soulAnswerDelay", Category.SOULS, 3, 0, 200, "ticks", "From a click on a soul to its line in the chat, on top of inputLatency.")
+
+	/** Not measured: with -1.25 the head fills the listed block. */
+	val SOUL_STAND_UP = double("soulStandUp", Category.SOULS, -1.25, -3.0, 3.0, "blocks", "Feet of a soul's armor stand above the listed block's floor.")
+	val SOUL_STAND_ASIDE = double("soulStandAside", Category.SOULS, 0.0, -3.0, 3.0, "blocks", "How far east of the listed block's middle the stand is.")
+
+	val SOUL_DEATH_AT = int("soulDeathAt", Category.SOULS, 0, 0, 100, "", "The player dies near the so-manieth missing soul they come to (0 = never).")
+	val SOUL_DEATH_TIMES = int("soulDeathTimes", Category.SOULS, 1, 1, 20, "", "How often they die at that soul.")
+
+	val SOUL_OTHERS_FOUND = bool("soulOthersFound", Category.SOULS, true, "The guide counts every other island as full (off: as empty).")
 
 	// ── Presets ─────────────────────────────────────────────────────────
 
