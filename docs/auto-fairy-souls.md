@@ -179,7 +179,7 @@ menu walk, death, break, start blocker, last stop, the traveler and the failsafe
 
 ## State and how to go on
 
-As of 2026-12-29, branch `feat/fairy-souls-bot` with `main` up to #198 merged in, no PR yet. **Everything of the bot is written and nothing was ever compiled, tested or
+As of 2026-12-29, branch `feat/fairy-souls-bot` with `main` up to #192 (3c17c3b3) merged in, no PR yet. **Everything of the bot is written and nothing was ever compiled, tested or
 run**: the server was shut down before the first build. Before anything else:
 
 ```

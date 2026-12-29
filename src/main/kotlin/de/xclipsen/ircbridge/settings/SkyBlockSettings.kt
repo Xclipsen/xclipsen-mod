@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge.settings
 import de.xclipsen.ircbridge.ChimeraBookDropEffectsFeature
 import de.xclipsen.ircbridge.ConfigSection
 import de.xclipsen.ircbridge.DailiesCatalog
+import de.xclipsen.ircbridge.EspBoxStyle
 import de.xclipsen.ircbridge.FireFreezeFeature
 import de.xclipsen.ircbridge.SlayerFeature
 import de.xclipsen.ircbridge.XclipsenSoundPickerRenderer
@@ -70,6 +71,58 @@ internal object SkyBlockSettings {
 		normalize { config ->
 			config.slayerRngMeterMagicFind = config.slayerRngMeterMagicFind.coerceIn(0, MAX_MAGIC_FIND)
 			config.slayerSpawnAnnouncerText = config.slayerSpawnAnnouncerText.trim().ifBlank { SlayerFeature.DEFAULT_ANNOUNCER_TEXT }
+		}
+	}
+
+	private val svenSolver = moduleSettings(ConfigSection.SVEN_SOLVER) {
+		group {
+			toggle(
+				"Highlight",
+				{ it.svenSolverHighlightEnabled },
+				{ config, value -> config.svenSolverHighlightEnabled = value },
+				description = "Draws a glowing outline around the target.",
+			)
+			toggle(
+				"Box",
+				{ it.svenSolverBoxEnabled },
+				{ config, value -> config.svenSolverBoxEnabled = value },
+				description = "Draws a box around the target, seen through walls.",
+			)
+			dropdown(
+				"Style",
+				EspBoxStyle.entries,
+				EspBoxStyle::displayName,
+				{ EspBoxStyle.from(it.svenSolverBoxStyle) },
+				{ config, value -> config.svenSolverBoxStyle = value.serializedName },
+				description = "Box: a translucent box. Wireframe: its outline. Both: box and outline.",
+				enabledWhen = { it.svenSolverBoxEnabled },
+			)
+			toggle(
+				"Tracer",
+				{ it.svenSolverTracerEnabled },
+				{ config, value -> config.svenSolverTracerEnabled = value },
+				description = "Draws a line from the crosshair to the target.",
+			)
+			color(
+				"Color",
+				{ it.svenSolverColorHex },
+				{ config, value -> config.svenSolverColorHex = value },
+				description = "Color of the outline, box and tracer.",
+			)
+			toggle(
+				"Only Target Glows",
+				{ it.svenSolverOnlyTargetGlows },
+				{ config, value -> config.svenSolverOnlyTargetGlows = value },
+				description = "Hypixel lets your boss and all its wolves glow. On: while the target is known, the others stop glowing.",
+			)
+		}
+		group("Fight Log") {
+			toggle(
+				"Write Fight Log",
+				{ it.svenSolverFightLogEnabled },
+				{ config, value -> config.svenSolverFightLogEnabled = value },
+				description = "Writes one text file per Sven fight to config/Xclipsen/sven-log, only on this computer. Keeps the last 20.",
+			)
 		}
 	}
 
@@ -381,5 +434,5 @@ internal object SkyBlockSettings {
 		}
 	}
 
-	val modules: List<ModuleSettings> = listOf(auctionHouse, slayer, dailies, mobKilling, autoFairySouls, chimeraDrop, fireFreeze, experiments)
+	val modules: List<ModuleSettings> = listOf(auctionHouse, slayer, svenSolver, dailies, mobKilling, autoFairySouls, chimeraDrop, fireFreeze, experiments)
 }

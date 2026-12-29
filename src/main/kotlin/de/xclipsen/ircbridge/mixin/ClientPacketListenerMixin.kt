@@ -86,7 +86,7 @@ abstract class ClientPacketListenerMixin {
 		)],
 	)
 	private fun xclipsenParticlesReceived(packet: ClientboundLevelParticlesPacket, ci: CallbackInfo) {
-		if (SvenSolverFeature.collectingSouls) SvenSolverFeature.onLevelParticles(packet)
+		if (SvenSolverFeature.listening) SvenSolverFeature.onLevelParticles(packet)
 		if (MobKillingBot.wantsParticles) MobKillingBot.onParticles(packet)
 		if (SoulProbe.wantsParticles) SoulProbe.onParticles(packet)
 	}
