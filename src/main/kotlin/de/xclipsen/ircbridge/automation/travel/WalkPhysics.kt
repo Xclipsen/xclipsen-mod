@@ -1,5 +1,7 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.WarpBlocks
+import de.xclipsen.ircbridge.automation.WarpCells
 import net.minecraft.core.component.DataComponents
 import net.minecraft.resources.Identifier
 import net.minecraft.world.entity.EquipmentSlot
@@ -71,6 +73,32 @@ internal class WalkPhysics(
 
 	/** Blocks per tick of a steady sprint on normal ground: 2.81 per point of the attribute (1.12 with Speed 400). */
 	val runSpeed: Double = speed * WalkSteering.SPRINT_FACTOR * GROUND_BLOCKS_PER_SPEED
+
+	/** A row of [count] sprint jumps on level ground, each about [length] blocks far, that is worth it ([WalkPhysics.sprintJumps]). */
+	class SprintJumps(val count: Int, val length: Double)
+
+	/**
+	 * The shortest row of sprint jumps, two at least, that gets [JUMP_GAIN] times as far as the sprint does meanwhile, flown with the body
+	 * itself; null where none does. In the air the keys push the same at every Speed, so only a slow run gains: up to about Speed 120.
+	 */
+	val sprintJumps: SprintJumps? by lazy(LazyThreadSafetyMode.PUBLICATION) {
+		val body = WalkMotion(LEVEL)
+		body.speed = speed
+		body.gravity = gravity
+		body.jumpStrength = jumpStrength
+		body.sprinting = true
+		body.vz = runSpeed * GROUND_KEEP
+		val push = TravelKeys.keyInputScale(1, 0, sneaking = false, 1.0)
+		var jumps = 0
+		for (tick in 0 until MOST_JUMPS * APEX_TICKS) {
+			if (body.onGround) {
+				if (jumps > 1 && body.z >= tick * runSpeed * JUMP_GAIN) return@lazy SprintJumps(jumps, body.z / jumps)
+				if (jumps++ == MOST_JUMPS) break
+			}
+			body.tick(0.0, push, jump = body.onGround)
+		}
+		null
+	}
 
 	/** [dropTicks] by half blocks. */
 	private val drops: DoubleArray by lazy(LazyThreadSafetyMode.PUBLICATION) {
@@ -159,6 +187,10 @@ internal class WalkPhysics(
 		private const val GROUND_KEEP = AIR_KEEP * WalkFollower.NORMAL_FRICTION
 		private const val AIR_PUSH = 0.0255
 		private const val APEX_TICKS = 40
+		/** Sprint jumps have to be so many times as fast as the sprint ([sprintJumps]), in a row of at most [MOST_JUMPS]: a longer way that straight is rare. */
+		const val JUMP_GAIN = 1.05
+		private const val MOST_JUMPS = 4
+		private val LEVEL = WarpCells { _, y, _ -> if (y < 0) WarpBlocks.UNKNOWN_INFO else WarpBlocks.AIR_INFO }
 		/** The longest flight of a planned drop: with the slide behind it the walker sees its end ([WalkEdges.slide]). Vanilla's 53 blocks take 42. */
 		private const val FLIGHT_TICKS = 55
 		/** Steady ground speed (blocks per tick) per point of the movement-speed attribute (vanilla walk 0.1 → 0.216). */

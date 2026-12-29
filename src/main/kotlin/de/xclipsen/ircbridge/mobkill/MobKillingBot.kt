@@ -426,6 +426,7 @@ internal object MobKillingBot {
 			AutomationInput.sneak = false
 			sneaks = false
 		}
+		traveler.sprintJumps = !landsAtTarget(player)
 		traveler.tick(client)
 		if (traveler.failure?.isFailsafe == true && traveler.status == Traveler.Status.FAILED) return travelStop()
 		// Its keys, hotbar slot and camera until the body is out and safe.
@@ -964,6 +965,13 @@ internal object MobKillingBot {
 	private fun isFree(player: LocalPlayer): Boolean =
 		player.onGround() && traveler.phase != Traveler.Phase.WARPING && traveler.phase != Traveler.Phase.MOVING && traveler.phase != Traveler.Phase.RESCUING
 
+	/** A sprint jump from here would come down where the fight could have begun ([isFree]), or in the mob's reach. */
+	private fun landsAtTarget(player: LocalPlayer): Boolean {
+		val entity = target?.takeIf { state == State.TRAVEL }?.entity ?: return false
+		val jump = traveler.physics.sprintJumps ?: return false
+		return bodyDistance(player, entity) < CHASE_BLOCKS + jump.length + COMES_CLOSER
+	}
+
 	private fun isInReach(player: LocalPlayer, entity: Entity, distance: Double): Boolean {
 		if (distance > player.entityInteractionRange() - REACH_MARGIN) return false
 		val point = aimPoint(entity)
@@ -1467,6 +1475,8 @@ internal object MobKillingBot {
 	private const val CHASE_BLOCKS = 5.5
 	private const val CHASE_SLACK = 1.5
 	private const val CHASE_HEIGHT = 1.6
+	/** So far a mob comes towards the player during one sprint jump. */
+	private const val COMES_CLOSER = 2.5
 	private const val REACH_MARGIN = 0.1
 	private const val WEAPON_BLOCKS = 10.0
 	private const val LOST_TICKS = 8
