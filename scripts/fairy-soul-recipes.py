@@ -25,7 +25,10 @@ FILE = os.path.join(DATA, 'fairy-soul-recipes.json')
 # The words of the recipes that can be told SoulRecipes. `along` is SkyHanni's way and comes first; the recipes only name what comes after it.
 WORDS = {'go', 'walk', 'fall', 'sink', 'swim'}
 # Bends on the way to a point the recipes leave out: the steps go straight from one to the next.
-BENDS = {('torrhus_canyon_-618_125_179', (-624.5, 122, 186.5)): [[-631.5, 119, 189.5], [-630.5, 121.5, 187.5], [-629.5, 122, 186.5]]}
+BENDS = {
+    ('galatea_-565_95_17', (-560.5, 93, 14.5)): [[-560.5, 92, 13.5]],
+    ('torrhus_canyon_-618_125_179', (-624.5, 122, 186.5)): [[-631.5, 119, 189.5], [-630.5, 121, 188.5], [-629.5, 122.5, 185.7]],
+}
 # A node of the graph so near to a soul's listed `near` is that soul's.
 NODE = 1.0
 

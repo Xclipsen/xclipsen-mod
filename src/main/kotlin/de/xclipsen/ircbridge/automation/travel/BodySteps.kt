@@ -40,14 +40,18 @@ internal class BodySteps(private val points: List<BodyStep>) {
 	var pitch = Float.NaN
 		private set
 
-	/** The point it goes to, for how many ticks and from how far away, and the height it goes there at. */
+	/** The point it goes to, for how many ticks and from how far away, the height it goes there at, and whether there is water. */
 	private var at = -1
 	private val to: BodyStep get() = points[at]
 	private var ticks = 0
 	private var distance = 0.0
 	private var level = 0.0
+	private var isWet = false
 
-	/** The camera looked towards the point once. */
+	/** A stretch of the way is farther than [FAR]: from there on it swims with a sprint. */
+	private var isLong = false
+
+	/** The camera was turned for the point once. */
 	private var isAimed = false
 	private var spot = SpotSteps()
 
@@ -64,12 +68,13 @@ internal class BodySteps(private val points: List<BodyStep>) {
 		yaw = Float.NaN
 		pitch = Float.NaN
 		if (state == State.FAILED) return state
-		if (at < 0) begin(0, body, body.y)
-		while (isAt(body) && at < points.lastIndex) begin(at + 1, body, to.y)
+		if (at < 0) begin(0, cells, body, body.y)
+		while (isAt(body) && at < points.lastIndex) begin(at + 1, cells, body, to.y)
 		if (isAt(body)) state = State.THERE
 		problem = trouble(cells, body)
 		if (problem.isNotEmpty()) return State.FAILED.also { state = it }
 		if (state == State.RUNS) ticks++
+		if (!isAimed) aim(body)
 		when {
 			body.water > 0.0 -> {
 				land()
@@ -94,13 +99,23 @@ internal class BodySteps(private val points: List<BodyStep>) {
 		problem = reason
 	}
 
-	private fun begin(point: Int, body: WalkSteering.Body, height: Double) {
+	private fun begin(point: Int, cells: WarpCells, body: WalkSteering.Body, height: Double) {
 		at = point
+		isWet = isWater(cells, to.x, to.y, to.z)
 		ticks = 0
 		distance = max(hypot(to.x - body.x, to.z - body.z), abs(to.y - body.y))
+		isLong = isLong || distance > FAR
 		level = height
 		isAimed = false
 		land()
+	}
+
+	/** Along the blocks and roughly to the point: so each key leads along a wall or right away from it, and none into a corner for good. */
+	private fun aim(body: WalkSteering.Body) {
+		isAimed = true
+		if (hypot(to.x - body.x, to.z - body.z) < CLOSE) return
+		val along = Math.round(EtherwarpRays.yawOf(to.x - body.x, to.z - body.z) / 90.0f) * 90.0f
+		if (abs(Mth.wrapDegrees(along - body.yaw)) > TURN) yaw = along
 	}
 
 	private fun land() {
@@ -114,7 +129,9 @@ internal class BodySteps(private val points: List<BodyStep>) {
 		val up = body.y - to.y
 		return when {
 			body.water <= 0.0 -> body.onGround && max(dx, dz) < 0.5 && abs(up) < WalkCells.STEP_HEIGHT
-			at < points.lastIndex -> hypot(dx, dz) < (if (body.swimming) 1.0 else CLOSE) && abs(up) < (if (body.swimming) 1.0 else CLOSE)
+			// It swims on while the camera turns to the next one.
+			body.swimming && isLong && at < points.lastIndex -> hypot(body.x + body.vx * TURN_TICKS - to.x, body.z + body.vz * TURN_TICKS - to.z) < PASSED && abs(up + body.vy * TURN_TICKS) < PASSED
+			at < points.lastIndex -> max(hypot(dx, dz), abs(up)) < CLOSE
 			else -> hypot(dx, dz) < CLOSE && up > -CLOSE && up < FLOATS
 		}
 	}
@@ -132,12 +149,7 @@ internal class BodySteps(private val points: List<BodyStep>) {
 	/** On the ground: to the point itself, or to a place at the edge from where a fall leads there. */
 	private fun walk(cells: WarpCells, body: WalkSteering.Body, isSettled: Boolean) {
 		keys = SNEAK
-		if (!isAimed) {
-			isAimed = true
-			if (hypot(to.x - body.x, to.z - body.z) > CLOSE) yaw = EtherwarpRays.yawOf(to.x - body.x, to.z - body.z)
-			return
-		}
-		if (!body.sneaking || !isSettled) return
+		if (!body.sneaking || !isSettled || !yaw.isNaN()) return
 		keys = spot.keys(cells, body, to.x, to.z) { x, y, z -> max(abs(to.x - x), abs(to.z - z)) < 0.5 && abs(to.y - y) < WalkCells.STEP_HEIGHT || lands(cells, body, x, y, z) }
 		if (spot.isStuck) yaw = body.yaw + spot.turn
 		if (spot.isThere) {
@@ -153,10 +165,11 @@ internal class BodySteps(private val points: List<BodyStep>) {
 
 	/** The keys over an edge and in the air, to come down ([dx], [dz]) away: there they push little, and the body flies on for long. */
 	private fun drift(yaw: Float, dx: Double, dz: Double, vx: Double, vz: Double, onGround: Boolean): PadKeys.Keys {
-		val coast = if (onGround) 0.0 else AIR_COAST
-		val x = dx - vx * coast
-		val z = dz - vz * coast
-		val axes = TravelKeys.keyAxes(yaw, x, z, max(if (onGround) 0.0 else AIR_CENTRED, hypot(x, z) * TravelKeys.KEY_DEADZONE))
+		// Slowly off the edge: the next key would be a full step.
+		if (onGround && hypot(vx, vz) > SLIDES) return NONE
+		// Water stops it sooner than the air.
+		val coast = if (onGround) 0.0 else if (isWet) WATER_COAST else AIR_COAST
+		val axes = TravelKeys.keyAxes(yaw, dx - vx * coast, dz - vz * coast, AIR_CENTRED)
 		return PadKeys.Keys(axes[0], axes[1])
 	}
 
@@ -168,6 +181,7 @@ internal class BodySteps(private val points: List<BodyStep>) {
 		motion.vx = 0.0
 		motion.vz = 0.0
 		motion.holds = false
+		val lowest = to.y - if (isWet) TOO_DEEP else WalkCells.STEP_HEIGHT
 		for (tick in 0 until MAX_FALL_TICKS) {
 			val keys = drift(body.yaw, to.x - motion.x, to.z - motion.z, motion.vx, motion.vz, motion.onGround)
 			// It gets up from the sneak a tick after the key.
@@ -175,7 +189,7 @@ internal class BodySteps(private val points: List<BodyStep>) {
 			motion.tick(push[0], push[1])
 			if (WalkEdges.touched(cells, motion, over = false) and (WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN) != 0) return false
 			if (isWater(cells, motion.x, motion.y, motion.z)) return hypot(to.x - motion.x - motion.vx * WATER_COAST, to.z - motion.z - motion.vz * WATER_COAST) < 0.5
-			if (motion.y < to.y - WalkCells.STEP_HEIGHT || !motion.flew && tick >= LEFT) return false
+			if (motion.y < lowest || !motion.flew && tick >= LEFT - 1) return false
 			if (motion.flew && motion.onGround) break
 		}
 		repeat(REST_TICKS) { motion.tick(0.0, 0.0, sneak = true) }
@@ -190,23 +204,30 @@ internal class BodySteps(private val points: List<BodyStep>) {
 		val dz = to.z - body.z
 		val off = hypot(dx, dz)
 		val far = hypot(off, to.y - body.y)
-		if (body.eyesUnder && far > if (body.swimming) 1.0 else FAR) return dash(body, dx, to.y - body.y, dz, off)
+		if (body.eyesUnder && isLong && far > PASSED) return dash(body, dx, to.y - body.y, dz, off)
 		val height = if (off > BESIDE) level else to.y
-		val ahead = body.y + body.vy * SINKS_ON
+		val ahead = if (body.onGround) body.y else body.y + body.vy * SINKS_ON
 		// Before a long way under water it breathes in.
 		val breathes = !body.eyesUnder && body.air < RESTED && to.y < body.y - 1.0
-		val x = dx - body.vx * water.coast
-		val z = dz - body.vz * water.coast
-		val axes = TravelKeys.keyAxes(body.yaw, x, z, maxOf(CENTRED, water.wade / 2.0, hypot(x, z) * TravelKeys.KEY_DEADZONE))
+		// With Depth Strider a tick of a key goes too far, so it goes in slow ones: those right after the sneak key, which hold it at no rim. That key pulls it down, so on the way up they are few.
+		val isCoarse = water.wade > CLOSE
+		val step = water.wade * if (isCoarse) body.sneakSpeed else 1.0
+		val axes = TravelKeys.keyAxes(body.yaw, dx - body.vx * water.coast, dz - body.vz * water.coast, max(CENTRED, step / 2.0))
+		val rises = (breathes || ahead < height) && !(body.onGround && body.water <= LiquidCells.JUMP_DEPTH)
+		if (isCoarse && rises && ticks % (UP_TICKS + 2) < UP_TICKS) axes.fill(0)
+		if (isCoarse && !body.sneaking && (axes[0] != 0 || axes[1] != 0)) {
+			keys = PadKeys.Keys(0, 0, jump = rises, sneak = true)
+			return
+		}
 		keys = PadKeys.Keys(
 			axes[0], axes[1],
-			jump = (breathes || ahead < height) && !(body.onGround && body.water <= LiquidCells.JUMP_DEPTH),
+			jump = rises,
 			// On the ground it would hold the body at the rim of what it is to sink into. Where it stays the head is to go up and down no more than it must.
 			sneak = !breathes && !body.onGround && ahead > height + if (at == points.lastIndex) FLOATS else CENTRED,
 		)
 	}
 
-	/** Sprint swimming, straight to the point: what is farther than [FAR] is too far for one breath any other way. */
+	/** Sprint swimming, straight to the point. */
 	private fun dash(body: WalkSteering.Body, dx: Double, dy: Double, dz: Double, off: Double) {
 		val toYaw = if (off > BESIDE) EtherwarpRays.yawOf(dx, dz) else body.yaw
 		val toPitch = -Math.toDegrees(atan2(dy, off)).toFloat()
@@ -217,8 +238,9 @@ internal class BodySteps(private val points: List<BodyStep>) {
 			pitch = toPitch
 		}
 		val isAhead = abs(Mth.wrapDegrees(toYaw - body.yaw)) < TURN_AWAY
-		// The sneak key pulls it down as well, and keeps the sprint without the other one.
-		keys = PadKeys.Keys(if (isAhead && off > BESIDE || !body.swimming) 1 else 0, 0, sprint = true, sneak = -dy > off)
+		val swimsOn = isAhead && off > BESIDE || !body.swimming
+		// The sneak key pulls it down as well, and keeps the sprint without the other one; the jump key pulls it up.
+		keys = PadKeys.Keys(if (swimsOn) 1 else 0, 0, sprint = true, sneak = -dy > off || !swimsOn, jump = dy > 0.0)
 	}
 
 	private companion object {
@@ -229,9 +251,14 @@ internal class BodySteps(private val points: List<BodyStep>) {
 		const val CLOSE = 0.3
 		const val FLOATS = 0.5
 
+		/** So near is near enough while it swims with a sprint. */
+		const val PASSED = 0.7
+		const val TURN_TICKS = 5.0
+
 		/** From so far off it still goes across before it goes up or down. */
 		const val BESIDE = 0.6
 		const val CENTRED = 0.08
+		const val UP_TICKS = 6
 
 		/** Blocks: a fall is over by then, and a way this wide is another one. */
 		const val TOO_DEEP = 4.0
@@ -245,7 +272,7 @@ internal class BodySteps(private val points: List<BodyStep>) {
 		const val RESERVE = 60.0
 		const val RESTED = 280.0
 
-		/** Farther than this under water it swims with a sprint. */
+		/** One breath does not last for farther than this and back up any other way. */
 		const val FAR = 20.0
 		const val TURN = 5.0f
 		const val TURN_AWAY = 30.0f
@@ -259,7 +286,8 @@ internal class BodySteps(private val points: List<BodyStep>) {
 		const val AIR_CENTRED = 0.11
 
 		/** After so many ticks of keys the body is off the edge. */
-		const val LEFT = 4
+		const val LEFT = 3
+		const val SLIDES = 0.05
 		const val MAX_FALL_TICKS = 60
 		const val REST_TICKS = 20
 	}
