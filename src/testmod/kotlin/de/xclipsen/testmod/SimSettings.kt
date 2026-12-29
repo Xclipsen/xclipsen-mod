@@ -554,7 +554,7 @@ object SimSettings {
 	val SOUL_STAND_UP = double("soulStandUp", Category.SOULS, -1.25, -3.0, 3.0, "blocks", "Feet of a soul's armor stand above the listed block's floor.")
 	val SOUL_STAND_ASIDE = double("soulStandAside", Category.SOULS, 0.0, -3.0, 3.0, "blocks", "How far east of the listed block's middle the stand is.")
 
-	val SOUL_DEATH_AT = int("soulDeathAt", Category.SOULS, 0, 0, 100, "", "The player dies near the so-manieth missing soul they come to (0 = never).")
+	val SOUL_DEATH_AT = int("soulDeathAt", Category.SOULS, 0, 0, 100, "", "The player dies beside the n-th missing soul they come to (0 = never).")
 	val SOUL_DEATH_TIMES = int("soulDeathTimes", Category.SOULS, 1, 1, 20, "", "How often they die at that soul.")
 
 	val SOUL_OTHERS_FOUND = bool("soulOthersFound", Category.SOULS, true, "The guide counts every other island as full (off: as empty).")

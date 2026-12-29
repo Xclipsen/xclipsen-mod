@@ -49,7 +49,7 @@ internal object SoulCheck {
 	private var found = 0
 
 	fun start(client: Minecraft) {
-		val before = SimFairySouls.before ?: return
+		val before = SimFairySouls.before ?: return SoulRun.log("RUN CHECK FAILED: no souls hang here")
 		val ids = FairySouls.on(LocationTracker.currentIsland).map { it.id }
 		val missing = ids.filter { it !in before.found }
 		found = before.found.size
@@ -126,7 +126,7 @@ internal object SoulCheck {
 	private fun soul(name: String, ids: List<String>, left: Boolean, by: SoulEvidence): List<Step> = listOf(
 		Step("a place beside $name", SOUL_TICKS, begin = { goTo(it, ids) }, done = { target?.isNotEmpty() == true && stand(it) != null && it.player?.onGround() == true }),
 		Step(name, SOUL_TICKS) { client ->
-			val known = progress()?.found?.get(target)?.by == by
+			val known = target?.let { progress()?.found?.get(it) }?.by == by
 			if (known) {
 				if (by == SoulEvidence.CLICK) found++
 			} else if (clicks < MAX_CLICKS && (clicks == 0 || ticks - clickedAt >= CLICK_AGAIN)) {
