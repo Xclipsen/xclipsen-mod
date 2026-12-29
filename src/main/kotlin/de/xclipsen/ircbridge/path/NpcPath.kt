@@ -112,7 +112,7 @@ internal object NpcPath {
 
 		private fun finish(outcome: NpcVisit.Outcome) {
 			val message = when (outcome) {
-				NpcVisit.Outcome.ARRIVED -> String.format(Locale.ROOT, "Arrived at %s after %.1f s.", npc.name, PathBot.ticks / 20.0)
+				NpcVisit.Outcome.ARRIVED -> String.format(Locale.ROOT, "Arrived %s %s after %.1f s.", if (isClose) "at" else "near", npc.name, PathBot.ticks / 20.0)
 				NpcVisit.Outcome.NOT_HERE -> "${npc.name} is not here right now${if (visit.problem.isEmpty()) "" else ", and no way leads to another place of theirs (${visit.problem})"}."
 				NpcVisit.Outcome.NO_WAY -> noWay(npc, visit.problem)
 			}
