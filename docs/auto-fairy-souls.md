@@ -21,6 +21,7 @@ Recording runs always, also with every module off, and only looks on: no command
 | `SoulRun` | the run, state by state (pure, behind `SoulBody`) |
 | `SoulOrder` | which soul next (pure) |
 | `SoulCountWalk` | the way through the menus to the counts, a `MenuWalk` |
+| `SoulExit` | the `/warp` out of a place no way leads on from |
 | `SoulStand` | the armor stand that is the soul |
 | `SoulStands` | from where it can be clicked, and where to aim (pure) |
 | `DeathWatch` | tells a death from a foreign teleport (pure) |
@@ -79,11 +80,21 @@ not when all souls there are known to be found, and only with the profile's id: 
 | `STAND` | the `Traveler` to the quickest of the places that see the stand within reach | `CLICK` |
 | `CLICK` | turns to it and right-clicks with the stand under the crosshair, never beside it. Another place after 3 s without it there, or at once if a block is in front of every look at it; 3 places at most | `ANSWER` |
 | `ANSWER` | 1 s, then again, 3 clicks at most | `PICK` |
+| `FREE` | stuck: a `/warp` of the island to an open place | `PICK` |
 | `RESPAWN` | after a death, until the player stands on the island again | `GO` with the same soul |
 
 **The order** (`SoulOrder`): known found ones never, and none that answered in this run, whatever a wrong count makes of it. Missing and
 unsure ones by the shortest round: always the nearest next (`WarpChoice.guess`, without `/warp`s; what no way on foot leads to comes
 last), then 2-opt and moving short stretches. Only when at most half of the unsure ones can be missing do those of the newest SkyBlock version (`since`) come first, and among older ones the round. It is planned again after every soul.
+
+**No way there** is held against the place first. The soul waits and comes up once more, from more than 24 blocks away or once nothing
+else is left; the second time it is left out. Two different souls in a row from the same place, with none reached in between, mean that
+the bot is stuck: `SoulExit` takes the usable `/warp` of the island (`WarpMemory`) with the shortest guessed way on to a soul, one it did
+not take before if there is one, never one that lands right there or in the same closed part. Neither soul counts as failed then; if both
+fail in a row again after that, it is theirs and not the place's fault. The shared `WarpLimits` are waited for, up to 5 minutes; a fight or
+a mob within 8 blocks may hold the command back for 60 s. From the command to the arrival the failsafes leave out what they leave out
+during a trip's own `/warp`. After three tries the run ends the next time it is stuck, and says so. Without a usable `/warp` the souls are
+left out as "stuck here, no /warp leads out".
 
 **Left out** for this run, with the reason: no way there, stuck, no place to click from, nothing hangs there, 3 clicks without an answer,
 never under the crosshair, something in front of it, 3 deaths, more than 10 minutes, an answer that cannot be told to belong to it (then the menu is read
