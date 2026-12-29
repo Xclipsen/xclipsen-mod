@@ -63,6 +63,7 @@ class FightLogTest {
 
 	@Test
 	fun `a mob that comes back as another entity is one fight`() {
+		log.health(0, 20.0)
 		fight(1, tick = 0, ticks = 30, every = 20, damage = 1.0)
 		log.move(1, 7)
 		log.move(5, 8)
@@ -73,6 +74,8 @@ class FightLogTest {
 
 	@Test
 	fun `only the health lost right after a blow is its damage`() {
+		// The first one fell before anybody watched.
+		log.hurt(1, "Fledgling", 0, 4.2)
 		log.health(0, 20.0)
 		log.hurt(1, "Fledgling", 10, 1.6)
 		log.health(10, 20.0)

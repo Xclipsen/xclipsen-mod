@@ -277,6 +277,7 @@ made-up numbers:
 `/xclipsen dev mobkilling status` has the same for all fights of the run with a kind (`measured=[...]`), averages for one fight.
 
 - The name is that of the entry in the list, so no player's name gets into it. "left" instead of "killed": given up, out of sight for 10 s, or the run ended.
+- The hits are the clicks that left at it, not those that did damage: the server takes no more than one every half a second.
 - The time counts the ticks at the mob, not the way there. The blows are those the server or the distance puts down to this mob, also on the way and while it flees.
 - The health is what the bar loses within 3 ticks of a blow. Outside the Rift that is a share of the real health.
 - Distance, ticks between two blows (up to 100) and speed are the middle value. The distance goes from the eyes to the mob's body as the client shows it.

@@ -81,6 +81,8 @@ internal class FightLog {
 
 	/** The mob [id] hit the player, whose eyes were [distance] blocks from its body. */
 	fun hurt(id: Int, kind: String, tick: Long, distance: Double) {
+		// It fell before the run began: from how far, and what it cost, nobody saw.
+		if (health.isNaN()) return
 		val fight = fight(id, kind, tick)
 		fight.numbers.blows++
 		fight.numbers.distances.addLast(distance)
