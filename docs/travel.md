@@ -197,7 +197,7 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 | `WalkRescue` | `stands(…)`, `next(…)` → `Step`, `tick(…)` → `forward/left/jump/sneak`, `toKnownCell`, `toWay`, `ban`, `giveIn`, `price` | The way out of a stall (below). |
 | `HopScan` | `HopScan(cells, path)`; `step(…)`, `best(progress, pace, gear, late)`, `prepareTicks`, `covers` | Looks ahead along the path (20 blocks, a launch point every 2.5, every block right before water and in it) for the warp that covers the most path per tick, a few tries per tick; for each how far past its launch point the target stays in sight (`Launch.last`). |
 | `WalkWarp` | `over(edge, direction, …) { from, to -> }`, `price` | A warp of the Aspect of the Leech as a move of the search itself ([below](#in-the-rift)). |
-| `EtherwarpWay` | `EtherwarpWay(cells, start, map, gear, field, walk, flood, leaps, run, skip, banned, feet, budget)`; `to(goal)`, `out(goal)` → `WalkPath.Raw` or null | The way by up to three etherwarps to a goal, or out of a place, that no way on foot leads to or out of ([below](#where-no-way-on-foot-leads)). |
+| `EtherwarpWay`, `WarpGround` | `EtherwarpWay(cells, start, map, gear, field, walk, flood, leaps, run, skip, banned, feet, budget)`; `to(goal)`, `out(goal)` → `WalkPath.Raw` or null | The way by up to three etherwarps to a goal, or out of a place, that no way on foot leads to or out of ([below](#where-no-way-on-foot-leads)). |
 | `EtherwarpHops`, `EtherwarpStep` | `find`, `findTransmission`; `beginRunning`, `tick` → `Landed`/`Failed` | Which path cell a warp reaches from a point; one warp from the hotbar key to the landing. `Hop.replaces`: in place of a climb, a leap or a drop of the way, so it is needed however little it saves. |
 | `TravelRays`, `Transmission`, `Autostep`, `TravelKeys`, `PlayerCells` | | Where feet stand, where a transmission lands, the talisman's full-block step, which keys push the feet a way, other players as walls. |
 | `WalkKeys` | `activate`, `deactivate`, `forward/back/left/right/jump/sprint`, `playerPressing()` | The movement key states while a bot walks (also the Auto Miner's short steps while it mines, `AutoMinerBodyMoves`, never while a walk searches or runs) (`KeyMappingMixin`, after the Hideonleaf bot, before `AutomationInput`); `playerPressing` reads the player's real keys (`KeyMappingAccessor.xclipsenRawDown`). While it is active only its own `sprint` starts a sprint: no double tap of W (`ClientPlayerEntityMixin`), no Auto Sprint. |
@@ -510,19 +510,18 @@ long as the goal is not loaded it comes nearer on foot first, as every trip does
 - **The search** comes from both ends. A `GoalField` backwards from the goal says which places lead to it and how far it is from there (first without leaps: a field takes
   more of them for possible than there are), and a `WarpGround` where the feet get to and what that costs. That goes on in steps of 4,000 cells, on foot alone at first
   and only then over the leaps that lead onto new ground: a search that flies every leap takes ten times as long. After each step rays are cast from the new places,
-  one every 3 blocks: at the 24 landings right at the goal, and from each at the 12 nearest to it (of a wide ledge only the rim shows) and at 6 cheap ones. When all the
-  ground is known, every cell of it looks at those at the goal: some show from a single one. What counts is the walk to the launch point, the warp (with the time to stand for it) and the walk
+  one every 3 blocks: at the 24 landings right at the goal, and from each at the 12 nearest to it (of a wide ledge only the rim shows) and at 6 cheap ones. Before the first
+  leap is looked for, and once more when all the ground is known, every cell of it looks at those at the goal: some show from a single one. What counts is the walk to the launch point, the warp (with the time to stand for it) and the walk
   behind it. A hit has to be one `EtherwarpStep` can click: in range (as the item says), no grazed edge, a robust aim, also a quarter block beside the middle of the cell if
   there is a choice; from the cell the feet are in, from right where they stand. No warp begins beside lava, none lands where the walk's own would not (pads, harm, lava
-  beside it), and a `WalkSearch` has to find the way from the landing to the goal: the field may be wrong.
+  beside it), and a `WalkSearch` has to find the way from the landing to the goal, on foot where the field on foot leads there and with leaps only else: the field may be wrong.
 - **A few in a row:** when none hits, the places that see a landing and are not reached on foot are the goal of the next field, up to three warps in all.
 - **Out again:** where nothing leads out of the place the feet are in (fewer than 1,000 cells, so nothing is waited for) and the goal is not in sight, the same search goes to any
   place from which a way leads out of the loaded world (`EtherwarpWay.out`), and the trip goes on from there in legs. A drop the body survives is a way on foot
   and needs none of this. When there is no such warp either, the trip takes its `/warp` out, with `scrolls`, and only then it ends.
 - **The way** it finds is one like any other, its warps moves of the kind `WalkWarp.WARP`: the feet stop where one begins, wait up to 10
   seconds if the mana is not there, and click (`Traveler.hopPast`), or click on the run before. A walk ends up to a quarter block beside the middle of its cell. When the aim is
-  only there in the middle, the feet creep onto it first (`CreepDrive`: sneaking, by single taps of the keys, two around a corner where one goes too far). When it is not there
-  either, the trip looks for another one from right there. A warp that is refused or lands elsewhere is not tried again. Five looks a trip at most.
+  not there, the trip looks for another one from right there. A warp that is refused or lands elsewhere is not tried again. Five looks a trip at most.
 - **What it costs:** up to 400,000 rays on the planner's thread, as many again for the way out, never longer than four seconds each, while the feet stand.
   What it finds is right; what it does not find may still be there, as places are tried in steps.
 - **How far it gets:** of 61 Fairy Souls on twelve islands that no way on foot leads to but a warp or a few do, the offline walker with the option on gets to 54, together with the
