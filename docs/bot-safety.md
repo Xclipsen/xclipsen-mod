@@ -28,7 +28,9 @@ end: max runtime) and `FAILSAFE` (something unexpected: server screen, teleport,
 - `onChat(text)` for every chat line while it runs (game messages without the action bar; also signed chat, if the bot
   hooks it): returns a `ChatResult`, `stops` = a `FAILSAFE` stop with `message`, otherwise a warning to announce.
 - `onWorldChange()` on a world change (not a disconnect): forgets the position; with `stopOnWorldChange` it returns a
-  stop reason unless an `allowTeleports` window covers the change.
+  stop reason unless an `allowTeleports` window covers the change. The hotbar guard does not rest with `moveGuards` and the
+  new world's inventory is empty at first: a bot with watched slots that goes on after a world change leaves `check` out
+  until it has settled (`IslandTrip.skipsGuards`, `docs/travel-warps.md`, "To another island").
 - `allowTeleports(ticks)` every tick while the bot moves the player itself in a way its `ExpectedMove` does not know (a
   warp, a trip): jumps, forced turns and server changes until `ticks` after the last call are its own.
 - `adoptLocation()` after a warp of the bot's own: the current island and server become the ones to stay on.
