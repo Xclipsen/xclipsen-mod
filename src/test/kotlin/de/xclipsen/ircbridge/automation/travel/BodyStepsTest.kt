@@ -115,11 +115,11 @@ class BodyStepsTest {
 		val ledge = world().box(-2, 89, -2, 0, 89, 2, stone).set(1, 79, 0, stone)
 		val void = world().box(-2, 89, -2, 0, 89, 2, stone)
 		val burning = world().box(-2, 89, -2, 0, 89, 2, stone).set(1, 79, 0, lava)
-		for ((world, feathers) in listOf(ledge to 0, void to 10, burning to 10)) {
+		for ((world, feathers, problem) in listOf(Triple(ledge, 0, "the fall is too deep"), Triple(void, 10, STUCK), Triple(burning, 10, STUCK))) {
 			val run = run(world, 0.5, 90.0, 0.5, 0.4, BodyStep(1.5, 80.0, 0.5), feathers = feathers)
 			assertEquals(BodySteps.State.FAILED, run.toEnd())
 			assertEquals(90.0, run.body.y)
-			assertTrue(run.steps.problem.isNotEmpty())
+			assertEquals(problem, run.steps.problem)
 		}
 	}
 
@@ -177,5 +177,6 @@ class BodyStepsTest {
 
 	private companion object {
 		val SPEEDS = listOf(0.1, 0.25, 0.4, 0.5)
+		const val STUCK = "it got no further on the way"
 	}
 }

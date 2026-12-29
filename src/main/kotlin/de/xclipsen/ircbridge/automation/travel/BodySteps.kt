@@ -129,8 +129,8 @@ internal class BodySteps(private val points: List<BodyStep>) {
 		val up = body.y - to.y
 		return when {
 			body.water <= 0.0 -> body.onGround && max(dx, dz) < 0.5 && abs(up) < WalkCells.STEP_HEIGHT
-			// It swims on while the camera turns to the next one.
-			body.swimming && isLong && at < points.lastIndex -> hypot(body.x + body.vx * TURN_TICKS - to.x, body.z + body.vz * TURN_TICKS - to.z) < PASSED && abs(up + body.vy * TURN_TICKS) < PASSED
+			// It swims on while the camera turns to the next one, and does not turn back for the last.
+			body.swimming && isLong -> hypot(body.x + body.vx * TURN_TICKS - to.x, body.z + body.vz * TURN_TICKS - to.z) < PASSED && abs(up + body.vy * TURN_TICKS) < PASSED
 			at < points.lastIndex -> max(hypot(dx, dz), abs(up)) < CLOSE
 			else -> hypot(dx, dz) < CLOSE && up > -CLOSE && up < FLOATS
 		}
@@ -140,6 +140,7 @@ internal class BodySteps(private val points: List<BodyStep>) {
 	private fun trouble(cells: WarpCells, body: WalkSteering.Body): String = when {
 		cells.flags(floor(body.x).toInt(), floor(body.y).toInt(), floor(body.z).toInt()) and WarpBlocks.HARMFUL != 0 -> "it got into something harmful"
 		body.y < minOf(level, to.y) - TOO_DEEP -> "it fell past the place to land on"
+		body.onGround && !isWet && body.y - to.y > body.physics.maxDrop + WalkCells.STEP_HEIGHT -> "the fall is too deep"
 		hypot(to.x - body.x, to.z - body.z) > distance + ASTRAY -> "it came off the way"
 		body.eyesUnder && body.air < RESERVE -> "its breath ran low"
 		ticks > TICKS + TICKS_PER_BLOCK * distance -> "it got no further on the way"
@@ -242,7 +243,8 @@ internal class BodySteps(private val points: List<BodyStep>) {
 		val axes = when {
 			!body.swimming -> FORWARD
 			off <= BESIDE -> TravelKeys.keyAxes(body.yaw, dx - body.vx * coast, dz - body.vz * coast, water.swim / 2.0)
-			abs(Mth.wrapDegrees(toYaw - body.yaw)) < TURN_AWAY -> FORWARD
+			// With Depth Strider it would be too fast for the turns.
+			abs(Mth.wrapDegrees(toYaw - body.yaw)) < TURN_AWAY && hypot(body.vx, body.vz) < CRUISE -> FORWARD
 			else -> NO_AXES
 		}
 		// The look alone turns it slowly: sneak and jump key pull it down and up. The sneak key also keeps the sprint while no other one is down.
@@ -262,6 +264,7 @@ internal class BodySteps(private val points: List<BodyStep>) {
 
 		/** So near is near enough while it swims with a sprint. */
 		const val PASSED = 0.7
+		const val CRUISE = 0.25
 		const val TURN_TICKS = 5.0
 
 		/** From so far off it still goes across before it goes up or down. */
