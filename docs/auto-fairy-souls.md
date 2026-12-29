@@ -87,8 +87,8 @@ not when all souls there are known to be found, and only with the profile's id: 
 unsure ones by the shortest round: always the nearest next (`WarpChoice.guess`, without `/warp`s; what no way on foot leads to comes
 last), then 2-opt and moving short stretches. Only when at most half of the unsure ones can be missing do those of the newest SkyBlock version (`since`) come first, and among older ones the round. It is planned again after every soul.
 
-**No way there** is held against the place first. The soul waits and comes up once more, from more than 24 blocks away or once nothing
-else is left; the second time it is left out. Two different souls in a row from the same place, with none reached in between, mean that
+**No way there** is held against the place first. The soul waits and comes up once more, after all that were not tried yet, from more
+than 24 blocks away or once nothing else is left; the second time it is left out. Two different souls in a row from the same place, with none reached in between, mean that
 the bot is stuck: `SoulExit` takes the usable `/warp` of the island (`WarpMemory`) with the shortest guessed way on to a soul, one it did
 not take before if there is one, never one that lands right there or in the same closed part. Neither soul counts as failed then; if both
 fail in a row again after that, it is theirs and not the place's fault. The shared `WarpLimits` are waited for, up to 5 minutes; a fight or

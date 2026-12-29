@@ -250,6 +250,18 @@ class SoulRunTest {
 	}
 
 	@Test
+	fun `souls no way led to come after the ones not tried yet, also right next to where it got out`() {
+		val game = many()
+		game.noWay = { game.x < 40 && it !== game.all[0] }
+		// Between the two it failed at.
+		game.opens = 75.0
+		val run = game.play()
+		assertEquals(9, run.foundNow)
+		assertEquals(1, game.exits)
+		assertEquals(listOf(60, 90), game.clicks.takeLast(2).map { id -> game.all.first { it.id == id }.at.x }.sorted())
+	}
+
+	@Test
 	fun `what failed in the pit does not count for a soul that had failed elsewhere before`() {
 		val game = many()
 		// No way leads to the first soul from the start, and the second one hangs in a pit.
