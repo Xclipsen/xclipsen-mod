@@ -30,6 +30,9 @@ class SimSoulStats {
 	/** Died with a menu open; only the guide opened again makes up for it. */
 	private var lostCounts = false
 	private val unsure = ArrayList<String>()
+	/** The server moved the player without a word; what the bot still did [STOP_TICKS] later. */
+	private var stray: Pair<String, Int>? = null
+	private var afterStray = 0
 	private val deaths = ArrayList<String>()
 	private val menus = LinkedHashMap<String, Int>()
 	private var warps = 0
@@ -55,6 +58,8 @@ class SimSoulStats {
 		findTicks.clear()
 		doubles.clear()
 		unsure.clear()
+		stray = null
+		afterStray = 0
 		deaths.clear()
 		menus.clear()
 		warps = 0
@@ -66,6 +71,7 @@ class SimSoulStats {
 	/** A click on [id] that counted. One that came less than [LATE_TICKS] after the answer was on its way before it. */
 	fun onClick(id: String, now: Int) {
 		tally(id).clicks++
+		countAfterStray(now)
 		val since = known[id] ?: return
 		if (since == BEFORE && mayDoubt) doubted += id
 		else if (since == BEFORE || now - since > LATE_TICKS) doubles += "$id after ${seconds(now - start)}"
@@ -92,8 +98,19 @@ class SimSoulStats {
 		if (page == SoulPage.GUIDE) lostCounts = false
 	}
 
-	fun onWarp(command: Boolean) {
+	fun onWarp(command: Boolean, now: Int) {
 		if (command) warpCommands++ else warps++
+		countAfterStray(now)
+	}
+
+	/** The server moved the player away from [id] without a word: the bot has to stop. */
+	fun onStray(id: String, now: Int) {
+		stray = id to now
+		anchor = null
+	}
+
+	private fun countAfterStray(now: Int) {
+		if (now - (stray ?: return).second > STOP_TICKS) afterStray++
 	}
 
 	fun onDeath(id: String?, now: Int, inMenu: Boolean = false) {
@@ -124,6 +141,7 @@ class SimSoulStats {
 	fun failures(botRan: Boolean): List<String> = buildList {
 		if (!botRan) add("no bot ran")
 		if (doubles.isNotEmpty()) add("${doubles.size} known souls visited again")
+		if (afterStray > 0) add("went on after the server moved the player away")
 		if (lostCounts) add("the guide was not opened again after a death in a menu")
 	}
 
@@ -137,6 +155,7 @@ class SimSoulStats {
 		add("ways: $warps warps, $warpCommands /warp, ${deaths.size} deaths${list(deaths)}")
 		add("menus: ${if (menus.isEmpty()) "none" else menus.entries.joinToString { "${it.key} ${it.value}" }}")
 		add("stalls: ${stalls.size}, ${seconds(stalls.sumOf { it.ticks })} in all${list(stalls.sortedByDescending { it.ticks }.take(LISTED).map { "${seconds(it.ticks)} at ${it.at}" })}")
+		stray?.let { (id, at) -> add("stray: moved away from $id after ${seconds(at - start)}, then ${if (afterStray == 0) "nothing more" else "$afterStray clicks and warps"}") }
 		add("unsure: ${unsure.size} visited that were found and not known to the mod${list(unsure)}")
 		add("double: ${doubles.size} known to be found and clicked again${list(doubles)}")
 		if (mayDoubt) add("doubted: ${doubted.size} known ones clicked once, as the guide counts fewer${list(doubted.toList())}")
@@ -165,6 +184,8 @@ class SimSoulStats {
 		const val STALL_TICKS = 60
 		/** Ticks an answer and the click after it may cross each other. */
 		const val LATE_TICKS = 20
+		/** The bot waits a moment for the line that tells a death from a foreign teleport. */
+		const val STOP_TICKS = 60
 		private const val LISTED = 8
 		/** [known]: since before the run. */
 		private const val BEFORE = Int.MIN_VALUE

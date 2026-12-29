@@ -52,9 +52,10 @@ internal object SimFairySouls {
 	private var tabDue = false
 	private var lastClick: Pair<Int, String>? = null
 
-	/** Missing souls the player came near, in order: which one kills them ([SimSettings.SOUL_DEATH_AT]). */
+	/** Missing souls the player came near, in order: which one kills them ([SimSettings.SOUL_DEATH_AT]), at which one they are moved away ([SimSettings.SOUL_STRAY_AT]). */
 	private val approached = LinkedHashSet<String>()
 	private var deathsLeft = 0
+	private var strays = false
 	private var menusOpened = 0
 
 	/** What was found before the start and what the mod is to know of it, for the client. */
@@ -85,6 +86,7 @@ internal object SimFairySouls {
 		stats.reset(server.tickCount, found.known, mayDoubt = !SimSettings.SOUL_TAB.value && shown(found.found.size) < found.known.size)
 		menusOpened = 0
 		deathsLeft = if (SimSettings.SOUL_DEATH_AT.value > 0) SimSettings.SOUL_DEATH_TIMES.value else 0
+		strays = SimSettings.SOUL_STRAY_AT.value > 0
 		before = found
 		tabDue = true
 		TravelSimulation.area = here.label
@@ -134,7 +136,7 @@ internal object SimFairySouls {
 	}
 
 	fun tick(server: MinecraftServer) {
-		if (!isRunning) return
+		if (!isRunning || TravelSimulation.isBetweenServers) return
 		val player = server.playerList.players.firstOrNull() ?: return
 		val now = server.tickCount
 		if (now % HANG_INTERVAL == 0) hung.forEach { hang(player, it) }
@@ -227,8 +229,8 @@ internal object SimFairySouls {
 		return null
 	}
 
-	fun onWarp(command: Boolean) {
-		if (isRunning) stats.onWarp(command)
+	fun onWarp(player: ServerPlayer, command: Boolean) {
+		if (isRunning) stats.onWarp(command, player.level().server.tickCount)
 	}
 
 	// ── Death ───────────────────────────────────────────────────────────
@@ -241,13 +243,23 @@ internal object SimFairySouls {
 			val away = sqrt(Vec3.atCenterOf(soul.at).distanceToSqr(eye))
 			if (away > NEAR) continue
 			stats.onNear(id, away)
-			if (deathsLeft == 0 || away > DEADLY) continue
+			if (deathsLeft == 0 && !strays || away > DEADLY) continue
 			approached += id
-			if (approached.indexOf(id) == SimSettings.SOUL_DEATH_AT.value - 1) {
+			val place = approached.indexOf(id) + 1
+			if (deathsLeft > 0 && place == SimSettings.SOUL_DEATH_AT.value) {
 				deathsLeft--
 				return die(player, id)
 			}
+			if (strays && place == SimSettings.SOUL_STRAY_AT.value) return stray(player, id)
 		}
+	}
+
+	/** As when staff moves the player: no line in the chat, and with [SimSettings.WARP_NEW_SERVER] another server. The bot has to stop. */
+	private fun stray(player: ServerPlayer, soul: String) {
+		strays = false
+		stats.onStray(soul, player.level().server.tickCount)
+		log("STRAY at $soul: moved to the spawn without a word")
+		TravelSimulation.moveTo(player, TestWorld.landing)
 	}
 
 	/** `/hlt souls die`, or a death the terrain brought: true when the souls hang here and the player is back at the island's spawn. */

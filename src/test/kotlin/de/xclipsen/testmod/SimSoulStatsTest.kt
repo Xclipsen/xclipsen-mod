@@ -88,8 +88,8 @@ class SimSoulStatsTest {
 	fun `ways, deaths and menus`() {
 		val stats = SimSoulStats()
 		stats.reset(0)
-		repeat(3) { stats.onWarp(command = false) }
-		stats.onWarp(command = true)
+		repeat(3) { stats.onWarp(command = false, now = 10) }
+		stats.onWarp(command = true, now = 20)
 		stats.onDeath("b", 100)
 		stats.onDeath(null, 200)
 		stats.onMenu(SoulPage.QUEST_LOG)
@@ -111,6 +111,18 @@ class SimSoulStatsTest {
 		assertTrue("doubted: 1 known ones clicked once, as the guide counts fewer: d" in stats.report(50))
 		stats.onClick("d", 100)
 		assertEquals(1, stats.doubleVisits)
+	}
+
+	@Test
+	fun `after a move of the server the bot has to stop`() {
+		val stats = SimSoulStats()
+		stats.reset(0)
+		stats.onStray("a", 100)
+		stats.onWarp(command = false, now = 100 + SimSoulStats.STOP_TICKS)
+		assertTrue(stats.failures(botRan = true).isEmpty())
+		assertTrue("stray: moved away from a after 5.0 s, then nothing more" in stats.report(400))
+		stats.onClick("b", 101 + SimSoulStats.STOP_TICKS)
+		assertEquals(listOf("went on after the server moved the player away"), stats.failures(botRan = true))
 	}
 
 	@Test

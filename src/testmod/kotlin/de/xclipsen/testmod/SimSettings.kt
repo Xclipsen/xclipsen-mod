@@ -507,6 +507,8 @@ object SimSettings {
 	val NO_WARP_X = int("noWarpX", Category.TRAVEL, 0, -30_000, 30_000, "", "Middle of the area without warps.")
 	val NO_WARP_Z = int("noWarpZ", Category.TRAVEL, 0, -30_000, 30_000, "", "Middle of the area without warps.")
 
+	val WARP_NEW_SERVER = bool("warpNewServer", Category.TRAVEL, false, "A /warp leads to another server of the island: a new world for the client, and the island is unknown for a moment.")
+
 	val LAG_BACK_BLOCKS = double("lagBackBlocks", Category.TRAVEL, 0.0, 0.0, 5.0, "blocks", "How far a lag back sets the player back along their own way (0 = off).")
 	val LAG_BACK_AFTER = int("lagBackAfter", Category.TRAVEL, 15, 0, 1000, "blocks", "Walked blocks from the start of a trip to its lag back.")
 	val LAG_BACK_TIMES = int("lagBackTimes", Category.TRAVEL, 0, 0, 100, "", "Lag backs at that place: each time the player comes past it again.")
@@ -558,6 +560,9 @@ object SimSettings {
 	val SOUL_DEATH_TIMES = int("soulDeathTimes", Category.SOULS, 1, 1, 20, "", "How often they die at that soul.")
 
 	val SOUL_DEATH_IN_MENU = int("soulDeathInMenu", Category.SOULS, 0, 0, 20, "", "The player dies as the n-th menu has opened (0 = never).")
+
+	/** Beside a soul, where the bot turns slowly: nothing there explains a jump. */
+	val SOUL_STRAY_AT = int("soulStrayAt", Category.SOULS, 0, 0, 100, "", "The server moves the player to the spawn without a word, beside the n-th missing soul they come to (0 = never).")
 
 	val SOUL_MENU_FEWER = int("soulMenuFewer", Category.SOULS, 0, 0, 100, "", "How many of the found souls the guide leaves out of the island's count.")
 	val SOUL_TAB = bool("soulTab", Category.SOULS, true, "The tab list has the line \"Fairy Souls: x/y\" (off: as without its widget).")
