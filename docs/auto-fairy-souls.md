@@ -30,7 +30,9 @@ Recording runs always, also with every module off, and only looks on: no command
 | `SoulCountWalk` | the way through the menus to the counts, a `MenuWalk` |
 | `SoulExit` | the `/warp` out of a place no way leads on from |
 | `SoulStand` | the armor stand that is the soul |
-| `SoulStands` | from where it can be clicked, and where to aim (pure) |
+| `SoulStands` | the cells it can be clicked from, and where to aim (pure) |
+| `SoulSpots` | the exact places where no middle of a cell will do: beside it, over an edge, in a jump (pure) |
+| `automation/travel/SpotSteps` | the last centimetres to such a place, one sneaked tick of a key at a time (pure, knows nothing of souls) |
 | `DeathWatch` | tells a death from a foreign teleport (pure) |
 | `RandomBreaks` | 1 to 3 minutes every 20 to 40 (pure) |
 | `SoulMarks`, `AutoFairySoulsHudElement`, `AutoFairySoulsCommands` | boxes of the souls left out, HUD, commands |
@@ -125,8 +127,9 @@ item or line ends the visit with a message and the whole menu in the log (`Tia's
 | `COUNT` | only after an answer that belongs to no soul for sure: the guide again | `PICK` |
 | `PICK` | plans the round anew and takes its first soul | `GO`, `STAND`, or `DONE` with nothing left |
 | `GO` | the shared `Traveler` with `/warp`s to within 2.5 blocks of the listed place (`near`) | `STAND` once the armor stand is loaded and can be clicked from somewhere |
-| `STAND` | the `Traveler` to the quickest of the places that see the stand within reach | `CLICK` |
-| `CLICK` | turns to it and right-clicks with the stand under the crosshair, never beside it. Another place after 3 s without it there, or at once if a block is in front of every look at it; 3 places at most | `ANSWER` |
+| `STAND` | the `Traveler` to the quickest of the cells that see the stand within reach | `CLICK`, or `STEP` for an exact spot |
+| `STEP` | small sneaked steps to the spot in that cell, 4 s at most; else another place, 3 at most | `CLICK` |
+| `CLICK` | turns to it and right-clicks with the stand under the crosshair, never beside it. Another place after 3 s without a click that goes out, or at once if a block is in front of every look at it; 3 places of a kind at most | `ANSWER` |
 | `ANSWER` | 1 s, then again, 3 clicks at most | `PICK` |
 | `FREE` | stuck: a `/warp` of the island to an open place | `PICK` |
 | `RESPAWN` | after a death or a restart, until the player stands on the island again | `GO` with the same soul |
@@ -156,6 +159,17 @@ with labels, on every island, until they are found, the next run or the disconne
 crosshair: a line by the outlines of the blocks, so a corner that only just reaches in counts. A cell with a free look from its middle and
 from a quarter of a block off it goes before one that needs its middle. Of all looks that meet the stand it takes the one farthest from any
 that meet something else.
+
+**An exact spot** (`SoulSpots`) is only looked for when the bot is as near as the way gets and no middle of a cell will do (once per
+arrival, with the armor stand loaded), or when no way leads to one, or when the soul was not to be clicked from there. The reach and the free look are the same. It tries places up to 0.72 blocks off the middle, which is over the rim of a
+block, upright and crouched, and takes the one nearest the middle, upright only where no edge is near, and rather one with a bit of room
+around it. The `Traveler` goes to the cell; from there `SpotSteps` presses one key for one tick, always sneaking, so no edge lets go. It
+works every step out before with the body's own motion (`WalkMotion`) and stops at the first place the soul is seen from as well. At Speed
+400 one such tick is a quarter of a block. Where no key leads closer, the camera turns so far that one leads right there, or first to where
+the next one does. A body that falls off its spot or into lava leaves it at once: the way to the next place gets it out.
+
+**In a jump** is the last kind: for a soul whose stand comes within reach only from higher up. On such a spot, away from edges, the camera
+turns to where the soul will be, the bot jumps and clicks at the first tick with it under the crosshair (it has to be there for 3).
 
 **The click** uses an empty hotbar slot if there is one, else an item without a right-click ability, the held one first; never an
 Aspect of the Void, whose right click teleports. The eyes are at most 3 blocks from the stand's box, and the feet not inside it.
@@ -252,5 +266,5 @@ them and Tia in the Hub, into the test world, with menus, tab list and answers (
 - whether `/quests` opens the menu directly, and what its items are called
 - whether a soul is a marker armor stand (then nothing is under the crosshair, and `SoulStand` does not take it)
 - whether a click with the held item in hand does anything else
-- which souls end as "no place to click it from": `ReachStands` looks from the middle of a cell, and 7 to 12 of them can, by an offline count,
-  only be clicked from its edge
+- which souls end as "no place to click it from", and whether a click from a spot counts: the places come from the armor stand's box as it
+  hangs there, offline only a guess (`SoulSpotsTest` has the ground around 14 souls and two guesses)
