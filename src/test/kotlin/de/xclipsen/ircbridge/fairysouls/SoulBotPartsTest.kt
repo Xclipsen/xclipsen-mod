@@ -3,6 +3,8 @@ package de.xclipsen.ircbridge.fairysouls
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.automation.FakeMenuWorld
 import de.xclipsen.ircbridge.automation.MenuItem
+import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.automation.travel.TravelRays
 import de.xclipsen.ircbridge.automation.travel.WalkGrid
 import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.AABB
@@ -168,44 +170,50 @@ class SoulBotPartsTest {
 	/** An armor stand that stands in the middle of the block ([x], [y], [z]). */
 	private fun stand(x: Int, y: Int, z: Int) = AABB(x + 0.25, y.toDouble(), z + 0.25, x + 0.75, y + 1.975, z + 0.75)
 
+	private fun sight(cells: WarpCells) = SoulSight { from, to -> TravelRays.lineOfSight(cells, from.x, from.y, from.z, to.x, to.y, to.z) }
+
+	private fun find(cells: WarpCells, box: AABB, without: Set<Long> = emptySet()) = SoulStands.find(cells, sight(cells), box, without)
+
+	private fun aim(cells: WarpCells, eye: Vec3, box: AABB) = SoulStands.aim(sight(cells), eye, box)
+
 	@Test
 	fun `stands reach the soul, see it and are not inside it`() {
 		val box = stand(10, 100, 0)
 		val grid = WalkGrid.floor()
-		val stands = SoulStands.find(grid, box)
+		val stands = find(grid, box)
 		assertTrue(stands.size > 4)
 		assertFalse(stands.contains(BlockPos.asLong(10, 100, 0)))
-		for (cell in stands.toLongArray()) assertNotNull(SoulStands.aim(grid, Vec3(BlockPos.getX(cell) + 0.5, 101.62, BlockPos.getZ(cell) + 0.5), box), BlockPos.of(cell).toShortString())
+		for (cell in stands.toLongArray()) assertNotNull(aim(grid, Vec3(BlockPos.getX(cell) + 0.5, 101.62, BlockPos.getZ(cell) + 0.5), box), BlockPos.of(cell).toShortString())
 		val one = stands.first()
-		assertFalse(SoulStands.find(grid, box, setOf(one)).contains(one))
+		assertFalse(find(grid, box, setOf(one)).contains(one))
 	}
 
 	@Test
 	fun `on a slab the cell of the feet is the one the stands name`() {
 		val slabs = WalkGrid.floor().box(0, 100, -10, 20, 100, 10, WalkGrid.SLAB)
 		val box = stand(10, 101, 0)
-		val stands = SoulStands.find(slabs, box)
+		val stands = find(slabs, box)
 		val cell = assertNotNull(SoulStands.cellOf(slabs, 12.5, 100.5, 0.5))
 		assertTrue(stands.contains(cell), "${BlockPos.of(cell)} of ${stands.map(BlockPos::of)}")
-		assertFalse(SoulStands.find(slabs, box, setOf(cell)).contains(cell))
+		assertFalse(find(slabs, box, setOf(cell)).contains(cell))
 	}
 
 	@Test
 	fun `a soul high up is clicked from the middle of the cells below it, one still higher from nowhere`() {
-		val stands = SoulStands.find(WalkGrid.floor(), stand(10, 104, 0))
+		val stands = find(WalkGrid.floor(), stand(10, 104, 0))
 		assertTrue(stands.contains(BlockPos.asLong(10, 100, 0)))
-		assertNotNull(SoulStands.aim(WalkGrid.floor(), Vec3(10.5, 101.62, 0.5), stand(10, 104, 0)))
-		assertTrue(SoulStands.find(WalkGrid.floor(), stand(10, 105, 0)).isEmpty())
+		assertNotNull(aim(WalkGrid.floor(), Vec3(10.5, 101.62, 0.5), stand(10, 104, 0)))
+		assertTrue(find(WalkGrid.floor(), stand(10, 105, 0)).isEmpty())
 	}
 
 	@Test
 	fun `a wall hides the soul and three blocks are the limit`() {
 		val box = stand(10, 100, 0)
 		val eye = Vec3(12.5, 101.62, 0.5)
-		assertNotNull(SoulStands.aim(WalkGrid.floor(), eye, box))
-		assertNull(SoulStands.aim(WalkGrid.floor().box(11, 100, -2, 11, 104, 2), eye, box))
-		assertNotNull(SoulStands.aim(WalkGrid.floor(), Vec3(13.7, 101.62, 0.5), box))
-		assertNull(SoulStands.aim(WalkGrid.floor(), Vec3(13.8, 101.62, 0.5), box))
+		assertNotNull(aim(WalkGrid.floor(), eye, box))
+		assertNull(aim(WalkGrid.floor().box(11, 100, -2, 11, 104, 2), eye, box))
+		assertNotNull(aim(WalkGrid.floor(), Vec3(13.7, 101.62, 0.5), box))
+		assertNull(aim(WalkGrid.floor(), Vec3(13.8, 101.62, 0.5), box))
 	}
 
 	@Test

@@ -24,6 +24,7 @@ class SoulRunTest {
 		override var countsProblem = ""
 		override var trip = SoulBody.Trip.RUNNING
 		override var tripProblem = ""
+		override val hasNoWay: Boolean get() = tripProblem == "no way there"
 		override var clickDropped = false
 		override var isBack = true
 
@@ -63,10 +64,21 @@ class SoulRunTest {
 
 		override fun sees(soul: FairySoul) = soul.id !in gone && kotlin.math.abs(x - soul.at.x) < 5
 
-		override fun goToStand(soul: FairySoul, without: Set<Long>): Boolean {
+		/** The kinds of stands a soul has; no entry: any middle of a cell. How many ticks the steps to a spot take, and who never gets there. */
+		val kinds = HashMap<String, Set<SoulBody.Stand>>()
+		val offSpot = HashSet<String>()
+		var steps = 0
+
+		override fun goToStand(soul: FairySoul, stand: SoulBody.Stand, without: Set<Long>): Boolean {
 			if (soul.id in hidden && without.size >= 2) return false
-			go(soul, "stand")
+			if (stand !in (kinds[soul.id] ?: setOf(SoulBody.Stand.MIDDLE))) return false
+			go(soul, if (stand == SoulBody.Stand.MIDDLE) "stand" else stand.name.lowercase())
 			return true
+		}
+
+		override fun step(soul: FairySoul): Boolean {
+			steps++
+			return soul.id !in offSpot && tick >= arrives + 15
 		}
 
 		private fun go(soul: FairySoul, what: String) {
