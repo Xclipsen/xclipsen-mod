@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge.fairysouls
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.travel.BlockWorld
 import net.minecraft.commands.arguments.blocks.BlockStateParser
+import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.world.level.ClipContext
 import net.minecraft.world.level.block.Blocks
@@ -12,18 +13,32 @@ import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
 import net.minecraft.world.phys.shapes.CollisionContext
 
+/** Armor stands: the box around the head alone, and a whole one whose feet are 1.25 blocks below the listed place, as in the simulation. */
+internal enum class Hitbox(val low: Double, val high: Double) {
+	HEAD(0.0, 0.54),
+	WHOLE(-1.25, 0.725);
+
+	fun at(soul: BlockPos) = AABB(soul.x + 0.25, soul.y + low, soul.z + 0.25, soul.x + 0.75, soul.y + high, soul.z + 0.75)
+}
+
 /** The real ground around some souls, and what the game's crosshair sees there. */
 internal object SoulGround {
 	/** Every soul of `src/test/resources/fairysouls/ground.txt` by its id, with the blocks up to 5 beside it; air beyond. */
-	val all: Map<String, BlockWorld> by lazy {
+	val all: Map<String, BlockWorld> by lazy { read("ground.txt") }
+
+	/** Where the body goes by itself on the way to a soul: by the soul's id and which step of its recipe that is. */
+	fun ofMoves(): Map<String, BlockWorld> = read("moves-ground.txt")
+
+	private fun read(file: String): Map<String, BlockWorld> {
 		BlockWorld.boot()
-		val lines = checkNotNull(SoulGround::class.java.getResource("/fairysouls/ground.txt")).readText().lines()
+		val lines = checkNotNull(SoulGround::class.java.getResource("/fairysouls/$file")).readText().lines()
 		val starts = lines.indices.filter { lines[it].startsWith("soul ") } + lines.size
-		starts.zipWithNext().associate { (from, to) -> lines[from].substringAfter(' ') to world(lines.subList(from, to)) }
+		return starts.zipWithNext().associate { (from, to) -> lines[from].substringAfter(' ') to world(lines.subList(from, to)) }
 	}
 
 	private fun world(lines: List<String>): BlockWorld {
 		val (x0, y0, z0) = lines.first { it.startsWith("origin ") }.split(' ').drop(1).map(String::toInt)
+		val side = lines.firstOrNull { it.startsWith("size ") }?.substringAfterLast(' ')?.toInt() ?: SIDE
 		val blocks = HashMap<Char, BlockState>()
 		blocks['#'] = Blocks.STONE.defaultBlockState()
 		for (line in lines) if (line.startsWith("block ")) {
@@ -31,7 +46,7 @@ internal object SoulGround {
 		}
 		val world = BlockWorld()
 		lines.drop(lines.indexOf("rows") + 1).filter(String::isNotEmpty).forEachIndexed { row, line ->
-			line.forEachIndexed { x, letter -> if (letter != '.') world.set(x0 + x, y0 + row / SIDE, z0 + row % SIDE, blocks.getValue(letter)) }
+			line.forEachIndexed { x, letter -> if (letter != '.') world.set(x0 + x, y0 + row / side, z0 + row % side, blocks.getValue(letter)) }
 		}
 		return world
 	}

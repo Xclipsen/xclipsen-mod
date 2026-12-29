@@ -54,6 +54,19 @@ class RecipeWalkTest {
 	}
 
 	@Test
+	fun `an etherwarp begins at the very cell too, and is no goal either`() {
+		val block = BlockPos(40, 90, 0)
+		val walk = walk(SoulStep.Go(BlockPos(12, 70, 0)), SoulStep.Etherwarp(block), SoulStep.Go(BlockPos(42, 91, 0)))
+		assertEquals(12, walk.goOn(0))
+		assertTrue(walk.hasMovesAhead && walk.isExact && walk.onto == null)
+		assertNull(walk.goOn(12))
+		assertEquals(block, walk.onto)
+		assertNull(walk.moves)
+		assertEquals(42, walk.goOn(40))
+		assertTrue(!walk.isExact && walk.onto == null)
+	}
+
+	@Test
 	fun `it joins the way where it is nearest, and not a floor above that`() {
 		assertEquals(90, walk().goOn(BlockPos(52, 70, 7))?.x)
 		// There on one floor and back on the one below.

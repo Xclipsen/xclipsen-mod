@@ -89,6 +89,8 @@ class SoulRunTest {
 
 		override fun move(points: List<BodyStep>) = go(goal!!, "move", points.last().x.toInt())
 
+		override fun etherwarp(onto: BlockPos) = go(goal!!, "warp", onto.x)
+
 		override fun isLoaded(at: BlockPos): Boolean = true
 
 		/** How to get to one of the souls. */
@@ -105,7 +107,7 @@ class SoulRunTest {
 		val offSpot = HashSet<String>()
 		var steps = 0
 
-		/** Why the body does not get where it goes by itself; empty: it does. */
+		/** Why the body does not get where it goes by itself, or etherwarps; empty: it does. */
 		var brokenMoves = ""
 
 		/** Whether there is a place of the kind outside of these cells, and the kinds asked for. */
@@ -171,7 +173,7 @@ class SoulRunTest {
 			val goal = goal
 			if (goal != null && trip == SoulBody.Trip.RUNNING && tick >= arrives) {
 				when {
-					trips.last().startsWith("move") && brokenMoves.isNotEmpty() -> {
+					(trips.last().startsWith("move") || trips.last().startsWith("warp")) && brokenMoves.isNotEmpty() -> {
 						trip = SoulBody.Trip.FAILED
 						tripProblem = brokenMoves
 					}
@@ -991,6 +993,30 @@ class SoulRunTest {
 		carried.fallen = { carried.clicks.isNotEmpty() }
 		assertEquals(0, carried.play().foundNow)
 		assertEquals(once + once, carried.trips)
+	}
+
+	/** To x 200, from there by an etherwarp to 206, and on from there or not. */
+	private fun byWarp(vararg more: SoulStep): Game = byRecipe(only = true).also {
+		it.recipe = SoulRecipe(it.all[0], true, listOf(SoulStep.Go(BlockPos(200, 70, 0)), SoulStep.Etherwarp(BlockPos(206, 69, 0)), *more))
+	}
+
+	@Test
+	fun `it etherwarps from the very cell, and what comes next is as ever`() {
+		val game = byWarp(SoulStep.Move(listOf(BodyStep(208.5, 65.0, 0.5))), SoulStep.Go(BlockPos(209, 65, 0)))
+		game.seesFrom = 500
+		assertEquals(1, game.play().foundNow)
+		assertEquals(listOf("cell 200", "warp 206", "move 208", "leg 209", "stand 210"), game.trips)
+		val last = byWarp()
+		assertEquals(1, last.play().foundNow)
+		assertEquals(listOf("cell 200", "warp 206"), last.trips)
+	}
+
+	@Test
+	fun `an etherwarp that fails is tried once more from the start, and then the soul is left out with the reason`() {
+		val game = byWarp(SoulStep.Go(BlockPos(209, 65, 0)))
+		game.brokenMoves = "no room to etherwarp onto 206, 69, 0"
+		assertEquals("no room to etherwarp onto 206, 69, 0", game.play().leftOut.singleOrNull()?.reason)
+		assertEquals(listOf("cell 200", "warp 206", "cell 200", "warp 206"), game.trips)
 	}
 
 	/** Every soul but the last one only by the body itself, into a place no way leads on from. */

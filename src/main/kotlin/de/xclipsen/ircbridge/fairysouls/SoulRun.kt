@@ -74,6 +74,9 @@ internal interface SoulBody : CountBody, WalkBody {
 	/** The body goes by itself from one of the [points] to the next, and stays at the last one until it is to do something else. */
 	fun move(points: List<BodyStep>)
 
+	/** An etherwarp from where the body is onto the block [onto]; the [trip] until it has landed there. */
+	fun etherwarp(onto: BlockPos)
+
 	/** Whether the soul's armor stand is loaded. */
 	fun sees(soul: FairySoul): Boolean
 
@@ -129,6 +132,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 		STAND("Next to a soul"),
 		STEP("Stepping to the spot"),
 		MOVE("Swimming or dropping"),
+		WARP("Etherwarping"),
 		CLICK("Clicking"),
 		ANSWER("Waiting for the answer"),
 		FREE("Getting out"),
@@ -245,7 +249,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 			State.GO -> go(current ?: return enter(State.PICK))
 			State.STAND -> stand(current ?: return enter(State.PICK))
 			State.STEP -> step(current ?: return enter(State.PICK))
-			State.MOVE -> move(current ?: return enter(State.PICK))
+			State.MOVE, State.WARP -> move(current ?: return enter(State.PICK))
 			State.CLICK -> click(current ?: return enter(State.PICK))
 			State.ANSWER -> answer(current ?: return enter(State.PICK))
 			State.FREE -> free()
@@ -318,6 +322,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 	/** To the [next] goal of the recipe, or what the body does there by itself; without either it is over, and what comes next is as without any. */
 	private fun follow(soul: FairySoul, next: BlockPos?): Boolean {
 		val moves = recipe?.moves
+		val onto = recipe?.onto
 		when {
 			next != null -> {
 				body.goAlong(soul, next, recipe?.isExact == true)
@@ -327,6 +332,11 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 				body.move(moves)
 				pocketOf = soul.id
 				enter(State.MOVE)
+			}
+			onto != null -> {
+				body.etherwarp(onto)
+				pocketOf = soul.id
+				enter(State.WARP)
 			}
 			else -> recipe = null
 		}
@@ -383,7 +393,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 		}
 	}
 
-	/** While the body goes by itself. A recipe that ends with that ends where the soul is clicked from. */
+	/** While the body goes by itself, also by an etherwarp. A recipe that ends with that ends where the soul is clicked from. */
 	private fun move(soul: FairySoul) {
 		when (body.trip) {
 			SoulBody.Trip.RUNNING -> Unit

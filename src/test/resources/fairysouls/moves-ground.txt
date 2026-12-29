@@ -1,0 +1,1498 @@
+# The ground where the body goes by itself on the way to some souls, from cached terrain: the soul and which step of its recipe.
+# Rows run along x, then z, then y, from the origin up; "size" counts x and z, "block" names a letter for the section it is in.
+
+soul spider_den_-301_92_-171 1
+origin -306 88 -175
+size 9 10
+block a gray_terracotta
+block b soul_soil
+block c mossy_stone_bricks
+block d tuff
+block e dirt
+block f andesite
+block g mossy_cobblestone
+block h water
+block i water[level=8]
+block j water[level=1]
+block k light_gray_wool
+block l light_gray_concrete_powder
+block m cyan_terracotta
+rows
+aaaaaaaaa
+aaaaaaaaa
+aaa###aab
+######aaa
+#######aa
+#########
+#########
+#########
+#########
+########a
+aaaaaabaa
+#b####aaa
+######aaa
+#######aa
+#########
+########c
+######dc#
+######d##
+#########
+########a
+eee#####a
+eee####aa
+e#######a
+#ffff####
+#######dg
+######dhi
+#####diii
+ff#f#diii
+#f###ddhh
+#f##dddda
+ddddddddd
+ddddddddd
+ddddddddd
+dddddd##d
+dddddg##g
+dddd##dgj
+dddd#dhhh
+ddddfdhhh
+dddddhhhh
+ddddihhhd
+hhhhhhhhh
+hhhhhhhhh
+hhhhhhhhh
+hhhhhhddh
+hhhhhhg#d
+hhhhdc#dg
+hhhhd#d..
+hhhhdd...
+hhhhd...k
+hhhhhj..l
+hhhhhhhhh
+hhhhhhhhh
+hhhhhhhhh
+hhhhhhddh
+hhhhhk##l
+hhhhl####
+hhhhk#lll
+hhhhkk..l
+hhhhdk..l
+hhhhhk.ll
+hhhhhhhhh
+hhhhhhhhh
+hhhhhhhhh
+hhhhhhhhh
+hhhhhl#l#
+hhhhhl##m
+hhhhl###f
+hhhhl#l##
+hhhhhlll#
+hhhhhll##
+.........
+.........
+.........
+.........
+......##.
+.....####
+....#####
+....###f#
+.....####
+.....####
+.........
+.........
+.........
+.........
+.........
+......###
+.....####
+.....####
+.....####
+......###
+.........
+.........
+.........
+.........
+.........
+.........
+.........
+.........
+.........
+.........
+.........
+.........
+.........
+.........
+.........
+.........
+.........
+.........
+.........
+.........
+
+soul deep_caverns_-53_50_-456 2
+origin -58 46 -458
+size 10 11
+block a cyan_terracotta
+block b tuff
+block c mossy_stone_bricks
+block d mossy_cobblestone
+block e water[level=8]
+block f water
+block g moss_block
+block h dirt
+block i packed_mud
+block j andesite
+block k pale_moss_block
+block l water[level=1]
+block m sponge
+block n short_grass
+block o lily_pad
+block p coarse_dirt
+block q mud_brick_slab
+block r jungle_leaves[distance=7,persistent=true,waterlogged=false]
+block s red_mushroom
+block t stone_slab[type=top,waterlogged=false]
+block u light[level=9,waterlogged=false]
+block v fern
+block w stone_stairs
+block x flowering_azalea
+block y stone_stairs[facing=north,half=bottom,shape=inner_right,waterlogged=false]
+block z stone_stairs[facing=west,half=bottom,shape=inner_right,waterlogged=false]
+block A stone_stairs[facing=east,half=bottom,shape=outer_left,waterlogged=false]
+block B stone_stairs[facing=north,half=bottom,shape=outer_left,waterlogged=false]
+block C emerald_block
+block D stone_slab
+block E stone_stairs[facing=west,half=top,shape=inner_left,waterlogged=false]
+block F stone_stairs[facing=south,half=top,shape=straight,waterlogged=false]
+block G smooth_quartz_slab[type=top,waterlogged=false]
+block H red_mushroom_block[down=true,east=false,north=false,south=true,up=true,west=true]
+block I stone_slab[type=double,waterlogged=false]
+rows
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaba
+aaaaaaaabb
+aaaaaaaabb
+aaaaaaaaab
+aaaaaaaaaa
+aaaaaaaaaa
+aaaacaaaaa
+aaaadaaaaa
+aaaabaaaaa
+aaaabbaaaa
+aaaaabbaba
+aaaaaabbeb
+aaaaaaaaff
+aaaaaaagff
+aaaaaahigf
+aa#aaajjgg
+aaaabaaaag
+aaabfcaaaa
+aaabfdaaaa
+aaagfdaaaa
+aaagffkaaa
+aaaggffbka
+aaagggfflm
+aahhiggg..
+aahhiign.o
+ahhhppq...
+aa#aaajjr.
+aaaabcaaas
+aaabt.caaa
+aaa#ttdaaa
+aa#tudaaaa
+ggg..okaaa
+iggr..okka
+hhhqnv...w
+hpqq..x...
+ipq.......
+iqq.......
+aa#aaa##..
+aaaaaaaaa.
+aaaaabaaaa
+yaazwcaaaa
+AwwB.aaaaa
+nrrr..kaaa
+.vr....kka
+.........m
+..........
+..........
+..........
+aaaaa####.
+aaaaaaaaaa
+CaaCCaaaaa
+DCC..aaaaa
+DD....kaaa
+......kkaa
+........ka
+.........m
+.........m
+..........
+..........
+aaaaaaaEFG
+aaaaaaaaaa
+CaaCCaaaaa
+.CC..aaaaa
+......aaaa
+.......kaa
+........ka
+........ma
+.........m
+..........
+..........
+aaaaaaa#jH
+aaaaaaaaaa
+Caa##aaaaa
+tC#mmaaaaa
+.tmI..aaaa
+.......kaa
+........##
+........#a
+.........j
+..........
+..........
+
+soul the_farming_islands_387_78_-365 1
+origin 385 75 -370
+size 9 10
+block a terracotta
+block b cobblestone
+block c mossy_stone_bricks
+block d oak_planks
+block e oak_log[axis=y]
+block f spruce_stairs[facing=north,half=top,shape=straight,waterlogged=false]
+block g ladder[facing=west,waterlogged=false]
+block h oak_stairs[facing=west,half=bottom,shape=inner_left,waterlogged=false]
+block i oak_stairs[facing=south,half=bottom,shape=straight,waterlogged=false]
+block j wall_torch[facing=south]
+block k oak_stairs[facing=south,half=top,shape=straight,waterlogged=false]
+block l oak_stairs[facing=north,half=top,shape=straight,waterlogged=false]
+block m oak_stairs[facing=west,half=top,shape=straight,waterlogged=false]
+block n oak_stairs[facing=east,half=bottom,shape=inner_right,waterlogged=false]
+block o sand
+block p spruce_stairs[facing=west,half=top,shape=straight,waterlogged=false]
+block q oak_log[axis=z]
+block r oak_log[axis=x]
+block s cut_sandstone
+block t sandstone_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]
+block u sandstone_slab[type=bottom,waterlogged=false]
+block v oak_stairs[facing=west,half=bottom,shape=straight,waterlogged=false]
+block w chiseled_sandstone
+block x hay_block[axis=z]
+block y hay_block[axis=y]
+block z spruce_fence[east=false,north=true,south=false,waterlogged=false,west=false]
+block A spruce_fence[east=false,north=false,south=false,waterlogged=false,west=false]
+block B sandstone_stairs[facing=east,half=bottom,shape=straight,waterlogged=false]
+block C crafting_table
+block D chest[facing=north,type=single,waterlogged=false]
+block E spruce_stairs[facing=south,half=top,shape=straight,waterlogged=false]
+block F sandstone
+block G sandstone_stairs[facing=south,half=bottom,shape=straight,waterlogged=false]
+block H flower_pot
+block I spruce_fence[east=false,north=false,south=true,waterlogged=false,west=false]
+block J spruce_fence_gate[facing=east,in_wall=false,open=false,powered=false]
+block K spruce_fence_gate[facing=west,in_wall=false,open=false,powered=false]
+block L sandstone_stairs[facing=north,half=top,shape=straight,waterlogged=false]
+block M sandstone_stairs[facing=south,half=top,shape=straight,waterlogged=false]
+block N spruce_slab[type=bottom,waterlogged=false]
+block O sandstone_stairs[facing=west,half=top,shape=straight,waterlogged=false]
+block P sandstone_stairs[facing=east,half=top,shape=straight,waterlogged=false]
+block Q spruce_slab[type=top,waterlogged=false]
+block R spruce_slab[type=double,waterlogged=false]
+block S sandstone_slab[type=top,waterlogged=false]
+block T spruce_fence_gate[facing=south,in_wall=false,open=false,powered=false]
+rows
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+aabbbbaaa
+aacbbbaaa
+aaccbbaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+addddddaa
+adeffedaa
+ad...gdaa
+ad....daa
+aahiddaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+addddddaa
+ade..edaa
+adj..gdaa
+ad....daa
+aadkkdaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+adddlddaa
+ade..edaa
+ad...gdaa
+am....daa
+adddindaa
+aaaaaaaaa
+aaaaaaaaa
+aaaaaaaaa
+ooooooooo
+ooooooooo
+oddddddoo
+odep.edoo
+odf..gdoo
+od....doo
+oodddkdoo
+ooooooooo
+ooooooooo
+ooooooooo
+ooooooooo
+ooooooooo
+oodoooooo
+ooqrqrdoo
+ooq.qgdoo
+ooqrqrdoo
+ooooooooo
+ooooooooo
+ooooooooo
+ooooooooo
+ooooooooo
+ooooooooo
+oddddddoo
+oddddddoo
+oddddgdoo
+ooddddooo
+ooooooooo
+oooooooos
+oooooost.
+oooouuu..
+sdvddddsw
+ssddddss.
+.wssssw..
+.x.yyy...
+.z.yy.A..
+.....y...
+.........
+........B
+.......u.
+.........
+s......su
+ssCDEEss.
+.ussssu..
+...yy....
+.A.yy.A..
+.........
+.........
+.........
+.........
+.........
+t......F.
+.G...HF..
+..F..F...
+.........
+.I....I..
+.J....K..
+.........
+.........
+.........
+.........
+L......F.
+.M....F..
+.NFOPFQ..
+..RQ.Q...
+.NRRRRN..
+.N.Q.QN..
+.....Q...
+.........
+.........
+.........
+F......FS
+SF....FS.
+.SFFFFS..
+..SNNN...
+...NN....
+.........
+.........
+.........
+.........
+.........
+s......ss
+ssTTTTsss
+ssssssss.
+..LLLL...
+.........
+.........
+.........
+.........
+.........
+.........
+
+soul gold_mines_41_62_-330 1
+origin 50 61 -322
+size 10 9
+block a light_gray_concrete
+block b tuff
+block c yellow_terracotta
+block d pale_moss_block
+block e gravel
+block f yellow_concrete
+block g light_gray_terracotta
+block h verdant_froglight
+block i andesite_slab
+block j sponge
+block k slime_block
+block l ladder
+block m pale_hanging_moss
+block n light[level=7,waterlogged=false]
+block o andesite
+block p pale_hanging_moss[tip=false]
+block q gold_ore
+block r raw_gold_block
+rows
+aaaaaaaabb
+aaaaaaaabc
+aaaaaaaacc
+aaaaaaaacc
+aaaaaaaacc
+aaaaaaaaaa
+abbbbaaaaa
+abbbbaaaaa
+abbbbaaaaa
+aaaaaade#d
+aaaaaa##db
+aaaaaaa##c
+aaaaaaaacf
+aaaaaaaacc
+aaaaaaaaac
+aaaaaaaaag
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaa#....
+haaaa#ii.d
+haaaaeeiid
+aaaaee##dc
+aaaaaa#dac
+aaaaaaaaac
+aaaaaaaaac
+aaaaaaaaac
+aaaaaaaaac
+ejjja#....
+kjaa#....#
+kja##....#
+jja#l...d#
+jjaa##..#c
+jjaaaa##ac
+jaaaaaaaac
+aaaaaaaaac
+aaaaaaaaac
+....b....#
+..bbb...m#
+..bb#.m..#
+..bbl...##
+..bb##.n#c
+..######ac
+.#######aa
+ij######ac
+eo######ac
+....b#...#
+..bbb.m.p#
+..bbb.p.#c
+..bbl...##
+..bb###.#c
+..j#####aa
+..j#####aa
+..je####aa
+..ieoe##aa
+...bb#####
+..bbb#####
+..bbb####a
+..bb.####c
+..bbjj##ea
+...jjeeo#a
+...iioeoea
+....iiie##
+......iq##
+...bb#oooa
+...bbjjeee
+..bbbjejee
+..bb.eoooj
+..bb.iiiee
+.......ii#
+.........j
+........jr
+........qr
+...b#jiiii
+...bb.....
+..bbb.....
+..bb......
+...b......
+.........#
+..........
+..........
+..........
+..........
+...bb.....
+..bbb.....
+..bbb.....
+...b......
+..........
+..........
+..........
+..........
+..........
+...bb.....
+...bbb....
+..bbb.....
+...#......
+..........
+..........
+.........r
+........jr
+
+soul gold_mines_41_62_-330 3
+origin 38 59 -333
+size 10 11
+block a light_gray_concrete
+block b tuff
+block c light_gray_terracotta
+block d polished_tuff
+block e yellow_terracotta
+block f yellow_concrete
+block g water
+block h pale_moss_block
+block i andesite
+block j andesite_slab
+block k gravel
+block l sponge
+block m pale_hanging_moss
+block n light[level=7,waterlogged=false]
+block o light[level=11,waterlogged=false]
+block p light[level=6,waterlogged=false]
+block q light[level=8,waterlogged=false]
+block r tuff_wall[east=none,north=tall,south=none,up=true,waterlogged=false,west=tall]
+block s pale_hanging_moss[tip=false]
+block t tuff_wall[east=none,north=tall,south=none,up=true,waterlogged=false,west=none]
+rows
+abb.......
+bbbbbbb...
+bbbbbbb...
+bbbbbcc...
+bbdbbee...
+ddddeee...
+dddeeeeeee
+eeeeeeeeea
+eeeeeeeaaa
+.eeeeeeeaa
+eeedeeeeaa
+abbbbbb...
+bbbbbbb...
+bbbbbbb...
+bbbbbbc...
+bbbbbee...
+bbdbbeee..
+dbbdeeeeee
+debeeeeeee
+eeeeeeeaaa
+eeaeeeeaaa
+eeedbeeeaa
+aabbbbb...
+bbbbbbb...
+bbbbbbbc..
+bbbbbbbc..
+bbbbbbbeee
+bbbbbbeeee
+bbbbaaaeee
+bbbaaaaeee
+daaaaaaaaa
+eeaaaaaaaa
+febaaaaaaa
+bbggbbbe..
+gggggbbc..
+ggggggbeee
+ggggggaeee
+bggggbaee#
+abgggbaee#
+bababaaeee
+baaaaaaaee
+baaaaaaaaa
+ebaaaaaaaa
+eebaaaaaaa
+hgggghbeee
+ggggggheee
+ggggggghee
+gggggghe#i
+ggggggaa##
+hgggggbab#
+a#hgghaaa#
+aaa#haaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+ebaaaaaaaa
+.....hbeee
+.......hee
+........##
+.......hj.
+......hijj
+......ikkj
+#h....hhi#
+aah#.hhkaa
+aaaa#aaall
+eaaaaaaall
+eaaaaaalll
+.....bbeee
+.......#ae
+........##
+..........
+..........
+..........
+#........l
+#h##...lll
+aa####ll..
+aaaaaa#l..
+eaaaaa#...
+.m....b#eb
+.......n#a
+.........#
+...o......
+..........
+.......m..
+#.........
+###p...qll
+a#####l#lr
+aa###a#l..
+aaaaaal...
+.s....b#bb
+m......##a
+.........#
+..........
+........m.
+...m...s..
+.........l
+###....ll#
+a#####l#lb
+aa###a#l.t
+aaaaaall..
+
+soul crimson_isle_-480_104_-593 1
+origin -499 106 -617
+size 10 9
+block a netherrack
+block b bookshelf
+block c oak_planks
+block d birch_planks
+block e polished_andesite
+block f stone_brick_stairs[facing=west,half=bottom,shape=straight,waterlogged=false]
+block g soul_sand
+block h cracked_stone_bricks
+block i stone_bricks
+block j acacia_stairs
+block k oak_wall_sign[facing=east,waterlogged=false]
+block l spruce_stairs[facing=east,half=top,shape=straight,waterlogged=false]
+block m oak_stairs[facing=north,half=bottom,shape=inner_left,waterlogged=false]
+block n oak_stairs[facing=west,half=bottom,shape=straight,waterlogged=false]
+block o oak_trapdoor[facing=north,half=bottom,open=true,powered=false,waterlogged=false]
+block p iron_bars[east=false,north=true,south=false,waterlogged=false,west=false]
+block q fire
+block r oak_log
+block s oak_trapdoor[facing=east,half=bottom,open=true,powered=false,waterlogged=false]
+block t oak_trapdoor[facing=south,half=bottom,open=true,powered=false,waterlogged=false]
+block u iron_bars[east=false,north=false,south=true,waterlogged=false,west=false]
+block v anvil
+block w acacia_stairs[facing=south,half=bottom,shape=straight,waterlogged=false]
+block x spruce_planks
+block y oak_stairs[facing=south,half=bottom,shape=straight,waterlogged=false]
+block z oak_leaves[distance=7,persistent=true,waterlogged=false]
+block A chest[facing=west,type=single,waterlogged=false]
+block B oak_stairs[facing=west,half=top,shape=straight,waterlogged=false]
+block C stone_brick_stairs[facing=east,half=top,shape=straight,waterlogged=false]
+block D stone_brick_slab[type=top,waterlogged=false]
+block E ladder[facing=south,waterlogged=false]
+block F oak_stairs[facing=south,half=bottom,shape=inner_right,waterlogged=false]
+block G spruce_stairs[facing=south,half=bottom,shape=straight,waterlogged=false]
+block H oak_leaves
+block I birch_stairs[facing=south,half=bottom,shape=straight,waterlogged=false]
+block J spruce_slab[type=top,waterlogged=false]
+block K stone_brick_slab
+block L oak_stairs[facing=south,half=top,shape=inner_right,waterlogged=false]
+block M oak_trapdoor[facing=west,half=top,open=false,powered=false,waterlogged=false]
+block N spruce_stairs[facing=south,half=top,shape=straight,waterlogged=false]
+block O spruce_stairs[facing=west,half=top,shape=straight,waterlogged=false]
+block P stone_brick_stairs[facing=east,half=bottom,shape=straight,waterlogged=false]
+block Q spruce_stairs[facing=north,half=top,shape=straight,waterlogged=false]
+block R stone_brick_stairs[facing=south,half=bottom,shape=inner_left,waterlogged=false]
+block S player_head[powered=false,rotation=11]
+block T glowstone
+block U stone_brick_stairs[facing=south,half=top,shape=inner_left,waterlogged=false]
+block V oak_fence
+block W nether_bricks
+block X stone_brick_slab[type=double,waterlogged=false]
+rows
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaabbbac
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaccbac
+cdddccdccd
+cdcecdcccd
+dddfgghdcc
+cddfggiddc
+ddcfggiccc
+cdcecddddd
+ccccddccdc
+cddcdccdcc
+dccddccdcc
+jjk.lccm..
+...eeecno.
+...pqqicrs
+....qqict.
+...uqqicv.
+...eeecco.
+wwk.lcccrs
+....lcccxy
+o..zlccccc
+....AbcB..
+...Ciicc..
+...D.Ehcr.
+......hc..
+...D..hnz.
+...CiicF..
+.....bccr.
+....AbcbG.
+....HbccxI
+....Jbcc..
+...Kricc..
+...iiEhcr.
+...ii.iB..
+...ii.iLz.
+...Kricc..
+....Jbccr.
+....Jbcb..
+...zJbbbG.
+.....bcc..
+M...rhccN.
+....iEhcrO
+....P.hcQ.
+....R.ic..
+M...rhcc..
+....Sbccr.
+.....bcb..
+...z.bbb..
+o....bccx.
+Ts..riccxD
+t...CEicrx
+....U.icxD
+o...i.icx.
+Ts..rhccN.
+t....bccrO
+.....bcbJ.
+....Nbbb..
+....Nbccxi
+V..lrhccxi
+....iEicrx
+....i.hcxi
+....P.hcxi
+V..lriccxD
+....Qbccrx
+....xccbx.
+N..Dxccbx.
+J..Dxcccxi
+WJxxriccxi
+...DiEicrx
+....C.hcxi
+...Di.icxi
+WJxxrhccxi
+J..Dxcccrx
+x.Dixcccxi
+xDiixcccxD
+xDiixcccxi
+xxxxriccxi
+xDiiiEicrx
+xDCii.hcxi
+xDiii.hcxi
+xxxxriccxi
+xDiixcccrx
+xiiixcccxi
+xiiixcccxi
+aaaaaaaaaa
+aaaahiaaaa
+aaaaiEiaaa
+aaaai.iaaa
+aaaah.haaa
+aaaaaiaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaahiaaaa
+aaaahEiaaa
+aaaah.iaaa
+aaaah.haaa
+aaaaaiaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaihaaaa
+aaaaiEiaaa
+aaaah.iaaa
+aaaai.iaaa
+aaaaaiaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaahhaaaa
+aaaaiEiaaa
+aaaah.iaaa
+aaaah.haaa
+aaaaaiaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaiiaaaa
+aaaahEiaaa
+aaaai.iaaa
+aaaah.iaaa
+aaaaaiaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaiiaaaa
+aaaahEiaaa
+aaaah.iaaa
+aaaah.iaaa
+aaaaahaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaihaaaa
+aaaahEiaaa
+aaaah.iaaa
+aaaai.haaa
+aaaaaiaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaahiaaaa
+aaaaiEiaaa
+aaaah.iaaa
+aaaah.iaaa
+aaaaahaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaihaaaa
+aaaaiEiaaa
+aaaai.iaaa
+aaaah.iaaa
+aaaaahaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaahiaaaa
+aaaaiEiaaa
+aaaah.iaaa
+aaaai.iaaa
+aaaaahaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaiiaaaa
+aaaahEhaaa
+aaaai.iaaa
+aaaai.haaa
+aaaaahaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaahhaaaa
+aaaahEiaaa
+aaaai.haaa
+aaaah.iaaa
+aaaaaiaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaihaaaa
+aaaaiEiaaa
+aaaai.haaa
+aaaai.haaa
+aaaaahaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaiiaaaa
+aaaahEhaaa
+aaaah.iaaa
+aaaah.haaa
+aaaaahaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaahhaaaa
+aaaaiEiaaa
+aaaah.haaa
+aaaai.iaaa
+aaaaaiaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaiiaaaa
+aaaahEhaaa
+aaaai.iaaa
+aaaah.iaaa
+aaaaahaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaihaaaa
+aaaahEiaaa
+aaaai.iaaa
+aaaah.iaaa
+aaaaaiaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaahhaaaa
+aaaaiEiaaa
+aaaah.haaa
+aaaai.haaa
+aaaaahaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaiiaaaa
+aaaahEhaaa
+aaaai.haaa
+aaaah.haaa
+aaaaahaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaiiaaaa
+aaaahEiaaa
+aaaah.haaa
+aaaai.haaa
+aaaaahaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaihaaaa
+aaaaiEiaaa
+aaaai.haaa
+aaaah.haaa
+aaaaaiaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaihaaaa
+aaaaiEiaaa
+aaaai.haaa
+aaaah.haaa
+aaaaaiaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaiiaaaa
+aaaahEhaaa
+aaaai.iaaa
+aaaai.iaaa
+aaaaahaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaahiaaaa
+aaaahEhaaa
+aaaai.iaaa
+aaaai.haaa
+aaaaaiaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaahhaaaa
+aaaahEiaaa
+aaaah.haaa
+aaaah.haaa
+aaaaahaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaihaaaa
+aaaahEhaaa
+aaaai.haaa
+aaaai.haaa
+aaaaaiaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaiiaaaa
+aaaaiEiaaa
+aaaah.haaa
+aaaai.iaaa
+aaaaaiaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaahiaaaa
+aaaahEhaaa
+aaaai.haaa
+aaaai.iaaa
+aaaaaiaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+....aaaaaa
+...aiiiaaa
+...ahEhaaa
+..aah.haaa
+..aah.iaaa
+.aaahiiaaa
+aaaaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+......aaaa
+.....ihaaa
+.....Ehaaa
+....h.haaa
+...ah.haaa
+...aihhaaa
+..aaaaaaaa
+aaaaaaaaaa
+aaaaaaaaaa
+.......aaa
+.....XKaaa
+.......aaa
+......haaa
+....K.iaaa
+....hhiaaa
+....aaaaaa
+...aaaaaaa
+aaaaaaaaaa
+........aa
+........aa
+........aa
+......Kaaa
+.......aaa
+.....Kiaaa
+.....aaaaa
+.....aaaaa
+....aaaaaa
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+
+soul crimson_isle_-480_104_-593 4
+origin -480 102 -608
+size 8 12
+block a netherrack
+block b birch_planks
+block c oak_planks
+block d oak_trapdoor[facing=west,half=bottom,open=true,powered=false,waterlogged=false]
+block e oak_log
+block f spruce_stairs[facing=north,half=top,shape=straight,waterlogged=false]
+block g oak_trapdoor[facing=south,half=bottom,open=true,powered=false,waterlogged=false]
+block h spruce_stairs[facing=east,half=top,shape=straight,waterlogged=false]
+block i stone_bricks
+block j oak_trapdoor[facing=north,half=bottom,open=true,powered=false,waterlogged=false]
+block k oak_trapdoor[facing=east,half=bottom,open=true,powered=false,waterlogged=false]
+block l oak_stairs[facing=south,half=bottom,shape=straight,waterlogged=false]
+block m spruce_door[facing=north,half=lower,hinge=left,open=true,powered=false]
+block n oak_stairs
+block o redstone_wire[east=side,north=side,power=0,south=side,west=side]
+block p player_head[powered=false,rotation=10]
+block q stone_brick_stairs
+block r potted_blue_orchid
+block s oak_fence
+block t stone_brick_stairs[facing=south,half=bottom,shape=straight,waterlogged=false]
+block u oak_stairs[facing=south,half=top,shape=straight,waterlogged=false]
+block v spruce_door[facing=north,half=upper,hinge=left,open=true,powered=false]
+block w oak_stairs[facing=north,half=top,shape=straight,waterlogged=false]
+block x bookshelf
+block y chest[facing=west,type=single,waterlogged=false]
+block z stone_brick_stairs[facing=north,half=top,shape=straight,waterlogged=false]
+block A stone_brick_stairs[facing=south,half=top,shape=straight,waterlogged=false]
+block B spruce_stairs[facing=west,half=top,shape=straight,waterlogged=false]
+block C spruce_stairs[facing=south,half=top,shape=straight,waterlogged=false]
+block D spruce_planks
+block E spruce_slab[type=top,waterlogged=false]
+block F stone_brick_slab[type=top,waterlogged=false]
+rows
+aaaaaaaa
+aaaaaaaa
+aaaaaaaa
+aaaaaaaa
+aaaaaaaa
+aaaaaaaa
+aaaaaaaa
+aaaaaaaa
+aaaaaaaa
+aaaaaaaa
+aaaaaaaa
+aaaaaaaa
+bcbcbbaa
+bcccccaa
+cbcbccaa
+cbbbcbaa
+bcbcccaa
+ccbccbca
+bcccbcca
+bbbbccca
+bbccccba
+ccbcbcca
+bbbbccca
+bbbbccca
+defffeca
+.g...hci
+.....hci
+.j...hci
+dek..ec#
+cclmlcaa
+ccn.ncca
+ko..deca
+.....hca
+.....hca
+...o.hca
+k...deca
+.e..peaa
+......nq
+.....rs.
+......lt
+.e...ec#
+ccuvucaa
+ccw.wcca
+.....eca
+......xa
+......xa
+.....yxa
+.....eca
+.e...eaa
+......wz
+......s.
+......uA
+.e...ec#
+cccccaaa
+ccccccca
+B...heca
+.....fxa
+......xa
+......xa
+.....eca
+heB.heaa
+.f...fca
+......ci
+.C...Cca
+heB.hec#
+cccccaaa
+ccccccca
+DDEDDeca
+F...FDca
+.....Dca
+.....Cxa
+B...heca
+
+soul the_park_-370_89_-44 2
+origin -373 85 -51
+size 10 10
+block a gray_concrete_powder
+block b gray_concrete
+block c gray_terracotta
+block d gray_wool
+block e cyan_terracotta
+block f green_terracotta
+block g grass_block
+block h water[level=8]
+block i barrier
+block j short_grass
+block k chiseled_stone_bricks
+block l dark_oak_leaves
+block m light[level=11,waterlogged=false]
+block n dirt
+block o water
+block p water[level=1]
+block q large_fern
+block r large_fern[half=upper]
+block s fern
+block t dark_oak_wood
+rows
+.abbbcccbc
+.dbbbcccbb
+..dbccbbbb
+...bccbbbb
+.cccccbbbb
+bbccccbccb
+bcccbbcbbb
+ccccbbbbbe
+bbbbbbbbee
+bbbbbbbba.
+.ebbbbbbbb
+.abbbbbbbb
+..abbbbbbb
+b..bbbbbbb
+bbcbbbbbcb
+bbbbbbbbbb
+bbbbbbbbbb
+bbbbbbbbee
+bbbbbbbbee
+bbbbbbbee.
+.ebbbbbbbb
+.ebbbbbbbb
+..ecbbbbbb
+d.cfgfbbbb
+bbgggffbbb
+bgggfhfbbb
+#ggggggbbb
+#ggggggbbe
+bbgggggbee
+bbbgggbeee
+.ieb#bbbbb
+.ie#cbbbbb
+..edbbbbbb
+ddd.j.bbbb
+bb.....bbb
+bj...h.bbb
+d.....jdbb
+d..k...dbb
+bb....jdbe
+bbbj..dbee
+.iic##bbbb
+.ic###bbbb
+.cadddbbbb
+ab....bbbb
+b......bbb
+e.l..h.bbb
+a......bbb
+d......dbb
+bd...l.dee
+bbb...dbee
+.ic######b
+.c#######b
+.beaaa###b
+ee....d##b
+b......bbb
+e.l..h.bbb
+em.....bbb
+a......bbb
+bd...lmdbe
+bbb...bbee
+.c#######b
+.c#######b
+c##ead###b
+#ee..dd##b
+e......d#b
+e.l..h.bbb
+#el....bbb
+#d.....bbb
+bb..llbdbb
+bbbbbbbbbe
+b########b
+c########b
+#########b
+###edb####
+#eedbbbb#b
+#edl.hbbbb
+#bl...bbbb
+#d.lbbbbbb
+bbbbbbbbbe
+bbbbbbbbee
+##nnn###bb
+##nnn###bb
+nn######bb
+nn#######b
+nn#bbbbb##
+##ddbhbbbb
+#bdbbbbbbb
+#bbbbbbbbb
+bbbbbbbbbb
+bbbbbbbbee
+nnnnnn#bbb
+nnnnnn#bbb
+nnnnnn#bbb
+nnn#####bb
+nnnbbbbb#b
+nnnbbhbbbb
+nnnbbbbbbb
+nbbbbbbbbb
+bbbbbbbbbb
+bbbbbbbeee
+nnnnnnnbbb
+nnnnnnnbbb
+nnnnnnnbbb
+nnnnnfnbbb
+nnnnohbbbb
+nnnnbpbbbb
+nnnnbbbbbb
+nnnnbbbbbb
+nnbbbbbbbe
+bbbbbbbbee
+ogggnnnnnn
+ooggnnnnbb
+gooofnnnbb
+gggoofnbbb
+gnnfopbbbb
+nnnnf.bbbb
+nnnnnbbbbb
+nnnnnfbbbe
+nnnbbbbbee
+nbbbbbbeea
+..qlfggggg
+...lfgggbb
+....fgggbb
+.....fggbb
+.fff.fbbbb
+fgggffbbbb
+ggggfbbbbe
+gggfbbbbee
+ggg#bbbbee
+fbbbbbbbea
+..rlls...l
+....ll..bb
+.....lqbbb
+.....lbbbb
+.....bbbbb
+....bbbbbb
+..s.bbbbbb
+tt.bbbbbbe
+.ttbbbbbea
+.tttbbbdd.
+..........
+....l....b
+.....lr.bb
+.......bbb
+......bbbb
+.....bbbbb
+....bbbbbb
+.t..bbbbbd
+.tt.bbbbd.
+..t..bbb..
+..........
+..........
+.........b
+........bb
+.......bbb
+......bbbb
+.....bbbbb
+.....bbbb.
+.tt...bb..
+..t.......
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+.ttt......
+..........

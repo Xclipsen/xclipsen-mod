@@ -155,6 +155,8 @@ class IslandRunTest {
 
 		override fun move(points: List<BodyStep>) = error("there is no recipe")
 
+		override fun etherwarp(onto: BlockPos) = error("there is no recipe")
+
 		private fun go(soul: FairySoul) {
 			assertEquals(soul.island, at, "walks to ${soul.id} from another island")
 			isAtSpot = false

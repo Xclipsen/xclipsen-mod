@@ -18,6 +18,9 @@ internal sealed interface SoulStep {
 
 	/** From the very feet cell the step before leads to, by the body itself: through water, or down onto a ledge ([BodySteps]). */
 	class Move(val points: List<BodyStep>) : SoulStep
+
+	/** From the very place the step before leads to: an etherwarp onto the block [onto], where the traveler would not go ([SoulWarp]). */
+	class Etherwarp(val onto: BlockPos) : SoulStep
 }
 
 /** How to get to [soul] where the shared pathfinding finds no way by itself; [isOnlyWay]: it need not even try. */
@@ -57,7 +60,7 @@ internal object SoulRecipes {
 				// One after the other they are one way.
 				if (step is SoulStep.Move && before is SoulStep.Move) steps[steps.lastIndex] = SoulStep.Move(before.points + step.points) else steps += step
 			}
-			require(steps.firstOrNull() !is SoulStep.Move) { "$id: nothing leads to where the body goes on by itself" }
+			require(steps.firstOrNull().let { it !is SoulStep.Move && it !is SoulStep.Etherwarp }) { "$id: nothing leads to where the body goes on by itself" }
 			require(steps.isNotEmpty()) { "$id: no steps" }
 			SoulRecipe(soul, line["only"]?.asBoolean == true, steps)
 		}
@@ -69,6 +72,7 @@ internal object SoulRecipes {
 			"go" -> SoulStep.Go(FairySouls.place(id, value))
 			"along" -> SoulStep.Along(points(id, value))
 			"move" -> SoulStep.Move(listOf(value.asJsonArray.let { BodyStep(it[0].asDouble, it[1].asDouble, it[2].asDouble) }))
+			"etherwarp" -> SoulStep.Etherwarp(FairySouls.place(id, value))
 			else -> throw IllegalArgumentException("$id: unknown step '$word'")
 		}
 	}
@@ -84,6 +88,6 @@ internal object SoulRecipes {
 	private const val RESOURCE = "/assets/xclipsen/data/fairy-soul-recipes.json"
 	private const val FORMAT = 1
 
-	/** Blocks between two places of a way; the longest there is, up through the Lotus Atoll, has 30. */
-	private const val MAX_GAP = 32.0
+	/** Blocks between two places of a way; the longest there is, down into the cave of the Dungeon Hub, has 41. */
+	private const val MAX_GAP = 42.0
 }

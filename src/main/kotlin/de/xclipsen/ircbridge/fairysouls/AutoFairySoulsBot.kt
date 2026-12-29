@@ -62,6 +62,7 @@ import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import org.slf4j.LoggerFactory
 import java.util.Locale
+import kotlin.math.floor
 import kotlin.math.sqrt
 
 /** The ways to the souls: with a `/warp` of the island, and by etherwarp where no way on foot leads, up a ledge or a tower. */
@@ -157,6 +158,9 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 	/** What the body does by itself ([move]), with its air. */
 	private var moves: BodySteps? = null
 	private var air = AirGauge()
+
+	/** The etherwarps the recipes name ([etherwarp]). */
+	private val warp = SoulWarp { LOGGER.info("Auto Fairy Souls etherwarp: {}", it) }
 
 	/** For the log: the least since the body was last let go ([hold]). */
 	private var leastAir = Int.MAX_VALUE
@@ -381,6 +385,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		if (!isRunning) return
 		val text = message.string
 		traveler.onMessage(text)
+		warp.onMessage(text)
 		if (overlay) return
 		islandTrip.onMessage(text, System.currentTimeMillis())
 		wayOut.onMessage(text, System.currentTimeMillis())
@@ -472,6 +477,12 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		traveler.tick(client)
 		tickWayOut()
 		tickMoves(client, player)
+		client.level?.let { warp.tick(client, player, EtherwarpRays.levelCells(it), tick) }
+		if (warp.isForeign && warp.trip != null) {
+			deathWatch.onJump(warp.problem, tick)
+			hold()
+			return
+		}
 		if (traveler.status == Traveler.Status.FAILED && traveler.failure?.isFailsafe == true) {
 			if (islandTrip.expectsMove) return takenAway("a late warp")
 			// Falling to one's death is a bad fall first: the chat may still say so.
@@ -524,14 +535,17 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 	/** After a death or a restart, until the player stands on an island again. */
 	private val isComingBack: Boolean get() = awayTick != NEVER
 
-	/** A jump the traveler did not make: a death, or a reason to stop once the chat has not said so ([DeathWatch]). */
+	private fun ownTeleport(tick: Long): Boolean = traveler.ownTeleport(tick) || warp.ownTeleport(tick)
+
+	/** A jump the bot did not make: a death, or a reason to stop once the chat has not said so ([DeathWatch]). */
 	private fun watchJumps(player: LocalPlayer, moved: Boolean) {
 		val before = last
 		val here = player.position()
 		last = here
-		if (moved || before == null || before.distanceTo(here) <= JUMP_BLOCKS || traveler.ownTeleport(tick)) return
+		if (moved || before == null || before.distanceTo(here) <= JUMP_BLOCKS || ownTeleport(tick)) return
 		deathWatch.onJump(String.format(Locale.ROOT, "unexpected teleport (%.1f blocks) not caused by the bot", before.distanceTo(here)), tick)
 		moves?.stop("something took it off the way")
+		warp.stop()
 		letBodyGo()
 		traveler.hold()
 	}
@@ -680,7 +694,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 	override val countsProblem: String get() = countWalk.problem
 
 	override val trip: SoulBody.Trip
-		get() = when (moves?.state) {
+		get() = warp.trip ?: when (moves?.state) {
 			BodySteps.State.RUNS -> SoulBody.Trip.RUNNING
 			BodySteps.State.THERE -> SoulBody.Trip.ARRIVED
 			BodySteps.State.FAILED -> SoulBody.Trip.FAILED
@@ -691,7 +705,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 			}
 		}
 	override val tripProblem: String
-		get() = moves?.problem ?: partProblem.ifEmpty { if (traveler.failure == Traveler.Failure.NO_WAY) "no way there" else traveler.failureText }
+		get() = warp.problem.takeIf { warp.trip != null } ?: moves?.problem ?: partProblem.ifEmpty { if (traveler.failure == Traveler.Failure.NO_WAY) "no way there" else traveler.failureText }
 	override val hasNoWay: Boolean get() = partProblem.isEmpty() && traveler.failure == Traveler.Failure.NO_WAY
 	override val isShutOff: Boolean get() = partProblem.isEmpty() && traveler.isShutOff
 
@@ -734,9 +748,19 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 
 	override fun move(points: List<BodyStep>) {
 		traveler.stop()
+		warp.stop()
 		air = AirGauge()
 		moves = BodySteps(points)
 		LOGGER.info("Auto Fairy Souls: by itself from {} {} {} to {}", x.toInt(), y.toInt(), z.toInt(), points.joinToString { "${it.x} ${it.y} ${it.z}" })
+	}
+
+	override fun etherwarp(onto: BlockPos) {
+		traveler.stop()
+		// The sneak key stays down in between: it may be what holds the body on a ladder.
+		moves = null
+		WalkKeys.deactivate()
+		warp.begin(onto)
+		LOGGER.info("Auto Fairy Souls: etherwarps from {} {} {} onto {}", format(x), format(y), format(z), onto.toShortString())
 	}
 
 	private fun tickMoves(client: Minecraft, player: LocalPlayer) {
@@ -748,7 +772,15 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		moves.update(EtherwarpRays.levelCells(level), body, LiquidPhysics.read(player, body.physics.speed), !HumanRotation.isActive || HumanRotation.isSettled(player))
 		if (!moves.yaw.isNaN()) HumanRotation.setTarget(player, moves.yaw, if (moves.pitch.isNaN()) player.xRot else moves.pitch, durationMs = EntityClick.AIM_MS)
 		press(moves.keys)
-		AutomationInput.sneak = moves.keys.sneak
+		AutomationInput.sneak = moves.keys.sneak || moves.state == BodySteps.State.THERE && ducks(level, player)
+	}
+
+	/** Where the last move ended, in water no deeper than a body crouches in: only that far down the soul's head is in free sight. */
+	private fun ducks(level: ClientLevel, player: LocalPlayer): Boolean {
+		if (body.water <= 0.0 || body.water > 1.0) return false
+		val box = run?.souls?.current?.let(::find)?.boundingBox ?: return false
+		// The sneak key sinks it to the ground.
+		return SoulStands.isClearCrouched(EntityClick.sight(level, player), Vec3(player.x, floor(player.y), player.z), box)
 	}
 
 	private fun readBody(level: ClientLevel, player: LocalPlayer) =
@@ -845,8 +877,9 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		WalkKeys.sprint = keys.sprint
 	}
 
-	/** Keys and sneak of [step], [hop] and [move] are let go, and that is over. */
+	/** Keys and sneak of [step], [hop], [move] and [etherwarp] are let go, and that is over. */
 	private fun leaveSpot() {
+		warp.stop()
 		spots = emptyMap()
 		if (spot == null && moves == null) return
 		spot = null
@@ -966,7 +999,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 	private fun failsafeOptions() = BotFailsafe.Options(
 		// Nothing heals it, and a death is part of the run.
 		lowHealthFraction = 0.0,
-		expectedMove = { tick -> traveler.ownTeleport(tick) },
+		expectedMove = { tick -> ownTeleport(tick) },
 		forcedRotationDegrees = BotFailsafe.DEFAULT_FORCED_ROTATION_DEGREES,
 		heldSlot = true,
 		stayOnIsland = true,
