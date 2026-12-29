@@ -391,7 +391,7 @@ elif [[ -f "$out_dir/client.log" && "$scenario" == divan ]]; then
 	grep -E 'SimDivan\]|xclipsen/DivanTreasureMacro|RUN Divan' "$out_dir/client.log" | tee "$out_dir/report.txt"
 elif [[ -f "$out_dir/client.log" && "$scenario" == fairysouls ]]; then
 	# The bot's own lines say why it left a soul out; the last ones are the report.
-	grep -E 'SimFairySouls\]|\[SoulRun[^]]*\] (START|RUN|END)|xclipsen(_mod)?/[Ff]airy-?[Ss]oul' "$out_dir/client.log" | tee "$out_dir/report.txt" || true
+	grep -E 'SimFairySouls\]|\[SoulRun[^]]*\] (START|RUN|END)|xclipsen(_mod)?/[A-Za-z]*[Ff]airy-?[Ss]oul' "$out_dir/client.log" | tee "$out_dir/report.txt" || true
 	if ! grep -q 'RUN RESULT ok' "$out_dir/report.txt" || grep -qE 'RUN (RESULT|CHECK) FAILED' "$out_dir/report.txt"; then
 		echo "The run is no good: see the RUN lines above." >&2
 		exit 1
