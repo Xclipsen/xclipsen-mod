@@ -53,6 +53,7 @@ Aktuelle Version: `1.4.5`
 - `/xclipsen mobkilling` - Mob-Liste von Mob Killing oeffnen; `/xclipsen mobkilling start|stop` startet oder stoppt den Bot.
 - `/xclipsen dev mobkilling status` - Zustand von Mob Killing anzeigen (Dev-Modus erforderlich).
 - `/xclipsen fairysouls start|stop` - Auto Fairy Souls starten oder stoppen (wie der Macro Launcher).
+- `/path <npc>` oder `/xclipsen path <npc>` - Zu einem NPC laufen und warpen, auch auf eine andere Insel, und vor ihm stehen bleiben (ohne ihn anzuklicken); kennt gut 600 NPCs, Tab schlaegt Namen vor. `/path stop`, eigene Bewegungstasten oder ein Screen beenden den Weg. Rift-NPCs nur, solange man im Rift ist.
 - `/xclipsen dev fairysouls status` - Gefundene Fairy Souls je Insel und Zustand von Auto Fairy Souls anzeigen (Dev-Modus erforderlich).
 - `/xclipsen miningspread stats` - Auswertung der aufgezeichneten Mining-Spread-Breaks anzeigen (Anzahl, Durchschnitt, Lage der Treffer, haeufigste Offsets).
 - `/xclipsen miningspread reset confirm` - Gelerntes Mining-Spread-Modell loeschen; die Log-Dateien bleiben.

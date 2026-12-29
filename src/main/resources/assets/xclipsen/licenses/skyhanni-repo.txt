@@ -6,6 +6,10 @@ The places near the Fairy Souls ("near" in fairy-souls.json) adapted from SkyHan
 https://github.com/hannibal002/SkyHanni-REPO
 Revision: 65460a51b354ffa92bf1f2aee0167d838d63ed54
 
+The names and places of the NPCs (npcs.json) adapted from SkyHanni-REPO constants/island_graphs
+https://github.com/hannibal002/SkyHanni-REPO
+Revision: 65460a51b354ffa92bf1f2aee0167d838d63ed54
+
 MIT License
 
 Copyright (c) 2022 hannibal2

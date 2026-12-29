@@ -8,10 +8,10 @@ import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
-import de.xclipsen.ircbridge.debug.PathGoto
 import de.xclipsen.ircbridge.divan.DivanTreasureMacro
 import de.xclipsen.ircbridge.fairysouls.AutoFairySoulsBot
 import de.xclipsen.ircbridge.mobkill.MobKillingBot
+import de.xclipsen.ircbridge.path.PathBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
@@ -124,7 +124,7 @@ object EtherwarpWaypointAssist {
 			AutoFairySoulsBot.stop("paused by the etherwarp waypoint keybind", BotStopCause.USER)
 			feedback("Auto Fairy Souls paused for the etherwarp; start it again when you want.", ChatFormatting.YELLOW)
 		}
-		PathGoto.stop("the etherwarp waypoint keybind took over", BotStopCause.USER)
+		PathBot.stop("the etherwarp waypoint keybind took over", BotStopCause.USER)
 		target = next
 		targetCell = BlockPos.asLong(next.x, next.y, next.z)
 		landingCell = EtherwarpRays.NONE
