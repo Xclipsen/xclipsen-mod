@@ -156,7 +156,16 @@ object TestWorld {
 			LOGGER.warn("[HideonleafSim] Bobby region source {} not found; {} terrain not imported", source, world)
 			return
 		}
-		val target = DimensionType.getStorageFolder(Level.OVERWORLD, root).resolve("region")
+		copyRegions(source, DimensionType.getStorageFolder(Level.OVERWORLD, root).resolve("region"), world.levelId, marker)
+	}
+
+	/** The terrain of a further island of the run, before its level [key] is made. */
+	fun importIsland(server: MinecraftServer, island: TravelIsland, key: ResourceKey<Level>) {
+		val source = SimIslands.terrain(island)?.takeIf(Files::isDirectory) ?: return LOGGER.warn("[HideonleafSim] No terrain for {} beside the one of {}", island.name, world)
+		copyRegions(source, DimensionType.getStorageFolder(key, worldRoot(server)).resolve("region"), island.name, null)
+	}
+
+	private fun copyRegions(source: Path, target: Path, world: String, marker: Path?) {
 		try {
 			Files.createDirectories(target)
 			var copied = 0
@@ -170,7 +179,7 @@ object TestWorld {
 				LOGGER.warn("[HideonleafSim] No r.*.mca files in {}; {} terrain not imported", source, world)
 				return
 			}
-			Files.writeString(marker, "Imported $copied region files from $source\n")
+			if (marker != null) Files.writeString(marker, "Imported $copied region files from $source\n")
 			LOGGER.info("[HideonleafSim] Imported {} {} region files into {}", copied, world, target)
 		} catch (exception: IOException) {
 			LOGGER.error("[HideonleafSim] Failed to import {} terrain from {}", world, source, exception)
@@ -222,7 +231,7 @@ object TestWorld {
 	}
 
 	/** Finds a standable spot (solid below, two free blocks) near [hint]. */
-	private fun resolveLanding(level: ServerLevel, hint: BlockPos): Vec3 {
+	internal fun resolveLanding(level: ServerLevel, hint: BlockPos): Vec3 {
 		for (radius in 0..16) {
 			for (dx in -radius..radius) {
 				for (dz in -radius..radius) {
