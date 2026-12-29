@@ -53,6 +53,9 @@ internal object SoulRun {
 	private const val STOP_IN_TICKS = 4
 	/** After the end no key may be down any more. */
 	private const val LET_GO_TICKS = 20
+	/** What the bot calls it ([AutoFairySoulsBot.doing]). */
+	private const val STEPPING = "Stepping to the spot"
+	private const val CLICKING = "Clicking"
 	private const val TIME_UP = "the time is up"
 	/** The bot's own reason when it is through. */
 	private const val THROUGH = "nothing left to go to"
@@ -116,8 +119,8 @@ internal object SoulRun {
 				runTicks++
 				if (!CHECK) {
 					watchAim(client, player)
-					watchDoing(player)
 					stopInside(client, player)
+					watchDoing(player)
 				}
 				if (runTicks % STATUS_TICKS == 0) log("STATUS ${player.position()} fps=${client.fps}")
 				val over = if (CHECK) SoulCheck.tick(client) else !botGoesOn()
@@ -191,7 +194,7 @@ internal object SoulRun {
 
 	/** While the bot does not get its click off: what is under the crosshair instead of the soul. */
 	private fun watchAim(client: Minecraft, player: LocalPlayer) {
-		aiming = if (AutoFairySoulsBot.isRunning && AutoFairySoulsBot.doing == "Clicking") aiming + 1 else 0
+		aiming = if (AutoFairySoulsBot.isRunning && AutoFairySoulsBot.doing == CLICKING) aiming + 1 else 0
 		if (aiming == 0 || aiming % AIM_TICKS != 0) return
 		val eye = player.eyePosition
 		val under = when (val hit = client.hitResult) {
@@ -205,21 +208,25 @@ internal object SoulRun {
 	/** How long it steps to an exact spot and aims, and how often it jumps for a click. */
 	private fun watchDoing(player: LocalPlayer) {
 		val now = AutoFairySoulsBot.doing
-		if (now == "Clicking" && stood && !player.onGround() && player.deltaMovement.y > 0) jumps++
+		// By the last tick's: with the click in the first tick of a jump the bot is on to something else already.
+		if (doing == CLICKING && stood && isJumping(player)) jumps++
 		stood = player.onGround()
 		if (now == doing) return
-		if (doing == "Stepping to the spot" || doing == "Clicking") log("BOT done with $doing at $goal after ${runTicks - doingSince} ticks, $jumps jumps, at ${text(player.position())}${if (player.isCrouching) ", sneaking" else ""}")
+		if (doing == STEPPING || doing == CLICKING) log("BOT done with $doing at $goal after ${runTicks - doingSince} ticks, $jumps jumps, at ${text(player.position())}${if (player.isCrouching) ", sneaking" else ""}")
 		doing = now
 		doingSince = runTicks
 		jumps = 0
 	}
 
+	private fun isJumping(player: LocalPlayer) = !player.onGround() && player.deltaMovement.y > 0
+
+	/** Before [watchDoing], so that [doing] is still the last tick's, as for the jumps there. */
 	private fun stopInside(client: Minecraft, player: LocalPlayer) {
 		if (stopSent) return
 		val isThere = when (SimSettings.SOUL_STOP_IN.value) {
 			SimSettings.StopIn.NEVER -> false
-			SimSettings.StopIn.STEP -> doing == "Stepping to the spot" && player.isCrouching && runTicks - doingSince >= STOP_IN_TICKS
-			SimSettings.StopIn.JUMP -> doing == "Clicking" && !player.onGround() && player.deltaMovement.y > 0
+			SimSettings.StopIn.STEP -> doing == STEPPING && player.isCrouching && runTicks - doingSince >= STOP_IN_TICKS
+			SimSettings.StopIn.JUMP -> doing == CLICKING && isJumping(player)
 		}
 		if (!isThere) return
 		stopSent = true
