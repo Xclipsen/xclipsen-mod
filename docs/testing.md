@@ -370,6 +370,7 @@ XCLIPSEN_SIM_SCENARIO=fairysouls XCLIPSEN_SIM_BOT=check XCLIPSEN_SIM_SET=soulsFo
 | `soulDeathInMenu` | 0 | The player dies as the n-th menu has opened (2 = the guide after `/quests`); not opening the guide again is a failure |
 | `soulStrayAt` | 0 | Beside the n-th missing soul they come to the server moves the player to the spawn without a word; the bot has to stop with a failsafe |
 | `warpNewServer` | false | A `/warp`, and the move of `soulStrayAt`, leads to another server of the island: a new world on the client, another server name, and the island is unknown for 1 s |
+| `warpServerTicks` | 10 | Ticks from "Warping..." to that server; 0: before the client's next tick, as when the client hangs |
 | `soulMenuFewer` | 0 | The guide leaves so many found souls out of the island's count. When it then counts fewer than the mod knows and `soulTab` is off, each known one may be clicked once (`doubted`) |
 | `soulTab` | true | The tab list has the line `Fairy Souls: x/y`, always with the right count |
 | `soulOthersFound` | true | The guide counts every other island as full (off: as empty) |

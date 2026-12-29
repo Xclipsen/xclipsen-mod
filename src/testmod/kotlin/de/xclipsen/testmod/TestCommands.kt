@@ -231,7 +231,7 @@ object TestCommands {
 		val player = context.source.playerOrException
 		player.sendSystemMessage(Component.literal("§7Warping..."))
 		SimFairySouls.onWarp(player, command = true)
-		TravelSimulation.moveTo(player, Vec3(landing.x, landing.y, landing.z), TravelSimulation.SERVER_CHANGE_TICKS)
+		TravelSimulation.moveTo(player, Vec3(landing.x, landing.y, landing.z), SimSettings.WARP_SERVER_TICKS.value)
 		return 1
 	}
 

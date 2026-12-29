@@ -509,6 +509,9 @@ object SimSettings {
 
 	val WARP_NEW_SERVER = bool("warpNewServer", Category.TRAVEL, false, "A /warp leads to another server of the island: a new world for the client, and the island is unknown for a moment.")
 
+	/** Not measured. With 0 the new world is there before the client's next tick, as after a hang of the client. */
+	val WARP_SERVER_TICKS = int("warpServerTicks", Category.TRAVEL, 10, 0, 200, "ticks", "From \"Warping...\" to the other server of warpNewServer.")
+
 	val LAG_BACK_BLOCKS = double("lagBackBlocks", Category.TRAVEL, 0.0, 0.0, 5.0, "blocks", "How far a lag back sets the player back along their own way (0 = off).")
 	val LAG_BACK_AFTER = int("lagBackAfter", Category.TRAVEL, 15, 0, 1000, "blocks", "Walked blocks from the start of a trip to its lag back.")
 	val LAG_BACK_TIMES = int("lagBackTimes", Category.TRAVEL, 0, 0, 100, "", "Lag backs at that place: each time the player comes past it again.")

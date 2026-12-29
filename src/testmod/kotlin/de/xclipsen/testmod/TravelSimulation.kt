@@ -34,8 +34,6 @@ object TravelSimulation {
 	private const val SAME_PLACE = 1.0
 	private const val PUSH_UP = 0.1
 	private const val DEEP = 64
-	/** From "Warping..." to the other server; not measured. */
-	const val SERVER_CHANGE_TICKS = 10
 	private val AWAY = Vec3(500.5, 100.0, 500.5)
 	private const val AWAY_TICKS = 5
 	private const val UNKNOWN_TICKS = 15
@@ -175,7 +173,9 @@ object TravelSimulation {
 	/** The player goes to [to], with [SimSettings.WARP_NEW_SERVER] on another server of the island, [delay] ticks from now. */
 	fun moveTo(player: ServerPlayer, to: Vec3, delay: Int = 0) {
 		if (!SimSettings.WARP_NEW_SERVER.value) return AotvSimulation.teleport(player, to)
-		move = Move(to, player.level().server.tickCount + delay)
+		val server = player.level().server
+		move = Move(to, server.tickCount + delay)
+		if (delay == 0) changeServer(server)
 	}
 
 	private fun changeServer(server: MinecraftServer) {
