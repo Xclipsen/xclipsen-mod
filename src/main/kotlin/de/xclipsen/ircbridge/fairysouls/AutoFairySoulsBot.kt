@@ -18,6 +18,7 @@ import de.xclipsen.ircbridge.automation.AutomationDebug
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
+import de.xclipsen.ircbridge.automation.LoadedChunks
 import de.xclipsen.ircbridge.automation.SentCommands
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.safety.BotChat
@@ -47,6 +48,7 @@ import net.minecraft.client.gui.screens.ChatScreen
 import net.minecraft.client.gui.screens.PauseScreen
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
+import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
@@ -497,13 +499,16 @@ internal object AutoFairySoulsBot : SoulBody {
 	override val tripProblem: String get() = traveler.failureText
 	override val hasNoWay: Boolean get() = traveler.failure == Traveler.Failure.NO_WAY
 
-	override fun goNear(soul: FairySoul) {
+	override fun goNear(soul: FairySoul, at: BlockPos) {
 		stand = null
 		leaveSpot()
 		noWay.clear()
 		goals = emptySet()
-		traveler.goTo(TravelGoal.Near(soul.near.x + 0.5, soul.near.y.toDouble(), soul.near.z + 0.5, NEAR_RADIUS), label(soul))
+		if (at != soul.near) LOGGER.info("Auto Fairy Souls: on the known way to {}, next {} from {} {} {}", soul.id, at.toShortString(), x.toInt(), y.toInt(), z.toInt())
+		traveler.goTo(TravelGoal.Near(at.x + 0.5, at.y.toDouble(), at.z + 0.5, NEAR_RADIUS), label(soul))
 	}
+
+	override fun isLoaded(at: BlockPos): Boolean = Minecraft.getInstance().level?.let { LoadedChunks.get(it, at.x shr 4, at.z shr 4) } != null
 
 	override fun sees(soul: FairySoul): Boolean = find(soul) != null
 

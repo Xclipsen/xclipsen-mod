@@ -20,6 +20,8 @@ Recording runs always, also with every module off, and only looks on: no command
 | `AutoFairySoulsBot` | the bot in the game: start, stop, failsafes, menus, deaths, the click. Implements `SoulBody` |
 | `SoulRun` | the run, state by state (pure, behind `SoulBody`) |
 | `SoulOrder` | which soul next (pure) |
+| `SoulRecipes` | the known ways to 31 hard souls, from `assets/xclipsen/data/fairy-soul-recipes.json` |
+| `RecipeWalk` | the next goal on such a way (pure) |
 | `SoulCountWalk` | the way through the menus to the counts, a `MenuWalk` |
 | `SoulExit` | the `/warp` out of a place no way leads on from |
 | `SoulStand` | the armor stand that is the soul |
@@ -78,7 +80,7 @@ not when all souls there are known to be found, and only with the profile's id: 
 |---|---|---|
 | `COUNT` | only if the island's count is unknown or older than 10 minutes: `/quests` > "Quest Log" > "Fairy Souls Guide". If `/quests` opens nothing, once over `/sbmenu`. If it cannot be read the chat says so, and the run goes on with what is known | `PICK` |
 | `PICK` | plans the round anew and takes its first soul | `GO`, `STAND`, or `DONE` with nothing left |
-| `GO` | the shared `Traveler` with `/warp`s to within 2.5 blocks of the listed place (`near`) | `STAND` once the armor stand is loaded and can be clicked from somewhere |
+| `GO` | the shared `Traveler` with `/warp`s to within 2.5 blocks of the listed place (`near`), or by a recipe (below) leg by leg | `STAND` once the armor stand is loaded and can be clicked from somewhere |
 | `STAND` | the `Traveler` to the quickest of the cells that see the stand within reach | `CLICK`, or `STEP` for an exact spot |
 | `STEP` | small sneaked steps to the spot in that cell, 4 s at most; else another place, 3 at most | `CLICK` |
 | `CLICK` | turns to it and right-clicks with the stand under the crosshair, never beside it. Another place after 3 s without a click that goes out, or at once if a block is in front of every look at it; 3 places of a kind at most | `ANSWER` |
@@ -98,6 +100,19 @@ fail in a row again after that, it is theirs and not the place's fault. The shar
 a mob within 8 blocks may hold the command back for 60 s. From the command to the arrival the failsafes leave out what they leave out
 during a trip's own `/warp`. After three tries the run ends the next time it is stuck, and says so. Without a usable `/warp` the souls are
 left out as "stuck here, no /warp leads out".
+
+**By a recipe** it goes to a soul the `Traveler` finds no way to, before that counts as "no way there"; where the stored map has no way at all
+(`only`) it does not try without. A soul the usual way leads to never needs its recipe. A recipe is a row of steps, and the mod knows two words:
+
+| Word | Meaning |
+|---|---|
+| `along` | follow SkyHanni's way, a list of places from where the island is entered to the soul |
+| `go` | to this feet cell, or within 2.5 blocks of it |
+
+The way is only a guide: each leg is a goal for the `Traveler`, always the farthest place up to 40 blocks ahead whose chunk is loaded. If no way leads there it
+tries half as far, down to the very next place; after that, or after 8 such legs without new ground, the soul waits as with no way there. It joins the way at the place
+nearest to the feet, a block of height counting as three, and does so again after a death, a `FREE` or a `/warp`. 8 blocks before the end of a leg the next one is
+named on the run. At the end of each the armor stand is looked for as ever, and if no way leads to that yet, the recipe goes on. Deaths and the ten minutes count as for any soul.
 
 **Left out** for this run, with the reason: no way there, stuck, no place to click from, nothing hangs there, 3 clicks without an answer,
 never under the crosshair, something in front of it, 3 deaths, more than 10 minutes, an answer that cannot be told to belong to it (then the menu is read
@@ -170,6 +185,13 @@ the found lists of the players name it: a soul that moved up to 6 blocks keeps i
 removed soul goes to `retired`. The spirit cave's soul in The Park is corrected by hand (`CORRECTED`), NEU still has its old place. Put
 the revisions into `assets/xclipsen/licenses`.
 
+`scripts/fairy-soul-recipes.py` builds the recipes from the ones worked out offline (`recipes.json`, kept on netcup) and SkyHanni's graphs. A soul whose recipe has a word
+the mod does not know stays out and is gone to as any other. After an update of SkyHanni's graphs, or with a new word:
+
+```
+python3 -I scripts/fairy-soul-recipes.py data/research/auto-fairy-souls/recipes/recipes.json <SkyHanni repo>
+```
+
 `needs` is filled in by hand, from the wiki. It says what the way to a soul may ask for:
 
 | Word | Meaning |
@@ -206,5 +228,7 @@ menu walk, death, break, start blocker, last stop, the traveler and the failsafe
 - whether `/quests` opens the menu directly, and what its items are called
 - whether a soul is a marker armor stand (then nothing is under the crosshair, and `SoulStand` does not take it)
 - whether a click with the held item in hand does anything else
+- whether SkyHanni's ways hold: 23 of the 31 souls with a recipe hang where the stored maps have nothing, so nobody has seen the `Traveler` go there. The log has a line
+  `on the known way to ...` for every leg
 - which souls end as "no place to click it from", and whether a click from a spot counts: the places come from the armor stand's box as it
   hangs there, offline only a guess (`SoulSpotsTest` has the ground around 14 souls and two guesses)

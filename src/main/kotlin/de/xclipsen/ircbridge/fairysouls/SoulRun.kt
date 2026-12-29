@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.fairysouls
 
+import net.minecraft.core.BlockPos
 import java.util.Locale
 
 /** What a [SoulRun] sees and does in the game ([AutoFairySoulsBot]; a fake one in its tests). */
@@ -69,7 +70,11 @@ internal interface SoulBody {
 
 	/** It failed because no way leads there; one may lead to other places. */
 	val hasNoWay: Boolean
-	fun goNear(soul: FairySoul)
+	/** Sets out for [at], or as near to it as a way leads, on the way to [soul]. */
+	fun goNear(soul: FairySoul, at: BlockPos)
+
+	/** The world around [at] is there to look for ways in. */
+	fun isLoaded(at: BlockPos): Boolean
 
 	/** Whether the soul's armor stand is loaded. */
 	fun sees(soul: FairySoul): Boolean
@@ -114,9 +119,12 @@ internal interface SoulBody {
  * That no way leads to a soul is held against the place first: the soul comes up once more, after those not tried yet, from
  * elsewhere or once nothing else is left. Two of them in a row from the same place mean that the bot is stuck there, and it gets out by `/warp`.
  *
+ * Where no way leads to a soul but a recipe is known ([recipeOf]), it follows that ([RecipeWalk]) and is next to it at the end like after any
+ * other way.
+ *
  * The rules only: [SoulBody] is the game, and the failsafes are the bot's. Client thread.
  */
-internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
+internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private val recipeOf: (FairySoul) -> SoulRecipe? = SoulRecipes::of) {
 	enum class State(val label: String) {
 		COUNT("Reading the menu"),
 		PICK("Choosing a soul"),
@@ -179,6 +187,10 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 	/** The menu was open when the player died: it is read once they are back. */
 	private var readsAgain = false
 	private val order = SoulOrder()
+
+	/** The recipe it follows to the current soul, and all souls it did that for: they are gone to by it from then on. */
+	private var recipe: RecipeWalk? = null
+	private val byRecipe = HashSet<String>()
 
 	/** The souls no way led to, the last time each: they come up once more. */
 	private val postponed = HashMap<String, NoWay>()
@@ -273,9 +285,28 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 	}
 
 	private fun setOut(soul: FairySoul) {
+		recipe = null
+		val known = recipeOf(soul)
+		if (known != null && (known.isOnlyWay || soul.id in byRecipe) && begin(known)) return
 		if (goToStand(soul, SoulBody.Stand.MIDDLE)) return
-		body.goNear(soul)
+		goNear(soul, soul.near)
+	}
+
+	private fun goNear(soul: FairySoul, at: BlockPos) {
+		body.goNear(soul, at)
 		enter(State.GO)
+	}
+
+	/** From the place of its way nearest to the feet on. */
+	private fun begin(recipe: SoulRecipe): Boolean {
+		byRecipe += recipe.soul.id
+		return RecipeWalk(recipe, body::isLoaded).also { this.recipe = it }.let { follow(recipe.soul, it.goOn(body.x, body.y, body.z)) }
+	}
+
+	/** To the [next] goal of the recipe; without one it is over, and what comes next is as without any. */
+	private fun follow(soul: FairySoul, next: BlockPos?): Boolean {
+		if (next != null) goNear(soul, next) else recipe = null
+		return next != null
 	}
 
 	private fun goToStand(soul: FairySoul, kind: SoulBody.Stand): Boolean {
@@ -292,6 +323,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 
 	private fun go(soul: FairySoul) {
 		if (isOver(soul)) return
+		recipe?.let { return go(soul, it) }
 		if (ticks % LOOK_TICKS == 0L && goToStand(soul, SoulBody.Stand.MIDDLE)) return
 		when (body.trip) {
 			SoulBody.Trip.RUNNING -> {
@@ -312,6 +344,17 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		}
 	}
 
+	/** On a leg of [recipe]. At the end of each the armor stand is looked for, which may hang behind a wall before that. */
+	private fun go(soul: FairySoul, recipe: RecipeWalk) {
+		when {
+			body.trip == SoulBody.Trip.FAILED -> if (!body.hasNoWay || !follow(soul, recipe.fallBack(body.x, body.y, body.z))) failed(soul, SoulBody.Stand.MIDDLE)
+			body.trip == SoulBody.Trip.ARRIVED || recipe.isClose(body.x, body.y, body.z) -> {
+				lastNoWay = null
+				if (!goToStand(soul, SoulBody.Stand.MIDDLE)) follow(soul, recipe.goOn(body.x, body.y, body.z))
+			}
+		}
+	}
+
 	private fun stand(soul: FairySoul) {
 		if (isOver(soul)) return
 		when (body.trip) {
@@ -322,7 +365,11 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 				body.hold()
 				aim()
 			}
-			SoulBody.Trip.FAILED -> failed(soul, after(stand))
+			SoulBody.Trip.FAILED -> {
+				// The recipe may still lead there.
+				val recipe = recipe
+				if (recipe == null || !body.hasNoWay || !follow(soul, recipe.goOn(body.x, body.y, body.z))) failed(soul, after(stand))
+			}
 		}
 	}
 
@@ -330,6 +377,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 	private fun failed(soul: FairySoul, next: SoulBody.Stand?) {
 		if (body.hasNoWay && next != null && goToAnyStand(soul, next)) return
 		if (!body.hasNoWay) return leaveOut(soul, body.tripProblem)
+		if (soul.id !in byRecipe && recipeOf(soul)?.let(::begin) == true) return
 		val failure = NoWay(soul, body.x, body.y, body.z)
 		doubted += soul.id
 		val last = lastNoWay

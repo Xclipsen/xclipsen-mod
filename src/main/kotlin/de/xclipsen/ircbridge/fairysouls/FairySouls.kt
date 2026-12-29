@@ -69,7 +69,8 @@ internal object FairySouls {
 		return FairySoul(id, island, at, near, needs, line["since"]?.asString)
 	}
 
-	private fun place(id: String, value: JsonElement): BlockPos {
+	/** A block written as [x, y, z], for the line of [id]. */
+	fun place(id: String, value: JsonElement): BlockPos {
 		val at = value.asJsonArray.map { it.asInt }
 		require(at.size == 3 && abs(at[0]) <= MAX_XZ && abs(at[2]) <= MAX_XZ && at[1] in Y_RANGE) { "$id: bad place $at" }
 		return BlockPos(at[0], at[1], at[2])
