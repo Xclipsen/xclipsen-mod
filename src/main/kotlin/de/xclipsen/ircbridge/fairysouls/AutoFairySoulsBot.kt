@@ -246,7 +246,11 @@ internal object AutoFairySoulsBot : SoulBody {
 			// It may have brought the player back on another server.
 			isComingBack || deathWatch.check(tick) == DeathWatch.Verdict.DEATH -> if (!isComingBack) died()
 			// Its own `/warp`: on another server of the island it goes on.
-			isWarping -> failsafe.onWorldChange()?.let { stop(it, BotStopCause.FAILSAFE) }
+			isWarping -> {
+				// The answer to the command may come before the next tick allows it.
+				failsafe.allowTeleports()
+				failsafe.onWorldChange()
+			}
 			// Everyone is taken off the server, no reason for an alarm.
 			WarpWatch.restart.movedPlayer -> stop("the server restarted; start it again when you are back", BotStopCause.END)
 			else -> stop(failsafe.onWorldChange() ?: "the world changed", BotStopCause.FAILSAFE)
