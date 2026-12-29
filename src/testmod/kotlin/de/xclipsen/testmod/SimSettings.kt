@@ -560,6 +560,7 @@ object SimSettings {
 	val SOUL_DEATH_IN_MENU = int("soulDeathInMenu", Category.SOULS, 0, 0, 20, "", "The player dies as the n-th menu has opened (0 = never).")
 
 	val SOUL_MENU_FEWER = int("soulMenuFewer", Category.SOULS, 0, 0, 100, "", "How many of the found souls the guide leaves out of the island's count.")
+	val SOUL_TAB = bool("soulTab", Category.SOULS, true, "The tab list has the line \"Fairy Souls: x/y\" (off: as without its widget).")
 	val SOUL_OTHERS_FOUND = bool("soulOthersFound", Category.SOULS, true, "The guide counts every other island as full (off: as empty).")
 
 	// ── Presets ─────────────────────────────────────────────────────────

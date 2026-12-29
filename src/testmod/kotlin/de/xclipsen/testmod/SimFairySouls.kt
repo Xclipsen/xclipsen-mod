@@ -82,7 +82,7 @@ internal object SimFairySouls {
 		area = here
 		state = SimSoulState(ids, found.found, SimSettings.SOUL_CLICKS.value)
 		hung = souls.map(::Hung)
-		stats.reset(server.tickCount, found.known, mayDoubt = shown(found.found.size) < found.known.size)
+		stats.reset(server.tickCount, found.known, mayDoubt = !SimSettings.SOUL_TAB.value && shown(found.found.size) < found.known.size)
 		menusOpened = 0
 		deathsLeft = if (SimSettings.SOUL_DEATH_AT.value > 0) SimSettings.SOUL_DEATH_TIMES.value else 0
 		before = found
@@ -326,7 +326,9 @@ internal object SimFairySouls {
 		tabDue = false
 		tab.show(
 			server,
-			listOf("§b§lArea: §r§7${area.label}", " Fairy Souls: §e${state.found.size}§7/§d${area.total}", "§e§lProfile: §r§a$PROFILE_NAME").map { Component.literal(it) },
+			listOfNotNull(
+				"§b§lArea: §r§7${area.label}", " Fairy Souls: §e${state.found.size}§7/§d${area.total}".takeIf { SimSettings.SOUL_TAB.value }, "§e§lProfile: §r§a$PROFILE_NAME",
+			).map { Component.literal(it) },
 		)
 	}
 
