@@ -6,6 +6,18 @@ import java.util.Locale
 internal interface SoulBody {
 	enum class Trip { RUNNING, ARRIVED, FAILED }
 
+	/** Which places to click a soul from; what comes first needs less. */
+	enum class Stand {
+		/** Wherever in a cell the way ends. */
+		MIDDLE,
+
+		/** An exact spot, reached with small sneaked steps ([step]): beside the middle of a cell, or at its edge. */
+		SPOT,
+
+		/** A spot to jump on, with the click in the air. */
+		HOP,
+	}
+
 	enum class Click {
 		/** Still turning to the soul, or something is in front of it. */
 		NOT_YET,
@@ -40,13 +52,19 @@ internal interface SoulBody {
 	/** The way there ([goNear], [goToStand]). */
 	val trip: Trip
 	val tripProblem: String
+
+	/** It failed because no way leads there; one may lead to other places. */
+	val hasNoWay: Boolean
 	fun goNear(soul: FairySoul)
 
 	/** Whether the soul's armor stand is loaded. */
 	fun sees(soul: FairySoul): Boolean
 
-	/** Sets out for the quickest place to click [soul] from that is not one of [without]; false when there is none. */
-	fun goToStand(soul: FairySoul, without: Set<Long>): Boolean
+	/** Sets out for the quickest place of the kind [stand] to click [soul] from that is not in one of the cells [without]; false when there is none. */
+	fun goToStand(soul: FairySoul, stand: Stand, without: Set<Long>): Boolean
+
+	/** Once the way to a [Stand.SPOT] or [Stand.HOP] is over: a tick of the steps to the spot itself; true when the feet rest there. */
+	fun step(soul: FairySoul): Boolean
 
 	/** Turns to [soul] and clicks it as soon as it is under the crosshair. */
 	fun click(soul: FairySoul): Click
@@ -78,6 +96,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		PICK("Choosing a soul"),
 		GO("On the way"),
 		STAND("Next to a soul"),
+		STEP("Stepping to the spot"),
 		CLICK("Clicking"),
 		ANSWER("Waiting for the answer"),
 		RESPAWN("Coming back"),
@@ -102,6 +121,9 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 	/** The feet cells the current soul could not be clicked from, and how often that was so. */
 	private val badStands = HashSet<Long>()
 	private var tries = 0
+
+	/** The kind of place it goes to or stands at. */
+	private var stand = SoulBody.Stand.MIDDLE
 
 	/** When the counts are read again because of an answer that belongs to no soul for sure; -1: not. */
 	private var recountTick = -1L
@@ -128,6 +150,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 			State.PICK -> pick()
 			State.GO -> go(current ?: return enter(State.PICK))
 			State.STAND -> stand(current ?: return enter(State.PICK))
+			State.STEP -> step(current ?: return enter(State.PICK))
 			State.CLICK -> click(current ?: return enter(State.PICK))
 			State.ANSWER -> answer(current ?: return enter(State.PICK))
 			State.RESPAWN -> if (body.isBack) goOn()
@@ -182,25 +205,31 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 	}
 
 	private fun setOut(soul: FairySoul) {
-		if (goToStand(soul)) return
+		if (goToStand(soul, SoulBody.Stand.MIDDLE)) return
 		body.goNear(soul)
 		enter(State.GO)
 	}
 
-	private fun goToStand(soul: FairySoul): Boolean {
-		if (!body.sees(soul) || !body.goToStand(soul, badStands)) return false
+	private fun goToStand(soul: FairySoul, kind: SoulBody.Stand): Boolean {
+		if (!body.sees(soul) || !body.goToStand(soul, kind, badStands)) return false
+		stand = kind
 		enter(State.STAND)
 		return true
 	}
 
+	/** To a place of the kind [from], and only without any of that kind to one that needs more. */
+	private fun goToAnyStand(soul: FairySoul, from: SoulBody.Stand): Boolean = SoulBody.Stand.entries.any { it >= from && goToStand(soul, it) }
+
 	private fun go(soul: FairySoul) {
 		if (isOver(soul)) return
-		if (ticks % LOOK_TICKS == 0L && goToStand(soul)) return
+		if (ticks % LOOK_TICKS == 0L && goToStand(soul, SoulBody.Stand.MIDDLE)) return
 		when (body.trip) {
 			SoulBody.Trip.RUNNING -> arrivedTick = -1
-			SoulBody.Trip.FAILED -> leaveOut(soul, body.tripProblem)
+			SoulBody.Trip.FAILED -> leaveOutUnless(soul, SoulBody.Stand.MIDDLE)
 			SoulBody.Trip.ARRIVED -> {
 				if (arrivedTick < 0) arrivedTick = body.tick
+				// As near as it gets, and the middle of no cell will do.
+				if (ticks % LOOK_TICKS == 0L && goToAnyStand(soul, SoulBody.Stand.SPOT)) return
 				if (body.tick - arrivedTick > SEARCH_TICKS) leaveOut(soul, if (body.sees(soul)) "no place to click it from" else "nothing hangs there")
 			}
 		}
@@ -211,11 +240,30 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		when (body.trip) {
 			SoulBody.Trip.RUNNING -> Unit
 			SoulBody.Trip.ARRIVED -> {
+				if (stand != SoulBody.Stand.MIDDLE) return enter(State.STEP)
 				body.hold()
 				enter(State.CLICK)
 			}
-			SoulBody.Trip.FAILED -> leaveOut(soul, body.tripProblem)
+			SoulBody.Trip.FAILED -> leaveOutUnless(soul, SoulBody.Stand.entries.getOrNull(stand.ordinal + 1))
 		}
+	}
+
+	/** The way failed: without one it goes to a place of another kind, from [next] on, if there is any. */
+	private fun leaveOutUnless(soul: FairySoul, next: SoulBody.Stand?) {
+		val problem = body.tripProblem
+		if (!body.hasNoWay || next == null || !goToAnyStand(soul, next)) leaveOut(soul, problem)
+	}
+
+	private fun step(soul: FairySoul) {
+		if (isOver(soul)) return
+		if (body.step(soul)) return enter(State.CLICK)
+		if (ticks > STEP_TICKS) tryElsewhere(soul, "the exact spot to click it from was not reached")
+	}
+
+	/** It cannot be clicked from here: the next place, up to [MOST_STANDS] of them. */
+	private fun tryElsewhere(soul: FairySoul, reason: String) {
+		body.cell?.let(badStands::add)
+		if (++tries >= MOST_STANDS || !goToAnyStand(soul, stand)) leaveOut(soul, reason)
 	}
 
 	/** Found meanwhile some other way, or it takes too long. */
@@ -243,8 +291,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		}
 		if (ticks <= AIM_TICKS) return
 		// Not from here: something is in front of it that the look at the blocks did not show.
-		body.cell?.let(badStands::add)
-		if (++tries >= MOST_STANDS || !goToStand(soul)) leaveOut(soul, "it never came under the crosshair")
+		tryElsewhere(soul, "it never came under the crosshair")
 	}
 
 	private fun answer(soul: FairySoul) {
@@ -330,6 +377,9 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		/** The armor stand may come a moment after the feet. */
 		private const val SEARCH_TICKS = 40L
 		private const val AIM_TICKS = 60L
+
+		/** Four seconds of small steps. */
+		private const val STEP_TICKS = 80L
 		private const val MOST_STANDS = 3
 		private const val ANSWER_TICKS = 20L
 		private const val MOST_CLICKS = 3

@@ -19,34 +19,47 @@ import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.automation.SentCommands
+import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.safety.BotChat
 import de.xclipsen.ircbridge.automation.safety.BotFailsafe
 import de.xclipsen.ircbridge.automation.safety.BotFailsafeAlert
 import de.xclipsen.ircbridge.automation.safety.BotOwnInput
 import de.xclipsen.ircbridge.automation.safety.BotScreenPolicy
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
+import de.xclipsen.ircbridge.automation.travel.PadKeys
+import de.xclipsen.ircbridge.automation.travel.SpotSteps
 import de.xclipsen.ircbridge.automation.travel.StayAfloat
 import de.xclipsen.ircbridge.automation.travel.TravelGoal
 import de.xclipsen.ircbridge.automation.travel.TravelOptions
 import de.xclipsen.ircbridge.automation.travel.Traveler
+import de.xclipsen.ircbridge.automation.travel.WalkCells
+import de.xclipsen.ircbridge.automation.travel.WalkKeys
+import de.xclipsen.ircbridge.automation.travel.WalkPhysics
+import de.xclipsen.ircbridge.automation.travel.WalkSteering
 import de.xclipsen.ircbridge.automation.travel.WarpWatch
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.minecraft.ChatFormatting
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.ChatScreen
 import net.minecraft.client.gui.screens.PauseScreen
+import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.level.ClipContext
+import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.EntityHitResult
+import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
 import org.slf4j.LoggerFactory
 import java.util.Locale
 import kotlin.math.sqrt
+import kotlin.random.Random
 
 /**
  * The module Auto Fairy Souls (docs/auto-fairy-souls.md): goes to the Fairy Souls the player's profile still misses on the
@@ -100,6 +113,22 @@ internal object AutoFairySoulsBot : SoulBody {
 	/** The armor stand of the soul it is after, and the tick of the last click on it. */
 	private var stand: Entity? = null
 	private var clickTick = -1L
+
+	/** The cells it is on the way to, and those of them no way leads to: no other kind of stand needs to try them again. */
+	private var goals: Set<Long> = emptySet()
+	private val noWay = HashSet<Long>()
+
+	/** The exact spots of the way it is on by their cells, and the one it steps to or stands at ([step]). */
+	private var spots: Map<Long, SoulSpot> = emptyMap()
+	private var spot: SoulSpot? = null
+	private val spotSteps = SpotSteps()
+
+	/** The feet came to rest at [spot]: no more keys. */
+	private var isPlaced = false
+
+	/** The jump on the spot goes up or is about to ([hop]). */
+	private var isHopping = false
+	private val body = WalkSteering.Body()
 
 	/** Waiting for the profile's id before a start ([askProfile]). */
 	private var asking: Asking? = null
@@ -412,6 +441,7 @@ internal object AutoFairySoulsBot : SoulBody {
 	override val z: Double get() = Minecraft.getInstance().player?.z ?: 0.0
 	override val cell: Long?
 		get() {
+			spot?.let { return it.cell }
 			val client = Minecraft.getInstance()
 			val player = client.player ?: return null
 			return SoulStands.cellOf(EtherwarpRays.levelCells(client.level ?: return null), player.x, player.y, player.z)
@@ -435,22 +465,104 @@ internal object AutoFairySoulsBot : SoulBody {
 			Traveler.Status.FAILED -> SoulBody.Trip.FAILED
 			else -> SoulBody.Trip.RUNNING
 		}
-	override val tripProblem: String get() = if (traveler.failure == Traveler.Failure.NO_WAY) "no way there" else traveler.failureText
+	override val hasNoWay: Boolean get() = traveler.failure == Traveler.Failure.NO_WAY
+	override val tripProblem: String get() = if (hasNoWay) "no way there" else traveler.failureText
 
 	override fun goNear(soul: FairySoul) {
 		stand = null
+		leaveSpot()
+		noWay.clear()
+		goals = emptySet()
 		traveler.goTo(TravelGoal.Near(soul.near.x + 0.5, soul.near.y.toDouble(), soul.near.z + 0.5, NEAR_RADIUS), label(soul))
 	}
 
 	override fun sees(soul: FairySoul): Boolean = find(soul) != null
 
-	override fun goToStand(soul: FairySoul, without: Set<Long>): Boolean {
-		val level = Minecraft.getInstance().level ?: return false
-		val entity = find(soul) ?: return false
-		val stands = SoulStands.find(EtherwarpRays.levelCells(level), entity.boundingBox, without)
+	override fun goToStand(soul: FairySoul, stand: SoulBody.Stand, without: Set<Long>): Boolean {
+		val client = Minecraft.getInstance()
+		val level = client.level ?: return false
+		val player = client.player ?: return false
+		val box = find(soul)?.boundingBox ?: return false
+		if (trip == SoulBody.Trip.FAILED && hasNoWay) noWay += goals
+		val cells = EtherwarpRays.levelCells(level)
+		val sight = sight(level, player)
+		val found = when (stand) {
+			SoulBody.Stand.MIDDLE -> emptyMap()
+			SoulBody.Stand.SPOT -> SoulSpots(cells, sight, box).find(without + noWay)
+			SoulBody.Stand.HOP -> SoulSpots(cells, sight, box).findHops(WalkPhysics.read(player), without + noWay)
+		}
+		val stands = if (stand == SoulBody.Stand.MIDDLE) SoulStands.find(cells, sight, box, without) else LongOpenHashSet(found.keys)
 		if (stands.isEmpty()) return false
+		leaveSpot()
+		spots = found
+		goals = stands
 		traveler.goTo(TravelGoal.AnyOf(stands), label(soul))
 		return true
+	}
+
+	/**
+	 * After the way to an exact spot: crouched, with the camera at rest, one tick of a key after the other ([SpotSteps]), and up
+	 * again for a spot that needs that.
+	 */
+	override fun step(soul: FairySoul): Boolean {
+		val client = Minecraft.getInstance()
+		val player = client.player ?: return false
+		val level = client.level ?: return false
+		val box = find(soul)?.boundingBox ?: return false
+		val cells = EtherwarpRays.levelCells(level)
+		val spot = spot ?: spotAt(cells, player)?.also { spot = it } ?: return false
+		press(NO_KEYS)
+		AutomationInput.sneak = !isPlaced || spot.sneaks
+		if (isPlaced) return player.isCrouching == spot.sneaks
+		if (!HumanRotation.isActive) lookFrom(player, sight(level, player), spot, box)
+		if (!player.isCrouching || !HumanRotation.isSettled(player)) return false
+		val places = SoulSpots(cells, sight(level, player), box)
+		val physics = WalkPhysics.read(player)
+		body.read(player, physics, level.getBlockState(player.blockPosBelowThatAffectsMyMovement).block.friction.toDouble(), 0.0, 0.0, Float.NaN)
+		val keys = spotSteps.keys(cells, body, spot.x, spot.z) { x, y, z -> if (spot.hops) places.hop(x, y, z, physics) != null else places.sees(x, y, z, spot.sneaks) }
+		if (spotSteps.isThere) {
+			isPlaced = true
+			// The click takes its own aim, from where the feet really are.
+			HumanRotation.clear()
+		}
+		if (spotSteps.isStuck) HumanRotation.setTarget(player, player.yRot + TURNS.random() * if (Random.nextBoolean()) 1 else -1, player.xRot, durationMs = AIM_MS)
+		press(keys)
+		return false
+	}
+
+	/** The spot of the cell the feet arrived in, or the nearest one. */
+	private fun spotAt(cells: WarpCells, player: LocalPlayer): SoulSpot? =
+		spots[SoulStands.cellOf(cells, player.x, player.y, player.z)] ?: spots.values.minByOrNull { player.distanceToSqr(it.x, it.y, it.z) }
+
+	private fun lookFrom(player: LocalPlayer, sight: SoulSight, spot: SoulSpot, box: AABB) {
+		val eyes = Vec3(spot.x, spot.y + if (spot.sneaks) EtherwarpRays.SNEAK_EYE_HEIGHT else WalkCells.EYE_HEIGHT, spot.z)
+		lookAt(player, eyes, SoulStands.aim(sight, eyes, box) ?: box.center)
+	}
+
+	private fun lookAt(player: LocalPlayer, eyes: Vec3, at: Vec3) {
+		val rotation = EtherwarpRays.rotationTo(eyes.x, eyes.y, eyes.z, at.x, at.y, at.z)
+		HumanRotation.setTarget(player, rotation[0], rotation[1], durationMs = AIM_MS)
+	}
+
+	private fun press(keys: PadKeys.Keys) {
+		if (!WalkKeys.active) WalkKeys.activate()
+		WalkKeys.release()
+		WalkKeys.forward = keys.forward > 0
+		WalkKeys.back = keys.forward < 0
+		WalkKeys.left = keys.left > 0
+		WalkKeys.right = keys.left < 0
+		WalkKeys.jump = keys.jump
+	}
+
+	/** Keys and sneak of [step] and [hop] are let go. */
+	private fun leaveSpot() {
+		spots = emptyMap()
+		if (spot == null) return
+		spot = null
+		isPlaced = false
+		isHopping = false
+		WalkKeys.deactivate()
+		AutomationInput.sneak = false
 	}
 
 	override fun click(soul: FairySoul): SoulBody.Click {
@@ -459,19 +571,55 @@ internal object AutoFairySoulsBot : SoulBody {
 		val level = client.level ?: return SoulBody.Click.NOT_YET
 		val entity = find(soul) ?: return SoulBody.Click.NO_STAND
 		if (!AutomationInput.selectHotbar(player, clickSlot(player))) return SoulBody.Click.NOT_YET
+		if (spot?.hops == true) return hop(client, player, level, entity)
 		val hit = client.hitResult
 		if (HumanRotation.isSettledPrecise(player) && hit is EntityHitResult && hit.entity === entity) {
-			if (client.gui.screen() != null || !AutomationInput.canClickThisTick() || isTooFar(hit, player)) return SoulBody.Click.NOT_YET
-			val sent = AutomationInput.clickUse(client) { fresh -> if (fresh is EntityHitResult && fresh.entity === entity && !isTooFar(fresh, player)) null else "not on the soul" }
-			if (!sent) return SoulBody.Click.NOT_YET
-			clickTick = tick
-			return SoulBody.Click.SENT
+			if (isTooFar(hit, player)) return SoulBody.Click.NOT_YET
+			return clickOn(client, player, entity)
 		}
 		if (HumanRotation.isPrecise && !HumanRotation.isSettledPrecise(player)) return SoulBody.Click.NOT_YET
-		val at = SoulStands.aim(EtherwarpRays.levelCells(level), player.eyePosition, entity.boundingBox) ?: return SoulBody.Click.NOT_YET
-		val rotation = EtherwarpRays.rotationTo(player.x, player.eyeY, player.z, at.x, at.y, at.z)
-		HumanRotation.setTarget(player, rotation[0], rotation[1], durationMs = AIM_MS)
+		val at = SoulStands.aim(sight(level, player), player.eyePosition, entity.boundingBox) ?: return SoulBody.Click.NOT_YET
+		lookAt(player, player.eyePosition, at)
 		return SoulBody.Click.NOT_YET
+	}
+
+	/** The click, which goes out in the next tick if the soul is under the crosshair then. */
+	private fun clickOn(client: Minecraft, player: LocalPlayer, entity: Entity): SoulBody.Click {
+		if (client.gui.screen() != null || !AutomationInput.canClickThisTick()) return SoulBody.Click.NOT_YET
+		val sent = AutomationInput.clickUse(client) { fresh -> if (fresh is EntityHitResult && fresh.entity === entity && !isTooFar(fresh, player)) null else "not on the soul" }
+		if (!sent) return SoulBody.Click.NOT_YET
+		clickTick = tick
+		return SoulBody.Click.SENT
+	}
+
+	/** A jump on the spot, with the camera already where the soul comes under the crosshair on the way, and the click as soon as it does. */
+	private fun hop(client: Minecraft, player: LocalPlayer, level: ClientLevel, entity: Entity): SoulBody.Click {
+		press(NO_KEYS)
+		val sight = sight(level, player)
+		if (!player.onGround()) {
+			// The next tick's pick is from where the body is now.
+			return if (SoulStands.isOn(sight, player.eyePosition, player.lookAngle, entity.boundingBox)) clickOn(client, player, entity) else SoulBody.Click.NOT_YET
+		}
+		if (isHopping) {
+			// Pressed in the last tick, or down again: once more from the start.
+			isHopping = false
+			HumanRotation.clear()
+			return SoulBody.Click.NOT_YET
+		}
+		if (HumanRotation.isActive) {
+			if (!HumanRotation.isSettledPrecise(player)) return SoulBody.Click.NOT_YET
+			isHopping = true
+			press(PadKeys.Keys(0, 0, jump = true))
+			return SoulBody.Click.NOT_YET
+		}
+		val hop = SoulSpots(EtherwarpRays.levelCells(level), sight, entity.boundingBox).hop(player.x, player.y, player.z, WalkPhysics.read(player)) ?: return SoulBody.Click.NOT_YET
+		HumanRotation.setTarget(player, hop.yaw, hop.pitch, durationMs = AIM_MS)
+		return SoulBody.Click.NOT_YET
+	}
+
+	/** As the crosshair picks a block: by its outline. */
+	private fun sight(level: ClientLevel, player: LocalPlayer) = SoulSight { from, to ->
+		level.clip(ClipContext(from, to, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player)).type == HitResult.Type.MISS
 	}
 
 	private fun isTooFar(hit: EntityHitResult, player: LocalPlayer): Boolean = hit.location.distanceToSqr(player.eyePosition) > SoulStands.REACH * SoulStands.REACH
@@ -480,6 +628,8 @@ internal object AutoFairySoulsBot : SoulBody {
 
 	override fun hold() {
 		stand = null
+		leaveSpot()
+		noWay.clear()
 		traveler.hold()
 		HumanRotation.clear()
 	}
@@ -598,5 +748,9 @@ internal object AutoFairySoulsBot : SoulBody {
 	private const val HOTBAR = 9
 	private const val TITLE_STAY_TICKS = 60
 	private val AIM_MS = 140..260
+
+	/** Degrees the camera turns when the keys do not get the feet any closer to the spot. */
+	private val TURNS = 12..35
+	private val NO_KEYS = PadKeys.Keys(0, 0)
 	private val REPORTED = setOf("FALL", "STALL", "LAVA_IN", "LAVA_OUT", "SCROLL")
 }
