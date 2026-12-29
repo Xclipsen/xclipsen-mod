@@ -92,6 +92,7 @@ class SoulRunTest {
 
 		/** How to get to one of the souls. */
 		var recipe: SoulRecipe? = null
+		var recipes: Map<String, SoulRecipe> = emptyMap()
 
 		/** Blocks. */
 		var seesFrom = 5
@@ -203,7 +204,7 @@ class SoulRunTest {
 		}
 
 		fun play(readsCounts: Boolean = false, ticks: Int = 5_000): SoulRun {
-			run = SoulRun(this, readsCounts) { soul -> recipe?.takeIf { it.soul === soul } }
+			run = SoulRun(this, readsCounts) { soul -> recipe?.takeIf { it.soul === soul } ?: recipes[soul.id] }
 			repeat(ticks) { if (!run.isDone) step() }
 			return run
 		}
@@ -945,6 +946,42 @@ class SoulRunTest {
 		carried.fallen = { carried.clicks.isNotEmpty() }
 		assertEquals(0, carried.play().foundNow)
 		assertEquals(once + once, carried.trips)
+	}
+
+	/** Every soul but the last one only by the body itself, into a place no way leads on from. */
+	private fun pockets(): Game = many().also { game ->
+		game.recipes = game.all.dropLast(1).associate { it.id to SoulRecipe(it, true, listOf(SoulStep.Go(BlockPos(it.at.x - 5, 70, 0)), SoulStep.Move(listOf(BodyStep(it.at.x + 0.5, 60.0, 0.5))))) }
+		game.noWay = { game.all.dropLast(1).any { soul -> soul !== it && soul.at.x.toDouble() == game.x } }
+	}
+
+	@Test
+	fun `where a recipe took the body by itself one soul without a way is enough to get out, as often as that is`() {
+		val game = pockets()
+		val run = game.play()
+		assertEquals(9, run.foundNow, run.summary("Safari"))
+		assertEquals(7, game.exits)
+		assertEquals("", run.problem)
+	}
+
+	@Test
+	fun `without a warp out of there it goes on as at any other place`() {
+		val game = pockets()
+		game.ways = { SoulBody.Exit.NO_WARP }
+		val run = game.play()
+		assertEquals(1, run.foundNow)
+		assertEquals(setOf("stuck here, no /warp leads out"), run.leftOut.map { it.reason }.toSet())
+		assertTrue(run.isDone)
+	}
+
+	@Test
+	fun `a recipe that leads no further after a move is tried once more, from outside`() {
+		val game = throughWater(SoulStep.Go(BlockPos(209, 65, 0)))
+		game.noWay = { game.x == 208.0 }
+		game.opens = 100.0
+		val run = game.play()
+		assertEquals("no way there", run.leftOut.singleOrNull()?.reason)
+		assertEquals(1, game.exits)
+		assertEquals(listOf("cell 200", "move 208", "leg 209", "stand 210", "cell 200", "move 208", "leg 209", "stand 210"), game.trips)
 	}
 
 	@Test

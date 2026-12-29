@@ -185,6 +185,8 @@ any soul. A place in another closed part of the island is reached by the same tr
 - It gives up as well when it takes too long, comes more than 2 blocks off the way, falls past the point or into something harmful. All keys
   go up, the `Traveler` takes the body (up in water, out of lava), and the recipe begins anew; after the second time the soul is left out.
 - Where the recipe ends in the water the soul is clicked from there, with the body held at the point. The rules of the click are the same.
+- *Out again*: hardly any place a `move` leads to has a way on. So the first soul no way leads to from there is not held against that soul: the bot gets out by
+  `/warp` at once, and not as one of the three tries. If the recipe itself leads no further after a `move`, the soul's second try begins outside as well.
 - The failsafe looks for jumps of more than 6 blocks in a tick. A fall has less than 4, so none of this trips it, and a foreign teleport
   still does.
 
@@ -280,8 +282,9 @@ Of the 60 offline recipes 22 are in the file, and the 23 souls without stored te
 
 The other 11 (`edge` and `etherwarp` with nothing but a `go`, or a hop) should need no recipe: the exact stands and the direct etherwarp are meant for them. For a new word: a step in
 `SoulRecipes`, what the body does with it in `RecipeWalk` and `SoulRun`, the word in `WORDS` and the kind in `KINDS` of the script, and a
-proof on the stored map as in `BodyStepsTest`. Between two `move`s the body goes straight; where `recipes.json` leaves a
-bend out, it goes into `BENDS`.
+proof on the stored map as in `BodyStepsTest`. Between two `move`s the body goes straight; what
+`recipes.json` leaves out goes into `BENDS`, and a better cell for the `Traveler` to end in into `CELLS`: on dry land with room behind it, not at the top of a
+waterfall with the void below. The last `move` has to end where the `Traveler` can stand or float (two blocks of air over the water), or there is no way on.
 
 `needs` is filled in by hand, from the wiki. It says what the way to a soul may ask for:
 

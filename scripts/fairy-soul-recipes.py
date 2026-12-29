@@ -28,10 +28,19 @@ WORDS = {'go', 'walk', 'fall', 'sink', 'swim'}
 KINDS = ('graph', 'water', 'drop')
 # Those of them that start where the Traveler gets to by itself, without SkyHanni's way.
 OWN_WAY = ('water', 'drop')
-# Bends on the way to a point the recipes leave out: the steps go straight from one to the next.
+# What the body does instead of going straight to a point of the recipes: around a bend they leave out, or on to where the Traveler can take
+# over again (with two blocks of air over the water).
 BENDS = {
-    ('galatea_-565_95_17', (-560.5, 93, 14.5)): [[-560.5, 92, 13.5]],
-    ('torrhus_canyon_-618_125_179', (-624.5, 122, 186.5)): [[-635, 119, 190], [-631.5, 119.3, 189.6], [-629.6, 121.2, 188.4], [-629.4, 122.4, 185.9]],
+    ('galatea_-565_95_17', (-560.5, 93, 14.5)): [[-560.5, 92, 13.5], [-560.5, 93, 14.5], [-561.5, 93, 14.5]],
+    ('the_farming_islands_138_72_-587', (137.5, 72, -588.5)): [[138.5, 86, -588.5], [137.5, 85, -588.5], [137.5, 72, -588.5]],
+    ('torrhus_canyon_-618_125_179', (-624.5, 122, 186.5)): [[-635, 119, 190], [-631.5, 119.3, 189.6], [-629.6, 121.2, 188.4], [-629.4, 122.4, 185.9], [-624.5, 122, 186.5]],
+}
+# Another cell for the Traveler to go to than the recipes say.
+CELLS = {
+    # A step farther on is the sheet of falling water, which carries up whoever slides into it.
+    ('galatea_-737_101_-17', (-716, 93, -12)): [-716, 93, -14],
+    # On land, not at the top of the waterfall: past that is the void.
+    ('the_farming_islands_138_72_-587', (137, 85, -589)): [139, 89, -589],
 }
 # A node of the graph so near to a soul's listed `near` is that soul's.
 NODE = 1.0
@@ -82,10 +91,10 @@ def steps(recipe):
     found = []
     for step in recipe.get('steps', []):
         if step['do'] == 'go':
-            found.append({'go': step['to']})
+            found.append({'go': CELLS.get((recipe['id'], tuple(step['to'])), step['to'])})
             continue
         to = middle(step['toCell']) if step['do'] == 'fall' else middle([step['column'][0], step['toY'], step['column'][1]]) if 'column' in step else step['to']
-        found += [{'move': point} for point in [*BENDS.get((recipe['id'], tuple(to)), []), to]]
+        found += [{'move': point} for point in BENDS.get((recipe['id'], tuple(to)), [to])]
     # In water the soul is clicked from where the last move ends; on the ground the place to do that is looked for from its cell.
     if found and 'move' in found[-1] and recipe['click']['how'] not in ('swim', 'wade'):
         found.append({'go': [math.floor(value) for value in found[-1]['move']]})

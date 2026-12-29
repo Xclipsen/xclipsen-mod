@@ -103,6 +103,7 @@ internal interface SoulBody : CountBody, WalkBody {
  *
  * That no way leads to a soul is held against the place first: the soul comes up once more, after those not tried yet, from
  * elsewhere or once nothing else is left. Two of them in a row from the same place mean that the bot is stuck there, and it gets out by `/warp`.
+ * Where a recipe took the body by itself one is enough: hardly any such place has a way on.
  *
  * Where no way leads to a soul, or the bot gets stuck on it, but a recipe is known ([recipeOf]), it follows that ([RecipeWalk]) and is next to it at the end like after any
  * other way.
@@ -161,6 +162,9 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 	private var isHeld = false
 	private var badMoves = 0
 
+	/** The soul whose recipe took the body by itself to where the bot is, a place that may have no way out; null once it got anywhere else. */
+	private var pocketOf: String? = null
+
 	/** The places of the other kinds were looked for since the way next to the soul was over. */
 	private var isSearched = false
 
@@ -201,7 +205,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 	/** The last trip, if it found no way and the bot has not got anywhere since. */
 	private var lastNoWay: NoWay? = null
 
-	/** The two souls it is getting out for, how often it tried, why it did not work out the last time, and all souls it got out for. */
+	/** The souls it is getting out for, how often it tried, why it did not work out the last time, and all souls it got out for. */
 	private var trapped: List<NoWay> = emptyList()
 	private var exits = 0
 	private var exitProblem = ""
@@ -307,6 +311,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 			}
 			moves != null -> {
 				body.move(moves)
+				pocketOf = soul.id
 				enter(State.MOVE)
 			}
 			else -> recipe = null
@@ -337,7 +342,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 			}
 			SoulBody.Trip.FAILED -> failed(soul, SoulBody.Stand.MIDDLE)
 			SoulBody.Trip.ARRIVED -> {
-				if (!isAround) lastNoWay = null
+				if (!isAround) gotTo(soul)
 				if (arrivedTick < 0) arrivedTick = body.tick
 				// As near as it gets, and the middle of no cell will do. That takes long to look for: once, when the armor stand is there.
 				if (ticks % LOOK_TICKS == 0L && !isSearched && body.sees(soul)) {
@@ -355,7 +360,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 		when {
 			body.trip == SoulBody.Trip.FAILED -> if (!body.hasNoWay || !follow(soul, recipe.fallBack(body.x, body.y, body.z))) failed(soul, SoulBody.Stand.MIDDLE)
 			body.trip == SoulBody.Trip.ARRIVED || recipe.isClose(body.x, body.y, body.z) -> {
-				lastNoWay = null
+				gotTo(soul)
 				if (!lookedEarly && !recipe.hasMovesAhead && goToStand(soul, SoulBody.Stand.MIDDLE)) lookedEarly = true
 				else follow(soul, recipe.goOn(body.x, body.y, body.z))
 			}
@@ -386,7 +391,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 		when (body.trip) {
 			SoulBody.Trip.RUNNING -> Unit
 			SoulBody.Trip.ARRIVED -> {
-				lastNoWay = null
+				gotTo(soul)
 				if (stand != SoulBody.Stand.MIDDLE) return enter(State.STEP)
 				body.hold()
 				aim()
@@ -399,9 +404,16 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 		}
 	}
 
+	/** A way on the way to [soul] was there to the end. */
+	private fun gotTo(soul: FairySoul) {
+		lastNoWay = null
+		if (soul.id != pocketOf) pocketOf = null
+	}
+
 	/** The way failed: without one it goes to a place of another kind, from [next] on, if there is any. A recipe is another way, whatever stopped this one. */
 	private fun failed(soul: FairySoul, next: SoulBody.Stand?) {
 		if (body.hasNoWay && next != null && goToAnyStand(soul, next)) return
+		if (body.hasNoWay && pocketOf != null && pocketOf != soul.id) return getOut(NoWay(soul, body.x, body.y, body.z))
 		if (soul.id !in byRecipe && recipeOf(soul)?.let(::begin) == true) return
 		if (!body.hasNoWay) return leaveOut(soul, body.tripProblem)
 		if (!body.sees(soul) && around.add(soul.id)) {
@@ -418,9 +430,14 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 		doubted += soul.id
 		val last = lastNoWay
 		// For the same two it got out once already, and there is still no way to them: that is not the place's fault.
-		if (last != null && last.soul.id != soul.id && isHere(last) && !(last.soul.id in freed && soul.id in freed)) return getOut(last, failure)
+		if (last != null && last.soul.id != soul.id && isHere(last) && !(last.soul.id in freed && soul.id in freed)) {
+			forgive(last)
+			pocketOf = null
+			return getOut(last, failure)
+		}
 		count(failure)
-		next()
+		// Its own recipe led no further than here: the second try is only one from outside.
+		if (pocketOf == soul.id && soul.id !in out) getOut() else next()
 	}
 
 	private fun isHere(failure: NoWay): Boolean {
@@ -448,17 +465,16 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 		}
 	}
 
-	/** Stuck: it is the place that has no way out, not the [last] soul nor the one of [failure]. */
-	private fun getOut(last: NoWay, failure: NoWay) {
-		forgive(last)
+	/** Stuck: it is the place that has no way out, and not the fault of the souls of [failures]. */
+	private fun getOut(vararg failures: NoWay) {
 		current = null
 		body.hold()
-		if (exits >= MOST_EXITS) {
+		if (pocketOf == null && exits >= MOST_EXITS) {
 			problem = if (exitProblem.isEmpty()) "stuck again after $exits times /warp" else "stuck here, no way out in $exits tries ($exitProblem)"
 			left().forEach { out[it.id] = LeftOut(it, problem) }
 			return enter(State.DONE)
 		}
-		trapped = listOf(last, failure)
+		trapped = failures.toList()
 		body.getOut(left())
 		enter(State.FREE)
 	}
@@ -467,11 +483,14 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 		when (body.exit) {
 			SoulBody.Exit.RUNNING -> return
 			SoulBody.Exit.OUT -> {
-				exits++
+				// Out of a pocket is a part of the way there, once for each recipe.
+				if (pocketOf == null) {
+					exits++
+					trapped.forEach { freed += it.soul.id }
+				}
 				exitProblem = ""
 				lastNoWay = null
 				around.clear()
-				trapped.forEach { freed += it.soul.id }
 			}
 			SoulBody.Exit.NO_WARP -> trapped.forEach {
 				it.reason = NO_WARP
@@ -483,6 +502,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 				trapped.forEach(::count)
 			}
 		}
+		pocketOf = null
 		enter(State.PICK)
 	}
 
@@ -598,6 +618,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 		forgetStands()
 		clicks = 0
 		lastNoWay = null
+		pocketOf = null
 		enter(State.RESPAWN)
 	}
 

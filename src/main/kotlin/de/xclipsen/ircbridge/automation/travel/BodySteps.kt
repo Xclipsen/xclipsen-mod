@@ -216,7 +216,12 @@ internal class BodySteps(private val points: List<BodyStep>) {
 		// With Depth Strider a tick of a key goes too far, so it goes in slow ones: those right after the sneak key, which hold it at no rim. That key pulls it down, so on the way up they are few.
 		val isCoarse = water.wade > CLOSE
 		val step = water.wade * if (isCoarse) body.sneakSpeed else 1.0
-		val axes = TravelKeys.keyAxes(body.yaw, dx - body.vx * water.coast, dz - body.vz * water.coast, max(CENTRED, step / 2.0))
+		val goesX = dx - body.vx * water.coast
+		val goesZ = dz - body.vz * water.coast
+		// Over the rim of shallow water the ground ends a tick later than the water, and a key is a full step there: only one that still leads over it.
+		val isRim = body.onGround && to.y < body.y - CENTRED
+		val axes = if (isRim) TravelKeys.keyAxes(body.yaw, if (goesX * dx > 0.0) goesX else 0.0, if (goesZ * dz > 0.0) goesZ else 0.0, OVER_RIM)
+		else TravelKeys.keyAxes(body.yaw, goesX, goesZ, max(CENTRED, step / 2.0))
 		val rises = (breathes || ahead < height) && !(body.onGround && body.water <= LiquidCells.JUMP_DEPTH)
 		if (isCoarse && rises && ticks % (UP_TICKS + 2) < UP_TICKS) axes.fill(0)
 		if (isCoarse && !body.sneaking && (axes[0] != 0 || axes[1] != 0)) {
@@ -274,6 +279,9 @@ internal class BodySteps(private val points: List<BodyStep>) {
 		/** From so far off it still goes across before it goes up or down. */
 		const val BESIDE = 0.6
 		const val CENTRED = 0.08
+
+		/** So near to the middle of a cell nothing holds the body up at its side. */
+		const val OVER_RIM = 0.5 - WalkCells.BODY_HALF_WIDTH
 		const val UP_TICKS = 6
 
 		/** Blocks: a fall is over by then, and a way this wide is another one. */

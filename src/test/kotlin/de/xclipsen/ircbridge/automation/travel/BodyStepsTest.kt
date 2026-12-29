@@ -155,6 +155,15 @@ class BodyStepsTest {
 	}
 
 	@Test
+	fun `along a stream and over its rim it sinks down the fall, however fast it walks`() {
+		// One block wide, one deep, with a corner before the rim; beside the fall there is nothing.
+		val world = world().box(-2, 85, 0, 0, 85, 1, stone).box(-2, 86, 0, 0, 86, 1, still).box(1, 86, 1, 1, 86, 1, still).set(1, 85, 1, stone).box(1, 70, 0, 1, 85, 0, falling)
+		val rim = BodyStep(1.5, 85.0, 0.5)
+		val to = BodyStep(1.5, 72.0, 0.5)
+		for (speed in SPEEDS) repeat(40) { assertThere(run(world, random.nextDouble(-1.7, 0.0), 86.0, random.nextDouble(0.3, 1.7), speed, BodyStep(0.5, 86.0, 0.5), rim, to), to, "speed $speed") }
+	}
+
+	@Test
 	fun `with its breath running low it goes no further`() {
 		val world = world().box(-1, 60, -1, 1, 89, 1, still)
 		val run = run(world, 0.5, 88.0, 0.5, 0.1, BodyStep(0.5, 61.0, 0.5))
