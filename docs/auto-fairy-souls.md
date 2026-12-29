@@ -21,6 +21,7 @@ Recording runs always, also with every module off, and only looks on: no command
 | `SoulRun` | the run, state by state (pure, behind `SoulBody`) |
 | `SoulOrder` | which soul next (pure) |
 | `SoulCountWalk` | the way through the menus to the counts, a `MenuWalk` |
+| `SoulExit` | the `/warp` out of a place no way leads on from |
 | `SoulStand` | the armor stand that is the soul |
 | `SoulStands` | from where it can be clicked, and where to aim (pure) |
 | `DeathWatch` | tells a death from a foreign teleport (pure) |
@@ -77,20 +78,35 @@ not when all souls there are known to be found, and only with the profile's id: 
 | `PICK` | plans the round anew and takes its first soul | `GO`, `STAND`, or `DONE` with nothing left |
 | `GO` | the shared `Traveler` with `/warp`s to within 2.5 blocks of the listed place (`near`) | `STAND` once the armor stand is loaded and can be clicked from somewhere |
 | `STAND` | the `Traveler` to the quickest of the places that see the stand within reach | `CLICK` |
-| `CLICK` | turns to it and right-clicks with the stand under the crosshair, never beside it. After 3 s without it there: another place, 3 at most | `ANSWER` |
+| `CLICK` | turns to it and right-clicks with the stand under the crosshair, never beside it. Another place after 3 s without it there, or at once if a block is in front of every look at it; 3 places at most | `ANSWER` |
 | `ANSWER` | 1 s, then again, 3 clicks at most | `PICK` |
+| `FREE` | stuck: a `/warp` of the island to an open place | `PICK` |
 | `RESPAWN` | after a death, until the player stands on the island again | `GO` with the same soul |
 
 **The order** (`SoulOrder`): known found ones never, and none that answered in this run, whatever a wrong count makes of it. Missing and
 unsure ones by the shortest round: always the nearest next (`WarpChoice.guess`, without `/warp`s; what no way on foot leads to comes
 last), then 2-opt and moving short stretches. Only when at most half of the unsure ones can be missing do those of the newest SkyBlock version (`since`) come first, and among older ones the round. It is planned again after every soul.
 
+**No way there** is held against the place first. The soul waits and comes up once more, from more than 24 blocks away or once nothing
+else is left; the second time it is left out. Two different souls in a row from the same place, with none reached in between, mean that
+the bot is stuck: `SoulExit` takes the usable `/warp` of the island (`WarpMemory`) with the shortest guessed way on to a soul, one it did
+not take before if there is one, never one that lands right there or in the same closed part. Neither soul counts as failed then; if both
+fail in a row again after that, it is theirs and not the place's fault. The shared `WarpLimits` are waited for, up to 5 minutes; a fight or
+a mob within 8 blocks may hold the command back for 60 s. From the command to the arrival the failsafes leave out what they leave out
+during a trip's own `/warp`. After three tries the run ends the next time it is stuck, and says so. Without a usable `/warp` the souls are
+left out as "stuck here, no /warp leads out".
+
 **Left out** for this run, with the reason: no way there, stuck, no place to click from, nothing hangs there, 3 clicks without an answer,
-never under the crosshair, 3 deaths, more than 10 minutes, an answer that cannot be told to belong to it (then the menu is read
+never under the crosshair, something in front of it, 3 deaths, more than 10 minutes, an answer that cannot be told to belong to it (then the menu is read
 again 11 s later). Nothing of that marks a soul as found. A failsafe failure of the traveler stops the run instead.
 
 **The end** is one line in chat: found now, already found, left out with place and reason (5 by name). The souls left out stay as boxes
 with labels until they are found or the island is left (setting Show Left Out Souls).
+
+**From where** (`SoulStands`): the cells next to it that `ReachStands` names, each checked again as the game picks what is under the
+crosshair: a line by the outlines of the blocks, so a corner that only just reaches in counts. A cell with a free look from its middle and
+from a quarter of a block off it goes before one that needs its middle. Of all looks that meet the stand it takes the one farthest from any
+that meet something else.
 
 **The click** uses an empty hotbar slot if there is one, else an item without a right-click ability, the held one first; never an
 Aspect of the Void, whose right click teleports. The eyes are at most 3 blocks from the stand's box, and the feet not inside it.
