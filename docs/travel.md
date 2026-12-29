@@ -20,7 +20,8 @@ Hideonleaf still walks on its own (`docs/hideonleaf-planner.md`). A new module t
 | Ways (#174, 2026-12-29) | Arrive | Hang and free themselves | Unplanned falls |
 |---|---|---|---|
 | 5,540 over whole islands: Speed 400 on foot and with the AOTV, 100, 500 | 5,522 | 26 | 4 |
-| 4,340 that begin on ladders or beside an abyss: Speed 400 and 500 | | | 1 |
+
+Of 4,340 more that begin on ladders or beside an abyss (Speed 400 and 500) one fell.
 
 What came later was compared with the state before it, way by way, on four to nineteen islands each, and lost none. The whole ways of eleven islands (Crimson Isle, Glacite, The End, Garden,
 Galatea, Dungeon Hub, Rift, Farming Islands, Critter Safari, Golemforge, Torrhus Canyon) have not all been walked since #201: begin the next larger change with them.
@@ -32,6 +33,9 @@ Galatea, Dungeon Hub, Rift, Farming Islands, Critter Safari, Golemforge, Torrhus
 - "No way" takes seconds instead of a moment where the goal lies on a large piece nothing leads onto: the outer roof of the Dwarven Mines (y 200 to 256), the treetops of The Park
   (`GoalField.POCKET`). It looks around there first, as it did everywhere before #195.
 - With the AOTV the feet may stand up to about 2 seconds before a very long trip: the quick first way of #194 is for trips on foot, with warps it made them 0.4 % longer.
+  On foot with Jump Boost VI it is 1.1 to 1.4 s right after a module is switched on, before the ground is looked up, and 0.5 to 0.9 s from then on.
+- On foot with Jump Boost in a small hole the look around the goal can end the search before it has seen the whole hole. `Traveler.isShutIn` stays false then, and Mob Killing would not stop
+  there for it. Read from the code, never seen in a walk.
 - Launch pads, slime lifts and portals inside an island are walls. So most of the Deep Caverns, half of The Park and parts of the Golemforge are out of reach on foot.
 - Places only an etherwarp leads to are found with `TravelOptions.warpWays`, which only Auto Fairy Souls turns on ([below](#where-no-way-on-foot-leads)). Without it no warp out of a closed hole is
   planned either, except in the Rift: Mob Killing stops there (`Traveler.isShutIn`).
@@ -57,7 +61,9 @@ Galatea, Dungeon Hub, Rift, Farming Islands, Critter Safari, Golemforge, Torrhus
 
 1. Unit tests: `./gradlew test --tests '*travel*' -PskipUpload`, and with `*autominer*`, `*mobkill*`, `*divan*`, `*fairysouls*`, `*ircbridge.path*` everything that uses it.
 2. Thousands of ways without the game, two states side by side: `scripts/cross-walks.sh` ([docs/testing.md](testing.md#crossings-without-the-game-whole-islands-thousands-of-walks)). No change of the walker without it;
-   the lists are in `scripts/cross-walks`, for edges and ladders in `edges/` there.
+   the lists are in `scripts/cross-walks`, for edges and ladders in `edges/` there. Before you call a way slower, look at it with `-Dcross.memory=1` as well: without the map of the island the walker guesses where
+   to leave the loaded world, and two ways in the Dwarven Mines lost 130 and 37 ticks to #194 only there.
+   The weights of the quick first way (`WalkSearch.HURRY`) fit a clock of 10 µs per cell, as measured on la's machine: when a search gets much cheaper or dearer, check them with la's three ways to 38,122,96 in the Hub.
 3. One way as a video: `scripts/show-trip.sh hub 57,75,101 38,122,96 --aotv both`; every tick of it: `scripts/cross-walks.sh trace hub "57,75,101;38,122,96" p1jw`.
 4. In the real client without Hypixel: `scripts/sim-travel.sh`.
 5. On Hypixel: `/xclipsen dev path goto <x> <y> <z>`, `/xclipsen dev path course`, `/xclipsen dev path status`.
@@ -186,7 +192,8 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
      whole way is searched again. So a long way to the goal, once found, is not lost when the goal is unloaded by now.
    - **A better way.** Once the feet set off on a way that was found in a hurry while they stood, one search without the hurry looks from a cell ahead for a way that saves at least a
      second (`WalkSearch.limit`; it ends when there is none). Only then the feet change over, where both ways part. Nobody waits for it, and
-     any other search ends it (`TravelPlanner.submit(isExtra)`).
+     any other search ends it (`TravelPlanner.submit(isExtra)`). It misses one with a leap while its limit is below 1.5 times the
+     straight line (`LEAP_DETOUR`); looking for that, too, changed none of 71 ways with Jump Boost VI.
    - **Waiting.** After 4 ticks without the way it needs the run slows down, and off the path it stops. The last 16 blocks of a leg nothing follows yet are
      walked, and no warp lands there. The feet stand only at the end of a leg, after a fall, a stall, or a warp that landed more than 3 blocks off the way.
      A leg never ends in or beside something harmful (fire, lava), nor where one step leads down into lava, unless the whole way does. When nothing leads on from under the feet they look again every
