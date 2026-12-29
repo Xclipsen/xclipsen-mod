@@ -162,6 +162,9 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 	/** The etherwarps the recipes name ([etherwarp]). */
 	private val warp = SoulWarp { LOGGER.info("Auto Fairy Souls etherwarp: {}", it) }
 
+	/** The blocks it breaks ([dig]); [moves] may hold the body in the water meanwhile. */
+	private var digs: DigSteps? = null
+
 	/** For the log: the least since the body was last let go ([hold]). */
 	private var leastAir = Int.MAX_VALUE
 	private var leastHealth = Float.MAX_VALUE
@@ -386,6 +389,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		val text = message.string
 		traveler.onMessage(text)
 		warp.onMessage(text)
+		digs?.onMessage(text)
 		if (overlay) return
 		islandTrip.onMessage(text, System.currentTimeMillis())
 		wayOut.onMessage(text, System.currentTimeMillis())
@@ -483,6 +487,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 			hold()
 			return
 		}
+		digs?.tick()
 		if (traveler.status == Traveler.Status.FAILED && traveler.failure?.isFailsafe == true) {
 			if (islandTrip.expectsMove) return takenAway("a late warp")
 			// Falling to one's death is a bad fall first: the chat may still say so.
@@ -546,6 +551,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		deathWatch.onJump(String.format(Locale.ROOT, "unexpected teleport (%.1f blocks) not caused by the bot", before.distanceTo(here)), tick)
 		moves?.stop("something took it off the way")
 		warp.stop()
+		digs?.stop("something took it off the way")
 		letBodyGo()
 		traveler.hold()
 	}
@@ -749,6 +755,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 	override fun move(points: List<BodyStep>) {
 		traveler.stop()
 		warp.stop()
+		endDig()
 		air = AirGauge()
 		moves = BodySteps(points)
 		LOGGER.info("Auto Fairy Souls: by itself from {} {} {} to {}", x.toInt(), y.toInt(), z.toInt(), points.joinToString { "${it.x} ${it.y} ${it.z}" })
@@ -756,11 +763,32 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 
 	override fun etherwarp(onto: BlockPos) {
 		traveler.stop()
+		endDig()
 		// The sneak key stays down in between: it may be what holds the body on a ladder.
 		moves = null
 		WalkKeys.deactivate()
 		warp.begin(onto)
 		LOGGER.info("Auto Fairy Souls: etherwarps from {} {} {} onto {}", format(x), format(y), format(z), onto.toShortString())
+	}
+
+	override fun dig(step: SoulStep.Dig) {
+		// In the water the last move keeps the body where it is.
+		if (moves == null) hold()
+		warp.stop()
+		digs = DigSteps(step, DigHands)
+		LOGGER.info("Auto Fairy Souls: {} from {} {} {}: {}", if (step.isBoom) "blows up" else "digs", format(x), format(y), format(z), step.blocks.joinToString { "${it.toShortString()} ${DigHands.name(it)}" })
+	}
+
+	override val digging: DigSteps.State get() = digs?.state ?: DigSteps.State.FAILED
+	override val digProblem: String get() = digs?.problem ?: "it was let go"
+	override val hasBoom: Boolean get() = Minecraft.getInstance().player?.let(DigHands::hasBoom) == true
+
+	/** The attack key is up again, and that is over. */
+	private fun endDig() {
+		val digs = digs ?: return
+		LOGGER.info("Auto Fairy Souls: digging: {}", digs.problem.ifEmpty { digs.state.name.lowercase() })
+		this.digs = null
+		DigHands.letGo()
 	}
 
 	private fun tickMoves(client: Minecraft, player: LocalPlayer) {
@@ -772,7 +800,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		moves.update(EtherwarpRays.levelCells(level), body, LiquidPhysics.read(player, body.physics.speed), !HumanRotation.isActive || HumanRotation.isSettled(player))
 		if (!moves.yaw.isNaN()) HumanRotation.setTarget(player, moves.yaw, if (moves.pitch.isNaN()) player.xRot else moves.pitch, durationMs = EntityClick.AIM_MS)
 		press(moves.keys)
-		AutomationInput.sneak = moves.keys.sneak || moves.state == BodySteps.State.THERE && ducks(level, player)
+		AutomationInput.sneak = moves.keys.sneak || digs == null && moves.state == BodySteps.State.THERE && ducks(level, player)
 	}
 
 	/** Where the last move ended, in water no deeper than a body crouches in: only that far down the soul's head is in free sight. */
@@ -877,9 +905,10 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		WalkKeys.sprint = keys.sprint
 	}
 
-	/** Keys and sneak of [step], [hop], [move] and [etherwarp] are let go, and that is over. */
+	/** Keys and sneak of [step], [hop], [move], [etherwarp] and [dig] are let go, and that is over. */
 	private fun leaveSpot() {
 		warp.stop()
+		endDig()
 		spots = emptyMap()
 		if (spot == null && moves == null) return
 		spot = null

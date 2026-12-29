@@ -29,6 +29,9 @@ internal object SoulGround {
 	/** Where the body goes by itself on the way to a soul: by the soul's id and which step of its recipe that is. */
 	fun ofMoves(): Map<String, BlockWorld> = read("moves-ground.txt")
 
+	/** The souls behind blocks, with the ground of the last steps to them; new worlds each time, to dig in. */
+	fun behindBlocks(): Map<String, BlockWorld> = read("dig-ground.txt")
+
 	private fun read(file: String): Map<String, BlockWorld> {
 		BlockWorld.boot()
 		val lines = checkNotNull(SoulGround::class.java.getResource("/fairysouls/$file")).readText().lines()

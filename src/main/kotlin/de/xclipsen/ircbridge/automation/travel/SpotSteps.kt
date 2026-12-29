@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.EtherwarpRays
+import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import net.minecraft.util.Mth
@@ -107,7 +108,7 @@ internal class SpotSteps {
 	 * [from]; null where that falls, hurts or never ends.
 	 */
 	private fun rest(cells: WarpCells, body: WalkSteering.Body, from: Rest?, push: DoubleArray, toX: Double, toZ: Double): Rest? {
-		val motion = WalkMotion(cells)
+		val motion = WalkMotion(CrouchCells(cells, body.y))
 		motion.place(body)
 		if (from != null) {
 			motion.place(from.x, from.y, from.z)
@@ -146,5 +147,25 @@ internal class SpotSteps {
 		private val AROUND = floatArrayOf(0.0f, -10.0f, 10.0f, -20.0f, 20.0f).toList()
 		private const val MAX_TICKS = 80
 		private const val EPSILON = 1.0E-3
+	}
+}
+
+/** The blocks as a crouching body with its feet at [feet] meets them: what only an upright one would bump its head at is not in its way. */
+private class CrouchCells(private val cells: WarpCells, private val feet: Double) : WarpCells {
+	override fun info(x: Int, y: Int, z: Int): WarpBlockInfo {
+		val info = cells.info(x, y, z)
+		// The lowest edge of a box in this cell that is over the head already.
+		val head = feet + HEIGHT - y - EPSILON
+		if (head <= 0.0 || head >= 1.0 || (1 until info.boxes.size step BOX).none { info.boxes[it] >= head }) return info
+		val low = info.boxes.asList().chunked(BOX).filter { it[1] < head }.flatten().toDoubleArray()
+		return WarpBlockInfo(info.flags, info.aotv, low, info.name, info.fluidHeight, info.friction, info.speedFactor)
+	}
+
+	override fun flags(x: Int, y: Int, z: Int): Int = cells.flags(x, y, z)
+
+	private companion object {
+		const val HEIGHT = 1.5
+		const val BOX = 6
+		const val EPSILON = 1.0E-3
 	}
 }

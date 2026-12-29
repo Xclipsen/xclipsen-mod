@@ -3,7 +3,9 @@ package de.xclipsen.ircbridge.automation.travel
 import de.xclipsen.ircbridge.automation.WarpCells
 import net.minecraft.core.Direction
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.SlabBlock
 import net.minecraft.world.level.block.StairBlock
+import net.minecraft.world.level.block.state.properties.SlabType
 import kotlin.math.hypot
 import kotlin.random.Random
 import kotlin.test.Test
@@ -71,6 +73,20 @@ class SpotStepsTest {
 			body.yaw = random.nextFloat() * 360.0f
 			val ticks = SpotSteps().bring(world.cells, body, WalkPhysics(speed = speed), toX, toZ) { x, _, z -> hypot(x - toX, z - toZ) < 0.03 }
 			assertTrue(ticks in 1..80, "speed $speed: $ticks ticks, ${hypot(body.x - toX, body.z - toZ)} off")
+		}
+	}
+
+	@Test
+	fun `crouched it gets into a gap one and a half blocks high, but not into one that is lower`() {
+		for ((lid, isHigh) in listOf(Blocks.STONE_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP) to true, stone to false)) {
+			val world = world().box(-3, 99, -3, 3, 99, 3, stone).box(-3, 101, -3, 3, 101, -1, lid)
+			val random = Random(5)
+			for (speed in speeds) repeat(30) {
+				val body = BlockBody(world, random.nextDouble(), 100.0, 0.5, speed)
+				body.yaw = random.nextFloat() * 360.0f
+				val ticks = SpotSteps().bring(world.cells, body, WalkPhysics(speed = speed), 0.5, -1.0) { x, _, z -> hypot(x - 0.5, z + 1.0) < 0.1 }
+				assertEquals(isHigh, ticks > 0, "speed $speed: ${body.x} ${body.z}")
+			}
 		}
 	}
 

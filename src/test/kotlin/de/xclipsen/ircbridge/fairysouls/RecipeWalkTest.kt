@@ -67,6 +67,24 @@ class RecipeWalkTest {
 	}
 
 	@Test
+	fun `before it digs it goes to that very cell, and what it digs is no goal`() {
+		val first = SoulStep.Dig(listOf(BlockPos(14, 70, 0)))
+		val second = SoulStep.Dig(listOf(BlockPos(18, 70, 0)), isBoom = true)
+		val walk = walk(SoulStep.Go(BlockPos(12, 70, 0)), first, SoulStep.Go(BlockPos(16, 70, 0)), second, SoulStep.Go(BlockPos(20, 70, 0)))
+		assertEquals(12, walk.goOn(0))
+		assertTrue(walk.isExact && walk.hasMovesAhead && walk.dig == null)
+		assertNull(walk.goOn(12))
+		assertTrue(walk.dig === first && walk.isFirstDig && walk.hasMovesAhead)
+		assertEquals(16, walk.goOn(12))
+		assertTrue(walk.isExact && walk.dig == null && !walk.isFirstDig)
+		assertNull(walk.goOn(16))
+		assertTrue(walk.dig === second && !walk.isFirstDig && !walk.hasMovesAhead)
+		assertEquals(20, walk.goOn(16))
+		assertTrue(!walk.isExact && walk.dig == null)
+		assertNull(walk.goOn(20))
+	}
+
+	@Test
 	fun `it joins the way where it is nearest, and not a floor above that`() {
 		assertEquals(90, walk().goOn(BlockPos(52, 70, 7))?.x)
 		// There on one floor and back on the one below.

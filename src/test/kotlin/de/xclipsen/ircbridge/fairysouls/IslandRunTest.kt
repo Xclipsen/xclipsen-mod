@@ -154,6 +154,10 @@ class IslandRunTest {
 		override fun isLoaded(at: BlockPos): Boolean = error("there is no recipe")
 
 		override fun move(points: List<BodyStep>) = error("there is no recipe")
+		override fun dig(step: SoulStep.Dig) = error("there is no recipe")
+		override val digging = DigSteps.State.DONE
+		override val digProblem = ""
+		override val hasBoom = false
 
 		override fun etherwarp(onto: BlockPos) = error("there is no recipe")
 

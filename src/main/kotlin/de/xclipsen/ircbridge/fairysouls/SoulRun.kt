@@ -77,6 +77,16 @@ internal interface SoulBody : CountBody, WalkBody {
 	/** An etherwarp from where the body is onto the block [onto]; the [trip] until it has landed there. */
 	fun etherwarp(onto: BlockPos)
 
+	/** Breaks the blocks of [step] from where the body is, or blows them open; it stays there meanwhile. */
+	fun dig(step: SoulStep.Dig)
+
+	/** How far that is, and why it failed. */
+	val digging: DigSteps.State
+	val digProblem: String
+
+	/** Superboom TNT is at hand. */
+	val hasBoom: Boolean
+
 	/** Whether the soul's armor stand is loaded. */
 	fun sees(soul: FairySoul): Boolean
 
@@ -120,7 +130,7 @@ internal interface SoulBody : CountBody, WalkBody {
  * Where a recipe took the body by itself one is enough: hardly any such place has a way on.
  *
  * Where no way leads to a soul, or the bot gets stuck on it, but a recipe is known ([recipeOf]), it follows that ([RecipeWalk]) and is next to it at the end like after any
- * other way.
+ * other way. Blocks it names are broken on the way ([DigSteps]): at most twice for one soul, and what does not break ends it.
  *
  * The rules only: [SoulBody] is the game, and the failsafes are the bot's. Client thread.
  */
@@ -133,6 +143,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 		STEP("Stepping to the spot"),
 		MOVE("Swimming or dropping"),
 		WARP("Etherwarping"),
+		DIG("Digging"),
 		CLICK("Clicking"),
 		ANSWER("Waiting for the answer"),
 		FREE("Getting out"),
@@ -211,6 +222,9 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 	private var recipe: RecipeWalk? = null
 	private val byRecipe = HashSet<String>()
 
+	/** How often it began to dig to a soul, whatever came after it. */
+	private val digs = HashMap<String, Int>()
+
 	/** The stand was looked for on the way of [recipe] already: once, in case it is seen and no way leads there yet. The end of the way is at it. */
 	private var lookedEarly = false
 
@@ -250,6 +264,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 			State.STAND -> stand(current ?: return enter(State.PICK))
 			State.STEP -> step(current ?: return enter(State.PICK))
 			State.MOVE, State.WARP -> move(current ?: return enter(State.PICK))
+			State.DIG -> dig(current ?: return enter(State.PICK))
 			State.CLICK -> click(current ?: return enter(State.PICK))
 			State.ANSWER -> answer(current ?: return enter(State.PICK))
 			State.FREE -> free()
@@ -315,14 +330,19 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 	/** From the place of its way nearest to the feet on. */
 	private fun begin(recipe: SoulRecipe): Boolean {
 		byRecipe += recipe.soul.id
+		if (!body.hasBoom && recipe.steps.any { it is SoulStep.Dig && it.isBoom }) {
+			leaveOut(recipe.soul, "no Superboom TNT in the hotbar")
+			return true
+		}
 		lookedEarly = false
 		return RecipeWalk(recipe, body::isLoaded).also { this.recipe = it }.let { follow(recipe.soul, it.goOn(body.x, body.y, body.z)) }
 	}
 
-	/** To the [next] goal of the recipe, or what the body does there by itself; without either it is over, and what comes next is as without any. */
+	/** To the [next] goal of the recipe, or what the body does there by itself or breaks; without either it is over, and what comes next is as without any. */
 	private fun follow(soul: FairySoul, next: BlockPos?): Boolean {
 		val moves = recipe?.moves
 		val onto = recipe?.onto
+		val dig = recipe?.dig
 		when {
 			next != null -> {
 				body.goAlong(soul, next, recipe?.isExact == true)
@@ -338,9 +358,19 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 				pocketOf = soul.id
 				enter(State.WARP)
 			}
+			dig != null -> dig(soul, dig, recipe?.isFirstDig == true)
 			else -> recipe = null
 		}
 		return recipe != null
+	}
+
+	/** [isFirst]: a new round of all it breaks on the way to [soul]. */
+	private fun dig(soul: FairySoul, step: SoulStep.Dig, isFirst: Boolean) {
+		if (isFirst && (digs.merge(soul.id, 1, Int::plus) ?: 1) > MOST_DIGS) return leaveOut(soul, "digging there $MOST_DIGS times did not help")
+		body.dig(step)
+		// It may close again behind the bot.
+		pocketOf = soul.id
+		enter(State.DIG)
 	}
 
 	private fun goToStand(soul: FairySoul, kind: SoulBody.Stand): Boolean {
@@ -403,6 +433,18 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 				aim()
 			}
 			SoulBody.Trip.FAILED -> moveAgain(soul, body.tripProblem)
+		}
+	}
+
+	/** While it digs. What does not break will not the next time either; anything else, like a push off the place, may be over then. */
+	private fun dig(soul: FairySoul) {
+		if (isTooLong(soul)) return
+		if (body.trip == SoulBody.Trip.FAILED) return moveAgain(soul, body.tripProblem)
+		when (body.digging) {
+			DigSteps.State.RUNS -> Unit
+			DigSteps.State.DONE -> follow(soul, recipe?.goOn(body.x, body.y, body.z))
+			DigSteps.State.FAILED -> moveAgain(soul, body.digProblem)
+			DigSteps.State.HOPELESS -> leaveOut(soul, body.digProblem)
 		}
 	}
 
@@ -708,6 +750,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 		private const val STEP_TICKS = 80L
 		private const val MOST_STANDS = 3
 		private const val MOST_MOVES = 2
+		private const val MOST_DIGS = 2
 		private const val ANSWER_TICKS = 20L
 		private const val CLICKS_HERE = 2
 
