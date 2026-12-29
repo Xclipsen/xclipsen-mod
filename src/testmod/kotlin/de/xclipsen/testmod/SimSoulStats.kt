@@ -144,9 +144,10 @@ class SimSoulStats {
 	}
 
 	private fun why(tally: Tally?): String = when {
-		tally == null || tally.nearest == Double.MAX_VALUE -> "never near"
+		tally == null -> "never near"
 		tally.clicks > 0 -> "${tally.clicks} clicks, not enough"
 		tally.tooFar > 0 -> "${tally.tooFar} clicks from too far away"
+		tally.nearest == Double.MAX_VALUE -> "never near"
 		else -> String.format(Locale.ROOT, "no click, %.1f blocks at the nearest", tally.nearest)
 	}
 
