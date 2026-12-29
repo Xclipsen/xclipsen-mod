@@ -1,0 +1,267 @@
+package de.xclipsen.ircbridge.fairysouls
+
+import de.xclipsen.ircbridge.IslandType
+import net.minecraft.core.BlockPos
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The rules of a run, with a game that only counts ticks. */
+class SoulRunTest {
+	private val souls = (1..3).map { FairySoul("safari_${it * 30}_70_0", IslandType.SAFARI, BlockPos(it * 30, 70, 0), BlockPos(it * 30, 70, 1), emptySet(), null) }
+
+	private inner class Game(val profile: FairySoulProfile = FairySoulProfile()) : SoulBody {
+		override var tick = 1_000L
+		override var x = 0.0
+		override val y = 70.0
+		override val z = 0.0
+		override val cell: Long get() = trips.size.toLong()
+		override var counts = SoulCountWalk.Result.NONE
+		override var countsProblem = ""
+		override var trip = SoulBody.Trip.RUNNING
+		override var tripProblem = ""
+		override var clickDropped = false
+		override var isBack = true
+
+		/** Ids whose way fails with this reason, that have no armor stand, or cannot be clicked from anywhere. */
+		val noWay = HashMap<String, String>()
+		val gone = HashSet<String>()
+		val hidden = HashSet<String>()
+
+		/** What the click number so and so on a soul says; no entry: nothing. */
+		var answers: (FairySoul, Int) -> SoulEvidence? = { _, _ -> SoulEvidence.CLICK }
+
+		/** Stops the bot on the way to a soul: the player dies there. */
+		val deadly = HashSet<String>()
+		val trips = ArrayList<String>()
+		val clicks = ArrayList<String>()
+		val said = ArrayList<String>()
+		var reads = 0
+		private var goal: FairySoul? = null
+		private var arrives = 0L
+		private var next = false
+		lateinit var run: SoulRun
+
+		override fun status() = SoulLedger.status(profile, souls)
+
+		override fun readCounts() {
+			reads++
+			counts = SoulCountWalk.Result.RUNNING
+		}
+
+		override fun goNear(soul: FairySoul) = go(soul, "near")
+
+		override fun sees(soul: FairySoul) = soul.id !in gone && kotlin.math.abs(x - soul.at.x) < 5
+
+		override fun goToStand(soul: FairySoul, without: Set<Long>): Boolean {
+			if (soul.id in hidden && without.size >= 2) return false
+			go(soul, "stand")
+			return true
+		}
+
+		private fun go(soul: FairySoul, what: String) {
+			trips += "$what ${soul.at.x}"
+			goal = soul
+			arrives = tick + 20
+			trip = SoulBody.Trip.RUNNING
+		}
+
+		override fun click(soul: FairySoul): SoulBody.Click {
+			if (soul.id in gone) return SoulBody.Click.NO_STAND
+			if (soul.id in hidden) return SoulBody.Click.NOT_YET
+			clicks += soul.id
+			next = true
+			return SoulBody.Click.SENT
+		}
+
+		override fun hold() = Unit
+
+		override fun say(text: String) {
+			said += text
+		}
+
+		override fun taken(soul: FairySoul, by: SoulEvidence, clicks: Int, ticks: Long) = Unit
+
+		fun step() {
+			tick++
+			val goal = goal
+			if (goal != null && trip == SoulBody.Trip.RUNNING && tick >= arrives) {
+				when {
+					goal.id in noWay -> {
+						trip = SoulBody.Trip.FAILED
+						tripProblem = noWay.getValue(goal.id)
+					}
+					goal.id in deadly -> {
+						this.goal = null
+						x = 0.0
+						run.onDeath()
+					}
+					else -> {
+						trip = SoulBody.Trip.ARRIVED
+						x = goal.at.x.toDouble()
+					}
+				}
+			}
+			run.tick()
+			if (!next) return
+			next = false
+			val soul = souls.first { it.id == clicks.last() }
+			val by = answers(soul, clicks.count { it == soul.id }) ?: return
+			SoulLedger.found(profile, soul, by, tick * 50)
+			run.onAnswer(by, soul)
+		}
+
+		fun play(readsCounts: Boolean = false, ticks: Int = 5_000): SoulRun {
+			run = SoulRun(this, readsCounts)
+			repeat(ticks) { if (!run.isDone) step() }
+			return run
+		}
+	}
+
+	private fun counted(found: Int, vararg known: Int) = FairySoulProfile().also { profile ->
+		known.forEach { SoulLedger.found(profile, souls[it], SoulEvidence.ALREADY_FOUND, 0) }
+		SoulLedger.count(profile, souls, found, souls.size, 1)
+	}
+
+	@Test
+	fun `every missing soul is taken with one click and the run ends`() {
+		val game = Game(counted(0))
+		val run = game.play()
+		assertTrue(run.isDone)
+		assertEquals(souls.map { it.id }, game.clicks)
+		assertEquals(3, run.foundNow)
+		assertEquals("Safari: 3 found now, 0 already found; every soul with a fixed place here is found.", run.summary("Safari"))
+	}
+
+	@Test
+	fun `a found soul is never gone to`() {
+		val game = Game(counted(1, 1))
+		game.play()
+		assertEquals(listOf(souls[0].id, souls[2].id), game.clicks)
+		assertTrue(game.trips.none { it.endsWith(" 60") }, "${game.trips}")
+	}
+
+	@Test
+	fun `with unsure souls it ends as soon as the count is full`() {
+		// Two of the three are found, nobody knows which.
+		val game = Game(counted(2))
+		game.answers = { soul, _ -> if (soul === souls[1]) SoulEvidence.CLICK else SoulEvidence.ALREADY_FOUND }
+		val run = game.play()
+		assertEquals(listOf(souls[0].id, souls[1].id), game.clicks)
+		assertEquals(1, run.foundNow)
+		assertEquals(1, run.foundBefore)
+	}
+
+	@Test
+	fun `a soul without a way is left out at once with its reason, the rest is taken`() {
+		val game = Game(counted(0))
+		game.noWay[souls[0].id] = "no way there"
+		val run = game.play()
+		assertEquals(listOf(souls[1].id, souls[2].id), game.clicks)
+		assertEquals(1, game.trips.count { it.endsWith(" 30") })
+		assertEquals("Safari: 2 found now, 0 already found, 1 left out: 30 70 0 (no way there).", run.summary("Safari"))
+	}
+
+	@Test
+	fun `no answer is three clicks and no mark`() {
+		val game = Game(counted(0))
+		game.answers = { soul, _ -> if (soul === souls[0]) null else SoulEvidence.CLICK }
+		val run = game.play()
+		assertEquals(3, game.clicks.count { it == souls[0].id })
+		assertEquals("no answer to 3 clicks", run.leftOut.single().reason)
+		assertTrue(souls[0].id !in game.profile.found)
+	}
+
+	@Test
+	fun `a second click may do it`() {
+		val game = Game(counted(0))
+		game.answers = { _, click -> if (click == 2) SoulEvidence.CLICK else null }
+		val run = game.play()
+		assertEquals(6, game.clicks.size)
+		assertTrue(run.leftOut.isEmpty())
+	}
+
+	@Test
+	fun `a click that was dropped does not count`() {
+		val game = Game(counted(2, 1, 2))
+		var dropped = 0
+		game.answers = { _, _ -> if (dropped++ < 5) null.also { game.clickDropped = true } else SoulEvidence.CLICK.also { game.clickDropped = false } }
+		assertEquals(1, game.play().foundNow)
+	}
+
+	@Test
+	fun `a soul that is not there or never under the crosshair is left out`() {
+		val game = Game(counted(0))
+		game.gone += souls[0].id
+		game.hidden += souls[1].id
+		val run = game.play()
+		assertEquals(listOf("nothing hangs there", "it never came under the crosshair"), run.leftOut.map { it.reason })
+		assertEquals(1, run.foundNow)
+	}
+
+	@Test
+	fun `after a death it goes on with the same soul, and leaves it after three`() {
+		val game = Game(counted(0))
+		game.deadly += souls[1].id
+		val run = game.play()
+		assertEquals("you died there 3 times", run.leftOut.single().reason)
+		assertEquals(3, game.trips.count { it == "near 60" })
+		assertEquals(2, run.foundNow)
+	}
+
+	@Test
+	fun `after a death it waits until the player is back`() {
+		val game = Game(counted(0))
+		game.run = SoulRun(game, readsCounts = false)
+		repeat(5) { game.step() }
+		game.isBack = false
+		game.run.onDeath()
+		repeat(100) { game.step() }
+		assertEquals(SoulRun.State.RESPAWN, game.run.state)
+		assertEquals(1, game.trips.size)
+		game.isBack = true
+		game.step()
+		assertEquals(listOf("near 30", "near 30"), game.trips)
+	}
+
+	@Test
+	fun `an old count is read first, and a menu that fails does not stop the run`() {
+		val game = Game()
+		game.run = SoulRun(game, readsCounts = true)
+		repeat(10) { game.step() }
+		assertEquals(1, game.reads)
+		assertEquals(SoulRun.State.COUNT, game.run.state)
+		game.counts = SoulCountWalk.Result.FAILED
+		game.countsProblem = "the Quest Log did not open"
+		repeat(3) { game.step() }
+		assertTrue("the Quest Log did not open" in game.said.single())
+		assertEquals(listOf("near 30"), game.trips)
+	}
+
+	@Test
+	fun `an answer that belongs to no soul for sure leaves it out and has the counts read again`() {
+		val game = Game(counted(0))
+		game.answers = { _, _ -> null }
+		game.run = SoulRun(game, readsCounts = false)
+		while (game.clicks.isEmpty()) game.step()
+		game.run.onAnswer(SoulEvidence.CLICK, null)
+		assertEquals(souls[0].id, game.run.leftOut.single().soul.id)
+		repeat(1_000) { if (game.reads == 0) game.step() }
+		assertEquals(1, game.reads)
+	}
+
+	@Test
+	fun `the player's own click on another soul counts and does not disturb`() {
+		val game = Game(counted(0))
+		game.run = SoulRun(game, readsCounts = false)
+		repeat(5) { game.step() }
+		SoulLedger.found(game.profile, souls[2], SoulEvidence.CLICK, 5)
+		game.run.onAnswer(SoulEvidence.CLICK, souls[2])
+		assertEquals(souls[0], game.run.current)
+		repeat(2_000) { if (!game.run.isDone) game.step() }
+		assertEquals(listOf(souls[0].id, souls[1].id), game.clicks)
+		assertEquals(3, game.run.foundNow)
+		assertNull(game.run.current)
+	}
+}

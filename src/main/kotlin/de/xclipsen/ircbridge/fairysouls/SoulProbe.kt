@@ -7,7 +7,6 @@ import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import net.minecraft.client.Minecraft
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket
-import net.minecraft.world.entity.Entity
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import org.slf4j.LoggerFactory
@@ -59,7 +58,7 @@ internal object SoulProbe {
 			.map { seen.getOrPut(it.id) { Seen(it) } }
 		for (entry in near) {
 			entry.ticks += LOOK_TICKS
-			val entities = level.getEntities(player as Entity, AABB(entry.soul.at).inflate(AROUND))
+			val entities = level.getEntities(player, AABB(entry.soul.at).inflate(AROUND))
 			if (entities.isNotEmpty()) entry.entities = entities.take(MOST_ENTITIES).joinToString { "${BuiltInRegistries.ENTITY_TYPE.getKey(it.type).path}${EspSkins.textureOf(it)?.let { texture -> " ${texture.take(8)}" }.orEmpty()}" }
 		}
 		for (entry in before) if (entry !in near) report(entry)

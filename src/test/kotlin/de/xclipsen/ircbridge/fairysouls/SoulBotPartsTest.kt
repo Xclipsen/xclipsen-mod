@@ -1,0 +1,162 @@
+package de.xclipsen.ircbridge.fairysouls
+
+import de.xclipsen.ircbridge.IslandType
+import de.xclipsen.ircbridge.automation.FakeMenuWorld
+import de.xclipsen.ircbridge.automation.MenuItem
+import de.xclipsen.ircbridge.automation.travel.WalkGrid
+import net.minecraft.core.BlockPos
+import net.minecraft.world.phys.AABB
+import net.minecraft.world.phys.Vec3
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The small parts of Auto Fairy Souls: the menu way, deaths, breaks, and where a soul can be clicked from. */
+class SoulBotPartsTest {
+	// ── The way to the counts ─────────────────────────────────────────
+
+	private val questLog = listOf(MenuItem(10, "Find all Fairy Souls", listOf("", "✖ Found: 106/295", "", "Click to view details!")), MenuItem(49, "Close", emptyList()))
+	private val guide = listOf(MenuItem(12, "The End", listOf("Fairy Souls: 0/12")), MenuItem(23, "Hub", listOf("Fairy Souls: 80/81")))
+	private val quests = listOf(MenuItem(24, "Quest Log", listOf("/quests", "", "Click to view!")))
+	private val menu = listOf(MenuItem(23, "Quests & Chapters", emptyList()))
+	private var isRead = false
+
+	private fun world(vararg known: String) = FakeMenuWorld().apply {
+		onCommand = { command ->
+			if (command in known) later { if (command == "quests") show("Quest Log", questLog) else show("SkyBlock Menu", menu) }
+		}
+		onClick = { item ->
+			later {
+				when (item.name) {
+					"Quests & Chapters" -> show("Quests & Chapters", quests)
+					"Quest Log" -> show("Quest Log", questLog)
+					"Find all Fairy Souls" -> show("Fairy Souls Guide", guide)
+				}
+			}
+		}
+	}
+
+	private fun play(world: FakeMenuWorld, reads: Boolean = true): SoulCountWalk {
+		val walk = SoulCountWalk(world) { isRead }
+		walk.start()
+		var open = 0
+		repeat(1_000) {
+			if (walk.result != SoulCountWalk.Result.RUNNING) return walk
+			world.advance()
+			// The tracker needs two looks at the guide.
+			if (world.open?.title == "Fairy Souls Guide" && ++open >= 10) isRead = reads
+			walk.tick(world.tick * 50L)
+		}
+		return walk
+	}
+
+	@Test
+	fun `the guide is opened, stays open until it is read, and is closed`() {
+		val world = world("quests")
+		assertEquals(SoulCountWalk.Result.READ, play(world).result)
+		assertEquals(listOf("quests"), world.sent)
+		assertEquals(listOf("Quest Log" to 10), world.clicks)
+		assertNull(world.open)
+	}
+
+	@Test
+	fun `without quests it goes through the SkyBlock Menu`() {
+		val world = world("sbmenu")
+		assertEquals(SoulCountWalk.Result.READ, play(world).result)
+		assertEquals(listOf("quests", "sbmenu"), world.sent)
+		assertEquals(listOf("SkyBlock Menu" to 23, "Quests & Chapters" to 24, "Quest Log" to 10), world.clicks)
+	}
+
+	@Test
+	fun `no menu at all, or a guide without the island, is a failure with a reason`() {
+		val nothing = play(world())
+		assertEquals(SoulCountWalk.Result.FAILED, nothing.result)
+		assertTrue(nothing.problem.isNotEmpty())
+		val other = play(world("quests"), reads = false)
+		assertEquals(SoulCountWalk.Result.FAILED, other.result)
+		assertEquals("the Fairy Souls Guide does not show this island", other.problem)
+	}
+
+	// ── Deaths and breaks ─────────────────────────────────────────────
+
+	@Test
+	fun `only the player's own death line counts`() {
+		assertTrue(DeathWatch.isDeath("§c ☠ §7You were killed by §cCrypt Ghoul§7."))
+		assertTrue(DeathWatch.isDeath(" ☠ You fell into the void."))
+		assertFalse(DeathWatch.isDeath(" ☠ Steve was killed by Crypt Ghoul."))
+		assertFalse(DeathWatch.isDeath("[MVP+] Steve: You were killed"))
+	}
+
+	@Test
+	fun `a jump waits a second for the death line before it counts as foreign`() {
+		val watch = DeathWatch()
+		assertEquals(DeathWatch.Verdict.NOTHING, watch.check(10))
+		watch.onJump("moved", 10)
+		assertEquals(DeathWatch.Verdict.WAITING, watch.check(15))
+		watch.onMessage("☠ You died.", 16)
+		assertEquals(DeathWatch.Verdict.DEATH, watch.check(16))
+		assertEquals(DeathWatch.Verdict.NOTHING, watch.check(17))
+		watch.onJump("moved", 20)
+		assertEquals(DeathWatch.Verdict.WAITING, watch.check(20 + DeathWatch.WAIT_TICKS - 1))
+		assertEquals(DeathWatch.Verdict.FOREIGN, watch.check(20 + DeathWatch.WAIT_TICKS))
+		assertEquals("moved", watch.reason)
+		assertEquals(DeathWatch.Verdict.NOTHING, watch.check(60))
+	}
+
+	@Test
+	fun `a break comes after 20 to 40 minutes and lasts 1 to 3`() {
+		repeat(50) { seed ->
+			val breaks = RandomBreaks(Random(seed))
+			breaks.start(100, enabled = true)
+			assertNull(breaks.begin(100L + RandomBreaks.BREAK_EVERY_TICKS - 1))
+			val tick = 100L + 2 * RandomBreaks.BREAK_EVERY_TICKS
+			val length = assertNotNull(breaks.begin(tick))
+			assertTrue(length in 1_200L..3_600L)
+			assertTrue(breaks.isOn(tick + length - 1))
+			assertFalse(breaks.isOn(tick + length))
+			assertNull(breaks.begin(tick + length))
+		}
+		val off = RandomBreaks(Random(1))
+		off.start(0, enabled = false)
+		assertNull(off.begin(10_000_000))
+	}
+
+	// ── Where a soul can be clicked from ──────────────────────────────
+
+	/** An armor stand that stands in the middle of the block ([x], [y], [z]). */
+	private fun stand(x: Int, y: Int, z: Int) = AABB(x + 0.25, y.toDouble(), z + 0.25, x + 0.75, y + 1.975, z + 0.75)
+
+	@Test
+	fun `stands reach the soul, see it and are not inside it`() {
+		val box = stand(10, 100, 0)
+		val grid = WalkGrid.floor()
+		val stands = SoulStands.find(grid, box)
+		assertTrue(stands.size > 4)
+		assertFalse(stands.contains(BlockPos.asLong(10, 100, 0)))
+		stands.forEach { cell -> assertNotNull(SoulStands.aim(grid, Vec3(BlockPos.getX(cell) + 0.5, 101.62, BlockPos.getZ(cell) + 0.5), box), BlockPos.of(cell).toShortString()) }
+		val one = stands.first()
+		assertFalse(SoulStands.find(grid, box, setOf(one)).contains(one))
+	}
+
+	@Test
+	fun `a wall hides the soul and three blocks are the limit`() {
+		val box = stand(10, 100, 0)
+		val eye = Vec3(12.5, 101.62, 0.5)
+		assertNotNull(SoulStands.aim(WalkGrid.floor(), eye, box))
+		assertNull(SoulStands.aim(WalkGrid.floor().box(11, 100, -2, 11, 104, 2), eye, box))
+		assertNotNull(SoulStands.aim(WalkGrid.floor(), Vec3(13.7, 101.62, 0.5), box))
+		assertNull(SoulStands.aim(WalkGrid.floor(), Vec3(13.8, 101.62, 0.5), box))
+	}
+
+	@Test
+	fun `a stand belongs to the soul it is nearest to`() {
+		val souls = listOf(0, 2).map { FairySoul("safari_${it}_70_0", IslandType.SAFARI, BlockPos(it, 70, 0), BlockPos(it, 70, 1), emptySet(), null) }
+		assertTrue(SoulStand.belongs(stand(0, 69, 0), souls[0], souls))
+		assertFalse(SoulStand.belongs(stand(0, 69, 0), souls[1], souls))
+		assertFalse(SoulStand.belongs(stand(0, 80, 0), souls[0], souls))
+	}
+}

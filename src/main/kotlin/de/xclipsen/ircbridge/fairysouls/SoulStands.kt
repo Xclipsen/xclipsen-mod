@@ -16,7 +16,11 @@ internal object SoulStands {
 	fun find(cells: WarpCells, box: AABB, without: Set<Long> = emptySet()): LongOpenHashSet {
 		val stands = LongOpenHashSet()
 		for (point in points(box)) stands.addAll(ReachStands.find(cells, point.x, point.y, point.z, STAND_REACH))
-		stands.removeIf { cell: Long -> cell in without || isInside(cells, cell, box) }
+		val all = stands.iterator()
+		while (all.hasNext()) {
+			val cell = all.nextLong()
+			if (cell in without || isInside(cells, cell, box)) all.remove()
+		}
 		return stands
 	}
 

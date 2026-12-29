@@ -86,9 +86,9 @@ internal object AutoFairySoulsBot : SoulBody {
 	private var startSlot = 0
 	private var lastStop = "-"
 
-	/** The menu way for the counts; kept after the end, as it still closes a menu that comes late. */
-	private val countWalk = SoulCountWalk { (FairySoulTracker.countedAt(island) ?: 0L) >= askedAt }
+	/** When the counts were last asked for, and the way through the menus; it stays after the end, to close a menu that comes late. */
 	private var askedAt = 0L
+	private val countWalk = SoulCountWalk { (FairySoulTracker.countedAt(island) ?: 0L) >= askedAt }
 
 	/** The last tick's place, to see a jump before [BotFailsafe] judges it. */
 	private var last: Vec3? = null

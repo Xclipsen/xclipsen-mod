@@ -55,8 +55,8 @@ internal class SoulCountWalk(
 		problem = failure?.reason ?: if (result == Result.FAILED) "the Fairy Souls Guide does not show this island" else ""
 	}
 
-	fun tick() {
-		walk?.tick()
+	fun tick(now: Long = System.currentTimeMillis()) {
+		walk?.tick(now)
 	}
 
 	/** Ends it; a menu of it that comes late is still closed by [tick]. */
