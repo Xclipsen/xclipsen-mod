@@ -192,6 +192,6 @@ schwer --einmal --egal ./gradlew jar -PskipUpload
 2. Souls that can only be clicked from the edge of a cell (offline count: 7 to 12) may still have no stand, because `ReachStands` looks
    from the middle of a cell. They end as "no place to click it from". Either `ReachStands` gets such stands, or they stay left out.
 3. Run it against the simulation of `feat/fairy-souls-sim` (menus, stands, answers).
-4. Self-review, screenshots of the settings, PR, a private build, and the points under "What only the game can show".
+4. Self-review, screenshots of the settings (`scripts/client-screenshots.sh`, target `nebula-fairysouls`), PR, a private build, and the points under "What only the game can show".
 
 Delete this section when that is done.

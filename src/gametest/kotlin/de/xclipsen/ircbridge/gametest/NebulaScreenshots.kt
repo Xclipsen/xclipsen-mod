@@ -61,6 +61,12 @@ object NebulaScreenshots : ScreenshotProvider {
 		) { client -> openNebula(client, "MINING", "COMMISSIONS") }
 
 		screens.register(
+			name = "nebula-fairysouls",
+			description = "Nebula ClickGUI with the settings of Auto Fairy Souls",
+			needsWorld = true,
+		) { client -> openNebula(client, "SKYBLOCK", "AUTO_FAIRY_SOULS") }
+
+		screens.register(
 			name = "nebula-search",
 			description = "Nebula search for \"sound\" with setting matches under the cards, then the jump to one (mid-flash)",
 			needsWorld = true,
