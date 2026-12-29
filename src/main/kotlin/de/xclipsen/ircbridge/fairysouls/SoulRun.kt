@@ -15,6 +15,9 @@ internal interface SoulBody {
 
 		/** No soul's armor stand is there. */
 		NO_STAND,
+
+		/** It is there, but no look from here meets it. */
+		NO_SIGHT,
 	}
 
 	/** Client ticks; only differences count. */
@@ -102,6 +105,9 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 	/** The feet cells the current soul could not be clicked from, and how often that was so. */
 	private val badStands = HashSet<Long>()
 	private var tries = 0
+
+	/** For how many ticks in a row it was not to be seen from this one. */
+	private var blind = 0
 
 	/** When the counts are read again because of an answer that belongs to no soul for sure; -1: not. */
 	private var recountTick = -1L
@@ -239,12 +245,20 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 				return enter(State.ANSWER)
 			}
 			SoulBody.Click.NO_STAND -> if (ticks > SEARCH_TICKS) return leaveOut(soul, "nothing hangs there")
-			SoulBody.Click.NOT_YET -> Unit
+			SoulBody.Click.NO_SIGHT -> {
+				// The feet may still slide to where it is.
+				if (++blind > BLIND_TICKS) tryElsewhere(soul, "something is in front of it from every place tried")
+				return
+			}
+			SoulBody.Click.NOT_YET -> blind = 0
 		}
-		if (ticks <= AIM_TICKS) return
-		// Not from here: something is in front of it that the look at the blocks did not show.
+		if (ticks > AIM_TICKS) tryElsewhere(soul, "it never came under the crosshair")
+	}
+
+	/** Not from here: the next place, up to [MOST_STANDS] of them. */
+	private fun tryElsewhere(soul: FairySoul, reason: String) {
 		body.cell?.let(badStands::add)
-		if (++tries >= MOST_STANDS || !goToStand(soul)) leaveOut(soul, "it never came under the crosshair")
+		if (++tries >= MOST_STANDS || !goToStand(soul)) leaveOut(soul, reason)
 	}
 
 	private fun answer(soul: FairySoul) {
@@ -308,6 +322,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		state = next
 		stateTick = body.tick
 		arrivedTick = -1
+		blind = 0
 	}
 
 	/** For the chat at the end: what was found, what not and why. */
@@ -330,6 +345,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		/** The armor stand may come a moment after the feet. */
 		private const val SEARCH_TICKS = 40L
 		private const val AIM_TICKS = 60L
+		private const val BLIND_TICKS = 5
 		private const val MOST_STANDS = 3
 		private const val ANSWER_TICKS = 20L
 		private const val MOST_CLICKS = 3

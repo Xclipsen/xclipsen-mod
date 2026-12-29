@@ -36,13 +36,16 @@ import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.ChatScreen
 import net.minecraft.client.gui.screens.PauseScreen
+import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.level.ClipContext
 import net.minecraft.world.phys.EntityHitResult
+import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
 import org.slf4j.LoggerFactory
 import java.util.Locale
@@ -445,9 +448,11 @@ internal object AutoFairySoulsBot : SoulBody {
 	override fun sees(soul: FairySoul): Boolean = find(soul) != null
 
 	override fun goToStand(soul: FairySoul, without: Set<Long>): Boolean {
-		val level = Minecraft.getInstance().level ?: return false
+		val client = Minecraft.getInstance()
+		val level = client.level ?: return false
+		val player = client.player ?: return false
 		val entity = find(soul) ?: return false
-		val stands = SoulStands.find(EtherwarpRays.levelCells(level), entity.boundingBox, without)
+		val stands = SoulStands.find(EtherwarpRays.levelCells(level), sight(level, player), entity.boundingBox, without)
 		if (stands.isEmpty()) return false
 		traveler.goTo(TravelGoal.AnyOf(stands), label(soul))
 		return true
@@ -468,10 +473,15 @@ internal object AutoFairySoulsBot : SoulBody {
 			return SoulBody.Click.SENT
 		}
 		if (HumanRotation.isPrecise && !HumanRotation.isSettledPrecise(player)) return SoulBody.Click.NOT_YET
-		val at = SoulStands.aim(EtherwarpRays.levelCells(level), player.eyePosition, entity.boundingBox) ?: return SoulBody.Click.NOT_YET
+		val at = SoulStands.aim(sight(level, player), player.eyePosition, entity.boundingBox) ?: return SoulBody.Click.NO_SIGHT
 		val rotation = EtherwarpRays.rotationTo(player.x, player.eyeY, player.z, at.x, at.y, at.z)
 		HumanRotation.setTarget(player, rotation[0], rotation[1], durationMs = AIM_MS)
 		return SoulBody.Click.NOT_YET
+	}
+
+	/** As the game picks the block under the crosshair. */
+	private fun sight(level: ClientLevel, player: LocalPlayer) = SoulSight { from, to ->
+		level.clip(ClipContext(from, to, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player)).type == HitResult.Type.MISS
 	}
 
 	private fun isTooFar(hit: EntityHitResult, player: LocalPlayer): Boolean = hit.location.distanceToSqr(player.eyePosition) > SoulStands.REACH * SoulStands.REACH

@@ -32,6 +32,9 @@ class SoulRunTest {
 		val gone = HashSet<String>()
 		val hidden = HashSet<String>()
 
+		/** Ids no look meets, wherever the bot stands. */
+		val covered = HashSet<String>()
+
 		/** What the click number so and so on a soul says; no entry: nothing. */
 		var answers: (FairySoul, Int) -> SoulEvidence? = { _, _ -> SoulEvidence.CLICK }
 
@@ -79,6 +82,7 @@ class SoulRunTest {
 		override fun click(soul: FairySoul): SoulBody.Click {
 			if (soul.id in gone) return SoulBody.Click.NO_STAND
 			if (soul.id in hidden) return SoulBody.Click.NOT_YET
+			if (soul.id in covered) return SoulBody.Click.NO_SIGHT
 			clicks += soul.id
 			next = true
 			return SoulBody.Click.SENT
@@ -219,6 +223,18 @@ class SoulRunTest {
 			assertEquals("it never came under the crosshair", run.leftOut.singleOrNull()?.reason, "feet in $cell: ${game.trips}")
 			assertEquals(3, game.trips.count { it == "stand 30" })
 		}
+	}
+
+	@Test
+	fun `a place the soul cannot be seen from is left after a few ticks`() {
+		val game = Game(counted(2, 1, 2))
+		game.covered += souls[0].id
+		val before = game.tick
+		val run = game.play()
+		assertEquals("something is in front of it from every place tried", run.leftOut.singleOrNull()?.reason)
+		assertEquals(3, game.trips.count { it == "stand 30" })
+		// Four trips of 20 ticks, and next to nothing at each of the three places.
+		assertTrue(game.tick - before < 130, "${game.tick - before} ticks")
 	}
 
 	@Test
