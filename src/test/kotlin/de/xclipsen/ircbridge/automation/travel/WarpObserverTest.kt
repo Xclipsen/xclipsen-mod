@@ -40,6 +40,8 @@ class WarpObserverTest {
 		observer.onCommand("warp forge", world.now)
 		observer.onMessage("You haven't unlocked this fast travel destination!", world.now)
 		assertEquals(setOf("forge"), fake.locked.keys)
+		// Nothing moved: the next destination can follow soon.
+		assertTrue(limits.waitMs(world.now, WarpLimits.Kind.ISLAND) <= 1_500)
 	}
 
 	@Test

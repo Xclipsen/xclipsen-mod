@@ -43,6 +43,19 @@ class WarpLimitsTest {
 	}
 
 	@Test
+	fun `a second and a half after the answer that there is no such warp`() {
+		limits.onBotSent(now)
+		limits.onNoWarp(now + 300)
+		for (kind in listOf(Kind.TRIP, Kind.STUCK, Kind.ISLAND)) {
+			assertEquals("the gap after the last warp", blocker(now + 1_799, kind))
+			assertNull(blocker(now + 1_800, kind))
+		}
+		// A late answer does not make the gap longer.
+		limits.onNoWarp(now + 4_900)
+		assertNull(blocker(now + 5_000))
+	}
+
+	@Test
 	fun `30 seconds after a trip warp, but not for a stuck player`() {
 		limits.onTripWarp(now)
 		assertNotNull(blocker(now + 29_999))

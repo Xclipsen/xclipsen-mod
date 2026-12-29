@@ -15,6 +15,7 @@ import net.minecraft.world.level.block.state.properties.Half
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import java.io.File
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.random.Random
 import kotlin.test.Test
@@ -259,7 +260,7 @@ class SoulBotPartsTest {
 			val at = assertNotNull(SoulStands.aim(world.sight(), eye, box))
 			for (dx in listOf(-0.03, 0.03)) for (dy in listOf(-0.03, 0.03)) assertTrue(world.picks(eye, at.add(dx, dy, 0.0), box), "$eye to $at")
 		}
-		val stands = SoulStands.find(world.cells, world.sight(), box)
+		val stands = SoulStands.find(world.cells, world.sight(), box, clear = false)
 		assertFalse(stands.isEmpty())
 		for (cell in stands.toLongArray()) {
 			val eye = Vec3(BlockPos.getX(cell) + 0.5, BlockPos.getY(cell) + 1.62, BlockPos.getZ(cell) + 0.5)
@@ -280,7 +281,7 @@ class SoulBotPartsTest {
 	fun `a stand the soul is seen from all over the cell goes before one that needs its middle`() {
 		val box = stand(0, 100, 0)
 		// To the south of it something leaves only the middle of a cell free.
-		val sight = SoulSight { from, _ -> from.z < 0.0 || from.x - floor(from.x) == 0.5 }
+		val sight = SoulSight { from, _ -> from.z < 0.0 || abs(from.x - floor(from.x) - 0.5) < 0.1 }
 		val open = SoulStands.find(WalkGrid.floor(), sight, box)
 		assertTrue(open.contains(BlockPos.asLong(0, 100, -2)) && open.all { BlockPos.getZ(it) < 0 }, open.map(BlockPos::of).toString())
 		assertTrue(SoulStands.find(WalkGrid.floor(), sight, box, open).contains(BlockPos.asLong(0, 100, 2)))

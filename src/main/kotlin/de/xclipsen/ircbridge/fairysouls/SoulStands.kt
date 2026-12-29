@@ -22,8 +22,9 @@ internal object SoulStands {
 	/**
 	 * The feet cells the armor stand [box] can be clicked from, none of them inside it or one of [without]: those it is in
 	 * [sight] from wherever in the cell the feet come to rest, and only without any, those with a free look from their middle.
+	 * [clear]: only with a free look at the head ([isClear]), or else only those without it.
 	 */
-	fun find(cells: WarpCells, sight: SoulSight, box: AABB, without: Set<Long> = emptySet()): LongOpenHashSet {
+	fun find(cells: WarpCells, sight: SoulSight, box: AABB, without: Set<Long> = emptySet(), clear: Boolean = true): LongOpenHashSet {
 		val near = LongOpenHashSet()
 		for (part in PARTS) {
 			val y = box.minY + (box.maxY - box.minY) * part
@@ -36,8 +37,9 @@ internal object SoulStands {
 			val x = BlockPos.getX(cell) + 0.5
 			val y = WalkCells.feetY(cells, cell)
 			val z = BlockPos.getZ(cell) + 0.5
-			fun sees(dx: Double, dz: Double) = sees(sight, Vec3(x + dx, y + WalkCells.EYE_HEIGHT, z + dz), box)
-			if (!sees(0.0, 0.0)) continue
+			fun eye(dx: Double, dz: Double) = Vec3(x + dx, y + WalkCells.EYE_HEIGHT, z + dz)
+			fun sees(dx: Double, dz: Double) = eye(dx, dz).let { (!clear || isClear(sight, it, box)) && sees(sight, it, box) }
+			if (!sees(0.0, 0.0) || !clear && isClear(sight, eye(0.0, 0.0), box)) continue
 			val everywhere = SLACK.all { dx -> SLACK.all { dz -> !Transmission.noCollision(cells, x + dx, y, z + dz) || sees(dx, dz) } }
 			(if (everywhere) good else tight).add(cell)
 		}
@@ -49,6 +51,22 @@ internal object SoulStands {
 
 	/** Whether [box] can be clicked from an eye at [eye]: one of a few looks all over it meets it in [sight] and within the reach. */
 	fun sees(sight: SoulSight, eye: Vec3, box: AABB): Boolean = glance(sight, eye, box) != null
+
+	/**
+	 * Whether the head at the top of [box] is in free [sight] from an eye at [eye], with some room around the line. Hypixel answered
+	 * every click checked that had it, and none of the two without, of which it says nothing (in the game, 2026-12-29).
+	 */
+	fun isClear(sight: SoulSight, eye: Vec3, box: AABB): Boolean {
+		val head = Vec3(box.center.x, box.minY + (box.maxY - box.minY) * HEAD, box.center.z)
+		val way = head.subtract(eye)
+		if (way.length() < ROOM) return true
+		val ahead = way.normalize()
+		val right = rightOf(ahead)
+		val up = right.cross(ahead)
+		return listOf(Vec3.ZERO, right.scale(ROOM), right.scale(-ROOM), up.scale(ROOM), up.scale(-ROOM)).all { sight.isFree(eye.add(it), head.add(it)) }
+	}
+
+	private fun rightOf(ahead: Vec3): Vec3 = if (hypot(ahead.x, ahead.z) < STRAIGHT_UP) Vec3(1.0, 0.0, 0.0) else Vec3(-ahead.z, 0.0, ahead.x).normalize()
 
 	/** The first of those looks: where to look to click [box], but maybe right beside an edge. [aim] looks closer and takes ten times as long. */
 	fun glance(sight: SoulSight, eye: Vec3, box: AABB): Vec3? {
@@ -79,7 +97,7 @@ internal object SoulStands {
 	private fun looks(eye: Vec3, box: AABB): List<Look> {
 		val middle = box.center.subtract(eye)
 		val ahead = middle.normalize()
-		val right = if (hypot(ahead.x, ahead.z) < STRAIGHT_UP) Vec3(1.0, 0.0, 0.0) else Vec3(-ahead.z, 0.0, ahead.x).normalize()
+		val right = rightOf(ahead)
 		val up = right.cross(ahead)
 		val distance = middle.length()
 		var wide = 0.0
@@ -126,6 +144,10 @@ internal object SoulStands {
 	/** As [ReachStands] takes half a block off for the feet's place in the cell: 3 blocks from its middle to the axis of the hitbox. */
 	private const val MIDDLE_REACH = 3.5
 	private const val BODY_HEIGHT = 1.8
+
+	/** The middle of an armor stand's head, as a share of its height, and the room around the line to it (blocks). */
+	private const val HEAD = 0.86
+	private const val ROOM = 0.06
 
 	/** Blocks: nothing else so soon behind the side of the soul's box the look meets. */
 	private const val AHEAD = 1.0E-3

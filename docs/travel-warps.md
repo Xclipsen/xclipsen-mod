@@ -55,7 +55,8 @@ found belongs to the server.
   ticks in which nothing holds it back, and not at all once the rest of the way is no longer worth it.
 - **Limits**: no damage taken or dealt for 8 s, no monster and no mob's name tag (the one with health) within 8 blocks (Goblins and
   Glacite Walkers are player entities, as peaceful NPCs are), no open screen, no item on the cursor, not
-  riding, 1 s after any command, 5 s after any warp (also the player's), 30 s after a trip's warp, 4 in 5 minutes, 20 in an
+  riding, 1 s after any command, 5 s after any warp (also the player's; 1.5 s after the answer that a destination is locked or
+  unknown), 30 s after a trip's warp, 4 in 5 minutes, 20 in an
   hour, 1 per trip. The modules' own warps count for 4 and 20 as well. In the Crystal Hollows only a warp seen to keep the server.
   An `IslandTrip` keeps the 1 s, the 5 s, the 8 s after a fight and the 60 s after a refusal, but waits for no number.
 - **Answers**:
