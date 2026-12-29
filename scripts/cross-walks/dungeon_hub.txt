@@ -1,0 +1,79 @@
+# Whole crossings for the simulation and the offline walks (scripts/cross-walks.sh). See README.md here.
+# Same format as src/testmod/resources/xclipsen_testmod_trips. Trips named "Tour n" belong together: each leg starts where the last one ended.
+
+island | dungeon_hub | DUNGEON_HUB | -25,121,0 | overworld
+
+# 40a: 118 blocks apart, way on foot 222, +2 high
+dungeon_hub | 40a | -6 77 55 to 4 79 -63 (part A) | -6,77,55 | 4,79,-63 | one end of the island to the other | foot | -
+# 40b: 118 blocks apart, way on foot 222, -2 high
+dungeon_hub | 40b | 4 79 -63 to -6 77 55 (part A) | 4,79,-63 | -6,77,55 | one end of the island to the other, the way back | foot | -
+# 41a: 45 blocks apart, way on foot 308, -22 high
+dungeon_hub | 41a | -6 77 55 to 1 55 16 (part A) | -6,77,55 | 1,55,16 | one end of the island to the other | foot | -
+# 41b: 45 blocks apart, way on foot 307, +22 high
+dungeon_hub | 41b | 1 55 16 to -6 77 55 (part A) | 1,55,16 | -6,77,55 | one end of the island to the other, the way back | foot | -
+# 42a: 94 blocks apart, way on foot 177, -1 high
+dungeon_hub | 42a | 4 79 -63 to -1 78 31 (part A) | 4,79,-63 | -1,78,31 | one end of the island to the other | foot | -
+# 42b: 94 blocks apart, way on foot 178, +1 high
+dungeon_hub | 42b | -1 78 31 to 4 79 -63 (part A) | -1,78,31 | 4,79,-63 | one end of the island to the other, the way back | foot | -
+# 43a: 28 blocks apart, way on foot 264, -23 high
+dungeon_hub | 43a | -1 78 31 to 1 55 16 (part A) | -1,78,31 | 1,55,16 | one end of the island to the other | foot | -
+# 43b: 28 blocks apart, way on foot 262, +23 high
+dungeon_hub | 43b | 1 55 16 to -1 78 31 (part A) | 1,55,16 | -1,78,31 | one end of the island to the other, the way back | foot | -
+# 44a: 62 blocks apart, way on foot 124, -12 high
+dungeon_hub | 44a | -7 86 -48 to 8 74 11 (part A) | -7,86,-48 | 8,74,11 | one end of the island to the other | foot | -
+# 44b: 62 blocks apart, way on foot 129, +12 high
+dungeon_hub | 44b | 8 74 11 to -7 86 -48 (part A) | 8,74,11 | -7,86,-48 | one end of the island to the other, the way back | foot | -
+# 45a: 24 blocks apart, way on foot 207, +15 high
+dungeon_hub | 45a | 11 59 -8 to 8 74 11 (part A) | 11,59,-8 | 8,74,11 | one end of the island to the other | foot | -
+# 45b: 24 blocks apart, way on foot 211, -15 high
+dungeon_hub | 45b | 8 74 11 to 11 59 -8 (part A) | 8,74,11 | 11,59,-8 | one end of the island to the other, the way back | foot | -
+# 46a: 41 blocks apart, way on foot 195, -41 high
+dungeon_hub | 46a | Guildford to -11 45 8 (part A) | -16,86,5 | -11,45,8 | from the highest to the deepest place | foot | -
+# 46b: 41 blocks apart, way on foot none, +41 high
+dungeon_hub | 46b | -11 45 8 to Guildford (part A) | -11,45,8 | -16,86,5 | from the highest to the deepest place, the way back | - | -
+# 47a: 73 blocks apart, way on foot 198, +6 high
+dungeon_hub | 47a | -2 72 -42 to -1 78 31 (part A) | -2,72,-42 | -1,78,31 | through the middle | foot | -
+# 47b: 73 blocks apart, way on foot 199, -6 high
+dungeon_hub | 47b | -1 78 31 to -2 72 -42 (part A) | -1,78,31 | -2,72,-42 | through the middle, the way back | foot | -
+# 60a: 20 blocks apart, way on foot 27, -7 high
+dungeon_hub | 60a | Tour 60, leg 1: to 4 79 -63 (part A) | -7,86,-48 | 4,79,-63 | goals in a row without a new start | foot | -
+# 60b: 37 blocks apart, way on foot 41, -13 high
+dungeon_hub | 60b | Tour 60, leg 2: to 12 66 -29 (part A) | 4,79,-63 | 12,66,-29 | goals in a row without a new start | foot | -
+# 60c: 22 blocks apart, way on foot 21, -7 high
+dungeon_hub | 60c | Tour 60, leg 3: to 11 59 -8 (part A) | 12,66,-29 | 11,59,-8 | goals in a row without a new start | foot | -
+# 60d: 68 blocks apart, way on foot 280, +18 high
+dungeon_hub | 60d | Tour 60, leg 4: to -6 77 55 (part A) | 11,59,-8 | -6,77,55 | goals in a row without a new start | foot | -
+# 60e: 50 blocks apart, way on foot 112, +6 high
+dungeon_hub | 60e | Tour 60, leg 5: to -5 83 5 (part A) | -6,77,55 | -5,83,5 | goals in a row without a new start | foot | -
+# 61a: 25 blocks apart, way on foot 44, +1 high
+dungeon_hub | 61a | Tour 61, leg 1: to -1 78 31 (part A) | -6,77,55 | -1,78,31 | short goals in a row | foot | -
+# 61b: 40 blocks apart, way on foot 45, -2 high
+dungeon_hub | 61b | Tour 61, leg 2: to 13 76 -6 (part A) | -1,78,31 | 13,76,-6 | short goals in a row | foot | -
+# 61c: 21 blocks apart, way on foot 57, +7 high
+dungeon_hub | 61c | Tour 61, leg 3: to -3 83 -17 (part A) | 13,76,-6 | -3,83,-17 | short goals in a row | foot | -
+# 61d: 31 blocks apart, way on foot 56, +3 high
+dungeon_hub | 61d | Tour 61, leg 4: to -7 86 -48 (part A) | -3,83,-17 | -7,86,-48 | short goals in a row | foot | -
+# 61e: 16 blocks apart, way on foot 47, -14 high
+dungeon_hub | 61e | Tour 61, leg 5: to -2 72 -42 (part A) | -7,86,-48 | -2,72,-42 | short goals in a row | foot | -
+# 61f: 39 blocks apart, way on foot 44, -13 high
+dungeon_hub | 61f | Tour 61, leg 6: to 11 59 -8 (part A) | -2,72,-42 | 11,59,-8 | short goals in a row | foot | -
+# 61g: 59 blocks apart, way on foot 61, +20 high
+dungeon_hub | 61g | Tour 61, leg 7: to 4 79 -63 (part A) | 11,59,-8 | 4,79,-63 | short goals in a row | foot | -
+# 61h: 37 blocks apart, way on foot 41, -13 high
+dungeon_hub | 61h | Tour 61, leg 8: to 12 66 -29 (part A) | 4,79,-63 | 12,66,-29 | short goals in a row | foot | -
+# 48a: 86 blocks apart, way on foot 101, -8 high
+dungeon_hub | 48a | 0 103 44 to -23 95 -38 (part B) | 0,103,44 | -23,95,-38 | one end of the island to the other | foot | -
+# 48b: 86 blocks apart, way on foot 101, +8 high
+dungeon_hub | 48b | -23 95 -38 to 0 103 44 (part B) | -23,95,-38 | 0,103,44 | one end of the island to the other, the way back | foot | -
+# 49a: 53 blocks apart, way on foot 150, +3 high
+dungeon_hub | 49a | -16 97 38 to -7 100 -14 (part B) | -16,97,38 | -7,100,-14 | one end of the island to the other | foot | -
+# 49b: 53 blocks apart, way on foot 150, -3 high
+dungeon_hub | 49b | -7 100 -14 to -16 97 38 (part B) | -7,100,-14 | -16,97,38 | one end of the island to the other, the way back | foot | -
+# 50a: 27 blocks apart, way on foot 76, -22 high
+dungeon_hub | 50a | -16 114 -24 to -1 92 -29 (part B) | -16,114,-24 | -1,92,-29 | from the highest to the deepest place | foot | -
+# 50b: 27 blocks apart, way on foot 83, +22 high
+dungeon_hub | 50b | -1 92 -29 to -16 114 -24 (part B) | -1,92,-29 | -16,114,-24 | from the highest to the deepest place, the way back | foot | -
+# 51a: 57 blocks apart, way on foot 127, +22 high
+dungeon_hub | 51a | -1 92 -29 to -16 114 21 (part B) | -1,92,-29 | -16,114,21 | through the middle | foot | -
+# 51b: 57 blocks apart, way on foot 120, -22 high
+dungeon_hub | 51b | -16 114 21 to -1 92 -29 (part B) | -16,114,21 | -1,92,-29 | through the middle, the way back | foot | -

@@ -1,0 +1,42 @@
+# Additions to islands/cross/spiders_den.txt: what players do there and the crossings miss. Written by islands/work/ways/extra.py; starts and goals are snapped to a dry stand.
+
+island | spiders_den | SPIDER_DEN | -203,83,-233 | overworld
+
+# 70a: 23 blocks apart, way on foot none, a player's way 372, +12 high (needs: J)
+spiders_den | 70a | Relics 4 | -217,58,-305 | -228,70,-321 | a daily way the crossings miss | - | -
+# 71a: 21 blocks apart, way on foot none, a player's way 102, +11 high (needs: C+G+D)
+spiders_den | 71a | Relics 10 | -296,47,-258 | -312,58,-250 | a daily way the crossings miss | - | -
+# 72a: 35 blocks apart, way on foot none, a player's way 113, -10 high (needs: L+D+G)
+spiders_den | 72a | Relics 8 | -270,47,-292 | -296,37,-271 | a daily way the crossings miss | - | -
+# 73a: 98 blocks apart, way on foot none, a player's way 154, +39 high (needs: J)
+spiders_den | 73a | Landing to Grandma Wolf | -203,83,-233 | -282,122,-190 | a daily way the crossings miss | - | -
+# 74a: 45 blocks apart, way on foot none, a player's way 188, +33 high (needs: D+J)
+spiders_den | 74a | Relics 21 | -372,89,-243 | -343,122,-253 | a daily way the crossings miss | - | -
+# 75a: 49 blocks apart, way on foot none, a player's way 175, +5 high (needs: D)
+spiders_den | 75a | Relics 24 | -320,66,-271 | -303,71,-317 | a daily way the crossings miss | - | -
+# 76a: 41 blocks apart, way on foot none, a player's way 437, +22 high (needs: D)
+spiders_den | 76a | Relics 2 | -190,47,-256 | -182,69,-290 | a daily way the crossings miss | - | -
+# 77a: 80 blocks apart, way on foot 156, a player's way 88, +12 high (needs: J)
+spiders_den | 77a | Landing to Michael | -203,83,-233 | -264,95,-284 | a daily way the crossings miss | foot | -
+# 78a: 80 blocks apart, way on foot 253, a player's way 55, -66 high (needs: D)
+spiders_den | 78a | /warp top to Spider Mound | -190,176,-311 | -229,110,-333 | a daily way the crossings miss | foot | -
+# 79a: 55 blocks apart, way on foot none, a player's way 278, +29 high (needs: D)
+spiders_den | 79a | Relics 19 | -347,64,-204 | -391,93,-220 | a daily way the crossings miss | - | -
+# 80a: 110 blocks apart, way on foot 139, a player's way 119, -12 high (needs: D)
+spiders_den | 80a | Landing to Rick | -203,83,-233 | -264,71,-324 | a daily way the crossings miss | foot | -
+# 81a: 169 blocks apart, way on foot 182, a player's way 182, +28 high
+spiders_den | 81a | Landing to Archaeologist | -203,83,-233 | -360,111,-290 | a daily way the crossings miss | foot | -
+# 82a: 43 blocks apart, way on foot none, a player's way 100, +3 high (needs: L+D+J)
+spiders_den | 82a | Relics 26 | -188,80,-347 | -147,83,-336 | a daily way the crossings miss | - | -
+# 83a: 43 blocks apart, way on foot 59, a player's way 59, +1 high
+spiders_den | 83a | Relics 14 | -284,49,-235 | -241,50,-239 | a daily way the crossings miss | foot | -
+# 90a: 57 blocks apart, way on foot 242, a player's way 242, +49 high
+spiders_den | 90a | Tour 90, leg 1: Fishing hotspots 1 | -283,47,-199 | -309,96,-184 | goals in a row as in a session (Fishing hotspots) | foot | -
+# 90b: 30 blocks apart, way on foot 34, a player's way 34, +0 high
+spiders_den | 90b | Tour 90, leg 2: Fishing hotspots 2 | -309,96,-184 | -314,96,-154 | goals in a row as in a session (Fishing hotspots) | foot | -
+# 90c: 140 blocks apart, way on foot 152, a player's way 152, -10 high
+spiders_den | 90c | Tour 90, leg 3: Fishing hotspots 3 | -314,96,-154 | -279,86,-289 | goals in a row as in a session (Fishing hotspots) | foot | -
+# 90d: 20 blocks apart, way on foot 22, a player's way 22, -2 high
+spiders_den | 90d | Tour 90, leg 4: Fishing hotspots 4 | -279,86,-289 | -266,84,-304 | goals in a row as in a session (Fishing hotspots) | foot | -
+# 90e: 18 blocks apart, way on foot 175, a player's way 22, +0 high (needs: S)
+spiders_den | 90e | Tour 90, leg 5: Fishing hotspots 5 | -266,84,-304 | -279,84,-316 | goals in a row as in a session (Fishing hotspots) | foot | -

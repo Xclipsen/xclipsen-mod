@@ -1,0 +1,121 @@
+# Whole crossings for the simulation and the offline walks (scripts/cross-walks.sh). See README.md here.
+# Same format as src/testmod/resources/xclipsen_testmod_trips. Trips named "Tour n" belong together: each leg starts where the last one ended.
+
+island | torrhus_canyon | TORRHUS_CANYON | -721,94,141 | overworld
+
+# 40a: 259 blocks apart, way on foot 411, +22 high
+torrhus_canyon | 40a | -520 111 300 to -726 133 144 (part A) | -520,111,300 | -726,133,144 | one end of the island to the other | foot | -
+# 40b: 259 blocks apart, way on foot 380, -22 high
+torrhus_canyon | 40b | -726 133 144 to -520 111 300 (part A) | -726,133,144 | -520,111,300 | one end of the island to the other, the way back | foot | -
+# 41a: 56 blocks apart, way on foot 763, -27 high
+torrhus_canyon | 41a | Torrhus Heights to Tiki (part A) | -567,156,244 | -596,129,283 | one end of the island to the other | foot | -
+# 41b: 56 blocks apart, way on foot 768, +27 high
+torrhus_canyon | 41b | Tiki to Torrhus Heights (part A) | -596,129,283 | -567,156,244 | one end of the island to the other, the way back | foot | -
+# 42a: 257 blocks apart, way on foot 282, -17 high
+torrhus_canyon | 42a | -520 111 300 to Landing (part A) | -520,111,300 | -721,94,141 | one end of the island to the other | foot | -
+# 42b: 257 blocks apart, way on foot 292, +17 high
+torrhus_canyon | 42b | Landing to -520 111 300 (part A) | -721,94,141 | -520,111,300 | one end of the island to the other, the way back | foot | -
+# 43a: 114 blocks apart, way on foot 716, -17 high
+torrhus_canyon | 43a | Tiki to -586 112 171 (part A) | -596,129,283 | -586,112,171 | one end of the island to the other | foot | -
+# 43b: 114 blocks apart, way on foot 738, +17 high
+torrhus_canyon | 43b | -586 112 171 to Tiki (part A) | -586,112,171 | -596,129,283 | one end of the island to the other, the way back | foot | -
+# 44a: 222 blocks apart, way on foot 261, +2 high
+torrhus_canyon | 44a | -757 92 225 to -537 94 198 (part A) | -757,92,225 | -537,94,198 | one end of the island to the other | foot | -
+# 44b: 222 blocks apart, way on foot 293, -2 high
+torrhus_canyon | 44b | -537 94 198 to -757 92 225 (part A) | -537,94,198 | -757,92,225 | one end of the island to the other, the way back | foot | -
+# 45a: 115 blocks apart, way on foot 700, -20 high
+torrhus_canyon | 45a | Torrhus Heights to -680 136 257 (part A) | -567,156,244 | -680,136,257 | one end of the island to the other | foot | -
+# 45b: 115 blocks apart, way on foot 700, +20 high
+torrhus_canyon | 45b | -680 136 257 to Torrhus Heights (part A) | -680,136,257 | -567,156,244 | one end of the island to the other, the way back | foot | -
+# 46a: 145 blocks apart, way on foot 264, -81 high
+torrhus_canyon | 46a | Torrhus Springs to -679 82 278 (part A) | -642,163,164 | -679,82,278 | from the highest to the deepest place | foot | -
+# 46b: 145 blocks apart, way on foot 320, +81 high
+torrhus_canyon | 46b | -679 82 278 to Torrhus Springs (part A) | -679,82,278 | -642,163,164 | from the highest to the deepest place, the way back | foot | -
+# 47a: 130 blocks apart, way on foot 674, +24 high
+torrhus_canyon | 47a | -586 112 171 to -680 136 257 (part A) | -586,112,171 | -680,136,257 | through the middle | foot | -
+# 47b: 130 blocks apart, way on foot 648, -24 high
+torrhus_canyon | 47b | -680 136 257 to -586 112 171 (part A) | -680,136,257 | -586,112,171 | through the middle, the way back | foot | -
+# 48a: 204 blocks apart, way on foot 254, +13 high
+torrhus_canyon | 48a | Landing to -550 107 251 (part A) | -721,94,141 | -550,107,251 | a daily way from a landing | foot | -
+# 48b: 204 blocks apart, way on foot 246, -13 high
+torrhus_canyon | 48b | -550 107 251 to Landing (part A) | -550,107,251 | -721,94,141 | a daily way from a landing, the way back | foot | -
+# 49a: 73 blocks apart, way on foot 249, -66 high
+torrhus_canyon | 49a | /warp springs to Beekeeper Bartholomew (part A) | -635,161,162 | -667,95,166 | a daily way from a landing | foot | -
+# 49b: 73 blocks apart, way on foot 292, +66 high
+torrhus_canyon | 49b | Beekeeper Bartholomew to /warp springs (part A) | -667,95,166 | -635,161,162 | a daily way from a landing, the way back | foot | -
+# 50a: 183 blocks apart, way on foot 232, +8 high
+torrhus_canyon | 50a | /warp safari to -550 107 251 (part A) | -720,99,183 | -550,107,251 | a daily way from a landing | foot | -
+# 50b: 183 blocks apart, way on foot 234, -8 high
+torrhus_canyon | 50b | -550 107 251 to /warp safari (part A) | -550,107,251 | -720,99,183 | a daily way from a landing, the way back | foot | -
+# 60a: 91 blocks apart, way on foot 131, +30 high
+torrhus_canyon | 60a | Tour 60, leg 1: to Torrhus Springs (part A) | -726,133,144 | -642,163,164 | goals in a row without a new start | foot | -
+# 60b: 76 blocks apart, way on foot 368, -51 high
+torrhus_canyon | 60b | Tour 60, leg 2: to -586 112 171 (part A) | -642,163,164 | -586,112,171 | goals in a row without a new start | foot | -
+# 60c: 59 blocks apart, way on foot 178, -18 high
+torrhus_canyon | 60c | Tour 60, leg 3: to -537 94 198 (part A) | -586,112,171 | -537,94,198 | goals in a row without a new start | foot | -
+# 60d: 105 blocks apart, way on foot 127, +17 high
+torrhus_canyon | 60d | Tour 60, leg 4: to -520 111 300 (part A) | -537,94,198 | -520,111,300 | goals in a row without a new start | foot | -
+# 60e: 80 blocks apart, way on foot 697, +18 high
+torrhus_canyon | 60e | Tour 60, leg 5: to Tiki (part A) | -520,111,300 | -596,129,283 | goals in a row without a new start | foot | -
+# 60f: 116 blocks apart, way on foot 655, -37 high
+torrhus_canyon | 60f | Tour 60, leg 6: to -704 92 301 (part A) | -596,129,283 | -704,92,301 | goals in a row without a new start | foot | -
+# 60g: 93 blocks apart, way on foot 136, +0 high
+torrhus_canyon | 60g | Tour 60, leg 7: to -757 92 225 (part A) | -704,92,301 | -757,92,225 | goals in a row without a new start | foot | -
+# 61a: 95 blocks apart, way on foot 118, -10 high
+torrhus_canyon | 61a | Tour 61, leg 1: to -679 82 278 (part A) | -757,92,225 | -679,82,278 | short goals in a row | foot | -
+# 61b: 35 blocks apart, way on foot 94, +10 high
+torrhus_canyon | 61b | Tour 61, leg 2: to -704 92 301 (part A) | -679,82,278 | -704,92,301 | short goals in a row | foot | -
+# 61c: 101 blocks apart, way on foot 134, +5 high
+torrhus_canyon | 61c | Tour 61, leg 3: to Bunbun (part A) | -704,92,301 | -625,97,238 | short goals in a row | foot | -
+# 61d: 77 blocks apart, way on foot 102, +10 high
+torrhus_canyon | 61d | Tour 61, leg 4: to -550 107 251 (part A) | -625,97,238 | -550,107,251 | short goals in a row | foot | -
+# 61e: 58 blocks apart, way on foot 70, +4 high
+torrhus_canyon | 61e | Tour 61, leg 5: to -520 111 300 (part A) | -550,107,251 | -520,111,300 | short goals in a row | foot | -
+# 61f: 105 blocks apart, way on foot 114, -17 high
+torrhus_canyon | 61f | Tour 61, leg 6: to -537 94 198 (part A) | -520,111,300 | -537,94,198 | short goals in a row | foot | -
+# 61g: 116 blocks apart, way on foot 254, +35 high
+torrhus_canyon | 61g | Tour 61, leg 7: to Spring Path (part A) | -537,94,198 | -647,129,210 | short goals in a row | foot | -
+# 61h: 57 blocks apart, way on foot 110, +34 high
+torrhus_canyon | 61h | Tour 61, leg 8: to Torrhus Springs (part A) | -647,129,210 | -642,163,164 | short goals in a row | foot | -
+# 51a: 78 blocks apart, way on foot 105, +6 high
+torrhus_canyon | 51a | -721 102 196 to -649 108 226 (part B) | -721,102,196 | -649,108,226 | one end of the island to the other | foot | -
+# 51b: 78 blocks apart, way on foot 91, -6 high
+torrhus_canyon | 51b | -649 108 226 to -721 102 196 (part B) | -649,108,226 | -721,102,196 | one end of the island to the other, the way back | foot | -
+# 52a: 40 blocks apart, way on foot 49, +9 high
+torrhus_canyon | 52a | -747 103 265 to -732 112 229 (part B) | -747,103,265 | -732,112,229 | one end of the island to the other | foot | -
+# 52b: 40 blocks apart, way on foot 44, -9 high
+torrhus_canyon | 52b | -732 112 229 to -747 103 265 (part B) | -732,112,229 | -747,103,265 | one end of the island to the other, the way back | foot | -
+# 53a: 50 blocks apart, way on foot 71, +11 high
+torrhus_canyon | 53a | Torrhus Heights to Torrhus Heights (part C) | -672,123,257 | -694,134,213 | one end of the island to the other | foot | -
+# 53b: 50 blocks apart, way on foot 64, -11 high
+torrhus_canyon | 53b | Torrhus Heights to Torrhus Heights (part C) | -694,134,213 | -672,123,257 | one end of the island to the other, the way back | foot | -
+# 54a: 37 blocks apart, way on foot 55, +8 high
+torrhus_canyon | 54a | Torrhus Heights to Torrhus Heights (part C) | -672,123,257 | -684,131,223 | one end of the island to the other | foot | -
+# 54b: 37 blocks apart, way on foot 50, -8 high
+torrhus_canyon | 54b | Torrhus Heights to Torrhus Heights (part C) | -684,131,223 | -672,123,257 | one end of the island to the other, the way back | foot | -
+# 55a: 103 blocks apart, way on foot 139, +18 high
+torrhus_canyon | 55a | -684 18 178 to -688 36 279 (part D) | -684,18,178 | -688,36,279 | one end of the island to the other | foot | -
+# 55b: 103 blocks apart, way on foot 130, -18 high
+torrhus_canyon | 55b | -688 36 279 to -684 18 178 (part D) | -688,36,279 | -684,18,178 | one end of the island to the other, the way back | foot | -
+# 56a: 75 blocks apart, way on foot 190, +25 high
+torrhus_canyon | 56a | -684 18 178 to Deep Dark (part D) | -684,18,178 | -672,43,248 | one end of the island to the other | foot | -
+# 56b: 75 blocks apart, way on foot 176, -25 high
+torrhus_canyon | 56b | Deep Dark to -684 18 178 (part D) | -672,43,248 | -684,18,178 | one end of the island to the other, the way back | foot | -
+# 57a: 48 blocks apart, way on foot 102, -32 high
+torrhus_canyon | 57a | -657 49 251 to Hooded Occultist (part D) | -657,49,251 | -690,17,238 | from the highest to the deepest place | foot | -
+# 57b: 48 blocks apart, way on foot 127, +32 high
+torrhus_canyon | 57b | Hooded Occultist to -657 49 251 (part D) | -690,17,238 | -657,49,251 | from the highest to the deepest place, the way back | foot | -
+# 58a: 55 blocks apart, way on foot 137, -24 high
+torrhus_canyon | 58a | Deep Dark to -710 19 216 (part D) | -672,43,248 | -710,19,216 | through the middle | foot | -
+# 58b: 55 blocks apart, way on foot 146, +24 high
+torrhus_canyon | 58b | -710 19 216 to Deep Dark (part D) | -710,19,216 | -672,43,248 | through the middle, the way back | foot | -
+# 62a: 46 blocks apart, way on foot 61, -1 high
+torrhus_canyon | 62a | Tour 62, leg 1: to -684 18 178 (part D) | -710,19,216 | -684,18,178 | goals in a row without a new start | foot | -
+# 62b: 54 blocks apart, way on foot 61, -1 high
+torrhus_canyon | 62b | Tour 62, leg 2: to -670 17 230 (part D) | -684,18,178 | -670,17,230 | goals in a row without a new start | foot | -
+# 62c: 40 blocks apart, way on foot 145, +32 high
+torrhus_canyon | 62c | Tour 62, leg 3: to -657 49 251 (part D) | -670,17,230 | -657,49,251 | goals in a row without a new start | foot | -
+# 62d: 44 blocks apart, way on foot 44, -13 high
+torrhus_canyon | 62d | Tour 62, leg 4: to -688 36 279 (part D) | -657,49,251 | -688,36,279 | goals in a row without a new start | foot | -
+# 62e: 44 blocks apart, way on foot 44, -18 high
+torrhus_canyon | 62e | Tour 62, leg 5: to -725 18 263 (part D) | -688,36,279 | -725,18,263 | goals in a row without a new start | foot | -

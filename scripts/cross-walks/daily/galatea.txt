@@ -1,0 +1,77 @@
+island | galatea | GALATEA | -548,109,-23 | overworld
+
+galatea | 100 | Landing to Fusion Machine | -548,109,-23 | -604,116,-15 | a way of a normal session | foot | -
+galatea | 101 | Landing to SwampCut Inc., Amaury | -548,109,-23 | -579,115,1 | a way of a normal session | foot | -
+galatea | 102 | Landing to Tangleburg Bank | -548,109,-23 | -606,116,-36 | a way of a normal session | foot | -
+galatea | 103 | Landing to Library, Loras | -548,109,-23 | -594,119,14 | a way of a normal session | foot | -
+galatea | 104 | Landing to Talia | -548,109,-23 | -616,109,2 | a way of a normal session | foot | -
+galatea | 105 | Landing to Auryon | -548,109,-23 | -558,112,48 | a way of a normal session | foot | -
+galatea | 106 | Landing to Soul Campfire | -548,109,-23 | -627,117,49 | a way of a normal session | foot | -
+galatea | 107 | Landing to Kiara | -548,109,-23 | -654,114,-70 | a way of a normal session | foot | -
+galatea | 108 | Landing to Vaeri | -548,109,-23 | -689,117,-36 | a way of a normal session | foot | -
+galatea | 109 | Landing to Pounce | -548,109,-23 | -599,128,-21 | a way of a normal session | foot | -
+galatea | 110 | /warp murkwater to Agatha | -645,90,2 | -649,90,-4 | a way of a normal session | foot | -
+galatea | 111 | /warp murkwater to Jaeger | -645,90,2 | -652,90,-25 | a way of a normal session | foot | -
+galatea | 112 | /warp murkwater to Moonglade's Edge | -645,90,2 | -706,95,33 | a way of a normal session | foot | -
+galatea | 113 | /warp murkwater to Moonglade Beacon | -645,90,2 | -688,130,65 | a way of a normal session | foot | -
+galatea | 114 | /warp murkwater to Forge, Sawyer | -645,90,2 | -692,122,81 | a way of a normal session | foot | -
+galatea | 115 | /warp murkwater to Forest Essence Shop | -645,90,2 | -703,163,2 | a way of a normal session | foot | -
+galatea | 116 | /warp murkwater to Forest Temple, Tilus | -645,90,2 | -643,56,47 | a way of a normal session | foot | -
+galatea | 117 | /warp murkwater to Driptoad Delve | -645,90,2 | -690,86,66 | a way of a normal session | foot | -
+galatea | 118 | /warp murkwater to Fusion Machine | -645,90,2 | -604,116,-15 | a way of a normal session | foot | -
+galatea | 119 | /warp murkwater to Coral | -645,90,2 | -627,100,-88 | a way of a normal session | foot | -
+galatea | 120 | /warp murkwater to Stridersurfers | -645,90,2 | -677,79,-50 | a way of a normal session | foot | -
+galatea | 121 | /warp murkwater to Spirit Cave | -645,90,2 | -629,90,48 | a way of a normal session | foot | -
+galatea | 122 | /warp restless to Drowned Reliquary | -701,83,5 | -699,58,11 | a way of a normal session | foot | -
+galatea | 123 | /warp restless to Tidetots | -701,83,5 | -691,62,-19 | a way of a normal session | foot | -
+galatea | 124 | /warp restless to Hydrospears | -701,83,5 | -705,73,-18 | a way of a normal session | foot | -
+galatea | 125 | /warp restless to Dragon's Lair | -701,83,5 | -634,12,-8 | a way of a normal session | foot | -
+galatea | 126 | Hideonleaf 1 | -645,90,2 | -612,104,-7 | a way of a normal session | foot | -
+galatea | 127 | Hideonleaf 2 | -612,104,-7 | -602,114,14 | a way of a normal session | foot | -
+galatea | 128 | Hideonleaf 3 | -602,114,14 | -603,100,21 | a way of a normal session | foot | -
+galatea | 129 | Hideonleaf 4 | -603,100,21 | -593,96,39 | a way of a normal session | foot | -
+galatea | 130 | Hideonleaf 5 | -593,96,39 | -590,114,38 | a way of a normal session | foot | -
+galatea | 131 | Hideonleaf 6 | -590,114,38 | -578,128,24 | a way of a normal session | foot | -
+galatea | 132 | Hideonleaf 7 | -578,128,24 | -562,109,18 | a way of a normal session | foot | -
+galatea | 133 | Hideonleaf 8 | -562,109,18 | -561,122,-3 | a way of a normal session | foot | -
+galatea | 134 | Hideonleaf 9 | -561,122,-3 | -542,123,-13 | a way of a normal session | foot | -
+galatea | 135 | Hideonleaf 10 | -542,123,-13 | -541,115,-32 | a way of a normal session | foot | -
+galatea | 136 | Hideonleaf 11 | -541,115,-32 | -582,119,-47 | a way of a normal session | foot | -
+galatea | 137 | Hideonleaf 12 | -582,119,-47 | -595,121,-46 | a way of a normal session | foot | -
+galatea | 138 | Hideonleaf 13 | -595,121,-46 | -610,114,-36 | a way of a normal session | foot | -
+galatea | 139 | Hideonleaf 14 | -610,114,-36 | -630,117,-39 | a way of a normal session | foot | -
+galatea | 140 | Hideonleaf 15 | -630,117,-39 | -676,127,-61 | a way of a normal session | foot | -
+galatea | 141 | Hideonleaf 16 | -676,127,-61 | -672,116,-72 | a way of a normal session | foot | -
+galatea | 142 | Hideonleaf 17 | -672,116,-72 | -676,132,-77 | a way of a normal session | foot | -
+galatea | 143 | Hideonleaf 18 | -676,132,-77 | -699,113,-68 | a way of a normal session | foot | -
+galatea | 144 | Hideonleaf 19 | -699,113,-68 | -742,115,-42 | a way of a normal session | foot | -
+galatea | 145 | Hideonleaf 20 | -742,115,-42 | -745,120,-14 | a way of a normal session | foot | -
+galatea | 146 | Hideonleaf 21 | -745,120,-14 | -761,120,-15 | a way of a normal session | foot | -
+galatea | 147 | Hideonleaf 22 | -761,120,-15 | -727,95,29 | a way of a normal session | foot | -
+galatea | 148 | Hideonleaf 23 | -727,95,29 | -698,103,32 | a way of a normal session | foot | -
+galatea | 149 | Hideonleaf 24 | -698,103,32 | -699,121,18 | a way of a normal session | foot | -
+galatea | 150 | Hideonleaf 25 | -699,121,18 | -707,118,63 | a way of a normal session | foot | -
+galatea | 151 | Hideonleaf 26 | -707,118,63 | -712,120,82 | a way of a normal session | foot | -
+galatea | 152 | Hideonleaf 27 | -712,120,82 | -693,120,86 | a way of a normal session | foot | -
+galatea | 153 | Hideonleaf 28 | -693,120,86 | -668,119,86 | a way of a normal session | foot | -
+galatea | 154 | Hideonleaf 29 | -668,119,86 | -677,121,63 | a way of a normal session | foot | -
+galatea | 155 | Hideonleaf 30 | -677,121,63 | -688,96,56 | a way of a normal session | foot | -
+galatea | 156 | Hideonleaf 31 | -688,96,56 | -666,89,48 | a way of a normal session | foot | -
+galatea | 157 | Hideonleaf 32 | -666,89,48 | -660,98,63 | a way of a normal session | foot | -
+galatea | 158 | Hideonleaf 33 | -660,98,63 | -634,116,54 | a way of a normal session | foot | -
+galatea | 159 | Hideonleaf 34 | -634,116,54 | -622,119,40 | a way of a normal session | foot | -
+galatea | 160 | Hideonleaf 35 | -622,119,40 | -632,90,42 | a way of a normal session | foot | -
+galatea | 161 | Hideonleaf 36 | -632,90,42 | -625,97,63 | a way of a normal session | foot | -
+galatea | 162 | Hideonleaf 37 | -625,97,63 | -618,97,95 | a way of a normal session | foot | -
+galatea | 163 | Hideonleaf 38 | -618,97,95 | -593,97,91 | a way of a normal session | foot | -
+galatea | 164 | Hideonleaf 39 | -593,97,91 | -582,98,58 | a way of a normal session | foot | -
+galatea | 165 | Hideonleaf 40 | -582,98,58 | -559,125,78 | a way of a normal session | foot | -
+galatea | 166 | Hideonleaf 41 | -559,125,78 | -536,123,70 | a way of a normal session | foot | -
+galatea | 167 | Hideonleaf 42 | -536,123,70 | -533,122,41 | a way of a normal session | foot | -
+galatea | 168 | Hideonleaf 43 | -533,122,41 | -705,95,77 | a way of a normal session | foot | -
+galatea | 169 | Protected trees 1 | -645,90,2 | -616,90,29 | a way of a normal session | foot | -
+galatea | 170 | Protected trees 2 | -616,90,29 | -604,114,8 | a way of a normal session | foot | -
+galatea | 171 | Protected trees 3 | -604,114,8 | -609,97,92 | a way of a normal session | foot | -
+galatea | 172 | Protected trees 4 | -609,97,92 | -716,96,43 | a way of a normal session | foot | -
+galatea | 173 | Protected trees 5 | -716,96,43 | -732,121,37 | a way of a normal session | foot | -
+galatea | 174 | Protected trees 6 | -732,121,37 | -663,115,-79 | a way of a normal session | foot | -

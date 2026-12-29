@@ -1,0 +1,24 @@
+# Additions to islands/cross/the_end.txt: what players do there and the crossings miss. Written by islands/work/ways/extra.py; starts and goals are snapped to a dry stand.
+
+island | the_end | THE_END | -503,101,-275 | overworld
+
+# 70a: 61 blocks apart, way on foot 83, a player's way 83, +4 high
+the_end | 70a | /warp drag to Bedrock Point | -607,22,-276 | -657,26,-241 | a daily way the crossings miss | foot | -
+# 71a: 19 blocks apart, way on foot 59, a player's way 59, -17 high
+the_end | 71a | /warp drag to Tyzzo | -607,22,-276 | -598,5,-273 | a daily way the crossings miss | foot | -
+# 72a: 87 blocks apart, way on foot 96, a player's way 96, -17 high
+the_end | 72a | /warp drag to Obsidian Defenders | -607,22,-276 | -674,5,-223 | a daily way the crossings miss | foot | -
+# 73a: 17 blocks apart, way on foot 48, a player's way 48, -17 high
+the_end | 73a | /warp drag to portal to the hideout | -607,22,-276 | -611,5,-276 | a daily way the crossings miss | foot | -
+# 90a: 22 blocks apart, way on foot 26, a player's way 26, -3 high
+the_end | 90a | Tour 90, leg 1: Endstone Protector 1 | -668,9,-276 | -690,6,-273 | goals in a row as in a session (Endstone Protector) | foot | -
+# 90b: 39 blocks apart, way on foot 42, a player's way 42, -1 high
+the_end | 90b | Tour 90, leg 2: Endstone Protector 2 | -690,6,-273 | -727,5,-284 | goals in a row as in a session (Endstone Protector) | foot | -
+# 90c: 69 blocks apart, way on foot 72, a player's way 72, +0 high
+the_end | 90c | Tour 90, leg 3: Endstone Protector 3 | -727,5,-284 | -678,5,-332 | goals in a row as in a session (Endstone Protector) | foot | -
+# 90d: 40 blocks apart, way on foot 43, a player's way 43, +0 high
+the_end | 90d | Tour 90, leg 4: Endstone Protector 4 | -678,5,-332 | -638,5,-327 | goals in a row as in a session (Endstone Protector) | foot | -
+# 90e: 58 blocks apart, way on foot 61, a player's way 61, +0 high
+the_end | 90e | Tour 90, leg 5: Endstone Protector 5 | -638,5,-327 | -644,5,-269 | goals in a row as in a session (Endstone Protector) | foot | -
+# 90f: 51 blocks apart, way on foot 52, a player's way 52, +0 high
+the_end | 90f | Tour 90, leg 6: Endstone Protector 6 | -644,5,-269 | -648,5,-218 | goals in a row as in a session (Endstone Protector) | foot | -

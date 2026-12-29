@@ -1,0 +1,14 @@
+# Additions to islands/cross/golemforge.txt: what players do there and the crossings miss. Written by islands/work/ways/extra.py; starts and goals are snapped to a dry stand.
+
+island | golemforge | GOLD_MINES | -7,71,-240 | overworld
+
+# 70a: 30 blocks apart, way on foot 33, a player's way 33, +12 high
+golemforge | 70a | Gold Mine to the Mint | 37,85,-315 | 59,97,-298 | a daily way the crossings miss | foot | -
+# 71a: 81 blocks apart, way on foot none, a player's way 102, +32 high (needs: L+J)
+golemforge | 71a | Landing to Waxin' Wally | -7,71,-240 | 7,103,-313 | a daily way the crossings miss | - | -
+# 72a: 69 blocks apart, way on foot 74, a player's way 74, +14 high
+golemforge | 72a | Landing to Gold Mine pad | -7,71,-240 | 16,85,-303 | a daily way the crossings miss | foot | -
+# 73a: 68 blocks apart, way on foot 73, a player's way 73, +7 high
+golemforge | 73a | Landing to Iron Mine pad | -7,71,-240 | -30,78,-304 | a daily way the crossings miss | foot | -
+# 74a: 77 blocks apart, way on foot 85, a player's way 85, +20 high
+golemforge | 74a | Landing to Deep Caverns pad | -7,71,-240 | -11,91,-314 | a daily way the crossings miss | foot | -

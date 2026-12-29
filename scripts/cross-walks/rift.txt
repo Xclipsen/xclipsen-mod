@@ -1,0 +1,111 @@
+# Whole crossings for the simulation and the offline walks (scripts/cross-walks.sh). See README.md here.
+# Same format as src/testmod/resources/xclipsen_testmod_trips. Trips named "Tour n" belong together: each leg starts where the last one ended.
+
+island | rift | THE_RIFT | -45,122,69 | the_end
+
+# 40a: 403 blocks apart, way on foot 471, -7 high
+rift | 40a | Ender Chest to Living Cave (part A) | -96,75,191 | 16,68,-196 | one end of the island to the other | foot | -
+# 40b: 403 blocks apart, way on foot 471, +7 high
+rift | 40b | Living Cave to Ender Chest (part A) | 16,68,-196 | -96,75,191 | one end of the island to the other, the way back | foot | -
+# 41a: 174 blocks apart, way on foot 485, -60 high
+rift | 41a | Madame Eleanor Q. Goldswor to -32 68 188 (part A) | 36,128,40 | -32,68,188 | one end of the island to the other | foot | -
+# 41b: 174 blocks apart, way on foot 536, +60 high
+rift | 41b | -32 68 188 to Madame Eleanor Q. Goldswor (part A) | -32,68,188 | 36,128,40 | one end of the island to the other, the way back | foot | -
+# 42a: 396 blocks apart, way on foot 452, +2 high
+rift | 42a | Living Cave to Porhtal (part A) | 16,68,-196 | -158,70,160 | one end of the island to the other | foot | -
+# 42b: 396 blocks apart, way on foot 458, -2 high
+rift | 42b | Porhtal to Living Cave (part A) | -158,70,160 | 16,68,-196 | one end of the island to the other, the way back | foot | -
+# 43a: 207 blocks apart, way on foot 509, +53 high
+rift | 43a | Ender Chest to Madame Eleanor Q. Goldswor (part A) | -96,75,191 | 36,128,40 | one end of the island to the other | foot | -
+# 43b: 207 blocks apart, way on foot 479, -53 high
+rift | 43b | Madame Eleanor Q. Goldswor to Ender Chest (part A) | 36,128,40 | -96,75,191 | one end of the island to the other, the way back | foot | -
+# 44a: 373 blocks apart, way on foot 443, +4 high
+rift | 44a | -32 68 188 to Wilted Berberis (part A) | -32,68,188 | -58,72,-184 | one end of the island to the other | foot | -
+# 44b: 373 blocks apart, way on foot 439, -4 high
+rift | 44b | Wilted Berberis to -32 68 188 (part A) | -58,72,-184 | -32,68,188 | one end of the island to the other, the way back | foot | -
+# 45a: 291 blocks apart, way on foot 403, +18 high
+rift | 45a | Wilted Berberis to Argofay Trafficker/Legging (part A) | -58,72,-184 | -91,90,105 | one end of the island to the other | foot | -
+# 45b: 291 blocks apart, way on foot 401, -18 high
+rift | 45b | Argofay Trafficker/Legging to Wilted Berberis (part A) | -91,90,105 | -58,72,-184 | one end of the island to the other, the way back | foot | -
+# 46a: 124 blocks apart, way on foot 189, -64 high
+rift | 46a | Madame Eleanor Q. Goldswor to Joliet (part A) | 36,128,40 | -31,64,-43 | from the highest to the deepest place | foot | -
+# 46b: 124 blocks apart, way on foot 241, +64 high
+rift | 46b | Joliet to Madame Eleanor Q. Goldswor (part A) | -31,64,-43 | 36,128,40 | from the highest to the deepest place, the way back | foot | -
+# 47a: 222 blocks apart, way on foot 261, -3 high
+rift | 47a | Black Lagoon to Living Cave (part A) | -76,71,6 | 16,68,-196 | through the middle | foot | -
+# 47b: 222 blocks apart, way on foot 257, +3 high
+rift | 47b | Living Cave to Black Lagoon (part A) | 16,68,-196 | -76,71,6 | through the middle, the way back | foot | -
+# 60a: 134 blocks apart, way on foot 147, -2 high
+rift | 60a | Tour 60, leg 1: to Beanstalk Sprout (part A) | -176,74,-41 | -96,72,-148 | goals in a row without a new start | foot | -
+# 60b: 122 blocks apart, way on foot 192, -4 high
+rift | 60b | Tour 60, leg 2: to Living Cave (part A) | -96,72,-148 | 16,68,-196 | goals in a row without a new start | foot | -
+# 60c: 110 blocks apart, way on foot 151, +2 high
+rift | 60c | Tour 60, leg 3: to Photon Pathway (part A) | 16,68,-196 | 58,70,-94 | goals in a row without a new start | foot | -
+# 60d: 95 blocks apart, way on foot 129, +15 high
+rift | 60d | Tour 60, leg 4: to 34 85 -3 (part A) | 58,70,-94 | 34,85,-3 | goals in a row without a new start | foot | -
+# 60e: 61 blocks apart, way on foot 124, +43 high
+rift | 60e | Tour 60, leg 5: to Madame Eleanor Q. Goldswor (part A) | 34,85,-3 | 36,128,40 | goals in a row without a new start | foot | -
+# 60f: 207 blocks apart, way on foot 479, -53 high
+rift | 60f | Tour 60, leg 6: to Ender Chest (part A) | 36,128,40 | -96,75,191 | goals in a row without a new start | foot | -
+# 60g: 69 blocks apart, way on foot 90, -5 high
+rift | 60g | Tour 60, leg 7: to Porhtal (part A) | -96,75,191 | -158,70,160 | goals in a row without a new start | foot | -
+# 60h: 165 blocks apart, way on foot 198, +2 high
+rift | 60h | Tour 60, leg 8: to Black Lagoon (part A) | -158,70,160 | -133,72,-3 | goals in a row without a new start | foot | -
+# 61a: 64 blocks apart, way on foot 75, -7 high
+rift | 61a | Tour 61, leg 1: to -32 68 188 (part A) | -96,75,191 | -32,68,188 | short goals in a row | foot | -
+# 61b: 78 blocks apart, way on foot 87, +3 high
+rift | 61b | Tour 61, leg 2: to Wyld Woods (part A) | -32,68,188 | -48,71,112 | short goals in a row | foot | -
+# 61c: 55 blocks apart, way on foot 256, +20 high
+rift | 61c | Tour 61, leg 3: to The Bastion (part A) | -48,71,112 | -48,91,61 | short goals in a row | foot | -
+# 61d: 65 blocks apart, way on foot 254, -20 high
+rift | 61d | Tour 61, leg 4: to Black Lagoon (part A) | -48,91,61 | -76,71,6 | short goals in a row | foot | -
+# 61e: 58 blocks apart, way on foot 72, +1 high
+rift | 61e | Tour 61, leg 5: to Black Lagoon (part A) | -76,71,6 | -133,72,-3 | short goals in a row | foot | -
+# 61f: 57 blocks apart, way on foot 69, +2 high
+rift | 61f | Tour 61, leg 6: to Colosseum (part A) | -133,72,-3 | -176,74,-41 | short goals in a row | foot | -
+# 61g: 74 blocks apart, way on foot 99, +1 high
+rift | 61g | Tour 61, leg 7: to Colosseum (part A) | -176,74,-41 | -109,75,-73 | short goals in a row | foot | -
+# 61h: 53 blocks apart, way on foot 63, -6 high
+rift | 61h | Tour 61, leg 8: to Finplex (part A) | -109,75,-73 | -57,69,-83 | short goals in a row | foot | -
+# 48a: 75 blocks apart, way on foot 106, +34 high
+rift | 48a | Ubik Von Neumann (Split or to 47 169 39 (part B) | -20,135,42 | 47,169,39 | one end of the island to the other | foot | -
+# 48b: 75 blocks apart, way on foot 92, -34 high
+rift | 48b | 47 169 39 to Ubik Von Neumann (Split or (part B) | 47,169,39 | -20,135,42 | one end of the island to the other, the way back | foot | -
+# 49a: 63 blocks apart, way on foot 124, -42 high
+rift | 49a | Leap of Faith to Ubik Von Neumann (Split or (part B) | 26,177,30 | -20,135,42 | one end of the island to the other | foot | -
+# 49b: 63 blocks apart, way on foot 139, +42 high
+rift | 49b | Ubik Von Neumann (Split or to Leap of Faith (part B) | -20,135,42 | 26,177,30 | one end of the island to the other, the way back | foot | -
+# 50a: 130 blocks apart, way on foot 189, -107 high
+rift | 50a | Leap of Faith to Rift Gallery Entrance (part B) | 26,177,30 | 88,70,71 | from the highest to the deepest place | foot | -
+# 50b: 130 blocks apart, way on foot none, +107 high
+rift | 50b | Rift Gallery Entrance to Leap of Faith (part B) | 88,70,71 | 26,177,30 | from the highest to the deepest place, the way back | - | -
+# 51a: 48 blocks apart, way on foot 83, +18 high
+rift | 51a | Random Metal Fridge to Ikrus (part B) | 15,139,16 | 9,157,60 | through the middle | foot | -
+# 51b: 48 blocks apart, way on foot 69, -18 high
+rift | 51b | Ikrus to Random Metal Fridge (part B) | 9,157,60 | 15,139,16 | through the middle, the way back | foot | -
+# 62a: 22 blocks apart, way on foot 23, -6 high
+rift | 62a | Tour 62, leg 1: to Random Metal Fridge (part B) | -5,145,8 | 15,139,16 | goals in a row without a new start | foot | -
+# 62b: 42 blocks apart, way on foot 116, +38 high
+rift | 62b | Tour 62, leg 2: to Leap of Faith (part B) | 15,139,16 | 26,177,30 | goals in a row without a new start | foot | -
+# 62c: 24 blocks apart, way on foot 39, -8 high
+rift | 62c | Tour 62, leg 3: to 47 169 39 (part B) | 26,177,30 | 47,169,39 | goals in a row without a new start | foot | -
+# 62d: 45 blocks apart, way on foot 67, -12 high
+rift | 62d | Tour 62, leg 4: to Ikrus (part B) | 47,169,39 | 9,157,60 | goals in a row without a new start | foot | -
+# 62e: 41 blocks apart, way on foot 40, -22 high
+rift | 62e | Tour 62, leg 5: to Ubik Von Neumann (Split or (part B) | 9,157,60 | -20,135,42 | goals in a row without a new start | foot | -
+# 52a: 74 blocks apart, way on foot 180, +36 high
+rift | 52a | Argofay Threebrother #2 to Argofay Trafficker/Helmet (part C) | -100,76,152 | -152,112,114 | one end of the island to the other | foot | -
+# 52b: 74 blocks apart, way on foot 146, -36 high
+rift | 52b | Argofay Trafficker/Helmet to Argofay Threebrother #2 (part C) | -152,112,114 | -100,76,152 | one end of the island to the other, the way back | foot | -
+# 53a: 54 blocks apart, way on foot 229, -1 high
+rift | 53a | Argofay Threebrother #2 to -137 75 113 (part C) | -100,76,152 | -137,75,113 | one end of the island to the other | foot | -
+# 53b: 54 blocks apart, way on foot 203, +1 high
+rift | 53b | -137 75 113 to Argofay Threebrother #2 (part C) | -137,75,113 | -100,76,152 | one end of the island to the other, the way back | foot | -
+# 54a: 44 blocks apart, way on foot 146, -44 high
+rift | 54a | Argofay Serialbather to Argofay Threebrother #1 (part C) | -137,119,114 | -135,75,113 | from the highest to the deepest place | foot | -
+# 54b: 44 blocks apart, way on foot 159, +44 high
+rift | 54b | Argofay Threebrother #1 to Argofay Serialbather (part C) | -135,75,113 | -137,119,114 | from the highest to the deepest place, the way back | foot | -
+# 55a: 22 blocks apart, way on foot 90, -22 high
+rift | 55a | Argofay Trafficker/Chestpl to -137 75 113 (part C) | -138,97,113 | -137,75,113 | through the middle | foot | -
+# 55b: 22 blocks apart, way on foot 96, +22 high
+rift | 55b | -137 75 113 to Argofay Trafficker/Chestpl (part C) | -137,75,113 | -138,97,113 | through the middle, the way back | foot | -

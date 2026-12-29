@@ -532,6 +532,7 @@ scripts/cross-walks.sh hub 40,60 p1,p1w             # trips and players: p1, p1b
 scripts/cross-walks.sh rift "" rift,riftw          # the Rift's own player: Speed 105, no talisman, 100 mana; w = with the Aspect of the Leech (4 blocks, 60 mana)
 scripts/cross-walks.sh trace hub 40a p1             # every tick of one walk, with the walker's own log lines
 scripts/cross-walks.sh replay crimson build/sim-autotest/<label>-crimson/client.log     # does the body here move like the client's?
+scripts/cross-walks.sh trace hub "57,75,101;38,122,96" p1jw   # a way of your own, any feet cells (p1j: Jump Boost VI)
 XCLIPSEN_CROSS_COMPARE="before=<out folder>" scripts/cross-walks.sh     # both side by side
 XCLIPSEN_CROSS_REACH=0 scripts/cross-walks.sh                             # to the goal's own cell, not near it (a treasure spot)
 ```
@@ -549,7 +550,17 @@ XCLIPSEN_CROSS_REACH=0 scripts/cross-walks.sh                             # to t
   second, the Autostep talisman is off from 2 ticks after a sneak begins until 3 to 4 after it ends. A `/warp` is answered after 4
   ticks and lands after 30 where `warps.json` says, every destination unlocked. A foot on a pad that leaves the island ends the
   walk; lifts and pads inside the island do nothing.
-- **Lists:** `data/research/pathfinding/islands/cross/<island>.txt` in the format of the travel simulation's trip lists, so both can
+- **Comparing two states** (before a change of the walker is merged): once in a worktree on `main`, once on the branch, with the same islands, players and seeds:
+
+  ```bash
+  XCLIPSEN_CROSS_SEEDS=1-8 schwer --ab walks-main scripts/cross-walks.sh hub "" p1,p1j,p1w,p4      # in the worktree on main
+  XCLIPSEN_CROSS_SEEDS=1-8 XCLIPSEN_CROSS_COMPARE="main=<that worktree>/build/cross-walks/out" schwer --ab walks-new scripts/cross-walks.sh hub "" p1,p1j,p1w,p4
+  ```
+
+  "Way by way" in the report then says what counts: ticks in % with the spread over the seeds, walks that arrive in only one of them, falls, and the ways that lose most.
+  What was asked of a change so far: no way lost, no new fall, on average at most 0.1 % slower for each player unless that is the point of it, and a reason for every way
+  that takes more than about 1.5 s longer. One seed is a first look: warps fall differently with every seed, a single way by 100 ticks and more. Eight seeds tell.
+- **Lists:** `scripts/cross-walks/<island>.txt` (`README.md` there) in the format of the travel simulation's trip lists, so both can
   use them (`XCLIPSEN_TRIP_DIR` there; the other way round `XCLIPSEN_CROSS_LISTS=src/testmod/resources/xclipsen_testmod_trips`). Trips named `Tour n` belong together: goals in a row without a new start.
   `places/<island>.tsv` beside them holds the places between which more ways are drawn.
 - **What it judges** (`CrossJudge`): stutter up and down that the planned way does not ask for, to and fro, speed dips, going up or

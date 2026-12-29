@@ -1,0 +1,32 @@
+# Additions to islands/cross/rift.txt: what players do there and the crossings miss. Written by islands/work/ways/extra.py; starts and goals are snapped to a dry stand.
+
+island | rift | THE_RIFT | -45,122,69 | the_end
+
+# 70a: 166 blocks apart, way on foot none, a player's way 192, +5 high (needs: S+L)
+rift | 70a | Wizard Tower door to Roy | -48,71,95 | -207,76,49 | a daily way the crossings miss | - | -
+# 71a: 94 blocks apart, way on foot 109, a player's way 106, +2 high
+rift | 71a | Village Plaza to Mirrorverse | -38,69,-52 | -90,71,-130 | a daily way the crossings miss | foot | -
+# 72a: 156 blocks apart, way on foot none, a player's way 172, -22 high (needs: D)
+rift | 72a | Village Plaza to Living Stillness | -38,69,-52 | 14,47,-197 | a daily way the crossings miss | - | -
+# 73a: 95 blocks apart, way on foot none, a player's way 254, +89 high (needs: G)
+rift | 73a | Mountaintop to Fragment top | 36,90,19 | 9,179,37 | a daily way the crossings miss | - | -
+# 74a: 96 blocks apart, way on foot 108, a player's way 108, +0 high
+rift | 74a | Village Plaza to Volt | -38,69,-52 | -34,69,-148 | a daily way the crossings miss | foot | -
+# 75a: 75 blocks apart, way on foot 82, a player's way 82, -6 high
+rift | 75a | Wizard Tower door to Motes Grubber | -48,71,95 | -92,65,156 | a daily way the crossings miss | foot | -
+# 76a: 95 blocks apart, way on foot 106, a player's way 104, +4 high
+rift | 76a | Village Plaza to Colosseum | -38,69,-52 | -123,73,-95 | a daily way the crossings miss | foot | -
+# 77a: 51 blocks apart, way on foot 56, a player's way 56, +2 high
+rift | 77a | Village Plaza to Barry Center | -38,69,-52 | -10,71,-94 | a daily way the crossings miss | foot | -
+# 78a: 171 blocks apart, way on foot 207, a player's way 210, -3 high
+rift | 78a | Wizard Tower door to Bacte | -48,71,95 | -135,68,-52 | a daily way the crossings miss | foot | -
+# 79a: 147 blocks apart, way on foot 239, a player's way 216, -2 high
+rift | 79a | Wizard Tower door to Village Plaza | -48,71,95 | -38,69,-52 | a daily way the crossings miss | foot | -
+# 80a: 53 blocks apart, way on foot 64, a player's way 64, +3 high
+rift | 80a | Village Plaza to Infested House | -38,69,-52 | -42,72,-105 | a daily way the crossings miss | foot | -
+# 81a: 17 blocks apart, way on foot 20, a player's way 20, -1 high
+rift | 81a | Village Plaza to Ramero | -38,69,-52 | -49,68,-39 | a daily way the crossings miss | foot | -
+# 82a: 104 blocks apart, way on foot 113, a player's way 111, +1 high
+rift | 82a | Village Plaza to Photon Pathway | -38,69,-52 | 59,70,-90 | a daily way the crossings miss | foot | -
+# 83a: 145 blocks apart, way on foot none, a player's way 183, -3 high (needs: S)
+rift | 83a | Wizard Tower door to Lagoon Hut | -48,71,95 | -188,68,59 | a daily way the crossings miss | - | -

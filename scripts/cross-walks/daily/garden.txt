@@ -1,0 +1,7 @@
+island | garden | GARDEN | -5,71,17 | overworld
+
+garden | 100 | Landing to Visitors at the desk | -5,71,17 | 3,72,-20 | a way of a normal session | foot | -
+garden | 101 | Landing to plot north | -5,71,17 | 0,72,-90 | a way of a normal session | foot | -
+garden | 102 | Landing to plot south | -5,71,17 | 0,72,90 | a way of a normal session | foot | -
+garden | 103 | Landing to plot west | -5,71,17 | -90,72,0 | a way of a normal session | foot | -
+garden | 104 | Landing to plot east | -5,71,17 | 90,72,0 | a way of a normal session | foot | -

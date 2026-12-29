@@ -1,0 +1,70 @@
+island | torrhus_canyon | TORRHUS_CANYON | -721,94,141 | overworld
+
+torrhus_canyon | 100 | Landing to Miria | -721,94,141 | -655,99,220 | a way of a normal session | foot | -
+torrhus_canyon | 101 | Landing to Beekeeper | -721,94,141 | -667,96,166 | a way of a normal session | foot | -
+torrhus_canyon | 102 | Landing to Freddy | -721,94,141 | -695,95,200 | a way of a normal session | foot | -
+torrhus_canyon | 103 | Landing to Torrhus Beacon | -721,94,141 | -595,125,205 | a way of a normal session | foot | -
+torrhus_canyon | 104 | Landing to Maxim | -721,94,141 | -575,154,248 | a way of a normal session | foot | -
+torrhus_canyon | 105 | Landing to Mega Tree | -721,94,141 | -540,111,278 | a way of a normal session | foot | -
+torrhus_canyon | 106 | Landing to Hunter Jean | -721,94,141 | -666,146,170 | a way of a normal session | foot | -
+torrhus_canyon | 107 | Landing to Forager Rowan | -721,94,141 | -726,138,228 | a way of a normal session | foot | -
+torrhus_canyon | 108 | Landing to Ruby Veilshroom Cave | -721,94,141 | -631,102,184 | a way of a normal session | foot | -
+torrhus_canyon | 109 | Landing to Ant's Cave | -721,94,141 | -629,77,191 | a way of a normal session | foot | -
+torrhus_canyon | 110 | Landing to Totem pole | -721,94,141 | -532,112,302 | a way of a normal session | foot | -
+torrhus_canyon | 111 | Landing to Deep Dark | -721,94,141 | -672,44,248 | a way of a normal session | foot | -
+torrhus_canyon | 112 | Landing to Oen | -721,94,141 | -567,81,270 | a way of a normal session | foot | -
+torrhus_canyon | 113 | /warp springs to Dory | -635,161,162 | -646,162,194 | a way of a normal session | foot | -
+torrhus_canyon | 114 | /warp springs to Spring Shallows | -635,161,162 | -641,131,189 | a way of a normal session | foot | -
+torrhus_canyon | 115 | /warp springs to Torrhus Beacon | -635,161,162 | -595,125,205 | a way of a normal session | foot | -
+torrhus_canyon | 116 | /warp safari to Safari Essence Shop | -720,99,183 | -706,109,166 | a way of a normal session | foot | -
+torrhus_canyon | 117 | /warp safari to Forager Rowan | -720,99,183 | -726,138,228 | a way of a normal session | foot | -
+torrhus_canyon | 118 | /warp safari to Pangolins | -720,99,183 | -725,92,220 | a way of a normal session | foot | -
+torrhus_canyon | 119 | Hideonsun 1 | -721,94,141 | -731,98,156 | a way of a normal session | foot | -
+torrhus_canyon | 120 | Hideonsun 2 | -731,98,156 | -738,92,196 | a way of a normal session | foot | -
+torrhus_canyon | 121 | Hideonsun 3 | -738,92,196 | -718,92,206 | a way of a normal session | foot | -
+torrhus_canyon | 122 | Hideonsun 4 | -718,92,206 | -691,116,213 | a way of a normal session | foot | -
+torrhus_canyon | 123 | Hideonsun 5 | -691,116,213 | -679,94,209 | a way of a normal session | foot | -
+torrhus_canyon | 124 | Hideonsun 6 | -679,94,209 | -670,91,232 | a way of a normal session | foot | -
+torrhus_canyon | 125 | Hideonsun 7 | -670,91,232 | -676,95,278 | a way of a normal session | foot | -
+torrhus_canyon | 126 | Hideonsun 8 | -676,95,278 | -671,122,268 | a way of a normal session | foot | -
+torrhus_canyon | 127 | Hideonsun 9 | -671,122,268 | -631,115,257 | a way of a normal session | foot | -
+torrhus_canyon | 128 | Hideonsun 10 | -631,115,257 | -622,123,277 | a way of a normal session | foot | -
+torrhus_canyon | 129 | Hideonsun 11 | -622,123,277 | -631,94,277 | a way of a normal session | foot | -
+torrhus_canyon | 130 | Hideonsun 12 | -631,94,277 | -596,99,248 | a way of a normal session | foot | -
+torrhus_canyon | 131 | Hideonsun 13 | -596,99,248 | -587,100,289 | a way of a normal session | foot | -
+torrhus_canyon | 132 | Hideonsun 14 | -587,100,289 | -533,103,255 | a way of a normal session | foot | -
+torrhus_canyon | 133 | Hideonsun 15 | -533,103,255 | -541,104,204 | a way of a normal session | foot | -
+torrhus_canyon | 134 | Hideonsun 16 | -541,104,204 | -550,98,184 | a way of a normal session | foot | -
+torrhus_canyon | 135 | Hideonsun 17 | -550,98,184 | -565,116,183 | a way of a normal session | foot | -
+torrhus_canyon | 136 | Hideonsun 18 | -565,116,183 | -541,131,209 | a way of a normal session | foot | -
+torrhus_canyon | 137 | Hideonsun 19 | -541,131,209 | -616,145,186 | a way of a normal session | foot | -
+torrhus_canyon | 138 | Hideonsun 20 | -616,145,186 | -620,132,176 | a way of a normal session | foot | -
+torrhus_canyon | 139 | Hideonsun 21 | -620,132,176 | -660,122,179 | a way of a normal session | foot | -
+torrhus_canyon | 140 | Hideonsun 22 | -660,122,179 | -661,122,167 | a way of a normal session | foot | -
+torrhus_canyon | 141 | Hideonsun 23 | -661,122,167 | -670,124,151 | a way of a normal session | foot | -
+torrhus_canyon | 142 | Hideonsun 24 | -670,124,151 | -724,132,180 | a way of a normal session | foot | -
+torrhus_canyon | 143 | Hideonsun 25 | -724,132,180 | -739,111,235 | a way of a normal session | foot | -
+torrhus_canyon | 144 | Hideonsun 26 | -739,111,235 | -757,93,225 | a way of a normal session | foot | -
+torrhus_canyon | 145 | Hideonsun 27 | -757,93,225 | -731,92,293 | a way of a normal session | foot | -
+torrhus_canyon | 146 | Hideonsun 28 | -731,92,293 | -712,95,298 | a way of a normal session | foot | -
+torrhus_canyon | 147 | Honey hives 1 | -721,94,141 | -696,93,153 | a way of a normal session | foot | -
+torrhus_canyon | 148 | Honey hives 2 | -696,93,153 | -666,96,169 | a way of a normal session | foot | -
+torrhus_canyon | 149 | Honey hives 3 | -666,96,169 | -704,92,222 | a way of a normal session | foot | -
+torrhus_canyon | 150 | Honey hives 4 | -704,92,222 | -724,92,208 | a way of a normal session | foot | -
+torrhus_canyon | 151 | Honey hives 5 | -724,92,208 | -731,128,185 | a way of a normal session | foot | -
+torrhus_canyon | 152 | Honey hives 6 | -731,128,185 | -608,98,274 | a way of a normal session | foot | -
+torrhus_canyon | 153 | Honey hives 7 | -608,98,274 | -582,151,255 | a way of a normal session | foot | -
+torrhus_canyon | 154 | Honey hives 8 | -582,151,255 | -575,101,208 | a way of a normal session | foot | -
+torrhus_canyon | 155 | Fishing hotspots 1 | -721,94,141 | -701,91,180 | a way of a normal session | foot | -
+torrhus_canyon | 156 | Fishing hotspots 2 | -701,91,180 | -698,91,198 | a way of a normal session | foot | -
+torrhus_canyon | 157 | Fishing hotspots 3 | -698,91,198 | -679,91,187 | a way of a normal session | foot | -
+torrhus_canyon | 158 | Fishing hotspots 4 | -679,91,187 | -668,93,201 | a way of a normal session | foot | -
+torrhus_canyon | 159 | Fishing hotspots 5 | -668,93,201 | -655,102,173 | a way of a normal session | foot | -
+torrhus_canyon | 160 | Fishing hotspots 6 | -655,102,173 | -670,120,176 | a way of a normal session | foot | -
+torrhus_canyon | 161 | Fishing hotspots 7 | -670,120,176 | -636,162,174 | a way of a normal session | foot | -
+torrhus_canyon | 162 | Fishing hotspots 8 | -636,162,174 | -630,161,196 | a way of a normal session | foot | -
+torrhus_canyon | 163 | Fishing hotspots 9 | -630,161,196 | -607,98,214 | a way of a normal session | foot | -
+torrhus_canyon | 164 | Protected trees 1 | -721,94,141 | -619,99,235 | a way of a normal session | foot | -
+torrhus_canyon | 165 | Protected trees 2 | -619,99,235 | -540,112,286 | a way of a normal session | foot | -
+torrhus_canyon | 166 | Protected trees 3 | -540,112,286 | -547,110,298 | a way of a normal session | foot | -
+torrhus_canyon | 167 | Protected trees 4 | -547,110,298 | -512,109,259 | a way of a normal session | foot | -

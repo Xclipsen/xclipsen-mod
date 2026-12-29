@@ -1,0 +1,17 @@
+island | crystal_hollows | CRYSTAL_HOLLOWS | 513,106,526 | overworld
+
+crystal_hollows | 100 | Nucleus to Worm fishing | 513,106,526 | 358,168,535 | a way of a normal session | foot | -
+crystal_hollows | 101 | Nucleus to Mithril Deposits | 513,106,526 | 556,117,470 | a way of a normal session | foot | -
+crystal_hollows | 102 | Nucleus to Mithril Deposits, far | 513,106,526 | 544,68,343 | a way of a normal session | foot | -
+crystal_hollows | 103 | Nucleus to Goblin Holdout | 513,106,526 | 420,67,626 | a way of a normal session | foot | -
+crystal_hollows | 104 | Nucleus to Goblin Holdout, far | 513,106,526 | 346,67,596 | a way of a normal session | foot | -
+crystal_hollows | 105 | Nucleus to Jungle | 513,106,526 | 377,108,511 | a way of a normal session | foot | -
+crystal_hollows | 106 | Nucleus to Magma Fields | 513,106,526 | 647,64,672 | a way of a normal session | foot | -
+crystal_hollows | 107 | Nucleus to Precursor Remnants | 513,106,526 | 652,94,514 | a way of a normal session | foot | -
+crystal_hollows | 108 | Nucleus to Precursor Remnants, far | 513,106,526 | 761,66,796 | a way of a normal session | foot | -
+crystal_hollows | 109 | Nucleus to Emissary Sisko | 513,106,526 | 496,107,556 | a way of a normal session | foot | -
+crystal_hollows | 110 | Nucleus to Gemma | 513,106,526 | 476,107,512 | a way of a normal session | foot | -
+crystal_hollows | 111 | Nucleus to Jade Crystal | 513,106,526 | 540,110,498 | a way of a normal session | foot | -
+crystal_hollows | 112 | Nucleus to Amethyst Crystal | 513,106,526 | 483,110,497 | a way of a normal session | foot | -
+crystal_hollows | 113 | Nucleus to Slimes | 513,106,526 | 281,76,318 | a way of a normal session | foot | -
+crystal_hollows | 114 | Nucleus to Chunk | 513,106,526 | 797,129,707 | a way of a normal session | foot | -

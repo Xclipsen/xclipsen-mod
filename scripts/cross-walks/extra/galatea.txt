@@ -1,0 +1,74 @@
+# Additions to islands/cross/galatea.txt: what players do there and the crossings miss. Written by islands/work/ways/extra.py; starts and goals are snapped to a dry stand.
+
+island | galatea | GALATEA | -548,109,-23 | overworld
+
+# 70a: 93 blocks apart, way on foot none, a player's way 295, +73 high (needs: S+L+G)
+galatea | 70a | /warp murkwater to Forest Essence Shop | -645,90,2 | -702,163,1 | a daily way the crossings miss | - | -
+# 71a: 62 blocks apart, way on foot none, a player's way 161, -12 high (needs: S+D+G)
+galatea | 71a | /warp murkwater to Stridersurfers | -645,90,2 | -677,78,-50 | a daily way the crossings miss | - | -
+# 72a: 97 blocks apart, way on foot none, a player's way 146, +31 high (needs: S+G)
+galatea | 72a | /warp murkwater to Forge, Sawyer | -645,90,2 | -692,121,81 | a daily way the crossings miss | - | -
+# 73a: 52 blocks apart, way on foot none, a player's way 87, +18 high (needs: J)
+galatea | 73a | Landing to Pounce | -548,109,-23 | -597,127,-20 | a daily way the crossings miss | - | -
+# 74a: 57 blocks apart, way on foot none, a player's way 49, -35 high (needs: S)
+galatea | 74a | /warp murkwater to Forest Temple, Tilus | -645,90,2 | -643,55,47 | a daily way the crossings miss | - | -
+# 75a: 60 blocks apart, way on foot 67, a player's way 67, +6 high
+galatea | 75a | Landing to Tangleburg Bank | -548,109,-23 | -606,115,-36 | a daily way the crossings miss | foot | -
+# 76a: 116 blocks apart, way on foot 155, a player's way 155, +4 high
+galatea | 76a | Landing to Kiara | -548,109,-23 | -654,113,-70 | a daily way the crossings miss | foot | -
+# 77a: 60 blocks apart, way on foot 79, a player's way 79, +9 high
+galatea | 77a | Landing to Library, Loras | -548,109,-23 | -594,118,14 | a daily way the crossings miss | foot | -
+# 78a: 68 blocks apart, way on foot none, a player's way 94, +4 high (needs: S+D)
+galatea | 78a | /warp murkwater to Moonglade's Edge | -645,90,2 | -705,94,33 | a daily way the crossings miss | - | -
+# 79a: 51 blocks apart, way on foot none, a player's way 152, +25 high (needs: S+D)
+galatea | 79a | /warp murkwater to Fusion Machine | -645,90,2 | -604,115,-15 | a daily way the crossings miss | - | -
+# 80a: 78 blocks apart, way on foot none, a player's way 108, -5 high (needs: S+D)
+galatea | 80a | /warp murkwater to Driptoad Delve | -645,90,2 | -690,85,66 | a daily way the crossings miss | - | -
+# 81a: 7 blocks apart, way on foot 7, a player's way 7, -1 high
+galatea | 81a | /warp murkwater to Agatha | -645,90,2 | -649,89,-4 | a daily way the crossings miss | foot | -
+# 82a: 57 blocks apart, way on foot 59, a player's way 59, +6 high
+galatea | 82a | Landing to Fusion Machine | -548,109,-23 | -604,115,-15 | a daily way the crossings miss | foot | -
+# 90a: 36 blocks apart, way on foot none, a player's way 120, +14 high (needs: S+D)
+galatea | 90a | Tour 90, leg 1: Hideonleaf 1 | -645,90,2 | -613,104,-7 | goals in a row as in a session (Hideonleaf) | - | -
+# 90b: 26 blocks apart, way on foot none, a player's way 27, +10 high (needs: J)
+galatea | 90b | Tour 90, leg 2: Hideonleaf 2 | -613,104,-7 | -602,114,14 | goals in a row as in a session (Hideonleaf) | - | -
+# 90c: 16 blocks apart, way on foot 39, a player's way 7, -14 high (needs: D)
+galatea | 90c | Tour 90, leg 3: Hideonleaf 3 | -602,114,14 | -603,100,21 | goals in a row as in a session (Hideonleaf) | foot | -
+# 90d: 21 blocks apart, way on foot 22, a player's way 22, -5 high
+galatea | 90d | Tour 90, leg 4: Hideonleaf 4 | -603,100,21 | -593,95,39 | goals in a row as in a session (Hideonleaf) | foot | -
+# 90e: 19 blocks apart, way on foot 89, a player's way 89, +19 high
+galatea | 90e | Tour 90, leg 5: Hideonleaf 5 | -593,95,39 | -590,114,38 | goals in a row as in a session (Hideonleaf) | foot | -
+# 90f: 22 blocks apart, way on foot none, a player's way 63, +13 high (needs: J)
+galatea | 90f | Tour 90, leg 6: Hideonleaf 6 | -590,114,38 | -579,127,24 | goals in a row as in a session (Hideonleaf) | - | -
+# 90g: 26 blocks apart, way on foot none, a player's way 19, -19 high (needs: D)
+galatea | 90g | Tour 90, leg 7: Hideonleaf 7 | -579,127,24 | -562,108,18 | goals in a row as in a session (Hideonleaf) | - | -
+# 90h: 26 blocks apart, way on foot none, a player's way 40, +14 high (needs: J)
+galatea | 90h | Tour 90, leg 8: Hideonleaf 8 | -562,108,18 | -562,122,-4 | goals in a row as in a session (Hideonleaf) | - | -
+# 91a: 22 blocks apart, way on foot 23, a player's way 23, +0 high
+galatea | 91a | Tour 91, leg 1: Hideonleaf 9 | -562,122,-4 | -542,122,-13 | goals in a row as in a session (Hideonleaf) | foot | -
+# 91b: 20 blocks apart, way on foot none, a player's way 20, -7 high (needs: D)
+galatea | 91b | Tour 91, leg 2: Hideonleaf 10 | -542,122,-13 | -541,115,-32 | goals in a row as in a session (Hideonleaf) | - | -
+# 91c: 44 blocks apart, way on foot 158, a player's way 52, +4 high (needs: G)
+galatea | 91c | Tour 91, leg 3: Hideonleaf 11 | -541,115,-32 | -582,119,-48 | goals in a row as in a session (Hideonleaf) | foot | -
+# 91d: 13 blocks apart, way on foot none, a player's way 25, +1 high (needs: G+D)
+galatea | 91d | Tour 91, leg 4: Hideonleaf 12 | -582,119,-48 | -595,120,-46 | goals in a row as in a session (Hideonleaf) | - | -
+# 91e: 18 blocks apart, way on foot none, a player's way 23, -6 high (needs: D)
+galatea | 91e | Tour 91, leg 5: Hideonleaf 13 | -595,120,-46 | -610,114,-37 | goals in a row as in a session (Hideonleaf) | - | -
+# 91f: 20 blocks apart, way on foot 34, a player's way 34, +3 high
+galatea | 91f | Tour 91, leg 6: Hideonleaf 14 | -610,114,-37 | -630,117,-39 | goals in a row as in a session (Hideonleaf) | foot | -
+# 91g: 51 blocks apart, way on foot none, a player's way 71, +9 high (needs: G+J)
+galatea | 91g | Tour 91, leg 7: Hideonleaf 15 | -630,117,-39 | -675,126,-61 | goals in a row as in a session (Hideonleaf) | - | -
+# 91h: 15 blocks apart, way on foot none, a player's way 15, -10 high (needs: D)
+galatea | 91h | Tour 91, leg 8: Hideonleaf 16 | -675,126,-61 | -673,116,-72 | goals in a row as in a session (Hideonleaf) | - | -
+# 92a: 41 blocks apart, way on foot none, a player's way 42, +0 high (needs: S+D)
+galatea | 92a | Tour 92, leg 1: Protected trees 1 | -645,90,2 | -615,90,30 | goals in a row as in a session (Protected trees) | - | -
+# 92b: 34 blocks apart, way on foot 100, a player's way 47, +23 high (needs: J)
+galatea | 92b | Tour 92, leg 2: Protected trees 2 | -615,90,30 | -604,113,8 | goals in a row as in a session (Protected trees) | foot | -
+# 92c: 87 blocks apart, way on foot none, a player's way 99, -16 high (needs: D)
+galatea | 92c | Tour 92, leg 3: Protected trees 3 | -604,113,8 | -609,97,93 | goals in a row as in a session (Protected trees) | - | -
+# 92d: 119 blocks apart, way on foot none, a player's way 159, -1 high (needs: S)
+galatea | 92d | Tour 92, leg 4: Protected trees 4 | -609,97,93 | -716,96,42 | goals in a row as in a session (Protected trees) | - | -
+# 92e: 30 blocks apart, way on foot none, a player's way 71, +25 high (needs: L+G)
+galatea | 92e | Tour 92, leg 5: Protected trees 5 | -716,96,42 | -732,121,37 | goals in a row as in a session (Protected trees) | - | -
+# 92f: 135 blocks apart, way on foot none, a player's way 149, -6 high (needs: S)
+galatea | 92f | Tour 92, leg 6: Protected trees 6 | -732,121,37 | -663,115,-79 | goals in a row as in a session (Protected trees) | - | -

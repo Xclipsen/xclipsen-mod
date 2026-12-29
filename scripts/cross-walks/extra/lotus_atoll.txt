@@ -1,0 +1,5 @@
+# Additions to islands/cross/lotus_atoll.txt: what players do there and the crossings miss. Written by islands/work/ways/extra.py; starts and goals are snapped to a dry stand.
+
+island | lotus_atoll | LOTUS_ATOLL | -16,71,1 | overworld
+
+

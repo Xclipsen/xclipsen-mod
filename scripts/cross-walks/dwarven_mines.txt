@@ -1,0 +1,77 @@
+# Whole crossings for the simulation and the offline walks (scripts/cross-walks.sh). See README.md here.
+# Same format as src/testmod/resources/xclipsen_testmod_trips. Trips named "Tour n" belong together: each leg starts where the last one ended.
+
+island | dwarven_mines | DWARVEN_MINES | -49,200,-122 | overworld
+
+# 40a: 429 blocks apart, way on foot 650, -56 high
+dwarven_mines | 40a | 195 216 162 to -180 160 -39 | 195,216,162 | -180,160,-39 | one end of the island to the other | foot | -
+# 40b: 429 blocks apart, way on foot 688, +56 high
+dwarven_mines | 40b | -180 160 -39 to 195 216 162 | -180,160,-39 | 195,216,162 | one end of the island to the other, the way back | foot | -
+# 41a: 295 blocks apart, way on foot 763, -10 high
+dwarven_mines | 41a | 195 216 162 to -62 206 17 | 195,216,162 | -62,206,17 | one end of the island to the other | foot | -
+# 41b: 295 blocks apart, way on foot 755, +10 high
+dwarven_mines | 41b | -62 206 17 to 195 216 162 | -62,206,17 | 195,216,162 | one end of the island to the other, the way back | foot | -
+# 42a: 334 blocks apart, way on foot 471, -59 high
+dwarven_mines | 42a | Fetchur to Goblin Burrows | 84,224,-119 | -124,165,136 | one end of the island to the other | foot | -
+# 42b: 334 blocks apart, way on foot 522, +59 high
+dwarven_mines | 42b | Goblin Burrows to Fetchur | -124,165,136 | 84,224,-119 | one end of the island to the other, the way back | foot | -
+# 43a: 140 blocks apart, way on foot 562, -6 high
+dwarven_mines | 43a | -62 206 17 to Landing | -62,206,17 | -49,200,-122 | one end of the island to the other | foot | -
+# 43b: 140 blocks apart, way on foot 582, +6 high
+dwarven_mines | 43b | Landing to -62 206 17 | -49,200,-122 | -62,206,17 | one end of the island to the other, the way back | foot | -
+# 44a: 328 blocks apart, way on foot 472, -2 high
+dwarven_mines | 44a | -180 160 -39 to 142 158 22 | -180,160,-39 | 142,158,22 | one end of the island to the other | foot | -
+# 44b: 328 blocks apart, way on foot 494, +2 high
+dwarven_mines | 44b | 142 158 22 to -180 160 -39 | 142,158,22 | -180,160,-39 | one end of the island to the other, the way back | foot | -
+# 45a: 34 blocks apart, way on foot 549, -21 high
+dwarven_mines | 45a | Ivy to Landing | -73,221,-135 | -49,200,-122 | one end of the island to the other | foot | -
+# 45b: 34 blocks apart, way on foot 580, +21 high
+dwarven_mines | 45b | Landing to Ivy | -49,200,-122 | -73,221,-135 | one end of the island to the other, the way back | foot | -
+# 46a: 248 blocks apart, way on foot 376, -148 high
+dwarven_mines | 46a | Fetchur to 47 76 77 | 84,224,-119 | 47,76,77 | from the highest to the deepest place | foot | -
+# 46b: 248 blocks apart, way on foot none, +148 high
+dwarven_mines | 46b | 47 76 77 to Fetchur | 47,76,77 | 84,224,-119 | from the highest to the deepest place, the way back | - | -
+# 47a: 389 blocks apart, way on foot 637, +10 high
+dwarven_mines | 47a | -123 206 -62 to 195 216 162 | -123,206,-62 | 195,216,162 | through the middle | foot | -
+# 47b: 389 blocks apart, way on foot 645, -10 high
+dwarven_mines | 47b | 195 216 162 to -123 206 -62 | 195,216,162 | -123,206,-62 | through the middle, the way back | foot | -
+# 48a: 280 blocks apart, way on foot 430, -29 high
+dwarven_mines | 48a | Landing to 64 171 132 | -49,200,-122 | 64,171,132 | a daily way from a landing | foot | -
+# 48b: 280 blocks apart, way on foot none, +29 high
+dwarven_mines | 48b | 64 171 132 to Landing | 64,171,132 | -49,200,-122 | a daily way from a landing, the way back | - | -
+# 49a: 215 blocks apart, way on foot 295, -73 high
+dwarven_mines | 49a | /warp forge to 7 76 134 | 0,149,-68 | 7,76,134 | a daily way from a landing | foot | -
+# 49b: 215 blocks apart, way on foot none, +73 high
+dwarven_mines | 49b | 7 76 134 to /warp forge | 7,76,134 | 0,149,-68 | a daily way from a landing, the way back | - | -
+# 60a: 156 blocks apart, way on foot 309, +61 high
+dwarven_mines | 60a | Tour 60, leg 1: to Ivy | -180,160,-39 | -73,221,-135 | goals in a row without a new start | foot | -
+# 60b: 92 blocks apart, way on foot 413, -72 high
+dwarven_mines | 60b | Tour 60, leg 2: to -21 149 -111 | -73,221,-135 | -21,149,-111 | goals in a row without a new start | foot | -
+# 60c: 129 blocks apart, way on foot 527, +75 high
+dwarven_mines | 60c | Tour 60, leg 3: to Fetchur | -21,149,-111 | 84,224,-119 | goals in a row without a new start | foot | -
+# 60d: 166 blocks apart, way on foot 239, -66 high
+dwarven_mines | 60d | Tour 60, leg 4: to 142 158 22 | 84,224,-119 | 142,158,22 | goals in a row without a new start | foot | -
+# 60e: 161 blocks apart, way on foot 640, +58 high
+dwarven_mines | 60e | Tour 60, leg 5: to 195 216 162 | 142,158,22 | 195,216,162 | goals in a row without a new start | foot | -
+# 60f: 244 blocks apart, way on foot 372, -86 high
+dwarven_mines | 60f | Tour 60, leg 6: to -33 130 159 | 195,216,162 | -33,130,159 | goals in a row without a new start | foot | -
+# 60g: 100 blocks apart, way on foot 160, +35 high
+dwarven_mines | 60g | Tour 60, leg 7: to Goblin Burrows | -33,130,159 | -124,165,136 | goals in a row without a new start | foot | -
+# 60h: 140 blocks apart, way on foot 430, +41 high
+dwarven_mines | 60h | Tour 60, leg 8: to -62 206 17 | -124,165,136 | -62,206,17 | goals in a row without a new start | foot | -
+# 61a: 161 blocks apart, way on foot 267, -58 high
+dwarven_mines | 61a | Tour 61, leg 1: to 142 158 22 | 195,216,162 | 142,158,22 | short goals in a row | foot | -
+# 61b: 101 blocks apart, way on foot 603, +53 high
+dwarven_mines | 61b | Tour 61, leg 2: to 60 211 -2 | 142,158,22 | 60,211,-2 | short goals in a row | foot | -
+# 61c: 120 blocks apart, way on foot 239, +13 high
+dwarven_mines | 61c | Tour 61, leg 3: to Fetchur | 60,211,-2 | 84,224,-119 | short goals in a row | foot | -
+# 61d: 135 blocks apart, way on foot 157, -24 high
+dwarven_mines | 61d | Tour 61, leg 4: to Landing | 84,224,-119 | -49,200,-122 | short goals in a row | foot | -
+# 61e: 71 blocks apart, way on foot 92, +2 high
+dwarven_mines | 61e | Tour 61, leg 5: to Dwarven Village | -49,200,-122 | -3,202,-68 | short goals in a row | foot | -
+# 61f: 74 blocks apart, way on foot 305, -56 high
+dwarven_mines | 61f | Tour 61, leg 6: to Jotraeline Greatforge | -3,202,-68 | -6,146,-20 | short goals in a row | foot | -
+# 61g: 48 blocks apart, way on foot 58, +3 high
+dwarven_mines | 61g | Tour 61, leg 7: to /warp forge | -6,146,-20 | 0,149,-68 | short goals in a row | foot | -
+# 61h: 48 blocks apart, way on foot 57, +0 high
+dwarven_mines | 61h | Tour 61, leg 8: to -21 149 -111 | 0,149,-68 | -21,149,-111 | short goals in a row | foot | -

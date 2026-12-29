@@ -1,0 +1,72 @@
+island | crimson | CRIMSON_ISLE | -361,80,-431 | the_nether
+
+crimson | 100 | Landing to Stronghold, Blaze Slayer | -361,80,-431 | -383,122,-515 | a way of a normal session | foot | -
+crimson | 101 | Landing to Blaze 300k | -361,80,-431 | -300,135,-520 | a way of a normal session | foot | -
+crimson | 102 | Landing to Blaze 500k | -361,80,-431 | -435,102,-523 | a way of a normal session | foot | -
+crimson | 103 | Landing to Bladesoul | -361,80,-431 | -295,83,-518 | a way of a normal session | foot | -
+crimson | 104 | Landing to Elle | -361,80,-431 | -364,81,-477 | a way of a normal session | foot | -
+crimson | 105 | Landing to Wither Spectres | -361,80,-431 | -416,88,-497 | a way of a normal session | foot | -
+crimson | 106 | Landing to Dojo | -361,80,-431 | -245,109,-598 | a way of a normal session | foot | -
+crimson | 107 | Landing to Magma Cubes | -361,80,-431 | -445,86,-620 | a way of a normal session | foot | -
+crimson | 108 | Landing to Barbarian quest board | -361,80,-431 | -582,101,-688 | a way of a normal session | foot | -
+crimson | 109 | Landing to Mage quest board | -361,80,-431 | -122,93,-755 | a way of a normal session | foot | -
+crimson | 110 | /warp kuudra to Kuudra gate | -373,117,-989 | -364,115,-1025 | a way of a normal session | foot | -
+crimson | 111 | /warp kuudra to Mage Outlaw | -373,117,-989 | -181,106,-860 | a way of a normal session | foot | -
+crimson | 112 | /warp kuudra to Ashfang | -373,117,-989 | -485,136,-1016 | a way of a normal session | foot | -
+crimson | 113 | /warp kuudra to Tarantula Slayer | -373,117,-989 | -490,87,-835 | a way of a normal session | foot | -
+crimson | 114 | /warp smold to Inferno Slayer | -291,123,-998 | -297,120,-1014 | a way of a normal session | foot | -
+crimson | 115 | /warp smold to Millennia-Aged Blazes | -291,123,-998 | -229,78,-951 | a way of a normal session | foot | -
+crimson | 116 | /warp smold to Aranya | -291,123,-998 | -322,153,-1010 | a way of a normal session | foot | -
+crimson | 117 | /warp smold to Glowstone | -291,123,-998 | -338,84,-983 | a way of a normal session | foot | -
+crimson | 118 | Mage quest board to Mage Outlaw | -122,93,-755 | -181,106,-860 | a way of a normal session | foot | -
+crimson | 119 | Mage quest board to Ashfang | -122,93,-755 | -485,136,-1016 | a way of a normal session | foot | -
+crimson | 120 | Mage quest board to Bladesoul | -122,93,-755 | -295,83,-518 | a way of a normal session | foot | -
+crimson | 121 | Mage quest board to Barbarian Duke | -122,93,-755 | -533,118,-904 | a way of a normal session | foot | -
+crimson | 122 | Mage quest board to Magma Boss | -122,93,-755 | -398,64,-778 | a way of a normal session | foot | -
+crimson | 123 | Mage quest board to Bazaar | -122,93,-755 | -71,108,-759 | a way of a normal session | foot | -
+crimson | 124 | Mage quest board to Bank | -122,93,-755 | -83,109,-776 | a way of a normal session | foot | -
+crimson | 125 | Mage quest board to Undercover Agent | -122,93,-755 | -16,94,-844 | a way of a normal session | foot | -
+crimson | 126 | Mage quest board to Rescue Mission | -122,93,-755 | -35,113,-867 | a way of a normal session | foot | -
+crimson | 127 | Mage quest board to Cathedral | -122,93,-755 | -38,115,-923 | a way of a normal session | foot | -
+crimson | 128 | Mage quest board to Mystic Marsh | -122,93,-755 | -261,80,-670 | a way of a normal session | foot | -
+crimson | 129 | Mage quest board to Dojo | -122,93,-755 | -245,109,-598 | a way of a normal session | foot | -
+crimson | 130 | Barbarian quest board to Barbarian Duke | -582,101,-688 | -533,118,-904 | a way of a normal session | foot | -
+crimson | 131 | Barbarian quest board to Ashfang | -582,101,-688 | -485,136,-1016 | a way of a normal session | foot | -
+crimson | 132 | Barbarian quest board to Magma Boss | -582,101,-688 | -398,64,-778 | a way of a normal session | foot | -
+crimson | 133 | Barbarian quest board to Bladesoul | -582,101,-688 | -295,83,-518 | a way of a normal session | foot | -
+crimson | 134 | Barbarian quest board to Mage Outlaw | -582,101,-688 | -181,106,-860 | a way of a normal session | foot | -
+crimson | 135 | Barbarian quest board to Chief Scorn | -582,101,-688 | -583,116,-688 | a way of a normal session | foot | -
+crimson | 136 | Barbarian quest board to Bazaar | -582,101,-688 | -625,101,-796 | a way of a normal session | foot | -
+crimson | 137 | Barbarian quest board to Bank | -582,101,-688 | -612,101,-788 | a way of a normal session | foot | -
+crimson | 138 | Barbarian quest board to Undercover Agent | -582,101,-688 | -626,120,-960 | a way of a normal session | foot | -
+crimson | 139 | Barbarian quest board to Matriarch | -582,101,-688 | -531,41,-888 | a way of a normal session | foot | -
+crimson | 140 | Barbarian quest board to Mollim, Magma Cubes | -582,101,-688 | -468,54,-683 | a way of a normal session | foot | -
+crimson | 141 | Ashfang to Barbarian Duke | -485,136,-1016 | -533,118,-904 | a way of a normal session | foot | -
+crimson | 142 | Barbarian Duke to Magma Boss | -533,118,-904 | -398,64,-778 | a way of a normal session | foot | -
+crimson | 143 | Magma Boss to Mage Outlaw | -398,64,-778 | -181,106,-860 | a way of a normal session | foot | -
+crimson | 144 | Mage Outlaw to Bladesoul | -181,106,-860 | -295,83,-518 | a way of a normal session | foot | -
+crimson | 145 | Mushroom Bulls to Mystic Marsh | -247,76,-681 | -287,98,-877 | a way of a normal session | foot | -
+crimson | 146 | Lava fishing, Plhlegblast Pool | -416,104,-671 | -376,82,-686 | a way of a normal session | foot | -
+crimson | 147 | Up to Odger | -398,64,-778 | -374,208,-810 | a way of a normal session | foot | -
+crimson | 148 | Fishing hotspots 1 | -376,84,-680 | -406,84,-639 | a way of a normal session | foot | -
+crimson | 149 | Fishing hotspots 2 | -406,84,-639 | -373,83,-605 | a way of a normal session | foot | -
+crimson | 150 | Fishing hotspots 3 | -373,83,-605 | -359,74,-584 | a way of a normal session | foot | -
+crimson | 151 | Fishing hotspots 4 | -359,74,-584 | -395,74,-586 | a way of a normal session | foot | -
+crimson | 152 | Fishing hotspots 5 | -395,74,-586 | -425,74,-582 | a way of a normal session | foot | -
+crimson | 153 | Fishing hotspots 6 | -425,74,-582 | -532,47,-586 | a way of a normal session | foot | -
+crimson | 154 | Fishing hotspots 7 | -532,47,-586 | -500,46,-481 | a way of a normal session | foot | -
+crimson | 155 | Fishing hotspots 8 | -500,46,-481 | -474,47,-428 | a way of a normal session | foot | -
+crimson | 156 | Fishing hotspots 9 | -474,47,-428 | -410,45,-436 | a way of a normal session | foot | -
+crimson | 157 | Fishing hotspots 10 | -410,45,-436 | -357,46,-420 | a way of a normal session | foot | -
+crimson | 158 | Fishing hotspots 11 | -357,46,-420 | -318,113,-478 | a way of a normal session | foot | -
+crimson | 159 | Fishing hotspots 12 | -318,113,-478 | -279,113,-484 | a way of a normal session | foot | -
+crimson | 160 | Fishing hotspots 13 | -279,113,-484 | -250,113,-516 | a way of a normal session | foot | -
+crimson | 161 | Fishing hotspots 14 | -250,113,-516 | -222,108,-562 | a way of a normal session | foot | -
+crimson | 162 | Fishing hotspots 15 | -222,108,-562 | -286,135,-574 | a way of a normal session | foot | -
+crimson | 163 | Fishing hotspots 16 | -286,135,-574 | -294,135,-549 | a way of a normal session | foot | -
+crimson | 164 | Fishing hotspots 17 | -294,135,-549 | -288,179,-541 | a way of a normal session | foot | -
+crimson | 165 | Fishing hotspots 18 | -288,179,-541 | -300,182,-510 | a way of a normal session | foot | -
+crimson | 166 | Fishing hotspots 19 | -300,182,-510 | -347,175,-504 | a way of a normal session | foot | -
+crimson | 167 | Fishing hotspots 20 | -347,175,-504 | -412,178,-478 | a way of a normal session | foot | -
+crimson | 168 | Fishing hotspots 21 | -412,178,-478 | -418,176,-503 | a way of a normal session | foot | -
+crimson | 169 | Fishing hotspots 22 | -418,176,-503 | -465,180,-508 | a way of a normal session | foot | -
