@@ -818,7 +818,6 @@ internal class CruxFights(private val host: CruxHost) {
 			take("Collecting Puffs")
 			travelFeet()
 			legs(player, "a lap for the Puffs") { track -> { search, cells -> PuffLaps.next(search, cells, track).also { misses = if (it == null) misses + 1 else 0 } } }
-			hop(player)
 		}
 		is PuffFarm.Order.Shoot -> {
 			take("Shooting a Puff")
@@ -830,15 +829,6 @@ internal class CruxFights(private val host: CruxHost) {
 			host.press(MobFootwork.NONE)
 		}
 		is PuffFarm.Order.Sword, null -> Unit
-	}
-
-	/** Jumps on straight and level parts of the way, well off every edge. */
-	private fun hop(player: LocalPlayer) {
-		val cells = host.cells ?: return
-		if (host.traveler.phase != Traveler.Phase.WALKING || !player.onGround() || !player.isSprinting) return
-		val path = host.traveler.trip?.path?.cells ?: return
-		val from = path.indices.minByOrNull { square(BlockPos.getX(path[it]) + 0.5 - player.x) + square(BlockPos.getZ(path[it]) + 0.5 - player.z) + square(BlockPos.getY(path[it]) - player.y) } ?: return
-		if (PuffLaps.canHop(cells, path, from)) WalkKeys.jump = true
 	}
 
 	private fun shoot(client: Minecraft, player: LocalPlayer, id: Int, busy: Boolean) {
