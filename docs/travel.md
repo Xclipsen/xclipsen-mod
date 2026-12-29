@@ -536,7 +536,8 @@ long as the goal is not loaded it comes nearer on foot first, as every trip does
 - **How far it gets:** of 61 Fairy Souls on twelve islands that no way on foot leads to but a warp or a few should, the offline walker gets to none without the option and to 54 with it
   (2026-12-29). Half of the looks took no more than 3 ticks, three of four less than a second, the longest 3.4 seconds. For two of the other seven (Hub, Torrhus Canyon) the warp shows only
   from the very middle of a cell, where the feet do not come to rest: the aim is gone at the click. For four (Crimson Isle, Galatea, Spider's Den, the Park) the look
-  ends without a warp. In the last one (the Park) it finds one out of there, and the next leg leads right back.
+  ends without a warp. In the last one (the Park) it warps out onto a
+  block that only leads back in: for the way out the field alone says that a place leads on, no search from the landing checks it. Then all five looks go by, about 20 seconds.
 
 ### In the Rift
 
