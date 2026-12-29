@@ -2,6 +2,7 @@ package de.xclipsen.testmod
 
 import de.xclipsen.ircbridge.EspSkins
 import de.xclipsen.ircbridge.IslandType
+import de.xclipsen.ircbridge.automation.travel.WarpLimits
 import de.xclipsen.ircbridge.fairysouls.FairySoul
 import de.xclipsen.ircbridge.fairysouls.FairySouls
 import net.minecraft.core.particles.ParticleTypes
@@ -100,6 +101,7 @@ internal object SimFairySouls {
 		menusOpened = 0
 		deathsLeft = if (SimSettings.SOUL_DEATH_AT.value > 0) SimSettings.SOUL_DEATH_TIMES.value else 0
 		strays = SimSettings.SOUL_STRAY_AT.value > 0
+		if (SimSettings.SOUL_STRAY_LEAVING.value) awaited += SimSettings.SOUL_STRAY_LEAVING.key
 		listOf(SimSettings.SOUL_DEATH_AT, SimSettings.SOUL_DEATH_IN_MENU, SimSettings.SOUL_STRAY_AT).filter { it.value > 0 }.mapTo(awaited) { it.key }
 		before = found
 		SimTia.start(SimTiaTrade.left(found().values.sum()) + SimSettings.TIA_WAITING.value * SimTiaTrade.PRICE)
@@ -234,6 +236,7 @@ internal object SimFairySouls {
 		log("CLICK ${soul.id} from ${number(away)} blocks: ${answer ?: "needs one more"}")
 		if (answer == null) return
 		later(server, SimSettings.SOUL_ANSWER_DELAY.value) { clicker ->
+			if (answer == SimSoulState.Answer.FOUND && SimSettings.SOUL_STRAY_LEAVING.key in awaited && islands[soul.island].orEmpty().none { it in state.missing }) strayLeaving(clicker, soul.id)
 			stats.onAnswer(soul.id, answer == SimSoulState.Answer.FOUND, server.tickCount)
 			clicker.sendSystemMessage(Component.literal(answer.line))
 			if (answer == SimSoulState.Answer.FOUND) {
@@ -296,6 +299,13 @@ internal object SimFairySouls {
 		stats.onStray(soul, player.level().server.tickCount)
 		log("STRAY at $soul: moved to the spawn without a word")
 		TravelSimulation.moveTo(player, SimIslands.here?.landing ?: TestWorld.landing)
+	}
+
+	/** The hit holds the `/warp` to the next island back ([WarpLimits.FIGHT_MS]); in the middle of that wait the player is moved. */
+	private fun strayLeaving(player: ServerPlayer, soul: String) {
+		awaited -= SimSettings.SOUL_STRAY_LEAVING.key
+		player.hurtServer(player.level(), player.damageSources().generic(), 1.0f)
+		later(player.level().server, LEAVING_TICKS) { stray(it, soul) }
 	}
 
 	/** `/hlt souls die`, or a death the terrain brought: true when the souls hang here and the player is back at the island's spawn. */
@@ -416,6 +426,7 @@ internal object SimFairySouls {
 	private const val NEAR = 32.0
 	private const val DEADLY = 5.0
 	private const val MENU_DEATH_TICKS = 3
+	private const val LEAVING_TICKS = 60
 	private const val BESIDE = 2
 	/** A death takes so long: another one in it is none. */
 	private const val DEAD_TICKS = 3

@@ -405,7 +405,7 @@ elif [[ -f "$out_dir/client.log" && "$scenario" == divan ]]; then
 elif [[ -f "$out_dir/client.log" && "$scenario" == fairysouls ]]; then
 	# The bot's own lines say why it left a soul out; the last ones are the report.
 	grep -E 'SimFairySouls\]|\[SoulRun[^]]*\] (START|BOT|RUN|END)|xclipsen(_mod)?/[A-Za-z]*[Ff]airy-?[Ss]oul|\[TravelSim\] (PORTAL|.* is sent)|\[CHAT\] \[Auto Fairy Souls\]' "$out_dir/client.log" | tee "$out_dir/report.txt" || true
-	# After a move of the server (soulStrayAt) a failsafe has to stop the bot, else none may.
+	# After a move of the server (soulStrayAt, soulStrayLeaving) a failsafe has to stop the bot, else none may.
 	strays=0 failsafes=0
 	grep -q 'RUN stray:' "$out_dir/report.txt" && strays=1
 	grep -q 'stopped (failsafe)' "$out_dir/report.txt" && failsafes=1

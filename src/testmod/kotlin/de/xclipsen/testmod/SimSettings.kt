@@ -567,6 +567,9 @@ object SimSettings {
 	/** Beside a soul, where the bot turns slowly: nothing there explains a jump. */
 	val SOUL_STRAY_AT = int("soulStrayAt", Category.SOULS, 0, 0, 100, "", "The server moves the player to the spawn without a word, beside the n-th missing soul they come to (0 = never).")
 
+	/** While the bot is due to leave the island but no `/warp` of its own can explain a jump. */
+	val SOUL_STRAY_LEAVING = bool("soulStrayLeaving", Category.SOULS, false, "A hit as the last soul of an island is found, and while the bot waits out that fight before its /warp, the server moves the player to the spawn without a word.")
+
 	val SOUL_MENU_FEWER = int("soulMenuFewer", Category.SOULS, 0, 0, 100, "", "How many of the found souls the guide leaves out of the island's count.")
 	val SOUL_TAB = bool("soulTab", Category.SOULS, true, "The tab list has the line \"Fairy Souls: x/y\" (off: as without its widget).")
 	val SOUL_OTHERS_FOUND = bool("soulOthersFound", Category.SOULS, true, "The guide counts every other island as full (off: as empty).")

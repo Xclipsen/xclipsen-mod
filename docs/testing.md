@@ -371,7 +371,7 @@ XCLIPSEN_SIM_SCENARIO=fairysouls XCLIPSEN_SIM_ISLAND=jerrys_workshop XCLIPSEN_SI
   menu), and for every soul left why, as the server saw it; the bot's own lines are above it. A click on a soul the mod knew to be found is a
   double visit: `RESULT FAILED` and exit code 1. One that was found without the mod's knowledge may be visited once (`unsure`). Likewise
   a failure: no find although souls were open, a stop with a problem, an open soul on the mod's list of found ones, and a disturbance
-  (`soulDeathAt`, `soulDeathInMenu`, `soulStrayAt`) that never came, and a key that is still down 1 s after the end. A run cut by the time
+  (`soulDeathAt`, `soulDeathInMenu`, `soulStrayAt`, `soulStrayLeaving`) that never came, and a key that is still down 1 s after the end. A run cut by the time
   limit is `ok` with one find, and says so.
 
 | `XCLIPSEN_SIM_SET` | Default | Meaning |
@@ -387,7 +387,8 @@ XCLIPSEN_SIM_SCENARIO=fairysouls XCLIPSEN_SIM_ISLAND=jerrys_workshop XCLIPSEN_SI
 | `tiaMenuCloses`, `tiaTalksFirst` | false | Tia's menu closes after every exchange instead of opening anew; at the first click on her she only talks |
 | `tiaForeignMenu` | false | Tia's menu has another title and other items than the bot knows: nothing may be clicked in it |
 | `soulStrayAt` | 0 | Beside the n-th missing soul they come to the server moves the player to the spawn without a word; the bot has to stop with a failsafe |
-| `warpNewServer` | false | A `/warp`, and the move of `soulStrayAt`, leads to another server of the island: a new world on the client, another server name, and the island is unknown for 1 s |
+| `soulStrayLeaving` | false | The last soul of an island brings a hit along; while the bot waits out that fight before its `/warp` to the next island, the server moves the player to the spawn without a word. The bot has to stop with a failsafe |
+| `warpNewServer` | false | A `/warp`, and the moves of `soulStrayAt` and `soulStrayLeaving`, leads to another server of the island: a new world on the client, another server name, and the island is unknown for 1 s |
 | `warpServerTicks` | 10 | Ticks from "Warping..." to that server; 0: before the client's next tick, as when the client hangs |
 | `soulMenuFewer` | 0 | The guide leaves so many found souls out of the island's count. When it then counts fewer than the mod knows and `soulTab` is off, each known one may be clicked once (`doubted`) |
 | `soulTab` | true | The tab list has the line `Fairy Souls: x/y`, always with the right count |
