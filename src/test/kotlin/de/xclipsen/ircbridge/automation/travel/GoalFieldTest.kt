@@ -223,12 +223,15 @@ class GoalFieldTest {
 			val gear = gears[random.nextInt(gears.size)]
 			val map = map(cells, physics, chunks = 3, warps = gear)
 			val places = cells(cells, swims = water != null)
-			repeat(6) {
+			repeat(6) { turn ->
 				val start = places[random.nextInt(places.size)]
-				val goal = places[random.nextInt(places.size)]
+				val place = places[random.nextInt(places.size)]
+				// A position in the air or in a block, where the cells beside it will do.
+				val near = if (turn > 1) null else TravelGoal.Near(BlockPos.getX(place) + 1.5, BlockPos.getY(place) + 1.0, BlockPos.getZ(place) + 0.5, 2.5)
+				val goal = near?.cells?.first() ?: place
 				fun search(stands: StandMap?) = WalkSearch(
 					cells, start, goal, physics = physics, water = water, climbs = WalkClimb(cells, physics, gear), leaps = if (round % 3 > 0) WalkLeap(cells, physics) else null,
-					stands = stands?.let { StandSource { it } }, guideFrom = 0,
+					instead = near?.let { it::detour }, insteadWithin = near?.reach ?: 0, stands = stands?.let { StandSource { it } }, guideFrom = 0,
 				).also { it.runAll() }
 				val plain = search(null)
 				val led = search(map)
@@ -237,7 +240,7 @@ class GoalFieldTest {
 				val pocket = led.pocket ?: return@repeat
 				known++
 				assertTrue(!plain.found && led.nowhere && !led.found, name)
-				assertTrue(goal in pocket && start !in pocket, name)
+				assertTrue(place in pocket && start !in pocket, name)
 				assertTrue(led.settled <= plain.settled, "$name: ${led.settled} cells instead of ${plain.settled}")
 				if (led.settled == 0) atOnce++
 				// Nothing the feet get to is in there.
