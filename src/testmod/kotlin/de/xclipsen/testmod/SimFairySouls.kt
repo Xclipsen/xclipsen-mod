@@ -15,6 +15,8 @@ import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
+import net.minecraft.world.level.ClipContext
+import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
 import java.util.Locale
 import java.util.UUID
@@ -209,13 +211,15 @@ internal object SimFairySouls {
 		}
 	}
 
-	/** Puts the player on a floor from which the first soul of [ids] with one can be clicked; its id, or null when none has one. */
+	/** Puts the player on a floor from which the first soul of [ids] with one is in reach and in sight; its id, or null when none has one. */
 	fun goBeside(player: ServerPlayer, ids: List<String>): String? {
 		val level = player.level()
 		for (soul in hung.map { it.soul }.filter { it.id in ids }.sortedBy { ids.indexOf(it.id) }) {
 			val middle = Vec3.atCenterOf(soul.at)
 			val floor = SimPortal.floorNear(level, soul.at, BESIDE) { cell ->
-				cell != soul.at && Vec3.atBottomCenterOf(cell).add(0.0, player.eyeHeight.toDouble(), 0.0).distanceTo(middle) <= BESIDE
+				val eye = Vec3.atBottomCenterOf(cell).add(0.0, player.eyeHeight.toDouble(), 0.0)
+				cell != soul.at && eye.distanceTo(middle) <= BESIDE &&
+					level.clip(ClipContext(eye, middle, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player)).type == HitResult.Type.MISS
 			} ?: continue
 			AotvSimulation.teleport(player, Vec3.atBottomCenterOf(floor))
 			return soul.id

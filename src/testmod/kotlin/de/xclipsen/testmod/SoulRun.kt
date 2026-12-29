@@ -157,6 +157,7 @@ internal object SoulRun {
 
 	private fun finish(client: Minecraft, reason: String?) {
 		log("END after $runTicks ticks: ${reason ?: if (CHECK) "the check is through" else "the bot stopped"}")
+		if (CHECK) SoulCheck.stop()
 		if (CHECK && reason != null) log("RUN CHECK FAILED: $reason")
 		log("RUN mod: ${FairySoulTracker.statusLine()}")
 		if (botAsked) client.player?.connection?.sendCommand("xclipsen $COMMAND stop")

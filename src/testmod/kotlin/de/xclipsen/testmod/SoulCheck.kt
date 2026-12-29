@@ -2,6 +2,9 @@ package de.xclipsen.testmod
 
 import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.TabListLines
+import de.xclipsen.ircbridge.automation.AotvItems
+import de.xclipsen.ircbridge.automation.AutomationInput
+import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.MenuItem
 import de.xclipsen.ircbridge.automation.MenuStep
 import de.xclipsen.ircbridge.automation.MenuWalk
@@ -13,9 +16,10 @@ import de.xclipsen.ircbridge.fairysouls.ShownCount
 import de.xclipsen.ircbridge.fairysouls.SoulEvidence
 import de.xclipsen.ircbridge.fairysouls.SoulLedger
 import net.minecraft.client.Minecraft
-import net.minecraft.world.InteractionHand
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.phys.EntityHitResult
+import net.minecraft.world.phys.HitResult
+import net.minecraft.world.phys.Vec3
 
 /**
  * The way through [SimFairySouls] without a bot (`XCLIPSEN_SIM_BOT=check`): both ways to the guide by [MenuWalk], the tab list, a right
@@ -53,6 +57,7 @@ internal object SoulCheck {
 		val ids = FairySouls.on(LocationTracker.currentIsland).map { it.id }
 		val missing = ids.filter { it !in before.found }
 		found = before.found.size
+		AutomationInput.activate()
 		steps = buildList {
 			add(menu("/quests to the guide", "quests"))
 			add(count("the guide's count"))
@@ -67,6 +72,9 @@ internal object SoulCheck {
 			add(count("the new count"))
 		}
 	}
+
+	/** At the end of the run, whatever came of it. */
+	fun stop() = AutomationInput.deactivate()
 
 	/** True once every step is through, or one failed. */
 	fun tick(client: Minecraft): Boolean {
@@ -157,8 +165,18 @@ internal object SoulCheck {
 	private fun click(client: Minecraft, left: Boolean) {
 		val player = client.player ?: return
 		val stand = stand(client) ?: return
+		val soul = FairySouls.on(LocationTracker.currentIsland).firstOrNull { it.id == target } ?: return
+		// As a player does it: only the key, on what is under the crosshair, tells the mod which soul it was.
+		val at = Vec3.atCenterOf(soul.at)
+		val rotation = EtherwarpRays.rotationTo(player.x, player.eyeY, player.z, at.x, at.y, at.z)
+		player.yRot = rotation[0]
+		player.xRot = rotation[1]
+		// Not with the AOTV, whose right click goes past the soul.
+		val slot = (0 until 9).firstOrNull { !AotvItems.transmits(player.inventory.getItem(it)) } ?: return
+		val onSoul = { hit: HitResult? -> if ((hit as? EntityHitResult)?.entity === stand) null else "not on the soul" }
+		if (!AutomationInput.selectHotbar(player, slot) || onSoul(client.hitResult) != null) return
+		if (!if (left) AutomationInput.clickAttack(client, onSoul) else AutomationInput.clickUse(client, onSoul)) return
 		clicks++
 		clickedAt = ticks
-		if (left) client.gameMode?.attack(player, stand) else client.gameMode?.interact(player, stand, EntityHitResult(stand), InteractionHand.MAIN_HAND)
 	}
 }
