@@ -72,14 +72,14 @@ class MenuWalkTest {
 		assertEquals(listOf<MenuWalk.Failure?>(null), ends)
 		assertEquals(listOf("quests"), world.sent)
 		assertEquals(listOf("Quest Log" to 10), world.clicks)
-		assertEquals(1, world.closes)
+		assertEquals(1L, world.closes)
 		assertNull(world.open)
 		val counts = walk.lastMenu?.items.orEmpty().filter { it.lore.firstOrNull()?.startsWith("Fairy Souls: ") == true }.associate { it.name to it.lore.first() }
 		assertEquals(mapOf("Miscellaneous" to "Fairy Souls: 4/17", "Safari" to "Fairy Souls: 4/4", "The End" to "Fairy Souls: 0/12", "Hub" to "Fairy Souls: 80/81"), counts)
 		// The end is told once, and nothing is left to close.
 		world.runOn(walk, 100)
 		assertEquals(1, ends.size)
-		assertEquals(1, world.closes)
+		assertEquals(1L, world.closes)
 	}
 
 	@Test
@@ -196,7 +196,7 @@ class MenuWalkTest {
 		assertEquals("the Quest Log did not open", failure().reason)
 		assertTrue(walk.expects("Quest Log"), "a bot must not stop on it")
 		world.runOn(walk, 100)
-		assertEquals(1, world.closes)
+		assertEquals(1L, world.closes)
 		assertNull(world.open)
 		assertFalse(walk.expects("Quest Log"))
 	}
@@ -214,24 +214,58 @@ class MenuWalkTest {
 	}
 
 	@Test
-	fun `the player closing the menu ends the walk, a moment without one between two menus does not`() {
+	fun `a menu the server closes may be gone for a moment before its next one`() {
 		world.onClick = {
-			world.open = null
-			world.later(8) { world.show("Fairy Souls Guide", guide) }
+			world.serverClose()
+			world.later(10) { world.show("Fairy Souls Guide", guide) }
 		}
 		world.run(walk(options = MenuWalk.Options(clickPause = 0..0)))
 		assertNull(ends.single())
 
 		ends.clear()
-		world.clicks.clear()
+		world.onClick = { world.serverClose() }
+		world.run(walk(options = MenuWalk.Options(clickPause = 0..0)))
+		assertEquals(MenuWalk.Cause.CLOSED, failure().cause)
+	}
+
+	@Test
+	fun `Escape ends the walk at once, also right after the click that opens the next menu`() {
+		// Two ticks after the click: in its pause, and two ticks before the guide comes.
 		val walk = walk()
-		var seen = false
+		var clickedAt = 0
 		world.run(walk) {
-			if (world.open != null && !seen) seen = true else if (seen) world.open = null
+			if (world.clicks.isNotEmpty() && clickedAt == 0) clickedAt = world.tick - 1
+			if (clickedAt > 0 && world.tick == clickedAt + 2) world.escape()
 		}
 		assertEquals(MenuWalk.Cause.CLOSED, failure().cause)
 		assertEquals("the Quest Log was closed", failure().reason)
-		assertTrue(world.clicks.isEmpty())
+		assertEquals(clickedAt + 2, world.tick)
+		assertTrue(walk.expects("Fairy Souls Guide"), "a bot must not stop on it")
+		world.runOn(walk, 20)
+		assertNull(world.open, "the guide still came and was closed")
+		assertEquals(1, world.clicks.size)
+	}
+
+	@Test
+	fun `Escape ends the walk also when the next menu opens in the same tick`() {
+		val walk = walk()
+		world.onClick = { world.later { world.escape(); world.show("Fairy Souls Guide", guide) } }
+		world.run(walk)
+		assertEquals(MenuWalk.Cause.CLOSED, failure().cause)
+		assertNull(world.open)
+	}
+
+	@Test
+	fun `a screen of the player ends the walk at once, also between two menus`() {
+		world.onClick = {
+			world.serverClose()
+			world.later(3) { world.otherScreen = true }
+			world.later(8) { world.show("Fairy Souls Guide", guide) }
+		}
+		val walk = walk(options = MenuWalk.Options(clickPause = 0..0))
+		world.run(walk)
+		assertEquals(MenuWalk.Cause.CLOSED, failure().cause)
+		assertEquals(world.actedAt.last() + 3, world.tick)
 	}
 
 	@Test
@@ -242,6 +276,7 @@ class MenuWalkTest {
 		world.run(walk, each = chat)
 		assertEquals(MenuWalk.Cause.CLOSED, failure().cause)
 		assertEquals("another screen opened before the Quest Log", failure().reason)
+		assertEquals(5, world.tick)
 		world.runOn(walk, 60)
 		assertNull(world.open, "its menu still came and was closed")
 
@@ -274,7 +309,7 @@ class MenuWalkTest {
 		world.run(early, 2)
 		early.cancel()
 		world.runOn(early, 20)
-		assertEquals(1, world.closes)
+		assertEquals(1L, world.closes)
 
 		val clicking = walk()
 		world.run(clicking) { if (world.clicks.isNotEmpty()) clicking.cancel() }
@@ -282,7 +317,7 @@ class MenuWalkTest {
 		assertTrue(clicking.expects("Fairy Souls Guide"))
 		world.runOn(clicking, 20)
 		assertNull(world.open)
-		assertEquals(3, world.closes)
+		assertEquals(3L, world.closes)
 		assertTrue(ends.isEmpty())
 	}
 
@@ -292,7 +327,7 @@ class MenuWalkTest {
 		val walk = walk()
 		world.later { world.show("Quest Log", questLog) }
 		world.run(walk, 10) { if (world.open != null) assertTrue(walk.expects("Quest Log"), "a bot must not stop on it") }
-		assertEquals(1, world.closes)
+		assertEquals(1L, world.closes)
 		world.commandAllowed = true
 		world.run(walk)
 		assertNull(ends.single())

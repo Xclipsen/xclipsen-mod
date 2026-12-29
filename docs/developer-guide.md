@@ -51,7 +51,7 @@ Create a new module only when its purpose is clearly distinct. Before writing a 
 | A debug trace read on the backend instead of `latest.log` | one `debug/DebugUploadChannel` per feature (route `/api/<feature>/debug`, capture gate; queue, retries and chat redaction are shared), wired into tick, disconnect, account change and client stop like `HideonleafDebugUpload` and `MiningDiagnostics`; the backend route must exist first |
 | What a bot earns (kills, coins, Motes, drops, profit per run, island and lifetime) and its HUD rows | `loot/LootTracker`: `start(source, placeId, placeName)`, `countKill(label)`, `stop()`, `snapshot(scope, sellOffer)`; `LootHud.layout` turns a snapshot into the rows. Drops, purse and Motes are read by the tracker itself; its client hooks are wired already (`docs/loot-tracking.md`) |
 | Whose a slayer boss is, and what the sidebar and chat say about a slayer quest | `slayer/SlayerOwnerTag.owner(label)` (`<name>'s SLAYER BOSS`), `SlayerSidebar.parse(lines)`, `SlayerChat.parse(line)` |
-| A left click on a slot of an open server menu | `automation/MenuClicks.leftClick(client, menu, slot)`, only in a menu the bot itself asked for (`docs/bot-safety.md`) |
+| A left click on a slot of an open server menu | `automation/MenuClicks.leftClick(client, menu, slot)`, only in a menu the bot itself asked for (`docs/bot-safety.md`); a whole way through menus is a `MenuWalk` |
 | The price of any item by id (both Bazaar sides, else the lowest BIN) | `loot/ItemPrices.quotes(ids, sellOffer)`: cached, looked up in the background. The id of an item, pets, books and runes included, is `SkyBlockItemIds.priceId` |
 | A plain-text tracker HUD (columns, rates, title with the run state) | `TrackerHud` in `TrackerSupport.kt`: `Row`, `layout`, `title`, `rate` and `Cache`, which rebuilds the rows a few times per second instead of per frame. `TrackerFormat` has the number and time formats, `TrackerFileStore` the per-account file |
 | The hover texts of a chat message ("[Sacks]" item lists, …) | `ChatHover.texts(message)` |
@@ -60,7 +60,8 @@ Create a new module only when its purpose is clearly distinct. Before writing a 
 when the module stops or the world changes. The step finds items by name and lore, never by a fixed slot, and gets only the
 chest's own slots. `Click(item, opens = true)` opens the next menu and is repeated after 20 ticks without an answer;
 `opens = false` (a toggle, an exchange) goes out again only once the item has changed. `onDone` gets null or a `Failure`
-with its `Cause` and a sentence for chat; what a walk came to read is in `lastMenu`. Pauses and limits are `MenuWalk.Options`. A
+with its `Cause` and a sentence for chat; what a walk came to read is in `lastMenu`. Pauses and limits are `MenuWalk.Options`.
+The player closing a menu or opening a screen ends the walk at once; `MenuCloses` tells their close from the server's. A
 bot also passes `expects(screen)` to its screen check (`docs/bot-safety.md`). Tests use `FakeMenuWorld` with a trimmed scan.
 
 Examples in the code: Pickobulus Helper and Block Abilities in Mineshaft are toggles inside Pickaxe Cooldown. Duplico ESP and Hideyho ESP share one

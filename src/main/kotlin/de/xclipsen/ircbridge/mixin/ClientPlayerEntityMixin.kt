@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.mixin
 
 import de.xclipsen.ircbridge.AutoSprintFeature
+import de.xclipsen.ircbridge.automation.MenuCloses
 import de.xclipsen.ircbridge.automation.travel.WalkKeys
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.world.entity.player.Input
@@ -17,6 +18,10 @@ abstract class ClientPlayerEntityMixin {
 	private fun xclipsenNoDoubleTap(ci: CallbackInfo) {
 		if (WalkKeys.active) ((this as Any) as LocalPlayerSprintAccessor).xclipsenSetSprintTriggerTime(0)
 	}
+
+	/** A menu or the inventory closed by the client itself (Escape, a mod); a close the server sends does not pass here (read-only). */
+	@Inject(method = ["closeContainer"], at = [At("HEAD")])
+	private fun xclipsenObserveClose(ci: CallbackInfo) = MenuCloses.onClose()
 
 	@Redirect(
 		method = ["aiStep"],

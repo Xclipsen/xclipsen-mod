@@ -1,6 +1,5 @@
 package de.xclipsen.ircbridge.automation
 
-import de.xclipsen.ircbridge.GuiRecorder
 import de.xclipsen.ircbridge.automation.safety.BotScreenPolicy
 import de.xclipsen.ircbridge.hasRawItem
 import de.xclipsen.ircbridge.raw
@@ -10,7 +9,6 @@ import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.core.component.DataComponents
 import net.minecraft.world.entity.player.Inventory
-import net.minecraft.world.inventory.ContainerInput
 import net.minecraft.world.inventory.Slot
 
 /** An item in one of a chest's own slots: its menu index, its name and its lore, without formatting. */
@@ -19,10 +17,27 @@ internal data class MenuItem(val index: Int, val name: String, val lore: List<St
 /** An open chest menu; [items] are those of its own slots, never the player's inventory below them. */
 internal data class OpenMenu(val id: Int, val title: String, val items: List<MenuItem>)
 
+/**
+ * Counts the menus and inventories the client itself closed: Escape or the inventory key, by the player, or a mod
+ * (`LocalPlayer.closeContainer`, which tells the server). A close the server sends takes another way
+ * (`clientSideCloseContainer`) and does not count, nor does a menu it opens over the last one. Client thread.
+ */
+internal object MenuCloses {
+	var count = 0L
+		private set
+
+	fun onClose() {
+		count++
+	}
+}
+
 /** What a [MenuWalk] sees of the game and does there, so its rules can be tested without it. */
 internal interface MenuWorld {
 	/** Any screen: a menu, chat, the pause menu. */
 	val screenOpen: Boolean
+
+	/** How many menus and inventories the client itself has closed so far ([MenuCloses]), not the server. */
+	val closes: Long
 
 	/** The open menu of the server, or null. */
 	fun menu(): OpenMenu?
@@ -55,6 +70,8 @@ internal object ClientMenuWorld : MenuWorld {
 
 	override val screenOpen: Boolean get() = client.gui.screen() != null
 
+	override val closes: Long get() = MenuCloses.count
+
 	override fun menu(): OpenMenu? = menuScreen?.let { OpenMenu(it.menu.containerId, title(it), itemsOf(it.menu.slots)) }
 
 	override fun maySend(command: String, now: Long): Boolean =
@@ -69,13 +86,9 @@ internal object ClientMenuWorld : MenuWorld {
 	}
 
 	override fun click(menuId: Int, index: Int): Boolean {
-		val player = client.player ?: return false
-		val gameMode = client.gameMode ?: return false
 		val menu = menuScreen?.menu ?: return false
 		if (menu.containerId != menuId || menu.slots.getOrNull(index)?.let(::isOwnSlot) != true) return false
-		GuiRecorder.noteAutomatedClick()
-		gameMode.handleContainerInput(menuId, index, 0, ContainerInput.PICKUP, player)
-		return true
+		return MenuClicks.leftClick(client, menu, index)
 	}
 
 	override fun close() {

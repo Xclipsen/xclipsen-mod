@@ -7,7 +7,8 @@ internal class FakeMenuWorld(var lag: Int = 4) : MenuWorld {
 	val clicks = ArrayList<Pair<String, Int>>()
 	/** The tick of every command, click and close. */
 	val actedAt = ArrayList<Int>()
-	var closes = 0
+	override var closes = 0L
+		private set
 	var tick = 0
 		private set
 	var open: OpenMenu? = null
@@ -45,6 +46,18 @@ internal class FakeMenuWorld(var lag: Int = 4) : MenuWorld {
 		open = null
 		closes++
 		actedAt += tick
+	}
+
+	/** Escape: the client closes whatever is open and tells the server. */
+	fun escape() {
+		open = null
+		otherScreen = false
+		closes++
+	}
+
+	/** The server closes its menu. */
+	fun serverClose() {
+		open = null
 	}
 
 	fun later(ticks: Int = lag, action: () -> Unit) {

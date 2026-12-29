@@ -28,8 +28,9 @@ internal sealed interface MenuStep {
  * One way through SkyBlock menus, with ordinary clicks and human pauses: sends [command] (or, with null, waits for the
  * menu of an NPC the caller has just clicked), asks [step] in every menu [isOwn] knows by its title, clicks what it says,
  * and closes the menu at the end. [step] is pure: title, the items of the chest's own slots, and the names clicked so far
- * without opening anything. Anything unexpected ends the walk with a [Failure]: a time limit, the player closing the menu
- * or opening another screen.
+ * without opening anything. Anything unexpected ends the walk with a [Failure]: a time limit, or at once the player closing
+ * a menu or opening another screen. Only a menu the server itself closed may be gone for a moment, until its next one comes
+ * ([MenuCloses] tells the two apart).
  *
  * One walk per way. The owner calls [tick] every client tick, also after the end: a menu that comes late is still closed.
  * [onDone] runs once, with null or the failure, after the menu was closed; not after [cancel]. A bot passes [expects] to
@@ -58,7 +59,7 @@ internal class MenuWalk(
 		val menuPause: IntRange = 5..10,
 		/** The pause after a click. */
 		val clickPause: IntRange = 5..10,
-		/** Another screen before the first menu (chat, still open) only delays the walk, instead of ending it. */
+		/** The player's screens before the first menu (chat, still open) only delay the walk, instead of ending it. */
 		val waitsForScreens: Boolean = false,
 	)
 
@@ -66,7 +67,7 @@ internal class MenuWalk(
 		/** The command never went out: a screen stayed open. */
 		NOT_ASKED,
 		NOT_OPENED,
-		/** The player closed the menu or opened another screen. */
+		/** The player closed the menu or opened another screen, or the server closed it for good. */
 		CLOSED,
 		/** A click that opens a menu or page brought none, or [Options.openClicks] ran out. */
 		NOT_ANSWERED,
@@ -89,6 +90,8 @@ internal class MenuWalk(
 	private var pause = 0
 	private var openTicks = 0
 	private var goneTicks = 0
+	/** [MenuWorld.closes] as of the last tick: one more is the player's. */
+	private var closes = world.closes
 	private var key: Key? = null
 	private var openClicks = 0
 	/** The menu of the last opening click, its tick and item: no second one until the menu changes or [RETRY_TICKS] pass. */
@@ -121,11 +124,14 @@ internal class MenuWalk(
 			return
 		}
 		if (++ticks > options.totalTicks) return fail(limitCause())
+		if (command != null && phase == Phase.SEND) return send(command, now)
+		val menu = ownMenu()
+		if (interrupted(menu)) return fail(Cause.CLOSED)
 		if (pause > 0) {
 			pause--
 			return
 		}
-		if (command != null && phase == Phase.SEND) send(command, now) else walk()
+		if (menu == null) noMenu() else walk(menu)
 	}
 
 	/** Ends the walk without [onDone]; closes its menu, also one that is still on its way. */
@@ -148,10 +154,18 @@ internal class MenuWalk(
 		if (world.screenOpen || !world.maySend(command, now)) return
 		world.send(command, now)
 		phase = Phase.MENU
+		closes = world.closes
 	}
 
-	private fun walk() {
-		val menu = ownMenu() ?: return noMenu()
+	/** Whether the player closed a screen since the last tick, or has one of their own (or a foreign menu) open. */
+	private fun interrupted(menu: OpenMenu?): Boolean {
+		val closed = world.closes != closes
+		closes = world.closes
+		if (options.waitsForScreens && lastMenu == null) return false
+		return closed || (menu == null && world.screenOpen)
+	}
+
+	private fun walk(menu: OpenMenu) {
 		goneTicks = 0
 		lastMenu = menu
 		// No click on the tick a menu, a page or its content arrives.
@@ -172,13 +186,10 @@ internal class MenuWalk(
 
 	private fun noMenu() {
 		if (lastMenu == null) {
-			if (++openTicks > options.openTicks) return fail(Cause.NOT_OPENED)
-			if (options.waitsForScreens || !world.screenOpen) {
-				goneTicks = 0
-				return
-			}
+			if (++openTicks > options.openTicks) fail(Cause.NOT_OPENED)
+			return
 		}
-		// The switch to the next menu may show none for a moment.
+		// The server closed it; between two of its menus there may be none for a moment.
 		if (++goneTicks > GONE_TICKS) fail(Cause.CLOSED)
 	}
 
@@ -245,7 +256,7 @@ internal class MenuWalk(
 	}
 
 	private companion object {
-		/** Ticks without the walk's menu, once it was seen, until it counts as closed. */
+		/** Ticks after the server closed the walk's menu until no next one is expected any more. */
 		const val GONE_TICKS = 10
 		/** Ticks an opening click waits for its menu or page before it is clicked again. */
 		const val RETRY_TICKS = 20
