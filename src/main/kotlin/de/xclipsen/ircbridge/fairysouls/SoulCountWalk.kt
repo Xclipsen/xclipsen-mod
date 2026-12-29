@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.fairysouls
 
+import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.automation.ClientMenuWorld
 import de.xclipsen.ircbridge.automation.MenuItem
 import de.xclipsen.ircbridge.automation.MenuStep
@@ -14,8 +15,8 @@ import net.minecraft.client.gui.screens.Screen
  */
 internal class SoulCountWalk(
 	private val world: MenuWorld = ClientMenuWorld,
-	/** Whether the tracker has taken the count of the island in question from the open guide. */
-	private val isRead: () -> Boolean,
+	/** The islands whose counts the tracker has not taken from the open guide yet, of those in question. */
+	private val unread: () -> Collection<IslandType>,
 ) {
 	enum class Result { NONE, RUNNING, READ, FAILED }
 
@@ -46,7 +47,7 @@ internal class SoulCountWalk(
 			label = label,
 			command = command,
 			isOwn = { it in MENUS },
-			step = { title, items, _ -> step(title, items) { isRead() || ++looks > MOST_LOOKS } },
+			step = { title, items, _ -> step(title, items) { unread().isEmpty() || ++looks > MOST_LOOKS } },
 			options = MenuWalk.Options(openClicks = 6, totalTicks = 300, waitsForScreens = true),
 			world = world,
 			previous = walk,
@@ -55,8 +56,9 @@ internal class SoulCountWalk(
 	}
 
 	private fun done(failure: MenuWalk.Failure?) {
-		result = if (failure == null && isRead()) Result.READ else Result.FAILED
-		problem = failure?.reason ?: if (result == Result.FAILED) "the Fairy Souls Guide does not show this island" else ""
+		val unread = unread()
+		result = if (failure == null && unread.isEmpty()) Result.READ else Result.FAILED
+		problem = failure?.reason ?: if (result == Result.FAILED) "it does not show ${unread.joinToString { it.displayName }}" else ""
 	}
 
 	fun tick(now: Long = System.currentTimeMillis()) {

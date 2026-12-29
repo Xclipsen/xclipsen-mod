@@ -14,6 +14,7 @@ player could type. Nothing else is sent, never more often than the limits below,
 | `WarpMemory` | what is locked (per account) and what was measured (shared) |
 | `TripWarp` | the rules of a trip and the interface for the traveler |
 | `IslandTrip` | brings a bot to [another island](#to-another-island) with `Rules.MODULE`: choice, locked warps, lobby change, restart, loop guard |
+| `PortalTrip`, `PortalWalk` | the same [through the portals](#through-the-portals) where no unlocked warp leads (pure), and the steps onto one in the game |
 | `ServerRestart` | pure: whether Hypixel announced a restart of this server (chat, sidebar). The client feeds `WarpWatch.restart` all the time, for every bot; the miners' `CampReturn` has its own |
 | `WarpObserver` | pure: looks on at every warp, also the player's own, by commands, chat and arrival, and teaches `WarpMemory` |
 | `WarpWatch` | the client's side of it: the observer, the open Fast Travel menu, the last fight. Sends nothing |
@@ -118,8 +119,8 @@ choice with its numbers and its end. It needs developer mode and sends nothing.
 ## To another island
 
 `IslandTrip` (one per bot) takes the player to an island by `/warp` from anywhere on SkyBlock. It presses no key and opens no menu:
-an island no unlocked warp leads to is `NO_WARP` (there is no way through the portals yet). First user besides
-`/xclipsen dev path island` will be Auto Fairy Souls.
+an island no unlocked warp leads to is `NO_WARP`. `/xclipsen dev path island` uses it, and Auto Fairy Souls with the
+[portals](#through-the-portals) around it.
 
 - **Target**: `Target(island, place)`. With a place the usable warp with the shortest [guessed way](#guessed-ways) to it is taken,
   and only one that lands in the same closed part of the island (`pockets`); without one the island's first warp in the list. Name the
@@ -140,7 +141,9 @@ an island no unlocked warp leads to is `NO_WARP` (there is no way through the po
 | `LEFT_SKYBLOCK` | in a lobby or limbo for 20 s | yes |
 
 `blocker(target, now)` says before a start why no trip can lead there from here, for a list of islands the bot leaves out. What is locked is only known
-once the Fast Travel menu was open or the warp was tried.
+once the Fast Travel menu was open or the warp was tried. `noWay` is the same without the loop guard, and `loopWaitMs(goal, now)` how long that one
+still holds. `start(target, now, goal)` counts the trip for `goal`, where a way of several trips leads in the end. `stop()` also clears the failure
+and what it left behind, so that `skipsGuards` does not rest the next run's guards: read `failureText` before.
 
 ### In a bot
 
@@ -195,6 +198,31 @@ failsafe.onWorldChange()?.let { return stop(it, BotStopCause.FAILSAFE) }
 
 `/xclipsen dev path island <island or destination>` does one trip with these failsafes (developer mode); `island stop` ends it, `island status`
 shows the state, the guards and every island no trip can lead to. Its lines (`ISLAND TRIP`, `WARP`) are in `latest.log`.
+
+### Through the portals
+
+`PortalTrip` is an `IslandTrip` with the exits of [`pads.json`](travel-pads.md) around it, for islands no unlocked warp leads to; its
+members are the same, so the bot's code above stays as it is. **No portal has been taken in the game with it yet.**
+
+- **The way** (`PortalRoutes`, pure): only when `IslandTrip.noWay` refuses the target. The fewest exits, three at most, the first one
+  on an island a warp leads to or where the player stands. Only exits whose blocks are on the maps (`sure` with `terrain`): no doors, no
+  ships, and nothing to or from the Rift. A portal comes out beside the one that leads back, and has to do so in the closed part of the
+  target: The Barn leads to no place in the Mushroom Desert, and the Golemforge only to the top of the Deep Caverns. Without a place any
+  part will do.
+- **Planned again**, once per `start`: when a warp turns out to be locked or a portal does nothing, and another warp or portal is left.
+- **The loop guard** counts the whole way for its target, not for the island of the portal, so the `/warp hub` to a portal is no trip to the
+  Hub. Where it hits, the trip does not fail but rests (`REST`, `restMinutes`, one line in chat) until the next warp is allowed. The gaps
+  and the pause of `WarpLimits` hold for every one of these commands as before.
+- **A portal** (`PortalBody`, in the game `PortalWalk`): the bot's `Traveler` walks to a cell three blocks beside it, the first ones
+  `PadGuard` leaves open, from where `PadLink.board` has a straight line onto it. From there the camera turns to it and the forward key
+  is held, 3 s at most. If the world has not changed 5 s later it is tried once more, then the portal is closed for this start of the
+  game and the trip `NO_WARP`. Checked offline on the island maps: every portal has such cells, and a way on
+  foot leads to them from a warp in the same closed part (but for the Dungeon Hub, whose warp has no floor on the map).
+- **`expectsMove`** is true from the first step onto a portal until the player stands behind it, not on the way there. The bot keeps
+  ticking its traveler while `GOING` without it.
+- **`steers`** is true while it walks or boards: `travelling` for `BotScreenPolicy.stopCause` is `GOING` without it, as the player's own
+  screen has to stop a bot that steers.
+- **Death**: `onAway()` when the player died, `onBack(now)` once they stand again; the way begins anew from there, three times at most.
 
 ## Not verified in game
 

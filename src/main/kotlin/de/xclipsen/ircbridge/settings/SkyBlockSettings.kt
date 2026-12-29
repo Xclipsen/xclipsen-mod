@@ -5,9 +5,11 @@ import de.xclipsen.ircbridge.ConfigSection
 import de.xclipsen.ircbridge.DailiesCatalog
 import de.xclipsen.ircbridge.EspBoxStyle
 import de.xclipsen.ircbridge.FireFreezeFeature
+import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.SlayerFeature
 import de.xclipsen.ircbridge.XclipsenSoundPickerRenderer
 import de.xclipsen.ircbridge.fairysouls.AutoFairySoulsBot
+import de.xclipsen.ircbridge.fairysouls.FairySouls
 import de.xclipsen.ircbridge.mobkill.MobKillingBot
 import de.xclipsen.ircbridge.slayer.MaddoxFlow
 import de.xclipsen.ircbridge.slayer.SlayerTiers
@@ -400,6 +402,14 @@ internal object SkyBlockSettings {
 		}
 	}
 
+	private val allSoulIslands: ConfigCondition = { it.autoFairySoulsAllIslands }
+
+	private fun SettingGroupBuilder.soulIslandToggle(island: IslandType) = toggle(
+		island.displayName, { island.name !in it.autoFairySoulsIslandsOff },
+		{ config, value -> if (value) config.autoFairySoulsIslandsOff.remove(island.name) else config.autoFairySoulsIslandsOff.add(island.name) },
+		enabledWhen = allSoulIslands,
+	)
+
 	private val autoFairySouls = moduleSettings(ConfigSection.AUTO_FAIRY_SOULS) {
 		group("Macro") {
 			macroToggleKey { AutoFairySoulsBot.toggleKey }
@@ -410,13 +420,22 @@ internal object SkyBlockSettings {
 			toggle(
 				"Show Left Out Souls",
 				{ it.autoFairySoulsShowLeftOut }, { config, value -> config.autoFairySoulsShowLeftOut = value },
-				description = "After a run, boxes with the reason on the souls it could not get, until you find them or leave the island.",
+				description = "After a run, boxes with the reason on the souls it could not get, until you find them or start it again.",
 			)
 			toggle(
 				"HUD",
 				{ it.autoFairySoulsHudEnabled }, { config, value -> config.autoFairySoulsHudEnabled = value },
-				description = "Shows what the bot is doing, the soul it goes to and how many of the island are found.",
+				description = "Shows what the bot is doing, the island, the soul it goes to and how many of the island are found.",
 			)
+		}
+		group("Islands") {
+			toggle(
+				"All Islands",
+				{ it.autoFairySoulsAllIslands }, { config, value -> config.autoFairySoulsAllIslands = value },
+				description = "Goes on with the next island by /warp or portal and exchanges the souls at Tia the Fairy at the end. Off: it stops after the island you are on.",
+			)
+			// Also those no `/warp` or portal may lead to: the bot says why it leaves them out.
+			FairySouls.islands.forEach { soulIslandToggle(it) }
 		}
 		group("Safety") {
 			toggle(

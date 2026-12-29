@@ -73,6 +73,9 @@ internal class IslandTrip(
 		private set
 
 	private var target: Target? = null
+
+	/** What the way of this trip leads to in the end: the loop guard counts it for that. */
+	private var goal: Target? = null
 	private var chosen: Warp? = null
 	/** The time of the last call. */
 	private var clock = 0L
@@ -94,7 +97,7 @@ internal class IslandTrip(
 	/** From when until when only what the player is in held the command back. */
 	private var heldSinceMs = 0L
 	private var heldUntilMs = WarpLimits.NEVER
-	/** When Hypixel took the player along on the last trips, by [Target.label]. */
+	/** When Hypixel took the player along on the last trips, by the [Target.label] of their goal. */
 	private val trips = HashMap<String, ArrayDeque<Long>>()
 
 	private val command = WarpCommand(WarpCommand.Rules.MODULE, world, { now, _ -> gate(now) }, log)
@@ -119,18 +122,27 @@ internal class IslandTrip(
 	 * Why no trip can lead to [target] now, for the player, or null. For a bot that says before it starts which islands it
 	 * leaves out. What is locked is known once the Fast Travel menu was open or a warp there was tried.
 	 */
-	fun blocker(target: Target, now: Long): String? {
-		val view = world.view()
-		if (view != null && target.isAt(view)) return null
-		return notFromHere(view) ?: noWarp(target, now) ?: tooOften(target, now)
+	fun blocker(target: Target, now: Long): String? = noWay(target, now) ?: if (isThere(target)) null else tooOften(target, now)
+
+	/** The same without the loop guard, which only takes patience ([loopWaitMs]). */
+	fun noWay(target: Target, now: Long): String? = if (isThere(target)) null else notFromHere(world.view()) ?: noWarp(target, now)
+
+	private fun isThere(target: Target): Boolean = world.view()?.let(target::isAt) == true
+
+	/** So long the loop guard ([Failure.TOO_OFTEN]) still takes no `/warp` on the way to [goal]; 0: it does. */
+	fun loopWaitMs(goal: Target, now: Long): Long {
+		val last = trips[goal.label] ?: return 0L
+		while (last.isNotEmpty() && now - last.first() >= LOOP_MS) last.removeFirst()
+		return if (last.size < MAX_TRIPS) 0L else last[last.size - MAX_TRIPS] + LOOP_MS - now
 	}
 
 	/**
 	 * A new trip, instead of the one under way; at the target already it has [State.ARRIVED] at once. The command goes out in the
-	 * first tick nothing holds it back.
+	 * first tick nothing holds it back. [goal]: where a way of several trips leads in the end, for the loop guard.
 	 */
-	fun start(target: Target, now: Long) {
+	fun start(target: Target, now: Long, goal: Target = target) {
 		this.target = target
+		this.goal = goal
 		clock = now
 		startedMs = now
 		worldMs = maxOf(worldMs, restart.worldMs)
@@ -147,9 +159,13 @@ internal class IslandTrip(
 		state = State.GOING
 	}
 
+	/** Also what a failed one left behind: the next run's guards must not rest because of it ([skipsGuards]). */
 	fun stop() {
 		state = State.IDLE
 		waitingFor = ""
+		failure = null
+		failureText = ""
+		offSkyBlock = false
 	}
 
 	/** Once per client tick, also while no player is there. */
@@ -244,11 +260,8 @@ internal class IslandTrip(
 		}
 	}
 
-	private fun tooOften(target: Target, now: Long): String? {
-		val last = trips[target.label] ?: return null
-		while (last.isNotEmpty() && now - last.first() >= LOOP_MS) last.removeFirst()
-		return if (last.size < MAX_TRIPS) null else "warped to ${target.label} $MAX_TRIPS times in ${LOOP_MS / 60_000} minutes already"
-	}
+	private fun tooOften(goal: Target, now: Long): String? =
+		if (loopWaitMs(goal, now) == 0L) null else "warped to ${goal.label} $MAX_TRIPS times in ${LOOP_MS / 60_000} minutes already"
 
 	/** Takes the destination with the shortest way, without a place the island's first one; false: there is none, the trip failed. */
 	private fun choose(target: Target, now: Long): Boolean {
@@ -260,7 +273,7 @@ internal class IslandTrip(
 			fail(Failure.NO_WARP, it)
 			return false
 		}
-		if (!counted) tooOften(target, now)?.let {
+		if (!counted) tooOften(goal ?: target, now)?.let {
 			fail(Failure.TOO_OFTEN, it)
 			return false
 		}
@@ -306,7 +319,7 @@ internal class IslandTrip(
 
 	/** Hypixel takes the player along: one of the [MAX_TRIPS]. A refused or locked warp is none. */
 	private fun count(now: Long) {
-		if (!counted) target?.let { trips.getOrPut(it.label) { ArrayDeque() } += now }
+		if (!counted) goal?.let { trips.getOrPut(it.label) { ArrayDeque() } += now }
 		counted = true
 	}
 

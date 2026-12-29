@@ -10,46 +10,52 @@ import net.minecraft.client.Minecraft
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 
-/** The souls the last run left out, as boxes with the reason in the world, until they are found or the island is left. Client thread. */
+/** The souls the last run left out, as boxes with the reason in the world, on every island until they are found or the next run. Client thread. */
 internal object SoulMarks {
 	private class Mark(val soul: FairySoul, val label: String) {
+		val box = AABB(soul.at)
 		val at: Vec3 = Vec3.atCenterOf(soul.at).add(0.0, LABEL_HEIGHT, 0.0)
 	}
 
-	private var island = IslandType.NONE
-	private var marks: List<Mark> = emptyList()
+	private val marks = HashMap<IslandType, List<Mark>>()
+
+	/** Those of the island the player is on. */
+	private var here: List<Mark> = emptyList()
 	private var boxes: List<AABB> = emptyList()
 	private var ticks = 0
 
 	fun show(island: IslandType, leftOut: Collection<SoulRun.LeftOut>) {
-		this.island = island
-		set(leftOut.map { Mark(it.soul, "Fairy Soul: ${it.reason}") })
+		marks[island] = leftOut.map { Mark(it.soul, "Fairy Soul: ${it.reason}") }
 	}
 
-	fun clear() = set(emptyList())
+	fun clear() {
+		marks.clear()
+		set(emptyList())
+	}
 
 	private fun set(value: List<Mark>) {
-		marks = value
-		boxes = value.map { AABB(it.soul.at) }
+		if (value == here) return
+		here = value
+		boxes = value.map { it.box }
 	}
 
 	fun onTick(client: Minecraft) {
 		if (marks.isEmpty() || ++ticks % CHECK_TICKS != 0 || client.player == null) return
-		val here = LocationTracker.currentIsland
-		// Not known for a moment after a server change on the same island.
-		if (here == IslandType.NONE || here == IslandType.UNKNOWN) return
-		if (here != island) return clear()
-		val status = FairySoulTracker.souls(island)
-		val open = marks.filter { mark -> status.found.none { it.id == mark.soul.id } }
-		if (open.size != marks.size) set(open)
+		val island = LocationTracker.currentIsland
+		val open = marks[island].orEmpty()
+		if (open.isEmpty()) return set(open)
+		val found = FairySoulTracker.souls(island).found.mapTo(HashSet()) { it.id }
+		val left = open.filter { it.soul.id !in found }
+		marks[island] = left
+		set(left)
 	}
 
 	fun render(context: LevelRenderContext) {
-		if (boxes.isEmpty() || LocationTracker.currentIsland != island) return
+		if (boxes.isEmpty() || here.first().soul.island != LocationTracker.currentIsland) return
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return
 		if (!config.autoFairySoulsModuleEnabled || !config.autoFairySoulsShowLeftOut) return
 		SafariEspRenderer.renderBoxes(context, boxes, SOUL_COLOR, tracerEnabled = false)
-		for (mark in marks) XclipsenWorldRenderUtils.drawWorldLabel(context, mark.label, mark.at, color = SOUL_COLOR, maxScale = LABEL_MAX_SCALE)
+		for (mark in here) XclipsenWorldRenderUtils.drawWorldLabel(context, mark.label, mark.at, color = SOUL_COLOR, maxScale = LABEL_MAX_SCALE)
 	}
 
 	/** Feature accent of the boxes and labels: the pink of a Fairy Soul's head. */
