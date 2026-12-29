@@ -89,6 +89,10 @@ internal object GlaciteSpots {
 			return (first.distanceTo(x, y, z) + last.distanceTo(toX, toY, toZ)) * DETOUR + walkFrom(first)[last.index]
 		}
 
+		/** Whether a spot of any ore is within [blocks] of [cell]. */
+		fun isNear(cell: Long, blocks: Double): Boolean =
+			all.any { it.distanceTo(BlockPos.getX(cell) + 0.5, BlockPos.getY(cell).toDouble(), BlockPos.getZ(cell) + 0.5) <= blocks }
+
 		private fun walk(from: Spot): DoubleArray {
 			val blocks = DoubleArray(size) { Double.POSITIVE_INFINITY }
 			val open = PriorityQueue<Pair<Double, Int>>(compareBy { it.first })

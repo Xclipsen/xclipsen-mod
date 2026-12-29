@@ -89,9 +89,9 @@ object NebulaScreenshots : ScreenshotProvider {
 
 		screens.register(
 			name = "nebula-commissionmacro",
-			description = "Mining with Commission Macro selected: its Start tab, then the Commissions tab (pigeon, Pickobulus, Stop at Mineshaft)",
+			description = "Mining with Commission Macro selected: its Start tab, then the Events tab (pigeon, Stop at Mineshaft)",
 			needsWorld = true,
-			script = { selectTab("Commissions") },
+			script = { selectTab("Events") },
 		) { client -> openNebula(client, "MINING", "COMMISSION_MACRO") }
 
 		screens.register(

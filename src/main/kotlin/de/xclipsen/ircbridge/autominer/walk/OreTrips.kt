@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.autominer.walk
 
+import de.xclipsen.ircbridge.automation.LoadedChunks
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.travel.PlayerCells
 import de.xclipsen.ircbridge.automation.travel.TravelGoal
@@ -87,7 +88,8 @@ internal class OreTrips(
 
 	/**
 	 * Somewhere to go whatever ore there is: the feet cell [cell], from far off as well, or with a [reach] (blocks) the cell
-	 * nearest to it, at most so far from it, that a way from here leads to.
+	 * nearest to it, at most so far from it, that a way from here leads to. Is that part of the world loaded, it is searched
+	 * without a step, else on the way there.
 	 */
 	data class Place(val cell: Long, val reach: Double = 0.0)
 
@@ -218,7 +220,7 @@ internal class OreTrips(
 			log("PLACE ${short(it.cell)} ($reason)")
 			// The same goal again after it was given up: only a stopped traveler takes it.
 			if (traveler.failure != null) traveler.stop()
-			return if (it.reach > 0.0) surveyAround(it) else travel(it.cell, near(it.cell, PLACE_ARRIVED), null)
+			return if (it.reach > 0.0 && isLoaded(it.cell)) surveyAround(it) else travel(it.cell, near(it.cell, maxOf(it.reach, PLACE_ARRIVED)), null)
 		}
 		traveler.hold()
 		phase = Phase.SEARCHING
@@ -227,6 +229,9 @@ internal class OreTrips(
 		indexWait = 0
 		log("SEARCH ($reason)")
 	}
+
+	private fun isLoaded(cell: Long): Boolean =
+		Minecraft.getInstance().level?.let { LoadedChunks.get(it, BlockPos.getX(cell) shr 4, BlockPos.getZ(cell) shr 4) } != null
 
 	/** The index fills first (about a second); never wait longer than that. */
 	private fun indexed(player: LocalPlayer, level: ClientLevel): Boolean =
