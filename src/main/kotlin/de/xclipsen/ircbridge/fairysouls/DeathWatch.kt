@@ -49,6 +49,6 @@ internal class DeathWatch {
 		const val WAIT_TICKS = 20L
 
 		/** "☠ You were killed by Zombie." and the like; other players' lines name them instead. */
-internal fun isDeath(line: String): Boolean = BotChat.plain(line).startsWith("☠ You ")
+		internal fun isDeath(line: String): Boolean = BotChat.plain(line).startsWith("☠ You ")
 	}
 }

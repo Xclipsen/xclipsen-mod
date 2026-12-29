@@ -116,6 +116,13 @@ not stop it; it leaves their mobs alone. Its own failsafe stops: no heal item le
 for 2 minutes, low health in the Rift without a heal item, a server screen, and the traveler's failsafe failures. The end of the Rift
 Time is an `END`: it stops one second before, and a world change in the last 20 s counts as that (`docs/mob-killing.md`).
 
+Auto Fairy Souls (`fairysouls/AutoFairySoulsBot`) passes: the held slot, forced rotation, island, server, world change, staff chat, name
+mention, and a full inventory as a warning. A death is no guard: it goes on after one, so a jump that is none of the traveler's own warps
+first waits up to 20 ticks for the death line in chat (`DeathWatch`), with the keys let go, and is a failsafe stop without it. While a `/warp` of
+the trip is on its way or the player comes back from a death it calls `allowTeleports`, then `resetPosition` and `adoptLocation`. Damage
+and low health are no guards. Other players do not stop it. Coming back on another island and an announced server restart are an
+`END`; the traveler's failsafe failures stop it with the alarm, any other trip it gives up leaves that soul out (`docs/auto-fairy-souls.md`).
+
 ### A player in the way (Auto Miner, Commission Macro)
 
 `autominer/PlayerInWay` (pure) replaces the player-nearby guard there (la 2026-12-25). In steps:

@@ -80,7 +80,7 @@ There are exactly ten categories (`ConfigCategory.kt`), in two sidebar groups. A
 | Islands | `GALATEA` | it only works on Galatea / Torrhus Canyon | Hideonleaf Helper, Hideonleaf Macro, Foraging Cleanup, Sven 5 Solver |
 | Islands | `SAFARI` | it only works in the Safari | Floor Drop ESP, Duplico ESP, Hideyho ESP |
 | Islands | `DUNGEON` | it only works in dungeons / Party Finder | M5, Dungeon AutoKick, Door, Red Vignette |
-| General | `SKYBLOCK` | SkyBlock gameplay that is not tied to one of the island categories | Slayer, Fire Freeze, Dailies, Experimentation (Private Island), Auction House, Chimera Drop, Deployble, Item Update Fix, Mob Killing |
+| General | `SKYBLOCK` | SkyBlock gameplay that is not tied to one of the island categories | Slayer, Fire Freeze, Dailies, Experimentation (Private Island), Auction House, Chimera Drop, Deployble, Item Update Fix, Mob Killing, Auto Fairy Souls |
 | General | `VISUALS` | client-side rendering that works anywhere | Custom ESP, Waypoints, Crosshair, Inventory Preview, Mob Model, Time Changer, Spotify Lyrics, Sound Manager, Particle Manager |
 | General | `CONTROLS` | keybinds, input, movement | Profiles, Macro Launcher, Auto Sprint |
 | General | `SOCIAL` | chat, other players, IRC, online play | IRC Bridge, Chat, Minigames, Silent Disconnect |

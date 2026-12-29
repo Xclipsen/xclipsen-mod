@@ -513,6 +513,8 @@ internal object AutoFairySoulsBot : SoulBody {
 	// ── Safety ────────────────────────────────────────────────────────
 
 	private fun failsafeOptions() = BotFailsafe.Options(
+		// Nothing heals it, and a death is part of the run.
+		lowHealthFraction = 0.0,
 		expectedMove = { tick -> traveler.ownTeleport(tick) },
 		forcedRotationDegrees = BotFailsafe.DEFAULT_FORCED_ROTATION_DEGREES,
 		heldSlot = true,

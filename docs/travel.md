@@ -38,7 +38,7 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
   or fights with it (0 unless it says so); as long as the action bar shows no mana, there is no warp with one.
 - `scrolls = true` lets a trip take one `/warp` of the island when that is quicker, and one more as the way out when nothing else works
   (`docs/travel-warps.md`). It is off by default: a `/warp` may change the server, so the module has to open its failsafe
-  window for it (`isScrolling`) and to live with an island reset. Only `PathGoto` has it on; the miners keep it off.
+  window for it (`isScrolling`) and to live with an island reset. `PathGoto` and Auto Fairy Souls have it on; the miners keep it off.
 - Launch pads, portals and other slime are walls for every trip, whatever the options say (`docs/travel-pads.md`).
 - A module that picks its goal by the way there: `survey(maxBlocks) { costs -> … }` settles the cells around the feet, the
   module picks one (`costs.costOf`, `forEachSettled`; `start` counts them from a cell the module runs to meanwhile) and hands the survey on with `goTo(goal, label, costs)`, so nothing is

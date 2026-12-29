@@ -19,7 +19,7 @@ The file is bundled into the core JAR and read by `ReleaseNotes.kt`; `ReleaseNot
 - New Sound and Particle Manager: 0 to 200%, sets per profile; /xclipsen sounds, particles
 - New ClickGUI: Purple Sky design with search; press B for the new Macro Launcher
 - New Spotify Lyrics: the Spotify song and its synced lyrics as a SkyBlock HUD card, via Spotifast
-- New Mob Killing: your list of mobs, Hyperion, Rift cruxes, Revenant slayer; /xclipsen mobkilling
+- New SkyBlock macros: Mob Killing by your own list of mobs, Auto Fairy Souls for missing souls
 - New Mining Macros: Auto Miner, Commission Macro for Glacite, Route Miner round the ores you tick
 - Change Minigames: new look, a Minigame Hub with an Online tab and an Invites screen
 - Change Galatea: Hideonleaf left clicks, Follow Bullet, own key, less stuck; Honey Tree advice
