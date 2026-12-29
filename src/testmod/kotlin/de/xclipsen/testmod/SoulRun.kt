@@ -1,0 +1,201 @@
+package de.xclipsen.testmod
+
+import de.xclipsen.ircbridge.BridgeConfig
+import de.xclipsen.ircbridge.LocationTracker
+import de.xclipsen.ircbridge.SkyBlockProfile
+import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
+import de.xclipsen.ircbridge.fairysouls.AutoFairySoulsBot
+import de.xclipsen.ircbridge.fairysouls.FairySoulProfile
+import de.xclipsen.ircbridge.fairysouls.FairySoulTracker
+import de.xclipsen.ircbridge.fairysouls.FoundSoul
+import de.xclipsen.ircbridge.fairysouls.SoulEvidence
+import net.minecraft.client.Minecraft
+import net.minecraft.client.player.LocalPlayer
+import net.minecraft.world.phys.BlockHitResult
+import net.minecraft.world.phys.EntityHitResult
+import net.minecraft.world.phys.Vec3
+import org.slf4j.LoggerFactory
+import java.util.Locale
+
+/**
+ * An unattended run for the Fairy Souls of [SimFairySouls] (`scripts/sim-autotest.sh` with `XCLIPSEN_SIM_SCENARIO=fairysouls`,
+ * docs/testing.md): la's body, the island's souls, the mod's found list as the settings want it, then the Auto Fairy Souls bot until it
+ * stops or the time is up. With `XCLIPSEN_SIM_BOT=check` [SoulCheck] instead: menus, chat and tab list without a bot. Client thread, on
+ * the wall clock.
+ */
+internal object SoulRun {
+	private val LOGGER = LoggerFactory.getLogger("xclipsen_testmod/souls")
+
+	/** `-Dxclipsen.autotest.scenario=fairysouls`. */
+	val wanted = System.getProperty("xclipsen.autotest.scenario")?.trim()?.lowercase() == "fairysouls"
+	private val CHECK = System.getenv("XCLIPSEN_SIM_BOT") == "check"
+	private val SEED = System.getenv("XCLIPSEN_SIM_SEED")?.toLongOrNull() ?: 1L
+
+	/** `id+id?`: the souls found before the start, see [SimSoulState.before]. */
+	private val FOUND = System.getenv("XCLIPSEN_SIM_SOULS_FOUND").orEmpty()
+
+	private const val COMMAND = "xclipsen fairysouls"
+
+	private enum class Phase { SETTLE, SETTINGS, SOULS, PROFILE, RUN, OVER }
+
+	private const val SETTLE_TICKS = 60
+	/** The server has taken the settings by then. */
+	private const val SETTINGS_TICKS = 40
+	private const val PROFILE_TICKS = 200
+	private const val STATUS_TICKS = 100
+	/** From the command to the running bot: it may ask for a menu first. */
+	private const val START_TICKS = 100
+	private const val AIM_TICKS = 25
+	private const val TIME_UP = "the time is up"
+	/** The bot's own reason when it is through. */
+	private const val THROUGH = "nothing left to go to"
+
+	private var phase = Phase.SETTLE
+	private var ticks = 0
+	private var runTicks = 0
+	private var botSeen = false
+	/** The bot's goal and the souls it has left out, as last logged. */
+	private var goal: String? = null
+	private var leftOut = ""
+	/** Ticks it has been turning to a soul. */
+	private var aiming = 0
+	/** Set by the server's answer: why the souls do not hang; empty when they do. */
+	private var answer: String? = null
+
+	/** The bot's keys need a grabbed mouse. */
+	val isRunning: Boolean get() = phase == Phase.RUN && !CHECK
+
+	/** True once the run is over. */
+	fun tick(client: Minecraft, total: Int): Boolean {
+		val player = client.player
+		val island = TestWorld.world?.travel
+		if (player == null || client.level == null || island == null || LocationTracker.currentIsland.name != island.type) return false
+		ticks++
+		when (phase) {
+			Phase.SETTLE -> if (ticks >= SETTLE_TICKS) {
+				player.connection.sendCommand("hlt preset p1")
+				player.connection.sendCommand("hlt set inputLatency ${AutoTest.LATENCY_TICKS}")
+				AutoTest.SETTINGS.forEach { (key, value) -> player.connection.sendCommand("hlt set $key $value") }
+				// Its first count is to come from the guide.
+				if (CHECK) player.connection.sendCommand("hlt set ${SimSettings.SOUL_TAB.key} false")
+				next(Phase.SETTINGS)
+			}
+			Phase.SETTINGS -> if (ticks >= SETTINGS_TICKS) {
+				hangSouls(client, player)
+				next(Phase.SOULS)
+			}
+			Phase.SOULS -> answer?.let { problem ->
+				if (problem.isNotEmpty()) return fail(problem)
+				fillList()
+				next(Phase.PROFILE)
+			}
+			Phase.PROFILE -> when {
+				SkyBlockProfile.id == SimFairySouls.profile && ticks >= SETTINGS_TICKS -> begin(client, player)
+				ticks >= PROFILE_TICKS -> return fail("the mod did not read the profile id ${SimFairySouls.profile}, but ${SkyBlockProfile.id}")
+			}
+			Phase.RUN -> {
+				runTicks++
+				if (!CHECK) watchAim(client, player)
+				if (runTicks % STATUS_TICKS == 0) log("STATUS ${player.position()} fps=${client.fps}")
+				val over = if (CHECK) SoulCheck.tick(client) else !botGoesOn()
+				if (over || runTicks >= total) finish(client, if (!over) TIME_UP else if (CHECK || botSeen) null else "the bot did not start, see the chat")
+			}
+			Phase.OVER -> Unit
+		}
+		return phase == Phase.OVER
+	}
+
+	private fun next(to: Phase) {
+		phase = to
+		ticks = 0
+	}
+
+	private fun hangSouls(client: Minecraft, player: LocalPlayer) {
+		val server = client.singleplayerServer ?: return
+		val id = player.uuid
+		server.execute {
+			val target = server.playerList.getPlayer(id) ?: return@execute
+			AutoTest.START_AT?.let { AotvSimulation.teleport(target, it) }
+			val problem = SimFairySouls.start(server, target, SEED, FOUND).orEmpty()
+			client.execute { answer = problem }
+		}
+	}
+
+	/** The mod's list for this run's profile: what it knows from before, as answers it got yesterday. */
+	private fun fillList() {
+		val progress = config()?.fairySoulProgress ?: return
+		val yesterday = System.currentTimeMillis() - 86_400_000L
+		progress.clear()
+		progress[SimFairySouls.profile] = FairySoulProfile().also { profile ->
+			SimFairySouls.before?.known?.forEach { profile.found[it] = FoundSoul(SoulEvidence.ALREADY_FOUND, yesterday) }
+		}
+	}
+
+	private fun begin(client: Minecraft, player: LocalPlayer) {
+		next(Phase.RUN)
+		log("START ${LocationTracker.currentIsland}: ${FairySoulTracker.statusLine()}")
+		if (CHECK) return SoulCheck.start()
+		config()?.let {
+			it.autoFairySoulsModuleEnabled = true
+			it.autoFairySoulsBreaksEnabled = false
+			AutoTest.applyMinerConfig(it)
+		}
+		player.connection.sendCommand("$COMMAND start")
+	}
+
+	private fun botGoesOn(): Boolean {
+		if (!AutoFairySoulsBot.isRunning) return !botSeen && runTicks < START_TICKS
+		botSeen = true
+		val now = AutoFairySoulsBot.soulLabel
+		if (now == goal) return true
+		goal = now
+		// The bot itself names them only when it stops.
+		val all = AutoFairySoulsBot.statusLine().substringAfter("leftOut=[").substringBefore("], menu=")
+		if (all != leftOut) log("BOT left out ${all.removePrefix(leftOut).removePrefix(", ")}")
+		leftOut = all
+		if (now != null) log("BOT goes to $now")
+		return true
+	}
+
+	/** While the bot does not get its click off: what is under the crosshair instead of the soul. */
+	private fun watchAim(client: Minecraft, player: LocalPlayer) {
+		aiming = if (AutoFairySoulsBot.isRunning && AutoFairySoulsBot.doing == "Clicking") aiming + 1 else 0
+		if (aiming == 0 || aiming % AIM_TICKS != 0) return
+		val eye = player.eyePosition
+		val under = when (val hit = client.hitResult) {
+			is BlockHitResult -> "${hit.type.name.lowercase()} ${hit.blockPos.toShortString()} ${client.level?.getBlockState(hit.blockPos)?.block?.descriptionId} at ${text(hit.location)}"
+			is EntityHitResult -> "${hit.entity.type.descriptionId} at ${text(hit.location)}, %.2f blocks away".format(Locale.ROOT, hit.location.distanceTo(eye))
+			else -> "nothing"
+		}
+		log("BOT aims at $goal for $aiming ticks from the eye ${text(eye)} rot=%.2f/%.2f: $under".format(Locale.ROOT, player.yRot, player.xRot))
+	}
+
+	private fun text(at: Vec3) = "%.3f,%.3f,%.3f".format(Locale.ROOT, at.x, at.y, at.z)
+
+	private fun fail(reason: String): Boolean {
+		log("RUN RESULT FAILED: $reason")
+		next(Phase.OVER)
+		return true
+	}
+
+	private fun finish(client: Minecraft, reason: String?) {
+		log("END after $runTicks ticks: ${reason ?: if (CHECK) "the check is through" else "the bot stopped"}")
+		if (CHECK) SoulCheck.stop()
+		if (CHECK && reason != null) log("RUN CHECK FAILED: $reason")
+		log("RUN mod: ${FairySoulTracker.statusLine()}")
+		val end = SimSoulStats.End(
+			botRan = botSeen || CHECK,
+			problem = if (!botSeen || AutoFairySoulsBot.isRunning) null else AutoFairySoulsBot.statusLine().substringAfter("lastStop=").substringBefore(" | ").takeIf { it != THROUGH },
+			cut = reason.takeIf { it == TIME_UP },
+			believed = FairySoulTracker.souls(LocationTracker.currentIsland).found.map { it.id },
+		)
+		if (AutoFairySoulsBot.isRunning) client.player?.connection?.sendCommand("$COMMAND stop")
+		next(Phase.OVER)
+		val server = client.singleplayerServer ?: return
+		server.execute { SimFairySouls.report(server, end) }
+	}
+
+	internal fun config(): BridgeConfig? = XclipsenIrcBridgeClient.instance?.config()
+
+	internal fun log(text: String) = LOGGER.info("[SoulRun t={}] {}", runTicks, text)
+}

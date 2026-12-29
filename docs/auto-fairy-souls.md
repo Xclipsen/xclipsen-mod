@@ -229,6 +229,12 @@ the revisions into `assets/xclipsen/licenses`.
 answer, and per island the menu's count with its age and what is known, missing and unsure. Then the run: island, state, soul, found,
 left out, menu walk, Tia, death, break, start blocker, last stop, the trip between islands, the traveler and the failsafe.
 
+## Simulation
+
+`XCLIPSEN_SIM_SCENARIO=fairysouls scripts/sim-autotest.sh` hangs the souls of an island into the test world, with menus, tab list and
+answers (`docs/testing.md`, "Fairy Soul simulation"); `XCLIPSEN_SIM_BOT=check` tests the reading alone. It knows one island: the row, the portals and Tia have only
+unit tests.
+
 ## What only the game can show
 
 - which entity a click hits (armor stand or interaction entity) and how far it stands from the listed place: the log has a line

@@ -88,8 +88,8 @@ internal class PadKeys(private val guard: PadGuard) {
 		/** One tick of [keys] read at [yaw], [slow]: at the pace of a sneak, then none until the body rests; a sneak stays down. */
 		fun run(yaw: Float, keys: Keys, slow: Boolean) {
 			motion.place(body)
-			// Vanilla sprints on as long as the forward key is down.
-			motion.sprinting = keys.forward > 0 && (keys.sprint || body.sprinting)
+			// Vanilla sprints on as long as the forward key is down and nothing is in the way.
+			motion.sprinting = keys.forward > 0 && !motion.stopsSprint && (keys.sprint || body.sprinting)
 			val input = TravelKeys.keyPush(yaw, keys.forward, keys.left, TravelKeys.keyInputScale(keys.forward, keys.left, slow, body.sneakSpeed))
 			val jumps = keys.jump && motion.onGround
 			val sneak = keys.sneak && !jumps

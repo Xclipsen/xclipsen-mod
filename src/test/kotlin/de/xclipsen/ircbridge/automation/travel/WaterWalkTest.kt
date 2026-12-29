@@ -66,6 +66,7 @@ class WaterWalkTest {
 			input.onGround = body.onGround
 			input.fallen = (groundY - body.y).coerceAtLeast(0.0)
 			input.sprinting = body.sprinting
+			input.stopsSprint = body.pushes && !body.grazes
 			input.friction = body.friction
 			input.stepHeight = body.stepHeight
 			input.physics = physics
