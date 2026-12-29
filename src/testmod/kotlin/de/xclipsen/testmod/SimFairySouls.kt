@@ -4,26 +4,17 @@ import de.xclipsen.ircbridge.EspSkins
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.fairysouls.FairySoul
 import de.xclipsen.ircbridge.fairysouls.FairySouls
-import net.minecraft.core.component.DataComponents
 import net.minecraft.core.particles.ParticleTypes
 import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerPlayer
-import net.minecraft.world.SimpleContainer
-import net.minecraft.world.SimpleMenuProvider
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EntitySpawnReason
 import net.minecraft.world.entity.EntityTypes
 import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.entity.decoration.ArmorStand
-import net.minecraft.world.entity.player.Inventory
-import net.minecraft.world.entity.player.Player
-import net.minecraft.world.inventory.ChestMenu
-import net.minecraft.world.inventory.ContainerInput
-import net.minecraft.world.inventory.MenuType
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
-import net.minecraft.world.item.component.ItemLore
 import net.minecraft.world.phys.Vec3
 import java.util.Locale
 import java.util.UUID
@@ -283,27 +274,15 @@ internal object SimFairySouls {
 	}
 
 	private fun show(player: ServerPlayer, page: SoulPage) {
-		val items = SoulPages.items(page, found() ?: return)
-		val chest = SimpleContainer(SoulPages.SIZE)
-		for (slot in 0 until SoulPages.SIZE) chest.setItem(slot, stack(Items.BLACK_STAINED_GLASS_PANE, " "))
-		for (item in items) chest.setItem(item.slot, stack(item))
+		val items = SoulPages.items(page, found() ?: return).associateBy { it.slot }
 		stats.onMenu(page.title)
 		log("MENU ${page.title}")
-		player.openMenu(SimpleMenuProvider({ id, inventory, _ -> Menu(id, inventory, chest, items) }, Component.literal(page.title)))
-	}
-
-	/** A menu whose items only do something when clicked: nothing can be taken or put in, the client gets back what it moved. */
-	private class Menu(id: Int, inventory: Inventory, chest: SimpleContainer, private val items: List<SoulPageItem>) :
-		ChestMenu(MenuType.GENERIC_9x6, id, inventory, chest, SoulPages.SIZE / 9) {
-		override fun clicked(slotId: Int, button: Int, input: ContainerInput, player: Player) {
-			val item = items.firstOrNull { it.slot == slotId } ?: return
-			if (player !is ServerPlayer) return
+		SimMenu.open(player, page.title, SoulPages.SIZE / 9, items.mapValues { (_, item) -> stack(item) }) { clicker, slot ->
+			val item = items[slot]
 			// Not in here: the server is still at work on this menu's click.
-			if (item.closes) later(player.level().server, 0) { it.closeContainer() }
-			item.opens?.let { open(player, it) }
+			if (item?.closes == true) later(clicker.level().server, 0) { it.closeContainer() }
+			item?.opens?.let { open(clicker, it) }
 		}
-
-		override fun quickMoveStack(player: Player, index: Int): ItemStack = ItemStack.EMPTY
 	}
 
 	/** By area, what the guide counts. */
@@ -324,14 +303,8 @@ internal object SimFairySouls {
 			SoulPageItem.Icon.ARROW -> ItemStack(Items.ARROW)
 			SoulPageItem.Icon.BARRIER -> ItemStack(Items.BARRIER)
 		}
-		return named(made, item.name).also { it.set(DataComponents.LORE, ItemLore(item.lore.map(::line))) }
+		return SimMenu.button(made, item.name, item.lore)
 	}
-
-	private fun stack(item: net.minecraft.world.item.Item, name: String): ItemStack = named(ItemStack(item), name)
-
-	private fun named(stack: ItemStack, name: String): ItemStack = stack.also { it.set(DataComponents.CUSTOM_NAME, line(name)) }
-
-	private fun line(text: String): Component = Component.literal(text).withStyle { it.withItalic(false) }
 
 	// ── Tab list ────────────────────────────────────────────────────────
 
