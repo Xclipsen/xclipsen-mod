@@ -145,6 +145,7 @@ class SimSoulStatsTest {
 		val cut = SimSoulStats.End(cut = "the time is up")
 		assertEquals(listOf("4 souls were open and none was found"), stats.failures(cut, ids))
 		assertTrue(stats.failures(cut).isEmpty(), "nothing was open")
+		assertTrue(stats.failures(SimSoulStats.End(cut = "stopped in the step", isOrdered = true), ids).isEmpty())
 		stats.onAnswer("a", true, 20)
 		assertTrue(stats.failures(cut, listOf("b", "c", "d")).isEmpty())
 	}

@@ -49,6 +49,8 @@ internal object SoulRun {
 	/** From the command to the running bot: it may ask for a menu first. */
 	private const val START_TICKS = 100
 	private const val AIM_TICKS = 25
+	/** So long it sneaks to the spot before [SimSettings.SOUL_STOP_IN] stops it. */
+	private const val STOP_IN_TICKS = 4
 	/** After the end no key may be down any more. */
 	private const val LET_GO_TICKS = 20
 	private const val TIME_UP = "the time is up"
@@ -71,6 +73,9 @@ internal object SoulRun {
 	private var jumps = 0
 	private var stood = true
 	private var end = SimSoulStats.End()
+	private var endedAt = Vec3.ZERO
+	/** The stop of [SimSettings.SOUL_STOP_IN] was sent. */
+	private var stopSent = false
 	/** Set by the server's answer: why the souls do not hang; empty when they do. */
 	private var answer: String? = null
 
@@ -112,6 +117,7 @@ internal object SoulRun {
 				if (!CHECK) {
 					watchAim(client, player)
 					watchDoing(player)
+					stopInside(client, player)
 				}
 				if (runTicks % STATUS_TICKS == 0) log("STATUS ${player.position()} fps=${client.fps}")
 				val over = if (CHECK) SoulCheck.tick(client) else !botGoesOn()
@@ -208,6 +214,19 @@ internal object SoulRun {
 		jumps = 0
 	}
 
+	private fun stopInside(client: Minecraft, player: LocalPlayer) {
+		if (stopSent) return
+		val isThere = when (SimSettings.SOUL_STOP_IN.value) {
+			SimSettings.StopIn.NEVER -> false
+			SimSettings.StopIn.STEP -> doing == "Stepping to the spot" && player.isCrouching && runTicks - doingSince >= STOP_IN_TICKS
+			SimSettings.StopIn.JUMP -> doing == "Clicking" && !player.onGround() && player.deltaMovement.y > 0
+		}
+		if (!isThere) return
+		stopSent = true
+		log("BOT is stopped in the ${SimSettings.SOUL_STOP_IN.value.name.lowercase()} at ${text(player.position())}, pressed: ${pressed(client, player).joinToString().ifEmpty { "nothing" }}")
+		player.connection.sendCommand("$COMMAND stop")
+	}
+
 	private fun text(at: Vec3) = "%.3f,%.3f,%.3f".format(Locale.ROOT, at.x, at.y, at.z)
 
 	private fun fail(reason: String): Boolean {
@@ -223,22 +242,29 @@ internal object SoulRun {
 		log("RUN mod: ${FairySoulTracker.statusLine()}")
 		end = SimSoulStats.End(
 			botRan = botSeen || CHECK,
-			problem = if (!botSeen || AutoFairySoulsBot.isRunning) null else AutoFairySoulsBot.statusLine().substringAfter("lastStop=").substringBefore(" | ").takeIf { it != THROUGH },
-			cut = reason.takeIf { it == TIME_UP },
+			problem = if (stopSent) null else if (SimSettings.SOUL_STOP_IN.value != SimSettings.StopIn.NEVER) "${SimSettings.SOUL_STOP_IN.key} never happened" else if (!botSeen || AutoFairySoulsBot.isRunning) null else AutoFairySoulsBot.statusLine().substringAfter("lastStop=").substringBefore(" | ").takeIf { it != THROUGH },
+			cut = if (stopSent) "stopped in the ${SimSettings.SOUL_STOP_IN.value.name.lowercase()}" else reason.takeIf { it == TIME_UP },
+			isOrdered = stopSent,
 			believed = SimIslands.islands.flatMap { FairySoulTracker.souls(IslandType.valueOf(it.type)).found }.map { it.id },
 		)
 		if (AutoFairySoulsBot.isRunning) client.player?.connection?.sendCommand("$COMMAND stop")
+		endedAt = client.player?.position() ?: endedAt
 		next(Phase.LET_GO)
 	}
 
 	private fun report(client: Minecraft, player: LocalPlayer) {
-		val options = client.options
-		val keys = listOf(options.keyUp, options.keyDown, options.keyLeft, options.keyRight, options.keyJump, options.keyShift, options.keySprint, options.keyUse, options.keyAttack)
-		// In water the mod keeps the player afloat after a stop.
-		val held = keys.filter { it.isDown && !(it === options.keyJump && player.isInWater) }.map(KeyMapping::getName)
+		val held = pressed(client, player)
+		log("RUN let go: ${LET_GO_TICKS / 20} s after the end %.2f blocks further%s%s".format(Locale.ROOT, player.position().distanceTo(endedAt), if (player.onGround()) ", on the ground" else "", if (player.isCrouching) ", crouched" else ""))
 		next(Phase.OVER)
 		val server = client.singleplayerServer ?: return
 		server.execute { SimFairySouls.report(server, end, held) }
+	}
+
+	/** The keys that are down. In water the mod keeps the player afloat after a stop. */
+	private fun pressed(client: Minecraft, player: LocalPlayer): List<String> {
+		val options = client.options
+		val keys = listOf(options.keyUp, options.keyDown, options.keyLeft, options.keyRight, options.keyJump, options.keyShift, options.keySprint, options.keyUse, options.keyAttack)
+		return keys.filter { it.isDown && !(it === options.keyJump && player.isInWater) }.map(KeyMapping::getName)
 	}
 
 	internal fun config(): BridgeConfig? = XclipsenIrcBridgeClient.instance?.config()

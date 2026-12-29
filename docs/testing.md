@@ -388,6 +388,7 @@ XCLIPSEN_SIM_SCENARIO=fairysouls XCLIPSEN_SIM_ISLAND=jerrys_workshop XCLIPSEN_SI
 | `tiaForeignMenu` | false | Tia's menu has another title and other items than the bot knows: nothing may be clicked in it |
 | `soulStrayAt` | 0 | Beside the n-th missing soul they come to the server moves the player to the spawn without a word; the bot has to stop with a failsafe |
 | `soulStrayLeaving` | false | The last soul of an island brings a hit along; while the bot waits out that fight before its `/warp` to the next island, the server moves the player to the spawn without a word. The bot has to stop with a failsafe |
+| `soulStopIn` | never | `step`, `jump`: the run stops the bot by its command, in a sneaked step to a soul's exact spot or in the air as it jumps for one. 1 s later no key may be down |
 | `warpNewServer` | false | A `/warp`, and the moves of `soulStrayAt` and `soulStrayLeaving`, leads to another server of the island: a new world on the client, another server name, and the island is unknown for 1 s |
 | `warpServerTicks` | 10 | Ticks from "Warping..." to that server; 0: before the client's next tick, as when the client hangs |
 | `soulMenuFewer` | 0 | The guide leaves so many found souls out of the island's count. When it then counts fewer than the mod knows and `soulTab` is off, each known one may be clicked once (`doubted`) |

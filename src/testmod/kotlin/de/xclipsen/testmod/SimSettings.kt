@@ -162,6 +162,9 @@ object SimSettings {
 		FROZEN(null), CYCLE(null), CLEAR("weather clear"), RAIN("weather rain"), THUNDER("weather thunder"),
 	}
 
+	/** Where the stop command meets the Auto Fairy Souls bot ([SOUL_STOP_IN]). */
+	enum class StopIn { NEVER, STEP, JUMP }
+
 	private val registry = LinkedHashMap<String, Setting<*>>()
 
 	val all: Collection<Setting<*>> get() = registry.values
@@ -569,6 +572,8 @@ object SimSettings {
 
 	/** While the bot is due to leave the island but no `/warp` of its own can explain a jump. */
 	val SOUL_STRAY_LEAVING = bool("soulStrayLeaving", Category.SOULS, false, "A hit as the last soul of an island is found, and while the bot waits out that fight before its /warp, the server moves the player to the spawn without a word.")
+
+	val SOUL_STOP_IN = choice("soulStopIn", Category.SOULS, StopIn.NEVER, "The run stops the bot by its command: in a sneaked step to the exact spot of a soul, or in the air as it jumps for one.")
 
 	val SOUL_MENU_FEWER = int("soulMenuFewer", Category.SOULS, 0, 0, 100, "", "How many of the found souls the guide leaves out of the island's count.")
 	val SOUL_TAB = bool("soulTab", Category.SOULS, true, "The tab list has the line \"Fairy Souls: x/y\" (off: as without its widget).")

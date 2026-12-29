@@ -17,8 +17,8 @@ class SimSoulStats {
 
 	private class Stall(val ticks: Int, val at: String)
 
-	/** How the run ended on the client: with a [problem] the bot stopped itself, or it was [cut] off; the mod's list has [believed] as found. */
-	class End(val botRan: Boolean = true, val problem: String? = null, val cut: String? = null, val believed: Collection<String> = emptyList()) {
+	/** How the run ended on the client: with a [problem] the bot stopped itself, or it was [cut] off; the mod's list has [believed] as found. [isOrdered]: the run itself cut it off, whatever was found by then. */
+	class End(val botRan: Boolean = true, val problem: String? = null, val cut: String? = null, val believed: Collection<String> = emptyList(), val isOrdered: Boolean = false) {
 		/** The bot came to its own end. */
 		val isDone: Boolean get() = botRan && problem == null && cut == null
 	}
@@ -175,7 +175,7 @@ class SimSoulStats {
 		if (!end.botRan) add("no bot ran")
 		// After a move of the server it has to stop, whatever it has found.
 		if (stray == null) {
-			if (end.botRan && finds == 0 && missing.isNotEmpty()) add("${missing.size} souls were open and none was found")
+			if (end.botRan && !end.isOrdered && finds == 0 && missing.isNotEmpty()) add("${missing.size} souls were open and none was found")
 			end.problem?.let { add("the bot stopped: $it") }
 		}
 		val wrong = end.believed.filter { it in missing }
