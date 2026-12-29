@@ -48,7 +48,7 @@ class SoulSpotsTest {
 	private fun cases(id: String): List<Case> {
 		val world = SoulGround.all.getValue(id)
 		val soul = FairySouls.all.first { it.id == id }.at
-		return Hitbox.entries.filter { it == Hitbox.WHOLE || world.getBlockState(soul).isAir }.map { Case(world, it.at(soul), "$id $it") }
+		return Hitbox.entries.filter { it == Hitbox.WHOLE || world.getBlockState(soul).getShape(world, soul).isEmpty }.map { Case(world, it.at(soul), "$id $it") }
 	}
 
 	private fun cases() = SoulGround.all.keys.flatMap(::cases)

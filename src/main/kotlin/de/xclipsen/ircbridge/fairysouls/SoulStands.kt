@@ -127,8 +127,8 @@ internal object SoulStands {
 	private const val MIDDLE_REACH = 3.5
 	private const val BODY_HEIGHT = 1.8
 
-	/** Blocks between the soul's box and what is behind it, for the look to end at the soul for sure. */
-	private const val AHEAD = 0.01
+	/** Blocks: nothing else so soon behind the side of the soul's box the look meets. */
+	private const val AHEAD = 1.0E-3
 
 	/** Feet rarely come to rest farther from the middle of their cell. */
 	private const val REST_SLACK = 0.2
