@@ -26,6 +26,17 @@ class ServerRestartTest {
 	}
 
 	@Test
+	fun `it explains one world change, the one off that server`() {
+		restart.onMessage("[Important] This server will restart soon", now)
+		restart.onWorldChange(now + 30_000)
+		assertTrue(restart.movedPlayer)
+		assertFalse(restart.isExpected(now + 30_050))
+		restart.onWorldChange(now + 40_000)
+		assertFalse(restart.movedPlayer)
+		assertEquals(now + 40_000, restart.worldMs)
+	}
+
+	@Test
 	fun `nobody can fake it in chat`() {
 		restart.onMessage("[MVP+] Steve: [Important] This server will restart soon", now)
 		restart.onMessage("This server will restart soon", now)

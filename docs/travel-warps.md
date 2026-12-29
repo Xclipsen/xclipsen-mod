@@ -14,7 +14,7 @@ player could type. Nothing else is sent, never more often than the limits below,
 | `WarpMemory` | what is locked (per account) and what was measured (shared) |
 | `TripWarp` | the rules of a trip and the interface for the traveler |
 | `IslandTrip` | brings a bot to [another island](#to-another-island) with `Rules.MODULE`: choice, locked warps, lobby change, restart, loop guard |
-| `ServerRestart` | pure: whether Hypixel announced a restart of this server (chat, sidebar); also for the miners' `CampReturn` |
+| `ServerRestart` | pure: whether Hypixel announced a restart of this server (chat, sidebar). The client feeds `WarpWatch.restart` all the time, for every bot; the miners' `CampReturn` has its own |
 | `WarpObserver` | pure: looks on at every warp, also the player's own, by commands, chat and arrival, and teaches `WarpMemory` |
 | `WarpWatch` | the client's side of it: the observer, the open Fast Travel menu, the last fight. Sends nothing |
 | `WarpWorld` | what they see of the game, so the rules can be tested without it |
@@ -132,18 +132,20 @@ an island no unlocked warp leads to is `NO_WARP` (there is no way through the po
 | `failure` | When | Alarm (`isFailsafe`) |
 |---|---|---|
 | `NO_WARP` | no unlocked warp leads to the island, or to that part of it | no |
-| `REFUSED` | turned down or not answered: 3 commands 6 s apart, a minute's pause, 3 more | no |
+| `NOT_FROM_HERE` | in a Mineshaft, the Catacombs, Kuudra's arena or the Rift: a warp would end the visit | no |
+| `REFUSED` | turned down or not answered: 3 commands 6 s apart, a minute's pause, 3 more. The next trip waits a minute as well | no |
 | `BLOCKED` | a fight (or riding, an item on the cursor) held it back for 60 s: walk away, then `start` again | no |
-| `TOO_OFTEN` | a fourth warp to the same target within 10 minutes | no |
+| `TOO_OFTEN` | a fourth warp to the same target within 10 minutes; one Hypixel turned down does not count | no |
 | `NO_ARRIVAL` | "Warping..." three times and never there | yes |
 | `LEFT_SKYBLOCK` | in a lobby or limbo for 20 s | yes |
 
-`blocker(target, now)` says before a start why no trip can lead there, for a list of islands the bot leaves out. What is locked is only known
+`blocker(target, now)` says before a start why no trip can lead there from here, for a list of islands the bot leaves out. What is locked is only known
 once the Fast Travel menu was open or the warp was tried.
 
 ### In a bot
 
-The bot calls it all the time it runs, not only on a trip: it also watches for an announced restart. `trip` below is
+The bot calls it all the time it runs, not only on a trip: an announced restart may move the player at any time. Between its runs it
+calls nothing, the client itself watches for announcements and world changes (`WarpWatch.restart`). `trip` below is
 `IslandTrip(log = trace::write)`, `failsafe` the bot's `BotFailsafe` with `stayOnIsland`, `stayOnServer` and `stopOnWorldChange`.
 `debug/PathIsland` does the same.
 
@@ -156,7 +158,7 @@ if (trip.expectsMove) failsafe.allowTeleports()
 client.gui.screen()?.let { screen ->
 	BotScreenPolicy.stopCause(BotScreenPolicy.kindOf(screen), travelling = onTrip, hopping = false)?.let { return stop(…, it) }
 }
-if (player != null && !trip.isSettling) {
+if (player != null && !trip.skipsGuards) {
 	failsafe.check(player, moveGuards = !trip.expectsMove)?.let { return stop(it, BotStopCause.FAILSAFE) }
 }
 if (onTrip) when (state) {
@@ -182,15 +184,16 @@ failsafe.onWorldChange()?.let { return stop(it, BotStopCause.FAILSAFE) }
 - **`expectsMove`** is true from a command to the arrival, 10 s after an unanswered one, and for 20 s after an announced restart moved the
   player. While the trip only waits (a fight, the pause) it is false: a teleport or world change then is somebody else's and raises the
   alarm.
-- **`isSettling`**, 3 s after a world change, is there for the guards that ignore `moveGuards`. `BotFailsafe`'s hotbar guard is one: it
-  compares the watched slots every 10 ticks, and the inventory of the new world is empty until the server has sent it, so it could
-  stop the bot with "slot 1 now holds nothing" right after a warp. Leave the whole `check` out while it is true.
+- **`skipsGuards`**, for 3 s after a world change and as long as a trip waits in a lobby or limbo, is there for the guards that ignore
+  `moveGuards`. `BotFailsafe`'s hotbar guard is one: it compares the watched slots every 10 ticks, and the inventory of the new world is
+  empty until the server has sent it, a lobby's another one, so it could stop the bot with "slot 1 now holds nothing". Leave the whole
+  `check` out while it is true; a world change nobody expects still stops the bot in `onWorldChange`.
 - **Death** is the bot's: the trip does not expect that teleport. Where the player comes back, `start` to the same target sends nothing
   when it is the same part of the island and warps back otherwise; the loop guard ends that after three warps.
 - A warp within the island is the traveler's and has [its own window](#in-the-traveler). A pause a player would make before typing the
-  command is the bot's, before `start`. Leaving a dungeon, a Mineshaft or the Rift is not asked about: check that before.
+  command is the bot's, before `start`.
 
-`/xclipsen dev path island <island or destination>` does one trip with these failsafes (developer mode); `island stop` ends it, `island` alone
+`/xclipsen dev path island <island or destination>` does one trip with these failsafes (developer mode); `island stop` ends it, `island status`
 shows the state, the guards and every island no trip can lead to. Its lines (`ISLAND TRIP`, `WARP`) are in `latest.log`.
 
 ## Not verified in game

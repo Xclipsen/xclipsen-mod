@@ -1692,6 +1692,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		// Before the server tick count starts over, which the recording ends with.
 		PathMeasure.stop(if (playDisconnect) "disconnected" else "world change")
 		PathGoto.onWorldChange(disconnect = playDisconnect)
+		if (!playDisconnect) WarpWatch.onWorldChange()
 		if (playDisconnect) AotvMana.reset()
 		WorldScanAnalyzer.cancel()
 		HideonleafScanner.reset()

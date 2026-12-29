@@ -5,7 +5,8 @@ import net.minecraft.ChatFormatting
 
 /**
  * Whether Hypixel announced a restart of this server, by its chat line or the sidebar's countdown: the world change after it
- * is everyone being taken off the server, no reason for an alarm. One per bot, which feeds it. Pure.
+ * is everyone being taken off the server, no reason for an alarm. The client feeds one for all bots ([WarpWatch.restart]), also
+ * while none runs; the miners' way back has its own. Pure.
  */
 internal class ServerRestart(
 	/** Seconds left on the sidebar's countdown, negative without one. */
@@ -14,11 +15,25 @@ internal class ServerRestart(
 ) {
 	private var seenMs = 0L
 
+	/** When the player last came to another world, and whether the announced restart took them there. */
+	var worldMs = WarpLimits.NEVER
+		private set
+	var movedPlayer = false
+		private set
+
 	fun reset() {
+		seenMs = 0L
+		movedPlayer = false
+	}
+
+	/** Another world, before the sidebar's countdown is forgotten: an announcement was about the server the player just left. */
+	fun onWorldChange(now: Long) {
+		worldMs = now
+		movedPlayer = isExpected(now)
 		seenMs = 0L
 	}
 
-	/** Remembers the countdown: at the world change itself the sidebar is already gone. */
+	/** Remembers the countdown: the sidebar may be gone before the world changes. */
 	fun tick(now: Long) {
 		if (closingSeconds() >= 0) seenMs = now
 	}

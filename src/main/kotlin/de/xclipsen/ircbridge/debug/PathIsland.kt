@@ -103,7 +103,7 @@ internal object PathIsland {
 				?.let { return stop(if (own) "you opened a server menu" else BotScreenPolicy.stopReason(screen, it), it) }
 		}
 		val player = client.player
-		if (player != null && !trip.isSettling) failsafe.check(player, moveGuards = !trip.expectsMove)?.let { return stop(it, BotStopCause.FAILSAFE) }
+		if (player != null && !trip.skipsGuards) failsafe.check(player, moveGuards = !trip.expectsMove)?.let { return stop(it, BotStopCause.FAILSAFE) }
 		when (state) {
 			IslandTrip.State.ARRIVED ->
 				stop("arrived", BotStopCause.END, message = String.format(Locale.ROOT, "Arrived at %s after %.1f s.", target.label, ticks / 20.0))
@@ -145,7 +145,7 @@ internal object PathIsland {
 
 	fun command(requireDevMode: (CommandContext<FabricClientCommandSource>) -> Boolean): LiteralArgumentBuilder<FabricClientCommandSource> =
 		ClientCommandManager.literal("island")
-			.executes { if (requireDevMode(it)) showStatus(it) else 0 }
+			.then(ClientCommandManager.literal("status").executes { if (requireDevMode(it)) showStatus(it) else 0 })
 			.then(ClientCommandManager.literal("stop").executes { if (requireDevMode(it)) stopCommand(it) else 0 })
 			.then(
 				ClientCommandManager.argument("where", StringArgumentType.word())
@@ -190,7 +190,7 @@ internal object PathIsland {
 	private val ISLANDS: List<IslandType> by lazy { Warps.all.map { it.island }.distinct() }
 }
 
-/** What `island <name>` means: an island's name as in the suggestions, or where the `/warp` destination of that [name] lands. */
+/** What `island <name>` means: an island warps land on, as in the suggestions, or where the `/warp` destination of that [name] lands. */
 internal fun islandTarget(name: String): IslandTrip.Target? =
-	IslandType.entries.firstOrNull { it.modeIdentifier != null && it.name.equals(name, ignoreCase = true) }?.let { IslandTrip.Target(it) }
+	Warps.all.firstOrNull { it.island.name.equals(name, ignoreCase = true) }?.let { IslandTrip.Target(it.island) }
 		?: Warps.byName(name)?.let { IslandTrip.Target(it.island, it.landing) }

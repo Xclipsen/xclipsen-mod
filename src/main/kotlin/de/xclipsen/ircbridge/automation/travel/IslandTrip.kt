@@ -10,13 +10,14 @@ import de.xclipsen.ircbridge.IslandType
  * leads to is [Failure.NO_WARP].
  *
  * The bot calls [tick], [onMessage] and [onWorldChange] all the time it runs, and keeps its failsafes off the move by
- * [expectsMove] and [isSettling]: docs/travel-warps.md, "To another island", has the lines. Client thread.
+ * [expectsMove] and [skipsGuards]: docs/travel-warps.md, "To another island", has the lines. Client thread.
  */
 internal class IslandTrip(
 	private val world: WarpWorld = ClientWarpWorld,
 	private val memory: WarpMemory = WarpWatch.memory,
 	private val limits: WarpLimits = WarpWatch.limits,
-	private val restart: ServerRestart = ServerRestart(),
+	/** Fed by the client, not by the trip. */
+	private val restart: ServerRestart = WarpWatch.restart,
 	private val log: (String) -> Unit = {},
 ) {
 	/** An [island], and the [place] on it the bot goes to next: it decides which warp is the best one, and which can lead there at all. */
@@ -40,13 +41,16 @@ internal class IslandTrip(
 		/** No unlocked destination leads there. */
 		NO_WARP(false),
 
+		/** The player is where a warp would end something for good ([STAYS]). */
+		NOT_FROM_HERE(false),
+
 		/** Hypixel turned the command down or did not answer, twice [WarpCommand.Rules.MODULE]'s sends. */
 		REFUSED(false),
 
 		/** A fight (or another thing the player is in) held the command back for [BLOCKED_MS]: go somewhere quiet first. */
 		BLOCKED(false),
 
-		/** Brought there [MAX_TRIPS] times in [LOOP_MS] already. */
+		/** Warped there [MAX_TRIPS] times in [LOOP_MS] already. */
 		TOO_OFTEN(false),
 
 		/** "Warping...", but the player never got there. */
@@ -75,6 +79,7 @@ internal class IslandTrip(
 	private var startedMs = 0L
 	private var worldMs = WarpLimits.NEVER
 	private var onSkyBlockMs = 0L
+	private var offSkyBlock = false
 	/** Until then a teleport or a world change is this trip's. */
 	private var moveUntilMs = WarpLimits.NEVER
 	/** Commands of this trip, whatever warp they were for, and when the last one went out. */
@@ -84,10 +89,12 @@ internal class IslandTrip(
 	private var rounds = 0
 	/** Hypixel's words when it turned the last command down. */
 	private var refusal = ""
+	/** This trip is in [trips]. */
+	private var counted = false
 	/** From when until when only what the player is in held the command back. */
 	private var heldSinceMs = 0L
 	private var heldUntilMs = WarpLimits.NEVER
-	/** When the last trips sent their first command, by [Target.label]. */
+	/** When Hypixel took the player along on the last trips, by [Target.label]. */
 	private val trips = HashMap<String, ArrayDeque<Long>>()
 
 	private val command = WarpCommand(WarpCommand.Rules.MODULE, world, { now, _ -> gate(now) }, log)
@@ -100,14 +107,23 @@ internal class IslandTrip(
 	val expectsMove: Boolean get() = clock < moveUntilMs
 
 	/** The world changed just now: the tab list may still name the old island, and the inventory may still be empty. */
-	val isSettling: Boolean get() = clock - worldMs < SETTLE_MS
+	private val isSettling: Boolean get() = clock - worldMs < SETTLE_MS
 
 	/**
-	 * Why no trip can lead to [target], for the player, or null. For a bot that says before it starts which islands it leaves
-	 * out. What is locked is known once the Fast Travel menu was open or a warp there was tried.
+	 * The bot leaves its whole `BotFailsafe.check` out now: the world has just changed, or the trip waits in a lobby or limbo,
+	 * where the hotbar holds other items or none, for SkyBlock or [Failure.LEFT_SKYBLOCK].
 	 */
-	fun blocker(target: Target, now: Long): String? =
-		if (world.view()?.let(target::isAt) == true) null else noWarp(target, now) ?: tooOften(target, now)
+	val skipsGuards: Boolean get() = isSettling || (offSkyBlock && (state == State.GOING || failure == Failure.LEFT_SKYBLOCK))
+
+	/**
+	 * Why no trip can lead to [target] now, for the player, or null. For a bot that says before it starts which islands it
+	 * leaves out. What is locked is known once the Fast Travel menu was open or a warp there was tried.
+	 */
+	fun blocker(target: Target, now: Long): String? {
+		val view = world.view()
+		if (view != null && target.isAt(view)) return null
+		return notFromHere(view) ?: noWarp(target, now) ?: tooOften(target, now)
+	}
 
 	/**
 	 * A new trip, instead of the one under way; at the target already it has [State.ARRIVED] at once. The command goes out in the
@@ -117,11 +133,14 @@ internal class IslandTrip(
 		this.target = target
 		clock = now
 		startedMs = now
+		worldMs = maxOf(worldMs, restart.worldMs)
 		onSkyBlockMs = now
+		offSkyBlock = false
 		chosen = null
 		sends = 0
 		rounds = 0
 		refusal = ""
+		counted = false
 		failure = null
 		failureText = ""
 		waitingFor = ""
@@ -136,11 +155,11 @@ internal class IslandTrip(
 	/** Once per client tick, also while no player is there. */
 	fun tick(now: Long): State {
 		clock = now
-		restart.tick(now)
 		val target = target
 		if (state != State.GOING || target == null) return state
 		val view = world.view()
-		if (view != null && view.island != IslandType.NONE) onSkyBlockMs = now
+		offSkyBlock = view == null || view.island == IslandType.NONE
+		if (!offSkyBlock) onSkyBlockMs = now
 		if (now - onSkyBlockMs >= OFF_SKYBLOCK_MS) return fail(Failure.LEFT_SKYBLOCK, "not back on SkyBlock after ${OFF_SKYBLOCK_MS / 1000} s on the way to ${target.label}")
 		if (chosen == null) {
 			waitingFor = unknownPlace(view).orEmpty()
@@ -156,7 +175,7 @@ internal class IslandTrip(
 		val before = command.sends
 		val result = command.tick(now)
 		waitingFor = command.waitingFor
-		if (command.sends > before) sent(target, now)
+		if (command.sends > before) sent(now)
 		return when (result) {
 			WarpCommand.Result.Arrived -> arrived()
 			is WarpCommand.Result.Failed -> turnedDown(target, result, now)
@@ -168,12 +187,14 @@ internal class IslandTrip(
 	/** A chat line, not the action bar. */
 	fun onMessage(text: String, now: Long) {
 		clock = now
-		restart.onMessage(text, now)
 		if (state != State.GOING) return
 		val before = command.sends
 		command.onMessage(text, now)
 		when (val reply = WarpReply.of(text)) {
-			WarpReply.Accepted -> if (expectsMove) moveUntilMs = now + MOVE_MS
+			WarpReply.Accepted -> if (expectsMove) {
+				moveUntilMs = now + MOVE_MS
+				count(now)
+			}
 			// Turned down: no teleport comes.
 			is WarpReply.Cooldown -> if (before > 0 && command.sends == 0) moveUntilMs = now
 			WarpReply.Locked, WarpReply.Unknown -> if (before > 0) moveUntilMs = now
@@ -184,19 +205,17 @@ internal class IslandTrip(
 	}
 
 	/**
-	 * Another world, not a disconnect. [expectsMove] says after this whether it was the trip's own warp or an announced restart;
-	 * without a trip under way it was the restart, and the bot [start]s one back.
+	 * Another world, not a disconnect; after the client told [restart]. [expectsMove] says after this whether it was the trip's own
+	 * warp or an announced restart; without a trip under way it was the restart, and the bot [start]s one back.
 	 */
 	fun onWorldChange(now: Long) {
 		clock = now
 		worldMs = now
-		if (expectsMove || restart.isExpected(now)) moveUntilMs = now + MOVE_MS
-		// The announcement was about the server the player just left.
-		restart.reset()
+		if (expectsMove || restart.movedPlayer) moveUntilMs = now + MOVE_MS
 	}
 
 	fun statusLine(): String =
-		"state=${state.name.lowercase()}, to=${target?.label ?: "-"}, warp=${chosen?.id ?: "-"}, sends=$sends, expectsMove=$expectsMove, settling=$isSettling, " +
+		"state=${state.name.lowercase()}, to=${target?.label ?: "-"}, warp=${chosen?.id ?: "-"}, sends=$sends, expectsMove=$expectsMove, skipsGuards=$skipsGuards, " +
 			"waiting=${waitingFor.ifEmpty { "-" }}, failure=${failure?.let { "${it.name.lowercase()} ($failureText)" } ?: "-"}"
 
 	// ── Choosing ────────────────────────────────────────────────────────
@@ -210,6 +229,9 @@ internal class IslandTrip(
 	/** Every destination that leads to [target], also the locked ones. */
 	private fun leading(target: Target): List<WarpChoice.Candidate> = Warps.on(target.island).filter { it.usable }
 		.map { WarpChoice.Candidate(it, memory.warpTicks(it), way(target, it)) }.filter { it.onwardTicks.isFinite() }
+
+	private fun notFromHere(view: WarpView?): String? =
+		view?.island?.takeIf { it in STAYS }?.let { "a warp would end your visit to ${it.displayName}" }
 
 	private fun noWarp(target: Target, now: Long): String? {
 		if (Warps.on(target.island).none { it.usable }) return "no warp a bot takes leads to ${target.island.displayName}"
@@ -230,11 +252,15 @@ internal class IslandTrip(
 
 	/** Takes the destination with the shortest way, without a place the island's first one; false: there is none, the trip failed. */
 	private fun choose(target: Target, now: Long): Boolean {
+		notFromHere(world.view())?.let {
+			fail(Failure.NOT_FROM_HERE, it)
+			return false
+		}
 		noWarp(target, now)?.let {
 			fail(Failure.NO_WARP, it)
 			return false
 		}
-		if (sends == 0) tooOften(target, now)?.let {
+		if (!counted) tooOften(target, now)?.let {
 			fail(Failure.TOO_OFTEN, it)
 			return false
 		}
@@ -270,11 +296,18 @@ internal class IslandTrip(
 		return why
 	}
 
-	private fun sent(target: Target, now: Long) {
-		if (sends++ == 0) trips.getOrPut(target.label) { ArrayDeque() } += now
+	private fun sent(now: Long) {
+		sends++
+		refusal = ""
 		lastSendMs = now
 		moveUntilMs = now + UNANSWERED_MS
 		heldUntilMs = WarpLimits.NEVER
+	}
+
+	/** Hypixel takes the player along: one of the [MAX_TRIPS]. A refused or locked warp is none. */
+	private fun count(now: Long) {
+		if (!counted) target?.let { trips.getOrPut(it.label) { ArrayDeque() } += now }
+		counted = true
 	}
 
 	// ── Ends ────────────────────────────────────────────────────────────
@@ -287,11 +320,11 @@ internal class IslandTrip(
 			WarpCommand.Cause.UNKNOWN -> memory.switchOff(warp)
 			WarpCommand.Cause.NO_ARRIVAL -> return fail(Failure.NO_ARRIVAL, "never got to ${target.label} by /warp ${warp.id}")
 			WarpCommand.Cause.NO_ANSWER, WarpCommand.Cause.REFUSED -> {
+				limits.pause(now)
 				if (++rounds >= ROUNDS) {
 					val said = if (refusal.isEmpty()) "Hypixel did not answer" else "Hypixel said: $refusal"
 					return fail(Failure.REFUSED, "no warp to ${target.label} after $sends tries, the last one /warp ${warp.id} ($said)")
 				}
-				limits.pause(now)
 			}
 		}
 		choose(target, now)
@@ -300,6 +333,8 @@ internal class IslandTrip(
 
 	private fun arrived(): State {
 		log("ISLAND TRIP arrived at ${target?.label} after $sends send(s)")
+		// Another mod may hide the "Warping..." line.
+		if (sends > 0) count(clock)
 		moveUntilMs = clock
 		waitingFor = ""
 		state = State.ARRIVED
@@ -316,6 +351,8 @@ internal class IslandTrip(
 	}
 
 	companion object {
+		/** Left by a warp they are over: the shaft closes, the run is lost, the Rift Time is spent. */
+		private val STAYS = setOf(IslandType.MINESHAFT, IslandType.CATACOMBS, IslandType.KUUDRA_ARENA, IslandType.THE_RIFT)
 		/** After a world change: the tab list, the sidebar and the inventory of the new server take this long. */
 		const val SETTLE_MS = 3_000L
 		/** SkyBlock, but an island nobody knows: leave it anyway after this. */

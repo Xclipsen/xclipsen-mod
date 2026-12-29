@@ -17,7 +17,8 @@ class IslandTripTest {
 	private val world = FakeWarpWorld(limits)
 	private val fake = FakeWarpMemory()
 	private var closing = -1
-	private val trip = IslandTrip(world, fake.memory, limits, ServerRestart({ closing }))
+	private val restart = ServerRestart({ closing })
+	private val trip = IslandTrip(world, fake.memory, limits, restart)
 
 	private val end = Target(IslandType.THE_END)
 
@@ -32,7 +33,11 @@ class IslandTripTest {
 		world.island = assertNotNull(Warps.byName(id)).island
 	}
 
-	private fun tick(): State = trip.tick(world.now).also { world.now += FakeWarpWorld.TICK_MS }
+	/** One client tick; the client feeds [restart] before the bots, also while none runs. */
+	private fun tick(): State {
+		restart.tick(world.now)
+		return trip.tick(world.now).also { world.now += FakeWarpWorld.TICK_MS }
+	}
 
 	/** Ticks for [ms] or until the trip is over. */
 	private fun run(ms: Long): State {
@@ -47,12 +52,20 @@ class IslandTripTest {
 		assertEquals(count, world.commands.size, "${trip.statusLine()}")
 	}
 
-	private fun say(line: String) = trip.onMessage(line, world.now)
+	private fun say(line: String) {
+		restart.onMessage(line, world.now)
+		trip.onMessage(line, world.now)
+	}
 
 	/** Another server that has not told its island yet. */
 	private fun changeWorld() {
-		world.level = Any()
 		world.island = IslandType.NONE
+		enterWorld()
+	}
+
+	private fun enterWorld() {
+		world.level = Any()
+		restart.onWorldChange(world.now)
 		trip.onWorldChange(world.now)
 	}
 
@@ -80,7 +93,7 @@ class IslandTripTest {
 		// 3 s for the location, a second of standing there.
 		assertTrue(world.now - changed in 4_000L..4_200L, "${world.now - changed}")
 		assertFalse(trip.expectsMove)
-		assertFalse(trip.isSettling)
+		assertFalse(trip.skipsGuards)
 		assertEquals(1, world.commands.size)
 	}
 
@@ -184,14 +197,13 @@ class IslandTripTest {
 		trip.start(Target(IslandType.THE_END, landing("void")), world.now)
 		run(1_000)
 		say("[Important] This server will restart soon: Scheduled Reboot")
-		world.level = Any()
-		trip.onWorldChange(world.now)
+		enterWorld()
 		world.put(landing("void"))
-		assertTrue(trip.isSettling)
+		assertTrue(trip.skipsGuards)
 		assertEquals(State.GOING, run(2_900))
 		stand("hub")
 		assertEquals(State.GOING, run(150))
-		assertFalse(trip.isSettling)
+		assertFalse(trip.skipsGuards)
 		assertTrue(world.commands.isEmpty())
 		runToSend()
 		assertEquals("warp void", world.commands.last())
@@ -238,6 +250,53 @@ class IslandTripTest {
 	}
 
 	@Test
+	fun `an announcement heard while no bot ran does not excuse a later change`() {
+		restart.onMessage("[Important] This server will restart soon: Scheduled Reboot", world.now)
+		world.now += 10_000
+		restart.onWorldChange(world.now)
+		world.now += 5_000
+		stand("spider")
+		world.state = WarpLimits.Situation(lastFightMs = world.now)
+		trip.start(end, world.now)
+		run(1_000)
+		changeWorld()
+		assertFalse(trip.expectsMove)
+	}
+
+	@Test
+	fun `a world change just before the start is not believed yet either`() {
+		restart.onWorldChange(world.now)
+		world.now += 1_000
+		// The tab list still names the Hub.
+		trip.start(Target(IslandType.HUB), world.now)
+		assertEquals(State.GOING, run(1_900))
+		assertTrue(trip.skipsGuards)
+		stand("spider")
+		run(200)
+		assertEquals(State.GOING, trip.state)
+		assertEquals(listOf("warp hub"), world.commands)
+	}
+
+	@Test
+	fun `out of a visit a warp would end nothing is sent`() {
+		for ((island, name) in listOf(
+			IslandType.MINESHAFT to "Glacite Mineshafts", IslandType.CATACOMBS to "Dungeons",
+			IslandType.KUUDRA_ARENA to "Kuudra's Hollow", IslandType.THE_RIFT to "The Rift",
+		)) {
+			world.island = island
+			val why = "a warp would end your visit to $name"
+			assertEquals(why, trip.blocker(end, world.now))
+			trip.start(end, world.now)
+			assertEquals(State.FAILED, run(1_000))
+			assertEquals(Failure.NOT_FROM_HERE, trip.failure)
+			assertEquals(why, trip.failureText)
+			assertNull(trip.blocker(Target(island), world.now))
+		}
+		assertFalse(Failure.NOT_FROM_HERE.isFailsafe)
+		assertTrue(world.commands.isEmpty())
+	}
+
+	@Test
 	fun `a world change nobody announced is not the trip's`() {
 		world.state = WarpLimits.Situation(lastFightMs = world.now)
 		trip.start(end, world.now)
@@ -252,8 +311,13 @@ class IslandTripTest {
 		runToSend()
 		say("Warping...")
 		changeWorld()
-		assertEquals(State.GOING, run(19_800))
+		// All that time, and in the tick it gives up, the hotbar is another one.
+		for (tick in 1..396) {
+			assertEquals(State.GOING, tick())
+			assertTrue(trip.skipsGuards, "$tick")
+		}
 		assertEquals(State.FAILED, run(300))
+		assertTrue(trip.skipsGuards)
 		assertEquals(Failure.LEFT_SKYBLOCK, trip.failure)
 		assertTrue(Failure.LEFT_SKYBLOCK.isFailsafe)
 		assertEquals(1, world.commands.size)
@@ -290,6 +354,29 @@ class IslandTripTest {
 		assertEquals(Failure.REFUSED, trip.failure)
 		assertFalse(Failure.REFUSED.isFailsafe)
 		assertEquals("no warp to The End after 6 tries, the last one /warp end (Hypixel said: Couldn't warp you!)", trip.failureText)
+
+		// The next island waits a minute as well, and Hypixel took the player nowhere: the loop guard has nothing to count.
+		val gaveUp = world.now
+		trip.start(Target(IslandType.CRIMSON_ISLE), world.now)
+		runToSend(7)
+		assertTrue(world.now - gaveUp >= 59_900, "${world.now - gaveUp}")
+		repeat(3) {
+			world.now += 60_000
+			trip.start(end, world.now)
+			run(200_000)
+			assertEquals(Failure.REFUSED, trip.failure)
+		}
+	}
+
+	@Test
+	fun `the last command's answer is the one it names`() {
+		trip.start(end, world.now)
+		for (count in 1..6) {
+			runToSend(count)
+			if (count < 6) say("Couldn't warp you! Try again later.")
+		}
+		assertEquals(State.FAILED, run(10_000))
+		assertEquals("no warp to The End after 6 tries, the last one /warp end (Hypixel did not answer)", trip.failureText)
 	}
 
 	@Test
@@ -353,7 +440,8 @@ class IslandTripTest {
 			stand("hub")
 			trip.start(end, world.now)
 			runToSend(round + 1)
-			say("Warping...")
+			// Also when another mod hides the line.
+			if (round > 0) say("Warping...")
 			assertEquals(State.ARRIVED, teleport("end"))
 			// There already: does not count.
 			trip.start(end, world.now)
@@ -367,7 +455,7 @@ class IslandTripTest {
 		assertFalse(Failure.TOO_OFTEN.isFailsafe)
 		assertNull(trip.blocker(Target(IslandType.CRIMSON_ISLE), world.now))
 
-		world.now = first + IslandTrip.LOOP_MS + 1_000
+		world.now = first + IslandTrip.LOOP_MS + 10_000
 		trip.start(end, world.now)
 		runToSend(4)
 	}
