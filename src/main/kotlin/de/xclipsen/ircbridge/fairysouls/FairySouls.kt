@@ -4,6 +4,7 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import de.xclipsen.ircbridge.IslandType
+import de.xclipsen.ircbridge.automation.travel.WarpPlace
 import net.minecraft.core.BlockPos
 import org.slf4j.LoggerFactory
 import kotlin.math.abs
@@ -21,7 +22,10 @@ internal class FairySoul(
 	val needs: Set<String>,
 	/** The SkyBlock version that added it; null where that is not known. */
 	val since: String?,
-)
+) {
+	/** The feet at [near]. */
+	val place: WarpPlace get() = WarpPlace(near.x + 0.5, near.y.toDouble(), near.z + 0.5)
+}
 
 /**
  * The Fairy Souls with a fixed place (`assets/xclipsen/data/fairy-souls.json`, written by `scripts/fairy-souls.py`), the same
@@ -35,6 +39,9 @@ internal object FairySouls {
 	val islands: Set<IslandType> get() = byIsland.keys
 
 	fun on(island: IslandType): List<FairySoul> = byIsland[island].orEmpty()
+
+	/** Those of the stored island [names] that have souls; Gson delivers null for a null in the file. */
+	fun known(names: Collection<String?>?): MutableSet<String> = islands.map { it.name }.filterTo(LinkedHashSet()) { names?.contains(it) == true }
 
 	private fun load(): List<FairySoul> = try {
 		parse(resource())

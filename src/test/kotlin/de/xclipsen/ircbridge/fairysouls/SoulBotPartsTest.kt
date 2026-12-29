@@ -42,7 +42,7 @@ class SoulBotPartsTest {
 	}
 
 	private fun play(world: FakeMenuWorld, reads: Boolean = true): SoulCountWalk {
-		val walk = SoulCountWalk(world) { isRead }
+		val walk = SoulCountWalk(world) { if (isRead) emptyList() else listOf(IslandType.THE_END) }
 		walk.start()
 		var open = 0
 		repeat(1_000) {
@@ -79,7 +79,7 @@ class SoulBotPartsTest {
 		assertTrue(nothing.problem.isNotEmpty())
 		val other = play(world("quests"), reads = false)
 		assertEquals(SoulCountWalk.Result.FAILED, other.result)
-		assertEquals("the Fairy Souls Guide does not show this island", other.problem)
+		assertEquals("it does not show The End", other.problem)
 	}
 
 	// ── Deaths and breaks ─────────────────────────────────────────────

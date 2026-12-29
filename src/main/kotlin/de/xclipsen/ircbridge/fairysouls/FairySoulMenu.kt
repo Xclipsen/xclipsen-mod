@@ -23,6 +23,20 @@ internal object FairySoulMenu {
 		return counts
 	}
 
+	/** The counts of "Miscellaneous" and "The Rift", by those names: the souls without a fixed place. */
+	fun others(items: List<SoulMenuItem>): Map<String, ShownCount> {
+		val counts = LinkedHashMap<String, ShownCount>()
+		for (item in items) {
+			val name = BotChat.plain(item.name).takeIf { it in OTHERS } ?: continue
+			counts[name] = item.lore.firstNotNullOfOrNull(::count) ?: continue
+		}
+		return counts
+	}
+
+	/** How many souls the open guide counts as found in all; null while one of its entries is missing. */
+	fun total(counts: Map<IslandType, ShownCount>, others: Map<String, ShownCount>): Int? =
+		if (counts.size < ISLANDS.size || others.size < OTHERS.size) null else counts.values.sumOf { it.found } + others.values.sumOf { it.found }
+
 	/** The count of the tab list's line, or null without one. Whether it is the island's or that of all souls is not said there. */
 	fun tabCount(lines: List<String>): ShownCount? = lines.firstNotNullOfOrNull(::count)
 
@@ -33,6 +47,9 @@ internal object FairySoulMenu {
 	}
 
 	private const val TITLE = "Fairy Souls Guide"
+	const val MISCELLANEOUS = "Miscellaneous"
+	const val RIFT = "The Rift"
+	private val OTHERS = setOf(MISCELLANEOUS, RIFT)
 	private val COUNT = Regex("Fairy Souls: (\\d{1,4})/(\\d{1,4})")
 
 	/** The menu's names; where they differ from ours, the island was renamed or rebuilt. */

@@ -47,7 +47,10 @@ class SoulRunTest {
 		private var next = false
 		lateinit var run: SoulRun
 
-		override fun status() = SoulLedger.status(profile, souls)
+		/** More souls the profile misses. */
+		val extra = ArrayList<FairySoul>()
+
+		override fun status() = SoulLedger.status(profile, souls).let { if (extra.isEmpty()) it else IslandSouls(it.found, it.missing + extra, it.unsure, it.left?.plus(extra.size)) }
 
 		override fun readCounts() {
 			reads++
@@ -276,6 +279,36 @@ class SoulRunTest {
 		game.x = 0.0
 		game.step()
 		assertEquals(listOf("near 30", "near 30"), game.trips)
+	}
+
+	@Test
+	fun `away for another reason than a death, it goes on with the same soul as often as it takes`() {
+		val game = Game(counted(0))
+		game.run = SoulRun(game, readsCounts = false)
+		repeat(5) {
+			repeat(5) { game.step() }
+			game.isBack = false
+			game.run.onAway()
+			repeat(50) { game.step() }
+			assertEquals(SoulRun.State.RESPAWN, game.run.state)
+			game.isBack = true
+			game.step()
+			assertEquals(souls[0], game.run.current)
+		}
+		repeat(2_000) { if (!game.run.isDone) game.step() }
+		assertTrue(game.run.leftOut.isEmpty())
+		assertEquals(3, game.run.foundNow)
+	}
+
+	@Test
+	fun `a soul an NPC sells is left out before the first step`() {
+		val game = Game(counted(0))
+		val sold = FairySoul("safari_9_70_0", IslandType.SAFARI, BlockPos(9, 70, 0), BlockPos(9, 70, 1), setOf("coins"), null)
+		game.extra += sold
+		val run = game.play()
+		assertEquals("an NPC wants coins for it", run.leftOut.single().reason)
+		assertTrue(game.trips.none { it.endsWith(" 9") }, "${game.trips}")
+		assertEquals(3, run.foundNow)
 	}
 
 	@Test
