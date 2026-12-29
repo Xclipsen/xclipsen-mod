@@ -37,9 +37,11 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.ChatScreen
 import net.minecraft.client.gui.screens.PauseScreen
 import net.minecraft.client.player.LocalPlayer
+import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
 import net.minecraft.world.entity.Entity
+import net.minecraft.world.item.ItemStack
 import net.minecraft.world.phys.EntityHitResult
 import net.minecraft.world.phys.Vec3
 import org.slf4j.LoggerFactory
@@ -494,16 +496,21 @@ internal object AutoFairySoulsBot : SoulBody {
 		return SoulStand.find(level, soul, FairySouls.on(island)).also { stand = it }
 	}
 
-	/** An empty hand if there is one, else what the player held; never the AOTV, whose right click teleports. */
+	/**
+	 * An empty hand if there is one, else what the player held at the start or anything else whose right click does nothing. An
+	 * armor stand answers a click itself, so the item is not used; but the AOTV's would teleport, should that ever fail.
+	 */
 	private fun clickSlot(player: LocalPlayer): Int {
 		val inventory = player.inventory
-		val held = inventory.selectedSlot
-		if (inventory.getItem(held).isEmpty) return held
-		return (0 until HOTBAR).firstOrNull { inventory.getItem(it).isEmpty }
-			?: startSlot.takeIf { !AotvItems.transmits(inventory.getItem(it)) }
-			?: (0 until HOTBAR).firstOrNull { !AotvItems.transmits(inventory.getItem(it)) }
-			?: held
+		val slots = listOf(inventory.selectedSlot, startSlot) + (0 until HOTBAR)
+		return slots.firstOrNull { inventory.getItem(it).isEmpty }
+			?: slots.firstOrNull { !hasAbility(inventory.getItem(it)) }
+			?: slots.firstOrNull { !AotvItems.transmits(inventory.getItem(it)) }
+			?: inventory.selectedSlot
 	}
+
+	private fun hasAbility(stack: ItemStack): Boolean =
+		AotvItems.transmits(stack) || stack.get(DataComponents.LORE)?.lines()?.any { "RIGHT CLICK" in it.string } == true
 
 	private fun label(soul: FairySoul): String = "the Fairy Soul at ${soul.at.x} ${soul.at.y} ${soul.at.z}"
 

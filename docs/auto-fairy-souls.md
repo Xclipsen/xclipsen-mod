@@ -94,8 +94,8 @@ again 11 s later). Nothing of that marks a soul as found. A failsafe failure of 
 **The end** is one line in chat: found now, already found, left out with place and reason (5 by name). The souls left out stay as boxes
 with labels until they are found or the island is left (setting Show Left Out Souls).
 
-**The click** uses an empty hotbar slot if there is one, else the slot held at the start, never an Aspect of the Void: its right
-click teleports. The eyes are at most 3 blocks from the stand's box, and the feet not inside it.
+**The click** uses an empty hotbar slot if there is one, else an item without a right-click ability, the held one first; never an
+Aspect of the Void, whose right click teleports. The eyes are at most 3 blocks from the stand's box, and the feet not inside it.
 
 **A death** is expected: no fighting, no healing. A jump the traveler did not make holds the bot for up to 1 s; the chat line
 "☠ You ..." in that time makes it a death, otherwise it is a foreign teleport and a failsafe stop. After a death it waits up to 30 s to stand
