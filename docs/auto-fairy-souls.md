@@ -189,7 +189,7 @@ any soul. A place in another closed part of the island is reached by the same tr
   `WalkMotion` and the same keys, comes to rest on the point's block, or falls into the water there. A fall deeper than the body takes
   (`WalkPhysics.maxDrop`) is none. In the air it steers against its own speed: at Speed 400 one full step flies past a ledge one block wide.
 - *Where it begins*: the `Traveler` says it arrived also up to a block beside the cell or a block above it, on the rim of a pond or a shaft. Where the first
-  point does not lead on from there, one in the cell itself comes before it. `MoveGroundTest` begins on every such rim of the ways worked out here.
+  point does not lead on from there, one in the cell itself comes before it. `MoveGroundTest` begins on such rims too.
 - *Down a ladder*: a point on one is gone down to. The fall onto the ladder is tried out like any other. On it the body slides by its own
   weight, and no key pushes against the plate, which would climb. Over a floor it slides on down to that; over none, or over a fire, the sneak key holds it at the
   point for as long as it is asked, and an `etherwarp` leads on from there.
@@ -337,7 +337,10 @@ Those 13, and how sure they are offline (whole trips to the click, most from a `
 | `crimson_isle_-480_104_-593` | down a ladder over a fire, `etherwarp` past it from the last rung, out by an open door | 4 of 4 |
 | `the_farming_islands_387_78_-365`, `gold_mines_41_62_-330` | down a ladder below its rim; the second one's soul from the water | 3 of 3, 1 of 1 |
 | `the_park_-370_89_-44` | down with the end of the river, from the rim: that is just outside the part of `/warp howl`, from where no way leads there | 3 of 3 |
-| `spider_den_-301_92_-171` | from the pond beside it | 3 of 3 |
+| `spider_den_-301_92_-171` | from the pond beside it, in from its rim | 3 of 3 |
+
+Four of them were also taken in the simulation with the real client, in one run each and without a death: `crimson_isle_-480_104_-593` (before its second `move` got a
+point in the cell, where the body stood already), `spider_den_-301_92_-171`, `the_park_-370_89_-44` and `the_farming_islands_387_78_-365`. The others were not tried there.
 
 Still to come, by what it needs. "Reach" is the usual 3 blocks from the eyes to the stand:
 
@@ -388,6 +391,9 @@ left out, menu walk, Tia, death, break, start blocker, last stop, the trip betwe
 
 `XCLIPSEN_SIM_SCENARIO=fairysouls scripts/sim-autotest.sh` hangs the souls of an island, or of several with `/warp` and portals between
 them and Tia in the Hub, into the test world, with menus, tab list and answers (`docs/testing.md`, "Fairy Soul simulation"); `XCLIPSEN_SIM_BOT=check` tests the reading alone.
+
+A run whose last soul is taken from the water can end with `RESULT FAILED: still pressed after the end: key.jump` although all went well: `StayAfloat` holds that key on
+purpose, also while the body bobs just over the surface, and `SoulRun` allows it only in the water.
 
 ## What only the game can show
 
