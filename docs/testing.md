@@ -402,6 +402,10 @@ Quest Log, every delay, whether the tab list counts the island, the lines and th
 is, says and does after an exchange. There are no mobs. Souls behind something that Hypixel opens for a player (a wall for TNT, a gate, a
 quest) hang where the list says, behind the closed terrain.
 
+No run is open any more (2026-12-29). The longest one, The End with all twelve souls open, ended by itself after 453 s: the bot got itself out
+three times (`/warp end`, `drag`, `end`) and then had nothing left to go to. What no run shows is the end by being stuck a fourth time ("stuck
+again after 3 times /warp"); that has unit tests only (`SoulRunTest`, `IslandRunTest`).
+
 ## Mob simulation (Hub and Rift)
 
 `XCLIPSEN_SIM_SCENARIO=mobs` lets a bot kill Hypixel's mobs in the travel world of the Hub or the Rift, on game time and without
