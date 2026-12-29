@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.BridgeConfigManager
 import de.xclipsen.ircbridge.ConfigCategory
 import de.xclipsen.ircbridge.ConfigSection
 import de.xclipsen.ircbridge.settings.ModuleSettingsRegistry
+import de.xclipsen.ircbridge.settings.ToggleSetting
 import net.minecraft.SharedConstants
 import net.minecraft.server.Bootstrap
 import org.junit.jupiter.api.io.TempDir
@@ -31,6 +32,8 @@ class AutoFairySoulsConfigTest {
 	private fun changed() = BridgeConfig().apply {
 		autoFairySoulsModuleEnabled = true
 		autoFairySoulsStartLoadoutSlot = 2
+		autoFairySoulsAllIslands = true
+		autoFairySoulsIslandsOff = linkedSetOf("THE_PARK")
 		autoFairySoulsShowLeftOut = false
 		autoFairySoulsHudEnabled = false
 		autoFairySoulsBreaksEnabled = false
@@ -48,6 +51,8 @@ class AutoFairySoulsConfigTest {
 		val config = BridgeConfig()
 		assertFalse(ConfigSection.AUTO_FAIRY_SOULS.isEnabled(config))
 		assertEquals(ConfigCategory.SKYBLOCK, ConfigSection.AUTO_FAIRY_SOULS.category)
+		assertFalse(config.autoFairySoulsAllIslands)
+		assertTrue(config.autoFairySoulsIslandsOff.isEmpty())
 		assertTrue(config.autoFairySoulsBreaksEnabled && config.autoFairySoulsHudEnabled && config.autoFairySoulsShowLeftOut)
 		ConfigSection.AUTO_FAIRY_SOULS.toggle(config)
 		assertTrue(config.autoFairySoulsModuleEnabled)
@@ -57,7 +62,10 @@ class AutoFairySoulsConfigTest {
 	fun `a copy keeps every field`() {
 		val config = changed().apply { autoFairySoulsStartProfileId = "hub" }
 		for ((name, value) in fields(BridgeConfig())) assertTrue(fields(config)[name] != value, "$name is not changed here: add it")
-		assertEquals(fields(config), fields(config.copy()))
+		val copy = config.copy()
+		assertEquals(fields(config), fields(copy))
+		copy.autoFairySoulsIslandsOff.clear()
+		assertEquals(setOf("THE_PARK"), config.autoFairySoulsIslandsOff)
 	}
 
 	@Test
@@ -76,6 +84,7 @@ class AutoFairySoulsConfigTest {
 			BridgeConfig().apply {
 				autoFairySoulsStartProfileId = "deleted"
 				autoFairySoulsStartLoadoutSlot = 99
+				autoFairySoulsIslandsOff = linkedSetOf("THE_PARK", "ATLANTIS", "GARDEN", "HUB")
 				autoFairySoulsAlarmSoundId = " block.anvil.land "
 				autoFairySoulsAlarmSoundVolume = Float.NaN
 				autoFairySoulsAlarmSoundPitch = 9.0f
@@ -83,6 +92,9 @@ class AutoFairySoulsConfigTest {
 		)
 		assertEquals("", normal.autoFairySoulsStartProfileId)
 		assertEquals(0, normal.autoFairySoulsStartLoadoutSlot)
+		assertEquals(setOf("HUB", "THE_PARK"), normal.autoFairySoulsIslandsOff)
+		// Gson delivers null for a null in the file.
+		assertTrue(FairySouls.known(null).isEmpty() && FairySouls.known(listOf(null)).isEmpty())
 		assertEquals("minecraft:block.anvil.land", normal.autoFairySoulsAlarmSoundId)
 		assertEquals(1.0f, normal.autoFairySoulsAlarmSoundVolume)
 		assertEquals(2.0f, normal.autoFairySoulsAlarmSoundPitch)
@@ -91,6 +103,17 @@ class AutoFairySoulsConfigTest {
 	@Test
 	fun `the settings are declared`() {
 		val labels = assertNotNull(ModuleSettingsRegistry.of(ConfigSection.AUTO_FAIRY_SOULS)).settings.map { it.label }
-		assertTrue(labels.containsAll(listOf("Show Left Out Souls", "HUD", "Random Breaks", "Alarm Sound")), "$labels")
+		assertTrue(labels.containsAll(listOf("All Islands", "Hub", "Jerry's Workshop", "Show Left Out Souls", "HUD", "Random Breaks", "Alarm Sound")), "$labels")
+	}
+
+	@Test
+	fun `an island is switched off and on again`() {
+		val config = BridgeConfig()
+		val park = assertNotNull(ModuleSettingsRegistry.of(ConfigSection.AUTO_FAIRY_SOULS)).settings.filterIsInstance<ToggleSetting>().single { it.label == "The Park" }
+		assertTrue(park.get(config))
+		park.set(config, false)
+		assertEquals(setOf("THE_PARK"), config.autoFairySoulsIslandsOff)
+		park.set(config, true)
+		assertTrue(config.autoFairySoulsIslandsOff.isEmpty())
 	}
 }

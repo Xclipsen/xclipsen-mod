@@ -2,7 +2,8 @@
 
 On most islands slime patches and portals move a body that touches them: to another island, to another part of the same one, or
 straight up. A bot must never touch the first kind, and could use the other two. The traveler keeps off all of them
-([below](#in-the-traveler)); it takes no rides yet.
+([below](#in-the-traveler)); it takes no rides yet. Only `PortalTrip` walks onto an exit, on purpose and with the traveler
+stopped ([docs/travel-warps.md](travel-warps.md#through-the-portals)).
 
 | Piece | What it does |
 |---|---|

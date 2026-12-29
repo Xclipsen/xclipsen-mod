@@ -39,7 +39,11 @@ internal object FairySoulTracker {
 
 	private class OpenGuide(val containerId: Int, val openedAt: Long) {
 		var shown: Map<IslandType, ShownCount> = emptyMap()
+		var others: Map<String, ShownCount> = emptyMap()
 	}
+
+	/** The guide's sum over every entry for a profile, with what was found since, and its souls without a fixed place. */
+	private class Total(val profile: String, var found: Int, val others: Map<String, ShownCount>)
 
 	private val logger = LoggerFactory.getLogger("xclipsen_mod/fairysouls")
 	private val executor = ThreadPoolExecutor(
@@ -51,6 +55,7 @@ internal object FairySoulTracker {
 	private var click: Click? = null
 	private var guide: OpenGuide? = null
 	private var tab: ShownCount? = null
+	private var total: Total? = null
 	private var dirty = false
 	private val saver = FairySoulSaver(executor) { account, progress -> XclipsenIrcBridgeClient.instance?.persistFairySouls(account, progress) }
 
@@ -97,6 +102,7 @@ internal object FairySoulTracker {
 	}
 
 	private fun note(by: SoulEvidence, soul: FairySoul?, now: Long) {
+		if (by == SoulEvidence.CLICK) total?.takeIf { it.profile == SkyBlockProfile.id }?.let { it.found++ }
 		val profile = SkyBlockProfile.id?.let(::profile) ?: return
 		val island = LocationTracker.currentIsland
 		if (soul != null) {
@@ -130,14 +136,18 @@ internal object FairySoulTracker {
 			return
 		}
 		val open = guide?.takeIf { it.containerId == screen.menu.containerId } ?: OpenGuide(screen.menu.containerId, now).also { guide = it }
-		val shown = FairySoulMenu.counts(
-			screen.menu.slots.filter { it.container !is Inventory && it.hasRawItem() }.map { slot ->
-				SoulMenuItem(slot.raw.hoverName.string, slot.raw.get(DataComponents.LORE)?.lines().orEmpty().map { it.string })
-			},
-		)
+		val items = screen.menu.slots.filter { it.container !is Inventory && it.hasRawItem() }.map { slot ->
+			SoulMenuItem(slot.raw.hoverName.string, slot.raw.get(DataComponents.LORE)?.lines().orEmpty().map { it.string })
+		}
+		val shown = FairySoulMenu.counts(items)
+		val others = FairySoulMenu.others(items)
 		// The items arrive one by one: only what two looks in a row show counts. It says what was so when the menu opened.
-		if (shown == open.shown) for ((island, count) in shown) onCount(id, island, count, open.openedAt)
+		if (shown == open.shown) {
+			for ((island, count) in shown) onCount(id, island, count, open.openedAt)
+			if (others == open.others) FairySoulMenu.total(shown, others)?.let { total = Total(id, it, others) }
+		}
 		open.shown = shown
+		open.others = others
 	}
 
 	private fun readTab(client: Minecraft, now: Long) {
@@ -198,6 +208,12 @@ internal object FairySoulTracker {
 		return if (island.name in profile.strays) null else profile.counts[island.name]?.at
 	}
 
+	/** All souls found by the last open guide and the clicks since, also those without a fixed place; null before one was open. */
+	val foundInAll: Int? get() = total?.takeIf { it.profile == SkyBlockProfile.id }?.found
+
+	/** The guide's counts of the souls without a fixed place ([FairySoulMenu.others]); empty before one was open. */
+	val others: Map<String, ShownCount> get() = total?.takeIf { it.profile == SkyBlockProfile.id }?.others.orEmpty()
+
 	private fun profile(id: String): FairySoulProfile? = progress()?.getOrPut(id) { FairySoulProfile() }
 
 	private fun save() {
@@ -232,7 +248,7 @@ internal object FairySoulTracker {
 		val now = System.currentTimeMillis()
 		val general = "profile=${id ?: "unknown"}, name=${SkyBlockProfile.name ?: "unknown"}, found=${profile.found.size}/${FairySouls.all.size}, " +
 			"toRead=${FairySouls.islands.count { SoulLedger.status(profile, FairySouls.on(it)).left == null }} islands, imported=${profile.imported.joinToString("+").ifEmpty { "none" }}, " +
-			"tab=${tab?.let { "${it.found}/${it.total}" } ?: "none"}, lastAnswer=$lastAnswer"
+			"inAll=${foundInAll ?: "unknown"}, tab=${tab?.let { "${it.found}/${it.total}" } ?: "none"}, lastAnswer=$lastAnswer"
 		return general + FairySouls.islands.joinToString("") { ", $it=${islandStatus(profile, FairySouls.on(it), now)}" }
 	}
 

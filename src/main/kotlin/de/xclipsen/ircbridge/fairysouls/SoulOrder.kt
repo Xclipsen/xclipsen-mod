@@ -42,7 +42,7 @@ internal class SoulOrder {
 		val size = souls.size
 		// [size] is the start; a way may be longer in one direction only.
 		val start = WarpPlace(x, y, z)
-		val ways = Array(size + 1) { from -> DoubleArray(size) { to -> if (from == size) way(souls[to].island, start, place(souls[to])) else way(souls[from], souls[to]) } }
+		val ways = Array(size + 1) { from -> DoubleArray(size) { to -> if (from == size) way(souls[to].island, start, souls[to].place) else way(souls[from], souls[to]) } }
 		val order = IntArray(size)
 		val taken = BooleanArray(size)
 		var at = size
@@ -55,6 +55,12 @@ internal class SoulOrder {
 		var passes = 0
 		while (passes++ < MOST_PASSES) if (!turn(order, ways) and !move(order, ways)) break
 		return order.map { souls[it] }
+	}
+
+	/** The guessed blocks of way over [souls] in this order, from ([x], [y], [z]). */
+	internal fun length(souls: List<FairySoul>, x: Double, y: Double, z: Double): Double {
+		val first = souls.firstOrNull() ?: return 0.0
+		return way(first.island, WarpPlace(x, y, z), first.place) + souls.zipWithNext { from, to -> way(from, to) }.sum()
 	}
 
 	/** Turns every stretch round that is shorter the other way; false when there was none. */
@@ -128,12 +134,10 @@ internal class SoulOrder {
 	private fun way(from: FairySoul, to: FairySoul): Double {
 		val key = number(from).toLong() shl 32 or number(to).toLong()
 		val known = ways.get(key)
-		return if (known.isNaN()) way(to.island, place(from), place(to)).also { ways.put(key, it) } else known
+		return if (known.isNaN()) way(to.island, from.place, to.place).also { ways.put(key, it) } else known
 	}
 
 	private fun number(soul: FairySoul): Int = numbers.getOrPut(soul) { numbers.size }
-
-	private fun place(soul: FairySoul) = WarpPlace(soul.near.x + 0.5, soul.near.y.toDouble(), soul.near.z + 0.5)
 
 	companion object {
 		/** Versions such as "0.28", number by number; one that is not known is the oldest. */
