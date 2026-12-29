@@ -52,6 +52,11 @@ internal object TravelPlanner {
 			cancelled = true
 		}
 
+		/** To be called over and over by longer work beside a [search]: ends it once nobody wants it any more. */
+		fun pause() {
+			if (cancelled) throw CancellationException()
+		}
+
 		/** Runs [search] to its end, for [work], or until it has come so far that [isEnough]. */
 		fun search(search: WalkSearch, isEnough: ((WalkSearch) -> Boolean)? = null): WalkSearch {
 			search.pause = { if (cancelled) throw CancellationException() }

@@ -126,7 +126,7 @@ item or line ends the visit with a message and the whole menu in the log (`Tia's
 |---|---|---|
 | `COUNT` | only after an answer that belongs to no soul for sure: the guide again | `PICK` |
 | `PICK` | plans the round anew and takes its first soul | `GO`, `STAND`, or `DONE` with nothing left |
-| `GO` | the shared `Traveler` with `/warp`s to within 2.5 blocks of the listed place (`near`) | `STAND` once the armor stand is loaded and can be clicked from somewhere |
+| `GO` | the shared `Traveler` with `/warp`s, and etherwarps where [no way on foot leads](travel.md#where-no-way-on-foot-leads) (`SOUL_TRIPS`), to within 2.5 blocks of the listed place (`near`) | `STAND` once the armor stand is loaded and can be clicked from somewhere |
 | `STAND` | the `Traveler` to the quickest of the cells that see the stand within reach | `CLICK`, or `STEP` for an exact spot |
 | `STEP` | small sneaked steps to the spot in that cell, 4 s at most; else another place, 3 at most | `CLICK` |
 | `CLICK` | turns to it and right-clicks with the stand under the crosshair, never beside it. Another place after 3 s without a click that goes out, or at once if a block is in front of every look at it; 3 places of a kind at most | `ANSWER` |
@@ -138,7 +138,7 @@ item or line ends the visit with a message and the whole menu in the log (`Tia's
 unsure ones by the shortest round: always the nearest next (`WarpChoice.guess`, without `/warp`s; what no way on foot leads to comes
 last), then 2-opt and moving short stretches. Only when at most half of the unsure ones can be missing do those of the newest SkyBlock version (`since`) come first, and among older ones the round. It is planned again after every soul.
 
-**No way next to it** does not mean out of reach: a soul may hang behind a fence or over a gap. So with its armor stand not seen yet the
+**No way next to it**, not by etherwarps either, does not mean out of reach: a soul may hang behind a fence or over a gap. So with its armor stand not seen yet the
 bot goes on to any place within 5.5 blocks of it (feet to soul) that a way does lead to, once per soul, and again after a `/warp` out. From
 there the search for a place to click it from goes on as always.
 

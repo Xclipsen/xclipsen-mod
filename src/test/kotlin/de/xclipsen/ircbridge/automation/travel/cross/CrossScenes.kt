@@ -9,6 +9,7 @@ import de.xclipsen.ircbridge.automation.travel.TravelGoal
 import de.xclipsen.ircbridge.automation.travel.TravelOptions
 import de.xclipsen.ircbridge.automation.travel.Traveler
 import de.xclipsen.ircbridge.automation.travel.WalkKeys
+import de.xclipsen.ircbridge.fairysouls.SOUL_TRIPS
 import net.minecraft.client.Minecraft
 import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
@@ -186,6 +187,26 @@ class CrossScenes : Function<String, String> {
 				if (scene == "leech with a reserve") traveler.options = TravelOptions(manaReserve = 50)
 				if (scene == "leech without mana" && walk.player.x > 32.0) walk.mana = 0
 				false
+			}
+			// Where no way on foot leads to: up a tower (with the mana gone as well), over a pillar in a gap too wide for one warp, and out of a
+			// room to a goal that is not loaded yet.
+			"tower", "tower without mana", "tower with a soul" -> play(terrain, "p1w", BlockPos(8, FLOOR, 32), BlockPos(100, FLOOR + 12, 32), BlockPos(100, FLOOR + 12, 32)) { walk, traveler, _ ->
+				traveler.options = if (scene == "tower with a soul") SOUL_TRIPS else TravelOptions(warpWays = true)
+				if (scene == "tower without mana") walk.mana = 0
+				true
+			}
+			"gap" -> play(terrain, "p1w", BlockPos(8, FLOOR, 32), BlockPos(168, FLOOR, 32), BlockPos(168, FLOOR, 32)) { _, traveler, _ ->
+				traveler.options = TravelOptions(warpWays = true)
+				true
+			}
+			"room" -> play(terrain, "p1w", BlockPos(12, FLOOR, 32), BlockPos(168, FLOOR, 32), BlockPos(168, FLOOR, 32), view = 4) { _, traveler, _ ->
+				traveler.options = TravelOptions(warpWays = true)
+				true
+			}
+			// The window shows only from the other end of the room: a next leg is due before the feet are there.
+			"long room" -> play(terrain, "p1w", BlockPos(107, FLOOR, 32), BlockPos(168, FLOOR, 32), BlockPos(168, FLOOR, 32), view = 2) { _, traveler, _ ->
+				traveler.options = TravelOptions(warpWays = true)
+				true
 			}
 			// The feet get nowhere until the traveler warps them out, which it does standing.
 			"stuck" -> play(terrain, "p1w", BlockPos(8, FLOOR, 10), BlockPos(16, FLOOR, 10), BlockPos(16, FLOOR, 10)) { walk, traveler, _ ->

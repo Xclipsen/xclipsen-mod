@@ -17,7 +17,7 @@ internal fun newWalker(client: Minecraft, profile: CrossProfile, reach: Double, 
 internal class CrossTraveler(profile: CrossProfile, private val reach: Double, scrolls: WarpWorld, event: (String, String) -> Unit, log: (String) -> Unit) : CrossWalker {
 	val traveler = Traveler(scrolls = scrolls, log = log).also {
 		it.listener = { found -> event(found.kind, found.detail) }
-		it.options = TravelOptions(warps = !profile.foot, scrolls = profile.scrolls)
+		it.options = TravelOptions(warps = !profile.foot, scrolls = profile.scrolls, warpWays = WARP_WAYS)
 	}
 
 	override fun goTo(client: Minecraft, goal: BlockPos) = traveler.goTo(near(goal, reach), "the goal")
@@ -48,6 +48,8 @@ internal class CrossTraveler(profile: CrossProfile, private val reach: Double, s
 	companion object {
 		/** As in the simulation: a listed goal may lie a block or two off a cell the feet can stand on. */
 		const val GOAL_REACHED = 3.0
+		/** Etherwarps where no way on foot leads to the goal (`-Dcross.warpWays=1`). */
+		private val WARP_WAYS = Integer.getInteger("cross.warpWays", 0) > 0
 
 		fun near(goal: BlockPos, reach: Double = GOAL_REACHED): TravelGoal = TravelGoal.Near(goal.x + 0.5, goal.y.toDouble(), goal.z + 0.5, reach)
 	}

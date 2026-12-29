@@ -563,6 +563,7 @@ XCLIPSEN_CROSS_REACH=0 scripts/cross-walks.sh                             # to t
 - **With the module on for a while:** `JAVA_TOOL_OPTIONS=-Dcross.idle=100` lets 100 ticks go by before the first goal, in which the ground around is
   looked up already (`StandCache`). Without it a walk begins with the goal, the worst case for the first step.
 - **With the island known from before:** `JAVA_TOOL_OPTIONS=-Dcross.memory=1` lets every walk remember its whole island, as if the backend's map were there.
+- **By etherwarp where no way on foot leads:** `JAVA_TOOL_OPTIONS=-Dcross.warpWays=1` turns `TravelOptions.warpWays` on.
 - **Results** in `build/cross-walks/out`: `report.md` (causes with sample places), `walks.tsv`, `incidents.tsv`, `findings.tsv`, `warps.tsv`
   (every warp that was begun: kind, how it ended, ticks and blocks until its click, ticks the feet stood for it, where they were
   then, the cell the server put them in, blocks down to a floor there (-1: none within 6) and blocks they fell until they stood).

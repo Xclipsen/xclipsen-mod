@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.automation.travel.cross
 
 import com.mojang.blaze3d.platform.InputConstants
+import de.xclipsen.ircbridge.automation.travel.EtherwarpWay
 import de.xclipsen.ircbridge.automation.travel.StandCache
 import de.xclipsen.ircbridge.automation.travel.TravelPlanner
 import de.xclipsen.ircbridge.automation.travel.WalkSearch
@@ -20,6 +21,8 @@ internal object CrossClock {
 	private const val PLACES_PER_CELL = 12
 	/** Threads that look up chunks for that guide, as on a processor with eight. */
 	private const val LOOKERS = 2
+	/** Rays of a look for etherwarps in the time of one cell: 0.6 to 0.8 µs each against 11 for a cell. */
+	private const val RAYS_PER_CELL = 10
 	private var nanos = START
 	private var seed = 1L
 	/** One for each class that draws: another class with luck of its own does not change what the others get. */
@@ -98,8 +101,8 @@ internal object CrossClock {
 
 	private fun work(search: WalkSearch): Int = search.settled + search.guided / PLACES_PER_CELL
 
-	/** Chunks looked up for the searches, in cells. */
-	private fun looks(): Long = StandCache.reads.toLong() * StandCache.READ_CELLS + StandCache.finds.toLong() * StandCache.FIND_CELLS
+	/** Chunks looked up for the searches, and rays of the looks for etherwarps, in cells. */
+	private fun looks(): Long = StandCache.reads.toLong() * StandCache.READ_CELLS + StandCache.finds.toLong() * StandCache.FIND_CELLS + EtherwarpWay.looked / RAYS_PER_CELL
 
 	private val noKey: InputConstants.Key by lazy { blank() }
 
