@@ -116,6 +116,31 @@ class WalkLedgeTest {
 		}
 	}
 
+	@Test
+	fun `a run around the end of a wall counts on no sprint after it ran into it`() {
+		// Dwarven Mines at -170.3,141,-26.5: the keys press the body aside against the wall it runs along, which ends the sprint, and the next
+		// step is to take it past the wall's end over a hole. Counted with the sprint it got around the corner onto the ground there, but the
+		// real one hung on the wall by a tenth of a block and went into the hole.
+		val grid = WalkGrid(60).box(-12, 86, -12, 12, 86, 12).box(-2, 99, -9, 1, 99, -1).box(1, 99, 0, 3, 104, 0).box(2, 99, 1, 3, 104, 9)
+			.box(0, 98, 0, 0, 98, 0).box(1, 99, 1, 1, 99, 1).box(1, 98, 2, 1, 98, 2).box(1, 97, 3, 1, 97, 8)
+		val physics = WalkPhysics(speed = 0.4, stepHeight = 1.2)
+		val random = Random(29)
+		var pressed = 0
+		repeat(4_000) {
+			val body = WalkBody(grid, 0.45 + random.nextDouble() * 0.2, 100.0, -0.4 + random.nextDouble() * 0.35, 0.4)
+			body.stepHeight = physics.stepHeight
+			body.vx = 0.1 + random.nextDouble() * 0.15
+			body.vy = -0.0784
+			body.vz = 0.3 + random.nextDouble() * 0.2
+			body.yaw = -random.nextInt(35).toFloat()
+			body.sprinting = true
+			val at = "%.3f,%.3f moving %.3f,%.3f view %.0f".format(body.x, body.z, body.vx, body.vz, body.yaw)
+			val outcome = walk(grid, body, BlockPos.asLong(1, 98, 7), maxTicks = 60, planned = physics) { _, _ -> if (body.stopsSprint) pressed++ } ?: return@repeat
+			assertTrue(outcome.deepest < 2.5, "fell ${outcome.deepest} from $at")
+		}
+		assertTrue(pressed > 500, "only $pressed ticks against the wall")
+	}
+
 	/** Torrhus Canyon at -667.7,113,258: a floor, a ledge one block wide and a block lower along its edge, and a pit behind that. */
 	private val torrhus = WalkGrid(60).box(-9, 92, -9, 9, 92, 9).box(-9, 99, -9, 9, 99, 0).box(-9, 98, 1, 9, 98, 1)
 
