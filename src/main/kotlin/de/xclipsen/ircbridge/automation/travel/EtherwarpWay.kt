@@ -216,6 +216,7 @@ internal class EtherwarpWay(
 		// Right at the goal every place counts.
 		val nearest = landings.next(NEAREST, 1)
 		if (nearest.isEmpty()) return null
+		ground.aim(nearest.first().cell)
 		castInSteps(nearest, nearest + landings.next(MOST_LANDINGS, SPACED), ahead, goal, leaps)?.let { return it }
 		// What is left of the budget goes into the places that were passed over.
 		val from = thinned(launches())
@@ -573,7 +574,7 @@ internal class EtherwarpWay(
 		/** So many more once a way was found, for a shorter one. */
 		private const val AFTER_FIRST = 50_000
 		/** From every place there is at the landings right at the goal. */
-		private const val CLOSE_RAYS = 400_000
+		private const val CLOSE_RAYS = 250_000
 		/** What a cell of a search and a place of a field take, in rays (measured on netcup: 0.6 to 0.8 µs a ray, 11 a cell without leaps, 1.5 to 2 a place). */
 		private const val CELL_RAYS = 10
 		private const val PLACE_RAYS = 2
