@@ -229,6 +229,18 @@ class SoulLedgerTest {
 	}
 
 	@Test
+	fun `the label goes by the game's number of souls when it counts more`() {
+		assertEquals("0+/5", SoulLedger.status(profile, souls).label)
+		count(5, 100, total = 7)
+		assertEquals("5/7", SoulLedger.status(profile, souls).label)
+		// A count from before the list grew says nothing about how many there are.
+		count(4, 200, total = 4)
+		assertEquals("0+/5", SoulLedger.status(profile, souls).label)
+		count(3, 300)
+		assertEquals("3/5", SoulLedger.status(profile, souls).label)
+	}
+
+	@Test
 	fun `nonsense counts are ignored`() {
 		assertFalse(count(6, 100))
 		assertFalse(count(-1, 100))

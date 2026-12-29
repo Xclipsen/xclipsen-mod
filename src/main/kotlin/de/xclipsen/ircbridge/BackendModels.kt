@@ -282,6 +282,17 @@ class BridgeConfig {
 	@JvmField var mobKillingAlarmSoundId: String = "minecraft:block.anvil.land"
 	@JvmField var mobKillingAlarmSoundVolume: Float = 1.0f
 	@JvmField var mobKillingAlarmSoundPitch: Float = 1.0f
+
+	@JvmField var autoFairySoulsModuleEnabled: Boolean = false
+	@JvmField var autoFairySoulsStartProfileId: String = ""
+	@JvmField var autoFairySoulsStartLoadoutSlot: Int = 0
+	/** Boxes and labels on the souls the last run left out. */
+	@JvmField var autoFairySoulsShowLeftOut: Boolean = true
+	@JvmField var autoFairySoulsHudEnabled: Boolean = true
+	@JvmField var autoFairySoulsBreaksEnabled: Boolean = true
+	@JvmField var autoFairySoulsAlarmSoundId: String = "minecraft:block.anvil.land"
+	@JvmField var autoFairySoulsAlarmSoundVolume: Float = 1.0f
+	@JvmField var autoFairySoulsAlarmSoundPitch: Float = 1.0f
 	@JvmField var waypointsModuleEnabled: Boolean = true
 	@JvmField var waypointFormatVersion: Int = 0
 	@JvmField var waypointGroups: MutableList<XclipsenWaypointGroup> = mutableListOf()
@@ -748,6 +759,15 @@ class BridgeConfig {
 		it.mobKillingAlarmSoundId = mobKillingAlarmSoundId
 		it.mobKillingAlarmSoundVolume = mobKillingAlarmSoundVolume
 		it.mobKillingAlarmSoundPitch = mobKillingAlarmSoundPitch
+		it.autoFairySoulsModuleEnabled = autoFairySoulsModuleEnabled
+		it.autoFairySoulsStartProfileId = autoFairySoulsStartProfileId
+		it.autoFairySoulsStartLoadoutSlot = autoFairySoulsStartLoadoutSlot
+		it.autoFairySoulsShowLeftOut = autoFairySoulsShowLeftOut
+		it.autoFairySoulsHudEnabled = autoFairySoulsHudEnabled
+		it.autoFairySoulsBreaksEnabled = autoFairySoulsBreaksEnabled
+		it.autoFairySoulsAlarmSoundId = autoFairySoulsAlarmSoundId
+		it.autoFairySoulsAlarmSoundVolume = autoFairySoulsAlarmSoundVolume
+		it.autoFairySoulsAlarmSoundPitch = autoFairySoulsAlarmSoundPitch
 		it.waypointsModuleEnabled = waypointsModuleEnabled
 		it.waypointFormatVersion = waypointFormatVersion
 		it.waypointGroups = waypointGroups.map(XclipsenWaypointGroup::copy).toMutableList()

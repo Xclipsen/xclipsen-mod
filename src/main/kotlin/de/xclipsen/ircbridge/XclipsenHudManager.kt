@@ -6,6 +6,7 @@ import de.xclipsen.ircbridge.autominer.CommissionMacroHudElement
 import de.xclipsen.ircbridge.autominer.RouteMinerHudElement
 import de.xclipsen.ircbridge.hideonleaf.HideonleafProfitHudElement
 import de.xclipsen.ircbridge.minigame.ui.MinigameMatchHudElement
+import de.xclipsen.ircbridge.fairysouls.AutoFairySoulsHudElement
 import de.xclipsen.ircbridge.mobkill.MobKillingHudElement
 import de.xclipsen.ircbridge.spotify.SpotifyLyricsHudElement
 import net.minecraft.client.Minecraft
@@ -35,6 +36,7 @@ object XclipsenHudManager {
 		CommissionMacroHudElement,
 		RouteMinerHudElement,
 		MobKillingHudElement,
+		AutoFairySoulsHudElement,
 		PestTimerHudElement,
 		DailiesHudElement,
 		MinigameMatchHudElement,
