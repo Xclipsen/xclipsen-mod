@@ -109,10 +109,12 @@ left out as "stuck here, no /warp leads out".
 | `along` | follow SkyHanni's way, a list of places from where the island is entered to the soul |
 | `go` | to this feet cell, or within 2.5 blocks of it |
 
-The way is only a guide: each leg is a goal for the `Traveler`, always the farthest place up to 40 blocks ahead whose chunk is loaded. If no way leads there it
-tries half as far, down to the very next place; without a way to that one the soul waits as with no way there. It joins the way at the place
-nearest to the feet, a block of height counting as three, and does so again after a death, a `FREE` or a `/warp`. 8 blocks before the end of a leg the next one is
-named on the run. As soon as the armor stand is loaded, a way to it is looked for as ever: once on the way, where the soul may still hang behind a wall and the recipe goes on, and at the end. Deaths and the ten minutes count as for any soul.
+The way is only a guide: each leg is a goal for the `Traveler`, always the farthest place up to 40 blocks ahead whose chunk is loaded. If no
+way leads there it tries half as far, down to the very next place; without a way to that one the soul waits as with no way there. It joins
+the way at the place nearest to the feet, a block of height counting as three, and does so again after a death, a `FREE` or a `/warp`. 8
+blocks before the end of a leg the next one is named on the run. As soon as the armor stand is loaded, a way to it is looked for as ever:
+once on the way, where the soul may still hang behind a wall and the recipe goes on, and at the end. Deaths and the ten minutes count as for
+any soul.
 
 **Left out** for this run, with the reason: no way there, stuck, no place to click from, nothing hangs there, 3 clicks without an answer,
 never under the crosshair, something in front of it, 3 deaths, more than 10 minutes, an answer that cannot be told to belong to it (then the menu is read
