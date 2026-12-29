@@ -108,7 +108,7 @@ internal object SoulCheck {
 				MenuWalk.Options(totalTicks = MENU_TICKS - 20), previous = walk,
 			) { failure -> walkEnd = failure?.let { "${it.cause}: ${it.reason}" }.orEmpty() }
 		},
-		done = { walkEnd?.isEmpty() == true && client.gui.screen() == null },
+		done = { walkEnd?.isEmpty() == true && it.gui.screen() == null },
 	)
 
 	private fun step(title: String, items: List<MenuItem>): MenuStep {

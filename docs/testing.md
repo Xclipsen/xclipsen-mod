@@ -367,6 +367,8 @@ XCLIPSEN_SIM_SCENARIO=fairysouls XCLIPSEN_SIM_BOT=check XCLIPSEN_SIM_SET=soulsFo
 | `soulMenuLag`, `soulAnswerDelay` | 5, 3 | Ticks until a menu opens and until a soul answers |
 | `soulStandUp`, `soulStandAside` | -1.25, 0 | Where the armor stand's feet are, from the listed block's floor and middle |
 | `soulDeathAt`, `soulDeathTimes` | 0, 1 | The player dies beside the n-th missing soul they come to, so many times, and stands at the island's spawn |
+| `soulDeathInMenu` | 0 | The player dies as the n-th menu has opened (2 = the guide after `/quests`); not opening the guide again is a failure |
+| `soulMenuFewer` | 0 | The guide leaves so many found souls out of the island's count. When it then counts fewer than the mod knows, each known one may be clicked once (`doubted`) |
 | `soulOthersFound` | true | The guide counts every other island as full (off: as empty) |
 
 `XCLIPSEN_SIM_SOULS_FOUND=id+id?` names the souls found before the start instead, with a `?` behind one the mod does not know.

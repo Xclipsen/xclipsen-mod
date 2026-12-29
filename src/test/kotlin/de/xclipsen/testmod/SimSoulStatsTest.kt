@@ -92,12 +92,36 @@ class SimSoulStatsTest {
 		stats.onWarp(command = true)
 		stats.onDeath("b", 100)
 		stats.onDeath(null, 200)
-		stats.onMenu("Quest Log")
-		stats.onMenu("Fairy Souls Guide")
-		stats.onMenu("Quest Log")
+		stats.onMenu(SoulPage.QUEST_LOG)
+		stats.onMenu(SoulPage.GUIDE)
+		stats.onMenu(SoulPage.QUEST_LOG)
 		val report = stats.report(300)
 		assertTrue("ways: 3 warps, 1 /warp, 2 deaths: b after 5.0 s, on the way after 10.0 s" in report, report.toString())
 		assertTrue("menus: Quest Log 2, Fairy Souls Guide 1" in report, report.toString())
 		assertEquals(listOf("no bot ran"), stats.failures(botRan = false))
+	}
+
+	@Test
+	fun `with a guide that counts too few a known soul may be clicked once`() {
+		val stats = SimSoulStats()
+		stats.reset(0, setOf("c", "d"), mayDoubt = true)
+		stats.onClick("d", 40)
+		stats.onAnswer("d", false, 45)
+		assertEquals(0, stats.doubleVisits)
+		assertTrue("doubted: 1 known ones clicked once, as the guide counts fewer: d" in stats.report(50))
+		stats.onClick("d", 100)
+		assertEquals(1, stats.doubleVisits)
+	}
+
+	@Test
+	fun `a death in a menu needs the guide once more`() {
+		val stats = SimSoulStats()
+		stats.reset(0)
+		stats.onMenu(SoulPage.GUIDE)
+		stats.onDeath(null, 20, inMenu = true)
+		stats.onMenu(SoulPage.QUEST_LOG)
+		assertEquals(listOf("the guide was not opened again after a death in a menu"), stats.failures(botRan = true))
+		stats.onMenu(SoulPage.GUIDE)
+		assertTrue(stats.failures(botRan = true).isEmpty())
 	}
 }

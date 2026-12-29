@@ -557,6 +557,9 @@ object SimSettings {
 	val SOUL_DEATH_AT = int("soulDeathAt", Category.SOULS, 0, 0, 100, "", "The player dies beside the n-th missing soul they come to (0 = never).")
 	val SOUL_DEATH_TIMES = int("soulDeathTimes", Category.SOULS, 1, 1, 20, "", "How often they die at that soul.")
 
+	val SOUL_DEATH_IN_MENU = int("soulDeathInMenu", Category.SOULS, 0, 0, 20, "", "The player dies as the n-th menu has opened (0 = never).")
+
+	val SOUL_MENU_FEWER = int("soulMenuFewer", Category.SOULS, 0, 0, 100, "", "How many of the found souls the guide leaves out of the island's count.")
 	val SOUL_OTHERS_FOUND = bool("soulOthersFound", Category.SOULS, true, "The guide counts every other island as full (off: as empty).")
 
 	// ── Presets ─────────────────────────────────────────────────────────

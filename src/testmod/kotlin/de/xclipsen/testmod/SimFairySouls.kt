@@ -53,6 +53,7 @@ internal object SimFairySouls {
 	/** Missing souls the player came near, in order: which one kills them ([SimSettings.SOUL_DEATH_AT]). */
 	private val approached = LinkedHashSet<String>()
 	private var deathsLeft = 0
+	private var menusOpened = 0
 
 	/** What was found before the start and what the mod is to know of it, for the client. */
 	@Volatile
@@ -79,7 +80,8 @@ internal object SimFairySouls {
 		area = here
 		state = SimSoulState(ids, found.found, SimSettings.SOUL_CLICKS.value)
 		hung = souls.map(::Hung)
-		stats.reset(server.tickCount, found.known)
+		stats.reset(server.tickCount, found.known, mayDoubt = shown(found.found.size) < found.known.size)
+		menusOpened = 0
 		deathsLeft = if (SimSettings.SOUL_DEATH_AT.value > 0) SimSettings.SOUL_DEATH_TIMES.value else 0
 		before = found
 		tabDue = true
@@ -258,10 +260,11 @@ internal object SimFairySouls {
 		player.sendSystemMessage(Component.literal("§cYou died and lost 1,000 coins!"))
 		player.health = player.maxHealth
 		player.clearFire()
-		if (player.containerMenu !== player.inventoryMenu) player.closeContainer()
+		val inMenu = player.containerMenu !== player.inventoryMenu
+		if (inMenu) player.closeContainer()
 		AotvSimulation.teleport(player, TestWorld.landing)
-		stats.onDeath(soul, player.level().server.tickCount)
-		log("DEATH at ${number(at.x)},${number(at.y)},${number(at.z)}${soul?.let { ", soul $it" } ?: ""}")
+		stats.onDeath(soul, player.level().server.tickCount, inMenu)
+		log("DEATH at ${number(at.x)},${number(at.y)},${number(at.z)}${soul?.let { ", soul $it" } ?: ""}${if (inMenu) ", in a menu" else ""}")
 	}
 
 	// ── Menus ───────────────────────────────────────────────────────────
@@ -275,7 +278,7 @@ internal object SimFairySouls {
 
 	private fun show(player: ServerPlayer, page: SoulPage) {
 		val items = SoulPages.items(page, found() ?: return).associateBy { it.slot }
-		stats.onMenu(page.title)
+		stats.onMenu(page)
 		log("MENU ${page.title}")
 		SimMenu.open(player, page.title, SoulPages.SIZE / 9, items.mapValues { (_, item) -> stack(item) }) { clicker, slot ->
 			val item = items[slot]
@@ -283,11 +286,16 @@ internal object SimFairySouls {
 			if (item?.closes == true) later(clicker.level().server, 0) { it.closeContainer() }
 			item?.opens?.let { open(clicker, it) }
 		}
+		// Before anyone has read it.
+		if (++menusOpened == SimSettings.SOUL_DEATH_IN_MENU.value) later(player.level().server, MENU_DEATH_TICKS) { die(it, null) }
 	}
+
+	/** What the guide makes of [found] souls of this island. */
+	private fun shown(found: Int): Int = (found - SimSettings.SOUL_MENU_FEWER.value).coerceAtLeast(0)
 
 	/** By area, what the guide counts. */
 	private fun found(): Map<SoulArea, Int>? {
-		val here = state?.found?.size ?: return null
+		val here = shown(state?.found?.size ?: return null)
 		return SoulArea.entries.associateWith { if (it == area) here else if (SimSettings.SOUL_OTHERS_FOUND.value) it.total else 0 }
 	}
 
@@ -337,5 +345,6 @@ internal object SimFairySouls {
 	/** Blocks around a soul in which the report counts how near the player came, and in which they die on demand. */
 	private const val NEAR = 32.0
 	private const val DEADLY = 5.0
+	private const val MENU_DEATH_TICKS = 3
 	private const val BESIDE = 2
 }

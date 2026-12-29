@@ -24,6 +24,11 @@ class SimSoulStats {
 	private val known = HashMap<String, Int>()
 	private val findTicks = ArrayList<Int>()
 	private val doubles = ArrayList<String>()
+	/** The guide counts fewer souls than the mod knows: it has to look at some again, but at each only once. */
+	private var mayDoubt = false
+	private val doubted = LinkedHashSet<String>()
+	/** Died with a menu open; only the guide opened again makes up for it. */
+	private var lostCounts = false
 	private val unsure = ArrayList<String>()
 	private val deaths = ArrayList<String>()
 	private val menus = LinkedHashMap<String, Int>()
@@ -37,13 +42,16 @@ class SimSoulStats {
 	val finds: Int get() = findTicks.size
 	val doubleVisits: Int get() = doubles.size
 
-	/** A new run at [now], with the souls the mod already [knows]. */
-	fun reset(now: Int, knows: Collection<String> = emptySet()) {
+	/** A new run at [now], with the souls the mod already [knows]; [mayDoubt]: the guide counts fewer than these. */
+	fun reset(now: Int, knows: Collection<String> = emptySet(), mayDoubt: Boolean = false) {
 		start = now
 		lastFind = now
 		tallies.clear()
 		known.clear()
-		knows.forEach { known[it] = Int.MIN_VALUE }
+		knows.forEach { known[it] = BEFORE }
+		this.mayDoubt = mayDoubt
+		doubted.clear()
+		lostCounts = false
 		findTicks.clear()
 		doubles.clear()
 		unsure.clear()
@@ -59,7 +67,8 @@ class SimSoulStats {
 	fun onClick(id: String, now: Int) {
 		tally(id).clicks++
 		val since = known[id] ?: return
-		if (since == Int.MIN_VALUE || now - since > LATE_TICKS) doubles += "$id after ${seconds(now - start)}"
+		if (since == BEFORE && mayDoubt) doubted += id
+		else if (since == BEFORE || now - since > LATE_TICKS) doubles += "$id after ${seconds(now - start)}"
 	}
 
 	fun onTooFar(id: String) {
@@ -75,19 +84,21 @@ class SimSoulStats {
 		} else if (id !in known) {
 			unsure += id
 		}
-		known.putIfAbsent(id, now)
+		if (id !in known || mayDoubt && known[id] == BEFORE) known[id] = now
 	}
 
-	fun onMenu(title: String) {
-		menus.merge(title, 1, Int::plus)
+	fun onMenu(page: SoulPage) {
+		menus.merge(page.title, 1, Int::plus)
+		if (page == SoulPage.GUIDE) lostCounts = false
 	}
 
 	fun onWarp(command: Boolean) {
 		if (command) warpCommands++ else warps++
 	}
 
-	fun onDeath(id: String?, now: Int) {
-		deaths += "${id ?: "on the way"} after ${seconds(now - start)}"
+	fun onDeath(id: String?, now: Int, inMenu: Boolean = false) {
+		deaths += "${id ?: if (inMenu) "in a menu" else "on the way"} after ${seconds(now - start)}"
+		if (inMenu) lostCounts = true
 		anchor = null
 	}
 
@@ -113,6 +124,7 @@ class SimSoulStats {
 	fun failures(botRan: Boolean): List<String> = buildList {
 		if (!botRan) add("no bot ran")
 		if (doubles.isNotEmpty()) add("${doubles.size} known souls visited again")
+		if (lostCounts) add("the guide was not opened again after a death in a menu")
 	}
 
 	/** The report, one line each; [before] souls were found at the start of [ids], [missing] are still to be found. */
@@ -127,6 +139,7 @@ class SimSoulStats {
 		add("stalls: ${stalls.size}, ${seconds(stalls.sumOf { it.ticks })} in all${list(stalls.sortedByDescending { it.ticks }.take(LISTED).map { "${seconds(it.ticks)} at ${it.at}" })}")
 		add("unsure: ${unsure.size} visited that were found and not known to the mod${list(unsure)}")
 		add("double: ${doubles.size} known to be found and clicked again${list(doubles)}")
+		if (mayDoubt) add("doubted: ${doubted.size} known ones clicked once, as the guide counts fewer${list(doubted.toList())}")
 		for (id in missing) add("left $id: ${why(tallies[id])}")
 	}
 
@@ -152,5 +165,7 @@ class SimSoulStats {
 		/** Ticks an answer and the click after it may cross each other. */
 		const val LATE_TICKS = 20
 		private const val LISTED = 8
+		/** [known]: since before the run. */
+		private const val BEFORE = Int.MIN_VALUE
 	}
 }
