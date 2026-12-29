@@ -9,6 +9,7 @@ import de.xclipsen.ircbridge.fairysouls.FairySoulProfile
 import de.xclipsen.ircbridge.fairysouls.FairySoulTracker
 import de.xclipsen.ircbridge.fairysouls.FoundSoul
 import de.xclipsen.ircbridge.fairysouls.SoulEvidence
+import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.world.phys.BlockHitResult
@@ -36,7 +37,7 @@ internal object SoulRun {
 
 	private const val COMMAND = "xclipsen fairysouls"
 
-	private enum class Phase { SETTLE, SETTINGS, SOULS, PROFILE, RUN, OVER }
+	private enum class Phase { SETTLE, SETTINGS, SOULS, PROFILE, RUN, LET_GO, OVER }
 
 	private const val SETTLE_TICKS = 60
 	/** The server has taken the settings by then. */
@@ -46,6 +47,8 @@ internal object SoulRun {
 	/** From the command to the running bot: it may ask for a menu first. */
 	private const val START_TICKS = 100
 	private const val AIM_TICKS = 25
+	/** After the end no key may be down any more. */
+	private const val LET_GO_TICKS = 20
 	private const val TIME_UP = "the time is up"
 	/** The bot's own reason when it is through. */
 	private const val THROUGH = "nothing left to go to"
@@ -59,6 +62,12 @@ internal object SoulRun {
 	private var leftOut = ""
 	/** Ticks it has been turning to a soul. */
 	private var aiming = 0
+	/** What the bot does and since when, how often it jumped for a click, and whether it stood in the last tick. */
+	private var doing = ""
+	private var doingSince = 0
+	private var jumps = 0
+	private var stood = true
+	private var end = SimSoulStats.End()
 	/** Set by the server's answer: why the souls do not hang; empty when they do. */
 	private var answer: String? = null
 
@@ -95,11 +104,15 @@ internal object SoulRun {
 			}
 			Phase.RUN -> {
 				runTicks++
-				if (!CHECK) watchAim(client, player)
+				if (!CHECK) {
+					watchAim(client, player)
+					watchDoing(player)
+				}
 				if (runTicks % STATUS_TICKS == 0) log("STATUS ${player.position()} fps=${client.fps}")
 				val over = if (CHECK) SoulCheck.tick(client) else !botGoesOn()
 				if (over || runTicks >= total) finish(client, if (!over) TIME_UP else if (CHECK || botSeen) null else "the bot did not start, see the chat")
 			}
+			Phase.LET_GO -> if (ticks >= LET_GO_TICKS) report(client, player)
 			Phase.OVER -> Unit
 		}
 		return phase == Phase.OVER
@@ -170,6 +183,18 @@ internal object SoulRun {
 		log("BOT aims at $goal for $aiming ticks from the eye ${text(eye)} rot=%.2f/%.2f: $under".format(Locale.ROOT, player.yRot, player.xRot))
 	}
 
+	/** How long it steps to an exact spot and aims, and how often it jumps for a click. */
+	private fun watchDoing(player: LocalPlayer) {
+		val now = AutoFairySoulsBot.doing
+		if (now == "Clicking" && stood && !player.onGround() && player.deltaMovement.y > 0) jumps++
+		stood = player.onGround()
+		if (now == doing) return
+		if (doing == "Stepping to the spot" || doing == "Clicking") log("BOT done with $doing at $goal after ${runTicks - doingSince} ticks, $jumps jumps, at ${text(player.position())}${if (player.isCrouching) ", sneaking" else ""}")
+		doing = now
+		doingSince = runTicks
+		jumps = 0
+	}
+
 	private fun text(at: Vec3) = "%.3f,%.3f,%.3f".format(Locale.ROOT, at.x, at.y, at.z)
 
 	private fun fail(reason: String): Boolean {
@@ -183,16 +208,24 @@ internal object SoulRun {
 		if (CHECK) SoulCheck.stop()
 		if (CHECK && reason != null) log("RUN CHECK FAILED: $reason")
 		log("RUN mod: ${FairySoulTracker.statusLine()}")
-		val end = SimSoulStats.End(
+		end = SimSoulStats.End(
 			botRan = botSeen || CHECK,
 			problem = if (!botSeen || AutoFairySoulsBot.isRunning) null else AutoFairySoulsBot.statusLine().substringAfter("lastStop=").substringBefore(" | ").takeIf { it != THROUGH },
 			cut = reason.takeIf { it == TIME_UP },
 			believed = FairySoulTracker.souls(LocationTracker.currentIsland).found.map { it.id },
 		)
 		if (AutoFairySoulsBot.isRunning) client.player?.connection?.sendCommand("$COMMAND stop")
+		next(Phase.LET_GO)
+	}
+
+	private fun report(client: Minecraft, player: LocalPlayer) {
+		val options = client.options
+		val keys = listOf(options.keyUp, options.keyDown, options.keyLeft, options.keyRight, options.keyJump, options.keyShift, options.keySprint, options.keyUse, options.keyAttack)
+		// In water the mod keeps the player afloat after a stop.
+		val held = keys.filter { it.isDown && !(it === options.keyJump && player.isInWater) }.map(KeyMapping::getName)
 		next(Phase.OVER)
 		val server = client.singleplayerServer ?: return
-		server.execute { SimFairySouls.report(server, end) }
+		server.execute { SimFairySouls.report(server, end, held) }
 	}
 
 	internal fun config(): BridgeConfig? = XclipsenIrcBridgeClient.instance?.config()

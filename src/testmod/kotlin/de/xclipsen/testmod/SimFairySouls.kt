@@ -136,11 +136,11 @@ internal object SimFairySouls {
 		return "§d${area?.label}: ${state.found.size}/${state.ids.size} found, ${hung.count { it.stand != null }} in sight"
 	}
 
-	/** Writes the run's report into the log. */
-	fun report(server: MinecraftServer, end: SimSoulStats.End) {
+	/** Writes the run's report into the log; [held]: the keys that are down after the end. */
+	fun report(server: MinecraftServer, end: SimSoulStats.End, held: List<String>) {
 		val state = state ?: return
 		stats.report(server.tickCount, state.ids, before?.found?.size ?: 0, state.missing).forEach { log("RUN $it") }
-		val failures = stats.failures(end, state.missing, awaited)
+		val failures = stats.failures(end, state.missing, awaited, held)
 		log("RUN RESULT ${if (failures.isEmpty()) "ok" else "FAILED: ${failures.joinToString()}"}${end.cut?.let { " (the run was cut: $it)" } ?: ""}")
 	}
 
