@@ -537,6 +537,9 @@ class BridgeConfigManager(
 		value.mobKillingAlarmSoundId = SoundCatalog.normalizeSoundId(value.mobKillingAlarmSoundId)
 		value.mobKillingAlarmSoundVolume = value.mobKillingAlarmSoundVolume.takeIf(Float::isFinite)?.coerceIn(0.0f, 2.0f) ?: 1.0f
 		value.mobKillingAlarmSoundPitch = value.mobKillingAlarmSoundPitch.takeIf(Float::isFinite)?.coerceIn(0.1f, 2.0f) ?: 1.0f
+		value.autoFairySoulsAlarmSoundId = SoundCatalog.normalizeSoundId(value.autoFairySoulsAlarmSoundId)
+		value.autoFairySoulsAlarmSoundVolume = value.autoFairySoulsAlarmSoundVolume.takeIf(Float::isFinite)?.coerceIn(0.0f, 2.0f) ?: 1.0f
+		value.autoFairySoulsAlarmSoundPitch = value.autoFairySoulsAlarmSoundPitch.takeIf(Float::isFinite)?.coerceIn(0.1f, 2.0f) ?: 1.0f
 		value.timeChangerMode = value.timeChangerMode.coerceIn(0, ClientTimeChanger.modeCount - 1)
 		value.spotifyLyricsOffsetMs = SpotifyLyricsOptions.normalizeOffset(value.spotifyLyricsOffsetMs)
 		value.spotifyLyricsVisibleLines = SpotifyLyricsOptions.normalizeVisibleLines(value.spotifyLyricsVisibleLines)

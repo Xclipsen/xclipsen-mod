@@ -457,7 +457,7 @@ internal object AutoFairySoulsBot : SoulBody {
 			clickTick = tick
 			return SoulBody.Click.SENT
 		}
-		if (HumanRotation.hasTarget && !HumanRotation.isSettledPrecise(player)) return SoulBody.Click.NOT_YET
+		if (HumanRotation.isPrecise && !HumanRotation.isSettledPrecise(player)) return SoulBody.Click.NOT_YET
 		val at = SoulStands.aim(EtherwarpRays.levelCells(level), player.eyePosition, entity.boundingBox) ?: return SoulBody.Click.NOT_YET
 		val rotation = EtherwarpRays.rotationTo(player.x, player.eyeY, player.z, at.x, at.y, at.z)
 		HumanRotation.setTarget(player, rotation[0], rotation[1], durationMs = AIM_MS)

@@ -31,7 +31,10 @@ import de.xclipsen.ircbridge.effects.ParticleManagerScreen
 import de.xclipsen.ircbridge.effects.SoundManagerFeature
 import de.xclipsen.ircbridge.effects.SoundManagerScreen
 import de.xclipsen.ircbridge.fairysouls.FairySoulProfile
+import de.xclipsen.ircbridge.fairysouls.AutoFairySoulsBot
+import de.xclipsen.ircbridge.fairysouls.AutoFairySoulsCommands
 import de.xclipsen.ircbridge.fairysouls.FairySoulTracker
+import de.xclipsen.ircbridge.fairysouls.SoulMarks
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafDebugUpload
 import de.xclipsen.ircbridge.hideonleaf.HideonleafFightRecorder
@@ -166,6 +169,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		CommissionMacro.init()
 		RouteMiner.init()
 		MobKillingBot.init()
+		AutoFairySoulsBot.init()
 		MacroLauncher.init()
 		SpotifyLyricsFeature.init()
 		MiningSpreadFeature.initialize()
@@ -211,6 +215,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			AutoMinerBot.shutdown()
 			DivanTreasureMacro.shutdown()
 			MobKillingBot.shutdown()
+			AutoFairySoulsBot.shutdown()
 			HideonleafProfitTracker.shutdown()
 			ExperimentsProfitTracker.shutdown()
 			LootTracker.shutdown()
@@ -283,6 +288,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			PathMeasure.onGameMessage(message)
 			onDivanMessage(message.string, overlay)
 			MobKillingBot.onGameMessage(message, overlay)
+			AutoFairySoulsBot.onGameMessage(message, overlay)
 			if (!overlay) onProfileMessage(message.string)
 			if (!overlay) WaypointFeature.onChatMessage(message)
 			if (!overlay) ExperimentationTableFeature.onChatMessage(message)
@@ -300,6 +306,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			ChimeraBookDropEffectsFeature.onIncomingChatMessage(message)
 			DivanTreasureMacro.onPlayerChat(message.string)
 			MobKillingBot.onChat(message.string)
+			AutoFairySoulsBot.onChat(message.string)
 			PathGoto.onChat(message.string)
 			WaypointFeature.onChatMessage(message)
 			handleIncomingMessage(message)
@@ -318,6 +325,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> DuplicoEspFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> HideyhoEspFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> VisitorHelperFeature.render(context) }
+		LevelRenderEvents.COLLECT_SUBMITS.register { context -> SoulMarks.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> M5Feature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> PickobulusHelperFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> MiningSpreadFeature.render(context) }
@@ -365,6 +373,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 					.then(ClientCommandManager.literal("particles").executes(::openParticleManager))
 					.then(ClientCommandManager.literal("macros").executes(::openMacroLauncher))
 					.then(MobKillingCommands.command())
+					.then(AutoFairySoulsCommands.command())
 					.then(
 						ClientCommandManager.literal("mineshaftautowarp").then(
 							ClientCommandManager.literal("warp").executes {
@@ -644,7 +653,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("dailies", DailiesFeature::statusLine))
 							.then(devStatusCommand("setspawn", AutoSetSpawnFeature::statusLine))
 							.then(devStatusCommand("visitors", VisitorHelperFeature::statusLine))
-							.then(devStatusCommand("fairysouls", FairySoulTracker::statusLine))
+							.then(devStatusCommand("fairysouls") { "${FairySoulTracker.statusLine()} | bot: ${AutoFairySoulsBot.statusLine()}" })
 							.then(devStatusCommand("experimentation", ExperimentationTableFeature::statusLine))
 							.then(devStatusCommand("itemupdatefix", ItemUpdateFixFeature::statusLine))
 							.then(devStatusCommand("guiscanner", GuiScannerFeature::statusLine))
@@ -1569,6 +1578,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		VeinLineOverlay.onTick(config.devModeEnabled)
 		DivanTreasureMacro.onTick(client)
 		MobKillingBot.onTick(client)
+		AutoFairySoulsBot.onTick(client)
 		HideonleafTelemetry.onTick(client)
 		HideonleafDebugUpload.onTick()
 		ServerTickTracker.onClientTick()
@@ -1723,6 +1733,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		VeinLineOverlay.onWorldChange()
 		DivanTreasureMacro.onWorldChange(disconnect = playDisconnect)
 		MobKillingBot.onWorldChange(disconnect = playDisconnect)
+		AutoFairySoulsBot.onWorldChange(disconnect = playDisconnect)
 		HideonleafTelemetry.onWorldChange(disconnect = playDisconnect)
 		if (playDisconnect) HideonleafDebugUpload.onDisconnect()
 		MiningDiagnostics.onWorldChange(disconnect = playDisconnect)

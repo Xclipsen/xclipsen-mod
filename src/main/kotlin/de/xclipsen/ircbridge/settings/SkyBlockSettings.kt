@@ -6,6 +6,7 @@ import de.xclipsen.ircbridge.DailiesCatalog
 import de.xclipsen.ircbridge.FireFreezeFeature
 import de.xclipsen.ircbridge.SlayerFeature
 import de.xclipsen.ircbridge.XclipsenSoundPickerRenderer
+import de.xclipsen.ircbridge.fairysouls.AutoFairySoulsBot
 import de.xclipsen.ircbridge.mobkill.MobKillingBot
 import de.xclipsen.ircbridge.slayer.MaddoxFlow
 import de.xclipsen.ircbridge.slayer.SlayerTiers
@@ -346,5 +347,39 @@ internal object SkyBlockSettings {
 		}
 	}
 
-	val modules: List<ModuleSettings> = listOf(auctionHouse, slayer, dailies, mobKilling, chimeraDrop, fireFreeze, experiments)
+	private val autoFairySouls = moduleSettings(ConfigSection.AUTO_FAIRY_SOULS) {
+		group("Macro") {
+			macroToggleKey { AutoFairySoulsBot.toggleKey }
+			macroStartSetup(
+				{ it.autoFairySoulsStartProfileId }, { config, value -> config.autoFairySoulsStartProfileId = value },
+				{ it.autoFairySoulsStartLoadoutSlot }, { config, value -> config.autoFairySoulsStartLoadoutSlot = value },
+			)
+			toggle(
+				"Show Left Out Souls",
+				{ it.autoFairySoulsShowLeftOut }, { config, value -> config.autoFairySoulsShowLeftOut = value },
+				description = "After a run, boxes with the reason on the souls it could not get, until you find them or leave the island.",
+			)
+			toggle(
+				"HUD",
+				{ it.autoFairySoulsHudEnabled }, { config, value -> config.autoFairySoulsHudEnabled = value },
+				description = "Shows what the bot is doing, the soul it goes to and how many of the island are found.",
+			)
+		}
+		group("Safety") {
+			toggle(
+				"Random Breaks",
+				{ it.autoFairySoulsBreaksEnabled }, { config, value -> config.autoFairySoulsBreaksEnabled = value },
+				description = "Stands still for 1 to 3 minutes every 20 to 40 minutes, between two souls.",
+			)
+			sound(
+				"Alarm Sound",
+				{ it.autoFairySoulsAlarmSoundId }, { config, value -> config.autoFairySoulsAlarmSoundId = value },
+				{ it.autoFairySoulsAlarmSoundVolume }, { config, value -> config.autoFairySoulsAlarmSoundVolume = value },
+				{ it.autoFairySoulsAlarmSoundPitch }, { config, value -> config.autoFairySoulsAlarmSoundPitch = value },
+				description = "Plays when the bot had to stop: a teleport or turn it did not make, a fall or lava it does not get out of, staff or your name in chat.",
+			)
+		}
+	}
+
+	val modules: List<ModuleSettings> = listOf(auctionHouse, slayer, dailies, mobKilling, autoFairySouls, chimeraDrop, fireFreeze, experiments)
 }

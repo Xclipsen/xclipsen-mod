@@ -183,7 +183,10 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		if (isOver(soul)) return
 		when (body.trip) {
 			SoulBody.Trip.RUNNING -> Unit
-			SoulBody.Trip.ARRIVED -> enter(State.CLICK)
+			SoulBody.Trip.ARRIVED -> {
+				body.hold()
+				enter(State.CLICK)
+			}
 			SoulBody.Trip.FAILED -> leaveOut(soul, body.tripProblem)
 		}
 	}

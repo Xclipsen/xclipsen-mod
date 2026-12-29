@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge.mixin
 
 import de.xclipsen.ircbridge.MiningDiagnostics
 import de.xclipsen.ircbridge.SvenSolverFeature
+import de.xclipsen.ircbridge.fairysouls.SoulProbe
 import de.xclipsen.ircbridge.mobkill.MobKillingBot
 import de.xclipsen.ircbridge.automation.safety.ServerHeldSlots
 import de.xclipsen.ircbridge.automation.safety.ServerRotations
@@ -87,6 +88,7 @@ abstract class ClientPacketListenerMixin {
 	private fun xclipsenParticlesReceived(packet: ClientboundLevelParticlesPacket, ci: CallbackInfo) {
 		if (SvenSolverFeature.collectingSouls) SvenSolverFeature.onLevelParticles(packet)
 		if (MobKillingBot.wantsParticles) MobKillingBot.onParticles(packet)
+		if (SoulProbe.wantsParticles) SoulProbe.onParticles(packet)
 	}
 
 	/** Mining diagnostic: block destruction stages, before the level shows them (read-only). */

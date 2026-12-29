@@ -10,6 +10,7 @@ import de.xclipsen.ircbridge.debug.PathGoto
 import de.xclipsen.ircbridge.divan.DivanTreasureMacro
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafJumpBoostOff
+import de.xclipsen.ircbridge.fairysouls.AutoFairySoulsBot
 import de.xclipsen.ircbridge.mobkill.MobKillingBot
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.minecraft.ChatFormatting
@@ -73,6 +74,8 @@ internal fun normalizeMacroStartSetup(config: BridgeConfig) {
 	config.divanMacroStartLoadoutSlot = slot(config.divanMacroStartLoadoutSlot)
 	config.mobKillingStartProfileId = profile(config.mobKillingStartProfileId)
 	config.mobKillingStartLoadoutSlot = slot(config.mobKillingStartLoadoutSlot)
+	config.autoFairySoulsStartProfileId = profile(config.autoFairySoulsStartProfileId)
+	config.autoFairySoulsStartLoadoutSlot = slot(config.autoFairySoulsStartLoadoutSlot)
 }
 
 /** What a launcher row shows and what a click on it does; [of] is pure, so it is testable without a client. */
@@ -214,7 +217,23 @@ object MacroLauncher {
 		stop = { MobKillingBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
 	)
 
-	internal val macros: List<LauncherMacro> = listOf(experiments, hideonleaf, autoMiner, commissionMacro, routeMiner, divan, mobKilling)
+	internal val fairySouls = LauncherMacro(
+		id = "fairysouls",
+		label = AutoFairySoulsBot.LABEL,
+		section = ConfigSection.AUTO_FAIRY_SOULS,
+		icon = Items.GHAST_TEAR,
+		isRunning = { AutoFairySoulsBot.isRunning },
+		blocker = AutoFairySoulsBot::startBlocker,
+		setup = { MacroStartSetup(it.autoFairySoulsStartProfileId, it.autoFairySoulsStartLoadoutSlot) },
+		// The bot announces why it did not start itself.
+		start = { client -> AutoFairySoulsBot.start(client) },
+		stop = { AutoFairySoulsBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
+		// Which souls are found hangs on the SkyBlock profile.
+		prepare = { _, onDone -> AutoFairySoulsBot.askProfile(onDone) },
+		cancelPrepare = AutoFairySoulsBot::cancelAsking,
+	)
+
+	internal val macros: List<LauncherMacro> = listOf(experiments, hideonleaf, autoMiner, commissionMacro, routeMiner, divan, mobKilling, fairySouls)
 
 	/** The macro a launcher click asked to start; it starts on the next tick, once the launcher has closed. */
 	private var pendingStart: LauncherMacro? = null
