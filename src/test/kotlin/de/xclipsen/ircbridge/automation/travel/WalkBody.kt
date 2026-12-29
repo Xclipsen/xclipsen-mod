@@ -16,7 +16,6 @@ internal class WalkBody(cells: WarpCells, x: Double, y: Double, z: Double, speed
 	/** Degrees per second. */
 	var yawSpeed = 0.0
 	private var jumpDelay = 0
-	private var stopsSprint = false
 	/** As in vanilla the body crouches a tick after the sneak key: until then a step is a full one, but the edge holds it at once. */
 	private var crouched = false
 	/** Highest feet since the last ground, and the deepest fall that ended (or still runs). */
@@ -54,13 +53,7 @@ internal class WalkBody(cells: WarpCells, x: Double, y: Double, z: Double, speed
 		if (jumps) jumpDelay = JUMP_DELAY
 		val input = TravelKeys.keyPush(yaw, forward, left, TravelKeys.keyInputScale(forward, left, crouched, 0.3))
 		crouched = sneak
-		val fromX = x
-		val fromZ = z
 		tick(input[0], input[1], jumps, yaw, sneak)
-		// A run that only grazes something (vanilla's minor collision, under 8 degrees) sprints on.
-		val moved = hypot(x - fromX, z - fromZ)
-		val along = (x - fromX) * input[0] + (z - fromZ) * input[1]
-		stopsSprint = collided && (moved < 0.0032 || along < moved * hypot(input[0], input[1]) * MINOR)
 		top = maxOf(top, y)
 		deepestFall = maxOf(deepestFall, top - y)
 		if (onGround) {
@@ -80,6 +73,7 @@ internal class WalkBody(cells: WarpCells, x: Double, y: Double, z: Double, speed
 		input.onGround = onGround
 		input.fallen = (groundY - y).coerceAtLeast(0.0)
 		input.sprinting = sprinting
+		input.stopsSprint = stopsSprint
 		input.friction = friction
 		input.stepHeight = stepHeight
 		input.physics = physics
@@ -92,7 +86,6 @@ internal class WalkBody(cells: WarpCells, x: Double, y: Double, z: Double, speed
 		const val TURN_STEPS = 10
 		const val TURN_SECONDS = 0.005
 		const val JUMP_DELAY = 10
-		const val MINOR = 0.9903
 	}
 }
 
