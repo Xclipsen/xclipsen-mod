@@ -1,0 +1,32 @@
+# Additions to islands/cross/dwarven_mines.txt: what players do there and the crossings miss. Written by islands/work/ways/extra.py; starts and goals are snapped to a dry stand.
+
+island | dwarven_mines | DWARVEN_MINES | -49,200,-122 | overworld
+
+# 70a: 130 blocks apart, way on foot none, a player's way 180, +44 high (needs: J)
+dwarven_mines | 70a | /warp forge to Star Cult | 0,149,-68 | -46,193,45 | a daily way the crossings miss | - | -
+# 71a: 92 blocks apart, way on foot 241, a player's way 194, +53 high (needs: G)
+dwarven_mines | 71a | Great Ice Wall to King | 63,143,160 | 129,196,195 | a daily way the crossings miss | foot | -
+# 72a: 65 blocks apart, way on foot 427, a player's way 349, +53 high (needs: J)
+dwarven_mines | 72a | /warp forge to Bubu | 0,149,-68 | -12,202,-104 | a daily way the crossings miss | foot | -
+# 73a: 250 blocks apart, way on foot 333, a player's way 333, -5 high
+dwarven_mines | 73a | /warp forge to Goblins | 0,149,-68 | -134,144,143 | a daily way the crossings miss | foot | -
+# 74a: 166 blocks apart, way on foot 308, a player's way 300, +26 high
+dwarven_mines | 74a | Emissary Ceanna to Goblin Burrows | 43,135,22 | -88,161,120 | a daily way the crossings miss | foot | -
+# 75a: 107 blocks apart, way on foot none, a player's way 140, -21 high (needs: D+G)
+dwarven_mines | 75a | Dulin to Royal Mines | 80,188,127 | 114,167,28 | a daily way the crossings miss | - | -
+# 76a: 132 blocks apart, way on foot 216, a player's way 216, -8 high
+dwarven_mines | 76a | Goblin Burrows to Emissary Carlton | -88,161,120 | -74,153,-11 | a daily way the crossings miss | foot | -
+# 77a: 60 blocks apart, way on foot none, a player's way 62, -17 high (needs: D)
+dwarven_mines | 77a | Royal Mines to Emissary Wilson | 114,167,28 | 171,150,32 | a daily way the crossings miss | - | -
+# 78a: 89 blocks apart, way on foot 388, a player's way 177, +13 high (needs: D)
+dwarven_mines | 78a | Upper Mines to Emissary Eliza | -100,187,-68 | -38,200,-131 | a daily way the crossings miss | foot | -
+# 79a: 125 blocks apart, way on foot 247, a player's way 195, -7 high (needs: J)
+dwarven_mines | 79a | Cliffside Veins to Great Ice Wall | 98,150,40 | 63,143,160 | a daily way the crossings miss | foot | -
+# 80a: 346 blocks apart, way on foot 494, a player's way 494, -4 high
+dwarven_mines | 80a | Village to Puzzler | -49,200,-122 | 181,196,136 | a daily way the crossings miss | foot | -
+# 81a: 77 blocks apart, way on foot 82, a player's way 82, +2 high
+dwarven_mines | 81a | Village to Tavern | -49,200,-122 | 26,202,-139 | a daily way the crossings miss | foot | -
+# 82a: 82 blocks apart, way on foot 507, a player's way 151, +41 high (needs: J+G)
+dwarven_mines | 82a | /warp forge to Lava Springs, west | 0,149,-68 | 9,190,2 | a daily way the crossings miss | foot | -
+# 83a: 29 blocks apart, way on foot 34, a player's way 34, +2 high
+dwarven_mines | 83a | /warp forge to Forger | 0,149,-68 | -22,151,-49 | a daily way the crossings miss | foot | -

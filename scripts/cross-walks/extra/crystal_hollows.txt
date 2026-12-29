@@ -1,0 +1,20 @@
+# Additions to islands/cross/crystal_hollows.txt: what players do there and the crossings miss. Written by islands/work/ways/extra.py; starts and goals are snapped to a dry stand.
+
+island | crystal_hollows | CRYSTAL_HOLLOWS | 513,106,526 | overworld
+
+# 70a: 203 blocks apart, way on foot 498, a player's way 219, -43 high (needs: D)
+crystal_hollows | 70a | Nucleus to Magma Fields | 513,106,526 | 647,63,672 | a daily way the crossings miss | foot | -
+# 71a: 137 blocks apart, way on foot 190, a player's way 155, +1 high (needs: G)
+crystal_hollows | 71a | Nucleus to Jungle | 513,106,526 | 377,107,511 | a daily way the crossings miss | foot | -
+# 72a: 39 blocks apart, way on foot 42, a player's way 42, +1 high
+crystal_hollows | 72a | Nucleus to Gemma | 513,106,526 | 477,107,511 | a daily way the crossings miss | foot | -
+# 73a: 34 blocks apart, way on foot 37, a player's way 37, +0 high
+crystal_hollows | 73a | Nucleus to Emissary Sisko | 513,106,526 | 496,106,556 | a daily way the crossings miss | foot | -
+# 74a: 185 blocks apart, way on foot 256, a player's way 197, -40 high (needs: D)
+crystal_hollows | 74a | Nucleus to Goblin Holdout, far | 513,106,526 | 346,66,596 | a daily way the crossings miss | foot | -
+# 75a: 140 blocks apart, way on foot 198, a player's way 187, -13 high
+crystal_hollows | 75a | Nucleus to Precursor Remnants | 513,106,526 | 652,93,514 | a daily way the crossings miss | foot | -
+# 76a: 42 blocks apart, way on foot 42, a player's way 42, +3 high
+crystal_hollows | 76a | Nucleus to Amethyst Crystal | 513,106,526 | 483,109,497 | a daily way the crossings miss | foot | -
+# 77a: 190 blocks apart, way on foot none, a player's way 238, -39 high (needs: D)
+crystal_hollows | 77a | Nucleus to Mithril Deposits, far | 513,106,526 | 544,67,343 | a daily way the crossings miss | - | -

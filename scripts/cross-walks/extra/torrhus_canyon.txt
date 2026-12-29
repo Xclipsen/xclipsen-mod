@@ -1,0 +1,102 @@
+# Additions to islands/cross/torrhus_canyon.txt: what players do there and the crossings miss. Written by islands/work/ways/extra.py; starts and goals are snapped to a dry stand.
+
+island | torrhus_canyon | TORRHUS_CANYON | -721,94,141 | overworld
+
+# 70a: 106 blocks apart, way on foot none, a player's way 342, -18 high (needs: S)
+torrhus_canyon | 70a | Landing to Ant's Cave | -721,94,141 | -629,76,191 | a daily way the crossings miss | - | -
+# 71a: 37 blocks apart, way on foot 222, a player's way 39, -8 high (needs: J+D)
+torrhus_canyon | 71a | /warp safari to Pangolins | -720,99,183 | -725,91,219 | a daily way the crossings miss | foot | -
+# 72a: 59 blocks apart, way on foot none, a player's way 89, +38 high (needs: J+G)
+torrhus_canyon | 72a | /warp safari to Forager Rowan | -720,99,183 | -726,137,228 | a daily way the crossings miss | - | -
+# 73a: 24 blocks apart, way on foot none, a player's way 39, +9 high (needs: G)
+torrhus_canyon | 73a | /warp safari to Safari Essence Shop | -720,99,183 | -706,108,166 | a daily way the crossings miss | - | -
+# 74a: 34 blocks apart, way on foot none, a player's way 45, +0 high (needs: G)
+torrhus_canyon | 74a | /warp springs to Dory | -635,161,162 | -646,161,194 | a daily way the crossings miss | - | -
+# 75a: 69 blocks apart, way on foot 325, a player's way 62, -37 high (needs: D)
+torrhus_canyon | 75a | /warp springs to Torrhus Beacon | -635,161,162 | -595,124,205 | a daily way the crossings miss | foot | -
+# 76a: 201 blocks apart, way on foot none, a player's way 220, -14 high (needs: D)
+torrhus_canyon | 76a | Landing to Oen | -721,94,141 | -567,80,270 | a daily way the crossings miss | - | -
+# 77a: 103 blocks apart, way on foot 108, a player's way 108, +4 high
+torrhus_canyon | 77a | Landing to Miria | -721,94,141 | -655,98,220 | a daily way the crossings miss | foot | -
+# 78a: 37 blocks apart, way on foot none, a player's way 27, -28 high (needs: S)
+torrhus_canyon | 78a | /warp springs to Spring Shallows | -635,161,162 | -639,133,186 | a daily way the crossings miss | - | -
+# 79a: 94 blocks apart, way on foot none, a player's way 325, +5 high (needs: S)
+torrhus_canyon | 79a | Landing to Ruby Veilshroom Cave | -721,94,141 | -637,99,183 | a daily way the crossings miss | - | -
+# 80a: 64 blocks apart, way on foot 85, a player's way 85, +1 high
+torrhus_canyon | 80a | Landing to Freddy | -721,94,141 | -695,95,200 | a daily way the crossings miss | foot | -
+# 81a: 97 blocks apart, way on foot none, a player's way 140, +43 high (needs: G+J)
+torrhus_canyon | 81a | Landing to Forager Rowan | -721,94,141 | -726,137,228 | a daily way the crossings miss | - | -
+# 82a: 144 blocks apart, way on foot 275, a player's way 173, +30 high (needs: G)
+torrhus_canyon | 82a | Landing to Torrhus Beacon | -721,94,141 | -595,124,205 | a daily way the crossings miss | foot | -
+# 90a: 19 blocks apart, way on foot 118, a player's way 19, +5 high (needs: J)
+torrhus_canyon | 90a | Tour 90, leg 1: Hideonsun 1 | -721,94,141 | -731,99,156 | goals in a row as in a session (Hideonsun) | foot | -
+# 90b: 41 blocks apart, way on foot 269, a player's way 49, -8 high (needs: J+D)
+torrhus_canyon | 90b | Tour 90, leg 2: Hideonsun 2 | -731,99,156 | -737,91,196 | goals in a row as in a session (Hideonsun) | foot | -
+# 90c: 21 blocks apart, way on foot none, a player's way 23, +0 high (needs: J)
+torrhus_canyon | 90c | Tour 90, leg 3: Hideonsun 3 | -737,91,196 | -718,91,206 | goals in a row as in a session (Hideonsun) | - | -
+# 90d: 37 blocks apart, way on foot 454, a player's way 64, +24 high (needs: G+J)
+torrhus_canyon | 90d | Tour 90, leg 4: Hideonsun 4 | -718,91,206 | -691,115,213 | goals in a row as in a session (Hideonsun) | foot | -
+# 90e: 25 blocks apart, way on foot 345, a player's way 17, -22 high (needs: D)
+torrhus_canyon | 90e | Tour 90, leg 5: Hideonsun 5 | -691,115,213 | -679,93,209 | goals in a row as in a session (Hideonsun) | foot | -
+# 90f: 24 blocks apart, way on foot 85, a player's way 85, -2 high
+torrhus_canyon | 90f | Tour 90, leg 6: Hideonsun 6 | -679,93,209 | -670,91,231 | goals in a row as in a session (Hideonsun) | foot | -
+# 90g: 46 blocks apart, way on foot 72, a player's way 59, +3 high (needs: D)
+torrhus_canyon | 90g | Tour 90, leg 7: Hideonsun 7 | -670,91,231 | -676,94,277 | goals in a row as in a session (Hideonsun) | foot | -
+# 90h: 29 blocks apart, way on foot none, a player's way 14, +27 high (needs: J)
+torrhus_canyon | 90h | Tour 90, leg 8: Hideonsun 8 | -676,94,277 | -671,121,268 | goals in a row as in a session (Hideonsun) | - | -
+# 91a: 42 blocks apart, way on foot none, a player's way 52, -6 high (needs: G)
+torrhus_canyon | 91a | Tour 91, leg 1: Hideonsun 9 | -671,121,268 | -631,115,256 | goals in a row as in a session (Hideonsun) | - | -
+# 91b: 24 blocks apart, way on foot none, a player's way 36, +7 high (needs: G)
+torrhus_canyon | 91b | Tour 91, leg 2: Hideonsun 10 | -631,115,256 | -622,122,277 | goals in a row as in a session (Hideonsun) | - | -
+# 91c: 29 blocks apart, way on foot none, a player's way 9, -28 high (needs: D)
+torrhus_canyon | 91c | Tour 91, leg 3: Hideonsun 11 | -622,122,277 | -631,94,276 | goals in a row as in a session (Hideonsun) | - | -
+# 91d: 45 blocks apart, way on foot 53, a player's way 53, +4 high
+torrhus_canyon | 91d | Tour 91, leg 4: Hideonsun 12 | -631,94,276 | -596,98,248 | goals in a row as in a session (Hideonsun) | foot | -
+# 91e: 42 blocks apart, way on foot 63, a player's way 51, +1 high (needs: D)
+torrhus_canyon | 91e | Tour 91, leg 5: Hideonsun 13 | -596,98,248 | -587,99,289 | goals in a row as in a session (Hideonsun) | foot | -
+# 91f: 64 blocks apart, way on foot 129, a player's way 72, +3 high (needs: J+D)
+torrhus_canyon | 91f | Tour 91, leg 6: Hideonsun 14 | -587,99,289 | -533,102,255 | goals in a row as in a session (Hideonsun) | foot | -
+# 91g: 53 blocks apart, way on foot 65, a player's way 65, +2 high
+torrhus_canyon | 91g | Tour 91, leg 7: Hideonsun 15 | -533,102,255 | -542,104,203 | goals in a row as in a session (Hideonsun) | foot | -
+# 91h: 22 blocks apart, way on foot 31, a player's way 22, -7 high (needs: D)
+torrhus_canyon | 91h | Tour 91, leg 8: Hideonsun 16 | -542,104,203 | -550,97,184 | goals in a row as in a session (Hideonsun) | foot | -
+# 92a: 28 blocks apart, way on foot 29, a player's way 29, -2 high
+torrhus_canyon | 92a | Tour 92, leg 1: Honey hives 1 | -721,94,141 | -696,92,153 | goals in a row as in a session (Honey hives) | foot | -
+# 92b: 34 blocks apart, way on foot 58, a player's way 58, +3 high
+torrhus_canyon | 92b | Tour 92, leg 2: Honey hives 2 | -696,92,153 | -666,95,169 | goals in a row as in a session (Honey hives) | foot | -
+# 92c: 65 blocks apart, way on foot 150, a player's way 76, -4 high (needs: D+J)
+torrhus_canyon | 92c | Tour 92, leg 3: Honey hives 3 | -666,95,169 | -704,91,222 | goals in a row as in a session (Honey hives) | foot | -
+# 92d: 24 blocks apart, way on foot 73, a player's way 73, +0 high
+torrhus_canyon | 92d | Tour 92, leg 4: Honey hives 4 | -704,91,222 | -724,91,208 | goals in a row as in a session (Honey hives) | foot | -
+# 92e: 45 blocks apart, way on foot 389, a player's way 103, +37 high (needs: J)
+torrhus_canyon | 92e | Tour 92, leg 5: Honey hives 5 | -724,91,208 | -731,128,184 | goals in a row as in a session (Honey hives) | foot | -
+# 92f: 156 blocks apart, way on foot 303, a player's way 173, -31 high (needs: D)
+torrhus_canyon | 92f | Tour 92, leg 6: Honey hives 6 | -731,128,184 | -608,97,274 | goals in a row as in a session (Honey hives) | foot | -
+# 92g: 62 blocks apart, way on foot 151, a player's way 151, +53 high
+torrhus_canyon | 92g | Tour 92, leg 7: Honey hives 7 | -608,97,274 | -582,150,255 | goals in a row as in a session (Honey hives) | foot | -
+# 92h: 69 blocks apart, way on foot 226, a player's way 54, -50 high (needs: D)
+torrhus_canyon | 92h | Tour 92, leg 8: Honey hives 8 | -582,150,255 | -575,100,208 | goals in a row as in a session (Honey hives) | foot | -
+# 93a: 44 blocks apart, way on foot none, a player's way 55, -3 high (needs: D)
+torrhus_canyon | 93a | Tour 93, leg 1: Fishing hotspots 1 | -721,94,141 | -701,91,180 | goals in a row as in a session (Fishing hotspots) | - | -
+# 93b: 18 blocks apart, way on foot none, a player's way 22, +0 high (needs: J)
+torrhus_canyon | 93b | Tour 93, leg 2: Fishing hotspots 2 | -701,91,180 | -698,91,198 | goals in a row as in a session (Fishing hotspots) | - | -
+# 93c: 22 blocks apart, way on foot 27, a player's way 27, +0 high
+torrhus_canyon | 93c | Tour 93, leg 3: Fishing hotspots 3 | -698,91,198 | -679,91,187 | goals in a row as in a session (Fishing hotspots) | foot | -
+# 93d: 18 blocks apart, way on foot 18, a player's way 18, +2 high
+torrhus_canyon | 93d | Tour 93, leg 4: Fishing hotspots 4 | -679,91,187 | -668,93,201 | goals in a row as in a session (Fishing hotspots) | foot | -
+# 93e: 32 blocks apart, way on foot none, a player's way 250, +9 high (needs: S)
+torrhus_canyon | 93e | Tour 93, leg 5: Fishing hotspots 5 | -668,93,201 | -655,102,173 | goals in a row as in a session (Fishing hotspots) | - | -
+# 93f: 24 blocks apart, way on foot none, a player's way 68, +18 high (needs: S+D)
+torrhus_canyon | 93f | Tour 93, leg 6: Fishing hotspots 6 | -655,102,173 | -670,120,176 | goals in a row as in a session (Fishing hotspots) | - | -
+# 93g: 54 blocks apart, way on foot 237, a player's way 87, +42 high (needs: G+J)
+torrhus_canyon | 93g | Tour 93, leg 7: Fishing hotspots 7 | -670,120,176 | -636,162,174 | goals in a row as in a session (Fishing hotspots) | foot | -
+# 93h: 23 blocks apart, way on foot none, a player's way 27, -1 high (needs: G)
+torrhus_canyon | 93h | Tour 93, leg 8: Fishing hotspots 8 | -636,162,174 | -630,161,196 | goals in a row as in a session (Fishing hotspots) | - | -
+# 94a: 139 blocks apart, way on foot 150, a player's way 150, +5 high
+torrhus_canyon | 94a | Tour 94, leg 1: Protected trees 1 | -721,94,141 | -618,99,234 | goals in a row as in a session (Protected trees) | foot | -
+# 94b: 95 blocks apart, way on foot 106, a player's way 106, +13 high
+torrhus_canyon | 94b | Tour 94, leg 2: Protected trees 2 | -618,99,234 | -539,112,286 | goals in a row as in a session (Protected trees) | foot | -
+# 94c: 15 blocks apart, way on foot 15, a player's way 15, -3 high
+torrhus_canyon | 94c | Tour 94, leg 3: Protected trees 3 | -539,112,286 | -547,109,298 | goals in a row as in a session (Protected trees) | foot | -
+# 94d: 52 blocks apart, way on foot 57, a player's way 57, +0 high
+torrhus_canyon | 94d | Tour 94, leg 4: Protected trees 4 | -547,109,298 | -512,109,259 | goals in a row as in a session (Protected trees) | foot | -

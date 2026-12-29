@@ -1,0 +1,5 @@
+# Additions to islands/cross/dungeon_hub.txt: what players do there and the crossings miss. Written by islands/work/ways/extra.py; starts and goals are snapped to a dry stand.
+
+island | dungeon_hub | DUNGEON_HUB | -25,121,0 | overworld
+
+

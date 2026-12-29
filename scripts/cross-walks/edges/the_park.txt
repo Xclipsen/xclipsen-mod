@@ -1,0 +1,33 @@
+island | the_park | THE_PARK | -266,79,-18 | overworld
+
+the_park | 101a | ladder 101 (part A) | -463,101,17 | -416,109,-1 | begins on a ladder | foot | -
+the_park | 201a | edge 201 (part A) | -354,95,-67 | -381,78,-80 | begins on a edge | foot | -
+the_park | 202a | edge 202 (part A) | -327,88,33 | -300,80,-12 | begins on a edge | foot | -
+the_park | 203a | edge 203 (part A) | -347,88,64 | -335,90,55 | begins on a edge | foot | -
+the_park | 204a | edge 204 (part A) | -377,89,-1 | -338,88,28 | begins on a edge | foot | -
+the_park | 205a | edge 205 (part A) | -315,56,-137 | -305,76,-79 | begins on a edge | foot | -
+the_park | 206a | edge 206 (part A) | -464,100,33 | -435,107,46 | begins on a edge | foot | -
+the_park | 207a | edge 207 (part A) | -435,122,27 | -408,109,37 | begins on a edge | foot | -
+the_park | 208a | edge 208 (part A) | -396,95,-27 | -392,84,-79 | begins on a edge | foot | -
+the_park | 209a | edge 209 (part A) | -327,73,-74 | -316,75,-54 | begins on a edge | foot | -
+the_park | 210a | edge 210 (part A) | -479,119,-101 | -449,122,-97 | begins on a edge | foot | -
+the_park | 211a | edge 211 (part A) | -340,99,-92 | -380,78,-68 | begins on a edge | foot | -
+the_park | 212a | edge 212 (part A) | -412,101,-13 | -440,110,-3 | begins on a edge | foot | -
+the_park | 213a | edge 213 (part A) | -378,95,-106 | -370,81,-61 | begins on a edge | foot | -
+the_park | 214a | edge 214 (part A) | -310,56,-137 | -305,76,-79 | begins on a edge | foot | -
+the_park | 215a | edge 215 (part A) | -397,111,34 | -447,110,45 | begins on a edge | foot | -
+the_park | 216a | edge 216 (part A) | -401,93,-90 | -381,78,-80 | begins on a edge | foot | -
+the_park | 217a | edge 217 (part A) | -463,110,33 | -431,108,7 | begins on a edge | foot | -
+the_park | 218a | edge 218 (part A) | -354,90,-21 | -369,90,24 | begins on a edge | foot | -
+the_park | 219a | edge 219 (part A) | -400,98,-91 | -450,120,-66 | begins on a edge | foot | -
+the_park | 220a | edge 220 (part A) | -407,109,69 | -426,108,36 | begins on a edge | foot | -
+the_park | 221a | edge 221 (part A) | -324,90,63 | -338,88,28 | begins on a edge | foot | -
+the_park | 222a | edge 222 (part A) | -329,72,-33 | -297,75,-60 | begins on a edge | foot | -
+the_park | 223a | edge 223 (part A) | -346,85,77 | -333,90,78 | begins on a edge | foot | -
+the_park | 224a | edge 224 (part A) | -410,108,-11 | -371,90,3 | begins on a edge | foot | -
+the_park | 225a | edge 225 (part A) | -459,109,37 | -440,110,-3 | begins on a edge | foot | -
+the_park | 226a | edge 226 (part A) | -420,111,66 | -444,110,14 | begins on a edge | foot | -
+the_park | 227a | edge 227 (part A) | -401,96,-88 | -381,78,-80 | begins on a edge | foot | -
+the_park | 228a | edge 228 (part A) | -377,88,-5 | -346,89,13 | begins on a edge | foot | -
+the_park | 229a | edge 229 (part A) | -290,75,-83 | -310,82,-34 | begins on a edge | foot | -
+the_park | 230a | edge 230 (part A) | -398,96,-31 | -407,109,22 | begins on a edge | foot | -

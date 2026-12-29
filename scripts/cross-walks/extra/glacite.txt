@@ -1,0 +1,32 @@
+# Additions to islands/cross/glacite.txt: what players do there and the crossings miss. Written by islands/work/ways/extra.py; starts and goals are snapped to a dry stand.
+
+island | glacite | DWARVEN_MINES | -9,122,227 | overworld
+
+# 70a: 97 blocks apart, way on foot none, a player's way 138, +5 high (needs: G)
+glacite | 70a | Sapphire to Topaz | -7,129,325 | 74,134,378 | a daily way the crossings miss | - | -
+# 71a: 160 blocks apart, way on foot 447, a player's way 216, -3 high (needs: G)
+glacite | 71a | Citrine 1 | -96,145,258 | -52,142,412 | a daily way the crossings miss | foot | -
+# 72a: 184 blocks apart, way on foot 237, a player's way 237, -4 high
+glacite | 72a | Peridot to Ruby | -73,122,458 | 72,118,344 | a daily way the crossings miss | foot | -
+# 73a: 213 blocks apart, way on foot 257, a player's way 257, -4 high
+glacite | 73a | /warp camp to Jade, far | 0,128,200 | 108,124,384 | a daily way the crossings miss | foot | -
+# 74a: 104 blocks apart, way on foot 189, a player's way 189, -3 high
+glacite | 74a | /warp camp to Fossil Muncher | 0,128,200 | -27,125,300 | a daily way the crossings miss | foot | -
+# 75a: 140 blocks apart, way on foot none, a player's way 173, -8 high (needs: G)
+glacite | 75a | Topaz to Tungsten | 74,134,378 | -57,126,426 | a daily way the crossings miss | - | -
+# 76a: 149 blocks apart, way on foot none, a player's way 186, -11 high (needs: D)
+glacite | 76a | Jade to Mithril | -101,150,298 | 23,139,379 | a daily way the crossings miss | - | -
+# 77a: 26 blocks apart, way on foot 389, a player's way 186, +25 high (needs: G)
+glacite | 77a | Umber 1 | 25,120,269 | 20,145,276 | a daily way the crossings miss | foot | -
+# 78a: 54 blocks apart, way on foot none, a player's way 70, +0 high (needs: J)
+glacite | 78a | Sapphire 1 | -35,148,251 | 16,148,270 | a daily way the crossings miss | - | -
+# 79a: 59 blocks apart, way on foot none, a player's way 123, +25 high (needs: J+G)
+glacite | 79a | Jade 3 | -48,125,306 | -101,150,298 | a daily way the crossings miss | - | -
+# 80a: 46 blocks apart, way on foot 51, a player's way 51, -7 high
+glacite | 80a | /warp camp to Dr. Stone | 0,128,200 | 27,121,237 | a daily way the crossings miss | foot | -
+# 81a: 172 blocks apart, way on foot 195, a player's way 195, -19 high
+glacite | 81a | Amethyst to Aquamarine | -110,136,360 | 51,117,302 | a daily way the crossings miss | foot | -
+# 82a: 120 blocks apart, way on foot 353, a player's way 171, +9 high (needs: G)
+glacite | 82a | Aquamarine 3 | 9,141,412 | -96,150,355 | a daily way the crossings miss | foot | -
+# 83a: 73 blocks apart, way on foot 115, a player's way 115, +9 high
+glacite | 83a | Onyx 2 | -68,130,407 | -2,139,437 | a daily way the crossings miss | foot | -

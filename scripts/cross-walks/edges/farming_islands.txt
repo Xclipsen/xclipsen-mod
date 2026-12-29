@@ -1,0 +1,36 @@
+island | farming_islands | THE_FARMING_ISLANDS | 113,71,-208 | overworld
+
+farming_islands | 101a | ladder 101 (part A) | 163,77,-356 | 161,74,-415 | begins on a ladder | foot | -
+farming_islands | 102a | ladder 102 (part A) | 390,78,-366 | 372,84,-371 | begins on a ladder | foot | -
+farming_islands | 103a | ladder 103 (part A) | 175,27,-470 | 191,42,-524 | begins on a ladder | foot | -
+farming_islands | 104a | ladder 104 (part A) | 204,43,-500 | 228,54,-501 | begins on a ladder | foot | -
+farming_islands | 201a | edge 201 (part A) | 253,155,-569 | 246,147,-552 | begins on a edge | foot | -
+farming_islands | 202a | edge 202 (part A) | 208,64,-561 | 198,85,-505 | begins on a edge | foot | -
+farming_islands | 203a | edge 203 (part A) | 128,93,-320 | 97,90,-283 | begins on a edge | foot | -
+farming_islands | 204a | edge 204 (part A) | 310,68,-515 | 289,53,-482 | begins on a edge | foot | -
+farming_islands | 205a | edge 205 (part A) | 211,60,-402 | 177,78,-428 | begins on a edge | foot | -
+farming_islands | 206a | edge 206 (part A) | 213,88,-611 | 227,62,-568 | begins on a edge | foot | -
+farming_islands | 207a | edge 207 (part A) | 226,146,-547 | 248,148,-555 | begins on a edge | foot | -
+farming_islands | 208a | edge 208 (part A) | 253,143,-549 | 245,145,-560 | begins on a edge | foot | -
+farming_islands | 209a | edge 209 (part A) | 216,88,-613 | 219,63,-562 | begins on a edge | foot | -
+farming_islands | 210a | edge 210 (part A) | 233,88,-615 | 227,62,-568 | begins on a edge | foot | -
+farming_islands | 211a | edge 211 (part A) | 115,91,-269 | 111,70,-218 | begins on a edge | foot | -
+farming_islands | 212a | edge 212 (part A) | 361,90,-500 | 332,61,-483 | begins on a edge | foot | -
+farming_islands | 213a | edge 213 (part A) | 399,80,-363 | 381,83,-388 | begins on a edge | foot | -
+farming_islands | 214a | edge 214 (part A) | 116,89,-567 | 167,91,-598 | begins on a edge | foot | -
+farming_islands | 215a | edge 215 (part A) | 354,80,-311 | 374,83,-361 | begins on a edge | foot | -
+farming_islands | 216a | edge 216 (part A) | 92,94,-277 | 108,82,-283 | begins on a edge | foot | -
+farming_islands | 217a | edge 217 (part A) | 115,50,-220 | 117,73,-256 | begins on a edge | foot | -
+farming_islands | 218a | edge 218 (part A) | 175,92,-322 | 159,77,-370 | begins on a edge | foot | -
+farming_islands | 219a | edge 219 (part A) | 265,175,-568 | 247,151,-570 | begins on a edge | foot | -
+farming_islands | 220a | edge 220 (part A) | 107,101,-284 | 154,82,-280 | begins on a edge | foot | -
+farming_islands | 221a | edge 221 (part A) | 260,118,-541 | 285,104,-550 | begins on a edge | foot | -
+farming_islands | 222a | edge 222 (part A) | 152,41,-206 | 113,71,-209 | begins on a edge | foot | -
+farming_islands | 223a | edge 223 (part A) | 137,90,-243 | 178,74,-207 | begins on a edge | foot | -
+farming_islands | 224a | edge 224 (part A) | 374,76,-317 | 332,83,-329 | begins on a edge | foot | -
+farming_islands | 225a | edge 225 (part A) | 248,136,-522 | 279,117,-536 | begins on a edge | foot | -
+farming_islands | 226a | edge 226 (part A) | 274,95,-361 | 236,89,-400 | begins on a edge | foot | -
+farming_islands | 227a | edge 227 (part A) | 268,85,-483 | 212,102,-469 | begins on a edge | foot | -
+farming_islands | 228a | edge 228 (part A) | 229,87,-616 | 227,62,-568 | begins on a edge | foot | -
+farming_islands | 229a | edge 229 (part A) | 266,170,-560 | 245,147,-554 | begins on a edge | foot | -
+farming_islands | 230a | edge 230 (part A) | 369,89,-458 | 339,67,-483 | begins on a edge | foot | -

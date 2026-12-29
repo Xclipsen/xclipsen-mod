@@ -1,0 +1,56 @@
+# Additions to islands/cross/critter_safari.txt: what players do there and the crossings miss. Written by islands/work/ways/extra.py; starts and goals are snapped to a dry stand.
+
+island | critter_safari | SAFARI | -45,66,14 | overworld
+
+# 70a: 85 blocks apart, way on foot none, a player's way 134, +19 high (needs: L)
+critter_safari | 70a | Landing to Areita | -45,66,14 | -11,85,-62 | a daily way the crossings miss | - | -
+# 71a: 70 blocks apart, way on foot none, a player's way 156, -17 high (needs: D)
+critter_safari | 71a | Landing to Doomspiral | -45,66,14 | 8,49,-28 | a daily way the crossings miss | - | -
+# 72a: 65 blocks apart, way on foot none, a player's way 95, +22 high (needs: J)
+critter_safari | 72a | Landing to Birdwatcher Tim | -45,66,14 | 7,88,46 | a daily way the crossings miss | - | -
+# 73a: 30 blocks apart, way on foot 165, a player's way 33, +0 high (needs: G+J)
+critter_safari | 73a | Landing to Cavern Biome | -45,66,14 | -73,66,24 | a daily way the crossings miss | foot | -
+# 74a: 73 blocks apart, way on foot 76, a player's way 76, +3 high
+critter_safari | 74a | Landing to Mansion | -45,66,14 | -4,69,-46 | a daily way the crossings miss | foot | -
+# 75a: 66 blocks apart, way on foot none, a player's way 161, -19 high (needs: D)
+critter_safari | 75a | Landing to Ritual | -45,66,14 | 3,47,-27 | a daily way the crossings miss | - | -
+# 90a: 22 blocks apart, way on foot none, a player's way 33, +16 high (needs: G+J)
+critter_safari | 90a | Tour 90, leg 1: Safari bells 1 | -45,66,14 | -48,82,-1 | goals in a row as in a session (Safari bells) | - | -
+# 90b: 49 blocks apart, way on foot none, a player's way 59, -16 high (needs: D+J)
+critter_safari | 90b | Tour 90, leg 2: Safari bells 2 | -48,82,-1 | -65,66,-44 | goals in a row as in a session (Safari bells) | - | -
+# 90c: 39 blocks apart, way on foot none, a player's way 59, -19 high (needs: S)
+critter_safari | 90c | Tour 90, leg 3: Safari bells 3 | -65,66,-44 | -96,47,-57 | goals in a row as in a session (Safari bells) | - | -
+# 90d: 97 blocks apart, way on foot none, a player's way 148, +63 high (needs: S+G)
+critter_safari | 90d | Tour 90, leg 4: Safari bells 4 | -96,47,-57 | -90,110,16 | goals in a row as in a session (Safari bells) | - | -
+# 90e: 76 blocks apart, way on foot none, a player's way 137, +16 high (needs: G+D)
+critter_safari | 90e | Tour 90, leg 5: Safari bells 5 | -90,110,16 | -30,126,59 | goals in a row as in a session (Safari bells) | - | -
+# 90f: 108 blocks apart, way on foot none, a player's way 143, -29 high (needs: G+D)
+critter_safari | 90f | Tour 90, leg 6: Safari bells 6 | -30,126,59 | -4,97,-42 | goals in a row as in a session (Safari bells) | - | -
+# 90g: 74 blocks apart, way on foot none, a player's way 79, -41 high (needs: D)
+critter_safari | 90g | Tour 90, leg 7: Safari bells 7 | -4,97,-42 | 47,56,-7 | goals in a row as in a session (Safari bells) | - | -
+# 91a: 27 blocks apart, way on foot 71, a player's way 71, +11 high
+critter_safari | 91a | Tour 91, leg 1: Hideyho 1 | -24,66,-26 | -21,77,-50 | goals in a row as in a session (Hideyho) | foot | -
+# 91b: 13 blocks apart, way on foot 44, a player's way 25, -8 high (needs: D)
+critter_safari | 91b | Tour 91, leg 2: Hideyho 2 | -21,77,-50 | -17,69,-59 | goals in a row as in a session (Hideyho) | foot | -
+# 91c: 14 blocks apart, way on foot 20, a player's way 20, -3 high
+critter_safari | 91c | Tour 91, leg 3: Hideyho 3 | -17,69,-59 | -4,66,-64 | goals in a row as in a session (Hideyho) | foot | -
+# 91d: 15 blocks apart, way on foot 16, a player's way 16, +3 high
+critter_safari | 91d | Tour 91, leg 4: Hideyho 4 | -4,66,-64 | 11,69,-62 | goals in a row as in a session (Hideyho) | foot | -
+# 91e: 15 blocks apart, way on foot 44, a player's way 44, +8 high
+critter_safari | 91e | Tour 91, leg 5: Hideyho 5 | 11,69,-62 | 13,77,-50 | goals in a row as in a session (Hideyho) | foot | -
+# 91f: 18 blocks apart, way on foot 81, a player's way 66, -7 high (needs: D)
+critter_safari | 91f | Tour 91, leg 6: Hideyho 6 | 13,77,-50 | 29,70,-55 | goals in a row as in a session (Hideyho) | foot | -
+# 91g: 33 blocks apart, way on foot 35, a player's way 35, -2 high
+critter_safari | 91g | Tour 91, leg 7: Hideyho 7 | 29,70,-55 | 19,68,-24 | goals in a row as in a session (Hideyho) | foot | -
+# 91h: 20 blocks apart, way on foot 21, a player's way 21, +0 high
+critter_safari | 91h | Tour 91, leg 8: Hideyho 8 | 19,68,-24 | 37,68,-16 | goals in a row as in a session (Hideyho) | foot | -
+# 92a: 67 blocks apart, way on foot none, a player's way 112, +17 high (needs: L)
+critter_safari | 92a | Tour 92, leg 1: Hideyho 9 | 37,68,-16 | -7,85,-63 | goals in a row as in a session (Hideyho) | - | -
+# 92b: 19 blocks apart, way on foot none, a player's way 41, -7 high (needs: D)
+critter_safari | 92b | Tour 92, leg 2: Hideyho 10 | -7,85,-63 | -1,78,-80 | goals in a row as in a session (Hideyho) | - | -
+# 92c: 12 blocks apart, way on foot 36, a player's way 36, -1 high
+critter_safari | 92c | Tour 92, leg 3: Hideyho 11 | -1,78,-80 | -13,77,-83 | goals in a row as in a session (Hideyho) | foot | -
+# 92d: 17 blocks apart, way on foot 110, a player's way 110, -7 high
+critter_safari | 92d | Tour 92, leg 4: Hideyho 12 | -13,77,-83 | -28,70,-81 | goals in a row as in a session (Hideyho) | foot | -
+# 92e: 42 blocks apart, way on foot 47, a player's way 47, -1 high
+critter_safari | 92e | Tour 92, leg 5: Hideyho 13 | -28,70,-81 | 13,69,-88 | goals in a row as in a session (Hideyho) | foot | -

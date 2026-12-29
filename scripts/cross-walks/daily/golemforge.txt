@@ -1,0 +1,19 @@
+island | golemforge | GOLD_MINES | -7,71,-240 | overworld
+
+golemforge | 100 | Landing to Blacksmith William | -7,71,-240 | 13,70,-266 | a way of a normal session | foot | -
+golemforge | 101 | Landing to Rusty | -7,71,-240 | -5,77,-273 | a way of a normal session | foot | -
+golemforge | 102 | Landing to Gertrude | -7,71,-240 | 9,69,-292 | a way of a normal session | foot | -
+golemforge | 103 | Landing to Library | -7,71,-240 | 20,76,-274 | a way of a normal session | foot | -
+golemforge | 104 | Landing to Copper Mine | -7,71,-240 | -26,72,-257 | a way of a normal session | foot | -
+golemforge | 105 | Landing to Iron Mine pad | -7,71,-240 | -30,78,-304 | a way of a normal session | foot | -
+golemforge | 106 | Landing to Gold Mine pad | -7,71,-240 | 16,85,-303 | a way of a normal session | foot | -
+golemforge | 107 | Landing to Golemheart Mine | -7,71,-240 | -4,66,-280 | a way of a normal session | foot | -
+golemforge | 108 | Landing to Novice Normandy | -7,71,-240 | -5,55,-305 | a way of a normal session | foot | -
+golemforge | 109 | Landing to Voidfisher Victor | -7,71,-240 | -22,71,-283 | a way of a normal session | foot | -
+golemforge | 110 | Landing to Waxin' Wally | -7,71,-240 | 7,104,-313 | a way of a normal session | foot | -
+golemforge | 111 | Landing to Vault | -7,71,-240 | 14,71,-256 | a way of a normal session | foot | -
+golemforge | 112 | Landing to Deep Caverns pad | -7,71,-240 | -11,90,-314 | a way of a normal session | foot | -
+golemforge | 113 | Copper Mine to the Copper Forger | -45,72,-263 | -67,75,-275 | a way of a normal session | foot | -
+golemforge | 114 | Copper Forger to the Golem | -67,75,-275 | -62,56,-270 | a way of a normal session | foot | -
+golemforge | 115 | Iron Mine to the Iron Forger | -53,81,-315 | -59,84,-316 | a way of a normal session | foot | -
+golemforge | 116 | Gold Mine to the Mint | 37,86,-315 | 59,97,-298 | a way of a normal session | foot | -

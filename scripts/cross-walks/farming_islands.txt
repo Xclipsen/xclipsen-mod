@@ -1,0 +1,125 @@
+# Whole crossings for the simulation and the offline walks (scripts/cross-walks.sh). See README.md here.
+# Same format as src/testmod/resources/xclipsen_testmod_trips. Trips named "Tour n" belong together: each leg starts where the last one ended.
+
+island | farming_islands | THE_FARMING_ISLANDS | 113,71,-208 | overworld
+
+# 40a: 328 blocks apart, way on foot 406, +5 high
+farming_islands | 40a | Shepherd to 138 90 -586 (part A) | 387,85,-373 | 138,90,-586 | one end of the island to the other | foot | -
+# 40b: 328 blocks apart, way on foot 397, -5 high
+farming_islands | 40b | 138 90 -586 to Shepherd (part A) | 138,90,-586 | 387,85,-373 | one end of the island to the other, the way back | foot | -
+# 41a: 253 blocks apart, way on foot 444, -35 high
+farming_islands | 41a | 138 90 -586 to Mushroom (part A) | 138,90,-586 | 277,55,-378 | one end of the island to the other | foot | -
+# 41b: 253 blocks apart, way on foot 466, +35 high
+farming_islands | 41b | Mushroom to 138 90 -586 (part A) | 277,55,-378 | 138,90,-586 | one end of the island to the other, the way back | foot | -
+# 42a: 278 blocks apart, way on foot 384, +42 high
+farming_islands | 42a | 229 41 -584 to 332 83 -329 (part A) | 229,41,-584 | 332,83,-329 | one end of the island to the other | foot | -
+# 42b: 278 blocks apart, way on foot 351, -42 high
+farming_islands | 42b | 332 83 -329 to 229 41 -584 (part A) | 332,83,-329 | 229,41,-584 | one end of the island to the other, the way back | foot | -
+# 43a: 104 blocks apart, way on foot 440, -33 high
+farming_islands | 43a | 156 77 -357 to Overgrown Mushroom Cave (part A) | 156,77,-357 | 221,44,-431 | one end of the island to the other | foot | -
+# 43b: 104 blocks apart, way on foot 510, +33 high
+farming_islands | 43b | Overgrown Mushroom Cave to 156 77 -357 (part A) | 221,44,-431 | 156,77,-357 | one end of the island to the other, the way back | foot | -
+# 44a: 273 blocks apart, way on foot 338, -29 high
+farming_islands | 44a | 244 112 -586 to 332 83 -329 (part A) | 244,112,-586 | 332,83,-329 | one end of the island to the other | foot | -
+# 44b: 273 blocks apart, way on foot 353, +29 high
+farming_islands | 44b | 332 83 -329 to 244 112 -586 (part A) | 332,83,-329 | 244,112,-586 | one end of the island to the other, the way back | foot | -
+# 45a: 93 blocks apart, way on foot 500, +33 high
+farming_islands | 45a | Overgrown Mushroom Cave to /warp desert (part A) | 221,44,-431 | 159,77,-370 | one end of the island to the other | foot | -
+# 45b: 93 blocks apart, way on foot 425, -33 high
+farming_islands | 45b | /warp desert to Overgrown Mushroom Cave (part A) | 159,77,-370 | 221,44,-431 | one end of the island to the other, the way back | foot | -
+# 46a: 173 blocks apart, way on foot 337, -113 high
+farming_islands | 46a | 262 154 -443 to Glowing Mushroom Cave (part A) | 262,154,-443 | 239,41,-572 | from the highest to the deepest place | foot | -
+# 46b: 173 blocks apart, way on foot 563, +113 high
+farming_islands | 46b | Glowing Mushroom Cave to 262 154 -443 (part A) | 239,41,-572 | 262,154,-443 | from the highest to the deepest place, the way back | foot | -
+# 47a: 95 blocks apart, way on foot 467, +48 high
+farming_islands | 47a | 191 42 -524 to 138 90 -586 (part A) | 191,42,-524 | 138,90,-586 | through the middle | foot | -
+# 47b: 95 blocks apart, way on foot 394, -48 high
+farming_islands | 47b | 138 90 -586 to 191 42 -524 (part A) | 138,90,-586 | 191,42,-524 | through the middle, the way back | foot | -
+# 48a: 231 blocks apart, way on foot 327, -30 high
+farming_islands | 48a | /warp desert to 322 47 -531 (part A) | 159,77,-370 | 322,47,-531 | a daily way from a landing | foot | -
+# 48b: 231 blocks apart, way on foot 330, +30 high
+farming_islands | 48b | 322 47 -531 to /warp desert (part A) | 322,47,-531 | 159,77,-370 | a daily way from a landing, the way back | foot | -
+# 49a: 72 blocks apart, way on foot 311, -57 high
+farming_islands | 49a | /warp trapper to 322 47 -531 (part A) | 281,104,-548 | 322,47,-531 | a daily way from a landing | foot | -
+# 49b: 72 blocks apart, way on foot 362, +57 high
+farming_islands | 49b | 322 47 -531 to /warp trapper (part A) | 322,47,-531 | 281,104,-548 | a daily way from a landing, the way back | foot | -
+# 50a: 226 blocks apart, way on foot 353, +42 high
+farming_islands | 50a | /warp glowing to Shepherd (part A) | 205,43,-500 | 387,85,-373 | a daily way from a landing | foot | -
+# 50b: 226 blocks apart, way on foot 301, -42 high
+farming_islands | 50b | Shepherd to /warp glowing (part A) | 387,85,-373 | 205,43,-500 | a daily way from a landing, the way back | foot | -
+# 60a: 131 blocks apart, way on foot 157, +11 high
+farming_islands | 60a | Tour 60, leg 1: to 138 90 -586 (part A) | 206,79,-475 | 138,90,-586 | goals in a row without a new start | foot | -
+# 60b: 103 blocks apart, way on foot 343, -49 high
+farming_islands | 60b | Tour 60, leg 2: to 229 41 -584 (part A) | 138,90,-586 | 229,41,-584 | goals in a row without a new start | foot | -
+# 60c: 107 blocks apart, way on foot 156, +6 high
+farming_islands | 60c | Tour 60, leg 3: to 322 47 -531 (part A) | 229,41,-584 | 322,47,-531 | goals in a row without a new start | foot | -
+# 60d: 82 blocks apart, way on foot 238, +55 high
+farming_islands | 60d | Tour 60, leg 4: to Hunter Ava (part A) | 322,47,-531 | 319,102,-470 | goals in a row without a new start | foot | -
+# 60e: 120 blocks apart, way on foot 131, -17 high
+farming_islands | 60e | Tour 60, leg 5: to Shepherd (part A) | 319,102,-470 | 387,85,-373 | goals in a row without a new start | foot | -
+# 60f: 114 blocks apart, way on foot 271, -30 high
+farming_islands | 60f | Tour 60, leg 6: to Mushroom (part A) | 387,85,-373 | 277,55,-378 | goals in a row without a new start | foot | -
+# 60g: 125 blocks apart, way on foot 415, +22 high
+farming_islands | 60g | Tour 60, leg 7: to 156 77 -357 (part A) | 277,55,-378 | 156,77,-357 | goals in a row without a new start | foot | -
+# 61a: 70 blocks apart, way on foot 73, -2 high
+farming_islands | 61a | Tour 61, leg 1: to 332 83 -329 (part A) | 387,85,-373 | 332,83,-329 | short goals in a row | foot | -
+# 61b: 143 blocks apart, way on foot 184, +19 high
+farming_islands | 61b | Tour 61, leg 2: to Hunter Ava (part A) | 332,83,-329 | 319,102,-470 | short goals in a row | foot | -
+# 61c: 80 blocks apart, way on foot 98, +1 high
+farming_islands | 61c | Tour 61, leg 3: to 307 103 -549 (part A) | 319,102,-470 | 307,103,-549 | short goals in a row | foot | -
+# 61d: 26 blocks apart, way on foot 58, +1 high
+farming_islands | 61d | Tour 61, leg 4: to /warp trapper (part A) | 307,103,-549 | 281,104,-548 | short goals in a row | foot | -
+# 61e: 54 blocks apart, way on foot 131, +8 high
+farming_islands | 61e | Tour 61, leg 5: to 244 112 -586 (part A) | 281,104,-548 | 244,112,-586 | short goals in a row | foot | -
+# 61f: 65 blocks apart, way on foot 71, -22 high
+farming_islands | 61f | Tour 61, leg 6: to Cocoa Beans (part A) | 244,112,-586 | 202,90,-542 | short goals in a row | foot | -
+# 61g: 68 blocks apart, way on foot 76, -11 high
+farming_islands | 61g | Tour 61, leg 7: to 206 79 -475 (part A) | 202,90,-542 | 206,79,-475 | short goals in a row | foot | -
+# 61h: 115 blocks apart, way on foot 131, -2 high
+farming_islands | 61h | Tour 61, leg 8: to /warp desert (part A) | 206,79,-475 | 159,77,-370 | short goals in a row | foot | -
+# 51a: 31 blocks apart, way on foot 44, -5 high
+farming_islands | 51a | Desert Mountain to Desert Mountain (part B) | 274,157,-554 | 247,152,-568 | one end of the island to the other | foot | -
+# 51b: 31 blocks apart, way on foot 51, +5 high
+farming_islands | 51b | Desert Mountain to Desert Mountain (part B) | 247,152,-568 | 274,157,-554 | one end of the island to the other, the way back | foot | -
+# 52a: 25 blocks apart, way on foot 61, +7 high
+farming_islands | 52a | Desert Mountain to Desert Mountain (part B) | 247,152,-568 | 271,159,-564 | one end of the island to the other | foot | -
+# 52b: 25 blocks apart, way on foot 47, -7 high
+farming_islands | 52b | Desert Mountain to Desert Mountain (part B) | 271,159,-564 | 247,152,-568 | one end of the island to the other, the way back | foot | -
+# 53a: 44 blocks apart, way on foot 78, -41 high
+farming_islands | 53a | Spaceman to Desert Mountain (part B) | 259,184,-565 | 243,143,-563 | from the highest to the deepest place | foot | -
+# 53b: 44 blocks apart, way on foot none, +41 high
+farming_islands | 53b | Desert Mountain to Spaceman (part B) | 243,143,-563 | 259,184,-565 | from the highest to the deepest place, the way back | - | -
+# 54a: 123 blocks apart, way on foot 166, +32 high
+farming_islands | 54a | Landing to 181 103 -306 (part C) | 113,71,-208 | 181,103,-306 | one end of the island to the other | foot | -
+# 54b: 123 blocks apart, way on foot 131, -32 high
+farming_islands | 54b | 181 103 -306 to Landing (part C) | 181,103,-306 | 113,71,-208 | one end of the island to the other, the way back | foot | -
+# 55a: 119 blocks apart, way on foot 154, -7 high
+farming_islands | 55a | 210 97 -245 to Windmill Operator (part C) | 210,97,-245 | 97,90,-283 | one end of the island to the other | foot | -
+# 55b: 119 blocks apart, way on foot 160, +7 high
+farming_islands | 55b | Windmill Operator to 210 97 -245 (part C) | 97,90,-283 | 210,97,-245 | one end of the island to the other, the way back | foot | -
+# 56a: 117 blocks apart, way on foot 124, -33 high
+farming_islands | 56a | 181 103 -306 to 111 70 -218 (part C) | 181,103,-306 | 111,70,-218 | from the highest to the deepest place | foot | -
+# 56b: 117 blocks apart, way on foot 155, +33 high
+farming_islands | 56b | 111 70 -218 to 181 103 -306 (part C) | 111,70,-218 | 181,103,-306 | from the highest to the deepest place, the way back | foot | -
+# 57a: 76 blocks apart, way on foot 88, +12 high
+farming_islands | 57a | 111 70 -218 to 154 82 -280 (part C) | 111,70,-218 | 154,82,-280 | through the middle | foot | -
+# 57b: 76 blocks apart, way on foot 81, -12 high
+farming_islands | 57b | 154 82 -280 to 111 70 -218 (part C) | 154,82,-280 | 111,70,-218 | through the middle, the way back | foot | -
+# 58a: 75 blocks apart, way on foot 104, +11 high
+farming_islands | 58a | Landing to The Barn (part C) | 113,71,-208 | 111,82,-282 | a daily way from a landing | foot | -
+# 58b: 75 blocks apart, way on foot 84, -11 high
+farming_islands | 58b | The Barn to Landing (part C) | 111,82,-282 | 113,71,-208 | a daily way from a landing, the way back | foot | -
+# 62a: 52 blocks apart, way on foot 80, +2 high
+farming_islands | 62a | Tour 62, leg 1: to The Barn (part C) | 97,90,-283 | 142,92,-308 | goals in a row without a new start | foot | -
+# 62b: 41 blocks apart, way on foot 57, +11 high
+farming_islands | 62b | Tour 62, leg 2: to 181 103 -306 (part C) | 142,92,-308 | 181,103,-306 | goals in a row without a new start | foot | -
+# 62c: 68 blocks apart, way on foot 84, -6 high
+farming_islands | 62c | Tour 62, leg 3: to 210 97 -245 (part C) | 181,103,-306 | 210,97,-245 | goals in a row without a new start | foot | -
+# 62d: 55 blocks apart, way on foot 55, -23 high
+farming_islands | 62d | Tour 62, leg 4: to 178 74 -207 (part C) | 210,97,-245 | 178,74,-207 | goals in a row without a new start | foot | -
+# 62e: 49 blocks apart, way on foot 56, -1 high
+farming_islands | 62e | Tour 62, leg 5: to Farmhand (part C) | 178,74,-207 | 143,73,-241 | goals in a row without a new start | foot | -
+# 62f: 45 blocks apart, way on foot 47, -2 high
+farming_islands | 62f | Tour 62, leg 6: to Landing (part C) | 143,73,-241 | 113,71,-208 | goals in a row without a new start | foot | -
+# 62g: 48 blocks apart, way on foot 58, +2 high
+farming_islands | 62g | Tour 62, leg 7: to Husbandry Merchant (part C) | 113,71,-208 | 117,73,-256 | goals in a row without a new start | foot | -

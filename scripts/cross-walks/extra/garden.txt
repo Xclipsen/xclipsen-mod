@@ -1,0 +1,10 @@
+# Additions to islands/cross/garden.txt: what players do there and the crossings miss. Written by islands/work/ways/extra.py; starts and goals are snapped to a dry stand.
+
+island | garden | GARDEN | -5,71,17 | overworld
+
+# 70a: 72 blocks apart, way on foot 74, a player's way 74, +2 high
+garden | 70a | Landing to plot south | -5,71,17 | 0,73,89 | a daily way the crossings miss | foot | -
+# 71a: 107 blocks apart, way on foot 113, a player's way 113, +2 high
+garden | 71a | Landing to plot north | -5,71,17 | 0,73,-90 | a daily way the crossings miss | foot | -
+# 72a: 38 blocks apart, way on foot 40, a player's way 40, +1 high
+garden | 72a | Landing to Visitors at the desk | -5,71,17 | 3,72,-20 | a daily way the crossings miss | foot | -

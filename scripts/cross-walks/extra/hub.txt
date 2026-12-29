@@ -1,0 +1,46 @@
+# Additions to islands/cross/hub.txt: what players do there and the crossings miss. Written by islands/work/ways/extra.py; starts and goals are snapped to a dry stand.
+
+island | hub | HUB | 0,78,-2 | overworld
+
+# 70a: 174 blocks apart, way on foot 194, a player's way 184, -8 high
+hub | 70a | Landing to Coal Mine | 0,77,-2 | -20,69,-175 | a daily way the crossings miss | foot | -
+# 71a: 260 blocks apart, way on foot 330, a player's way 288, -53 high
+hub | 71a | /warp castle to Hub landing | -250,130,44 | 0,77,-2 | a daily way the crossings miss | foot | -
+# 72a: 120 blocks apart, way on foot 224, a player's way 153, -1 high (needs: D+J)
+hub | 72a | Landing to Hoppity | 0,77,-2 | 23,76,116 | a daily way the crossings miss | foot | -
+# 73a: 161 blocks apart, way on foot 173, a player's way 173, +5 high
+hub | 73a | Blacksmith to Museum curator | 10,63,-127 | 27,68,33 | a daily way the crossings miss | foot | -
+# 74a: 121 blocks apart, way on foot none, a player's way 321, +104 high (needs: G)
+hub | 74a | Landing to Weather Station | 0,77,-2 | 2,181,59 | a daily way the crossings miss | - | -
+# 75a: 132 blocks apart, way on foot 142, a player's way 142, -3 high
+hub | 75a | Landing to Lumber Merchant | 0,77,-2 | -126,74,-42 | a daily way the crossings miss | foot | -
+# 76a: 53 blocks apart, way on foot none, a player's way 56, -43 high (needs: D+J)
+hub | 76a | /warp wizard to Hoppity | 44,119,93 | 23,76,116 | a daily way the crossings miss | - | -
+# 77a: 32 blocks apart, way on foot 33, a player's way 33, +2 high
+hub | 77a | /warp carnival to Fisherman | -87,71,-2 | -81,73,29 | a daily way the crossings miss | foot | -
+# 78a: 38 blocks apart, way on foot 39, a player's way 39, -10 high
+hub | 78a | /warp da to Fairy Pond | 91,75,173 | 106,65,139 | a daily way the crossings miss | foot | -
+# 79a: 128 blocks apart, way on foot 139, a player's way 139, -4 high
+hub | 79a | Landing to Farm Merchant | 0,77,-2 | 62,73,-114 | a daily way the crossings miss | foot | -
+# 80a: 197 blocks apart, way on foot 235, a player's way 235, -10 high
+hub | 80a | Landing to Colosseum | 0,77,-2 | 150,67,126 | a daily way the crossings miss | foot | -
+# 81a: 92 blocks apart, way on foot 106, a player's way 106, -7 high
+hub | 81a | Landing to Thaumaturgist | 0,77,-2 | -60,70,-71 | a daily way the crossings miss | foot | -
+# 82a: 82 blocks apart, way on foot 139, a player's way 139, +6 high
+hub | 82a | /warp crypt to Maddox | -161,62,-107 | -83,68,-131 | a daily way the crossings miss | foot | -
+# 83a: 49 blocks apart, way on foot 72, a player's way 60, -11 high (needs: D)
+hub | 83a | Landing to Seymour | 0,77,-2 | 28,66,-41 | a daily way the crossings miss | foot | -
+# 90a: 12 blocks apart, way on foot 23, a player's way 23, -5 high
+hub | 90a | Tour 90, leg 1: Fishing hotspots 1 | 94,69,-46 | 97,64,-57 | goals in a row as in a session (Fishing hotspots) | foot | -
+# 90b: 17 blocks apart, way on foot 56, a player's way 17, -2 high (needs: D+S)
+hub | 90b | Tour 90, leg 2: Fishing hotspots 2 | 97,64,-57 | 114,62,-57 | goals in a row as in a session (Fishing hotspots) | foot | -
+# 90c: 44 blocks apart, way on foot 81, a player's way 74, +0 high
+hub | 90c | Tour 90, leg 3: Fishing hotspots 3 | 114,62,-57 | 86,62,-23 | goals in a row as in a session (Fishing hotspots) | foot | -
+# 90d: 36 blocks apart, way on foot none, a player's way 36, +8 high (needs: J+G)
+hub | 90d | Tour 90, leg 4: Fishing hotspots 4 | 86,62,-23 | 51,70,-26 | goals in a row as in a session (Fishing hotspots) | - | -
+# 90e: 33 blocks apart, way on foot 37, a player's way 37, -1 high
+hub | 90e | Tour 90, leg 5: Fishing hotspots 5 | 51,70,-26 | 47,69,-59 | goals in a row as in a session (Fishing hotspots) | foot | -
+# 90f: 103 blocks apart, way on foot 169, a player's way 135, -2 high (needs: G)
+hub | 90f | Tour 90, leg 6: Fishing hotspots 6 | 47,69,-59 | 59,67,43 | goals in a row as in a session (Fishing hotspots) | foot | -
+# 90g: 100 blocks apart, way on foot 117, a player's way 117, -4 high
+hub | 90g | Tour 90, leg 7: Fishing hotspots 7 | 59,67,43 | 110,63,129 | goals in a row as in a session (Fishing hotspots) | foot | -

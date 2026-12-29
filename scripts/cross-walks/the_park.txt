@@ -1,0 +1,135 @@
+# Whole crossings for the simulation and the offline walks (scripts/cross-walks.sh). See README.md here.
+# Same format as src/testmod/resources/xclipsen_testmod_trips. Trips named "Tour n" belong together: each leg starts where the last one ended.
+
+island | the_park | THE_PARK | -266,79,-18 | overworld
+
+# 40a: 97 blocks apart, way on foot 102, +0 high
+the_park | 40a | -415 110 82 to Worker Xavier (part A) | -415,110,82 | -424,110,-15 | one end of the island to the other | foot | -
+# 40b: 97 blocks apart, way on foot 102, +0 high
+the_park | 40b | Worker Xavier to -415 110 82 (part A) | -424,110,-15 | -415,110,82 | one end of the island to the other, the way back | foot | -
+# 41a: 89 blocks apart, way on foot 97, +0 high
+the_park | 41a | -415 110 82 to -440 110 -3 (part A) | -415,110,82 | -440,110,-3 | one end of the island to the other | foot | -
+# 41b: 89 blocks apart, way on foot 97, +0 high
+the_park | 41b | -440 110 -3 to -415 110 82 (part A) | -440,110,-3 | -415,110,82 | one end of the island to the other, the way back | foot | -
+# 42a: 87 blocks apart, way on foot 91, -1 high
+the_park | 42a | Worker Xavier to Melody (part A) | -424,110,-15 | -413,109,71 | one end of the island to the other | foot | -
+# 42b: 87 blocks apart, way on foot 92, +1 high
+the_park | 42b | Melody to Worker Xavier (part A) | -413,109,71 | -424,110,-15 | one end of the island to the other, the way back | foot | -
+# 43a: 79 blocks apart, way on foot 86, -1 high
+the_park | 43a | -440 110 -3 to Melody (part A) | -440,110,-3 | -413,109,71 | one end of the island to the other | foot | -
+# 43b: 79 blocks apart, way on foot 86, +1 high
+the_park | 43b | Melody to -440 110 -3 (part A) | -413,109,71 | -440,110,-3 | one end of the island to the other, the way back | foot | -
+# 44a: 60 blocks apart, way on foot 65, +1 high
+the_park | 44a | Savanna Woodland to -459 110 17 (part A) | -415,109,58 | -459,110,17 | one end of the island to the other | foot | -
+# 44b: 60 blocks apart, way on foot 64, -1 high
+the_park | 44b | -459 110 17 to Savanna Woodland (part A) | -459,110,17 | -415,109,58 | one end of the island to the other, the way back | foot | -
+# 45a: 59 blocks apart, way on foot 65, +0 high
+the_park | 45a | Savanna Woodland to -416 109 -1 (part A) | -415,109,58 | -416,109,-1 | one end of the island to the other | foot | -
+# 45b: 59 blocks apart, way on foot 64, +0 high
+the_park | 45b | -416 109 -1 to Savanna Woodland (part A) | -416,109,-1 | -415,109,58 | one end of the island to the other, the way back | foot | -
+# 46a: 77 blocks apart, way on foot 83, +2 high
+the_park | 46a | -431 108 7 to -415 110 82 (part A) | -431,108,7 | -415,110,82 | through the middle | foot | -
+# 46b: 77 blocks apart, way on foot 82, -2 high
+the_park | 46b | -415 110 82 to -431 108 7 (part A) | -415,110,82 | -431,108,7 | through the middle, the way back | foot | -
+# 60a: 28 blocks apart, way on foot 30, +0 high
+the_park | 60a | Tour 60, leg 1: to -440 110 -3 (part A) | -459,110,17 | -440,110,-3 | goals in a row without a new start | foot | -
+# 60b: 20 blocks apart, way on foot 21, +0 high
+the_park | 60b | Tour 60, leg 2: to Worker Xavier (part A) | -440,110,-3 | -424,110,-15 | goals in a row without a new start | foot | -
+# 60c: 41 blocks apart, way on foot 44, -1 high
+the_park | 60c | Tour 60, leg 3: to -407 109 22 (part A) | -424,110,-15 | -407,109,22 | goals in a row without a new start | foot | -
+# 60d: 24 blocks apart, way on foot 26, -1 high
+the_park | 60d | Tour 60, leg 4: to mole (part A) | -407,109,22 | -426,108,36 | goals in a row without a new start | foot | -
+# 60e: 47 blocks apart, way on foot 52, +2 high
+the_park | 60e | Tour 60, leg 5: to -415 110 82 (part A) | -426,108,36 | -415,110,82 | goals in a row without a new start | foot | -
+# 60f: 41 blocks apart, way on foot 50, -3 high
+the_park | 60f | Tour 60, leg 6: to Savanna Woodland (part A) | -415,110,82 | -435,107,46 | goals in a row without a new start | foot | -
+# 61a: 37 blocks apart, way on foot 39, -1 high
+the_park | 61a | Tour 61, leg 1: to -422 109 46 (part A) | -415,110,82 | -422,109,46 | short goals in a row | foot | -
+# 61b: 34 blocks apart, way on foot 37, +1 high
+the_park | 61b | Tour 61, leg 2: to Master Tactician Funk (part A) | -422,109,46 | -452,110,29 | short goals in a row | foot | -
+# 61c: 34 blocks apart, way on foot 38, +0 high
+the_park | 61c | Tour 61, leg 3: to -440 110 -3 (part A) | -452,110,29 | -440,110,-3 | short goals in a row | foot | -
+# 61d: 35 blocks apart, way on foot 40, +0 high
+the_park | 61d | Tour 61, leg 4: to -455 110 29 (part A) | -440,110,-3 | -455,110,29 | short goals in a row | foot | -
+# 61e: 33 blocks apart, way on foot 35, -2 high
+the_park | 61e | Tour 61, leg 5: to -431 108 7 (part A) | -455,110,29 | -431,108,7 | short goals in a row | foot | -
+# 61f: 38 blocks apart, way on foot 41, +1 high
+the_park | 61f | Tour 61, leg 6: to -408 109 37 (part A) | -431,108,7 | -408,109,37 | short goals in a row | foot | -
+# 61g: 34 blocks apart, way on foot 37, +0 high
+the_park | 61g | Tour 61, leg 7: to Melody (part A) | -408,109,37 | -413,109,71 | short goals in a row | foot | -
+# 61h: 33 blocks apart, way on foot 40, -2 high
+the_park | 61h | Tour 61, leg 8: to Savanna Woodland (part A) | -413,109,71 | -435,107,46 | short goals in a row | foot | -
+# 47a: 111 blocks apart, way on foot 130, -6 high
+the_park | 47a | -411 123 -117 to -484 117 -33 (part B) | -411,123,-117 | -484,117,-33 | one end of the island to the other | foot | -
+# 47b: 111 blocks apart, way on foot 134, +6 high
+the_park | 47b | -484 117 -33 to -411 123 -117 (part B) | -484,117,-33 | -411,123,-117 | one end of the island to the other, the way back | foot | -
+# 48a: 111 blocks apart, way on foot 131, +13 high
+the_park | 48a | -484 117 -33 to Romeo & Juliette (part B) | -484,117,-33 | -417,130,-121 | one end of the island to the other | foot | -
+# 48b: 111 blocks apart, way on foot 121, -13 high
+the_park | 48b | Romeo & Juliette to -484 117 -33 (part B) | -417,130,-121 | -484,117,-33 | one end of the island to the other, the way back | foot | -
+# 49a: 83 blocks apart, way on foot 93, -8 high
+the_park | 49a | -438 125 -102 to -484 117 -33 (part B) | -438,125,-102 | -484,117,-33 | through the middle | foot | -
+# 49b: 83 blocks apart, way on foot 99, +8 high
+the_park | 49b | -484 117 -33 to -438 125 -102 (part B) | -484,117,-33 | -438,125,-102 | through the middle, the way back | foot | -
+# 50a: 50 blocks apart, way on foot 79, +6 high
+the_park | 50a | /warp jungle to -461 127 -83 (part B) | -467,121,-34 | -461,127,-83 | a daily way from a landing | foot | -
+# 50b: 50 blocks apart, way on foot 56, -6 high
+the_park | 50b | -461 127 -83 to /warp jungle (part B) | -461,127,-83 | -467,121,-34 | a daily way from a landing, the way back | foot | -
+# 62a: 26 blocks apart, way on foot 28, -2 high
+the_park | 62a | Tour 62, leg 1: to -460 123 -97 (part B) | -481,125,-82 | -460,123,-97 | goals in a row without a new start | foot | -
+# 62b: 53 blocks apart, way on foot 61, +0 high
+the_park | 62b | Tour 62, leg 2: to -411 123 -117 (part B) | -460,123,-97 | -411,123,-117 | goals in a row without a new start | foot | -
+# 62c: 64 blocks apart, way on foot 78, -3 high
+the_park | 62c | Tour 62, leg 3: to -450 120 -66 (part B) | -411,123,-117 | -450,120,-66 | goals in a row without a new start | foot | -
+# 62d: 47 blocks apart, way on foot 52, -3 high
+the_park | 62d | Tour 62, leg 4: to -484 117 -33 (part B) | -450,120,-66 | -484,117,-33 | goals in a row without a new start | foot | -
+# 62e: 37 blocks apart, way on foot 46, +4 high
+the_park | 62e | Tour 62, leg 5: to -478 121 -69 (part B) | -484,117,-33 | -478,121,-69 | goals in a row without a new start | foot | -
+# 51a: 92 blocks apart, way on foot 103, +5 high
+the_park | 51a | Vanessa to -290 81 12 (part C) | -305,76,-79 | -290,81,12 | one end of the island to the other | foot | -
+# 51b: 92 blocks apart, way on foot 100, -5 high
+the_park | 51b | -290 81 12 to Vanessa (part C) | -290,81,12 | -305,76,-79 | one end of the island to the other, the way back | foot | -
+# 52a: 71 blocks apart, way on foot 121, -6 high
+the_park | 52a | -290 81 12 to Fishing Hotspot (part C) | -290,81,12 | -316,75,-54 | one end of the island to the other | foot | -
+# 52b: 71 blocks apart, way on foot 125, +6 high
+the_park | 52b | Fishing Hotspot to -290 81 12 (part C) | -316,75,-54 | -290,81,12 | one end of the island to the other, the way back | foot | -
+# 53a: 71 blocks apart, way on foot 98, +6 high
+the_park | 53a | -318 75 -67 to -283 81 -5 (part C) | -318,75,-67 | -283,81,-5 | through the middle | foot | -
+# 53b: 71 blocks apart, way on foot 94, -6 high
+the_park | 53b | -283 81 -5 to -318 75 -67 (part C) | -283,81,-5 | -318,75,-67 | through the middle, the way back | foot | -
+# 54a: 72 blocks apart, way on foot 80, -3 high
+the_park | 54a | Landing to Vanessa (part C) | -266,79,-18 | -305,76,-79 | a daily way from a landing | foot | -
+# 54b: 72 blocks apart, way on foot 82, +3 high
+the_park | 54b | Vanessa to Landing (part C) | -305,76,-79 | -266,79,-18 | a daily way from a landing, the way back | foot | -
+# 55a: 92 blocks apart, way on foot 104, +0 high
+the_park | 55a | -356 90 -11 to -333 90 78 (part D) | -356,90,-11 | -333,90,78 | one end of the island to the other | foot | -
+# 55b: 92 blocks apart, way on foot 104, +0 high
+the_park | 55b | -333 90 78 to -356 90 -11 (part D) | -333,90,78 | -356,90,-11 | one end of the island to the other, the way back | foot | -
+# 56a: 84 blocks apart, way on foot 104, +0 high
+the_park | 56a | -333 90 78 to -371 90 3 (part D) | -333,90,78 | -371,90,3 | one end of the island to the other | foot | -
+# 56b: 84 blocks apart, way on foot 100, +0 high
+the_park | 56b | -371 90 3 to -333 90 78 (part D) | -371,90,3 | -333,90,78 | one end of the island to the other, the way back | foot | -
+# 57a: 79 blocks apart, way on foot 90, +0 high
+the_park | 57a | -343 90 67 to -356 90 -11 (part D) | -343,90,67 | -356,90,-11 | through the middle | foot | -
+# 57b: 79 blocks apart, way on foot 90, +0 high
+the_park | 57b | -356 90 -11 to -343 90 67 (part D) | -356,90,-11 | -343,90,67 | through the middle, the way back | foot | -
+# 63a: 21 blocks apart, way on foot 22, +0 high
+the_park | 63a | Tour 63, leg 1: to -371 90 3 (part D) | -369,90,24 | -371,90,3 | goals in a row without a new start | foot | -
+# 63b: 21 blocks apart, way on foot 23, +0 high
+the_park | 63b | Tour 63, leg 2: to -356 90 -11 (part D) | -371,90,3 | -356,90,-11 | goals in a row without a new start | foot | -
+# 63c: 43 blocks apart, way on foot 46, -2 high
+the_park | 63c | Tour 63, leg 3: to -338 88 28 (part D) | -356,90,-11 | -338,88,28 | goals in a row without a new start | foot | -
+# 63d: 26 blocks apart, way on foot 28, +2 high
+the_park | 63d | Tour 63, leg 4: to Viking Longhouse (part D) | -338,88,28 | -336,90,54 | goals in a row without a new start | foot | -
+# 63e: 24 blocks apart, way on foot 30, +0 high
+the_park | 63e | Tour 63, leg 5: to -333 90 78 (part D) | -336,90,54 | -333,90,78 | goals in a row without a new start | foot | -
+# 63f: 46 blocks apart, way on foot 64, -1 high
+the_park | 63f | Tour 63, leg 6: to Gustave (part D) | -333,90,78 | -363,89,43 | goals in a row without a new start | foot | -
+# 58a: 48 blocks apart, way on foot 54, +4 high
+the_park | 58a | -374 78 -91 to -392 82 -47 (part E) | -374,78,-91 | -392,82,-47 | one end of the island to the other | foot | -
+# 58b: 48 blocks apart, way on foot 52, -4 high
+the_park | 58b | -392 82 -47 to -374 78 -91 (part E) | -392,82,-47 | -374,78,-91 | one end of the island to the other, the way back | foot | -
+# 59a: 26 blocks apart, way on foot 62, +14 high
+the_park | 59a | -376 82 -52 to /warp howl (part E) | -376,82,-52 | -396,96,-62 | one end of the island to the other | foot | -
+# 59b: 26 blocks apart, way on foot 53, -14 high
+the_park | 59b | /warp howl to -376 82 -52 (part E) | -396,96,-62 | -376,82,-52 | one end of the island to the other, the way back | foot | -

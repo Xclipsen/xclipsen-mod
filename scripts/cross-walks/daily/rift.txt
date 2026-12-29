@@ -1,0 +1,35 @@
+island | rift | THE_RIFT | -45,122,69 | the_end
+
+rift | 100 | Landing to foot of the Wizard Tower | -45,122,69 | -53,82,81 | a way of a normal session | foot | -
+rift | 101 | Wizard Tower door to Wyld Woods | -48,71,95 | -117,70,60 | a way of a normal session | foot | -
+rift | 102 | Wizard Tower door to Motes Grubber | -48,71,95 | -92,66,156 | a way of a normal session | foot | -
+rift | 103 | Wizard Tower door to Shy | -48,71,95 | -81,70,112 | a way of a normal session | foot | -
+rift | 104 | Wizard Tower door to Porhtal | -48,71,95 | -158,71,160 | a way of a normal session | foot | -
+rift | 105 | Wizard Tower door to Leech Supreme | -48,71,95 | -151,34,52 | a way of a normal session | foot | -
+rift | 106 | Wizard Tower door to Dr Phear | -48,71,95 | -148,37,27 | a way of a normal session | foot | -
+rift | 107 | Wizard Tower door to Lagoon Hut | -48,71,95 | -187,68,59 | a way of a normal session | foot | -
+rift | 108 | Wizard Tower door to Village Plaza | -48,71,95 | -38,70,-52 | a way of a normal session | foot | -
+rift | 109 | Wizard Tower door to West Village | -48,71,95 | -84,73,-14 | a way of a normal session | foot | -
+rift | 110 | Wizard Tower door to Bacte | -48,71,95 | -135,70,-52 | a way of a normal session | foot | -
+rift | 111 | Wizard Tower door to Enigma's Crib | -48,71,95 | -44,72,105 | a way of a normal session | foot | -
+rift | 112 | Wizard Tower door to Roy | -48,71,95 | -206,76,49 | a way of a normal session | foot | -
+rift | 113 | Village Plaza to Dreadfarm | -38,70,-52 | -34,71,-119 | a way of a normal session | foot | -
+rift | 114 | Village Plaza to Colosseum | -38,70,-52 | -123,74,-95 | a way of a normal session | foot | -
+rift | 115 | Village Plaza to Living Cave | -38,70,-52 | 14,72,-150 | a way of a normal session | foot | -
+rift | 116 | Village Plaza to Barry Center | -38,70,-52 | -10,71,-93 | a way of a normal session | foot | -
+rift | 117 | Village Plaza to Motes Grubber | -38,70,-52 | -93,71,-74 | a way of a normal session | foot | -
+rift | 118 | Village Plaza to Barrier Street | -38,70,-52 | 45,73,-91 | a way of a normal session | foot | -
+rift | 119 | Village Plaza to Photon Pathway | -38,70,-52 | 59,71,-90 | a way of a normal session | foot | -
+rift | 120 | Village Plaza to Cosmo | -38,70,-52 | -66,71,-93 | a way of a normal session | foot | -
+rift | 121 | Village Plaza to Windmill | -38,70,-52 | -73,72,-149 | a way of a normal session | foot | -
+rift | 122 | Village Plaza to Berberis | -38,70,-52 | -63,72,-139 | a way of a normal session | foot | -
+rift | 123 | Village Plaza to Volt | -38,70,-52 | -34,71,-148 | a way of a normal session | foot | -
+rift | 124 | Village Plaza to Living Stillness | -38,70,-52 | 14,48,-197 | a way of a normal session | foot | -
+rift | 125 | Village Plaza to Ramero | -38,70,-52 | -49,69,-39 | a way of a normal session | foot | -
+rift | 126 | Village Plaza to Infested House | -38,70,-52 | -43,72,-104 | a way of a normal session | foot | -
+rift | 127 | Village Plaza to Mirrorverse | -38,70,-52 | -90,72,-130 | a way of a normal session | foot | -
+rift | 128 | Village Plaza to Photon Island | -38,70,-52 | 138,71,-13 | a way of a normal session | foot | -
+rift | 129 | Village Plaza to Gallery entrance | -38,70,-52 | 88,71,71 | a way of a normal session | foot | -
+rift | 130 | Mountaintop to Ubik, Split or Steal | 36,90,20 | -20,136,42 | a way of a normal session | foot | -
+rift | 131 | Mountaintop to Eleanor X | 36,90,20 | 23,155,41 | a way of a normal session | foot | -
+rift | 132 | Mountaintop to Fragment top | 36,90,20 | 9,180,37 | a way of a normal session | foot | -

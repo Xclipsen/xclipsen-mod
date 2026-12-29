@@ -1,0 +1,87 @@
+# Whole crossings for the simulation and the offline walks (scripts/cross-walks.sh). See README.md here.
+# Same format as src/testmod/resources/xclipsen_testmod_trips. Trips named "Tour n" belong together: each leg starts where the last one ended.
+
+island | critter_safari | SAFARI | -45,66,14 | overworld
+
+# 40a: 251 blocks apart, way on foot 340, -8 high
+critter_safari | 40a | -179 78 62 to 22 70 -88 (part A) | -179,78,62 | 22,70,-88 | one end of the island to the other | foot | -
+# 40b: 251 blocks apart, way on foot 560, +8 high
+critter_safari | 40b | 22 70 -88 to -179 78 62 (part A) | 22,70,-88 | -179,78,62 | one end of the island to the other, the way back | foot | -
+# 41a: 173 blocks apart, way on foot 366, -12 high
+critter_safari | 41a | -179 78 62 to -7 66 68 (part A) | -179,78,62 | -7,66,68 | one end of the island to the other | foot | -
+# 41b: 173 blocks apart, way on foot 415, +12 high
+critter_safari | 41b | -7 66 68 to -179 78 62 (part A) | -7,66,68 | -179,78,62 | one end of the island to the other, the way back | foot | -
+# 42a: 219 blocks apart, way on foot 279, -20 high
+critter_safari | 42a | 22 70 -88 to -102 50 91 (part A) | 22,70,-88 | -102,50,91 | one end of the island to the other | foot | -
+# 42b: 219 blocks apart, way on foot 291, +20 high
+critter_safari | 42b | -102 50 91 to 22 70 -88 (part A) | -102,50,91 | 22,70,-88 | one end of the island to the other, the way back | foot | -
+# 43a: 185 blocks apart, way on foot 315, -42 high
+critter_safari | 43a | -30 81 -104 to -84 39 68 (part A) | -30,81,-104 | -84,39,68 | one end of the island to the other | foot | -
+# 43b: 185 blocks apart, way on foot 364, +42 high
+critter_safari | 43b | -84 39 68 to -30 81 -104 (part A) | -84,39,68 | -30,81,-104 | one end of the island to the other, the way back | foot | -
+# 44a: 210 blocks apart, way on foot 326, +31 high
+critter_safari | 44a | -102 50 91 to -30 81 -104 (part A) | -102,50,91 | -30,81,-104 | one end of the island to the other | foot | -
+# 44b: 210 blocks apart, way on foot 298, -31 high
+critter_safari | 44b | -30 81 -104 to -102 50 91 (part A) | -30,81,-104 | -102,50,91 | one end of the island to the other, the way back | foot | -
+# 45a: 149 blocks apart, way on foot 352, +29 high
+critter_safari | 45a | -7 66 68 to -144 95 17 (part A) | -7,66,68 | -144,95,17 | one end of the island to the other | foot | -
+# 45b: 149 blocks apart, way on foot 293, -29 high
+critter_safari | 45b | -144 95 17 to -7 66 68 (part A) | -144,95,17 | -7,66,68 | one end of the island to the other, the way back | foot | -
+# 46a: 126 blocks apart, way on foot 224, -75 high
+critter_safari | 46a | -120 114 -27 to -84 39 68 (part A) | -120,114,-27 | -84,39,68 | from the highest to the deepest place | foot | -
+# 46b: 126 blocks apart, way on foot 344, +75 high
+critter_safari | 46b | -84 39 68 to -120 114 -27 (part A) | -84,39,68 | -120,114,-27 | from the highest to the deepest place, the way back | foot | -
+# 47a: 209 blocks apart, way on foot 309, +10 high
+critter_safari | 47a | Gem Podiums to 22 70 -88 (part A) | -135,60,49 | 22,70,-88 | through the middle | foot | -
+# 47b: 209 blocks apart, way on foot 303, -10 high
+critter_safari | 47b | 22 70 -88 to Gem Podiums (part A) | 22,70,-88 | -135,60,49 | through the middle, the way back | foot | -
+# 48a: 127 blocks apart, way on foot 349, +10 high
+critter_safari | 48a | Landing to -85 76 -106 (part A) | -45,66,14 | -85,76,-106 | a daily way from a landing | foot | -
+# 48b: 127 blocks apart, way on foot 210, -10 high
+critter_safari | 48b | -85 76 -106 to Landing (part A) | -85,76,-106 | -45,66,14 | a daily way from a landing, the way back | foot | -
+# 60a: 94 blocks apart, way on foot 111, -38 high
+critter_safari | 60a | Tour 60, leg 1: to -85 76 -106 (part A) | -120,114,-27 | -85,76,-106 | goals in a row without a new start | foot | -
+# 60b: 55 blocks apart, way on foot 215, +5 high
+critter_safari | 60b | Tour 60, leg 2: to -30 81 -104 (part A) | -85,76,-106 | -30,81,-104 | goals in a row without a new start | foot | -
+# 60c: 56 blocks apart, way on foot 199, -11 high
+critter_safari | 60c | Tour 60, leg 3: to 22 70 -88 (part A) | -30,81,-104 | 22,70,-88 | goals in a row without a new start | foot | -
+# 60d: 84 blocks apart, way on foot 91, -4 high
+critter_safari | 60d | Tour 60, leg 4: to Haunted Biome (part A) | 22,70,-88 | 9,66,-5 | goals in a row without a new start | foot | -
+# 60e: 75 blocks apart, way on foot 92, +0 high
+critter_safari | 60e | Tour 60, leg 5: to -7 66 68 (part A) | 9,66,-5 | -7,66,68 | goals in a row without a new start | foot | -
+# 60f: 99 blocks apart, way on foot 134, -16 high
+critter_safari | 60f | Tour 60, leg 6: to -102 50 91 (part A) | -7,66,68 | -102,50,91 | goals in a row without a new start | foot | -
+# 60g: 87 blocks apart, way on foot 375, +28 high
+critter_safari | 60g | Tour 60, leg 7: to -179 78 62 (part A) | -102,50,91 | -179,78,62 | goals in a row without a new start | foot | -
+# 61a: 59 blocks apart, way on foot 78, +17 high
+critter_safari | 61a | Tour 61, leg 1: to -144 95 17 (part A) | -179,78,62 | -144,95,17 | short goals in a row | foot | -
+# 61b: 58 blocks apart, way on foot 67, -6 high
+critter_safari | 61b | Tour 61, leg 2: to Cavern Biome (part A) | -144,95,17 | -87,89,7 | short goals in a row | foot | -
+# 61c: 54 blocks apart, way on foot 76, +25 high
+critter_safari | 61c | Tour 61, leg 3: to -120 114 -27 (part A) | -87,89,7 | -120,114,-27 | short goals in a row | foot | -
+# 61d: 52 blocks apart, way on foot 61, -8 high
+critter_safari | 61d | Tour 61, leg 4: to -125 106 -78 (part A) | -120,114,-27 | -125,106,-78 | short goals in a row | foot | -
+# 61e: 57 blocks apart, way on foot 59, -30 high
+critter_safari | 61e | Tour 61, leg 5: to -85 76 -106 (part A) | -125,106,-78 | -85,76,-106 | short goals in a row | foot | -
+# 61f: 73 blocks apart, way on foot 98, -9 high
+critter_safari | 61f | Tour 61, leg 6: to Hunter Dennis (part A) | -85,76,-106 | -69,67,-35 | short goals in a row | foot | -
+# 61g: 47 blocks apart, way on foot 68, +30 high
+critter_safari | 61g | Tour 61, leg 7: to Haunted Biome (part A) | -69,67,-35 | -44,97,-62 | short goals in a row | foot | -
+# 61h: 47 blocks apart, way on foot 53, -16 high
+critter_safari | 61h | Tour 61, leg 8: to -30 81 -104 (part A) | -44,97,-62 | -30,81,-104 | short goals in a row | foot | -
+# 49a: 73 blocks apart, way on foot 96, -16 high
+critter_safari | 49a | 45 90 56 to -15 74 17 (part B) | 45,90,56 | -15,74,17 | one end of the island to the other | foot | -
+# 49b: 73 blocks apart, way on foot 112, +16 high
+critter_safari | 49b | -15 74 17 to 45 90 56 (part B) | -15,74,17 | 45,90,56 | one end of the island to the other, the way back | foot | -
+# 50a: 63 blocks apart, way on foot 139, -5 high
+critter_safari | 50a | 45 90 56 to Haunted Biome (part B) | 45,90,56 | 20,85,-2 | one end of the island to the other | foot | -
+# 50b: 63 blocks apart, way on foot 125, +5 high
+critter_safari | 50b | Haunted Biome to 45 90 56 (part B) | 20,85,-2 | 45,90,56 | one end of the island to the other, the way back | foot | -
+# 51a: 51 blocks apart, way on foot 62, -21 high
+critter_safari | 51a | 45 90 56 to 30 69 12 (part B) | 45,90,56 | 30,69,12 | from the highest to the deepest place | foot | -
+# 51b: 51 blocks apart, way on foot none, +21 high
+critter_safari | 51b | 30 69 12 to 45 90 56 (part B) | 30,69,12 | 45,90,56 | from the highest to the deepest place, the way back | - | -
+# 52a: 71 blocks apart, way on foot 107, +10 high
+critter_safari | 52a | Haunted Biome to 45 90 56 (part B) | 16,80,-8 | 45,90,56 | through the middle | foot | -
+# 52b: 71 blocks apart, way on foot 112, -10 high
+critter_safari | 52b | 45 90 56 to Haunted Biome (part B) | 45,90,56 | 16,80,-8 | through the middle, the way back | foot | -

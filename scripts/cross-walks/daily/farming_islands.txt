@@ -1,0 +1,38 @@
+island | farming_islands | THE_FARMING_ISLANDS | 113,71,-208 | overworld
+
+farming_islands | 100 | Landing to The Barn | 113,71,-208 | 142,93,-308 | a way of a normal session | foot | -
+farming_islands | 101 | Landing to Windmill | 113,71,-208 | 97,90,-283 | a way of a normal session | foot | -
+farming_islands | 102 | Landing to Farmhand | 113,71,-208 | 143,74,-241 | a way of a normal session | foot | -
+farming_islands | 103 | Landing to Husbandry Merchant | 113,71,-208 | 117,74,-256 | a way of a normal session | foot | -
+farming_islands | 104 | Landing to Desert pad | 113,71,-208 | 142,92,-306 | a way of a normal session | foot | -
+farming_islands | 105 | /warp desert to Jake | 160,77,-370 | 203,15,-497 | a way of a normal session | foot | -
+farming_islands | 106 | /warp desert to Beth | 160,77,-370 | 162,78,-360 | a way of a normal session | foot | -
+farming_islands | 107 | /warp desert to Shepherd | 160,77,-370 | 387,86,-373 | a way of a normal session | foot | -
+farming_islands | 108 | /warp desert to Hunter Ava | 160,77,-370 | 319,103,-470 | a way of a normal session | foot | -
+farming_islands | 109 | /warp desert to Trevor | 160,77,-370 | 281,105,-544 | a way of a normal session | foot | -
+farming_islands | 110 | /warp desert to Farmer Jon | 160,77,-370 | 167,92,-598 | a way of a normal session | foot | -
+farming_islands | 111 | /warp desert to Cactus | 160,77,-370 | 232,77,-375 | a way of a normal session | foot | -
+farming_islands | 112 | /warp desert to Sugar Cane | 160,77,-370 | 165,77,-493 | a way of a normal session | foot | -
+farming_islands | 113 | /warp desert to Cocoa | 160,77,-370 | 174,79,-435 | a way of a normal session | foot | -
+farming_islands | 114 | /warp desert to Treasure Hunter | 160,77,-370 | 200,93,-437 | a way of a normal session | foot | -
+farming_islands | 115 | /warp desert to Hungry Hiker | 160,77,-370 | 269,49,-482 | a way of a normal session | foot | -
+farming_islands | 116 | /warp desert to Moby | 160,77,-370 | 206,44,-501 | a way of a normal session | foot | -
+farming_islands | 117 | /warp desert to Spaceman | 160,77,-370 | 259,183,-565 | a way of a normal session | foot | -
+farming_islands | 118 | /warp trapper to Mushroom Gorge | 281,104,-548 | 318,83,-508 | a way of a normal session | foot | -
+farming_islands | 119 | /warp trapper to Mushroom Gorge, deep | 281,104,-548 | 219,67,-534 | a way of a normal session | foot | -
+farming_islands | 120 | /warp trapper to Desert Mountain | 281,104,-548 | 238,120,-474 | a way of a normal session | foot | -
+farming_islands | 121 | /warp trapper to Oasis | 281,104,-548 | 202,78,-482 | a way of a normal session | foot | -
+farming_islands | 122 | /warp trapper to Oasis, south | 281,104,-548 | 178,79,-428 | a way of a normal session | foot | -
+farming_islands | 123 | /warp trapper to Overgrown Mushroom Cave | 281,104,-548 | 297,53,-403 | a way of a normal session | foot | -
+farming_islands | 124 | /warp trapper to Glowing Mushroom Cave | 281,104,-548 | 220,45,-435 | a way of a normal session | foot | -
+farming_islands | 125 | /warp trapper to Desert Settlement | 281,104,-548 | 192,78,-368 | a way of a normal session | foot | -
+farming_islands | 126 | Mushroom Gorge to Trevor | 318,83,-508 | 281,105,-544 | a way of a normal session | foot | -
+farming_islands | 127 | Mushroom Gorge, deep to Trevor | 219,67,-534 | 281,105,-544 | a way of a normal session | foot | -
+farming_islands | 128 | Desert Mountain to Trevor | 238,120,-474 | 281,105,-544 | a way of a normal session | foot | -
+farming_islands | 129 | Oasis to Trevor | 202,78,-482 | 281,105,-544 | a way of a normal session | foot | -
+farming_islands | 130 | Oasis, south to Trevor | 178,79,-428 | 281,105,-544 | a way of a normal session | foot | -
+farming_islands | 131 | Overgrown Mushroom Cave to Trevor | 297,53,-403 | 281,105,-544 | a way of a normal session | foot | -
+farming_islands | 132 | /warp glowing to Glowing Mushrooms | 205,43,-500 | 277,56,-378 | a way of a normal session | foot | -
+farming_islands | 133 | /warp glowing to Mushroom Cows | 205,43,-500 | 198,43,-521 | a way of a normal session | foot | -
+farming_islands | 134 | /warp glowing to Overgrown Mushroom Cave | 205,43,-500 | 221,45,-431 | a way of a normal session | foot | -
+farming_islands | 135 | /warp glowing to Jake | 205,43,-500 | 203,15,-497 | a way of a normal session | foot | -

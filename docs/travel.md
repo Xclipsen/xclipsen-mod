@@ -4,6 +4,76 @@
 way. Every bot that has to be somewhere else uses it instead of a copy; `automation/travel` imports no feature module. It
 only presses vanilla keys and turns the camera, so vanilla sends all packets.
 
+## Where it stands (2026-12-29), and how to go on
+
+Closed for now at la's wish: a fixed state modules can build on, to be taken up again later. Everything below this section describes how it works.
+
+**What it can do.** It goes from any place a player can stand to any other one of the same island, on foot (stairs, drops as deep as the boots allow, ladders and vines, leaps with
+Jump Boost, sprint jumps, water, along lava), by etherwarp and transmission on the run, by `/warp` where a module allows it, and to another island by `IslandTrip`. It knows whole islands beyond the loaded chunks,
+frees itself when it hangs, and says soon when no way leads to a goal. Speed 100 to 500 is read live, never set.
+
+**Who uses it.** Auto Miner, Commission Macro and Route Miner (through `autominer/walk`), Divan Treasure Macro, Mob Killing, Auto Fairy Souls, `/path <npc>` and `/xclipsen dev path goto`.
+Hideonleaf still walks on its own (`docs/hideonleaf-planner.md`). A new module takes the ten lines of the next section; a command that only has to go somewhere is a `PathJob`.
+
+**How good it is, offline** (19 islands, the real walker on the real maps, without the game):
+
+| Ways (#174, 2026-12-29) | Arrive | Hang and free themselves | Unplanned falls |
+|---|---|---|---|
+| 5,540 over whole islands: Speed 400 on foot and with the AOTV, 100, 500 | 5,522 | 26 | 4 |
+
+Of 4,340 more that begin on ladders or beside an abyss (Speed 400 and 500) one fell.
+
+What came later was compared with the state before it, way by way, on four to nineteen islands each, and lost none. The whole ways of eleven islands (Crimson Isle, Glacite, The End, Garden,
+Galatea, Dungeon Hub, Rift, Farming Islands, Critter Safari, Golemforge, Torrhus Canyon) have not all been walked since #201: begin the next larger change with them.
+
+**What nobody knows yet: the game.** la's test on Hypixel is open for nearly all of it ([Not verified in game](#not-verified-in-game)). Offline there are no lag backs, movement checks, mobs or refused warps.
+
+**Known limits**
+
+- "No way" takes seconds instead of a moment where the goal lies on a large piece nothing leads onto: the outer roof of the Dwarven Mines (y 200 to 256), the treetops of The Park
+  (`GoalField.POCKET`). It looks around there first, as it did everywhere before #195.
+- With the AOTV the feet may stand up to about 2 seconds before a very long trip: the quick first way of #194 is for trips on foot, with warps it made them 0.4 % longer.
+  On foot with Jump Boost VI it is 1.1 to 1.4 s right after a module is switched on, before the ground is looked up, and 0.5 to 0.9 s from then on.
+- On foot with Jump Boost in a small hole the look around the goal can end the search before it has seen the whole hole. `Traveler.isShutIn` stays false then, and Mob Killing would not stop
+  there for it. Read from the code, never seen in a walk.
+- Launch pads, slime lifts and portals inside an island are walls. So most of the Deep Caverns, half of The Park and parts of the Golemforge are out of reach on foot.
+- Places only an etherwarp leads to are found with `TravelOptions.warpWays`, which only Auto Fairy Souls turns on ([below](#where-no-way-on-foot-leads)). Without it no warp out of a closed hole is
+  planned either, except in the Rift: Mob Killing stops there (`Traveler.isShutIn`).
+- `WalkSearch.leadsBack` also says no where another way would lead back (2 to 20 % of the places in the Rift): fine for a flight, too strict for anything else.
+- It hesitates about 0.3 s where a narrow way turns right before a drop (57 times on 224 ways on foot, most in The End), and rarely slides off an edge at Speed 500.
+  In the shaft at (503, 78, 288) of the stored Crystal Hollows it takes about 0.5 s too long. An earlier state hung there in 2 of 24 walks (`42a`, `44b`), this one in none of 24.
+- Backwater Bayou has no map, Lotus Atoll only the rim. Crystal Hollows and Garden differ by lobby and player: there it knows what it has seen itself.
+- Mobs and players are not in the plan. On Hypixel they do not push; a player who stands in the way is walked around.
+
+**What to do next, most useful first**
+
+| Idea | Why | Where to begin |
+|---|---|---|
+| What la's test on Hypixel shows | the only thing that is not measured | recordings in the log, `scripts/path-report.py` ([docs/testing.md](testing.md#path-recording-how-a-player-really-moves)); replay the trip with `cross-walks.sh trace` |
+| The plan counts time with warps, not blocks on foot | the way on foot is often not the best one for a warping body; needed before the next two | `WalkSearch`: plan with and without deep drops, let `HopScan` estimate both, take the quicker. A fixed price for drops did not work (#169, branch `fix/travel-drop-price`) |
+| Etherwarps onto places beside the way | 2.8 % less time with the AOTV | #164 (draft, `feat/travel-side-landings`), its text says what has to hold first |
+| A quick first way with the AOTV, too | up to 2 s less standing | `WalkSearch.HURRY` and `warping`. A little longer way has other warps on it, so its time has to be known first: after the second idea |
+| `/path` and `goto` take `warpWays` | NPCs and goals on ledges | set it in `NpcPath` and `PathGoto`, try the 61 places of Auto Fairy Souls first; the feet stand up to 3 s for the look |
+| Lifts and launch pads as part of a way | opens the Deep Caverns, The Park, the Golemforge | the pads and where they lead are known (`docs/travel-pads.md`); how they throw is not measured |
+| Corners right before a drop | the hesitation above | plan drops off a run that land a few blocks out, or price such corners |
+| Hotspot Fishing, Hideonleaf on this walker | a stand under water is a goal already ([below](#on-the-ground-under-water)) | a new module; for Hideonleaf its planner's goals through `goTo` |
+
+**How to test and measure**
+
+1. Unit tests: `./gradlew test --tests '*travel*' -PskipUpload`, and with `*autominer*`, `*mobkill*`, `*divan*`, `*fairysouls*`, `*ircbridge.path*` everything that uses it.
+2. Thousands of ways without the game, two states side by side: `scripts/cross-walks.sh` ([docs/testing.md](testing.md#crossings-without-the-game-whole-islands-thousands-of-walks)). No change of the walker without it;
+   the lists are in `scripts/cross-walks`, for edges and ladders in `edges/` there. Before you call a way slower, look at it with `-Dcross.memory=1` as well: without the map of the island the walker guesses where
+   to leave the loaded world, and two ways in the Dwarven Mines lost 130 and 37 ticks to #194 only there.
+   The weights of the quick first way (`WalkSearch.HURRY`) fit a clock of 10 µs per cell, as measured on la's machine: when a search gets much cheaper or dearer, check them with la's three ways to 38,122,96 in the Hub.
+3. One way as a video: `scripts/show-trip.sh hub 57,75,101 38,122,96 --aotv both`; every tick of it: `scripts/cross-walks.sh trace hub "57,75,101;38,122,96" p1jw`.
+4. In the real client without Hypixel: `scripts/sim-travel.sh`.
+5. On Hypixel: `/xclipsen dev path goto <x> <y> <z>`, `/xclipsen dev path course`, `/xclipsen dev path status`.
+
+**What is not in the repo.** The walks need the island maps in `data/islands` of the main clone on `netcup` (100 MB; made again from Bobby caches with `scripts/bobby-island-report.py`,
+[docs/testing.md](testing.md#terrain-of-all-islands)); what is derived from them in `data/cross-walks` (1.5 GB) makes itself again. The log of the whole rebuild, with every number and decision, is
+`data/research/pathfinding/plan.md` there; beside it `test-list.md` (la's test, step by step), `cross/final/stellen.md` and `cross/side-landings/stellen.md` (every known odd spot with the command that shows it) and
+the helpers of single investigations. Most of `data/` is on no other machine: do not delete it.
+
 ## Use it in a module
 
 ```kotlin
@@ -123,7 +193,8 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
      whole way is searched again. So a long way to the goal, once found, is not lost when the goal is unloaded by now.
    - **A better way.** Once the feet set off on a way that was found in a hurry while they stood, one search without the hurry looks from a cell ahead for a way that saves at least a
      second (`WalkSearch.limit`; it ends when there is none). Only then the feet change over, where both ways part. Nobody waits for it, and
-     any other search ends it (`TravelPlanner.submit(isExtra)`).
+     any other search ends it (`TravelPlanner.submit(isExtra)`). It misses one with a leap while its limit is below 1.5 times the
+     straight line (`LEAP_DETOUR`); looking for that, too, changed none of 71 ways with Jump Boost VI.
    - **Waiting.** After 4 ticks without the way it needs the run slows down, and off the path it stops. The last 16 blocks of a leg nothing follows yet are
      walked, and no warp lands there. The feet stand only at the end of a leg, after a fall, a stall, or a warp that landed more than 3 blocks off the way.
      A leg never ends in or beside something harmful (fire, lava), nor where one step leads down into lava, unless the whole way does. When nothing leads on from under the feet they look again every
@@ -675,4 +746,5 @@ with a run-up. The new code falls in none of these (`WalkLedgeTest`).
   teleport and a goal nobody can stand on ended or refused it as they should. The player's own keys were not tried.
 - Etherwarps where no way on foot leads (`warpWays`): whether Hypixel lands every one of them where the rays say, above all long ones up at the
   side of a block, and what it does with its mana in a row.
+- Sprint jumps, sneaking a moment before the step at an edge, `Traveler.isShutIn` and the Leech's warp out of a closed hole.
 - The island from before: which `mode` Hypixel names on each island, and an island that was rebuilt since its map was made.

@@ -1,0 +1,37 @@
+island | deep_caverns | DEEP_CAVERNS | -28,109,-387 | overworld
+
+deep_caverns | 101a | ladder 101 (part A) | -78,76,-457 | -61,73,-433 | begins on a ladder | foot | -
+deep_caverns | 102a | ladder 102 (part A) | 6,73,-424 | 8,45,-451 | begins on a ladder | foot | -
+deep_caverns | 103a | ladder 103 (part A) | -79,76,-457 | -40,48,-434 | begins on a ladder | foot | -
+deep_caverns | 104a | ladder 104 (part A) | -63,76,-420 | -67,50,-464 | begins on a ladder | foot | -
+deep_caverns | 105a | ladder 105 (part A) | 12,73,-426 | -42,73,-424 | begins on a ladder | foot | -
+deep_caverns | 201a | edge 201 (part A) | -49,101,-383 | -42,73,-424 | begins on a edge | foot | -
+deep_caverns | 202a | edge 202 (part A) | -107,56,-447 | -75,75,-433 | begins on a edge | foot | -
+deep_caverns | 203a | edge 203 (part A) | 49,90,-455 | 21,78,-442 | begins on a edge | foot | -
+deep_caverns | 204a | edge 204 (part A) | -109,92,-478 | -77,109,-437 | begins on a edge | foot | -
+deep_caverns | 205a | edge 205 (part A) | -23,126,-411 | -28,109,-385 | begins on a edge | foot | -
+deep_caverns | 206a | edge 206 (part A) | -109,94,-467 | -66,74,-433 | begins on a edge | foot | -
+deep_caverns | 207a | edge 207 (part A) | 45,82,-448 | 21,78,-442 | begins on a edge | foot | -
+deep_caverns | 208a | edge 208 (part A) | -41,30,-395 | -16,40,-424 | begins on a edge | foot | -
+deep_caverns | 209a | edge 209 (part A) | -35,33,-393 | -45,43,-406 | begins on a edge | foot | -
+deep_caverns | 210a | edge 210 (part A) | -34,83,-422 | -28,111,-410 | begins on a edge | foot | -
+deep_caverns | 211a | edge 211 (part A) | -97,130,-474 | -77,109,-437 | begins on a edge | foot | -
+deep_caverns | 212a | edge 212 (part A) | -79,54,-405 | -39,43,-406 | begins on a edge | foot | -
+deep_caverns | 213a | edge 213 (part A) | -104,57,-462 | -68,77,-464 | begins on a edge | foot | -
+deep_caverns | 214a | edge 214 (part A) | -99,115,-470 | -76,98,-440 | begins on a edge | foot | -
+deep_caverns | 215a | edge 215 (part A) | -51,83,-383 | -50,74,-428 | begins on a edge | foot | -
+deep_caverns | 216a | edge 216 (part A) | -107,98,-440 | -49,73,-440 | begins on a edge | foot | -
+deep_caverns | 217a | edge 217 (part A) | -31,67,-390 | -16,41,-422 | begins on a edge | foot | -
+deep_caverns | 218a | edge 218 (part A) | -48,83,-383 | -75,75,-433 | begins on a edge | foot | -
+deep_caverns | 219a | edge 219 (part A) | 26,28,-421 | -16,41,-420 | begins on a edge | foot | -
+deep_caverns | 220a | edge 220 (part A) | -6,36,-402 | -38,43,-412 | begins on a edge | foot | -
+deep_caverns | 221a | edge 221 (part A) | 2,93,-390 | -42,73,-424 | begins on a edge | foot | -
+deep_caverns | 222a | edge 222 (part A) | 16,96,-391 | -23,73,-423 | begins on a edge | foot | -
+deep_caverns | 223a | edge 223 (part A) | -44,138,-423 | -28,109,-385 | begins on a edge | foot | -
+deep_caverns | 224a | edge 224 (part A) | 34,54,-422 | -4,42,-437 | begins on a edge | foot | -
+deep_caverns | 225a | edge 225 (part A) | -9,64,-388 | -39,43,-406 | begins on a edge | foot | -
+deep_caverns | 226a | edge 226 (part A) | -75,31,-405 | -74,54,-448 | begins on a edge | foot | -
+deep_caverns | 227a | edge 227 (part A) | -107,57,-457 | -58,73,-429 | begins on a edge | foot | -
+deep_caverns | 228a | edge 228 (part A) | -13,134,-411 | -28,109,-385 | begins on a edge | foot | -
+deep_caverns | 229a | edge 229 (part A) | 8,52,-437 | -4,42,-437 | begins on a edge | foot | -
+deep_caverns | 230a | edge 230 (part A) | 11,128,-407 | -29,111,-427 | begins on a edge | foot | -

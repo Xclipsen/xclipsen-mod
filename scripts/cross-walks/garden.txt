@@ -1,0 +1,109 @@
+# Whole crossings for the simulation and the offline walks (scripts/cross-walks.sh). See README.md here.
+# Same format as src/testmod/resources/xclipsen_testmod_trips. Trips named "Tour n" belong together: each leg starts where the last one ended.
+
+island | garden | GARDEN | -5,71,17 | overworld
+
+# 40a: 536 blocks apart, way on foot 579, +0 high
+garden | 40a | -210 67 -239 to 34 67 238 (part A) | -210,67,-239 | 34,67,238 | one end of the island to the other | foot | -
+# 40b: 536 blocks apart, way on foot 579, +0 high
+garden | 40b | 34 67 238 to -210 67 -239 (part A) | 34,67,238 | -210,67,-239 | one end of the island to the other, the way back | foot | -
+# 41a: 477 blocks apart, way on foot 497, +0 high
+garden | 41a | -210 67 -239 to -160 67 235 (part A) | -210,67,-239 | -160,67,235 | one end of the island to the other | foot | -
+# 41b: 477 blocks apart, way on foot 497, +0 high
+garden | 41b | -160 67 235 to -210 67 -239 (part A) | -160,67,235 | -210,67,-239 | one end of the island to the other, the way back | foot | -
+# 42a: 448 blocks apart, way on foot 476, +0 high
+garden | 42a | 34 67 238 to -239 67 -117 (part A) | 34,67,238 | -239,67,-117 | one end of the island to the other | foot | -
+# 42b: 448 blocks apart, way on foot 476, +0 high
+garden | 42b | -239 67 -117 to 34 67 238 (part A) | -239,67,-117 | 34,67,238 | one end of the island to the other, the way back | foot | -
+# 43a: 314 blocks apart, way on foot 424, +1 high
+garden | 43a | 33 71 141 to -233 72 -25 (part A) | 33,71,141 | -233,72,-25 | one end of the island to the other | foot | -
+# 43b: 314 blocks apart, way on foot 423, -1 high
+garden | 43b | -233 72 -25 to 33 71 141 (part A) | -233,72,-25 | 33,71,141 | one end of the island to the other, the way back | foot | -
+# 44a: 385 blocks apart, way on foot 412, +0 high
+garden | 44a | -54 71 -234 to 33 71 141 (part A) | -54,71,-234 | 33,71,141 | one end of the island to the other | foot | -
+# 44b: 385 blocks apart, way on foot 412, +0 high
+garden | 44b | 33 71 141 to -54 71 -234 (part A) | 33,71,141 | -54,71,-234 | one end of the island to the other, the way back | foot | -
+# 45a: 361 blocks apart, way on foot 386, +0 high
+garden | 45a | -160 67 235 to -239 67 -117 (part A) | -160,67,235 | -239,67,-117 | one end of the island to the other | foot | -
+# 45b: 361 blocks apart, way on foot 386, +0 high
+garden | 45b | -239 67 -117 to -160 67 235 (part A) | -239,67,-117 | -160,67,235 | one end of the island to the other, the way back | foot | -
+# 46a: 198 blocks apart, way on foot 208, +0 high
+garden | 46a | -235 67 194 to -119 67 34 (part A) | -235,67,194 | -119,67,34 | through the middle | foot | -
+# 46b: 198 blocks apart, way on foot 208, +0 high
+garden | 46b | -119 67 34 to -235 67 194 (part A) | -119,67,34 | -235,67,194 | through the middle, the way back | foot | -
+# 47a: 242 blocks apart, way on foot 276, +1 high
+garden | 47a | Landing to -134 72 -188 (part A) | -5,71,17 | -134,72,-188 | a daily way from a landing | foot | -
+# 47b: 242 blocks apart, way on foot 276, -1 high
+garden | 47b | -134 72 -188 to Landing (part A) | -134,72,-188 | -5,71,17 | a daily way from a landing, the way back | foot | -
+# 60a: 215 blocks apart, way on foot 230, -5 high
+garden | 60a | Tour 60, leg 1: to -210 67 -239 (part A) | -233,72,-25 | -210,67,-239 | goals in a row without a new start | foot | -
+# 60b: 536 blocks apart, way on foot 579, +0 high
+garden | 60b | Tour 60, leg 2: to 34 67 238 (part A) | -210,67,-239 | 34,67,238 | goals in a row without a new start | foot | -
+# 60c: 113 blocks apart, way on foot 120, +0 high
+garden | 60c | Tour 60, leg 3: to -61 67 177 (part A) | 34,67,238 | -61,67,177 | goals in a row without a new start | foot | -
+# 60d: 115 blocks apart, way on foot 123, +0 high
+garden | 60d | Tour 60, leg 4: to -160 67 235 (part A) | -61,67,177 | -160,67,235 | goals in a row without a new start | foot | -
+# 60e: 177 blocks apart, way on foot 192, +0 high
+garden | 60e | Tour 60, leg 5: to -220 67 68 (part A) | -160,67,235 | -220,67,68 | goals in a row without a new start | foot | -
+# 61a: 125 blocks apart, way on foot 134, +0 high
+garden | 61a | Tour 61, leg 1: to -239 67 -117 (part A) | -210,67,-239 | -239,67,-117 | short goals in a row | foot | -
+# 61b: 186 blocks apart, way on foot 194, +0 high
+garden | 61b | Tour 61, leg 2: to -220 67 68 (part A) | -239,67,-117 | -220,67,68 | short goals in a row | foot | -
+# 61c: 94 blocks apart, way on foot 96, +0 high
+garden | 61c | Tour 61, leg 3: to -150 67 130 (part A) | -220,67,68 | -150,67,130 | short goals in a row | foot | -
+# 61d: 91 blocks apart, way on foot 96, +0 high
+garden | 61d | Tour 61, leg 4: to -223 67 185 (part A) | -150,67,130 | -223,67,185 | short goals in a row | foot | -
+# 61e: 80 blocks apart, way on foot 84, +0 high
+garden | 61e | Tour 61, leg 5: to -160 67 235 (part A) | -223,67,185 | -160,67,235 | short goals in a row | foot | -
+# 61f: 85 blocks apart, way on foot 92, +0 high
+garden | 61f | Tour 61, leg 6: to -235 67 194 (part A) | -160,67,235 | -235,67,194 | short goals in a row | foot | -
+# 61g: 175 blocks apart, way on foot 181, +0 high
+garden | 61g | Tour 61, leg 7: to -61 67 177 (part A) | -235,67,194 | -61,67,177 | short goals in a row | foot | -
+# 61h: 113 blocks apart, way on foot 120, +0 high
+garden | 61h | Tour 61, leg 8: to 34 67 238 (part A) | -61,67,177 | 34,67,238 | short goals in a row | foot | -
+# 48a: 492 blocks apart, way on foot 536, +1 high
+garden | 48a | 66 76 239 to 179 77 -240 (part B) | 66,76,239 | 179,77,-240 | one end of the island to the other | foot | -
+# 48b: 492 blocks apart, way on foot 536, -1 high
+garden | 48b | 179 77 -240 to 66 76 239 (part B) | 179,77,-240 | 66,76,239 | one end of the island to the other, the way back | foot | -
+# 49a: 363 blocks apart, way on foot 572, +0 high
+garden | 49a | 48 77 120 to 232 77 -193 (part B) | 48,77,120 | 232,77,-193 | one end of the island to the other | foot | -
+# 49b: 363 blocks apart, way on foot 572, +0 high
+garden | 49b | 232 77 -193 to 48 77 120 (part B) | 232,77,-193 | 48,77,120 | one end of the island to the other, the way back | foot | -
+# 50a: 369 blocks apart, way on foot 555, +0 high
+garden | 50a | 227 77 162 to 60 77 -167 (part B) | 227,77,162 | 60,77,-167 | through the middle | foot | -
+# 50b: 369 blocks apart, way on foot 555, +0 high
+garden | 50b | 60 77 -167 to 227 77 162 (part B) | 60,77,-167 | 227,77,162 | through the middle, the way back | foot | -
+# 62a: 178 blocks apart, way on foot 222, +2 high
+garden | 62a | Tour 62, leg 1: to 75 77 -232 (part B) | 53,75,-55 | 75,77,-232 | goals in a row without a new start | foot | -
+# 62b: 104 blocks apart, way on foot 107, +0 high
+garden | 62b | Tour 62, leg 2: to 179 77 -240 (part B) | 75,77,-232 | 179,77,-240 | goals in a row without a new start | foot | -
+# 62c: 137 blocks apart, way on foot 149, +0 high
+garden | 62c | Tour 62, leg 3: to 234 77 -114 (part B) | 179,77,-240 | 234,77,-114 | goals in a row without a new start | foot | -
+# 62d: 214 blocks apart, way on foot 215, +0 high
+garden | 62d | Tour 62, leg 4: to 232 77 100 (part B) | 234,77,-114 | 232,77,100 | goals in a row without a new start | foot | -
+# 62e: 130 blocks apart, way on foot 138, +0 high
+garden | 62e | Tour 62, leg 5: to 209 77 228 (part B) | 232,77,100 | 209,77,228 | goals in a row without a new start | foot | -
+# 62f: 143 blocks apart, way on foot 158, -1 high
+garden | 62f | Tour 62, leg 6: to 66 76 239 (part B) | 209,77,228 | 66,76,239 | goals in a row without a new start | foot | -
+# 51a: 107 blocks apart, way on foot 113, +0 high
+garden | 51a | 43 67 -145 to -45 67 -206 (part C) | 43,67,-145 | -45,67,-206 | one end of the island to the other | foot | -
+# 51b: 107 blocks apart, way on foot 113, +0 high
+garden | 51b | -45 67 -206 to 43 67 -145 (part C) | -45,67,-206 | 43,67,-145 | one end of the island to the other, the way back | foot | -
+# 52a: 103 blocks apart, way on foot 108, +0 high
+garden | 52a | 43 67 -145 to -20 67 -227 (part C) | 43,67,-145 | -20,67,-227 | one end of the island to the other | foot | -
+# 52b: 103 blocks apart, way on foot 108, +0 high
+garden | 52b | -20 67 -227 to 43 67 -145 (part C) | -20,67,-227 | 43,67,-145 | one end of the island to the other, the way back | foot | -
+# 53a: 77 blocks apart, way on foot 81, +0 high
+garden | 53a | -21 67 -164 to 24 67 -226 (part C) | -21,67,-164 | 24,67,-226 | through the middle | foot | -
+# 53b: 77 blocks apart, way on foot 81, +0 high
+garden | 53b | 24 67 -226 to -21 67 -164 (part C) | 24,67,-226 | -21,67,-164 | through the middle, the way back | foot | -
+# 63a: 33 blocks apart, way on foot 34, +0 high
+garden | 63a | Tour 63, leg 1: to -20 67 -227 (part C) | -45,67,-206 | -20,67,-227 | goals in a row without a new start | foot | -
+# 63b: 32 blocks apart, way on foot 34, +0 high
+garden | 63b | Tour 63, leg 2: to 11 67 -234 (part C) | -20,67,-227 | 11,67,-234 | goals in a row without a new start | foot | -
+# 63c: 95 blocks apart, way on foot 102, +0 high
+garden | 63c | Tour 63, leg 3: to 43 67 -145 (part C) | 11,67,-234 | 43,67,-145 | goals in a row without a new start | foot | -
+# 63d: 67 blocks apart, way on foot 72, +0 high
+garden | 63d | Tour 63, leg 4: to -21 67 -164 (part C) | 43,67,-145 | -21,67,-164 | goals in a row without a new start | foot | -
+# 63e: 33 blocks apart, way on foot 35, +0 high
+garden | 63e | Tour 63, leg 5: to -48 67 -183 (part C) | -21,67,-164 | -48,67,-183 | goals in a row without a new start | foot | -

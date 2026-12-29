@@ -1,0 +1,51 @@
+island | spiders_den | SPIDER_DEN | -203,83,-233 | overworld
+
+spiders_den | 100 | Landing to Tarantula Slayer, burrow | -203,83,-233 | -327,92,-202 | a way of a normal session | foot | -
+spiders_den | 101 | Landing to Bramass | -203,83,-233 | -270,114,-196 | a way of a normal session | foot | -
+spiders_den | 102 | Landing to Grandma Wolf | -203,83,-233 | -282,123,-190 | a way of a normal session | foot | -
+spiders_den | 103 | Landing to Archaeologist | -203,83,-233 | -360,112,-290 | a way of a normal session | foot | -
+spiders_den | 104 | Landing to Rick | -203,83,-233 | -264,72,-324 | a way of a normal session | foot | -
+spiders_den | 105 | Landing to Gravel Skeletons | -203,83,-233 | -332,112,-246 | a way of a normal session | foot | -
+spiders_den | 106 | Landing to Rain Slimes | -203,83,-233 | -286,96,-260 | a way of a normal session | foot | -
+spiders_den | 107 | Landing to Michael | -203,83,-233 | -265,95,-284 | a way of a normal session | foot | -
+spiders_den | 108 | Landing to Gravel Mines | -203,83,-233 | -182,79,-281 | a way of a normal session | foot | -
+spiders_den | 109 | Landing to Broodmother | -203,83,-233 | -191,177,-317 | a way of a normal session | foot | -
+spiders_den | 110 | Landing to Spider Mound | -203,83,-233 | -229,111,-333 | a way of a normal session | foot | -
+spiders_den | 111 | /warp arachne to Arachne | -283,47,-199 | -283,50,-179 | a way of a normal session | foot | -
+spiders_den | 112 | /warp arachne to Spider Tamer | -283,47,-199 | -300,63,-195 | a way of a normal session | foot | -
+spiders_den | 113 | /warp arachne to Tarantula Slayer, burrow | -283,47,-199 | -327,92,-202 | a way of a normal session | foot | -
+spiders_den | 114 | /warp arachne to Arachne's Burrow, north | -283,47,-199 | -234,70,-311 | a way of a normal session | foot | -
+spiders_den | 115 | /warp top to Spider Mound | -190,176,-311 | -229,111,-333 | a way of a normal session | foot | -
+spiders_den | 116 | /warp top to Landing | -190,176,-311 | -203,83,-233 | a way of a normal session | foot | -
+spiders_den | 117 | Relics 1 | -203,83,-233 | -184,51,-253 | a way of a normal session | foot | -
+spiders_den | 118 | Relics 2 | -184,51,-253 | -183,68,-284 | a way of a normal session | foot | -
+spiders_den | 119 | Relics 3 | -183,68,-284 | -218,58,-305 | a way of a normal session | foot | -
+spiders_den | 120 | Relics 4 | -218,58,-305 | -226,70,-315 | a way of a normal session | foot | -
+spiders_den | 121 | Relics 5 | -226,70,-315 | -253,57,-278 | a way of a normal session | foot | -
+spiders_den | 122 | Relics 6 | -253,57,-278 | -275,64,-274 | a way of a normal session | foot | -
+spiders_den | 123 | Relics 7 | -275,64,-274 | -270,48,-292 | a way of a normal session | foot | -
+spiders_den | 124 | Relics 8 | -270,48,-292 | -295,37,-271 | a way of a normal session | foot | -
+spiders_den | 125 | Relics 9 | -295,37,-271 | -300,51,-255 | a way of a normal session | foot | -
+spiders_den | 126 | Relics 10 | -300,51,-255 | -312,58,-249 | a way of a normal session | foot | -
+spiders_den | 127 | Relics 11 | -312,58,-249 | -327,50,-238 | a way of a normal session | foot | -
+spiders_den | 128 | Relics 12 | -327,50,-238 | -297,52,-220 | a way of a normal session | foot | -
+spiders_den | 129 | Relics 13 | -297,52,-220 | -283,49,-235 | a way of a normal session | foot | -
+spiders_den | 130 | Relics 14 | -283,49,-235 | -238,51,-240 | a way of a normal session | foot | -
+spiders_den | 131 | Relics 15 | -238,51,-240 | -272,100,-178 | a way of a normal session | foot | -
+spiders_den | 132 | Relics 16 | -272,100,-178 | -341,89,-223 | a way of a normal session | foot | -
+spiders_den | 133 | Relics 17 | -341,89,-223 | -354,86,-215 | a way of a normal session | foot | -
+spiders_den | 134 | Relics 18 | -354,86,-215 | -347,65,-204 | a way of a normal session | foot | -
+spiders_den | 135 | Relics 19 | -347,65,-204 | -386,89,-224 | a way of a normal session | foot | -
+spiders_den | 136 | Relics 20 | -386,89,-224 | -373,89,-243 | a way of a normal session | foot | -
+spiders_den | 137 | Relics 21 | -373,89,-243 | -343,123,-253 | a way of a normal session | foot | -
+spiders_den | 138 | Relics 22 | -343,123,-253 | -354,74,-286 | a way of a normal session | foot | -
+spiders_den | 139 | Relics 23 | -354,74,-286 | -320,70,-273 | a way of a normal session | foot | -
+spiders_den | 140 | Relics 24 | -320,70,-273 | -303,71,-317 | a way of a normal session | foot | -
+spiders_den | 141 | Relics 25 | -303,71,-317 | -189,80,-347 | a way of a normal session | foot | -
+spiders_den | 142 | Relics 26 | -189,80,-347 | -146,83,-336 | a way of a normal session | foot | -
+spiders_den | 143 | Relics 27 | -146,83,-336 | -177,136,-296 | a way of a normal session | foot | -
+spiders_den | 144 | Fishing hotspots 1 | -283,47,-199 | -309,96,-184 | a way of a normal session | foot | -
+spiders_den | 145 | Fishing hotspots 2 | -309,96,-184 | -314,96,-154 | a way of a normal session | foot | -
+spiders_den | 146 | Fishing hotspots 3 | -314,96,-154 | -279,86,-289 | a way of a normal session | foot | -
+spiders_den | 147 | Fishing hotspots 4 | -279,86,-289 | -266,84,-304 | a way of a normal session | foot | -
+spiders_den | 148 | Fishing hotspots 5 | -266,84,-304 | -279,84,-316 | a way of a normal session | foot | -
