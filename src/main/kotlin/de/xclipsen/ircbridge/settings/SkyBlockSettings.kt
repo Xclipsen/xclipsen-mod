@@ -432,9 +432,9 @@ internal object SkyBlockSettings {
 			toggle(
 				"All Islands",
 				{ it.autoFairySoulsAllIslands }, { config, value -> config.autoFairySoulsAllIslands = value },
-				description = "Goes on with the next island by /warp and exchanges the souls at Tia the Fairy at the end. Off: it stops after the island you are on.",
+				description = "Goes on with the next island by /warp or portal and exchanges the souls at Tia the Fairy at the end. Off: it stops after the island you are on.",
 			)
-			// Also those no `/warp` may lead to: the bot says why it leaves them out.
+			// Also those no `/warp` or portal may lead to: the bot says why it leaves them out.
 			FairySouls.islands.forEach { soulIslandToggle(it) }
 		}
 		group("Safety") {

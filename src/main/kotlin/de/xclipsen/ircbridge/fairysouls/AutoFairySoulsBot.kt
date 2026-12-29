@@ -24,6 +24,8 @@ import de.xclipsen.ircbridge.automation.safety.BotOwnInput
 import de.xclipsen.ircbridge.automation.safety.BotScreenPolicy
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.automation.travel.IslandTrip
+import de.xclipsen.ircbridge.automation.travel.PortalTrip
+import de.xclipsen.ircbridge.automation.travel.PortalWalk
 import de.xclipsen.ircbridge.automation.travel.StayAfloat
 import de.xclipsen.ircbridge.automation.travel.TravelGoal
 import de.xclipsen.ircbridge.automation.travel.TravelOptions
@@ -93,8 +95,8 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 	private var asked: Set<IslandType> = emptySet()
 	private val countWalk = SoulCountWalk { asked.filter { (FairySoulTracker.countedAt(it) ?: 0L) < askedAt } }
 
-	/** The way to another island or another closed part of one ([Warps.pocket]). */
-	private val islandTrip = IslandTrip(log = { LOGGER.info(it) })
+	/** The way to another island or another closed part of one ([Warps.pocket]): by `/warp`, or through portals where none leads. */
+	private val islandTrip = PortalTrip(IslandTrip(log = { LOGGER.info(it) }), PortalWalk(traveler)) { LOGGER.info(it) }
 
 	/** A trip was begun, and what follows from its end is still to be done ([onTripEnd]). */
 	private var tripPending = false
@@ -164,8 +166,13 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		if (open.isEmpty()) return "all Fairy Souls with a fixed place on the chosen islands are found"
 		if (!isKnown(here)) return "the island you are on is not known yet"
 		val now = System.currentTimeMillis()
-		val problems = open.map { if (it == here) null else islandTrip.blocker(IslandTrip.Target(it), now) }
-		return if (null in problems) null else problems.first()
+		var first: String? = null
+		// The open Macro Launcher asks every tick: no further than to the first island a way leads to.
+		for (island in open) {
+			val problem = (if (island == here) null else islandTrip.blocker(IslandTrip.Target(island), now)) ?: return null
+			if (first == null) first = problem
+		}
+		return first
 	}
 
 	private fun isKnown(island: IslandType): Boolean = island != IslandType.NONE && island != IslandType.UNKNOWN
@@ -349,6 +356,8 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		// A `/warp` of either trip and the way back from a death or a restart may change the server.
 		val moved = traveler.isScrolling || isComingBack || expected || islandTrip.expectsMove
 		if (moved) failsafe.allowTeleports()
+		// On the island of the next portal: right after the world change the tab list may still have named the old one.
+		if (expected && isGoing && !islandTrip.expectsMove) failsafe.adoptLocation()
 		val player = client.player
 		if (player == null || client.level == null) {
 			if (!moved && !islandTrip.skipsGuards) return stop("no player", BotStopCause.FAILSAFE)
@@ -381,6 +390,8 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		if (isGoing && islandTrip.expectsMove) {
 			// The keys are up before the teleport, and the next world is none of the traveler's.
 			if (traveler.phase != Traveler.Phase.IDLE) traveler.stop()
+			// The camera of the last steps onto a portal.
+			HumanRotation.onTick(player)
 			return
 		}
 		// Hypixel said no: it waits, and stays afloat meanwhile.
@@ -396,7 +407,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		}
 		// Its keys, hotbar slot and camera until the body is out and safe.
 		if (traveler.phase == Traveler.Phase.LAVA) return
-		// The trip to an island waits for its moment: nothing moves meanwhile.
+		// The trip to an island waits for its moment, or walks to a portal.
 		if (isGoing || takesBreak(run)) return
 		run.tick()
 		if (run.isDone) stop(run.problem.ifEmpty { "nothing left to go to" }, BotStopCause.END)
@@ -443,6 +454,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		if (isComingBack) return
 		LOGGER.info("Auto Fairy Souls: died at {} on the way to {}", last, run?.souls?.current?.id)
 		away()
+		islandTrip.onAway()
 		run?.onDeath()
 	}
 
@@ -475,6 +487,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		last = null
 		failsafe.resetPosition()
 		failsafe.adoptLocation()
+		islandTrip.onBack(System.currentTimeMillis())
 		return true
 	}
 

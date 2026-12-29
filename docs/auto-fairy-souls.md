@@ -86,7 +86,7 @@ purse, the bank is safe.
 |---|---|---|
 | `COUNT` | only if the count of an island in question is unknown or older than 10 minutes: one look into the "Fairy Souls Guide", which has all islands on one page. `/quests` > "Quest Log" > "Fairy Souls Guide"; if `/quests` opens nothing, once over `/sbmenu`. If it cannot be read, or an island is not in it, the chat says so, and the run goes on with what is known | `CHOOSE` |
 | `CHOOSE` | plans the islands anew and takes the first one | `TRAVEL`, `COLLECT`, or the end |
-| `TRAVEL` | an `IslandTrip` to the part of the island with the most souls | `COLLECT`, `TIA`; `ASIDE` when a fight held it back for a minute; `CHOOSE` when the warp turns out to be locked or the trip fails |
+| `TRAVEL` | a `PortalTrip` to the part of the island with the most souls: by `/warp`, or [through portals](travel-warps.md#through-the-portals) where no unlocked one leads | `COLLECT`, `TIA`; `ASIDE` when a fight held it back for a minute; `CHOOSE` when the warp turns out to be locked or the trip fails |
 | `ASIDE` | to a place 30 blocks away, 30 s at most, then the trip again, twice at most | `TRAVEL` |
 | `COLLECT` | a `SoulRun`; at its end one line in chat | `CHOOSE`; `TRAVEL` when a death or a restart led to another island |
 | `TIA` | a `TiaVisit` | the end |
@@ -94,16 +94,17 @@ purse, the bank is safe.
 **The order** (`IslandOrder`): the island the player is on, then the one with the most missing souls for its time (the trip, the round,
 the souls), and at the end those where nobody can say which souls are missing. Full islands and the ones switched off are no
 candidates. Named and left out: Safari (a ticket and an NPC), Jerry's Workshop outside of December and Late Winter, an island whose
-count nobody knows, and those `IslandTrip.blocker` refuses, as no unlocked `/warp` leads there. A warp that is locked after all is
-remembered (`WarpMemory`) and the island planned again, with another warp or without it. Two islands in a row that Hypixel turns the
+count nobody knows, and those `PortalTrip.blocker` refuses, as neither an unlocked `/warp` nor a portal leads there. A warp that is
+locked after all is remembered (`WarpMemory`), a portal that does nothing as well, and the island planned again, with another way or
+without it. Two islands in a row that Hypixel turns the
 command down for end the run.
 
 **Closed parts** (`Warps.pocket`: The Park, the Glacite Tunnels, The Barn, ...): the round of `SoulOrder` does one part after the other.
-To a soul in another part than the feet an `IslandTrip` leads; without one it is left out at once, as is every other soul there.
+To a soul in another part than the feet a `PortalTrip` leads; without one it is left out at once, as is every other soul there.
 
 **A restart** that was announced (`WarpWatch.restart`), a `/warp` that comes late, or a death on another island only take the player
 away: once they stand on an island again (2 s after a death, 3 s after a world change, 30 s at most, then the alarm) the run warps back
-and goes on with the same soul. A lobby or limbo is the alarm, by `IslandTrip` after 20 s. Nothing else explains a new world.
+and goes on with the same soul. A lobby or limbo is the alarm, by the trip after 20 s. Nothing else explains a new world.
 
 **Tia the Fairy** (Hub, 119.5 65 147.5, since January 2026): only when at least 5 souls surely wait for her. The guide's sum over all
 entries says how many were ever found; she takes 5 at a time, so what is over 5 before the run and the ones found in it are there
@@ -222,6 +223,8 @@ left out, menu walk, Tia, death, break, start blocker, last stop, the trip betwe
 - Tia's menu: whether the title is "Fairy", what the count's line says with 5 souls and more, whether an exchange closes the menu, and
   what the item looks like meanwhile. If she is an entity `NamedNpc` does not find, the visit ends with "she is not at ..."
 - where a restart puts the player, and how long that takes
+- every portal between islands: that a straight walk onto its slime takes the player along, and that they come out beside the one that
+  leads back
 - the scrolls: whether `/warp barn`, `desert`, `golem`, `spider`, `restless`, `bayou` and `lotus` answer as the others do
 - whether `/quests` opens the menu directly, and what its items are called
 - whether a soul is a marker armor stand (then nothing is under the crosshair, and `SoulStand` does not take it)
