@@ -7,6 +7,7 @@ import net.minecraft.core.BlockPos
 import java.util.SplittableRandom
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -207,6 +208,64 @@ class GoalFieldTest {
 		assertTrue(ways > 100 && none > 20, "$ways ways, $none without one")
 		assertTrue(others * 20 < none, "$others of $none end elsewhere")
 		assertTrue(led * 3 < alone, "$led cells instead of $alone")
+	}
+
+	@Test
+	fun `a long search for a goal that is dearer than it looks comes to an end sooner, with a way little worse`() {
+		val grid = WalkGrid(90).box(-128, 99, -128, 127, 99, 127)
+		val random = SplittableRandom(7)
+		val dear = DoubleArray(256 * 256) { 0.8 + random.nextInt(6) / 12.5 }
+		val map = StandMap(grid, bodies[1], -8, -8, 16, Array(256) { ChunkStands.read(grid, it % 16 - 8, it / 16 - 8, 95, 105) })
+		// The guide knows nothing of what these floors cost.
+		fun search(stands: StandSource?, isUrgent: Boolean = true, limit: Double = Double.MAX_VALUE) = WalkSearch(
+			grid, cell(-120, 100, -40), cell(120, 100, 40), floorCost = { x, _, z -> dear[(z + 128) * 256 + x + 128] }, physics = bodies[1], leaps = WalkLeap(grid, bodies[1]), stands = stands, guideFrom = 1, maxNodes = 100_000,
+			isUrgent = isUrgent, limit = limit,
+		).also { it.runAll() }
+		val best = search(null)
+		val hurried = search(StandSource { map })
+		assertTrue(best.found && hurried.found)
+		assertTrue(hurried.settled < best.settled * 0.8, "${hurried.settled} cells, all the way ${best.settled}")
+		val cost = assertNotNull(best.partialPath()).cost
+		assertTrue(assertNotNull(hurried.partialPath()).cost in cost - 0.01..cost * 1.1, "costs ${hurried.partialPath()?.cost} instead of $cost")
+		// Nobody waits for the next ones: they find the best way, or say that there is none below a limit.
+		assertTrue(hurried.isHurried)
+		assertEquals(hurried.partialPath()?.cost, hurried.rest(hurried.start))
+		for (calm in listOf(search(StandSource { map }, isUrgent = false), search(StandSource { map }, limit = cost + 1.0))) {
+			assertTrue(calm.found && !calm.isHurried)
+			assertEquals(cost, assertNotNull(calm.partialPath()).cost, 0.01)
+		}
+		assertFalse(search(StandSource { map }, limit = cost - 0.01).found)
+	}
+
+	@Test
+	fun `a search below a limit does not end beside the goal instead, where that costs more`() {
+		val grid = WalkGrid(40).box(-4, 99, -4, 24, 99, 4)
+		val near = TravelGoal.Near(20.5, 100.0, 0.5, 6.0)
+		fun search(limit: Double) = WalkSearch(grid, cell(0, 100, 0), cell(20, 100, 0), instead = near::detour, insteadWithin = near.reach, limit = limit).also { it.runAll() }
+		val cost = search(Double.MAX_VALUE).let { it.rest(it.start) }
+		assertEquals(cell(20, 100, 0), assertNotNull(search(cost + 0.1).partialPath()).cells.last())
+		assertFalse(search(cost - 0.1).found)
+	}
+
+	@Test
+	fun `kept cells say what the world says and ask it once`() {
+		var asked = 0
+		val grid = heap(SplittableRandom(8))
+		val kept = KeptCells { x, y, z ->
+			asked++
+			grid.info(x, y, z)
+		}
+		val random = SplittableRandom(9)
+		val blocks = HashSet<Long>()
+		repeat(200_000) {
+			// Far apart as well: those share their place among the cubes at hand.
+			val x = random.nextInt(-20, 20) + random.nextInt(2) * 320
+			val y = random.nextInt(85, 115)
+			val z = random.nextInt(-20, 20) - random.nextInt(2) * 320
+			blocks += cell(x, y, z)
+			assertTrue(kept.info(x, y, z) === grid.info(x, y, z), "$x $y $z")
+		}
+		assertEquals(blocks.size, asked)
 	}
 
 	@Test
