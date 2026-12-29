@@ -138,7 +138,11 @@ item or line ends the visit with a message and the whole menu in the log (`Tia's
 unsure ones by the shortest round: always the nearest next (`WarpChoice.guess`, without `/warp`s; what no way on foot leads to comes
 last), then 2-opt and moving short stretches. Only when at most half of the unsure ones can be missing do those of the newest SkyBlock version (`since`) come first, and among older ones the round. It is planned again after every soul.
 
-**No way there** is held against the place first. The soul waits and comes up once more, after all that were not tried yet, from more
+**No way next to it** does not mean out of reach: a soul may hang behind a fence or over a gap. So with its armor stand not seen yet the
+bot goes on to any place within 5.5 blocks of it (feet to soul) that a way does lead to, once per soul, and again after a `/warp` out. From
+there the search for a place to click it from goes on as always.
+
+**No way there**, not even that, is held against the place first. The soul waits and comes up once more, after all that were not tried yet, from more
 than 24 blocks away or once nothing else is left; the second time it is left out. Two different souls in a row from the same place, with none reached in between, mean that
 the bot is stuck: `SoulExit` takes the usable `/warp` of the island (`WarpMemory`) with the shortest guessed way on to a soul, one it did
 not take before if there is one, never one that lands right there or in the same closed part. Neither soul counts as failed then; if both
