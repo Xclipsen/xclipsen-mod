@@ -28,15 +28,18 @@ WORDS = {'go', 'walk', 'fall', 'sink', 'swim'}
 KINDS = ('graph', 'water', 'drop')
 # Those of them that start where the Traveler gets to by itself, without SkyHanni's way.
 OWN_WAY = ('water', 'drop')
-# What the body does instead of going straight to a point of the recipes: around a bend they leave out, or on to where the Traveler can take
-# over again (with two blocks of air over the water).
+# What the body does instead of going straight to a point of the recipes: around a bend they leave out, on to where the Traveler can take
+# over again (with two blocks of air over the water), or to where nothing is between its eyes and the soul's head: Hypixel may take no other click.
 BENDS = {
     ('galatea_-565_95_17', (-560.5, 93, 14.5)): [[-560.5, 92, 13.5], [-560.5, 93, 14.5], [-561.5, 93, 14.5]],
-    ('the_farming_islands_138_72_-587', (137.5, 72, -588.5)): [[138.5, 86, -588.5], [137.5, 85, -588.5], [137.5, 72, -588.5]],
+    ('the_farming_islands_138_72_-587', (137.5, 72, -588.5)): [[138.5, 86, -588.5], [137.5, 85, -588.5], [137.5, 71.3, -588.5]],
+    ('the_farming_islands_193_66_-468', (192.5, 64, -467.5)): [[192.5, 64.6, -467.5]],
     ('torrhus_canyon_-618_125_179', (-624.5, 122, 186.5)): [[-635, 119, 190], [-631.5, 119.3, 189.6], [-629.6, 121.2, 188.4], [-629.4, 122.4, 185.9], [-624.5, 122, 186.5]],
 }
 # Another cell for the Traveler to go to than the recipes say.
 CELLS = {
+    # Where SkyHanni's way ends: from the cell beside it a block hides the head.
+    ('deep_caverns_-71_88_-422', (-72, 87, -423)): [-72, 88, -422],
     # A step farther on is the sheet of falling water, which carries up whoever slides into it.
     ('galatea_-737_101_-17', (-716, 93, -12)): [-716, 93, -14],
     # On land, not at the top of the waterfall: past that is the void.
