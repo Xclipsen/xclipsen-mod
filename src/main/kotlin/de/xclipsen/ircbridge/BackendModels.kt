@@ -144,6 +144,9 @@ class BridgeConfig {
 	@JvmField var svenSolverColorHex: String = SvenSolverFeature.DEFAULT_COLOR_HEX
 	/** [EspBoxStyle.serializedName] of the target's box. */
 	@JvmField var svenSolverBoxStyle: String = EspBoxStyle.BOX.serializedName
+	/** Hides Hypixel's glow on your boss and its wolves that are not the target. */
+	@JvmField var svenSolverOnlyTargetGlows: Boolean = true
+	@JvmField var svenSolverFightLogEnabled: Boolean = false
 	@JvmField var floorDropEspModuleEnabled: Boolean = true
 	@JvmField var floorDropEspTracerEnabled: Boolean = true
 	@JvmField var duplicoEspModuleEnabled: Boolean = false
@@ -625,6 +628,8 @@ class BridgeConfig {
 		it.svenSolverTracerEnabled = svenSolverTracerEnabled
 		it.svenSolverColorHex = svenSolverColorHex
 		it.svenSolverBoxStyle = svenSolverBoxStyle
+		it.svenSolverOnlyTargetGlows = svenSolverOnlyTargetGlows
+		it.svenSolverFightLogEnabled = svenSolverFightLogEnabled
 		it.floorDropEspModuleEnabled = floorDropEspModuleEnabled
 		it.floorDropEspTracerEnabled = floorDropEspTracerEnabled
 		it.duplicoEspModuleEnabled = duplicoEspModuleEnabled

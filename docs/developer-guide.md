@@ -29,7 +29,7 @@ Create a new module only when its purpose is clearly distinct. Before writing a 
 | Tab list widgets ("Commissions:", "Powders:", …) | `TabListLines.read(client)`: plain lines in display order |
 | Hypixel party (members, leader, joins, their own mineshafts) from chat | `MineshaftPartyTracker`, `MineshaftChat.partyEvent` / `shaftReport` (`MineshaftAutoWarpLogic.kt`) |
 | World/session changed, stale async results | `ClientSessionLifecycle` |
-| X-ray box (fill, wireframe or both) and tracer around an entity or block | `SafariEspRenderer.renderBoxes` / `renderBox` with `EspBoxStyle` (Safari ESPs, Visitor Helper, Sven 5 Solver) |
+| X-ray box (fill, wireframe or both) and tracer around an entity or block | `SafariEspRenderer.renderBoxes` / `renderBox` with `EspBoxStyle` (Safari ESPs, Visitor Helper, Sven Solver) |
 | A macro (a bot that plays for the player) the B launcher can start and stop | one `LauncherMacro` in `MacroLauncher.macros`: `isRunning`, a cheap `blocker` (why it cannot start now), `setup` (its "Profile on Start" / "Loadout on Start" fields, declared with `macroStartSetup` in its settings and checked in `normalizeMacroStartSetup`), `start` (runs after the loadout swap; the profile follows once the macro runs), `stop`. Its own key and commands start it through `MacroLauncher.start` / `startOrCancel`, never `start` directly |
 | Equip a loadout before an automated action | `ProfilesFeature.equipLoadoutForMacro` (sends `/loadouts`, clicks through the loadout-key safety checks, closes the menu, waits for "You equipped"); `activateProfileForMacro` for a profile |
 | A way through SkyBlock menus (open one, click on, read, close) | `automation/MenuWalk`, one per way: a command or an NPC the caller just clicked, `isOwn(title)` and a pure `step(title, items, clicked)` that answers `Click`, `Done`, `Wait` or `Fail`; see the notes below the table and `HideonleafJumpBoostOff`. Loadouts keep their own flow in `ProfilesFeature` |
@@ -77,10 +77,10 @@ There are exactly ten categories (`ConfigCategory.kt`), in two sidebar groups. A
 |---|---|---|---|
 | Islands | `MINING` | it only works on mining islands | Pickaxe Cooldown, Commissions, Mining Spread, Corpse ESP, CH Scanner, Divan Treasure Macro, Mineshaft AutoWarp, Auto Miner, Commission Macro |
 | Islands | `GARDEN` | it only works in the Garden | Pest Timer, Visitor Helper, Mousemat, Auto Set Spawn |
-| Islands | `GALATEA` | it only works on Galatea / Torrhus Canyon | Hideonleaf Helper, Hideonleaf Macro, Foraging Cleanup, Sven 5 Solver |
+| Islands | `GALATEA` | it only works on Galatea / Torrhus Canyon | Hideonleaf Helper, Hideonleaf Macro, Foraging Cleanup |
 | Islands | `SAFARI` | it only works in the Safari | Floor Drop ESP, Duplico ESP, Hideyho ESP |
 | Islands | `DUNGEON` | it only works in dungeons / Party Finder | M5, Dungeon AutoKick, Door, Red Vignette |
-| General | `SKYBLOCK` | SkyBlock gameplay that is not tied to one of the island categories | Slayer, Fire Freeze, Dailies, Experimentation (Private Island), Auction House, Chimera Drop, Deployble, Item Update Fix, Mob Killing |
+| General | `SKYBLOCK` | SkyBlock gameplay that is not tied to one of the island categories | Slayer, Sven Solver, Fire Freeze, Dailies, Experimentation (Private Island), Auction House, Chimera Drop, Deployble, Item Update Fix, Mob Killing |
 | General | `VISUALS` | client-side rendering that works anywhere | Custom ESP, Waypoints, Crosshair, Inventory Preview, Mob Model, Time Changer, Spotify Lyrics, Sound Manager, Particle Manager |
 | General | `CONTROLS` | keybinds, input, movement | Profiles, Macro Launcher, Auto Sprint |
 | General | `SOCIAL` | chat, other players, IRC, online play | IRC Bridge, Chat, Minigames, Silent Disconnect |
@@ -188,7 +188,7 @@ Wire it in `XclipsenIrcBridgeClient.kt`. There is no plugin registry; you add a 
 | Client stop (executors!) | `ClientLifecycleEvents.CLIENT_STOPPING` | `DungeonAutoKickFeature.shutdown()` |
 | HUD | not here: `XclipsenHudManager.elements` (§3) | |
 | Glowing outline | not here: `mixin/EntityGlowMixin.kt`, `shouldGlow(entity)` in the `isCurrentlyGlowing` and `shouldRenderAtSqrDistance` checks, `colorValue(entity)` in the `getTeamColor` chain; they run per entity per frame, so read cached state only | `SvenSolverFeature.shouldGlow(entity)` |
-| Particle packets (count and centre, before they spread into particles) | not here: `mixin/ClientPacketListenerMixin.kt` → `handleParticleEvent`, after `ensureRunningOnSameThread` (client thread); forward only while the feature needs them, never cancel or send | `if (SvenSolverFeature.collectingSouls) SvenSolverFeature.onLevelParticles(packet)` |
+| Particle packets (count and centre, before they spread into particles) | not here: `mixin/ClientPacketListenerMixin.kt` → `handleParticleEvent`, after `ensureRunningOnSameThread` (client thread); forward only while the feature needs them, never cancel or send | `if (SvenSolverFeature.listening) SvenSolverFeature.onLevelParticles(packet)` |
 
 `resetPlayerRuntimeState` runs on level change (`playDisconnect = false`), on disconnect (`true`) and on account
 switch (`true`). Fabric fires `DISCONNECT` on the network thread, so the client re-posts it with `client.execute`; your
