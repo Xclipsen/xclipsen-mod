@@ -52,6 +52,8 @@ import de.xclipsen.ircbridge.mobkill.MobKillingBot
 import de.xclipsen.ircbridge.mobkill.MobKillingCommands
 import de.xclipsen.ircbridge.mobkill.MobKillingScreen
 import de.xclipsen.ircbridge.minigame.client.MinigameProgress
+import de.xclipsen.ircbridge.path.NpcPath
+import de.xclipsen.ircbridge.path.PathBot
 import de.xclipsen.ircbridge.spotify.SpotifyLyricsFeature
 import net.fabricmc.api.ClientModInitializer
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands as ClientCommandManager
@@ -223,7 +225,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			LootTracker.shutdown()
 			HideonleafTelemetry.shutdown()
 			HideonleafDebugUpload.shutdown()
-			PathGoto.stop("client closing", BotStopCause.USER)
+			PathBot.stop("client closing", BotStopCause.USER)
 			TravelPlanner.shutdown()
 			PathMeasure.stop("client closed")
 			MiningDiagnostics.shutdown()
@@ -286,7 +288,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			LootTracker.onGameMessage(message, overlay)
 			HideonleafTelemetry.onGameMessage(message, overlay)
 			MiningDiagnostics.onGameMessage(message, overlay)
-			PathGoto.onGameMessage(message, overlay)
+			PathBot.onGameMessage(message, overlay)
 			PathIsland.onGameMessage(message.string, overlay)
 			PathMeasure.onGameMessage(message)
 			onDivanMessage(message.string, overlay)
@@ -310,7 +312,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			DivanTreasureMacro.onPlayerChat(message.string)
 			MobKillingBot.onChat(message.string)
 			AutoFairySoulsBot.onChat(message.string)
-			PathGoto.onChat(message.string)
+			PathBot.onChat(message.string)
 			PathIsland.onChat(message.string)
 			WaypointFeature.onChatMessage(message)
 			handleIncomingMessage(message)
@@ -364,6 +366,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.executes(::sendIrcMessage),
 					),
 			)
+			dispatcher.register(NpcPath.command("path"))
 			dispatcher.register(
 				ClientCommandManager.literal("xclipsen")
 					.executes(::openConfigScreen)
@@ -378,6 +381,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 					.then(ClientCommandManager.literal("macros").executes(::openMacroLauncher))
 					.then(MobKillingCommands.command())
 					.then(AutoFairySoulsCommands.command())
+					.then(NpcPath.command("path"))
 					.then(
 						ClientCommandManager.literal("mineshaftautowarp").then(
 							ClientCommandManager.literal("warp").executes {
@@ -1588,7 +1592,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HideonleafTelemetry.onTick(client)
 		HideonleafDebugUpload.onTick()
 		ServerTickTracker.onClientTick()
-		PathGoto.onTick(client)
+		PathBot.onTick(client)
 		PathIsland.onTick(client)
 		StayAfloat.onTick(client)
 		PathMeasure.onTick(client)
@@ -1713,7 +1717,6 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		GuiRecorder.stop(Minecraft.getInstance(), "disconnected", GuiRecorder::announce)
 		// Before the server tick count starts over, which the recording ends with.
 		PathMeasure.stop(if (playDisconnect) "disconnected" else "world change")
-		PathGoto.onWorldChange(disconnect = playDisconnect)
 		if (!playDisconnect) WarpWatch.onWorldChange()
 		if (playDisconnect) AotvMana.reset()
 		WorldScanAnalyzer.cancel()
@@ -1742,6 +1745,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		DivanTreasureMacro.onWorldChange(disconnect = playDisconnect)
 		MobKillingBot.onWorldChange(disconnect = playDisconnect)
 		AutoFairySoulsBot.onWorldChange(disconnect = playDisconnect)
+		PathBot.onWorldChange(disconnect = playDisconnect)
 		PathIsland.onWorldChange(disconnect = playDisconnect)
 		HideonleafTelemetry.onWorldChange(disconnect = playDisconnect)
 		if (playDisconnect) HideonleafDebugUpload.onDisconnect()

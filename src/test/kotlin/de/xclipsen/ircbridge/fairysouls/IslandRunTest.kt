@@ -116,6 +116,7 @@ class IslandRunTest {
 		var trap: IslandType? = null
 		var exits = 0
 		override val hasNoWay get() = trip == SoulBody.Trip.FAILED
+		override val isShutOff get() = false
 		override val exit = SoulBody.Exit.OUT
 		override val exitProblem = ""
 
@@ -144,6 +145,7 @@ class IslandRunTest {
 		}
 
 		override fun goNear(soul: FairySoul) = go(soul)
+		override fun goInReach(soul: FairySoul) = go(soul)
 
 		private fun go(soul: FairySoul) {
 			assertEquals(soul.island, at, "walks to ${soul.id} from another island")

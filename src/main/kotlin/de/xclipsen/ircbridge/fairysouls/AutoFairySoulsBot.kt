@@ -656,6 +656,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 	override val tripProblem: String
 		get() = partProblem.ifEmpty { if (traveler.failure == Traveler.Failure.NO_WAY) "no way there" else traveler.failureText }
 	override val hasNoWay: Boolean get() = partProblem.isEmpty() && traveler.failure == Traveler.Failure.NO_WAY
+	override val isShutOff: Boolean get() = partProblem.isEmpty() && traveler.isShutOff
 
 	/** On foot, or first by a trip to the closed part of the island it is in. */
 	override fun goNear(soul: FairySoul) {
@@ -677,6 +678,8 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 	private fun isInPart(target: IslandTrip.Target): Boolean = Warps.pocket(target.island, x, y, z) === target.pocket
 
 	private fun walkTo(soul: FairySoul) = traveler.goTo(TravelGoal.Near(soul.place.x, soul.place.y, soul.place.z, NEAR_RADIUS), label(soul))
+
+	override fun goInReach(soul: FairySoul) = traveler.goTo(TravelGoal.Near(soul.at.x + 0.5, soul.at.y.toDouble(), soul.at.z + 0.5, REACH_RADIUS), label(soul))
 
 	override fun sees(soul: FairySoul): Boolean = find(soul) != null
 
@@ -918,6 +921,9 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 	private const val COUNT_FRESH_MS = 600_000L
 	private const val PROFILE_TICKS = 160
 	private const val NEAR_RADIUS = 2.5
+
+	/** Blocks from the feet: the reach, and the eyes above them. */
+	private const val REACH_RADIUS = 5.5
 
 	/** The failsafe's own limit for a teleport. */
 	private const val JUMP_BLOCKS = 6.0

@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.automation.travel
 
 import it.unimi.dsi.fastutil.ints.IntArrayList
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
 import java.util.BitSet
 import kotlin.math.ceil
@@ -91,13 +92,13 @@ internal class GoalField(
 		}
 	}
 
-	/** The way goes on from [cell] at [cost] (blocks): the goal itself, one that will do instead, or one that leads on into the unknown. */
-	fun begin(cell: Long, cost: Double) {
-		if (cost == Double.POSITIVE_INFINITY) return
+	/** The way goes on from [cell] at [cost] (blocks): the goal itself, one that will do instead, or one that leads on into the unknown. False when it is no place on the map. */
+	fun begin(cell: Long, cost: Double): Boolean {
 		val index = index(BlockPos.getX(cell), BlockPos.getZ(cell))
 		val chunk = if (index < 0) null else map.chunk(index)
-		val stand = chunk?.find(column(BlockPos.getX(cell), BlockPos.getZ(cell)), BlockPos.getY(cell)) ?: return
-		if (stand >= 0) offer(index, chunk, stand, units(cost))
+		val stand = chunk?.find(column(BlockPos.getX(cell), BlockPos.getZ(cell)), BlockPos.getY(cell)) ?: return false
+		if (stand >= 0 && cost < Double.POSITIVE_INFINITY) offer(index, chunk, stand, units(cost))
+		return stand >= 0
 	}
 
 	/** Runs until everything is reached over which a whole way costs less than [most] blocks; [pause] is called over and over and may end it with an exception, it goes on from there. */
@@ -133,6 +134,48 @@ internal class GoalField(
 		while (row < rows.size && done[index]?.get(stand) != true) if (row > most) return else run(row.toDouble(), pause)
 		run(row * BEYOND_START + 32.0, pause)
 	}
+
+	/**
+	 * All cells a way leads from to where the field begins, when these are few and [start] is not among them: from nowhere else one does. The field
+	 * is one without leaps, for this alone: of those that end in here it takes only the ones that a body [flies], as long as that says so. Null where a
+	 * way may come from elsewhere.
+	 */
+	fun pocket(start: Long, pause: () -> Unit, flies: (from: Long, to: Long) -> Boolean?): LongOpenHashSet? {
+		val flown = LongOpenHashSet()
+		do {
+			while (row < rows.size) {
+				if (settled >= POCKET) return null
+				run(row + POCKET_ROWS, pause)
+			}
+			if (least(start) < Double.POSITIVE_INFINITY) return null
+			var goesOn = false
+			val cells = LongOpenHashSet()
+			for (index in costs.indices) {
+				val costs = costs[index] ?: continue
+				val chunk = map.chunk(index)!!
+				// A step or a leap, of up to two chunks, may come from one that is not known.
+				if ((-2..2).any { dx -> (-2..2).any { dz -> map.index(chunk.chunkX + dx, chunk.chunkZ + dz).let { it < 0 || map.chunk(it) == null } } }) return null
+				for (stand in costs.indices) if (costs[stand] != NONE) {
+					val to = cell(chunk, stand)
+					cells.add(to)
+					map.leaps.into(index, stand) { place, _ ->
+						val other = StandMap.chunkOf(place)
+						val beside = map.chunk(other)!!
+						val at = StandMap.standOf(place)
+						if (this.costs[other]?.let { it[at] != NONE } == true || !flown.add(place.toLong() shl 32 or StandMap.place(index, stand).toLong())) return@into
+						pause()
+						if (!(flies(cell(beside, at), to) ?: return null)) return@into
+						offer(other, beside, at, 0)
+						goesOn = true
+					}
+				}
+			}
+			if (!goesOn) return cells
+		} while (true)
+	}
+
+	private fun cell(chunk: ChunkStands, stand: Int): Long =
+		BlockPos.asLong((chunk.chunkX shl 4) + (chunk.column(stand) and 15), chunk.y(stand), (chunk.chunkZ shl 4) + (chunk.column(stand) shr 4))
 
 	/** What the way from [cell] costs at least, infinite where none is known; 0 for a cell that is no place on the map. */
 	fun least(cell: Long): Double {
@@ -299,6 +342,9 @@ internal class GoalField(
 		private const val FROM_STAIR = 2
 		/** So many times as far as to the start: beyond it the search seldom looks. */
 		private const val BEYOND_START = 1.1
+		/** A [pocket] has fewer places than this, and grows by so many blocks at a time. */
+		private const val POCKET = 20_000
+		private const val POCKET_ROWS = 8.0
 		/** Deeper than this lies no slope (sixteenths). */
 		private const val SLOPE = 16
 		/** The highest bank over feet in the water: those that stand in it are lifted from its bottom. */

@@ -26,6 +26,9 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 	/** Every up and down of half a block and more within a second, asked for or not. */
 	var swings = 0
 		private set
+	/** The sprint jumps on ground the way only walks over: each from the tick that leaves the ground to the one that lands. */
+	val sprintJumps: List<IntRange> = (1 until ticks.size).filter { ticks[it].keys.jump() && ticks[it].keys.forward() && ticks[it].sprinting && !ticks[it].ground && ticks[it - 1].ground }
+		.map { from -> from..((from until ticks.size).firstOrNull { ticks[it].ground } ?: (ticks.size - 1)) }.filterNot(::isPlannedJump)
 
 	/** First tick of the first leg and the last one before the coasting. */
 	private val begin = track.legs.firstOrNull()?.from ?: 0
@@ -38,6 +41,7 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 		dips()
 		down()
 		jumps()
+		rows()
 		standing()
 		plans()
 		falls()
@@ -137,6 +141,7 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 			asked = (if (up) first.first else first.second) >= SWING - 0.05 && (if (up) second.second else second.first) >= SWING - 0.05
 		}
 		val jumped = (maxOf(begin, from - 1)..top).any { ticks[it].keys.jump() }
+		if (isJumping(top) || isJumping(now)) return
 		val size = abs(ticks[top].y - ticks[now].y)
 		if (asked && !(jumped && autostep)) return
 		val beside = ticks[top].off
@@ -287,7 +292,7 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 			val rises = at.y - before.y > 0.1
 			val (dx, dz) = way.direction(at.along)
 			val against = at.speed > 0.05 && (at.x - before.x) * dx + (at.z - before.z) * dz < -0.05
-			if (!rises && !against) continue
+			if (!rises && !against || rises && isJumping(i)) continue
 			val fresh = i - last > 10
 			last = i
 			if (!fresh) continue
@@ -308,7 +313,7 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 		if (!autostep) return
 		for (i in begin + 1..end) {
 			val at = ticks[i]
-			if (!at.keys.jump() || ticks[i - 1].keys.jump() || !ticks[i - 1].ground) continue
+			if (!at.keys.jump() || ticks[i - 1].keys.jump() || !ticks[i - 1].ground || isJumping(i)) continue
 			val way = at.way
 			val rise = way?.let { it.ground(at.along + 1.2) - at.y } ?: 0.0
 			val cause = when {
@@ -319,6 +324,31 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 				else -> "nothing to jump at"
 			}
 			add("jump with autostep", cause, i, rise)
+		}
+	}
+
+	/** In a sprint jump, or on the ground between two of them. */
+	private fun isJumping(tick: Int): Boolean = sprintJumps.any { tick in it.first - 1..it.last }
+
+	/** The way has a jump of its own where this flight goes, or it is a leap. */
+	private fun isPlannedJump(flight: IntRange): Boolean {
+		val at = ticks[flight.first]
+		val way = at.way ?: return true
+		if (at.phase == Traveler.Phase.MOVING.name) return true
+		val to = ticks[flight.last].takeIf { it.way === way }?.along ?: (at.along + FLIGHT)
+		return way.range(at.along - 0.5, maxOf(to, at.along + 1.1) + 0.5).any { it > 0 && way.kinds[it].toInt() == WalkCells.JUMP }
+	}
+
+	/** Sprint jumps come in rows and bring the body on faster than the run: a single one, or a row that does not, is none a player makes. */
+	private fun rows() {
+		var at = 0
+		while (at < sprintJumps.size) {
+			val from = at
+			while (at + 1 < sprintJumps.size && sprintJumps[at + 1].first <= sprintJumps[at].last + 1) at++
+			val row = sprintJumps[from].first..sprintJumps[at].last
+			val gain = row.sumOf { i -> ticks[i].speed.let { if (it.isNaN()) 0.0 else it } } / (row.count() * run)
+			if (at == from) add("sprint jump", "a single one", row.first, gain) else if (gain < 1.0) add("sprint jump", "a row slower than the run", row.first, gain)
+			at++
 		}
 	}
 
@@ -586,6 +616,8 @@ internal class CrossJudge(private val world: BlockWorld, private val track: Cros
 		/** The body is on the next step of the way this much before its cell and after it. */
 		private const val ROOM = 2.5
 		private const val LEDGE = 2.5
+		/** Blocks of a jump that ends on another way than it began on. */
+		private const val FLIGHT = 6.0
 		private const val TURN_SPAN = 7
 		private const val TURN_BLOCKS = 0.5
 		private const val TURN_ROUND = 125.0

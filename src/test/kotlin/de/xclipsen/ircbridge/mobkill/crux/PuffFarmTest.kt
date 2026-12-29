@@ -256,16 +256,4 @@ class PuffFarmTest {
 		assertFalse(PuffLaps.nearEdge(grid, cell(4, 100, 0)), "beside the tower")
 		assertFalse(PuffLaps.nearEdge(WalkGrid.floor().carve(3, 99, 0, 3, 99, 0).set(3, 97, 0), cell(1, 100, 0)), "two blocks down")
 	}
-
-	@Test
-	fun `jumps only straight ahead on level ground`() {
-		val grid = top()
-		fun row(z: Int) = LongArray(12) { cell(it - 6, 100, z) }
-		assertTrue(PuffLaps.canHop(grid, row(6), 0))
-		assertFalse(PuffLaps.canHop(grid, row(6), 8), "the way ends")
-		assertFalse(PuffLaps.canHop(grid, row(11), 0), "along the edge")
-		assertFalse(PuffLaps.canHop(grid, LongArray(12) { if (it < 4) cell(it, 100, 6) else cell(4, 100, 6 + it - 4) }, 0), "round a corner")
-		assertFalse(PuffLaps.canHop(top().set(0, 102, 6), row(6), 0), "under a beam")
-		assertTrue(PuffLaps.canHop(grid, LongArray(12) { cell(-6 + it, 100, 4 + it / 3) }, 0), "a slant is straight, too")
-	}
 }

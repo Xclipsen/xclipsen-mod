@@ -138,11 +138,16 @@ item or line ends the visit with a message and the whole menu in the log (`Tia's
 unsure ones by the shortest round: always the nearest next (`WarpChoice.guess`, without `/warp`s; what no way on foot leads to comes
 last), then 2-opt and moving short stretches. Only when at most half of the unsure ones can be missing do those of the newest SkyBlock version (`since`) come first, and among older ones the round. It is planned again after every soul.
 
-**No way there** is held against the place first. The soul waits and comes up once more, after all that were not tried yet, from more
+**No way next to it** does not mean out of reach: a soul may hang behind a fence or over a gap. So with its armor stand not seen yet the
+bot goes on to any place within 5.5 blocks of it (feet to soul) that a way does lead to, once per soul, and again after a `/warp` out. From
+there the search for a place to click it from goes on as always.
+
+**No way there**, not even that, is held against the place first. The soul waits and comes up once more, after all that were not tried yet, from more
 than 24 blocks away or once nothing else is left; the second time it is left out. Two different souls in a row from the same place, with none reached in between, mean that
 the bot is stuck: `SoulExit` takes the usable `/warp` of the island (`WarpMemory`) with the shortest guessed way on to a soul, one it did
 not take before if there is one, never one that lands right there or in the same closed part. Neither soul counts as failed then; if both
-fail in a row again after that, it is theirs and not the place's fault. The shared `WarpLimits` are waited for, up to 5 minutes; a fight or
+fail in a row again after that, it is theirs and not the place's fault. A soul that nothing leads to from anywhere (`Traveler.isShutOff`)
+never counts for that. The shared `WarpLimits` are waited for, up to 5 minutes; a fight or
 a mob within 8 blocks may hold the command back for 60 s. From the command to the arrival the failsafes leave out what they leave out
 during a trip's own `/warp`. The next time it is stuck after three tries, all souls still open there are left out: on one island the run
 ends and says so, over all islands it goes on with the next one. Without a usable `/warp` the souls are left out as "stuck here, no /warp
@@ -245,9 +250,8 @@ left out, menu walk, Tia, death, break, start blocker, last stop, the trip betwe
 
 ## Simulation
 
-`XCLIPSEN_SIM_SCENARIO=fairysouls scripts/sim-autotest.sh` hangs the souls of an island into the test world, with menus, tab list and
-answers (`docs/testing.md`, "Fairy Soul simulation"); `XCLIPSEN_SIM_BOT=check` tests the reading alone. It knows one island: the row, the portals and Tia have only
-unit tests.
+`XCLIPSEN_SIM_SCENARIO=fairysouls scripts/sim-autotest.sh` hangs the souls of an island, or of several with `/warp` and portals between
+them and Tia in the Hub, into the test world, with menus, tab list and answers (`docs/testing.md`, "Fairy Soul simulation"); `XCLIPSEN_SIM_BOT=check` tests the reading alone.
 
 ## What only the game can show
 

@@ -26,7 +26,7 @@ import kotlin.math.hypot
  * `/xclipsen dev path course [full]`: one walk through the surroundings that measures on Hypixel what the shared pathfinding
  * still has to assume ([CourseStage], docs/testing.md). It has no fixed coordinates: [CoursePlaces] looks for a place for every
  * stage around the feet, the nearest one comes next, and the trip of the warps leads on to where the others may be found. The
- * [traveler] and the failsafes around it are [PathGoto]'s, the numbers go into a recording ([PathMeasure]).
+ * [traveler] and the failsafes around it are [de.xclipsen.ircbridge.path.PathBot]'s, the numbers go into a recording ([PathMeasure]).
  *
  * Nothing is tried twice: a lag back on the run or the steps ends that stage. One instance per course, client thread only.
  */

@@ -339,6 +339,7 @@ XCLIPSEN_SIM_SCENARIO=fairysouls scripts/sim-autotest.sh 900                    
 XCLIPSEN_SIM_SCENARIO=fairysouls XCLIPSEN_SIM_ISLAND=the_end scripts/sim-autotest.sh 600
 XCLIPSEN_SIM_SCENARIO=fairysouls XCLIPSEN_SIM_SET=soulsFound=8,soulsUnknown=2,soulDeathAt=3 scripts/sim-autotest.sh 900
 XCLIPSEN_SIM_SCENARIO=fairysouls XCLIPSEN_SIM_BOT=check XCLIPSEN_SIM_SET=soulsFound=3,soulsUnknown=1 scripts/sim-autotest.sh 180    # no bot
+XCLIPSEN_SIM_SCENARIO=fairysouls XCLIPSEN_SIM_ISLAND=jerrys_workshop XCLIPSEN_SIM_ISLANDS=hub,the_park scripts/sim-autotest.sh 900 # in a row, then Tia
 ```
 
 - **Souls** (`SimFairySouls`): every soul of the mod's own list (`FairySouls`) for the island, a hidden armor stand whose head fills the listed
@@ -348,6 +349,14 @@ XCLIPSEN_SIM_SCENARIO=fairysouls XCLIPSEN_SIM_BOT=check XCLIPSEN_SIM_SET=soulsFo
 - **Counts**: the tab list has `Area:`, `Fairy Souls: x/y` and `Profile:`. `/quests` opens the Quest Log, `/sbmenu` the SkyBlock Menu;
   from there clicks lead to the "Fairy Souls Guide" as in the scans of 2026-12-28 (`SoulPages`: titles, slots, names, lore). Nothing can be
   taken out of a menu. `/profileid` answers with the profile's id, a new one for every start of the world, so no list of an earlier run counts.
+- **Several islands** (`SimIslands`): the world's own one is where the run begins, those of `XCLIPSEN_SIM_ISLANDS` are dimensions of their
+  own, made from `data/islands/<name>` when the player first goes there. The bot has All Islands on, with every other island switched off.
+  `/warp` leads to every island of the run, to another server with a new world and an unknown island for 1 s; those in
+  `XCLIPSEN_SIM_WARPS_LOCKED=spider,park` answer that they are not unlocked. An `exit` of the trip list whose island is in the run takes the
+  player along to beside the exit that leads back. The report has a line per island.
+- **Tia the Fairy** (`SimTia`) stands in the Hub at the wiki's place, with a name above her and the menu "Fairy": "Exchange Fairy Souls"
+  takes 5 a click. What waits for her at the start is the rest of the guide's sum by 5. A click with fewer than 5 left is a failure, and so
+  is an own end of a run over several islands with 5 or more left.
 - **By hand**, in a travel world: `/hlt souls start [seed]`, `status`, `die` and `stop`.
 - **The bot** is started with `/xclipsen fairysouls start`, `BOT` lines name its goals and what it leaves out.
   `autoFairySoulsModuleEnabled` is switched on for the run and `autoFairySoulsBreaksEnabled` off, other fields with
@@ -362,7 +371,8 @@ XCLIPSEN_SIM_SCENARIO=fairysouls XCLIPSEN_SIM_BOT=check XCLIPSEN_SIM_SET=soulsFo
   menu), and for every soul left why, as the server saw it; the bot's own lines are above it. A click on a soul the mod knew to be found is a
   double visit: `RESULT FAILED` and exit code 1. One that was found without the mod's knowledge may be visited once (`unsure`). Likewise
   a failure: no find although souls were open, a stop with a problem, an open soul on the mod's list of found ones, and a disturbance
-  (`soulDeathAt`, `soulDeathInMenu`, `soulStrayAt`) that never came. A run cut by the time limit is `ok` with one find, and says so.
+  (`soulDeathAt`, `soulDeathInMenu`, `soulStrayAt`, `soulStrayLeaving`) that never came, and a key that is still down 1 s after the end. A run cut by the time
+  limit is `ok` with one find, and says so.
 
 | `XCLIPSEN_SIM_SET` | Default | Meaning |
 |---|---|---|
@@ -372,8 +382,14 @@ XCLIPSEN_SIM_SCENARIO=fairysouls XCLIPSEN_SIM_BOT=check XCLIPSEN_SIM_SET=soulsFo
 | `soulStandUp`, `soulStandAside` | -1.25, 0 | Where the armor stand's feet are, from the listed block's floor and middle |
 | `soulDeathAt`, `soulDeathTimes` | 0, 1 | The player dies beside the n-th missing soul they come to, so many times, and stands at the island's spawn |
 | `soulDeathInMenu` | 0 | The player dies as the n-th menu has opened (2 = the guide after `/quests`); not opening the guide again is a failure |
+| `soulDeathHub` | false | Every death leads to the Hub, which has to be one of the islands |
+| `tiaWaiting` | 0 | So many more exchanges wait for Tia since before the run, which the guide does not show |
+| `tiaMenuCloses`, `tiaTalksFirst` | false | Tia's menu closes after every exchange instead of opening anew; at the first click on her she only talks |
+| `tiaForeignMenu` | false | Tia's menu has another title and other items than the bot knows: nothing may be clicked in it |
 | `soulStrayAt` | 0 | Beside the n-th missing soul they come to the server moves the player to the spawn without a word; the bot has to stop with a failsafe |
-| `warpNewServer` | false | A `/warp`, and the move of `soulStrayAt`, leads to another server of the island: a new world on the client, another server name, and the island is unknown for 1 s |
+| `soulStrayLeaving` | false | The last soul of an island brings a hit along; while the bot waits out that fight before its `/warp` to the next island, the server moves the player to the spawn without a word. The bot has to stop with a failsafe |
+| `soulStopIn` | never | `step`, `jump`: the run stops the bot by its command, in a sneaked step to a soul's exact spot or in the air as it jumps for one. A bot that goes on is a failure, and 1 s later no key may be down |
+| `warpNewServer` | false | A `/warp`, and the moves of `soulStrayAt` and `soulStrayLeaving`, leads to another server of the island: a new world on the client, another server name, and the island is unknown for 1 s |
 | `warpServerTicks` | 10 | Ticks from "Warping..." to that server; 0: before the client's next tick, as when the client hangs |
 | `soulMenuFewer` | 0 | The guide leaves so many found souls out of the island's count. When it then counts fewer than the mod knows and `soulTab` is off, each known one may be clicked once (`doubted`) |
 | `soulTab` | true | The tab list has the line `Fairy Souls: x/y`, always with the right count |
@@ -382,8 +398,13 @@ XCLIPSEN_SIM_SCENARIO=fairysouls XCLIPSEN_SIM_BOT=check XCLIPSEN_SIM_SET=soulsFo
 `XCLIPSEN_SIM_SOULS_FOUND=id+id?` names the souls found before the start instead, with a `?` behind one the mod does not know.
 
 Assumed and not measured: what a soul's entity is and how high it hangs, its particles, how many clicks it takes, that `/quests` opens the
-Quest Log, every delay, whether the tab list counts the island, and the lines and the place after a death. There are no mobs. Souls behind
-something that Hypixel opens for a player (a wall for TNT, a gate, a quest) hang where the list says, behind the closed terrain.
+Quest Log, every delay, whether the tab list counts the island, the lines and the place after a death, where an exit comes out, and what Tia
+is, says and does after an exchange. There are no mobs. Souls behind something that Hypixel opens for a player (a wall for TNT, a gate, a
+quest) hang where the list says, behind the closed terrain.
+
+No run is open any more (2026-12-29). The longest one, The End with all twelve souls open, ended by itself after 453 s: the bot got itself out
+three times (`/warp end`, `drag`, `end`) and then had nothing left to go to. What no run shows is the end by being stuck a fourth time ("stuck
+again after 3 times /warp"); that has unit tests only (`SoulRunTest`, `IslandRunTest`).
 
 ## Mob simulation (Hub and Rift)
 
@@ -533,7 +554,7 @@ XCLIPSEN_CROSS_REACH=0 scripts/cross-walks.sh                             # to t
   use them (`XCLIPSEN_TRIP_DIR` there; the other way round `XCLIPSEN_CROSS_LISTS=src/testmod/resources/xclipsen_testmod_trips`). Trips named `Tour n` belong together: goals in a row without a new start.
   `places/<island>.tsv` beside them holds the places between which more ways are drawn.
 - **What it judges** (`CrossJudge`): stutter up and down that the planned way does not ask for, to and fro, speed dips, going up or
-  back on the way down, jumps with Autostep, standing, stalls, late and frequent plans, unplanned falls (apart from them: a ledge that ends a planned
+  back on the way down, jumps with Autostep, sprint jumps that come alone or in a row slower than the run, standing, stalls, late and frequent plans, unplanned falls (apart from them: a ledge that ends a planned
   drop part way down), harm (what a move only goes through, too), key changes, view
   against movement, the forward key down while the view is more than 60 degrees off where the body is 2.5 blocks later (`runs before it looks`),
   turns of 120 degrees and more within half a second with it down (`turns round on the run`; mostly spiral stairs, whose way turns like that), how calm the view is (share of the run it rests,
@@ -602,7 +623,7 @@ mode is needed, so the uploads land on the mod test backend.
   step height, gravity, jump strength, Jump Boost and the jump height they give, fall attributes, sneaking speed, other movement
   attributes off their default, the block under the feet, movement effects, the AOTV (slot, tuners, range, mana cost from its
   lore), mana, ping, TPS, island, area, zone, Cold, how many chunks are looked up for long plans (`chunksLookedUp`) and whether warps are
-  known not to work here. `?` = the client does not know
+  known not to work here; then the walk that runs (`/path`, `goto`, the course) with its guards. `?` = the client does not know
   (Hypixel's ping always reads 1 ms). Sneak for a second within 30 s after it: the step height while sneaking is read too
   (`SNEAK step=0.60, standing=1.20, changedAfter=3t`), which tells the Autostep mode.
 - `/xclipsen dev path record [name]` starts a recording and, given again, ends it. It also ends after 5 minutes, on a world

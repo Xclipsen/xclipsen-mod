@@ -2,6 +2,10 @@ The places of the Fairy Souls ("at" in fairy-souls.json) adapted from NotEnoughU
 https://github.com/NotEnoughUpdates/NotEnoughUpdates-REPO
 Revision: ae8fbd914180c28ed149d7c2ec804c19838e2f43
 
+The places of the NPCs SkyHanni lacks (npcs.json, the names in scripts/npcs.py) adapted from NotEnoughUpdates-REPO items
+https://github.com/NotEnoughUpdates/NotEnoughUpdates-REPO
+Revision: ae8fbd914180c28ed149d7c2ec804c19838e2f43
+
 MIT License
 
 Copyright (c) 2020 Moulberry

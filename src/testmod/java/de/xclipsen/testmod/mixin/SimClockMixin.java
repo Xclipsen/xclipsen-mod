@@ -23,6 +23,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 		"de.xclipsen.ircbridge.ServerTickTracker",
 		"de.xclipsen.ircbridge.automation.AotvMana",
 		"de.xclipsen.ircbridge.automation.HumanRotation",
+		"de.xclipsen.ircbridge.automation.MenuWalk",
 		"de.xclipsen.ircbridge.automation.safety.BotFailsafe",
 		"de.xclipsen.ircbridge.automation.safety.BotFailsafeAlert",
 		"de.xclipsen.ircbridge.automation.safety.BotOwnInput",

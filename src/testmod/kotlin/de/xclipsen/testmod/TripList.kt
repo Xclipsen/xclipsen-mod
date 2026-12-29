@@ -24,15 +24,20 @@ class TravelPad(
 	/** The lowest and the highest block. */
 	private val from: BlockPos,
 	private val to: BlockPos,
-	/** What is there, for the log. */
+	/** What is there, for the log; of an [EXIT] the mod's name of the island, maybe with more behind it. */
 	val leadsTo: String,
 ) {
+	val middle: BlockPos get() = BlockPos((from.x + to.x) / 2, from.y, (from.z + to.z) / 2)
+
+	fun leadsToIsland(type: String): Boolean = kind == EXIT && leadsTo.substringBefore(' ') == type
+
 	/** Whether a body with its feet at [x], [y], [z] stands on these blocks or in them. */
 	fun touches(x: Double, y: Double, z: Double): Boolean =
 		x + BODY > from.x && x - BODY < to.x + 1 && z + BODY > from.z && z - BODY < to.z + 1 && y + HEIGHT > from.y && y - ABOVE < to.y + 1
 
 	companion object {
-		val KINDS = setOf("exit", "pad", "portal", "teleport", "lift")
+		const val EXIT = "exit"
+		val KINDS = setOf(EXIT, "pad", "portal", "teleport", "lift")
 		private const val BODY = 0.3
 		private const val HEIGHT = 1.8
 		/** Feet this far above the blocks still stand on them. */

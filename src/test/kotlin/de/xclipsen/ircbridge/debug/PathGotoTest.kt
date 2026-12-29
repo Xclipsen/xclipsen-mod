@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge.debug
 
 import de.xclipsen.ircbridge.automation.travel.BlockWorld
 import de.xclipsen.ircbridge.automation.travel.ChunkStands
+import de.xclipsen.ircbridge.automation.travel.feetY
 import net.minecraft.world.level.block.Blocks
 import kotlin.test.Test
 import kotlin.test.assertEquals

@@ -151,6 +151,8 @@ internal object MobKillingBot {
 	private val cruxes = CruxFights(CruxBody)
 	private val impacts = MobImpacts()
 	private val slayer = MobSlayer(CruxBody)
+	private val shutIn = ShutIn()
+	private val fights = FightLog()
 
 	var isRunning = false
 		private set
@@ -291,6 +293,8 @@ internal object MobKillingBot {
 		burst.clear()
 		cruxes.clear()
 		impacts.clear()
+		shutIn.clear()
+		fights.clear()
 		knownMobs.clear()
 		counted.clear()
 		attackers.clear()
@@ -325,6 +329,7 @@ internal object MobKillingBot {
 		HumanRotation.clear()
 		if (cause != BotStopCause.USER) StayAfloat.begin()
 		if (AutomationDebug.sink === trace) AutomationDebug.sink = null
+		fights.end().forEach(::logFight)
 		val minutes = (HotbarSwapGuard.currentTick() - startTick) / 1200.0
 		LOGGER.info("Mob Killing stopped ({}): {}; {} kills in {} min", cause.name.lowercase(Locale.ROOT), reason, kills, AutomationDebug.d2(minutes))
 		announce(cause.announcement(reason))
@@ -419,6 +424,7 @@ internal object MobKillingBot {
 		refreshWorld(level)
 		if (tick - lastScan >= MobScanner.INTERVAL_TICKS) look(level, player)
 		noteHurt(player)
+		measure(player)
 		cruxes.watch(player)
 		answerHits(client, level)
 		// The traveler has its own sneak, and never lets go of one that is not.
@@ -426,6 +432,7 @@ internal object MobKillingBot {
 			AutomationInput.sneak = false
 			sneaks = false
 		}
+		traveler.sprintJumps = !landsAtTarget(player)
 		traveler.tick(client)
 		if (traveler.failure?.isFailsafe == true && traveler.status == Traveler.Status.FAILED) return travelStop()
 		// Its keys, hotbar slot and camera until the body is out and safe.
@@ -497,6 +504,7 @@ internal object MobKillingBot {
 		skips.prune(tick)
 		contest.prune(tick)
 		attackers.values.removeIf { tick - it > ATTACKER_TICKS }
+		fights.prune(tick).forEach(::logFight)
 		val others = level.players().filter { it !== player && it.uuid.version() == 4 && !it.isSpectator }
 		if (others.isEmpty()) return
 		val impact = hasImpact(player)
@@ -529,8 +537,24 @@ internal object MobKillingBot {
 		if (hurtTime <= before) return
 		val source = player.lastDamageSource?.entity?.id?.let(scanner::find)?.takeIf { it.rule != null }
 		val attacker = source ?: scanner.mobs.filter { it.rule != null && bodyDistance(player, it.entity) <= ATTACK_RANGE }.minByOrNull { bodyDistance(player, it.entity) }
-		attacker?.let { attackers[it.id] = tick }
+		attacker?.let {
+			attackers[it.id] = tick
+			fights.hurt(it.id, it.rule?.label() ?: return, tick, bodyDistance(player, it.entity))
+		}
 	}
+
+	/** Numbers of the fights with mobs one hit does not kill, for the log and the status line: only what is known of the target and the player anyway. */
+	private fun measure(player: LocalPlayer) {
+		fights.health(tick, player.health.toDouble())
+		val target = target?.takeUnless { it.id in counted || hits.isOneHit(it.rule.id) } ?: return
+		val entity = target.entity
+		fights.follow(
+			target.id, target.rule.label(), tick, atIt = state == State.FIGHT, hits.on(target.id),
+			player.x - entity.x, player.z - entity.z, entity.x - entity.xOld, entity.z - entity.zOld,
+		)
+	}
+
+	private fun logFight(line: String) = LOGGER.info("Mob Killing fight: {}", line)
 
 	private fun answerHits(client: Minecraft, level: ClientLevel) {
 		val player = client.player ?: return
@@ -558,6 +582,7 @@ internal object MobKillingBot {
 	private fun killed(id: Int, label: String, x: Double, y: Double, z: Double) {
 		if (!counted.add(id)) return
 		kills++
+		fights.over(id, "killed", hits.on(id))?.let(::logFight)
 		LootTracker.countKill(label)
 		knownMobs[id]?.let { patrol.record(island.name, it, x, y, z, tick) }
 		LOGGER.debug("Mob Killing: kill {} of {}", kills, label)
@@ -637,9 +662,9 @@ internal object MobKillingBot {
 		else if (entity.isRemoved || scanner.find(entity.id)?.let { it.rule != null || it.health != null } == true) null
 		else if (entity is Player || entity.type === EntityTypes.VILLAGER) "a player or NPC under the crosshair" else null
 
-	/** The mana no warp may take: in the Rift, where it is little, what the heal item costs. */
+	/** The mana no warp may take: in the Rift, where it is little, what the heal item costs, but not where only a warp leads on. */
 	private fun manaReserve(player: LocalPlayer, config: BridgeConfig): Int {
-		if (island != IslandType.THE_RIFT || config.mobKillingWarpWithHealMana && player.health >= player.maxHealth * NEARLY_FULL) return 0
+		if (island != IslandType.THE_RIFT || shutIn.isIn || config.mobKillingWarpWithHealMana && player.health >= player.maxHealth * NEARLY_FULL) return 0
 		return healer.cost
 	}
 
@@ -651,6 +676,8 @@ internal object MobKillingBot {
 
 	private fun startFleeing() {
 		if (fleeSince < 0) fleeSince = tick
+		// No time to look for a way out, and the mana is for the heal item again.
+		shutIn.clear()
 		leaveFight()
 		enter(State.FLEE)
 		runAway()
@@ -662,13 +689,13 @@ internal object MobKillingBot {
 		if (traveler.isSurveying) return
 		val near = scanner.mobs.filter { it.rule != null }.minOfOrNull { bodyDistance(player, it.entity) } ?: return
 		val stands = traveler.status != Traveler.Status.RUNNING || traveler.phase == Traveler.Phase.HOLDING
-		if (near < FLEE_AGAIN && (stands || stateTicks > FLEE_LOOK_TICKS)) {
+		if (near < FLEE_AGAIN && stateTicks > if (stands) FLEE_PAUSE_TICKS else FLEE_LOOK_TICKS) {
 			stateTicks = 0
 			runAway()
 		}
 	}
 
-	/** To the place the mobs are farthest from, among those that are reached before they are. */
+	/** To the place the mobs are farthest from, among those that are reached before they are and that the feet come back from. */
 	private fun runAway() {
 		val mobs = scanner.mobs.filter { it.rule != null }.map { it.entity.position() }
 		var best = Long.MIN_VALUE
@@ -677,7 +704,7 @@ internal object MobKillingBot {
 			search.forEachSettled { cell, cost ->
 				val nearest = mobs.minOfOrNull { hypot(it.x - BlockPos.getX(cell) - 0.5, it.z - BlockPos.getZ(cell) - 0.5) + abs(it.y - BlockPos.getY(cell)) } ?: 0.0
 				val score = nearest.coerceAtMost(FLEE_FAR) - cost * FLEE_WAY
-				if (score > bestScore) {
+				if (score > bestScore && search.leadsBack(cell)) {
 					bestScore = score
 					best = cell
 				}
@@ -867,6 +894,7 @@ internal object MobKillingBot {
 
 	private fun decide(mobs: List<MobScanner.Seen>, ways: Map<Int, Way>, search: WalkSearch) {
 		failedSurveys = 0
+		if (ways.isNotEmpty()) shutIn.clear()
 		if (state != State.PICK && state != State.TRAVEL && state != State.PATROL) return
 		val player = Minecraft.getInstance().player ?: return
 		val open = mobs.filter { !MobScanner.isDead(it.entity) }
@@ -928,6 +956,7 @@ internal object MobKillingBot {
 		when (traveler.status) {
 			Traveler.Status.FAILED -> {
 				LOGGER.info("Mob Killing: no way to {} (id {}): {}", target.seen.label, target.id, traveler.failureText)
+				if (staysShutIn()) return
 				return giveUp(target, NO_WAY_SKIP_TICKS, "no way")
 			}
 			Traveler.Status.ARRIVED -> {
@@ -947,6 +976,15 @@ internal object MobKillingBot {
 		}
 	}
 
+	/** After a trip that was given up: true when the run ended, as for a while now no way has led out of where the feet are. */
+	private fun staysShutIn(): Boolean {
+		if (!shutIn.gaveUp(tick, traveler.isShutIn)) return false
+		val reason = "shut in: no way out of here, on foot or by warp"
+		failsafe.record("walk", reason, "stop")
+		stop(reason, BotStopCause.FAILSAFE)
+		return true
+	}
+
 	private fun standsAt(player: LocalPlayer, entity: Entity): LongSet? {
 		val point = aimPoint(entity)
 		return ReachStands.find(cells ?: return null, point.x, point.y, point.z, player.entityInteractionRange() - STAND_MARGIN, apart = STAND_APART).takeUnless { it.isEmpty() }
@@ -963,6 +1001,13 @@ internal object MobKillingBot {
 	/** On its feet, and the traveler lets go of them. */
 	private fun isFree(player: LocalPlayer): Boolean =
 		player.onGround() && traveler.phase != Traveler.Phase.WARPING && traveler.phase != Traveler.Phase.MOVING && traveler.phase != Traveler.Phase.RESCUING
+
+	/** A sprint jump from here would come down where the fight could have begun ([isFree]), or in the mob's reach. */
+	private fun landsAtTarget(player: LocalPlayer): Boolean {
+		val entity = target?.takeIf { state == State.TRAVEL }?.entity ?: return false
+		val jump = traveler.physics.sprintJumps ?: return false
+		return bodyDistance(player, entity) < CHASE_BLOCKS + jump.length + COMES_CLOSER
+	}
 
 	private fun isInReach(player: LocalPlayer, entity: Entity, distance: Double): Boolean {
 		if (distance > player.entityInteractionRange() - REACH_MARGIN) return false
@@ -987,6 +1032,7 @@ internal object MobKillingBot {
 
 	private fun startFight() {
 		failedSurveys = 0
+		shutIn.clear()
 		traveler.pause("in reach")
 		WalkKeys.activate()
 		next = null
@@ -1230,6 +1276,11 @@ internal object MobKillingBot {
 
 		override fun find(id: Int): MobScanner.Seen? = scanner.find(id)
 
+		override fun move(from: Int, to: Int) {
+			hits.move(from, to)
+			fights.move(from, to)
+		}
+
 		override fun letGo() {
 			// A round leads on elsewhere after a moment, not to the same place again at once.
 			if (state == State.PATROL) emptySince = MobKillingBot.tick
@@ -1312,11 +1363,16 @@ internal object MobKillingBot {
 		when (traveler.status) {
 			Traveler.Status.RUNNING -> Unit
 			Traveler.Status.FAILED -> {
-				place?.let { patrol.forget(island.name, it) }
+				if (staysShutIn()) return
+				// Out of a hole no way leads anywhere: the place is as good as before, and to be tried again.
+				if (traveler.isShutIn) place = null else place?.let { patrol.forget(island.name, it) }
 				enter(State.PICK)
 				traveler.hold()
 			}
-			else -> enter(State.PICK)
+			else -> {
+				shutIn.clear()
+				enter(State.PICK)
+			}
 		}
 	}
 
@@ -1331,6 +1387,7 @@ internal object MobKillingBot {
 	private fun takeBreak(config: BridgeConfig) {
 		if (tick < nextBreak || onBreak || attackers.isNotEmpty() || state == State.FIGHT || state == State.FLEE || slayer.waits) return
 		if (traveler.phase == Traveler.Phase.WARPING || traveler.phase == Traveler.Phase.MOVING) return
+		shutIn.clear()
 		breakUntil = tick + BREAK_TICKS + random.nextInt(2 * BREAK_TICKS)
 		planBreak(config)
 		nextBreak += breakUntil - tick
@@ -1417,8 +1474,8 @@ internal object MobKillingBot {
 		val matched = scanner.mobs.filter { it.rule != null }
 		return "running=$isRunning, state=$state (${stateTicks}t), island=${LocationTracker.currentIsland}, kills=$kills, " +
 			"target=${target?.let { "${it.seen.label} #${it.id} hits=${hits.on(it.id)}" } ?: "-"}, mobs=${matched.size} of ${scanner.mobs.size}, attackers=${attackers.size}, " +
-			"skips=${skips.describe(tick)}, healed=${healer.healed}, answer=${hits.window(ping(Minecraft.getInstance()))}t, impacts=${impacts.count}, cruxes: ${cruxes.statusLine()}, slayer: ${slayer.statusLine()}, riftTime=${if (riftSeconds < 0) "-" else "${riftSeconds}s"}, hearts=${hearts.size}, " +
-			"places=${patrol.places(LocationTracker.currentIsland.name).size}, break=${if (onBreak) "${breakUntil - tick}t" else "-"}, blocker=${startBlocker() ?: "-"}, lastStop=$lastStop | " +
+			"skips=${skips.describe(tick)}, healed=${healer.healed}, answer=${hits.window(ping(Minecraft.getInstance()))}t, shutIn=${shutIn.isIn}, impacts=${impacts.count}, cruxes: ${cruxes.statusLine()}, slayer: ${slayer.statusLine()}, riftTime=${if (riftSeconds < 0) "-" else "${riftSeconds}s"}, hearts=${hearts.size}, " +
+			"places=${patrol.places(LocationTracker.currentIsland.name).size}, break=${if (onBreak) "${breakUntil - tick}t" else "-"}, measured=[${fights.summary()}], blocker=${startBlocker() ?: "-"}, lastStop=$lastStop | " +
 			"travel: ${traveler.statusLine()} | failsafe: ${failsafe.statusLine(isRunning, hopping = false, botGuards = listOf("server screen"))}"
 	}
 
@@ -1467,6 +1524,8 @@ internal object MobKillingBot {
 	private const val CHASE_BLOCKS = 5.5
 	private const val CHASE_SLACK = 1.5
 	private const val CHASE_HEIGHT = 1.6
+	/** So far a mob comes towards the player during one sprint jump. */
+	private const val COMES_CLOSER = 2.5
 	private const val REACH_MARGIN = 0.1
 	private const val WEAPON_BLOCKS = 10.0
 	private const val LOST_TICKS = 8
@@ -1506,6 +1565,8 @@ internal object MobKillingBot {
 	private const val FLEE_WAY = 0.25
 	private const val FLEE_AGAIN = 8.0
 	private const val FLEE_LOOK_TICKS = 30
+	/** Where it goes no farther from them it does not look again every tick. */
+	private const val FLEE_PAUSE_TICKS = 10
 	private const val FLEE_LIMIT_TICKS = 2_400L
 
 	private const val HEART_RADIUS = 0.5

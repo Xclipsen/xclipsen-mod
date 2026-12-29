@@ -116,7 +116,12 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 	 * The leap a plan took between two standing cells, for the feet that come to it; null once the blocks or the body changed. That
 	 * a miss leads on was looked at for the plan, which takes far longer than the client's thread has.
 	 */
-	fun planned(from: Long, to: Long): Leap? {
+	fun planned(from: Long, to: Long): Leap? = between(from, to)?.takeIf { isSafe(it, leadsOn = false) && flight.fromStand(it) }
+
+	/** The body gets from one standing cell to the other with a leap, as [over] finds it there. */
+	fun flies(from: Long, to: Long): Boolean = between(from, to)?.let(::flies) == true
+
+	private fun between(from: Long, to: Long): Leap? {
 		val dx = BlockPos.getX(to) - BlockPos.getX(from)
 		val dz = BlockPos.getZ(to) - BlockPos.getZ(from)
 		val direction = (0 until 8).firstOrNull {
@@ -132,11 +137,19 @@ internal class WalkLeap(private val cells: WarpCells, private val physics: WalkP
 			x += WalkCells.DIRECTIONS_X[direction]
 			z += WalkCells.DIRECTIONS_Z[direction]
 		}
-		return Leap(from, to, run, 0.0).takeIf { isSafe(it, leadsOn = false) && flight.fromStand(it) }
+		return Leap(from, to, run, 0.0)
 	}
 
 	/** The body really gets there from wherever it may stand at its start, and nothing is lost when it does not. */
-	fun flies(leap: Leap): Boolean = isSafe(leap, leadsOn = true) && flight.fromAnyStand(leap)
+	fun flies(leap: Leap): Boolean {
+		if (!isSafe(leap, leadsOn = true)) return false
+		flown++
+		return flight.fromAnyStand(leap)
+	}
+
+	/** Leaps flown so far: that takes far longer than all else about them. */
+	var flown = 0
+		private set
 
 	/** A body that comes down short of the landing, beyond it or beside the line lands on a floor, not too deep, that does it no harm and [leadsOn]. */
 	private fun isSafe(leap: Leap, leadsOn: Boolean): Boolean {

@@ -221,19 +221,23 @@ object TestCommands {
 		return false
 	}
 
-	/** A `/warp` of the travel world's island, to where the mod's list says it lands. */
+	/** A `/warp` to an island of the run, to where the mod's list says it lands; `XCLIPSEN_SIM_WARPS_LOCKED=spider,park` have no scroll yet. */
 	private fun travelWarp(context: CommandContext<CommandSourceStack>, name: String): Int {
-		val landing = Warps.byName(name)?.takeIf { it.island.name == TestWorld.world?.travel?.type }?.landing
-		if (landing == null) {
-			context.source.sendFailure(Component.literal("Unknown destination! Check the Fast Travel menu to view options!"))
+		val player = context.source.playerOrException
+		val warp = Warps.byName(name)
+		val landing = warp?.landing
+		val place = warp?.let { SimIslands.place(player.level().server, it.island.name) }
+		if (landing == null || place == null || warp.id in LOCKED_WARPS) {
+			context.source.sendFailure(Component.literal(if (warp?.id in LOCKED_WARPS) "You haven't unlocked this fast travel destination!" else "Unknown destination! Check the Fast Travel menu to view options!"))
 			return 0
 		}
-		val player = context.source.playerOrException
 		player.sendSystemMessage(Component.literal("§7Warping..."))
 		SimFairySouls.onWarp(player, command = true)
-		TravelSimulation.moveTo(player, Vec3(landing.x, landing.y, landing.z), SimSettings.WARP_SERVER_TICKS.value)
+		TravelSimulation.moveTo(player, Vec3(landing.x, landing.y, landing.z), SimSettings.WARP_SERVER_TICKS.value, place)
 		return 1
 	}
+
+	private val LOCKED_WARPS = System.getenv("XCLIPSEN_SIM_WARPS_LOCKED").orEmpty().split(',').map(String::trim).toSet()
 
 	private fun warp(context: CommandContext<CommandSourceStack>, target: HideonleafSimulation.WarpTarget): Int {
 		if (TestWorld.world?.travel != null) return travelWarp(context, target.name.lowercase(Locale.ROOT))
