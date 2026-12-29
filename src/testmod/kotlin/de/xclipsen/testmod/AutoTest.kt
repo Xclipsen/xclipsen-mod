@@ -198,7 +198,7 @@ object AutoTest {
 	private const val CLOSE_DELAY_TICKS = 20
 	private var closeTicks = 0
 	/** Measured Hypixel round trip (see [SimSettings.INPUT_LATENCY]): 3 + up to 1 tick jitter. */
-	private val LATENCY_TICKS = System.getProperty("xclipsen.autotest.latency")?.toIntOrNull()?.coerceIn(0, 40) ?: 3
+	internal val LATENCY_TICKS = System.getProperty("xclipsen.autotest.latency")?.toIntOrNull()?.coerceIn(0, 40) ?: 3
 	private const val JITTER_TICKS = 1
 	/** Macro variation for the run (`-Dxclipsen.autotest.variation=0..1`, e.g. 0 for the unvaried bot); unset keeps the default. */
 	private val VARIATION = System.getProperty("xclipsen.autotest.variation")?.toFloatOrNull()?.takeIf { !it.isNaN() }?.coerceIn(0.0f, 1.0f)

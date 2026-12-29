@@ -7,6 +7,7 @@ import kotlin.test.assertTrue
 /** What the report of a fairysouls run counts. */
 class SimSoulStatsTest {
 	private val ids = listOf("a", "b", "c", "d")
+	private val end = SimSoulStats.End()
 
 	private fun SimSoulStats.report(now: Int, before: Int = 0, missing: List<String> = emptyList()) = report(now, ids, before, missing)
 
@@ -24,7 +25,7 @@ class SimSoulStatsTest {
 		assertEquals("souls: 3 of 4 found (1 before the start, 2 now), 1 left", report[0])
 		assertEquals("time: 35.0 s, 15.0 s per soul, fastest 10.0 s, slowest 20.0 s", report[1])
 		assertEquals("left c: no click, 12.3 blocks at the nearest", report.last())
-		assertTrue(stats.failures(botRan = true).isEmpty())
+		assertTrue(stats.failures(end).isEmpty())
 	}
 
 	@Test
@@ -34,7 +35,7 @@ class SimSoulStatsTest {
 		stats.onClick("d", 40)
 		stats.onAnswer("d", false, 45)
 		assertEquals(1, stats.doubleVisits)
-		assertEquals(listOf("1 known souls visited again"), stats.failures(botRan = true))
+		assertEquals(listOf("1 known souls visited again"), stats.failures(end))
 		assertTrue("double: 1 known to be found and clicked again: d after 2.0 s" in stats.report(50))
 	}
 
@@ -98,7 +99,7 @@ class SimSoulStatsTest {
 		val report = stats.report(300)
 		assertTrue("ways: 3 warps, 1 /warp, 2 deaths: b after 5.0 s, on the way after 10.0 s" in report, report.toString())
 		assertTrue("menus: Quest Log 2, Fairy Souls Guide 1" in report, report.toString())
-		assertEquals(listOf("no bot ran"), stats.failures(botRan = false))
+		assertEquals(listOf("no bot ran"), stats.failures(SimSoulStats.End(botRan = false), ids))
 	}
 
 	@Test
@@ -119,10 +120,10 @@ class SimSoulStatsTest {
 		stats.reset(0)
 		stats.onStray("a", 100)
 		stats.onWarp(command = false, now = 100 + SimSoulStats.STOP_TICKS)
-		assertTrue(stats.failures(botRan = true).isEmpty())
+		assertTrue(stats.failures(SimSoulStats.End(problem = "unexpected teleport"), ids).isEmpty(), "it has to stop there, with nothing found")
 		assertTrue("stray: moved away from a after 5.0 s, then nothing more" in stats.report(400))
 		stats.onClick("b", 101 + SimSoulStats.STOP_TICKS)
-		assertEquals(listOf("went on after the server moved the player away"), stats.failures(botRan = true))
+		assertEquals(listOf("went on after the server moved the player away"), stats.failures(end))
 	}
 
 	@Test
@@ -132,8 +133,38 @@ class SimSoulStatsTest {
 		stats.onMenu(SoulPage.GUIDE)
 		stats.onDeath(null, 20, inMenu = true)
 		stats.onMenu(SoulPage.QUEST_LOG)
-		assertEquals(listOf("the guide was not opened again after a death in a menu"), stats.failures(botRan = true))
+		assertEquals(listOf("the guide was not opened again after a death in a menu"), stats.failures(end))
 		stats.onMenu(SoulPage.GUIDE)
-		assertTrue(stats.failures(botRan = true).isEmpty())
+		assertTrue(stats.failures(end).isEmpty())
+	}
+
+	@Test
+	fun `open souls and no find is a failure, some finds before the cut are not`() {
+		val stats = SimSoulStats()
+		stats.reset(0)
+		val cut = SimSoulStats.End(cut = "the time is up")
+		assertEquals(listOf("4 souls were open and none was found"), stats.failures(cut, ids))
+		assertTrue(stats.failures(cut).isEmpty(), "nothing was open")
+		stats.onAnswer("a", true, 20)
+		assertTrue(stats.failures(cut, listOf("b", "c", "d")).isEmpty())
+	}
+
+	@Test
+	fun `a stop with a problem and a wrong list are failures`() {
+		val stats = SimSoulStats()
+		stats.reset(0)
+		stats.onAnswer("a", true, 20)
+		val open = listOf("b", "c", "d")
+		assertEquals(listOf("the bot stopped: no way out"), stats.failures(SimSoulStats.End(problem = "no way out"), open))
+		assertTrue(stats.failures(SimSoulStats.End(believed = listOf("a")), open).isEmpty())
+		assertEquals(listOf("the mod has 2 open souls as found: b, d"), stats.failures(SimSoulStats.End(believed = listOf("a", "b", "d")), open))
+	}
+
+	@Test
+	fun `a disturbance that never came is a failure`() {
+		val stats = SimSoulStats()
+		stats.reset(0)
+		stats.onAnswer("a", true, 20)
+		assertEquals(listOf("soulDeathAt never happened"), stats.failures(end, never = listOf("soulDeathAt")))
 	}
 }

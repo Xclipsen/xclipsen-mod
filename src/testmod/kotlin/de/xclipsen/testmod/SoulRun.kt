@@ -46,6 +46,9 @@ internal object SoulRun {
 	/** From the command to the running bot: it may ask for a menu first. */
 	private const val START_TICKS = 100
 	private const val AIM_TICKS = 25
+	private const val TIME_UP = "the time is up"
+	/** The bot's own reason when it is through. */
+	private const val THROUGH = "nothing left to go to"
 
 	private var phase = Phase.SETTLE
 	private var ticks = 0
@@ -71,7 +74,10 @@ internal object SoulRun {
 		when (phase) {
 			Phase.SETTLE -> if (ticks >= SETTLE_TICKS) {
 				player.connection.sendCommand("hlt preset p1")
+				player.connection.sendCommand("hlt set inputLatency ${AutoTest.LATENCY_TICKS}")
 				AutoTest.SETTINGS.forEach { (key, value) -> player.connection.sendCommand("hlt set $key $value") }
+				// Its first count is to come from the guide.
+				if (CHECK) player.connection.sendCommand("hlt set ${SimSettings.SOUL_TAB.key} false")
 				next(Phase.SETTINGS)
 			}
 			Phase.SETTINGS -> if (ticks >= SETTINGS_TICKS) {
@@ -92,7 +98,7 @@ internal object SoulRun {
 				if (!CHECK) watchAim(client, player)
 				if (runTicks % STATUS_TICKS == 0) log("STATUS ${player.position()} fps=${client.fps}")
 				val over = if (CHECK) SoulCheck.tick(client) else !botGoesOn()
-				if (over || runTicks >= total) finish(client, if (!over) "the time is up" else if (CHECK || botSeen) null else "the bot did not start, see the chat")
+				if (over || runTicks >= total) finish(client, if (!over) TIME_UP else if (CHECK || botSeen) null else "the bot did not start, see the chat")
 			}
 			Phase.OVER -> Unit
 		}
@@ -177,11 +183,16 @@ internal object SoulRun {
 		if (CHECK) SoulCheck.stop()
 		if (CHECK && reason != null) log("RUN CHECK FAILED: $reason")
 		log("RUN mod: ${FairySoulTracker.statusLine()}")
+		val end = SimSoulStats.End(
+			botRan = botSeen || CHECK,
+			problem = if (!botSeen || AutoFairySoulsBot.isRunning) null else AutoFairySoulsBot.statusLine().substringAfter("lastStop=").substringBefore(" | ").takeIf { it != THROUGH },
+			cut = reason.takeIf { it == TIME_UP },
+			believed = FairySoulTracker.souls(LocationTracker.currentIsland).found.map { it.id },
+		)
 		if (AutoFairySoulsBot.isRunning) client.player?.connection?.sendCommand("$COMMAND stop")
 		next(Phase.OVER)
 		val server = client.singleplayerServer ?: return
-		val ran = botSeen || CHECK
-		server.execute { SimFairySouls.report(server, ran) }
+		server.execute { SimFairySouls.report(server, end) }
 	}
 
 	internal fun config(): BridgeConfig? = XclipsenIrcBridgeClient.instance?.config()

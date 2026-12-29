@@ -9,13 +9,13 @@ import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.entity.Entity
-import net.minecraft.world.entity.EntitySpawnReason
 import net.minecraft.world.entity.EntityTypes
 import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.level.ClipContext
+import net.minecraft.world.level.Level
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
 import java.util.Locale
@@ -41,6 +41,11 @@ internal object SimFairySouls {
 		var stand: ArmorStand? = null
 	}
 
+	/** Not saved with its chunk: it would come back as a second one that answers nothing. */
+	private class Stand(level: Level) : ArmorStand(EntityTypes.ARMOR_STAND, level) {
+		override fun shouldBeSaved() = false
+	}
+
 	private val stats = SimSoulStats()
 	private val tasks = ArrayList<Task>()
 	private val tab = SimTabLines("area")
@@ -57,6 +62,8 @@ internal object SimFairySouls {
 	private var deathsLeft = 0
 	private var strays = false
 	private var menusOpened = 0
+	/** The disturbances the settings ask for and that have not come yet. */
+	private val awaited = LinkedHashSet<String>()
 
 	/** What was found before the start and what the mod is to know of it, for the client. */
 	@Volatile
@@ -87,6 +94,7 @@ internal object SimFairySouls {
 		menusOpened = 0
 		deathsLeft = if (SimSettings.SOUL_DEATH_AT.value > 0) SimSettings.SOUL_DEATH_TIMES.value else 0
 		strays = SimSettings.SOUL_STRAY_AT.value > 0
+		listOf(SimSettings.SOUL_DEATH_AT, SimSettings.SOUL_DEATH_IN_MENU, SimSettings.SOUL_STRAY_AT).filter { it.value > 0 }.mapTo(awaited) { it.key }
 		before = found
 		tabDue = true
 		TravelSimulation.area = here.label
@@ -116,6 +124,7 @@ internal object SimFairySouls {
 		before = null
 		tasks.clear()
 		approached.clear()
+		awaited.clear()
 		lastClick = null
 		TravelSimulation.area = ""
 	}
@@ -127,12 +136,12 @@ internal object SimFairySouls {
 		return "§d${area?.label}: ${state.found.size}/${state.ids.size} found, ${hung.count { it.stand != null }} in sight"
 	}
 
-	/** Writes the run's report into the log; [botRan] false when there was no bot to start. */
-	fun report(server: MinecraftServer, botRan: Boolean) {
+	/** Writes the run's report into the log. */
+	fun report(server: MinecraftServer, end: SimSoulStats.End) {
 		val state = state ?: return
 		stats.report(server.tickCount, state.ids, before?.found?.size ?: 0, state.missing).forEach { log("RUN $it") }
-		val failures = stats.failures(botRan)
-		log("RUN RESULT ${if (failures.isEmpty()) "ok" else "FAILED: ${failures.joinToString()}"}")
+		val failures = stats.failures(end, state.missing, awaited)
+		log("RUN RESULT ${if (failures.isEmpty()) "ok" else "FAILED: ${failures.joinToString()}"}${end.cut?.let { " (the run was cut: $it)" } ?: ""}")
 	}
 
 	fun tick(server: MinecraftServer) {
@@ -165,7 +174,7 @@ internal object SimFairySouls {
 		}
 		val level = player.level()
 		if (away > SEEN * SEEN || !level.isPositionEntityTicking(hung.soul.at)) return
-		val made = EntityTypes.ARMOR_STAND.create(level, EntitySpawnReason.COMMAND) ?: return
+		val made = Stand(level)
 		made.isInvisible = true
 		made.isNoGravity = true
 		made.setPermanentlyInvulnerable(true)
@@ -248,6 +257,7 @@ internal object SimFairySouls {
 			val place = approached.indexOf(id) + 1
 			if (deathsLeft > 0 && place == SimSettings.SOUL_DEATH_AT.value) {
 				deathsLeft--
+				awaited -= SimSettings.SOUL_DEATH_AT.key
 				return die(player, id)
 			}
 			if (strays && place == SimSettings.SOUL_STRAY_AT.value) return stray(player, id)
@@ -257,6 +267,7 @@ internal object SimFairySouls {
 	/** As when staff moves the player: no line in the chat, and with [SimSettings.WARP_NEW_SERVER] another server. The bot has to stop. */
 	private fun stray(player: ServerPlayer, soul: String) {
 		strays = false
+		awaited -= SimSettings.SOUL_STRAY_AT.key
 		stats.onStray(soul, player.level().server.tickCount)
 		log("STRAY at $soul: moved to the spawn without a word")
 		TravelSimulation.moveTo(player, TestWorld.landing)
@@ -303,7 +314,10 @@ internal object SimFairySouls {
 			item?.opens?.let { open(clicker, it) }
 		}
 		// Before anyone has read it.
-		if (++menusOpened == SimSettings.SOUL_DEATH_IN_MENU.value) later(player.level().server, MENU_DEATH_TICKS) { die(it, null) }
+		if (++menusOpened == SimSettings.SOUL_DEATH_IN_MENU.value) later(player.level().server, MENU_DEATH_TICKS) {
+			awaited -= SimSettings.SOUL_DEATH_IN_MENU.key
+			die(it, null)
+		}
 	}
 
 	/** What the guide makes of [found] souls of this island. */
@@ -331,6 +345,12 @@ internal object SimFairySouls {
 	}
 
 	// ── Tab list ────────────────────────────────────────────────────────
+
+	/** Switches the tab list's line about the souls. */
+	fun countInTab(shown: Boolean) {
+		SimSettings.SOUL_TAB.set(shown)
+		tabDue = true
+	}
 
 	private fun showTab(server: MinecraftServer) {
 		val state = state ?: return

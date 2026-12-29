@@ -24,7 +24,7 @@ import net.minecraft.world.phys.Vec3
 /**
  * The way through [SimFairySouls] without a bot (`XCLIPSEN_SIM_BOT=check`): both ways to the guide by [MenuWalk], the tab list, a right
  * and a left click on missing souls and one on a soul that is found without the mod's knowledge, then the guide again. After each step the
- * mod's own tracker must have read what the server knows. Client thread.
+ * mod's own tracker must have read what the server knows; where that is to come from the guide, the tab list does not have it. Client thread.
  */
 internal object SoulCheck {
 	private class Step(val name: String, val limit: Int, val begin: (Minecraft) -> Unit = {}, val done: (Minecraft) -> Boolean)
@@ -62,9 +62,10 @@ internal object SoulCheck {
 			add(menu("/quests to the guide", "quests"))
 			add(count("the guide's count"))
 			add(menu("/sbmenu to the guide", "sbmenu"))
-			add(Step("the tab list's count", READ_TICKS) { game ->
+			add(Step("the tab list's count", READ_TICKS, begin = { countInTab(it, true) }) { game ->
 				FairySoulMenu.tabCount(TabListLines.read(game)) == shown() && "tab=$found/${ids.size}" in FairySoulTracker.statusLine()
 			})
+			add(Step("the tab list without a count", READ_TICKS, begin = { countInTab(it, false) }) { "tab=none" in FairySoulTracker.statusLine() })
 			if (before.unknown.isNotEmpty()) addAll(soul("a soul found without the mod's knowledge", before.unknown.toList(), left = false, SoulEvidence.ALREADY_FOUND))
 			if (missing.isNotEmpty()) addAll(soul("a missing soul, right click", missing, left = false, SoulEvidence.CLICK))
 			if (missing.size > 1) addAll(soul("a missing soul, left click", missing.reversed(), left = true, SoulEvidence.CLICK))
@@ -93,6 +94,10 @@ internal object SoulCheck {
 		if (ticks < step.limit) return false
 		SoulRun.log("RUN CHECK FAILED: ${step.name}${walkEnd?.takeIf(String::isNotEmpty)?.let { " ($it)" } ?: ""}; the mod: ${FairySoulTracker.statusLine()}")
 		return true
+	}
+
+	private fun countInTab(client: Minecraft, shown: Boolean) {
+		client.singleplayerServer?.execute { SimFairySouls.countInTab(shown) }
 	}
 
 	private fun shown() = ShownCount(found, FairySouls.on(LocationTracker.currentIsland).size)

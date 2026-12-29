@@ -17,6 +17,9 @@ class SimSoulStats {
 
 	private class Stall(val ticks: Int, val at: String)
 
+	/** How the run ended on the client: with a [problem] the bot stopped itself, or it was [cut] off; the mod's list has [believed] as found. */
+	class End(val botRan: Boolean = true, val problem: String? = null, val cut: String? = null, val believed: Collection<String> = emptyList())
+
 	private var start = 0
 	private var lastFind = 0
 	private val tallies = LinkedHashMap<String, Tally>()
@@ -137,9 +140,17 @@ class SimSoulStats {
 		if (now - anchorAt >= STALL_TICKS) stalls += Stall(now - anchorAt, String.format(Locale.ROOT, "%.1f,%.1f,%.1f", at[0], at[1], at[2]))
 	}
 
-	/** Why the run is no good, empty when it is; [botRan] false when there was no bot to start. */
-	fun failures(botRan: Boolean): List<String> = buildList {
-		if (!botRan) add("no bot ran")
+	/** Why the run is no good, empty when it is: [missing] are open on the server, [never] the disturbances the settings asked for in vain. */
+	fun failures(end: End, missing: List<String> = emptyList(), never: Collection<String> = emptyList()): List<String> = buildList {
+		if (!end.botRan) add("no bot ran")
+		// After a move of the server it has to stop, whatever it has found.
+		if (stray == null) {
+			if (end.botRan && finds == 0 && missing.isNotEmpty()) add("${missing.size} souls were open and none was found")
+			end.problem?.let { add("the bot stopped: $it") }
+		}
+		val wrong = end.believed.filter { it in missing }
+		if (wrong.isNotEmpty()) add("the mod has ${wrong.size} open souls as found${list(wrong)}")
+		never.forEach { add("$it never happened") }
 		if (doubles.isNotEmpty()) add("${doubles.size} known souls visited again")
 		if (afterStray > 0) add("went on after the server moved the player away")
 		if (lostCounts) add("the guide was not opened again after a death in a menu")

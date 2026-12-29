@@ -352,13 +352,17 @@ XCLIPSEN_SIM_SCENARIO=fairysouls XCLIPSEN_SIM_BOT=check XCLIPSEN_SIM_SET=soulsFo
 - **The bot** is started with `/xclipsen fairysouls start`, `BOT` lines name its goals and what it leaves out.
   `autoFairySoulsModuleEnabled` is switched on for the run and `autoFairySoulsBreaksEnabled` off, other fields with
   `XCLIPSEN_SIM_MINER_CONFIG=autoFairySouls<Field>=value`. When it does not start, the run ends at once
-  with `RESULT FAILED: no bot ran`; a stop by its failsafe is exit code 1 as well.
+  with `RESULT FAILED: no bot ran`; a stop by its failsafe is exit code 1 as well. The latency is the one of la's body p1 (1 tick and up to
+  one more), or `XCLIPSEN_SIM_LATENCY`.
 - **`XCLIPSEN_SIM_BOT=check`** needs no bot (`SoulCheck`): it goes to the guide with `MenuWalk` from the Quest Log and from the SkyBlock Menu, clicks a
   soul that is found without the mod's knowledge, a missing one with the right and one with the left button, and opens the guide again.
-  After every step the mod's own tracker (`FairySoulTracker`) must have read what the server knows: `RUN CHECK ok` or `FAILED` per step.
+  After every step the mod's own tracker (`FairySoulTracker`) must have read what the server knows: `RUN CHECK ok` or `FAILED` per step. The
+  tab list counts the souls only for the step about it, so that the guide's counts can only come from the guide.
 - **Report** (`report.txt`): souls found, seconds per soul, warps, `/warp`s, deaths, menus opened, stalls (3 s within 0.75 blocks without a
   menu), and for every soul left why, as the server saw it; the bot's own lines are above it. A click on a soul the mod knew to be found is a
-  double visit: `RESULT FAILED` and exit code 1. One that was found without the mod's knowledge may be visited once (`unsure`).
+  double visit: `RESULT FAILED` and exit code 1. One that was found without the mod's knowledge may be visited once (`unsure`). Likewise
+  a failure: no find although souls were open, a stop with a problem, an open soul on the mod's list of found ones, and a disturbance
+  (`soulDeathAt`, `soulDeathInMenu`, `soulStrayAt`) that never came. A run cut by the time limit is `ok` with one find, and says so.
 
 | `XCLIPSEN_SIM_SET` | Default | Meaning |
 |---|---|---|

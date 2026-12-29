@@ -51,7 +51,8 @@
 #                               next one every 15 s
 #   XCLIPSEN_SIM_MINED          mining: x,y,z[;x,y,z...] spots (feet) other players emptied: the ore around them is bedrock
 #   XCLIPSEN_SIM_LABEL          name of the run; output in build/sim-autotest/<label>/ (default: sim-<unix time>)
-#   XCLIPSEN_SIM_LATENCY        input latency in ticks; AutoTest adds a jitter of 0-1 (default 3: the Hypixel round trip)
+#   XCLIPSEN_SIM_LATENCY        input latency in ticks; AutoTest adds a jitter of 0-1 (default 3: the Hypixel round trip;
+#                               fairysouls: 1, la's body p1)
 #   XCLIPSEN_SIM_VARIATION      macro route/target variation 0..1 (default: the macro default)
 #   XCLIPSEN_SIM_TERRAIN        Bobby world folder with the Galatea regions for a fresh world (default: data/galatea-region
 #                               when it exists, else the testmod default on lab); mining: the merged Dwarven Mines regions
@@ -288,12 +289,13 @@ height="${window_size#*x}"
 xmx=2G
 (( travels == 0 )) || xmx=1200m
 [[ "$scenario" != mobs ]] || xmx=1536m
+latency="${XCLIPSEN_SIM_LATENCY:-$([[ "$scenario" == fairysouls ]] && echo 1 || echo 3)}"
 gradle_args=(
 	runTestmodAuto --console=plain
 	# Never upload a build into the privat release channel from a sim run (jar's uploadPrivateBuild finalizer).
 	-PskipUpload
 	"-PautotestSeconds=$seconds"
-	"-PautotestLatency=${XCLIPSEN_SIM_LATENCY:-3}"
+	"-PautotestLatency=$latency"
 	"-PtestmodAutoRunDir=$run_dir"
 	"-PtestmodAutoXmx=${XCLIPSEN_CLIENT_XMX:-$xmx}"
 	"-PtestmodAutoGraphicsBackend=${XCLIPSEN_GRAPHICS_BACKEND:-OPENGL}"
@@ -342,7 +344,7 @@ export VK_DRIVER_FILES="${VK_DRIVER_FILES:-/usr/share/vulkan/icd.d/lvp_icd.json}
 
 log_file="$out_dir/gradle.log"
 launch_file="$out_dir/launch"
-echo "Sim run '$label' ($scenario): ${seconds}s bot time, latency ${XCLIPSEN_SIM_LATENCY:-3}, variation ${XCLIPSEN_SIM_VARIATION:-default}," \
+echo "Sim run '$label' ($scenario): ${seconds}s bot time, latency $latency, variation ${XCLIPSEN_SIM_VARIATION:-default}," \
 	"$( (( fresh )) && echo "fresh world from ${terrain:-the testmod default}" || echo "template world")"
 start_s=$SECONDS
 # So that every log written from here on is this run's.
@@ -393,9 +395,10 @@ elif [[ -f "$out_dir/client.log" && "$scenario" == fairysouls ]]; then
 	# The bot's own lines say why it left a soul out; the last ones are the report.
 	grep -E 'SimFairySouls\]|\[SoulRun[^]]*\] (START|BOT|RUN|END)|xclipsen(_mod)?/[A-Za-z]*[Ff]airy-?[Ss]oul' "$out_dir/client.log" | tee "$out_dir/report.txt" || true
 	# After a move of the server (soulStrayAt) a failsafe has to stop the bot, else none may.
-	wrong='RUN (RESULT|CHECK) FAILED'
-	grep -q 'RUN stray:' "$out_dir/report.txt" || wrong+='|stopped \(failsafe\)'
-	if ! grep -q 'RUN RESULT ok' "$out_dir/report.txt" || grep -qE "$wrong" "$out_dir/report.txt"; then
+	strays=0 failsafes=0
+	grep -q 'RUN stray:' "$out_dir/report.txt" && strays=1
+	grep -q 'stopped (failsafe)' "$out_dir/report.txt" && failsafes=1
+	if ! grep -q 'RUN RESULT ok' "$out_dir/report.txt" || grep -qE 'RUN (RESULT|CHECK) FAILED' "$out_dir/report.txt" || (( strays != failsafes )); then
 		echo "The run is no good: see the RUN lines above." >&2
 		exit 1
 	fi
