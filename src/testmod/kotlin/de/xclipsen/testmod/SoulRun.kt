@@ -119,7 +119,7 @@ internal object SoulRun {
 	private fun begin(client: Minecraft, player: LocalPlayer) {
 		next(Phase.RUN)
 		log("START ${LocationTracker.currentIsland}: ${FairySoulTracker.statusLine()}")
-		if (CHECK) return SoulCheck.start(client)
+		if (CHECK) return SoulCheck.start()
 		if (ClientCommands.getActiveDispatcher()?.root?.getChild("xclipsen")?.getChild(COMMAND)?.getChild("start") == null) {
 			return finish(client, "there is no /xclipsen $COMMAND start: this build has no Auto Fairy Souls bot (XCLIPSEN_SIM_BOT=check runs without one)")
 		}

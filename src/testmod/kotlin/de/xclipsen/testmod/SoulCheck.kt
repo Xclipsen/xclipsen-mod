@@ -48,22 +48,22 @@ internal object SoulCheck {
 	/** Souls found on the server by now. */
 	private var found = 0
 
-	fun start(client: Minecraft) {
+	fun start() {
 		val before = SimFairySouls.before ?: return SoulRun.log("RUN CHECK FAILED: no souls hang here")
 		val ids = FairySouls.on(LocationTracker.currentIsland).map { it.id }
 		val missing = ids.filter { it !in before.found }
 		found = before.found.size
 		steps = buildList {
-			add(menu("/quests to the guide", "quests", client))
+			add(menu("/quests to the guide", "quests"))
 			add(count("the guide's count"))
-			add(menu("/sbmenu to the guide", "sbmenu", client))
+			add(menu("/sbmenu to the guide", "sbmenu"))
 			add(Step("the tab list's count", READ_TICKS) { game ->
 				FairySoulMenu.tabCount(TabListLines.read(game)) == shown() && "tab=$found/${ids.size}" in FairySoulTracker.statusLine()
 			})
 			if (before.unknown.isNotEmpty()) addAll(soul("a soul found without the mod's knowledge", before.unknown.toList(), left = false, SoulEvidence.ALREADY_FOUND))
 			if (missing.isNotEmpty()) addAll(soul("a missing soul, right click", missing, left = false, SoulEvidence.CLICK))
 			if (missing.size > 1) addAll(soul("a missing soul, left click", missing.reversed(), left = true, SoulEvidence.CLICK))
-			add(menu("/quests again", "quests", client))
+			add(menu("/quests again", "quests"))
 			add(count("the new count"))
 		}
 	}
@@ -98,7 +98,7 @@ internal object SoulCheck {
 
 	// ── Menus ───────────────────────────────────────────────────────────
 
-	private fun menu(name: String, command: String, client: Minecraft) = Step(
+	private fun menu(name: String, command: String) = Step(
 		name, MENU_TICKS,
 		begin = {
 			guideTicks = 0
