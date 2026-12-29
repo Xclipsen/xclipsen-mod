@@ -115,9 +115,9 @@ internal class EtherwarpWay(
 	private val steps = ArrayList<Places>()
 
 	private fun flooded(search: WalkSearch, isEnough: (WalkSearch) -> Boolean) {
-		val before = search.took
+		val before = search.settled
 		run(search, isEnough)
-		budget.spend((search.took - before) * CELL_RAYS)
+		budget.spend((search.settled - before) * CELL_RAYS)
 	}
 
 	private fun grow() {
@@ -365,16 +365,15 @@ internal class EtherwarpWay(
 	private fun walkTo(from: Long, goal: TravelGoal, dead: LongOpenHashSet, leaps: Boolean): WalkPath.Raw? {
 		if (dead.contains(from)) return null
 		val search = walk(from, goal, leaps)
-		flooded(search) { it.settled >= MOST_ONWARD || it.took >= MOST_ONWARD_WORK }
+		flooded(search) { it.settled >= if (leaps) MOST_LEAPING else MOST_ONWARD }
+		// Its leaps take far more than all the rest, and it counts cells alone.
+		if (leaps) count(search.settled * (LEAPING - 1) * CELL_RAYS)
 		walks++
 		if (search.found) return search.partialPath()
 		dead.add(from)
 		if (search.status != WalkSearch.Status.RUNNING && !search.isCut) search.forEachSettled { cell, _ -> dead.add(cell) }
 		return null
 	}
-
-	/** What a search took so far, in cells. */
-	private val WalkSearch.took: Int get() = settled
 
 	private val stepHeight: Double by lazy(LazyThreadSafetyMode.NONE) { ground.pathTo(start)?.stepHeight ?: WalkCells.STEP_HEIGHT }
 
@@ -578,10 +577,11 @@ internal class EtherwarpWay(
 		/** What a cell of a search and a place of a field take, in rays (measured on netcup: 0.6 to 0.8 µs a ray, 11 a cell without leaps, 1.5 to 2 a place). */
 		private const val CELL_RAYS = 10
 		private const val PLACE_RAYS = 2
-		/** Searches from landings to the goal in one look, cells one of them may settle, and what it may take, in cells: with leaps that is a lot more. */
+		/** Searches from landings to the goal in one look, and cells one of them may look at, on foot alone and with leaps; one with leaps counts as so many. */
 		private const val MOST_WALKS = 12
 		private const val MOST_ONWARD = 5_000
-		private const val MOST_ONWARD_WORK = 12_000
+		private const val MOST_LEAPING = 2_400
+		private const val LEAPING = 5
 
 		/** Fewer places of a step are all looked at, and closely. */
 		private const val FEW = 200

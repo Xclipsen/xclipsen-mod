@@ -1,7 +1,6 @@
 package de.xclipsen.ircbridge.fairysouls
 
 import de.xclipsen.ircbridge.IslandType
-import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.FakeMenuWorld
 import de.xclipsen.ircbridge.automation.MenuItem
 import de.xclipsen.ircbridge.automation.WarpCells
@@ -10,14 +9,11 @@ import de.xclipsen.ircbridge.automation.travel.TravelRays
 import de.xclipsen.ircbridge.automation.travel.WalkGrid
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
-import net.minecraft.world.level.ClipContext
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.StairBlock
 import net.minecraft.world.level.block.state.properties.Half
 import net.minecraft.world.phys.AABB
-import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
-import net.minecraft.world.phys.shapes.CollisionContext
 import java.io.File
 import kotlin.math.floor
 import kotlin.random.Random
@@ -54,7 +50,7 @@ class SoulBotPartsTest {
 	}
 
 	private fun play(world: FakeMenuWorld, reads: Boolean = true): SoulCountWalk {
-		val walk = SoulCountWalk(world) { isRead }
+		val walk = SoulCountWalk(world) { if (isRead) emptyList() else listOf(IslandType.THE_END) }
 		walk.start()
 		var open = 0
 		repeat(1_000) {
@@ -91,7 +87,7 @@ class SoulBotPartsTest {
 		assertTrue(nothing.problem.isNotEmpty())
 		val other = play(world("quests"), reads = false)
 		assertEquals(SoulCountWalk.Result.FAILED, other.result)
-		assertEquals("the Fairy Souls Guide does not show this island", other.problem)
+		assertEquals("it does not show The End", other.problem)
 	}
 
 	// ── Deaths and breaks ─────────────────────────────────────────────
@@ -227,20 +223,6 @@ class SoulBotPartsTest {
 		assertNull(aim(WalkGrid.floor(), Vec3(13.8, 101.62, 0.5), box))
 	}
 
-	private fun sight(world: BlockWorld) = SoulSight { from, to -> world.clip(ray(from, to)).type == HitResult.Type.MISS }
-
-	private fun ray(from: Vec3, to: Vec3) = ClipContext(from, to, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, CollisionContext.empty())
-
-	/** The game's pick with the camera turned to [at]: the first block on the way, or the soul's [box] before that. */
-	private fun picks(world: BlockWorld, eye: Vec3, at: Vec3, box: AABB): Boolean {
-		val rotation = EtherwarpRays.rotationTo(eye.x, eye.y, eye.z, at.x, at.y, at.z)
-		val look = EtherwarpRays.look(rotation[0], rotation[1])
-		val end = eye.add(look[0] * SoulStands.REACH, look[1] * SoulStands.REACH, look[2] * SoulStands.REACH)
-		val soul = box.clip(eye, end).orElse(null) ?: return false
-		val block = world.clip(ray(eye, end))
-		return block.type == HitResult.Type.MISS || block.location.distanceToSqr(eye) > soul.distanceToSqr(eye)
-	}
-
 	/** The feet of the simulation's armor stands are 1.25 blocks below the listed place. */
 	private fun low(x: Int, y: Int, z: Int) = AABB(x + 0.25, y - 1.25, z + 0.25, x + 0.75, y + 0.725, z + 0.75)
 
@@ -274,14 +256,14 @@ class SoulBotPartsTest {
 		val world = niche()
 		val box = low(-198, 160, -331)
 		for (eye in listOf(Vec3(-199.246, 161.62, -331.3), Vec3(-198.442, 161.62, -331.3))) {
-			val at = assertNotNull(SoulStands.aim(sight(world), eye, box))
-			for (dx in listOf(-0.03, 0.03)) for (dy in listOf(-0.03, 0.03)) assertTrue(picks(world, eye, at.add(dx, dy, 0.0), box), "$eye to $at")
+			val at = assertNotNull(SoulStands.aim(world.sight(), eye, box))
+			for (dx in listOf(-0.03, 0.03)) for (dy in listOf(-0.03, 0.03)) assertTrue(world.picks(eye, at.add(dx, dy, 0.0), box), "$eye to $at")
 		}
-		val stands = SoulStands.find(world.cells, sight(world), box)
+		val stands = SoulStands.find(world.cells, world.sight(), box)
 		assertFalse(stands.isEmpty())
 		for (cell in stands.toLongArray()) {
 			val eye = Vec3(BlockPos.getX(cell) + 0.5, BlockPos.getY(cell) + 1.62, BlockPos.getZ(cell) + 0.5)
-			assertTrue(picks(world, eye, assertNotNull(SoulStands.aim(sight(world), eye, box)), box), BlockPos.of(cell).toShortString())
+			assertTrue(world.picks(eye, assertNotNull(SoulStands.aim(world.sight(), eye, box)), box), BlockPos.of(cell).toShortString())
 		}
 	}
 
@@ -290,8 +272,8 @@ class SoulBotPartsTest {
 		val world = quartz()
 		val box = low(-336, 111, -253)
 		// Where the run stood: every one of them had a block in the crosshair.
-		for (eye in listOf(Vec3(-336.688, 112.62, -253.518), Vec3(-336.719, 113.62, -253.178), Vec3(-336.379, 112.62, -254.339))) assertNull(SoulStands.aim(sight(world), eye, box))
-		assertEquals(emptyList(), SoulStands.find(world.cells, sight(world), box).map { BlockPos.of(it).toShortString() })
+		for (eye in listOf(Vec3(-336.688, 112.62, -253.518), Vec3(-336.719, 113.62, -253.178), Vec3(-336.379, 112.62, -254.339))) assertNull(SoulStands.aim(world.sight(), eye, box))
+		assertEquals(emptyList(), SoulStands.find(world.cells, world.sight(), box).map { BlockPos.of(it).toShortString() })
 	}
 
 	@Test

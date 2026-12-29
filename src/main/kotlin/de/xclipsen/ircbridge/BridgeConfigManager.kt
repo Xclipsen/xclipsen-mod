@@ -14,6 +14,7 @@ import de.xclipsen.ircbridge.divan.DivanTools
 import de.xclipsen.ircbridge.effects.EffectLevels
 import de.xclipsen.ircbridge.effects.EffectSets
 import de.xclipsen.ircbridge.fairysouls.FairySoulProfile
+import de.xclipsen.ircbridge.fairysouls.FairySouls
 import de.xclipsen.ircbridge.fairysouls.SoulLedger
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTargets
@@ -537,6 +538,7 @@ class BridgeConfigManager(
 		value.mobKillingAlarmSoundId = SoundCatalog.normalizeSoundId(value.mobKillingAlarmSoundId)
 		value.mobKillingAlarmSoundVolume = value.mobKillingAlarmSoundVolume.takeIf(Float::isFinite)?.coerceIn(0.0f, 2.0f) ?: 1.0f
 		value.mobKillingAlarmSoundPitch = value.mobKillingAlarmSoundPitch.takeIf(Float::isFinite)?.coerceIn(0.1f, 2.0f) ?: 1.0f
+		value.autoFairySoulsIslandsOff = FairySouls.known(value.autoFairySoulsIslandsOff)
 		value.autoFairySoulsAlarmSoundId = SoundCatalog.normalizeSoundId(value.autoFairySoulsAlarmSoundId)
 		value.autoFairySoulsAlarmSoundVolume = value.autoFairySoulsAlarmSoundVolume.takeIf(Float::isFinite)?.coerceIn(0.0f, 2.0f) ?: 1.0f
 		value.autoFairySoulsAlarmSoundPitch = value.autoFairySoulsAlarmSoundPitch.takeIf(Float::isFinite)?.coerceIn(0.1f, 2.0f) ?: 1.0f

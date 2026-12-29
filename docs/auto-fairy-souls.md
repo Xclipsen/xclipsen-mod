@@ -1,7 +1,7 @@
 # Auto Fairy Souls
 
-A macro of the Macro Launcher (SkyBlock, off by default) that goes to the Fairy Souls the played SkyBlock profile still misses on the
-island the player is on, and right-clicks them. Under it lies a memory: the list of the souls, and what each profile has found of it.
+A macro of the Macro Launcher (SkyBlock, off by default) that goes to the Fairy Souls the played SkyBlock profile still misses, on the
+island the player is on or on all islands in a row, right-clicks them, and exchanges them at Tia the Fairy at the end. Under it lies a memory: the list of the souls, and what each profile has found of it.
 Recording runs always, also with every module off, and only looks on: no command, no menu click, no packet of its own. Package
 `fairysouls/`, plus `SkyBlockProfile`.
 
@@ -17,13 +17,22 @@ Recording runs always, also with every module off, and only looks on: no command
 | `SoulImport` | what SkyHanni and Skyblocker wrote down before, once per profile |
 | `FairySoulSaver` | writes the newest state, in the background or at once |
 | `FairySoulTracker` | the callbacks and the tick; its `listener` hears every answer |
-| `AutoFairySoulsBot` | the bot in the game: start, stop, failsafes, menus, deaths, the click. Implements `SoulBody` |
-| `SoulRun` | the run, state by state (pure, behind `SoulBody`) |
+| `AutoFairySoulsBot` | the bot in the game: start, stop, failsafes, menus, trips, deaths. Implements `IslandBody` and `SoulBody` |
+| `IslandRun` | the whole run: the counts, island by island, Tia (pure, behind `IslandBody`) |
+| `IslandOrder` | which island next, and which ones not and why (pure) |
+| `WorkshopSeason` | when Jerry's Workshop is open (pure) |
+| `SoulRun` | the run over one island, state by state (pure, behind `SoulBody`) |
 | `SoulOrder` | which soul next (pure) |
+| `EntityClick` | turns to an entity and right-clicks it: a soul's stand or Tia |
+| `TiaVisit`, `TiaInGame` | the visit to Tia the Fairy: her place, next to her, a click (pure, behind `TiaBody`), and that in the game |
+| `TiaExchange` | the exchange in her menu, a `MenuWalk` per opening |
+| `UnplacedSouls` | hints for the 18 souls without a fixed place (pure) |
 | `SoulCountWalk` | the way through the menus to the counts, a `MenuWalk` |
 | `SoulExit` | the `/warp` out of a place no way leads on from |
 | `SoulStand` | the armor stand that is the soul |
-| `SoulStands` | from where it can be clicked, and where to aim (pure) |
+| `SoulStands` | the cells it can be clicked from, and where to aim (pure) |
+| `SoulSpots` | the exact places where no middle of a cell will do: beside it, over an edge, in a jump (pure) |
+| `automation/travel/SpotSteps` | the last centimetres to such a place, one sneaked tick of a key at a time (pure, knows nothing of souls) |
 | `DeathWatch` | tells a death from a foreign teleport (pure) |
 | `RandomBreaks` | 1 to 3 minutes every 20 to 40 (pure) |
 | `SoulMarks`, `AutoFairySoulsHudElement`, `AutoFairySoulsCommands` | boxes of the souls left out, HUD, commands |
@@ -68,20 +77,62 @@ The tab list does not say which count it shows. Its number is only taken when it
 
 ## A run
 
-Start and stop: Macro Launcher, a key of its own, `/xclipsen fairysouls start|stop`. It starts on the 16 islands of `FairySouls.islands`,
-not when all souls there are known to be found, and only with the profile's id: if that is unknown it sends `/profileid` once and waits
-8 s for the answer. The chat then reminds of the one cost: dying takes coins from the purse, the bank is safe.
+Start and stop: Macro Launcher, a key of its own, `/xclipsen fairysouls start|stop`. On one island (All Islands off, the default) it
+starts on the 16 islands of `FairySouls.islands`, not when all souls there are known to be found; over all islands it starts anywhere on
+SkyBlock but where a `/warp` would end something for good (a shaft, a dungeon, Kuudra, the Rift). Only with the profile's id: if that is
+unknown it sends `/profileid` once and waits 8 s for the answer. The chat then reminds of the one cost: dying takes coins from the
+purse, the bank is safe.
+
+### The islands (`IslandRun`)
 
 | State | What happens | Goes on to |
 |---|---|---|
-| `COUNT` | only if the island's count is unknown or older than 10 minutes: `/quests` > "Quest Log" > "Fairy Souls Guide". If `/quests` opens nothing, once over `/sbmenu`. If it cannot be read the chat says so, and the run goes on with what is known | `PICK` |
+| `COUNT` | only if the count of an island in question is unknown or older than 10 minutes: one look into the "Fairy Souls Guide", which has all islands on one page. `/quests` > "Quest Log" > "Fairy Souls Guide"; if `/quests` opens nothing, once over `/sbmenu`. If it cannot be read, or an island is not in it, the chat says so, and the run goes on with what is known | `CHOOSE` |
+| `CHOOSE` | plans the islands anew and takes the first one | `TRAVEL`, `COLLECT`, or the end |
+| `TRAVEL` | a `PortalTrip` to the part of the island with the most souls: by `/warp`, or [through portals](travel-warps.md#through-the-portals) where no unlocked one leads | `COLLECT`, `TIA`; `ASIDE` when a fight held it back for a minute; `CHOOSE` when the warp turns out to be locked or the trip fails |
+| `ASIDE` | to a place 30 blocks away, 30 s at most, then the trip again, twice at most | `TRAVEL` |
+| `COLLECT` | a `SoulRun`; at its end one line in chat | `CHOOSE`; `TRAVEL` when a death or a restart led to another island |
+| `TIA` | a `TiaVisit` | the end |
+
+**The order** (`IslandOrder`): the island the player is on, then the one with the most missing souls for its time (the trip, the round,
+the souls), and at the end those where nobody can say which souls are missing. Full islands and the ones switched off are no
+candidates. Named and left out: Safari (a ticket and an NPC), Jerry's Workshop outside of December and Late Winter, an island whose
+count nobody knows, one where only a soul is left that an NPC sells (Crimson Isle), and those `PortalTrip.blocker` refuses, as neither an unlocked `/warp` nor a portal leads there. A warp that is
+locked after all is remembered (`WarpMemory`), a portal that does nothing as well, and the island planned again, with another way or
+without it; on the way back from a death or a restart that happens once, then the island ends with what was found. Two islands in a row
+that Hypixel turns the command down for end the run. A fourth `/warp` to the same place within 10 minutes waits for its time, with a line
+in chat and "Next warp in 4 min" in the HUD; the island or Tia is not left out for it.
+
+**Closed parts** (`Warps.pocket`: The Park, the Glacite Tunnels, The Barn, ...): the round of `SoulOrder` does one part after the other.
+To a soul in another part than the feet a `PortalTrip` leads; without one it is left out at once, as is every other soul there.
+
+**A restart** that was announced (`WarpWatch.restart`), a `/warp` that comes late, or a death on another island only take the player
+away: once they stand on an island again (2 s after a death, 3 s after a world change, 30 s at most, then the alarm) the run warps back
+and goes on with the same soul. A lobby or limbo is the alarm, by the trip after 20 s. Nothing else explains a new world.
+
+**Tia the Fairy** (Hub, 119.5 65 147.5, since January 2026): only when at least 5 souls surely wait for her. The guide's sum over all
+entries says how many were ever found; she takes 5 at a time, so what is over 5 before the run and the ones found in it are there
+(`TiaExchange.unspent`). On one island the bot goes to her only in the Hub, else it says how many wait. She is known by the name above
+her (`NamedNpc`). Her menu: title "Fairy", item "Exchange Fairy Souls", line "Fairy Souls: x/5", x being the souls that wait. One click
+is one exchange, and there is no next one before x has become smaller. If the menu closes, she is clicked again. Any other menu,
+item or line ends the visit with a message and the whole menu in the log (`Tia's menu is not the known one`), without a click.
+
+**The end**: one line for all islands, with those not done and why, and the 18 souls without a fixed place with a hint for each
+(`UnplacedSouls`), unless the guide says that they are found.
+
+### The souls of an island (`SoulRun`)
+
+| State | What happens | Goes on to |
+|---|---|---|
+| `COUNT` | only after an answer that belongs to no soul for sure: the guide again | `PICK` |
 | `PICK` | plans the round anew and takes its first soul | `GO`, `STAND`, or `DONE` with nothing left |
 | `GO` | the shared `Traveler` with `/warp`s to within 2.5 blocks of the listed place (`near`) | `STAND` once the armor stand is loaded and can be clicked from somewhere |
-| `STAND` | the `Traveler` to the quickest of the places that see the stand within reach | `CLICK` |
-| `CLICK` | turns to it and right-clicks with the stand under the crosshair, never beside it. Another place after 3 s without it there, or at once if a block is in front of every look at it; 3 places at most | `ANSWER` |
+| `STAND` | the `Traveler` to the quickest of the cells that see the stand within reach | `CLICK`, or `STEP` for an exact spot |
+| `STEP` | small sneaked steps to the spot in that cell, 4 s at most; else another place, 3 at most | `CLICK` |
+| `CLICK` | turns to it and right-clicks with the stand under the crosshair, never beside it. Another place after 3 s without a click that goes out, or at once if a block is in front of every look at it; 3 places of a kind at most | `ANSWER` |
 | `ANSWER` | 1 s, then again, 3 clicks at most | `PICK` |
 | `FREE` | stuck: a `/warp` of the island to an open place | `PICK` |
-| `RESPAWN` | after a death, until the player stands on the island again | `GO` with the same soul |
+| `RESPAWN` | after a death or a restart, until the player stands on the island again | `GO` with the same soul |
 
 **The order** (`SoulOrder`): known found ones never, and none that answered in this run, whatever a wrong count makes of it. Missing and
 unsure ones by the shortest round: always the nearest next (`WarpChoice.guess`, without `/warp`s; what no way on foot leads to comes
@@ -91,22 +142,35 @@ last), then 2-opt and moving short stretches. Only when at most half of the unsu
 than 24 blocks away or once nothing else is left; the second time it is left out. Two different souls in a row from the same place, with none reached in between, mean that
 the bot is stuck: `SoulExit` takes the usable `/warp` of the island (`WarpMemory`) with the shortest guessed way on to a soul, one it did
 not take before if there is one, never one that lands right there or in the same closed part. Neither soul counts as failed then; if both
-fail in a row again after that, it is theirs and not the place's fault. The shared `WarpLimits` are waited for, up to 5 minutes; a fight or
+fail in a row again after that, it is theirs and not the place's fault. A soul that nothing leads to from anywhere (`Traveler.isShutOff`)
+never counts for that. The shared `WarpLimits` are waited for, up to 5 minutes; a fight or
 a mob within 8 blocks may hold the command back for 60 s. From the command to the arrival the failsafes leave out what they leave out
-during a trip's own `/warp`. After three tries the run ends the next time it is stuck, and says so. Without a usable `/warp` the souls are
-left out as "stuck here, no /warp leads out".
+during a trip's own `/warp`. The next time it is stuck after three tries, all souls still open there are left out: on one island the run
+ends and says so, over all islands it goes on with the next one. Without a usable `/warp` the souls are left out as "stuck here, no /warp
+leads out".
 
-**Left out** for this run, with the reason: no way there, stuck, no place to click from, nothing hangs there, 3 clicks without an answer,
+**Left out** for this run, with the reason: an NPC wants coins for it (`needs`), no way there, stuck, no place to click from, nothing hangs there, 3 clicks without an answer,
 never under the crosshair, something in front of it, 3 deaths, more than 10 minutes, an answer that cannot be told to belong to it (then the menu is read
 again 11 s later). Nothing of that marks a soul as found. A failsafe failure of the traveler stops the run instead.
 
 **The end** is one line in chat: found now, already found, left out with place and reason (5 by name). The souls left out stay as boxes
-with labels until they are found or the island is left (setting Show Left Out Souls).
+with labels, on every island, until they are found, the next run or the disconnect (setting Show Left Out Souls).
 
 **From where** (`SoulStands`): the cells next to it that `ReachStands` names, each checked again as the game picks what is under the
 crosshair: a line by the outlines of the blocks, so a corner that only just reaches in counts. A cell with a free look from its middle and
 from a quarter of a block off it goes before one that needs its middle. Of all looks that meet the stand it takes the one farthest from any
 that meet something else.
+
+**An exact spot** (`SoulSpots`) is only looked for when the bot is as near as the way gets and no middle of a cell will do (once per
+arrival, with the armor stand loaded), or when no way leads to one, or when the soul was not to be clicked from there. The reach and the free look are the same. It tries places up to 0.72 blocks off the middle, which is over the rim of a
+block, upright and crouched, and takes the one nearest the middle, upright only where no edge is near, and rather one with a bit of room
+around it. The `Traveler` goes to the cell; from there `SpotSteps` presses one key for one tick, always sneaking, so no edge lets go. It
+works every step out before with the body's own motion (`WalkMotion`) and stops at the first place the soul is seen from as well. At Speed
+400 one such tick is a quarter of a block. Where no key leads closer, the camera turns so far that one leads right there, or first to where
+the next one does. A body that falls off its spot or into lava leaves it at once: the way to the next place gets it out.
+
+**In a jump** is the last kind: for a soul whose stand comes within reach only from higher up. On such a spot, away from edges, the camera
+turns to where the soul will be, the bot jumps and clicks at the first tick with it under the crosshair (it has to be there for 3).
 
 **The click** uses an empty hotbar slot if there is one, else an item without a right-click ability, the held one first; never an
 Aspect of the Void, whose right click teleports. The eyes are at most 3 blocks from the stand's box, and the feet not inside it.
@@ -115,7 +179,7 @@ Aspect of the Void, whose right click teleports. The eyes are at most 3 blocks f
 "☠ You ..." in that time (also one another mod hides) makes it a death, otherwise it is a foreign teleport and a failsafe stop. While the
 body still falls, or is in lava or on fire, the second does not begin, for 15 s at most. After a death it waits up to 30 s to stand on the
 island again. A death while the menu is read drops the menu, and it is read again then. Back on another
-island it stops with a plain message, without the alarm.
+island it warps back (above).
 
 **Safety**: `docs/bot-safety.md`. Other players do not stop it.
 
@@ -177,8 +241,14 @@ the revisions into `assets/xclipsen/licenses`.
 ## Status
 
 `/xclipsen dev fairysouls status`: the profile, how many souls are known, which files were taken over, the tab list's count, the last
-answer, and per island the menu's count with its age and what is known, missing and unsure. Then the run: state, soul, found, left out,
-menu walk, death, break, start blocker, last stop, the traveler and the failsafe.
+answer, and per island the menu's count with its age and what is known, missing and unsure. Then the run: island, state, soul, found,
+left out, menu walk, Tia, death, break, start blocker, last stop, the trip between islands, the traveler and the failsafe.
+
+## Simulation
+
+`XCLIPSEN_SIM_SCENARIO=fairysouls scripts/sim-autotest.sh` hangs the souls of an island into the test world, with menus, tab list and
+answers (`docs/testing.md`, "Fairy Soul simulation"); `XCLIPSEN_SIM_BOT=check` tests the reading alone. It knows one island: the row, the portals and Tia have only
+unit tests.
 
 ## What only the game can show
 
@@ -189,8 +259,14 @@ menu walk, death, break, start blocker, last stop, the traveler and the failsafe
 - how long the menu is behind a find
 - "Profile ID: ..." after a profile switch and on every island
 - where a death leads on each island, and how the death line reads
+- Tia's menu: whether the title is "Fairy", what the count's line says with 5 souls and more, whether an exchange closes the menu, and
+  what the item looks like meanwhile. If she is an entity `NamedNpc` does not find, the visit ends with "she is not at ..."
+- where a restart puts the player, and how long that takes
+- every portal between islands: that a straight walk onto its slime takes the player along, and that they come out beside the one that
+  leads back
+- the scrolls: whether `/warp barn`, `desert`, `golem`, `spider`, `restless`, `bayou` and `lotus` answer as the others do
 - whether `/quests` opens the menu directly, and what its items are called
 - whether a soul is a marker armor stand (then nothing is under the crosshair, and `SoulStand` does not take it)
 - whether a click with the held item in hand does anything else
-- which souls end as "no place to click it from": `ReachStands` looks from the middle of a cell, and 7 to 12 of them can, by an offline count,
-  only be clicked from its edge
+- which souls end as "no place to click it from", and whether a click from a spot counts: the places come from the armor stand's box as it
+  hangs there, offline only a guess (`SoulSpotsTest` has the ground around 14 souls and two guesses)

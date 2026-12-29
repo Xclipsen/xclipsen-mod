@@ -44,6 +44,7 @@ class CrossScenes : Function<String, String> {
 			}
 			// How far from the start it gives up.
 			"closed" -> play(terrain, "p1", BlockPos(60, FLOOR, 3), BlockPos(82, FLOOR, 22), BlockPos(60, FLOOR, 3), view = 4) { _, _, _ -> true }
+			"shut off" -> play(terrain, "p1", BlockPos(60, FLOOR, 3), BlockPos(82, FLOOR, 38), BlockPos(60, FLOOR, 3), view = 4) { _, _, _ -> true }
 			"leaps" -> play(terrain, "p1", BlockPos(8, FLOOR, 10), BlockPos(100, FLOOR + 3, 10), BlockPos(100, FLOOR + 3, 10)) { _, _, _ -> true }
 			"leap down" -> play(terrain, "p1", BlockPos(8, FLOOR + 6, 10), BlockPos(100, FLOOR + 4, 10), BlockPos(100, FLOOR + 4, 10)) { _, _, _ -> true }
 			// While the feet are on the ladder: other jumps, then a new goal.
@@ -231,7 +232,7 @@ class CrossScenes : Function<String, String> {
 		val traveler = (walk.walker as CrossTraveler).traveler
 		val feet = if (stay > 0 && first == last) walk.track.ticks.last() else walk.track.ticks[walk.track.legs.last().to - 1]
 		val off = sqrt((feet.x - last.x - 0.5).let { it * it } + (feet.z - last.z - 0.5).let { it * it })
-		return listOf(walk.track.legs.last().outcome.uppercase().substringBefore(':'), traveler.failureText, off, events, feet.y).joinToString("\t")
+		return listOf(walk.track.legs.last().outcome.uppercase().substringBefore(':'), traveler.failureText, off, events, feet.y, traveler.isShutOff).joinToString("\t")
 	}
 
 	private fun survey(traveler: Traveler, goal: BlockPos): Boolean {

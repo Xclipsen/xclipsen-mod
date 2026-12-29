@@ -2,9 +2,21 @@ package de.xclipsen.ircbridge.fairysouls
 
 import java.util.Locale
 
-/** What a [SoulRun] sees and does in the game ([AutoFairySoulsBot]; a fake one in its tests). */
-internal interface SoulBody {
+/** What a [SoulRun] sees and does in the game. */
+internal interface SoulBody : CountBody, WalkBody {
 	enum class Trip { RUNNING, ARRIVED, FAILED }
+
+	/** Which places to click a soul from; what comes first needs less. */
+	enum class Stand {
+		/** Wherever in a cell the way ends. */
+		MIDDLE,
+
+		/** An exact spot, reached with small sneaked steps ([step]): beside the middle of a cell, or at its edge. */
+		SPOT,
+
+		/** A spot to jump on, with the click in the air. */
+		HOP,
+	}
 
 	enum class Exit {
 		RUNNING,
@@ -31,58 +43,43 @@ internal interface SoulBody {
 		NO_SIGHT,
 	}
 
-	/** Client ticks; only differences count. */
-	val tick: Long
 	val x: Double
 	val y: Double
 	val z: Double
 
-	/** The cell the feet are in, as [goToStand] names it; null on none. */
-	val cell: Long?
-
 	/** What is known of the island's souls now. */
 	fun status(): IslandSouls
 
-	/** Opens the game's menu with the counts; [counts] says how that stands. */
-	fun readCounts()
-
-	/** Drops [readCounts], also a menu that is still to come. */
-	fun stopReading()
-	val counts: SoulCountWalk.Result
-	val countsProblem: String
-
-	/** The way there ([goNear], [goToStand]). */
-	val trip: Trip
-	val tripProblem: String
-
-	/** [Trip.FAILED] because no way leads there. */
-	val hasNoWay: Boolean
 	fun goNear(soul: FairySoul)
 
 	/** Whether the soul's armor stand is loaded. */
 	fun sees(soul: FairySoul): Boolean
 
-	/** Sets out for the quickest place to click [soul] from that is not one of [without]; false when there is none. */
-	fun goToStand(soul: FairySoul, without: Set<Long>): Boolean
+	/** Sets out for the quickest place of the kind [stand] to click [soul] from that is not in one of the cells [without]; false when there is none. */
+	fun goToStand(soul: FairySoul, stand: Stand, without: Set<Long>): Boolean
+
+	/** Once the way to a [Stand.SPOT] or [Stand.HOP] is over: a tick of the steps to the spot itself; true when the feet rest there. */
+	fun step(soul: FairySoul): Boolean
+
+	/** At a [Stand.SPOT] or [Stand.HOP]: the body is in lava, or fell off it. */
+	val isOffSpot: Boolean
 
 	/** Turns to [soul] and clicks it as soon as it is under the crosshair. */
 	fun click(soul: FairySoul): Click
 
-	/** The last click never went out: something came in front at the last moment. */
-	val clickDropped: Boolean
+	/** [Trip.FAILED] because no way leads there; one may lead to other places. */
+	val hasNoWay: Boolean
 
-	/** Sets out for an open place of the island by `/warp`, from where the ways to [souls] are looked for anew. */
+	/** And none does from anywhere else, as far as the island is known: that says nothing about the place the player is at. */
+	val isShutOff: Boolean
+
+	/** Sets out for an open place of the island by `/warp`, from where the ways to [souls] are looked for anew; [hold] ends it. */
 	fun getOut(souls: List<FairySoul>)
 	val exit: Exit
 	val exitProblem: String
 
-	/** Keys and camera are let go, and [getOut] is over. */
-	fun hold()
-
-	/** Alive on the island again after a death, and standing. */
+	/** Alive on the island again, and standing. */
 	val isBack: Boolean
-
-	fun say(text: String)
 
 	/** [soul] answered, after so many [clicks] and ticks since it was the goal. */
 	fun taken(soul: FairySoul, by: SoulEvidence, clicks: Int, ticks: Long)
@@ -104,6 +101,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		PICK("Choosing a soul"),
 		GO("On the way"),
 		STAND("Next to a soul"),
+		STEP("Stepping to the spot"),
 		CLICK("Clicking"),
 		ANSWER("Waiting for the answer"),
 		FREE("Getting out"),
@@ -130,13 +128,25 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 	var current: FairySoul? = null
 		private set
 	private var currentTick = 0L
+
+	/** Ticks spent on it here: a trip to another part of the island or back to it, which may have to wait for its `/warp`, does not count. */
+	private var spent = 0
 	private var clicks = 0
-	private var asked = false
+	private val look = CountLook(body)
 	private var arrivedTick = -1L
 
-	/** The feet cells the current soul could not be clicked from, and how often that was so. */
-	private val badStands = HashSet<Long>()
-	private var tries = 0
+	/** The feet cells the current soul could not be clicked from, by the kind of place each was, and how often that was so with each kind. */
+	private val badStands = SoulBody.Stand.entries.associateWith { HashSet<Long>() }
+	private val tries = IntArray(SoulBody.Stand.entries.size)
+
+	/** The kind of place it goes to or stands at. */
+	private var stand = SoulBody.Stand.MIDDLE
+
+	/** The places of the other kinds were looked for since the way next to the soul was over. */
+	private var isSearched = false
+
+	/** Since when it tries to click it from this one: a click that was dropped does not begin that anew. */
+	private var aimTick = 0L
 
 	/** For how many ticks in a row it was not to be seen from this one. */
 	private var blind = 0
@@ -180,11 +190,13 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 	val isBetween: Boolean get() = state == State.PICK
 
 	fun tick() {
+		if (state != State.RESPAWN) spent++
 		when (state) {
 			State.COUNT -> count()
 			State.PICK -> pick()
 			State.GO -> go(current ?: return enter(State.PICK))
 			State.STAND -> stand(current ?: return enter(State.PICK))
+			State.STEP -> step(current ?: return enter(State.PICK))
 			State.CLICK -> click(current ?: return enter(State.PICK))
 			State.ANSWER -> answer(current ?: return enter(State.PICK))
 			State.FREE -> free()
@@ -202,22 +214,12 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 	}
 
 	private fun count() {
-		if (!asked) {
-			asked = true
-			return body.readCounts()
-		}
-		when (body.counts) {
-			SoulCountWalk.Result.RUNNING -> return
-			SoulCountWalk.Result.READ -> Unit
-			else -> body.say("could not read the Fairy Souls Guide (${body.countsProblem.ifEmpty { "interrupted" }}); going on with what is known.")
-		}
-		enter(State.PICK)
+		if (look.tick()) enter(State.PICK)
 	}
 
 	private fun pick() {
 		if (recountTick >= 0 && body.tick >= recountTick) {
 			recountTick = -1
-			asked = false
 			return enter(State.COUNT)
 		}
 		val (here, others) = left().partition { soul -> postponed[soul.id]?.let(::isHere) == true }
@@ -230,8 +232,10 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		}
 		current = soul
 		currentTick = body.tick
+		spent = 0
 		clicks = 0
 		forgetStands()
+		if (soul.isSold) return leaveOut(soul, "an NPC wants coins for it")
 		setOut(soul)
 	}
 
@@ -239,31 +243,45 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 	private fun left(): List<FairySoul> = order.plan(body.status(), out.keys + now + before, body.x, body.y, body.z)
 
 	private fun forgetStands() {
-		badStands.clear()
-		tries = 0
+		badStands.values.forEach { it.clear() }
+		tries.fill(0)
 	}
 
 	private fun setOut(soul: FairySoul) {
-		if (goToStand(soul)) return
+		if (goToStand(soul, SoulBody.Stand.MIDDLE)) return
 		body.goNear(soul)
 		enter(State.GO)
 	}
 
-	private fun goToStand(soul: FairySoul): Boolean {
-		if (!body.sees(soul) || !body.goToStand(soul, badStands)) return false
+	private fun goToStand(soul: FairySoul, kind: SoulBody.Stand): Boolean {
+		if (!body.sees(soul) || !body.goToStand(soul, kind, badStands.getValue(kind))) return false
+		stand = kind
 		enter(State.STAND)
 		return true
 	}
 
+	private fun after(kind: SoulBody.Stand): SoulBody.Stand? = SoulBody.Stand.entries.getOrNull(kind.ordinal + 1)
+
+	/** To a place of the kind [from], and only without any of that kind to one that needs more. */
+	private fun goToAnyStand(soul: FairySoul, from: SoulBody.Stand): Boolean = SoulBody.Stand.entries.any { it >= from && goToStand(soul, it) }
+
 	private fun go(soul: FairySoul) {
 		if (isOver(soul)) return
-		if (ticks % LOOK_TICKS == 0L && goToStand(soul)) return
+		if (ticks % LOOK_TICKS == 0L && goToStand(soul, SoulBody.Stand.MIDDLE)) return
 		when (body.trip) {
-			SoulBody.Trip.RUNNING -> arrivedTick = -1
-			SoulBody.Trip.FAILED -> failed(soul)
+			SoulBody.Trip.RUNNING -> {
+				arrivedTick = -1
+				isSearched = false
+			}
+			SoulBody.Trip.FAILED -> failed(soul, SoulBody.Stand.MIDDLE)
 			SoulBody.Trip.ARRIVED -> {
 				lastNoWay = null
 				if (arrivedTick < 0) arrivedTick = body.tick
+				// As near as it gets, and the middle of no cell will do. That takes long to look for: once, when the armor stand is there.
+				if (ticks % LOOK_TICKS == 0L && !isSearched && body.sees(soul)) {
+					isSearched = true
+					if (goToAnyStand(soul, SoulBody.Stand.SPOT)) return
+				}
 				if (body.tick - arrivedTick > SEARCH_TICKS) leaveOut(soul, if (body.sees(soul)) "no place to click it from" else "nothing hangs there")
 			}
 		}
@@ -275,21 +293,25 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 			SoulBody.Trip.RUNNING -> Unit
 			SoulBody.Trip.ARRIVED -> {
 				lastNoWay = null
+				if (stand != SoulBody.Stand.MIDDLE) return enter(State.STEP)
 				body.hold()
-				enter(State.CLICK)
+				aim()
 			}
-			SoulBody.Trip.FAILED -> failed(soul)
+			SoulBody.Trip.FAILED -> failed(soul, after(stand))
 		}
 	}
 
-	private fun failed(soul: FairySoul) {
+	/** The way failed: without one it goes to a place of another kind, from [next] on, if there is any. */
+	private fun failed(soul: FairySoul, next: SoulBody.Stand?) {
+		if (body.hasNoWay && next != null && goToAnyStand(soul, next)) return
 		if (!body.hasNoWay) return leaveOut(soul, body.tripProblem)
 		val failure = NoWay(soul, body.x, body.y, body.z)
 		doubted += soul.id
 		val last = lastNoWay
 		// For the same two it got out once already, and there is still no way to them: that is not the place's fault.
-		if (last != null && last.soul.id != soul.id && isHere(last) && !(last.soul.id in freed && soul.id in freed)) return getOut(last, failure)
+		if (!body.isShutOff && last != null && last.soul.id != soul.id && isHere(last) && !(last.soul.id in freed && soul.id in freed)) return getOut(last, failure)
 		count(failure)
+		if (body.isShutOff) lastNoWay = last
 		next()
 	}
 
@@ -355,6 +377,31 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		enter(State.PICK)
 	}
 
+	private fun step(soul: FairySoul) {
+		if (isOver(soul) || isOffSpot(soul)) return
+		if (body.step(soul)) return aim()
+		if (ticks > STEP_TICKS) tryElsewhere(soul, "the exact spot to click it from was not reached")
+	}
+
+	/** It cannot be clicked from here: the next place, up to [MOST_STANDS] of one kind and then those of the next. */
+	private fun tryElsewhere(soul: FairySoul, reason: String) {
+		body.cell?.let(badStands.getValue(stand)::add)
+		val next = if (++tries[stand.ordinal] < MOST_STANDS) stand else after(stand)
+		if (next == null || !goToAnyStand(soul, next)) leaveOut(soul, if (body.sees(soul)) reason else "nothing hangs there")
+	}
+
+	/** At an exact spot the way is over and gets the body out of nothing any more: the next one, or the end for this soul, does. */
+	private fun isOffSpot(soul: FairySoul): Boolean {
+		if (stand == SoulBody.Stand.MIDDLE || !body.isOffSpot) return false
+		tryElsewhere(soul, "it did not stay at the exact spot to click it from")
+		return true
+	}
+
+	private fun aim() {
+		enter(State.CLICK)
+		aimTick = body.tick
+	}
+
 	/** Found meanwhile some other way, or it takes too long. */
 	private fun isOver(soul: FairySoul): Boolean {
 		if (ticks % LOOK_TICKS == 0L) {
@@ -364,12 +411,17 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 				return true
 			}
 		}
-		if (body.tick - currentTick <= SOUL_TICKS) return false
+		return isTooLong(soul)
+	}
+
+	private fun isTooLong(soul: FairySoul): Boolean {
+		if (spent <= SOUL_TICKS) return false
 		leaveOut(soul, "it took too long")
 		return true
 	}
 
 	private fun click(soul: FairySoul) {
+		if (isTooLong(soul) || isOffSpot(soul)) return
 		when (body.click(soul)) {
 			SoulBody.Click.SENT -> {
 				clicks++
@@ -383,22 +435,19 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 			}
 			SoulBody.Click.NOT_YET -> blind = 0
 		}
-		if (ticks > AIM_TICKS) tryElsewhere(soul, "it never came under the crosshair")
+		if (hasAimed) tryElsewhere(soul, NEVER_AIMED)
 	}
 
-	/** Not from here: the next place, up to [MOST_STANDS] of them. */
-	private fun tryElsewhere(soul: FairySoul, reason: String) {
-		body.cell?.let(badStands::add)
-		if (++tries >= MOST_STANDS || !goToStand(soul)) leaveOut(soul, reason)
-	}
+	private val hasAimed: Boolean get() = body.tick - aimTick > AIM_TICKS
 
 	private fun answer(soul: FairySoul) {
+		if (isTooLong(soul) || isOffSpot(soul)) return
 		if (body.clickDropped) {
 			clicks--
-			return enter(State.CLICK)
+			return if (hasAimed) tryElsewhere(soul, NEVER_AIMED) else enter(State.CLICK)
 		}
 		if (ticks <= ANSWER_TICKS) return
-		if (clicks >= MOST_CLICKS) leaveOut(soul, "no answer to $clicks clicks") else enter(State.CLICK)
+		if (clicks >= MOST_CLICKS) leaveOut(soul, "no answer to $clicks clicks") else aim()
 	}
 
 	/** The game's answer to a click, also to one of the player's own. [soul] null: it cannot be told which one it was. */
@@ -420,15 +469,20 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 	/** The player died: they come back somewhere else, and the soul it is after is tried again up to [MOST_DEATHS] times. */
 	fun onDeath() {
 		if (isDone || state == State.RESPAWN) return
-		body.hold()
 		current?.let { soul ->
 			val count = deaths.merge(soul.id, 1, Int::plus) ?: 1
 			if (count >= MOST_DEATHS) leaveOut(soul, "you died there $count times")
 		}
+		onAway()
+	}
+
+	/** Something took the player elsewhere (a death, a restart): it goes on with the same soul once they are back ([SoulBody.isBack]). */
+	fun onAway() {
+		if (isDone || state == State.RESPAWN) return
+		body.hold()
 		if (state == State.COUNT) {
 			// The menu would open on the way.
-			body.stopReading()
-			asked = false
+			look.drop()
 			readsAgain = true
 		}
 		forgetStands()
@@ -454,6 +508,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		state = next
 		stateTick = body.tick
 		arrivedTick = -1
+		isSearched = false
 		blind = 0
 	}
 
@@ -480,6 +535,9 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		private const val SEARCH_TICKS = 40L
 		private const val AIM_TICKS = 60L
 		private const val BLIND_TICKS = 5
+
+		/** Four seconds of small steps. */
+		private const val STEP_TICKS = 80L
 		private const val MOST_STANDS = 3
 		private const val ANSWER_TICKS = 20L
 		private const val MOST_CLICKS = 3
@@ -488,10 +546,11 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		/** Longer than [SoulLedger.LAG_MS]: the counts are behind an answer for so long. */
 		private const val RECOUNT_TICKS = 220L
 
-		/** Ten minutes for one soul at most, deaths included. */
-		private const val SOUL_TICKS = 12_000L
+		/** Ten minutes for one soul at most. */
+		private const val SOUL_TICKS = 12_000
 		private const val MOST_NAMED = 5
 		private const val NO_WAY = "no way there"
+		private const val NEVER_AIMED = "it never came under the crosshair"
 		private const val NO_WARP = "stuck here, no /warp leads out"
 
 		/** Blocks: a bot that is stuck may still get about a little. */
