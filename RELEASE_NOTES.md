@@ -23,5 +23,5 @@ The file is bundled into the core JAR and read by `ReleaseNotes.kt`; `ReleaseNot
 - New Mining Macros: Auto Miner, Commission Macro for Glacite, Route Miner round the ores you tick
 - Change Minigames: new look, a Minigame Hub with an Online tab and an Invites screen
 - Change Galatea: Hideonleaf left clicks, Follow Bullet, own key, less stuck; Honey Tree advice
-- New Mining: CH Scanner, Divan Macro, ores, warp invite/ask, Portal ESP, faster claims, ability block
+- New Mining: CH Scanner, Divan Macro, ores, Golemforge, shaft warp, Portal ESP, claims, ability block
 - Removed: the broken Wormhole Finder and the outdated Purple Terracotta highlight

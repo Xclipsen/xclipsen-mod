@@ -30,6 +30,8 @@ import de.xclipsen.ircbridge.effects.ParticleManagerFeature
 import de.xclipsen.ircbridge.effects.ParticleManagerScreen
 import de.xclipsen.ircbridge.effects.SoundManagerFeature
 import de.xclipsen.ircbridge.effects.SoundManagerScreen
+import de.xclipsen.ircbridge.fairysouls.FairySoulProfile
+import de.xclipsen.ircbridge.fairysouls.FairySoulTracker
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafDebugUpload
 import de.xclipsen.ircbridge.hideonleaf.HideonleafFightRecorder
@@ -179,6 +181,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ExperimentationTableFeature.init()
 		DeploybleFeature.init()
 		VisitorHelperFeature.init()
+		FairySoulTracker.init()
 		ReleaseNotesFeature.init()
 		GuiScannerFeature.init()
 		CustomEspFeature.onConfigChanged()
@@ -198,6 +201,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			MousematFarmingKeybinds.onDisconnect()
 			AutoSetSpawnFeature.onWorldChange()
 			VisitorHelperFeature.shutdown()
+			FairySoulTracker.shutdown()
 			DailiesFeature.shutdown()
 			WorldScanAnalyzer.shutdown()
 			CustomEspFeature.onWorldChange()
@@ -279,6 +283,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			PathMeasure.onGameMessage(message)
 			onDivanMessage(message.string, overlay)
 			MobKillingBot.onGameMessage(message, overlay)
+			if (!overlay) onProfileMessage(message.string)
 			if (!overlay) WaypointFeature.onChatMessage(message)
 			if (!overlay) ExperimentationTableFeature.onChatMessage(message)
 			if (!overlay) GuiRecorder.onChat(message)
@@ -288,6 +293,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			MousematFeature.onIncomingGameMessage(message, overlay, "game-canceled")
 			AutoSetSpawnFeature.onIncomingGameMessage(message, overlay)
 			ProfilesFeature.onIncomingGameMessage(message, overlay, "game-canceled")
+			if (!overlay) onProfileMessage(message.string)
 			PathMeasure.onGameMessage(message)
 		}
 		ClientReceiveMessageEvents.CHAT.register { message, _, _, _, _ ->
@@ -638,6 +644,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("dailies", DailiesFeature::statusLine))
 							.then(devStatusCommand("setspawn", AutoSetSpawnFeature::statusLine))
 							.then(devStatusCommand("visitors", VisitorHelperFeature::statusLine))
+							.then(devStatusCommand("fairysouls", FairySoulTracker::statusLine))
 							.then(devStatusCommand("experimentation", ExperimentationTableFeature::statusLine))
 							.then(devStatusCommand("itemupdatefix", ItemUpdateFixFeature::statusLine))
 							.then(devStatusCommand("guiscanner", GuiScannerFeature::statusLine))
@@ -909,20 +916,15 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 	fun persistMinigameProgress(profileId: UUID, progress: MinigameProgress) = configManager.saveMinigameProgress(profileId, progress)
 
+	internal fun persistFairySouls(profileId: UUID, progress: Map<String, FairySoulProfile>) = configManager.saveFairySoulProgress(profileId, progress)
+
 	fun setPreviewHoverPaused(paused: Boolean) {
 		backendBridge.setPreviewHoverPaused(paused)
 	}
 
 	@Throws(IOException::class)
 	fun saveAndApplyConfig(config: BridgeConfig) {
-		// No screen edits minigame progress; it changes at runtime (match results, opponents, solo bests), so the
-		// live object wins over the stale copy a screen took when it opened.
-		if (config !== this.config) {
-			config.minigameProgress = this.config.minigameProgress.copy()
-			// Nor what the travel learned about the warps.
-			config.travelWarpsLocked = this.config.travelWarpsLocked.toMutableMap()
-			config.travelWarpsLearned = this.config.travelWarpsLearned.mapValues { it.value.copy() }.toMutableMap()
-		}
+		if (config !== this.config) adoptRuntimeProgress(config, this.config)
 		try {
 			configManager.save(config)
 		} catch (exception: IOException) {
@@ -1442,6 +1444,12 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		}
 	}
 
+	/** Server lines about the SkyBlock profile and its Fairy Souls, also those another mod hides. */
+	private fun onProfileMessage(text: String) {
+		SkyBlockProfile.onMessage(text)
+		FairySoulTracker.onMessage(text)
+	}
+
 	private fun showExperimentsMacroStatus(context: CommandContext<FabricClientCommandSource>): Int {
 		val state = if (ExperimentationTableFeature.isMacroRunning()) "running" else "stopped"
 		context.source.sendFeedback(Component.literal("Auto Experiments macro is $state. Use /xclipsen experiments start|stop|toggle next to your Experimentation Table."))
@@ -1525,6 +1533,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		AutoSetSpawnFeature.onTick(client)
 		PestTimerFeature.onTick(client)
 		VisitorHelperFeature.onTick(client)
+		FairySoulTracker.onTick(client)
 		DailiesFeature.onTick(client)
 		WaypointFeature.onTick(client)
 		EtherwarpWaypointAssist.onTick(client)
@@ -1700,6 +1709,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		AutoSetSpawnFeature.onWorldChange()
 		PestTimerFeature.onWorldChange()
 		VisitorHelperFeature.onWorldChange()
+		FairySoulTracker.onWorldChange()
+		if (playDisconnect) SkyBlockProfile.reset()
 		DailiesFeature.onWorldChange()
 		FrozenCorpseDetector.onWorldChange()
 		M5Feature.onWorldChange()
@@ -1849,7 +1860,11 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	}
 
 	private fun reloadConfig(context: CommandContext<FabricClientCommandSource>): Int {
+		val soulsSaved = FairySoulTracker.flush()
+		val live = config
 		config = configManager.load(Minecraft.getInstance().user.profileId)
+		// What the disk did not take is only known here.
+		if (!soulsSaved) config.fairySoulProgress = live.fairySoulProgress
 		applyConfigToFeatures()
 		context.source.sendFeedback(Component.literal("IRC bridge config reloaded: ${configManager.path()}"))
 		return 1

@@ -21,6 +21,7 @@ Create a new module only when its purpose is clearly distinct. Before writing a 
 | Need | Reuse |
 |---|---|
 | Island / area / zone | `LocationTracker` (`currentIsland`, `isOnGarden`, `isInMineshaft`, …), `IslandType` |
+| SkyBlock profile (id, name) | `SkyBlockProfile`; null until Hypixel named it, never guess. Progress of a profile hangs on its id, inside an account-scoped field |
 | Mining island incl. area fallback | `PickobulusHelperFeature.resolveMiningIsland()` (also used by `MiningSpreadFeature`) |
 | Commissions, mining speed | `CommissionTracker`, `MiningSpeedTracker` |
 | Glacite corpses | `FrozenCorpseDetector`; the whole shaft at once: `MineshaftCorpseWidget` (tab list "Frozen Corpses:") |
@@ -113,7 +114,9 @@ Experimentation, Mob Killing.
 account-scoped (`config/Xclipsen/players/<uuid>.json`) only if it records **progress or state of one account**. Then add
 its name to `ACCOUNT_FIELDS` in `BridgeConfigManager.kt`. Today that set holds `visitorLogbookProgress`,
 `visitorSpokenTo`, `slayerRngMeterState`, `silentDisconnectLastStatus`, `silentDisconnectRestorePending`,
-`linkedDiscordDisplayName`, `dailiesProgress` and `minigameProgress`. Mod backend credentials never go into
+`linkedDiscordDisplayName`, `dailiesProgress`, `travelWarpsLocked`, `minigameProgress` and `fairySoulProgress` (by SkyBlock
+profile). A field that only the running game changes also goes into `adoptRuntimeProgress` (`ConfigRuntimeState.kt`), so that an
+open ClickGUI does not take it back. Mod backend credentials never go into
 `BridgeConfig`; they belong in `ModBackendCredentialManager` (`credentials.json`).
 
 ---
@@ -133,7 +136,7 @@ its name to `ACCOUNT_FIELDS` in `BridgeConfigManager.kt`. Today that set holds `
 | HUD | `XclipsenHudElement.kt`, `XclipsenHudManager.kt`, `XclipsenHudEditorScreen.kt` |
 | World rendering | `XclipsenWorldRenderUtils`, `XclipsenGeometryBuffers` |
 | Network | `ClientBackendBridgeService.kt` (mod backend + IRC bridge), `ModBackendSessionLogin.kt`, `minigame/client/MinigameNetwork.kt` |
-| Sub-packages | `mixin/` (Kotlin mixins, listed in `src/main/resources/xclipsen-mod.mixins.json`), `minigame/{core,games,client,ui}` (`docs/minigames.md`), `hideonleaf/`, `automation/` (shared input, rotation and etherwarp helpers; `automation/travel/`: shared walking and warping, imports no feature module; `automation/safety/`: the bot failsafes, `docs/bot-safety.md`), `debug/` (debug-trace upload to the mod backend), `slayer/` (slayer quests: texts, owners, Maddox; pure, `docs/mob-killing.md`), `loot/` (loot and profit tally of the bots, item prices by id, `docs/loot-tracking.md`), `divan/` (Divan Treasure Macro and its Metal Detector solver), `mobkill/` (Mob Killing, `docs/mob-killing.md`) |
+| Sub-packages | `mixin/` (Kotlin mixins, listed in `src/main/resources/xclipsen-mod.mixins.json`), `minigame/{core,games,client,ui}` (`docs/minigames.md`), `hideonleaf/`, `automation/` (shared input, rotation and etherwarp helpers; `automation/travel/`: shared walking and warping, imports no feature module; `automation/safety/`: the bot failsafes, `docs/bot-safety.md`), `debug/` (debug-trace upload to the mod backend), `slayer/` (slayer quests: texts, owners, Maddox; pure, `docs/mob-killing.md`), `loot/` (loot and profit tally of the bots, item prices by id, `docs/loot-tracking.md`), `divan/` (Divan Treasure Macro and its Metal Detector solver), `mobkill/` (Mob Killing, `docs/mob-killing.md`), `fairysouls/` (which Fairy Souls a profile has found, `docs/auto-fairy-souls.md`) |
 | Java | only `src/main/java/net/minecraft/...` for package-private helpers |
 | Tests | `src/test` (JUnit), `src/gametest` (headless client screenshots), `src/testmod` (dev-only fake Hypixel) |
 

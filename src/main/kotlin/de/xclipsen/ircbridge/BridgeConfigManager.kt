@@ -4,6 +4,7 @@ import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonIOException
 import com.google.gson.JsonObject
+import com.google.gson.JsonParseException
 import de.xclipsen.ircbridge.automation.travel.WarpMemory
 import de.xclipsen.ircbridge.autominer.AutoMinerOptions
 import de.xclipsen.ircbridge.autominer.CommissionMacroOptions
@@ -12,6 +13,8 @@ import de.xclipsen.ircbridge.divan.DivanEndMode
 import de.xclipsen.ircbridge.divan.DivanTools
 import de.xclipsen.ircbridge.effects.EffectLevels
 import de.xclipsen.ircbridge.effects.EffectSets
+import de.xclipsen.ircbridge.fairysouls.FairySoulProfile
+import de.xclipsen.ircbridge.fairysouls.SoulLedger
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTargets
 import de.xclipsen.ircbridge.minigame.client.MinigameProgress
@@ -88,6 +91,8 @@ class BridgeConfigManager(
 				val migratedAutoMinerVein = migrateAutoMinerVein(settingsJson, merged)
 				val migratedCampfireSmoke = migrateCampfireSmoke(settingsJson, merged)
 				val normalized = normalized(merged)
+				// A file cut off to nothing (a crash while writing) is no error to Gson.
+				if (accountJson.size() == 0 && Files.exists(playerPath)) normalized.fairySoulProgress = savedFairySouls(profileId)
 				// The macro and smoke migrations rewrite both files, so their previous state is kept first. Without that copy the files
 				// stay as they are for now and the migrated value only applies in memory; the first save tries the copy once
 				// more and then writes anyway, so a disk that keeps failing never blocks saving.
@@ -112,13 +117,13 @@ class BridgeConfigManager(
 					if (migratedAutoMinerVein) logger.info("Dropped the Auto Miner's Preset, Targets and Custom Blocks (it works one vein now)")
 					if (migratedCampfireSmoke) logger.info("Moved Hide Campfire Smoke from Foraging Cleanup to the Particle Manager")
 				}
-				backupDaily()
+				backupDaily(profileId)
 				normalized
 			}
 		} catch (exception: Exception) {
 			logger.error("Failed to load config for profile {}", profileId, exception)
 			backupUnreadable(profileId)
-			normalized(BridgeConfig())
+			normalized(BridgeConfig()).also { it.fairySoulProgress = savedFairySouls(profileId) }
 		}
 	}
 
@@ -166,6 +171,15 @@ class BridgeConfigManager(
 		val path = playerPath(profileId)
 		val player = if (Files.exists(path)) readJsonObject(path) else JsonObject()
 		player.add(MINIGAME_PROGRESS_FIELD, GSON.toJsonTree(MinigameProgress.normalize(progress)))
+		writeJsonAtomically(path, player)
+	}
+
+	/** Patch only the found Fairy Souls so a background save cannot replace newer GUI settings. */
+	@Synchronized
+	fun saveFairySoulProgress(profileId: UUID, progress: Map<String, FairySoulProfile>) {
+		val path = playerPath(profileId)
+		val player = if (Files.exists(path)) readOrSetAside(path) else JsonObject()
+		player.add(FAIRY_SOUL_PROGRESS_FIELD, GSON.toJsonTree(FairySoulProfile.normalizeAll(progress)))
 		writeJsonAtomically(path, player)
 	}
 
@@ -246,16 +260,24 @@ class BridgeConfigManager(
 		Files.walk(path).use { paths -> paths.sorted(Comparator.reverseOrder()).toList() }.forEach(Files::deleteIfExists)
 	}
 
-	/** Keeps one copy of the shared settings per day so a broken or unwanted config can be restored by hand. */
-	private fun backupDaily() {
+	/** Keeps one copy of the shared settings and of the account's progress per day so a broken or unwanted file can be restored. */
+	private fun backupDaily(profileId: UUID) {
+		backupDaily("config", sharedPath)
+		backupDaily("$PLAYER_BACKUP_PREFIX$profileId", playerPath(profileId))
+	}
+
+	private fun backupDaily(name: String, source: Path) {
 		try {
 			val dailyDir = backupsDir.resolve("daily")
 			Files.createDirectories(dailyDir)
-			val today = dailyDir.resolve("config-${LocalDate.now()}.json")
-			if (Files.exists(today)) return
-			writeJsonAtomically(today, withoutSecrets(readJsonObject(sharedPath)))
+			val today = dailyDir.resolve("$name-${LocalDate.now()}.json")
+			if (Files.exists(today) || Files.notExists(source)) return
+			val content = readJsonObject(source)
+			if (content.size() == 0) return
+			writeJsonAtomically(today, withoutSecrets(content))
+			val pattern = Regex(Regex.escape(name) + DAILY_BACKUP_SUFFIX)
 			Files.list(dailyDir).use { files ->
-				files.filter { it.fileName.toString().matches(DAILY_BACKUP_PATTERN) }
+				files.filter { it.fileName.toString().matches(pattern) }
 					.sorted(Comparator.reverseOrder())
 					.toList()
 			}.drop(DAILY_BACKUP_LIMIT).forEach(Files::deleteIfExists)
@@ -273,6 +295,52 @@ class BridgeConfigManager(
 		} catch (exception: Exception) {
 			logger.error("Could not back up the unreadable config files", exception)
 		}
+	}
+
+	/**
+	 * The JSON in [path] for a save that must not wait for the next save of the settings. A file with broken JSON goes to the
+	 * backups and an empty object takes its place. A disk error is thrown: the file may be fine.
+	 */
+	private fun readOrSetAside(path: Path): JsonObject {
+		// Read first, parse then: Gson reports a failed read and broken JSON as the same exception, with an IOException in both.
+		val text = String(Files.readAllBytes(path), Charsets.UTF_8)
+		return try {
+			GSON.fromJson(text, JsonObject::class.java) ?: JsonObject()
+		} catch (exception: JsonParseException) {
+			val stamp = LocalDateTime.now().format(BACKUP_TIMESTAMP_FORMAT)
+			val copy = backupsDir.resolve("unreadable-$stamp").resolve("players").resolve(path.fileName)
+			Files.createDirectories(copy.parent)
+			Files.copy(path, copy, StandardCopyOption.REPLACE_EXISTING)
+			logger.warn("{} is broken and starts anew; a copy is at {}", path, copy, exception)
+			JsonObject()
+		}
+	}
+
+	/**
+	 * The found Fairy Souls of an account whose files could not be read: from its own file when that one is fine, else from its
+	 * newest backup. Only they are brought back; it takes weeks to find them again.
+	 */
+	private fun savedFairySouls(profileId: UUID): MutableMap<String, FairySoulProfile> {
+		val own = playerPath(profileId)
+		val daily = "$PLAYER_BACKUP_PREFIX$profileId-"
+		val backups = try {
+			Files.walk(backupsDir, BACKUP_DEPTH).use { files ->
+				files.filter { it.fileName == own.fileName || it.fileName.toString().startsWith(daily) }.toList()
+			}.sortedByDescending { Files.getLastModifiedTime(it) }
+		} catch (_: Exception) {
+			emptyList()
+		}
+		for (file in listOf(own) + backups) {
+			val saved = runCatching {
+				val field = JsonObject().apply { add(FAIRY_SOUL_PROGRESS_FIELD, readJsonObject(file).get(FAIRY_SOUL_PROGRESS_FIELD)) }
+				FairySoulProfile.normalizeAll(GSON.fromJson(field, BridgeConfig::class.java).fairySoulProgress)
+			}.getOrNull()
+			if (saved.isNullOrEmpty()) continue
+			if (file != own) saved.values.forEach(SoulLedger::restored)
+			logger.info("Took the found Fairy Souls from {}", file)
+			return saved
+		}
+		return mutableMapOf()
 	}
 
 	private fun copyConfigFiles(target: Path, includeAllPlayers: Boolean, profileId: UUID? = null): Path {
@@ -633,6 +701,7 @@ class BridgeConfigManager(
 		value.minigameInviteToasts = normalizedBoolean(value.minigameInviteToasts)
 		value.minigameSounds = normalizedBoolean(value.minigameSounds)
 		value.minigameProgress = MinigameProgress.normalize(value.minigameProgress)
+		value.fairySoulProgress = FairySoulProfile.normalizeAll(value.fairySoulProgress)
 		value.travelWarpsLocked = WarpMemory.normalizeLocked(value.travelWarpsLocked)
 		value.travelWarpsLearned = WarpMemory.normalizeLearned(value.travelWarpsLearned)
 		value.uiAccentColor = normalizedHexColor(value.uiAccentColor, XclipsenUiTokens.DEFAULT_ACCENT_HEX)
@@ -813,8 +882,12 @@ class BridgeConfigManager(
 		private const val CONFIG_SCHEMA_VERSION = 2
 		private const val SECRET_FIELD = "backendAuthToken"
 		private const val MINIGAME_PROGRESS_FIELD = "minigameProgress"
+		private const val FAIRY_SOUL_PROGRESS_FIELD = "fairySoulProgress"
 		private const val DAILY_BACKUP_LIMIT = 7
-		private val DAILY_BACKUP_PATTERN = Regex("config-\\d{4}-\\d{2}-\\d{2}\\.json")
+		private const val DAILY_BACKUP_SUFFIX = "-\\d{4}-\\d{2}-\\d{2}\\.json"
+		private const val PLAYER_BACKUP_PREFIX = "player-"
+		/** `backups/<name>/players/<uuid>.json`. */
+		private const val BACKUP_DEPTH = 3
 		private val BACKUP_TIMESTAMP_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
 		/** Backup folder of the files as they were before the Hideonleaf Macro toggle was split from the helper. */
 		internal const val HIDEONLEAF_MACRO_BACKUP = "pre-hideonleaf-macro"
@@ -839,6 +912,7 @@ class BridgeConfigManager(
 			"linkedDiscordDisplayName",
 			"dailiesProgress",
 			"travelWarpsLocked",
+			FAIRY_SOUL_PROGRESS_FIELD,
 			MINIGAME_PROGRESS_FIELD,
 		)
 		/** Installation settings that already lived in the shared file before settings were shared. */
