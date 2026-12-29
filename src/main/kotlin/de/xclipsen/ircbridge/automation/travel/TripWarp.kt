@@ -61,6 +61,7 @@ internal class TripWarp(
 	private var took: Warp? = null
 	/** Which landings may be the way out ([stuck]). */
 	private var leadsOut: (WarpPlace) -> Boolean = { true }
+	private var strictly = false
 	/** Ticks left of the drawn pause before the command. */
 	private var pause = 0
 	/** The caller is in a teleport of its own, on a climb or in a leap: no warp into that. */
@@ -94,13 +95,14 @@ internal class TripWarp(
 	/**
 	 * The trip is stuck for good: true when a warp gets the player out (then keep calling [tick]), false for the alarm at
 	 * once: no usable warp here whose landing [leadsOut] (any other one when the trip's own warp led into this or no way on
-	 * foot leads to the goal), the way out was already taken on this trip or in the last
+	 * foot leads to the goal, unless [strictly] none but those will do), the way out was already taken on this trip or in the last
 	 * [STUCK_AGAIN_MS], or the limits would not let one go in time. [urgent]: something hurts there, it goes at once or not at all.
 	 */
-	fun stuck(now: Long = System.currentTimeMillis(), urgent: Boolean = false, leadsOut: (WarpPlace) -> Boolean = { true }): Boolean {
+	fun stuck(now: Long = System.currentTimeMillis(), urgent: Boolean = false, strictly: Boolean = false, leadsOut: (WarpPlace) -> Boolean = { true }): Boolean {
 		if (isStuck) return true
 		if (tookWayOut || now < limits.lastStuckMs + STUCK_AGAIN_MS) return false
 		this.leadsOut = leadsOut
+		this.strictly = strictly
 		val wait = if (urgent) URGENT_WAIT_MS else STUCK_WAIT_MS
 		if (!isSent && (limits.waitMs(now, WarpLimits.Kind.STUCK) > wait || !chooseWayOut(now))) return false
 		if (urgent) pause = 0
@@ -216,7 +218,7 @@ internal class TripWarp(
 	}
 
 	private fun chooseWayOut(now: Long): Boolean {
-		val candidates = if (took == null && wayTicks.isFinite()) candidates(now, leadsOut) else candidates(now)
+		val candidates = if (strictly || took == null && wayTicks.isFinite()) candidates(now, leadsOut) else candidates(now)
 		val best = WarpChoice.shortest(candidates)
 		decided(WarpChoice.Decision(best, wayTicks, candidates, if (best == null) "stuck, no usable warp here" else "stuck, /warp ${best.warp.id} is the way out"))
 		take(best ?: return false, now)

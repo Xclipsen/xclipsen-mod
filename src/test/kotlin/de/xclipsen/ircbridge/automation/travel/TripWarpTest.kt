@@ -346,6 +346,7 @@ class TripWarpTest {
 		standing()
 		assertEquals(Step.LANDED, step)
 		world.now += 60_000
+		assertFalse(trip.stuck(world.now, strictly = true) { false }, "no way leads on from any other")
 		assertTrue(trip.stuck(world.now) { false })
 		runToSend(2)
 		assertEquals(listOf("warp forge", "warp dwarves"), world.commands)
