@@ -42,6 +42,8 @@ internal class MobKillingScreen(
 	private var nameDraft = ""
 	private var suggestions: List<MobSuggestion> = emptyList()
 	private var savedSnapshot = snapshot()
+	/** A template with the Revenant slayer was added: saved with the list. */
+	private var turnsSlayerOn = false
 
 	// Derived texts, refreshed on every change (never per frame).
 	private var captionText = ""
@@ -237,7 +239,7 @@ internal class MobKillingScreen(
 			}
 			caption("Templates")
 			for (template in MobTemplate.entries) {
-				button(template.label, description = "Adds the mobs of this template that the list lacks.", enabledWhen = { hasRoom() }) { addTemplate(template) }
+				button(template.label, description = "Adds the mobs of this template that the list lacks" + if (template.withSlayer) ", and turns the Revenant Slayer on." else ".", enabledWhen = { hasRoom() }) { addTemplate(template) }
 			}
 		}
 	}
@@ -289,8 +291,9 @@ internal class MobKillingScreen(
 
 	private fun addTemplate(template: MobTemplate) {
 		val count = template.addTo(rules)
-		if (count == 0) return setStatus("The list has all of ${template.label} already.", error = false)
-		added(rules.last(), "Added $count of ${template.label}.")
+		turnsSlayerOn = template.withSlayer && !mod.config().mobKillingSlayerEnabled
+		if (count == 0 && !turnsSlayerOn) return setStatus("The list has all of ${template.label} already.", error = false)
+		added(rules.last(), listOfNotNull("Added $count of ${template.label}.".takeIf { count > 0 }, "The Revenant Slayer is on: see the module's Slayer tab.".takeIf { turnsSlayerOn }).joinToString(" "))
 	}
 
 	private fun added(rule: MobKillingRule, message: String) {
@@ -392,9 +395,10 @@ internal class MobKillingScreen(
 	/** Writes cleaned copies of the list onto the live config; false, with the reason in the status, when that failed. */
 	private fun persist(): Boolean {
 		val snapshot = snapshot()
-		if (snapshot == savedSnapshot) return true
+		if (snapshot == savedSnapshot && !turnsSlayerOn) return true
 		val candidate = mod.config().copy()
 		candidate.mobKillingRules = MobKillingRule.normalize(rules)
+		if (turnsSlayerOn) candidate.mobKillingSlayerEnabled = true
 		try {
 			mod.saveAndApplyConfig(candidate)
 		} catch (exception: IOException) {
@@ -403,6 +407,7 @@ internal class MobKillingScreen(
 			return false
 		}
 		savedSnapshot = snapshot
+		turnsSlayerOn = false
 		notifyParentConfigChanged()
 		return true
 	}

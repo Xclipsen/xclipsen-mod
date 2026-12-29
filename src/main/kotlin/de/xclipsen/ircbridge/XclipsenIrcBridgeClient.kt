@@ -278,7 +278,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			PathGoto.onGameMessage(message, overlay)
 			PathMeasure.onGameMessage(message)
 			onDivanMessage(message.string, overlay)
-			MobKillingBot.onGameMessage(message.string, overlay)
+			MobKillingBot.onGameMessage(message, overlay)
 			if (!overlay) WaypointFeature.onChatMessage(message)
 			if (!overlay) ExperimentationTableFeature.onChatMessage(message)
 			if (!overlay) GuiRecorder.onChat(message)
