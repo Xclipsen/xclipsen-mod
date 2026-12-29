@@ -98,9 +98,10 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
      Speed 100 would walk for seconds to save the search a tenth of one, so for it all of that comes three times later (`patience`).
      That is for feet that stand and wait. A search on the run (`ahead`) counts like that twenty times later (`isUrgent`), and a hurried first way is
      looked at once more on the run (`Traveler.lookForBetter`, next point).
+     A body that warps, or only lacks the mana for it, is never in a hurry (`warping`): a little longer way has other warps on it, and trips took 0.4 % longer.
      Every block is looked up once for the steps of a search and once for its leaps (`KeptCells`).
    - **No way at all.** A goal on a tower or a roof is mostly shut off by the few places around it, while the search would look at half an island before it
-     knows, and then leave the loaded world to look for a way there. So before both (after 5,000 cells of `work` by a guide, or when it ends without a way or with one out of the
+     knows, and then leave the loaded world to look for a way there. So before both (once it has cost as much as 5,000 cells by a guide, a leap flown ahead counting for 20, or when it ends without a way or with one out of the
      loaded world) it asks the other way round: `GoalField.pocket` goes backwards from the goal over steps and climbs, and tries every leap that ends in there with the body
      (`WalkLeap.flies`). When that comes to an end without the feet, without a chunk that is not loaded within two of it, within 20,000 places, 5,000 leaps looked at and 1,000 flown, no way leads there from
      anywhere: `WalkSearch.pocket` has the cells one does lead from, and the trip ends at once with `NO_WAY` ("from anywhere around", `Traveler.isShutOff`), a `/warp` counts only when it lands in there.

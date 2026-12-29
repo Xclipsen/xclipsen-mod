@@ -150,7 +150,9 @@ internal class WalkSearch(
 	/** So many times over counts what the rest of a way costs by the [guide], and how often that went up already ([HURRY]). */
 	private var weight = 1.0
 	private var hurries = 0
-	private val patience = if (limit < Double.MAX_VALUE) Double.POSITIVE_INFINITY else (HURRIED_SPEED / physics.runSpeed).coerceIn(1.0, MOST_PATIENCE) * if (isUrgent) 1.0 else UNHURRIED
+	/** A body that warps, or will again: a little longer way has other warps on it, which mostly costs more than a shorter search saves. It is never in a hurry. */
+	private val warping = moveCost > 1.0 || warps != null || lacksWarps
+	private val patience = if (warping || limit < Double.MAX_VALUE) Double.POSITIVE_INFINITY else (HURRIED_SPEED / physics.runSpeed).coerceIn(1.0, MOST_PATIENCE) * if (isUrgent) 1.0 else UNHURRIED
 	/** [work] when the [guide] came. */
 	private var guidedFrom = 0
 
@@ -212,11 +214,11 @@ internal class WalkSearch(
 	fun run(budget: Int): Status {
 		var left = budget
 		while (status == Status.RUNNING && left-- > 0) {
-			if (work >= asksAt) {
+			if (counted >= asksAt) {
 				askTheWay()
 				continue
 			}
-			if (work >= looksAt) {
+			if (took >= looksAt) {
 				looksAt = Int.MAX_VALUE
 				if (stands?.map?.let(::isShutOff) == true) break
 			}
@@ -384,8 +386,8 @@ internal class WalkSearch(
 		asksAt = Int.MAX_VALUE
 		val stands = stands?.takeIf { hasGoal } ?: return
 		// What takes longer than the search has so far may well take longer than all of it. Others may be at it as well: it is asked again soon.
-		if (stands.work() * LOOK_ODDS > work) {
-			asksAt = work + ASK_AGAIN
+		if (stands.work() * LOOK_ODDS > counted) {
+			asksAt = counted + ASK_AGAIN
 			return
 		}
 		val map = stands.map
@@ -396,7 +398,7 @@ internal class WalkSearch(
 		}
 		this.guide = guide
 		guidedFrom = work
-		looksAt = work + LOOK_AROUND
+		looksAt = took + LOOK_AROUND
 		sortAgain()
 	}
 
@@ -412,7 +414,12 @@ internal class WalkSearch(
 		takeUp(open)
 	}
 
-	/** From so much [work] on it looks whether it [isShutOff]. */
+	/** After so much of this the [guide] is asked for. */
+	private val counted: Int get() = if (warping) settled else work
+
+	/** What the search took so far, in cells, but for the leaps it only looked for. */
+	private val took: Int get() = settled + (leaps?.flown ?: 0) * LEAP_FLIGHT_WORK
+	/** From then on it looks whether it [isShutOff]. */
 	private var looksAt = Int.MAX_VALUE
 	private var hasLookedAround = false
 
