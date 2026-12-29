@@ -1,0 +1,18 @@
+# Additions to islands/cross/farming_islands.txt: what players do there and the crossings miss. Written by islands/work/ways/extra.py; starts and goals are snapped to a dry stand.
+
+island | farming_islands | THE_FARMING_ISLANDS | 113,71,-208 | overworld
+
+# 70a: 229 blocks apart, way on foot 269, a player's way 252, +14 high
+farming_islands | 70a | /warp desert to Farmer Jon | 159,77,-370 | 167,91,-598 | a daily way the crossings miss | foot | -
+# 71a: 244 blocks apart, way on foot none, a player's way 327, +107 high (needs: J)
+farming_islands | 71a | /warp desert to Spaceman | 159,77,-370 | 259,184,-565 | a daily way the crossings miss | - | -
+# 72a: 124 blocks apart, way on foot 141, a player's way 141, -1 high
+farming_islands | 72a | /warp desert to Sugar Cane | 159,77,-370 | 165,76,-494 | a daily way the crossings miss | foot | -
+# 73a: 71 blocks apart, way on foot 95, a player's way 95, +1 high
+farming_islands | 73a | /warp glowing to Overgrown Mushroom Cave | 205,43,-500 | 221,44,-431 | a daily way the crossings miss | foot | -
+# 74a: 67 blocks apart, way on foot 73, a player's way 73, +1 high
+farming_islands | 74a | /warp desert to Cocoa | 159,77,-370 | 174,78,-435 | a daily way the crossings miss | foot | -
+# 75a: 142 blocks apart, way on foot 375, a player's way 245, -60 high (needs: D)
+farming_islands | 75a | /warp trapper to Glowing Mushroom Cave | 281,104,-548 | 220,44,-435 | a daily way the crossings miss | foot | -
+# 76a: 203 blocks apart, way on foot 302, a player's way 302, -27 high
+farming_islands | 76a | /warp trapper to Desert Settlement | 281,104,-548 | 192,77,-368 | a daily way the crossings miss | foot | -

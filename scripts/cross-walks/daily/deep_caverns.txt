@@ -1,0 +1,20 @@
+island | deep_caverns | DEEP_CAVERNS | -28,109,-387 | overworld
+
+deep_caverns | 100 | Landing to Lift, Lapis Quarry | -28,109,-387 | -29,112,-425 | a way of a normal session | foot | -
+deep_caverns | 101 | Landing to Lapis Quarry | -28,109,-387 | -49,109,-488 | a way of a normal session | foot | -
+deep_caverns | 102 | Landing to Lapis Miner | -28,109,-387 | -77,110,-437 | a way of a normal session | foot | -
+deep_caverns | 103 | Landing to Hidden Caverns | -28,109,-387 | -21,101,-477 | a way of a normal session | foot | -
+deep_caverns | 104 | Landing to Walter | -28,109,-387 | 22,107,-480 | a way of a normal session | foot | -
+deep_caverns | 105 | Landing to Enchanted Cultgrounds | -28,109,-387 | -47,109,-501 | a way of a normal session | foot | -
+deep_caverns | 106 | Lift, Redstone to Piglin Chief | -29,74,-425 | -58,74,-429 | a way of a normal session | foot | -
+deep_caverns | 107 | Lift, Redstone to Emerald Miner | -29,74,-425 | -74,55,-448 | a way of a normal session | foot | -
+deep_caverns | 108 | Lift, Redstone to Redstone Caverns | -29,74,-425 | -56,92,-500 | a way of a normal session | foot | -
+deep_caverns | 109 | Lift, Redstone to Banker Pockets | -29,74,-425 | -75,75,-433 | a way of a normal session | foot | -
+deep_caverns | 110 | Lift, Slimehill to Blacksmith Andrew | -29,42,-425 | 14,44,-433 | a way of a normal session | foot | -
+deep_caverns | 111 | Lift, Slimehill to Slimehill | -29,42,-425 | -54,64,-415 | a way of a normal session | foot | -
+deep_caverns | 112 | Lift, Slimehill to Guy | -29,42,-425 | -8,42,-412 | a way of a normal session | foot | -
+deep_caverns | 113 | Lift, Slimehill to Slimehill, back | -29,42,-425 | -22,31,-471 | a way of a normal session | foot | -
+deep_caverns | 114 | Lift, Diamond to Rhys | -29,14,-425 | -40,13,-411 | a way of a normal session | foot | -
+deep_caverns | 115 | Lift, Diamond to Diamond Miner | -29,14,-425 | -42,19,-490 | a way of a normal session | foot | -
+deep_caverns | 116 | Lift, Diamond to Diamond Reserve | -29,14,-425 | -20,30,-475 | a way of a normal session | foot | -
+deep_caverns | 117 | Lift, Diamond to Hidden Caverns | -29,14,-425 | -6,18,-480 | a way of a normal session | foot | -

@@ -1,0 +1,137 @@
+# Whole crossings for the simulation and the offline walks (scripts/cross-walks.sh). See README.md here.
+# Same format as src/testmod/resources/xclipsen_testmod_trips. Trips named "Tour n" belong together: each leg starts where the last one ended.
+
+island | golemforge | GOLD_MINES | -7,71,-240 | overworld
+
+# 40a: 67 blocks apart, way on foot 82, -16 high
+golemforge | 40a | Landing to Novice Normandy (part A) | -7,71,-240 | -6,55,-305 | one end of the island to the other | foot | -
+# 40b: 67 blocks apart, way on foot 93, +16 high
+golemforge | 40b | Novice Normandy to Landing (part A) | -6,55,-305 | -7,71,-240 | one end of the island to the other, the way back | foot | -
+# 41a: 61 blocks apart, way on foot 133, -17 high
+golemforge | 41a | -17 93 -297 to 28 76 -259 (part A) | -17,93,-297 | 28,76,-259 | one end of the island to the other | foot | -
+# 41b: 61 blocks apart, way on foot 168, +17 high
+golemforge | 41b | 28 76 -259 to -17 93 -297 (part A) | 28,76,-259 | -17,93,-297 | one end of the island to the other, the way back | foot | -
+# 42a: 63 blocks apart, way on foot 79, -18 high
+golemforge | 42a | Landing to 5 53 -299 (part A) | -7,71,-240 | 5,53,-299 | one end of the island to the other | foot | -
+# 42b: 63 blocks apart, way on foot 95, +18 high
+golemforge | 42b | 5 53 -299 to Landing (part A) | 5,53,-299 | -7,71,-240 | one end of the island to the other, the way back | foot | -
+# 43a: 54 blocks apart, way on foot 132, -39 high
+golemforge | 43a | -17 93 -297 to 11 54 -272 (part A) | -17,93,-297 | 11,54,-272 | one end of the island to the other | foot | -
+# 43b: 54 blocks apart, way on foot 188, +39 high
+golemforge | 43b | 11 54 -272 to -17 93 -297 (part A) | 11,54,-272 | -17,93,-297 | one end of the island to the other, the way back | foot | -
+# 44a: 61 blocks apart, way on foot 97, -21 high
+golemforge | 44a | 28 76 -259 to Novice Normandy (part A) | 28,76,-259 | -6,55,-305 | one end of the island to the other | foot | -
+# 44b: 61 blocks apart, way on foot 112, +21 high
+golemforge | 44b | Novice Normandy to 28 76 -259 (part A) | -6,55,-305 | 28,76,-259 | one end of the island to the other, the way back | foot | -
+# 45a: 35 blocks apart, way on foot 137, +26 high
+golemforge | 45a | 11 54 -272 to -4 80 -290 (part A) | 11,54,-272 | -4,80,-290 | one end of the island to the other | foot | -
+# 45b: 35 blocks apart, way on foot 99, -26 high
+golemforge | 45b | -4 80 -290 to 11 54 -272 (part A) | -4,80,-290 | 11,54,-272 | one end of the island to the other, the way back | foot | -
+# 46a: 46 blocks apart, way on foot 124, -40 high
+golemforge | 46a | -17 93 -297 to 5 53 -299 (part A) | -17,93,-297 | 5,53,-299 | from the highest to the deepest place | foot | -
+# 46b: 46 blocks apart, way on foot 180, +40 high
+golemforge | 46b | 5 53 -299 to -17 93 -297 (part A) | 5,53,-299 | -17,93,-297 | from the highest to the deepest place, the way back | foot | -
+# 47a: 41 blocks apart, way on foot 77, -6 high
+golemforge | 47a | Golemforge to Golemforge (part A) | 14,78,-277 | -22,72,-259 | through the middle | foot | -
+# 47b: 41 blocks apart, way on foot 79, +6 high
+golemforge | 47b | Golemforge to Golemforge (part A) | -22,72,-259 | 14,78,-277 | through the middle, the way back | foot | -
+# 48a: 54 blocks apart, way on foot 59, -3 high
+golemforge | 48a | Landing to Golemsmith Gertrude (part A) | -7,71,-240 | 9,68,-292 | a daily way from a landing | foot | -
+# 48b: 54 blocks apart, way on foot 60, +3 high
+golemforge | 48b | Golemsmith Gertrude to Landing (part A) | 9,68,-292 | -7,71,-240 | a daily way from a landing, the way back | foot | -
+# 60a: 38 blocks apart, way on foot 152, +35 high
+golemforge | 60a | Tour 60, leg 1: to -17 93 -297 (part A) | -15,58,-283 | -17,93,-297 | goals in a row without a new start | foot | -
+# 60b: 46 blocks apart, way on foot 124, -40 high
+golemforge | 60b | Tour 60, leg 2: to 5 53 -299 (part A) | -17,93,-297 | 5,53,-299 | goals in a row without a new start | foot | -
+# 60c: 29 blocks apart, way on foot 69, +14 high
+golemforge | 60c | Tour 60, leg 3: to Rock Petting Zoo (part A) | 5,53,-299 | 17,67,-277 | goals in a row without a new start | foot | -
+# 60d: 11 blocks apart, way on foot 28, +7 high
+golemforge | 60d | Tour 60, leg 4: to Library (part A) | 17,67,-277 | 22,74,-270 | goals in a row without a new start | foot | -
+# 60e: 13 blocks apart, way on foot 32, +2 high
+golemforge | 60e | Tour 60, leg 5: to 28 76 -259 (part A) | 22,74,-270 | 28,76,-259 | goals in a row without a new start | foot | -
+# 60f: 20 blocks apart, way on foot 64, -7 high
+golemforge | 60f | Tour 60, leg 6: to Golemforge (part A) | 28,76,-259 | 9,69,-256 | goals in a row without a new start | foot | -
+# 60g: 23 blocks apart, way on foot 26, +2 high
+golemforge | 60g | Tour 60, leg 7: to Landing (part A) | 9,69,-256 | -7,71,-240 | goals in a row without a new start | foot | -
+# 60h: 24 blocks apart, way on foot 26, +1 high
+golemforge | 60h | Tour 60, leg 8: to Golemforge (part A) | -7,71,-240 | -22,72,-259 | goals in a row without a new start | foot | -
+# 61a: 21 blocks apart, way on foot 49, -14 high
+golemforge | 61a | Tour 61, leg 1: to Cole's Home (part A) | -17,93,-297 | -17,79,-281 | short goals in a row | foot | -
+# 61b: 25 blocks apart, way on foot 42, -11 high
+golemforge | 61b | Tour 61, leg 2: to Pickaxes 'N More (part A) | -17,79,-281 | 0,68,-266 | short goals in a row | foot | -
+# 61c: 20 blocks apart, way on foot 53, +10 high
+golemforge | 61c | Tour 61, leg 3: to Golemforge (part A) | 0,68,-266 | 14,78,-277 | short goals in a row | foot | -
+# 61d: 19 blocks apart, way on foot 48, -10 high
+golemforge | 61d | Tour 61, leg 4: to Golemsmith Gertrude (part A) | 14,78,-277 | 9,68,-292 | short goals in a row | foot | -
+# 61e: 28 blocks apart, way on foot 36, -10 high
+golemforge | 61e | Tour 61, leg 5: to -15 58 -283 (part A) | 9,68,-292 | -15,58,-283 | short goals in a row | foot | -
+# 61f: 34 blocks apart, way on foot 40, +9 high
+golemforge | 61f | Tour 61, leg 6: to Rock Petting Zoo (part A) | -15,58,-283 | 17,67,-277 | short goals in a row | foot | -
+# 61g: 23 blocks apart, way on foot 60, +9 high
+golemforge | 61g | Tour 61, leg 7: to 28 76 -259 (part A) | 17,67,-277 | 28,76,-259 | short goals in a row | foot | -
+# 61h: 40 blocks apart, way on foot 62, -11 high
+golemforge | 61h | Tour 61, leg 8: to Golemheart Mine (part A) | 28,76,-259 | -4,65,-280 | short goals in a row | foot | -
+# 49a: 74 blocks apart, way on foot 133, +18 high
+golemforge | 49a | Golemforge to 17 93 -246 (part B) | -11,75,-312 | 17,93,-246 | one end of the island to the other | foot | -
+# 49b: 74 blocks apart, way on foot 119, -18 high
+golemforge | 49b | 17 93 -246 to Golemforge (part B) | 17,93,-246 | -11,75,-312 | one end of the island to the other, the way back | foot | -
+# 50a: 43 blocks apart, way on foot 160, +21 high
+golemforge | 50a | Golemforge to 21 96 -293 (part B) | -11,75,-312 | 21,96,-293 | one end of the island to the other | foot | -
+# 50b: 43 blocks apart, way on foot 148, -21 high
+golemforge | 50b | 21 96 -293 to Golemforge (part B) | 21,96,-293 | -11,75,-312 | one end of the island to the other, the way back | foot | -
+# 51a: 47 blocks apart, way on foot 112, -25 high
+golemforge | 51a | 21 96 -293 to Golemheart Mine (part B) | 21,96,-293 | -17,71,-283 | from the highest to the deepest place | foot | -
+# 51b: 47 blocks apart, way on foot 127, +25 high
+golemforge | 51b | Golemheart Mine to 21 96 -293 (part B) | -17,71,-283 | 21,96,-293 | from the highest to the deepest place, the way back | foot | -
+# 52a: 35 blocks apart, way on foot 93, +10 high
+golemforge | 52a | -1 86 -267 to 21 96 -293 (part B) | -1,86,-267 | 21,96,-293 | through the middle | foot | -
+# 52b: 35 blocks apart, way on foot 92, -10 high
+golemforge | 52b | 21 96 -293 to -1 86 -267 (part B) | 21,96,-293 | -1,86,-267 | through the middle, the way back | foot | -
+# 62a: 30 blocks apart, way on foot 36, +4 high
+golemforge | 62a | Tour 62, leg 1: to Golemforge (part B) | -17,71,-283 | -11,75,-312 | goals in a row without a new start | foot | -
+# 62b: 43 blocks apart, way on foot 160, +21 high
+golemforge | 62b | Tour 62, leg 2: to 21 96 -293 (part B) | -11,75,-312 | 21,96,-293 | goals in a row without a new start | foot | -
+# 62c: 23 blocks apart, way on foot 24, -2 high
+golemforge | 62c | Tour 62, leg 3: to 22 94 -270 (part B) | 21,96,-293 | 22,94,-270 | goals in a row without a new start | foot | -
+# 62d: 25 blocks apart, way on foot 27, -1 high
+golemforge | 62d | Tour 62, leg 4: to 17 93 -246 (part B) | 22,94,-270 | 17,93,-246 | goals in a row without a new start | foot | -
+# 62e: 29 blocks apart, way on foot 63, -7 high
+golemforge | 62e | Tour 62, leg 5: to -1 86 -267 (part B) | 17,93,-246 | -1,86,-267 | goals in a row without a new start | foot | -
+# 53a: 33 blocks apart, way on foot 39, -4 high
+golemforge | 53a | -85 48 -282 to -57 44 -265 (part C) | -85,48,-282 | -57,44,-265 | one end of the island to the other | foot | -
+# 53b: 33 blocks apart, way on foot 41, +4 high
+golemforge | 53b | -57 44 -265 to -85 48 -282 (part C) | -57,44,-265 | -85,48,-282 | one end of the island to the other, the way back | foot | -
+# 54a: 24 blocks apart, way on foot 79, +16 high
+golemforge | 54a | -57 44 -265 to -74 60 -258 (part C) | -57,44,-265 | -74,60,-258 | one end of the island to the other | foot | -
+# 54b: 24 blocks apart, way on foot 69, -16 high
+golemforge | 54b | -74 60 -258 to -57 44 -265 (part C) | -74,60,-258 | -57,44,-265 | one end of the island to the other, the way back | foot | -
+# 55a: 33 blocks apart, way on foot 95, -30 high
+golemforge | 55a | Copper Forger to -57 44 -265 (part C) | -67,74,-275 | -57,44,-265 | from the highest to the deepest place | foot | -
+# 55b: 33 blocks apart, way on foot none, +30 high
+golemforge | 55b | -57 44 -265 to Copper Forger (part C) | -57,44,-265 | -67,74,-275 | from the highest to the deepest place, the way back | - | -
+# 56a: 13 blocks apart, way on foot 64, -11 high
+golemforge | 56a | Golem to -57 44 -265 (part C) | -62,55,-269 | -57,44,-265 | through the middle | foot | -
+# 56b: 13 blocks apart, way on foot 71, +11 high
+golemforge | 56b | -57 44 -265 to Golem (part C) | -57,44,-265 | -62,55,-269 | through the middle, the way back | foot | -
+# 57a: 54 blocks apart, way on foot 118, +26 high
+golemforge | 57a | -68 69 -352 to -77 95 -306 (part D) | -68,69,-352 | -77,95,-306 | one end of the island to the other | foot | -
+# 57b: 54 blocks apart, way on foot 93, -26 high
+golemforge | 57b | -77 95 -306 to -68 69 -352 (part D) | -77,95,-306 | -68,69,-352 | one end of the island to the other, the way back | foot | -
+# 58a: 38 blocks apart, way on foot 82, -31 high
+golemforge | 58a | -77 95 -306 to -60 64 -319 (part D) | -77,95,-306 | -60,64,-319 | one end of the island to the other | foot | -
+# 58b: 38 blocks apart, way on foot 110, +31 high
+golemforge | 58b | -60 64 -319 to -77 95 -306 (part D) | -60,64,-319 | -77,95,-306 | one end of the island to the other, the way back | foot | -
+# 59a: 45 blocks apart, way on foot 76, -14 high
+golemforge | 59a | -63 83 -310 to -68 69 -352 (part D) | -63,83,-310 | -68,69,-352 | through the middle | foot | -
+# 59b: 45 blocks apart, way on foot 86, +14 high
+golemforge | 59b | -68 69 -352 to -63 83 -310 (part D) | -68,69,-352 | -63,83,-310 | through the middle, the way back | foot | -
+# 63a: 34 blocks apart, way on foot 48, -1 high
+golemforge | 63a | Tour 63, leg 1: to -68 69 -352 (part D) | -85,70,-323 | -68,69,-352 | goals in a row without a new start | foot | -
+# 63b: 34 blocks apart, way on foot 36, -5 high
+golemforge | 63b | Tour 63, leg 2: to -60 64 -319 (part D) | -68,69,-352 | -60,64,-319 | goals in a row without a new start | foot | -
+# 63c: 18 blocks apart, way on foot 68, +16 high
+golemforge | 63c | Tour 63, leg 3: to Iron Mine (part D) | -60,64,-319 | -53,80,-315 | goals in a row without a new start | foot | -
+# 63d: 30 blocks apart, way on foot 45, +15 high
+golemforge | 63d | Tour 63, leg 4: to -77 95 -306 (part D) | -53,80,-315 | -77,95,-306 | goals in a row without a new start | foot | -
+# 63e: 17 blocks apart, way on foot 67, -11 high
+golemforge | 63e | Tour 63, leg 5: to -81 84 -318 (part D) | -77,95,-306 | -81,84,-318 | goals in a row without a new start | foot | -

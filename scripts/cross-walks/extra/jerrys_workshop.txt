@@ -1,0 +1,28 @@
+# Additions to islands/cross/jerrys_workshop.txt: what players do there and the crossings miss. Written by islands/work/ways/extra.py; starts and goals are snapped to a dry stand.
+
+island | jerrys_workshop | WINTER | -5,76,100 | overworld
+
+# 70a: 54 blocks apart, way on foot none, a player's way 57, +53 high (needs: J)
+jerrys_workshop | 70a | Landing to Top of the tree | -5,76,100 | -6,129,109 | a daily way the crossings miss | - | -
+# 71a: 78 blocks apart, way on foot 116, a player's way 83, +27 high (needs: J)
+jerrys_workshop | 71a | Landing to Gary | -5,76,100 | 54,103,56 | a daily way the crossings miss | foot | -
+# 72a: 122 blocks apart, way on foot 133, a player's way 133, +6 high
+jerrys_workshop | 72a | Landing to Reflective Pond | -5,76,100 | -79,82,3 | a daily way the crossings miss | foot | -
+# 73a: 103 blocks apart, way on foot 124, a player's way 124, +29 high
+jerrys_workshop | 73a | Landing to Gulliver | -5,76,100 | 68,105,34 | a daily way the crossings miss | foot | -
+# 74a: 115 blocks apart, way on foot 124, a player's way 124, +2 high
+jerrys_workshop | 74a | Landing to Terry | -5,76,100 | -92,78,25 | a daily way the crossings miss | foot | -
+# 75a: 60 blocks apart, way on foot 65, a player's way 65, +2 high
+jerrys_workshop | 75a | Landing to Banker Barry | -5,76,100 | 20,78,45 | a daily way the crossings miss | foot | -
+# 76a: 87 blocks apart, way on foot none, a player's way 110, +2 high (needs: G)
+jerrys_workshop | 76a | Landing to Daan | -5,76,100 | 81,78,110 | a daily way the crossings miss | - | -
+# 77a: 113 blocks apart, way on foot 118, a player's way 118, +0 high
+jerrys_workshop | 77a | Landing to Jerry Pond, west | -5,76,100 | -74,76,10 | a daily way the crossings miss | foot | -
+# 78a: 103 blocks apart, way on foot 122, a player's way 122, +30 high
+jerrys_workshop | 78a | Landing to Chicken Race | -5,76,100 | 65,106,30 | a daily way the crossings miss | foot | -
+# 90a: 75 blocks apart, way on foot 80, a player's way 80, +0 high
+jerrys_workshop | 90a | Tour 90, leg 1: Fishing hotspots 1 | -5,76,100 | -42,76,35 | goals in a row as in a session (Fishing hotspots) | foot | -
+# 90b: 34 blocks apart, way on foot 45, a player's way 45, +0 high
+jerrys_workshop | 90b | Tour 90, leg 2: Fishing hotspots 2 | -42,76,35 | -72,76,18 | goals in a row as in a session (Fishing hotspots) | foot | -
+# 90c: 13 blocks apart, way on foot 16, a player's way 16, +0 high
+jerrys_workshop | 90c | Tour 90, leg 3: Fishing hotspots 3 | -72,76,18 | -84,76,22 | goals in a row as in a session (Fishing hotspots) | foot | -

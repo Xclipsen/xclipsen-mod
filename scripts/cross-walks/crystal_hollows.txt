@@ -1,0 +1,71 @@
+# Whole crossings for the simulation and the offline walks (scripts/cross-walks.sh). See README.md here.
+# Same format as src/testmod/resources/xclipsen_testmod_trips. Trips named "Tour n" belong together: each leg starts where the last one ended.
+
+island | crystal_hollows | CRYSTAL_HOLLOWS | 513,106,526 | overworld
+
+# 40a: 652 blocks apart, way on foot 1256, +51 high
+crystal_hollows | 40a | 753 46 244 to 299 97 709 | 753,46,244 | 299,97,709 | one end of the island to the other | foot | -
+# 40b: 652 blocks apart, way on foot 1191, -51 high
+crystal_hollows | 40b | 299 97 709 to 753 46 244 | 299,97,709 | 753,46,244 | one end of the island to the other, the way back | foot | -
+# 41a: 524 blocks apart, way on foot 1315, +130 high
+crystal_hollows | 41a | 753 46 244 to 321 176 510 | 753,46,244 | 321,176,510 | one end of the island to the other | foot | -
+# 41b: 524 blocks apart, way on foot 1133, -130 high
+crystal_hollows | 41b | 321 176 510 to 753 46 244 | 321,176,510 | 753,46,244 | one end of the island to the other, the way back | foot | -
+# 42a: 587 blocks apart, way on foot 800, -44 high
+crystal_hollows | 42a | 514 84 222 to 531 40 807 | 514,84,222 | 531,40,807 | one end of the island to the other | foot | -
+# 42b: 587 blocks apart, way on foot 964, +44 high
+crystal_hollows | 42b | 531 40 807 to 514 84 222 | 531,40,807 | 514,84,222 | one end of the island to the other, the way back | foot | -
+# 43a: 576 blocks apart, way on foot 1037, -65 high
+crystal_hollows | 43a | 299 97 709 to 799 32 430 | 299,97,709 | 799,32,430 | one end of the island to the other | foot | -
+# 43b: 576 blocks apart, way on foot 1090, +65 high
+crystal_hollows | 43b | 799 32 430 to 299 97 709 | 799,32,430 | 299,97,709 | one end of the island to the other, the way back | foot | -
+# 44a: 538 blocks apart, way on foot 941, +52 high
+crystal_hollows | 44a | 712 32 720 to 514 84 222 | 712,32,720 | 514,84,222 | one end of the island to the other | foot | -
+# 44b: 538 blocks apart, way on foot 864, -52 high
+crystal_hollows | 44b | 514 84 222 to 712 32 720 | 514,84,222 | 712,32,720 | one end of the island to the other, the way back | foot | -
+# 45a: 388 blocks apart, way on foot 1016, -136 high
+crystal_hollows | 45a | 321 176 510 to 531 40 807 | 321,176,510 | 531,40,807 | one end of the island to the other | foot | -
+# 45b: 388 blocks apart, way on foot 1118, +136 high
+crystal_hollows | 45b | 531 40 807 to 321 176 510 | 531,40,807 | 321,176,510 | one end of the island to the other, the way back | foot | -
+# 46a: 467 blocks apart, way on foot 924, -144 high
+crystal_hollows | 46a | 321 176 510 to 712 32 720 | 321,176,510 | 712,32,720 | from the highest to the deepest place | foot | -
+# 46b: 467 blocks apart, way on foot 1033, +144 high
+crystal_hollows | 46b | 712 32 720 to 321 176 510 | 712,32,720 | 321,176,510 | from the highest to the deepest place, the way back | foot | -
+# 47a: 407 blocks apart, way on foot 838, +74 high
+crystal_hollows | 47a | 719 102 469 to 321 176 510 | 719,102,469 | 321,176,510 | through the middle | foot | -
+# 47b: 407 blocks apart, way on foot 773, -74 high
+crystal_hollows | 47b | 321 176 510 to 719 102 469 | 321,176,510 | 719,102,469 | through the middle, the way back | foot | -
+# 48a: 178 blocks apart, way on foot 333, -74 high
+crystal_hollows | 48a | Landing to 351 32 526 | 513,106,526 | 351,32,526 | a daily way from a landing | foot | -
+# 48b: 178 blocks apart, way on foot 401, +74 high
+crystal_hollows | 48b | 351 32 526 to Landing | 351,32,526 | 513,106,526 | a daily way from a landing, the way back | foot | -
+# 60a: 210 blocks apart, way on foot 633, +22 high
+crystal_hollows | 60a | Tour 60, leg 1: to 514 84 222 | 354,62,357 | 514,84,222 | goals in a row without a new start | foot | -
+# 60b: 243 blocks apart, way on foot 602, -38 high
+crystal_hollows | 60b | Tour 60, leg 2: to 753 46 244 | 514,84,222 | 753,46,244 | goals in a row without a new start | foot | -
+# 60c: 192 blocks apart, way on foot 338, -14 high
+crystal_hollows | 60c | Tour 60, leg 3: to 799 32 430 | 753,46,244 | 799,32,430 | goals in a row without a new start | foot | -
+# 60d: 303 blocks apart, way on foot 473, +0 high
+crystal_hollows | 60d | Tour 60, leg 4: to 712 32 720 | 799,32,430 | 712,32,720 | goals in a row without a new start | foot | -
+# 60e: 201 blocks apart, way on foot 269, +8 high
+crystal_hollows | 60e | Tour 60, leg 5: to 531 40 807 | 712,32,720 | 531,40,807 | goals in a row without a new start | foot | -
+# 60f: 258 blocks apart, way on foot 843, +57 high
+crystal_hollows | 60f | Tour 60, leg 6: to 299 97 709 | 531,40,807 | 299,97,709 | goals in a row without a new start | foot | -
+# 60g: 215 blocks apart, way on foot 1159, +79 high
+crystal_hollows | 60g | Tour 60, leg 7: to 321 176 510 | 299,97,709 | 321,176,510 | goals in a row without a new start | foot | -
+# 61a: 192 blocks apart, way on foot 338, -14 high
+crystal_hollows | 61a | Tour 61, leg 1: to 799 32 430 | 753,46,244 | 799,32,430 | short goals in a row | foot | -
+# 61b: 181 blocks apart, way on foot 323, +16 high
+crystal_hollows | 61b | Tour 61, leg 2: to 709 48 586 | 799,32,430 | 709,48,586 | short goals in a row | foot | -
+# 61c: 135 blocks apart, way on foot 150, -16 high
+crystal_hollows | 61c | Tour 61, leg 3: to 712 32 720 | 709,48,586 | 712,32,720 | short goals in a row | foot | -
+# 61d: 201 blocks apart, way on foot 269, +8 high
+crystal_hollows | 61d | Tour 61, leg 4: to 531 40 807 | 712,32,720 | 531,40,807 | short goals in a row | foot | -
+# 61e: 192 blocks apart, way on foot 379, +23 high
+crystal_hollows | 61e | Tour 61, leg 5: to Magma Fields | 531,40,807 | 421,63,651 | short goals in a row | foot | -
+# 61f: 161 blocks apart, way on foot 445, +43 high
+crystal_hollows | 61f | Tour 61, leg 6: to Landing | 421,63,651 | 513,106,526 | short goals in a row | foot | -
+# 61g: 34 blocks apart, way on foot 37, +0 high
+crystal_hollows | 61g | Tour 61, leg 7: to Geonathan Greatforge | 513,106,526 | 529,106,556 | short goals in a row | foot | -
+# 61h: 186 blocks apart, way on foot 250, +31 high
+crystal_hollows | 61h | Tour 61, leg 8: to 624 137 399 | 529,106,556 | 624,137,399 | short goals in a row | foot | -

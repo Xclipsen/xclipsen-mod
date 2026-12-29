@@ -1,0 +1,32 @@
+island | garden | GARDEN | -5,71,17 | overworld
+
+garden | 201a | edge 201 (part A) | 221,77,-240 | 179,77,-240 | begins on a edge | foot | -
+garden | 202a | edge 202 (part A) | -6,82,-10 | -55,67,17 | begins on a edge | foot | -
+garden | 203a | edge 203 (part A) | 239,77,-133 | 234,77,-114 | begins on a edge | foot | -
+garden | 204a | edge 204 (part A) | 239,77,-168 | 216,77,-169 | begins on a edge | foot | -
+garden | 205a | edge 205 (part A) | 48,77,224 | 36,67,179 | begins on a edge | foot | -
+garden | 206a | edge 206 (part A) | 239,77,-61 | 230,77,-69 | begins on a edge | foot | -
+garden | 207a | edge 207 (part A) | 231,77,-240 | 179,77,-240 | begins on a edge | foot | -
+garden | 208a | edge 208 (part A) | 220,77,-240 | 224,77,-214 | begins on a edge | foot | -
+garden | 209a | edge 209 (part A) | 239,77,-69 | 219,77,-42 | begins on a edge | foot | -
+garden | 210a | edge 210 (part A) | 221,77,239 | 218,77,211 | begins on a edge | foot | -
+garden | 211a | edge 211 (part A) | 225,77,239 | 231,77,186 | begins on a edge | foot | -
+garden | 212a | edge 212 (part A) | 239,77,-85 | 230,77,-69 | begins on a edge | foot | -
+garden | 213a | edge 213 (part A) | 239,77,-232 | 231,77,-199 | begins on a edge | foot | -
+garden | 214a | edge 214 (part A) | 239,77,-174 | 216,77,-169 | begins on a edge | foot | -
+garden | 215a | edge 215 (part A) | 239,77,-5 | 208,77,37 | begins on a edge | foot | -
+garden | 216a | edge 216 (part A) | 76,77,239 | 110,77,201 | begins on a edge | foot | -
+garden | 217a | edge 217 (part A) | 239,77,-140 | 197,77,-155 | begins on a edge | foot | -
+garden | 218a | edge 218 (part A) | 239,77,128 | 231,77,186 | begins on a edge | foot | -
+garden | 219a | edge 219 (part A) | 192,77,-240 | 224,77,-214 | begins on a edge | foot | -
+garden | 220a | edge 220 (part A) | 239,77,-46 | 219,77,-42 | begins on a edge | foot | -
+garden | 221a | edge 221 (part A) | 239,77,-147 | 197,77,-155 | begins on a edge | foot | -
+garden | 222a | edge 222 (part A) | 239,77,-109 | 229,77,-120 | begins on a edge | foot | -
+garden | 223a | edge 223 (part A) | 48,77,-222 | 56,75,-171 | begins on a edge | foot | -
+garden | 224a | edge 224 (part A) | 136,77,239 | 146,77,181 | begins on a edge | foot | -
+garden | 225a | edge 225 (part A) | -23,83,-28 | -5,71,17 | begins on a edge | foot | -
+garden | 226a | edge 226 (part A) | 58,77,-240 | 90,77,-216 | begins on a edge | foot | -
+garden | 227a | edge 227 (part A) | 48,77,-198 | -4,67,-213 | begins on a edge | foot | -
+garden | 228a | edge 228 (part A) | 239,77,-91 | 231,77,-123 | begins on a edge | foot | -
+garden | 229a | edge 229 (part A) | 239,77,32 | 235,77,89 | begins on a edge | foot | -
+garden | 230a | edge 230 (part A) | 48,77,203 | 101,77,202 | begins on a edge | foot | -

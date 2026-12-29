@@ -1,0 +1,49 @@
+island | dwarven_mines | DWARVEN_MINES | -49,200,-122 | overworld
+
+dwarven_mines | 100 | Village to Fetchur | -49,200,-122 | 84,225,-119 | a way of a normal session | foot | -
+dwarven_mines | 101 | Village to Tavern | -49,200,-122 | 26,203,-139 | a way of a normal session | foot | -
+dwarven_mines | 102 | Village to Miner's Guild | -49,200,-122 | -68,222,-122 | a way of a normal session | foot | -
+dwarven_mines | 103 | Village to Emissary Eliza | -49,200,-122 | -38,201,-131 | a way of a normal session | foot | -
+dwarven_mines | 104 | Village to Emissary Braum | -49,200,-122 | 88,199,-94 | a way of a normal session | foot | -
+dwarven_mines | 105 | Village to Lava Springs | -49,200,-122 | 82,195,-20 | a way of a normal session | foot | -
+dwarven_mines | 106 | Village to Emissary Lilith | -49,200,-122 | 58,199,-10 | a way of a normal session | foot | -
+dwarven_mines | 107 | Village to Upper Mines | -49,200,-122 | -101,187,-67 | a way of a normal session | foot | -
+dwarven_mines | 108 | Village to Rampart's Quarry | -49,200,-122 | -28,175,-55 | a way of a normal session | foot | -
+dwarven_mines | 109 | Village to Treasure Hoarders | -49,200,-122 | -114,206,-55 | a way of a normal session | foot | -
+dwarven_mines | 110 | Village to King | -49,200,-122 | 129,196,194 | a way of a normal session | foot | -
+dwarven_mines | 111 | Village to Puzzler | -49,200,-122 | 181,197,136 | a way of a normal session | foot | -
+dwarven_mines | 112 | /warp forge to Forger | 0,149,-68 | -22,152,-49 | a way of a normal session | foot | -
+dwarven_mines | 113 | /warp forge to Cliffside Veins | 0,149,-68 | 97,150,40 | a way of a normal session | foot | -
+dwarven_mines | 114 | /warp forge to Royal Mines | 0,149,-68 | 114,168,29 | a way of a normal session | foot | -
+dwarven_mines | 115 | /warp forge to Rampart's Quarry | 0,149,-68 | -28,175,-55 | a way of a normal session | foot | -
+dwarven_mines | 116 | /warp forge to Rampart's Quarry, west | 0,149,-68 | -124,178,-54 | a way of a normal session | foot | -
+dwarven_mines | 117 | /warp forge to Upper Mines | 0,149,-68 | -101,187,-67 | a way of a normal session | foot | -
+dwarven_mines | 118 | /warp forge to Lava Springs | 0,149,-68 | 82,195,-20 | a way of a normal session | foot | -
+dwarven_mines | 119 | /warp forge to Lava Springs, west | 0,149,-68 | 8,191,2 | a way of a normal session | foot | -
+dwarven_mines | 120 | /warp forge to Goblin Burrows | 0,149,-68 | -88,162,120 | a way of a normal session | foot | -
+dwarven_mines | 121 | /warp forge to Goblins | 0,149,-68 | -134,145,143 | a way of a normal session | foot | -
+dwarven_mines | 122 | /warp forge to Great Ice Wall | 0,149,-68 | 63,144,160 | a way of a normal session | foot | -
+dwarven_mines | 123 | /warp forge to Far Reserve | 0,149,-68 | -132,150,17 | a way of a normal session | foot | -
+dwarven_mines | 124 | /warp forge to Abandoned Quarry | 0,149,-68 | -182,162,-37 | a way of a normal session | foot | -
+dwarven_mines | 125 | /warp forge to Drill Mechanic | 0,149,-68 | -8,146,-20 | a way of a normal session | foot | -
+dwarven_mines | 126 | /warp forge to Divan's Gateway | 0,149,-68 | 4,129,63 | a way of a normal session | foot | -
+dwarven_mines | 127 | /warp forge to Star Cult | 0,149,-68 | -46,193,45 | a way of a normal session | foot | -
+dwarven_mines | 128 | /warp forge to The Mist | 0,149,-68 | 39,84,54 | a way of a normal session | foot | -
+dwarven_mines | 129 | /warp forge to King | 0,149,-68 | 129,196,194 | a way of a normal session | foot | -
+dwarven_mines | 130 | /warp forge to Bubu | 0,149,-68 | -12,202,-103 | a way of a normal session | foot | -
+dwarven_mines | 131 | Cliffside Veins to Emissary Ceanna | 97,150,40 | 43,136,22 | a way of a normal session | foot | -
+dwarven_mines | 132 | Emissary Ceanna to Goblin Burrows | 43,136,22 | -88,162,120 | a way of a normal session | foot | -
+dwarven_mines | 133 | Goblin Burrows to Emissary Carlton | -88,162,120 | -74,154,-11 | a way of a normal session | foot | -
+dwarven_mines | 134 | Emissary Carlton to Rampart's Quarry | -74,154,-11 | -124,178,-54 | a way of a normal session | foot | -
+dwarven_mines | 135 | Rampart's Quarry to Emissary Fraiser | -124,178,-54 | -132,175,-51 | a way of a normal session | foot | -
+dwarven_mines | 136 | Emissary Fraiser to Upper Mines | -132,175,-51 | -101,187,-67 | a way of a normal session | foot | -
+dwarven_mines | 137 | Upper Mines to Emissary Eliza | -101,187,-67 | -38,201,-131 | a way of a normal session | foot | -
+dwarven_mines | 138 | Emissary Eliza to Lava Springs | -38,201,-131 | 82,195,-20 | a way of a normal session | foot | -
+dwarven_mines | 139 | Lava Springs to Emissary Lilith | 82,195,-20 | 58,199,-10 | a way of a normal session | foot | -
+dwarven_mines | 140 | Emissary Lilith to Royal Mines | 58,199,-10 | 114,168,29 | a way of a normal session | foot | -
+dwarven_mines | 141 | Royal Mines to Emissary Wilson | 114,168,29 | 171,151,32 | a way of a normal session | foot | -
+dwarven_mines | 142 | Emissary Wilson to Cliffside Veins | 171,151,32 | 97,150,40 | a way of a normal session | foot | -
+dwarven_mines | 143 | Cliffside Veins to Great Ice Wall | 97,150,40 | 63,144,160 | a way of a normal session | foot | -
+dwarven_mines | 144 | Great Ice Wall to King | 63,144,160 | 129,196,194 | a way of a normal session | foot | -
+dwarven_mines | 145 | King to Dulin | 129,196,194 | 81,188,127 | a way of a normal session | foot | -
+dwarven_mines | 146 | Dulin to Royal Mines | 81,188,127 | 114,168,29 | a way of a normal session | foot | -

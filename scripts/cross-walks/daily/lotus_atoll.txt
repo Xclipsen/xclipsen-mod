@@ -1,0 +1,8 @@
+island | lotus_atoll | LOTUS_ATOLL | -16,71,1 | overworld
+
+lotus_atoll | 100 | Landing to Researcher Timmy | -16,71,1 | 10,76,30 | a way of a normal session | foot | -
+lotus_atoll | 101 | Landing to Researcher Tina | -16,71,1 | 42,71,29 | a way of a normal session | foot | -
+lotus_atoll | 102 | Landing to Researcher Kay | -16,71,1 | 22,84,-51 | a way of a normal session | foot | -
+lotus_atoll | 103 | Landing to Lotus Eater | -16,71,1 | 99,69,-7 | a way of a normal session | foot | -
+lotus_atoll | 104 | Landing to Captain Baha | -16,71,1 | -27,74,2 | a way of a normal session | foot | -
+lotus_atoll | 105 | Landing to Highlands | -16,71,1 | 25,112,-56 | a way of a normal session | foot | -

@@ -1,0 +1,73 @@
+# Whole crossings for the simulation and the offline walks (scripts/cross-walks.sh). See README.md here.
+# Same format as src/testmod/resources/xclipsen_testmod_trips. Trips named "Tour n" belong together: each leg starts where the last one ended.
+
+island | jerrys_workshop | WINTER | -5,76,100 | overworld
+
+# 40a: 232 blocks apart, way on foot 278, +30 high
+jerrys_workshop | 40a | 97 73 98 to -42 103 -85 | 97,73,98 | -42,103,-85 | one end of the island to the other | foot | -
+# 40b: 232 blocks apart, way on foot 263, -30 high
+jerrys_workshop | 40b | -42 103 -85 to 97 73 98 | -42,103,-85 | 97,73,98 | one end of the island to the other, the way back | foot | -
+# 41a: 212 blocks apart, way on foot 277, +47 high
+jerrys_workshop | 41a | 97 73 98 to Inside Mount Jerry | 97,73,98 | -8,120,-80 | one end of the island to the other | foot | -
+# 41b: 212 blocks apart, way on foot 255, -47 high
+jerrys_workshop | 41b | Inside Mount Jerry to 97 73 98 | -8,120,-80 | 97,73,98 | one end of the island to the other, the way back | foot | -
+# 42a: 210 blocks apart, way on foot 268, +24 high
+jerrys_workshop | 42a | Sunken Jerry Pond to Mount Jerry | -108,65,73 | 56,89,-56 | one end of the island to the other | foot | -
+# 42b: 210 blocks apart, way on foot 239, -24 high
+jerrys_workshop | 42b | Mount Jerry to Sunken Jerry Pond | 56,89,-56 | -108,65,73 | one end of the island to the other, the way back | foot | -
+# 43a: 200 blocks apart, way on foot 272, +4 high
+jerrys_workshop | 43a | Sunken Jerry Pond to 70 69 -18 | -108,65,73 | 70,69,-18 | one end of the island to the other | foot | -
+# 43b: 200 blocks apart, way on foot 251, -4 high
+jerrys_workshop | 43b | 70 69 -18 to Sunken Jerry Pond | 70,69,-18 | -108,65,73 | one end of the island to the other, the way back | foot | -
+# 44a: 210 blocks apart, way on foot 238, -21 high
+jerrys_workshop | 44a | -42 103 -85 to 55 82 100 | -42,103,-85 | 55,82,100 | one end of the island to the other | foot | -
+# 44b: 210 blocks apart, way on foot 260, +21 high
+jerrys_workshop | 44b | 55 82 100 to -42 103 -85 | 55,82,100 | -42,103,-85 | one end of the island to the other, the way back | foot | -
+# 45a: 194 blocks apart, way on foot 264, +38 high
+jerrys_workshop | 45a | 55 82 100 to Inside Mount Jerry | 55,82,100 | -8,120,-80 | one end of the island to the other | foot | -
+# 45b: 194 blocks apart, way on foot 243, -38 high
+jerrys_workshop | 45b | Inside Mount Jerry to 55 82 100 | -8,120,-80 | 55,82,100 | one end of the island to the other, the way back | foot | -
+# 46a: 88 blocks apart, way on foot 187, -60 high
+jerrys_workshop | 46a | Inside Mount Jerry to 40 60 -38 | -8,120,-80 | 40,60,-38 | from the highest to the deepest place | foot | -
+# 46b: 88 blocks apart, way on foot 227, +60 high
+jerrys_workshop | 46b | 40 60 -38 to Inside Mount Jerry | 40,60,-38 | -8,120,-80 | from the highest to the deepest place, the way back | foot | -
+# 47a: 197 blocks apart, way on foot 240, +27 high
+jerrys_workshop | 47a | 14 76 102 to -42 103 -85 | 14,76,102 | -42,103,-85 | through the middle | foot | -
+# 47b: 197 blocks apart, way on foot 218, -27 high
+jerrys_workshop | 47b | -42 103 -85 to 14 76 102 | -42,103,-85 | 14,76,102 | through the middle, the way back | foot | -
+# 48a: 119 blocks apart, way on foot 144, +10 high
+jerrys_workshop | 48a | Landing to -23 86 -17 | -5,76,100 | -23,86,-17 | a daily way from a landing | foot | -
+# 48b: 119 blocks apart, way on foot 135, -10 high
+jerrys_workshop | 48b | -23 86 -17 to Landing | -23,86,-17 | -5,76,100 | a daily way from a landing, the way back | foot | -
+# 60a: 90 blocks apart, way on foot 101, +22 high
+jerrys_workshop | 60a | Tour 60, leg 1: to -42 103 -85 | -84,81,-8 | -42,103,-85 | goals in a row without a new start | foot | -
+# 60b: 38 blocks apart, way on foot 64, +17 high
+jerrys_workshop | 60b | Tour 60, leg 2: to Inside Mount Jerry | -42,103,-85 | -8,120,-80 | goals in a row without a new start | foot | -
+# 60c: 75 blocks apart, way on foot 92, -31 high
+jerrys_workshop | 60c | Tour 60, leg 3: to Mount Jerry | -8,120,-80 | 56,89,-56 | goals in a row without a new start | foot | -
+# 60d: 105 blocks apart, way on foot 126, -13 high
+jerrys_workshop | 60d | Tour 60, leg 4: to 90 76 42 | 56,89,-56 | 90,76,42 | goals in a row without a new start | foot | -
+# 60e: 57 blocks apart, way on foot 67, -3 high
+jerrys_workshop | 60e | Tour 60, leg 5: to 97 73 98 | 90,76,42 | 97,73,98 | goals in a row without a new start | foot | -
+# 60f: 83 blocks apart, way on foot 105, +3 high
+jerrys_workshop | 60f | Tour 60, leg 6: to 14 76 102 | 97,73,98 | 14,76,102 | goals in a row without a new start | foot | -
+# 60g: 71 blocks apart, way on foot 80, -10 high
+jerrys_workshop | 60g | Tour 60, leg 7: to -56 66 93 | 14,76,102 | -56,66,93 | goals in a row without a new start | foot | -
+# 60h: 56 blocks apart, way on foot 63, -1 high
+jerrys_workshop | 60h | Tour 60, leg 8: to Sunken Jerry Pond | -56,66,93 | -108,65,73 | goals in a row without a new start | foot | -
+# 61a: 43 blocks apart, way on foot 66, +9 high
+jerrys_workshop | 61a | Tour 61, leg 1: to 55 82 100 | 97,73,98 | 55,82,100 | short goals in a row | foot | -
+# 61b: 41 blocks apart, way on foot 47, -6 high
+jerrys_workshop | 61b | Tour 61, leg 2: to 14 76 102 | 55,82,100 | 14,76,102 | short goals in a row | foot | -
+# 61c: 60 blocks apart, way on foot 67, +0 high
+jerrys_workshop | 61c | Tour 61, leg 3: to -4 76 45 | 14,76,102 | -4,76,45 | short goals in a row | foot | -
+# 61d: 55 blocks apart, way on foot 55, +0 high
+jerrys_workshop | 61d | Tour 61, leg 4: to Landing | -4,76,45 | -5,76,100 | short goals in a row | foot | -
+# 61e: 52 blocks apart, way on foot 56, -10 high
+jerrys_workshop | 61e | Tour 61, leg 5: to -56 66 93 | -5,76,100 | -56,66,93 | short goals in a row | foot | -
+# 61f: 46 blocks apart, way on foot 74, +13 high
+jerrys_workshop | 61f | Tour 61, leg 6: to Jerry Pond | -56,66,93 | -74,79,53 | short goals in a row | foot | -
+# 61g: 42 blocks apart, way on foot 44, -14 high
+jerrys_workshop | 61g | Tour 61, leg 7: to -105 65 28 | -74,79,53 | -105,65,28 | short goals in a row | foot | -
+# 61h: 45 blocks apart, way on foot 48, +16 high
+jerrys_workshop | 61h | Tour 61, leg 8: to Reflective Pond | -105,65,28 | -84,81,-8 | short goals in a row | foot | -

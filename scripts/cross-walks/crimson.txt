@@ -1,0 +1,81 @@
+# Whole crossings for the simulation and the offline walks (scripts/cross-walks.sh). See README.md here.
+# Same format as src/testmod/resources/xclipsen_testmod_trips. Trips named "Tour n" belong together: each leg starts where the last one ended.
+
+island | crimson | CRIMSON_ISLE | -361,80,-431 | the_nether
+
+# 40a: 774 blocks apart, way on foot 917, -22 high
+crimson | 40a | -745 128 -1022 to 10 106 -855 | -745,128,-1022 | 10,106,-855 | one end of the island to the other | foot | -
+# 40b: 774 blocks apart, way on foot 927, +22 high
+crimson | 40b | 10 106 -855 to -745 128 -1022 | 10,106,-855 | -745,128,-1022 | one end of the island to the other, the way back | foot | -
+# 41a: 754 blocks apart, way on foot 1125, +1 high
+crimson | 41a | -467 113 -439 to -40 114 -1060 | -467,113,-439 | -40,114,-1060 | one end of the island to the other | foot | -
+# 41b: 754 blocks apart, way on foot 1116, -1 high
+crimson | 41b | -40 114 -1060 to -467 113 -439 | -40,114,-1060 | -467,113,-439 | one end of the island to the other, the way back | foot | -
+# 42a: 707 blocks apart, way on foot 867, -34 high
+crimson | 42a | -40 114 -1060 to Landing | -40,114,-1060 | -361,80,-431 | one end of the island to the other | foot | -
+# 42b: 707 blocks apart, way on foot 882, +34 high
+crimson | 42b | Landing to -40 114 -1060 | -361,80,-431 | -40,114,-1060 | one end of the island to the other, the way back | foot | -
+# 43a: 609 blocks apart, way on foot 1025, -29 high
+crimson | 43a | -467 113 -439 to -368 84 -1039 | -467,113,-439 | -368,84,-1039 | one end of the island to the other | foot | -
+# 43b: 609 blocks apart, way on foot 1036, +29 high
+crimson | 43b | -368 84 -1039 to -467 113 -439 | -368,84,-1039 | -467,113,-439 | one end of the island to the other, the way back | foot | -
+# 44a: 706 blocks apart, way on foot 839, -48 high
+crimson | 44a | -745 128 -1022 to Landing | -745,128,-1022 | -361,80,-431 | one end of the island to the other | foot | -
+# 44b: 706 blocks apart, way on foot 891, +48 high
+crimson | 44b | Landing to -745 128 -1022 | -361,80,-431 | -745,128,-1022 | one end of the island to the other, the way back | foot | -
+# 45a: 650 blocks apart, way on foot 933, +52 high
+crimson | 45a | -191 108 -587 to -640 160 -1054 | -191,108,-587 | -640,160,-1054 | one end of the island to the other | foot | -
+# 45b: 650 blocks apart, way on foot 902, -52 high
+crimson | 45b | -640 160 -1054 to -191 108 -587 | -640,160,-1054 | -191,108,-587 | one end of the island to the other, the way back | foot | -
+# 46a: 233 blocks apart, way on foot 582, -120 high
+crimson | 46a | -640 160 -1054 to Heavy Pearls | -640,160,-1054 | -528,40,-888 | from the highest to the deepest place | foot | -
+# 46b: 233 blocks apart, way on foot 799, +120 high
+crimson | 46b | Heavy Pearls to -640 160 -1054 | -528,40,-888 | -640,160,-1054 | from the highest to the deepest place, the way back | foot | -
+# 47a: 684 blocks apart, way on foot 894, -15 high
+crimson | 47a | -662 121 -727 to 10 106 -855 | -662,121,-727 | 10,106,-855 | through the middle | foot | -
+# 47b: 684 blocks apart, way on foot 894, +15 high
+crimson | 47b | 10 106 -855 to -662 121 -727 | 10,106,-855 | -662,121,-727 | through the middle, the way back | foot | -
+# 48a: 556 blocks apart, way on foot 634, +36 high
+crimson | 48a | Landing to The Wasteland | -361,80,-431 | -212,116,-965 | a daily way from a landing | foot | -
+# 48b: 556 blocks apart, way on foot 613, -36 high
+crimson | 48b | The Wasteland to Landing | -212,116,-965 | -361,80,-431 | a daily way from a landing, the way back | foot | -
+# 49a: 301 blocks apart, way on foot 349, -18 high
+crimson | 49a | /warp kuudra to -656 99 -889 | -373,117,-989 | -656,99,-889 | a daily way from a landing | foot | -
+# 49b: 301 blocks apart, way on foot 362, +18 high
+crimson | 49b | -656 99 -889 to /warp kuudra | -656,99,-889 | -373,117,-989 | a daily way from a landing, the way back | foot | -
+# 50a: 362 blocks apart, way on foot 436, -25 high
+crimson | 50a | /warp smold to Burning Desert | -291,123,-998 | -521,98,-719 | a daily way from a landing | foot | -
+# 50b: 362 blocks apart, way on foot 451, +25 high
+crimson | 50b | Burning Desert to /warp smold | -521,98,-719 | -291,123,-998 | a daily way from a landing, the way back | foot | -
+# 60a: 114 blocks apart, way on foot 192, +32 high
+crimson | 60a | Tour 60, leg 1: to -640 160 -1054 | -745,128,-1022 | -640,160,-1054 | goals in a row without a new start | foot | -
+# 60b: 283 blocks apart, way on foot 649, -76 high
+crimson | 60b | Tour 60, leg 2: to -368 84 -1039 | -640,160,-1054 | -368,84,-1039 | goals in a row without a new start | foot | -
+# 60c: 330 blocks apart, way on foot 563, +30 high
+crimson | 60c | Tour 60, leg 3: to -40 114 -1060 | -368,84,-1039 | -40,114,-1060 | goals in a row without a new start | foot | -
+# 60d: 211 blocks apart, way on foot 257, -8 high
+crimson | 60d | Tour 60, leg 4: to 10 106 -855 | -40,114,-1060 | 10,106,-855 | goals in a row without a new start | foot | -
+# 60e: 335 blocks apart, way on foot 566, +2 high
+crimson | 60e | Tour 60, leg 5: to -191 108 -587 | 10,106,-855 | -191,108,-587 | goals in a row without a new start | foot | -
+# 60f: 232 blocks apart, way on foot 318, -28 high
+crimson | 60f | Tour 60, leg 6: to Landing | -191,108,-587 | -361,80,-431 | goals in a row without a new start | foot | -
+# 60g: 111 blocks apart, way on foot 450, +33 high
+crimson | 60g | Tour 60, leg 7: to -467 113 -439 | -361,80,-431 | -467,113,-439 | goals in a row without a new start | foot | -
+# 60h: 348 blocks apart, way on foot 414, +8 high
+crimson | 60h | Tour 60, leg 8: to -662 121 -727 | -467,113,-439 | -662,121,-727 | goals in a row without a new start | foot | -
+# 61a: 114 blocks apart, way on foot 192, +32 high
+crimson | 61a | Tour 61, leg 1: to -640 160 -1054 | -745,128,-1022 | -640,160,-1054 | short goals in a row | foot | -
+# 61b: 177 blocks apart, way on foot 220, -61 high
+crimson | 61b | Tour 61, leg 2: to -656 99 -889 | -640,160,-1054 | -656,99,-889 | short goals in a row | foot | -
+# 61c: 164 blocks apart, way on foot 335, +22 high
+crimson | 61c | Tour 61, leg 3: to -662 121 -727 | -656,99,-889 | -662,121,-727 | short goals in a row | foot | -
+# 61d: 143 blocks apart, way on foot 187, -23 high
+crimson | 61d | Tour 61, leg 4: to Burning Desert | -662,121,-727 | -521,98,-719 | short goals in a row | foot | -
+# 61e: 144 blocks apart, way on foot 173, -13 high
+crimson | 61e | Tour 61, leg 5: to Crimson Fields | -521,98,-719 | -397,85,-646 | short goals in a row | foot | -
+# 61f: 166 blocks apart, way on foot 254, +49 high
+crimson | 61f | Tour 61, leg 6: to Inferno Slayer (300k HP) | -397,85,-646 | -300,134,-520 | short goals in a row | foot | -
+# 61g: 121 blocks apart, way on foot 168, -54 high
+crimson | 61g | Tour 61, leg 7: to Landing | -300,134,-520 | -361,80,-431 | short goals in a row | foot | -
+# 61h: 232 blocks apart, way on foot 335, +28 high
+crimson | 61h | Tour 61, leg 8: to -191 108 -587 | -361,80,-431 | -191,108,-587 | short goals in a row | foot | -

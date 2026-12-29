@@ -1,0 +1,18 @@
+# Additions to islands/cross/the_park.txt: what players do there and the crossings miss. Written by islands/work/ways/extra.py; starts and goals are snapped to a dry stand.
+
+island | the_park | THE_PARK | -266,79,-18 | overworld
+
+# 70a: 51 blocks apart, way on foot none, a player's way 59, -11 high (needs: D)
+the_park | 70a | /warp soul to bottom of the Soul Cave | -437,104,54 | -426,93,5 | a daily way the crossings miss | - | -
+# 71a: 49 blocks apart, way on foot 54, a player's way 54, +2 high
+the_park | 71a | Landing to Birch Park | -266,79,-18 | -314,81,-10 | a daily way the crossings miss | foot | -
+# 72a: 26 blocks apart, way on foot 30, a player's way 30, -10 high
+the_park | 72a | /warp spirit to end of the Spirit Cave | -470,118,-83 | -447,108,-91 | a daily way the crossings miss | foot | -
+# 73a: 17 blocks apart, way on foot 20, a player's way 20, +5 high
+the_park | 73a | Gustave to Kelly | -363,89,43 | -351,94,32 | a daily way the crossings miss | foot | -
+# 90a: 49 blocks apart, way on foot 50, a player's way 50, -3 high
+the_park | 90a | Tour 90, leg 1: Fishing hotspots 1 | -266,79,-18 | -296,76,-56 | goals in a row as in a session (Fishing hotspots) | foot | -
+# 90b: 24 blocks apart, way on foot 44, a player's way 44, -1 high
+the_park | 90b | Tour 90, leg 2: Fishing hotspots 2 | -296,76,-56 | -320,75,-58 | goals in a row as in a session (Fishing hotspots) | foot | -
+# 90c: 25 blocks apart, way on foot 82, a player's way 39, +7 high (needs: J)
+the_park | 90c | Tour 90, leg 3: Fishing hotspots 3 | -320,75,-58 | -315,82,-34 | goals in a row as in a session (Fishing hotspots) | foot | -

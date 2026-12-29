@@ -1,0 +1,89 @@
+# Whole crossings for the simulation and the offline walks (scripts/cross-walks.sh). See README.md here.
+# Same format as src/testmod/resources/xclipsen_testmod_trips. Trips named "Tour n" belong together: each leg starts where the last one ended.
+
+island | galatea | GALATEA | -548,109,-23 | overworld
+
+# 40a: 221 blocks apart, way on foot 331, +18 high
+galatea | 40a | -739 102 79 to -547 120 -28 (part A) | -739,102,79 | -547,120,-28 | one end of the island to the other | foot | -
+# 40b: 221 blocks apart, way on foot 299, -18 high
+galatea | 40b | -547 120 -28 to -739 102 79 (part A) | -547,120,-28 | -739,102,79 | one end of the island to the other, the way back | foot | -
+# 41a: 65 blocks apart, way on foot 410, +14 high
+galatea | 41a | -739 102 79 to West Reaches (part A) | -739,102,79 | -700,116,29 | one end of the island to the other | foot | -
+# 41b: 65 blocks apart, way on foot 403, -14 high
+galatea | 41b | West Reaches to -739 102 79 (part A) | -700,116,29 | -739,102,79 | one end of the island to the other, the way back | foot | -
+# 42a: 172 blocks apart, way on foot 231, -35 high
+galatea | 42a | -547 120 -28 to -683 85 71 (part A) | -547,120,-28 | -683,85,71 | one end of the island to the other | foot | -
+# 42b: 172 blocks apart, way on foot 277, +35 high
+galatea | 42b | -683 85 71 to -547 120 -28 (part A) | -683,85,71 | -547,120,-28 | one end of the island to the other, the way back | foot | -
+# 43a: 55 blocks apart, way on foot 390, +31 high
+galatea | 43a | -683 85 71 to West Reaches (part A) | -683,85,71 | -700,116,29 | one end of the island to the other | foot | -
+# 43b: 55 blocks apart, way on foot 354, -31 high
+galatea | 43b | West Reaches to -683 85 71 (part A) | -700,116,29 | -683,85,71 | one end of the island to the other, the way back | foot | -
+# 44a: 170 blocks apart, way on foot 314, -29 high
+galatea | 44a | -679 128 71 to Coral (part A) | -679,128,71 | -627,99,-88 | one end of the island to the other | foot | -
+# 44b: 170 blocks apart, way on foot 334, +29 high
+galatea | 44b | Coral to -679 128 71 (part A) | -627,99,-88 | -679,128,71 | one end of the island to the other, the way back | foot | -
+# 45a: 77 blocks apart, way on foot 372, +41 high
+galatea | 45a | Murkwater Loch to -679 128 71 (part A) | -694,87,7 | -679,128,71 | one end of the island to the other | foot | -
+# 45b: 77 blocks apart, way on foot 317, -41 high
+galatea | 45b | -679 128 71 to Murkwater Loch (part A) | -679,128,71 | -694,87,7 | one end of the island to the other, the way back | foot | -
+# 46a: 145 blocks apart, way on foot none, -52 high
+galatea | 46a | Verdant Summit to -600 81 -40 (part A) | -730,133,-1 | -600,81,-40 | from the highest to the deepest place | - | -
+# 46b: 145 blocks apart, way on foot 389, +52 high
+galatea | 46b | -600 81 -40 to Verdant Summit (part A) | -600,81,-40 | -730,133,-1 | from the highest to the deepest place, the way back | foot | -
+# 47a: 144 blocks apart, way on foot 311, -47 high
+galatea | 47a | -679 128 71 to -600 81 -40 (part A) | -679,128,71 | -600,81,-40 | through the middle | foot | -
+# 47b: 144 blocks apart, way on foot 427, +47 high
+galatea | 47b | -600 81 -40 to -679 128 71 (part A) | -600,81,-40 | -679,128,71 | through the middle, the way back | foot | -
+# 48a: 106 blocks apart, way on foot 147, -20 high
+galatea | 48a | Landing to Jaeger (part A) | -548,109,-23 | -652,89,-25 | a daily way from a landing | foot | -
+# 48b: 106 blocks apart, way on foot 159, +20 high
+galatea | 48b | Jaeger to Landing (part A) | -652,89,-25 | -548,109,-23 | a daily way from a landing, the way back | foot | -
+# 60a: 41 blocks apart, way on foot 50, +2 high
+galatea | 60a | Tour 60, leg 1: to North Reaches (part A) | -692,115,-17 | -683,117,-57 | goals in a row without a new start | foot | -
+# 60b: 66 blocks apart, way on foot 154, -18 high
+galatea | 60b | Tour 60, leg 2: to Coral (part A) | -683,117,-57 | -627,99,-88 | goals in a row without a new start | foot | -
+# 60c: 102 blocks apart, way on foot 185, +21 high
+galatea | 60c | Tour 60, leg 3: to -547 120 -28 (part A) | -627,99,-88 | -547,120,-28 | goals in a row without a new start | foot | -
+# 60d: 38 blocks apart, way on foot 77, -16 high
+galatea | 60d | Tour 60, leg 4: to Tangleburg's Path (part A) | -547,120,-28 | -555,104,6 | goals in a row without a new start | foot | -
+# 60e: 43 blocks apart, way on foot 135, +7 high
+galatea | 60e | Tour 60, leg 5: to Auryon (part A) | -555,104,6 | -558,111,48 | goals in a row without a new start | foot | -
+# 60f: 74 blocks apart, way on foot 146, -20 high
+galatea | 60f | Tour 60, leg 6: to -629 91 43 (part A) | -558,111,48 | -629,91,43 | goals in a row without a new start | foot | -
+# 60g: 61 blocks apart, way on foot 89, -6 high
+galatea | 60g | Tour 60, leg 7: to -683 85 71 (part A) | -629,91,43 | -683,85,71 | goals in a row without a new start | foot | -
+# 60h: 59 blocks apart, way on foot 156, +17 high
+galatea | 60h | Tour 60, leg 8: to -739 102 79 (part A) | -683,85,71 | -739,102,79 | goals in a row without a new start | foot | -
+# 61a: 86 blocks apart, way on foot 111, -15 high
+galatea | 61a | Tour 61, leg 1: to Murkwater Loch (part A) | -739,102,79 | -694,87,7 | short goals in a row | foot | -
+# 61b: 53 blocks apart, way on foot 64, +2 high
+galatea | 61b | Tour 61, leg 2: to Jaeger (part A) | -694,87,7 | -652,89,-25 | short goals in a row | foot | -
+# 61c: 35 blocks apart, way on foot 86, +27 high
+galatea | 61c | Tour 61, leg 3: to North Reaches (part A) | -652,89,-25 | -632,116,-33 | short goals in a row | foot | -
+# 61d: 48 blocks apart, way on foot 56, -3 high
+galatea | 61d | Tour 61, leg 4: to Oden (part A) | -632,116,-33 | -585,113,-41 | short goals in a row | foot | -
+# 61e: 43 blocks apart, way on foot 53, +1 high
+galatea | 61e | Tour 61, leg 5: to -601 114 -1 (part A) | -585,113,-41 | -601,114,-1 | short goals in a row | foot | -
+# 61f: 58 blocks apart, way on foot 62, -5 high
+galatea | 61f | Tour 61, leg 6: to Landing (part A) | -601,114,-1 | -548,109,-23 | short goals in a row | foot | -
+# 61g: 12 blocks apart, way on foot 68, +11 high
+galatea | 61g | Tour 61, leg 7: to -547 120 -28 (part A) | -548,109,-23 | -547,120,-28 | short goals in a row | foot | -
+# 61h: 38 blocks apart, way on foot 77, -16 high
+galatea | 61h | Tour 61, leg 8: to Tangleburg's Path (part A) | -547,120,-28 | -555,104,6 | short goals in a row | foot | -
+# 49a: 175 blocks apart, way on foot 198, +0 high
+galatea | 49a | -596 75 76 to -737 75 -27 (part B) | -596,75,76 | -737,75,-27 | one end of the island to the other | foot | -
+# 49b: 175 blocks apart, way on foot 198, +0 high
+galatea | 49b | -737 75 -27 to -596 75 76 (part B) | -737,75,-27 | -596,75,76 | one end of the island to the other, the way back | foot | -
+# 50a: 157 blocks apart, way on foot 197, +10 high
+galatea | 50a | -596 75 76 to -738 85 9 (part B) | -596,75,76 | -738,85,9 | one end of the island to the other | foot | -
+# 50b: 157 blocks apart, way on foot 191, -10 high
+galatea | 50b | -738 85 9 to -596 75 76 (part B) | -738,85,9 | -596,75,76 | one end of the island to the other, the way back | foot | -
+# 51a: 127 blocks apart, way on foot 166, -9 high
+galatea | 51a | /warp restless to -596 75 76 (part B) | -701,84,5 | -596,75,76 | through the middle | foot | -
+# 51b: 127 blocks apart, way on foot 182, +9 high
+galatea | 51b | -596 75 76 to /warp restless (part B) | -596,75,76 | -701,84,5 | through the middle, the way back | foot | -
+# 52a: 37 blocks apart, way on foot 56, +1 high
+galatea | 52a | /warp restless to -738 85 9 (part B) | -701,84,5 | -738,85,9 | a daily way from a landing | foot | -
+# 52b: 37 blocks apart, way on foot 55, -1 high
+galatea | 52b | -738 85 9 to /warp restless (part B) | -738,85,9 | -701,84,5 | a daily way from a landing, the way back | foot | -

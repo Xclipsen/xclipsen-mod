@@ -1,0 +1,85 @@
+# Whole crossings for the simulation and the offline walks (scripts/cross-walks.sh). See README.md here.
+# Same format as src/testmod/resources/xclipsen_testmod_trips. Trips named "Tour n" belong together: each leg starts where the last one ended.
+
+island | deep_caverns | DEEP_CAVERNS | -28,109,-387 | overworld
+
+# 40a: 99 blocks apart, way on foot 120, -22 high
+deep_caverns | 40a | Redstone Caverns to -75 56 -434 (part A) | 21,78,-442 | -75,56,-434 | one end of the island to the other | foot | -
+# 40b: 99 blocks apart, way on foot 135, +22 high
+deep_caverns | 40b | -75 56 -434 to Redstone Caverns (part A) | -75,56,-434 | 21,78,-442 | one end of the island to the other, the way back | foot | -
+# 41a: 97 blocks apart, way on foot 256, -34 high
+deep_caverns | 41a | Piglin's Den to Smithmonger (part A) | -68,77,-464 | 14,43,-426 | one end of the island to the other | foot | -
+# 41b: 97 blocks apart, way on foot 278, +34 high
+deep_caverns | 41b | Smithmonger to Piglin's Den (part A) | 14,43,-426 | -68,77,-464 | one end of the island to the other, the way back | foot | -
+# 42a: 98 blocks apart, way on foot 134, -24 high
+deep_caverns | 42a | Redstone Caverns to Emerald Miner (part A) | 21,78,-442 | -74,54,-448 | one end of the island to the other | foot | -
+# 42b: 98 blocks apart, way on foot 150, +24 high
+deep_caverns | 42b | Emerald Miner to Redstone Caverns (part A) | -74,54,-448 | 21,78,-442 | one end of the island to the other, the way back | foot | -
+# 43a: 59 blocks apart, way on foot 253, -35 high
+deep_caverns | 43a | Fairy to Smithmonger (part A) | -21,78,-459 | 14,43,-426 | one end of the island to the other | foot | -
+# 43b: 59 blocks apart, way on foot 276, +35 high
+deep_caverns | 43b | Smithmonger to Fairy (part A) | 14,43,-426 | -21,78,-459 | one end of the island to the other, the way back | foot | -
+# 44a: 90 blocks apart, way on foot 274, +30 high
+deep_caverns | 44a | 8 45 -451 to Banker Pockets (part A) | 8,45,-451 | -75,75,-433 | one end of the island to the other | foot | -
+# 44b: 90 blocks apart, way on foot 220, -30 high
+deep_caverns | 44b | Banker Pockets to 8 45 -451 (part A) | -75,75,-433 | 8,45,-451 | one end of the island to the other, the way back | foot | -
+# 45a: 79 blocks apart, way on foot 253, -35 high
+deep_caverns | 45a | Piglin's Den to Librarian Lynn (part A) | -68,77,-464 | -4,42,-433 | one end of the island to the other | foot | -
+# 45b: 79 blocks apart, way on foot 275, +35 high
+deep_caverns | 45b | Librarian Lynn to Piglin's Den (part A) | -4,42,-433 | -68,77,-464 | one end of the island to the other, the way back | foot | -
+# 46a: 52 blocks apart, way on foot 223, -38 high
+deep_caverns | 46a | Fairy to Old Man Duke (part A) | -21,78,-459 | -16,40,-424 | from the highest to the deepest place | foot | -
+# 46b: 52 blocks apart, way on foot 248, +38 high
+deep_caverns | 46b | Old Man Duke to Fairy (part A) | -16,40,-424 | -21,78,-459 | from the highest to the deepest place, the way back | foot | -
+# 47a: 86 blocks apart, way on foot 232, -36 high
+deep_caverns | 47a | Piglin's Den to Guy (part A) | -68,77,-464 | -9,41,-412 | through the middle | foot | -
+# 47b: 86 blocks apart, way on foot 255, +36 high
+deep_caverns | 47b | Guy to Piglin's Den (part A) | -9,41,-412 | -68,77,-464 | through the middle, the way back | foot | -
+# 60a: 32 blocks apart, way on foot 51, +2 high
+deep_caverns | 60a | Tour 60, leg 1: to Piglin's Den (part A) | -75,75,-433 | -68,77,-464 | goals in a row without a new start | foot | -
+# 60b: 47 blocks apart, way on foot 83, +1 high
+deep_caverns | 60b | Tour 60, leg 2: to Fairy (part A) | -68,77,-464 | -21,78,-459 | goals in a row without a new start | foot | -
+# 60c: 45 blocks apart, way on foot 235, -33 high
+deep_caverns | 60c | Tour 60, leg 3: to 8 45 -451 (part A) | -21,78,-459 | 8,45,-451 | goals in a row without a new start | foot | -
+# 60d: 37 blocks apart, way on foot 289, +33 high
+deep_caverns | 60d | Tour 60, leg 4: to Redstone Caverns (part A) | 8,45,-451 | 21,78,-442 | goals in a row without a new start | foot | -
+# 60e: 56 blocks apart, way on foot 227, -37 high
+deep_caverns | 60e | Tour 60, leg 5: to Guy (part A) | 21,78,-442 | -9,41,-412 | goals in a row without a new start | foot | -
+# 60f: 36 blocks apart, way on foot 186, +31 high
+deep_caverns | 60f | Tour 60, leg 6: to -26 72 -416 (part A) | -9,41,-412 | -26,72,-416 | goals in a row without a new start | foot | -
+# 60g: 36 blocks apart, way on foot 140, -29 high
+deep_caverns | 60g | Tour 60, leg 7: to Shepherd Stella (part A) | -26,72,-416 | -45,43,-406 | goals in a row without a new start | foot | -
+# 60h: 24 blocks apart, way on foot 121, +20 high
+deep_caverns | 60h | Tour 60, leg 8: to Slimehill (part A) | -45,43,-406 | -54,63,-415 | goals in a row without a new start | foot | -
+# 61a: 54 blocks apart, way on foot 59, -6 high
+deep_caverns | 61a | Tour 61, leg 1: to -26 72 -416 (part A) | 21,78,-442 | -26,72,-416 | short goals in a row | foot | -
+# 61b: 52 blocks apart, way on foot 58, +3 high
+deep_caverns | 61b | Tour 61, leg 2: to Banker Pockets (part A) | -26,72,-416 | -75,75,-433 | short goals in a row | foot | -
+# 61c: 33 blocks apart, way on foot 38, +0 high
+deep_caverns | 61c | Tour 61, leg 3: to Bored Piglin (part A) | -75,75,-433 | -46,75,-418 | short goals in a row | foot | -
+# 61d: 15 blocks apart, way on foot 46, -12 high
+deep_caverns | 61d | Tour 61, leg 4: to Slimehill (part A) | -46,75,-418 | -54,63,-415 | short goals in a row | foot | -
+# 61e: 40 blocks apart, way on foot 44, -9 high
+deep_caverns | 61e | Tour 61, leg 5: to Emerald Miner (part A) | -54,63,-415 | -74,54,-448 | short goals in a row | foot | -
+# 61f: 37 blocks apart, way on foot 41, -6 high
+deep_caverns | 61f | Tour 61, leg 6: to -40 48 -434 (part A) | -74,54,-448 | -40,48,-434 | short goals in a row | foot | -
+# 61g: 32 blocks apart, way on foot 39, +5 high
+deep_caverns | 61g | Tour 61, leg 7: to -23 53 -461 (part A) | -40,48,-434 | -23,53,-461 | short goals in a row | foot | -
+# 61h: 34 blocks apart, way on foot 40, -8 high
+deep_caverns | 61h | Tour 61, leg 8: to 8 45 -451 (part A) | -23,53,-461 | 8,45,-451 | short goals in a row | foot | -
+# 48a: 89 blocks apart, way on foot 148, +14 high
+deep_caverns | 48a | Fairy to 11 112 -429 (part B) | -76,98,-440 | 11,112,-429 | one end of the island to the other | foot | -
+# 48b: 89 blocks apart, way on foot 141, -14 high
+deep_caverns | 48b | 11 112 -429 to Fairy (part B) | 11,112,-429 | -76,98,-440 | one end of the island to the other, the way back | foot | -
+# 49a: 55 blocks apart, way on foot 158, -13 high
+deep_caverns | 49a | 11 112 -429 to -41 99 -415 (part B) | 11,112,-429 | -41,99,-415 | one end of the island to the other | foot | -
+# 49b: 55 blocks apart, way on foot 165, +13 high
+deep_caverns | 49b | -41 99 -415 to 11 112 -429 (part B) | -41,99,-415 | 11,112,-429 | one end of the island to the other, the way back | foot | -
+# 50a: 21 blocks apart, way on foot 119, +12 high
+deep_caverns | 50a | -41 99 -415 to Lift Operator (Lapis Quarr (part B) | -41,99,-415 | -29,111,-427 | through the middle | foot | -
+# 50b: 21 blocks apart, way on foot 112, -12 high
+deep_caverns | 50b | Lift Operator (Lapis Quarr to -41 99 -415 (part B) | -29,111,-427 | -41,99,-415 | through the middle, the way back | foot | -
+# 51a: 61 blocks apart, way on foot 108, -9 high
+deep_caverns | 51a | Landing to -61 100 -438 (part B) | -28,109,-387 | -61,100,-438 | a daily way from a landing | foot | -
+# 51b: 61 blocks apart, way on foot 113, +9 high
+deep_caverns | 51b | -61 100 -438 to Landing (part B) | -61,100,-438 | -28,109,-387 | a daily way from a landing, the way back | foot | -

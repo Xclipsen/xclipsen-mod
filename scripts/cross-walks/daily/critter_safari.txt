@@ -1,0 +1,35 @@
+island | critter_safari | SAFARI | -45,66,14 | overworld
+
+critter_safari | 100 | Landing to Forest Biome | -45,66,14 | -27,67,23 | a way of a normal session | foot | -
+critter_safari | 101 | Landing to Haunted Biome | -45,66,14 | -51,68,-59 | a way of a normal session | foot | -
+critter_safari | 102 | Landing to Icy Biome | -45,66,14 | -74,66,-24 | a way of a normal session | foot | -
+critter_safari | 103 | Landing to Cavern Biome | -45,66,14 | -73,66,24 | a way of a normal session | foot | -
+critter_safari | 104 | Landing to Hunter Dennis | -45,66,14 | -69,67,-34 | a way of a normal session | foot | -
+critter_safari | 105 | Landing to Birdwatcher Tim | -45,66,14 | 7,89,46 | a way of a normal session | foot | -
+critter_safari | 106 | Landing to Gem Podiums | -45,66,14 | -135,61,49 | a way of a normal session | foot | -
+critter_safari | 107 | Landing to Ritual | -45,66,14 | 2,47,-27 | a way of a normal session | foot | -
+critter_safari | 108 | Landing to Mansion | -45,66,14 | -4,70,-46 | a way of a normal session | foot | -
+critter_safari | 109 | Landing to Chuckwallas | -45,66,14 | -70,41,58 | a way of a normal session | foot | -
+critter_safari | 110 | Landing to Shyworms | -45,66,14 | -112,61,43 | a way of a normal session | foot | -
+critter_safari | 111 | Landing to Doomspiral | -45,66,14 | 8,49,-27 | a way of a normal session | foot | -
+critter_safari | 112 | Landing to Areita | -45,66,14 | -11,86,-62 | a way of a normal session | foot | -
+critter_safari | 113 | Safari bells 1 | -45,66,14 | -50,82,0 | a way of a normal session | foot | -
+critter_safari | 114 | Safari bells 2 | -50,82,0 | -68,67,-43 | a way of a normal session | foot | -
+critter_safari | 115 | Safari bells 3 | -68,67,-43 | -96,47,-57 | a way of a normal session | foot | -
+critter_safari | 116 | Safari bells 4 | -96,47,-57 | -90,110,16 | a way of a normal session | foot | -
+critter_safari | 117 | Safari bells 5 | -90,110,16 | -30,126,59 | a way of a normal session | foot | -
+critter_safari | 118 | Safari bells 6 | -30,126,59 | -4,96,-42 | a way of a normal session | foot | -
+critter_safari | 119 | Safari bells 7 | -4,96,-42 | 47,56,-7 | a way of a normal session | foot | -
+critter_safari | 120 | Hideyho 1 | -24,67,-26 | -21,78,-50 | a way of a normal session | foot | -
+critter_safari | 121 | Hideyho 2 | -21,78,-50 | -17,70,-59 | a way of a normal session | foot | -
+critter_safari | 122 | Hideyho 3 | -17,70,-59 | -4,67,-64 | a way of a normal session | foot | -
+critter_safari | 123 | Hideyho 4 | -4,67,-64 | 11,70,-62 | a way of a normal session | foot | -
+critter_safari | 124 | Hideyho 5 | 11,70,-62 | 13,78,-50 | a way of a normal session | foot | -
+critter_safari | 125 | Hideyho 6 | 13,78,-50 | 28,70,-55 | a way of a normal session | foot | -
+critter_safari | 126 | Hideyho 7 | 28,70,-55 | 19,69,-24 | a way of a normal session | foot | -
+critter_safari | 127 | Hideyho 8 | 19,69,-24 | 37,69,-16 | a way of a normal session | foot | -
+critter_safari | 128 | Hideyho 9 | 37,69,-16 | -7,86,-63 | a way of a normal session | foot | -
+critter_safari | 129 | Hideyho 10 | -7,86,-63 | 0,78,-79 | a way of a normal session | foot | -
+critter_safari | 130 | Hideyho 11 | 0,78,-79 | -13,78,-83 | a way of a normal session | foot | -
+critter_safari | 131 | Hideyho 12 | -13,78,-83 | -28,71,-81 | a way of a normal session | foot | -
+critter_safari | 132 | Hideyho 13 | -28,71,-81 | 13,70,-88 | a way of a normal session | foot | -

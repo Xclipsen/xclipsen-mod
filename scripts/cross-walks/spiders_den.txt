@@ -1,0 +1,75 @@
+# Whole crossings for the simulation and the offline walks (scripts/cross-walks.sh). See README.md here.
+# Same format as src/testmod/resources/xclipsen_testmod_trips. Trips named "Tour n" belong together: each leg starts where the last one ended.
+
+island | spiders_den | SPIDER_DEN | -203,83,-233 | overworld
+
+# 40a: 271 blocks apart, way on foot 306, -35 high
+spiders_den | 40a | -425 107 -211 to -168 72 -289 | -425,107,-211 | -168,72,-289 | one end of the island to the other | foot | -
+# 40b: 271 blocks apart, way on foot 336, +35 high
+spiders_den | 40b | -168 72 -289 to -425 107 -211 | -168,72,-289 | -425,107,-211 | one end of the island to the other, the way back | foot | -
+# 41a: 182 blocks apart, way on foot 732, +114 high
+spiders_den | 41a | -255 49 -181 to -177 163 -300 | -255,49,-181 | -177,163,-300 | one end of the island to the other | foot | -
+# 41b: 182 blocks apart, way on foot 620, -114 high
+spiders_den | 41b | -177 163 -300 to -255 49 -181 | -177,163,-300 | -255,49,-181 | one end of the island to the other, the way back | foot | -
+# 42a: 269 blocks apart, way on foot 574, +56 high
+spiders_den | 42a | -425 107 -211 to -177 163 -300 | -425,107,-211 | -177,163,-300 | one end of the island to the other | foot | -
+# 42b: 269 blocks apart, way on foot 504, -56 high
+spiders_den | 42b | -177 163 -300 to -425 107 -211 | -177,163,-300 | -425,107,-211 | one end of the island to the other, the way back | foot | -
+# 43a: 190 blocks apart, way on foot 612, +85 high
+spiders_den | 43a | -255 49 -181 to -204 134 -343 | -255,49,-181 | -204,134,-343 | one end of the island to the other | foot | -
+# 43b: 190 blocks apart, way on foot 526, -85 high
+spiders_den | 43b | -204 134 -343 to -255 49 -181 | -204,134,-343 | -255,49,-181 | one end of the island to the other, the way back | foot | -
+# 44a: 218 blocks apart, way on foot 376, +39 high
+spiders_den | 44a | Fishing Hotspot to -204 134 -343 | -315,95,-160 | -204,134,-343 | one end of the island to the other | foot | -
+# 44b: 218 blocks apart, way on foot 314, -39 high
+spiders_den | 44b | -204 134 -343 to Fishing Hotspot | -204,134,-343 | -315,95,-160 | one end of the island to the other, the way back | foot | -
+# 45a: 76 blocks apart, way on foot 483, +39 high
+spiders_den | 45a | -226 46 -287 to -223 85 -352 | -226,46,-287 | -223,85,-352 | one end of the island to the other | foot | -
+# 45b: 76 blocks apart, way on foot 500, -39 high
+spiders_den | 45b | -223 85 -352 to -226 46 -287 | -223,85,-352 | -226,46,-287 | one end of the island to the other, the way back | foot | -
+# 46a: 129 blocks apart, way on foot 585, -121 high
+spiders_den | 46a | -177 163 -300 to -195 42 -259 | -177,163,-300 | -195,42,-259 | from the highest to the deepest place | foot | -
+# 46b: 129 blocks apart, way on foot 698, +121 high
+spiders_den | 46b | -195 42 -259 to -177 163 -300 | -195,42,-259 | -177,163,-300 | from the highest to the deepest place, the way back | foot | -
+# 47a: 221 blocks apart, way on foot 487, -112 high
+spiders_den | 47a | -177 163 -300 to -357 51 -239 | -177,163,-300 | -357,51,-239 | through the middle | foot | -
+# 47b: 221 blocks apart, way on foot 600, +112 high
+spiders_den | 47b | -357 51 -239 to -177 163 -300 | -357,51,-239 | -177,163,-300 | through the middle, the way back | foot | -
+# 48a: 63 blocks apart, way on foot 195, +38 high
+spiders_den | 48a | Landing to -204 121 -283 | -203,83,-233 | -204,121,-283 | a daily way from a landing | foot | -
+# 48b: 63 blocks apart, way on foot 108, -38 high
+spiders_den | 48b | -204 121 -283 to Landing | -204,121,-283 | -203,83,-233 | a daily way from a landing, the way back | foot | -
+# 49a: 94 blocks apart, way on foot 371, +36 high
+spiders_den | 49a | /warp arachne to Landing | -283,47,-199 | -203,83,-233 | a daily way from a landing | foot | -
+# 49b: 94 blocks apart, way on foot 358, -36 high
+spiders_den | 49b | Landing to /warp arachne | -203,83,-233 | -283,47,-199 | a daily way from a landing, the way back | foot | -
+# 60a: 112 blocks apart, way on foot 125, -8 high
+spiders_den | 60a | Tour 60, leg 1: to -223 85 -352 | -329,93,-318 | -223,85,-352 | goals in a row without a new start | foot | -
+# 60b: 53 blocks apart, way on foot 303, +49 high
+spiders_den | 60b | Tour 60, leg 2: to -204 134 -343 | -223,85,-352 | -204,134,-343 | goals in a row without a new start | foot | -
+# 60c: 58 blocks apart, way on foot 123, +29 high
+spiders_den | 60c | Tour 60, leg 3: to -177 163 -300 | -204,134,-343 | -177,163,-300 | goals in a row without a new start | foot | -
+# 60d: 108 blocks apart, way on foot 270, -80 high
+spiders_den | 60d | Tour 60, leg 4: to Landing | -177,163,-300 | -203,83,-233 | goals in a row without a new start | foot | -
+# 60e: 81 blocks apart, way on foot 387, -34 high
+spiders_den | 60e | Tour 60, leg 5: to -255 49 -181 | -203,83,-233 | -255,49,-181 | goals in a row without a new start | foot | -
+# 60f: 78 blocks apart, way on foot 309, +46 high
+spiders_den | 60f | Tour 60, leg 6: to Fishing Hotspot | -255,49,-181 | -315,95,-160 | goals in a row without a new start | foot | -
+# 60g: 122 blocks apart, way on foot 165, +12 high
+spiders_den | 60g | Tour 60, leg 7: to -425 107 -211 | -315,95,-160 | -425,107,-211 | goals in a row without a new start | foot | -
+# 61a: 101 blocks apart, way on foot 123, +4 high
+spiders_den | 61a | Tour 61, leg 1: to Rain Slime | -425,107,-211 | -327,111,-237 | short goals in a row | foot | -
+# 61b: 80 blocks apart, way on foot 84, -16 high
+spiders_den | 61b | Tour 61, leg 2: to Fishing Hotspot | -327,111,-237 | -315,95,-160 | short goals in a row | foot | -
+# 61c: 67 blocks apart, way on foot 131, +0 high
+spiders_den | 61c | Tour 61, leg 3: to -250 95 -177 | -315,95,-160 | -250,95,-177 | short goals in a row | foot | -
+# 61d: 74 blocks apart, way on foot 82, -12 high
+spiders_den | 61d | Tour 61, leg 4: to Landing | -250,95,-177 | -203,83,-233 | short goals in a row | foot | -
+# 61e: 67 blocks apart, way on foot 73, -11 high
+spiders_den | 61e | Tour 61, leg 5: to -168 72 -289 | -203,83,-233 | -168,72,-289 | short goals in a row | foot | -
+# 61f: 61 blocks apart, way on foot 176, +49 high
+spiders_den | 61f | Tour 61, leg 6: to -204 121 -283 | -168,72,-289 | -204,121,-283 | short goals in a row | foot | -
+# 61g: 61 blocks apart, way on foot 181, +13 high
+spiders_den | 61g | Tour 61, leg 7: to -204 134 -343 | -204,121,-283 | -204,134,-343 | short goals in a row | foot | -
+# 61h: 58 blocks apart, way on foot 123, +29 high
+spiders_den | 61h | Tour 61, leg 8: to -177 163 -300 | -204,134,-343 | -177,163,-300 | short goals in a row | foot | -

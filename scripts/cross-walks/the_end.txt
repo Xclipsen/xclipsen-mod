@@ -1,0 +1,119 @@
+# Whole crossings for the simulation and the offline walks (scripts/cross-walks.sh). See README.md here.
+# Same format as src/testmod/resources/xclipsen_testmod_trips. Trips named "Tour n" belong together: each leg starts where the last one ended.
+
+island | the_end | THE_END | -503,101,-275 | overworld
+
+# 40a: 272 blocks apart, way on foot 536, +116 high
+the_end | 40a | -741 5 -263 to Guber (part A) | -741,5,-263 | -496,121,-242 | one end of the island to the other | foot | -
+# 40b: 272 blocks apart, way on foot 441, -116 high
+the_end | 40b | Guber to -741 5 -263 (part A) | -496,121,-242 | -741,5,-263 | one end of the island to the other, the way back | foot | -
+# 41a: 105 blocks apart, way on foot 791, -99 high
+the_end | 41a | -757 104 -293 to -741 5 -263 (part A) | -757,104,-293 | -741,5,-263 | one end of the island to the other | foot | -
+# 41b: 105 blocks apart, way on foot 871, +99 high
+the_end | 41b | -741 5 -263 to -757 104 -293 (part A) | -741,5,-263 | -757,104,-293 | one end of the island to the other, the way back | foot | -
+# 42a: 272 blocks apart, way on foot 347, +10 high
+the_end | 42a | -757 104 -293 to -508 114 -185 (part A) | -757,104,-293 | -508,114,-185 | one end of the island to the other | foot | -
+# 42b: 272 blocks apart, way on foot 341, -10 high
+the_end | 42b | -508 114 -185 to -757 104 -293 (part A) | -508,114,-185 | -757,104,-293 | one end of the island to the other, the way back | foot | -
+# 43a: 129 blocks apart, way on foot 811, +111 high
+the_end | 43a | -690 5 -336 to -669 116 -274 (part A) | -690,5,-336 | -669,116,-274 | one end of the island to the other | foot | -
+# 43b: 129 blocks apart, way on foot 724, -111 high
+the_end | 43b | -669 116 -274 to -690 5 -336 (part A) | -669,116,-274 | -690,5,-336 | one end of the island to the other, the way back | foot | -
+# 44a: 260 blocks apart, way on foot 561, +109 high
+the_end | 44a | -690 5 -336 to -508 114 -185 (part A) | -690,5,-336 | -508,114,-185 | one end of the island to the other | foot | -
+# 44b: 260 blocks apart, way on foot 497, -109 high
+the_end | 44b | -508 114 -185 to -690 5 -336 (part A) | -508,114,-185 | -690,5,-336 | one end of the island to the other, the way back | foot | -
+# 45a: 127 blocks apart, way on foot 775, +111 high
+the_end | 45a | -641 5 -219 to -669 116 -274 (part A) | -641,5,-219 | -669,116,-274 | one end of the island to the other | foot | -
+# 45b: 127 blocks apart, way on foot 689, -111 high
+the_end | 45b | -669 116 -274 to -641 5 -219 (part A) | -669,116,-274 | -641,5,-219 | one end of the island to the other, the way back | foot | -
+# 46a: 146 blocks apart, way on foot 302, -145 high
+the_end | 46a | -552 148 -262 to -538 3 -257 (part A) | -552,148,-262 | -538,3,-257 | from the highest to the deepest place | foot | -
+# 46b: 146 blocks apart, way on foot 579, +145 high
+the_end | 46b | -538 3 -257 to -552 148 -262 (part A) | -538,3,-257 | -552,148,-262 | from the highest to the deepest place, the way back | foot | -
+# 47a: 131 blocks apart, way on foot 795, +95 high
+the_end | 47a | Ender Altar to -757 104 -293 (part A) | -668,9,-276 | -757,104,-293 | through the middle | foot | -
+# 47b: 131 blocks apart, way on foot 719, -95 high
+the_end | 47b | -757 104 -293 to Ender Altar (part A) | -757,104,-293 | -668,9,-276 | through the middle, the way back | foot | -
+# 48a: 105 blocks apart, way on foot 232, -98 high
+the_end | 48a | Landing to -538 3 -257 (part A) | -504,101,-275 | -538,3,-257 | a daily way from a landing | foot | -
+# 48b: 105 blocks apart, way on foot 334, +98 high
+the_end | 48b | -538 3 -257 to Landing (part A) | -538,3,-257 | -504,101,-275 | a daily way from a landing, the way back | foot | -
+# 49a: 130 blocks apart, way on foot 334, +79 high
+the_end | 49a | /warp drag to Landing (part A) | -607,22,-276 | -504,101,-275 | a daily way from a landing | foot | -
+# 49b: 130 blocks apart, way on foot 272, -79 high
+the_end | 49b | Landing to /warp drag (part A) | -504,101,-275 | -607,22,-276 | a daily way from a landing, the way back | foot | -
+# 60a: 169 blocks apart, way on foot 656, -75 high
+the_end | 60a | Tour 60, leg 1: to -606 29 -289 (part A) | -757,104,-293 | -606,29,-289 | goals in a row without a new start | foot | -
+# 60b: 69 blocks apart, way on foot 327, +43 high
+the_end | 60b | Tour 60, leg 2: to -569 72 -328 (part A) | -606,29,-289 | -569,72,-328 | goals in a row without a new start | foot | -
+# 60c: 73 blocks apart, way on foot 145, +30 high
+the_end | 60c | Tour 60, leg 3: to -508 102 -301 (part A) | -569,72,-328 | -508,102,-301 | goals in a row without a new start | foot | -
+# 60d: 63 blocks apart, way on foot 87, +19 high
+the_end | 60d | Tour 60, leg 4: to Guber (part A) | -508,102,-301 | -496,121,-242 | goals in a row without a new start | foot | -
+# 60e: 59 blocks apart, way on foot 81, -7 high
+the_end | 60e | Tour 60, leg 5: to -508 114 -185 (part A) | -496,121,-242 | -508,114,-185 | goals in a row without a new start | foot | -
+# 60f: 121 blocks apart, way on foot 303, -86 high
+the_end | 60f | Tour 60, leg 6: to -592 28 -200 (part A) | -508,114,-185 | -592,28,-200 | goals in a row without a new start | foot | -
+# 60g: 110 blocks apart, way on foot 437, +94 high
+the_end | 60g | Tour 60, leg 7: to -646 122 -184 (part A) | -592,28,-200 | -646,122,-184 | goals in a row without a new start | foot | -
+# 60h: 170 blocks apart, way on foot 606, -117 high
+the_end | 60h | Tour 60, leg 8: to -741 5 -263 (part A) | -646,122,-184 | -741,5,-263 | goals in a row without a new start | foot | -
+# 61a: 91 blocks apart, way on foot 131, +12 high
+the_end | 61a | Tour 61, leg 1: to -669 116 -274 (part A) | -757,104,-293 | -669,116,-274 | short goals in a row | foot | -
+# 61b: 93 blocks apart, way on foot 157, +6 high
+the_end | 61b | Tour 61, leg 2: to -646 122 -184 (part A) | -669,116,-274 | -646,122,-184 | short goals in a row | foot | -
+# 61c: 138 blocks apart, way on foot 162, -8 high
+the_end | 61c | Tour 61, leg 3: to -508 114 -185 (part A) | -646,122,-184 | -508,114,-185 | short goals in a row | foot | -
+# 61d: 59 blocks apart, way on foot 108, +7 high
+the_end | 61d | Tour 61, leg 4: to Guber (part A) | -508,114,-185 | -496,121,-242 | short goals in a row | foot | -
+# 61e: 39 blocks apart, way on foot 41, -20 high
+the_end | 61e | Tour 61, leg 5: to Landing (part A) | -496,121,-242 | -504,101,-275 | short goals in a row | foot | -
+# 61f: 80 blocks apart, way on foot 90, +1 high
+the_end | 61f | Tour 61, leg 6: to -583 102 -261 (part A) | -504,101,-275 | -583,102,-261 | short goals in a row | foot | -
+# 61g: 75 blocks apart, way on foot 77, -30 high
+the_end | 61g | Tour 61, leg 7: to -569 72 -328 (part A) | -583,102,-261 | -569,72,-328 | short goals in a row | foot | -
+# 61h: 73 blocks apart, way on foot 145, +30 high
+the_end | 61h | Tour 61, leg 8: to -508 102 -301 (part A) | -569,72,-328 | -508,102,-301 | short goals in a row | foot | -
+# 50a: 67 blocks apart, way on foot 87, +28 high
+the_end | 50a | -596 13 -362 to -555 41 -317 (part B) | -596,13,-362 | -555,41,-317 | one end of the island to the other | foot | -
+# 50b: 67 blocks apart, way on foot 73, -28 high
+the_end | 50b | -555 41 -317 to -596 13 -362 (part B) | -555,41,-317 | -596,13,-362 | one end of the island to the other, the way back | foot | -
+# 51a: 59 blocks apart, way on foot 189, +42 high
+the_end | 51a | Voidling Fanatic to -589 51 -356 (part B) | -578,9,-316 | -589,51,-356 | one end of the island to the other | foot | -
+# 51b: 59 blocks apart, way on foot 178, -42 high
+the_end | 51b | -589 51 -356 to Voidling Fanatic (part B) | -589,51,-356 | -578,9,-316 | one end of the island to the other, the way back | foot | -
+# 52a: 55 blocks apart, way on foot 141, -42 high
+the_end | 52a | Top of Void Sepulture to Voidling Fanatic (part B) | -553,51,-342 | -578,9,-316 | from the highest to the deepest place | foot | -
+# 52b: 55 blocks apart, way on foot 152, +42 high
+the_end | 52b | Voidling Fanatic to Top of Void Sepulture (part B) | -578,9,-316 | -553,51,-342 | from the highest to the deepest place, the way back | foot | -
+# 53a: 56 blocks apart, way on foot 128, +40 high
+the_end | 53a | -591 11 -334 to Top of Void Sepulture (part B) | -591,11,-334 | -553,51,-342 | through the middle | foot | -
+# 53b: 56 blocks apart, way on foot 118, -40 high
+the_end | 53b | Top of Void Sepulture to -591 11 -334 (part B) | -553,51,-342 | -591,11,-334 | through the middle, the way back | foot | -
+# 62a: 30 blocks apart, way on foot 29, -13 high
+the_end | 62a | Tour 62, leg 1: to -596 13 -362 (part B) | -605,26,-337 | -596,13,-362 | goals in a row without a new start | foot | -
+# 62b: 62 blocks apart, way on foot 68, +9 high
+the_end | 62b | Tour 62, leg 2: to -544 22 -330 (part B) | -596,13,-362 | -544,22,-330 | goals in a row without a new start | foot | -
+# 62c: 26 blocks apart, way on foot 57, +19 high
+the_end | 62c | Tour 62, leg 3: to -555 41 -317 (part B) | -544,22,-330 | -555,41,-317 | goals in a row without a new start | foot | -
+# 62d: 39 blocks apart, way on foot 118, -32 high
+the_end | 62d | Tour 62, leg 4: to Voidling Fanatic (part B) | -555,41,-317 | -578,9,-316 | goals in a row without a new start | foot | -
+# 62e: 22 blocks apart, way on foot 26, +2 high
+the_end | 62e | Tour 62, leg 5: to -591 11 -334 (part B) | -578,9,-316 | -591,11,-334 | goals in a row without a new start | foot | -
+# 54a: 160 blocks apart, way on foot 205, +44 high
+the_end | 54a | -524 40 -324 to Zealot Bruiser (part C) | -524,40,-324 | -610,84,-196 | one end of the island to the other | foot | -
+# 54b: 160 blocks apart, way on foot 180, -44 high
+the_end | 54b | Zealot Bruiser to -524 40 -324 (part C) | -610,84,-196 | -524,40,-324 | one end of the island to the other, the way back | foot | -
+# 55a: 149 blocks apart, way on foot 179, +15 high
+the_end | 55a | -524 40 -324 to -602 55 -198 (part C) | -524,40,-324 | -602,55,-198 | one end of the island to the other | foot | -
+# 55b: 149 blocks apart, way on foot 180, -15 high
+the_end | 55b | -602 55 -198 to -524 40 -324 (part C) | -602,55,-198 | -524,40,-324 | one end of the island to the other, the way back | foot | -
+# 56a: 110 blocks apart, way on foot 144, -46 high
+the_end | 56a | Zealot Bruiser to -520 38 -240 (part C) | -610,84,-196 | -520,38,-240 | from the highest to the deepest place | foot | -
+# 56b: 110 blocks apart, way on foot 197, +46 high
+the_end | 56b | -520 38 -240 to Zealot Bruiser (part C) | -520,38,-240 | -610,84,-196 | from the highest to the deepest place, the way back | foot | -
+# 57a: 128 blocks apart, way on foot 145, -17 high
+the_end | 57a | -602 55 -198 to -510 38 -286 (part C) | -602,55,-198 | -510,38,-286 | through the middle | foot | -
+# 57b: 128 blocks apart, way on foot 146, +17 high
+the_end | 57b | -510 38 -286 to -602 55 -198 (part C) | -510,38,-286 | -602,55,-198 | through the middle, the way back | foot | -

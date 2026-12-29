@@ -1,0 +1,21 @@
+# Whole crossings for the simulation and the offline walks (scripts/cross-walks.sh). See README.md here.
+# Same format as src/testmod/resources/xclipsen_testmod_trips. Trips named "Tour n" belong together: each leg starts where the last one ended.
+
+island | lotus_atoll | LOTUS_ATOLL | -16,71,1 | overworld
+
+# 40a: 31 blocks apart, way on foot 38, +4 high
+lotus_atoll | 40a | Fairy Soul Inside a small  to Captain Baha | -1,69,-14 | -27,73,2 | one end of the island to the other | foot | -
+# 40b: 31 blocks apart, way on foot 37, -4 high
+lotus_atoll | 40b | Captain Baha to Fairy Soul Inside a small  | -27,73,2 | -1,69,-14 | one end of the island to the other, the way back | foot | -
+# 41a: 28 blocks apart, way on foot 36, +5 high
+lotus_atoll | 41a | Fairy Soul Inside a small  to Ship Navigation | -1,69,-14 | -25,74,-1 | one end of the island to the other | foot | -
+# 41b: 28 blocks apart, way on foot 34, -5 high
+lotus_atoll | 41b | Ship Navigation to Fairy Soul Inside a small  | -25,74,-1 | -1,69,-14 | one end of the island to the other, the way back | foot | -
+# 42a: 19 blocks apart, way on foot 20, -2 high
+lotus_atoll | 42a | Captain Baha to -9 71 -2 | -27,73,2 | -9,71,-2 | one end of the island to the other | foot | -
+# 42b: 19 blocks apart, way on foot 20, +2 high
+lotus_atoll | 42b | -9 71 -2 to Captain Baha | -9,71,-2 | -27,73,2 | one end of the island to the other, the way back | foot | -
+# 43a: 16 blocks apart, way on foot 17, +3 high
+lotus_atoll | 43a | -9 71 -2 to Ship Navigation | -9,71,-2 | -25,74,-1 | one end of the island to the other | foot | -
+# 43b: 16 blocks apart, way on foot 17, -3 high
+lotus_atoll | 43b | Ship Navigation to -9 71 -2 | -25,74,-1 | -9,71,-2 | one end of the island to the other, the way back | foot | -

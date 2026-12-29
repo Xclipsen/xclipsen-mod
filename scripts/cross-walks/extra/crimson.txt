@@ -1,0 +1,64 @@
+# Additions to islands/cross/crimson.txt: what players do there and the crossings miss. Written by islands/work/ways/extra.py; starts and goals are snapped to a dry stand.
+
+island | crimson | CRIMSON_ISLE | -361,80,-431 | the_nether
+
+# 70a: 344 blocks apart, way on foot 420, a player's way 396, +35 high
+crimson | 70a | Barbarian quest board to Ashfang | -582,100,-688 | -485,135,-1016 | a daily way the crossings miss | foot | -
+# 71a: 438 blocks apart, way on foot 583, a player's way 501, +26 high (needs: J)
+crimson | 71a | Mage quest board to Barbarian Duke | -122,92,-755 | -533,118,-905 | a daily way the crossings miss | foot | -
+# 72a: 236 blocks apart, way on foot none, a player's way 272, +42 high (needs: G)
+crimson | 72a | Magma Boss to Mage Outlaw | -398,63,-778 | -181,105,-860 | a daily way the crossings miss | - | -
+# 73a: 278 blocks apart, way on foot none, a player's way 293, -29 high (needs: G)
+crimson | 73a | Mage quest board to Magma Boss | -122,92,-755 | -398,63,-778 | a daily way the crossings miss | - | -
+# 74a: 90 blocks apart, way on foot 150, a player's way 126, -46 high (needs: D)
+crimson | 74a | /warp smold to Millennia-Aged Blazes | -291,123,-998 | -229,77,-951 | a daily way the crossings miss | foot | -
+# 75a: 149 blocks apart, way on foot none, a player's way 299, +144 high (needs: G+J)
+crimson | 75a | Up to Odger | -398,63,-778 | -374,207,-810 | a daily way the crossings miss | - | -
+# 76a: 193 blocks apart, way on foot none, a player's way 203, -55 high (needs: G+D)
+crimson | 76a | Barbarian Duke to Magma Boss | -533,118,-905 | -398,63,-778 | a daily way the crossings miss | - | -
+# 77a: 44 blocks apart, way on foot none, a player's way 125, +29 high (needs: J)
+crimson | 77a | /warp smold to Aranya | -291,123,-998 | -322,152,-1010 | a daily way the crossings miss | - | -
+# 78a: 123 blocks apart, way on foot 346, a player's way 346, -47 high
+crimson | 78a | Barbarian quest board to Mollim, Magma Cubes | -582,100,-688 | -468,53,-683 | a daily way the crossings miss | foot | -
+# 79a: 63 blocks apart, way on foot none, a player's way 272, -39 high (needs: G)
+crimson | 79a | /warp smold to Glowstone | -291,123,-998 | -338,84,-984 | a daily way the crossings miss | - | -
+# 80a: 208 blocks apart, way on foot none, a player's way 251, -37 high (needs: G)
+crimson | 80a | Barbarian quest board to Magma Boss | -582,100,-688 | -398,63,-778 | a daily way the crossings miss | - | -
+# 81a: 196 blocks apart, way on foot 224, a player's way 224, -31 high
+crimson | 81a | /warp kuudra to Tarantula Slayer | -373,117,-989 | -490,86,-835 | a daily way the crossings miss | foot | -
+# 82a: 436 blocks apart, way on foot 559, a player's way 559, +5 high
+crimson | 82a | Barbarian quest board to Mage Outlaw | -582,100,-688 | -181,105,-860 | a daily way the crossings miss | foot | -
+# 83a: 48 blocks apart, way on foot 180, a player's way 99, -22 high (needs: D)
+crimson | 83a | Lava fishing, Plhlegblast Pool | -416,103,-671 | -376,81,-686 | a daily way the crossings miss | foot | -
+# 90a: 53 blocks apart, way on foot none, a player's way 69, +2 high (needs: D)
+crimson | 90a | Tour 90, leg 1: Fishing hotspots 1 | -373,82,-680 | -406,84,-639 | goals in a row as in a session (Fishing hotspots) | - | -
+# 90b: 47 blocks apart, way on foot 48, a player's way 48, -1 high
+crimson | 90b | Tour 90, leg 2: Fishing hotspots 2 | -406,84,-639 | -373,83,-605 | goals in a row as in a session (Fishing hotspots) | foot | -
+# 90c: 27 blocks apart, way on foot 30, a player's way 30, -9 high
+crimson | 90c | Tour 90, leg 3: Fishing hotspots 3 | -373,83,-605 | -359,74,-584 | goals in a row as in a session (Fishing hotspots) | foot | -
+# 90d: 36 blocks apart, way on foot 44, a player's way 44, +0 high
+crimson | 90d | Tour 90, leg 4: Fishing hotspots 4 | -359,74,-584 | -395,74,-586 | goals in a row as in a session (Fishing hotspots) | foot | -
+# 90e: 30 blocks apart, way on foot 34, a player's way 34, +0 high
+crimson | 90e | Tour 90, leg 5: Fishing hotspots 5 | -395,74,-586 | -425,74,-582 | goals in a row as in a session (Fishing hotspots) | foot | -
+# 90f: 110 blocks apart, way on foot none, a player's way 189, -27 high (needs: D+G)
+crimson | 90f | Tour 90, leg 6: Fishing hotspots 6 | -425,74,-582 | -532,47,-586 | goals in a row as in a session (Fishing hotspots) | - | -
+# 90g: 110 blocks apart, way on foot none, a player's way 121, -1 high (needs: G)
+crimson | 90g | Tour 90, leg 7: Fishing hotspots 7 | -532,47,-586 | -500,46,-481 | goals in a row as in a session (Fishing hotspots) | - | -
+# 90h: 59 blocks apart, way on foot none, a player's way 71, +1 high (needs: G)
+crimson | 90h | Tour 90, leg 8: Fishing hotspots 8 | -500,46,-481 | -474,47,-428 | goals in a row as in a session (Fishing hotspots) | - | -
+# 91a: 39 blocks apart, way on foot 43, a player's way 43, +0 high
+crimson | 91a | Tour 91, leg 1: Fishing hotspots 12 | -318,113,-478 | -279,113,-484 | goals in a row as in a session (Fishing hotspots) | foot | -
+# 91b: 43 blocks apart, way on foot 46, a player's way 46, +0 high
+crimson | 91b | Tour 91, leg 2: Fishing hotspots 13 | -279,113,-484 | -250,113,-516 | goals in a row as in a session (Fishing hotspots) | foot | -
+# 91c: 54 blocks apart, way on foot 66, a player's way 66, -5 high
+crimson | 91c | Tour 91, leg 3: Fishing hotspots 14 | -250,113,-516 | -222,108,-562 | goals in a row as in a session (Fishing hotspots) | foot | -
+# 91d: 70 blocks apart, way on foot none, a player's way 126, +27 high (needs: G)
+crimson | 91d | Tour 91, leg 4: Fishing hotspots 15 | -222,108,-562 | -286,135,-574 | goals in a row as in a session (Fishing hotspots) | - | -
+# 91e: 26 blocks apart, way on foot 27, a player's way 27, +0 high
+crimson | 91e | Tour 91, leg 5: Fishing hotspots 16 | -286,135,-574 | -294,135,-549 | goals in a row as in a session (Fishing hotspots) | foot | -
+# 91f: 45 blocks apart, way on foot none, a player's way 328, +44 high (needs: J+D)
+crimson | 91f | Tour 91, leg 6: Fishing hotspots 17 | -294,135,-549 | -288,179,-541 | goals in a row as in a session (Fishing hotspots) | - | -
+# 91g: 33 blocks apart, way on foot 36, a player's way 36, +3 high
+crimson | 91g | Tour 91, leg 7: Fishing hotspots 18 | -288,179,-541 | -300,182,-510 | goals in a row as in a session (Fishing hotspots) | foot | -
+# 91h: 48 blocks apart, way on foot 49, a player's way 49, -7 high
+crimson | 91h | Tour 91, leg 8: Fishing hotspots 19 | -300,182,-510 | -347,175,-504 | goals in a row as in a session (Fishing hotspots) | foot | -

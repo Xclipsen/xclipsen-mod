@@ -1,0 +1,24 @@
+island | the_end | THE_END | -503,101,-275 | overworld
+
+the_end | 100 | Landing to Pearl Dealer | -503,101,-275 | -505,102,-285 | a way of a normal session | foot | -
+the_end | 101 | Landing to Lone Adventurer | -503,101,-275 | -524,102,-274 | a way of a normal session | foot | -
+the_end | 102 | Landing to Guber | -503,101,-275 | -496,122,-242 | a way of a normal session | foot | -
+the_end | 103 | Landing to Dragon Gate | -503,101,-275 | -596,23,-276 | a way of a normal session | foot | -
+the_end | 104 | Landing to Zealots, north | -503,101,-275 | -622,9,-295 | a way of a normal session | foot | -
+the_end | 105 | /warp drag to Zealots, north | -607,22,-276 | -622,9,-295 | a way of a normal session | foot | -
+the_end | 106 | /warp drag to Zealots, south | -607,22,-276 | -625,8,-256 | a way of a normal session | foot | -
+the_end | 107 | /warp drag to Ender Altar | -607,22,-276 | -668,9,-276 | a way of a normal session | foot | -
+the_end | 108 | /warp drag to Obsidian Defenders | -607,22,-276 | -674,6,-222 | a way of a normal session | foot | -
+the_end | 109 | /warp drag to Watchers | -607,22,-276 | -660,6,-261 | a way of a normal session | foot | -
+the_end | 110 | /warp drag to Tyzzo | -607,22,-276 | -598,6,-273 | a way of a normal session | foot | -
+the_end | 111 | /warp drag to portal to the hideout | -607,22,-276 | -611,6,-276 | a way of a normal session | foot | -
+the_end | 112 | /warp drag to Bedrock Point | -607,22,-276 | -657,27,-241 | a way of a normal session | foot | -
+the_end | 113 | /warp void to Voidling Fanatics | -570,7,-318 | -578,10,-316 | a way of a normal session | foot | -
+the_end | 114 | /warp void to top of the Sepulture | -570,7,-318 | -553,52,-340 | a way of a normal session | foot | -
+the_end | 115 | Zealot Bruisers | -618,86,-204 | -610,85,-196 | a way of a normal session | foot | -
+the_end | 116 | Endstone Protector 1 | -668,9,-276 | -689,7,-272 | a way of a normal session | foot | -
+the_end | 117 | Endstone Protector 2 | -689,7,-272 | -727,7,-284 | a way of a normal session | foot | -
+the_end | 118 | Endstone Protector 3 | -727,7,-284 | -678,7,-332 | a way of a normal session | foot | -
+the_end | 119 | Endstone Protector 4 | -678,7,-332 | -638,7,-327 | a way of a normal session | foot | -
+the_end | 120 | Endstone Protector 5 | -638,7,-327 | -644,7,-269 | a way of a normal session | foot | -
+the_end | 121 | Endstone Protector 6 | -644,7,-269 | -648,6,-218 | a way of a normal session | foot | -

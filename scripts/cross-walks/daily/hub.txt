@@ -1,0 +1,49 @@
+island | hub | HUB | 0,78,-2 | overworld
+
+hub | 100 | Landing to Bazaar | 0,77,-2 | -34,73,-25 | a way of a normal session | foot | -
+hub | 101 | Landing to Auction House | 0,77,-2 | -34,73,-17 | a way of a normal session | foot | -
+hub | 102 | Landing to Bank | 0,77,-2 | -29,73,-38 | a way of a normal session | foot | -
+hub | 103 | Landing to Maddox | 0,77,-2 | -83,69,-131 | a way of a normal session | foot | -
+hub | 104 | Landing to Kat | 0,77,-2 | 10,73,-53 | a way of a normal session | foot | -
+hub | 105 | Landing to Blacksmith | 0,77,-2 | 10,64,-127 | a way of a normal session | foot | -
+hub | 106 | Landing to Rosetta | 0,77,-2 | -55,70,-88 | a way of a normal session | foot | -
+hub | 107 | Landing to Museum curator | 0,77,-2 | 27,69,33 | a way of a normal session | foot | -
+hub | 108 | Landing to Jacob | 0,77,-2 | 81,73,-97 | a way of a normal session | foot | -
+hub | 109 | Landing to Farm Merchant | 0,77,-2 | 62,73,-113 | a way of a normal session | foot | -
+hub | 110 | Landing to Fishing Merchant | 0,77,-2 | 94,69,-46 | a way of a normal session | foot | -
+hub | 111 | Landing to Lumber Merchant | 0,77,-2 | -126,74,-42 | a way of a normal session | foot | -
+hub | 112 | Landing to Hoppity | 0,77,-2 | 23,77,116 | a way of a normal session | foot | -
+hub | 113 | Landing to Weather Station | 0,77,-2 | 1,181,59 | a way of a normal session | foot | -
+hub | 114 | Landing to Coal Mine | 0,77,-2 | -20,70,-175 | a way of a normal session | foot | -
+hub | 115 | Landing to Graveyard | 0,77,-2 | -118,73,-102 | a way of a normal session | foot | -
+hub | 116 | Landing to Colosseum | 0,77,-2 | 150,68,126 | a way of a normal session | foot | -
+hub | 117 | Landing to Tia the Fairy | 0,77,-2 | 119,66,148 | a way of a normal session | foot | -
+hub | 118 | Landing to Plumber Joe | 0,77,-2 | 128,70,-63 | a way of a normal session | foot | -
+hub | 119 | Landing to Seymour | 0,77,-2 | 28,67,-40 | a way of a normal session | foot | -
+hub | 120 | Landing to Thaumaturgist | 0,77,-2 | -60,70,-71 | a way of a normal session | foot | -
+hub | 121 | Landing to Pat | 0,77,-2 | -89,74,-96 | a way of a normal session | foot | -
+hub | 122 | Landing to Taylor | 0,77,-2 | 36,75,-41 | a way of a normal session | foot | -
+hub | 123 | Landing to Lighthouse | 0,77,-2 | 124,87,-36 | a way of a normal session | foot | -
+hub | 124 | /warp crypt to Crypt Ghouls | -161,62,-107 | -152,60,-102 | a way of a normal session | foot | -
+hub | 125 | /warp crypt to Golden Ghoul | -161,62,-107 | -133,49,-114 | a way of a normal session | foot | -
+hub | 126 | /warp crypt to Maddox | -161,62,-107 | -83,69,-131 | a way of a normal session | foot | -
+hub | 127 | /warp castle to Castle | -250,130,44 | -201,90,81 | a way of a normal session | foot | -
+hub | 128 | /warp castle to Castle, back | -250,130,44 | -209,92,47 | a way of a normal session | foot | -
+hub | 129 | /warp castle to Hub landing | -250,130,44 | 0,77,-2 | a way of a normal session | foot | -
+hub | 130 | /warp da to Tavern | 91,75,173 | 118,69,163 | a way of a normal session | foot | -
+hub | 131 | /warp da to Romero's House | 91,75,173 | 140,112,122 | a way of a normal session | foot | -
+hub | 132 | /warp da to Fairy Pond | 91,75,173 | 106,66,139 | a way of a normal session | foot | -
+hub | 133 | /warp wizard to foot of the tower | 44,119,93 | 39,78,101 | a way of a normal session | foot | -
+hub | 134 | /warp wizard to Hoppity | 44,119,93 | 23,77,116 | a way of a normal session | foot | -
+hub | 135 | /warp carnival to Fisherman | -87,71,-2 | -81,73,29 | a way of a normal session | foot | -
+hub | 136 | /warp carnival to Cowboy | -87,71,-2 | -104,71,38 | a way of a normal session | foot | -
+hub | 137 | /warp carnival to Pirateman | -87,71,-2 | -107,74,28 | a way of a normal session | foot | -
+hub | 138 | Bazaar to Blacksmith | -34,73,-25 | 10,64,-127 | a way of a normal session | foot | -
+hub | 139 | Blacksmith to Museum curator | 10,64,-127 | 27,69,33 | a way of a normal session | foot | -
+hub | 140 | Fishing hotspots 1 | 94,69,-46 | 97,64,-57 | a way of a normal session | foot | -
+hub | 141 | Fishing hotspots 2 | 97,64,-57 | 114,62,-57 | a way of a normal session | foot | -
+hub | 142 | Fishing hotspots 3 | 114,62,-57 | 86,62,-23 | a way of a normal session | foot | -
+hub | 143 | Fishing hotspots 4 | 86,62,-23 | 51,70,-26 | a way of a normal session | foot | -
+hub | 144 | Fishing hotspots 5 | 51,70,-26 | 47,69,-59 | a way of a normal session | foot | -
+hub | 145 | Fishing hotspots 6 | 47,69,-59 | 59,67,43 | a way of a normal session | foot | -
+hub | 146 | Fishing hotspots 7 | 59,67,43 | 110,63,129 | a way of a normal session | foot | -

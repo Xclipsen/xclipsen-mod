@@ -3,13 +3,14 @@
 
 Usage: scripts/cross-walks-report.py [--top 20] [--profiles p1] [--history <file.tsv>] <name>=<out folder> [<name>=<out folder> ...]
 
-The last folder is the state in question, the others stand beside it. An incident is a chain of findings close together, named after the
+The last folder is the state in question, the others stand beside it; way by way it is compared with the first. An incident is a chain of findings close together, named after the
 first one; its cost is the time against a steady sprint. "per 100" always means per 100 blocks walked on foot.
 """
 import argparse
 import collections
 import os
 import re
+import statistics
 import sys
 
 W = "island id profile seed leg outcome ticks walked flown straight replans legs warps slow first keys rest moving hurt swings start goal best_ticks best_blocks beside turned pans jumps".split()
@@ -131,6 +132,39 @@ def causes(states, top):
          ["#", "Cause", *(state.name for state in states), "Count", "Islands", "Lost ticks each", "Where", "Samples (island, trip, player#seed, tick, place)"], table)
 
 
+def compare(old, new, top):
+    """The same ways in two states: is a difference more than chance, which ways are lost, and which take longer."""
+    sides = [{(w["profile"], w["island"], w["id"], w["leg"], w["seed"]): w for w in state.walks} for state in (old, new)]
+    falls = [collections.Counter(f["profile"] for f in state.findings if f["kind"] == "fall") for state in (old, new)]
+    both = sorted(sides[0].keys() & sides[1].keys())
+    table, changes = [], []
+    for profile in sorted({key[0] for key in both}):
+        pairs = [(key, sides[0][key], sides[1][key]) for key in both if key[0] == profile]
+        ways = collections.defaultdict(list)
+        for key, before, after in pairs:
+            if before["outcome"] == after["outcome"] == "arrived":
+                ways[key[:4]].append((after["ticks"] - before["ticks"], before["ticks"]))
+        total = sum(ticks for runs in ways.values() for _, ticks in runs) or 1.0
+        change = sum(more for runs in ways.values() for more, _ in runs)
+        # Over the seeds of each way: with one seed there is nothing to tell chance from.
+        spread = sum(statistics.variance([more for more, _ in runs]) * len(runs) for runs in ways.values() if len(runs) > 1) ** 0.5
+        chance = f"{100 * spread / total:.2f}" if any(len(runs) > 1 for runs in ways.values()) else "one seed"
+        arrived = [sum(walk["outcome"] == "arrived" for walk in side) for side in ([p[1] for p in pairs], [p[2] for p in pairs])]
+        same = sum(before["outcome"] == after["outcome"] and before["ticks"] == after["ticks"] for _, before, after in pairs)
+        table.append([profile, len(pairs), " -> ".join(map(str, arrived)), f"{100 * change / total:+.2f}", chance, same, f"{falls[0][profile]} -> {falls[1][profile]}",
+                      " -> ".join(text(sum(walk["hurt"] for walk in side)) for side in ([p[1] for p in pairs], [p[2] for p in pairs]))])
+        changes += [(statistics.mean(more for more, _ in runs), key, runs) for key, runs in ways.items()]
+    show(f"Way by way, {old.name} -> {new.name}", ["Player", "Walks in both", "Arrived", "Ticks %", "+- %", "Same tick for tick", "Falls (all walks)", "Ticks in harm"], table)
+    samples = {key[:4]: sides[0][key] for key in both}
+    show(f"The {top} ways that lose most time in {new.name} (mean over the seeds)", ["Player", "Way", "Ticks more", "Of", "Seeds", "From -> to"],
+         [[key[0], f"{key[1]} {key[2]} leg {key[3]}", f"{more:+.0f}", text(statistics.mean(ticks for _, ticks in runs)), len(runs), f"{samples[key]['start']} -> {samples[key]['goal']}"]
+          for more, key, runs in sorted(changes, key=lambda change: -change[0])[:top] if more > 0])
+    lost = [key for key in both if (sides[0][key]["outcome"] == "arrived") != (sides[1][key]["outcome"] == "arrived")]
+    if lost:
+        show("Walks that arrive in only one of them", ["Player", "Way", "Seed", "From -> to", old.name, new.name],
+             [[key[0], f"{key[1]} {key[2]} leg {key[3]}", key[4], f"{sides[0][key]['start']} -> {sides[0][key]['goal']}", outcome(sides[0][key]), outcome(sides[1][key])] for key in lost])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--top", type=int, default=20)
@@ -147,6 +181,8 @@ def main():
         if any(state.walks for state in group):
             values = [numbers(state) for state in group]
             show(title, ["", *(state.name for state in group)], [[name, *(text(value[name]) for value in values)] for name in values[0]])
+    if len(states) > 1:
+        compare(states[0], states[-1], options.top)
     causes(foot, options.top)
     if warps[-1].walks:
         causes(warps, max(5, options.top // 2))

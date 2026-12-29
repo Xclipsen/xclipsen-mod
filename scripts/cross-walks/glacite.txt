@@ -1,0 +1,69 @@
+# Whole crossings for the simulation and the offline walks (scripts/cross-walks.sh). See README.md here.
+# Same format as src/testmod/resources/xclipsen_testmod_trips. Trips named "Tour n" belong together: each leg starts where the last one ended.
+
+island | glacite | DWARVEN_MINES | -9,122,227 | overworld
+
+# 40a: 304 blocks apart, way on foot 379, +0 high
+glacite | 40a | -103 128 476 to Dwarven Base Camp | -103,128,476 | 4,128,191 | one end of the island to the other | foot | -
+# 40b: 304 blocks apart, way on foot 375, +0 high
+glacite | 40b | Dwarven Base Camp to -103 128 476 | 4,128,191 | -103,128,476 | one end of the island to the other, the way back | foot | -
+# 41a: 123 blocks apart, way on foot 622, +19 high
+glacite | 41a | Dwarven Base Camp to -112 147 227 | 4,128,191 | -112,147,227 | one end of the island to the other | foot | -
+# 41b: 123 blocks apart, way on foot 614, -19 high
+glacite | 41b | -112 147 227 to Dwarven Base Camp | -112,147,227 | 4,128,191 | one end of the island to the other, the way back | foot | -
+# 42a: 292 blocks apart, way on foot 573, -26 high
+glacite | 42a | -112 147 227 to 93 121 434 | -112,147,227 | 93,121,434 | one end of the island to the other | foot | -
+# 42b: 292 blocks apart, way on foot 587, +26 high
+glacite | 42b | 93 121 434 to -112 147 227 | 93,121,434 | -112,147,227 | one end of the island to the other, the way back | foot | -
+# 43a: 241 blocks apart, way on foot 532, -22 high
+glacite | 43a | -107 148 308 to 120 126 386 | -107,148,308 | 120,126,386 | one end of the island to the other | foot | -
+# 43b: 241 blocks apart, way on foot 542, +22 high
+glacite | 43b | 120 126 386 to -107 148 308 | 120,126,386 | -107,148,308 | one end of the island to the other, the way back | foot | -
+# 44a: 276 blocks apart, way on foot 348, -11 high
+glacite | 44a | -103 128 476 to 101 117 290 | -103,128,476 | 101,117,290 | one end of the island to the other | foot | -
+# 44b: 276 blocks apart, way on foot 351, +11 high
+glacite | 44b | 101 117 290 to -103 128 476 | 101,117,290 | -103,128,476 | one end of the island to the other, the way back | foot | -
+# 45a: 133 blocks apart, way on foot 517, -27 high
+glacite | 45a | -107 148 308 to Glacite Tunnels | -107,148,308 | 9,121,249 | one end of the island to the other | foot | -
+# 45b: 133 blocks apart, way on foot 530, +27 high
+glacite | 45b | Glacite Tunnels to -107 148 308 | 9,121,249 | -107,148,308 | one end of the island to the other, the way back | foot | -
+# 46a: 115 blocks apart, way on foot 364, -43 high
+glacite | 46a | 110 160 396 to 101 117 290 | 110,160,396 | 101,117,290 | from the highest to the deepest place | foot | -
+# 46b: 115 blocks apart, way on foot 383, +43 high
+glacite | 46b | 101 117 290 to 110 160 396 | 101,117,290 | 110,160,396 | from the highest to the deepest place, the way back | foot | -
+# 47a: 213 blocks apart, way on foot 479, +26 high
+glacite | 47a | 93 121 434 to -33 147 264 | 93,121,434 | -33,147,264 | through the middle | foot | -
+# 47b: 213 blocks apart, way on foot 463, -26 high
+glacite | 47b | -33 147 264 to 93 121 434 | -33,147,264 | 93,121,434 | through the middle, the way back | foot | -
+# 60a: 87 blocks apart, way on foot 119, +0 high
+glacite | 60a | Tour 60, leg 1: to -33 147 264 | -112,147,227 | -33,147,264 | goals in a row without a new start | foot | -
+# 60b: 84 blocks apart, way on foot 504, -19 high
+glacite | 60b | Tour 60, leg 2: to Dwarven Base Camp | -33,147,264 | 4,128,191 | goals in a row without a new start | foot | -
+# 60c: 98 blocks apart, way on foot 474, +16 high
+glacite | 60c | Tour 60, leg 3: to 2Mithril | 4,128,191 | 60,144,270 | goals in a row without a new start | foot | -
+# 60d: 77 blocks apart, way on foot 139, +7 high
+glacite | 60d | Tour 60, leg 4: to 103 151 334 | 60,144,270 | 103,151,334 | goals in a row without a new start | foot | -
+# 60e: 105 blocks apart, way on foot 330, -30 high
+glacite | 60e | Tour 60, leg 5: to 93 121 434 | 103,151,334 | 93,121,434 | goals in a row without a new start | foot | -
+# 60f: 71 blocks apart, way on foot 104, +3 high
+glacite | 60f | Tour 60, leg 6: to 24 124 451 | 93,121,434 | 24,124,451 | goals in a row without a new start | foot | -
+# 60g: 129 blocks apart, way on foot 149, +4 high
+glacite | 60g | Tour 60, leg 7: to -103 128 476 | 24,124,451 | -103,128,476 | goals in a row without a new start | foot | -
+# 60h: 115 blocks apart, way on foot 155, +7 high
+glacite | 60h | Tour 60, leg 8: to -115 135 362 | -103,128,476 | -115,135,362 | goals in a row without a new start | foot | -
+# 61a: 90 blocks apart, way on foot 129, +2 high
+glacite | 61a | Tour 61, leg 1: to -63 130 395 | -103,128,476 | -63,130,395 | short goals in a row | foot | -
+# 61b: 62 blocks apart, way on foot 73, +5 high
+glacite | 61b | Tour 61, leg 2: to -115 135 362 | -63,130,395 | -115,135,362 | short goals in a row | foot | -
+# 61c: 99 blocks apart, way on foot 111, -14 high
+glacite | 61c | Tour 61, leg 3: to -82 121 270 | -115,135,362 | -82,121,270 | short goals in a row | foot | -
+# 61d: 93 blocks apart, way on foot 123, +0 high
+glacite | 61d | Tour 61, leg 4: to Glacite Tunnels | -82,121,270 | 9,121,249 | short goals in a row | foot | -
+# 61e: 59 blocks apart, way on foot 64, +7 high
+glacite | 61e | Tour 61, leg 5: to Dwarven Base Camp | 9,121,249 | 4,128,191 | short goals in a row | foot | -
+# 61f: 139 blocks apart, way on foot 169, -11 high
+glacite | 61f | Tour 61, leg 6: to 101 117 290 | 4,128,191 | 101,117,290 | short goals in a row | foot | -
+# 61g: 102 blocks apart, way on foot 110, +8 high
+glacite | 61g | Tour 61, leg 7: to 10 125 335 | 101,117,290 | 10,125,335 | short goals in a row | foot | -
+# 61h: 129 blocks apart, way on foot 142, -4 high
+glacite | 61h | Tour 61, leg 8: to 93 121 434 | 10,125,335 | 93,121,434 | short goals in a row | foot | -

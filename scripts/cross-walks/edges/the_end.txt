@@ -1,0 +1,32 @@
+island | the_end | THE_END | -503,101,-275 | overworld
+
+the_end | 201a | edge 201 (part A) | -590,68,-380 | -553,51,-342 | begins on a edge | foot | -
+the_end | 202a | edge 202 (part A) | -711,25,-335 | -720,5,-286 | begins on a edge | foot | -
+the_end | 203a | edge 203 (part A) | -560,43,-379 | -569,72,-328 | begins on a edge | foot | -
+the_end | 204a | edge 204 (part A) | -767,12,-249 | -720,5,-286 | begins on a edge | foot | -
+the_end | 205a | edge 205 (part A) | -720,43,-305 | -701,18,-311 | begins on a edge | foot | -
+the_end | 206a | edge 206 (part A) | -541,72,-264 | -529,68,-291 | begins on a edge | foot | -
+the_end | 207a | edge 207 (part A) | -734,15,-223 | -675,5,-222 | begins on a edge | foot | -
+the_end | 208a | edge 208 (part A) | -613,62,-242 | -565,51,-236 | begins on a edge | foot | -
+the_end | 209a | edge 209 (part A) | -648,146,-188 | -635,123,-214 | begins on a edge | foot | -
+the_end | 210a | edge 210 (part A) | -661,20,-305 | -606,29,-289 | begins on a edge | foot | -
+the_end | 211a | edge 211 (part A) | -695,13,-185 | -675,5,-222 | begins on a edge | foot | -
+the_end | 212a | edge 212 (part A) | -647,54,-170 | -602,55,-198 | begins on a edge | foot | -
+the_end | 213a | edge 213 (part A) | -758,25,-289 | -720,5,-286 | begins on a edge | foot | -
+the_end | 214a | edge 214 (part A) | -593,78,-203 | -565,51,-236 | begins on a edge | foot | -
+the_end | 215a | edge 215 (part A) | -534,81,-176 | -500,97,-177 | begins on a edge | foot | -
+the_end | 216a | edge 216 (part A) | -603,33,-169 | -602,55,-198 | begins on a edge | foot | -
+the_end | 217a | edge 217 (part A) | -712,25,-334 | -690,5,-336 | begins on a edge | foot | -
+the_end | 218a | edge 218 (part A) | -704,18,-351 | -708,5,-312 | begins on a edge | foot | -
+the_end | 219a | edge 219 (part A) | -716,93,-220 | -689,122,-259 | begins on a edge | foot | -
+the_end | 220a | edge 220 (part A) | -705,111,-190 | -646,122,-184 | begins on a edge | foot | -
+the_end | 221a | edge 221 (part A) | -672,13,-361 | -658,5,-323 | begins on a edge | foot | -
+the_end | 222a | edge 222 (part A) | -703,17,-375 | -690,5,-336 | begins on a edge | foot | -
+the_end | 223a | edge 223 (part A) | -742,37,-341 | -701,18,-311 | begins on a edge | foot | -
+the_end | 224a | edge 224 (part A) | -607,24,-310 | -591,11,-334 | begins on a edge | foot | -
+the_end | 225a | edge 225 (part A) | -556,9,-396 | -596,13,-362 | begins on a edge | foot | -
+the_end | 226a | edge 226 (part A) | -632,30,-214 | -581,54,-214 | begins on a edge | foot | -
+the_end | 227a | edge 227 (part A) | -656,122,-247 | -669,116,-274 | begins on a edge | foot | -
+the_end | 228a | edge 228 (part A) | -733,15,-286 | -720,5,-286 | begins on a edge | foot | -
+the_end | 229a | edge 229 (part A) | -617,13,-163 | -592,28,-200 | begins on a edge | foot | -
+the_end | 230a | edge 230 (part A) | -613,71,-241 | -610,84,-196 | begins on a edge | foot | -

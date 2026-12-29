@@ -1,0 +1,6 @@
+# Additions to islands/cross/deep_caverns.txt: what players do there and the crossings miss. Written by islands/work/ways/extra.py; starts and goals are snapped to a dry stand.
+
+island | deep_caverns | DEEP_CAVERNS | -28,109,-387 | overworld
+
+# 70a: 18 blocks apart, way on foot 19, a player's way 19, -1 high
+deep_caverns | 70a | Lift, Diamond to Rhys | -29,13,-425 | -40,12,-411 | a daily way the crossings miss | foot | -

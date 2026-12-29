@@ -1,0 +1,82 @@
+island | glacite | DWARVEN_MINES | -9,122,227 | overworld
+
+glacite | 100 | /warp camp to Emissary Lissandra | 0,128,200 | 2,122,236 | a way of a normal session | foot | -
+glacite | 101 | /warp camp to Fossil Research Center | 0,128,200 | 19,121,228 | a way of a normal session | foot | -
+glacite | 102 | /warp camp to Dr. Stone | 0,128,200 | 27,121,237 | a way of a normal session | foot | -
+glacite | 103 | /warp camp to Campfire | 0,128,200 | -7,126,227 | a way of a normal session | foot | -
+glacite | 104 | /warp camp to Great Glacite Lake | 0,128,200 | 14,138,408 | a way of a normal session | foot | -
+glacite | 105 | /warp camp to Grandpa Wolf | 0,128,200 | -56,126,331 | a way of a normal session | foot | -
+glacite | 106 | /warp camp to Fossil Muncher | 0,128,200 | -27,126,300 | a way of a normal session | foot | -
+glacite | 107 | /warp camp to Amber | 0,128,200 | 74,119,304 | a way of a normal session | foot | -
+glacite | 108 | /warp camp to Amethyst | 0,128,200 | 17,128,304 | a way of a normal session | foot | -
+glacite | 109 | /warp camp to Aquamarine | 0,128,200 | 51,118,302 | a way of a normal session | foot | -
+glacite | 110 | /warp camp to Citrine | 0,128,200 | -95,146,259 | a way of a normal session | foot | -
+glacite | 111 | /warp camp to Jade | 0,128,200 | 33,147,296 | a way of a normal session | foot | -
+glacite | 112 | /warp camp to Mithril | 0,128,200 | 7,125,253 | a way of a normal session | foot | -
+glacite | 113 | /warp camp to Onyx | 0,128,200 | 5,129,308 | a way of a normal session | foot | -
+glacite | 114 | /warp camp to Peridot | 0,128,200 | 81,145,272 | a way of a normal session | foot | -
+glacite | 115 | /warp camp to Ruby | 0,128,200 | -13,151,293 | a way of a normal session | foot | -
+glacite | 116 | /warp camp to Sapphire | 0,128,200 | -34,148,251 | a way of a normal session | foot | -
+glacite | 117 | /warp camp to Topaz | 0,128,200 | -47,150,327 | a way of a normal session | foot | -
+glacite | 118 | /warp camp to Tungsten | 0,128,200 | -47,145,243 | a way of a normal session | foot | -
+glacite | 119 | /warp camp to Umber | 0,128,200 | 26,120,268 | a way of a normal session | foot | -
+glacite | 120 | /warp camp to Amber, far | 0,128,200 | -62,146,437 | a way of a normal session | foot | -
+glacite | 121 | /warp camp to Amethyst, far | 0,128,200 | 19,125,448 | a way of a normal session | foot | -
+glacite | 122 | /warp camp to Aquamarine, far | 0,128,200 | 8,141,411 | a way of a normal session | foot | -
+glacite | 123 | /warp camp to Citrine, far | 0,128,200 | -52,144,412 | a way of a normal session | foot | -
+glacite | 124 | /warp camp to Jade, far | 0,128,200 | 108,126,384 | a way of a normal session | foot | -
+glacite | 125 | /warp camp to Mithril, far | 0,128,200 | 42,129,451 | a way of a normal session | foot | -
+glacite | 126 | /warp camp to Onyx, far | 0,128,200 | -2,141,437 | a way of a normal session | foot | -
+glacite | 127 | /warp camp to Peridot, far | 0,128,200 | -73,124,458 | a way of a normal session | foot | -
+glacite | 128 | /warp camp to Ruby, far | 0,128,200 | 72,120,344 | a way of a normal session | foot | -
+glacite | 129 | /warp camp to Sapphire, far | 0,128,200 | -83,126,454 | a way of a normal session | foot | -
+glacite | 130 | /warp camp to Topaz, far | 0,128,200 | 74,134,377 | a way of a normal session | foot | -
+glacite | 131 | /warp camp to Tungsten, far | 0,128,200 | -39,119,465 | a way of a normal session | foot | -
+glacite | 132 | /warp camp to Umber, far | 0,128,200 | -102,128,475 | a way of a normal session | foot | -
+glacite | 133 | Amber 1 | 74,119,304 | 75,151,320 | a way of a normal session | foot | -
+glacite | 134 | Amber 2 | 75,151,320 | 40,124,359 | a way of a normal session | foot | -
+glacite | 135 | Amber 3 | 40,124,359 | -66,129,316 | a way of a normal session | foot | -
+glacite | 136 | Amethyst 1 | 17,128,304 | 58,136,352 | a way of a normal session | foot | -
+glacite | 137 | Amethyst 2 | 58,136,352 | 19,125,448 | a way of a normal session | foot | -
+glacite | 138 | Amethyst 3 | 19,125,448 | -15,120,445 | a way of a normal session | foot | -
+glacite | 139 | Aquamarine 1 | 51,118,302 | 3,137,369 | a way of a normal session | foot | -
+glacite | 140 | Aquamarine 2 | 3,137,369 | 8,141,411 | a way of a normal session | foot | -
+glacite | 141 | Aquamarine 3 | 8,141,411 | -96,151,355 | a way of a normal session | foot | -
+glacite | 142 | Citrine 1 | -95,146,259 | -52,144,412 | a way of a normal session | foot | -
+glacite | 143 | Citrine 2 | -52,144,412 | 38,121,386 | a way of a normal session | foot | -
+glacite | 144 | Citrine 3 | 38,121,386 | 101,152,344 | a way of a normal session | foot | -
+glacite | 145 | Jade 1 | 33,147,296 | 12,149,329 | a way of a normal session | foot | -
+glacite | 146 | Jade 2 | 12,149,329 | -47,124,306 | a way of a normal session | foot | -
+glacite | 147 | Jade 3 | -47,124,306 | -101,149,299 | a way of a normal session | foot | -
+glacite | 148 | Mithril 1 | 7,125,253 | -6,153,253 | a way of a normal session | foot | -
+glacite | 149 | Mithril 2 | -6,153,253 | -31,153,278 | a way of a normal session | foot | -
+glacite | 150 | Mithril 3 | -31,153,278 | -19,126,284 | a way of a normal session | foot | -
+glacite | 151 | Onyx 1 | 5,129,308 | -68,132,407 | a way of a normal session | foot | -
+glacite | 152 | Onyx 2 | -68,132,407 | -2,141,437 | a way of a normal session | foot | -
+glacite | 153 | Onyx 3 | -2,141,437 | 77,120,410 | a way of a normal session | foot | -
+glacite | 154 | Peridot 1 | 81,145,272 | 91,124,397 | a way of a normal session | foot | -
+glacite | 155 | Peridot 2 | 91,124,397 | -73,124,458 | a way of a normal session | foot | -
+glacite | 156 | Peridot 3 | -73,124,458 | -62,149,300 | a way of a normal session | foot | -
+glacite | 157 | Ruby 1 | -13,151,293 | 72,120,344 | a way of a normal session | foot | -
+glacite | 158 | Sapphire 1 | -34,148,251 | 16,147,270 | a way of a normal session | foot | -
+glacite | 159 | Sapphire 2 | 16,147,270 | 66,118,271 | a way of a normal session | foot | -
+glacite | 160 | Sapphire 3 | 66,118,271 | 100,152,306 | a way of a normal session | foot | -
+glacite | 161 | Topaz 1 | -47,150,327 | 74,134,377 | a way of a normal session | foot | -
+glacite | 162 | Tungsten 1 | -47,145,243 | -66,146,246 | a way of a normal session | foot | -
+glacite | 163 | Tungsten 2 | -66,146,246 | -59,121,243 | a way of a normal session | foot | -
+glacite | 164 | Tungsten 3 | -59,121,243 | -43,148,272 | a way of a normal session | foot | -
+glacite | 165 | Umber 1 | 26,120,268 | 20,146,276 | a way of a normal session | foot | -
+glacite | 166 | Umber 2 | 20,146,276 | -4,151,296 | a way of a normal session | foot | -
+glacite | 167 | Umber 3 | -4,151,296 | 5,149,324 | a way of a normal session | foot | -
+glacite | 168 | Amber to Amethyst | -62,146,437 | -110,136,360 | a way of a normal session | foot | -
+glacite | 169 | Amethyst to Aquamarine | -110,136,360 | 51,118,302 | a way of a normal session | foot | -
+glacite | 170 | Aquamarine to Citrine | 51,118,302 | 101,152,344 | a way of a normal session | foot | -
+glacite | 171 | Citrine to Jade | 101,152,344 | -101,149,299 | a way of a normal session | foot | -
+glacite | 172 | Jade to Mithril | -101,149,299 | 22,141,380 | a way of a normal session | foot | -
+glacite | 173 | Mithril to Onyx | 22,141,380 | -2,141,437 | a way of a normal session | foot | -
+glacite | 174 | Onyx to Peridot | -2,141,437 | -73,124,458 | a way of a normal session | foot | -
+glacite | 175 | Peridot to Ruby | -73,124,458 | 72,120,344 | a way of a normal session | foot | -
+glacite | 176 | Ruby to Sapphire | 72,120,344 | -7,129,325 | a way of a normal session | foot | -
+glacite | 177 | Sapphire to Topaz | -7,129,325 | 74,134,377 | a way of a normal session | foot | -
+glacite | 178 | Topaz to Tungsten | 74,134,377 | -57,127,426 | a way of a normal session | foot | -
+glacite | 179 | Tungsten to Umber | -57,127,426 | 38,122,371 | a way of a normal session | foot | -

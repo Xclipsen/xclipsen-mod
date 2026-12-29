@@ -1,0 +1,91 @@
+# Whole crossings for the simulation and the offline walks (scripts/cross-walks.sh). See README.md here.
+# Same format as src/testmod/resources/xclipsen_testmod_trips. Trips named "Tour n" belong together: each leg starts where the last one ended.
+
+island | hub | HUB | 0,78,-2 | overworld
+
+# 40a: 466 blocks apart, way on foot 515, -17 high
+hub | 40a | -283 90 100 to 135 73 -106 (part A) | -283,90,100 | 135,73,-106 | one end of the island to the other | foot | -
+# 40b: 466 blocks apart, way on foot 525, +17 high
+hub | 40b | 135 73 -106 to -283 90 100 (part A) | 135,73,-106 | -283,90,100 | one end of the island to the other, the way back | foot | -
+# 41a: 389 blocks apart, way on foot 598, -24 high
+hub | 41a | 66 66 193 to -136 42 -139 (part A) | 66,66,193 | -136,42,-139 | one end of the island to the other | foot | -
+# 41b: 389 blocks apart, way on foot 598, +24 high
+hub | 41b | -136 42 -139 to 66 66 193 (part A) | -136,42,-139 | 66,66,193 | one end of the island to the other, the way back | foot | -
+# 42a: 424 blocks apart, way on foot 625, +21 high
+hub | 42a | -283 90 100 to Romero's House (part A) | -283,90,100 | 140,111,122 | one end of the island to the other | foot | -
+# 42b: 424 blocks apart, way on foot 580, -21 high
+hub | 42b | Romero's House to -283 90 100 (part A) | 140,111,122 | -283,90,100 | one end of the island to the other, the way back | foot | -
+# 43a: 360 blocks apart, way on foot 597, -35 high
+hub | 43a | 66 66 193 to Mort (part A) | 66,66,193 | -102,31,-124 | one end of the island to the other | foot | -
+# 43b: 360 blocks apart, way on foot 616, +35 high
+hub | 43b | Mort to 66 66 193 (part A) | -102,31,-124 | 66,66,193 | one end of the island to the other, the way back | foot | -
+# 44a: 386 blocks apart, way on foot 690, +69 high
+hub | 44a | -136 42 -139 to Romero's House (part A) | -136,42,-139 | 140,111,122 | one end of the island to the other | foot | -
+# 44b: 386 blocks apart, way on foot 587, -69 high
+hub | 44b | Romero's House to -136 42 -139 (part A) | 140,111,122 | -136,42,-139 | one end of the island to the other, the way back | foot | -
+# 45a: 243 blocks apart, way on foot 470, -138 high
+hub | 45a | Scoop to Mort (part A) | -53,169,70 | -102,31,-124 | one end of the island to the other | foot | -
+# 45b: 243 blocks apart, way on foot 643, +138 high
+hub | 45b | Mort to Scoop (part A) | -102,31,-124 | -53,169,70 | one end of the island to the other, the way back | foot | -
+# 46a: 222 blocks apart, way on foot 391, +11 high
+hub | 46a | Damia to 66 66 193 (part A) | -18,55,-12 | 66,66,193 | through the middle | foot | -
+# 46b: 222 blocks apart, way on foot 382, -11 high
+hub | 46b | 66 66 193 to Damia (part A) | 66,66,193 | -18,55,-12 | through the middle, the way back | foot | -
+# 47a: 114 blocks apart, way on foot 194, +4 high
+hub | 47a | Landing to -65 81 -96 (part A) | 0,77,-2 | -65,81,-96 | a daily way from a landing | foot | -
+# 47b: 114 blocks apart, way on foot 155, -4 high
+hub | 47b | -65 81 -96 to Landing (part A) | -65,81,-96 | 0,77,-2 | a daily way from a landing, the way back | foot | -
+# 48a: 151 blocks apart, way on foot 197, +1 high
+hub | 48a | /warp museum to 135 73 -106 (part A) | 29,72,1 | 135,73,-106 | a daily way from a landing | foot | -
+# 48b: 151 blocks apart, way on foot 197, -1 high
+hub | 48b | 135 73 -106 to /warp museum (part A) | 135,73,-106 | 29,72,1 | a daily way from a landing, the way back | foot | -
+# 49a: 128 blocks apart, way on foot 208, +2 high
+hub | 49a | /warp elizabeth to -65 81 -96 (part A) | -4,79,16 | -65,81,-96 | a daily way from a landing | foot | -
+# 49b: 128 blocks apart, way on foot 171, -2 high
+hub | 49b | -65 81 -96 to /warp elizabeth (part A) | -65,81,-96 | -4,79,16 | a daily way from a landing, the way back | foot | -
+# 60a: 143 blocks apart, way on foot 307, +22 high
+hub | 60a | Tour 60, leg 1: to Smelter Sienna (part A) | -136,42,-139 | -4,64,-188 | goals in a row without a new start | foot | -
+# 60b: 162 blocks apart, way on foot 190, +9 high
+hub | 60b | Tour 60, leg 2: to 135 73 -106 (part A) | -4,64,-188 | 135,73,-106 | goals in a row without a new start | foot | -
+# 60c: 94 blocks apart, way on foot 125, -6 high
+hub | 60c | Tour 60, leg 3: to 72 67 -36 (part A) | 135,73,-106 | 72,67,-36 | goals in a row without a new start | foot | -
+# 60d: 178 blocks apart, way on foot 356, +44 high
+hub | 60d | Tour 60, leg 4: to Romero's House (part A) | 72,67,-36 | 140,111,122 | goals in a row without a new start | foot | -
+# 60e: 112 blocks apart, way on foot 154, -45 high
+hub | 60e | Tour 60, leg 5: to 66 66 193 (part A) | 140,111,122 | 66,66,193 | goals in a row without a new start | foot | -
+# 60f: 159 blocks apart, way on foot 232, +11 high
+hub | 60f | Tour 60, leg 6: to -76 77 123 (part A) | 66,66,193 | -76,77,123 | goals in a row without a new start | foot | -
+# 60g: 209 blocks apart, way on foot 249, +13 high
+hub | 60g | Tour 60, leg 7: to -283 90 100 (part A) | -76,77,123 | -283,90,100 | goals in a row without a new start | foot | -
+# 61a: 149 blocks apart, way on foot 183, -16 high
+hub | 61a | Tour 61, leg 1: to -194 74 -18 (part A) | -283,90,100 | -194,74,-18 | short goals in a row | foot | -
+# 61b: 98 blocks apart, way on foot 107, -3 high
+hub | 61b | Tour 61, leg 2: to Carnival Pirateman (part A) | -194,74,-18 | -107,71,28 | short goals in a row | foot | -
+# 61c: 100 blocks apart, way on foot 116, +6 high
+hub | 61c | Tour 61, leg 3: to -76 77 123 (part A) | -107,71,28 | -76,77,123 | short goals in a row | foot | -
+# 61d: 119 blocks apart, way on foot 211, +48 high
+hub | 61d | Tour 61, leg 4: to Mountain (part A) | -76,77,123 | 25,125,83 | short goals in a row | foot | -
+# 61e: 99 blocks apart, way on foot 106, -54 high
+hub | 61e | Tour 61, leg 5: to 103 71 56 (part A) | 25,125,83 | 103,71,56 | short goals in a row | foot | -
+# 61f: 97 blocks apart, way on foot 135, -4 high
+hub | 61f | Tour 61, leg 6: to 72 67 -36 (part A) | 103,71,56 | 72,67,-36 | short goals in a row | foot | -
+# 61g: 45 blocks apart, way on foot 65, +6 high
+hub | 61g | Tour 61, leg 7: to /warp taylor (part A) | 72,67,-36 | 28,73,-42 | short goals in a row | foot | -
+# 61h: 43 blocks apart, way on foot 47, -1 high
+hub | 61h | Tour 61, leg 8: to /warp museum (part A) | 28,73,-42 | 29,72,1 | short goals in a row | foot | -
+# 50a: 17 blocks apart, way on foot 18, -7 high
+hub | 50a | Mountain to Mountain (part B) | 3,186,65 | 6,179,50 | one end of the island to the other | foot | -
+# 50b: 17 blocks apart, way on foot 22, +7 high
+hub | 50b | Mountain to Mountain (part B) | 6,179,50 | 3,186,65 | one end of the island to the other, the way back | foot | -
+# 51a: 9 blocks apart, way on foot 22, -6 high
+hub | 51a | Mountain to Sunny (part B) | 3,186,65 | -1,180,60 | one end of the island to the other | foot | -
+# 51b: 9 blocks apart, way on foot 25, +6 high
+hub | 51b | Sunny to Mountain (part B) | -1,180,60 | 3,186,65 | one end of the island to the other, the way back | foot | -
+# 52a: 10 blocks apart, way on foot 8, -6 high
+hub | 52a | Mountain to -38 107 36 (part C) | -32,113,41 | -38,107,36 | one end of the island to the other | foot | -
+# 52b: 10 blocks apart, way on foot 12, +6 high
+hub | 52b | -38 107 36 to Mountain (part C) | -38,107,36 | -32,113,41 | one end of the island to the other, the way back | foot | -
+# 53a: 43 blocks apart, way on foot 35, -37 high
+hub | 53a | Mountain to Village (part C) | -32,113,41 | -27,76,20 | from the highest to the deepest place | foot | -
+# 53b: 43 blocks apart, way on foot none, +37 high
+hub | 53b | Village to Mountain (part C) | -27,76,20 | -32,113,41 | from the highest to the deepest place, the way back | - | -

@@ -1,0 +1,34 @@
+island | glacite | DWARVEN_MINES | -9,122,227 | overworld
+
+glacite | 101a | ladder 101 (part A) | -60,127,303 | -66,146,290 | begins on a ladder | foot | -
+glacite | 102a | ladder 102 (part A) | -77,141,280 | -78,131,336 | begins on a ladder | foot | -
+glacite | 201a | edge 201 (part A) | 2,145,239 | -49,119,242 | begins on a edge | foot | -
+glacite | 202a | edge 202 (part A) | 53,131,395 | 26,135,363 | begins on a edge | foot | -
+glacite | 203a | edge 203 (part A) | -128,176,248 | -112,147,227 | begins on a edge | foot | -
+glacite | 204a | edge 204 (part A) | -17,144,234 | 0,128,200 | begins on a edge | foot | -
+glacite | 205a | edge 205 (part A) | 52,135,442 | 16,138,409 | begins on a edge | foot | -
+glacite | 206a | edge 206 (part A) | -46,176,224 | -15,146,239 | begins on a edge | foot | -
+glacite | 207a | edge 207 (part A) | -56,129,453 | -103,128,476 | begins on a edge | foot | -
+glacite | 208a | edge 208 (part A) | 127,176,294 | 103,151,334 | begins on a edge | foot | -
+glacite | 209a | edge 209 (part A) | 127,176,290 | 103,151,334 | begins on a edge | foot | -
+glacite | 210a | edge 210 (part A) | -128,176,317 | -96,151,339 | begins on a edge | foot | -
+glacite | 211a | edge 211 (part A) | -3,141,316 | 21,150,339 | begins on a edge | foot | -
+glacite | 212a | edge 212 (part A) | 111,135,354 | 103,151,334 | begins on a edge | foot | -
+glacite | 213a | edge 213 (part A) | -54,157,411 | -68,130,407 | begins on a edge | foot | -
+glacite | 214a | edge 214 (part A) | 127,176,390 | 80,151,383 | begins on a edge | foot | -
+glacite | 215a | edge 215 (part A) | -14,148,228 | -1,149,248 | begins on a edge | foot | -
+glacite | 216a | edge 216 (part A) | 50,132,393 | 19,139,412 | begins on a edge | foot | -
+glacite | 217a | edge 217 (part A) | 112,137,354 | 120,126,386 | begins on a edge | foot | -
+glacite | 218a | edge 218 (part A) | -54,142,395 | -61,144,442 | begins on a edge | foot | -
+glacite | 219a | edge 219 (part A) | -128,176,285 | -107,148,308 | begins on a edge | foot | -
+glacite | 220a | edge 220 (part A) | -72,158,308 | -44,150,335 | begins on a edge | foot | -
+glacite | 221a | edge 221 (part A) | -17,152,215 | 0,128,200 | begins on a edge | foot | -
+glacite | 222a | edge 222 (part A) | -126,176,224 | -112,147,227 | begins on a edge | foot | -
+glacite | 223a | edge 223 (part A) | -14,145,330 | 32,133,309 | begins on a edge | foot | -
+glacite | 224a | edge 224 (part A) | 64,144,357 | 60,120,316 | begins on a edge | foot | -
+glacite | 225a | edge 225 (part A) | 0,141,316 | -13,150,293 | begins on a edge | foot | -
+glacite | 226a | edge 226 (part A) | 103,142,373 | 103,151,334 | begins on a edge | foot | -
+glacite | 227a | edge 227 (part A) | -108,147,384 | -115,135,362 | begins on a edge | foot | -
+glacite | 228a | edge 228 (part A) | -153,169,202 | -112,147,227 | begins on a edge | foot | -
+glacite | 229a | edge 229 (part A) | -55,144,391 | -82,153,375 | begins on a edge | foot | -
+glacite | 230a | edge 230 (part A) | -128,176,323 | -107,148,308 | begins on a edge | foot | -

@@ -1,0 +1,21 @@
+island | the_park | THE_PARK | -266,79,-18 | overworld
+
+the_park | 100 | Landing to Birch Park | -266,79,-18 | -315,82,-10 | a way of a normal session | foot | -
+the_park | 101 | Landing to Vanessa | -266,79,-18 | -305,77,-79 | a way of a normal session | foot | -
+the_park | 102 | /warp howl to Trials of Fire, Ryan | -395,96,-62 | -364,103,-92 | a way of a normal session | foot | -
+the_park | 103 | /warp howl to Old Shaman Nyko | -395,96,-62 | -387,85,-80 | a way of a normal session | foot | -
+the_park | 104 | /warp howl to Dark Thicket | -395,96,-62 | -377,98,-34 | a way of a normal session | foot | -
+the_park | 105 | /warp jungle to Molbert | -467,121,-34 | -468,121,-43 | a way of a normal session | foot | -
+the_park | 106 | /warp jungle to Romeo and Juliette | -467,121,-34 | -417,131,-121 | a way of a normal session | foot | -
+the_park | 107 | /warp jungle to Spirit Cave | -467,121,-34 | -447,104,-91 | a way of a normal session | foot | -
+the_park | 108 | /warp spirit to end of the Spirit Cave | -470,118,-83 | -447,104,-91 | a way of a normal session | foot | -
+the_park | 109 | /warp spirit to Jungle Island | -470,118,-83 | -463,120,-81 | a way of a normal session | foot | -
+the_park | 110 | /warp soul to bottom of the Soul Cave | -437,104,54 | -428,89,2 | a way of a normal session | foot | -
+the_park | 111 | /warp soul to Melody | -437,104,54 | -413,110,71 | a way of a normal session | foot | -
+the_park | 112 | /warp soul to Savanna, mole | -437,104,54 | -428,109,13 | a way of a normal session | foot | -
+the_park | 113 | Spruce Woods to Gustave | -344,91,-5 | -363,90,43 | a way of a normal session | foot | -
+the_park | 114 | Gustave to Kelly | -363,90,43 | -351,95,32 | a way of a normal session | foot | -
+the_park | 115 | Spruce to the Melancholic Viking | -364,91,-18 | -336,93,72 | a way of a normal session | foot | -
+the_park | 116 | Fishing hotspots 1 | -266,79,-18 | -296,76,-56 | a way of a normal session | foot | -
+the_park | 117 | Fishing hotspots 2 | -296,76,-56 | -320,75,-58 | a way of a normal session | foot | -
+the_park | 118 | Fishing hotspots 3 | -320,75,-58 | -315,82,-34 | a way of a normal session | foot | -

@@ -1,0 +1,9 @@
+island | dungeon_hub | DUNGEON_HUB | -25,121,0 | overworld
+
+dungeon_hub | 100 | Landing to Mort | -25,121,0 | -61,123,0 | a way of a normal session | foot | -
+dungeon_hub | 101 | Landing to Malik | -25,121,0 | -49,120,9 | a way of a normal session | foot | -
+dungeon_hub | 102 | Landing to Ophelia | -25,121,0 | -49,120,-9 | a way of a normal session | foot | -
+dungeon_hub | 103 | Landing to Croesus | -25,121,0 | -28,121,34 | a way of a normal session | foot | -
+dungeon_hub | 104 | Landing to Vulcan | -25,121,0 | -46,122,-27 | a way of a normal session | foot | -
+dungeon_hub | 105 | Landing to Guildford | -25,121,0 | -19,87,4 | a way of a normal session | foot | -
+dungeon_hub | 106 | Landing to Adventurer Saul | -25,121,0 | -54,120,-3 | a way of a normal session | foot | -

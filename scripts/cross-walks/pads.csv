@@ -1,0 +1,114 @@
+island,kind,block,leads_to,x1,x2,y1,y2,z1,z2,source
+hub,exit,slime,SPIDER_DEN,-147,-144,74,74,-189,-186,terrain+graph
+hub,exit,slime,THE_FARMING_ISLANDS,85,88,71,71,-155,-152,terrain+graph
+hub,slime_no_pad,slime,,-8,-2,82,83,166,171,terrain
+hub,exit,slime,THE_PARK,-226,-224,72,72,-17,-15,terrain+graph
+hub,exit,slime,GOLD_MINES,-2,0,63,63,-193,-192,terrain+graph
+hub,exit,portal,PRIVATE_ISLAND,-2,2,69,69,-30,-26,terrain+graph
+hub,exit,portal,DUNGEON_HUB,-36,-32,72,79,27,27,terrain+graph
+hub,exit,portal,THE_RIFT,43,45,119,119,95,97,terrain+graph
+hub,teleport,end_portal_frame,from/to Community Center,12,14,79,80,12,14,graph
+hub,teleport,oak_planks,from/to Election Room,-1,1,50,51,44,46,graph
+hub,teleport,end_portal_frame,from/to Shen's Auction,-6,-4,53,54,-12,-10,graph
+hub,teleport,dark_oak_planks,from/to Regalia Room,2,4,53,54,-12,-10,graph
+hub,teleport,end_portal_frame,from/to Security Hall,-12,-10,79,80,24,26,graph
+hub,exit,oak_planks,BACKWATER_BAYOU,113,115,69,70,-29,-27,graph
+hub,teleport,end_portal_frame,from/to Canvas Room,54,56,22,23,97,99,graph
+hub,exit,oak_planks,LOTUS_ATOLL,114,116,69,70,-29,-27,graph
+the_park,pad_inside,slime,-380 98 -39,-366,-364,89,89,-20,-18,terrain+graph
+the_park,pad_inside,slime,-308 81 -6,-344,-343,88,89,-6,-4,terrain+graph
+the_park,pad_inside,slime,-435 110 -14,-463,-461,120,120,-30,-28,terrain+graph
+the_park,exit,slime,GALATEA,-490,-489,114,115,-42,-39,terrain
+the_park,pad_inside,slime,-463 121 -33,-441,-439,110,110,-19,-17,terrain+graph
+the_park,pad_inside,slime,-361 90 -14,-378,-376,96,96,-34,-32,terrain+graph
+the_park,pad_inside,slime,-348 90 -5,-316,-315,80,80,-11,-9,terrain+graph
+the_park,exit,slime,HUB,-262,-261,77,78,-19,-17,terrain+graph
+the_park,pad_inside,slime,-398 98 -38,-417,-415,108,108,-18,-16,terrain+graph
+the_park,pad_inside,slime,-420 110 -13,-402,-400,97,97,-35,-33,terrain+graph
+galatea,exit,slime,TORRHUS_CANYON,-730,-727,98,98,89,90,terrain+graph
+galatea,slime_no_pad,slime,,-741,-738,100,100,81,84,terrain
+galatea,exit,slime,THE_PARK,-539,-538,106,107,-31,-28,terrain
+torrhus_canyon,exit,slime,GALATEA,-722,-719,95,95,135,136,terrain+graph
+torrhus_canyon,exit,acacia_planks,SAFARI,-734,-732,99,100,183,185,graph
+the_end,exit,slime,SPIDER_DEN,-496,-495,100,100,-277,-274,terrain+graph
+the_end,portal,portal,-620 86 -204,-617,-617,5,11,-284,-279,terrain+graph
+the_end,portal,portal,-620 86 -204,-617,-617,5,11,-273,-268,terrain+graph
+the_end,portal,portal,-617 6 -271,-620,-620,85,92,-207,-201,terrain+graph
+the_end,teleport,end_portal_frame,from/to no_area,-564,-562,7,8,-316,-314,graph
+the_end,teleport,end_portal_frame,from/to Void Sepulture,-569,-567,7,8,-321,-319,graph
+the_end,teleport,end_portal_frame,from/to Dragon's View,-697,-695,20,21,-306,-304,graph
+the_end,teleport,end_portal_frame,from/to Endertower,-718,-716,41,42,-320,-318,graph
+the_end,teleport,end_portal_frame,from/to End Spire,-688,-686,18,19,-235,-233,graph
+the_end,teleport,end_portal_frame,from/to Obsidian Rock,-724,-722,56,57,-228,-226,graph
+the_end,teleport,end_portal_frame,from/to Bedrock Point,-672,-670,32,33,-207,-205,graph
+the_end,teleport,end_portal_frame,from/to The Peak,-657,-655,26,27,-244,-242,graph
+spiders_den,exit,slime,THE_END,-385,-384,118,118,-263,-260,terrain+graph
+spiders_den,exit,slime,HUB,-199,-195,82,82,-230,-226,terrain+graph
+spiders_den,exit,slime,CRIMSON_ISLE,-358,-355,86,86,-354,-353,terrain+graph
+golemforge,pad_inside,slime,-26 78 -302,-50,-48,79,79,-314,-312,terrain+graph
+golemforge,pad_inside,slime,-50 71 -265,-27,-25,70,71,-260,-258,terrain+graph
+golemforge,pad_inside,slime,-22 72 -259,-46,-44,70,70,-264,-262,terrain+graph
+golemforge,exit,slime,DEEP_CAVERNS,-13,-10,90,90,-319,-318,terrain+graph
+golemforge,pad_inside,slime,13 85 -302,32,34,84,84,-314,-312,terrain+graph
+golemforge,pad_inside,slime,37 85 -315,17,19,84,84,-304,-302,terrain+graph
+golemforge,lift,slime,+20 up,49,50,64,64,-321,-320,terrain+graph
+golemforge,pad_inside,slime,-53 80 -315,-33,-31,77,77,-305,-303,terrain+graph
+golemforge,exit,slime,HUB,-11,-9,69,69,-236,-234,terrain+graph
+deep_caverns,exit,slime,GOLD_MINES,-30,-27,107,108,-379,-378,terrain+graph
+farming_islands,pad_inside,slime,153 77 -363 (Desert),141,143,91,91,-313,-311,terrain+graph
+farming_islands,pad_inside,slime,142 92 -308 (Barn),149,151,75,75,-361,-359,terrain+graph
+farming_islands,exit,slime,HUB,110,113,69,69,-205,-202,terrain+graph
+crimson,slime_no_pad,slime,,-545,-537,31,34,-893,-884,terrain+graph
+crimson,exit,slime,SPIDER_DEN,-363,-359,79,79,-421,-420,terrain+graph
+crimson,exit,stone_brick_slab,KUUDRA_ARENA,-373,-371,114,115,-1041,-1039,graph
+dwarven_mines,lift,slime,+10 up,49,50,197,197,-20,-19,terrain+graph
+dwarven_mines,lift,slime,+11 up,164,165,129,129,54,55,terrain+graph
+dwarven_mines,lift,slime,+19 up,-105,-103,145,145,88,90,terrain+graph
+dwarven_mines,lift,slime,+8 up,-159,-158,168,168,88,89,terrain+graph
+dwarven_mines,lift,slime,+7 up,-40,-39,129,129,166,167,terrain+graph
+dwarven_mines,lift,slime,+25 up,-36,-35,141,141,-24,-23,terrain+graph
+dwarven_mines,lift,slime,+11 up,164,165,149,149,26,27,terrain+graph
+dwarven_mines,lift,slime,+5 up,60,61,206,206,6,7,terrain+graph
+dwarven_mines,lift,slime,+15 up,101,102,114,114,128,129,terrain+graph
+dwarven_mines,lift,slime,+10 up,-79,-78,142,142,-7,-6,terrain+graph
+dwarven_mines,lift,slime,+15 up,-86,-85,143,143,21,22,terrain+graph
+dwarven_mines,lift,slime,+10 up,-112,-111,160,160,59,60,terrain+graph
+dwarven_mines,lift,slime,+16 up,71,72,199,199,-119,-118,terrain+graph
+dwarven_mines,lift,slime,+19 up,114,115,166,166,23,24,terrain+graph
+dwarven_mines,lift,slime,+12 up,120,121,154,154,29,30,terrain+graph
+dwarven_mines,lift,slime,+11 up,-123,-122,149,149,64,65,terrain+graph
+dwarven_mines,lift,slime,+17 up,-81,-80,158,158,31,32,terrain+graph
+dwarven_mines,lift,slime,+15 up,129,130,105,105,108,109,terrain+graph
+dwarven_mines,lift,slime,+9 up,-33,-32,130,130,39,40,terrain+graph
+dwarven_mines,lift,slime,+25 up,145,146,160,160,100,101,terrain+graph
+dwarven_mines,lift,slime,+11 up,-74,-73,158,158,-50,-49,terrain+graph
+dwarven_mines,lift,slime,+13 up,99,100,88,88,121,122,terrain+graph
+dwarven_mines,lift,slime,+8 up,-151,-150,160,160,95,96,terrain+graph
+dwarven_mines,lift,slime,+6 up,-45,-44,142,142,168,169,terrain+graph
+dwarven_mines,lift,slime,+12 up,145,146,148,148,96,97,terrain+graph
+dwarven_mines,exit,acacia_wood,CRYSTAL_HOLLOWS,87,89,198,199,-98,-96,graph
+dwarven_mines,exit,stone,DEEP_CAVERNS,-81,-79,200,201,-125,-123,graph
+rift,slime_no_pad,slime,,15,28,65,74,57,67,terrain
+rift,slime_no_pad,slime,,21,25,55,55,60,65,terrain
+rift,lift,slime,+18 up,-169,-167,75,75,-75,-73,terrain+graph
+rift,slime_no_pad,slime,,23,26,58,60,60,65,terrain
+rift,slime_no_pad,slime,,15,17,55,60,60,63,terrain
+rift,lift,slime,+9 up,-78,-77,70,70,-112,-111,terrain+graph
+rift,lift,slime,+24 up,-138,-137,66,66,155,156,terrain+graph
+rift,lift,slime,+31 up,-101,-100,71,71,93,94,terrain+graph
+rift,lift,slime,+17 up,-89,-88,63,63,158,159,terrain+graph
+rift,lift,slime,+32 up,-136,-135,65,65,125,126,terrain+graph
+rift,slime_no_pad,slime,,-136,-134,66,66,-53,-51,terrain
+rift,lift,slime,+20 up,-100,-99,68,68,109,110,terrain+graph
+rift,lift,slime,+5 up,-58,-57,69,69,-124,-123,terrain+graph
+rift,portal,portal,Mountaintop,29,47,83,83,13,26,terrain
+rift,portal,portal,"""Your Island""",-92,-90,20,24,7,7,terrain+graph
+rift,portal,portal,Village Plaza portal,-5,-1,70,70,-65,-61,terrain+graph
+rift,portal,portal,Rift Gallery,38,38,76,81,78,82,terrain
+rift,exit,portal,HUB (Wizard Tower),-49,-47,122,122,71,73,terrain+graph
+rift,teleport,cyan_terracotta,from/to Out,46,48,90,91,54,56,graph
+rift,teleport,end_portal_frame,from/to Cosmo,-39,-37,44,45,126,128,graph
+rift,teleport,dark_oak_planks,from/to Top of Tower,-49,-47,82,83,70,72,graph
+rift,teleport,void,from/to Unbound Explorer,-30,-28,71,72,313,315,graph
+rift,teleport,end_portal_frame,from/to Rift Gallery,13,15,55,56,78,80,graph
+dungeon_hub,exit,portal,HUB,20,20,125,141,-3,3,terrain

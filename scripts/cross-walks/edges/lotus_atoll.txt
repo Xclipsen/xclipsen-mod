@@ -1,0 +1,32 @@
+island | lotus_atoll | LOTUS_ATOLL | -16,71,1 | overworld
+
+lotus_atoll | 201a | edge 201 (part A) | -3,82,0 | -22,73,1 | begins on a edge | foot | -
+lotus_atoll | 202a | edge 202 (part A) | -4,85,15 | -24,73,4 | begins on a edge | foot | -
+lotus_atoll | 203a | edge 203 (part A) | -16,71,-8 | -27,73,2 | begins on a edge | foot | -
+lotus_atoll | 204a | edge 204 (part A) | -9,85,9 | -13,71,-7 | begins on a edge | foot | -
+lotus_atoll | 205a | edge 205 (part A) | -8,74,14 | -9,71,-2 | begins on a edge | foot | -
+lotus_atoll | 206a | edge 206 (part A) | -4,74,17 | -11,71,-11 | begins on a edge | foot | -
+lotus_atoll | 207a | edge 207 (part A) | -8,83,-16 | -27,73,2 | begins on a edge | foot | -
+lotus_atoll | 208a | edge 208 (part A) | -1,90,22 | -11,71,-11 | begins on a edge | foot | -
+lotus_atoll | 209a | edge 209 (part A) | -5,73,17 | -13,71,3 | begins on a edge | foot | -
+lotus_atoll | 210a | edge 210 (part A) | -7,83,-19 | -27,73,2 | begins on a edge | foot | -
+lotus_atoll | 211a | edge 211 (part A) | -6,93,10 | -13,71,-7 | begins on a edge | foot | -
+lotus_atoll | 212a | edge 212 (part A) | -9,79,-11 | -14,71,2 | begins on a edge | foot | -
+lotus_atoll | 213a | edge 213 (part A) | -26,74,-8 | -13,71,-7 | begins on a edge | foot | -
+lotus_atoll | 214a | edge 214 (part A) | -17,70,3 | -11,71,-11 | begins on a edge | foot | -
+lotus_atoll | 215a | edge 215 (part A) | -28,73,0 | -16,71,1 | begins on a edge | foot | -
+lotus_atoll | 216a | edge 216 (part A) | -15,71,5 | -13,71,-7 | begins on a edge | foot | -
+lotus_atoll | 217a | edge 217 (part A) | -24,74,-8 | -16,71,1 | begins on a edge | foot | -
+lotus_atoll | 218a | edge 218 (part A) | -2,87,-20 | -11,71,-11 | begins on a edge | foot | -
+lotus_atoll | 219a | edge 219 (part A) | -1,83,-21 | -9,71,-2 | begins on a edge | foot | -
+lotus_atoll | 220a | edge 220 (part A) | -2,76,-21 | -25,74,-1 | begins on a edge | foot | -
+lotus_atoll | 221a | edge 221 (part A) | -8,83,-17 | -27,73,2 | begins on a edge | foot | -
+lotus_atoll | 222a | edge 222 (part A) | -8,74,13 | -24,73,4 | begins on a edge | foot | -
+lotus_atoll | 223a | edge 223 (part A) | -6,74,16 | -24,73,4 | begins on a edge | foot | -
+lotus_atoll | 224a | edge 224 (part A) | -9,70,-11 | -13,71,3 | begins on a edge | foot | -
+lotus_atoll | 225a | edge 225 (part A) | -7,73,16 | -14,71,2 | begins on a edge | foot | -
+lotus_atoll | 226a | edge 226 (part A) | -3,80,20 | -9,71,-2 | begins on a edge | foot | -
+lotus_atoll | 227a | edge 227 (part A) | -16,70,4 | -11,71,-11 | begins on a edge | foot | -
+lotus_atoll | 228a | edge 228 (part A) | -15,71,-9 | -1,69,-14 | begins on a edge | foot | -
+lotus_atoll | 229a | edge 229 (part A) | -29,73,2 | -16,71,1 | begins on a edge | foot | -
+lotus_atoll | 230a | edge 230 (part A) | -1,89,23 | -14,71,2 | begins on a edge | foot | -
