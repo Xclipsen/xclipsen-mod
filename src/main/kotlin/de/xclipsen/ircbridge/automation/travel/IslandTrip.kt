@@ -72,6 +72,10 @@ internal class IslandTrip(
 	var waitingFor = ""
 		private set
 
+	/** What the player is in or does that holds the command back right now, or null: nobody but them can end that. */
+	var heldBy: String? = null
+		private set
+
 	private var target: Target? = null
 
 	/** What the way of this trip leads to in the end: the loop guard counts it for that. */
@@ -171,6 +175,7 @@ internal class IslandTrip(
 	/** Once per client tick, also while no player is there. */
 	fun tick(now: Long): State {
 		clock = now
+		heldBy = null
 		val target = target
 		if (state != State.GOING || target == null) return state
 		val view = world.view()
@@ -305,6 +310,7 @@ internal class IslandTrip(
 		if (limits.waitMs(now, WarpLimits.Kind.ISLAND) == 0L) {
 			if (held == 0L) heldSinceMs = now
 			heldUntilMs = now
+			heldBy = why
 		}
 		return why
 	}

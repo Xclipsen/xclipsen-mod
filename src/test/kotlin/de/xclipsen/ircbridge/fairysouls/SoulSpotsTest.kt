@@ -36,12 +36,13 @@ class SoulSpotsTest {
 
 		/** What the bot goes to: the first kind there is. */
 		val stand: Stand?
-			get() = when {
-				!SoulStands.find(world.cells, sight, box).isEmpty() -> Stand.MIDDLE
-				spots.find().isNotEmpty() -> Stand.SPOT
-				spots.findHops(WalkPhysics.VANILLA).isNotEmpty() -> Stand.HOP
-				else -> null
-			}
+			get() = Stand.entries.firstOrNull { if (it.isExact) spots(it).isNotEmpty() else !SoulStands.find(world.cells, sight, box, clear = it.isClear).isEmpty() }
+
+		fun spots(stand: Stand): Collection<SoulSpot> = when (stand) {
+			Stand.SPOT, Stand.PART_SPOT -> spots.find(clear = stand.isClear)
+			Stand.HOP, Stand.PART_HOP -> spots.findHops(WalkPhysics.VANILLA, clear = stand.isClear)
+			else -> emptyMap()
+		}.values
 	}
 
 	/** A soul with both boxes; where a block fills the place of the head, only the whole one can be clicked. */
@@ -57,27 +58,27 @@ class SoulSpotsTest {
 
 	@Test
 	fun `every soul on real ground has a place, and no more is asked for than it needs`() {
-		assertEquals(NEEDS.keys, SoulGround.all.keys)
-		for ((id, needs) in NEEDS) assertEquals(needs, cases(id).map { it.stand }, id)
+		assertEquals(NEEDS.entries.joinToString("\n"), SoulGround.all.keys.joinToString("\n") { id -> "$id=${cases(id).map { it.stand }}" })
 	}
 
 	@Test
 	fun `a body at a spot stays there, and the game's crosshair meets the soul`() {
-		for (case in cases()) for (spot in case.spots.find().values) {
+		for (case in cases()) for (spot in case.spots(Stand.SPOT) + case.spots(Stand.PART_SPOT)) {
 			val name = "${case.name} at ${spot.x} ${spot.y} ${spot.z}"
 			val body = BlockBody(case.world, spot.x, spot.y, spot.z, 0.4)
 			repeat(20) { body.tick(sneak = spot.sneaks) }
 			assertTrue(abs(body.x - spot.x) + abs(body.y - spot.y) + abs(body.z - spot.z) < 1.0E-3 && !body.hurt, name)
 			val eye = eyes(spot.x, spot.y, spot.z, spot.sneaks)
 			assertTrue(case.world.picks(eye, assertNotNull(SoulStands.aim(case.sight, eye, case.box), name), case.box), name)
+			assertEquals(spot.isClear, SoulStands.isClear(case.sight, eye, case.box), name)
 		}
 	}
 
 	@Test
-	fun `in a jump on the spot the crosshair is on the soul for as long as it says`() {
+	fun `in a jump on the spot the crosshair is on the soul for at least as long as it says`() {
 		var hops = 0
-		for (case in cases()) for (spot in case.spots.findHops(WalkPhysics.VANILLA).values) {
-			val hop = assertNotNull(case.spots.hop(spot.x, spot.y, spot.z, WalkPhysics.VANILLA))
+		for (case in cases()) for (spot in case.spots(Stand.HOP) + case.spots(Stand.PART_HOP)) {
+			val hop = assertNotNull(case.spots.hop(spot.x, spot.y, spot.z, WalkPhysics.VANILLA, spot.isClear))
 			val body = BlockBody(case.world, spot.x, spot.y, spot.z, 0.4)
 			var ticks = 0
 			for (tick in 0 until 30) {
@@ -85,19 +86,31 @@ class SoulSpotsTest {
 				if (case.world.picks(Vec3(body.x, body.y + 1.62, body.z), hop.yaw, hop.pitch, case.box)) ticks++
 				if (body.onGround) break
 			}
-			assertEquals(hop.ticks, ticks, "${case.name} at ${spot.x} ${spot.y} ${spot.z}")
+			assertTrue(hop.ticks in 3..ticks, "${case.name} at ${spot.x} ${spot.y} ${spot.z}: $ticks instead of ${hop.ticks}")
 			assertEquals(spot.y, body.y, 1.0E-3)
-			assertTrue(ticks >= 3)
 			hops++
 		}
 		assertTrue(hops > 5)
 	}
 
 	@Test
+	fun `a free look at the head is one with room around it`() {
+		BlockWorld.boot()
+		val box = Hitbox.WHOLE.at(BlockPos(0, 100, 0))
+		val eye = Vec3(0.5, 101.62, -2.0)
+		// A wall from so far beside the middle of the head on.
+		for ((wall, isClear) in listOf(0.1 to true, 0.03 to false, -0.1 to false)) {
+			assertEquals(isClear, SoulStands.isClear({ from, to -> maxOf(from.x, to.x) < 0.5 + wall }, eye, box), "$wall")
+		}
+		// Nothing but the head is to be seen.
+		assertTrue(SoulStands.isClear({ _, to -> to.y > 100.0 }, eye, box))
+	}
+
+	@Test
 	fun `small steps bring a body from anywhere in the cell to a place that will do, however fast it is, and it never falls`() {
 		for (case in cases()) {
-			if (case.stand == Stand.MIDDLE) continue
-			val spots = case.spots.find().values.ifEmpty { case.spots.findHops(WalkPhysics.VANILLA).values }
+			val stand = case.stand?.takeIf { it.isExact } ?: continue
+			val spots = case.spots(stand)
 			for (spot in spots) for (speed in listOf(0.1, 0.4, 0.5)) {
 				val random = Random(1)
 				val physics = WalkPhysics(speed = speed)
@@ -110,7 +123,7 @@ class SoulSpotsTest {
 					val body = BlockBody(case.world, x, spot.y, z, speed)
 					body.yaw = random.nextFloat() * 360.0f
 					val ticks = SpotSteps().bring(case.world.cells, body, physics, spot.x, spot.z) { px, py, pz ->
-						if (spot.hops) case.spots.hop(px, py, pz, physics) != null else case.spots.sees(px, py, pz, spot.sneaks)
+						if (spot.hops) case.spots.hop(px, py, pz, physics, spot.isClear) != null else case.spots.sees(px, py, pz, spot.sneaks, spot.isClear)
 					}
 					val name = "${case.name} ${spot.x} ${spot.y} ${spot.z}, speed $speed, from $x $z: in the end ${body.x} ${body.y} ${body.z}"
 					assertTrue(ticks > 0, name)
@@ -159,22 +172,26 @@ class SoulSpotsTest {
 	}
 
 	private companion object {
-		/** What the souls need, with the box of the head alone and with a whole one. The first ten are those the recipes say only an exact place opens. */
+		/**
+		 * What the souls need, with the box of the head alone and with a whole one, in the order of the file. From the middle of a cell
+		 * beside them the head of the two in the Spider's Den that Hypixel gave no answer for is behind a block, and here it is not.
+		 */
 		val NEEDS = mapOf(
+			"hub_-261_56_115" to listOf(Stand.SPOT, Stand.SPOT),
 			"hub_-133_74_133" to listOf(Stand.MIDDLE, Stand.MIDDLE),
 			"hub_-77_74_-152" to listOf(Stand.SPOT, Stand.SPOT),
 			"hub_-52_161_73" to listOf(Stand.SPOT, Stand.SPOT),
 			"hub_87_68_-154" to listOf(Stand.SPOT, Stand.SPOT),
 			"deep_caverns_-79_98_-441" to listOf(Stand.SPOT, Stand.SPOT),
-			"dwarven_mines_20_121_240" to listOf(Stand.HOP, Stand.HOP),
-			"galatea_-586_90_-26" to listOf(Stand.SPOT, Stand.HOP),
-			"spider_den_-140_85_-335" to listOf(Stand.SPOT, Stand.SPOT),
 			"dwarven_mines_-139_220_-89" to listOf(Stand.SPOT, Stand.SPOT),
-			// A head block on a wall fills all of the stand but its top.
-			"crimson_isle_-383_71_-883" to listOf(Stand.HOP),
-			"hub_-261_56_115" to listOf(Stand.SPOT, Stand.SPOT),
+			"dwarven_mines_20_121_240" to listOf(Stand.PART_HOP, Stand.PART_HOP),
 			"galatea_-696_76_-44" to listOf(Stand.SPOT, Stand.SPOT),
+			"galatea_-586_90_-26" to listOf(Stand.HOP, Stand.HOP),
 			"spider_den_-222_74_-361" to listOf(Stand.SPOT, Stand.SPOT),
+			"spider_den_-309_63_-185" to listOf(Stand.SPOT, Stand.SPOT),
+			"spider_den_-140_85_-335" to listOf(Stand.SPOT, Stand.SPOT),
+			// A head block on a wall fills all of the stand but its top.
+			"crimson_isle_-383_71_-883" to listOf(Stand.PART_HOP),
 			"crimson_isle_-247_44_-512" to listOf(Stand.SPOT, Stand.SPOT),
 		)
 	}

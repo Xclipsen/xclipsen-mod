@@ -16,6 +16,7 @@ import de.xclipsen.ircbridge.automation.AutomationDebug
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
+import de.xclipsen.ircbridge.automation.LoadedChunks
 import de.xclipsen.ircbridge.automation.SentCommands
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.safety.BotChat
@@ -24,7 +25,11 @@ import de.xclipsen.ircbridge.automation.safety.BotFailsafeAlert
 import de.xclipsen.ircbridge.automation.safety.BotOwnInput
 import de.xclipsen.ircbridge.automation.safety.BotScreenPolicy
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
+import de.xclipsen.ircbridge.automation.travel.AirGauge
+import de.xclipsen.ircbridge.automation.travel.BodyStep
+import de.xclipsen.ircbridge.automation.travel.BodySteps
 import de.xclipsen.ircbridge.automation.travel.IslandTrip
+import de.xclipsen.ircbridge.automation.travel.LiquidPhysics
 import de.xclipsen.ircbridge.automation.travel.PadKeys
 import de.xclipsen.ircbridge.automation.travel.PortalTrip
 import de.xclipsen.ircbridge.automation.travel.PortalWalk
@@ -47,7 +52,9 @@ import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.ChatScreen
 import net.minecraft.client.gui.screens.PauseScreen
+import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
+import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
 import net.minecraft.world.entity.Entity
@@ -56,6 +63,9 @@ import net.minecraft.world.phys.Vec3
 import org.slf4j.LoggerFactory
 import java.util.Locale
 import kotlin.math.sqrt
+
+/** The ways to the souls: with a `/warp` of the island, and by etherwarp where no way on foot leads, up a ledge or a tower. */
+internal val SOUL_TRIPS = TravelOptions(scrolls = true, warpWays = true)
 
 /**
  * The module Auto Fairy Souls (docs/auto-fairy-souls.md): goes to the Fairy Souls the player's profile still misses, on the
@@ -112,8 +122,8 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 	/** A trip was begun, and what follows from its end is still to be done ([onTripEnd]). */
 	private var tripPending = false
 
-	/** The soul a trip to another part of the island is for, why there is none, and the parts no trip got to in this run. */
-	private var partGoal: FairySoul? = null
+	/** What a trip to another part of the island is for, why there is none, and the parts no trip got to in this run. */
+	private var partGoal: Leg? = null
 	private var partProblem = ""
 	private val closedParts = HashMap<String, String>()
 	private var asideTick = 0L
@@ -144,8 +154,21 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 	private var isHopping = false
 	private val body = WalkSteering.Body()
 
+	/** What the body does by itself ([move]), with its air. */
+	private var moves: BodySteps? = null
+	private var air = AirGauge()
+
+	/** For the log: the least since the body was last let go ([hold]). */
+	private var leastAir = Int.MAX_VALUE
+	private var leastHealth = Float.MAX_VALUE
+
 	/** Waiting for the profile's id before a start ([askProfile]). */
 	private var asking: Asking? = null
+
+	/** A way on the island: next to a [soul], or to a place of the known way there. */
+	private class Leg(val soul: FairySoul, at: BlockPos, val goal: TravelGoal, val isKnown: Boolean = false) {
+		val part = IslandTrip.Target(soul.island, WarpPlace(at.x + 0.5, at.y.toDouble(), at.z + 0.5))
+	}
 
 	private class Asking(val onDone: (String?) -> Unit) {
 		var ticks = 0
@@ -161,7 +184,11 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 
 	// ── For the HUD ───────────────────────────────────────────────────
 
-	val doing: String get() = if (breaks.isOn(tick)) "On a break" else islandTrip.restMinutes?.let { "Next warp in $it min" } ?: run?.label ?: "Off"
+	val doing: String
+		get() = when {
+			breaks.isOn(tick) -> "On a break"
+			else -> islandTrip.restMinutes?.let { "Next warp in $it min" } ?: islandTrip.heldBy?.let { "No warp: $it" } ?: run?.label ?: "Off"
+		}
 	val placeLabel: String? get() = run?.place
 	val soulLabel: String? get() = run?.souls?.current?.at?.let { "${it.x} ${it.y} ${it.z}" }
 
@@ -267,7 +294,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		failsafe.start(player, failsafeOptions())
 		AutomationInput.activate()
 		if (AutomationDebug.sink == null) AutomationDebug.sink = trace
-		traveler.options = TravelOptions(scrolls = true)
+		traveler.options = SOUL_TRIPS
 		wayOut.reset()
 		breaks.start(tick, config.autoFairySoulsBreaksEnabled)
 		val now = System.currentTimeMillis()
@@ -439,9 +466,12 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		}
 		// Hypixel said no: it waits, and stays afloat meanwhile.
 		if (isGoing && traveler.phase == Traveler.Phase.IDLE) traveler.hold()
+		leastAir = minOf(leastAir, player.airSupply)
+		leastHealth = minOf(leastHealth, player.health)
 		HumanRotation.onTick(player)
 		traveler.tick(client)
 		tickWayOut()
+		tickMoves(client, player)
 		if (traveler.status == Traveler.Status.FAILED && traveler.failure?.isFailsafe == true) {
 			if (islandTrip.expectsMove) return takenAway("a late warp")
 			// Falling to one's death is a bad fall first: the chat may still say so.
@@ -501,6 +531,8 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		last = here
 		if (moved || before == null || before.distanceTo(here) <= JUMP_BLOCKS || traveler.ownTeleport(tick)) return
 		deathWatch.onJump(String.format(Locale.ROOT, "unexpected teleport (%.1f blocks) not caused by the bot", before.distanceTo(here)), tick)
+		moves?.stop("something took it off the way")
+		letBodyGo()
 		traveler.hold()
 	}
 
@@ -577,18 +609,18 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 
 	private fun onTripEnd(player: LocalPlayer) {
 		tripPending = false
-		val soul = partGoal
+		val leg = partGoal
 		partGoal = null
 		if (islandTrip.state == IslandTrip.State.ARRIVED) {
 			// This island, server and hotbar from now on.
 			failsafe.start(player, failsafeOptions())
 			last = null
 			traveler.hold()
-			if (soul != null) walkTo(soul)
-		} else if (soul != null) {
+			if (leg != null) walk(leg)
+		} else if (leg != null) {
 			partProblem = islandTrip.failureText
 			// A fight is over some time; everything else would be the same for the next soul there.
-			if (islandTrip.failure != IslandTrip.Failure.BLOCKED) closedParts[part(soul).label] = partProblem
+			if (islandTrip.failure != IslandTrip.Failure.BLOCKED) closedParts[leg.part.label] = partProblem
 		}
 	}
 
@@ -648,36 +680,79 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 	override val countsProblem: String get() = countWalk.problem
 
 	override val trip: SoulBody.Trip
-		get() = when {
-			partProblem.isNotEmpty() || traveler.status == Traveler.Status.FAILED -> SoulBody.Trip.FAILED
-			traveler.status == Traveler.Status.ARRIVED -> SoulBody.Trip.ARRIVED
-			else -> SoulBody.Trip.RUNNING
+		get() = when (moves?.state) {
+			BodySteps.State.RUNS -> SoulBody.Trip.RUNNING
+			BodySteps.State.THERE -> SoulBody.Trip.ARRIVED
+			BodySteps.State.FAILED -> SoulBody.Trip.FAILED
+			null -> when {
+				partProblem.isNotEmpty() || traveler.status == Traveler.Status.FAILED -> SoulBody.Trip.FAILED
+				traveler.status == Traveler.Status.ARRIVED -> SoulBody.Trip.ARRIVED
+				else -> SoulBody.Trip.RUNNING
+			}
 		}
 	override val tripProblem: String
-		get() = partProblem.ifEmpty { if (traveler.failure == Traveler.Failure.NO_WAY) "no way there" else traveler.failureText }
+		get() = moves?.problem ?: partProblem.ifEmpty { if (traveler.failure == Traveler.Failure.NO_WAY) "no way there" else traveler.failureText }
 	override val hasNoWay: Boolean get() = partProblem.isEmpty() && traveler.failure == Traveler.Failure.NO_WAY
 	override val isShutOff: Boolean get() = partProblem.isEmpty() && traveler.isShutOff
 
+	override fun goNear(soul: FairySoul) = setOut(Leg(soul, soul.near, TravelGoal.Near(soul.place.x, soul.place.y, soul.place.z, NEAR_RADIUS)))
+
+	override fun goAlong(soul: FairySoul, at: BlockPos, isExact: Boolean) {
+		LOGGER.info("Auto Fairy Souls: on the known way to {}, next {} from {} {} {}", soul.id, at.toShortString(), x.toInt(), y.toInt(), z.toInt())
+		val goal = if (isExact) TravelGoal.AnyOf(LongOpenHashSet.of(at.asLong())) else TravelGoal.Near(at.x + 0.5, at.y.toDouble(), at.z + 0.5, NEAR_RADIUS)
+		setOut(Leg(soul, at, goal, isKnown = true))
+	}
+
 	/** On foot, or first by a trip to the closed part of the island it is in. */
-	override fun goNear(soul: FairySoul) {
+	private fun setOut(leg: Leg) {
 		stand = null
 		leaveSpot()
 		noWay.clear()
 		goals = emptySet()
 		partProblem = ""
-		val target = part(soul)
-		if (isInPart(target)) return walkTo(soul)
-		partProblem = closedParts[target.label] ?: islandTrip.blocker(target, System.currentTimeMillis()).orEmpty()
-		if (partProblem.isNotEmpty()) return
-		travel(target)
-		partGoal = soul
+		val target = leg.part
+		if (isInPart(target)) return walk(leg)
+		val problem = closedParts[target.label] ?: islandTrip.blocker(target, System.currentTimeMillis()).orEmpty()
+		if (problem.isEmpty()) {
+			travel(target)
+			partGoal = leg
+		} else if (leg.isKnown) {
+			// No warp leads there, but somebody came this way on foot.
+			walk(leg)
+		} else {
+			partProblem = problem
+		}
 	}
 
 	private fun part(soul: FairySoul) = IslandTrip.Target(soul.island, soul.place)
 
 	private fun isInPart(target: IslandTrip.Target): Boolean = Warps.pocket(target.island, x, y, z) === target.pocket
 
-	private fun walkTo(soul: FairySoul) = traveler.goTo(TravelGoal.Near(soul.place.x, soul.place.y, soul.place.z, NEAR_RADIUS), label(soul))
+	private fun walk(leg: Leg) = traveler.goTo(leg.goal, label(leg.soul))
+
+	override fun isLoaded(at: BlockPos): Boolean = Minecraft.getInstance().level?.let { LoadedChunks.get(it, at.x shr 4, at.z shr 4) } != null
+
+	override fun move(points: List<BodyStep>) {
+		traveler.stop()
+		air = AirGauge()
+		moves = BodySteps(points)
+		LOGGER.info("Auto Fairy Souls: by itself from {} {} {} to {}", x.toInt(), y.toInt(), z.toInt(), points.joinToString { "${it.x} ${it.y} ${it.z}" })
+	}
+
+	private fun tickMoves(client: Minecraft, player: LocalPlayer) {
+		val moves = moves ?: return
+		val level = client.level ?: return
+		readBody(level, player)
+		air.sample(player.airSupply, body.eyesUnder)
+		body.air = air.ticks
+		moves.update(EtherwarpRays.levelCells(level), body, LiquidPhysics.read(player, body.physics.speed), !HumanRotation.isActive || HumanRotation.isSettled(player))
+		if (!moves.yaw.isNaN()) HumanRotation.setTarget(player, moves.yaw, if (moves.pitch.isNaN()) player.xRot else moves.pitch, durationMs = EntityClick.AIM_MS)
+		press(moves.keys)
+		AutomationInput.sneak = moves.keys.sneak
+	}
+
+	private fun readBody(level: ClientLevel, player: LocalPlayer) =
+		body.read(player, WalkPhysics.read(player), level.getBlockState(player.blockPosBelowThatAffectsMyMovement).block.friction.toDouble(), 0.0, 0.0, Float.NaN)
 
 	override fun goInReach(soul: FairySoul) = traveler.goTo(TravelGoal.Near(soul.at.x + 0.5, soul.at.y.toDouble(), soul.at.z + 0.5, REACH_RADIUS), label(soul))
 
@@ -694,11 +769,11 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		val cells = EtherwarpRays.levelCells(level)
 		val sight = EntityClick.sight(level, player)
 		val found = when (stand) {
-			SoulBody.Stand.MIDDLE -> emptyMap()
-			SoulBody.Stand.SPOT -> SoulSpots(cells, sight, box).find(without + noWay)
-			SoulBody.Stand.HOP -> SoulSpots(cells, sight, box).findHops(WalkPhysics.read(player), without + noWay)
+			SoulBody.Stand.MIDDLE, SoulBody.Stand.PART_MIDDLE -> emptyMap()
+			SoulBody.Stand.SPOT, SoulBody.Stand.PART_SPOT -> SoulSpots(cells, sight, box).find(without + noWay, stand.isClear)
+			SoulBody.Stand.HOP, SoulBody.Stand.PART_HOP -> SoulSpots(cells, sight, box).findHops(WalkPhysics.read(player), without + noWay, stand.isClear)
 		}
-		val stands = if (stand == SoulBody.Stand.MIDDLE) SoulStands.find(cells, sight, box, without) else LongOpenHashSet(found.keys)
+		val stands = if (stand.isExact) LongOpenHashSet(found.keys) else SoulStands.find(cells, sight, box, without, stand.isClear)
 		if (stands.isEmpty()) return false
 		leaveSpot()
 		spots = found
@@ -727,9 +802,8 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		if (!HumanRotation.isActive) lookFrom(player, sight, spot, box)
 		if (!player.isCrouching || !HumanRotation.isSettled(player)) return false
 		val places = SoulSpots(cells, sight, box)
-		val physics = WalkPhysics.read(player)
-		body.read(player, physics, level.getBlockState(player.blockPosBelowThatAffectsMyMovement).block.friction.toDouble(), 0.0, 0.0, Float.NaN)
-		val keys = spotSteps.keys(cells, body, spot.x, spot.z) { x, y, z -> if (spot.hops) places.hop(x, y, z, physics) != null else places.sees(x, y, z, spot.sneaks) }
+		readBody(level, player)
+		val keys = spotSteps.keys(cells, body, spot.x, spot.z) { x, y, z -> if (spot.hops) places.hop(x, y, z, body.physics, spot.isClear) != null else places.sees(x, y, z, spot.sneaks, spot.isClear) }
 		if (spotSteps.isThere) {
 			isPlaced = true
 			// The click takes its own aim, from where the feet really are.
@@ -743,7 +817,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 	override val isOffSpot: Boolean
 		get() {
 			val player = Minecraft.getInstance().player ?: return false
-			return player.isInLava || spot?.let { player.y < it.y - FALLEN_BLOCKS } == true
+			return player.isInLava || moves?.state == BodySteps.State.FAILED || spot?.let { player.y < it.y - FALLEN_BLOCKS } == true
 		}
 
 	/** The spot of the cell the feet arrived in, or the nearest one. */
@@ -768,16 +842,23 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		WalkKeys.left = keys.left > 0
 		WalkKeys.right = keys.left < 0
 		WalkKeys.jump = keys.jump
+		WalkKeys.sprint = keys.sprint
 	}
 
-	/** Keys and sneak of [step] and [hop] are let go. */
+	/** Keys and sneak of [step], [hop] and [move] are let go, and that is over. */
 	private fun leaveSpot() {
 		spots = emptyMap()
-		if (spot == null) return
+		if (spot == null && moves == null) return
 		spot = null
+		moves?.let { LOGGER.info("Auto Fairy Souls: by itself: {} at {} {} {}, least air {}, least health {}", it.problem.ifEmpty { it.state.name.lowercase() }, x.toInt(), y.toInt(), z.toInt(), leastAir, leastHealth) }
+		moves = null
 		spotSteps = SpotSteps()
 		isPlaced = false
 		isHopping = false
+		letBodyGo()
+	}
+
+	private fun letBodyGo() {
 		WalkKeys.deactivate()
 		AutomationInput.sneak = false
 	}
@@ -786,8 +867,25 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		letGo()
 		val client = Minecraft.getInstance()
 		val entity = find(soul) ?: return SoulBody.Click.NO_STAND
-		return if (spot?.hops == true) hop(client, entity) else EntityClick.tick(client, entity)
+		val click = if (spot?.hops == true) hop(client, entity) else EntityClick.tick(client, entity)
+		if (click == SoulBody.Click.SENT) noteClick(client, soul, entity)
+		return click
 	}
+
+	/** Which clicks Hypixel answers is only known from the game: all there is to tell them apart. */
+	private fun noteClick(client: Minecraft, soul: FairySoul, entity: Entity) {
+		val player = client.player ?: return
+		val level = client.level ?: return
+		val hit = client.hitResult?.location?.subtract(entity.position())
+		LOGGER.info(
+			"Auto Fairy Souls click on {}: feet {} {} {}, crouched {}, ground {}, yaw {} pitch {}, {} from the eyes, on the stand at {}, head in sight {}, item {}",
+			soul.id, format(player.x), format(player.y), format(player.z), player.isCrouching, player.onGround(), format(player.yRot.toDouble()), format(player.xRot.toDouble()),
+			format(sqrt(entity.boundingBox.distanceToSqr(player.eyePosition))), hit?.let { "${format(it.x)} ${format(it.y)} ${format(it.z)}" }.orEmpty(),
+			SoulStands.isClear(EntityClick.sight(level, player), player.eyePosition, entity.boundingBox), BuiltInRegistries.ITEM.getKey(player.mainHandItem.item),
+		)
+	}
+
+	private fun format(value: Double): String = String.format(Locale.ROOT, "%.2f", value)
 
 	/** A jump on the spot, with the camera already where the soul comes under the crosshair on the way, and the click as soon as it does. */
 	private fun hop(client: Minecraft, entity: Entity): SoulBody.Click {
@@ -808,7 +906,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 			press(PadKeys.Keys(0, 0, jump = true))
 			return SoulBody.Click.NOT_YET
 		}
-		val hop = SoulSpots(EtherwarpRays.levelCells(level), EntityClick.sight(level, player), entity.boundingBox).hop(player.x, player.y, player.z, WalkPhysics.read(player)) ?: return SoulBody.Click.NO_SIGHT
+		val hop = SoulSpots(EtherwarpRays.levelCells(level), EntityClick.sight(level, player), entity.boundingBox).hop(player.x, player.y, player.z, WalkPhysics.read(player), spot?.isClear == true) ?: return SoulBody.Click.NO_SIGHT
 		HumanRotation.setTarget(player, hop.yaw, hop.pitch, durationMs = EntityClick.AIM_MS)
 		return SoulBody.Click.NOT_YET
 	}
@@ -826,6 +924,8 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 	override fun hold() {
 		stand = null
 		leaveSpot()
+		leastAir = Int.MAX_VALUE
+		leastHealth = Float.MAX_VALUE
 		noWay.clear()
 		if (partGoal != null) {
 			islandTrip.stop()
@@ -846,10 +946,10 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		val entity = stand
 		val player = Minecraft.getInstance().player
 		LOGGER.info(
-			"Fairy Soul taken: {} {} after {} clicks and {} ticks; {} texture {} (known {}), offset {}, {} blocks from the eyes, answer {} ticks after the click",
+			"Fairy Soul taken: {} {} after {} clicks and {} ticks; {} texture {} (known {}), offset {}, {} blocks from the eyes, answer {} ticks after the click, least air {}, least health {}",
 			soul.id, by, clicks, ticks, entity?.let { BuiltInRegistries.ENTITY_TYPE.getKey(it.type) }, entity?.let(EspSkins::textureOf), entity?.let(EspSkins::textureOf) in SoulStand.TEXTURES,
 			entity?.let { String.format(Locale.ROOT, "%.2f %.2f %.2f", it.x - soul.at.x, it.y - soul.at.y, it.z - soul.at.z) },
-			if (entity == null || player == null) null else AutomationDebug.d2(sqrt(entity.boundingBox.distanceToSqr(player.eyePosition))), EntityClick.ticksSince,
+			if (entity == null || player == null) null else AutomationDebug.d2(sqrt(entity.boundingBox.distanceToSqr(player.eyePosition))), EntityClick.ticksSince, leastAir, leastHealth,
 		)
 	}
 

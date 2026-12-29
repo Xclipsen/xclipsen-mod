@@ -23,6 +23,8 @@ Recording runs always, also with every module off, and only looks on: no command
 | `WorkshopSeason` | when Jerry's Workshop is open (pure) |
 | `SoulRun` | the run over one island, state by state (pure, behind `SoulBody`) |
 | `SoulOrder` | which soul next (pure) |
+| `SoulRecipes` | the known ways to 45 hard souls, from `assets/xclipsen/data/fairy-soul-recipes.json` |
+| `RecipeWalk` | the next goal on such a way (pure) |
 | `EntityClick` | turns to an entity and right-clicks it: a soul's stand or Tia |
 | `TiaVisit`, `TiaInGame` | the visit to Tia the Fairy: her place, next to her, a click (pure, behind `TiaBody`), and that in the game |
 | `TiaExchange` | the exchange in her menu, a `MenuWalk` per opening |
@@ -33,6 +35,7 @@ Recording runs always, also with every module off, and only looks on: no command
 | `SoulStands` | the cells it can be clicked from, and where to aim (pure) |
 | `SoulSpots` | the exact places where no middle of a cell will do: beside it, over an edge, in a jump (pure) |
 | `automation/travel/SpotSteps` | the last centimetres to such a place, one sneaked tick of a key at a time (pure, knows nothing of souls) |
+| `automation/travel/BodySteps` | short ways through water and down onto a ledge, from one known point to the next (pure, knows nothing of souls) |
 | `DeathWatch` | tells a death from a foreign teleport (pure) |
 | `RandomBreaks` | 1 to 3 minutes every 20 to 40 (pure) |
 | `SoulMarks`, `AutoFairySoulsHudElement`, `AutoFairySoulsCommands` | boxes of the souls left out, HUD, commands |
@@ -101,7 +104,8 @@ count nobody knows, one where only a soul is left that an NPC sells (Crimson Isl
 locked after all is remembered (`WarpMemory`), a portal that does nothing as well, and the island planned again, with another way or
 without it; on the way back from a death or a restart that happens once, then the island ends with what was found. Two islands in a row
 that Hypixel turns the command down for end the run. A fourth `/warp` to the same place within 10 minutes waits for its time, with a line
-in chat and "Next warp in 4 min" in the HUD; the island or Tia is not left out for it.
+in chat and "Next warp in 4 min" in the HUD; the island or Tia is not left out for it. What the player does or is in that holds a `/warp` back
+(an open screen, also the chat, a fight) is in the HUD as "No warp: an open screen".
 
 **Closed parts** (`Warps.pocket`: The Park, the Glacite Tunnels, The Barn, ...): the round of `SoulOrder` does one part after the other.
 To a soul in another part than the feet a `PortalTrip` leads; without one it is left out at once, as is every other soul there.
@@ -126,11 +130,12 @@ item or line ends the visit with a message and the whole menu in the log (`Tia's
 |---|---|---|
 | `COUNT` | only after an answer that belongs to no soul for sure: the guide again | `PICK` |
 | `PICK` | plans the round anew and takes its first soul | `GO`, `STAND`, or `DONE` with nothing left |
-| `GO` | the shared `Traveler` with `/warp`s to within 2.5 blocks of the listed place (`near`) | `STAND` once the armor stand is loaded and can be clicked from somewhere |
+| `GO` | the shared `Traveler` with `/warp`s, and etherwarps where [no way on foot leads](travel.md#where-no-way-on-foot-leads) (`SOUL_TRIPS`), to within 2.5 blocks of the listed place (`near`), or by a recipe (below) leg by leg | `STAND` once the armor stand is loaded and can be clicked from somewhere |
+| `MOVE` | where a recipe says so the body goes on by itself, through water or down onto a ledge. What goes wrong there is tried once more from the start of the recipe | `GO`, or `CLICK` where the recipe ends in the water |
 | `STAND` | the `Traveler` to the quickest of the cells that see the stand within reach | `CLICK`, or `STEP` for an exact spot |
 | `STEP` | small sneaked steps to the spot in that cell, 4 s at most; else another place, 3 at most | `CLICK` |
 | `CLICK` | turns to it and right-clicks with the stand under the crosshair, never beside it. Another place after 3 s without a click that goes out, or at once if a block is in front of every look at it; 3 places of a kind at most | `ANSWER` |
-| `ANSWER` | 1 s, then again, 3 clicks at most | `PICK` |
+| `ANSWER` | 1 s, then once more from here, then from another place, 8 clicks at most; 3 where a recipe holds the body, and no other place | `PICK` |
 | `FREE` | stuck: a `/warp` of the island to an open place | `PICK` |
 | `RESPAWN` | after a death or a restart, until the player stands on the island again | `GO` with the same soul |
 
@@ -138,9 +143,9 @@ item or line ends the visit with a message and the whole menu in the log (`Tia's
 unsure ones by the shortest round: always the nearest next (`WarpChoice.guess`, without `/warp`s; what no way on foot leads to comes
 last), then 2-opt and moving short stretches. Only when at most half of the unsure ones can be missing do those of the newest SkyBlock version (`since`) come first, and among older ones the round. It is planned again after every soul.
 
-**No way next to it** does not mean out of reach: a soul may hang behind a fence or over a gap. So with its armor stand not seen yet the
+**No way next to it**, not by etherwarps either, does not mean out of reach: a soul may hang behind a fence or over a gap. So with its armor stand not seen yet the
 bot goes on to any place within 5.5 blocks of it (feet to soul) that a way does lead to, once per soul, and again after a `/warp` out. From
-there the search for a place to click it from goes on as always.
+there the search for a place to click it from goes on as always. When that finds none, the soul has seen one side of it only: it counts as no way there.
 
 **No way there**, not even that, is held against the place first. The soul waits and comes up once more, after all that were not tried yet, from more
 than 24 blocks away or once nothing else is left; the second time it is left out. Two different souls in a row from the same place, with none reached in between, mean that
@@ -153,7 +158,42 @@ during a trip's own `/warp`. The next time it is stuck after three tries, all so
 ends and says so, over all islands it goes on with the next one. Without a usable `/warp` the souls are left out as "stuck here, no /warp
 leads out".
 
-**Left out** for this run, with the reason: an NPC wants coins for it (`needs`), no way there, stuck, no place to click from, nothing hangs there, 3 clicks without an answer,
+**By a recipe** it goes to a soul the `Traveler` finds no way to or gets stuck on the way to, before that counts against the soul, once a run; where the stored map has no way at all
+(`only`) it does not try without. A soul the usual way leads to never needs its recipe. A recipe is a row of steps, and the mod knows three words:
+
+| Word | Meaning |
+|---|---|
+| `along` | follow SkyHanni's way, a list of places from where the island is entered to the soul |
+| `go` | to this feet cell, or within 2.5 blocks of it; to the very cell where a `move` comes next |
+| `move` | the body by itself straight to these feet, given as a point |
+
+The way is only a guide: each leg is a goal for the `Traveler`, always the farthest place up to 40 blocks ahead whose chunk is loaded. If no
+way leads there it tries half as far, down to the very next place; without a way to that one the soul waits as with no way there. It joins
+the way at the place nearest to the feet, a block of height counting as three, and does so again after a death, a `FREE` or a `/warp`. 8
+blocks before the end of a leg the next one is named on the run. As soon as the armor stand is loaded, a way to it is looked for as ever:
+once on the way, where the soul may still hang behind a wall and the recipe goes on, and at the end. Deaths and the ten minutes count as for
+any soul. A place in another closed part of the island is reached by the same trip as a soul there. Where no warp and no portal leads there
+(out of the top of the Deep Caverns) the `Traveler` looks for the way on foot all the same: somebody walked it.
+
+**By itself** (`BodySteps`) the body goes where the `Traveler` knows no way: along `move`s, short straight ways nobody searches. That takes
+14 souls behind or under water, or below a ledge. The `Traveler` lets go of everything meanwhile.
+
+- *On the ground* it sneaks to the point with `SpotSteps`. It leaves an edge only from where the whole fall, tried out before with
+  `WalkMotion` and the same keys, comes to rest on the point's block, or falls into the water there. A fall deeper than the body takes
+  (`WalkPhysics.maxDrop`) is none. In the air it steers against its own speed: at Speed 400 one full step flies past a ledge one block wide.
+- *In water* it goes across at the height of the point before, then up or down, both by looking ahead where the body coasts to. The sprint
+  swim is only for more than 20 blocks (one soul), and not begun with Depth Strider, which is too fast for a tunnel. `WalkMotion` knows no water: nothing is tried out there, every tick is steered by where the body is.
+- *Breath*: a dive begins with full air. With 2 bubbles left it gives up and comes up.
+- It gives up as well when it takes too long, comes more than 2 blocks off the way, falls past the point or into something harmful. All keys
+  go up, the `Traveler` takes the body (up in water, out of lava), and the recipe begins anew; after the second time the soul is left out.
+- Where the recipe ends in the water the soul is clicked from there, with the body held at the point. The rules of the click are the same. All four such points have a
+  free look at the head, at any height the body floats at there; `BENDS` in the generator moves a point that has none.
+- *Out again*: hardly any place a `move` leads to has a way on. So the first soul no way leads to from there is not held against that soul: the bot gets out by
+  `/warp` at once, and not as one of the three tries (a soul nothing leads to from anywhere is left out of that as well). If the recipe itself leads no further after a `move`, the soul's second try begins outside as well.
+- The failsafe looks for jumps of more than 6 blocks in a tick. A fall has less than 4, so none of this trips it, and a foreign teleport
+  still does.
+
+**Left out** for this run, with the reason: an NPC wants coins for it (`needs`), no way there, stuck, no place to click from, nothing hangs there, clicks without an answer,
 never under the crosshair, something in front of it, 3 deaths, more than 10 minutes, an answer that cannot be told to belong to it (then the menu is read
 again 11 s later). Nothing of that marks a soul as found. A failsafe failure of the traveler stops the run instead.
 
@@ -165,7 +205,13 @@ crosshair: a line by the outlines of the blocks, so a corner that only just reac
 from a quarter of a block off it goes before one that needs its middle. Of all looks that meet the stand it takes the one farthest from any
 that meet something else.
 
-**An exact spot** (`SoulSpots`) is only looked for when the bot is as near as the way gets and no middle of a cell will do (once per
+**A free look at the head** (`SoulStands.isClear`) comes before all that: Hypixel does not answer every click the game itself lets
+through. In la's game (2026-12-29) it gave none, without a word, to those on two souls of which only 3 to 6 % could be seen past a block,
+and answered at once from where the line from the eyes to the middle of the head was free. So the three kinds of places (the middle of a
+cell, an exact spot, a jump) are first looked for with that line free, with 0.06 blocks of room around it, and then the same three
+without. That is a guess at a rule nobody has written down: the log has one line per click with all there is to check it.
+
+**An exact spot** (`SoulSpots`) is only looked for when the bot is as near as the way gets and no middle of a cell with a free look at the head will do (once per
 arrival, with the armor stand loaded), or when no way leads to one, or when the soul was not to be clicked from there. The reach and the free look are the same. It tries places up to 0.72 blocks off the middle, which is over the rim of a
 block, upright and crouched, and takes the one nearest the middle, upright only where no edge is near, and rather one with a bit of room
 around it. The `Traveler` goes to the cell; from there `SpotSteps` presses one key for one tick, always sneaking, so no edge lets go. It
@@ -224,6 +270,34 @@ the found lists of the players name it: a soul that moved up to 6 blocks keeps i
 removed soul goes to `retired`. The spirit cave's soul in The Park is corrected by hand (`CORRECTED`), NEU still has its old place. Put
 the revisions into `assets/xclipsen/licenses`.
 
+`scripts/fairy-soul-recipes.py` builds the recipes from the ones worked out offline (`recipes.json`, kept on netcup) and SkyHanni's graphs. A soul whose recipe has a word
+the mod does not know stays out and is gone to as any other. After an update of SkyHanni's graphs, or with a new word:
+
+```
+python3 -I scripts/fairy-soul-recipes.py data/research/auto-fairy-souls/recipes/recipes.json <SkyHanni repo>
+```
+
+Of the 60 offline recipes 22 are in the file, and the 23 souls without stored terrain with SkyHanni's way alone. Still to come, by what `recipes.json` says (`kind` and the words of the steps; its `words` explain them):
+
+| Needs | Souls |
+|---|---|
+| etherwarp onto a named block | `galatea_-620_66_32`, `dungeon_hub_-139_46_-1`, `dungeon_hub_-4_21_-17`, `deep_caverns_-20_118_-438`, `torrhus_canyon_-554_94_256`, `crimson_isle_-383_71_-883`, `dwarven_mines_-139_220_-89` |
+| dig | `dwarven_mines_-19_121_397`, `dwarven_mines_111_160_412`, `hub_-207_100_66` (etherwarp too), `spider_den_-180_68_-306`, `spider_den_-194_67_-323`, `the_park_-458_118_-85` |
+| Superboom TNT | `the_park_-475_100_-65` (a guess) |
+| launch pad | `the_park_-339_99_67`, `the_park_-370_89_-44` (water too), `the_park_-434_121_56` |
+| ladder below its rim | `the_farming_islands_387_78_-365`, `crimson_isle_-480_104_-593`, `gold_mines_41_62_-330` (etherwarp too) |
+| lava, with the click or the etherwarp out of it in time | `crimson_isle_-412_58_-935`, `crimson_isle_-606_154_-800`, `dwarven_mines_155_189_123` |
+| etherwarp or click in flight | `galatea_-696_76_-44`, `hub_-195_55_153`, `hub_-261_56_115`, `the_end_-492_21_-175` |
+
+Two in the file lack the place to click from: `deep_caverns_-53_50_-456` hangs over a stream under slabs, where only a crouched body in the water sees it
+(`SoulSpots` takes no cell with water), and next to `deep_caverns_-32_17_-464` the stored map ends.
+
+The other 11 (`edge` and `etherwarp` with nothing but a `go`, or a hop) should need no recipe: the exact stands and the direct etherwarp are meant for them. For a new word: a step in
+`SoulRecipes`, what the body does with it in `RecipeWalk` and `SoulRun`, the word in `WORDS` and the kind in `KINDS` of the script, and a
+proof on the stored map as in `BodyStepsTest`. Between two `move`s the body goes straight; what
+`recipes.json` leaves out goes into `BENDS`, and a better cell for the `Traveler` to end in into `CELLS`: on dry land with room behind it, not at the top of a
+waterfall with the void below. The last `move` has to end where the `Traveler` can stand or float (two blocks of air over the water), or there is no way on.
+
 `needs` is filled in by hand, from the wiki. It says what the way to a soul may ask for:
 
 | Word | Meaning |
@@ -271,5 +345,10 @@ them and Tia in the Hub, into the test world, with menus, tab list and answers (
 - whether `/quests` opens the menu directly, and what its items are called
 - whether a soul is a marker armor stand (then nothing is under the crosshair, and `SoulStand` does not take it)
 - whether a click with the held item in hand does anything else
+- whether SkyHanni's ways hold: 23 of the 45 souls with a recipe hang where the stored maps have nothing, so nobody has seen the `Traveler` go there. The log has a line
+  `on the known way to ...` for every leg, and `by itself from ...` for the ways through water and down
+- whether the server corrects the body on those: offline everything was tried with a simulated one only
 - which souls end as "no place to click it from", and whether a click from a spot counts: the places come from the armor stand's box as it
-  hangs there, offline only a guess (`SoulSpotsTest` has the ground around 14 souls and two guesses)
+  hangs there, offline only a guess (`SoulSpotsTest` has the ground around 15 souls and two guesses)
+- whether a click without a free look at the head is ever answered ("head in sight false" in the log): `the_farming_islands_150_60_-448` has no
+  other place (leaves and stairs in front of it)

@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.fairysouls
 
 import de.xclipsen.ircbridge.IslandType
+import de.xclipsen.ircbridge.automation.travel.BodyStep
 import net.minecraft.core.BlockPos
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -60,6 +61,7 @@ class SoulRunTest {
 		var reads = 0
 		var stops = 0
 		private var goal: FairySoul? = null
+		private var goalX = 0.0
 		private var arrives = 0L
 		private var next = false
 		private var opensAt = -1L
@@ -83,12 +85,28 @@ class SoulRunTest {
 		var inReach: (FairySoul) -> Boolean = { false }
 		override fun goInReach(soul: FairySoul) = go(soul, "reach")
 
-		override fun sees(soul: FairySoul) = soul.id !in gone && kotlin.math.abs(x - soul.at.x) < 5
+		override fun goAlong(soul: FairySoul, at: BlockPos, isExact: Boolean) = go(soul, if (isExact) "cell" else "leg", at.x)
+
+		override fun move(points: List<BodyStep>) = go(goal!!, "move", points.last().x.toInt())
+
+		override fun isLoaded(at: BlockPos): Boolean = true
+
+		/** How to get to one of the souls. */
+		var recipe: SoulRecipe? = null
+		var recipes: Map<String, SoulRecipe> = emptyMap()
+
+		/** Blocks. */
+		var seesFrom = 5
+
+		override fun sees(soul: FairySoul) = soul.id !in gone && kotlin.math.abs(x - soul.at.x) < seesFrom
 
 		/** The kinds of stands a soul has; no entry: any middle of a cell. How many ticks the steps to a spot take, and who never gets there. */
 		val kinds = HashMap<String, Set<SoulBody.Stand>>()
 		val offSpot = HashSet<String>()
 		var steps = 0
+
+		/** Why the body does not get where it goes by itself; empty: it does. */
+		var brokenMoves = ""
 
 		/** Whether there is a place of the kind outside of these cells, and the kinds asked for. */
 		var has: (SoulBody.Stand, Set<Long>) -> Boolean = { _, _ -> true }
@@ -115,9 +133,10 @@ class SoulRunTest {
 			return soul.id !in offSpot && tick >= arrives + 15
 		}
 
-		private fun go(soul: FairySoul, what: String) {
-			trips += "$what ${soul.at.x}"
+		private fun go(soul: FairySoul, what: String, x: Int = soul.at.x) {
+			trips += "$what $x"
 			goal = soul
+			goalX = x.toDouble()
 			arrives = tick + way
 			trip = SoulBody.Trip.RUNNING
 		}
@@ -152,6 +171,10 @@ class SoulRunTest {
 			val goal = goal
 			if (goal != null && trip == SoulBody.Trip.RUNNING && tick >= arrives) {
 				when {
+					trips.last().startsWith("move") && brokenMoves.isNotEmpty() -> {
+						trip = SoulBody.Trip.FAILED
+						tripProblem = brokenMoves
+					}
 					goal.id in broken || noWay(goal) && !(trips.last().startsWith("reach") && inReach(goal)) -> {
 						trip = SoulBody.Trip.FAILED
 						hasNoWay = goal.id !in broken
@@ -164,7 +187,7 @@ class SoulRunTest {
 					}
 					else -> {
 						trip = SoulBody.Trip.ARRIVED
-						x = goal.at.x.toDouble()
+						x = goalX
 					}
 				}
 			}
@@ -182,7 +205,7 @@ class SoulRunTest {
 		}
 
 		fun play(readsCounts: Boolean = false, ticks: Int = 5_000): SoulRun {
-			run = SoulRun(this, readsCounts)
+			run = SoulRun(this, readsCounts) { soul -> recipe?.takeIf { it.soul === soul } ?: recipes[soul.id] }
 			repeat(ticks) { if (!run.isDone) step() }
 			return run
 		}
@@ -302,6 +325,19 @@ class SoulRunTest {
 	}
 
 	@Test
+	fun `seen from afar with no place to click it from it still gets its second try from elsewhere`() {
+		val game = many()
+		game.noWay = { it === game.all[0] && game.x < 25 }
+		game.inReach = { true }
+		// From the other side of the gap none of it can be clicked.
+		game.has = { _, _ -> game.trips.last() != "reach 30" }
+		val run = game.play()
+		assertEquals(9, run.foundNow, run.summary("Safari"))
+		assertEquals(listOf("near 30", "reach 30", "near 60"), game.trips.take(3))
+		assertEquals(listOf("near 30", "stand 30"), game.trips.takeLast(2))
+	}
+
+	@Test
 	fun `souls that are shut off from everywhere are not the place's fault`() {
 		val game = many()
 		game.noWay = { it !== game.all[0] && it.at.x < 100 }
@@ -399,13 +435,31 @@ class SoulRunTest {
 	}
 
 	@Test
-	fun `no answer is three clicks and no mark`() {
+	fun `without an answer it clicks twice from each of three places, and that is no mark`() {
 		val game = Game(counted(0))
 		game.answers = { soul, _ -> if (soul === souls[0]) null else SoulEvidence.CLICK }
 		val run = game.play()
-		assertEquals(3, game.clicks.count { it == souls[0].id })
-		assertEquals("no answer to 3 clicks", run.leftOut.single().reason)
+		assertEquals(6, game.clicks.count { it == souls[0].id })
+		assertEquals(3, game.trips.count { it == "stand 30" })
+		assertEquals("no answer to 6 clicks", run.leftOut.single().reason)
 		assertTrue(souls[0].id !in game.profile.found)
+	}
+
+	@Test
+	fun `with places of every kind eight clicks are enough`() {
+		val game = Game(counted(2, 1, 2))
+		game.kinds[souls[0].id] = SoulBody.Stand.entries.toSet()
+		game.answers = { _, _ -> null }
+		assertEquals("no answer to 8 clicks", game.play().leftOut.single().reason)
+		assertEquals(listOf("near 30", "stand 30", "stand 30", "stand 30", "spot 30"), game.trips)
+	}
+
+	@Test
+	fun `another place may do it`() {
+		val game = Game(counted(2, 1, 2))
+		game.answers = { _, _ -> if (game.trips.count { it == "stand 30" } == 2) SoulEvidence.CLICK else null }
+		assertEquals(1, game.play().foundNow)
+		assertEquals(3, game.clicks.size)
 	}
 
 	@Test
@@ -473,13 +527,15 @@ class SoulRunTest {
 	}
 
 	@Test
-	fun `the middle of a cell comes first and a jump last`() {
-		for ((kinds, trip) in listOf(SoulBody.Stand.entries.toSet() to "stand 30", setOf(SoulBody.Stand.HOP) to "hop 30")) {
+	fun `the middle of a cell comes first, then a spot and a jump, and without a free look at the head last`() {
+		val order = listOf("stand 30", "spot 30", "hop 30", "part_middle 30", "part_spot 30", "part_hop 30")
+		for ((index, trip) in order.withIndex()) {
+			val kinds = SoulBody.Stand.entries.drop(index).toSet()
 			val game = Game(counted(2, 1, 2))
 			game.kinds[souls[0].id] = kinds
 			assertEquals(1, game.play().foundNow)
 			assertEquals(trip, game.trips.last())
-			assertEquals(SoulBody.Stand.MIDDLE in kinds, game.steps == 0)
+			assertEquals(!kinds.first().isExact, game.steps == 0)
 		}
 	}
 
@@ -628,7 +684,7 @@ class SoulRunTest {
 			game.gone.clear()
 			repeat(100) { if (!game.run.isDone) game.step() }
 			assertEquals("no place to click it from", game.run.leftOut.single().reason)
-			for (kind in listOf(SoulBody.Stand.SPOT, SoulBody.Stand.HOP)) assertEquals(1, game.asked.count { it == kind }, "$kind, late $isLate")
+			for (kind in SoulBody.Stand.entries - SoulBody.Stand.MIDDLE) assertEquals(1, game.asked.count { it == kind }, "$kind, late $isLate")
 		}
 	}
 
@@ -791,5 +847,216 @@ class SoulRunTest {
 		assertEquals(listOf(souls[0].id, souls[1].id), game.clicks)
 		assertEquals(3, game.run.foundNow)
 		assertNull(game.run.current)
+	}
+
+	// ── By a recipe ───────────────────────────────────────────────────
+
+	/** One soul at x 210, and a way with a place every ten blocks from x 0 to [end]. */
+	private fun byRecipe(only: Boolean = false, end: Int = 210, vararg more: SoulStep): Game {
+		val soul = FairySoul("safari_210_70_0", IslandType.SAFARI, BlockPos(210, 70, 0), BlockPos(210, 70, 1), emptySet(), null)
+		val along = SoulStep.Along((0..end step 10).map { BlockPos(it, 70, 0) })
+		return Game(FairySoulProfile().also { SoulLedger.count(it, listOf(soul), 0, 1, 1) }, listOf(soul)).also { it.recipe = SoulRecipe(soul, only, listOf(along, *more)) }
+	}
+
+	/** Only by the known way. */
+	private fun Game.usualWayFails() {
+		noWay = { trips.last().startsWith("near") }
+	}
+
+	@Test
+	fun `a soul the usual way leads to does not need its recipe`() {
+		val game = byRecipe()
+		assertEquals(1, game.play().foundNow)
+		assertEquals(listOf("near 210", "stand 210"), game.trips)
+	}
+
+	@Test
+	fun `where the usual way does not lead it goes by the recipe, leg by leg`() {
+		val game = byRecipe(end = 200, more = arrayOf(SoulStep.Go(BlockPos(208, 70, 0))))
+		game.usualWayFails()
+		assertEquals(1, game.play().foundNow)
+		assertEquals(listOf("near 210", "leg 40", "leg 80", "leg 120", "leg 160", "leg 200", "leg 208", "stand 210"), game.trips)
+		assertEquals(0, game.exits)
+	}
+
+	@Test
+	fun `where only the recipe leads there it does not try without`() {
+		val game = byRecipe(only = true)
+		game.x = 150.0
+		assertEquals(1, game.play().foundNow)
+		// It joins the way where it is.
+		assertEquals(listOf("leg 190", "leg 210", "stand 210"), game.trips)
+	}
+
+	@Test
+	fun `a leg without a way is made shorter, and at a real end the soul waits as ever`() {
+		val game = byRecipe()
+		game.noWay = { game.trips.last().let { it.startsWith("near") || it.substringAfter(' ').toInt() > 95 } }
+		val run = game.play()
+		assertEquals("no way there", run.leftOut.singleOrNull()?.reason)
+		assertEquals(90.0, game.x)
+		val first = listOf("near 210", "leg 40", "leg 80", "leg 120", "leg 100", "leg 90", "leg 130", "leg 110", "leg 100", "reach 210")
+		assertEquals(first, game.trips.take(first.size))
+		// The second time from there, and not once more over the usual way or to anywhere in reach.
+		assertEquals(1, game.trips.count { it.startsWith("near") })
+		assertEquals(1, game.trips.count { it.startsWith("reach") })
+		assertEquals(0, game.exits)
+	}
+
+	@Test
+	fun `after a death it follows the recipe again from where it stands then`() {
+		val game = byRecipe()
+		game.usualWayFails()
+		game.run = SoulRun(game, readsCounts = false) { game.recipe }
+		while (game.trips.lastOrNull() != "leg 120") game.step()
+		game.x = 61.0
+		game.run.onDeath()
+		repeat(500) { if (!game.run.isDone) game.step() }
+		assertEquals(1, game.run.foundNow)
+		assertEquals(listOf("leg 120", "leg 100", "leg 140"), game.trips.dropWhile { it != "leg 120" }.take(3))
+	}
+
+	@Test
+	fun `an armor stand behind a wall is looked for once and then at the end of the recipe`() {
+		val game = byRecipe()
+		// From x 120 on it is seen, but no way leads there before the end.
+		game.seesFrom = 100
+		game.noWay = { game.trips.last().let { it.startsWith("near") || it.startsWith("stand") && game.x < 200 } }
+		assertEquals(1, game.play().foundNow)
+		assertEquals(listOf("leg 120", "stand 210", "leg 160", "leg 200", "leg 210", "stand 210"), game.trips.takeLast(6))
+	}
+
+	@Test
+	fun `stuck on the usual way it goes by the recipe too, but only once`() {
+		val game = byRecipe()
+		val id = game.all[0].id
+		game.broken[id] = "it got stuck."
+		game.run = SoulRun(game, readsCounts = false) { game.recipe }
+		while (game.trips.size < 2) game.step()
+		assertEquals(listOf("near 210", "leg 40"), game.trips)
+		game.broken.clear()
+		repeat(500) { if (!game.run.isDone) game.step() }
+		assertEquals(1, game.run.foundNow)
+		// Stuck on that way as well, the soul is left out.
+		val again = byRecipe()
+		again.broken[id] = "it got stuck."
+		assertEquals("it got stuck", again.play().leftOut.singleOrNull()?.reason)
+		assertEquals(listOf("near 210", "leg 40"), again.trips)
+	}
+
+	@Test
+	fun `what stops a leg other than a missing way ends it as before`() {
+		val game = byRecipe(only = true)
+		game.broken[game.all[0].id] = "it got stuck."
+		assertEquals("it got stuck", game.play().leftOut.singleOrNull()?.reason)
+		assertEquals(listOf("leg 40"), game.trips)
+	}
+
+	/** To x 200, from there by itself through water to 208, and on from there or not. */
+	private fun throughWater(vararg more: SoulStep): Game = byRecipe(only = true).also {
+		val moves = SoulStep.Move(listOf(BodyStep(204.5, 60.0, 0.5), BodyStep(208.5, 65.0, 0.5)))
+		it.recipe = SoulRecipe(it.all[0], true, listOf(SoulStep.Go(BlockPos(200, 70, 0)), moves, *more))
+	}
+
+	@Test
+	fun `the body goes by itself from the very cell on, and what comes next is as ever`() {
+		val game = throughWater(SoulStep.Go(BlockPos(209, 65, 0)))
+		// The armor stand is there all the time, but no other way leads to it.
+		game.seesFrom = 500
+		assertEquals(1, game.play().foundNow)
+		assertEquals(listOf("cell 200", "move 208", "leg 209", "stand 210"), game.trips)
+	}
+
+	@Test
+	fun `a recipe that ends with that ends where the soul is clicked from`() {
+		val game = throughWater()
+		assertEquals(1, game.play().foundNow)
+		assertEquals(listOf("cell 200", "move 208"), game.trips)
+	}
+
+	@Test
+	fun `what goes wrong there is tried once more from the start, and then the soul is left out`() {
+		val once = listOf("cell 200", "move 208")
+		val stuck = throughWater()
+		stuck.brokenMoves = "its breath ran low"
+		assertEquals("its breath ran low", stuck.play().leftOut.singleOrNull()?.reason)
+		assertEquals(once + once, stuck.trips)
+		// Not to be seen from there, or not held there.
+		val blind = throughWater()
+		blind.covered += blind.all[0].id
+		assertEquals("something is in front of it from every place tried", blind.play().leftOut.singleOrNull()?.reason)
+		assertEquals(once + once, blind.trips)
+		val carried = throughWater()
+		carried.answers = { _, _ -> null }
+		carried.fallen = { carried.clicks.isNotEmpty() }
+		assertEquals(0, carried.play().foundNow)
+		assertEquals(once + once, carried.trips)
+	}
+
+	/** Every soul but the last one only by the body itself, into a place no way leads on from. */
+	private fun pockets(): Game = many().also { game ->
+		game.recipes = game.all.dropLast(1).associate { it.id to SoulRecipe(it, true, listOf(SoulStep.Go(BlockPos(it.at.x - 5, 70, 0)), SoulStep.Move(listOf(BodyStep(it.at.x + 0.5, 60.0, 0.5))))) }
+		game.noWay = { game.all.dropLast(1).any { soul -> soul !== it && soul.at.x.toDouble() == game.x } }
+	}
+
+	@Test
+	fun `where a recipe took the body by itself one soul without a way is enough to get out, as often as that is`() {
+		val game = pockets()
+		val run = game.play()
+		assertEquals(9, run.foundNow, run.summary("Safari"))
+		assertEquals(7, game.exits)
+		assertEquals("", run.problem)
+	}
+
+	@Test
+	fun `without a warp out of there it goes on as at any other place`() {
+		val game = pockets()
+		game.ways = { SoulBody.Exit.NO_WARP }
+		val run = game.play()
+		assertEquals(1, run.foundNow)
+		assertEquals(setOf("stuck here, no /warp leads out"), run.leftOut.map { it.reason }.toSet())
+		assertTrue(run.isDone)
+	}
+
+	@Test
+	fun `a soul nothing leads to from anywhere is not a reason to get out of there`() {
+		val game = pockets()
+		game.isShutOff = true
+		game.noWay = { it === game.all[8] }
+		val run = game.play()
+		assertEquals(0, game.exits)
+		assertEquals(listOf(game.all[8]), run.leftOut.map { it.soul })
+	}
+
+	@Test
+	fun `without an answer to three clicks from where the recipe ends it is over, and not all done again`() {
+		val game = throughWater()
+		game.answers = { _, _ -> null }
+		assertEquals("no answer to 3 clicks", game.play().leftOut.singleOrNull()?.reason)
+		assertEquals(3, game.clicks.size)
+		assertEquals(listOf("cell 200", "move 208"), game.trips)
+	}
+
+	@Test
+	fun `a recipe that leads no further after a move is tried once more, from outside`() {
+		val game = throughWater(SoulStep.Go(BlockPos(209, 65, 0)))
+		game.noWay = { game.x == 208.0 }
+		game.opens = 100.0
+		val run = game.play()
+		assertEquals("no way there", run.leftOut.singleOrNull()?.reason)
+		assertEquals(1, game.exits)
+		assertEquals(listOf("cell 200", "move 208", "leg 209", "stand 210", "cell 200", "move 208", "leg 209", "stand 210"), game.trips)
+	}
+
+	@Test
+	fun `out of a pit it follows the recipe from where the warp leads`() {
+		val game = Game(counted(0))
+		// The last soul only by the recipe, from far away; after the first one nothing is to be reached from the pit.
+		game.recipe = SoulRecipe(souls[2], true, listOf(SoulStep.Along((660 downTo 90 step 10).map { BlockPos(it, 70, 0) })))
+		game.noWay = { game.x < 40 && it !== souls[0] }
+		val run = game.play()
+		assertEquals(1, game.exits)
+		assertEquals(3, run.foundNow, run.summary("Safari"))
+		assertEquals(listOf("near 60", "reach 60", "leg 90", "reach 90", "leg 460", "leg 420"), game.trips.drop(2).take(6))
 	}
 }

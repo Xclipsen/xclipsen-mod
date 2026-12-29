@@ -34,10 +34,16 @@ internal class WarpObserver(private val world: WarpWorld, private val memory: Wa
 		when (WarpReply.of(text)) {
 			null -> return
 			WarpReply.Accepted -> flight?.accepted = true
-			WarpReply.Locked -> memory.lock(warp, now)
-			WarpReply.Unknown -> if (byId) {
-				LOGGER.warn("Hypixel knows no /warp {}", warp.id)
-				memory.switchOff(warp)
+			WarpReply.Locked -> {
+				memory.lock(warp, now)
+				limits.onNoWarp(now)
+			}
+			WarpReply.Unknown -> {
+				if (byId) {
+					LOGGER.warn("Hypixel knows no /warp {}", warp.id)
+					memory.switchOff(warp)
+				}
+				limits.onNoWarp(now)
 			}
 			is WarpReply.Cooldown, WarpReply.TryLater -> Unit
 			// Its wording in a fight is not known yet.

@@ -192,6 +192,25 @@ class TravelStateTest {
 	}
 
 	@Test
+	fun `a way by etherwarps where none on foot leads on starts the counting anew`() {
+		state.goTo(near(40), "ledge", 0)
+		beginInLegs(distance = 40.0)
+		state.seesGoal()
+		assertTrue(state.looksOn(100.0))
+		assertFalse(state.looksOn(200.0))
+		assertFalse(state.nowhereToGo(200.0))
+		// Only out of there: from the landing on it looks at everything again.
+		state.warpsOn(40.0, 1_500.0, toGoal = false)
+		assertTrue(state.trip!!.inLegs)
+		assertFalse(state.looked || state.knowsGoal)
+		assertTrue(state.nowhereToGo(1_500.0))
+		assertFalse(state.isLost(40.0, 2_400.0, false))
+		// To the goal it is a trip with a known way.
+		state.warpsOn(40.0, 2_400.0, toGoal = true)
+		assertFalse(state.trip!!.inLegs)
+	}
+
+	@Test
 	fun `a warp starts the counting anew, and another server also what was seen`() {
 		state.goTo(near(400), "far", 0)
 		beginInLegs(distance = 400.0)

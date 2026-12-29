@@ -18,6 +18,7 @@ class IslandTripTest {
 	private val fake = FakeWarpMemory()
 	private var closing = -1
 	private val restart = ServerRestart({ closing })
+	private val observer = WarpObserver(world, fake.memory, limits)
 	private val trip = IslandTrip(world, fake.memory, limits, restart)
 
 	private val end = Target(IslandType.THE_END)
@@ -54,6 +55,7 @@ class IslandTripTest {
 
 	private fun say(line: String) {
 		restart.onMessage(line, world.now)
+		observer.onMessage(line, world.now)
 		trip.onMessage(line, world.now)
 	}
 
@@ -140,12 +142,13 @@ class IslandTripTest {
 		trip.start(Target(IslandType.THE_END, landing("drag")), world.now)
 		runToSend()
 		assertEquals("warp drag", world.commands.last())
+		observer.onCommand("warp drag", world.now)
 		val sent = world.now
 		say("§cYou haven't unlocked this fast travel destination!")
 		assertFalse(trip.expectsMove)
 		runToSend(2)
 		assertEquals("warp end", world.commands.last())
-		assertTrue(world.now - sent >= 4_900, "5 s between two warps")
+		assertTrue(world.now - sent in 1_400..2_500, "${world.now - sent} ms to the next warp")
 		assertEquals(setOf("drag"), fake.locked.keys)
 		say("Warping...")
 		assertEquals(State.ARRIVED, teleport("end"))
@@ -460,8 +463,10 @@ class IslandTripTest {
 		trip.start(end, world.now)
 		run(9_900)
 		assertTrue(world.commands.isEmpty())
+		assertEquals("a hostile mob within 8 blocks", trip.heldBy)
 		run(300)
 		assertEquals(1, world.commands.size)
+		assertNull(trip.heldBy)
 	}
 
 	@Test

@@ -24,7 +24,9 @@ internal class TiaInGame(walk: WalkBody, private val traveler: Traveler, overrid
 		val level = client.level ?: return false
 		val player = client.player ?: return false
 		val entity = find() ?: return false
-		val stands = SoulStands.find(EtherwarpRays.levelCells(level), EntityClick.sight(level, player), entity.boundingBox, without)
+		val cells = EtherwarpRays.levelCells(level)
+		val sight = EntityClick.sight(level, player)
+		val stands = SoulStands.find(cells, sight, entity.boundingBox, without).ifEmpty { SoulStands.find(cells, sight, entity.boundingBox, without, clear = false) }
 		if (stands.isEmpty()) return false
 		traveler.goTo(TravelGoal.AnyOf(stands), NAME)
 		return true
