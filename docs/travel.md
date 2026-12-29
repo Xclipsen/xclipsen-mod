@@ -524,7 +524,8 @@ guards and landing are those of every transmission, and its teleport is the trav
 Developer mode only, on every SkyBlock island; they are not in the menu.
 
 - `/xclipsen dev path goto <x> <y> <z>` travels to the feet block (the floor block works too) with the miners' failsafes,
-  mouse lock and stop conditions (`docs/bot-safety.md`); the alarm is the Auto Miner's. Your own movement keys, an open
+  mouse lock and stop conditions (`docs/bot-safety.md`); the alarm is the Auto Miner's. A goal in a chunk that is not loaded
+  goes by the remembered island, and by the block itself where nothing is remembered; its cell is settled once the chunk is there. Your own movement keys, an open
   screen or `/xclipsen dev path stop` end it. The chat says when it arrived or why it did not. On the ground under water it does
   not end there: it stays, goes up for air and down again twice (at most 3 minutes), says how long it stood and ends at the
   surface (`StayAfloat`). It refuses off SkyBlock, inside a Glacite Mineshaft and while a macro runs or gets ready; starting a macro

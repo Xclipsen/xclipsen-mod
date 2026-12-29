@@ -45,8 +45,8 @@ It counts the slime and portal blocks in every box, so a pad that moved by a sin
 
 A pad's own columns and every cell up to 2 blocks beside them (`PadGuard.MARGIN`), from one below its block to three above it. On stone
 a body slides 1.35 blocks at Speed 400 and 1.7 at 500 once the keys are up, and a transmission lands up to a block beside its cell.
-Measured on the maps of the 13 islands with pads: of more than 23,000 places in the island graphs, 4 cannot be reached any more, all
-of them within 4 blocks of a pad.
+Measured on the maps of the 13 islands with pads: of more than 23,000 places in the island graphs, 4 could not be reached any more, all
+of them within 4 blocks of a pad (before the rim could be used).
 
 - **In no list.** Slime, end portals, nether portals and end gateways that `PadBlocks` finds are closed the same way and count as
   exits. On an unknown island that is the whole rule. A few patches of slime are decoration (Hub, Galatea, Crimson Isle, Rift); they
@@ -58,6 +58,11 @@ of them within 4 blocks of a pad.
   open only for a stand that is on it already, no lower than the stand (from a ledge above a pad no way leads down onto it), and
   never for an exit: a goal on one has no way. Unlisted slime opens only under feet that are on it now, or on a floor over it (a
   square in the Rift). The cell the feet are in is always open.
+- **The rim, where nothing else leads on.** A trip's own search (`past`) may also stand on the outermost closed cells, those with a
+  whole block between them and the pad, for `RIM_COST` (50 blocks of way) each: any other way that is not much longer wins. Leaps stay
+  out of it, warps do not land there, and `keys` watches the slide as everywhere. Without it the ladder into the top room of the
+  Wizard Tower (Hub, two blocks beside the Rift portal) was a wall, and most of that room out of reach. `along` opens the rim for the
+  feet where their way stands in it, or climbs or falls through it. Surveys (a module's choice of its spot) keep the full 2 blocks.
 - **No slide onto a pad.** `keys` lets the body slide on in the live world, with the wanted keys for one tick and none after it
   (vanilla's friction, gravity, walls and steps). Would that touch a pad, also one at the foot of the ledge it slides off, a jump's
   or a fall's landing, it returns other keys: of the nine directions the one whose slide ends best. First with the sneak the walk
