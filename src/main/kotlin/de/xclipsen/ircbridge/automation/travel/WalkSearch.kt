@@ -345,7 +345,7 @@ internal class WalkSearch(
 	}
 
 	/** What a way with a warp off the cell of [scan] costs at least. */
-	private fun warpKey(scan: Later): Double = cost[scan.node] + leastWarped(heuristic(cellOf[scan.node]))
+	private fun warpKey(scan: Later): Double = cost[scan.node] + leastWarped(heuristic(cellOf[scan.node])) * weight
 
 	/** What the rest of a way costs at least that has a warp on it, [straight] from the goal. */
 	private fun leastWarped(straight: Double): Double = warps?.let { max(straight, straight - it.reach + it.price) } ?: Double.POSITIVE_INFINITY
