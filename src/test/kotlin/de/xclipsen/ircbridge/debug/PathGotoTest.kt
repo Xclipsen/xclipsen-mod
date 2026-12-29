@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.debug
 
 import de.xclipsen.ircbridge.automation.travel.BlockWorld
+import de.xclipsen.ircbridge.automation.travel.ChunkStands
 import net.minecraft.world.level.block.Blocks
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -26,6 +27,16 @@ class PathGotoTest {
 		for (y in 98..102) assertEquals(100, world.feet(6, y), "$y")
 		assertNull(world.feet(6, 97))
 		assertNull(world.feet(6, 103))
+	}
+
+	@Test
+	fun `a chunk that is only remembered says the same of dry ground`() {
+		val world = lake(5).box(6, 104, 6, 6, 104, 6, Blocks.STONE.defaultBlockState())
+		val stands = ChunkStands.read(world.cells, 0, 0, 80, 120)
+		for (y in 95..108) {
+			assertEquals(feetY(world.cells, 6, y, 6), feetY(stands, 6, y, 6), "$y")
+			assertEquals(feetY(world.cells, 5, y, 6), feetY(stands, 5, y, 6), "$y beside it")
+		}
 	}
 
 	@Test

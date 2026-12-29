@@ -75,6 +75,8 @@ internal class WalkSearch(
 	private val guideFrom: Int = GUIDE_FROM,
 	/** What a block of straight distance costs through the world that is not loaded ([BEYOND_COST], [AROUND_COST]); infinite when only a known way will do. */
 	private val beyondPrice: Double = BEYOND_COST,
+	/** Extra cost of a climb or a deeper fall through the column (x, z) between two heights, beside that of the cell it ends on ([PadGuard.Past.passing]). */
+	private val passing: ((x: Int, z: Int, low: Int, high: Int) -> Double)? = null,
 ) {
 	/** What the search does later, when nothing cheaper is left: looks for leaps off [node] towards [edges] (bits; no [leap] yet), or for [warps], or takes that leap. */
 	private class Later(var node: Int, val leap: WalkLeap.Leap?, val price: Double, val edges: Int, var dearer: Double, val warps: Boolean = false)
@@ -288,12 +290,16 @@ internal class WalkSearch(
 			}
 			// In the water nothing is stepped up or fallen down.
 			val price = if (moveKind == LiquidCells.SWIM) length else stepCost(length, moveKind, WalkCells.feetY(cells, target) - feet, WalkCells.stair(cells, target), physics)
-			offer(node, inWater, target, moveKind, length, price + corner, 1.0)
+			val passed = if (passing != null && BlockPos.getY(target) < y - 1) passing.invoke(BlockPos.getX(target), BlockPos.getZ(target), BlockPos.getY(target), y) else 0.0
+			offer(node, inWater, target, moveKind, length, price + corner, 1.0, passed)
 		}
 		// Out of the water neither a climb nor a leap begins.
 		if (inWater) return
 		climbs?.from(x, y, z) { climb, price ->
-			if (bannedEdges?.contains(edgeKey(cell, climb.to)) != true) offer(node, false, climb.to, WalkClimb.CLIMB, price, price, climbCost)
+			if (bannedEdges?.contains(edgeKey(cell, climb.to)) != true) {
+				val passed = passing?.invoke(climb.x, climb.z, min(y, climb.toY), max(y, climb.toY)) ?: 0.0
+				offer(node, false, climb.to, WalkClimb.CLIMB, price, price, climbCost, passed)
+			}
 		}
 		if (edges == 0) return
 		if (warps != null && hasGoal) Later(node, null, warps.price, edges, 0.0, warps = true).let { defer(it, warpKey(it)) }
@@ -478,10 +484,10 @@ internal class WalkSearch(
 	}
 
 	/** From [node], [inWater] or not, to [target], [length] blocks of way for [price], [times] over; what water there costs and the target's own [penalty] come on top. */
-	private fun offer(node: Int, inWater: Boolean, target: Long, moveKind: Int, length: Double, price: Double, times: Double) {
+	private fun offer(node: Int, inWater: Boolean, target: Long, moveKind: Int, length: Double, price: Double, times: Double, passed: Double = 0.0) {
 		val targetKind = if (water == null || !inWater && moveKind == WalkCells.WALK) LiquidCells.DRY else LiquidCells.kind(cells, target)
 		val swims = targetKind == LiquidCells.WADE || targetKind == LiquidCells.FLOAT
-		val penalty = penalty(target, swims)
+		val penalty = penalty(target, swims) + passed
 		val blocks = way[node] + length + penalty
 		if (blocks > maxBlocks) return
 		var step = price * times
