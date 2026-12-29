@@ -362,6 +362,8 @@ internal class Traveler(
 		val nowhere: Boolean = false,
 		/** All of that when it is so little that the feet are shut in ([SHUT_IN_CELLS]). */
 		val room: LongSet? = null,
+		/** No way leads to the goal but from these few cells around it ([WalkSearch.pocket]). */
+		val pocket: LongSet? = null,
 	)
 
 	private class Survey(val maxBlocks: Double, val maxNodes: Int, val start: Long?, val isEnough: ((WalkSearch) -> Boolean)?, val look: (WalkSearch, WarpCells) -> Unit, val done: (WalkSearch?) -> Unit) {
@@ -671,17 +673,17 @@ internal class Traveler(
 	}
 
 	/** Nothing works from here any more: the trip takes a `/warp` out of it ([scrollOut]), or is given up. */
-	private fun giveUp(failure: Failure, text: String, leadsOut: (WarpPlace) -> Boolean = { true }) {
-		if (!scrollOut(text, leadsOut = leadsOut)) fail(failure, text)
+	private fun giveUp(failure: Failure, text: String, strictly: Boolean = false, leadsOut: (WarpPlace) -> Boolean = { true }) {
+		if (!scrollOut(text, strictly = strictly, leadsOut = leadsOut)) fail(failure, text)
 	}
 
 	/**
-	 * The one `/warp` out of [trouble], to a landing that [leadsOut] of it, or [urgent] ([TripWarp.stuck]): the feet
+	 * The one `/warp` out of [trouble], to a landing that [leadsOut] of it, [strictly] or not, or [urgent] ([TripWarp.stuck]): the feet
 	 * stand until it lands. False when there is none.
 	 */
-	private fun scrollOut(trouble: String, urgent: Boolean = false, leadsOut: (WarpPlace) -> Boolean = { true }): Boolean {
+	private fun scrollOut(trouble: String, urgent: Boolean = false, strictly: Boolean = false, leadsOut: (WarpPlace) -> Boolean = { true }): Boolean {
 		if (choosesScroll) beginScroll(null)
-		if (!options.scrolls || !tripWarp.stuck(urgent = urgent, leadsOut = leadsOut)) return false
+		if (!options.scrolls || !tripWarp.stuck(urgent = urgent, strictly = strictly, leadsOut = leadsOut)) return false
 		log("STUCK: $trouble")
 		this.trouble = trouble
 		letGo()
@@ -1037,7 +1039,7 @@ internal class Traveler(
 				val end = if (search.found) raw else raw?.endAwayFromHarm(search.cells)
 				val way = end?.let { WalkPath.smooth((search.cells as? PadGuard.Past)?.along(it.cells) ?: search.cells, it) }
 				if (way != null && prices.again(sight.cells, way, endsShort = !search.found)) continue
-				return@submit Way(way, search.found, search.leadsOn, stays = raw != null && way == null, search.settled, if (isCut) null else search.promise, search.nowhere, roomOf(search))
+				return@submit Way(way, search.found, search.leadsOn, stays = raw != null && way == null, search.settled, if (isCut) null else search.promise, search.nowhere, roomOf(search), search.pocket)
 			}
 			error("unreachable")
 		}
@@ -1047,7 +1049,7 @@ internal class Traveler(
 	}
 
 	private fun roomOf(search: WalkSearch): LongSet? {
-		if (!search.nowhere || search.settled >= SHUT_IN_CELLS) return null
+		if (!search.nowhere || search.pocket != null || search.settled >= SHUT_IN_CELLS) return null
 		return LongOpenHashSet().also { cells -> search.forEachSettled { cell, _ -> cells.add(cell) } }
 	}
 
@@ -1119,6 +1121,11 @@ internal class Traveler(
 		if (found != null && !found.found && !getsNearer(plan, found.path) && (state.missed.giveIn() || rescue.giveIn())) {
 			return searchWay(player, plan.start, plan.reason, plan.ahead, plan.required)
 		}
+		if (found?.pocket != null && !newGoal) {
+			// From where the plan begins none leads there, but from here one may: past a drop there is no way back.
+			if (plan.ahead && distanceTo(player, plan.start) > SURVEY_SLIDE) return replan(player, plan.reason, From.FEET, leg = true)
+			return noWay(player, "no way leads to ${state.label} from anywhere around", pocket = found.pocket)
+		}
 		if (found != null && !newGoal && state.knowsGoal) {
 			// What was seen of the way out there did not keep what it promised: is there a known one?
 			if (found.leadsOn && found.promise != null && !state.looksOn(plan.behind + found.promise)) return searchWay(player, plan.start, plan.reason, plan.ahead, plan.required)
@@ -1159,11 +1166,18 @@ internal class Traveler(
 
 	private fun wayBehind(): Double = trip?.let { it.walked + it.warpSaved } ?: 0.0
 
-	/** No way leads to the goal from this part of the island; one may from a place nearer to it, or from any out of the [room] the feet are shut in. */
-	private fun noWay(player: LocalPlayer, text: String, room: LongSet? = null) {
+	/**
+	 * No way leads to the goal from this part of the island; one may from a place nearer to it, or from any out of the [room] the feet are shut in.
+	 * With a [pocket] one only does from in there.
+	 */
+	private fun noWay(player: LocalPlayer, text: String, room: LongSet? = null, pocket: LongSet? = null) {
 		val goal = state.goal
 		val far = goalDistance(player)
-		giveUp(Failure.NO_WAY, text) { if (room != null) !room.contains(BlockPos.containing(it.x, it.y, it.z).asLong()) else goal != null && goal.distance(it.x, it.y, it.z) < far }
+		giveUp(Failure.NO_WAY, text, strictly = pocket != null) {
+			val cell = BlockPos.containing(it.x, it.y, it.z).asLong()
+			// On a slab the feet are in the block under their cell.
+			if (pocket != null) pocket.contains(cell) || pocket.contains(BlockPos.offset(cell, 0, 1, 0)) else if (room != null) !room.contains(cell) else goal != null && goal.distance(it.x, it.y, it.z) < far
+		}
 	}
 
 	/** With the [way] now [found] the trip only goes round in circles ([TravelState.isLost], [turnsAgain]) and is given up. */

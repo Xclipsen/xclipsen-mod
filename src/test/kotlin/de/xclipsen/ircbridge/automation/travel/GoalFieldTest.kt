@@ -208,4 +208,42 @@ class GoalFieldTest {
 		assertTrue(others * 20 < none, "$others of $none end elsewhere")
 		assertTrue(led * 3 < alone, "$led cells instead of $alone")
 	}
+
+	@Test
+	fun `a goal that no way leads to is known at once by the few places around it`() {
+		val random = SplittableRandom(10)
+		var none = 0
+		var known = 0
+		var atOnce = 0
+		repeat(150) { round ->
+			// More of the world than has something in it: what lies beside a chunk nobody knows may have a way in from there.
+			val cells = known(heap(random), chunks = 3)
+			val physics = bodies[round % bodies.size]
+			val water = if (round % 2 == 0) WaterWay(LiquidPhysics(physics.speed)) else null
+			val gear = gears[random.nextInt(gears.size)]
+			val map = map(cells, physics, chunks = 3, warps = gear)
+			val places = cells(cells, swims = water != null)
+			repeat(6) {
+				val start = places[random.nextInt(places.size)]
+				val goal = places[random.nextInt(places.size)]
+				fun search(stands: StandMap?) = WalkSearch(
+					cells, start, goal, physics = physics, water = water, climbs = WalkClimb(cells, physics, gear), leaps = if (round % 3 > 0) WalkLeap(cells, physics) else null,
+					stands = stands?.let { StandSource { it } }, guideFrom = 0,
+				).also { it.runAll() }
+				val plain = search(null)
+				val led = search(map)
+				val name = "round $round: ${BlockPos.of(start)} -> ${BlockPos.of(goal)}"
+				if (!plain.found) none++
+				val pocket = led.pocket ?: return@repeat
+				known++
+				assertTrue(!plain.found && led.nowhere && !led.found, name)
+				assertTrue(goal in pocket && start !in pocket, name)
+				assertTrue(led.settled <= plain.settled, "$name: ${led.settled} cells instead of ${plain.settled}")
+				if (led.settled == 0) atOnce++
+				// Nothing the feet get to is in there.
+				plain.forEachSettled { cell, _ -> assertTrue(cell !in pocket, "$name: ${describe(cells, cell)}") }
+			}
+		}
+		assertTrue(none > 100 && known > none * 0.75 && atOnce > known / 2, "$known of $none, $atOnce before the first step")
+	}
 }
