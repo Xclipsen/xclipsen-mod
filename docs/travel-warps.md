@@ -118,8 +118,8 @@ choice with its numbers and its end. It needs developer mode and sends nothing.
 ## To another island
 
 `IslandTrip` (one per bot) takes the player to an island by `/warp` from anywhere on SkyBlock. It presses no key and opens no menu:
-an island no unlocked warp leads to is `NO_WARP` (there is no way through the portals yet). First user besides
-`/xclipsen dev path island` will be Auto Fairy Souls.
+an island no unlocked warp leads to is `NO_WARP` (there is no way through the portals yet). Auto Fairy Souls and
+`/xclipsen dev path island` use it.
 
 - **Target**: `Target(island, place)`. With a place the usable warp with the shortest [guessed way](#guessed-ways) to it is taken,
   and only one that lands in the same closed part of the island (`pockets`); without one the island's first warp in the list. Name the

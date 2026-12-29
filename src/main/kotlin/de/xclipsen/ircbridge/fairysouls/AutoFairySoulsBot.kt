@@ -96,6 +96,9 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 	/** The way to another island or another closed part of one ([Warps.pocket]). */
 	private val islandTrip = IslandTrip(log = { LOGGER.info(it) })
 
+	/** A trip was begun, and what follows from its end is still to be done ([onTripEnd]). */
+	private var tripPending = false
+
 	/** The soul a trip to another part of the island is for, why there is none, and the parts no trip got to in this run. */
 	private var partGoal: FairySoul? = null
 	private var partProblem = ""
@@ -218,6 +221,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		awayTick = NEVER
 		deathWatch.clear()
 		stand = null
+		tripPending = false
 		partGoal = null
 		partProblem = ""
 		closedParts.clear()
@@ -335,14 +339,15 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		val run = run ?: return
 		val config = config()
 		if (config == null || !config.autoFairySoulsModuleEnabled) return stop("module disabled", BotStopCause.USER)
-		val wasGoing = isGoing
+		// In the tick it arrives the trip expects nothing any more, but the teleport was its own.
+		val expected = islandTrip.expectsMove
 		islandTrip.tick(System.currentTimeMillis())
-		if (wasGoing && islandTrip.state == IslandTrip.State.FAILED && islandTrip.failure?.isFailsafe == true) {
+		if (tripPending && islandTrip.state == IslandTrip.State.FAILED && islandTrip.failure?.isFailsafe == true) {
 			failsafe.record("island trip", islandTrip.failureText, "stop")
 			return stop(islandTrip.failureText, BotStopCause.FAILSAFE)
 		}
 		// A `/warp` of either trip and the way back from a death or a restart may change the server.
-		val moved = traveler.isScrolling || isComingBack || islandTrip.expectsMove
+		val moved = traveler.isScrolling || isComingBack || expected || islandTrip.expectsMove
 		if (moved) failsafe.allowTeleports()
 		val player = client.player
 		if (player == null || client.level == null) {
@@ -372,12 +377,14 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 			return
 		}
 		if (!moved && SkyBlockProfile.id != profile) return stop("the SkyBlock profile changed", BotStopCause.END)
-		if (wasGoing && !isGoing) onTripEnd(player)
+		if (tripPending && !isGoing) onTripEnd(player)
 		if (isGoing && islandTrip.expectsMove) {
 			// The keys are up before the teleport, and the next world is none of the traveler's.
 			if (traveler.phase != Traveler.Phase.IDLE) traveler.stop()
 			return
 		}
+		// Hypixel said no: it waits, and stays afloat meanwhile.
+		if (isGoing && traveler.phase == Traveler.Phase.IDLE) traveler.hold()
 		HumanRotation.onTick(player)
 		traveler.tick(client)
 		if (traveler.status == Traveler.Status.FAILED && traveler.failure?.isFailsafe == true) {
@@ -489,6 +496,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 
 	override fun travel(target: IslandTrip.Target) {
 		hold()
+		tripPending = true
 		islandTrip.start(target, System.currentTimeMillis())
 	}
 
@@ -497,6 +505,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 	override val travelProblem: String get() = islandTrip.failureText
 
 	private fun onTripEnd(player: LocalPlayer) {
+		tripPending = false
 		val soul = partGoal
 		partGoal = null
 		if (islandTrip.state == IslandTrip.State.ARRIVED) {
@@ -580,7 +589,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		stand = null
 		partProblem = ""
 		val target = part(soul)
-		if (Warps.pocket(island, x, y, z) === target.pocket) return walkTo(soul)
+		if (isInPart(target)) return walkTo(soul)
 		partProblem = closedParts[target.label] ?: islandTrip.blocker(target, System.currentTimeMillis()).orEmpty()
 		if (partProblem.isNotEmpty()) return
 		travel(target)
@@ -589,12 +598,16 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 
 	private fun part(soul: FairySoul) = IslandTrip.Target(soul.island, soul.place)
 
+	private fun isInPart(target: IslandTrip.Target): Boolean = Warps.pocket(target.island, x, y, z) === target.pocket
+
 	private fun walkTo(soul: FairySoul) = traveler.goTo(TravelGoal.Near(soul.place.x, soul.place.y, soul.place.z, NEAR_RADIUS), label(soul))
 
 	override fun sees(soul: FairySoul): Boolean = find(soul) != null
 
 	override fun goToStand(soul: FairySoul, without: Set<Long>): Boolean {
 		val level = Minecraft.getInstance().level ?: return false
+		// It may be loaded behind the wall to another part of the island.
+		if (!isInPart(part(soul))) return false
 		val entity = find(soul) ?: return false
 		val stands = SoulStands.find(EtherwarpRays.levelCells(level), entity.boundingBox, without)
 		if (stands.isEmpty()) return false
@@ -609,7 +622,10 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 
 	override fun hold() {
 		stand = null
-		if (partGoal != null) islandTrip.stop()
+		if (partGoal != null) {
+			islandTrip.stop()
+			tripPending = false
+		}
 		partGoal = null
 		partProblem = ""
 		traveler.hold()

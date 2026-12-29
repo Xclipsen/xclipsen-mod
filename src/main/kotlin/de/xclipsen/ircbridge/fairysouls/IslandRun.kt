@@ -181,7 +181,9 @@ internal class IslandRun(
 		state = State.TRAVEL
 	}
 
-	private fun goAgain() = go(target ?: return choose())
+	private fun goAgain() {
+		go(target ?: return choose())
+	}
 
 	private fun travel() {
 		when (body.travel) {
