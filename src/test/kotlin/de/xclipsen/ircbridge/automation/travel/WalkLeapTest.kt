@@ -228,6 +228,17 @@ class WalkLeapTest {
 	}
 
 	@Test
+	fun `over a leap down to a lower floor the feet do not come back`() {
+		fun survey(world: BlockWorld) = WalkSearch(world.cells, cell(-5), maxBlocks = 60.0, physics = physics(), leaps = WalkLeap(world.cells, physics())).also { while (it.run(1_000) == WalkSearch.Status.RUNNING) Unit }
+		val level = survey(gap(3, deep = 5))
+		assertEquals(1, leapsOf(assertNotNull(level.pathTo(cell(8)))))
+		assertTrue(level.leadsBack(cell(8)))
+		val lower = survey(gap(3, deep = 5).box(4, FLOOR - 2, -4, 15, FLOOR - 1, 9, Blocks.AIR.defaultBlockState()).box(4, FLOOR - 3, -4, 15, FLOOR - 3, 9, stone))
+		assertEquals(1, leapsOf(assertNotNull(lower.pathTo(cell(8, FLOOR - 2)))))
+		assertFalse(lower.leadsBack(cell(8, FLOOR - 2)))
+	}
+
+	@Test
 	fun `the search finds the leap again on its path`() {
 		val physics = physics()
 		val world = gap(6)

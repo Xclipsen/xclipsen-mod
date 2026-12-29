@@ -637,6 +637,18 @@ internal class WalkSearch(
 		return backtrack(node)
 	}
 
+	/** The feet can also come back the way found to settled [cell]: nothing on it but a ladder or a vine goes down farther than they step or jump up again. */
+	fun leadsBack(cell: Long): Boolean {
+		var node = index.get(cell)
+		if (node < 0 || !closed[node]) return false
+		while (parent[node] >= 0) {
+			val from = parent[node]
+			if (kind[node].toInt() != WalkClimb.CLIMB && BlockPos.getY(cellOf[from]) - BlockPos.getY(cellOf[node]) > 1) return false
+			node = from
+		}
+		return true
+	}
+
 	/** No goal found, but [partialPath] ends at the border of the loaded world, where the way may go on. */
 	val leadsOn: Boolean get() = goalNode < 0 && borderNode >= 0 && borderCost - borderDoubt <= closestCost
 

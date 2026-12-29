@@ -389,6 +389,19 @@ class WalkDropTest {
 	}
 
 	@Test
+	fun `a survey knows from where the feet come back`() {
+		// A step of one down at x 1, two down at x 7.
+		val grid = WalkGrid(30).box(-20, 99, -6, 0, 99, 6).box(1, 98, -6, 6, 98, 6).box(7, 96, -6, 40, 96, 6)
+		val survey = WalkSearch(grid, cell(-6, 100, 0), maxBlocks = 40.0, physics = boots()).also { it.runAll() }
+		assertTrue(survey.leadsBack(cell(-6, 100, 0)), "where they are")
+		assertTrue(survey.leadsBack(cell(-18, 100, 3)))
+		assertTrue(survey.leadsBack(cell(6, 99, 0)), "a step down is one up")
+		assertFalse(survey.costOf(cell(12, 97, 0)).isNaN())
+		assertFalse(survey.leadsBack(cell(12, 97, 0)), "down in the hole")
+		assertFalse(survey.leadsBack(cell(80, 97, 0)), "never came there")
+	}
+
+	@Test
 	fun `the deepest drop is what the body takes`() {
 		assertEquals(WalkSearch.Status.FOUND, plan(cliff(53), cell(-3, 100, 0), cell(8, 47, 0)).status)
 		assertEquals(WalkSearch.Status.EXHAUSTED, plan(cliff(54), cell(-3, 100, 0), cell(8, 46, 0)).status)
