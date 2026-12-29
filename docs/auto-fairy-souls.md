@@ -23,8 +23,9 @@ Recording runs always, also with every module off, and only looks on: no command
 | `WorkshopSeason` | when Jerry's Workshop is open (pure) |
 | `SoulRun` | the run over one island, state by state (pure, behind `SoulBody`) |
 | `SoulOrder` | which soul next (pure) |
-| `SoulRecipes` | the known ways to 52 hard souls, from `assets/xclipsen/data/fairy-soul-recipes.json` |
+| `SoulRecipes` | the known ways to 65 hard souls, from `assets/xclipsen/data/fairy-soul-recipes.json` |
 | `RecipeWalk` | the next goal on such a way (pure) |
+| `SoulWarp` | the etherwarp such a way names, onto one block from right where the feet are |
 | `DigSteps`, `DigHands` | breaks the blocks such a way names, or blows a wall open: which one, for how long, when it is enough (pure, behind `DigBody`), and that in the game |
 | `EntityClick` | turns to an entity and right-clicks it: a soul's stand or Tia |
 | `TiaVisit`, `TiaInGame` | the visit to Tia the Fairy: her place, next to her, a click (pure, behind `TiaBody`), and that in the game |
@@ -36,7 +37,7 @@ Recording runs always, also with every module off, and only looks on: no command
 | `SoulStands` | the cells it can be clicked from, and where to aim (pure) |
 | `SoulSpots` | the exact places where no middle of a cell will do: beside it, over an edge, in a jump (pure) |
 | `automation/travel/SpotSteps` | the last centimetres to such a place, one sneaked tick of a key at a time (pure, knows nothing of souls) |
-| `automation/travel/BodySteps` | short ways through water and down onto a ledge, from one known point to the next (pure, knows nothing of souls) |
+| `automation/travel/BodySteps` | short ways through water, down onto a ledge and down a ladder, from one known point to the next (pure, knows nothing of souls) |
 | `DeathWatch` | tells a death from a foreign teleport (pure) |
 | `RandomBreaks` | 1 to 3 minutes every 20 to 40 (pure) |
 | `SoulMarks`, `AutoFairySoulsHudElement`, `AutoFairySoulsCommands` | boxes of the souls left out, HUD, commands |
@@ -132,7 +133,8 @@ item or line ends the visit with a message and the whole menu in the log (`Tia's
 | `COUNT` | only after an answer that belongs to no soul for sure: the guide again | `PICK` |
 | `PICK` | plans the round anew and takes its first soul | `GO`, `STAND`, or `DONE` with nothing left |
 | `GO` | the shared `Traveler` with `/warp`s, and etherwarps where [no way on foot leads](travel.md#where-no-way-on-foot-leads) (`SOUL_TRIPS`), to within 2.5 blocks of the listed place (`near`), or by a recipe (below) leg by leg | `STAND` once the armor stand is loaded and can be clicked from somewhere |
-| `MOVE` | where a recipe says so the body goes on by itself, through water or down onto a ledge. What goes wrong there is tried once more from the start of the recipe | `GO`, or `CLICK` where the recipe ends with it |
+| `MOVE` | where a recipe says so the body goes on by itself, through water, down onto a ledge or down a ladder. What goes wrong there is tried once more from the start of the recipe | `GO`, `WARP` or `DIG`, or `CLICK` where the recipe ends with it |
+| `WARP` | where a recipe names a block it etherwarps onto it from where it is. What goes wrong is tried once more from the start of the recipe | `GO`, `MOVE` or `DIG`, or `CLICK` where the recipe ends with it |
 | `DIG` | where a recipe names blocks it breaks them from where it stands or floats, or blows a wall open. What does not break ends the soul; anything else is tried once more from the start of the recipe | `GO` or `MOVE` |
 | `STAND` | the `Traveler` to the quickest of the cells that see the stand within reach | `CLICK`, or `STEP` for an exact spot |
 | `STEP` | small sneaked steps to the spot in that cell, 4 s at most; else another place, 3 at most | `CLICK` |
@@ -161,13 +163,14 @@ ends and says so, over all islands it goes on with the next one. Without a usabl
 leads out".
 
 **By a recipe** it goes to a soul the `Traveler` finds no way to or gets stuck on the way to, before that counts against the soul, once a run; where the stored map has no way at all
-(`only`) it does not try without. A soul the usual way leads to never needs its recipe. A recipe is a row of steps, and the mod knows five words:
+(`only`) it does not try without. A soul the usual way leads to never needs its recipe. A recipe is a row of steps, and the mod knows six words:
 
 | Word | Meaning |
 |---|---|
 | `along` | follow SkyHanni's way, a list of places from where the island is entered to the soul |
-| `go` | to this feet cell, or within 2.5 blocks of it; to the very cell where a `move`, a `dig` or a `boom` comes next |
+| `go` | to this feet cell, or within 2.5 blocks of it; to the very cell where a `move`, an `etherwarp`, a `dig` or a `boom` comes next |
 | `move` | the body by itself straight to these feet, given as a point |
+| `etherwarp` | from right there onto this block |
 | `dig` | break these blocks, in this order, from where the body is |
 | `boom` | click this block with Superboom TNT in hand |
 
@@ -180,22 +183,33 @@ any soul. A place in another closed part of the island is reached by the same tr
 (out of the top of the Deep Caverns) the `Traveler` looks for the way on foot all the same: somebody walked it.
 
 **By itself** (`BodySteps`) the body goes where the `Traveler` knows no way: along `move`s, short straight ways nobody searches. That takes
-14 souls behind or under water, or below a ledge. The `Traveler` lets go of everything meanwhile.
+22 souls behind or under water, below a ledge or down a ladder that begins below the rim of its shaft, 2 of them behind blocks as well. The `Traveler` lets go of everything meanwhile.
 
 - *On the ground* it sneaks to the point with `SpotSteps`. It leaves an edge only from where the whole fall, tried out before with
   `WalkMotion` and the same keys, comes to rest on the point's block, or falls into the water there. A fall deeper than the body takes
   (`WalkPhysics.maxDrop`) is none. In the air it steers against its own speed: at Speed 400 one full step flies past a ledge one block wide.
+- *Where it begins*: the `Traveler` says it arrived also up to a block beside the cell or a block above it, on the rim of a pond or a shaft. Where the first
+  point does not lead on from there, one in the cell itself comes before it. `MoveGroundTest` begins on such rims too.
+- *Down a ladder*: a point on one is gone down to. The fall onto the ladder is tried out like any other. On it the body slides by its own
+  weight, and no key pushes against the plate, which would climb. Over a floor it slides on down to that; over none, or over a fire, the sneak key holds it at the
+  point for as long as it is asked, and an `etherwarp` leads on from there.
 - *In water* it goes across at the height of the point before, then up or down, both by looking ahead where the body coasts to. The sprint
   swim is only for more than 20 blocks (one soul), and not begun with Depth Strider, which is too fast for a tunnel. `WalkMotion` knows no water: nothing is tried out there, every tick is steered by where the body is.
 - *Breath*: a dive begins with full air. With 2 bubbles left it gives up and comes up.
 - It gives up as well when it takes too long, comes more than 2 blocks off the way, falls past the point or into something harmful. All keys
   go up, the `Traveler` takes the body (up in water, out of lava), and the recipe begins anew; after the second time the soul is left out.
-- Where the recipe ends with a `move` the soul is clicked from there, with the body held at the point. The rules of the click are the same. All four such points in water have a
-  free look at the head, at any height the body floats at there; `BENDS` in the generator moves a point that has none.
+- Where the recipe ends with a `move` the soul is clicked from there, with the body held at the point. The rules of the click are the same. All seven such points in water have a
+  free look at the head, at any height the body floats at there; `BENDS` in the generator moves a point that has none. At one of them only a crouching body has it, under a
+  slab: in water no deeper than a block the bot holds sneak there if that alone frees the look (`SoulStands.isClearCrouched`).
 - *Out again*: hardly any place a `move` leads to has a way on. So the first soul no way leads to from there is not held against that soul: the bot gets out by
   `/warp` at once, and not as one of the three tries (a soul nothing leads to from anywhere is left out of that as well). If the recipe itself leads no further after a `move`, the soul's second try begins outside as well.
 - The failsafe looks for jumps of more than 6 blocks in a tick. A fall has less than 4, so none of this trips it, and a foreign teleport
   still does.
+
+**By an etherwarp it is told** (`SoulWarp`), because the `Traveler` never lands beside a fire and never clicks off a ladder: 2 souls. It is made from the very place the
+step before leads to; none so far needs a search for a cell that sees the block. Before the click it checks that an Aspect of the Void with Etherwarp is in the hotbar and that there is room on the block, and it
+waits up to 30 s for the mana. Aim, click, landing and their time limits are `EtherwarpStep`'s, as everywhere: nothing is sent but sneak and the item's own right click. The jump counts as the bot's own for the failsafe; one that ends
+somewhere else does not, and stops the run. A failed one says why, and the recipe begins anew, twice at most.
 
 **Behind blocks** (`DigSteps`, `DigHands`) hang 7 souls. Only what the recipe names is touched, first to last; a block that is gone already counts as done.
 
@@ -307,23 +321,46 @@ the mod does not know stays out and is gone to as any other. After an update of 
 python3 -I scripts/fairy-soul-recipes.py data/research/auto-fairy-souls/recipes/recipes.json <SkyHanni repo>
 ```
 
-Of the 60 offline recipes 29 are in the file, and the 23 souls without stored terrain with SkyHanni's way alone. Still to come, by what `recipes.json` says (`kind` and the words of the steps; its `words` explain them):
+Of the 60 offline recipes 29 are in the file, 7 of them behind blocks (`DIGS` in the script), and the 23 souls without stored terrain with SkyHanni's way alone. 13 more, and a better end for `deep_caverns_-53_50_-456`, have steps of their
+own (`WAYS` in the script), tried out on the stored map with the bot's own classes. Three needed nothing: `galatea_-620_66_32`, `dungeon_hub_-4_21_-17` and `torrhus_canyon_-554_94_256`, which the direct etherwarp gets to by
+itself from every landing that leads there, 18 trips of 18, with a free look at the head (`NEED_NOTHING`).
 
-| Needs | Souls |
-|---|---|
-| etherwarp onto a named block | `galatea_-620_66_32`, `dungeon_hub_-139_46_-1`, `dungeon_hub_-4_21_-17`, `deep_caverns_-20_118_-438`, `torrhus_canyon_-554_94_256`, `crimson_isle_-383_71_-883`, `dwarven_mines_-139_220_-89` |
-| launch pad | `the_park_-339_99_67`, `the_park_-370_89_-44` (water too), `the_park_-434_121_56` |
-| ladder below its rim | `the_farming_islands_387_78_-365`, `crimson_isle_-480_104_-593`, `gold_mines_41_62_-330` (etherwarp too) |
-| lava, with the click or the etherwarp out of it in time | `crimson_isle_-412_58_-935`, `crimson_isle_-606_154_-800`, `dwarven_mines_155_189_123` |
-| etherwarp or click in flight | `galatea_-696_76_-44`, `hub_-195_55_153`, `hub_-261_56_115`, `the_end_-492_21_-175` |
+Those 13, and how sure they are offline (whole trips to the click, most from a `/warp` landing, at Speed 400 with Jump Boost IV):
 
-Two in the file lack the place to click from: `deep_caverns_-53_50_-456` hangs over a stream under slabs, where only a crouched body in the water sees it
-(`SoulSpots` takes no cell with water), and next to `deep_caverns_-32_17_-464` the stored map ends.
+| Soul | Way | Offline |
+|---|---|---|
+| `the_park_-339_99_67`, `the_park_-434_121_56`, `the_park_-465_108_-105`, `deep_caverns_-48_202_-463` | `go` only. No launch pad needed; the bot refused them because no `/warp` leads to their part, so the recipe first goes to the landing the `Traveler` finds the way from | 7 of 7, 7 of 7, 5 of 5, 4 of 4 |
+| `dwarven_mines_-139_220_-89` | `go` to the edge above it, from there an exact spot. No free look at the head | 2 of 2 |
+| `hub_-261_56_115` | `go` above it, no flight needed | 3 of 3, but 2 of them only in the second round |
+| `dungeon_hub_-139_46_-1` | SkyHanni's way into the cave, then the direct etherwarp | 5 of 5 from the floor of the cave; the way into it is not stored |
+| `deep_caverns_-20_118_-438` | `etherwarp` onto a pillar beside a fire | 1 of 1 |
+| `crimson_isle_-480_104_-593` | down a ladder over a fire, `etherwarp` past it from the last rung, out by an open door | 4 of 4 |
+| `the_farming_islands_387_78_-365`, `gold_mines_41_62_-330` | down a ladder below its rim; the second one's soul from the water | 3 of 3, 1 of 1 |
+| `the_park_-370_89_-44` | down with the end of the river, from the rim: that is just outside the part of `/warp howl`, from where no way leads there | 3 of 3 |
+| `spider_den_-301_92_-171` | from the pond beside it, in from its rim | 3 of 3 |
+
+Four of them were also taken in the simulation with the real client, in one run each and without a death: `crimson_isle_-480_104_-593` (before its second `move` got a
+point in the cell, where the body stood already), `spider_den_-301_92_-171`, `the_park_-370_89_-44` and `the_farming_islands_387_78_-365`. The others were not tried there.
+
+Still to come, by what it needs. "Reach" is the usual 3 blocks from the eyes to the stand:
+
+| Soul | Needs | Known so far |
+|---|---|---|
+| `deep_caverns_-53_50_-456` | a look in the game | It is in the file, and the end of it works: from `(-59, 52, -449)` into the stream and crouched, 2 of 2. The way down does not on the stored map, which has none: after `(-65, 100, -472)` on SkyHanni's way the `Traveler` ends up at `(-97, 63, -494)`, both times |
+| `crimson_isle_-383_71_-883` | an answer from the game | The `Traveler` gets to `(-386, 69, -883)` in front of the bars, 3 of 3. From the stair `(-384.9, 70, -882.5)` the click would go through the hole in the bars, but on the stored map a player head fills the soul's cell: no free look from anywhere. First see whether that block is really there and whether Hypixel answers all the same; then it is a `go` and a `move` |
+| `crimson_isle_-412_58_-935` | lava with a time limit | No place on dry ground is in reach (3.3 from the shore). Jump 2 blocks from `(-412, 60, -931)` to `(-411.5, 59.3, -933)`, click, etherwarp back onto `(-412, 59, -931)`; the lava is one deep |
+| `crimson_isle_-606_154_-800` | lava with a time limit | The nearest dry floor is 6 blocks off. Sprint jump of 5 blocks from the rim `(-606, 157, -793)` to `(-605.5, 155.3, -798)`, click, etherwarp back onto `(-606, 156, -793)` |
+| `dwarven_mines_155_189_123` | lava with a time limit | 3.8 from the rim. Etherwarp onto `(155, 191, 126)`, off the edge to `(155.5, 190.3, 124.3)`, click, etherwarp back onto `(155, 191, 125)` |
+| `galatea_-696_76_-44` | etherwarp in flight | Over the edge at `(-685, 114, -80)`, and while falling (feet between y 102 and 88, about 12 ticks) onto `(-683, 82, -73)`, from there onto `(-700, 77, -43)`. The click then has a place to stand, 9 cm to spare |
+| `hub_-195_55_153` | click in flight | No place to stand in reach. Off the leaves at `(-195, 57, 153)` to the south; feet between y 56 and 53.5 for the click, 5 ticks, then etherwarp back onto `(-195, 56, 153)`. Below is the void |
+| `the_end_-492_21_-175` | click in flight | No place to stand in reach. Off `(-491, 23, -174)` to the east; feet between y 21 and 18.8, 4 ticks, then etherwarp back onto `(-491, 22, -174)`. Below is the void |
+
+Next to `deep_caverns_-32_17_-464`, which is in the file, the stored map ends.
 
 The other 11 (`edge` and `etherwarp` with nothing but a `go`, or a hop) should need no recipe: the exact stands and the direct etherwarp are meant for them. For a new word: a step in
 `SoulRecipes`, what the body does with it in `RecipeWalk` and `SoulRun`, the word in `WORDS` and the kind in `KINDS` of the script, and a
 proof on the stored map as in `BodyStepsTest`. Between two `move`s the body goes straight; what
-`recipes.json` leaves out goes into `BENDS`, the steps to a soul behind blocks into `DIGS`, and a better cell for the `Traveler` to end in into `CELLS`: on dry land with room behind it, not at the top of a
+`recipes.json` leaves out goes into `BENDS`, all steps of one's own into `WAYS`, those to a soul behind blocks into `DIGS`, and a better cell for the `Traveler` to end in into `CELLS`: on dry land with room behind it, not at the top of a
 waterfall with the void below. The last `move` has to end where the `Traveler` can stand or float (two blocks of air over the water), or there is no way on.
 
 `needs` is filled in by hand, from the wiki. It says what the way to a soul may ask for:
@@ -354,6 +391,9 @@ left out, menu walk, Tia, death, break, start blocker, last stop, the trip betwe
 
 `XCLIPSEN_SIM_SCENARIO=fairysouls scripts/sim-autotest.sh` hangs the souls of an island, or of several with `/warp` and portals between
 them and Tia in the Hub, into the test world, with menus, tab list and answers (`docs/testing.md`, "Fairy Soul simulation"); `XCLIPSEN_SIM_BOT=check` tests the reading alone.
+
+A run whose last soul is taken from the water can end with `RESULT FAILED: still pressed after the end: key.jump` although all went well: `StayAfloat` holds that key on
+purpose, also while the body bobs just over the surface, and `SoulRun` allows it only in the water.
 
 ## What only the game can show
 

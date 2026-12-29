@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.fairysouls
 
+import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.travel.LiquidCells
 import de.xclipsen.ircbridge.automation.travel.ReachStands
@@ -65,6 +66,10 @@ internal object SoulStands {
 		val up = right.cross(ahead)
 		return listOf(Vec3.ZERO, right.scale(ROOM), right.scale(-ROOM), up.scale(ROOM), up.scale(-ROOM)).all { sight.isFree(eye.add(it), head.add(it)) }
 	}
+
+	/** Only the eyes of a crouching body with its [feet] there see the head as [isClear] says: right under a block, say. */
+	fun isClearCrouched(sight: SoulSight, feet: Vec3, box: AABB): Boolean =
+		!isClear(sight, feet.add(0.0, WalkCells.EYE_HEIGHT, 0.0), box) && isClear(sight, feet.add(0.0, EtherwarpRays.SNEAK_EYE_HEIGHT, 0.0), box)
 
 	private fun rightOf(ahead: Vec3): Vec3 = if (hypot(ahead.x, ahead.z) < STRAIGHT_UP) Vec3(1.0, 0.0, 0.0) else Vec3(-ahead.z, 0.0, ahead.x).normalize()
 

@@ -19,8 +19,9 @@ internal class BodyStep(val x: Double, val y: Double, val z: Double)
  *
  * On the ground it goes there sneaking ([SpotSteps]), so no edge lets the body fall. It leaves one only from where the fall,
  * tried out with the body itself before ([lands]), ends at the point: on ground not too far down, or in water. In water it goes
- * across at the height of the point before, and then up or down. The last point is held for as long as the steps are asked,
- * also in the middle of the water. Where a step does not work out it says so ([problem]) and presses nothing more.
+ * across at the height of the point before, and then up or down. A point on a ladder is only gone down to: by the body's own weight,
+ * and the sneak key holds it there. The last point is held for as long as the steps are asked, also in the middle of the water or on
+ * the ladder. Where a step does not work out it says so ([problem]) and presses nothing more.
  */
 internal class BodySteps(private val points: List<BodyStep>) {
 	enum class State { RUNS, THERE, FAILED }
@@ -49,6 +50,11 @@ internal class BodySteps(private val points: List<BodyStep>) {
 	private var level = 0.0
 	private var isWet = false
 
+	/** The point is on a ladder, and over no floor, so that it has to be held there; and the feet are on a ladder now. */
+	private var isRung = false
+	private var hangs = false
+	private var climbs = false
+
 	/** A stretch of the way is farther than [FAR]: from there on it swims with a sprint. */
 	private var isLong = false
 
@@ -69,6 +75,7 @@ internal class BodySteps(private val points: List<BodyStep>) {
 		yaw = Float.NaN
 		pitch = Float.NaN
 		if (state == State.FAILED) return state
+		climbs = isLadder(cells, body.x, body.y, body.z)
 		if (at < 0) begin(0, cells, body, body.y)
 		while (isAt(body) && at < points.lastIndex) begin(at + 1, cells, body, to.y)
 		if (isAt(body)) state = State.THERE
@@ -81,6 +88,7 @@ internal class BodySteps(private val points: List<BodyStep>) {
 				land()
 				swim(body, water)
 			}
+			isRung && climbs && !body.onGround -> climb(body)
 			!body.onGround -> {
 				if (leaving >= 0) leaving = LEFT
 				keys = drift(body.yaw, to.x - body.x, to.z - body.z, body.vx, body.vz, onGround = false)
@@ -103,6 +111,8 @@ internal class BodySteps(private val points: List<BodyStep>) {
 	private fun begin(point: Int, cells: WarpCells, body: WalkSteering.Body, height: Double) {
 		at = point
 		isWet = isWater(cells, to.x, to.y, to.z)
+		isRung = isLadder(cells, to.x, to.y, to.z)
+		hangs = isRung && Transmission.noCollision(cells, to.x, to.y - SLIDE, to.z)
 		ticks = 0
 		across = hypot(to.x - body.x, to.z - body.z)
 		distance = max(across, abs(to.y - body.y))
@@ -130,6 +140,7 @@ internal class BodySteps(private val points: List<BodyStep>) {
 		val dz = abs(to.z - body.z)
 		val up = body.y - to.y
 		return when {
+			hangs && climbs && !body.onGround -> max(dx, dz) < 0.5 && abs(up) < SLIDE
 			body.water <= 0.0 -> body.onGround && max(dx, dz) < 0.5 && abs(up) < WalkCells.STEP_HEIGHT
 			// It swims on while the camera turns to the next one, and does not turn back for the last.
 			body.swimming && isLong -> hypot(body.x + body.vx * TURN_TICKS - to.x, body.z + body.vz * TURN_TICKS - to.z) < PASSED && abs(up + body.vy * TURN_TICKS) < PASSED
@@ -142,7 +153,7 @@ internal class BodySteps(private val points: List<BodyStep>) {
 	private fun trouble(cells: WarpCells, body: WalkSteering.Body, water: LiquidPhysics): String = when {
 		cells.flags(floor(body.x).toInt(), floor(body.y).toInt(), floor(body.z).toInt()) and WarpBlocks.HARMFUL != 0 -> "it got into something harmful"
 		body.y < minOf(level, to.y) - TOO_DEEP -> "it fell past the place to land on"
-		body.onGround && !isWet && body.y - to.y > body.physics.maxDrop + WalkCells.STEP_HEIGHT -> "the fall is too deep"
+		body.onGround && !isWet && !isRung && body.y - to.y > body.physics.maxDrop + WalkCells.STEP_HEIGHT -> "the fall is too deep"
 		isLong && water.swim > TOO_FAST -> "Depth Strider is too fast for that long swim"
 		hypot(to.x - body.x, to.z - body.z) > across + ASTRAY -> "it came off the way"
 		body.eyesUnder && body.air < RESERVE -> "its breath ran low"
@@ -160,6 +171,13 @@ internal class BodySteps(private val points: List<BodyStep>) {
 			leaving = 0
 			leave(body)
 		}
+	}
+
+	/** On the ladder of the point, which is below: beside its plate, as pushing against that climbs up. */
+	private fun climb(body: WalkSteering.Body) {
+		land()
+		val axes = drift(body.yaw, to.x - body.x, to.z - body.z, body.vx, body.vz, onGround = false)
+		keys = PadKeys.Keys(axes.forward, axes.left, sneak = hangs && body.y <= to.y + SLIDE / 2.0)
 	}
 
 	private fun leave(body: WalkSteering.Body) {
@@ -192,6 +210,8 @@ internal class BodySteps(private val points: List<BodyStep>) {
 			val push = TravelKeys.keyPush(body.yaw, keys.forward, keys.left, TravelKeys.keyInputScale(keys.forward, keys.left, tick == 0, body.sneakSpeed))
 			motion.tick(push[0], push[1])
 			if (WalkEdges.touched(cells, motion, over = false) and (WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN) != 0) return false
+			// From there on it only slides.
+			if (isRung && isLadder(cells, motion.x, motion.y, motion.z)) return motion.y > to.y && y - motion.y <= body.physics.maxDrop && hypot(to.x - motion.x, to.z - motion.z) < 0.5
 			if (isWater(cells, motion.x, motion.y, motion.z)) return hypot(to.x - motion.x - motion.vx * WATER_COAST, to.z - motion.z - motion.vz * WATER_COAST) < 0.5
 			if (motion.y < lowest || !motion.flew && tick >= LEFT - 1) return false
 			if (motion.flew && motion.onGround) break
@@ -202,6 +222,8 @@ internal class BodySteps(private val points: List<BodyStep>) {
 	}
 
 	private fun isWater(cells: WarpCells, x: Double, y: Double, z: Double) = cells.flags(floor(x).toInt(), floor(y).toInt(), floor(z).toInt()) and WarpBlocks.WATER != 0
+
+	private fun isLadder(cells: WarpCells, x: Double, y: Double, z: Double) = cells.flags(floor(x).toInt(), floor(y).toInt(), floor(z).toInt()) and WarpBlocks.CLIMB != 0
 
 	private fun swim(body: WalkSteering.Body, water: LiquidPhysics) {
 		val dx = to.x - body.x
@@ -308,6 +330,9 @@ internal class BodySteps(private val points: List<BodyStep>) {
 
 		/** Half of what a tick of a key in the air adds to the way. */
 		const val AIR_CENTRED = 0.11
+
+		/** Down a ladder a body goes so far in a tick, and no faster. */
+		const val SLIDE = 0.15
 
 		/** After so many ticks of keys the body is off the edge. */
 		const val LEFT = 3

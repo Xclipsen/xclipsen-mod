@@ -54,6 +54,19 @@ class RecipeWalkTest {
 	}
 
 	@Test
+	fun `an etherwarp begins at the very cell too, and is no goal either`() {
+		val block = BlockPos(40, 90, 0)
+		val walk = walk(SoulStep.Go(BlockPos(12, 70, 0)), SoulStep.Etherwarp(block), SoulStep.Go(BlockPos(42, 91, 0)))
+		assertEquals(12, walk.goOn(0))
+		assertTrue(walk.hasMovesAhead && walk.isExact && walk.onto == null)
+		assertNull(walk.goOn(12))
+		assertEquals(block, walk.onto)
+		assertNull(walk.moves)
+		assertEquals(42, walk.goOn(40))
+		assertTrue(!walk.isExact && walk.onto == null)
+	}
+
+	@Test
 	fun `before it digs it goes to that very cell, and what it digs is no goal`() {
 		val first = SoulStep.Dig(listOf(BlockPos(14, 70, 0)))
 		val second = SoulStep.Dig(listOf(BlockPos(18, 70, 0)), isBoom = true)

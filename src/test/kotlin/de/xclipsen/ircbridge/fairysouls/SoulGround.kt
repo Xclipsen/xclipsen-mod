@@ -26,6 +26,9 @@ internal object SoulGround {
 	/** Every soul of `src/test/resources/fairysouls/ground.txt` by its id, with the blocks up to 5 beside it; air beyond. */
 	val all: Map<String, BlockWorld> by lazy { read("ground.txt") }
 
+	/** Where the body goes by itself on the way to a soul: by the soul's id and which step of its recipe that is. */
+	fun ofMoves(): Map<String, BlockWorld> = read("moves-ground.txt")
+
 	/** The souls behind blocks, with the ground of the last steps to them; new worlds each time, to dig in. */
 	fun behindBlocks(): Map<String, BlockWorld> = read("dig-ground.txt")
 

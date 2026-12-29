@@ -108,7 +108,7 @@ class DigGroundTest {
 			is SoulStep.Go -> walker.go(step.at)
 			is SoulStep.Dig -> step.blocks.forEach(walker::dig)
 			is SoulStep.Move -> walker.move(step)
-			is SoulStep.Along -> error(id)
+			is SoulStep.Along, is SoulStep.Etherwarp -> error(id)
 		}
 		return walker
 	}

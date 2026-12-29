@@ -1,6 +1,8 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import net.minecraft.core.Direction
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.LadderBlock
 import net.minecraft.world.level.block.LiquidBlock
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -129,6 +131,34 @@ class BodyStepsTest {
 		val inside = BodyStep(1.5, 80.0, 0.5)
 		val floor = BodyStep(-0.5, 80.0, 0.5)
 		for (speed in SPEEDS) repeat(20) { assertThere(run(world, random.nextDouble(), 90.0, random.nextDouble(), speed, inside, floor), floor, "speed $speed") }
+	}
+
+	@Test
+	fun `down a shaft with a fire at the bottom it stops on the ladder and stays there`() {
+		val ladder = Blocks.LADDER.defaultBlockState().setValue(LadderBlock.FACING, Direction.EAST)
+		val world = world().box(-2, 60, -2, 0, 89, 2, stone).box(1, 62, 0, 1, 89, 0, ladder).box(1, 60, -1, 3, 60, 1, stone).box(1, 61, -1, 3, 61, 1, Blocks.FIRE.defaultBlockState())
+		val rung = BodyStep(1.5, 64.1, 0.5)
+		for (speed in SPEEDS) repeat(20) {
+			val run = run(world, random.nextDouble(), 90.0, random.nextDouble(), speed, rung)
+			assertThere(run, rung, "speed $speed")
+			val height = run.body.y
+			repeat(100) { run.tick() }
+			assertEquals(BodySteps.State.THERE, run.steps.state)
+			assertTrue(abs(run.body.y - height) < 0.16 && !run.isHurt, "speed $speed: from $height to ${run.body.y}")
+		}
+	}
+
+	@Test
+	fun `down a ladder that ends on the floor it slides, however far that is, and goes on from there`() {
+		val ladder = Blocks.LADDER.defaultBlockState().setValue(LadderBlock.FACING, Direction.EAST)
+		val world = world().box(-2, 20, -2, 0, 89, 2, stone).box(1, 21, 0, 1, 89, 0, ladder).box(1, 20, -1, 5, 20, 1, stone)
+		val foot = BodyStep(1.5, 21.0, 0.5)
+		val on = BodyStep(3.5, 21.0, 0.5)
+		for (speed in SPEEDS) repeat(10) {
+			val run = run(world, random.nextDouble(), 90.0, random.nextDouble(), speed, foot, on, feathers = 0)
+			assertThere(run, on, "speed $speed")
+			assertTrue(run.body.landedFall < 4.0, "fell ${run.body.landedFall}")
+		}
 	}
 
 	@Test

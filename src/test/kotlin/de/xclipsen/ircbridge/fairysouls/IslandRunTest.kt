@@ -159,6 +159,8 @@ class IslandRunTest {
 		override val digProblem = ""
 		override val hasBoom = false
 
+		override fun etherwarp(onto: BlockPos) = error("there is no recipe")
+
 		private fun go(soul: FairySoul) {
 			assertEquals(soul.island, at, "walks to ${soul.id} from another island")
 			isAtSpot = false
