@@ -307,11 +307,11 @@ object AutoTest {
 	/** `-Dxclipsen.autotest.gourmandAt=<seconds>` starts the Mithril Gourmand that many seconds into the run. */
 	private val GOURMAND_AT_TICKS = System.getProperty("xclipsen.autotest.gourmandAt")?.toIntOrNull()?.takeIf { it >= 0 }?.times(20)
 
-	private val MINER_FIELD_PREFIXES = listOf("autoMiner", "commissionMacro", "routeMiner", "fairySoul")
+	private val MINER_FIELD_PREFIXES = listOf("autoMiner", "commissionMacro", "routeMiner", "autoFairySouls")
 
 	/**
 	 * `-Dxclipsen.autotest.minerConfig=autoMinerMode=fastest,routeMinerOres=umber+ruby` sets config fields of the Auto Miner,
-	 * the Commission Macro, the Route Miner and Auto Fairy Souls (`autoMiner*`, `commissionMacro*`, `routeMiner*` and `fairySoul*` only: booleans, numbers,
+	 * the Commission Macro, the Route Miner and Auto Fairy Souls (`autoMiner*`, `commissionMacro*`, `routeMiner*` and `autoFairySouls*` only: booleans, numbers,
 	 * strings, lists with `+`) for this run; nothing is saved.
 	 */
 	private val MINER_CONFIG: List<Pair<String, String>> = System.getProperty("xclipsen.autotest.minerConfig").orEmpty()

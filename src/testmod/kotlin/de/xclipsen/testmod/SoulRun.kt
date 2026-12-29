@@ -47,7 +47,9 @@ internal object SoulRun {
 	private var phase = Phase.SETTLE
 	private var ticks = 0
 	private var runTicks = 0
-	private var botRan = false
+	/** The command went out; the bot was seen at work. */
+	private var botAsked = false
+	private var botSeen = false
 	/** Set by the server's answer: why the souls do not hang; empty when they do. */
 	private var answer: String? = null
 
@@ -83,7 +85,7 @@ internal object SoulRun {
 				runTicks++
 				if (runTicks % STATUS_TICKS == 0) log("STATUS ${player.position()} fps=${client.fps}")
 				val over = if (CHECK) SoulCheck.tick(client) else !botGoesOn()
-				if (over || runTicks >= total) finish(client, if (over) null else "the time is up")
+				if (over || runTicks >= total) finish(client, if (!over) "the time is up" else if (CHECK || botSeen) null else "the bot did not start, see the chat")
 			}
 			Phase.OVER -> Unit
 		}
@@ -124,14 +126,14 @@ internal object SoulRun {
 			return finish(client, "there is no /xclipsen $COMMAND start: this build has no Auto Fairy Souls bot (XCLIPSEN_SIM_BOT=check runs without one)")
 		}
 		config()?.let(::switchOn)
-		botRan = true
+		botAsked = true
 		player.connection.sendCommand("xclipsen $COMMAND start")
 	}
 
 	/** The bot's module on and its breaks off, for this session only. Its fields are found by name: they came after this code. */
 	private fun switchOn(config: BridgeConfig) {
 		for (field in config.javaClass.declaredFields) {
-			if (!field.name.startsWith("fairySoul") || field.type != java.lang.Boolean.TYPE) continue
+			if (!field.name.startsWith("autoFairySouls") || field.type != java.lang.Boolean.TYPE) continue
 			val value = if (field.name.endsWith("ModuleEnabled")) true else if (field.name.endsWith("BreaksEnabled")) false else continue
 			field.isAccessible = true
 			field.setBoolean(config, value)
@@ -141,10 +143,10 @@ internal object SoulRun {
 	}
 
 	private fun botGoesOn(): Boolean {
-		if (runTicks < START_TICKS) return true
 		// Without its row in the launcher nobody can tell: the time ends the run.
-		val bot = MacroLauncher.macros.firstOrNull { it.id == COMMAND } ?: return true
-		return bot.isRunning()
+		val bot = MacroLauncher.macros.firstOrNull { it.id == COMMAND }
+		if (bot == null || bot.isRunning()) botSeen = true else if (botSeen || runTicks >= START_TICKS) return false
+		return true
 	}
 
 	private fun fail(reason: String): Boolean {
@@ -157,10 +159,10 @@ internal object SoulRun {
 		log("END after $runTicks ticks: ${reason ?: if (CHECK) "the check is through" else "the bot stopped"}")
 		if (CHECK && reason != null) log("RUN CHECK FAILED: $reason")
 		log("RUN mod: ${FairySoulTracker.statusLine()}")
-		if (botRan) client.player?.connection?.sendCommand("xclipsen $COMMAND stop")
+		if (botAsked) client.player?.connection?.sendCommand("xclipsen $COMMAND stop")
 		next(Phase.OVER)
 		val server = client.singleplayerServer ?: return
-		val ran = botRan || CHECK
+		val ran = botSeen || CHECK
 		server.execute { SimFairySouls.report(server, ran) }
 	}
 
