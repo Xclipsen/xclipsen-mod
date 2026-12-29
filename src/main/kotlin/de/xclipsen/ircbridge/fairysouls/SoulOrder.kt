@@ -40,7 +40,10 @@ internal object SoulOrder {
 		return 0
 	}
 
-	/** An open round from ([x], [y], [z]) over all [souls]: always the nearest next, then with its crossings taken out. */
+	/**
+	 * An open round from ([x], [y], [z]) over all [souls]: always the nearest next, then made shorter by turning
+	 * stretches round (2-opt) and by moving single souls or short stretches to another place in it.
+	 */
 	internal fun round(souls: List<FairySoul>, x: Double, y: Double, z: Double): List<FairySoul> {
 		if (souls.size < 2) return souls
 		val size = souls.size
@@ -55,36 +58,55 @@ internal object SoulOrder {
 			order[step] = next
 			at = next
 		}
-		improve(order, ways)
+		var changes = 0
+		while (changes++ < MOST_CHANGES && (turn(order, ways) || move(order, ways))) Unit
 		return order.map { souls[it] }
 	}
 
-	/** 2-opt on an open round: a stretch is walked the other way round where that is shorter, until nothing gets better. */
-	private fun improve(order: IntArray, ways: Array<DoubleArray>) {
-		val start = ways.size - 1
-		var better = true
-		var passes = 0
-		while (better && passes++ < MAX_PASSES) {
-			better = false
-			for (from in 0 until order.size - 1) for (to in from + 1 until order.size) {
-				val before = if (from == 0) start else order[from - 1]
-				val after = order.getOrNull(to + 1)
-				var old = ways[before][order[from]]
-				var new = ways[before][order[to]]
-				for (index in from until to) {
-					old += ways[order[index]][order[index + 1]]
-					new += ways[order[index + 1]][order[index]]
-				}
-				if (after != null) {
-					old += ways[order[to]][after]
-					new += ways[order[from]][after]
-				}
-				if (new >= old - MIN_GAIN) continue
-				order.reverse(from, to + 1)
-				better = true
+	/** Turns the first stretch round that is shorter the other way; false when there is none. */
+	private fun turn(order: IntArray, ways: Array<DoubleArray>): Boolean {
+		for (from in 0 until order.size - 1) for (to in from + 1 until order.size) {
+			val before = before(order, from)
+			var old = ways[before][order[from]]
+			var new = ways[before][order[to]]
+			for (index in from until to) {
+				old += ways[order[index]][order[index + 1]]
+				new += ways[order[index + 1]][order[index]]
+			}
+			order.getOrNull(to + 1)?.let { after ->
+				old += ways[order[to]][after]
+				new += ways[order[from]][after]
+			}
+			if (new >= old - MIN_GAIN) continue
+			order.reverse(from, to + 1)
+			return true
+		}
+		return false
+	}
+
+	/** Moves the first short stretch that lies better somewhere else in the round; false when there is none. */
+	private fun move(order: IntArray, ways: Array<DoubleArray>): Boolean {
+		for (size in 1..minOf(MOST_MOVED, order.size - 1)) for (from in 0..order.size - size) {
+			val to = from + size - 1
+			val saved = between(ways, before(order, from), order[from], order[to], order.getOrNull(to + 1))
+			for (at in 0..order.size) {
+				if (at in from..to + 1) continue
+				if (between(ways, before(order, at), order[from], order[to], order.getOrNull(at)) >= saved - MIN_GAIN) continue
+				val rest = order.filterIndexed { index, _ -> index !in from..to }.toMutableList()
+				rest.addAll(if (at > to) at - size else at, order.slice(from..to))
+				rest.forEachIndexed { index, soul -> order[index] = soul }
+				return true
 			}
 		}
+		return false
 	}
+
+	/** What the stretch from [first] to [last] adds to the round between [before] and [after] (null: at its end). */
+	private fun between(ways: Array<DoubleArray>, before: Int, first: Int, last: Int, after: Int?): Double =
+		ways[before][first] + if (after == null) 0.0 else ways[last][after] - ways[before][after]
+
+	/** What comes before [index]: the start is the last row of the ways. */
+	private fun before(order: IntArray, index: Int): Int = if (index == 0) order.size else order[index - 1]
 
 	private fun way(from: BlockPos, to: FairySoul): Double = way(to, from.x + 0.5, from.y.toDouble(), from.z + 0.5)
 
@@ -102,5 +124,8 @@ internal object SoulOrder {
 
 	private const val OTHER_PART_BLOCKS = 1_000.0
 	private const val MIN_GAIN = 0.01
-	private const val MAX_PASSES = 20
+
+	/** Longest stretch that is moved. */
+	private const val MOST_MOVED = 3
+	private const val MOST_CHANGES = 400
 }

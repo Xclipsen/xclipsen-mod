@@ -221,6 +221,7 @@ class SoulRunTest {
 		assertEquals(SoulRun.State.RESPAWN, game.run.state)
 		assertEquals(1, game.trips.size)
 		game.isBack = true
+		game.x = 0.0
 		game.step()
 		assertEquals(listOf("near 30", "near 30"), game.trips)
 	}
@@ -243,6 +244,8 @@ class SoulRunTest {
 	fun `an answer that belongs to no soul for sure leaves it out and has the counts read again`() {
 		val game = Game(counted(0))
 		game.answers = { _, _ -> null }
+		// Takes a while, so that the menu is not behind any more.
+		game.hidden += souls[1].id
 		game.run = SoulRun(game, readsCounts = false)
 		while (game.clicks.isEmpty()) game.step()
 		game.run.onAnswer(SoulEvidence.CLICK, null)
