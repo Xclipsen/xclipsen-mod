@@ -97,7 +97,8 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
      loaded world) it asks the other way round: `GoalField.pocket` goes backwards from the goal over steps and climbs, and tries every leap that ends in there with the body
      (`WalkLeap.flies`). When that comes to an end without the feet, without a chunk that is not loaded within two of it, within 20,000 places, 5,000 leaps looked at and 1,000 flown, no way leads there from
      anywhere: `WalkSearch.pocket` has the cells one does lead from, and the trip ends at once with `NO_WAY` ("from anywhere around", `Traveler.isShutOff`), a `/warp` counts only when it lands in there.
-     The field takes more for possible than there is, so a goal that can be reached is never taken for one of these.
+     The field takes more for possible than there is, so a goal that can be reached is never taken for one of these. While the Aspect only lacks mana or pauses after a
+     refused warp nobody looks (`lacksWarps`).
    - **On the run.** A new piece begins on a cell ahead of the feet and takes over at the first cell both ways pass
      (`WalkPath.meeting`, `joined`): that one, one before it when the new way leads back, or one behind it when a warp was quicker
      than the search. The waypoints before it stay the same, the follower and the look ahead for warps go on

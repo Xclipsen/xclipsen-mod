@@ -73,6 +73,9 @@ internal interface SoulBody : CountBody, WalkBody {
 	/** [Trip.FAILED] because no way leads there; one may lead to other places. */
 	val hasNoWay: Boolean
 
+	/** And none does from anywhere else, as far as the island is known: that says nothing about the place the player is at. */
+	val isShutOff: Boolean
+
 	/** Sets out for an open place of the island by `/warp`, from where the ways to [souls] are looked for anew; [hold] ends it. */
 	fun getOut(souls: List<FairySoul>)
 	val exit: Exit
@@ -324,8 +327,9 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		doubted += soul.id
 		val last = lastNoWay
 		// For the same two it got out once already, and there is still no way to them: that is not the place's fault.
-		if (last != null && last.soul.id != soul.id && isHere(last) && !(last.soul.id in freed && soul.id in freed)) return getOut(last, failure)
+		if (!body.isShutOff && last != null && last.soul.id != soul.id && isHere(last) && !(last.soul.id in freed && soul.id in freed)) return getOut(last, failure)
 		count(failure)
+		if (body.isShutOff) lastNoWay = last
 		next()
 	}
 
