@@ -2,6 +2,8 @@ package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
+import de.xclipsen.ircbridge.automation.WarpBlocks
+import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.travel.PadFixtures.PORTAL
 import de.xclipsen.ircbridge.automation.travel.PadFixtures.SLIME
 import de.xclipsen.ircbridge.automation.travel.PadFixtures.blocksOf
@@ -10,6 +12,7 @@ import de.xclipsen.ircbridge.automation.travel.PadFixtures.field
 import de.xclipsen.ircbridge.automation.travel.PadFixtures.pad
 import de.xclipsen.ircbridge.automation.travel.PadFixtures.path
 import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
+import net.minecraft.core.BlockPos
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -38,6 +41,59 @@ class PadGuardTest {
 			val floors = field().box(-5, height - 1, -2, 30, height - 1, 2)
 			assertNotNull(path(PadGuard(listOf(pad())).plan(floors), cell(0, height, 0), cell(24, height, 0)), "feet at $height")
 		}
+	}
+
+	@Test
+	fun `a search leads past a pad along its rim only where nothing else leads on`() {
+		val guard = PadGuard(listOf(pad()))
+		fun past(grid: WalkGrid, from: Long, to: Long): WalkPath? {
+			val cells = guard.past(grid, from, to)
+			val search = WalkSearch(cells, from, to, floorCost = cells::price)
+			if (search.runAll() != WalkSearch.Status.FOUND) return null
+			val raw = search.partialPath()!!
+			return WalkPath.smooth(cells.along(raw.cells), raw)
+		}
+		val from = cell(0, 100, 0)
+		val to = cell(24, 100, 0)
+		val round = assertNotNull(past(field(), from, to))
+		assertTrue(clearance(round) >= 2.3 && round.length < 27.0, "the way round it is no other: ${clearance(round)} beside it, ${round.length} blocks")
+		// Between walls: a whole block stays free beside the pad, or only half of one.
+		fun corridor(wide: Int) = field().box(-20, 100, -wide - 1, 40, 103, -wide - 1).box(-20, 100, wide + 1, 40, 103, wide + 1)
+		assertNull(path(guard.plan(corridor(3)), from, to))
+		assertTrue(clearance(assertNotNull(past(corridor(3), from, to))) >= 1.3)
+		assertNull(past(corridor(2), from, to))
+	}
+
+	@Test
+	fun `a fall through the rim costs as much as standing there`() {
+		// A platform ten up that ends beside the pad, which hangs halfway down: off its end the fall goes along it.
+		val guard = PadGuard(listOf(pad(dy = 6)))
+		val from = cell(8, 110, -6)
+		val to = cell(8, 100, 1)
+		fun way(grid: WalkGrid): LongArray? {
+			val cells = guard.past(grid, from, to)
+			val search = WalkSearch(cells, from, to, floorCost = cells::price, passing = cells::passing, physics = WalkPhysics(safeFallDistance = 20.0))
+			return if (search.runAll() == WalkSearch.Status.FOUND) search.partialPath()!!.cells else null
+		}
+		assertFalse(fellAt(assertNotNull(way(WalkGrid.floor().box(5, 100, -8, 8, 109, -2))), 8), "a step aside is not that far")
+		val narrow = WalkGrid.floor().box(8, 100, -8, 8, 109, -2).box(7, 100, -9, 7, 115, -2).box(9, 100, -9, 9, 115, -2).box(8, 100, -9, 8, 115, -9)
+		assertTrue(fellAt(assertNotNull(way(narrow)), 8), "nowhere else")
+	}
+
+	/** The way [cells] drops several blocks into the column at [x]. */
+	private fun fellAt(cells: LongArray, x: Int): Boolean =
+		(1 until cells.size).any { BlockPos.getX(cells[it]) == x && BlockPos.getY(cells[it - 1]) - BlockPos.getY(cells[it]) > 3 }
+
+	@Test
+	fun `feet that fall through the rim of a pad under way see it open, and only there`() {
+		// The pad hangs halfway down beside the fall: feet and landing are outside of its margin.
+		val guard = PadGuard(listOf(pad(dy = 4)))
+		val cells = guard.along(field(), longArrayOf(cell(7, 110, 0), cell(8, 100, 0)))
+		fun isOpen(cells: WarpCells, x: Int): Boolean = cells.info(x, 104, 0) !== WarpBlocks.UNKNOWN_INFO
+		assertFalse(isOpen(guard.plan(field()), 8))
+		assertTrue(isOpen(cells, 8))
+		assertFalse(isOpen(cells, 9), "closer to it")
+		assertFalse(isOpen(cells, 14), "the other side")
 	}
 
 	@Test

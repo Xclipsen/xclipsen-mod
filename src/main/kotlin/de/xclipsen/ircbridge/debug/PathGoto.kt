@@ -11,13 +11,16 @@ import de.xclipsen.ircbridge.automation.AutomationDebug
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
+import de.xclipsen.ircbridge.automation.LoadedChunks
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.safety.BotFailsafe
 import de.xclipsen.ircbridge.automation.safety.BotFailsafeAlert
 import de.xclipsen.ircbridge.automation.safety.BotOwnInput
 import de.xclipsen.ircbridge.automation.safety.BotScreenPolicy
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
+import de.xclipsen.ircbridge.automation.travel.ChunkStands
 import de.xclipsen.ircbridge.automation.travel.LiquidCells
+import de.xclipsen.ircbridge.automation.travel.StandCache
 import de.xclipsen.ircbridge.automation.travel.StayAfloat
 import de.xclipsen.ircbridge.automation.travel.TravelGoal
 import de.xclipsen.ircbridge.automation.travel.TravelOptions
@@ -31,9 +34,11 @@ import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.ChatScreen
 import net.minecraft.client.gui.screens.PauseScreen
+import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
+import net.minecraft.world.level.ChunkPos
 import org.slf4j.LoggerFactory
 import java.util.Locale
 
@@ -64,6 +69,12 @@ internal object PathGoto {
 	var isRunning = false
 		private set
 	private var goal: TravelGoal? = null
+	/** The block asked for, as long as its chunk was not loaded: the [goal] may yet be another cell ([aim]). */
+	private var typed: BlockPos? = null
+	/** What the trip to the [goal] before [aim] settled on another cell took: blocks on foot, warps, `/warp`s. */
+	private var walked = 0.0
+	private var warps = 0
+	private var scrolls = 0
 	/** From the arrival at a [goal] on the ground under water on. */
 	private var stay: UnderwaterStay? = null
 	/** The course under way, instead of a trip to [goal]. */
@@ -84,16 +95,38 @@ internal object PathGoto {
 		val level = client.level ?: return "no world"
 		startBlocker()?.let { return it }
 		if (course != null) return "stop the course first"
-		val cells = EtherwarpRays.levelCells(level)
-		val feetY = if (level.hasChunk(x shr 4, z shr 4)) feetY(cells, x, y, z) ?: return "nobody can stand at $x $y $z" else y
-		val cell = BlockPos.asLong(x, feetY, z)
-		goal = if (LiquidCells.surface(cells, cell) != null) TravelGoal.AnyOf(cell) else TravelGoal.Near(x + 0.5, feetY.toDouble(), z + 0.5, ARRIVED_RADIUS)
-		label = "$x $feetY $z"
+		val before = typed
+		typed = BlockPos(x, y, z)
+		aim(level)?.let { problem ->
+			// A trip under way keeps the goal it had.
+			typed = before
+			return problem
+		}
+		walked = 0.0
+		warps = 0
+		scrolls = 0
 		ticks = 0
 		stay = null
 		if (isRunning) return null
 		traveler.options = TravelOptions(scrolls = true)
 		run(player, failsafeOptions())
+		return null
+	}
+
+	/**
+	 * Turns the [typed] block into the [goal]. Its chunk may be far beyond the loaded ones: until it is loaded the island as it is
+	 * remembered says where the feet go, or else the block does. Why nobody can go there, or null.
+	 */
+	private fun aim(level: ClientLevel): String? {
+		val block = typed ?: return null
+		val cells = EtherwarpRays.levelCells(level)
+		val isLoaded = LoadedChunks.get(level, block.x shr 4, block.z shr 4) != null
+		val feetY = if (isLoaded) feetY(cells, block.x, block.y, block.z) ?: return "nobody can stand at ${block.x} ${block.y} ${block.z}"
+		else StandCache.island.known(ChunkPos.pack(block.x shr 4, block.z shr 4))?.let { feetY(it.stands, block.x, block.y, block.z) } ?: block.y
+		val cell = BlockPos.asLong(block.x, feetY, block.z)
+		goal = if (LiquidCells.surface(cells, cell) != null) TravelGoal.AnyOf(cell) else TravelGoal.Near(block.x + 0.5, feetY.toDouble(), block.z + 0.5, ARRIVED_RADIUS)
+		label = "${block.x} $feetY ${block.z}"
+		if (isLoaded) typed = null
 		return null
 	}
 
@@ -104,6 +137,7 @@ internal object PathGoto {
 		if (isRunning) return if (course != null) "it is running" else "stop /xclipsen dev path goto first"
 		PathCourse.blocker(player)?.let { return it }
 		goal = null
+		typed = null
 		stay = null
 		label = if (full) "course full" else "course"
 		ticks = 0
@@ -186,6 +220,14 @@ internal object PathGoto {
 		if (inWay.stuck) return failsafeStop("player in the way", "a player is in the way for ${PlayerInWay.LIMIT_TICKS / 20} s")
 		val course = course
 		if (course == null) {
+			val before = goal
+			client.level?.let(::aim)?.let { return stop(it, BotStopCause.END) }
+			// In the first tick the last trip is still the one of another goto.
+			if (goal != before && ticks > 1) traveler.trip?.let {
+				walked += it.walked
+				warps += it.warps
+				scrolls += it.scrolls
+			}
 			goal?.let { traveler.goTo(it, label) }
 		} else if (!course.tick(client, player)) {
 			return stop("the course is over", BotStopCause.END, message = "The course is over:")
@@ -220,15 +262,10 @@ internal object PathGoto {
 	private fun arrived(client: Minecraft) {
 		val cell = goal?.cells?.first() ?: return
 		val wet = LiquidCells.surface(EtherwarpRays.levelCells(client.level ?: return), cell) != null
-		if (wet && goal is TravelGoal.Near) {
-			// Its chunk was not loaded at the start: near it is not on the ground.
-			goal = TravelGoal.AnyOf(cell)
-			return
-		}
 		val trip = traveler.trip
 		val message = String.format(
-			Locale.ROOT, "Arrived at %s after %.1f s: %.0f blocks on foot, %d warps%s.", label, ticks / 20.0, trip?.walked ?: 0.0, trip?.warps ?: 0,
-			trip?.scrolls?.takeIf { it > 0 }?.let { ", $it by /warp" }.orEmpty(),
+			Locale.ROOT, "Arrived at %s after %.1f s: %.0f blocks on foot, %d warps%s.", label, ticks / 20.0, walked + (trip?.walked ?: 0.0), warps + (trip?.warps ?: 0),
+			(scrolls + (trip?.scrolls ?: 0)).takeIf { it > 0 }?.let { ", $it by /warp" }.orEmpty(),
 		)
 		if (!wet || client.player?.isUnderWater != true) return stop("arrived", BotStopCause.END, message = message)
 		stay = UnderwaterStay()
@@ -345,6 +382,10 @@ private val FEET_OFFSETS = intArrayOf(0, 1, -1, 2, -2)
  */
 internal fun feetY(cells: WarpCells, x: Int, y: Int, z: Int): Int? =
 	FEET_OFFSETS.map { y + it }.firstOrNull { WalkCells.standable(cells, x, it, z) || LiquidCells.surface(cells, BlockPos.asLong(x, it, z)) != null }
+
+/** The same by the floors of a chunk that is only remembered. */
+internal fun feetY(stands: ChunkStands, x: Int, y: Int, z: Int): Int? =
+	FEET_OFFSETS.map { y + it }.firstOrNull { stands.find((z and 15 shl 4) or (x and 15), it) >= 0 }
 
 /** `goto` on the ground under water: it stays there to be watched, until it went up for air and down again [BREATHS] times. Pure. */
 internal class UnderwaterStay {
