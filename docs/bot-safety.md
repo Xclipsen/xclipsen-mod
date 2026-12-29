@@ -152,7 +152,8 @@ provider is read when the alert plays, so a changed setting counts; null keeps i
 `LOADING` (world loading, progress, generic message) and `SERVER` (menus, books, signs, dialogs, death and disconnect
 screens). `stopCause(kind, travelling, hopping, expectedMenu)` is the stop it causes, or null to keep running: a server
 screen is a failsafe, a loading screen only outside hops and trips, a player screen stops quietly (`USER`) except on a
-trip that only waits for warps. `expectedMenu` exempts only the one menu the bot itself just asked for: a bot that goes
+trip that only waits for warps. `expectedMenu` exempts only the one menu the bot itself just asked for (Mob Killing: the three of a call to Maddox, by title and
+for 30 s after the call, `MaddoxFlow.acceptsScreen`). A bot that goes
 through menus with `automation/MenuWalk` passes `walk?.expects(screen) == true` there and ticks the walk also while stopped.
 It is true for a server menu with one of the walk's titles while the walk runs (its limits: `MenuWalk.Options`), and for 3 s
 more while a menu it asked for may still come; never for another title. `ownMenu`

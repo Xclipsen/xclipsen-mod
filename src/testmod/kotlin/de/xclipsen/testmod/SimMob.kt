@@ -32,6 +32,8 @@ class SimMob(val kind: MobKind, level: ServerLevel, val home: Vec3) : LivingEnti
 	/** Somebody has hit it. */
 	var provoked = false
 	var chases = false
+	/** It stands still and does nothing. */
+	var isHeld = false
 	/** Next tick in which it may hit, and in which it may stroll on. */
 	var nextHit = 0
 	var nextStroll = 0
@@ -76,6 +78,8 @@ class SimMob(val kind: MobKind, level: ServerLevel, val home: Vec3) : LivingEnti
 				for (slot in ARMOR) getItemBySlot(slot).set(DataComponents.DYED_COLOR, DyedItemColor(RED))
 			}
 			MobKind.FLEDGLING -> setUUID(npcId(random))
+			MobKind.REVENANT_CHAMPION, MobKind.DEFORMED_REVENANT, MobKind.ATONED_CHAMPION, MobKind.ATONED_REVENANT, MobKind.REVENANT_HORROR, MobKind.ATONED_HORROR ->
+				wear(Items.DIAMOND_HOE, Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS)
 			MobKind.SPLATTER, MobKind.SHY -> setItemSlot(EquipmentSlot.HEAD, ItemStack(Items.PLAYER_HEAD))
 		}
 	}
@@ -98,12 +102,11 @@ class SimMob(val kind: MobKind, level: ServerLevel, val home: Vec3) : LivingEnti
 		return false
 	}
 
-	/** The name above a mob: on Hypixel an armor stand of its own, whose entity id follows the mob's. */
-	class Label(private val mob: SimMob) : ArmorStand(EntityTypes.ARMOR_STAND, mob.level()) {
+	/** The name above a mob, and further lines on top of it: on Hypixel armor stands of their own, whose entity ids follow the mob's. */
+	class Label(private val mob: SimMob, private val line: Int = 0, private val text: () -> String? = { mob.kind.nametag(mob.life.health) }) : ArmorStand(EntityTypes.ARMOR_STAND, mob.level()) {
 		init {
 			isInvisible = true
 			isNoGravity = true
-			isCustomNameVisible = true
 			// setMarker is private: no hitbox, so that no click ends on the name.
 			entityData.set(DATA_CLIENT_FLAGS, CLIENT_FLAG_MARKER.toByte())
 			show()
@@ -111,10 +114,12 @@ class SimMob(val kind: MobKind, level: ServerLevel, val home: Vec3) : LivingEnti
 		}
 
 		fun show() {
-			customName = Component.literal(mob.kind.nametag(mob.life.health))
+			val shown = text()
+			isCustomNameVisible = shown != null
+			customName = shown?.let(Component::literal)
 		}
 
-		fun follow() = setPos(mob.x, mob.boundingBox.maxY + GAP, mob.z)
+		fun follow() = setPos(mob.x, mob.boundingBox.maxY + GAP + line * LINE, mob.z)
 
 		override fun shouldBeSaved(): Boolean = false
 	}
@@ -125,6 +130,7 @@ class SimMob(val kind: MobKind, level: ServerLevel, val home: Vec3) : LivingEnti
 		const val GROUND_DRAG = 1.0 - 0.6 * 0.91
 		const val THERE = 0.2
 		const val GAP = 0.35
+		const val LINE = 0.3
 		const val RED = 0xB02020
 		val ARMOR = listOf(EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET)
 

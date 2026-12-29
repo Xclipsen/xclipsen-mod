@@ -9,9 +9,6 @@ internal object SvenSolverRules {
 
 	/** A stunned chief shows 0 health ("0/1.2M", "0.0/5", "0❤"): the boss cannot be in it. */
 	private val STUNNED_PATTERN = Regex("(?<![\\d.,])0(?:\\.0+)?(?:/\\d|❤)")
-	private const val OWNER_MARKER_SUFFIX = "'s SLAYER BOSS"
-	private val SPAWNED_BY_PATTERN = Regex("^Spawned by:\\s*(?:\\[[^\\]]+\\]\\s*)?([A-Za-z0-9_]{1,16})$", RegexOption.IGNORE_CASE)
-	private val RANK_PREFIX = Regex("^\\[[^\\]]+\\]\\s*")
 	private val RESET_MARKERS = listOf("SLAYER BOSS SLAIN!", "SLAYER QUEST FAILED!", "SLAYER QUEST STARTED!", "Your Slayer Quest has been cancelled!")
 	private const val SPAWN_PREFIX = "SLAYER BOSS!"
 	private const val SOUL_BOSS = "Packmaster Soul"
@@ -40,21 +37,6 @@ internal object SvenSolverRules {
 
 	/** The chief kind ("Warrior", ...) of a chief name tag, for diagnostics. */
 	fun chiefKind(name: String): String = CHIEF_NAMES.firstOrNull { it in name }?.removeSuffix(" Wolf") ?: "?"
-
-	/**
-	 * The player named by a slayer owner marker: "<name>'s SLAYER BOSS" (as the reference mod reads it) or the
-	 * "Spawned by: <name>" line, each with an optional rank; null for any other line.
-	 */
-	fun markerOwner(name: String): String? {
-		if (name.endsWith(OWNER_MARKER_SUFFIX, ignoreCase = true)) {
-			return name.dropLast(OWNER_MARKER_SUFFIX.length).replace(RANK_PREFIX, "").trim().takeIf { it.isNotEmpty() }
-		}
-		return SPAWNED_BY_PATTERN.find(name)?.groupValues?.get(1)
-	}
-
-	/** True when [markerName], the marker nearest to a tag, names [owner]. */
-	fun isOwnedBy(markerName: String?, owner: String): Boolean =
-		owner.isNotBlank() && markerName?.let(::markerOwner)?.equals(owner, ignoreCase = true) == true
 
 	fun chatSignal(line: String): ChatSignal? {
 		val text = line.trimStart()

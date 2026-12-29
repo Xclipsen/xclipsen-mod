@@ -46,6 +46,11 @@ class MobKillingConfigTest {
 		mobKillingWarpWithHealMana = true
 		mobKillingWitherImpact = false
 		mobKillingBreaksEnabled = false
+		mobKillingSlayerEnabled = true
+		mobKillingSlayerTier = 5
+		mobKillingBossWeaponSlot = 2
+		mobKillingMinibossWeaponSlot = 3
+		mobKillingSlayerMinPurse = 500_000
 		mobKillingHudEnabled = false
 		mobKillingAlarmSoundId = "minecraft:block.note_block.bell"
 		mobKillingAlarmSoundVolume = 1.5f
@@ -74,6 +79,9 @@ class MobKillingConfigTest {
 		assertFalse(config.mobKillingWarpWithHealMana)
 		assertTrue(config.mobKillingWitherImpact)
 		assertTrue(config.mobKillingBreaksEnabled)
+		assertFalse(config.mobKillingSlayerEnabled)
+		assertEquals(4, config.mobKillingSlayerTier)
+		assertEquals(listOf(0, 0, 0), listOf(config.mobKillingBossWeaponSlot, config.mobKillingMinibossWeaponSlot, config.mobKillingSlayerMinPurse))
 		ConfigSection.MOB_KILLING.toggle(config)
 		assertTrue(config.mobKillingModuleEnabled)
 	}
@@ -111,6 +119,10 @@ class MobKillingConfigTest {
 			mobKillingHealSlot = 12
 			mobKillingHealBelowPercent = 100
 			mobKillingBlowgunSlot = 10
+			mobKillingSlayerTier = 6
+			mobKillingBossWeaponSlot = -1
+			mobKillingMinibossWeaponSlot = 10
+			mobKillingSlayerMinPurse = -5
 			mobKillingAlarmSoundId = " block.anvil.land "
 			mobKillingAlarmSoundVolume = Float.NaN
 			mobKillingAlarmSoundPitch = 9.0f
@@ -123,6 +135,8 @@ class MobKillingConfigTest {
 		assertEquals(9, normal.mobKillingHealSlot)
 		assertEquals(90, normal.mobKillingHealBelowPercent)
 		assertEquals(9, normal.mobKillingBlowgunSlot)
+		assertEquals(5, normal.mobKillingSlayerTier)
+		assertEquals(listOf(0, 9, 0), listOf(normal.mobKillingBossWeaponSlot, normal.mobKillingMinibossWeaponSlot, normal.mobKillingSlayerMinPurse))
 		assertEquals("minecraft:block.anvil.land", normal.mobKillingAlarmSoundId)
 		assertEquals(1.0f, normal.mobKillingAlarmSoundVolume)
 		assertEquals(2.0f, normal.mobKillingAlarmSoundPitch)
@@ -136,11 +150,12 @@ class MobKillingConfigTest {
 	@Test
 	fun `the settings of the module`() {
 		assertTrue(module.usesTabs)
-		assertEquals(listOf("Mobs", "Healing", "Safety", "Display"), module.groups.map { it.label })
+		assertEquals(listOf("Mobs", "Slayer", "Healing", "Safety"), module.groups.map { it.label })
 		assertEquals(
 			listOf(
-				"Open Mob List", "Weapon", "Wither Impact", "Blowgun", "Start/Stop Key", "Profile on Start", "Loadout on Start",
-				"Heal Item", "Heal Below", "Warp With Heal Mana", "Random Breaks", "Alarm Sound", "HUD",
+				"Open Mob List", "Weapon", "Wither Impact", "Blowgun", "Start/Stop Key", "Profile on Start", "Loadout on Start", "HUD",
+				"Revenant Slayer", "Quest Tier", "Boss Weapon", "Miniboss Weapon", "Minimum Purse",
+				"Heal Item", "Heal Below", "Warp With Heal Mana", "Random Breaks", "Alarm Sound",
 			),
 			module.settings.map { it.label },
 		)
@@ -151,7 +166,7 @@ class MobKillingConfigTest {
 	@Test
 	fun `the sliders cover what the config allows`(@TempDir directory: Path) {
 		val manager = manager(directory)
-		assertEquals(listOf("Weapon", "Blowgun", "Heal Item", "Heal Below"), sliders.map { it.label })
+		assertEquals(listOf("Weapon", "Blowgun", "Quest Tier", "Boss Weapon", "Miniboss Weapon", "Minimum Purse", "Heal Item", "Heal Below"), sliders.map { it.label })
 		for (slider in sliders) for (value in listOf(slider.min, slider.max)) {
 			val config = BridgeConfig()
 			slider.set(config, value)
@@ -171,6 +186,13 @@ class MobKillingConfigTest {
 		assertFalse(setting("Blowgun").isEnabled(config), "only for Puffs")
 		MobTemplate.RIFT_PUFFS.addTo(config.mobKillingRules)
 		assertTrue(setting("Blowgun").isEnabled(config))
+		assertEquals("Tier IV", text("Quest Tier", 4.0))
+		assertEquals("Weapon", text("Boss Weapon", 0.0))
+		assertEquals("Slot 3", text("Miniboss Weapon", 3.0))
+		assertEquals(listOf("None", "500k coins", "2.5M coins"), listOf(0.0, 500_000.0, 2_500_000.0).map { text("Minimum Purse", it) })
+		assertFalse(setting("Quest Tier").isEnabled(config), "only with the slayer")
+		config.mobKillingSlayerEnabled = true
+		assertTrue(setting("Quest Tier").isEnabled(config))
 	}
 
 	@Test
@@ -179,6 +201,7 @@ class MobKillingConfigTest {
 		val index = SettingsSearchIndex(listOf(SettingsSearchIndex.Module(section, section.label, section.description, SettingsSearchIndex.entriesOf(module))))
 		assertTrue(index.filter("mob killing").single().moduleMatches)
 		assertTrue(index.filter("splatter").single().moduleMatches)
+		assertTrue(index.filter("maddox").single().moduleMatches)
 		assertEquals(listOf("Healing › Heal Item"), index.filter("wand").single().settings.map { it.path })
 	}
 }
