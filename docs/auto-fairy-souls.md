@@ -1,8 +1,9 @@
 # Auto Fairy Souls
 
-A bot that collects the missing Fairy Souls is planned. What exists so far is its memory: the list of the souls, and what each
-SkyBlock profile has found of it. Recording runs always, also with every module off. It only looks on: no command, no menu click,
-no packet of its own. Package `fairysouls/`, plus `SkyBlockProfile`.
+A macro of the Macro Launcher (SkyBlock, off by default) that goes to the Fairy Souls the played SkyBlock profile still misses on the
+island the player is on, and right-clicks them. Under it lies a memory: the list of the souls, and what each profile has found of it.
+Recording runs always, also with every module off, and only looks on: no command, no menu click, no packet of its own. Package
+`fairysouls/`, plus `SkyBlockProfile`.
 
 ## Pieces
 
@@ -15,7 +16,17 @@ no packet of its own. Package `fairysouls/`, plus `SkyBlockProfile`.
 | `FairySoulMenu` | reads the counts of the open "Fairy Souls Guide" and of the tab list (pure) |
 | `SoulImport` | what SkyHanni and Skyblocker wrote down before, once per profile |
 | `FairySoulSaver` | writes the newest state, in the background or at once |
-| `FairySoulTracker` | the callbacks and the tick |
+| `FairySoulTracker` | the callbacks and the tick; its `listener` hears every answer |
+| `AutoFairySoulsBot` | the bot in the game: start, stop, failsafes, menus, deaths, the click. Implements `SoulBody` |
+| `SoulRun` | the run, state by state (pure, behind `SoulBody`) |
+| `SoulOrder` | which soul next (pure) |
+| `SoulCountWalk` | the way through the menus to the counts, a `MenuWalk` |
+| `SoulStand` | the armor stand that is the soul |
+| `SoulStands` | from where it can be clicked, and where to aim (pure) |
+| `DeathWatch` | tells a death from a foreign teleport (pure) |
+| `RandomBreaks` | 1 to 3 minutes every 20 to 40 (pure) |
+| `SoulMarks`, `AutoFairySoulsHudElement`, `AutoFairySoulsCommands` | boxes of the souls left out, HUD, commands |
+| `SoulProbe` | what the first tests in the game should write down |
 
 The game counts 295 souls. 18 of them have no fixed place on these islands ("Miscellaneous" 17, The Rift 1) and are not in the list.
 
@@ -53,6 +64,48 @@ is not higher after an answer without a clear click. A menu says what was so whe
 than the list has, the status says so: the count or the list is out of date.
 
 The tab list does not say which count it shows. Its number is only taken when its total is the island's own.
+
+## A run
+
+Start and stop: Macro Launcher, a key of its own, `/xclipsen fairysouls start|stop`. It starts on the 16 islands of `FairySouls.islands`,
+not when all souls there are known to be found, and only with the profile's id: if that is unknown it sends `/profileid` once and waits
+8 s for the answer. The chat then reminds of the one cost: dying takes coins from the purse, the bank is safe.
+
+| State | What happens | Goes on to |
+|---|---|---|
+| `COUNT` | only if the island's count is unknown or older than 10 minutes: `/quests` > "Quest Log" > "Fairy Souls Guide". If `/quests` opens nothing, once over `/sbmenu`. If it cannot be read the chat says so, and the run goes on with what is known | `PICK` |
+| `PICK` | plans the round anew and takes its first soul | `GO`, `STAND`, or `DONE` with nothing left |
+| `GO` | the shared `Traveler` with `/warp`s to within 2.5 blocks of the listed place (`near`) | `STAND` once the armor stand is loaded and can be clicked from somewhere |
+| `STAND` | the `Traveler` to the quickest of the places that see the stand within reach | `CLICK` |
+| `CLICK` | turns to it and right-clicks with the stand under the crosshair, never beside it. After 3 s without it there: another place, 3 at most | `ANSWER` |
+| `ANSWER` | 1 s, then again, 3 clicks at most | `PICK` |
+| `RESPAWN` | after a death, until the player stands on the island again | `GO` with the same soul |
+
+**The order** (`SoulOrder`): known found ones never, and none that answered in this run, whatever a wrong count makes of it. Missing and
+unsure ones by the shortest round: always the nearest next (`WarpChoice.guess`, without `/warp`s; what no way on foot leads to comes
+last), then 2-opt and moving short stretches. Only when at most half of the unsure ones can be missing do those of the newest SkyBlock version (`since`) come first, and among older ones the round. It is planned again after every soul.
+
+**Left out** for this run, with the reason: no way there, stuck, no place to click from, nothing hangs there, 3 clicks without an answer,
+never under the crosshair, 3 deaths, more than 10 minutes, an answer that cannot be told to belong to it (then the menu is read
+again 11 s later). Nothing of that marks a soul as found. A failsafe failure of the traveler stops the run instead.
+
+**The end** is one line in chat: found now, already found, left out with place and reason (5 by name). The souls left out stay as boxes
+with labels until they are found or the island is left (setting Show Left Out Souls).
+
+**The click** uses an empty hotbar slot if there is one, else an item without a right-click ability, the held one first; never an
+Aspect of the Void, whose right click teleports. The eyes are at most 3 blocks from the stand's box, and the feet not inside it.
+
+**A death** is expected: no fighting, no healing. A jump the traveler did not make holds the bot for up to 1 s; the chat line
+"☠ You ..." in that time (also one another mod hides) makes it a death, otherwise it is a foreign teleport and a failsafe stop. While the
+body still falls, or is in lava or on fire, the second does not begin, for 15 s at most. After a death it waits up to 30 s to stand on the
+island again. A death while the menu is read drops the menu, and it is read again then. Back on another
+island it stops with a plain message, without the alarm.
+
+**Safety**: `docs/bot-safety.md`. Other players do not stop it.
+
+**For the first tests**, only in a private build or with the dev switch, the log gets one line per soul taken (entity type, texture, offset
+from the listed place, distance, clicks, answer time) and one per listed place seen from within 16 blocks (entity, particles, whether it is
+known as found), a bounded number of them.
 
 ## The other mods' files
 
@@ -108,7 +161,8 @@ the revisions into `assets/xclipsen/licenses`.
 ## Status
 
 `/xclipsen dev fairysouls status`: the profile, how many souls are known, which files were taken over, the tab list's count, the last
-answer, and per island the menu's count with its age and what is known, missing and unsure.
+answer, and per island the menu's count with its age and what is known, missing and unsure. Then the run: state, soul, found, left out,
+menu walk, death, break, start blocker, last stop, the traveler and the failsafe.
 
 ## Simulation
 
@@ -123,3 +177,9 @@ answers (`docs/testing.md`, "Fairy Soul simulation"); `XCLIPSEN_SIM_BOT=check` t
 - the tab list's line, and whether it counts the island or all souls
 - how long the menu is behind a find
 - "Profile ID: ..." after a profile switch and on every island
+- where a death leads on each island, and how the death line reads
+- whether `/quests` opens the menu directly, and what its items are called
+- whether a soul is a marker armor stand (then nothing is under the crosshair, and `SoulStand` does not take it)
+- whether a click with the held item in hand does anything else
+- which souls end as "no place to click it from": `ReachStands` looks from the middle of a cell, and 7 to 12 of them can, by an offline count,
+  only be clicked from its edge

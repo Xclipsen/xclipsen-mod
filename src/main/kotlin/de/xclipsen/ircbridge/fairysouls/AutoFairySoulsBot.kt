@@ -1,0 +1,602 @@
+package de.xclipsen.ircbridge.fairysouls
+
+import com.mojang.blaze3d.platform.InputConstants
+import de.xclipsen.ircbridge.BridgeConfig
+import de.xclipsen.ircbridge.EspSkins
+import de.xclipsen.ircbridge.EtherwarpWaypointAssist
+import de.xclipsen.ircbridge.HotbarSwapGuard
+import de.xclipsen.ircbridge.IslandType
+import de.xclipsen.ircbridge.LocationTracker
+import de.xclipsen.ircbridge.MacroLauncher
+import de.xclipsen.ircbridge.MacroRowState
+import de.xclipsen.ircbridge.SkyBlockProfile
+import de.xclipsen.ircbridge.WaypointFeature
+import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
+import de.xclipsen.ircbridge.XclipsenKeys
+import de.xclipsen.ircbridge.automation.AotvItems
+import de.xclipsen.ircbridge.automation.AutomationDebug
+import de.xclipsen.ircbridge.automation.AutomationInput
+import de.xclipsen.ircbridge.automation.EtherwarpRays
+import de.xclipsen.ircbridge.automation.HumanRotation
+import de.xclipsen.ircbridge.automation.SentCommands
+import de.xclipsen.ircbridge.automation.safety.BotChat
+import de.xclipsen.ircbridge.automation.safety.BotFailsafe
+import de.xclipsen.ircbridge.automation.safety.BotFailsafeAlert
+import de.xclipsen.ircbridge.automation.safety.BotOwnInput
+import de.xclipsen.ircbridge.automation.safety.BotScreenPolicy
+import de.xclipsen.ircbridge.automation.safety.BotStopCause
+import de.xclipsen.ircbridge.automation.travel.StayAfloat
+import de.xclipsen.ircbridge.automation.travel.TravelGoal
+import de.xclipsen.ircbridge.automation.travel.TravelOptions
+import de.xclipsen.ircbridge.automation.travel.Traveler
+import de.xclipsen.ircbridge.automation.travel.WarpWatch
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
+import net.minecraft.ChatFormatting
+import net.minecraft.client.KeyMapping
+import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.screens.ChatScreen
+import net.minecraft.client.gui.screens.PauseScreen
+import net.minecraft.client.player.LocalPlayer
+import net.minecraft.core.component.DataComponents
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.network.chat.Component
+import net.minecraft.world.entity.Entity
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.phys.EntityHitResult
+import net.minecraft.world.phys.Vec3
+import org.slf4j.LoggerFactory
+import java.util.Locale
+import kotlin.math.sqrt
+
+/**
+ * The module Auto Fairy Souls (docs/auto-fairy-souls.md): goes to the Fairy Souls the player's profile still misses on the
+ * island they are on and right-clicks them. What to do next is [SoulRun]'s; this is its [SoulBody] in the game: the shared
+ * [Traveler] with its `/warp`s leads there, [SoulStands] says from where a soul can be clicked, the camera is
+ * [HumanRotation]'s and the click vanilla's own ([AutomationInput]), only with the soul's armor stand under the crosshair.
+ * [FairySoulTracker] reads the answers and the counts.
+ *
+ * No fighting and no healing: a death is part of it ([DeathWatch]), and it goes on where it was if that is still the same
+ * island. [BotFailsafe] guards the rest. Client thread.
+ */
+internal object AutoFairySoulsBot : SoulBody {
+	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/fairysouls")
+	const val LABEL = "Auto Fairy Souls"
+
+	internal val toggleKey: KeyMapping = KeyMappingHelper.registerKeyMapping(
+		KeyMapping("key.xclipsen.auto_fairy_souls", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.value, XclipsenKeys.CATEGORY),
+	)
+
+	private val trace = object : AutomationDebug.Sink {
+		override val enabled: Boolean get() = LOGGER.isDebugEnabled
+
+		override fun write(message: String) = LOGGER.debug(message)
+
+		override fun writeThrottled(key: String, interval: Int, text: String) = LOGGER.debug(text)
+	}
+	private val traveler = Traveler(stepsRotation = false, log = { LOGGER.debug(it) }).also { it.listener = ::onTravelEvent }
+	private val failsafe = BotFailsafe("Auto Fairy Souls", LOGGER, trace)
+	private val alert = BotFailsafeAlert {
+		config()?.let { BotFailsafeAlert.Sound(it.autoFairySoulsAlarmSoundId, it.autoFairySoulsAlarmSoundVolume, it.autoFairySoulsAlarmSoundPitch) }
+	}
+	private val deathWatch = DeathWatch()
+	private val breaks = RandomBreaks()
+
+	private var run: SoulRun? = null
+	val isRunning: Boolean get() = run != null
+	private var island = IslandType.NONE
+	private var profile: String? = null
+	private var startTick = 0L
+	private var startSlot = 0
+	private var lastStop = "-"
+
+	/** When the counts were last asked for, and the way through the menus; it stays after the end, to close a menu that comes late. */
+	private var askedAt = 0L
+	private val countWalk = SoulCountWalk { (FairySoulTracker.countedAt(island) ?: 0L) >= askedAt }
+
+	/** The last tick's place, to see a jump before [BotFailsafe] judges it. */
+	private var last: Vec3? = null
+	private var deathTick = NEVER
+
+	/** The armor stand of the soul it is after, and the tick of the last click on it. */
+	private var stand: Entity? = null
+	private var clickTick = -1L
+
+	/** Waiting for the profile's id before a start ([askProfile]). */
+	private var asking: Asking? = null
+
+	private class Asking(val onDone: (String?) -> Unit) {
+		var ticks = 0
+		var sent = false
+	}
+
+	private fun config(): BridgeConfig? = XclipsenIrcBridgeClient.instance?.config()
+
+	/** Also forces class initialisation, so that the key mapping is registered during client init. */
+	fun init() {
+		FairySoulTracker.listener = { by, soul -> run?.onAnswer(by, soul) }
+	}
+
+	// ── For the HUD ───────────────────────────────────────────────────
+
+	val doing: String get() = if (breaks.isOn(tick)) "On a break" else run?.state?.label ?: "Off"
+	val soulLabel: String? get() = run?.current?.at?.let { "${it.x} ${it.y} ${it.z}" }
+
+	val countLabel: String get() = FairySoulTracker.souls(island).label
+
+	// ── Start and stop ─────────────────────────────────────────────────
+
+	/** Why it cannot start now (a sentence without the final full stop), or null. */
+	fun startBlocker(): String? {
+		val config = config() ?: return "config unavailable"
+		if (Minecraft.getInstance().player == null) return "join a world first"
+		val here = LocationTracker.currentIsland
+		return when {
+			!config.autoFairySoulsModuleEnabled -> "enable the Auto Fairy Souls module first"
+			EtherwarpWaypointAssist.isActive -> "wait until the etherwarp waypoint assist has finished"
+			here !in FairySouls.islands -> "no Fairy Souls with a fixed place here, go to an island that has some"
+			FairySoulTracker.souls(here).left == 0 -> "all Fairy Souls with a fixed place here are found"
+			else -> null
+		}
+	}
+
+	/** The step before a start: asks the server for the profile's id if it is unknown; [MacroLauncher]'s `prepare`. */
+	fun askProfile(onDone: (String?) -> Unit): Boolean {
+		if (SkyBlockProfile.id != null) return false
+		asking = Asking(onDone)
+		return true
+	}
+
+	fun cancelAsking() {
+		asking = null
+	}
+
+	private fun askForProfile(client: Minecraft) {
+		val asking = asking ?: return
+		asking.ticks++
+		val problem = when {
+			SkyBlockProfile.id != null -> null
+			client.player == null -> "you left the world"
+			asking.ticks > PROFILE_TICKS -> "Hypixel did not say which SkyBlock profile this is (/profileid)"
+			else -> {
+				val now = System.currentTimeMillis()
+				if (!asking.sent && client.gui.screen() == null && SentCommands.maySend(now)) {
+					client.player?.connection?.sendCommand("profileid")
+					SentCommands.onSent(now)
+					asking.sent = true
+				}
+				return
+			}
+		}
+		this.asking = null
+		asking.onDone(problem)
+	}
+
+	/** Starts the run (through [MacroLauncher.start], or the simulation); why it does not, or null. */
+	fun start(client: Minecraft): String? {
+		if (isRunning) return null
+		val problem = startBlocker() ?: if (SkyBlockProfile.id == null) "the SkyBlock profile is not known yet" else null
+		if (problem != null) {
+			announce("can't start: ${MacroRowState.sentence(problem)}.")
+			return problem
+		}
+		val player = client.player ?: return "no player"
+		val config = config() ?: return "config unavailable"
+		island = LocationTracker.currentIsland
+		profile = SkyBlockProfile.id
+		startTick = tick
+		startSlot = player.inventory.selectedSlot
+		last = null
+		deathTick = NEVER
+		deathWatch.clear()
+		stand = null
+		clickTick = -1L
+		SoulMarks.clear()
+		failsafe.start(player, failsafeOptions())
+		AutomationInput.activate()
+		if (AutomationDebug.sink == null) AutomationDebug.sink = trace
+		traveler.options = TravelOptions(scrolls = true)
+		breaks.start(tick, config.autoFairySoulsBreaksEnabled)
+		val counted = FairySoulTracker.countedAt(island)
+		val status = FairySoulTracker.souls(island)
+		val isOld = status.left == null || counted == null || System.currentTimeMillis() - counted > COUNT_FRESH_MS
+		run = SoulRun(this, readsCounts = isOld)
+		LOGGER.info("Auto Fairy Souls started on {}: {} found, {} missing, {} unsure, left {}, reads the menu {}", island, status.found.size, status.missing.size, status.unsure.size, status.left, isOld)
+		announce("started on ${islandName()}. Dying costs coins from your purse: coins in the bank are safe.")
+		return null
+	}
+
+	fun stop(reason: String, cause: BotStopCause, disconnect: Boolean = false) {
+		val run = run ?: return
+		val summary = run.summary(islandName())
+		if (!disconnect) SoulMarks.show(island, run.leftOut)
+		this.run = null
+		lastStop = reason
+		countWalk.cancel()
+		traveler.stop()
+		AutomationInput.deactivate()
+		HumanRotation.clear()
+		if (cause != BotStopCause.USER) StayAfloat.begin()
+		if (AutomationDebug.sink === trace) AutomationDebug.sink = null
+		LOGGER.info("Auto Fairy Souls stopped ({}) after {} s: {}. {}", cause.name.lowercase(Locale.ROOT), (tick - startTick) / 20, reason, summary)
+		SoulProbe.report()
+		if (!run.isDone) announce(cause.announcement(reason))
+		announce(summary)
+		if (cause == BotStopCause.FAILSAFE && !disconnect) showTitle("Auto Fairy Souls Failsafe", reason)
+		if (cause.alerts) alert.request(disconnect)
+	}
+
+	fun onWorldChange(disconnect: Boolean) {
+		SoulProbe.clear()
+		last = null
+		stand = null
+		if (disconnect) {
+			SoulMarks.clear()
+			stop("disconnected", BotScreenPolicy.disconnectCause(Minecraft.getInstance().gui.screen() is PauseScreen), disconnect = true)
+			return
+		}
+		if (!isRunning) return
+		when {
+			// It may have brought the player back on another server.
+			isComingBack || deathWatch.check(tick) == DeathWatch.Verdict.DEATH -> if (!isComingBack) died()
+			// Its own `/warp`: on another server of the island it goes on.
+			traveler.isScrolling -> failsafe.onWorldChange()?.let { stop(it, BotStopCause.FAILSAFE) }
+			// Everyone is taken off the server, no reason for an alarm.
+			WarpWatch.restart.movedPlayer -> stop("the server restarted; start it again when you are back", BotStopCause.END)
+			else -> stop(failsafe.onWorldChange() ?: "the world changed", BotStopCause.FAILSAFE)
+		}
+	}
+
+	fun shutdown() = stop("client closing", BotStopCause.USER)
+
+	// ── Hooks ─────────────────────────────────────────────────────────
+
+	/** Per frame, before mouse turning: the eased camera. */
+	fun onFrame() {
+		if (isRunning) HumanRotation.onFrame(Minecraft.getInstance().player ?: return)
+	}
+
+	/** Mouse turning is ignored while the bot has the camera. */
+	fun locksMouse(): Boolean = isRunning
+
+	fun onGameMessage(message: Component, overlay: Boolean) {
+		if (!isRunning) return
+		val text = message.string
+		traveler.onMessage(text)
+		if (overlay) return
+		onChat(text)
+	}
+
+	/** A server chat line, also one another mod hides (`GAME_CANCELED`): the player's death. */
+	fun onServerLine(text: String) {
+		if (isRunning && deathWatch.onMessage(text, tick)) LOGGER.info("Auto Fairy Souls: {}", BotChat.plain(text))
+	}
+
+	/** Chat of the server and of players: only the failsafe's checks. */
+	fun onChat(text: String) {
+		if (!isRunning) return
+		val result = failsafe.onChat(text) ?: return
+		if (result.stops) stop(result.message, BotStopCause.FAILSAFE) else announce(result.message)
+	}
+
+	fun onTick(client: Minecraft) {
+		alert.tick(client)
+		while (toggleKey.consumeClick()) {
+			if (isRunning) stop("stopped by keybind", BotStopCause.USER) else MacroLauncher.startOrCancel(client, MacroLauncher.fairySouls)
+		}
+		askForProfile(client)
+		// Also after the end: a menu that comes late is still closed.
+		countWalk.tick()
+		SoulMarks.onTick(client)
+		SoulProbe.onTick(client)
+		val run = run ?: return
+		val config = config()
+		if (config == null || !config.autoFairySoulsModuleEnabled) return stop("module disabled", BotStopCause.USER)
+		// A `/warp` of the trip and the way back from a death may change the server.
+		val moved = traveler.isScrolling || isComingBack
+		if (moved) failsafe.allowTeleports()
+		val player = client.player
+		if (player == null || client.level == null) {
+			if (!moved) return stop("no player", BotStopCause.FAILSAFE)
+			if (isComingBack) comeBack() else traveler.tick(client)
+			return
+		}
+		if (EtherwarpWaypointAssist.isActive) return stop("the etherwarp waypoint assist took over", BotStopCause.USER)
+		screenStop(client, moved)?.let { (reason, cause) -> return stop(reason, cause) }
+		watchJumps(player, moved)
+		when (deathWatch.check(tick, isDying(player))) {
+			DeathWatch.Verdict.DEATH -> died()
+			DeathWatch.Verdict.FOREIGN -> {
+				failsafe.record("teleport", deathWatch.reason, "stop")
+				return stop(deathWatch.reason, BotStopCause.FAILSAFE)
+			}
+			DeathWatch.Verdict.WAITING -> {
+				failsafe.resetPosition()
+				failsafe.check(player, moveGuards = false, nearbyPlayers = false)?.let { return stop(it, BotStopCause.FAILSAFE) }
+				return
+			}
+			DeathWatch.Verdict.NOTHING -> if (player.isDeadOrDying && !isComingBack) died()
+		}
+		failsafe.check(player, moveGuards = !(moved || isComingBack), nearbyPlayers = false)?.let { return stop(it, BotStopCause.FAILSAFE) }
+		if (isComingBack) {
+			if (!comeBack()) return
+			return run.tick()
+		}
+		if (!traveler.isScrolling && SkyBlockProfile.id != profile) return stop("the SkyBlock profile changed", BotStopCause.END)
+		HumanRotation.onTick(player)
+		traveler.tick(client)
+		if (traveler.status == Traveler.Status.FAILED && traveler.failure?.isFailsafe == true) {
+			// Falling to one's death is a bad fall first: the chat may still say so.
+			deathWatch.onJump(traveler.failureText, tick)
+			traveler.hold()
+			return
+		}
+		// Its keys, hotbar slot and camera until the body is out and safe.
+		if (traveler.phase == Traveler.Phase.LAVA) return
+		if (takesBreak(run)) return
+		run.tick()
+		if (run.isDone) stop("nothing left to go to", BotStopCause.END)
+	}
+
+	private fun takesBreak(run: SoulRun): Boolean {
+		if (breaks.isOn(tick)) return true
+		if (!run.isBetween) return false
+		val length = breaks.begin(tick) ?: return false
+		announce("break for ${length / 20} s.")
+		traveler.hold()
+		return true
+	}
+
+	// ── Deaths ────────────────────────────────────────────────────────
+
+	/** After a death, until the player stands on the island again. */
+	private val isComingBack: Boolean get() = deathTick != NEVER
+
+	/** A jump the traveler did not make: a death, or a reason to stop once the chat has not said so ([DeathWatch]). */
+	private fun watchJumps(player: LocalPlayer, moved: Boolean) {
+		val before = last
+		val here = player.position()
+		last = here
+		if (moved || before == null || before.distanceTo(here) <= JUMP_BLOCKS || traveler.ownTeleport(tick)) return
+		deathWatch.onJump(String.format(Locale.ROOT, "unexpected teleport (%.1f blocks) not caused by the bot", before.distanceTo(here)), tick)
+		traveler.hold()
+	}
+
+	/** On the way to a death: falling, or in lava or on fire after it. */
+	private fun isDying(player: LocalPlayer): Boolean =
+		player.isInLava || player.isOnFire || !player.onGround() && !player.isInWater && player.deltaMovement.y < 0.0
+
+	private fun died() {
+		if (isComingBack) return
+		LOGGER.info("Auto Fairy Souls: died at {} on the way to {}", last, run?.current?.id)
+		deathTick = tick
+		deathWatch.clear()
+		failsafe.allowTeleports()
+		run?.onDeath()
+	}
+
+	/** Waits until the player stands on the island again; true once they do. Stops the run where that is not going to happen. */
+	private fun comeBack(): Boolean {
+		val waited = tick - deathTick
+		val here = LocationTracker.currentIsland
+		val isKnown = here != IslandType.NONE && here != IslandType.UNKNOWN
+		if (waited >= SETTLE_TICKS && isKnown && here != island) {
+			stop("you died and came back on ${WaypointFeature.islandDisplayName(here)}; go back to ${islandName()} and start it again", BotStopCause.END)
+			return false
+		}
+		if (waited > RESPAWN_TICKS) {
+			failsafe.record("death", "not back after ${RESPAWN_TICKS / 20} s", "stop")
+			stop("you died and are not back on the island", BotStopCause.FAILSAFE)
+			return false
+		}
+		if (!isBack) return false
+		deathTick = NEVER
+		deathWatch.clear()
+		last = null
+		failsafe.resetPosition()
+		failsafe.adoptLocation()
+		return true
+	}
+
+	override val isBack: Boolean
+		get() {
+			val player = Minecraft.getInstance().player ?: return false
+			if (deathTick != NEVER && tick - deathTick < SETTLE_TICKS) return false
+			return !player.isDeadOrDying && (player.onGround() || player.isInWater) && LocationTracker.currentIsland == island
+		}
+
+	// ── What the run does ─────────────────────────────────────────────
+
+	override val tick: Long get() = HotbarSwapGuard.currentTick()
+	override val x: Double get() = Minecraft.getInstance().player?.x ?: 0.0
+	override val y: Double get() = Minecraft.getInstance().player?.y ?: 0.0
+	override val z: Double get() = Minecraft.getInstance().player?.z ?: 0.0
+	override val cell: Long?
+		get() {
+			val client = Minecraft.getInstance()
+			val player = client.player ?: return null
+			return SoulStands.cellOf(EtherwarpRays.levelCells(client.level ?: return null), player.x, player.y, player.z)
+		}
+
+	override fun status(): IslandSouls = FairySoulTracker.souls(island)
+
+	override fun readCounts() {
+		askedAt = System.currentTimeMillis()
+		countWalk.start()
+	}
+
+	override fun stopReading() = countWalk.cancel()
+
+	override val counts: SoulCountWalk.Result get() = countWalk.result
+	override val countsProblem: String get() = countWalk.problem
+
+	override val trip: SoulBody.Trip
+		get() = when (traveler.status) {
+			Traveler.Status.ARRIVED -> SoulBody.Trip.ARRIVED
+			Traveler.Status.FAILED -> SoulBody.Trip.FAILED
+			else -> SoulBody.Trip.RUNNING
+		}
+	override val tripProblem: String get() = if (traveler.failure == Traveler.Failure.NO_WAY) "no way there" else traveler.failureText
+
+	override fun goNear(soul: FairySoul) {
+		stand = null
+		traveler.goTo(TravelGoal.Near(soul.near.x + 0.5, soul.near.y.toDouble(), soul.near.z + 0.5, NEAR_RADIUS), label(soul))
+	}
+
+	override fun sees(soul: FairySoul): Boolean = find(soul) != null
+
+	override fun goToStand(soul: FairySoul, without: Set<Long>): Boolean {
+		val level = Minecraft.getInstance().level ?: return false
+		val entity = find(soul) ?: return false
+		val stands = SoulStands.find(EtherwarpRays.levelCells(level), entity.boundingBox, without)
+		if (stands.isEmpty()) return false
+		traveler.goTo(TravelGoal.AnyOf(stands), label(soul))
+		return true
+	}
+
+	override fun click(soul: FairySoul): SoulBody.Click {
+		val client = Minecraft.getInstance()
+		val player = client.player ?: return SoulBody.Click.NOT_YET
+		val level = client.level ?: return SoulBody.Click.NOT_YET
+		val entity = find(soul) ?: return SoulBody.Click.NO_STAND
+		if (!AutomationInput.selectHotbar(player, clickSlot(player))) return SoulBody.Click.NOT_YET
+		val hit = client.hitResult
+		if (HumanRotation.isSettledPrecise(player) && hit is EntityHitResult && hit.entity === entity) {
+			if (client.gui.screen() != null || !AutomationInput.canClickThisTick() || isTooFar(hit, player)) return SoulBody.Click.NOT_YET
+			val sent = AutomationInput.clickUse(client) { fresh -> if (fresh is EntityHitResult && fresh.entity === entity && !isTooFar(fresh, player)) null else "not on the soul" }
+			if (!sent) return SoulBody.Click.NOT_YET
+			clickTick = tick
+			return SoulBody.Click.SENT
+		}
+		if (HumanRotation.isPrecise && !HumanRotation.isSettledPrecise(player)) return SoulBody.Click.NOT_YET
+		val at = SoulStands.aim(EtherwarpRays.levelCells(level), player.eyePosition, entity.boundingBox) ?: return SoulBody.Click.NOT_YET
+		val rotation = EtherwarpRays.rotationTo(player.x, player.eyeY, player.z, at.x, at.y, at.z)
+		HumanRotation.setTarget(player, rotation[0], rotation[1], durationMs = AIM_MS)
+		return SoulBody.Click.NOT_YET
+	}
+
+	private fun isTooFar(hit: EntityHitResult, player: LocalPlayer): Boolean = hit.location.distanceToSqr(player.eyePosition) > SoulStands.REACH * SoulStands.REACH
+
+	override val clickDropped: Boolean get() = clickTick >= 0 && AutomationInput.lastDroppedUseClickTick == clickTick
+
+	override fun hold() {
+		stand = null
+		traveler.hold()
+		HumanRotation.clear()
+	}
+
+	override fun say(text: String) = announce(text)
+
+	/** For the first tests in the game: what a soul is, and what it took. */
+	override fun taken(soul: FairySoul, by: SoulEvidence, clicks: Int, ticks: Long) {
+		if (!SoulProbe.isOn) return
+		val entity = stand
+		val player = Minecraft.getInstance().player
+		LOGGER.info(
+			"Fairy Soul taken: {} {} after {} clicks and {} ticks; {} texture {} (known {}), offset {}, {} blocks from the eyes, answer {} ticks after the click",
+			soul.id, by, clicks, ticks, entity?.let { BuiltInRegistries.ENTITY_TYPE.getKey(it.type) }, entity?.let(EspSkins::textureOf), entity?.let(EspSkins::textureOf) in SoulStand.TEXTURES,
+			entity?.let { String.format(Locale.ROOT, "%.2f %.2f %.2f", it.x - soul.at.x, it.y - soul.at.y, it.z - soul.at.z) },
+			if (entity == null || player == null) null else AutomationDebug.d2(sqrt(entity.boundingBox.distanceToSqr(player.eyePosition))), tick - clickTick,
+		)
+	}
+
+	private fun find(soul: FairySoul): Entity? {
+		val level = Minecraft.getInstance().level ?: return null
+		stand?.takeIf { it.isAlive && level.getEntity(it.id) === it && SoulStand.isAt(it, soul, FairySouls.on(island)) }?.let { return it }
+		return SoulStand.find(level, soul, FairySouls.on(island)).also { stand = it }
+	}
+
+	/**
+	 * An empty hand if there is one, else what the player held at the start or anything else whose right click does nothing. An
+	 * armor stand answers a click itself, so the item is not used; but the AOTV's would teleport, should that ever fail.
+	 */
+	private fun clickSlot(player: LocalPlayer): Int {
+		val inventory = player.inventory
+		val slots = listOf(inventory.selectedSlot, startSlot) + (0 until HOTBAR)
+		return slots.firstOrNull { inventory.getItem(it).isEmpty }
+			?: slots.firstOrNull { !hasAbility(inventory.getItem(it)) }
+			?: slots.firstOrNull { !AotvItems.transmits(inventory.getItem(it)) }
+			?: inventory.selectedSlot
+	}
+
+	private fun hasAbility(stack: ItemStack): Boolean =
+		AotvItems.transmits(stack) || stack.get(DataComponents.LORE)?.lines()?.any { "RIGHT CLICK" in it.string } == true
+
+	private fun label(soul: FairySoul): String = "the Fairy Soul at ${soul.at.x} ${soul.at.y} ${soul.at.z}"
+
+	private fun islandName(): String = WaypointFeature.islandDisplayName(island)
+
+	// ── Safety ────────────────────────────────────────────────────────
+
+	private fun failsafeOptions() = BotFailsafe.Options(
+		// Nothing heals it, and a death is part of the run.
+		lowHealthFraction = 0.0,
+		expectedMove = { tick -> traveler.ownTeleport(tick) },
+		forcedRotationDegrees = BotFailsafe.DEFAULT_FORCED_ROTATION_DEGREES,
+		heldSlot = true,
+		stayOnIsland = true,
+		stayOnServer = true,
+		stopOnWorldChange = true,
+		chatStaff = true,
+		chatNameMention = true,
+		chatTriggers = listOf(BotFailsafe.ChatTrigger.inventoryFull(stops = false, message = "your inventory is full.")),
+	)
+
+	private fun screenStop(client: Minecraft, moved: Boolean): Pair<String, BotStopCause>? {
+		val screen = client.gui.screen() ?: return null
+		// The chat the command was typed in closes right after it.
+		if (screen is ChatScreen && tick - startTick <= CHAT_CLOSE_TICKS) return null
+		val own = BotScreenPolicy.isOwnMenu(screen, BotOwnInput.msSincePress())
+		val kind = BotScreenPolicy.kindOf(screen)
+		val cause = BotScreenPolicy.stopCause(kind, travelling = false, hopping = moved, expectedMenu = countWalk.expects(screen), ownMenu = own) ?: return null
+		return BotScreenPolicy.stopReason(screen, cause) to cause
+	}
+
+	private fun onTravelEvent(event: Traveler.Event) {
+		if (event.kind == "SCROLL") {
+			// Here, and maybe on another server of the island, the trip goes on.
+			last = null
+			failsafe.resetPosition()
+			failsafe.adoptLocation()
+		}
+		if (event.kind in REPORTED) LOGGER.info("Auto Fairy Souls trip {}: {}", event.kind, event.detail)
+	}
+
+	private fun announce(message: String) {
+		Minecraft.getInstance().player?.sendSystemMessage(
+			Component.literal("[$LABEL] ").withStyle(ChatFormatting.GOLD).append(Component.literal(message).withStyle(ChatFormatting.WHITE)),
+		)
+	}
+
+	private fun showTitle(title: String, subtitle: String) {
+		val hud = Minecraft.getInstance().gui.hud
+		hud.setTimes(5, TITLE_STAY_TICKS, 10)
+		hud.setSubtitle(Component.literal(subtitle).withStyle(ChatFormatting.WHITE))
+		hud.setTitle(Component.literal(title).withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD))
+	}
+
+	/** The run's part of `/xclipsen dev fairysouls status`. */
+	fun statusLine(): String {
+		val run = run
+		return "running=$isRunning, state=${run?.state ?: "-"}, soul=${run?.current?.id ?: "-"}, now=${run?.foundNow ?: 0}, before=${run?.foundBefore ?: 0}, " +
+			"leftOut=[${run?.leftOut?.joinToString { "${it.soul.id}: ${it.reason}" }.orEmpty()}], menu=${countWalk.statusText()}, comingBack=$isComingBack, " +
+			"break=${if (breaks.isOn(tick)) "${breaks.left(tick)}t" else "-"}, blocker=${startBlocker() ?: "-"}, lastStop=$lastStop | travel: ${traveler.statusLine()} | " +
+			"failsafe: ${failsafe.statusLine(isRunning, hopping = isComingBack, botGuards = listOf("server screen"))}"
+	}
+
+	private const val NEVER = Long.MIN_VALUE
+
+	/** A count of the game's this old is good enough to start with. */
+	private const val COUNT_FRESH_MS = 600_000L
+	private const val PROFILE_TICKS = 160
+	private const val NEAR_RADIUS = 2.5
+
+	/** The failsafe's own limit for a teleport. */
+	private const val JUMP_BLOCKS = 6.0
+	private const val SETTLE_TICKS = 40L
+	private const val RESPAWN_TICKS = 600L
+	private const val CHAT_CLOSE_TICKS = 5
+	private const val HOTBAR = 9
+	private const val TITLE_STAY_TICKS = 60
+	private val AIM_MS = 140..260
+	private val REPORTED = setOf("FALL", "STALL", "LAVA_IN", "LAVA_OUT", "SCROLL")
+}
