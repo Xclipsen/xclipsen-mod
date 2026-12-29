@@ -10,6 +10,7 @@ import de.xclipsen.ircbridge.autominer.MiningRoute.Check
 import de.xclipsen.ircbridge.autominer.walk.GlaciteSpots
 import de.xclipsen.ircbridge.autominer.walk.RoutePlanner
 import net.minecraft.SharedConstants
+import net.minecraft.core.BlockPos
 import net.minecraft.server.Bootstrap
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -71,7 +72,14 @@ class MiningRouteTest {
 		assertEquals(180_000L, spots[1].regrowMs)
 	}
 
-	private fun waypoint(name: String) = XclipsenWaypoint().also { it.name = name }
+	/** On the block of a listed spot, [away] blocks to the side. */
+	private fun waypoint(name: String, away: Int = 0) = XclipsenWaypoint().also {
+		val cell = GlaciteSpots.list().spots.getValue("umber").first().cell
+		it.x = BlockPos.getX(cell) + away
+		it.y = BlockPos.getY(cell) - 1
+		it.z = BlockPos.getZ(cell)
+		it.name = name
+	}
 
 	private fun pace(ticks: Double, spread: Double) = MiningRoute.pace(ores.map { RoutePlanner.Ore(it.family, ticks, spread, 2_400.0) })
 
@@ -94,12 +102,32 @@ class MiningRouteTest {
 	fun `an edited route is kept, whatever is ticked`() {
 		val group = group()
 		val stamp = MiningRoute.stamp(group, ores, 400)
-		group.waypoints[0].x++
-		assertEquals(Check.KEEP, MiningRoute.check(group, stamp, ores, 1_200))
-		assertEquals(Check.EDITED, MiningRoute.check(group, stamp, listOf(RouteOre.TOPAZ), 400))
-		assertEquals(Check.EDITED, MiningRoute.check(group, "", listOf(RouteOre.TOPAZ), 400))
-		group.waypoints.forEach { it.enabled = false }
-		assertEquals(Check.BUILD, MiningRoute.check(group, stamp, ores, 400), "an emptied route is none")
+		val edits = listOf<(MutableList<XclipsenWaypoint>) -> Unit>(
+			{ it[0].x++ }, { it.removeAt(1) }, { it.add(waypoint("Umber")) }, { it.reverse() }, { it[0].enabled = false }, { route -> route.forEach { it.enabled = false } },
+		)
+		for (edit in edits) {
+			val edited = group.copy().also { edit(it.waypoints) }
+			assertEquals(if (edited.waypoints.any { it.enabled }) Check.EDITED else Check.OTHER_ORES, MiningRoute.check(edited, stamp, ores, 1_200))
+			assertEquals(Check.OTHER_ORES, MiningRoute.check(edited, stamp, listOf(RouteOre.TOPAZ), 400))
+			assertEquals(Check.OTHER_ORES, MiningRoute.check(edited, "", listOf(RouteOre.TOPAZ), 400))
+		}
+	}
+
+	@Test
+	fun `a route thrown away is built anew, its group shown as before`() {
+		val groups = mutableListOf(XclipsenWaypointGroup(), group().apply { showNames = false })
+		val stamp = MiningRoute.stamp(groups[1], ores, 400)
+		groups[1].waypoints[0].x++
+		MiningRoute.clear(groups)
+		assertEquals(Check.BUILD, MiningRoute.check(MiningRoute.find(groups), stamp, ores, 400))
+		assertEquals(false, MiningRoute.store(planned(), groups).showNames)
+		MiningRoute.clear(emptyList())
+	}
+
+	@Test
+	fun `a waypoint far from any ore of the tunnels is no spot`() {
+		val group = XclipsenWaypointGroup().apply { waypoints = mutableListOf(waypoint("Umber", away = 300), waypoint("Umber", away = 3), waypoint("Umber")) }
+		assertEquals(listOf(1, 2), MiningRoute.spots(group, ores).map { it.waypoint })
 	}
 
 	@Test

@@ -8,6 +8,7 @@ import de.xclipsen.ircbridge.autominer.AutoMinerBot
 import de.xclipsen.ircbridge.autominer.AutoMinerOptions
 import de.xclipsen.ircbridge.autominer.CommissionMacro
 import de.xclipsen.ircbridge.autominer.CommissionMacroOptions
+import de.xclipsen.ircbridge.autominer.MiningRoute
 import de.xclipsen.ircbridge.autominer.RouteMiner
 import de.xclipsen.ircbridge.autominer.RouteMinerOptions
 import de.xclipsen.ircbridge.autominer.RouteOre
@@ -324,6 +325,11 @@ internal object MiningSettings {
 				"Use Pickaxe Ability", { it.autoMinerUseAbility }, { config, value -> config.autoMinerUseAbility = value },
 				description = "Uses the pickaxe ability whenever the tab list shows it ready; Pickobulus is thrown where it breaks the most of the vein.",
 			)
+			toggle(
+				"Warps on the Way Back", { it.autoMinerWarpsBack }, { config, value -> config.autoMinerWarpsBack = value },
+				description = "Teleports back to the vein from the Dwarven Base Camp and from a Mineshaft portal with the Aspect of the Void or " +
+					"End from your hotbar while it has the mana. Off, or without the mana, it walks. At the vein it never teleports.",
+			)
 		}
 		group("Events") {
 			dropdown(
@@ -352,13 +358,6 @@ internal object MiningSettings {
 			)
 			soundWithPlay("Portal Sound", AutoMinerOptions.portalSoundFields, enabledWhen = autoMinerHunting)
 		}
-		group("Travel") {
-			toggle(
-				"Warps on the Way Back", { it.autoMinerWarpsBack }, { config, value -> config.autoMinerWarpsBack = value },
-				description = "Teleports back to the vein from the Dwarven Base Camp and from a Mineshaft portal with the Aspect of the Void or " +
-					"End from your hotbar while it has the mana. Off, or without the mana, it walks. At the vein it never teleports.",
-			)
-		}
 		minerSafetyAndDisplay(AutoMinerOptions.engine.fields)
 		normalize(AutoMinerOptions::normalize)
 	}
@@ -371,15 +370,11 @@ internal object MiningSettings {
 			)
 			macroToggleKey { CommissionMacro.toggleKey }
 		}
-		group("Commissions") {
+		group("Events") {
 			toggle(
 				"Claim with Royal Pigeon", { it.commissionMacroPigeonClaim }, { config, value -> config.commissionMacroPigeonClaim = value },
 				description = "When a commission is done, takes the Royal Pigeon from your hotbar, opens /commissions with it, claims " +
 					"every finished commission, closes the menu and goes on. Without it the macro stops once your mining commissions are done.",
-			)
-			toggle(
-				"Use Pickobulus", { it.commissionMacroUseAbility }, { config, value -> config.commissionMacroUseAbility = value },
-				description = "Throws Pickobulus onto the commission's ore when the throw is worth it, never past what the commission still needs.",
 			)
 			toggle(
 				"Stop at Mineshaft", { it.commissionMacroStopAtMineshaft }, { config, value -> config.commissionMacroStopAtMineshaft = value },
@@ -387,14 +382,16 @@ internal object MiningSettings {
 			)
 			soundWithPlay("Mineshaft Sound", CommissionMacroOptions.mineshaftSoundFields, description = "Plays when a Mineshaft portal appears.")
 		}
-		group("Travel") {
+		group("Mining") {
+			toggle(
+				"Use Pickobulus", { it.commissionMacroUseAbility }, { config, value -> config.commissionMacroUseAbility = value },
+				description = "Throws Pickobulus onto the commission's ore when the throw is worth it, never past what the commission still needs.",
+			)
 			toggle(
 				"AOTV Travel", { it.commissionMacroEtherwarp }, { config, value -> config.commissionMacroEtherwarp = value },
 				description = "Teleports with the Aspect of the Void or End from your hotbar while it has the mana: etherwarps along long ways, " +
 					"its plain teleport along straight stretches. Off, or without the mana, it walks.",
 			)
-		}
-		group("Mining") {
 			minerLook(CommissionMacroOptions.engine.fields)
 			minerIdleTimeout(
 				CommissionMacroOptions.engine.fields,
@@ -410,6 +407,8 @@ internal object MiningSettings {
 		{ config, value -> if (value) config.routeMinerOres.add(ore.id) else config.routeMinerOres.remove(ore.id) },
 	)
 
+	private val hasRoute: ConfigCondition = { MiningRoute.find(it.waypointGroups)?.waypoints.isNullOrEmpty().not() }
+
 	private val routeMiner = moduleSettings(ConfigSection.ROUTE_MINER) {
 		group("Start") {
 			macroStartSetup(
@@ -421,6 +420,21 @@ internal object MiningSettings {
 		// Every ticked ore gets about the same time of a round; other ores than before give a new route at the next start.
 		group("Ores") { RouteOre.entries.forEach { oreToggle(it) } }
 		group("Route") {
+			button(
+				"Edit Route", enabledWhen = hasRoute,
+				description = "Opens the stored route in the waypoint editor: move, add, delete, reorder or switch off its spots. A spot named " +
+					"after an ore is for that ore, any other for all ticked ones. The group keeps its name: by that the macro knows it.",
+			) { context ->
+				context.saveAndOpen { parent -> context.mod.openRouteEditorScreen(parent) }
+			}
+			button(
+				"New Route", enabledWhen = hasRoute,
+				description = "Throws the stored route away, with your edits. The next start plans a new one for the ticked ores.",
+				confirmLabel = "Confirm New Route", confirmPrompt = "Click again to throw the stored route away.",
+			) { context ->
+				MiningRoute.clear(context.config.waypointGroups)
+				if (context.save()) context.showStatus("The next start plans a new route.")
+			}
 			toggle(
 				"Use Pickobulus", { it.routeMinerUseAbility }, { config, value -> config.routeMinerUseAbility = value },
 				description = "Throws Pickobulus onto the ore of the spot whenever it is ready and worth it.",
