@@ -58,6 +58,9 @@ internal object FairySoulTracker {
 	private val tried = HashSet<String>()
 	private var lastAnswer = "none"
 
+	/** Told about every answer of the game once it is written down; the soul is null when it cannot be told which one it was. */
+	var listener: ((SoulEvidence, FairySoul?) -> Unit)? = null
+
 	fun init() {
 		UseEntityCallback.EVENT.register { player, world, hand, entity, _ ->
 			if (world.isClientSide && hand == InteractionHand.MAIN_HAND) onClick(player, entity)
@@ -89,6 +92,11 @@ internal object FairySoulTracker {
 		val soul = click?.soul
 		lastAnswer = "$by ${soul?.id ?: "which one is not clear"}"
 		logger.info("Fairy Soul: {}, {} ms after a click on {}", lastAnswer, click?.let { now - it.at }, click?.what)
+		note(by, soul, now)
+		listener?.invoke(by, soul)
+	}
+
+	private fun note(by: SoulEvidence, soul: FairySoul?, now: Long) {
 		val profile = SkyBlockProfile.id?.let(::profile) ?: return
 		val island = LocationTracker.currentIsland
 		if (soul != null) {
@@ -180,6 +188,15 @@ internal object FairySoulTracker {
 
 	/** Read anew each time: a save or an account switch replaces the live config. */
 	private fun progress(): MutableMap<String, FairySoulProfile>? = XclipsenIrcBridgeClient.instance?.config()?.fairySoulProgress
+
+	/** What is known of [island]'s souls on the profile that is played. */
+	fun souls(island: IslandType): IslandSouls = SoulLedger.status(SkyBlockProfile.id?.let { progress()?.get(it) } ?: FairySoulProfile(), FairySouls.on(island))
+
+	/** When the game last said how many souls of [island] are found (epoch ms); null: never, or it has to be asked again. */
+	fun countedAt(island: IslandType): Long? {
+		val profile = SkyBlockProfile.id?.let { progress()?.get(it) } ?: return null
+		return if (island.name in profile.strays) null else profile.counts[island.name]?.at
+	}
 
 	private fun profile(id: String): FairySoulProfile? = progress()?.getOrPut(id) { FairySoulProfile() }
 
