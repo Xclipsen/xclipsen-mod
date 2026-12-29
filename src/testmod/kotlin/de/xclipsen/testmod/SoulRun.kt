@@ -77,8 +77,8 @@ internal object SoulRun {
 	private var stood = true
 	private var end = SimSoulStats.End()
 	private var endedAt = Vec3.ZERO
-	/** The stop of [SimSettings.SOUL_STOP_IN] was sent. */
-	private var stopSent = false
+	/** When the stop of [SimSettings.SOUL_STOP_IN] was sent; null: not yet. */
+	private var stoppedAt: Int? = null
 	/** Set by the server's answer: why the souls do not hang; empty when they do. */
 	private var answer: String? = null
 
@@ -222,14 +222,14 @@ internal object SoulRun {
 
 	/** Before [watchDoing], so that [doing] is still the last tick's, as for the jumps there. */
 	private fun stopInside(client: Minecraft, player: LocalPlayer) {
-		if (stopSent) return
+		if (stoppedAt != null) return
 		val isThere = when (SimSettings.SOUL_STOP_IN.value) {
 			SimSettings.StopIn.NEVER -> false
 			SimSettings.StopIn.STEP -> doing == STEPPING && player.isCrouching && runTicks - doingSince >= STOP_IN_TICKS
 			SimSettings.StopIn.JUMP -> doing == CLICKING && isJumping(player)
 		}
 		if (!isThere) return
-		stopSent = true
+		stoppedAt = runTicks
 		log("BOT is stopped in the ${SimSettings.SOUL_STOP_IN.value.name.lowercase()} at ${text(player.position())}, pressed: ${pressed(client, player).joinToString().ifEmpty { "nothing" }}")
 		player.connection.sendCommand("$COMMAND stop")
 	}
@@ -247,11 +247,15 @@ internal object SoulRun {
 		if (CHECK) SoulCheck.stop()
 		if (CHECK && reason != null) log("RUN CHECK FAILED: $reason")
 		log("RUN mod: ${FairySoulTracker.statusLine()}")
+		val stopIn = SimSettings.SOUL_STOP_IN.value
+		val wentOn = stoppedAt?.let { SimSoulStats.wentOn(runTicks - it, AutoFairySoulsBot.isRunning) }
+		val obeyed = stoppedAt != null && wentOn == null
 		end = SimSoulStats.End(
 			botRan = botSeen || CHECK,
-			problem = if (stopSent) null else if (SimSettings.SOUL_STOP_IN.value != SimSettings.StopIn.NEVER) "${SimSettings.SOUL_STOP_IN.key} never happened" else if (!botSeen || AutoFairySoulsBot.isRunning) null else AutoFairySoulsBot.statusLine().substringAfter("lastStop=").substringBefore(" | ").takeIf { it != THROUGH },
-			cut = if (stopSent) "stopped in the ${SimSettings.SOUL_STOP_IN.value.name.lowercase()}" else reason.takeIf { it == TIME_UP },
-			isOrdered = stopSent,
+			problem = if (obeyed || !botSeen || AutoFairySoulsBot.isRunning) null else AutoFairySoulsBot.statusLine().substringAfter("lastStop=").substringBefore(" | ").takeIf { it != THROUGH },
+			cut = if (obeyed) "stopped in the ${stopIn.name.lowercase()}" else reason.takeIf { it == TIME_UP },
+			isOrdered = obeyed,
+			badStop = if (stopIn != SimSettings.StopIn.NEVER && stoppedAt == null) "${SimSettings.SOUL_STOP_IN.key} never happened" else wentOn,
 			believed = SimIslands.islands.flatMap { FairySoulTracker.souls(IslandType.valueOf(it.type)).found }.map { it.id },
 		)
 		if (AutoFairySoulsBot.isRunning) client.player?.connection?.sendCommand("$COMMAND stop")

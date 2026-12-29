@@ -17,8 +17,8 @@ class SimSoulStats {
 
 	private class Stall(val ticks: Int, val at: String)
 
-	/** How the run ended on the client: with a [problem] the bot stopped itself, or it was [cut] off; the mod's list has [believed] as found. [isOrdered]: the run itself cut it off, whatever was found by then. */
-	class End(val botRan: Boolean = true, val problem: String? = null, val cut: String? = null, val believed: Collection<String> = emptyList(), val isOrdered: Boolean = false) {
+	/** How the run ended on the client: with a [problem] the bot stopped itself, or it was [cut] off; the mod's list has [believed] as found. [isOrdered]: the run itself cut it off by a stop command, whatever was found by then; [badStop]: what went wrong with that. */
+	class End(val botRan: Boolean = true, val problem: String? = null, val cut: String? = null, val believed: Collection<String> = emptyList(), val isOrdered: Boolean = false, val badStop: String? = null) {
 		/** The bot came to its own end. */
 		val isDone: Boolean get() = botRan && problem == null && cut == null
 	}
@@ -181,6 +181,7 @@ class SimSoulStats {
 		val wrong = end.believed.filter { it in missing }
 		if (wrong.isNotEmpty()) add("the mod has ${wrong.size} open souls as found${list(wrong)}")
 		never.forEach { add("$it never happened") }
+		end.badStop?.let(::add)
 		if (held.isNotEmpty()) add("still pressed after the end${list(held)}")
 		if (doubles.isNotEmpty()) add("${doubles.size} known souls visited again")
 		if (afterStray > 0) add("went on after the server moved the player away")
@@ -235,7 +236,12 @@ class SimSoulStats {
 		/** The bot waits a moment for the line that tells a death from a foreign teleport. */
 		const val STOP_TICKS = 60
 		private const val LISTED = 8
+		/** A stop command ends the bot in the same tick. */
+		private const val OBEYS_TICKS = 2
 		/** [known]: since before the run. */
 		private const val BEFORE = Int.MIN_VALUE
+
+		/** The failure of a bot that the stop command [ticks] ago did not end; null when it did. */
+		fun wentOn(ticks: Int, isRunning: Boolean): String? = if (isRunning || ticks > OBEYS_TICKS) "the bot went on for $ticks ticks after the stop command" else null
 	}
 }

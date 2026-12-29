@@ -151,6 +151,17 @@ class SimSoulStatsTest {
 	}
 
 	@Test
+	fun `a stop command that does not end the bot at once is a failure`() {
+		assertEquals(null, SimSoulStats.wentOn(0, isRunning = false))
+		assertEquals("the bot went on for 5 ticks after the stop command", SimSoulStats.wentOn(5, isRunning = false), "its own end does not count")
+		assertEquals("the bot went on for 0 ticks after the stop command", SimSoulStats.wentOn(0, isRunning = true))
+		val stats = SimSoulStats()
+		stats.reset(0)
+		stats.onAnswer("a", true, 20)
+		assertEquals(listOf("soulStopIn never happened"), stats.failures(SimSoulStats.End(badStop = "soulStopIn never happened")))
+	}
+
+	@Test
 	fun `a stop with a problem and a wrong list are failures`() {
 		val stats = SimSoulStats()
 		stats.reset(0)
