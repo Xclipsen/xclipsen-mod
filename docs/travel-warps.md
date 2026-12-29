@@ -209,7 +209,8 @@ members are the same, so the bot's code above stays as it is. **No portal has be
 - **A portal** (`PortalBody`, in the game `PortalWalk`): the bot's `Traveler` walks to a cell three blocks beside it, the first ones
   `PadGuard` leaves open, from where `PadLink.board` has a straight line onto it. From there the camera turns to it and the forward key
   is held, 3 s at most. If the world has not changed 5 s later it is tried once more, then the portal is closed for this start of the
-  game and the trip `NO_WARP`. All cells and the ways to them from the warps were checked offline on the island maps.
+  game and the trip `NO_WARP`. Checked offline on the island maps: every portal has such cells, and a way on
+  foot leads to them from a warp in the same closed part (but for the Dungeon Hub, whose warp has no floor on the map).
 - **`expectsMove`** is true from the first step onto a portal until the player stands behind it, not on the way there. The bot keeps
   ticking its traveler while `GOING` without it.
 - **Death**: `onAway()` when the player died, `onBack(now)` once they stand again; the way begins anew from there, three times at most.
