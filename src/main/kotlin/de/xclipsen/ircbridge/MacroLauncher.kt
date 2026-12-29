@@ -6,12 +6,12 @@ import de.xclipsen.ircbridge.autominer.AutoMinerDriver
 import de.xclipsen.ircbridge.autominer.CommissionMacro
 import de.xclipsen.ircbridge.autominer.RouteMiner
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
-import de.xclipsen.ircbridge.debug.PathGoto
 import de.xclipsen.ircbridge.divan.DivanTreasureMacro
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafJumpBoostOff
 import de.xclipsen.ircbridge.fairysouls.AutoFairySoulsBot
 import de.xclipsen.ircbridge.mobkill.MobKillingBot
+import de.xclipsen.ircbridge.path.PathBot
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.minecraft.ChatFormatting
 import net.minecraft.client.KeyMapping
@@ -300,7 +300,7 @@ object MacroLauncher {
 			return false
 		}
 		// They share the player's inputs, and the menus of the prepare step and the loadout swap would be a failsafe for it.
-		PathGoto.stop("${macro.label} starts", BotStopCause.USER)
+		PathBot.stop("${macro.label} starts", BotStopCause.USER)
 		// Off Hypixel (the Hideonleaf dev world) there are no menus to prepare or swap with.
 		if (!LocationTracker.isOnHypixelSkyBlock) return launch(client, macro)
 		preparing = macro

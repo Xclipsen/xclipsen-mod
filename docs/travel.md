@@ -24,7 +24,7 @@ when (traveler.tick(client)) {
 ```
 
 The bot itself keeps `AutomationInput` active while it runs and has its failsafes (`docs/bot-safety.md`).
-`debug/PathGoto` is the smallest complete user.
+`path/PathBot` is that, once: a command that only has to go somewhere is a `PathJob` for it ([below](#to-an-npc)).
 
 - Goals (`TravelGoal`): `Near(x, y, z, radius)` goes to that feet position or as near as a way leads, within `radius` counts
   as there; `AnyOf(cells)` to the one of several feet cells with the shortest way. Another goal while it walks begins a new
@@ -187,6 +187,8 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 | `Dive`, `AirGauge` | `update(body, physics, air)` → `RISES`/`SINKS`/`STANDS`/`OFF`/`STUCK`, `spare`; `sample(value, eyesUnder)`, `ticks` | Down to a cell on the ground under water, the stand there and up again in time. |
 | `FishingStands`, `Bobber` | `find(cells, spot, players)` → `Stand(cell, yaw, pitch, depth)`; `cast(cells, x, y, z, yaw, pitch)` | Where to stand and look to fish in a circle, and where a cast comes to rest. |
 | `ReachStands` | `find(cells, x, y, z, reach, apart)` | The feet cells from which a point (an NPC, a chest) is in reach of the crosshair, with nothing in between. |
+| `NpcApproach` | `start()`, `tick()` → `THERE`/`NO_WAY`/`NOBODY`/`NO_STAND`, `toStand()`, `badStands` | The way up to an NPC (pure, behind `ApproachBody`): to its known place, and once it is loaded next to it (`/path`, Tia the Fairy). |
+| `FeetBlock` | `of(level, block)` → `y`, `isLoaded`; `feetY(cells, x, y, z)` | Where the feet go for a block somebody named, which may be the floor or the air above. |
 | `SpotSteps` | `keys(cells, body, toX, toZ) { x, y, z -> good }` → `PadKeys.Keys`; `isThere`, `isStuck`, `turn` | The last centimetres from the end of a walk to an exact spot, over an edge too: single sneaked ticks of the keys, each worked out before with `WalkMotion`. The caller crouches, presses the keys and turns the camera by `turn` when it `isStuck`. One for every spot. |
 | `LavaEdges` | `beside(cell)`, `harms(cell)` | Whether a body falls into lava in a column right beside it. Remembers the columns, so there is one per scan. |
 | `LavaRescue`, `LavaGuard` | `aim(x, y, z, yaw, pitch, held)`, `shore(…)`, `refuse`; `inLava(tick)`, `stands(tick, health)` | The quickest click of the AOTV out of the lava, the swim to its bank, and whether the trip goes on afterwards. No game in them. |
@@ -519,6 +521,37 @@ guards and landing are those of every transmission, and its teleport is the trav
   stop there and click (`Traveler.hopPast`), or click on the run before. Without the mana by then, or refused, another way is planned.
 - After a warp there is none until the action bar shows what it left (`AotvMana.isBehind`); with a `manaReserve` that goes for the AOTV too.
 - A goal that only two warps lead to, or one without the mana for it, is `NO_WAY`.
+
+## To an NPC
+
+`/xclipsen path <npc>`, in short `/path <npc>`, walks and warps to an NPC, also on another island, and stops next to it with a look at
+it. It clicks nothing. No developer mode, no module and no settings: it runs only by the command, only on SkyBlock and only while no
+macro runs. `/path stop`, your own movement keys, an open screen or a macro that starts end it, and the miners' failsafes do
+(`docs/bot-safety.md`).
+
+| Piece (`path/`) | What it does |
+|---|---|
+| `NpcList`, `Npc` | the 606 NPCs with their places (`assets/xclipsen/data/npcs.json`), and the search by name (pure) |
+| `NpcVisit` | the walk to one of them: which place first, when it is over and with what (pure, behind `NpcBody`) |
+| `NpcPath` | that in the game, and the commands |
+| `PathBot`, `PathJob` | the run around it: traveler, failsafes, stops and hooks, also for `/xclipsen dev path goto` and `course` |
+
+- **The list** comes from `scripts/npcs.py`: SkyHanni's island graphs, a few more places from NEU and the wiki, and by hand the other names
+  of those SkyHanni calls by what they do ("Bank (Mage)" is Belanor) or misspells. The main lobby is left out. After an update of
+  the two repos run it again and put their revisions into the licence files.
+- **Names**: case and punctuation do not count. An exact name beats the start of one, that the start of a word, that any part. Among equals
+  those on the island you are on count; are there still several, the chat lists them to click. "Rhys (Deep Caverns)" always means one.
+- **The Rift**: its NPCs are found only while you are in it, and from there no other island is.
+- **The way**: to the nearest of its places, on another island by `/warp` or through portals (`PortalTrip`). Once the NPC is loaded it
+  goes on to a place at most three blocks from its head (five behind a counter), with nothing in between. An NPC is known by the name
+  above it within 24 blocks of one of its places (5 where others share the name, like the Ticket Masters), or as the one who
+  stands at the place itself, unless their name is another one of the list.
+- **Not there** for three seconds: on to its next place, at the end "is not here right now" (events, quests, the time of day).
+- **No way**: "No way to … from here" with the reason: a locked warp, a place no way on foot leads to, a visit a warp would end (the
+  Rift, a dungeon, Kuudra). The walker rides no launch pads and no lift, so most of the Deep Caverns, half of The Park and parts of the
+  Golemforge are out of reach.
+
+`/xclipsen dev path status` shows the run, too: its state, the place it is on the way to, whether it sees the NPC, the trip and the guards.
 
 ## Developer commands
 

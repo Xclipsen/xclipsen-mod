@@ -96,13 +96,15 @@ nor a click lands on a player or NPC. Its targeting treats every other player's 
 way. It records entering a Glacite Mineshaft itself; every screen stops it through `BotScreenPolicy`, a server menu
 right after the player's own key or click (`ownMenu`) quietly.
 
-`/xclipsen dev path goto` (`debug/PathGoto`) runs the shared `Traveler` with the same guards, without settings: forced
+`/xclipsen path <npc>` (`path/NpcPath`) and `/xclipsen dev path goto` (`debug/PathGoto`) run the shared `Traveler` in `path/PathBot` with the same guards, without settings: forced
 rotation, held slot (the server's changes only), death, low health, island, server, world change, staff and name in chat, a
 player in the way for 10 s, a bad fall, lava with no way out, being stuck for good and a teleport that was not its own warp.
 `/xclipsen dev path course` (`docs/testing.md`) has the same ones and stops on every hit but a fall as well. Their
 alarm is the Auto Miner's. While a `/warp` of the trip is on its way (`Traveler.isScrolling`, `docs/travel-warps.md`) it calls
 `allowTeleports` every tick, and `resetPosition` and `adoptLocation` once it landed (event `SCROLL`): a new server of the same
-island is no stop then.
+island is no stop then. The walk to an NPC may lead to another island (`PortalTrip`, `docs/travel-warps.md`): its guards rest like Auto Fairy
+Souls', and once it has landed they start anew there. A failed trip that is a failsafe stops it with the alarm; being stuck only ends that
+way. It never clicks the NPC, and an announced restart of the server ends it.
 
 The Divan Treasure Macro (`divan/DivanTreasureMacro`) also travels with the `Traveler` and passes: the Metal Detector's and
 the AOTV's slot watched, the held slot, death, damage that is no fall (3 hits in 10 s), low health, forced rotation, island,

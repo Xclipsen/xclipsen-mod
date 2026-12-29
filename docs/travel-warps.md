@@ -22,7 +22,7 @@ player could type. Nothing else is sent, never more often than the limits below,
 
 ## In the traveler
 
-`Traveler` has one `TripWarp`, used when the module says `TravelOptions(scrolls = true)`; so far Auto Fairy Souls, `/xclipsen dev path goto` and the last stage of `/xclipsen dev path course` do.
+`Traveler` has one `TripWarp`, used when the module says `TravelOptions(scrolls = true)`; so far Auto Fairy Souls, `/path <npc>`, `/xclipsen dev path goto` and the last stage of `/xclipsen dev path course` do.
 It never moves the player; it says when to.
 
 - **A trip begins** (`Traveler.beginScroll`, once per trip): `begin(goal, ticksPerBlock, wayTicks)` as soon as the feet are on their
@@ -119,7 +119,7 @@ choice with its numbers and its end. It needs developer mode and sends nothing.
 ## To another island
 
 `IslandTrip` (one per bot) takes the player to an island by `/warp` from anywhere on SkyBlock. It presses no key and opens no menu:
-an island no unlocked warp leads to is `NO_WARP`. `/xclipsen dev path island` uses it, and Auto Fairy Souls with the
+an island no unlocked warp leads to is `NO_WARP`. `/xclipsen dev path island` uses it, and Auto Fairy Souls and `/path <npc>` with the
 [portals](#through-the-portals) around it.
 
 - **Target**: `Target(island, place)`. With a place the usable warp with the shortest [guessed way](#guessed-ways) to it is taken,

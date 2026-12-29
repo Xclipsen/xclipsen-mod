@@ -1,7 +1,10 @@
 package de.xclipsen.ircbridge.fairysouls
 
 import de.xclipsen.ircbridge.IslandType
+import de.xclipsen.ircbridge.automation.travel.ApproachBody
 import de.xclipsen.ircbridge.automation.travel.IslandTrip
+import de.xclipsen.ircbridge.automation.travel.NpcApproach
+import de.xclipsen.ircbridge.automation.travel.Traveler
 import de.xclipsen.ircbridge.automation.travel.WarpPlace
 
 /** What a [TiaVisit] sees and does in the game. */
@@ -26,55 +29,49 @@ internal interface TiaBody : WalkBody {
  * game. Client thread.
  */
 internal class TiaVisit(private val body: TiaBody) {
-	enum class State { START, GO, STAND, CLICK, MENU, DONE }
+	enum class State { START, GO, CLICK, MENU, DONE }
 
 	var state = State.START
 		private set
 	private var stateTick = body.tick
-	private var arrivedTick = -1L
-	private val badStands = HashSet<Long>()
 	private var tries = 0
 	private var problem = ""
+	private val approach = NpcApproach(object : ApproachBody {
+		override val tick: Long get() = body.tick
+		override val way: Traveler.Status
+			get() = when (body.trip) {
+				SoulBody.Trip.RUNNING -> Traveler.Status.RUNNING
+				SoulBody.Trip.ARRIVED -> Traveler.Status.ARRIVED
+				SoulBody.Trip.FAILED -> Traveler.Status.FAILED
+			}
+
+		override fun goNear() = body.goToTia()
+		override val seesNpc: Boolean get() = body.seesTia
+		override fun goToStand(without: Set<Long>): Boolean = body.goToTiaStand(without)
+	})
 
 	val isDone: Boolean get() = state == State.DONE
 
 	fun tick() {
 		when (state) {
 			State.START -> {
-				body.goToTia()
+				approach.start()
 				enter(State.GO)
 			}
-			State.GO -> go()
-			State.STAND -> when (body.trip) {
-				SoulBody.Trip.RUNNING -> Unit
-				SoulBody.Trip.ARRIVED -> {
+			State.GO -> when (approach.tick()) {
+				NpcApproach.Result.RUNNING -> Unit
+				NpcApproach.Result.THERE -> {
 					body.hold()
 					enter(State.CLICK)
 				}
-				SoulBody.Trip.FAILED -> end("no way to her (${body.tripProblem})")
+				NpcApproach.Result.NO_WAY -> end("no way to her (${body.tripProblem})")
+				NpcApproach.Result.NOBODY -> end("she is not at ${PLACE.place?.let { "${it.x.toInt()} ${it.y.toInt()} ${it.z.toInt()}" }}")
+				NpcApproach.Result.NO_STAND -> end("no place to click her from")
 			}
 			State.CLICK -> click()
 			State.MENU -> menu()
 			State.DONE -> Unit
 		}
-	}
-
-	private fun go() {
-		if (ticks % LOOK_TICKS == 0L && goToStand()) return
-		when (body.trip) {
-			SoulBody.Trip.RUNNING -> arrivedTick = -1
-			SoulBody.Trip.FAILED -> end("no way to her (${body.tripProblem})")
-			SoulBody.Trip.ARRIVED -> {
-				if (arrivedTick < 0) arrivedTick = body.tick
-				if (body.tick - arrivedTick > SEARCH_TICKS) end(if (body.seesTia) "no place to click her from" else "she is not at ${PLACE.place?.let { "${it.x.toInt()} ${it.y.toInt()} ${it.z.toInt()}" }}")
-			}
-		}
-	}
-
-	private fun goToStand(): Boolean {
-		if (!body.seesTia || !body.goToTiaStand(badStands)) return false
-		enter(State.STAND)
-		return true
 	}
 
 	private fun click() {
@@ -88,8 +85,8 @@ internal class TiaVisit(private val body: TiaBody) {
 			SoulBody.Click.NO_SIGHT, SoulBody.Click.NOT_YET -> Unit
 		}
 		if (ticks <= AIM_TICKS) return
-		body.cell?.let(badStands::add)
-		if (++tries >= MOST_STANDS || !goToStand()) end("she never came under the crosshair")
+		body.cell?.let(approach.badStands::add)
+		if (++tries >= MOST_STANDS || !approach.toStand()) end("she never came under the crosshair") else enter(State.GO)
 	}
 
 	private fun menu() {
@@ -112,7 +109,7 @@ internal class TiaVisit(private val body: TiaBody) {
 		if (isDone) return
 		if (state == State.MENU) body.exchange.cancel()
 		body.hold()
-		badStands.clear()
+		approach.badStands.clear()
 		enter(State.START)
 	}
 
@@ -140,13 +137,11 @@ internal class TiaVisit(private val body: TiaBody) {
 	private fun enter(next: State) {
 		state = next
 		stateTick = body.tick
-		arrivedTick = -1
 	}
 
 	companion object {
 		/** Where she stands, by the wiki (since January 2026). */
 		val PLACE = IslandTrip.Target(IslandType.HUB, WarpPlace(119.5, 65.0, 147.5))
-		private const val LOOK_TICKS = 10L
 		private const val SEARCH_TICKS = 60L
 		private const val AIM_TICKS = 60L
 		private const val MOST_STANDS = 3
