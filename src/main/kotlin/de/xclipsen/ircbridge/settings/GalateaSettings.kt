@@ -1,7 +1,6 @@
 package de.xclipsen.ircbridge.settings
 
 import de.xclipsen.ircbridge.ConfigSection
-import de.xclipsen.ircbridge.EspBoxStyle
 import de.xclipsen.ircbridge.HideonleafShardTracker
 import de.xclipsen.ircbridge.XclipsenSoundPickerRenderer
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
@@ -159,43 +158,5 @@ internal object GalateaSettings {
 		}
 	}
 
-	private val svenSolver = moduleSettings(ConfigSection.SVEN_SOLVER) {
-		group {
-			toggle(
-				"Highlight",
-				{ it.svenSolverHighlightEnabled },
-				{ config, value -> config.svenSolverHighlightEnabled = value },
-				description = "Draws a glowing outline around the target.",
-			)
-			toggle(
-				"Box",
-				{ it.svenSolverBoxEnabled },
-				{ config, value -> config.svenSolverBoxEnabled = value },
-				description = "Draws a box around the target, seen through walls.",
-			)
-			dropdown(
-				"Style",
-				EspBoxStyle.entries,
-				EspBoxStyle::displayName,
-				{ EspBoxStyle.from(it.svenSolverBoxStyle) },
-				{ config, value -> config.svenSolverBoxStyle = value.serializedName },
-				description = "Box: a translucent box. Wireframe: its outline. Both: box and outline.",
-				enabledWhen = { it.svenSolverBoxEnabled },
-			)
-			toggle(
-				"Tracer",
-				{ it.svenSolverTracerEnabled },
-				{ config, value -> config.svenSolverTracerEnabled = value },
-				description = "Draws a line from the crosshair to the target.",
-			)
-			color(
-				"Color",
-				{ it.svenSolverColorHex },
-				{ config, value -> config.svenSolverColorHex = value },
-				description = "Color of the outline, box and tracer.",
-			)
-		}
-	}
-
-	val modules: List<ModuleSettings> = listOf(hideonleafHelper, hideonleafMacro, foragingCleanup, svenSolver)
+	val modules: List<ModuleSettings> = listOf(hideonleafHelper, hideonleafMacro, foragingCleanup)
 }

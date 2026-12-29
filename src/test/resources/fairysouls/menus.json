@@ -1,0 +1,39 @@
+[
+	{"title": "SkyBlock Menu", "items": [
+		{"slot": 23, "name": "§aQuests & Chapters", "lore": ["§7Each island has its own series of", "§bChapters §7for you to complete!", "", "§7Complete tasks within a Chapter to", "§7earn small §6rewards§7, or complete", "§7entire Chapters to earn big ones!", "", "§7Some islands also have §aQuests §7for", "§7you to complete! Some items can only", "§7be obtained through Quests.", "", "§eClick to view!"]},
+		{"slot": 49, "name": "§cClose", "lore": []}
+	]},
+	{"title": "Quests & Chapters", "items": [
+		{"slot": 20, "name": "§bChapters", "lore": ["§8/chapters", "", "§7View your progression through the", "§bChapters §7of each island!", "", "§eClick to view!"]},
+		{"slot": 24, "name": "§aQuest Log", "lore": ["§8/quests", "", "§7View your active quests, progress,", "§7and rewards.", "", "§eClick to view!"]},
+		{"slot": 48, "name": "§aGo Back", "lore": ["§7To SkyBlock Menu"]},
+		{"slot": 49, "name": "§cClose", "lore": []}
+	]},
+	{"title": "Quest Log", "items": [
+		{"slot": 10, "name": "§eFind all Fairy Souls", "lore": ["", " §c✖ §eFound: §d106§7/§d295", "", "§7Forever ongoing quest...", "", "§eClick to view details!"]},
+		{"slot": 48, "name": "§aGo Back", "lore": ["§7To Quests & Chapters"]},
+		{"slot": 49, "name": "§cClose", "lore": []}
+	]},
+	{"title": "Fairy Souls Guide", "items": [
+		{"slot": 10, "name": "§dMiscellaneous", "lore": ["§7Fairy Souls: §e4§7/§d17", " §7Dungeons: §d8", " §7Fishing: §d5", " §7Garden: §d2", " §7Placeable: §d1", " §7Glacite Mineshafts: §d1"]},
+		{"slot": 11, "name": "§dSafari", "lore": ["§7Fairy Souls: §e4§7/§d4"]},
+		{"slot": 12, "name": "§dThe End", "lore": ["§7Fairy Souls: §e0§7/§d12"]},
+		{"slot": 13, "name": "§dThe Farming Islands", "lore": ["§7Fairy Souls: §e0§7/§d20"]},
+		{"slot": 14, "name": "§dDungeon Hub", "lore": ["§7Fairy Souls: §e1§7/§d7"]},
+		{"slot": 15, "name": "§dJerry's Workshop", "lore": ["§7Fairy Souls: §e0§7/§d5"]},
+		{"slot": 16, "name": "§dGolemforge", "lore": ["§7Fairy Souls: §e1§7/§d15"]},
+		{"slot": 19, "name": "§dThe Rift", "lore": ["§7Fairy Souls: §e0§7/§d1"]},
+		{"slot": 20, "name": "§dMoonglade Marsh", "lore": ["§7Fairy Souls: §e1§7/§d13"]},
+		{"slot": 21, "name": "§dSpider's Den", "lore": ["§7Fairy Souls: §e0§7/§d19"]},
+		{"slot": 22, "name": "§dThe Park", "lore": ["§7Fairy Souls: §e1§7/§d12"]},
+		{"slot": 23, "name": "§dHub", "lore": ["§7Fairy Souls: §e80§7/§d81"]},
+		{"slot": 24, "name": "§dLotus Atoll", "lore": ["§7Fairy Souls: §e0§7/§d6"]},
+		{"slot": 25, "name": "§dCrimson Isle", "lore": ["§7Fairy Souls: §e0§7/§d29"]},
+		{"slot": 28, "name": "§dBackwater Bayou", "lore": ["§7Fairy Souls: §e0§7/§d5"]},
+		{"slot": 29, "name": "§dTorrhus Canyon", "lore": ["§7Fairy Souls: §e1§7/§d12"]},
+		{"slot": 30, "name": "§dDwarven Mines", "lore": ["§7Fairy Souls: §e12§7/§d15"]},
+		{"slot": 31, "name": "§dDeep Caverns", "lore": ["§7Fairy Souls: §e1§7/§d22"]},
+		{"slot": 48, "name": "§aGo Back", "lore": ["§7To Quest Log"]},
+		{"slot": 49, "name": "§cClose", "lore": []}
+	]}
+]

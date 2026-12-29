@@ -21,6 +21,8 @@ abstract class EntityGlowMixin {
 		val entity = this as Entity
 		if (CustomEspFeature.shouldGlow(entity) || ShulkerGlowFeature.shouldGlow(entity) || CorpseEspFeature.shouldGlow(entity) || M5Feature.shouldGlow(entity) || BlazeSlayerFeature.shouldGlow(entity) || DuplicoEspFeature.shouldGlow(entity) || HideyhoEspFeature.shouldGlow(entity) || SvenSolverFeature.shouldGlow(entity)) {
 			cir.returnValue = true
+		} else if (SvenSolverFeature.hidesGlow(entity)) {
+			cir.returnValue = false
 		}
 	}
 

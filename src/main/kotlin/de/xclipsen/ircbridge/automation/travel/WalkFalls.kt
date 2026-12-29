@@ -51,6 +51,9 @@ internal class WalkFalls {
 		return landed
 	}
 
+	/** How deep a fall still under way is with the feet at [y], before this tick's [update]: [depth] is the last tick's then, also of a step down that has landed. */
+	fun depthAt(y: Double): Double = minOf(depth, fromY - y)
+
 	/**
 	 * Why the fall of this tick ends the run of a body with [physics], or null: [landed] is what [update] just said; in the air
 	 * it must be deep enough for that already, or lead into something [harmful].

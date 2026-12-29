@@ -36,6 +36,8 @@ import java.util.UUID
 class WaypointScreen(
 	parent: Screen?,
 	mod: XclipsenIrcBridgeClient,
+	/** The group of the config it opens on; without one the first group of the island. */
+	startGroup: Int = -1,
 ) : XclipsenNebulaSubScreen(parent, mod, ConfigSection.WAYPOINTS, "Waypoints"), WaypointMapView.Host {
 	private enum class View { DETAILS, MAP, SHARE }
 
@@ -45,7 +47,7 @@ class WaypointScreen(
 	private var dirty = false
 	private var discarding = false
 	private val islands = WaypointFeature.selectableIslands()
-	private var selectedIsland = preferredIsland()
+	private var selectedIsland = groups.getOrNull(startGroup)?.let { WaypointFeature.parseIsland(it.island) }?.takeIf(islands::contains) ?: preferredIsland()
 	private var view = View.DETAILS
 
 	private val expanded: MutableSet<XclipsenWaypointGroup> = Collections.newSetFromMap(IdentityHashMap())
@@ -107,7 +109,7 @@ class WaypointScreen(
 	)
 
 	init {
-		val first = selectFirstGroup()
+		val first = selectFirstGroup(startGroup)
 		refreshList()
 		selectItem(first?.let(::itemFor), open = false)
 		refreshDerived()
@@ -1225,9 +1227,9 @@ class WaypointScreen(
 		return count
 	}
 
-	/** The first group of the shown island, expanded; select it after [refreshList], which syncs the indices. */
-	private fun selectFirstGroup(): XclipsenWaypointGroup? {
-		val first = groups.firstOrNull { it.island == selectedIsland.name } ?: return null
+	/** The first group of the shown island, or [wanted] there, expanded; select it after [refreshList], which syncs the indices. */
+	private fun selectFirstGroup(wanted: Int = -1): XclipsenWaypointGroup? {
+		val first = (groups.getOrNull(wanted) ?: groups.firstOrNull { it.island == selectedIsland.name })?.takeIf { it.island == selectedIsland.name } ?: return null
 		expanded += first
 		return first
 	}

@@ -1,7 +1,9 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.IslandType
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.hypot
 
 /**
  * Whether a `/warp` shortens a trip, in ticks of the way. The way alone against the warp plus the way from its landing;
@@ -39,6 +41,16 @@ internal object WarpChoice {
 
 	/** The way to a goal [flat] blocks away across and [height] up or down, without a map. */
 	fun estimate(flat: Double, height: Double, ticksPerBlock: Double): Double = (flat + HEIGHT_BLOCKS * abs(height)) * ticksPerBlock
+
+	/**
+	 * Ticks between two places on [island] without a map; infinite when no way on foot leads there because one of the two is in a
+	 * pocket of the island ([Warps.pocket]). [pockets] false: the pockets are in doubt, only the distance counts.
+	 */
+	fun guess(island: IslandType, from: WarpPlace, to: WarpPlace, ticksPerBlock: Double, pockets: Boolean = true): Double {
+		if (pockets && Warps.pocket(island, from.x, from.y, from.z) !== Warps.pocket(island, to.x, to.y, to.z)) return Double.POSITIVE_INFINITY
+		val around = if (Warps.leadsAround(island, from.x, from.y, from.z, to.x, to.y, to.z)) AROUND_BLOCKS else 0.0
+		return estimate(hypot(to.x - from.x, to.z - from.z) + around, to.y - from.y, ticksPerBlock)
+	}
 
 	/** Whether taking [ticks] instead of [wayTicks] is worth a warp. */
 	fun pays(wayTicks: Double, ticks: Double): Boolean {

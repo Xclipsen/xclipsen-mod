@@ -4,6 +4,7 @@ import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.automation.AutomationDebug
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
+import de.xclipsen.ircbridge.automation.travel.ServerRestart
 import de.xclipsen.ircbridge.automation.travel.WarpCommand
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
@@ -22,8 +23,9 @@ import kotlin.math.abs
 internal class CampReturn(private val onBegin: () -> Unit, private val onArrived: (LocalPlayer) -> Unit) {
 	private val warp = WarpCommand(WarpCommand.Rules.MODULE) { line -> AutoMinerDebug.log { "CAMP $line" } }
 
-	/** When Hypixel last announced a restart of this server (chat); the sidebar countdown counts as well. */
-	private var restartSeenMs = 0L
+	/** Fed by [onMessage]; the test feeds it itself, as [AutoMinerBot] needs a running client. */
+	internal val restart = ServerRestart { line -> AutoMinerDebug.log { line } }
+
 	/** When the chat last said the player froze to death, and when the sidebar last showed the Cold near 100. */
 	private var frozeMs = 0L
 	private var nearFrozenMs = 0L
@@ -41,7 +43,7 @@ internal class CampReturn(private val onBegin: () -> Unit, private val onArrived
 	private var restartReturns = 0
 
 	fun reset() {
-		restartSeenMs = 0L
+		restart.reset()
 		frozeMs = 0L
 		nearFrozenMs = 0L
 		coldArmed = true
@@ -61,8 +63,7 @@ internal class CampReturn(private val onBegin: () -> Unit, private val onArrived
 	}
 
 	/** Hypixel announced a restart of this server (chat or the sidebar countdown) a short while ago. */
-	fun expectsWorldChange(): Boolean =
-		LocationTracker.serverClosingSeconds >= 0 || (restartSeenMs > 0L && System.currentTimeMillis() - restartSeenMs < RESTART_WINDOW_MS)
+	fun expectsWorldChange(): Boolean = restart.isExpected(System.currentTimeMillis())
 
 	/**
 	 * Hypixel taking a frozen player to the Base Camp: its chat line, or the Cold close to 100 just before (the line may
@@ -81,18 +82,12 @@ internal class CampReturn(private val onBegin: () -> Unit, private val onArrived
 		if (overlay) return
 		val now = System.currentTimeMillis()
 		if (AutoMinerBot.state == AutoMinerBot.State.TRAVEL) warp.onMessage(text, now)
-		val plain = ChatFormatting.stripFormatting(text).orEmpty().trim()
-		when {
-			plain.startsWith(RESTART_ANNOUNCEMENT) -> {
-				if (restartSeenMs == 0L || now - restartSeenMs > RESTART_WINDOW_MS) AutoMinerDebug.log { "RESTART announced: '$plain'" }
-				restartSeenMs = now
-			}
-			plain.contains(FROZE_TO_DEATH) -> {
-				frozeMs = now
-				// Hypixel already took the player to the Base Camp (or is about to): the way out starts from there.
-				val state = AutoMinerBot.state
-				if (state != AutoMinerBot.State.TRAVEL && state != AutoMinerBot.State.CLAIM) begin("froze to death")
-			}
+		restart.onMessage(text, now)
+		if (ChatFormatting.stripFormatting(text).orEmpty().contains(FROZE_TO_DEATH)) {
+			frozeMs = now
+			// Hypixel already took the player to the Base Camp (or is about to): the way out starts from there.
+			val state = AutoMinerBot.state
+			if (state != AutoMinerBot.State.TRAVEL && state != AutoMinerBot.State.CLAIM) begin("froze to death")
 		}
 	}
 
@@ -219,9 +214,6 @@ internal class CampReturn(private val onBegin: () -> Unit, private val onArrived
 		private const val CAMP = "camp"
 		private const val CAMP_NAME = "Dwarven Base Camp"
 		private const val FROZE_TO_DEATH = "You froze to death"
-		/** Hypixel's restart announcement; the evacuation's world change within [RESTART_WINDOW_MS] is expected. */
-		private const val RESTART_ANNOUNCEMENT = "[Important] This server will restart soon"
-		private const val RESTART_WINDOW_MS = 5 * 60_000L
 		/** After a world change in a travel, the sidebar and the location settle this long before a warp. */
 		private const val WORLD_SETTLE_MS = 3_000L
 		/** Limbo or a lobby this long after a restart: the run stops (with a chat line) instead of waiting on. */

@@ -51,6 +51,18 @@ enum class IslandType(val modeIdentifier: String? = null) {
 	UNKNOWN,
 	;
 
+	/** The name for the player. */
+	val displayName: String
+		get() = when (this) {
+			THE_FARMING_ISLANDS -> "The Farming Islands"
+			SPIDER_DEN -> "Spider's Den"
+			WINTER -> "Jerry's Workshop"
+			CATACOMBS -> "Dungeons"
+			KUUDRA_ARENA -> "Kuudra's Hollow"
+			MINESHAFT -> "Glacite Mineshafts"
+			else -> name.lowercase(Locale.ROOT).split('_').joinToString(" ") { word -> word.replaceFirstChar(Char::uppercase) }
+		}
+
 	fun matches(current: IslandType): Boolean = this == ANY || this == current
 
 	companion object {

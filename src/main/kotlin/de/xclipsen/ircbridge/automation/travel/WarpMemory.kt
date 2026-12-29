@@ -111,13 +111,15 @@ internal class WarpMemory(
 		save()
 	}
 
+	/** Whether a bot may take [warp] and nothing is known against it. */
+	fun isOpen(warp: Warp, now: Long): Boolean = warp.usable && !isLocked(warp, now) && !isOff(warp)
+
 	/**
-	 * The destinations a bot may take on [island]. In the Crystal Hollows only ones seen to stay on the server: what was
-	 * found there belongs to it.
+	 * The destinations a bot that is on [island] may take there. In the Crystal Hollows only ones seen to stay on the server:
+	 * what was found there belongs to it.
 	 */
 	fun usable(island: IslandType, now: Long): List<Warp> = Warps.on(island).filter { warp ->
-		warp.usable && !isLocked(warp, now) && !isOff(warp) &&
-			(island != IslandType.CRYSTAL_HOLLOWS || learnedOf(warp)?.lobby == LearnedWarp.SAME_LOBBY)
+		isOpen(warp, now) && (island != IslandType.CRYSTAL_HOLLOWS || learnedOf(warp)?.lobby == LearnedWarp.SAME_LOBBY)
 	}
 
 	companion object {

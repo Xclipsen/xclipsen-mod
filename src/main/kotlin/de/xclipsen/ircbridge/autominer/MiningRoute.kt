@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge.autominer
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.XclipsenWaypoint
 import de.xclipsen.ircbridge.XclipsenWaypointGroup
+import de.xclipsen.ircbridge.autominer.walk.GlaciteSpots
 import de.xclipsen.ircbridge.autominer.walk.RoutePlanner
 import net.minecraft.core.BlockPos
 import kotlin.math.max
@@ -21,8 +22,8 @@ internal class RouteSpot(val waypoint: Int, val cell: Long, val families: Set<St
 internal object MiningRoute {
 	const val GROUP = "Route Miner"
 
-	/** What a start does about the stored route: [BUILD] a new one, walk it as it is ([KEEP]), or that and say it is the player's own and not for the ticked ores ([EDITED]). */
-	enum class Check { BUILD, KEEP, EDITED }
+	/** What a start does about the stored route: [BUILD] a new one, or walk it as it is: the planner's ([KEEP]), the player's own ([EDITED]) or their own that is not for the ticked ores ([OTHER_ORES]). */
+	enum class Check { BUILD, KEEP, EDITED, OTHER_ORES }
 
 	fun find(groups: List<XclipsenWaypointGroup>): XclipsenWaypointGroup? =
 		groups.firstOrNull { it.island == IslandType.DWARVEN_MINES.name && it.name.equals(GROUP, ignoreCase = true) }
@@ -52,11 +53,22 @@ internal object MiningRoute {
 		return group
 	}
 
-	/** The spots of [group] in order, without its switched-off waypoints; one whose name says no ore is mined for all [ticked] ones. */
-	fun spots(group: XclipsenWaypointGroup, ticked: List<RouteOre>): List<RouteSpot> = group.waypoints.withIndex().filter { it.value.enabled }.map { (index, waypoint) ->
+	/** The route is given up, the player's edits with it: the next start plans a new one. How the group is shown stays. */
+	fun clear(groups: List<XclipsenWaypointGroup>) {
+		find(groups)?.waypoints?.clear()
+	}
+
+	/** Whether [waypoint] is a spot of the route: switched on, and not somewhere without any ore. */
+	fun isSpot(waypoint: XclipsenWaypoint): Boolean = waypoint.enabled && GlaciteSpots.list().isNear(cellOf(waypoint), ORE_RADIUS)
+
+	/** The feet cell on the waypoint's block. */
+	private fun cellOf(waypoint: XclipsenWaypoint): Long = BlockPos.asLong(waypoint.x, waypoint.y + 1, waypoint.z)
+
+	/** The spots of [group] in order ([isSpot]); one whose name says no ore is mined for all [ticked] ones. */
+	fun spots(group: XclipsenWaypointGroup, ticked: List<RouteOre>): List<RouteSpot> = group.waypoints.withIndex().filter { isSpot(it.value) }.map { (index, waypoint) ->
 		val ores = RouteOre.named(waypoint.name)?.let(::listOf) ?: ticked
 		RouteSpot(
-			index, BlockPos.asLong(waypoint.x, waypoint.y + 1, waypoint.z), ores.mapTo(LinkedHashSet()) { it.family },
+			index, cellOf(waypoint), ores.mapTo(LinkedHashSet()) { it.family },
 			if (ores.size == 1) ores.single().label else waypoint.name, ores.maxOfOrNull { regrowMs(it.family) } ?: 0L,
 		)
 	}
@@ -75,12 +87,12 @@ internal object MiningRoute {
 	 * very different [pace], which decides how long a stay lasts. An edited one is never touched.
 	 */
 	fun check(group: XclipsenWaypointGroup?, stamp: String, ores: List<RouteOre>, pace: Int): Check {
-		if (group == null || group.waypoints.none { it.enabled }) return Check.BUILD
+		if (group == null || group.waypoints.isEmpty()) return Check.BUILD
 		val builtFor = stamp.substringBefore('@')
 		val sameOres = builtFor == ores.joinToString(",") { it.id }
 		if (stamp.substringAfter('#', "") != mark(group)) {
 			val wanted = ores.mapTo(HashSet()) { it.family }
-			return if (spots(group, ores).flatMapTo(HashSet()) { it.families } == wanted) Check.KEEP else Check.EDITED
+			return if (spots(group, ores).flatMapTo(HashSet()) { it.families } == wanted) Check.EDITED else Check.OTHER_ORES
 		}
 		val builtAt = stamp.substringAfter('@').substringBefore('#').toIntOrNull() ?: 0
 		val samePace = pace == 0 || max(pace, builtAt) <= min(pace, builtAt) * SAME_PACE
@@ -90,6 +102,9 @@ internal object MiningRoute {
 	/** Changes with every edit that counts for the route. */
 	private fun mark(group: XclipsenWaypointGroup): String =
 		Integer.toHexString(group.waypoints.joinToString(";") { "${it.x},${it.y},${it.z},${it.name},${it.enabled}" }.hashCode())
+
+	/** A waypoint further (blocks) from every listed spot has no ore of the tunnels around it. */
+	private const val ORE_RADIUS = 32.0
 
 	/** Paces this close (times) make about the same route. */
 	private const val SAME_PACE = 1.5

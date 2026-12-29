@@ -89,9 +89,9 @@ object NebulaScreenshots : ScreenshotProvider {
 
 		screens.register(
 			name = "nebula-commissionmacro",
-			description = "Mining with Commission Macro selected: its Start tab, then the Commissions tab (pigeon, Pickobulus, Stop at Mineshaft)",
+			description = "Mining with Commission Macro selected: its Start tab, then the Events tab (pigeon, Stop at Mineshaft)",
 			needsWorld = true,
-			script = { selectTab("Commissions") },
+			script = { selectTab("Events") },
 		) { client -> openNebula(client, "MINING", "COMMISSION_MACRO") }
 
 		screens.register(
@@ -115,9 +115,9 @@ object NebulaScreenshots : ScreenshotProvider {
 
 		screens.register(
 			name = "nebula-sven",
-			description = "Galatea with Sven 5 Solver selected: its toggles, box style and colour",
+			description = "SkyBlock with Sven Solver selected: its toggles, box style, colour and fight log",
 			needsWorld = true,
-		) { client -> openNebula(client, "GALATEA", "SVEN_SOLVER") }
+		) { client -> openNebula(client, "SKYBLOCK", "SVEN_SOLVER") }
 
 		screens.register(
 			name = "nebula-spotify",

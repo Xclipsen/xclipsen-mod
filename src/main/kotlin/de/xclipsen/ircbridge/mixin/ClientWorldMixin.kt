@@ -6,6 +6,7 @@ import de.xclipsen.ircbridge.FireFreezeFeature
 import de.xclipsen.ircbridge.MiningDiagnostics
 import de.xclipsen.ircbridge.SilentDisconnectFeature
 import de.xclipsen.ircbridge.effects.ParticleManagerFeature
+import de.xclipsen.ircbridge.SvenSolverFeature
 import de.xclipsen.ircbridge.mobkill.MobKillingBot
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.core.BlockPos
@@ -64,6 +65,7 @@ abstract class ClientWorldMixin {
 		ci: CallbackInfo,
 	) {
 		FireFreezeFeature.onSound(x, y, z, sound, category, volume, pitch)
+		if (SvenSolverFeature.listening) SvenSolverFeature.onSound(sound.value().location().toString(), x, y, z)
 		if (MobKillingBot.wantsParticles) MobKillingBot.onSound(sound.value().location().toString(), x, y, z)
 	}
 

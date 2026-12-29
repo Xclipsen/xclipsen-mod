@@ -218,13 +218,14 @@ internal object PathMeasure {
 
 	// ── Commands ──────────────────────────────────────────────────────
 
-	/** `/xclipsen dev path status`, `record [name]`, and [PathGoto]'s `goto <x> <y> <z>`, `course [full|stop]` and `stop`. */
+	/** `/xclipsen dev path status`, `record [name]`, [PathGoto]'s `goto <x> <y> <z>`, `course [full|stop]` and `stop`, and [PathIsland]'s `island`. */
 	fun devCommand(requireDevMode: (CommandContext<FabricClientCommandSource>) -> Boolean): LiteralArgumentBuilder<FabricClientCommandSource> =
 		ClientCommandManager.literal("path")
 			.then(ClientCommandManager.literal("status").executes { if (requireDevMode(it)) showStatus(it) else 0 })
 			.then(PathGoto.gotoCommand(requireDevMode))
 			.then(PathGoto.courseCommand(requireDevMode))
 			.then(PathGoto.stopCommand(requireDevMode))
+			.then(PathIsland.command(requireDevMode))
 			.then(
 				ClientCommandManager.literal("record")
 					.executes { if (requireDevMode(it)) toggleRecording(it, DEFAULT_NAME) else 0 }
