@@ -151,9 +151,11 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 	private var isHopping = false
 	private val body = WalkSteering.Body()
 
-	/** What the body does by itself ([move]), with its air. */
+	/** What the body does by itself ([move]), with its air, and the least air and health meanwhile for the log. */
 	private var moves: BodySteps? = null
 	private var air = AirGauge()
+	private var leastAir = 0.0
+	private var leastHealth = 0.0f
 
 	/** Waiting for the profile's id before a start ([askProfile]). */
 	private var asking: Asking? = null
@@ -722,6 +724,8 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		traveler.stop()
 		air = AirGauge()
 		moves = BodySteps(points)
+		leastAir = Double.MAX_VALUE
+		leastHealth = Float.MAX_VALUE
 		LOGGER.info("Auto Fairy Souls: by itself from {} {} {} to {}", x.toInt(), y.toInt(), z.toInt(), points.joinToString { "${it.x} ${it.y} ${it.z}" })
 	}
 
@@ -731,6 +735,8 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		readBody(level, player)
 		air.sample(player.airSupply, body.eyesUnder)
 		body.air = air.ticks
+		leastAir = minOf(leastAir, body.air)
+		leastHealth = minOf(leastHealth, player.health)
 		moves.update(EtherwarpRays.levelCells(level), body, LiquidPhysics.read(player, body.physics.speed), !HumanRotation.isActive || HumanRotation.isSettled(player))
 		if (!moves.yaw.isNaN()) HumanRotation.setTarget(player, moves.yaw, if (moves.pitch.isNaN()) player.xRot else moves.pitch, durationMs = EntityClick.AIM_MS)
 		press(moves.keys)
@@ -836,6 +842,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		spots = emptyMap()
 		if (spot == null && moves == null) return
 		spot = null
+		moves?.let { LOGGER.info("Auto Fairy Souls: by itself: {} at {} {} {}, least air {}, least health {}", it.problem.ifEmpty { it.state.name.lowercase() }, x.toInt(), y.toInt(), z.toInt(), leastAir.toInt(), leastHealth) }
 		moves = null
 		spotSteps = SpotSteps()
 		isPlaced = false
