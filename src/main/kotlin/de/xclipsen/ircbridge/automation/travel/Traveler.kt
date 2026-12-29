@@ -22,6 +22,7 @@ import net.minecraft.tags.FluidTags
 import net.minecraft.util.Mth
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.ceil
 import kotlin.math.sqrt
 
 /**
@@ -322,6 +323,11 @@ internal class Traveler(
 	/** Measured ticks from a warp's click to its landing (smoothed): what a warp costs. */
 	private var flightTicks = ASSUMED_FLIGHT_TICKS
 	private var movesChanged = false
+	/** The next search is one for etherwarps ([looksForWarps]), and how many of these the trip had. */
+	private var stranded: Stranded? = null
+	private var warpLooks = 0
+	/** Ticks the feet have stood at the start of a warp of the way ([waitsForWarp]). */
+	private var warpWaits = 0
 	/** The feet landed off the way ([trackFall]): it goes on from there with a new one. */
 	private var fellBeside = false
 	/** Drawn per walk: how far ahead the walk looks, and how high over the ground there. */
@@ -343,7 +349,12 @@ internal class Traveler(
 		val since: Long,
 		/** Blocks of the trip that lie behind the feet once they are at [start]. */
 		val behind: Double,
+		/** It is a way by etherwarps, as none on foot leads on ([searchWarps]). */
+		val stranded: Stranded? = null,
 	)
+
+	/** No way on foot leads on, as [text] says; [room]: the cells the feet are shut in ([Way.room]). Etherwarps go [range] blocks. [replans]: without one a way on foot is looked for again before the trip ends. */
+	private class Stranded(val text: String, val room: LongSet?, val range: Double, val replans: Boolean)
 
 	/** What a search for a way found. */
 	private class Way(
@@ -488,6 +499,7 @@ internal class Traveler(
 	private fun dropPlan() {
 		plan?.job?.cancel()
 		plan = null
+		stranded = null
 	}
 
 	/** No trip runs on: what was measured from tick to tick starts over with the next one. */
@@ -884,6 +896,8 @@ internal class Traveler(
 		val distance = goal.distance(player.x, player.y, player.z)
 		badWarpTargets.clear()
 		safeWarpTargets.clear()
+		stranded = null
+		warpLooks = 0
 		movesChanged = false
 		rescue.reset()
 		legEnd = Double.NaN
@@ -988,6 +1002,20 @@ internal class Traveler(
 
 		/** No warp to [target] ([noWarpTarget]). */
 		fun landsBadly(target: Long): Boolean = landsBadly(cells, pads, lava, target)
+
+		/** For the ways by etherwarps from [start], where the [feet] stand, that lead to no [refused] target, on the planner's thread by [job]. */
+		fun warpWays(job: TravelPlanner.Job<*>, start: Long, feet: DoubleArray, gear: EtherwarpWay.Gear, water: WaterWay, refused: LongSet): EtherwarpWay {
+			val map = checkNotNull(stands).map
+			return EtherwarpWay(
+				cells, start, map, gear,
+				field = { GoalField(map, physics, water.least(physics.runSpeed), if (options.climbs) 1.0 else null, if (options.leaps) 1.0 else null) },
+				walk = { from, to -> search(from, PLAN_NODES, Double.MAX_VALUE, water, to?.cells ?: LongSets.EMPTY_SET, to) },
+				run = { search, isEnough -> job.search(search, isEnough) },
+				skip = { refused.contains(it) || landsBadly(it) }, banned, feet, pause = job::pause,
+			)
+		}
+
+		fun smooth(way: WalkPath.Raw): WalkPath = WalkPath.smooth(pads.along(cells, way.cells), way)
 	}
 
 	/** The pads and portals of [level], read anew in another world and once the island is known. */
@@ -1007,7 +1035,9 @@ internal class Traveler(
 	private fun searchWay(player: LocalPlayer, start: Long, reason: String, ahead: Boolean, required: Boolean, back: Int? = null) {
 		val level = Minecraft.getInstance().level ?: return
 		val goal = state.goal ?: return
+		val stranded = stranded
 		dropPlan()
+		if (stranded != null) return searchWarps(player, level, start, goal, stranded)
 		// After a refused warp none is tried for a while; the few ticks after any other are over when the way is there.
 		val any = if (nextHopCheck - tick > HOP_FAILED_PAUSE_TICKS) null else currentGear()
 		val sight = Sight(player, level, goal, any)
@@ -1108,6 +1138,7 @@ internal class Traveler(
 			)
 		}
 		val trip = trip ?: return
+		if (plan.stranded != null) return takeWarps(player, plan, plan.stranded, found)
 		if (plan.aroundPlayers && (found == null || (found.path == null || found.nowhere || !trip.inLegs) && !found.found)) {
 			// No way around the player: straight on, they may move.
 			aroundPlayers = false
@@ -1151,17 +1182,94 @@ internal class Traveler(
 	private fun nowhereToGo(player: LocalPlayer, found: Way) {
 		letGo()
 		state.phase = Phase.REPLANNING
+		val text = "no way leads closer than ${fmt(goalDistance(player))} blocks to ${state.label}"
+		if (found.room != null && looksForWarps(player, text, found.room)) return
 		if (state.nowhereToGo(wayBehind())) replanWaitUntil = tick + LOAD_WAIT_TICKS
-		else noWay(player, "no way leads closer than ${fmt(goalDistance(player))} blocks to ${state.label}", found.room)
+		else noWay(player, text, found.room)
 	}
 
 	private fun wayBehind(): Double = trip?.let { it.walked + it.warpSaved } ?: 0.0
 
 	/** No way leads to the goal from this part of the island; one may from a place nearer to it, or from any out of the [room] the feet are shut in. */
-	private fun noWay(player: LocalPlayer, text: String, room: LongSet? = null) {
+	private fun noWay(player: LocalPlayer, text: String, room: LongSet? = null, looked: Boolean = false) {
+		if (!looked && looksForWarps(player, text, room)) return
 		val goal = state.goal
 		val far = goalDistance(player)
 		giveUp(Failure.NO_WAY, text) { if (room != null) !room.contains(BlockPos.containing(it.x, it.y, it.z).asLong()) else goal != null && goal.distance(it.x, it.y, it.z) < far }
+	}
+
+	// ── Etherwarps where no way on foot leads on ────────────────────────
+
+	/** The trip would end with [text]: true when it looks for etherwarps instead ([TravelOptions.warpWays]), from where the feet come to rest. */
+	private fun looksForWarps(player: LocalPlayer, text: String, room: LongSet?, replans: Boolean = false): Boolean {
+		if (!options.warpWays || newGoal || warpLooks >= MAX_WARP_LOOKS) return false
+		val wait = etherwarpWait(player)?.takeIf { it <= MANA_WAIT_TICKS } ?: return false
+		val range = AotvItems.findAotv(player)?.etherwarpRange ?: return false
+		warpLooks++
+		log("NO WAY: $text, looks for an etherwarp${if (wait > 0) " once there is mana for it (${wait}t)" else ""}")
+		letGo()
+		dropPlan()
+		aroundPlayers = false
+		stranded = Stranded(text, room, range, replans)
+		state.phase = Phase.REPLANNING
+		replanWaitUntil = tick + wait
+		return true
+	}
+
+	/** Ticks until there is mana for an etherwarp, null when the walk has none. */
+	private fun etherwarpWait(player: LocalPlayer): Long? {
+		if (!options.warps || LocationTracker.currentIsland == IslandType.THE_RIFT) return null
+		val gear = currentGear(0)
+		if (gear != null && gear.slot >= 0) return 0L
+		// The action bar does not show yet what the last one left.
+		if (AotvMana.isBehind(landedMs)) return 1L
+		val aotv = AotvItems.findAotv(player)?.takeIf { it.etherwarp } ?: return null
+		val missing = aotv.etherwarpManaCost + options.manaReserve - AotvMana.currentMana()
+		// There is some, and still no warp: not in this place.
+		return if (missing <= 0) null else ceil(AotvMana.refillTicks(missing)).toLong()
+	}
+
+	/** Searches a way by etherwarps from [start], where the feet stand: to the [goal], else to anywhere a way leads on. */
+	private fun searchWarps(player: LocalPlayer, level: ClientLevel, start: Long, goal: TravelGoal, stranded: Stranded) {
+		val sight = Sight(player, level, goal)
+		val gear = pace().let { EtherwarpWay.Gear(stranded.range, (it.etherwarpTicks + STAND_WARP_TICKS) / it.ticksPerBlock, MAX_WARPS_IN_A_ROW) }
+		val water = WaterWay(water)
+		val refused = LongOpenHashSet(badWarpTargets)
+		val feet = doubleArrayOf(player.x, player.z)
+		val job = TravelPlanner.submit {
+			val ways = sight.warpWays(this, start, feet, gear, water, refused)
+			val way = ways.to(goal)
+			val out = if (way == null) ways.out(goal) else null
+			Way((way ?: out)?.let(sight::smooth), found = way != null, leadsOn = out != null, stays = false, settled = ways.spent)
+		}
+		plan = Plan(job, "etherwarps", start, ahead = false, required = true, goal, aroundPlayers = false, tick, wayBehind(), stranded)
+	}
+
+	/** Takes up the way by etherwarps, or ends the trip as it would have without. */
+	private fun takeWarps(player: LocalPlayer, plan: Plan, stranded: Stranded, found: Way?) {
+		val way = found?.path ?: return if (stranded.replans) replan(player, stranded.text, From.FEET) else noWay(player, stranded.text, stranded.room, looked = true)
+		if (distanceTo(player, plan.start) > SURVEY_SLIDE && warpLooks < MAX_WARP_LOOKS) {
+			// It slid on: once more from here.
+			warpLooks++
+			this.stranded = stranded
+			return
+		}
+		state.warpsOn(goalDistance(player), wayBehind(), found.found)
+		trip?.path = way
+		legStartTick = tick
+		beginWalk(way)
+	}
+
+	/** At the start of a warp of the way: true while the feet wait for its mana, or for the pause after another one that failed. */
+	private fun waitsForWarp(player: LocalPlayer, trip: Trip): Boolean {
+		if (!options.warpWays) return false
+		val waits = tick < nextHopCheck && !badWarpTargets.contains(EtherwarpHops.floorTarget(liveCells, trip.path.cells[trip.path.ownAt])) || (etherwarpWait(player) ?: 0L) > 0L
+		if (!waits || ++warpWaits > MANA_WAIT_TICKS) {
+			warpWaits = 0
+			return false
+		}
+		coast(player)
+		return true
 	}
 
 	/** With the [way] now [found] the trip only goes round in circles ([TravelState.isLost], [turnsAgain]) and is given up. */
@@ -1542,6 +1650,7 @@ internal class Traveler(
 		if (isBarred(trip) && plan?.required == true) return true
 		if (launch != null) return true
 		val warp = isWarp(trip)
+		if (warp && waitsForWarp(player, trip)) return false
 		if (!leap && tick >= nextHopCheck &&
 			if (warp) hopPast(player, steer.progress, "as planned") else hopPast(player, steer.progress, "past a climb", leastGain(HOP_OUT_BLOCKS))
 		) return true
@@ -1682,7 +1791,10 @@ internal class Traveler(
 
 	private fun notAsPlanned(player: LocalPlayer, trip: Trip, from: From) {
 		bar(trip)
-		replan(player, "the ${moveName(trip)} at ${short(trip.path.cells[trip.path.ownAt - 1])} is not as planned", from)
+		val text = "the ${moveName(trip)} at ${short(trip.path.cells[trip.path.ownAt - 1])} is not as planned"
+		// Right from where the feet stand now another one may go.
+		if (isWarp(trip) && looksForWarps(player, text, room = null, replans = true)) return
+		replan(player, text, from)
 	}
 
 	/** From this tick on [next] has the keys; null: the blocks are not as planned. */
@@ -2458,7 +2570,7 @@ internal class Traveler(
 		val eyeY = player.y + EtherwarpRays.SNEAK_EYE_HEIGHT
 		val lava = LavaEdges(liveCells)
 		val skip = { target: Long -> noWarpTarget(target, lava) }
-		val hop = (if (gear.slot >= 0) EtherwarpHops.find(liveCells, player.x, eyeY, player.z, path, from, gear.range, least, skip = skip) else null)
+		val hop = (if (gear.slot >= 0) EtherwarpHops.find(liveCells, player.x, eyeY, player.z, path, from, gear.range, least, warps = options.warpWays, skip = skip) else null)
 			?: (if (gear.transmissionSlot >= 0) EtherwarpHops.findTransmission(liveCells, player.x, player.y, player.z, path, from, gear.transmissionRange, least, skip = skip) else null)
 			?: return false
 		val found = HopScan.Launch(hop, progress, path.cellArc(hop.pathIndex))
@@ -2659,6 +2771,11 @@ internal class Traveler(
 		private const val LOAD_WAIT_TICKS = 20L
 		/** Feet that get to fewer cells than this are shut in: in a room, or on a tower too high to jump off. */
 		private const val SHUT_IN_CELLS = 1_000
+		/** Looks for etherwarps on one trip: some may turn out not to work. */
+		private const val MAX_WARP_LOOKS = 5
+		private const val MAX_WARPS_IN_A_ROW = 3
+		/** So long the feet stand for the mana of an etherwarp the way needs. */
+		private const val MANA_WAIT_TICKS = 200L
 		/** Waiting longer than this for a way it needs, the run slows down. */
 		private const val SLOW_AFTER_TICKS = 4L
 		/** Standing feet slide on at most this far while something is searched from under them. */

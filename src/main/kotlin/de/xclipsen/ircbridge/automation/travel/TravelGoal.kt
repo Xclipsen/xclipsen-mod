@@ -111,4 +111,9 @@ internal class TravelOptions(
 	val scrolls: Boolean = false,
 	/** Mana no warp touches, out of lava neither: the caller needs it. As long as the action bar shows none, there is no warp then. */
 	val manaReserve: Int = 0,
+	/**
+	 * Where no way on foot leads to the goal the trip does not end, as long as etherwarps do ([EtherwarpWay]): straight onto a block from
+	 * which it can be walked to, a few in a row, or out of a place nothing else leads out of. Needs [warps].
+	 */
+	val warpWays: Boolean = false,
 )

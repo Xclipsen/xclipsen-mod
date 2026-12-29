@@ -174,6 +174,36 @@ class CrossWalkTest {
 	}
 
 	@Test
+	fun `up a tower no way leads to it warps, once there is mana for it, and only when it may`() {
+		island { x, y, z -> if (y < FLOOR || y < FLOOR + 12 && x in 96..104 && z in 28..36) 2 else 1 }
+		for (name in listOf("tower", "tower without mana")) {
+			val (status, reason, off, events, height) = scene(name)
+			assertEquals("ARRIVED", status, "$name: $reason $events")
+			assertTrue(off.toDouble() < 3.5 && height.toDouble() > 75.9, "$name: $off blocks off at $height, $events")
+		}
+		assertTrue(legs(walk("p1w", places = "8,${60 + FLOOR},32;100,${72 + FLOOR},32")).single()[6].startsWith("no_way"))
+	}
+
+	@Test
+	fun `over a gap too wide for one warp it takes the pillar in it`() {
+		island(176) { x, y, z -> if (y < FLOOR && (x < 40 || x > 146) || y < FLOOR + 3 && x in 88..98 && z in 27..37) 2 else 1 }
+		val (status, reason, _, events) = scene("gap")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue(Regex("WARP landed").findAll(events).count() >= 2, events)
+	}
+
+	@Test
+	fun `out of a room with a window high up it warps, and then goes on to a goal far away`() {
+		island(176) { x, y, z ->
+			val wall = x in 6..18 && z in 26..38 && !(x in 7..17 && z in 27..37)
+			if (y < FLOOR || wall && y < 18 && !(x == 18 && z in 31..33 && y in FLOOR + 8..FLOOR + 10) || y == 18 && x in 6..18 && z in 26..38) 2 else 1
+		}
+		val (status, reason, _, events) = scene("room")
+		assertEquals("ARRIVED", status, "$reason $events")
+		assertTrue("WARP landed" in events, events)
+	}
+
+	@Test
 	fun `a warp that ends over a ledge beside a pit comes down on it`() {
 		// A step down to the last two blocks before the pit: the warp often ends a block over them, with the run still in the keys.
 		val low = FLOOR + 6

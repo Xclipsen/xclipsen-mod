@@ -39,6 +39,8 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
 - `scrolls = true` lets a trip take one `/warp` of the island when that is quicker, and one more as the way out when nothing else works
   (`docs/travel-warps.md`). It is off by default: a `/warp` may change the server, so the module has to open its failsafe
   window for it (`isScrolling`) and to live with an island reset. Only `PathGoto` has it on; the miners keep it off.
+- `warpWays = true` lets a trip go on by etherwarp where no way on foot leads to its goal, up a ledge or a tower for example
+  ([below](#where-no-way-on-foot-leads)). It is off by default, and without it nothing is different: such a trip ends with `NO_WAY`.
 - Launch pads, portals and other slime are walls for every trip, whatever the options say (`docs/travel-pads.md`).
 - A module that picks its goal by the way there: `survey(maxBlocks) { costs -> … }` settles the cells around the feet, the
   module picks one (`costs.costOf`, `forEachSettled`; `start` counts them from a cell the module runs to meanwhile) and hands the survey on with `goTo(goal, label, costs)`, so nothing is
@@ -195,6 +197,7 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 | `WalkRescue` | `stands(…)`, `next(…)` → `Step`, `tick(…)` → `forward/left/jump/sneak`, `toKnownCell`, `toWay`, `ban`, `giveIn`, `price` | The way out of a stall (below). |
 | `HopScan` | `HopScan(cells, path)`; `step(…)`, `best(progress, pace, gear, late)`, `prepareTicks`, `covers` | Looks ahead along the path (20 blocks, a launch point every 2.5, every block right before water and in it) for the warp that covers the most path per tick, a few tries per tick; for each how far past its launch point the target stays in sight (`Launch.last`). |
 | `WalkWarp` | `over(edge, direction, …) { from, to -> }`, `price` | A warp of the Aspect of the Leech as a move of the search itself ([below](#in-the-rift)). |
+| `EtherwarpWay` | `EtherwarpWay(cells, start, map, gear, field, walk, skip, banned, budget)`; `to(goal)`, `out(goal)` → `WalkPath.Raw` or null | The way by up to three etherwarps to a goal, or out of a place, that no way on foot leads to or out of ([below](#where-no-way-on-foot-leads)). |
 | `EtherwarpHops`, `EtherwarpStep` | `find`, `findTransmission`; `beginRunning`, `tick` → `Landed`/`Failed` | Which path cell a warp reaches from a point; one warp from the hotbar key to the landing. `Hop.replaces`: in place of a climb, a leap or a drop of the way, so it is needed however little it saves. |
 | `TravelRays`, `Transmission`, `Autostep`, `TravelKeys`, `PlayerCells` | | Where feet stand, where a transmission lands, the talisman's full-block step, which keys push the feet a way, other players as walls. |
 | `WalkKeys` | `activate`, `deactivate`, `forward/back/left/right/jump/sprint`, `playerPressing()` | The movement key states while a bot walks (also the Auto Miner's short steps while it mines, `AutoMinerBodyMoves`, never while a walk searches or runs) (`KeyMappingMixin`, after the Hideonleaf bot, before `AutomationInput`); `playerPressing` reads the player's real keys (`KeyMappingAccessor.xclipsenRawDown`). While it is active only its own `sprint` starts a sprint: no double tap of W (`ClientPlayerEntityMixin`), no Auto Sprint. |
@@ -498,6 +501,29 @@ transmission's wait only after 12 ticks: Hypixel says it for a shortened transmi
   lets no snow layer pass, and `EtherwarpHops.floorTarget` aims at the snow itself (`EtherwarpRays.coverOf`) when the walk
   cell holds one or two layers.
 
+### Where no way on foot leads
+
+A ledge, a tower or a room without stairs: the walk's own warps only shorten a way that is there. With `TravelOptions.warpWays` a trip
+that would end with `NO_WAY` (`Traveler.noWay`) looks once more, for a way by etherwarps (`EtherwarpWay`), before it is given up. As
+long as the goal is not loaded it comes nearer on foot first, as every trip does.
+
+- **The search** comes from both ends. A `GoalField` backwards from the goal says which places lead to it and how far it is from there, a flood on foot where the feet get
+  to and what that costs. Rays are cast from the latter at the former, the nearest first and while the flood still runs (4,000 cells at a time; the whole of it takes seconds, and
+  the place to warp from is mostly near): at the 24 places right at the goal, and from each place at the 12 nearest to it (of a wide ledge only the rim shows) and at 6
+  cheap ones, in steps of 3 blocks. Then once more closely at the goal. What counts is the walk to the launch point, the warp (with the time to stand for it) and the walk
+  behind it. A hit has to be one `EtherwarpStep` can click: in range (as the item says), no grazed edge, a robust aim, also a quarter block beside the middle of the cell if
+  there is a choice; from the cell the feet are in, from right where they stand. No warp begins beside lava, none lands where the walk's own would not (pads, harm, lava
+  beside it), and a `WalkSearch` has to find the way from the landing to the goal: the field may be wrong.
+- **A few in a row:** when none hits, the places that see a landing and are not reached on foot are the goal of the next field, up to three warps in all.
+- **Out again:** where nothing leads out of the place the feet are in (fewer than 1,000 cells, so nothing is waited for) and the goal is not in sight, the same search goes to any
+  place from which a way leads out of the loaded world (`EtherwarpWay.out`), and the trip goes on from there in legs. A drop the body survives is a way on foot
+  and needs none of this. When there is no such warp either, the trip takes its `/warp` out, with `scrolls`, and only then it ends.
+- **The way** it finds is one like any other, its warps moves of the kind `WalkWarp.WARP`: the feet stop where one begins, wait up to 10
+  seconds if the mana is not there, and click (`Traveler.hopPast`), or click on the run before. When the aim is not there where the feet
+  came to rest, the trip looks for another one from right there. A warp that is refused or lands elsewhere is not tried again. Five looks a trip at most.
+- **What it costs:** up to 400,000 rays on the planner's thread, as many again for the way out, never longer than four seconds each, while the feet stand.
+  What it finds is right; what it does not find may still be there, as places are tried in steps.
+
 ### In the Rift
 
 No AOTV works there (`noAbilities` in `pads.json`), only the Aspect of the Leech: `AotvItems.findLeech`, a transmission of 3, 4 or 5
@@ -564,4 +590,6 @@ with a run-up. The new code falls in none of these (`WalkLedgeTest`).
   sneak and a walk back after a fall feel.
 - `/xclipsen dev path goto`. In the sim (2026-12-25) it arrived on five trips, and `stop`, an opened screen, a foreign
   teleport and a goal nobody can stand on ended or refused it as they should. The player's own keys were not tried.
+- Etherwarps where no way on foot leads (`warpWays`): whether Hypixel lands every one of them where the rays say, above all long ones up at the
+  side of a block, and what it does with its mana in a row.
 - The island from before: which `mode` Hypixel names on each island, and an island that was rebuilt since its map was made.

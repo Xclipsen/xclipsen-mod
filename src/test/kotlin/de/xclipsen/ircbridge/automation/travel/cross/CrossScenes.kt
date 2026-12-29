@@ -186,6 +186,21 @@ class CrossScenes : Function<String, String> {
 				if (scene == "leech without mana" && walk.player.x > 32.0) walk.mana = 0
 				false
 			}
+			// Where no way on foot leads to: up a tower (with the mana gone as well), over a pillar in a gap too wide for one warp, and out of a
+			// room to a goal that is not loaded yet.
+			"tower", "tower without mana" -> play(terrain, "p1w", BlockPos(8, FLOOR, 32), BlockPos(100, FLOOR + 12, 32), BlockPos(100, FLOOR + 12, 32)) { walk, traveler, _ ->
+				traveler.options = TravelOptions(warpWays = true)
+				if (scene == "tower without mana") walk.mana = 0
+				true
+			}
+			"gap" -> play(terrain, "p1w", BlockPos(8, FLOOR, 32), BlockPos(168, FLOOR, 32), BlockPos(168, FLOOR, 32)) { _, traveler, _ ->
+				traveler.options = TravelOptions(warpWays = true)
+				true
+			}
+			"room" -> play(terrain, "p1w", BlockPos(12, FLOOR, 32), BlockPos(168, FLOOR, 32), BlockPos(168, FLOOR, 32), view = 4) { _, traveler, _ ->
+				traveler.options = TravelOptions(warpWays = true)
+				true
+			}
 			// The feet get nowhere until the traveler warps them out, which it does standing.
 			"stuck" -> play(terrain, "p1w", BlockPos(8, FLOOR, 10), BlockPos(16, FLOOR, 10), BlockPos(16, FLOOR, 10)) { walk, traveler, _ ->
 				(traveler.phase == Traveler.Phase.WARPING).also { if (!it) walk.place(8.5, FLOOR.toDouble(), 10.5) }

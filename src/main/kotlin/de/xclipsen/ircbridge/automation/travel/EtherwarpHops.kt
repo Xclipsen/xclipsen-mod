@@ -49,7 +49,8 @@ internal object EtherwarpHops {
 	 * least [minSaved] blocks of walking, seen from the sneaking eye ([eyeX], [eyeY], [eyeZ]) within [range]; null when
 	 * none does. Cells whose top middle the eye sees get a full aim (a few hundred short rays), of the hidden ones only the
 	 * [maxChecks] furthest; [skip] leaves targets out (ones the server turned down before). What the way costs beyond its
-	 * length from each cell on ([extra], [WaterWay.extra]) counts as saved too.
+	 * length from each cell on ([extra], [WaterWay.extra]) counts as saved too. With [warps] those the way itself warps to
+	 * ([EtherwarpWay]) are always looked at in full.
 	 */
 	fun find(
 		cells: WarpCells,
@@ -61,6 +62,7 @@ internal object EtherwarpHops {
 		range: Double,
 		minSaved: Double,
 		maxChecks: Int = MAX_CHECKS,
+		warps: Boolean = false,
 		extra: DoubleArray? = null,
 		skip: ((Long) -> Boolean)? = null,
 	): Hop? {
@@ -87,7 +89,7 @@ internal object EtherwarpHops {
 			if (distance > range) continue
 			// Cells whose middle is in plain sight always get their full aim; of the others only the first few.
 			val inPlainSight = EtherwarpRays.sees(rays, eyeX, eyeY, eyeZ, tx, BlockPos.getY(target) + TOP_MIDDLE - eyeY, tz, target, range)
-			if (!inPlainSight && ++checks > maxChecks) continue
+			if (!inPlainSight && !(warps && path.kindAt(index) == WalkWarp.WARP) && ++checks > maxChecks) continue
 			if (!shows(rays, eyeX, eyeY, eyeZ, target, range, out, look)) continue
 			return Hop(target, EtherwarpRays.etherwarpLanding(cells, target), index, out[0], out[1], saved, distance, replaces = path.movesBetween(fromIndex, index))
 		}
