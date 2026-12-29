@@ -119,7 +119,8 @@ internal class WarpGround(
 				val walks = WalkCells.move(cells, x, y, z, direction, scratch, physics) != WalkCells.NONE || direction >= 4 && WalkCells.corner(cells, x, y, z, direction, scratch, physics) != WalkCells.NONE
 				if (walks && BlockPos.getY(scratch[0]) >= y - 1) continue
 				leaps.over(x, y, z, direction, ::has) { leap, price ->
-					if (!banned.contains(WalkSearch.edgeKey(leap.from, leap.to))) costOf(leap.from)?.let { gaps += Gap(leap, price, it + price) }
+					val whole = price + WalkCells.extra(cells, BlockPos.getX(leap.to), BlockPos.getY(leap.to), BlockPos.getZ(leap.to), false)
+					if (!banned.contains(WalkSearch.edgeKey(leap.from, leap.to))) costOf(leap.from)?.let { gaps += Gap(leap, whole, it + whole) }
 				}
 			}
 		}
