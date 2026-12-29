@@ -16,6 +16,7 @@ import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.automation.travel.IslandTrip
 import de.xclipsen.ircbridge.automation.travel.Warps
 import de.xclipsen.ircbridge.autominer.AutoMinerDriver
+import de.xclipsen.ircbridge.path.PathBot
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands as ClientCommandManager
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource
 import net.minecraft.client.Minecraft
@@ -46,15 +47,14 @@ internal object PathIsland {
 
 	/** Where to while it runs. */
 	private var target: IslandTrip.Target? = null
+	val isRunning: Boolean get() = target != null
 	private var ticks = 0
 
 	private fun start(client: Minecraft, target: IslandTrip.Target): String? {
 		val player = client.player ?: return "no player"
 		val now = System.currentTimeMillis()
-		when {
-			!LocationTracker.isOnHypixelSkyBlock -> return "it works only on SkyBlock"
-			PathGoto.isRunning -> return "stop /xclipsen dev path goto or course first"
-		}
+		if (!LocationTracker.isOnHypixelSkyBlock) return "it works only on SkyBlock"
+		PathBot.job?.let { return "stop ${it.command} first" }
 		MacroLauncher.busyMacro()?.let { return "stop ${it.label} first" }
 		trip.blocker(target, now)?.let { return it }
 		failsafe.start(player, failsafeOptions())
@@ -94,7 +94,7 @@ internal object PathIsland {
 		val target = target ?: return
 		ticks++
 		MacroLauncher.busyMacro()?.let { return stop("${it.label} starts", BotStopCause.USER) }
-		if (PathGoto.isRunning) return stop("/xclipsen dev path goto or course starts", BotStopCause.USER)
+		PathBot.job?.let { return stop("${it.command} starts", BotStopCause.USER) }
 		val state = trip.tick(System.currentTimeMillis())
 		if (trip.expectsMove) failsafe.allowTeleports()
 		client.gui.screen()?.let { screen ->

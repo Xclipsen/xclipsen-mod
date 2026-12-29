@@ -159,6 +159,8 @@ internal class Traveler(
 	class Event(val kind: String, val trip: Trip?, val detail: String)
 
 	var options = TravelOptions()
+	/** False while the caller needs the feet on the ground soon: no sprint jump begins ([WalkPhysics.sprintJumps]). The way stays the same. */
+	var sprintJumps = true
 	var listener: ((Event) -> Unit)? = null
 
 	private val state = TravelState({ goal, cell -> reaches(liveCells, goal, cell) }) { listener?.invoke(it) }
@@ -168,6 +170,10 @@ internal class Traveler(
 	val failure: Failure? get() = state.failure
 	/** Why the goal was given up, for the player. */
 	val failureText: String get() = state.failureText
+	/** Given up with [Failure.NO_WAY] as the feet are shut in: all they get to is known, and it is little ([SHUT_IN_CELLS]). */
+	var isShutIn = false
+		get() = field && failure == Failure.NO_WAY
+		private set
 
 	/** Tick ([HotbarSwapGuard]) of the last warp click, for the caller's own-move window; -1 before. */
 	val lastWarpClickTick: Long get() = step.clickTick
@@ -407,6 +413,7 @@ internal class Traveler(
 		}
 		tripWarp.cancel()
 		newGoal = true
+		isShutIn = false
 		this.known = known
 		groundWaits = 0
 		replanWaitUntil = 0L
@@ -1162,6 +1169,8 @@ internal class Traveler(
 		val goal = state.goal
 		val far = goalDistance(player)
 		giveUp(Failure.NO_WAY, text) { if (room != null) !room.contains(BlockPos.containing(it.x, it.y, it.z).asLong()) else goal != null && goal.distance(it.x, it.y, it.z) < far }
+		// Not when a `/warp` leads out.
+		isShutIn = room != null && status == Status.FAILED
 	}
 
 	/** With the [way] now [found] the trip only goes round in circles ([TravelState.isLost], [turnsAgain]) and is given up. */
@@ -2265,7 +2274,8 @@ internal class Traveler(
 	private fun steerKeys(player: LocalPlayer, steer: WalkFollower.Steer, friction: Double = frictionUnder(player), release: Boolean = standsForHop) {
 		readBody(player, friction)
 		if (swimming.afloat) return swimKeys(steer.takeUnless { release })
-		steering.update(steer, body, release, aims = launch != null)
+		// With an AOTV warps cover the ground, and they begin on it. Near a pad every tick needs keys to go by.
+		steering.update(steer, body, release, aims = launch != null, sprintJumps = sprintJumps && gear?.isRare != false && !pads.isNear)
 		// Jump at a planned step, or once when the feet push against an unplanned lip for a few ticks and nothing else gets over it: a lip, no wall.
 		val bump = !release && !steering.sneak && !steering.waits && player.horizontalCollision && player.onGround() && !body.waitsForAutostep &&
 			rescue.standing in BUMP_JUMP_TICKS + 1..BUMP_JUMP_TICKS + 2 && player.deltaMovement.horizontalDistance() < BUMP_SPEED &&

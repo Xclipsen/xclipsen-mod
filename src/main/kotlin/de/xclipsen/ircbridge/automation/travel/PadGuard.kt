@@ -245,6 +245,9 @@ internal class PadGuard(listed: List<TravelPad>?, private val blocks: PadBlocks 
 	/** The keys that go down instead of the [wanted] ones so that [body] does not slide onto a pad; null when those may ([PadKeys]). */
 	fun keys(cells: WarpCells, body: WalkSteering.Body, wanted: PadKeys.Keys): PadKeys.Keys? = slides.keys(cells, body, wanted)
 
+	/** A pad was that close to the body at the last [keys]. */
+	val isNear: Boolean get() = slides.isNear
+
 	/** The columns with a pad within [reach] blocks of a body at ([x], [y], [z]), at its height or below it, into [found] ([column]). */
 	fun columns(x: Int, y: Int, z: Int, reach: Int, found: LongArrayList) {
 		found.clear()

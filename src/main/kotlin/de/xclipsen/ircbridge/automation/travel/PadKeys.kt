@@ -41,6 +41,9 @@ internal class PadKeys(private val guard: PadGuard) {
 
 	private val columns = LongArrayList()
 
+	/** The last look ([keys]) found a pad within [REACH]. */
+	val isNear: Boolean get() = !columns.isEmpty
+
 	/** The keys for the next tick, never a jump, or null when the [wanted] ones may go down. */
 	fun keys(cells: WarpCells, body: WalkSteering.Body, wanted: Keys): Keys? {
 		val height = floor(body.y + EPSILON).toInt()

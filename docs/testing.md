@@ -553,7 +553,7 @@ XCLIPSEN_CROSS_REACH=0 scripts/cross-walks.sh                             # to t
   use them (`XCLIPSEN_TRIP_DIR` there; the other way round `XCLIPSEN_CROSS_LISTS=src/testmod/resources/xclipsen_testmod_trips`). Trips named `Tour n` belong together: goals in a row without a new start.
   `places/<island>.tsv` beside them holds the places between which more ways are drawn.
 - **What it judges** (`CrossJudge`): stutter up and down that the planned way does not ask for, to and fro, speed dips, going up or
-  back on the way down, jumps with Autostep, standing, stalls, late and frequent plans, unplanned falls (apart from them: a ledge that ends a planned
+  back on the way down, jumps with Autostep, sprint jumps that come alone or in a row slower than the run, standing, stalls, late and frequent plans, unplanned falls (apart from them: a ledge that ends a planned
   drop part way down), harm (what a move only goes through, too), key changes, view
   against movement, the forward key down while the view is more than 60 degrees off where the body is 2.5 blocks later (`runs before it looks`),
   turns of 120 degrees and more within half a second with it down (`turns round on the run`; mostly spiral stairs, whose way turns like that), how calm the view is (share of the run it rests,
@@ -622,7 +622,7 @@ mode is needed, so the uploads land on the mod test backend.
   step height, gravity, jump strength, Jump Boost and the jump height they give, fall attributes, sneaking speed, other movement
   attributes off their default, the block under the feet, movement effects, the AOTV (slot, tuners, range, mana cost from its
   lore), mana, ping, TPS, island, area, zone, Cold, how many chunks are looked up for long plans (`chunksLookedUp`) and whether warps are
-  known not to work here. `?` = the client does not know
+  known not to work here; then the walk that runs (`/path`, `goto`, the course) with its guards. `?` = the client does not know
   (Hypixel's ping always reads 1 ms). Sneak for a second within 30 s after it: the step height while sneaking is read too
   (`SNEAK step=0.60, standing=1.20, changedAfter=3t`), which tells the Autostep mode.
 - `/xclipsen dev path record [name]` starts a recording and, given again, ends it. It also ends after 5 minutes, on a world
