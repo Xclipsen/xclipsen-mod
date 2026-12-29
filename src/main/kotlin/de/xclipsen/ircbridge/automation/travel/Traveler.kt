@@ -361,6 +361,8 @@ internal class Traveler(
 		val since: Long,
 		/** Blocks of the trip that lie behind the feet once they are at [start]. */
 		val behind: Double,
+		/** The way under the feet will do, and it is only taken up if it is clearly better ([lookForBetter]). */
+		val isExtra: Boolean = false,
 		/** It is a way by etherwarps, as none on foot leads on ([searchWarps]). */
 		val stranded: Stranded? = null,
 	)
@@ -383,6 +385,8 @@ internal class Traveler(
 		val nowhere: Boolean = false,
 		/** All of that when it is so little that the feet are shut in ([SHUT_IN_CELLS]). */
 		val room: LongSet? = null,
+		/** What it costs from one of its cells on, when it was found in a hurry ([WalkSearch.isHurried]). */
+		val rest: ((cell: Long) -> Double)? = null,
 		/** No way leads to the goal but from these few cells around it ([WalkSearch.pocket]). */
 		val pocket: LongSet? = null,
 	)
@@ -799,6 +803,8 @@ internal class Traveler(
 		if (now.sameAs(old)) return false
 		physics = now
 		log("ATTRIBUTES ${physics.statusText()} autostep=${autostep.available}")
+		// The better way is one for the body as it was.
+		if (plan?.isExtra == true && physics.movesDiffer(old)) dropPlan()
 		val ahead = follower?.takeIf { onWay && plan == null } ?: return physics.movesDiffer(old)
 		return physics.movesDiffer(old, ahead.path.whole.deepestDrop(ahead.segment))
 	}
@@ -861,7 +867,7 @@ internal class Traveler(
 
 	/** A goal without a way: a new one (in flight it waits for the landing, which goes on along the old way), or the next leg of a trip. */
 	private val needsPlan: Boolean
-		get() = tick >= replanWaitUntil && plan == null && if (onWay) newGoal && !isInTheAir else phase == Phase.REPLANNING
+		get() = tick >= replanWaitUntil && (plan == null || plan?.isExtra == true) && if (onWay) newGoal && !isInTheAir else phase == Phase.REPLANNING
 
 	private fun plan(player: LocalPlayer) {
 		val goal = state.goal ?: return
@@ -998,12 +1004,12 @@ internal class Traveler(
 		/** A search from [start] with the prices of [water], to be made on the planner's thread; it reads the pads as walls ([PadGuard.plan]). Not over what is [known] already ([WarpGround]). */
 		fun search(
 			start: Long, maxNodes: Int, maxBlocks: Double, water: WaterWay, goals: LongSet = LongSets.EMPTY_SET, goal: TravelGoal? = null,
-			physics: WalkPhysics = this.physics, leaps: Boolean = options.leaps, known: ((cell: Long) -> Boolean)? = null,
+			physics: WalkPhysics = this.physics, isUrgent: Boolean = true, limit: Double = Double.MAX_VALUE, leaps: Boolean = options.leaps, known: ((cell: Long) -> Boolean)? = null,
 		): WalkSearch {
-			val strict = pads.plan(this.cells, start, *goals.toLongArray())
+			val strict = KeptCells(pads.plan(this.cells, start, *goals.toLongArray()))
 			// Only the trip itself may squeeze past a pad, and not with a leap.
 			val past = goal?.let { pads.past(this.cells, start, *goals.toLongArray()) }
-			val cells = past ?: strict
+			val cells = past?.let(::KeptCells) ?: strict
 			return WalkSearch(
 				cells, start, maxNodes = maxNodes, maxBlocks = maxBlocks, bannedEdges = banned, physics = physics,
 				floorCost = if (known != null) { x, y, z -> if (known(BlockPos.asLong(x, y, z))) Double.POSITIVE_INFINITY else floorCost(x, y, z) } else if (past == null) floorCost else { x, y, z -> floorCost(x, y, z) + past.price(x, y, z) },
@@ -1011,7 +1017,7 @@ internal class Traveler(
 				climbs = if (options.climbs) WalkClimb(cells, physics, ladderGear) else null, leaps = if (leaps) WalkLeap(strict, physics, missed) else null,
 				warps = if (goal != null) warp?.invoke(cells) else null,
 				moveCost = if (water.warping) WARPED_MOVES else 1.0, climbCost = if (!water.warping) 1.0 else if (ladderGear != null) WARPED_CLIMBS else WARPED_MOVES,
-				beyondPrice = beyondPrice, passing = past?.let { it::passing }, lacksWarps = lacksWarps,
+				beyondPrice = beyondPrice, passing = past?.let { it::passing }, isUrgent = isUrgent, limit = limit, lacksWarps = lacksWarps,
 			)
 		}
 
@@ -1024,7 +1030,7 @@ internal class Traveler(
 			return EtherwarpWay(
 				cells, start, map, gear,
 				field = { leaps -> GoalField(map, physics, water.least(physics.runSpeed), if (options.climbs) 1.0 else null, if (options.leaps && leaps) 1.0 else null) },
-				walk = { from, to, leaps -> search(from, PLAN_NODES, Double.MAX_VALUE, water, to.cells, to, leaps = leaps) },
+				walk = { from, to, leaps -> search(from, PLAN_NODES, Double.MAX_VALUE, water, to.cells, to, isUrgent = false, leaps = leaps) },
 				flood = { from, known -> search(from, PLAN_NODES, FLOOD_BLOCKS, water, leaps = false, known = known) },
 				leaps = if (options.leaps) WalkLeap(pads.plan(cells, start), physics, missed) else null,
 				run = { search, isEnough -> job.search(search, isEnough) },
@@ -1049,7 +1055,7 @@ internal class Traveler(
 	private fun along(vararg ways: LongArray): WarpCells = pads.along(if (aroundPlayers) cellsAroundPlayers else liveCells, *ways)
 
 	/** Searches the way to the goal from [start]; with [back] first only the few blocks to the old way, from that cell of it on. */
-	private fun searchWay(player: LocalPlayer, start: Long, reason: String, ahead: Boolean, required: Boolean, back: Int? = null) {
+	private fun searchWay(player: LocalPlayer, start: Long, reason: String, ahead: Boolean, required: Boolean, back: Int? = null, limit: Double = Double.MAX_VALUE) {
 		val level = Minecraft.getInstance().level ?: return
 		val goal = state.goal ?: return
 		val stranded = stranded
@@ -1066,7 +1072,8 @@ internal class Traveler(
 		val pace = pace()
 		val knowsGoal = state.knowsGoal
 		val refused = LongOpenHashSet(badWarpTargets)
-		val job = TravelPlanner.submit {
+		val isExtra = limit < Double.MAX_VALUE
+		val job = TravelPlanner.submit(isExtra) {
 			val short = rest?.let { search(sight.search(start, PLAN_NODES, BACK_BLOCKS, WaterWay(water), it)) }?.takeIf { it.found }
 			if (short != null && old != null) {
 				val way = WalkPath.smooth(short.cells, checkNotNull(short.partialPath()))
@@ -1075,21 +1082,23 @@ internal class Traveler(
 			}
 			val prices = WaterWay(water, gear?.let { WaterWay.Warps(it, pace) { cell -> refused.contains(cell) || sight.landsBadly(cell) } })
 			while (true) {
-				val search = search(sight.search(start, PLAN_NODES, Double.MAX_VALUE, prices, goal.cells, goal))
+				val search = search(sight.search(start, PLAN_NODES, Double.MAX_VALUE, prices, goal.cells, goal, isUrgent = !ahead, limit = limit))
 				val isCut = sight.knowsGoal && search.isCut
 				if (isCut) search.endOpen()
 				val raw = search.partialPath()?.takeIf { search.found || it.cells.size > 1 }
+				if (isExtra && (raw == null || !search.found || raw.cost >= limit)) return@submit Way(null, found = false, leadsOn = false, stays = false, search.settled)
 				// The feet stand and coast at the end of a leg if the next one is late: not in or beside fire or lava.
 				val end = if (search.found) raw else raw?.endAwayFromHarm(search.cells)
-				val way = end?.let { WalkPath.smooth((search.cells as? PadGuard.Past)?.along(it.cells) ?: search.cells, it) }
+				val way = end?.let { WalkPath.smooth(((search.cells as? KeptCells)?.cells as? PadGuard.Past)?.along(it.cells) ?: search.cells, it) }
 				if (way != null && prices.again(sight.cells, way, endsShort = !search.found)) continue
-				return@submit Way(way, search.found, search.leadsOn, stays = raw != null && way == null, search.settled, if (isCut) null else search.promise, search.nowhere, roomOf(search), search.pocket)
+				val rest: ((Long) -> Double)? = if (search.isHurried) search::rest else null
+				return@submit Way(way, search.found, search.leadsOn, stays = raw != null && way == null, search.settled, if (isCut) null else search.promise, search.nowhere, roomOf(search), rest, search.pocket)
 			}
 			error("unreachable")
 		}
 		val until = if (ahead) old?.cells?.indexOf(start) ?: -1 else -1
 		val behind = wayBehind() + if (old != null && until >= 0) old.cellArc(until) - progress else 0.0
-		plan = Plan(job, reason, start, ahead, required, goal, aroundPlayers, tick, behind)
+		plan = Plan(job, reason, start, ahead, required, goal, aroundPlayers, tick, behind, isExtra)
 	}
 
 	private fun roomOf(search: WalkSearch): LongSet? {
@@ -1141,12 +1150,22 @@ internal class Traveler(
 		searchWay(player, path.cells[start], "next leg", ahead = true, required = false)
 	}
 
+	/** The feet set off on a way found in a hurry, of which it says what the [rest] costs: meanwhile the best one is looked for, from a little ahead of them. */
+	private fun lookForBetter(player: LocalPlayer, rest: (cell: Long) -> Double) {
+		val way = way ?: return
+		val start = way.cells[cellAhead(AHEAD_TICKS)]
+		val limit = rest(start) - BETTER_TICKS / ticksPerBlock()
+		if (limit > 0.0) searchWay(player, start, "better way", ahead = true, required = false, limit = limit)
+	}
+
 	/** The way under the feet does not lead to the goal yet. */
 	private val endsShort: Boolean get() = trip?.let { trip -> trip.inLegs && state.goal?.let { !reaches(liveCells, it, trip.end) } == true } == true
 
 	/** Takes up a way that was found: on the run where one goes on, else from the feet. */
 	private fun takePlan(player: LocalPlayer) {
 		val plan = plan ?: return
+		// Something else was to be searched ([TravelPlanner.submit]).
+		if (plan.isExtra && plan.job.isCancelled) return dropPlan()
 		// In flight the camera already turns to what comes next on the old way: the new one waits for the landing.
 		if (!plan.job.isDone || (onWay && isInTheAir)) return
 		this.plan = null
@@ -1159,6 +1178,10 @@ internal class Traveler(
 			)
 		}
 		val trip = trip ?: return
+		if (plan.isExtra) {
+			if (onWay && plan.goal == state.goal && found?.path != null) takeAhead(player, plan, found, found.path)
+			return
+		}
 		if (plan.stranded != null) return takeWarps(player, plan, plan.stranded, found)
 		if (plan.aroundPlayers && (found == null || (found.path == null || found.nowhere || !trip.inLegs) && !found.found)) {
 			// No way around the player: straight on, they may move.
@@ -1198,10 +1221,12 @@ internal class Traveler(
 			return nowhereToGo(player, found)
 		}
 		if (isLost(player, found, way, plan.goal)) return
-		if (onWay) return goOn(way, seam = null)
-		trip.path = way
-		legStartTick = tick
-		beginWalk(way)
+		if (onWay) goOn(way, seam = null) else {
+			trip.path = way
+			legStartTick = tick
+			beginWalk(way)
+		}
+		if (!newGoal) found.rest?.let { lookForBetter(player, it) }
 	}
 
 	/** Nothing leads on from under the feet, as the search [found]: they stand, and look again once more of the world may be loaded. */
@@ -1277,7 +1302,7 @@ internal class Traveler(
 			val out = if (way == null) ways.out(goal) else null
 			Way((way ?: out)?.let(sight::smooth), found = way != null, leadsOn = out != null, stays = false, settled = ways.spent)
 		}
-		plan = Plan(job, "etherwarps", start, ahead = false, required = true, goal, aroundPlayers = false, tick, wayBehind(), stranded)
+		plan = Plan(job, "etherwarps", start, ahead = false, required = true, goal, aroundPlayers = false, tick, wayBehind(), stranded = stranded)
 	}
 
 	/** Takes up the way by etherwarps, or ends the trip as it would have without. */
@@ -1328,7 +1353,7 @@ internal class Traveler(
 			return
 		}
 		// A warp that would go past where the way to the goal turns off, perhaps to where none leads back, is given up.
-		val turn = turnOff(way) ?: (if (found.found) WalkPath.meeting(old, cellAhead(1.0, onFoot = true), way)?.also { cancelHop("new way") } else null) ?: run {
+		val turn = turnOff(way) ?: (if (found.found && !plan.isExtra) WalkPath.meeting(old, cellAhead(1.0, onFoot = true), way)?.also { cancelHop("new way") } else null) ?: run {
 			// From further on once more; a leg gets its next look anyway.
 			if (plan.required) searchWay(player, old.cells[cellAhead(AHEAD_TICKS * 2)], plan.reason, ahead = true, required = true)
 			return
@@ -1341,8 +1366,8 @@ internal class Traveler(
 			}
 			if (!better) return
 		}
-		if (isLost(player, found, way, plan.goal)) return
-		if (!plan.required) state.leg("on the way")
+		if (!plan.isExtra && isLost(player, found, way, plan.goal)) return
+		if (plan.isExtra) listener?.invoke(Event("BETTER", trip, "from ${short(way.cells.first())}")) else if (!plan.required) state.leg("on the way")
 		goOn(WalkPath.joined(along(old.cells, way.cells), old, turn, way, cellAhead(1.0)), turn)
 	}
 
@@ -2805,6 +2830,8 @@ internal class Traveler(
 
 		/** A new piece of the way begins this far ahead of the running feet (ticks): the search is done by then. */
 		private const val AHEAD_TICKS = 5.0
+		/** A better way has to save this much of the rest (ticks): for less the feet do not turn off. */
+		private const val BETTER_TICKS = 20.0
 		/** With this much of a leg left the way beyond it is searched, every so many ticks, from at least this far ahead of the feet. */
 		private const val NEXT_LEG_BLOCKS = 140.0
 		private const val NEXT_LEG_TICKS = 10L

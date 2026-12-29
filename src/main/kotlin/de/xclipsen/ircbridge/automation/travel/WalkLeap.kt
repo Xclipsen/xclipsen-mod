@@ -455,6 +455,7 @@ internal class LeapReach(physics: WalkPhysics) {
  */
 internal class LeapFlight(private val cells: WarpCells, private val physics: WalkPhysics) {
 	private val body = WalkMotion(cells)
+	private val edge = WalkMotion(cells)
 	private val keys = AirKeys()
 	/** The camera's yaw, where it turns to, and how much of the rest of that it does in a tick. */
 	private var camera = 0.0f
@@ -489,9 +490,10 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 	fun fromStand(leap: WalkLeap.Leap, dx: Double = 0.0, dz: Double = 0.0): Boolean {
 		val x = BlockPos.getX(leap.from) + 0.5 + dx
 		val z = BlockPos.getZ(leap.from) + 0.5 + dz
+		val feet = WalkCells.feetY(cells, leap.from)
 		val yaw = EtherwarpRays.yawOf(leap.toX - x, leap.toZ - z)
-		for (sprint in SPRINTS) for (run in 0..MAX_WAIT) {
-			body.place(x, WalkCells.feetY(cells, leap.from), z)
+		for (sprint in SPRINTS) {
+			body.place(x, feet, z)
 			body.vx = 0.0
 			// The pull that holds a standing body on its ground.
 			body.vy = -physics.gravity * WalkMotion.FALL_KEEP
@@ -503,8 +505,17 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 			goal = yaw
 			turns = TURNS
 			body.stopsSprint = false
-			if (!runs(leap, run, sprint)) break
-			if (lands(leap, sprint)) return true
+			for (run in 0..MAX_WAIT) {
+				if (run > 0 && !runs(leap, 1, sprint, feet)) break
+				// The next try runs on from here.
+				edge.become(body)
+				val camera = camera
+				val goal = goal
+				if (lands(leap, sprint)) return true
+				body.become(edge)
+				this.camera = camera
+				this.goal = goal
+			}
 		}
 		return false
 	}
@@ -533,12 +544,12 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 
 	/**
 	 * The body runs on for [ticks] while the camera turns onto the landing; false when it leaves the ground on the way, runs into
-	 * something, touches harm or gets [under] the ledge it is to jump onto.
+	 * something, touches harm or gets [under] the ledge it is to jump onto, seen from the height [began] of the run-up.
 	 */
-	fun runs(leap: WalkLeap.Leap, ticks: Int, sprint: Boolean): Boolean {
+	fun runs(leap: WalkLeap.Leap, ticks: Int, sprint: Boolean, began: Double = body.y): Boolean {
 		attributes(sprint)
 		val feet = WalkCells.feetY(cells, leap.to)
-		val rises = feet > body.y + WalkCells.STEP_HEIGHT
+		val rises = feet > began + WalkCells.STEP_HEIGHT
 		repeat(ticks) {
 			goal = leap.look(body.x, body.z, inAir = false, goal)
 			turn()
