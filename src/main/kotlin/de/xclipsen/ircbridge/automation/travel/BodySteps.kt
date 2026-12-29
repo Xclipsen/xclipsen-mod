@@ -156,7 +156,7 @@ internal class BodySteps(private val points: List<BodyStep>) {
 		if (!body.sneaking || !isSettled || !yaw.isNaN()) return
 		keys = spot.keys(cells, body, to.x, to.z) { x, y, z -> max(abs(to.x - x), abs(to.z - z)) < 0.5 && abs(to.y - y) < WalkCells.STEP_HEIGHT || lands(cells, body, x, y, z) }
 		if (spot.isStuck) yaw = body.yaw + spot.turn
-		if (spot.isThere) {
+		if (spot.isThere && state != State.THERE) {
 			leaving = 0
 			leave(body)
 		}

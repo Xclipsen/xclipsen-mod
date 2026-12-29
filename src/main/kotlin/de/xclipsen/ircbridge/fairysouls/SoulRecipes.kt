@@ -18,6 +18,12 @@ internal sealed interface SoulStep {
 
 	/** From the very feet cell the step before leads to, by the body itself: through water, or down onto a ledge ([BodySteps]). */
 	class Move(val points: List<BodyStep>) : SoulStep
+
+	/**
+	 * From the very place the step before leads to: breaks the [blocks], one after the other, or blows open the wall with the one
+	 * block it looks at ([isBoom]) with Superboom TNT ([DigSteps]). Another step follows, to what they were in front of.
+	 */
+	class Dig(val blocks: List<BlockPos>, val isBoom: Boolean = false) : SoulStep
 }
 
 /** How to get to [soul] where the shared pathfinding finds no way by itself; [isOnlyWay]: it need not even try. */
@@ -58,6 +64,11 @@ internal object SoulRecipes {
 				if (step is SoulStep.Move && before is SoulStep.Move) steps[steps.lastIndex] = SoulStep.Move(before.points + step.points) else steps += step
 			}
 			require(steps.firstOrNull() !is SoulStep.Move) { "$id: nothing leads to where the body goes on by itself" }
+			steps.forEachIndexed { index, step ->
+				if (step !is SoulStep.Dig) return@forEachIndexed
+				require(steps.getOrNull(index - 1).let { it is SoulStep.Go || it is SoulStep.Move }) { "$id: nothing leads to where it digs" }
+				require(index < steps.lastIndex) { "$id: it leads no further than to where it digs" }
+			}
 			require(steps.isNotEmpty()) { "$id: no steps" }
 			SoulRecipe(soul, line["only"]?.asBoolean == true, steps)
 		}
@@ -69,6 +80,8 @@ internal object SoulRecipes {
 			"go" -> SoulStep.Go(FairySouls.place(id, value))
 			"along" -> SoulStep.Along(points(id, value))
 			"move" -> SoulStep.Move(listOf(value.asJsonArray.let { BodyStep(it[0].asDouble, it[1].asDouble, it[2].asDouble) }))
+			"dig" -> SoulStep.Dig(value.asJsonArray.map { FairySouls.place(id, it) }.also { require(it.isNotEmpty() && it.distinct().size == it.size) { "$id: no list of blocks to dig" } })
+			"boom" -> SoulStep.Dig(listOf(FairySouls.place(id, value)), isBoom = true)
 			else -> throw IllegalArgumentException("$id: unknown step '$word'")
 		}
 	}

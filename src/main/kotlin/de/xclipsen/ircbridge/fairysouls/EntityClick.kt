@@ -73,13 +73,13 @@ internal object EntityClick {
 		hit is EntityHitResult && hit.entity === entity && hit.location.distanceToSqr(player.eyePosition) <= SoulStands.REACH * SoulStands.REACH
 
 	/** An item that does nothing itself comes to hand; true once it is there. */
-	fun selectSlot(player: LocalPlayer): Boolean = AutomationInput.selectHotbar(player, clickSlot(player))
+	fun selectSlot(player: LocalPlayer): Boolean = AutomationInput.selectHotbar(player, handSlot(player))
 
 	/**
-	 * An empty hand if there is one, else what the player held at the start or anything else whose right click does nothing. An
+	 * An empty hand if there is one, else what the player held at the start or anything else whose clicks do nothing. An
 	 * armor stand answers a click itself, so the item is not used; but the AOTV's would teleport, should that ever fail.
 	 */
-	private fun clickSlot(player: LocalPlayer): Int {
+	fun handSlot(player: LocalPlayer): Int {
 		val inventory = player.inventory
 		val slots = listOf(inventory.selectedSlot, startSlot) + (0 until HOTBAR)
 		return slots.firstOrNull { inventory.getItem(it).isEmpty }
@@ -88,8 +88,8 @@ internal object EntityClick {
 			?: inventory.selectedSlot
 	}
 
-	private fun hasAbility(stack: ItemStack): Boolean =
-		AotvItems.transmits(stack) || stack.get(DataComponents.LORE)?.lines()?.any { "RIGHT CLICK" in it.string } == true
+	fun hasAbility(stack: ItemStack): Boolean =
+		AotvItems.transmits(stack) || stack.get(DataComponents.LORE)?.lines()?.any { "RIGHT CLICK" in it.string || "LEFT CLICK" in it.string } == true
 
 	private const val HOTBAR = 9
 
