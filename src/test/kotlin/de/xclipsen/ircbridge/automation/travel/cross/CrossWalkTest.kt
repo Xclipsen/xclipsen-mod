@@ -176,7 +176,7 @@ class CrossWalkTest {
 	@Test
 	fun `up a tower no way leads to it warps, once there is mana for it, and only when it may`() {
 		island { x, y, z -> if (y < FLOOR || y < FLOOR + 12 && x in 96..104 && z in 28..36) 2 else 1 }
-		for (name in listOf("tower", "tower without mana")) {
+		for (name in listOf("tower", "tower without mana", "tower with a soul")) {
 			val (status, reason, off, events, height) = scene(name)
 			assertEquals("ARRIVED", status, "$name: $reason $events")
 			assertTrue(off.toDouble() < 3.5 && height.toDouble() > 75.9, "$name: $off blocks off at $height, $events")

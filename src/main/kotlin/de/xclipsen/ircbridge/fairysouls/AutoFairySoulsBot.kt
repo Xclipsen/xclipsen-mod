@@ -57,6 +57,9 @@ import org.slf4j.LoggerFactory
 import java.util.Locale
 import kotlin.math.sqrt
 
+/** The ways to the souls: with a `/warp` of the island, and by etherwarp where no way on foot leads, up a ledge or a tower. */
+internal val SOUL_TRIPS = TravelOptions(scrolls = true, warpWays = true)
+
 /**
  * The module Auto Fairy Souls (docs/auto-fairy-souls.md): goes to the Fairy Souls the player's profile still misses, on the
  * island they are on or on all of them in a row, and right-clicks them. What to do next is [IslandRun]'s and, on an island,
@@ -267,7 +270,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		failsafe.start(player, failsafeOptions())
 		AutomationInput.activate()
 		if (AutomationDebug.sink == null) AutomationDebug.sink = trace
-		traveler.options = TravelOptions(scrolls = true)
+		traveler.options = SOUL_TRIPS
 		wayOut.reset()
 		breaks.start(tick, config.autoFairySoulsBreaksEnabled)
 		val now = System.currentTimeMillis()

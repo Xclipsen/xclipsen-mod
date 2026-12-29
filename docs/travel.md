@@ -41,6 +41,7 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
   window for it (`isScrolling`) and to live with an island reset. `PathGoto` and Auto Fairy Souls have it on; the miners keep it off.
 - `warpWays = true` lets a trip go on by etherwarp where no way on foot leads to its goal, up a ledge or a tower for example
   ([below](#where-no-way-on-foot-leads)). It is off by default, and without it nothing is different: such a trip ends with `NO_WAY`.
+  Only Auto Fairy Souls has it on.
 - Launch pads, portals and other slime are walls for every trip, whatever the options say (`docs/travel-pads.md`).
 - A module that picks its goal by the way there: `survey(maxBlocks) { costs -> … }` settles the cells around the feet, the
   module picks one (`costs.costOf`, `forEachSettled`; `start` counts them from a cell the module runs to meanwhile) and hands the survey on with `goTo(goal, label, costs)`, so nothing is

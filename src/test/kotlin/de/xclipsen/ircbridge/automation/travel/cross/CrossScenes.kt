@@ -9,6 +9,7 @@ import de.xclipsen.ircbridge.automation.travel.TravelGoal
 import de.xclipsen.ircbridge.automation.travel.TravelOptions
 import de.xclipsen.ircbridge.automation.travel.Traveler
 import de.xclipsen.ircbridge.automation.travel.WalkKeys
+import de.xclipsen.ircbridge.fairysouls.SOUL_TRIPS
 import net.minecraft.client.Minecraft
 import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
@@ -189,8 +190,8 @@ class CrossScenes : Function<String, String> {
 			}
 			// Where no way on foot leads to: up a tower (with the mana gone as well), over a pillar in a gap too wide for one warp, and out of a
 			// room to a goal that is not loaded yet.
-			"tower", "tower without mana" -> play(terrain, "p1w", BlockPos(8, FLOOR, 32), BlockPos(100, FLOOR + 12, 32), BlockPos(100, FLOOR + 12, 32)) { walk, traveler, _ ->
-				traveler.options = TravelOptions(warpWays = true)
+			"tower", "tower without mana", "tower with a soul" -> play(terrain, "p1w", BlockPos(8, FLOOR, 32), BlockPos(100, FLOOR + 12, 32), BlockPos(100, FLOOR + 12, 32)) { walk, traveler, _ ->
+				traveler.options = if (scene == "tower with a soul") SOUL_TRIPS else TravelOptions(warpWays = true)
 				if (scene == "tower without mana") walk.mana = 0
 				true
 			}
