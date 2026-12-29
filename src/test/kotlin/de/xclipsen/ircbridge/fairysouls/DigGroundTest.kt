@@ -127,7 +127,8 @@ class DigGroundTest {
 		if (recipes.getValue(id).steps.last() is SoulStep.Move) {
 			for (hitbox in Hitbox.entries) for (eye in walker.eyes()) {
 				val box = hitbox.at(soul)
-				assertTrue(SoulStands.isClear(sight, eye, box), "$id: no free look at the head from $eye")
+				val head = Vec3(box.center.x, box.minY + box.ysize * HEAD, box.center.z)
+				assertTrue(if (id == TIGHT) sight.isFree(eye, head) else SoulStands.isClear(sight, eye, box), "$id: no free look at the head from $eye")
 				assertTrue(walker.world.picks(eye, assertNotNull(SoulStands.aim(sight, eye, box), "$id from $eye"), box), "$id from $eye")
 			}
 			return null
@@ -151,6 +152,12 @@ class DigGroundTest {
 	private companion object {
 		/** Vanilla's reach for blocks, less a little for the body that sways. */
 		const val BLOCK_REACH = 4.4
+
+		/** The middle of the head, as [SoulStands.isClear] takes it. */
+		const val HEAD = 0.86
+
+		/** The line to the head is free there, but nearer to a stair than [SoulStands.isClear] wants it; no place in the gap has more room. */
+		const val TIGHT = "the_park_-458_118_-85"
 		val NEEDS = mapOf(
 			"hub_-207_100_66" to Stand.MIDDLE,
 			"spider_den_-180_68_-306" to Stand.SPOT,

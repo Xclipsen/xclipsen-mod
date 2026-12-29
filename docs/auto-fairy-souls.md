@@ -231,7 +231,7 @@ somewhere else does not, and stops the run. A failed one says why, and the recip
 |---|---|---|
 | `spider_den_-180_68_-306` | 6 gravel, a heap in front of a hole one block high | an exact spot, 2.75 blocks from it: the only one |
 | `spider_den_-194_67_-323` | 11 gravel, stairs down into a barrel; straight down would be a shaft without a way out | from the middle of the cell beside it |
-| `the_park_-458_118_-85` | 1 leaves | crouched under stairs, by a `move` that ends at them: standing, a block hides the head by a hair |
+| `the_park_-458_118_-85` | 1 leaves | crouched under stairs, by a `move` that ends at them: standing, a block hides the head by a hair. Crouched the line to it is free, but past a stair by less than the 0.06 blocks of a free look |
 | `hub_-207_100_66` | 1 leaves; the place in front of them is reached by etherwarp only | from the middle of the cell it stands in |
 | `dwarven_mines_111_160_412` | 7 packed ice (Glacite, Breaking Power 9) | on foot behind the ice |
 | `dwarven_mines_-19_121_397` | 1 packed ice, then 4 cracked stone bricks 8 blocks under it, on one breath | on foot behind the wall. What breaks the bricks nobody knows |
@@ -353,7 +353,7 @@ Still to come, by what it needs. "Reach" is the usual 3 blocks from the eyes to 
 | `dwarven_mines_155_189_123` | lava with a time limit | 3.8 from the rim. Etherwarp onto `(155, 191, 126)`, off the edge to `(155.5, 190.3, 124.3)`, click, etherwarp back onto `(155, 191, 125)` |
 | `galatea_-696_76_-44` | etherwarp in flight | Over the edge at `(-685, 114, -80)`, and while falling (feet between y 102 and 88, about 12 ticks) onto `(-683, 82, -73)`, from there onto `(-700, 77, -43)`. The click then has a place to stand, 9 cm to spare |
 | `hub_-195_55_153` | click in flight | No place to stand in reach. Off the leaves at `(-195, 57, 153)` to the south; feet between y 56 and 53.5 for the click, 5 ticks, then etherwarp back onto `(-195, 56, 153)`. Below is the void |
-| `the_end_-492_21_-175` | click in flight | No place to stand in reach. Off `(-491, 23, -174)` to the east; feet between y 21 and 18.8, 4 ticks, then etherwarp back onto `(-491, 22, -174)`. Below is the void |
+| `the_end_-492_21_-175` | click in flight | No place to stand in reach. Off `(-491, 23, -174)` to the east; feet between y 21 and 18.8, 4 ticks, then etherwarp back onto `(-491, 22, -174)`. Below is the void. But la took it by hand (2026-12-29) and still clicked it 7 s later, so there may be a place after all |
 
 Next to `deep_caverns_-32_17_-464`, which is in the file, the stored map ends.
 
@@ -395,11 +395,17 @@ them and Tia in the Hub, into the test world, with menus, tab list and answers (
 A run whose last soul is taken from the water can end with `RESULT FAILED: still pressed after the end: key.jump` although all went well: `StayAfloat` holds that key on
 purpose, also while the body bobs just over the surface, and `SoulRun` allows it only in the water.
 
+## What the game showed
+
+From la's log of 2026-12-29 (15 souls, 13 in the Spider's Den and 2 in The End):
+
+- Every soul is an invisible armor stand, no marker, 0.50 wide and 1.98 high, all with the same head. Its feet are 1.45 blocks below the floor of the listed block, in the
+  middle of it, so the middle of the head is 0.25 above that floor. The simulation and the offline tests hang it there too, since then.
+- A click is answered 3 to 5 ticks later: "SOUL! You found a Fairy Soul!", or "You have already found that Fairy Soul!".
+
 ## What only the game can show
 
-- which entity a click hits (armor stand or interaction entity) and how far it stands from the listed place: the log has a line
-  `Fairy Soul: ...` for every answer
-- the exact answers in the chat, also with SkyHanni and Skyblocker hiding or changing lines
+- the answers in the chat with SkyHanni or Skyblocker hiding or changing lines
 - the tab list's line, and whether it counts the island or all souls
 - how long the menu is behind a find
 - "Profile ID: ..." after a profile switch and on every island
@@ -411,7 +417,6 @@ purpose, also while the body bobs just over the surface, and `SoulRun` allows it
   leads back
 - the scrolls: whether `/warp barn`, `desert`, `golem`, `spider`, `restless`, `bayou` and `lotus` answer as the others do
 - whether `/quests` opens the menu directly, and what its items are called
-- whether a soul is a marker armor stand (then nothing is under the crosshair, and `SoulStand` does not take it)
 - whether a click with the held item in hand does anything else
 - whether SkyHanni's ways hold: 23 of the 52 souls with a recipe hang where the stored maps have nothing, so nobody has seen the `Traveler` go there. The log has a line
   `on the known way to ...` for every leg, and `by itself from ...` for the ways through water and down
@@ -419,7 +424,6 @@ purpose, also while the body bobs just over the surface, and `SoulRun` allows it
 - whether Hypixel lets the named blocks be broken, with which tool, and what it says if not; whether the cracked bricks under the Great Glacite Lake (`dwarven_mines_-19_121_397`)
   take a pickaxe or want Superboom TNT (then their `dig` becomes a `boom`), and whether the wall of `the_park_-475_100_-65` is where the recipe looks. The log has `digs ...` with the
   blocks and `digging: ...` with how it ended
-- which souls end as "no place to click it from", and whether a click from a spot counts: the places come from the armor stand's box as it
-  hangs there, offline only a guess (`SoulSpotsTest` has the ground around 15 souls and two guesses)
+- which souls end as "no place to click it from", and whether a click from a spot counts (`SoulSpotsTest` has the ground around 15 souls)
 - whether a click without a free look at the head is ever answered ("head in sight false" in the log): `the_farming_islands_150_60_-448` has no
   other place (leaves and stairs in front of it)

@@ -379,7 +379,7 @@ XCLIPSEN_SIM_SCENARIO=fairysouls XCLIPSEN_SIM_ISLAND=jerrys_workshop XCLIPSEN_SI
 | `soulsFound`, `soulsUnknown` | 0 | Souls found before the start, drawn with `XCLIPSEN_SIM_SEED`, and how many of them the mod does not know |
 | `soulClicks` | 1 | Clicks a soul takes (1 or 2) |
 | `soulMenuLag`, `soulAnswerDelay` | 5, 3 | Ticks until a menu opens and until a soul answers |
-| `soulStandUp`, `soulStandAside` | -1.25, 0 | Where the armor stand's feet are, from the listed block's floor and middle |
+| `soulStandUp`, `soulStandAside` | -1.45, 0 | Where the armor stand's feet are, from the listed block's floor and middle |
 | `soulDeathAt`, `soulDeathTimes` | 0, 1 | The player dies beside the n-th missing soul they come to, so many times, and stands at the island's spawn |
 | `soulDeathInMenu` | 0 | The player dies as the n-th menu has opened (2 = the guide after `/quests`); not opening the guide again is a failure |
 | `soulDeathHub` | false | Every death leads to the Hub, which has to be one of the islands |
