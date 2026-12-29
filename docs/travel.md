@@ -96,6 +96,8 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
      that is nine tenths of it, and most leaps the field takes for possible do not fly, so a hundred detours look better than the best way is. After 5,000 cells by a guide
      what is left of a way therefore counts 1.2 times, after 15,000 1.5 times and after 40,000 twice (`HURRY`), and the ways that are nearly there come first. A body at
      Speed 100 would walk for seconds to save the search a tenth of one, so for it all of that comes three times later (`patience`).
+     That is for feet that stand and wait. A search on the run (`ahead`) counts like that twenty times later (`isUrgent`), and a hurried first way is
+     looked at once more on the run (`Traveler.lookForBetter`, next point).
      Every block is looked up once for the steps of a search and once for its leaps (`KeptCells`).
    - **On the run.** A new piece begins on a cell ahead of the feet and takes over at the first cell both ways pass
      (`WalkPath.meeting`, `joined`): that one, one before it when the new way leads back, or one behind it when a warp was quicker
@@ -107,6 +109,9 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
    - **Back onto the way.** Off the path, after a fall, a stall or a warp off its cell the old way still holds: a search of at most
      24 blocks from under the feet leads back onto it, ahead of where it was left, and is there in a tick. Only without one the
      whole way is searched again. So a long way to the goal, once found, is not lost when the goal is unloaded by now.
+   - **A better way.** Once the feet go on a way found in a hurry, one search without the hurry looks from a cell ahead for a way that saves at least a
+     second (`WalkSearch.limit`; it ends when there is none). Only then the feet change over, where both ways part. Nobody waits for it, and
+     any other search ends it (`TravelPlanner.submit(isExtra)`).
    - **Waiting.** After 4 ticks without the way it needs the run slows down, and off the path it stops. The last 16 blocks of a leg nothing follows yet are
      walked, and no warp lands there. The feet stand only at the end of a leg, after a fall, a stall, or a warp that landed more than 3 blocks off the way.
      A leg never ends in or beside something harmful (fire, lava), nor where one step leads down into lava, unless the whole way does. When nothing leads on from under the feet they look again every
