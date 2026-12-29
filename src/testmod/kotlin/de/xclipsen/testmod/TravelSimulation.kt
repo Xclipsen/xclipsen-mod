@@ -34,6 +34,8 @@ object TravelSimulation {
 	private const val SAME_PLACE = 1.0
 	private const val PUSH_UP = 0.1
 	private const val DEEP = 64
+	/** From "Warping..." to the other server; not measured. */
+	const val SERVER_CHANGE_TICKS = 10
 	private val AWAY = Vec3(500.5, 100.0, 500.5)
 	private const val AWAY_TICKS = 5
 	private const val UNKNOWN_TICKS = 15
@@ -50,10 +52,12 @@ object TravelSimulation {
 	private var releasing = false
 	private var lastTickNanos = 0L
 
-	/** Between two servers: where the player arrives, and when; until [unknownUntil] the client is told no island. */
-	private class Arrival(val to: Vec3, val due: Int)
+	/** To another server: when the player leaves this one and where they arrive; until [unknownUntil] the client is told no island. */
+	private class Move(val to: Vec3, val leaves: Int) {
+		var left = false
+	}
 
-	private var arrival: Arrival? = null
+	private var move: Move? = null
 	private var unknownUntil = 0
 	private var servers = 1
 
@@ -107,7 +111,7 @@ object TravelSimulation {
 		held.clear()
 		events.clear()
 		trail.clear()
-		arrival = null
+		move = null
 		unknownUntil = 0
 		lastTickNanos = 0L
 	}
@@ -166,30 +170,31 @@ object TravelSimulation {
 	// ── Another server of the island ────────────────────────────────────
 
 	/** Whether the player is on the way from one server of the island to the next. */
-	val isBetweenServers: Boolean get() = arrival != null
+	val isBetweenServers: Boolean get() = move?.left == true
 
-	/** The player goes to [to], with [SimSettings.WARP_NEW_SERVER] on another server of the island. */
-	fun moveTo(player: ServerPlayer, to: Vec3) {
+	/** The player goes to [to], with [SimSettings.WARP_NEW_SERVER] on another server of the island, [delay] ticks from now. */
+	fun moveTo(player: ServerPlayer, to: Vec3, delay: Int = 0) {
 		if (!SimSettings.WARP_NEW_SERVER.value) return AotvSimulation.teleport(player, to)
-		val server = player.level().server
-		// The client makes a new world only for another dimension: out for a moment and back in. Far out in the End there is nothing.
-		val away = server.getLevel(Level.END) ?: return AotvSimulation.teleport(player, to)
-		serverName = "travel${++servers}A"
-		LocationBridge.publish(null)
-		held.clear()
-		arrival = Arrival(to, server.tickCount + AWAY_TICKS)
-		unknownUntil = server.tickCount + AWAY_TICKS + UNKNOWN_TICKS
-		place(player, away, AWAY)
-		TestWorld.LOGGER.info("[TravelSim] {} is sent to {}", player.plainTextName, serverName)
+		move = Move(to, player.level().server.tickCount + delay)
 	}
 
-	private fun arrive(server: MinecraftServer) {
-		val arrival = arrival ?: return
+	private fun changeServer(server: MinecraftServer) {
+		val move = move ?: return
 		val player = server.playerList.players.firstOrNull() ?: return
-		if (server.tickCount < arrival.due) return
-		this.arrival = null
-		place(player, server.overworld(), arrival.to)
-		SimFairySouls.sendProfileId(player)
+		if (!move.left && server.tickCount >= move.leaves) {
+			// The client makes a new world only for another dimension: out for a moment and back in. Far out in the End there is nothing.
+			place(player, server.getLevel(Level.END) ?: return, AWAY)
+			move.left = true
+			serverName = "travel${++servers}A"
+			LocationBridge.publish(null)
+			held.clear()
+			unknownUntil = server.tickCount + AWAY_TICKS + UNKNOWN_TICKS
+			TestWorld.LOGGER.info("[TravelSim] {} is sent to {}", player.plainTextName, serverName)
+		} else if (move.left && server.tickCount >= move.leaves + AWAY_TICKS) {
+			this.move = null
+			place(player, server.overworld(), move.to)
+			SimFairySouls.sendProfileId(player)
+		}
 	}
 
 	private fun place(player: ServerPlayer, level: ServerLevel, at: Vec3) {
@@ -231,7 +236,7 @@ object TravelSimulation {
 		if (TestWorld.travels) {
 			InputLatency.tick(server)
 			AotvSimulation.tick(server)
-			arrive(server)
+			changeServer(server)
 			if (now % LOCATION_INTERVAL == 0 && now >= unknownUntil) TestWorld.world?.let { LocationBridge.publish(LocationBridge.Location(it.island, serverName, area)) }
 		}
 		if (inTrip) server.playerList.players.firstOrNull()?.let { disturb(it, now) }
