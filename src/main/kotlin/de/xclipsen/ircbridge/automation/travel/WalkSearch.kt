@@ -144,6 +144,7 @@ internal class WalkSearch(
 	/** So many times over counts what the rest of a way costs by the [guide], and how often that went up already ([HURRY]). */
 	private var weight = 1.0
 	private var hurries = 0
+	private val patience = (HURRIED_SPEED / physics.runSpeed).coerceIn(1.0, MOST_PATIENCE)
 	/** [work] when the [guide] came. */
 	private var guidedFrom = 0
 
@@ -206,7 +207,7 @@ internal class WalkSearch(
 		var left = budget
 		while (status == Status.RUNNING && left-- > 0) {
 			if (work >= asksAt) askTheWay()
-			if (guide != null && leaps != null && hurries < HURRY.size && work - guidedFrom >= HURRY[hurries].work) hurry()
+			if (guide != null && leaps != null && hurries < HURRY.size && work - guidedFrom >= HURRY[hurries].work * patience) hurry()
 			if (heapSize == 0 && !aside.isEmpty && borderNode < 0 && insteadNode < 0) goWithout()
 			if (heapSize == 0) {
 				if (hasGoal && borderNode < 0 && insteadNode < 0) giveUp()
@@ -820,7 +821,10 @@ internal class WalkSearch(
 		/** So many cells later it looks again whether that is done by now. */
 		private const val ASK_AGAIN = 1_000
 		/** After so much [work] by a [GoalGuide] the rest of a way counts so many times over: the way costs at most as many times what the best one does, mostly next to nothing more. */
-		private val HURRY = arrayOf(Hurry(10_000, 1.2), Hurry(30_000, 1.5), Hurry(60_000, 2.0))
+		private val HURRY = arrayOf(Hurry(5_000, 1.2), Hurry(15_000, 1.5), Hurry(40_000, 2.0))
+		/** Blocks a tick of a body for which that holds; a slower one takes longer for a longer way, and for it all comes later, at most so many times. */
+		private const val HURRIED_SPEED = 1.1
+		private const val MOST_PATIENCE = 3.0
 		/** So many cells are looked at for the place nearest to a goal once no way leads there. */
 		private const val HOPELESS_NODES = 10_000
 
