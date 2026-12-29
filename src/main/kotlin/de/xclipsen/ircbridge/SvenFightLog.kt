@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge
 
 import net.fabricmc.loader.api.FabricLoader
+import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption
@@ -17,6 +18,7 @@ import java.util.concurrent.TimeUnit
  * so a wrong mark can be looked into afterwards. Called on the client thread; files are written in the background.
  */
 internal object SvenFightLog {
+	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod_core")
 	private const val MAX_FILES = 20
 	private const val MAX_CHARS = 8_000_000
 	private const val FLUSH_CHARS = 32_000
@@ -76,7 +78,7 @@ internal object SvenFightLog {
 		try {
 			writer.execute { write(target, text) }
 		} catch (_: RejectedExecutionException) {
-			XclipsenIrcBridgeClient.LOGGER.debug("Sven fight log: writer is busy, dropped {} characters", text.length)
+			LOGGER.debug("Sven fight log: writer is busy, dropped {} characters", text.length)
 		}
 	}
 
@@ -86,7 +88,7 @@ internal object SvenFightLog {
 			val isNew = !Files.exists(target)
 			Files.writeString(target, text, StandardOpenOption.CREATE, StandardOpenOption.APPEND)
 			if (isNew) removeOldFiles(target.parent)
-		}.onFailure { XclipsenIrcBridgeClient.LOGGER.warn("Could not write the Sven fight log", it) }
+		}.onFailure { LOGGER.warn("Could not write the Sven fight log", it) }
 	}
 
 	private fun removeOldFiles(directory: Path) {
