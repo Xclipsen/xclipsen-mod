@@ -101,7 +101,8 @@ count nobody knows, one where only a soul is left that an NPC sells (Crimson Isl
 locked after all is remembered (`WarpMemory`), a portal that does nothing as well, and the island planned again, with another way or
 without it; on the way back from a death or a restart that happens once, then the island ends with what was found. Two islands in a row
 that Hypixel turns the command down for end the run. A fourth `/warp` to the same place within 10 minutes waits for its time, with a line
-in chat and "Next warp in 4 min" in the HUD; the island or Tia is not left out for it.
+in chat and "Next warp in 4 min" in the HUD; the island or Tia is not left out for it. What the player does or is in that holds a `/warp` back
+(an open screen, also the chat, a fight) is in the HUD as "No warp: an open screen".
 
 **Closed parts** (`Warps.pocket`: The Park, the Glacite Tunnels, The Barn, ...): the round of `SoulOrder` does one part after the other.
 To a soul in another part than the feet a `PortalTrip` leads; without one it is left out at once, as is every other soul there.
@@ -130,7 +131,7 @@ item or line ends the visit with a message and the whole menu in the log (`Tia's
 | `STAND` | the `Traveler` to the quickest of the cells that see the stand within reach | `CLICK`, or `STEP` for an exact spot |
 | `STEP` | small sneaked steps to the spot in that cell, 4 s at most; else another place, 3 at most | `CLICK` |
 | `CLICK` | turns to it and right-clicks with the stand under the crosshair, never beside it. Another place after 3 s without a click that goes out, or at once if a block is in front of every look at it; 3 places of a kind at most | `ANSWER` |
-| `ANSWER` | 1 s, then again, 3 clicks at most | `PICK` |
+| `ANSWER` | 1 s, then once more from here, then from another place, 8 clicks at most | `PICK` |
 | `FREE` | stuck: a `/warp` of the island to an open place | `PICK` |
 | `RESPAWN` | after a death or a restart, until the player stands on the island again | `GO` with the same soul |
 
@@ -153,7 +154,7 @@ during a trip's own `/warp`. The next time it is stuck after three tries, all so
 ends and says so, over all islands it goes on with the next one. Without a usable `/warp` the souls are left out as "stuck here, no /warp
 leads out".
 
-**Left out** for this run, with the reason: an NPC wants coins for it (`needs`), no way there, stuck, no place to click from, nothing hangs there, 3 clicks without an answer,
+**Left out** for this run, with the reason: an NPC wants coins for it (`needs`), no way there, stuck, no place to click from, nothing hangs there, clicks without an answer,
 never under the crosshair, something in front of it, 3 deaths, more than 10 minutes, an answer that cannot be told to belong to it (then the menu is read
 again 11 s later). Nothing of that marks a soul as found. A failsafe failure of the traveler stops the run instead.
 
@@ -165,7 +166,13 @@ crosshair: a line by the outlines of the blocks, so a corner that only just reac
 from a quarter of a block off it goes before one that needs its middle. Of all looks that meet the stand it takes the one farthest from any
 that meet something else.
 
-**An exact spot** (`SoulSpots`) is only looked for when the bot is as near as the way gets and no middle of a cell will do (once per
+**A free look at the head** (`SoulStands.isClear`) comes before all that: Hypixel does not answer every click the game itself lets
+through. In la's game (2026-12-29) it gave none, without a word, to those on two souls of which only 3 to 6 % could be seen past a block,
+and answered at once from where the line from the eyes to the middle of the head was free. So the three kinds of places (the middle of a
+cell, an exact spot, a jump) are first looked for with that line free, with 0.06 blocks of room around it, and then the same three
+without. That is a guess at a rule nobody has written down: the log has one line per click with all there is to check it.
+
+**An exact spot** (`SoulSpots`) is only looked for when the bot is as near as the way gets and no middle of a cell with a free look at the head will do (once per
 arrival, with the armor stand loaded), or when no way leads to one, or when the soul was not to be clicked from there. The reach and the free look are the same. It tries places up to 0.72 blocks off the middle, which is over the rim of a
 block, upright and crouched, and takes the one nearest the middle, upright only where no edge is near, and rather one with a bit of room
 around it. The `Traveler` goes to the cell; from there `SpotSteps` presses one key for one tick, always sneaking, so no edge lets go. It
@@ -272,4 +279,5 @@ them and Tia in the Hub, into the test world, with menus, tab list and answers (
 - whether a soul is a marker armor stand (then nothing is under the crosshair, and `SoulStand` does not take it)
 - whether a click with the held item in hand does anything else
 - which souls end as "no place to click it from", and whether a click from a spot counts: the places come from the armor stand's box as it
-  hangs there, offline only a guess (`SoulSpotsTest` has the ground around 14 souls and two guesses)
+  hangs there, offline only a guess (`SoulSpotsTest` has the ground around 15 souls and two guesses)
+- whether a click without a free look at the head is ever answered ("head in sight false" in the log)

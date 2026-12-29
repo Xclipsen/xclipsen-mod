@@ -23,6 +23,8 @@ internal class SoulSpot(
 	val sneaks: Boolean,
 	/** The click goes out in a jump on the spot. */
 	val hops: Boolean,
+	/** With a free look at the soul's head ([SoulStands.isClear]). */
+	val isClear: Boolean = true,
 )
 
 /**
@@ -35,8 +37,8 @@ internal class SoulSpots(private val cells: WarpCells, private val sight: SoulSi
 	private val quickSight = SoulSight { from, to -> !meetsWall(from, to) && sight.isFree(from, to) }
 	private val walls = HashMap<Long, Boolean>()
 
-	/** The best spot of every cell that has one and is none of [without]. */
-	fun find(without: Set<Long> = emptySet()): Map<Long, SoulSpot> = eachCell(without, UPPER_EYES) { cell, x, feet, z ->
+	/** The best spot of every cell that has one and is none of [without]: of those with a free look at the head, or [clear] being false of the others. */
+	fun find(without: Set<Long> = emptySet(), clear: Boolean = true): Map<Long, SoulSpot> = eachCell(without, UPPER_EYES) { cell, x, feet, z ->
 		var best: SoulSpot? = null
 		var least = Double.MAX_VALUE
 		for (offset in OFFSETS) for (sneaks in POSES) {
@@ -48,18 +50,18 @@ internal class SoulSpots(private val cells: WarpCells, private val sight: SoulSi
 			if (y.isNaN() || rest(x + offset[0] / 2, feet, z + offset[1] / 2).isNaN()) continue
 			val edge = isEdge(px, y, pz)
 			val cost = far + if (!sneaks) (if (edge) EDGE_COST else 0.0) else SNEAK_COST
-			if (cost >= least || !sees(px, y, pz, sneaks)) continue
-			val beside = BESIDE.count { sees(px + it[0], y, pz + it[1], sneaks) || !isSteady(px + it[0], y, pz + it[1], sneaks) }
+			if (cost >= least || !sees(px, y, pz, sneaks, clear) || !clear && isClear(px, y, pz, sneaks)) continue
+			val beside = BESIDE.count { sees(px + it[0], y, pz + it[1], sneaks, clear) || !isSteady(px + it[0], y, pz + it[1], sneaks) }
 			val all = cost + (BESIDE.size - beside) * TIGHT_COST
 			if (all >= least) continue
 			least = all
-			best = SoulSpot(cell, px, y, pz, sneaks, hops = false)
+			best = SoulSpot(cell, px, y, pz, sneaks, hops = false, isClear = clear)
 		}
 		best
 	}
 
 	/** The spots to jump on: with the soul in the crosshair for some ticks of the jump, and no edge near. */
-	fun findHops(physics: WalkPhysics, without: Set<Long> = emptySet()): Map<Long, SoulSpot> = eachCell(without, UPPER_EYES + physics.jumpHeight) { cell, x, feet, z ->
+	fun findHops(physics: WalkPhysics, without: Set<Long> = emptySet(), clear: Boolean = true): Map<Long, SoulSpot> = eachCell(without, UPPER_EYES + physics.jumpHeight) { cell, x, feet, z ->
 		var best: SoulSpot? = null
 		var most = 0
 		for (offset in HOP_OFFSETS) {
@@ -67,10 +69,10 @@ internal class SoulSpots(private val cells: WarpCells, private val sight: SoulSi
 			val pz = z + offset[1]
 			val y = rest(px, feet, pz)
 			if (y.isNaN()) continue
-			val ticks = hop(px, y, pz, physics)?.ticks ?: continue
-			if (ticks <= most) continue
+			val ticks = hop(px, y, pz, physics, clear)?.ticks ?: continue
+			if (ticks <= most || !clear && hop(px, y, pz, physics) != null) continue
 			most = ticks
-			best = SoulSpot(cell, px, y, pz, sneaks = false, hops = true)
+			best = SoulSpot(cell, px, y, pz, sneaks = false, hops = true, isClear = clear)
 		}
 		best
 	}
@@ -88,12 +90,16 @@ internal class SoulSpots(private val cells: WarpCells, private val sight: SoulSi
 		return found
 	}
 
-	/** Whether the soul can be clicked by a body that rests at feet ([x], [y], [z]), crouched if it [sneaks], and that is safe there. */
-	fun sees(x: Double, y: Double, z: Double, sneaks: Boolean): Boolean {
-		val eyes = Vec3(x, y + if (sneaks) LOWER_EYES else UPPER_EYES, z)
+	/** Whether the soul can be clicked by a body that rests at feet ([x], [y], [z]), crouched if it [sneaks], and that is safe there; [clear]: only with a free look at the head. */
+	fun sees(x: Double, y: Double, z: Double, sneaks: Boolean, clear: Boolean = false): Boolean {
+		val eyes = eyes(x, y, z, sneaks)
 		if (box.distanceToSqr(eyes) > SoulStands.REACH * SoulStands.REACH || !isSteady(x, y, z, sneaks)) return false
-		return SoulStands.sees(quickSight, eyes, box)
+		return (!clear || SoulStands.isClear(quickSight, eyes, box)) && SoulStands.sees(quickSight, eyes, box)
 	}
+
+	private fun isClear(x: Double, y: Double, z: Double, sneaks: Boolean): Boolean = SoulStands.isClear(quickSight, eyes(x, y, z, sneaks), box)
+
+	private fun eyes(x: Double, y: Double, z: Double, sneaks: Boolean) = Vec3(x, y + if (sneaks) LOWER_EYES else UPPER_EYES, z)
 
 	/** A body at rest there stays: it has room, ground and no harm, and stands up only with its middle well over the ground. */
 	private fun isSteady(x: Double, y: Double, z: Double, sneaks: Boolean): Boolean {
@@ -141,16 +147,18 @@ internal class SoulSpots(private val cells: WarpCells, private val sight: SoulSi
 	/** Where to look before a jump on the spot so that the crosshair is on the soul on the way, and for how many ticks. */
 	class Hop(val yaw: Float, val pitch: Float, val ticks: Int)
 
-	/** The best [Hop] of a body at rest at feet ([x], [y], [z]); null when it does not work from there, or an edge is near. */
-	fun hop(x: Double, y: Double, z: Double, physics: WalkPhysics): Hop? {
+	/** The best [Hop] of a body at rest at feet ([x], [y], [z]); null when it does not work from there, or an edge is near. [clear]: only with a free look at the head. */
+	fun hop(x: Double, y: Double, z: Double, physics: WalkPhysics, clear: Boolean = true): Hop? {
 		if (isEdge(x, y, z) || SoulStands.isInside(x, y, z, box, BESIDE_STAND)) return null
-		val eyes = jump(x, y, z, physics).map { Vec3(x, it + UPPER_EYES, z) }.filter { box.distanceToSqr(it) <= SoulStands.REACH * SoulStands.REACH }
+		val eyes = jump(x, y, z, physics).map { Vec3(x, it + UPPER_EYES, z) }
+			.filter { box.distanceToSqr(it) <= SoulStands.REACH * SoulStands.REACH && (!clear || SoulStands.isClear(quickSight, it, box)) }
 		if (eyes.size < HOP_TICKS) return null
 		return eyes.mapNotNull { eye ->
 			val at = SoulStands.glance(quickSight, eye, box) ?: return@mapNotNull null
 			val rotation = EtherwarpRays.rotationTo(eye.x, eye.y, eye.z, at.x, at.y, at.z)
-			val look = EtherwarpRays.look(rotation[0], rotation[1]).let { Vec3(it[0], it[1], it[2]) }
-			Hop(rotation[0], rotation[1], eyes.count { SoulStands.isOn(quickSight, it, look, box) })
+			// The camera ends up a little beside it, and right along an edge that would be a look at the block.
+			val looks = TURNS.map { EtherwarpRays.look(rotation[0] + it, rotation[1]).let { look -> Vec3(look[0], look[1], look[2]) } }
+			Hop(rotation[0], rotation[1], eyes.count { from -> looks.all { SoulStands.isOn(quickSight, from, it, box) } })
 		}.maxByOrNull { it.ticks }?.takeIf { it.ticks >= HOP_TICKS }
 	}
 
@@ -215,6 +223,9 @@ internal class SoulSpots(private val cells: WarpCells, private val sight: SoulSi
 
 		/** The click is chosen in one tick and goes out in the next. */
 		const val HOP_TICKS = 3
+
+		/** Degrees. */
+		val TURNS = floatArrayOf(0.0f, -0.3f, 0.3f).toList()
 		const val MOST_JUMP_TICKS = 30
 		const val WALL_STEP = 0.2
 	}

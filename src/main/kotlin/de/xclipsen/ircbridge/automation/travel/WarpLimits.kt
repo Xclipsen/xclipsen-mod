@@ -29,7 +29,7 @@ internal class WarpLimits {
 		val lastCommandMs: Long = NEVER,
 	)
 
-	/** The last warp command of anyone: a bot, the player, another mod. */
+	/** The last warp command of anyone: a bot, the player, another mod. Earlier after [onNoWarp]. */
 	var lastWarpMs = NEVER
 		private set
 	/** The last warp of a trip Hypixel accepted. */
@@ -51,6 +51,11 @@ internal class WarpLimits {
 		lastWarpMs = now
 		sent += now
 		if (sent.size > PER_HOUR) sent.removeFirst()
+	}
+
+	/** Hypixel's answer to the last one: there is no such warp for the player, so nothing moved and the next destination can follow soon. */
+	fun onNoWarp(now: Long) {
+		lastWarpMs = minOf(lastWarpMs, now - WARP_GAP_MS + NO_WARP_GAP_MS)
 	}
 
 	fun onTripWarp(now: Long) {
@@ -112,6 +117,7 @@ internal class WarpLimits {
 		const val NEAR_MS = 10_000L
 		const val COMMAND_GAP_MS = 1_000L
 		const val WARP_GAP_MS = 5_000L
+		const val NO_WARP_GAP_MS = 1_500L
 		const val TRIP_GAP_MS = 30_000L
 		const val PAUSE_MS = 60_000L
 		const val PER_FEW = 4

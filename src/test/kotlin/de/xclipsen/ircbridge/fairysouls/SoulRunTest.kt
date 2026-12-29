@@ -399,13 +399,31 @@ class SoulRunTest {
 	}
 
 	@Test
-	fun `no answer is three clicks and no mark`() {
+	fun `without an answer it clicks twice from each of three places, and that is no mark`() {
 		val game = Game(counted(0))
 		game.answers = { soul, _ -> if (soul === souls[0]) null else SoulEvidence.CLICK }
 		val run = game.play()
-		assertEquals(3, game.clicks.count { it == souls[0].id })
-		assertEquals("no answer to 3 clicks", run.leftOut.single().reason)
+		assertEquals(6, game.clicks.count { it == souls[0].id })
+		assertEquals(3, game.trips.count { it == "stand 30" })
+		assertEquals("no answer to 6 clicks", run.leftOut.single().reason)
 		assertTrue(souls[0].id !in game.profile.found)
+	}
+
+	@Test
+	fun `with places of every kind eight clicks are enough`() {
+		val game = Game(counted(2, 1, 2))
+		game.kinds[souls[0].id] = SoulBody.Stand.entries.toSet()
+		game.answers = { _, _ -> null }
+		assertEquals("no answer to 8 clicks", game.play().leftOut.single().reason)
+		assertEquals(listOf("near 30", "stand 30", "stand 30", "stand 30", "spot 30"), game.trips)
+	}
+
+	@Test
+	fun `another place may do it`() {
+		val game = Game(counted(2, 1, 2))
+		game.answers = { _, _ -> if (game.trips.count { it == "stand 30" } == 2) SoulEvidence.CLICK else null }
+		assertEquals(1, game.play().foundNow)
+		assertEquals(3, game.clicks.size)
 	}
 
 	@Test
@@ -473,13 +491,15 @@ class SoulRunTest {
 	}
 
 	@Test
-	fun `the middle of a cell comes first and a jump last`() {
-		for ((kinds, trip) in listOf(SoulBody.Stand.entries.toSet() to "stand 30", setOf(SoulBody.Stand.HOP) to "hop 30")) {
+	fun `the middle of a cell comes first, then a spot and a jump, and without a free look at the head last`() {
+		val order = listOf("stand 30", "spot 30", "hop 30", "part_middle 30", "part_spot 30", "part_hop 30")
+		for ((index, trip) in order.withIndex()) {
+			val kinds = SoulBody.Stand.entries.drop(index).toSet()
 			val game = Game(counted(2, 1, 2))
 			game.kinds[souls[0].id] = kinds
 			assertEquals(1, game.play().foundNow)
 			assertEquals(trip, game.trips.last())
-			assertEquals(SoulBody.Stand.MIDDLE in kinds, game.steps == 0)
+			assertEquals(!kinds.first().isExact, game.steps == 0)
 		}
 	}
 
@@ -628,7 +648,7 @@ class SoulRunTest {
 			game.gone.clear()
 			repeat(100) { if (!game.run.isDone) game.step() }
 			assertEquals("no place to click it from", game.run.leftOut.single().reason)
-			for (kind in listOf(SoulBody.Stand.SPOT, SoulBody.Stand.HOP)) assertEquals(1, game.asked.count { it == kind }, "$kind, late $isLate")
+			for (kind in SoulBody.Stand.entries - SoulBody.Stand.MIDDLE) assertEquals(1, game.asked.count { it == kind }, "$kind, late $isLate")
 		}
 	}
 

@@ -6,16 +6,24 @@ import java.util.Locale
 internal interface SoulBody : CountBody, WalkBody {
 	enum class Trip { RUNNING, ARRIVED, FAILED }
 
-	/** Which places to click a soul from; what comes first needs less. */
-	enum class Stand {
+	/**
+	 * Which places to click a soul from; what comes first needs less, or is more likely to get an answer: Hypixel gave none to clicks
+	 * on a soul of which only a strip beside a block was to be seen, so the places with a free look at its head come first ([isClear]).
+	 */
+	enum class Stand(val isClear: Boolean, val isExact: Boolean) {
 		/** Wherever in a cell the way ends. */
-		MIDDLE,
+		MIDDLE(true, false),
 
 		/** An exact spot, reached with small sneaked steps ([step]): beside the middle of a cell, or at its edge. */
-		SPOT,
+		SPOT(true, true),
 
 		/** A spot to jump on, with the click in the air. */
-		HOP,
+		HOP(true, true),
+
+		/** The same three, from where any part of it is to be seen. */
+		PART_MIDDLE(false, false),
+		PART_SPOT(false, true),
+		PART_HOP(false, true),
 	}
 
 	enum class Exit {
@@ -61,10 +69,10 @@ internal interface SoulBody : CountBody, WalkBody {
 	/** Sets out for the quickest place of the kind [stand] to click [soul] from that is not in one of the cells [without]; false when there is none. */
 	fun goToStand(soul: FairySoul, stand: Stand, without: Set<Long>): Boolean
 
-	/** Once the way to a [Stand.SPOT] or [Stand.HOP] is over: a tick of the steps to the spot itself; true when the feet rest there. */
+	/** Once the way to an exact [Stand] is over: a tick of the steps to the spot itself; true when the feet rest there. */
 	fun step(soul: FairySoul): Boolean
 
-	/** At a [Stand.SPOT] or [Stand.HOP]: the body is in lava, or fell off it. */
+	/** At an exact [Stand]: the body is in lava, or fell off it. */
 	val isOffSpot: Boolean
 
 	/** Turns to [soul] and clicks it as soon as it is under the crosshair. */
@@ -141,6 +149,9 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 	/** The feet cells the current soul could not be clicked from, by the kind of place each was, and how often that was so with each kind. */
 	private val badStands = SoulBody.Stand.entries.associateWith { HashSet<Long>() }
 	private val tries = IntArray(SoulBody.Stand.entries.size)
+
+	/** Clicks from the place it stands at; [clicks] are those of all. */
+	private var clicksHere = 0
 
 	/** The kind of place it goes to or stands at. */
 	private var stand = SoulBody.Stand.MIDDLE
@@ -264,6 +275,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 	private fun goToStand(soul: FairySoul, kind: SoulBody.Stand): Boolean {
 		if (!body.sees(soul) || !body.goToStand(soul, kind, badStands.getValue(kind))) return false
 		stand = kind
+		clicksHere = 0
 		enter(State.STAND)
 		return true
 	}
@@ -302,7 +314,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 			SoulBody.Trip.RUNNING -> Unit
 			SoulBody.Trip.ARRIVED -> {
 				lastNoWay = null
-				if (stand != SoulBody.Stand.MIDDLE) return enter(State.STEP)
+				if (stand.isExact) return enter(State.STEP)
 				body.hold()
 				aim()
 			}
@@ -411,7 +423,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 
 	/** At an exact spot the way is over and gets the body out of nothing any more: the next one, or the end for this soul, does. */
 	private fun isOffSpot(soul: FairySoul): Boolean {
-		if (stand == SoulBody.Stand.MIDDLE || !body.isOffSpot) return false
+		if (!stand.isExact || !body.isOffSpot) return false
 		tryElsewhere(soul, "it did not stay at the exact spot to click it from")
 		return true
 	}
@@ -444,6 +456,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		when (body.click(soul)) {
 			SoulBody.Click.SENT -> {
 				clicks++
+				clicksHere++
 				return enter(State.ANSWER)
 			}
 			SoulBody.Click.NO_STAND -> if (ticks > SEARCH_TICKS) return leaveOut(soul, "nothing hangs there")
@@ -463,11 +476,19 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		if (isTooLong(soul) || isOffSpot(soul)) return
 		if (body.clickDropped) {
 			clicks--
+			clicksHere--
 			return if (hasAimed) tryElsewhere(soul, NEVER_AIMED) else enter(State.CLICK)
 		}
 		if (ticks <= ANSWER_TICKS) return
-		if (clicks >= MOST_CLICKS) leaveOut(soul, "no answer to $clicks clicks") else aim()
+		when {
+			clicks >= MOST_CLICKS -> leaveOut(soul, noAnswer())
+			// It may be the place: Hypixel does not say why it takes no click.
+			clicksHere >= CLICKS_HERE -> tryElsewhere(soul, noAnswer())
+			else -> aim()
+		}
 	}
+
+	private fun noAnswer() = "no answer to $clicks clicks"
 
 	/** The game's answer to a click, also to one of the player's own. [soul] null: it cannot be told which one it was. */
 	fun onAnswer(by: SoulEvidence, soul: FairySoul?) {
@@ -559,7 +580,10 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		private const val STEP_TICKS = 80L
 		private const val MOST_STANDS = 3
 		private const val ANSWER_TICKS = 20L
-		private const val MOST_CLICKS = 3
+		private const val CLICKS_HERE = 2
+
+		/** From all places together. */
+		private const val MOST_CLICKS = 8
 		const val MOST_DEATHS = 3
 
 		/** Longer than [SoulLedger.LAG_MS]: the counts are behind an answer for so long. */

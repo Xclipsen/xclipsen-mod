@@ -129,6 +129,9 @@ internal class PortalTrip(
 	/** It walks, by the bot's keys and camera: a screen of the player's own stops the bot then. Otherwise it only waits. */
 	val steers: Boolean get() = state == State.GOING && (phase == Phase.WALK || phase == Phase.BOARD)
 
+	/** As [IslandTrip.heldBy]. */
+	val heldBy: String? get() = if (state == State.GOING && phase == Phase.WARP) trip.heldBy else null
+
 	/** The minutes it still waits for the loop guard, for the player; null: it does not. */
 	val restMinutes: Int? get() = if (state == State.GOING && phase == Phase.REST) ((restUntilMs - clock + 59_999L) / 60_000L).toInt().coerceAtLeast(1) else null
 
