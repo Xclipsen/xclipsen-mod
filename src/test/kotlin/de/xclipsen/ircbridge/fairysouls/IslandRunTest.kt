@@ -144,6 +144,7 @@ class IslandRunTest {
 		}
 
 		override fun goNear(soul: FairySoul) = go(soul)
+		override fun goInReach(soul: FairySoul) = go(soul)
 
 		private fun go(soul: FairySoul) {
 			assertEquals(soul.island, at, "walks to ${soul.id} from another island")
