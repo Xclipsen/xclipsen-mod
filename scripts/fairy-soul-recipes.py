@@ -24,6 +24,10 @@ FILE = os.path.join(DATA, 'fairy-soul-recipes.json')
 
 # The words of the recipes that can be told SoulRecipes. `along` is SkyHanni's way and comes first; the recipes only name what comes after it.
 WORDS = {'go', 'walk', 'fall', 'sink', 'swim'}
+# The kinds of recipes.json that are taken. The others need a word of their own first; docs/auto-fairy-souls.md lists them. Add the kind here with the word.
+KINDS = ('graph', 'water', 'drop')
+# Those of them that start where the Traveler gets to by itself, without SkyHanni's way.
+OWN_WAY = ('water', 'drop')
 # Bends on the way to a point the recipes leave out: the steps go straight from one to the next.
 BENDS = {
     ('galatea_-565_95_17', (-560.5, 93, 14.5)): [[-560.5, 92, 13.5]],
@@ -90,15 +94,17 @@ def steps(recipe):
 
 def build(recipes, souls, repo):
     lines = []
-    wanted = [(recipe, True) for recipe in recipes['souls'] if recipe['kind'] in ('graph', 'water', 'drop')] + [(recipe, False) for recipe in recipes['withoutTerrain']]
+    wanted = [(recipe, True) for recipe in recipes['souls'] if recipe['kind'] in KINDS] + [(recipe, False) for recipe in recipes['withoutTerrain']]
     for recipe, only in wanted:
         soul = souls.get(recipe['id']) or sys.exit(f"{recipe['id']} is not in the list")
         unknown = sorted({step['do'] for step in recipe.get('steps', [])} - WORDS)
         if unknown:
             print(f"{recipe['id']} stays out: the mod does not know {', '.join(unknown)} yet")
             continue
-        along = [] if recipe.get('kind') in ('water', 'drop') else [{'along': way(repo, soul)}]
+        along = [] if recipe.get('kind') in OWN_WAY else [{'along': way(repo, soul)}]
         lines.append({'id': recipe['id'], **({'only': True} if only else {}), 'steps': along + steps(recipe)})
+    others = sorted({recipe['kind'] for recipe in recipes['souls']} - set(KINDS))
+    print(f"{sum(recipe['kind'] in others for recipe in recipes['souls'])} more are of a kind not taken yet: {', '.join(others)}")
     return {'format': 1, 'recipes': sorted(lines, key=lambda line: line['id'])}
 
 

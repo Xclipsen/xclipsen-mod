@@ -266,6 +266,23 @@ the mod does not know stays out and is gone to as any other. After an update of 
 python3 -I scripts/fairy-soul-recipes.py data/research/auto-fairy-souls/recipes/recipes.json <SkyHanni repo>
 ```
 
+Of the 60 offline recipes 22 are in the file, and the 23 souls without stored terrain with SkyHanni's way alone. Still to come, by what `recipes.json` says (`kind` and the words of the steps; its `words` explain them):
+
+| Needs | Souls |
+|---|---|
+| etherwarp onto a named block | `galatea_-620_66_32`, `dungeon_hub_-139_46_-1`, `dungeon_hub_-4_21_-17`, `deep_caverns_-20_118_-438`, `torrhus_canyon_-554_94_256`, `crimson_isle_-383_71_-883`, `dwarven_mines_-139_220_-89` |
+| dig | `dwarven_mines_-19_121_397`, `dwarven_mines_111_160_412`, `hub_-207_100_66` (etherwarp too), `spider_den_-180_68_-306`, `spider_den_-194_67_-323`, `the_park_-458_118_-85` |
+| Superboom TNT | `the_park_-475_100_-65` (a guess) |
+| launch pad | `the_park_-339_99_67`, `the_park_-370_89_-44` (water too), `the_park_-434_121_56` |
+| ladder below its rim | `the_farming_islands_387_78_-365`, `crimson_isle_-480_104_-593`, `gold_mines_41_62_-330` (etherwarp too) |
+| lava, with the click or the etherwarp out of it in time | `crimson_isle_-412_58_-935`, `crimson_isle_-606_154_-800`, `dwarven_mines_155_189_123` |
+| etherwarp or click in flight | `galatea_-696_76_-44`, `hub_-195_55_153`, `hub_-261_56_115`, `the_end_-492_21_-175` |
+
+The other 11 (`edge` and `etherwarp` with nothing but a `go`, or a hop) should need no recipe: the exact stands and the direct etherwarp are meant for them. For a new word: a step in
+`SoulRecipes`, what the body does with it in `RecipeWalk` and `SoulRun`, the word in `WORDS` and the kind in `KINDS` of the script, and a
+proof on the stored map as in `BodyStepsTest`. Between two `move`s the body goes straight; where `recipes.json` leaves a
+bend out, it goes into `BENDS`.
+
 `needs` is filled in by hand, from the wiki. It says what the way to a soul may ask for:
 
 | Word | Meaning |
