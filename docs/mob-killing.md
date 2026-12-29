@@ -49,6 +49,8 @@ slot of its own. When several entries fit, the highest priority counts, then the
   its click leaves, or from the landing of a Wither Impact, again every second. They are good for 2 s.
 - When there is nothing to go by yet, the feet run up to 5 ticks' way on towards the nearest mob in sight, and the search begins at the
   cell they run to (`Traveler.survey`, `start`). A mob that comes into reach meanwhile is fought at once.
+- **On the way** a slow player sprint-jumps where that is faster (`docs/travel.md`), but none begins that would come down within 5.5 blocks
+  of the target: about the last 12 are run, as a fight begins with the feet on the ground.
 
 Another player is at a mob when they swing at it (5 blocks), when it takes damage that is not the bot's with them within 8 blocks, or
 when they stand within 3 blocks and look at it. That holds for 5 s. A mob the bot has hit already it keeps.

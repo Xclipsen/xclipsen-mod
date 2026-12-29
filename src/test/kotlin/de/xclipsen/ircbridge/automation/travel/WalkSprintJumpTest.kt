@@ -22,7 +22,7 @@ class WalkSprintJumpTest {
 		}
 		val rows = ArrayList<Int>()
 		var stood = 2
-		val walk = assertNotNull(walk(grid, body, goal, planned = physics, sprintJumps = jumps) { _, keys ->
+		val walk = assertNotNull(walk(grid, body, goal, planned = physics, sprintJumps = { jumps }) { _, keys ->
 			if (body.onGround && keys.jump) {
 				if (stood > 0) rows += 1 else rows[rows.lastIndex]++
 				stood = 0
@@ -89,6 +89,24 @@ class WalkSprintJumpTest {
 			val end = WalkCells.standingCell(grid, 60.5, if (grid.info(60, 100, 0) === WalkGrid.AIR) 97.0 else 101.0, 0.5)
 			val run = run(grid, assertNotNull(end))
 			assertTrue(run.rows.size >= 2 && run.rows.all { it >= 2 }, "rows ${run.rows}")
+		}
+	}
+
+	@Test
+	fun `when no more may begin the row ends with the jump it is in, and the run goes on`() {
+		val grid = WalkGrid.floor(x1 = 70)
+		val goal = cell(60, 100, 0)
+		for (stop in 30..60) {
+			val body = WalkBody(grid, 0.5, 100.0, 0.5, RIFT).also { it.yaw = -90.0f }
+			var late = 0
+			var flights = 0
+			var slowest = 1.0
+			val walk = assertNotNull(walk(grid, body, goal, sprintJumps = { it <= stop }) { tick, keys ->
+				if (body.onGround && keys.jump) if (tick > stop) late++ else flights++
+				if (tick in stop..stop + 40) slowest = minOf(slowest, hypot(body.vx, body.vz))
+			})
+			assertTrue(walk.arrived && flights > 0 && late == 0, "after $stop ticks: $flights jumps, $late late, at ${walk.at}")
+			assertTrue(slowest > 0.1, "after $stop ticks it slows down to $slowest")
 		}
 	}
 

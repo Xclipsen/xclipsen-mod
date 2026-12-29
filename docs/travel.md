@@ -285,7 +285,9 @@ In the air the keys push the same at every Speed, so a slow run gets on faster i
   portal within 12 blocks (`PadGuard.isNear`). A row begins with two good jumps at least and is asked for again at every landing. The
   key stays down through it and goes up in the air before the last landing. With an AOTV there are none: its warps begin on the ground.
 - **What a module sees of it:** a flight lasts 12 ticks (21 with Jump Boost IV), `player.onGround()` is false meanwhile, and a
-  `pause()` in it comes to rest up to 3 blocks further on. To the server it is vanilla's own jump key, no other packet.
+  `pause()` in it comes to rest up to 3 blocks further on. One that needs the feet on the ground soon sets `Traveler.sprintJumps = false`:
+  a flight ends as it began, and no other follows (Mob Killing does near its target). To the server it is vanilla's own jump key, no
+  other packet.
 
 ### Water
 

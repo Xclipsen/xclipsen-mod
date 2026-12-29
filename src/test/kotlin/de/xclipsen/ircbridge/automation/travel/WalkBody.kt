@@ -96,12 +96,12 @@ internal class WalkOutcome(
 
 /**
  * The walk from the feet of [body] to [goal] as the walker does it, planned with [planned] and with the camera turning on
- * the way; null without a path. [from] plans it from another cell than the feet's, [sprintJumps] as in [WalkSteering.update]. [each] sees every
+ * the way; null without a path. [from] plans it from another cell than the feet's, [sprintJumps] as in [WalkSteering.update], tick by tick. [each] sees every
  * tick before the body moves.
  */
 internal fun walk(
 	grid: WalkGrid, body: WalkBody, goal: Long, maxTicks: Int = 600, planned: WalkPhysics = WalkPhysics(speed = body.speed), from: Long? = null,
-	random: java.util.Random = java.util.Random(1L), sprintJumps: Boolean = false, each: (Int, WalkSteering) -> Unit = { _, _ -> },
+	random: java.util.Random = java.util.Random(1L), sprintJumps: (Int) -> Boolean = { false }, each: (Int, WalkSteering) -> Unit = { _, _ -> },
 ): WalkOutcome? {
 	val start = from ?: WalkCells.standingCell(grid, body.x, body.y, body.z) ?: return null
 	val search = WalkSearch(grid, start, goal, physics = planned)
@@ -130,7 +130,7 @@ internal fun walk(
 		}
 		aim = body.aim(steer, aim)
 		body.read(input, aim, planned)
-		steering.update(steer, input, sprintJumps = sprintJumps)
+		steering.update(steer, input, sprintJumps = sprintJumps(tick))
 		if (steering.sneak) sneaked++
 		if (steering.jump) jumps++
 		each(tick, steering)
