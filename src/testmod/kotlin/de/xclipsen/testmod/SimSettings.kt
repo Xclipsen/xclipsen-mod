@@ -558,8 +558,8 @@ object SimSettings {
 	val SOUL_MENU_LAG = int("soulMenuLag", Category.SOULS, 5, 0, 200, "ticks", "From a command or a click to the menu it opens.")
 	val SOUL_ANSWER_DELAY = int("soulAnswerDelay", Category.SOULS, 3, 0, 200, "ticks", "From a click on a soul to its line in the chat, on top of inputLatency.")
 
-	/** Not measured: with -1.25 the head fills the listed block. */
-	val SOUL_STAND_UP = double("soulStandUp", Category.SOULS, -1.25, -3.0, 3.0, "blocks", "Feet of a soul's armor stand above the listed block's floor.")
+	/** Measured in the game on 2026-12-29: the same at the 15 souls of the Spider's Den and The End in la's log. */
+	val SOUL_STAND_UP = double("soulStandUp", Category.SOULS, -1.45, -3.0, 3.0, "blocks", "Feet of a soul's armor stand above the listed block's floor.")
 	val SOUL_STAND_ASIDE = double("soulStandAside", Category.SOULS, 0.0, -3.0, 3.0, "blocks", "How far east of the listed block's middle the stand is.")
 
 	val SOUL_DEATH_AT = int("soulDeathAt", Category.SOULS, 0, 0, 100, "", "The player dies beside the n-th missing soul they come to (0 = never).")

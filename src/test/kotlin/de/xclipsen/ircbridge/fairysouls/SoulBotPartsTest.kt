@@ -224,8 +224,8 @@ class SoulBotPartsTest {
 		assertNull(aim(WalkGrid.floor(), Vec3(13.8, 101.62, 0.5), box))
 	}
 
-	/** The feet of the simulation's armor stands are 1.25 blocks below the listed place. */
-	private fun low(x: Int, y: Int, z: Int) = AABB(x + 0.25, y - 1.25, z + 0.25, x + 0.75, y + 0.725, z + 0.75)
+	/** The feet of the game's armor stands are 1.45 blocks below the listed place. */
+	private fun low(x: Int, y: Int, z: Int) = AABB(x + 0.25, y - 1.45, z + 0.25, x + 0.75, y + 0.525, z + 0.75)
 
 	private val stone get() = Blocks.STONE.defaultBlockState()
 
