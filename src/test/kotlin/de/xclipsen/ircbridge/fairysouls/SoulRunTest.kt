@@ -89,6 +89,19 @@ class SoulRunTest {
 
 		override fun move(points: List<BodyStep>) = go(goal!!, "move", points.last().x.toInt())
 
+		/** How it ends to dig: the reason not to go on, and whether that is so everywhere. */
+		var digEnd: () -> Pair<DigSteps.State, String> = { DigSteps.State.DONE to "" }
+		override var hasBoom = true
+		private var dug = Long.MAX_VALUE
+		override val digging: DigSteps.State get() = if (tick < dug) DigSteps.State.RUNS else digEnd().first
+		override val digProblem: String get() = digEnd().second
+
+		override fun dig(step: SoulStep.Dig) {
+			trips += (if (step.isBoom) "boom " else "dig ") + step.blocks.joinToString(",") { it.x.toString() }
+			goal = null
+			dug = tick + 30
+		}
+
 		override fun isLoaded(at: BlockPos): Boolean = true
 
 		/** How to get to one of the souls. */
@@ -220,6 +233,96 @@ class SoulRunTest {
 	private fun many(): Game {
 		val all = souls(9)
 		return Game(FairySoulProfile().also { SoulLedger.count(it, all, 0, all.size, 1) }, all)
+	}
+
+	/** To the first soul: a cell, two blocks to dig, and the cell behind them. */
+	private fun Game.behindBlocks(isBoom: Boolean = false) {
+		val blocks = if (isBoom) listOf(BlockPos(21, 71, 0)) else listOf(BlockPos(21, 71, 0), BlockPos(21, 70, 0))
+		recipe = SoulRecipe(all[0], true, listOf(SoulStep.Go(BlockPos(20, 70, 0)), SoulStep.Dig(blocks, isBoom), SoulStep.Go(BlockPos(29, 70, 0))))
+	}
+
+	@Test
+	fun `behind blocks it goes to the very cell, digs, goes on and clicks`() {
+		val game = Game(counted(0))
+		game.behindBlocks()
+		// In sight from the start, but no way leads there before it has dug.
+		game.seesFrom = 25
+		val run = game.play()
+		assertEquals(3, run.foundNow)
+		assertEquals(listOf("cell 20", "dig 21,21", "leg 29", "stand 30"), game.trips.take(4))
+	}
+
+	@Test
+	fun `what does not break is not tried again`() {
+		val game = Game(counted(0))
+		game.behindBlocks()
+		game.digEnd = { DigSteps.State.HOPELESS to "the gravel in front of it does not break" }
+		val run = game.play()
+		assertEquals(1, game.trips.count { it.startsWith("dig") })
+		assertEquals("Safari: 2 found now, 0 already found, 1 left out: 30 70 0 (the gravel in front of it does not break).", run.summary("Safari"))
+	}
+
+	@Test
+	fun `pushed off the place it digs once more, and then no more`() {
+		val game = Game(counted(0))
+		game.behindBlocks()
+		var pushes = 1
+		game.digEnd = { if (game.trips.count { it.startsWith("dig") } <= pushes) DigSteps.State.FAILED to "something took it off the way" else DigSteps.State.DONE to "" }
+		assertEquals(3, game.play().foundNow)
+		assertEquals(listOf("cell 20", "dig 21,21", "cell 20", "dig 21,21", "leg 29"), game.trips.take(5))
+
+		val pushed = Game(counted(0))
+		pushed.behindBlocks()
+		pushes = 9
+		pushed.digEnd = { DigSteps.State.FAILED to "something took it off the way" }
+		assertEquals(listOf("something took it off the way"), pushed.play().leftOut.map { it.reason })
+		assertEquals(2, pushed.trips.count { it.startsWith("dig") })
+	}
+
+	@Test
+	fun `at most twice it digs to one soul, whatever comes after`() {
+		val game = Game(counted(0))
+		game.behindBlocks()
+		// It closed again before the bot was through, and once the others are taken it is the same.
+		game.noWay = { it === souls[0] && game.trips.last() == "leg 29" }
+		val run = game.play()
+		assertEquals(2, run.foundNow)
+		assertTrue(game.trips.count { it.startsWith("dig") } == 2, "${game.trips}")
+		assertTrue(run.isDone)
+
+		val deadly = Game(counted(0))
+		deadly.behindBlocks()
+		deadly.digEnd = {
+			if (deadly.trips.last().startsWith("dig")) {
+				deadly.x = 0.0
+				deadly.run.onDeath()
+			}
+			DigSteps.State.RUNS to ""
+		}
+		val end = deadly.play()
+		assertEquals(2, deadly.trips.count { it.startsWith("dig") })
+		assertEquals(listOf("digging there 2 times did not help"), end.leftOut.map { it.reason })
+	}
+
+	@Test
+	fun `without Superboom TNT it does not even set out for a wall`() {
+		val game = Game(counted(0))
+		game.behindBlocks(isBoom = true)
+		game.hasBoom = false
+		val run = game.play()
+		assertEquals(listOf("no Superboom TNT in the hotbar"), run.leftOut.map { it.reason })
+		assertTrue(game.trips.none { it.endsWith(" 20") || it.startsWith("boom") }, "${game.trips}")
+		assertEquals(2, run.foundNow)
+
+		val armed = Game(counted(0))
+		armed.behindBlocks(isBoom = true)
+		assertEquals(3, armed.play().foundNow)
+		assertEquals(listOf("cell 20", "boom 21", "leg 29"), armed.trips.take(3))
+		// Gravel needs none.
+		val gravel = Game(counted(0))
+		gravel.behindBlocks()
+		gravel.hasBoom = false
+		assertEquals(3, gravel.play().foundNow)
 	}
 
 	@Test

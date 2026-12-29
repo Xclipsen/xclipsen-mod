@@ -6,8 +6,8 @@
 RECIPES_JSON is data/research/auto-fairy-souls/recipes/recipes.json (kept on netcup, not in this repository). Taken from it are the souls
 that rest on SkyHanni's way: those without a way on the stored map (`only`: there the usual way is not even tried) and those the map does
 not have at all. The way itself is SkyHanni's graph's, from where the island is entered to the soul. And those behind water or down a
-ledge (`only` as well): there the body goes by itself from a cell the Traveler reaches, one `move` (feet, not a cell) after the other. A
-recipe with a word the mod does not know yet (WORDS) stays out, and the bot goes to that soul as to any other.
+ledge (`only` as well): there the body goes by itself from a cell the Traveler reaches, one `move` (feet, not a cell) after the other. And
+those behind blocks (`only`), which `dig` breaks one after the other and `boom` blows open (DIGS). A recipe with a word the mod does not know yet (WORDS) stays out, and the bot goes to that soul as to any other.
 
 --check writes nothing and fails when the bundled file is not what the two inputs give. Both are untrusted input, hence -I. After an update
 put the revision into src/main/resources/assets/xclipsen/licenses.
@@ -25,9 +25,9 @@ FILE = os.path.join(DATA, 'fairy-soul-recipes.json')
 # The words of the recipes that can be told SoulRecipes. `along` is SkyHanni's way and comes first; the recipes only name what comes after it.
 WORDS = {'go', 'walk', 'fall', 'sink', 'swim'}
 # The kinds of recipes.json that are taken. The others need a word of their own first; docs/auto-fairy-souls.md lists them. Add the kind here with the word.
-KINDS = ('graph', 'water', 'drop')
+KINDS = ('graph', 'water', 'drop', 'dig', 'boom')
 # Those of them that start where the Traveler gets to by itself, without SkyHanni's way.
-OWN_WAY = ('water', 'drop')
+OWN_WAY = ('water', 'drop', 'dig', 'boom')
 # What the body does instead of going straight to a point of the recipes: around a bend they leave out, on to where the Traveler can take
 # over again (with two blocks of air over the water), or to where nothing is between its eyes and the soul's head: Hypixel may take no other click.
 BENDS = {
@@ -44,6 +44,43 @@ CELLS = {
     ('galatea_-737_101_-17', (-716, 93, -12)): [-716, 93, -14],
     # On land, not at the top of the waterfall: past that is the void.
     ('the_farming_islands_138_72_-587', (137, 85, -589)): [139, 89, -589],
+}
+# All steps to the souls behind blocks, in place of those of the recipes: worked out on the stored map so that each block is in sight and in
+# reach from the cell before it, nothing is broken under the feet and nothing falls (from the top down), and in the end the soul's head is in
+# free sight (DigGroundTest walks through them).
+DIGS = {
+    # Any place next to the leaves is as good; from this one the head is in sight past them.
+    'hub_-207_100_66': [{'go': [-208, 99, 68]}, {'dig': [[-207, 100, 67]]}, {'go': [-208, 99, 68]}],
+    # A heap of gravel in front of a hole one block high. Over it is stone.
+    'spider_den_-180_68_-306': [
+        {'go': [-180, 67, -302]},
+        {'dig': [[-180, 70, -303], [-180, 69, -303], [-180, 68, -303], [-180, 67, -303], [-180, 68, -304], [-180, 68, -305]]},
+        {'go': [-180, 67, -303]},
+    ],
+    # A barrel full of gravel. Straight down to the soul would be a shaft nobody gets out of, so there are stairs down beside it.
+    'spider_den_-194_67_-323': [
+        {'go': [-196, 70, -324]},
+        {'dig': [[-195, 70, -324], [-195, 69, -324], [-194, 71, -324], [-194, 70, -324], [-194, 69, -324], [-194, 68, -324]]},
+        {'go': [-194, 68, -324]},
+        {'dig': [[-194, 71, -323], [-194, 70, -323], [-194, 69, -323], [-194, 68, -323], [-194, 67, -323]]},
+        {'go': [-194, 68, -324]},
+    ],
+    # The ice fills the tunnel. Straight through it, without a jump: over it is stone, and it grows back behind.
+    'dwarven_mines_111_160_412': [
+        {'go': [111, 163, 403]},
+        {'dig': [[111, 164, 404], [111, 163, 404], [111, 164, 405], [111, 163, 405], [111, 164, 406], [111, 163, 406], [111, 163, 407]]},
+        {'go': [110, 160, 411]},
+    ],
+    # Through the ice of the lake beside the feet, down to the wall and through that on the same breath. No one says what breaks it.
+    'dwarven_mines_-19_121_397': [
+        {'go': [-6, 132, 391]}, {'dig': [[-7, 131, 391]]}, {'move': [-6.5, 124, 391.5]},
+        {'dig': [[-9, 125, 391], [-9, 124, 391], [-10, 125, 391], [-10, 124, 391]]}, {'move': [-12.5, 123, 391.5]}, {'go': [-20, 120, 396]},
+    ],
+    # The gap behind the leaves is one and a half blocks high: crouched as far into it as the stairs over it let the body, the point being
+    # beyond them. Only from there the head is in sight.
+    'the_park_-458_118_-85': [{'go': [-460, 119, -83]}, {'dig': [[-459, 119, -83]]}, {'go': [-459, 119, -83]}, {'move': [-458.5, 119, -83.65]}],
+    # A guess: the map is solid there. SkyHanni's place for it is inside a patch of other blocks than those around it, the wall most likely.
+    'the_park_-475_100_-65': [{'go': [-472, 101, -66]}, {'boom': [-474, 101, -66]}, {'go': [-475, 101, -66]}],
 }
 # A node of the graph so near to a soul's listed `near` is that soul's.
 NODE = 1.0
@@ -91,6 +128,8 @@ def middle(cell):
 
 def steps(recipe):
     """The steps as SoulRecipes reads them."""
+    if recipe['id'] in DIGS:
+        return DIGS[recipe['id']]
     found = []
     for step in recipe.get('steps', []):
         if step['do'] == 'go':
@@ -109,7 +148,7 @@ def build(recipes, souls, repo):
     wanted = [(recipe, True) for recipe in recipes['souls'] if recipe['kind'] in KINDS] + [(recipe, False) for recipe in recipes['withoutTerrain']]
     for recipe, only in wanted:
         soul = souls.get(recipe['id']) or sys.exit(f"{recipe['id']} is not in the list")
-        unknown = sorted({step['do'] for step in recipe.get('steps', [])} - WORDS)
+        unknown = sorted({step['do'] for step in recipe.get('steps', [])} - WORDS) if recipe['id'] not in DIGS else []
         if unknown:
             print(f"{recipe['id']} stays out: the mod does not know {', '.join(unknown)} yet")
             continue

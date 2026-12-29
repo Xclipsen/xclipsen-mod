@@ -158,6 +158,9 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 	private var moves: BodySteps? = null
 	private var air = AirGauge()
 
+	/** The blocks it breaks ([dig]); [moves] may hold the body in the water meanwhile. */
+	private var digs: DigSteps? = null
+
 	/** For the log: the least since the body was last let go ([hold]). */
 	private var leastAir = Int.MAX_VALUE
 	private var leastHealth = Float.MAX_VALUE
@@ -381,6 +384,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		if (!isRunning) return
 		val text = message.string
 		traveler.onMessage(text)
+		digs?.onMessage(text)
 		if (overlay) return
 		islandTrip.onMessage(text, System.currentTimeMillis())
 		wayOut.onMessage(text, System.currentTimeMillis())
@@ -472,6 +476,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		traveler.tick(client)
 		tickWayOut()
 		tickMoves(client, player)
+		digs?.tick()
 		if (traveler.status == Traveler.Status.FAILED && traveler.failure?.isFailsafe == true) {
 			if (islandTrip.expectsMove) return takenAway("a late warp")
 			// Falling to one's death is a bad fall first: the chat may still say so.
@@ -532,6 +537,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		if (moved || before == null || before.distanceTo(here) <= JUMP_BLOCKS || traveler.ownTeleport(tick)) return
 		deathWatch.onJump(String.format(Locale.ROOT, "unexpected teleport (%.1f blocks) not caused by the bot", before.distanceTo(here)), tick)
 		moves?.stop("something took it off the way")
+		digs?.stop("something took it off the way")
 		letBodyGo()
 		traveler.hold()
 	}
@@ -734,9 +740,29 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 
 	override fun move(points: List<BodyStep>) {
 		traveler.stop()
+		endDig()
 		air = AirGauge()
 		moves = BodySteps(points)
 		LOGGER.info("Auto Fairy Souls: by itself from {} {} {} to {}", x.toInt(), y.toInt(), z.toInt(), points.joinToString { "${it.x} ${it.y} ${it.z}" })
+	}
+
+	override fun dig(step: SoulStep.Dig) {
+		// In the water the last move keeps the body where it is.
+		if (moves == null) hold()
+		digs = DigSteps(step, DigHands)
+		LOGGER.info("Auto Fairy Souls: {} from {} {} {}: {}", if (step.isBoom) "blows up" else "digs", format(x), format(y), format(z), step.blocks.joinToString { "${it.toShortString()} ${DigHands.name(it)}" })
+	}
+
+	override val digging: DigSteps.State get() = digs?.state ?: DigSteps.State.FAILED
+	override val digProblem: String get() = digs?.problem ?: "it was let go"
+	override val hasBoom: Boolean get() = Minecraft.getInstance().player?.let(DigHands::hasBoom) == true
+
+	/** The attack key is up again, and that is over. */
+	private fun endDig() {
+		val digs = digs ?: return
+		LOGGER.info("Auto Fairy Souls: digging: {}", digs.problem.ifEmpty { digs.state.name.lowercase() })
+		this.digs = null
+		DigHands.letGo()
 	}
 
 	private fun tickMoves(client: Minecraft, player: LocalPlayer) {
@@ -845,8 +871,9 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		WalkKeys.sprint = keys.sprint
 	}
 
-	/** Keys and sneak of [step], [hop] and [move] are let go, and that is over. */
+	/** Keys and sneak of [step], [hop], [move] and [dig] are let go, and that is over. */
 	private fun leaveSpot() {
+		endDig()
 		spots = emptyMap()
 		if (spot == null && moves == null) return
 		spot = null

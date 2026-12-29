@@ -22,14 +22,6 @@ import kotlin.test.assertTrue
 
 /** The exact places to click a soul from, on the real ground of the souls that need one. */
 class SoulSpotsTest {
-	/** Armor stands: the box around the head alone, and a whole one whose feet are 1.25 blocks below the listed place, as in the simulation. */
-	private enum class Hitbox(val low: Double, val high: Double) {
-		HEAD(0.0, 0.54),
-		WHOLE(-1.25, 0.725);
-
-		fun at(soul: BlockPos) = AABB(soul.x + 0.25, soul.y + low, soul.z + 0.25, soul.x + 0.75, soul.y + high, soul.z + 0.75)
-	}
-
 	private class Case(val world: BlockWorld, val box: AABB, val name: String) {
 		val sight = world.sight()
 		val spots = SoulSpots(world.cells, sight, box)
