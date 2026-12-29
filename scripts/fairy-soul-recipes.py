@@ -48,25 +48,29 @@ CELLS = {
     ('the_farming_islands_138_72_-587', (137, 85, -589)): [139, 89, -589],
 }
 # All steps, after SkyHanni's way for the kind `graph`, in place of those of the recipes (or without any): tried out on the stored map with the
-# bot's own classes.
+# bot's own classes. The Traveler may stop beside the cell of a `go`, also a block higher on its rim: where the first `move` does not lead on
+# from there, one into the cell comes before it.
 WAYS = {
     # Through the open top of the shaft down its ladder. Its foot burns: off the last rung onto the floor behind the fire, and through the open door.
     'crimson_isle_-480_104_-593': [
         {'go': [-494, 149, -612]}, {'move': [-493.5, 110.1, -614.3]}, {'etherwarp': [-496, 108, -614]},
-        {'go': [-477, 104, -605]}, {'move': [-476.4, 104, -603.5]}, {'move': [-476.4, 104, -600.5]}, {'go': [-479, 105, -594]},
+        {'go': [-477, 104, -605]}, {'move': [-476.5, 104, -604.5]}, {'move': [-476.4, 104, -603.5]}, {'move': [-476.4, 104, -600.5]}, {'go': [-479, 105, -594]},
     ],
     # A pillar with a fire beside the soul, where the Traveler does not land.
     'deep_caverns_-20_118_-438': [{'go': [-32, 109, -388]}, {'etherwarp': [-20, 117, -438]}],
     # Up the stream as far as nothing is over it: crouched there, the head is in free sight.
-    'deep_caverns_-53_50_-456': [{'go': [-54, 50, -452]}, {'move': [-53.5, 49, -452.5]}, {'move': [-53.5, 49, -453.5]}],
+    'deep_caverns_-53_50_-456': [{'go': [-54, 50, -452]}, {'move': [-53.5, 50, -451.5]}, {'move': [-53.5, 49, -452.5]}, {'move': [-53.5, 49, -453.5]}],
     # The Traveler etherwarps up to the banner by itself, once it is in the cave under it.
     'dungeon_hub_-139_46_-1': [],
     # The same up to a leaf, and down a cliff: from here it finds them every time.
     'dwarven_mines_-139_220_-89': [{'go': [-128, 203, -63]}],
     'hub_-261_56_115': [{'go': [-264, 86, 121]}],
     # Down a hole with a ladder that begins under its rim; the second one ends at a pool.
-    'the_farming_islands_387_78_-365': [{'go': [390, 85, -367]}, {'move': [390.5, 78, -365.5]}, {'go': [389, 78, -366]}],
-    'gold_mines_41_62_-330': [{'go': [54, 68, -318]}, {'move': [54.5, 64, -318.5]}, {'go': [43, 64, -327]}, {'move': [42.5, 63, -326.5]}, {'move': [42.5, 63, -328.5]}],
+    'the_farming_islands_387_78_-365': [{'go': [390, 85, -367]}, {'move': [390.5, 85, -366.5]}, {'move': [390.5, 78, -365.5]}, {'go': [389, 78, -366]}],
+    'gold_mines_41_62_-330': [
+        {'go': [54, 68, -318]}, {'move': [54.5, 68, -317.5]}, {'move': [54.5, 64, -318.5]},
+        {'go': [43, 64, -327]}, {'move': [43.1, 64, -326.5]}, {'move': [42.5, 63, -326.5]}, {'move': [42.5, 63, -328.5]},
+    ],
     # No /warp leads to their part of the island, but the Traveler gets there from the right one, and in the Park without a launch pad. So first
     # to where that lands: from any other part the bot takes it.
     'the_park_-339_99_67': [{'go': [-266, 79, -18]}, {'go': [-339, 100, 66]}],
@@ -75,11 +79,11 @@ WAYS = {
     'deep_caverns_-48_202_-463': [{'go': [-28, 109, -387]}, {'go': [-48, 203, -463]}],
     # Down with the end of the river. From /warp howl, which is for this part, no way leads there: so to the rim, which is just outside of it.
     'the_park_-370_89_-44': [
-        {'go': [-266, 79, -18]}, {'go': [-367, 99, -48]}, {'move': [-368.5, 96, -47.5]}, {'move': [-368.5, 95, -46.5]}, {'move': [-367.5, 95, -46.5]}, {'move': [-367.5, 95, -45.5]},
-        {'move': [-367.5, 88.3, -45.5]}, {'move': [-368.5, 88, -45.5]}, {'go': [-369, 88, -46]},
+        {'go': [-266, 79, -18]}, {'go': [-367, 99, -48]}, {'move': [-366.5, 99, -47.5]}, {'move': [-368.5, 96, -47.5]}, {'move': [-368.5, 95, -46.5]}, {'move': [-367.5, 95, -46.5]},
+        {'move': [-367.5, 95, -45.5]}, {'move': [-367.5, 88.3, -45.5]}, {'move': [-368.5, 88, -45.5]}, {'go': [-369, 88, -46]},
     ],
-    # Beside it in the pond.
-    'spider_den_-301_92_-171': [{'go': [-302, 94, -171]}, {'move': [-302.5, 92.3, -170.5]}],
+    # Beside it in the pond, in from its rim.
+    'spider_den_-301_92_-171': [{'go': [-302, 94, -171]}, {'move': [-301.6, 94.3, -170.5]}, {'move': [-302.5, 92.3, -170.5]}],
 }
 # The Traveler gets there by itself by now: by etherwarp onto the very block that recipes.json names.
 NEED_NOTHING = {'galatea_-620_66_32', 'dungeon_hub_-4_21_-17', 'torrhus_canyon_-554_94_256'}

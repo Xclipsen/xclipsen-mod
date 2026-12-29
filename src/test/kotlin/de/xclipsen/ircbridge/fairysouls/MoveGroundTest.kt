@@ -24,24 +24,37 @@ class MoveGroundTest {
 	private val recipes = SoulRecipes.parse(SoulRecipes.resource()).associateBy { it.soul.id }
 	private val random = Random(11)
 
+	/** The cell the traveler goes to before the move [key] names. */
+	private fun goal(key: String): BlockPos = assertIs<SoulStep.Go>(recipes.getValue(key.substringBefore(' ')).steps[key.substringAfter(' ').toInt() - 1], key).at
+
 	/** Somewhere in the cell the traveler brought it to. */
 	private fun start(world: BlockWorld, cell: BlockPos, speed: Double): BlockBody {
 		val y = WalkCells.feetY(world.cells, cell.x, cell.y, cell.z)
 		return generateSequence { BlockBody(world, cell.x + random.nextDouble(), y, cell.z + random.nextDouble(), speed) }.take(1000).first { it.fits() && it.held(0.1) }
 	}
 
-	/** Runs the move [key] names from many places at every speed, and shows [check] each body that arrived and stayed for two seconds. */
-	private fun forEachEnd(key: String, check: (SoulRecipe, SoulStep?, BodyStepsRun, String) -> Unit) {
+	/** Where it may leave the body instead: up to a block beside the middle of the cell and up to a block higher, on a rim, with nothing on the straight way over the cell. */
+	private fun rim(world: BlockWorld, cell: BlockPos): List<Vec3> {
+		val steps = -2..2
+		return steps.flatMap { x -> steps.map { z -> x * 0.5 to z * 0.5 } }.filter { (x, z) -> x != 0.0 || z != 0.0 }.mapNotNull { (x, z) ->
+			fun body(y: Double, share: Double) = BlockBody(world, cell.x + 0.5 + x * share, y, cell.z + 0.5 + z * share, 0.1)
+			val y = (16 downTo 0).map { cell.y + it / 16.0 }.firstOrNull { y -> body(y, 1.0).let { it.fits() && it.held(0.02) } } ?: return@mapNotNull null
+			if ((0..10).any { !body(y, it / 10.0).fits() }) null else Vec3(cell.x + 0.5 + x, y, cell.z + 0.5 + z)
+		}
+	}
+
+	/** Runs the move [key] names from many places in the cell before it, or [from] others, at every speed, and shows [check] each body that arrived and stayed for two seconds. */
+	private fun forEachEnd(key: String, from: List<Vec3>? = null, check: (SoulRecipe, SoulStep?, BodyStepsRun, String) -> Unit) {
 		val world = grounds.getValue(key)
 		val recipe = recipes.getValue(key.substringBefore(' '))
 		val index = key.substringAfter(' ').toInt()
 		val points = assertIs<SoulStep.Move>(recipe.steps[index], key).points
-		val from = assertIs<SoulStep.Go>(recipe.steps[index - 1], key).at
-		for (speed in listOf(0.1, 0.4, 0.5)) repeat(12) {
-			val body = start(world, from, speed)
+		for (speed in listOf(0.1, 0.4, 0.5)) repeat(from?.size ?: 12) {
+			val body = from?.get(it)?.let { at -> BlockBody(world, at.x, at.y, at.z, speed) } ?: start(world, goal(key), speed)
 			body.yaw = random.nextFloat() * 360.0f - 180.0f
+			val start = "from ${body.x} ${body.y} ${body.z}"
 			val run = BodyStepsRun(world, body, WalkPhysics(speed = speed, featherFalling = 10), LiquidPhysics(speed, 0.0), points)
-			val name = "$key at speed $speed"
+			val name = "$key at speed $speed $start"
 			assertEquals(BodySteps.State.THERE, run.toEnd(), "$name: ${run.steps.problem} at ${body.x} ${body.y} ${body.z}")
 			repeat(40) { run.tick() }
 			assertEquals(BodySteps.State.THERE, run.steps.state, name)
@@ -54,6 +67,17 @@ class MoveGroundTest {
 	@Test
 	fun `every move on stored ground gets there and stays, also from where it is to walk on`() {
 		for (key in grounds.keys) forEachEnd(key) { _, next, run, name -> if (next is SoulStep.Go) assertTrue(run.body.held(0.05), "$name: at ${run.body.x} ${run.body.y} ${run.body.z}") }
+	}
+
+	@Test
+	fun `every move also begins on the rim beside the cell and a block over it`() {
+		val rims = grounds.keys.associateWith { rim(grounds.getValue(it), goal(it)) }
+		// Where the simulation came down at the pond.
+		assertTrue(Vec3(-300.5, 95.0, -170.5) in rims.getValue("spider_den_-301_92_-171 1"))
+		for ((key, rim) in rims) {
+			assertTrue(rim.size >= 3, "$key: $rim")
+			forEachEnd(key, rim) { _, _, _, _ -> }
+		}
 	}
 
 	@Test

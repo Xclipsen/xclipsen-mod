@@ -188,6 +188,8 @@ any soul. A place in another closed part of the island is reached by the same tr
 - *On the ground* it sneaks to the point with `SpotSteps`. It leaves an edge only from where the whole fall, tried out before with
   `WalkMotion` and the same keys, comes to rest on the point's block, or falls into the water there. A fall deeper than the body takes
   (`WalkPhysics.maxDrop`) is none. In the air it steers against its own speed: at Speed 400 one full step flies past a ledge one block wide.
+- *Where it begins*: the `Traveler` says it arrived also up to a block beside the cell or a block above it, on the rim of a pond or a shaft. Where the first
+  point does not lead on from there, one in the cell itself comes before it. `MoveGroundTest` begins on every such rim of the ways worked out here.
 - *Down a ladder*: a point on one is gone down to. The fall onto the ladder is tried out like any other. On it the body slides by its own
   weight, and no key pushes against the plate, which would climb. Over a floor it slides on down to that; over none, or over a fire, the sneak key holds it at the
   point for as long as it is asked, and an `etherwarp` leads on from there.
