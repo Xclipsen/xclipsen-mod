@@ -61,6 +61,13 @@ object NebulaScreenshots : ScreenshotProvider {
 		) { client -> openNebula(client, "MINING", "COMMISSIONS") }
 
 		screens.register(
+			name = "nebula-fairysouls",
+			description = "SkyBlock with Auto Fairy Souls selected: its settings, then its card found by the search; in the compact layout also the detail overlay",
+			needsWorld = true,
+			script = { searchedCard("fairy", "AUTO_FAIRY_SOULS") },
+		) { client -> openNebula(client, "SKYBLOCK", "AUTO_FAIRY_SOULS") }
+
+		screens.register(
 			name = "nebula-search",
 			description = "Nebula search for \"sound\" with setting matches under the cards, then the jump to one (mid-flash)",
 			needsWorld = true,
@@ -271,8 +278,21 @@ object NebulaScreenshots : ScreenshotProvider {
 		hover(icon.centerX, icon.centerY)
 		waitTicks(HOVER_TICKS)
 		capture("tooltip")
+		openOverlay("COMMISSIONS")
+	}
 
-		val card = nebula { it.cardBox("COMMISSIONS") }
+	/** Searches for [text], which must show the card of [section], and opens it where the settings are an overlay. */
+	private fun ScreenshotDriver.searchedCard(text: String, section: String) {
+		clickWidget { it is EditBox }
+		type(text)
+		waitTicks(3)
+		if (section !in nebula { it.cardSections() }) throw AssertionError("Searching \"$text\" does not show $section")
+		parkAndCapture("card")
+		if (nebula { it.field("compact") } == true) openOverlay(section)
+	}
+
+	private fun ScreenshotDriver.openOverlay(section: String) {
+		val card = nebula { it.cardBox(section) }
 		click(card.left + 12.0, card.centerY + 6.0)
 		waitTicks(OVERLAY_TICKS)
 		if (nebula { it.field("overlayOpen") } != true) throw AssertionError("Clicking the card opened no detail overlay")
