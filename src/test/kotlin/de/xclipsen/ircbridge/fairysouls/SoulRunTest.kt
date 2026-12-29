@@ -80,16 +80,40 @@ class SoulRunTest {
 
 		override fun sees(soul: FairySoul) = soul.id !in gone && kotlin.math.abs(x - soul.at.x) < 5
 
-		override fun goToStand(soul: FairySoul, without: Set<Long>): Boolean {
+		/** The kinds of stands a soul has; no entry: any middle of a cell. How many ticks the steps to a spot take, and who never gets there. */
+		val kinds = HashMap<String, Set<SoulBody.Stand>>()
+		val offSpot = HashSet<String>()
+		var steps = 0
+
+		/** Whether there is a place of the kind outside of these cells, and the kinds asked for. */
+		var has: (SoulBody.Stand, Set<Long>) -> Boolean = { _, _ -> true }
+		val asked = ArrayList<SoulBody.Stand>()
+
+		/** The body fell off its spot or is in lava. */
+		var fallen: () -> Boolean = { false }
+		override val isOffSpot: Boolean get() = fallen()
+
+		/** How many ticks a way takes. */
+		var way = 20
+
+		override fun goToStand(soul: FairySoul, stand: SoulBody.Stand, without: Set<Long>): Boolean {
+			asked += stand
+			if (!has(stand, without)) return false
 			if (soul.id in hidden && without.size >= 2) return false
-			go(soul, "stand")
+			if (stand !in (kinds[soul.id] ?: setOf(SoulBody.Stand.MIDDLE))) return false
+			go(soul, if (stand == SoulBody.Stand.MIDDLE) "stand" else stand.name.lowercase())
 			return true
+		}
+
+		override fun step(soul: FairySoul): Boolean {
+			steps++
+			return soul.id !in offSpot && tick >= arrives + 15
 		}
 
 		private fun go(soul: FairySoul, what: String) {
 			trips += "$what ${soul.at.x}"
 			goal = soul
-			arrives = tick + 20
+			arrives = tick + way
 			trip = SoulBody.Trip.RUNNING
 		}
 
@@ -393,6 +417,179 @@ class SoulRunTest {
 		assertEquals(3, game.trips.count { it == "stand 30" })
 		// Four trips of 20 ticks, and next to nothing at each of the three places.
 		assertTrue(game.tick - before < 130, "${game.tick - before} ticks")
+	}
+
+	@Test
+	fun `where no middle of a cell will do it steps to an exact spot and clicks from there`() {
+		val game = Game(counted(2, 1, 2))
+		game.kinds[souls[0].id] = setOf(SoulBody.Stand.SPOT, SoulBody.Stand.HOP)
+		game.run = SoulRun(game, readsCounts = false)
+		while (game.run.state != SoulRun.State.STEP) game.step()
+		assertEquals(listOf("near 30", "spot 30"), game.trips)
+		assertEquals(emptyList(), game.clicks)
+		repeat(100) { if (!game.run.isDone) game.step() }
+		assertEquals(1, game.run.foundNow)
+		assertTrue(game.steps in 10..20, "${game.steps}")
+	}
+
+	@Test
+	fun `the middle of a cell comes first and a jump last`() {
+		for ((kinds, trip) in listOf(SoulBody.Stand.entries.toSet() to "stand 30", setOf(SoulBody.Stand.HOP) to "hop 30")) {
+			val game = Game(counted(2, 1, 2))
+			game.kinds[souls[0].id] = kinds
+			assertEquals(1, game.play().foundNow)
+			assertEquals(trip, game.trips.last())
+			assertEquals(SoulBody.Stand.MIDDLE in kinds, game.steps == 0)
+		}
+	}
+
+	@Test
+	fun `without a way to the middle of a cell it tries a spot before the soul has none`() {
+		val game = Game(counted(2, 1, 2))
+		game.kinds[souls[0].id] = setOf(SoulBody.Stand.MIDDLE, SoulBody.Stand.SPOT)
+		game.noWay = { game.trips.last().startsWith("stand") }
+		assertEquals(1, game.play().foundNow)
+		assertEquals(listOf("near 30", "stand 30", "spot 30"), game.trips)
+	}
+
+	@Test
+	fun `a spot the steps do not get to is a failed try, and after three the soul is left out`() {
+		val game = Game(counted(2, 1, 2))
+		game.kinds[souls[0].id] = setOf(SoulBody.Stand.SPOT)
+		game.offSpot += souls[0].id
+		val before = game.tick
+		val run = game.play()
+		assertEquals("the exact spot to click it from was not reached", run.leftOut.single().reason)
+		assertEquals(3, game.trips.count { it == "spot 30" })
+		assertEquals(emptyList(), game.clicks)
+		assertTrue(game.tick - before in 240..360, "${game.tick - before} ticks")
+	}
+
+	@Test
+	fun `a soul that is not to be seen from the spot is tried from another`() {
+		val game = Game(counted(2, 1, 2))
+		game.kinds[souls[0].id] = setOf(SoulBody.Stand.SPOT)
+		game.covered += souls[0].id
+		assertEquals("something is in front of it from every place tried", game.play().leftOut.single().reason)
+		assertEquals(3, game.trips.count { it == "spot 30" })
+	}
+
+	@Test
+	fun `a death on the last steps does not end it`() {
+		val game = Game(counted(2, 1, 2))
+		game.kinds[souls[0].id] = setOf(SoulBody.Stand.SPOT)
+		game.run = SoulRun(game, readsCounts = false)
+		while (game.run.state != SoulRun.State.STEP) game.step()
+		game.x = 0.0
+		game.run.onDeath()
+		repeat(300) { if (!game.run.isDone) game.step() }
+		assertEquals(listOf("near 30", "spot 30", "near 30", "spot 30"), game.trips)
+		assertEquals(1, game.run.foundNow)
+	}
+
+	@Test
+	fun `a soul whose clicks are always dropped is left after three places`() {
+		for (kind in listOf(SoulBody.Stand.MIDDLE, SoulBody.Stand.HOP)) {
+			val game = Game(counted(2, 1, 2))
+			game.kinds[souls[0].id] = setOf(kind)
+			game.answers = { _, _ -> null.also { game.clickDropped = true } }
+			val before = game.tick
+			assertEquals("it never came under the crosshair", game.play().leftOut.singleOrNull()?.reason, "$kind")
+			assertEquals(3, game.trips.count { !it.startsWith("near") })
+			assertTrue(game.tick - before < 350, "${game.tick - before} ticks")
+		}
+	}
+
+	@Test
+	fun `ten minutes for a soul are over while it aims and while it waits for the answer too`() {
+		for (isHidden in listOf(true, false)) {
+			val game = Game(counted(2, 1, 2))
+			game.way = 5_990
+			if (isHidden) game.hidden += souls[0].id else game.answers = { _, _ -> null }
+			assertEquals("it took too long", game.play(ticks = 13_000).leftOut.singleOrNull()?.reason)
+			assertEquals(2, game.trips.size)
+		}
+	}
+
+	@Test
+	fun `an armor stand that goes away on the last steps is the reason`() {
+		val game = Game(counted(2, 1, 2))
+		game.kinds[souls[0].id] = setOf(SoulBody.Stand.SPOT)
+		game.offSpot += souls[0].id
+		game.run = SoulRun(game, readsCounts = false)
+		while (game.run.state != SoulRun.State.STEP) game.step()
+		game.gone += souls[0].id
+		repeat(200) { if (!game.run.isDone) game.step() }
+		assertEquals("nothing hangs there", game.run.leftOut.singleOrNull()?.reason)
+	}
+
+	@Test
+	fun `a body that falls off its spot or into lava leaves it at once`() {
+		for (state in listOf(SoulRun.State.STEP, SoulRun.State.CLICK, SoulRun.State.ANSWER)) {
+			val game = Game(counted(2, 1, 2))
+			game.kinds[souls[0].id] = setOf(SoulBody.Stand.SPOT)
+			game.answers = { _, _ -> null }
+			game.run = SoulRun(game, readsCounts = false)
+			while (game.run.state != state) game.step()
+			game.fallen = { true }
+			game.step()
+			assertEquals(SoulRun.State.STAND, game.run.state, "$state")
+			assertEquals(listOf("near 30", "spot 30", "spot 30"), game.trips)
+			// The way to the next one gets it out of there.
+			game.fallen = { false }
+			game.answers = { _, _ -> SoulEvidence.CLICK }
+			repeat(200) { if (!game.run.isDone) game.step() }
+			assertEquals(1, game.run.foundNow)
+		}
+		// In the middle of a cell the traveler looks after the body itself.
+		val game = Game(counted(2, 1, 2))
+		game.fallen = { true }
+		assertEquals(1, game.play().foundNow)
+	}
+
+	@Test
+	fun `the cell whose middle will not do is still good for an exact spot`() {
+		val game = Game(counted(2, 1, 2))
+		game.kinds[souls[0].id] = setOf(SoulBody.Stand.MIDDLE, SoulBody.Stand.SPOT)
+		// The only cell there is.
+		game.cells = { 7L }
+		game.has = { _, without -> 7L !in without }
+		game.covered += souls[0].id
+		game.run = SoulRun(game, readsCounts = false)
+		while (game.run.state != SoulRun.State.STEP && !game.run.isDone) game.step()
+		game.covered.clear()
+		repeat(200) { if (!game.run.isDone) game.step() }
+		assertEquals(listOf("near 30", "stand 30", "spot 30"), game.trips)
+		assertEquals(1, game.run.foundNow)
+	}
+
+	@Test
+	fun `three bad middles do not hide an exact spot`() {
+		val game = Game(counted(2, 1, 2))
+		game.kinds[souls[0].id] = setOf(SoulBody.Stand.MIDDLE, SoulBody.Stand.SPOT)
+		game.covered += souls[0].id
+		game.run = SoulRun(game, readsCounts = false)
+		while (!game.run.isDone && !game.trips.any { it == "spot 30" }) game.step()
+		game.covered.clear()
+		repeat(200) { if (!game.run.isDone) game.step() }
+		assertEquals(listOf("near 30", "stand 30", "stand 30", "stand 30", "spot 30"), game.trips)
+		assertEquals(1, game.run.foundNow)
+	}
+
+	@Test
+	fun `the exact spots are looked for once after the way, when the armor stand is there`() {
+		for (isLate in listOf(false, true)) {
+			val game = Game(counted(2, 1, 2))
+			game.has = { _, _ -> false }
+			if (isLate) game.gone += souls[0].id
+			game.run = SoulRun(game, readsCounts = false)
+			while (game.trip != SoulBody.Trip.ARRIVED) game.step()
+			repeat(15) { game.step() }
+			game.gone.clear()
+			repeat(100) { if (!game.run.isDone) game.step() }
+			assertEquals("no place to click it from", game.run.leftOut.single().reason)
+			for (kind in listOf(SoulBody.Stand.SPOT, SoulBody.Stand.HOP)) assertEquals(1, game.asked.count { it == kind }, "$kind, late $isLate")
+		}
 	}
 
 	@Test

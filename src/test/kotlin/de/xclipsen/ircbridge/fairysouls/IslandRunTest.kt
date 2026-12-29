@@ -65,6 +65,7 @@ class IslandRunTest {
 		override var travelProblem = ""
 
 		override fun travel(target: IslandTrip.Target) {
+			assertFalse(isAtSpot, "leaves for ${target.label} with the keys of a spot down")
 			travels += target.island
 			this.target = target
 			lands = tick + 30
@@ -130,10 +131,23 @@ class IslandRunTest {
 		/** What happens in the tick of so many clicks. */
 		val events = HashMap<Int, () -> Unit>()
 
+		/** Islands whose souls can only be clicked from an exact spot, and whether the bot steps to one or stands at it. */
+		val spots = HashSet<IslandType>()
+		var isAtSpot = false
+			private set
+		private var steps = 0
+		override val isOffSpot = false
+
+		override fun step(soul: FairySoul): Boolean {
+			isAtSpot = true
+			return ++steps % 10 == 0
+		}
+
 		override fun goNear(soul: FairySoul) = go(soul)
 
 		private fun go(soul: FairySoul) {
 			assertEquals(soul.island, at, "walks to ${soul.id} from another island")
+			isAtSpot = false
 			ways += soul.id
 			goal = soul
 			arrives = tick + 5
@@ -142,7 +156,8 @@ class IslandRunTest {
 
 		override fun sees(soul: FairySoul) = at == soul.island && abs(x - soul.place.x) < 3 && abs(z - soul.place.z) < 3
 
-		override fun goToStand(soul: FairySoul, without: Set<Long>): Boolean {
+		override fun goToStand(soul: FairySoul, stand: SoulBody.Stand, without: Set<Long>): Boolean {
+			if (stand != (if (soul.island in spots) SoulBody.Stand.SPOT else SoulBody.Stand.MIDDLE)) return false
 			go(soul)
 			return true
 		}
@@ -155,7 +170,10 @@ class IslandRunTest {
 			return SoulBody.Click.SENT
 		}
 
-		override fun hold() = Unit
+		override fun hold() {
+			isAtSpot = false
+		}
+
 		val said = ArrayList<String>()
 
 		override fun say(text: String) {
@@ -178,6 +196,7 @@ class IslandRunTest {
 
 		override fun goToTia() {
 			assertEquals(IslandType.HUB, at)
+			assertFalse(isAtSpot)
 			goal = null
 			trip = SoulBody.Trip.ARRIVED
 		}
@@ -377,6 +396,25 @@ class IslandRunTest {
 		assertEquals(listOf(end), game.collected)
 		assertEquals(3, next.foundNow)
 		assertTrue(next.leftOut.isEmpty())
+	}
+
+	@Test
+	fun `an exact spot is let go before every trip, and at once by a restart or a death there`() {
+		val game = Game(hub to 2, end to 3).apply { spots += listOf(hub, end) }.start()
+		for (state in listOf(SoulRun.State.STEP, SoulRun.State.CLICK)) {
+			repeat(2_000) { if (game.at != end || !game.isAtSpot || game.run.souls?.state != state) game.step() }
+			assertEquals(state, game.run.souls?.state)
+			assertTrue(game.isAtSpot)
+			game.at = if (state == SoulRun.State.STEP) null else hub
+			if (state == SoulRun.State.STEP) game.run.onAway() else game.run.onDeath()
+			assertFalse(game.isAtSpot, "$state")
+			repeat(5) { game.step() }
+			game.at = hub
+		}
+		game.play()
+		assertEquals(listOf(hub, end), game.collected)
+		assertEquals(5, game.run.foundNow)
+		assertEquals("Tia took 5 Fairy Souls, 0 left.", game.said.last())
 	}
 
 	@Test
