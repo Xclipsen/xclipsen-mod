@@ -116,6 +116,7 @@ class IslandRunTest {
 		var trap: IslandType? = null
 		var exits = 0
 		override val hasNoWay get() = trip == SoulBody.Trip.FAILED
+		override val isShutOff get() = false
 		override val exit = SoulBody.Exit.OUT
 		override val exitProblem = ""
 

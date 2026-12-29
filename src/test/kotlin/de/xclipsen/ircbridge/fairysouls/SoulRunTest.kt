@@ -32,6 +32,7 @@ class SoulRunTest {
 		/** Whether no way leads to a soul from where the player is. */
 		var noWay: (FairySoul) -> Boolean = { false }
 		override var hasNoWay = false
+		override var isShutOff = false
 
 		/** What a `/warp` out does, and where it leads. */
 		var ways: (Int) -> SoulBody.Exit = { SoulBody.Exit.OUT }
@@ -271,6 +272,17 @@ class SoulRunTest {
 		assertEquals(9, game.run.foundNow)
 		assertEquals(1, game.exits)
 		assertEquals("", game.run.problem)
+	}
+
+	@Test
+	fun `souls that are shut off from everywhere are not the place's fault`() {
+		val game = many()
+		game.noWay = { it !== game.all[0] && it.at.x < 100 }
+		game.isShutOff = true
+		val run = game.play()
+		assertEquals(0, game.exits)
+		assertEquals("", run.problem)
+		assertEquals(game.all.count { it.at.x < 100 } - 1, run.leftOut.size)
 	}
 
 	@Test

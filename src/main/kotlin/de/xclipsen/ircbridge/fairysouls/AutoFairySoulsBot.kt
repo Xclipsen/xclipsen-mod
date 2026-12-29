@@ -656,6 +656,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 	override val tripProblem: String
 		get() = partProblem.ifEmpty { if (traveler.failure == Traveler.Failure.NO_WAY) "no way there" else traveler.failureText }
 	override val hasNoWay: Boolean get() = partProblem.isEmpty() && traveler.failure == Traveler.Failure.NO_WAY
+	override val isShutOff: Boolean get() = partProblem.isEmpty() && traveler.isShutOff
 
 	/** On foot, or first by a trip to the closed part of the island it is in. */
 	override fun goNear(soul: FairySoul) {
