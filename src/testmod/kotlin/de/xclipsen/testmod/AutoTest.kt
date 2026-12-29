@@ -42,7 +42,8 @@ import org.slf4j.LoggerFactory
  * `-Dxclipsen.autotest.scenario=mining` runs the Dwarven Mines mining scenario instead ([tickMining]): the same
  * latency, start position, screenshots and shutdown, with the Auto Miner (`/xclipsen miner start`, once it exists) or
  * the [ScriptedMiner]. `-Dxclipsen.autotest.scenario=travel` runs the fixed trips of the island ([TravelTrips]),
- * `=divan` the Divan Treasure Macro in the Crystal Hollows ([tickDivan]), `=mobs` a bot that kills mobs ([MobRun]).
+ * `=divan` the Divan Treasure Macro in the Crystal Hollows ([tickDivan]), `=mobs` a bot that kills mobs ([MobRun]), `=fairysouls` the
+ * Fairy Souls of an island ([SoulRun]).
  */
 object AutoTest {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_testmod/autotest")
@@ -108,6 +109,11 @@ object AutoTest {
 		if (MobRun.wanted) {
 			readyTicks = if (client.level == null) 0 else readyTicks + 1
 			finished = MobRun.tick(client, total)
+			return
+		}
+		if (SoulRun.wanted) {
+			readyTicks = if (client.level == null) 0 else readyTicks + 1
+			finished = SoulRun.tick(client, total)
 			return
 		}
 		val player = client.player
@@ -301,11 +307,11 @@ object AutoTest {
 	/** `-Dxclipsen.autotest.gourmandAt=<seconds>` starts the Mithril Gourmand that many seconds into the run. */
 	private val GOURMAND_AT_TICKS = System.getProperty("xclipsen.autotest.gourmandAt")?.toIntOrNull()?.takeIf { it >= 0 }?.times(20)
 
-	private val MINER_FIELD_PREFIXES = listOf("autoMiner", "commissionMacro", "routeMiner")
+	private val MINER_FIELD_PREFIXES = listOf("autoMiner", "commissionMacro", "routeMiner", "fairySoul")
 
 	/**
 	 * `-Dxclipsen.autotest.minerConfig=autoMinerMode=fastest,routeMinerOres=umber+ruby` sets config fields of the Auto Miner,
-	 * the Commission Macro and the Route Miner (`autoMiner*`, `commissionMacro*` and `routeMiner*` only: booleans, numbers,
+	 * the Commission Macro, the Route Miner and Auto Fairy Souls (`autoMiner*`, `commissionMacro*`, `routeMiner*` and `fairySoul*` only: booleans, numbers,
 	 * strings, lists with `+`) for this run; nothing is saved.
 	 */
 	private val MINER_CONFIG: List<Pair<String, String>> = System.getProperty("xclipsen.autotest.minerConfig").orEmpty()
@@ -314,7 +320,7 @@ object AutoTest {
 			if (parts.size == 2 && MINER_FIELD_PREFIXES.any(parts[0]::startsWith)) parts[0] to parts[1] else null
 		}
 
-	private fun applyMinerConfig(config: de.xclipsen.ircbridge.BridgeConfig) {
+	internal fun applyMinerConfig(config: de.xclipsen.ircbridge.BridgeConfig) {
 		for ((name, value) in MINER_CONFIG) {
 			val field = runCatching { config.javaClass.getDeclaredField(name) }.getOrNull()
 			if (field == null) {
@@ -464,7 +470,7 @@ object AutoTest {
 	}
 
 	/** Headless runs never grab the mouse, and vanilla only digs with it grabbed ([de.xclipsen.testmod.mixin.MouseHandlerGrabMixin]). */
-	val forcesMouseGrab: Boolean get() = (MINING || TRAVEL || DIVAN) && enabled && started && !finished || MobRun.isRunning
+	val forcesMouseGrab: Boolean get() = (MINING || TRAVEL || DIVAN) && enabled && started && !finished || MobRun.isRunning || SoulRun.isRunning
 
 	// ── Travel scenario ─────────────────────────────────────────────────
 

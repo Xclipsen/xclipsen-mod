@@ -217,6 +217,20 @@ internal object SimFairySouls {
 		}
 	}
 
+	/** Puts the player on a floor from which the first soul of [ids] with one can be clicked; its id, or null when none has one. */
+	fun goBeside(player: ServerPlayer, ids: List<String>): String? {
+		val level = player.level()
+		for (soul in hung.map { it.soul }.filter { it.id in ids }.sortedBy { ids.indexOf(it.id) }) {
+			val middle = Vec3.atCenterOf(soul.at)
+			val floor = SimPortal.floorNear(level, soul.at, BESIDE) { cell ->
+				cell != soul.at && Vec3.atBottomCenterOf(cell).add(0.0, player.eyeHeight.toDouble(), 0.0).distanceTo(middle) <= BESIDE
+			} ?: continue
+			AotvSimulation.teleport(player, Vec3.atBottomCenterOf(floor))
+			return soul.id
+		}
+		return null
+	}
+
 	fun onWarp(command: Boolean) {
 		if (isRunning) stats.onWarp(command)
 	}
@@ -350,4 +364,5 @@ internal object SimFairySouls {
 	/** Blocks around a soul in which the report counts how near the player came, and in which they die on demand. */
 	private const val NEAR = 32.0
 	private const val DEADLY = 5.0
+	private const val BESIDE = 2
 }
