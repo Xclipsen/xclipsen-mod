@@ -170,6 +170,9 @@ internal class Traveler(
 	val failure: Failure? get() = state.failure
 	/** Why the goal was given up, for the player. */
 	val failureText: String get() = state.failureText
+	/** With [Failure.NO_WAY]: nothing leads to the goal from anywhere around ([WalkSearch.pocket]), else only from where the feet are. */
+	var isShutOff = false
+		private set
 
 	/** Tick ([HotbarSwapGuard]) of the last warp click, for the caller's own-move window; -1 before. */
 	val lastWarpClickTick: Long get() = step.clickTick
@@ -1178,6 +1181,7 @@ internal class Traveler(
 			// On a slab the feet are in the block under their cell.
 			if (pocket != null) pocket.contains(cell) || pocket.contains(BlockPos.offset(cell, 0, 1, 0)) else if (room != null) !room.contains(cell) else goal != null && goal.distance(it.x, it.y, it.z) < far
 		}
+		isShutOff = pocket != null
 	}
 
 	/** With the [way] now [found] the trip only goes round in circles ([TravelState.isLost], [turnsAgain]) and is given up. */
@@ -2556,6 +2560,7 @@ internal class Traveler(
 
 	/** Gives the goal up; the caller decides what happens next. It may let go of the body then: under water that comes up first, unless there is an alarm to give. */
 	private fun fail(failure: Failure, text: String, outcome: String = "gave up") {
+		isShutOff = false
 		val up = if (failure.isFailsafe) null else ticksToAir()
 		if (up == null) {
 			state.fail(failure, text, tick, outcome)

@@ -96,7 +96,7 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
      knows, and then leave the loaded world to look for a way there. So before both (once it has cost as much as 5,000 cells by a guide, a leap flown ahead counting for 20, or when it is about to lead out of the
      loaded world) it asks the other way round: `GoalField.pocket` goes backwards from the goal over steps and climbs, and tries every leap that ends in there with the body
      (`WalkLeap.flies`). When that comes to an end without the feet, without a chunk that is not loaded within two of it, within 20,000 places, 5,000 leaps looked at and 1,000 flown, no way leads there from
-     anywhere: `WalkSearch.pocket` has the cells one does lead from, and the trip ends at once with `NO_WAY` ("from anywhere around"), a `/warp` counts only when it lands in there.
+     anywhere: `WalkSearch.pocket` has the cells one does lead from, and the trip ends at once with `NO_WAY` ("from anywhere around", `Traveler.isShutOff`), a `/warp` counts only when it lands in there.
      The field takes more for possible than there is, so a goal that can be reached is never taken for one of these.
    - **On the run.** A new piece begins on a cell ahead of the feet and takes over at the first cell both ways pass
      (`WalkPath.meeting`, `joined`): that one, one before it when the new way leads back, or one behind it when a warp was quicker
