@@ -153,7 +153,10 @@ provider is read when the alert plays, so a changed setting counts; null keeps i
 screens). `stopCause(kind, travelling, hopping, expectedMenu)` is the stop it causes, or null to keep running: a server
 screen is a failsafe, a loading screen only outside hops and trips, a player screen stops quietly (`USER`) except on a
 trip that only waits for warps. `expectedMenu` exempts only the one menu the bot itself just asked for (Mob Killing: the three of a call to Maddox, by title and
-for 30 s after the call, `MaddoxFlow.acceptsScreen`). `ownMenu`
+for 30 s after the call, `MaddoxFlow.acceptsScreen`). A bot that goes
+through menus with `automation/MenuWalk` passes `walk?.expects(screen) == true` there and ticks the walk also while stopped.
+It is true for a server menu with one of the walk's titles from its command (or start, for an NPC's menu) to its end, and for
+3 s more while a menu it asked for may still come; never before the command or for another title. `ownMenu`
 (opt-in, the Auto Miner; Hideonleaf keeps every server menu a failsafe) makes a server menu a quiet `USER` stop when
 `isOwnMenu(screen, BotOwnInput.msSincePress())` holds: a container (not the player's inventory) that opened at most
 `OWN_MENU_MS` (2 s) after the player's own key press or mouse click. `BotOwnInput` records those presses from the
