@@ -71,6 +71,9 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 	var current: FairySoul? = null
 		private set
 	private var currentTick = 0L
+
+	/** Ticks spent on it here: a trip to another part of the island or back to it, which may have to wait for its `/warp`, does not count. */
+	private var spent = 0
 	private var clicks = 0
 	private val look = CountLook(body)
 	private var arrivedTick = -1L
@@ -99,6 +102,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 	val isBetween: Boolean get() = state == State.PICK
 
 	fun tick() {
+		if (state != State.RESPAWN) spent++
 		when (state) {
 			State.COUNT -> count()
 			State.PICK -> pick()
@@ -137,10 +141,10 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		}
 		current = soul
 		currentTick = body.tick
+		spent = 0
 		clicks = 0
 		forgetStands()
-		// Its right click may be the one that pays.
-		if (PAID in soul.needs) return leaveOut(soul, "an NPC wants coins for it")
+		if (soul.isSold) return leaveOut(soul, "an NPC wants coins for it")
 		setOut(soul)
 	}
 
@@ -195,7 +199,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 				return true
 			}
 		}
-		if (body.tick - currentTick <= SOUL_TICKS) return false
+		if (spent <= SOUL_TICKS) return false
 		leaveOut(soul, "it took too long")
 		return true
 	}
@@ -311,11 +315,8 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		/** Longer than [SoulLedger.LAG_MS]: the counts are behind an answer for so long. */
 		private const val RECOUNT_TICKS = 220L
 
-		/** Ten minutes for one soul at most, deaths included. */
-		private const val SOUL_TICKS = 12_000L
+		/** Ten minutes for one soul at most. */
+		private const val SOUL_TICKS = 12_000
 		private const val MOST_NAMED = 5
-
-		/** A soul an NPC sells ([FairySouls.NEEDS]): the bot pays nobody. */
-		private const val PAID = "coins"
 	}
 }

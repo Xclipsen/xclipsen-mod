@@ -124,7 +124,9 @@ first waits 20 ticks for the death line in chat (`DeathWatch`), with the keys le
 body still falls, or is in lava or on fire, do not count, up to 300 in all. The line counts also when another mod hides it. While a `/warp` of
 the trip is on its way or the player comes back from a death or an announced restart it calls `allowTeleports`, then `resetPosition` and
 `adoptLocation`; not back on an island after 30 s is the alarm. To another island it goes by `PortalTrip`, wired as
-`docs/travel-warps.md` says: `expectsMove` opens the window (also for the last steps onto a portal, not for the way there), `skipsGuards` leaves the checks out, a failsafe failure stops it. Damage
+`docs/travel-warps.md` says: `expectsMove` opens the window (also for the last steps onto a portal, not for the way there), `skipsGuards` leaves the checks out,
+a failsafe failure stops it. The player's own screens are fine while the trip waits for a warp, and stop the bot while it walks to a portal
+(`steers`). A start clears what the last run's trip left behind (`islandTrip.stop()`), else a stop in a lobby would rest the guards. Damage
 and low health are no guards. Other players do not stop it. The traveler's failsafe failures stop it with the alarm, any other trip it
 gives up leaves that soul or island out (`docs/auto-fairy-souls.md`). Tia's menu is the only server menu but the Fairy Souls Guide it
 expects, from the click on her to the end of the exchange.

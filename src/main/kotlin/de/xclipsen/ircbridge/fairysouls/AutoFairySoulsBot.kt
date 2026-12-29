@@ -96,7 +96,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 	private val countWalk = SoulCountWalk { asked.filter { (FairySoulTracker.countedAt(it) ?: 0L) < askedAt } }
 
 	/** The way to another island or another closed part of one ([Warps.pocket]): by `/warp`, or through portals where none leads. */
-	private val islandTrip = PortalTrip(IslandTrip(log = { LOGGER.info(it) }), PortalWalk(traveler)) { LOGGER.info(it) }
+	private val islandTrip = PortalTrip(IslandTrip(log = { LOGGER.info(it) }), PortalWalk(traveler), say = ::announce) { LOGGER.info(it) }
 
 	/** A trip was begun, and what follows from its end is still to be done ([onTripEnd]). */
 	private var tripPending = false
@@ -134,11 +134,12 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 
 	// ── For the HUD ───────────────────────────────────────────────────
 
-	val doing: String get() = if (breaks.isOn(tick)) "On a break" else run?.label ?: "Off"
+	val doing: String get() = if (breaks.isOn(tick)) "On a break" else islandTrip.restMinutes?.let { "Next warp in $it min" } ?: run?.label ?: "Off"
 	val placeLabel: String? get() = run?.place
 	val soulLabel: String? get() = run?.souls?.current?.at?.let { "${it.x} ${it.y} ${it.z}" }
 
-	val countLabel: String get() = FairySoulTracker.souls(island).label
+	/** Of the island [placeLabel] names. */
+	val countLabel: String? get() = run?.island?.takeIf { it in FairySouls.islands }?.let { FairySoulTracker.souls(it).label }
 
 	// ── Start and stop ─────────────────────────────────────────────────
 
@@ -228,6 +229,8 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		awayTick = NEVER
 		deathWatch.clear()
 		stand = null
+		// What the last run left behind, as a stop in a lobby, would rest this one's guards.
+		islandTrip.stop()
 		tripPending = false
 		partGoal = null
 		partProblem = ""
@@ -690,7 +693,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		if (screen is ChatScreen && tick - startTick <= CHAT_CLOSE_TICKS) return null
 		val own = BotScreenPolicy.isOwnMenu(screen, BotOwnInput.msSincePress())
 		val kind = BotScreenPolicy.kindOf(screen)
-		val cause = BotScreenPolicy.stopCause(kind, travelling = isGoing, hopping = moved, expectedMenu = countWalk.expects(screen) || exchange?.expects(screen) == true, ownMenu = own) ?: return null
+		val cause = BotScreenPolicy.stopCause(kind, travelling = isGoing && !islandTrip.steers, hopping = moved, expectedMenu = countWalk.expects(screen) || exchange?.expects(screen) == true, ownMenu = own) ?: return null
 		return BotScreenPolicy.stopReason(screen, cause) to cause
 	}
 

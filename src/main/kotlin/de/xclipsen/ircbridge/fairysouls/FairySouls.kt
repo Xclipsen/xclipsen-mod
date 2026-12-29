@@ -25,6 +25,9 @@ internal class FairySoul(
 ) {
 	/** The feet at [near]. */
 	val place: WarpPlace get() = WarpPlace(near.x + 0.5, near.y.toDouble(), near.z + 0.5)
+
+	/** An NPC wants coins for it: the bot pays nobody, and its right click may be the one that pays. */
+	val isSold: Boolean get() = "coins" in needs
 }
 
 /**

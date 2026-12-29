@@ -25,7 +25,8 @@ internal interface PortalBody {
 internal object PortalRoutes {
 	/**
 	 * The exits to take one after another to get to [target], the fewest; the part of the island where the first one is
-	 * [opens] to a trip by `/warp`. Empty when there is no such way. [closed]: exits that did not work.
+	 * [opens] to a trip by `/warp`. Empty when there is no such way. [closed]: exits that did not work. Without a place on the
+	 * island any part of it will do.
 	 */
 	fun to(target: Target, closed: Set<TravelPad>, opens: (Target) -> Boolean): List<TravelPad> {
 		var ends = listOf(emptyList<TravelPad>() to target)
@@ -33,7 +34,9 @@ internal object PortalRoutes {
 		repeat(MOST_PORTALS) {
 			val next = ArrayList<Pair<List<TravelPad>, Target>>()
 			for ((rest, end) in ends) for (pad in exits) {
-				if (pad in closed || pad.to != end.island || lands(pad)?.let { it.pocket === end.pocket } != true) continue
+				if (pad in closed || pad.to != end.island) continue
+				val lands = lands(pad) ?: continue
+				if (end.place != null && lands.pocket !== end.pocket) continue
 				val start = at(pad)
 				if (opens(start)) return listOf(pad) + rest
 				if (seen.add(start.island to start.pocket)) next += (listOf(pad) + rest) to start
@@ -59,10 +62,17 @@ internal object PortalRoutes {
 
 /**
  * An [IslandTrip] that also gets to islands no unlocked `/warp` leads to: by the best warp to the first of the
- * [PortalRoutes], there on foot beside the portal, straight onto it, and from the next island on. Used, and kept off the
- * failsafes, like an [IslandTrip]; the bot has to walk while [State.GOING] unless [expectsMove]. Client thread.
+ * [PortalRoutes], there on foot beside the portal, straight onto it, and from the next island on. The loop guard counts the
+ * whole way for its target, and where it hits the trip waits instead of failing. Used, and kept off the failsafes, like an
+ * [IslandTrip]; the bot has to walk while [State.GOING] unless [expectsMove]. Client thread.
  */
-internal class PortalTrip(private val trip: IslandTrip, private val body: PortalBody, private val log: (String) -> Unit = {}) {
+internal class PortalTrip(
+	private val trip: IslandTrip,
+	private val body: PortalBody,
+	/** A line for the player. */
+	private val say: (String) -> Unit = {},
+	private val log: (String) -> Unit = {},
+) {
 	private enum class Phase {
 		/** [trip] leads to the island of the next portal, or to the target itself. */
 		WARP,
@@ -78,6 +88,9 @@ internal class PortalTrip(private val trip: IslandTrip, private val body: Portal
 
 		/** The player died and is not back yet. */
 		AWAY,
+
+		/** Warped to the target too often already ([Failure.TOO_OFTEN]): until the loop guard takes the next one. */
+		REST,
 	}
 
 	var state = State.IDLE
@@ -105,23 +118,36 @@ internal class PortalTrip(private val trip: IslandTrip, private val body: Portal
 	/** How often the way began anew after the player was taken off it. */
 	private var restarts = 0
 
+	/** It was planned once more already, as a warp or a portal turned out not to work. */
+	private var isReplanned = false
+	private var restUntilMs = WarpLimits.NEVER
+
 	val expectsMove: Boolean get() = trip.expectsMove || isBoarding || clock < moveUntilMs
 	val skipsGuards: Boolean get() = trip.skipsGuards
 	private val isBoarding: Boolean get() = state == State.GOING && phase == Phase.BOARD
 
-	fun blocker(target: Target, now: Long): String? = trip.blocker(target, now)?.takeIf { route(target, now).isEmpty() }
+	/** It walks, by the bot's keys and camera: a screen of the player's own stops the bot then. Otherwise it only waits. */
+	val steers: Boolean get() = state == State.GOING && (phase == Phase.WALK || phase == Phase.BOARD)
 
-	private fun route(target: Target, now: Long): List<TravelPad> = PortalRoutes.to(target, closed) { trip.blocker(it, now) == null }
+	/** The minutes it still waits for the loop guard, for the player; null: it does not. */
+	val restMinutes: Int? get() = if (state == State.GOING && phase == Phase.REST) ((restUntilMs - clock + 59_999L) / 60_000L).toInt().coerceAtLeast(1) else null
+
+	/** Why neither a warp nor a portal leads to [target], or null. */
+	fun blocker(target: Target, now: Long): String? = trip.noWay(target, now)?.takeIf { route(target, now).isEmpty() }
+
+	private fun route(target: Target, now: Long): List<TravelPad> = PortalRoutes.to(target, closed) { trip.noWay(it, now) == null }
 
 	fun start(target: Target, now: Long) {
 		restarts = 0
+		isReplanned = false
+		restUntilMs = WarpLimits.NEVER
 		begin(target, now)
 	}
 
 	private fun begin(target: Target, now: Long) {
 		this.target = target
 		clock = now
-		portals = if (trip.blocker(target, now) == null) emptyList() else route(target, now)
+		portals = if (trip.noWay(target, now) == null) emptyList() else route(target, now)
 		if (portals.isNotEmpty()) log("PORTAL TRIP to ${target.label} by ${portals.joinToString()}")
 		taken = null
 		failure = null
@@ -132,14 +158,17 @@ internal class PortalTrip(private val trip: IslandTrip, private val body: Portal
 
 	/** To the next portal, or without one to the target itself; that is no command where the player is there already. */
 	private fun nextLeg(now: Long) {
+		val goal = target ?: return
 		phase = Phase.WARP
 		boardings = 0
-		trip.start(portals.firstOrNull()?.let(PortalRoutes::at) ?: target ?: return, now)
+		trip.start(portals.firstOrNull()?.let(PortalRoutes::at) ?: goal, now, goal)
 	}
 
 	fun stop() {
 		if (isBoarding) body.release()
 		state = State.IDLE
+		failure = null
+		failureText = ""
 		trip.stop()
 	}
 
@@ -155,10 +184,13 @@ internal class PortalTrip(private val trip: IslandTrip, private val body: Portal
 					moveUntilMs = now
 					portals.firstOrNull()?.let(::walk) ?: run { state = State.ARRIVED }
 				}
-				State.FAILED -> {
-					// It came out somewhere else, and no warp helps on.
-					if (trip.failure == Failure.NO_WARP) taken?.let(closed::add)
-					fail(trip.failure ?: Failure.NO_WARP, trip.failureText)
+				State.FAILED -> when (val why = trip.failure ?: Failure.NO_WARP) {
+					Failure.TOO_OFTEN -> rest(now)
+					else -> {
+						// It came out somewhere else, and no warp helps on.
+						if (why == Failure.NO_WARP) taken?.let(closed::add)
+						fail(why, trip.failureText)
+					}
 				}
 				else -> Unit
 			}
@@ -175,8 +207,18 @@ internal class PortalTrip(private val trip: IslandTrip, private val body: Portal
 				if (++boardings < MOST_BOARDINGS) walk(portals.first()) else broken("the portal to ${name()} did not take you along")
 			}
 			Phase.AWAY -> Unit
+			Phase.REST -> if (now >= restUntilMs) target?.let { begin(it, now) }
 		}
 		return state
+	}
+
+	private fun rest(now: Long) {
+		val target = target ?: return
+		val until = now + trip.loopWaitMs(target, now)
+		val isNew = until != restUntilMs
+		restUntilMs = until
+		phase = Phase.REST
+		if (isNew) say("${trip.failureText}: the next warp there is in $restMinutes min.")
 	}
 
 	private fun walk(pad: TravelPad) {
@@ -201,6 +243,12 @@ internal class PortalTrip(private val trip: IslandTrip, private val body: Portal
 
 	private fun fail(failure: Failure, text: String) {
 		if (portals.isNotEmpty()) log("PORTAL TRIP failed (${failure.name.lowercase()}): $text")
+		// What is locked or does nothing is known by now: once more, by what else leads there.
+		if (failure == Failure.NO_WARP && !isReplanned) target?.takeIf { blocker(it, clock) == null }?.let {
+			isReplanned = true
+			log("PORTAL TRIP planned again: $text")
+			return begin(it, clock)
+		}
 		this.failure = failure
 		failureText = text
 		state = State.FAILED
@@ -220,20 +268,22 @@ internal class PortalTrip(private val trip: IslandTrip, private val body: Portal
 			portals = portals.drop(1)
 			return nextLeg(now)
 		}
-		// An announced restart on the way to the portal.
-		if (phase == Phase.WALK && trip.expectsMove) again(now)
+		if (!trip.expectsMove) return
+		// An announced restart, on the way to the portal or while it rests: maybe onto the very island.
+		if (phase == Phase.WALK) again(now) else if (phase == Phase.REST) target?.let { begin(it, now) }
 	}
 
 	/** The player died: nothing is pressed until [onBack]. A `/warp` does not mind. */
 	fun onAway() {
-		if (state != State.GOING || phase == Phase.WARP) return
+		if (state != State.GOING || phase == Phase.WARP || phase == Phase.REST) return
 		if (isBoarding) body.release()
 		phase = Phase.AWAY
 	}
 
-	/** They stand on an island again: the way to the portal begins anew from there. */
+	/** They stand on an island again: the way to the portal begins anew from there, and maybe it is the target itself. */
 	fun onBack(now: Long) {
-		if (state == State.GOING && phase == Phase.AWAY) again(now)
+		if (state != State.GOING) return
+		if (phase == Phase.AWAY) again(now) else if (phase == Phase.REST) target?.let { begin(it, now) }
 	}
 
 	private fun again(now: Long) {
@@ -243,7 +293,7 @@ internal class PortalTrip(private val trip: IslandTrip, private val body: Portal
 	}
 
 	fun statusLine(): String =
-		if (portals.isEmpty()) trip.statusLine() else "portals=${portals.joinToString()}, phase=$phase, state=${state.name.lowercase()}, failure=${failureText.ifEmpty { "-" }} | ${trip.statusLine()}"
+		if (portals.isEmpty() && restMinutes == null) trip.statusLine() else "portals=${portals.joinToString().ifEmpty { "-" }}, phase=$phase${restMinutes?.let { " ($it min)" }.orEmpty()}, state=${state.name.lowercase()}, failure=${failureText.ifEmpty { "-" }} | ${trip.statusLine()}"
 
 	private companion object {
 		/** Straight on for so long: a few blocks. */

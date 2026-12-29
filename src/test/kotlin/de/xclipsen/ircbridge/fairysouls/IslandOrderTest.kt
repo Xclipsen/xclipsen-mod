@@ -70,6 +70,23 @@ class IslandOrderTest {
 	}
 
 	@Test
+	fun `nobody travels for a soul an NPC sells`() {
+		val isle = IslandType.CRIMSON_ISLE
+		val sold = FairySouls.on(isle).single { it.isSold }
+		status[isle] = missing(isle, 1) { it.isSold }
+		assertTrue(plan().stops.isEmpty())
+		assertEquals("an NPC wants coins for what is left", plan().skipped.single().reason)
+		// Nor when it is only one of those that may be missing.
+		status[isle] = IslandSouls(FairySouls.on(isle) - sold, emptyList(), listOf(sold), 1)
+		assertTrue(plan().stops.isEmpty())
+		// Another one may be missing as well, and is the way in.
+		val other = FairySouls.on(isle).first { !it.isSold }
+		status[isle] = IslandSouls(FairySouls.on(isle) - sold - other, listOf(sold), listOf(other), 2)
+		assertEquals(other, plan().stops.single().entry)
+		assertTrue(plan().skipped.isEmpty())
+	}
+
+	@Test
 	fun `an island is entered where the most souls are, by a warp that is open`() {
 		status[IslandType.THE_PARK] = missing(IslandType.THE_PARK, 12)
 		val entry = assertNotNull(plan().stops.single().entry)

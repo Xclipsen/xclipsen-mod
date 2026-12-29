@@ -77,6 +77,9 @@ internal class IslandRun(
 
 	/** Trips to [island] that ended at a locked `/warp`, in a row. */
 	private var tries = 0
+
+	/** The way back was planned once more already. */
+	private var isBackAgain = false
 	private var fights = 0
 	private var refusals = 0
 
@@ -169,6 +172,7 @@ internal class IslandRun(
 	private fun goBack(run: SoulRun) {
 		val island = island ?: return
 		run.onAway()
+		isBackAgain = false
 		body.say("back to ${island.displayName}.")
 		go(order.back(island, run.current))
 	}
@@ -208,8 +212,19 @@ internal class IslandRun(
 			}
 			// Every other island would need a command as well.
 			IslandTrip.Failure.REFUSED -> if (++refusals >= MOST_REFUSALS) giveUp(reason) else leaveOut(reason)
-			// Locked, as it only now turned out: another part of the island may have a `/warp` that is not.
-			IslandTrip.Failure.NO_WARP -> if (only == null && !toTia && souls == null && ++tries < MOST_TRIES) state = State.CHOOSE else leaveOut(reason)
+			// Locked, as it only now turned out: another part of the island may have a `/warp` that is not, also on the way back.
+			IslandTrip.Failure.NO_WARP -> {
+				val island = island
+				when {
+					island == null || toTia -> leaveOut(reason)
+					souls == null -> if (only == null && ++tries < MOST_TRIES) state = State.CHOOSE else leaveOut(reason)
+					isBackAgain -> leaveOut(reason)
+					else -> {
+						isBackAgain = true
+						go(order.back(island, souls?.current))
+					}
+				}
+			}
 			else -> leaveOut(reason)
 		}
 	}

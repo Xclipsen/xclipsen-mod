@@ -23,12 +23,12 @@ internal object AutoFairySoulsHudElement : XclipsenHudElement(id = "auto_fairy_s
 
 	override fun draw(context: GuiGraphicsExtractor, example: Boolean): Tuple<Float, Float> = hud.draw(context, example)
 
-	private fun layout(doing: String, place: String?, soul: String?, count: String): TrackerHud.Layout {
+	private fun layout(doing: String, place: String?, soul: String?, count: String?): TrackerHud.Layout {
 		val rows = ArrayList<TrackerHud.Row>()
 		rows += row("Doing", doing, ChatFormatting.AQUA)
 		if (place != null) rows += row("Island", place, ChatFormatting.YELLOW)
 		if (soul != null) rows += row("Soul", soul, ChatFormatting.LIGHT_PURPLE)
-		rows += row("Found", count, ChatFormatting.GREEN)
+		if (count != null) rows += row("Found", count, ChatFormatting.GREEN)
 		return TrackerHud.layout(TrackerHud.title(AutoFairySoulsBot.LABEL, running = true), rows)
 	}
 

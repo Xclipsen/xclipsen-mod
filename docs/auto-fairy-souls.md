@@ -94,10 +94,11 @@ purse, the bank is safe.
 **The order** (`IslandOrder`): the island the player is on, then the one with the most missing souls for its time (the trip, the round,
 the souls), and at the end those where nobody can say which souls are missing. Full islands and the ones switched off are no
 candidates. Named and left out: Safari (a ticket and an NPC), Jerry's Workshop outside of December and Late Winter, an island whose
-count nobody knows, and those `PortalTrip.blocker` refuses, as neither an unlocked `/warp` nor a portal leads there. A warp that is
+count nobody knows, one where only a soul is left that an NPC sells (Crimson Isle), and those `PortalTrip.blocker` refuses, as neither an unlocked `/warp` nor a portal leads there. A warp that is
 locked after all is remembered (`WarpMemory`), a portal that does nothing as well, and the island planned again, with another way or
-without it. Two islands in a row that Hypixel turns the
-command down for end the run.
+without it; on the way back from a death or a restart that happens once, then the island ends with what was found. Two islands in a row
+that Hypixel turns the command down for end the run. A fourth `/warp` to the same place within 10 minutes waits for its time, with a line
+in chat and "Next warp in 4 min" in the HUD; the island or Tia is not left out for it.
 
 **Closed parts** (`Warps.pocket`: The Park, the Glacite Tunnels, The Barn, ...): the round of `SoulOrder` does one part after the other.
 To a soul in another part than the feet a `PortalTrip` leads; without one it is left out at once, as is every other soul there.

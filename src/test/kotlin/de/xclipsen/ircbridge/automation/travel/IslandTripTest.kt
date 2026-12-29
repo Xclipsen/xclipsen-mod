@@ -324,6 +324,25 @@ class IslandTripTest {
 	}
 
 	@Test
+	fun `once stopped, a failure in a lobby rests nobody's guards any more`() {
+		trip.start(end, world.now)
+		runToSend()
+		say("Warping...")
+		changeWorld()
+		run(21_000)
+		assertEquals(Failure.LEFT_SKYBLOCK, trip.failure)
+		// Until the bot has stopped on it, its hotbar guard would see the lobby's items.
+		assertTrue(trip.skipsGuards)
+		trip.stop()
+		assertFalse(trip.skipsGuards)
+		assertNull(trip.failure)
+		// Back on SkyBlock, the next run begins without a trip.
+		stand("hub")
+		run(1_000)
+		assertFalse(trip.skipsGuards)
+	}
+
+	@Test
 	fun `a teleport up to 10 seconds after an unanswered command is its own`() {
 		trip.start(end, world.now)
 		runToSend(3)

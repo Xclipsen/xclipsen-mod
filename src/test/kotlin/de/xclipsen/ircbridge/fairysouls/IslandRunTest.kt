@@ -365,7 +365,7 @@ class IslandRunTest {
 		val game = Game(end to 3, galatea to 1)
 		game.events[1] = {
 			game.at = hub
-			game.failures[end] = ArrayDeque(listOf(IslandTrip.Failure.TOO_OFTEN))
+			game.failures[end] = ArrayDeque(listOf(IslandTrip.Failure.NOT_FROM_HERE))
 			game.run.onDeath()
 		}
 		game.start().play()
@@ -374,6 +374,27 @@ class IslandRunTest {
 		assertEquals(2, game.run.foundNow)
 		assertTrue(game.said.any { it.startsWith("The End: 1 found now") }, "${game.said}")
 		assertTrue("not done: The End (no luck" in game.run.summary().single())
+	}
+
+	@Test
+	fun `a warp that turns out to be locked on the way back is planned once more`() {
+		fun died(locks: Int): Game {
+			val game = Game(end to 3, galatea to 1)
+			game.events[1] = {
+				game.at = hub
+				game.failures[end] = ArrayDeque(List(locks) { IslandTrip.Failure.NO_WARP })
+				game.run.onDeath()
+			}
+			return game.start().play()
+		}
+		val again = died(1)
+		assertEquals(listOf(end, end, end, galatea), again.travels)
+		assertEquals(4, again.run.foundNow)
+		assertEquals(listOf("all in all 4 found now on 2 islands, 0 souls left out."), again.run.summary())
+		val gone = died(9)
+		assertEquals(listOf(end, end, end, galatea), gone.travels)
+		assertEquals(2, gone.run.foundNow)
+		assertTrue("not done: The End (no luck" in gone.run.summary().single())
 	}
 
 	@Test

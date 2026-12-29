@@ -1,6 +1,8 @@
 package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.IslandType
+import de.xclipsen.ircbridge.automation.safety.BotScreenPolicy
+import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.automation.travel.IslandTrip.Failure
 import de.xclipsen.ircbridge.automation.travel.IslandTrip.State
 import de.xclipsen.ircbridge.automation.travel.IslandTrip.Target
@@ -55,7 +57,9 @@ class PortalTripTest {
 
 	private var later: Pair<Long, () -> Unit>? = null
 	private val feet = Feet()
-	private val portals = PortalTrip(trip, feet)
+	private val said = ArrayList<String>()
+	private val portals = PortalTrip(trip, feet, say = said::add)
+	private val den = Target(IslandType.SPIDER_DEN)
 
 	init {
 		world.island = IslandType.HUB
@@ -86,6 +90,39 @@ class PortalTripTest {
 		while (world.now < end && portals.state == State.GOING) tick()
 	}
 
+	/** Ticks until the next `/warp` goes out. */
+	private fun runToSend(ms: Long = 120_000): String {
+		val sent = world.commands.size
+		val end = world.now + ms
+		while (world.now < end && world.commands.size == sent) tick()
+		assertEquals(sent + 1, world.commands.size, portals.statusLine())
+		return world.commands.last()
+	}
+
+	/** Hypixel takes the player along on the next `/warp`, and they stand there a second later. */
+	private fun ride(): String = runToSend().also { command ->
+		val warp = assertNotNull(Warps.byName(command.removePrefix("warp ")))
+		portals.onMessage("Warping...", world.now)
+		enter(IslandType.NONE)
+		later = world.now + 1_000 to {
+			world.island = warp.island
+			world.put(assertNotNull(warp.landing))
+		}
+	}
+
+	/** From Galatea to [target], all the way. */
+	private fun travel(target: Target) {
+		world.island = IslandType.GALATEA
+		portals.start(target, world.now)
+		ride()
+		run()
+		assertEquals(State.ARRIVED, portals.state, portals.statusLine())
+	}
+
+	/** What an open pause menu does to the bot now, as the bot asks for it. */
+	private fun pauseMenu(): BotStopCause? =
+		BotScreenPolicy.stopCause(BotScreenPolicy.Kind.PLAYER, travelling = portals.state == State.GOING && !portals.steers, hopping = portals.expectsMove)
+
 	private fun deep() = PortalRoutes.at(assertNotNull(TravelPads.on(IslandType.DEEP_CAVERNS)).first { it.to == IslandType.GOLD_MINES })
 
 	private fun route(target: Target) = PortalRoutes.to(target, emptySet()) { trip.blocker(it, world.now) == null }.map { it.island to it.to }
@@ -106,6 +143,8 @@ class PortalTripTest {
 		val desert = Target(IslandType.THE_FARMING_ISLANDS, WarpPlace(160.5, 77.0, -369.5))
 		assertEquals(listOf(IslandType.HUB to IslandType.THE_FARMING_ISLANDS), route(barn))
 		assertTrue(route(desert).isEmpty())
+		// Somewhere on the island is good enough without a place.
+		assertEquals(listOf(IslandType.HUB to IslandType.THE_FARMING_ISLANDS), route(Target(IslandType.THE_FARMING_ISLANDS)))
 		lock("barn", "desert", "trapper", "glowing")
 		assertNull(portals.blocker(barn, world.now))
 		assertTrue("no unlocked warp leads to" in assertNotNull(portals.blocker(desert, world.now)))
@@ -153,27 +192,134 @@ class PortalTripTest {
 	}
 
 	@Test
-	fun `a portal that does nothing is tried twice and then closed`() {
+	fun `a portal that does nothing is tried twice, then the other way once, then it is over`() {
 		lock("spider", "top", "arachne")
 		feet.works = false
-		portals.start(Target(IslandType.SPIDER_DEN), world.now)
+		portals.start(den, world.now)
+		assertEquals("warp end", ride())
+		assertEquals(listOf(IslandType.HUB, IslandType.HUB), feet.walks.map { it.island })
 		run()
 		assertEquals(State.FAILED, portals.state)
 		assertEquals(Failure.NO_WARP, portals.failure)
 		assertEquals("the portal to Spider's Den did not take you along", portals.failureText)
-		assertEquals(2, feet.walks.size)
-		assertEquals(2, feet.released)
-		// The next trip takes the way through The End, and without that one there is none left.
-		portals.start(Target(IslandType.SPIDER_DEN), world.now)
-		while (world.commands.isEmpty()) tick()
-		assertEquals(listOf("warp end"), world.commands)
-		lock("end", "drag", "void", "nether", "kuudra", "smold")
-		assertNotNull(portals.blocker(Target(IslandType.SPIDER_DEN), world.now))
+		assertEquals(4, feet.walks.size)
+		assertEquals(4, feet.released)
+		// The Crimson Isle has one as well, for the next trip.
+		assertNull(portals.blocker(den, world.now))
+		lock("nether", "kuudra", "smold")
+		assertNotNull(portals.blocker(den, world.now))
+	}
+
+	@Test
+	fun `a warp that turns out to be locked is replaced by a portal, once`() {
+		lock("top", "arachne")
+		world.island = IslandType.GALATEA
+		portals.start(den, world.now)
+		assertEquals("warp spider", runToSend())
+		portals.onMessage("You haven't unlocked this fast travel destination!", world.now)
+		assertTrue(ride() in Warps.on(IslandType.HUB).map { "warp ${it.id}" }, "${world.commands}")
+		run()
+		assertEquals(State.ARRIVED, portals.state, portals.statusLine())
+		assertEquals(listOf(IslandType.HUB), feet.walks.map { it.island })
+
+		// A closed part of an island is no different; where no portal leads the lock ends it.
+		world.island = IslandType.GALATEA
+		lock("trapper", "glowing", "desert")
+		portals.start(Target(IslandType.THE_FARMING_ISLANDS, WarpPlace(113.5, 71.0, -207.5)), world.now)
+		assertEquals("warp barn", runToSend())
+		portals.onMessage("You haven't unlocked this fast travel destination!", world.now)
+		ride()
+		run()
+		assertEquals(State.ARRIVED, portals.state, portals.statusLine())
+		world.island = IslandType.GALATEA
+		portals.start(Target(IslandType.THE_FARMING_ISLANDS, WarpPlace(160.5, 77.0, -369.5)), world.now)
+		run()
+		assertEquals(Failure.NO_WARP, portals.failure)
+	}
+
+	@Test
+	fun `a warp to a portal counts for where the way leads, not for the Hub`() {
+		lock("spider", "top", "arachne", "golem", "deep", "barn", "desert", "trapper", "glowing", "park", "jungle", "howl", "spirit", "soul")
+		for (island in listOf(IslandType.SPIDER_DEN, IslandType.GOLD_MINES, IslandType.THE_FARMING_ISLANDS, IslandType.THE_PARK)) travel(Target(island))
+		assertEquals(4, world.commands.size)
+		assertTrue(world.now - FakeWarpWorld.START_MS < IslandTrip.LOOP_MS)
+		// Nor do they keep it from Tia.
+		assertEquals(0L, trip.loopWaitMs(Target(IslandType.HUB), world.now))
+		assertTrue(said.isEmpty(), "$said")
+	}
+
+	@Test
+	fun `warped there too often it waits for the next one instead of giving up`() {
+		lock("spider", "top", "arachne")
+		val first = world.now
+		repeat(3) { travel(den) }
+		world.island = IslandType.GALATEA
+		portals.start(den, world.now)
+		run(5_000)
+		assertEquals(State.GOING, portals.state, portals.statusLine())
+		assertEquals(3, world.commands.size)
+		val minutes = assertNotNull(portals.restMinutes)
+		assertTrue(minutes in 5..10, "$minutes")
+		assertEquals(listOf("warped to Spider's Den 3 times in 10 minutes already: the next warp there is in $minutes min."), said)
+		// It only waits: no reason to leave the island out, and the player may use their own screens.
+		assertNull(portals.blocker(den, world.now))
+		assertFalse(portals.expectsMove)
+		assertNull(pauseMenu())
+		// Back from a death: still not there, and nothing new to say.
+		portals.onAway()
+		portals.onBack(world.now)
+		run(1_000)
+		assertNotNull(portals.restMinutes)
+		assertEquals(1, said.size)
+		runToSend(IslandTrip.LOOP_MS)
+		assertTrue(world.now - first >= IslandTrip.LOOP_MS, "${world.now - first}")
+		assertNull(portals.restMinutes)
+
+		// Others are not held up by it, and stopping ends it.
+		portals.stop()
+		assertNull(portals.restMinutes)
+	}
+
+	@Test
+	fun `a screen of the player's own stops the bot while it walks, not while it waits for a warp`() {
+		lock("spider", "top", "arachne")
+		world.island = IslandType.GALATEA
+		portals.start(den, world.now)
+		runToSend()
+		assertNull(pauseMenu())
+		portals.onMessage("Warping...", world.now)
+		enter(IslandType.NONE)
+		assertNull(pauseMenu())
+		world.island = IslandType.HUB
+		world.put(assertNotNull(Warps.byName("hub")?.landing))
+		repeat(200) { if (feet.walks.isEmpty()) tick() }
+		assertEquals(BotStopCause.USER, pauseMenu())
+		repeat(200) { if (feet.boarded == 0) tick() }
+		assertEquals(BotStopCause.USER, pauseMenu())
+		// Behind the portal it only waits again.
+		repeat(200) { if (feet.released == 0) tick() }
+		assertNull(pauseMenu())
+	}
+
+	@Test
+	fun `a stop in a lobby leaves nothing behind that rests the next run's guards`() {
+		portals.start(Target(IslandType.THE_END), world.now)
+		runToSend()
+		portals.onMessage("Warping...", world.now)
+		enter(IslandType.NONE)
+		run(25_000)
+		assertEquals(Failure.LEFT_SKYBLOCK, portals.failure)
+		assertTrue(portals.skipsGuards)
+		portals.stop()
+		world.island = IslandType.HUB
+		tick()
+		assertFalse(portals.skipsGuards)
+		assertNull(portals.failure)
 	}
 
 	@Test
 	fun `no way to the portal is a failure with its reason`() {
-		lock("spider", "top", "arachne")
+		lock("spider", "top", "arachne", "end", "drag", "void", "nether", "kuudra", "smold")
 		portals.start(Target(IslandType.SPIDER_DEN), world.now)
 		tick()
 		feet.walk = PortalBody.Walk.FAILED

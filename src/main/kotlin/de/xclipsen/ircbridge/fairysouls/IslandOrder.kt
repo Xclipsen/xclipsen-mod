@@ -59,12 +59,14 @@ internal class IslandOrder(
 		island == IslandType.SAFARI -> "needs a Safari ticket"
 		island == IslandType.WINTER && !isWorkshopOpen() -> "closed until Late Winter"
 		status.left == null -> "its count is not known"
-		open(status).isEmpty() -> "none of the listed souls is left"
+		open(status).isEmpty() -> if ((status.missing + status.unsure).any { it.isSold }) "an NPC wants coins for what is left" else "none of the listed souls is left"
 		else -> null
 	}
 
-	/** What a visit would go to. */
-	private fun open(status: IslandSouls): List<FairySoul> = status.missing.ifEmpty { status.unsure }
+	/** What a visit would go to: not what [SoulRun] leaves out anyway. */
+	private fun open(status: IslandSouls): List<FairySoul> = certain(status).ifEmpty { status.unsure.filterNot { it.isSold } }
+
+	private fun certain(status: IslandSouls): List<FairySoul> = status.missing.filterNot { it.isSold }
 
 	/** The souls in the parts of [island] a trip leads to: no way on foot joins them ([Warps.pocket]). */
 	private fun reachable(island: IslandType, status: IslandSouls): Map<WarpPocket?, List<FairySoul>> =
@@ -80,7 +82,7 @@ internal class IslandOrder(
 		val all = parts.values.flatten()
 		val blocks = order.length(order.round(all, entry.place.x, entry.place.y, entry.place.z), entry.place.x, entry.place.y, entry.place.z)
 		val ticks = TRIP_TICKS + blocks * TICKS_PER_BLOCK + all.size * SOUL_TICKS
-		return if (status.missing.isNotEmpty()) all.size / ticks else -ticks / minOf(status.left ?: 1, all.size)
+		return if (certain(status).isNotEmpty()) all.size / ticks else -ticks / minOf(status.left ?: 1, all.size)
 	}
 
 	private fun target(soul: FairySoul) = IslandTrip.Target(soul.island, soul.place)

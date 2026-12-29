@@ -301,6 +301,23 @@ class SoulRunTest {
 	}
 
 	@Test
+	fun `a long wait for the way back is not the soul's time`() {
+		val game = Game(counted(0))
+		game.run = SoulRun(game, readsCounts = false)
+		repeat(5) { game.step() }
+		val soul = game.run.current
+		game.isBack = false
+		game.run.onAway()
+		repeat(12_500) { game.step() }
+		game.isBack = true
+		repeat(2) { game.step() }
+		assertEquals(soul, game.run.current)
+		repeat(2_000) { if (!game.run.isDone) game.step() }
+		assertTrue(game.run.leftOut.isEmpty(), "${game.run.leftOut.map { it.reason }}")
+		assertEquals(3, game.run.foundNow)
+	}
+
+	@Test
 	fun `a soul an NPC sells is left out before the first step`() {
 		val game = Game(counted(0))
 		val sold = FairySoul("safari_9_70_0", IslandType.SAFARI, BlockPos(9, 70, 0), BlockPos(9, 70, 1), setOf("coins"), null)
