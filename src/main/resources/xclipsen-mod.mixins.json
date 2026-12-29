@@ -21,6 +21,7 @@
     "EntityRendererCullMixin",
     "EntityRendererInvoker",
     "EntityGlowMixin",
+    "EntitySharedFlagInvoker",
     "FireworkSparkMixin",
     "FoxEntityInvoker",
     "GuiGraphicsExtractorAccessor",

@@ -23,6 +23,7 @@ import de.xclipsen.ircbridge.autominer.AutoMinerOptions
 import de.xclipsen.ircbridge.autominer.vein.VeinLineOverlay
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.debug.PathGoto
+import de.xclipsen.ircbridge.debug.PathIsland
 import de.xclipsen.ircbridge.debug.PathMeasure
 import de.xclipsen.ircbridge.divan.DivanTreasureFeature
 import de.xclipsen.ircbridge.divan.DivanTreasureMacro
@@ -204,6 +205,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			FairySoulTracker.shutdown()
 			DailiesFeature.shutdown()
 			WorldScanAnalyzer.shutdown()
+			SvenSolverFeature.shutdown()
 			CustomEspFeature.onWorldChange()
 			ChScannerFeature.onWorldChange()
 			HideonleafShardTracker.shutdown()
@@ -280,6 +282,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			HideonleafTelemetry.onGameMessage(message, overlay)
 			MiningDiagnostics.onGameMessage(message, overlay)
 			PathGoto.onGameMessage(message, overlay)
+			PathIsland.onGameMessage(message.string, overlay)
 			PathMeasure.onGameMessage(message)
 			onDivanMessage(message.string, overlay)
 			MobKillingBot.onGameMessage(message, overlay)
@@ -301,6 +304,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			DivanTreasureMacro.onPlayerChat(message.string)
 			MobKillingBot.onChat(message.string)
 			PathGoto.onChat(message.string)
+			PathIsland.onChat(message.string)
 			WaypointFeature.onChatMessage(message)
 			handleIncomingMessage(message)
 		}
@@ -1494,6 +1498,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 				WorldScanAnalyzer.cancel()
 				GuiRecorder.stop(Minecraft.getInstance(), "development mode disabled", GuiRecorder::announce)
 				PathGoto.stop("developer mode off", BotStopCause.USER)
+				PathIsland.stop("developer mode off", BotStopCause.USER)
 				PathMeasure.stop("developer mode off")
 			}
 			backendBridge.configure(config)
@@ -1573,6 +1578,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HideonleafDebugUpload.onTick()
 		ServerTickTracker.onClientTick()
 		PathGoto.onTick(client)
+		PathIsland.onTick(client)
 		StayAfloat.onTick(client)
 		PathMeasure.onTick(client)
 		MiningDiagnostics.onTick(client)
@@ -1697,6 +1703,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		// Before the server tick count starts over, which the recording ends with.
 		PathMeasure.stop(if (playDisconnect) "disconnected" else "world change")
 		PathGoto.onWorldChange(disconnect = playDisconnect)
+		if (!playDisconnect) WarpWatch.onWorldChange()
 		if (playDisconnect) AotvMana.reset()
 		WorldScanAnalyzer.cancel()
 		HideonleafScanner.reset()
@@ -1723,6 +1730,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		VeinLineOverlay.onWorldChange()
 		DivanTreasureMacro.onWorldChange(disconnect = playDisconnect)
 		MobKillingBot.onWorldChange(disconnect = playDisconnect)
+		PathIsland.onWorldChange(disconnect = playDisconnect)
 		HideonleafTelemetry.onWorldChange(disconnect = playDisconnect)
 		if (playDisconnect) HideonleafDebugUpload.onDisconnect()
 		MiningDiagnostics.onWorldChange(disconnect = playDisconnect)

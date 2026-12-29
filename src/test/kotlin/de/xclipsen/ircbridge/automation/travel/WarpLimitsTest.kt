@@ -14,7 +14,9 @@ class WarpLimitsTest {
 	private val now = FakeWarpWorld.START_MS
 	private val limits = WarpLimits()
 
-	private fun blocker(at: Long = now, kind: Kind = Kind.TRIP, situation: Situation = Situation()) = limits.blocker(at, kind) { situation }
+	private fun blocker(at: Long = now, kind: Kind = Kind.TRIP, situation: Situation = Situation(), heldMs: Long = 0L) = limits.blocker(at, kind, heldMs) { situation }
+
+	private val quotaKinds = Kind.entries - Kind.ISLAND
 
 	@Test
 	fun `nothing sent and nothing going on lets it go`() {
@@ -54,7 +56,7 @@ class WarpLimitsTest {
 			assertNull(blocker(now + index * 40_000L))
 			limits.onBotSent(now + index * 40_000L)
 		}
-		for (kind in Kind.entries) assertEquals("4 warps in 5 minutes", blocker(now + 299_999, kind))
+		for (kind in quotaKinds) assertEquals("4 warps in 5 minutes", blocker(now + 299_999, kind))
 		assertEquals(1L, limits.waitMs(now + 299_999, Kind.STUCK))
 		assertNull(blocker(now + 300_000))
 	}
@@ -66,8 +68,27 @@ class WarpLimitsTest {
 			assertNull(blocker(now + index * gap))
 			limits.onBotSent(now + index * gap)
 		}
-		for (kind in Kind.entries) assertEquals("20 warps in an hour", blocker(now + 3_599_999, kind))
+		for (kind in quotaKinds) assertEquals("20 warps in an hour", blocker(now + 3_599_999, kind))
 		assertNull(blocker(now + 3_600_000))
+	}
+
+	@Test
+	fun `the way to another island waits for the gap, not for the numbers`() {
+		for (index in 0 until 20) limits.onBotSent(now + index * 5_000L)
+		val last = now + 95_000
+		assertNotNull(blocker(last + 4_999, Kind.ISLAND))
+		assertNull(blocker(last + 5_000, Kind.ISLAND))
+		assertEquals(0L, limits.waitMs(last + 5_000, Kind.ISLAND))
+		assertNotNull(blocker(last + 5_000, Kind.STUCK))
+	}
+
+	@Test
+	fun `a mob that only stands there holds back the way to another island for 10 seconds, a fight for good`() {
+		val near = Situation(hostileNear = true)
+		assertNotNull(blocker(kind = Kind.ISLAND, situation = near, heldMs = 9_999))
+		assertNull(blocker(kind = Kind.ISLAND, situation = near, heldMs = 10_000))
+		assertNotNull(blocker(kind = Kind.TRIP, situation = near, heldMs = 10_000))
+		assertEquals("a fight", blocker(kind = Kind.ISLAND, situation = Situation(hostileNear = true, lastFightMs = now), heldMs = 50_000))
 	}
 
 	@Test
