@@ -22,6 +22,9 @@
 #                               golden_ghoul, thrall, fledgling, splatter, shy)
 #   XCLIPSEN_SIM_BOT            mobs: scripted = the simplest fighter there is instead of the mod's Mob Killing; fairysouls: check = no
 #                               bot, but the menus, the tab list and three clicks, and whether the mod's own tracker reads them rightly
+#   XCLIPSEN_SIM_ISLANDS        fairysouls: further islands of the run, name[,name...], each in a dimension of its own: the bot takes them all
+#                               in a row, with /warp and the portals between them. Their terrain lies beside the one of XCLIPSEN_SIM_ISLAND
+#   XCLIPSEN_SIM_WARPS_LOCKED   fairysouls: /warp destinations the account has no scroll for, id[,id...]
 #   XCLIPSEN_SIM_SOULS_FOUND    fairysouls: ids of the souls found before the start, id+id, with ? at the end for one the mod does not
 #                               know of (default: drawn, sim settings soulsFound and soulsUnknown)
 #   XCLIPSEN_SIM_HEAL_WARPS     mobs: 1 = Mob Killing's Warp With Heal Mana on
@@ -153,6 +156,14 @@ case "$scenario" in
 			echo "There is no trip list $trip_list (README.md there says how to write one)." >&2
 			exit 2
 		fi
+		[[ "$scenario" == fairysouls ]] || XCLIPSEN_SIM_ISLANDS=
+		XCLIPSEN_SIM_ISLANDS="${XCLIPSEN_SIM_ISLANDS:-}"
+		for more in ${XCLIPSEN_SIM_ISLANDS//,/ }; do
+			if ! [[ "$more" =~ ^[a-z0-9_]{1,32}$ && -f "${trip_list%/*}/$more.txt" && -d "${XCLIPSEN_SIM_TERRAIN:-$root/data/islands/$island}/../$more" ]]; then
+				echo "XCLIPSEN_SIM_ISLANDS: no trip list or no terrain for '$more'." >&2
+				exit 2
+			fi
+		done
 		if [[ "$scenario" == mobs && "$island" != hub && "$island" != rift ]]; then
 			echo "The mobs live on hub and rift, not on '$island'." >&2
 			exit 2
@@ -288,7 +299,7 @@ width="${window_size%x*}"
 height="${window_size#*x}"
 xmx=2G
 (( travels == 0 )) || xmx=1200m
-[[ "$scenario" != mobs ]] || xmx=1536m
+[[ "$scenario" != mobs && ( "$scenario" != fairysouls || -z "$XCLIPSEN_SIM_ISLANDS" ) ]] || xmx=1536m
 latency="${XCLIPSEN_SIM_LATENCY:-$([[ "$scenario" == fairysouls ]] && echo 1 || echo 3)}"
 gradle_args=(
 	runTestmodAuto --console=plain
@@ -393,8 +404,8 @@ elif [[ -f "$out_dir/client.log" && "$scenario" == divan ]]; then
 	grep -E 'SimDivan\]|xclipsen/DivanTreasureMacro|RUN Divan' "$out_dir/client.log" | tee "$out_dir/report.txt"
 elif [[ -f "$out_dir/client.log" && "$scenario" == fairysouls ]]; then
 	# The bot's own lines say why it left a soul out; the last ones are the report.
-	grep -E 'SimFairySouls\]|\[SoulRun[^]]*\] (START|BOT|RUN|END)|xclipsen(_mod)?/[A-Za-z]*[Ff]airy-?[Ss]oul' "$out_dir/client.log" | tee "$out_dir/report.txt" || true
-	# After a move of the server (soulStrayAt) a failsafe has to stop the bot, else none may.
+	grep -E 'SimFairySouls\]|\[SoulRun[^]]*\] (START|BOT|RUN|END)|xclipsen(_mod)?/[A-Za-z]*[Ff]airy-?[Ss]oul|\[TravelSim\] (PORTAL|.* is sent)|\[CHAT\] \[Auto Fairy Souls\]' "$out_dir/client.log" | tee "$out_dir/report.txt" || true
+	# After a move of the server (soulStrayAt, soulStrayLeaving) a failsafe has to stop the bot, else none may.
 	strays=0 failsafes=0
 	grep -q 'RUN stray:' "$out_dir/report.txt" && strays=1
 	grep -q 'stopped (failsafe)' "$out_dir/report.txt" && failsafes=1

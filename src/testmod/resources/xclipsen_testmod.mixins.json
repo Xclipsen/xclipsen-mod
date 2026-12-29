@@ -5,6 +5,7 @@
   "mixins": [
     "ConnectionChannelAccessor",
     "DistanceManagerTravelMixin",
+    "MinecraftServerLevelsAccessor",
     "MinecraftServerTickTimeAccessor",
     "PlayerInfoUpdatePacketAccessor",
     "ServerCommonPacketListenerImplMixin",

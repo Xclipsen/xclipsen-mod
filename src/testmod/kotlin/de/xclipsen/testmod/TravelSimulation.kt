@@ -50,8 +50,8 @@ object TravelSimulation {
 	private var releasing = false
 	private var lastTickNanos = 0L
 
-	/** To another server: when the player leaves this one and where they arrive; until [unknownUntil] the client is told no island. */
-	private class Move(val to: Vec3, val leaves: Int) {
+	/** To another server, of this island or another one: when the player leaves this one and where they arrive; until [unknownUntil] the client is told no island. */
+	private class Move(val place: SimIslands.Place, val to: Vec3, val leaves: Int) {
 		var left = false
 	}
 
@@ -112,6 +112,7 @@ object TravelSimulation {
 		move = null
 		unknownUntil = 0
 		lastTickNanos = 0L
+		SimIslands.reset()
 	}
 
 	// ── Warps ───────────────────────────────────────────────────────────
@@ -165,17 +166,25 @@ object TravelSimulation {
 		return Random(place * 31 + seed).nextDouble() < share
 	}
 
-	// ── Another server of the island ────────────────────────────────────
+	// ── Another server ──────────────────────────────────────────────────
 
-	/** Whether the player is on the way from one server of the island to the next. */
+	/** Whether the player is on the way from one server to the next. */
 	val isBetweenServers: Boolean get() = move?.left == true
 
-	/** The player goes to [to], with [SimSettings.WARP_NEW_SERVER] on another server of the island, [delay] ticks from now. */
-	fun moveTo(player: ServerPlayer, to: Vec3, delay: Int = 0) {
-		if (!SimSettings.WARP_NEW_SERVER.value) return AotvSimulation.teleport(player, to)
+	/** The player goes to [to] on the island [place], there or with [SimSettings.WARP_NEW_SERVER] to another server, [delay] ticks from now. */
+	internal fun moveTo(player: ServerPlayer, to: Vec3, delay: Int = 0, place: SimIslands.Place? = SimIslands.here) {
+		if (place == null || place === SimIslands.here && !SimSettings.WARP_NEW_SERVER.value) return AotvSimulation.teleport(player, to)
 		val server = player.level().server
-		move = Move(to, server.tickCount + delay)
+		move = Move(place, to, server.tickCount + delay)
 		if (delay == 0) changeServer(server)
+	}
+
+	/** An exit to another island of the run, from which the player comes out beside the one that leads back. */
+	private fun takePortal(player: ServerPlayer) {
+		val place = SimIslands.behindPortal(player) ?: return
+		TestWorld.LOGGER.info("[TravelSim] PORTAL at {} to {}", text(player.position()), place.island.name)
+		SimFairySouls.onPortal()
+		moveTo(player, SimIslands.besidePortal(place), 0, place)
 	}
 
 	private fun changeServer(server: MinecraftServer) {
@@ -189,10 +198,11 @@ object TravelSimulation {
 			LocationBridge.publish(null)
 			held.clear()
 			unknownUntil = server.tickCount + AWAY_TICKS + UNKNOWN_TICKS
-			TestWorld.LOGGER.info("[TravelSim] {} is sent to {}", player.plainTextName, serverName)
+			TestWorld.LOGGER.info("[TravelSim] {} is sent to {} on {}", player.plainTextName, serverName, move.place.island.name)
 		} else if (move.left && server.tickCount >= move.leaves + AWAY_TICKS) {
 			this.move = null
-			place(player, server.overworld(), move.to)
+			SimIslands.arrive(move.place)
+			place(player, move.place.level, move.to)
 			SimFairySouls.sendProfileId(player)
 		}
 	}
@@ -226,6 +236,7 @@ object TravelSimulation {
 	fun onPlayerJoin(player: ServerPlayer) {
 		if (!TestWorld.travels) return
 		SimPlayers.onJoin(player)
+		SimIslands.onJoin(player)
 		AotvSimulation.teleport(player, TestWorld.landing)
 		TestWorld.LOGGER.info("[TravelSim] {} joined {} on {}", player.plainTextName, TestWorld.world, serverName)
 	}
@@ -237,7 +248,8 @@ object TravelSimulation {
 			InputLatency.tick(server)
 			AotvSimulation.tick(server)
 			changeServer(server)
-			if (now % LOCATION_INTERVAL == 0 && now >= unknownUntil) TestWorld.world?.let { LocationBridge.publish(LocationBridge.Location(it.island, serverName, area)) }
+			if (move == null) server.playerList.players.firstOrNull()?.let(::takePortal)
+			if (now % LOCATION_INTERVAL == 0 && now >= unknownUntil) SimIslands.here?.let { LocationBridge.publish(LocationBridge.Location(it.island.type, serverName, area)) }
 		}
 		if (inTrip) server.playerList.players.firstOrNull()?.let { disturb(it, now) }
 		releasePositions(now)
