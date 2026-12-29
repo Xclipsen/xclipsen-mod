@@ -58,8 +58,7 @@ internal object SoulOrder {
 			order[step] = next
 			at = next
 		}
-		var changes = 0
-		while (changes++ < MOST_CHANGES && (turn(order, ways) || move(order, ways))) Unit
+		for (change in 1..MOST_CHANGES) if (!turn(order, ways) && !move(order, ways)) break
 		return order.map { souls[it] }
 	}
 

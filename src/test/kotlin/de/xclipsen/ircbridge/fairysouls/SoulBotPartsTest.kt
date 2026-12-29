@@ -137,7 +137,7 @@ class SoulBotPartsTest {
 		val stands = SoulStands.find(grid, box)
 		assertTrue(stands.size > 4)
 		assertFalse(stands.contains(BlockPos.asLong(10, 100, 0)))
-		for (cell in stands) assertNotNull(SoulStands.aim(grid, Vec3(BlockPos.getX(cell) + 0.5, 101.62, BlockPos.getZ(cell) + 0.5), box), BlockPos.of(cell).toShortString())
+		for (cell in stands.toLongArray()) assertNotNull(SoulStands.aim(grid, Vec3(BlockPos.getX(cell) + 0.5, 101.62, BlockPos.getZ(cell) + 0.5), box), BlockPos.of(cell).toShortString())
 		val one = stands.first()
 		assertFalse(SoulStands.find(grid, box, setOf(one)).contains(one))
 	}
