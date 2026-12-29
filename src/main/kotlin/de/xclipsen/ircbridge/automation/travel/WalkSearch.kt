@@ -215,7 +215,7 @@ internal class WalkSearch(
 			if (heapSize == 0 && !aside.isEmpty && borderNode < 0 && insteadNode < 0 && limit == Double.MAX_VALUE) goWithout()
 			if (heapSize == 0) {
 				if (hasGoal && borderNode < 0 && insteadNode < 0) giveUp()
-				if (insteadCost <= borderCost) goalNode = insteadNode
+				if (insteadCost <= borderCost && insteadCost < limit) goalNode = insteadNode
 				status = if (found) Status.FOUND else Status.EXHAUSTED
 				break
 			}
@@ -228,7 +228,7 @@ internal class WalkSearch(
 				if (moveCost > 1.0 || climbCost > 1.0) {
 					if ((if (node >= 0) cost[node] - dearer[node] + plainly(cellOf[node]) * weight else key - later[-1 - node].dearer) >= most) continue
 				} else {
-					if (insteadCost <= borderCost) goalNode = insteadNode
+					if (insteadCost <= borderCost && insteadCost < limit) goalNode = insteadNode
 					status = if (found) Status.FOUND else Status.EXHAUSTED
 					break
 				}
@@ -651,8 +651,8 @@ internal class WalkSearch(
 	/** The way [found] may cost a little more than the best one ([HURRY]). */
 	val isHurried: Boolean get() = found && weight > 1.0
 
-	/** What the way [found] costs from its [cell] on. */
-	fun rest(cell: Long): Double = index.get(cell).let { if (it < 0) 0.0 else cost[goalNode] - cost[it] }
+	/** What the way [found] costs from its [cell] on, to an end [instead] of a goal with what that costs. */
+	fun rest(cell: Long): Double = index.get(cell).let { if (it < 0) 0.0 else (if (goalNode == insteadNode) insteadCost else cost[goalNode]) - cost[it] }
 
 	/** The cell a way leads to so that a body gets to [cell]: the surface over ground under water ([LiquidCells.surface]), else itself. */
 	fun over(cell: Long): Long = if (water == null) cell else LiquidCells.surface(cells, cell) ?: cell

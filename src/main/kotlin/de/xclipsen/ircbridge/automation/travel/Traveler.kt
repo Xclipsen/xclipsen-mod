@@ -776,6 +776,8 @@ internal class Traveler(
 		if (now.sameAs(old)) return false
 		physics = now
 		log("ATTRIBUTES ${physics.statusText()} autostep=${autostep.available}")
+		// The better way is one for the body as it was.
+		if (plan?.isExtra == true && physics.movesDiffer(old)) dropPlan()
 		val ahead = follower?.takeIf { onWay && plan == null } ?: return physics.movesDiffer(old)
 		return physics.movesDiffer(old, ahead.path.whole.deepestDrop(ahead.segment))
 	}
@@ -838,7 +840,7 @@ internal class Traveler(
 
 	/** A goal without a way: a new one (in flight it waits for the landing, which goes on along the old way), or the next leg of a trip. */
 	private val needsPlan: Boolean
-		get() = tick >= replanWaitUntil && (plan == null || plan?.isExtra == true && !onWay) && if (onWay) newGoal && !isInTheAir else phase == Phase.REPLANNING
+		get() = tick >= replanWaitUntil && (plan == null || plan?.isExtra == true) && if (onWay) newGoal && !isInTheAir else phase == Phase.REPLANNING
 
 	private fun plan(player: LocalPlayer) {
 		val goal = state.goal ?: return
@@ -1126,7 +1128,7 @@ internal class Traveler(
 		}
 		val trip = trip ?: return
 		if (plan.isExtra) {
-			if (onWay && found?.path != null) takeAhead(player, plan, found, found.path)
+			if (onWay && plan.goal == state.goal && found?.path != null) takeAhead(player, plan, found, found.path)
 			return
 		}
 		if (plan.aroundPlayers && (found == null || (found.path == null || found.nowhere || !trip.inLegs) && !found.found)) {
@@ -1167,7 +1169,7 @@ internal class Traveler(
 			legStartTick = tick
 			beginWalk(way)
 		}
-		found.rest?.let { lookForBetter(player, it) }
+		if (!newGoal) found.rest?.let { lookForBetter(player, it) }
 	}
 
 	/** Nothing leads on from under the feet, as the search [found]: they stand, and look again once more of the world may be loaded. */
@@ -1221,7 +1223,7 @@ internal class Traveler(
 			}
 			if (!better) return
 		}
-		if (isLost(player, found, way, plan.goal)) return
+		if (!plan.isExtra && isLost(player, found, way, plan.goal)) return
 		if (plan.isExtra) listener?.invoke(Event("BETTER", trip, "from ${short(way.cells.first())}")) else if (!plan.required) state.leg("on the way")
 		goOn(WalkPath.joined(along(old.cells, way.cells), old, turn, way, cellAhead(1.0)), turn)
 	}

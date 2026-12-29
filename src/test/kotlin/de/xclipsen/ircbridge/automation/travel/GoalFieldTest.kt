@@ -238,6 +238,16 @@ class GoalFieldTest {
 	}
 
 	@Test
+	fun `a search below a limit does not end beside the goal instead, where that costs more`() {
+		val grid = WalkGrid(40).box(-4, 99, -4, 24, 99, 4)
+		val near = TravelGoal.Near(20.5, 100.0, 0.5, 6.0)
+		fun search(limit: Double) = WalkSearch(grid, cell(0, 100, 0), cell(20, 100, 0), instead = near::detour, insteadWithin = near.reach, limit = limit).also { it.runAll() }
+		val cost = search(Double.MAX_VALUE).let { it.rest(it.start) }
+		assertEquals(cell(20, 100, 0), assertNotNull(search(cost + 0.1).partialPath()).cells.last())
+		assertFalse(search(cost - 0.1).found)
+	}
+
+	@Test
 	fun `kept cells say what the world says and ask it once`() {
 		var asked = 0
 		val grid = heap(SplittableRandom(8))

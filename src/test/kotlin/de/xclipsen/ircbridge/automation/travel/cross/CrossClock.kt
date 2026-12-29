@@ -39,8 +39,9 @@ internal object CrossClock {
 	private val due = WeakHashMap<TravelPlanner.Job<*>, Long>()
 	/** Until then the planner has work: one job after the other. */
 	private var busy = START
-	/** The planner's last job: once it is cancelled the next one does not wait for it. */
+	/** The planner's last job, and when it began: once it is cancelled the next one does not wait for it. */
 	private var last: TravelPlanner.Job<*>? = null
+	private var began = START
 	/** Until then the threads beside it have chunks to look up; what they looked up so far, in cells. */
 	private var looking = START
 	private var looked = 0L
@@ -55,6 +56,7 @@ internal object CrossClock {
 	fun restart(seed: Long) {
 		nanos = START
 		busy = START
+		last = null
 		looking = START
 		due.clear()
 		this.seed = seed
@@ -84,8 +86,9 @@ internal object CrossClock {
 			return
 		}
 		val before = cells + looks()
-		val begin = if (last?.isCancelled == true) nanos else maxOf(nanos, busy)
+		val begin = maxOf(nanos, if (last?.isCancelled == true) began else busy)
 		last = work
+		began = begin
 		inJob = { begin + (cells + looks() - before) * NANOS_PER_CELL }
 		val cpu = threads.currentThreadCpuTime
 		work.run()

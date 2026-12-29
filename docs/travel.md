@@ -109,7 +109,7 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
    - **Back onto the way.** Off the path, after a fall, a stall or a warp off its cell the old way still holds: a search of at most
      24 blocks from under the feet leads back onto it, ahead of where it was left, and is there in a tick. Only without one the
      whole way is searched again. So a long way to the goal, once found, is not lost when the goal is unloaded by now.
-   - **A better way.** Once the feet go on a way found in a hurry, one search without the hurry looks from a cell ahead for a way that saves at least a
+   - **A better way.** Once the feet set off on a way that was found in a hurry while they stood, one search without the hurry looks from a cell ahead for a way that saves at least a
      second (`WalkSearch.limit`; it ends when there is none). Only then the feet change over, where both ways part. Nobody waits for it, and
      any other search ends it (`TravelPlanner.submit(isExtra)`).
    - **Waiting.** After 4 ticks without the way it needs the run slows down, and off the path it stops. The last 16 blocks of a leg nothing follows yet are
