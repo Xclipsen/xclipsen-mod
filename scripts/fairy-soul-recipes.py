@@ -27,7 +27,7 @@ WORDS = {'go', 'walk', 'fall', 'sink', 'swim'}
 # Bends on the way to a point the recipes leave out: the steps go straight from one to the next.
 BENDS = {
     ('galatea_-565_95_17', (-560.5, 93, 14.5)): [[-560.5, 92, 13.5]],
-    ('torrhus_canyon_-618_125_179', (-624.5, 122, 186.5)): [[-631.5, 119, 189.5], [-630.5, 121, 188.5], [-629.5, 122.5, 185.7]],
+    ('torrhus_canyon_-618_125_179', (-624.5, 122, 186.5)): [[-635, 119, 190], [-631.5, 119.3, 189.6], [-629.6, 121.2, 188.4], [-629.4, 122.4, 185.9]],
 }
 # A node of the graph so near to a soul's listed `near` is that soul's.
 NODE = 1.0

@@ -204,7 +204,7 @@ internal class BodySteps(private val points: List<BodyStep>) {
 		val dz = to.z - body.z
 		val off = hypot(dx, dz)
 		val far = hypot(off, to.y - body.y)
-		if (body.eyesUnder && isLong && far > PASSED) return dash(body, dx, to.y - body.y, dz, off)
+		if (body.eyesUnder && isLong && far > PASSED) return dash(body, water, dx, to.y - body.y, dz, off)
 		val height = if (off > BESIDE) level else to.y
 		val ahead = if (body.onGround) body.y else body.y + body.vy * SINKS_ON
 		// Before a long way under water it breathes in.
@@ -228,7 +228,7 @@ internal class BodySteps(private val points: List<BodyStep>) {
 	}
 
 	/** Sprint swimming, straight to the point. */
-	private fun dash(body: WalkSteering.Body, dx: Double, dy: Double, dz: Double, off: Double) {
+	private fun dash(body: WalkSteering.Body, water: LiquidPhysics, dx: Double, dy: Double, dz: Double, off: Double) {
 		val toYaw = if (off > BESIDE) EtherwarpRays.yawOf(dx, dz) else body.yaw
 		val toPitch = -Math.toDegrees(atan2(dy, off)).toFloat()
 		if (headingYaw.isNaN() || hypot(Mth.wrapDegrees(toYaw - headingYaw), toPitch - headingPitch) > TURN) {
@@ -237,15 +237,24 @@ internal class BodySteps(private val points: List<BodyStep>) {
 			yaw = toYaw
 			pitch = toPitch
 		}
-		val isAhead = abs(Mth.wrapDegrees(toYaw - body.yaw)) < TURN_AWAY
-		val swimsOn = isAhead && off > BESIDE || !body.swimming
-		// The sneak key pulls it down as well, and keeps the sprint without the other one; the jump key pulls it up.
-		keys = PadKeys.Keys(if (swimsOn) 1 else 0, 0, sprint = true, sneak = -dy > off || !swimsOn, jump = dy > 0.0)
+		// The sprint has half the drag.
+		val coast = water.coast * 2.0
+		val axes = when {
+			!body.swimming -> FORWARD
+			off <= BESIDE -> TravelKeys.keyAxes(body.yaw, dx - body.vx * coast, dz - body.vz * coast, water.swim / 2.0)
+			abs(Mth.wrapDegrees(toYaw - body.yaw)) < TURN_AWAY -> FORWARD
+			else -> NO_AXES
+		}
+		// The look alone turns it slowly: sneak and jump key pull it down and up. The sneak key also keeps the sprint while no other one is down.
+		val above = body.vy * SINKS_ON - dy
+		keys = PadKeys.Keys(axes[0], axes[1], sprint = true, sneak = !body.onGround && (axes[0] <= 0 || above > CENTRED), jump = above < 0.0)
 	}
 
 	private companion object {
 		val NONE = PadKeys.Keys(0, 0)
 		val SNEAK = PadKeys.Keys(0, 0, sneak = true)
+		val FORWARD = intArrayOf(1, 0)
+		val NO_AXES = intArrayOf(0, 0)
 
 		/** So near to a point in water it is there; the last one is held a little above as well, where the body sinks to it by itself. */
 		const val CLOSE = 0.3
