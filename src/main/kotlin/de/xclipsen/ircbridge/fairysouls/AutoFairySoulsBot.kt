@@ -244,6 +244,9 @@ internal object AutoFairySoulsBot : SoulBody {
 		lastStop = reason
 		countWalk.cancel()
 		traveler.stop()
+		leaveSpot()
+		noWay.clear()
+		goals = emptySet()
 		wayOut.cancel()
 		AutomationInput.deactivate()
 		HumanRotation.clear()
@@ -527,6 +530,7 @@ internal object AutoFairySoulsBot : SoulBody {
 	 * again for a spot that needs that.
 	 */
 	override fun step(soul: FairySoul): Boolean {
+		letGo()
 		val client = Minecraft.getInstance()
 		val player = client.player ?: return false
 		val level = client.level ?: return false
@@ -552,6 +556,12 @@ internal object AutoFairySoulsBot : SoulBody {
 		return false
 	}
 
+	override val isOffSpot: Boolean
+		get() {
+			val player = Minecraft.getInstance().player ?: return false
+			return player.isInLava || spot?.let { player.y < it.y - FALLEN_BLOCKS } == true
+		}
+
 	/** The spot of the cell the feet arrived in, or the nearest one. */
 	private fun spotAt(cells: WarpCells, player: LocalPlayer): SoulSpot? =
 		spots[SoulStands.cellOf(cells, player.x, player.y, player.z)] ?: spots.values.minByOrNull { player.distanceToSqr(it.x, it.y, it.z) }
@@ -564,6 +574,11 @@ internal object AutoFairySoulsBot : SoulBody {
 	private fun lookAt(player: LocalPlayer, eyes: Vec3, at: Vec3) {
 		val rotation = EtherwarpRays.rotationTo(eyes.x, eyes.y, eyes.z, at.x, at.y, at.z)
 		HumanRotation.setTarget(player, rotation[0], rotation[1], durationMs = AIM_MS)
+	}
+
+	/** A key of [step] or [hop] is down for one tick, whatever comes in between. */
+	private fun letGo() {
+		if (spot != null) press(NO_KEYS)
 	}
 
 	private fun press(keys: PadKeys.Keys) {
@@ -589,6 +604,7 @@ internal object AutoFairySoulsBot : SoulBody {
 	}
 
 	override fun click(soul: FairySoul): SoulBody.Click {
+		letGo()
 		val client = Minecraft.getInstance()
 		val player = client.player ?: return SoulBody.Click.NOT_YET
 		val level = client.level ?: return SoulBody.Click.NOT_YET
@@ -617,11 +633,10 @@ internal object AutoFairySoulsBot : SoulBody {
 
 	/** A jump on the spot, with the camera already where the soul comes under the crosshair on the way, and the click as soon as it does. */
 	private fun hop(client: Minecraft, player: LocalPlayer, level: ClientLevel, entity: Entity): SoulBody.Click {
-		press(NO_KEYS)
-		val sight = sight(level, player)
 		if (!player.onGround()) {
 			// The next tick's pick is from where the body is now.
-			return if (SoulStands.isOn(sight, player.eyePosition, player.lookAngle, entity.boundingBox)) clickOn(client, player, entity) else SoulBody.Click.NOT_YET
+			val hit = player.raycastHitResult(1.0f, player)
+			return if (hit is EntityHitResult && hit.entity === entity && !isTooFar(hit, player)) clickOn(client, player, entity) else SoulBody.Click.NOT_YET
 		}
 		if (isHopping) {
 			// Pressed in the last tick, or down again: once more from the start.
@@ -635,7 +650,7 @@ internal object AutoFairySoulsBot : SoulBody {
 			press(PadKeys.Keys(0, 0, jump = true))
 			return SoulBody.Click.NOT_YET
 		}
-		val hop = SoulSpots(EtherwarpRays.levelCells(level), sight, entity.boundingBox).hop(player.x, player.y, player.z, WalkPhysics.read(player)) ?: return SoulBody.Click.NO_SIGHT
+		val hop = SoulSpots(EtherwarpRays.levelCells(level), sight(level, player), entity.boundingBox).hop(player.x, player.y, player.z, WalkPhysics.read(player)) ?: return SoulBody.Click.NO_SIGHT
 		HumanRotation.setTarget(player, hop.yaw, hop.pitch, durationMs = AIM_MS)
 		return SoulBody.Click.NOT_YET
 	}
@@ -769,6 +784,9 @@ internal object AutoFairySoulsBot : SoulBody {
 
 	/** The failsafe's own limit for a teleport. */
 	private const val JUMP_BLOCKS = 6.0
+
+	/** This far below its spot the body fell off it: more than a step, less than a block. */
+	private const val FALLEN_BLOCKS = 0.75
 	private const val SETTLE_TICKS = 40L
 	private const val RESPAWN_TICKS = 600L
 	private const val CHAT_CLOSE_TICKS = 5

@@ -145,6 +145,19 @@ class SoulSpotsTest {
 		assertNull(Case(shut, Hitbox.WHOLE.at(soul), "shut").stand)
 	}
 
+	@Test
+	fun `no jump beside an edge, neither to go to nor to stop at`() {
+		BlockWorld.boot()
+		val world = BlockWorld().box(-2, 99, -2, 2, 99, 2, Blocks.STONE.defaultBlockState())
+		// Too high for a click from the ground.
+		val case = Case(world, Hitbox.HEAD.at(BlockPos(0, 105, 0)), "platform")
+		assertEquals(Stand.HOP, case.stand)
+		assertNotNull(case.spots.hop(1.5, 100.0, 0.5, WalkPhysics.VANILLA))
+		// Half a block of ground is left beside the middle of the feet there, and here less than that.
+		assertNotNull(case.spots.hop(2.5, 100.0, 0.5, WalkPhysics.VANILLA))
+		assertNull(case.spots.hop(2.6, 100.0, 0.5, WalkPhysics.VANILLA))
+	}
+
 	private companion object {
 		/** What the souls need, with the box of the head alone and with a whole one. The first ten are those the recipes say only an exact place opens. */
 		val NEEDS = mapOf(

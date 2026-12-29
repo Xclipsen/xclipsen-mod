@@ -81,7 +81,7 @@ not when all souls there are known to be found, and only with the profile's id: 
 | `GO` | the shared `Traveler` with `/warp`s to within 2.5 blocks of the listed place (`near`) | `STAND` once the armor stand is loaded and can be clicked from somewhere |
 | `STAND` | the `Traveler` to the quickest of the cells that see the stand within reach | `CLICK`, or `STEP` for an exact spot |
 | `STEP` | small sneaked steps to the spot in that cell, 4 s at most; else another place, 3 at most | `CLICK` |
-| `CLICK` | turns to it and right-clicks with the stand under the crosshair, never beside it. Another place after 3 s without it there, or at once if a block is in front of every look at it; 3 places at most | `ANSWER` |
+| `CLICK` | turns to it and right-clicks with the stand under the crosshair, never beside it. Another place after 3 s without a click that goes out, or at once if a block is in front of every look at it; 3 places at most | `ANSWER` |
 | `ANSWER` | 1 s, then again, 3 clicks at most | `PICK` |
 | `FREE` | stuck: a `/warp` of the island to an open place | `PICK` |
 | `RESPAWN` | after a death, until the player stands on the island again | `GO` with the same soul |
@@ -111,13 +111,13 @@ crosshair: a line by the outlines of the blocks, so a corner that only just reac
 from a quarter of a block off it goes before one that needs its middle. Of all looks that meet the stand it takes the one farthest from any
 that meet something else.
 
-**An exact spot** (`SoulSpots`) is only looked for once the bot is as near as the way gets and no middle of a cell will do, or when no way
-leads to one. The reach and the free look are the same. It tries places up to 0.72 blocks off the middle, which is over the rim of a
+**An exact spot** (`SoulSpots`) is only looked for when the bot is as near as the way gets and no middle of a cell will do (once per
+arrival, with the armor stand loaded), or when no way leads to one, or when the soul was not to be clicked from there. The reach and the free look are the same. It tries places up to 0.72 blocks off the middle, which is over the rim of a
 block, upright and crouched, and takes the one nearest the middle, upright only where no edge is near, and rather one with a bit of room
 around it. The `Traveler` goes to the cell; from there `SpotSteps` presses one key for one tick, always sneaking, so no edge lets go. It
 works every step out before with the body's own motion (`WalkMotion`) and stops at the first place the soul is seen from as well. At Speed
 400 one such tick is a quarter of a block. Where no key leads closer, the camera turns so far that one leads right there, or first to where
-the next one does.
+the next one does. A body that falls off its spot or into lava leaves it at once: the way to the next place gets it out.
 
 **In a jump** is the last kind: for a soul whose stand comes within reach only from higher up. On such a spot, away from edges, the camera
 turns to where the soul will be, the bot jumps and clicks at the first tick with it under the crosshair (it has to be there for 3).

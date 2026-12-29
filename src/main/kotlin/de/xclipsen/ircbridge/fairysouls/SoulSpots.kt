@@ -66,7 +66,7 @@ internal class SoulSpots(private val cells: WarpCells, private val sight: SoulSi
 			val px = x + offset[0]
 			val pz = z + offset[1]
 			val y = rest(px, feet, pz)
-			if (y.isNaN() || isEdge(px, y, pz)) continue
+			if (y.isNaN()) continue
 			val ticks = hop(px, y, pz, physics)?.ticks ?: continue
 			if (ticks <= most) continue
 			most = ticks
@@ -141,9 +141,9 @@ internal class SoulSpots(private val cells: WarpCells, private val sight: SoulSi
 	/** Where to look before a jump on the spot so that the crosshair is on the soul on the way, and for how many ticks. */
 	class Hop(val yaw: Float, val pitch: Float, val ticks: Int)
 
-	/** The best [Hop] of a body at rest at feet ([x], [y], [z]); null when it does not work from there. */
+	/** The best [Hop] of a body at rest at feet ([x], [y], [z]); null when it does not work from there, or an edge is near. */
 	fun hop(x: Double, y: Double, z: Double, physics: WalkPhysics): Hop? {
-		if (SoulStands.isInside(x, y, z, box, BESIDE_STAND)) return null
+		if (isEdge(x, y, z) || SoulStands.isInside(x, y, z, box, BESIDE_STAND)) return null
 		val eyes = jump(x, y, z, physics).map { Vec3(x, it + UPPER_EYES, z) }.filter { box.distanceToSqr(it) <= SoulStands.REACH * SoulStands.REACH }
 		if (eyes.size < HOP_TICKS) return null
 		return eyes.mapNotNull { eye ->
