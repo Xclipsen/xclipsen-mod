@@ -208,12 +208,14 @@ class CrossScenes : Function<String, String> {
 		var asked = !known
 		var acted = false
 		var isShutOff = false
+		var isShutIn = false
 		walk.onTick = {
 			val traveler = (walk.walker as CrossTraveler).traveler
-			traveler.listener = {
-				events += "${it.kind} ${if (it.detail == "end") it.trip?.outcome else it.detail}"
-				// Gone once it is stopped.
-				if (it.kind == "TRIP") isShutOff = traveler.isShutOff
+			traveler.listener = { events += "${it.kind} ${if (it.detail == "end") it.trip?.outcome else it.detail}" }
+			// Gone once it is stopped.
+			if (traveler.status == Traveler.Status.FAILED) {
+				isShutOff = traveler.isShutOff
+				isShutIn = traveler.isShutIn
 			}
 			if (!asked) asked = survey(traveler, first) else if (!acted) acted = act(walk, traveler, last)
 		}
@@ -222,7 +224,7 @@ class CrossScenes : Function<String, String> {
 		val traveler = (walk.walker as CrossTraveler).traveler
 		val feet = if (stay > 0 && first == last) walk.track.ticks.last() else walk.track.ticks[walk.track.legs.last().to - 1]
 		val off = sqrt((feet.x - last.x - 0.5).let { it * it } + (feet.z - last.z - 0.5).let { it * it })
-		return listOf(walk.track.legs.last().outcome.uppercase().substringBefore(':'), traveler.failureText, off, events, feet.y, isShutOff).joinToString("\t")
+		return listOf(walk.track.legs.last().outcome.uppercase().substringBefore(':'), traveler.failureText, off, events, feet.y, isShutOff, isShutIn).joinToString("\t")
 	}
 
 	private fun survey(traveler: Traveler, goal: BlockPos): Boolean {

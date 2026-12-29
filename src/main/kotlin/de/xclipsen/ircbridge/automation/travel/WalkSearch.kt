@@ -265,6 +265,7 @@ internal class WalkSearch(
 	private fun end() {
 		if (insteadCost <= borderCost) goalNode = insteadNode
 		status = if (found) Status.FOUND else Status.EXHAUSTED
+		sawAll = !found && borderNode < 0
 		// No way there, or only one out of the loaded world for a goal in it: does any lead there at all?
 		if (hasGoal && !found && stands?.work() == 0 && goalCells.none { isUnknown(cells, BlockPos.getX(it), BlockPos.getY(it), BlockPos.getZ(it)) }) isShutOff(stands.map)
 	}
@@ -733,6 +734,10 @@ internal class WalkSearch(
 
 	/** Every cell the feet get to is known, no goal is among them and no way leads out. */
 	val nowhere: Boolean get() = status == Status.EXHAUSTED && (settled < maxNodes || isHopeless) && !leadsOn && goalNode < 0
+
+	/** The search went to every cell the feet get to: no goal is among them, and none leads out of the known world. One that ends early for a [pocket] does not know. */
+	var sawAll = false
+		private set
 
 	/** What the way over the settled cell nearest to a goal would cost if it went straight on from there. */
 	private val closestCost: Double

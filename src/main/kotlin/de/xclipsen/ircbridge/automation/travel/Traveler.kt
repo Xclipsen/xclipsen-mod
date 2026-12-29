@@ -173,8 +173,10 @@ internal class Traveler(
 	/** Given up with [Failure.NO_WAY] as nothing leads to the goal from anywhere around ([WalkSearch.pocket]), not only from where the feet are. */
 	var isShutOff = false
 		get() = field && failure == Failure.NO_WAY
-		// Not when a `/warp` leads out.
-		isShutIn = room != null && status == Status.FAILED
+		private set
+	/** Given up with [Failure.NO_WAY] as the feet are shut in: all they get to is known, and it is little ([SHUT_IN_CELLS]). */
+	var isShutIn = false
+		get() = field && failure == Failure.NO_WAY
 		private set
 
 	/** Tick ([HotbarSwapGuard]) of the last warp click, for the caller's own-move window; -1 before. */
@@ -1059,7 +1061,7 @@ internal class Traveler(
 	}
 
 	private fun roomOf(search: WalkSearch): LongSet? {
-		if (!search.nowhere || search.pocket != null || search.settled >= SHUT_IN_CELLS) return null
+		if (!search.sawAll || search.settled >= SHUT_IN_CELLS) return null
 		return LongOpenHashSet().also { cells -> search.forEachSettled { cell, _ -> cells.add(cell) } }
 	}
 
@@ -1134,7 +1136,7 @@ internal class Traveler(
 		if (found?.pocket != null && !newGoal) {
 			// From where the plan begins none leads there, but from here one may: past a drop there is no way back.
 			if (plan.ahead && distanceTo(player, plan.start) > SURVEY_SLIDE) return replan(player, plan.reason, From.FEET, leg = true)
-			return noWay(player, "no way leads to ${state.label} from anywhere around", pocket = found.pocket)
+			return noWay(player, "no way leads to ${state.label} from anywhere around", found.room, found.pocket)
 		}
 		if (found != null && !newGoal && state.knowsGoal) {
 			// What was seen of the way out there did not keep what it promised: is there a known one?
