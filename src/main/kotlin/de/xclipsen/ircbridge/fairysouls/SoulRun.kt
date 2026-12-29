@@ -54,6 +54,9 @@ internal interface SoulBody : CountBody, WalkBody {
 
 	fun goNear(soul: FairySoul)
 
+	/** Sets out for any place [soul] may be clicked from: no way leads next to it, but one may lead to the other side of a gap or a fence. */
+	fun goInReach(soul: FairySoul)
+
 	/** Sets out for [at], or as near to it as a way leads: a place of the known way to [soul]. [isExact]: only for that cell itself. */
 	fun goAlong(soul: FairySoul, at: BlockPos, isExact: Boolean)
 
@@ -160,6 +163,10 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 
 	/** The places of the other kinds were looked for since the way next to the soul was over. */
 	private var isSearched = false
+
+	/** The way goes to any place in reach of the soul ([SoulBody.goInReach]), and the souls it did that for from this part of the island. */
+	private var isAround = false
+	private val around = HashSet<String>()
 
 	/** Since when it tries to click it from this one: a click that was dropped does not begin that anew. */
 	private var aimTick = 0L
@@ -273,6 +280,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 	}
 
 	private fun setOut(soul: FairySoul) {
+		isAround = false
 		recipe = null
 		isHeld = false
 		val known = recipeOf(soul)
@@ -329,14 +337,15 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 			}
 			SoulBody.Trip.FAILED -> failed(soul, SoulBody.Stand.MIDDLE)
 			SoulBody.Trip.ARRIVED -> {
-				lastNoWay = null
+				if (!isAround) lastNoWay = null
 				if (arrivedTick < 0) arrivedTick = body.tick
 				// As near as it gets, and the middle of no cell will do. That takes long to look for: once, when the armor stand is there.
 				if (ticks % LOOK_TICKS == 0L && !isSearched && body.sees(soul)) {
 					isSearched = true
 					if (goToAnyStand(soul, SoulBody.Stand.SPOT)) return
 				}
-				if (body.tick - arrivedTick > SEARCH_TICKS) leaveOut(soul, if (body.sees(soul)) "no place to click it from" else "nothing hangs there")
+				if (body.tick - arrivedTick <= SEARCH_TICKS) return
+				if (body.sees(soul)) leaveOut(soul, "no place to click it from") else if (isAround) noWay(soul) else leaveOut(soul, "nothing hangs there")
 			}
 		}
 	}
@@ -395,6 +404,16 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 		if (body.hasNoWay && next != null && goToAnyStand(soul, next)) return
 		if (soul.id !in byRecipe && recipeOf(soul)?.let(::begin) == true) return
 		if (!body.hasNoWay) return leaveOut(soul, body.tripProblem)
+		if (!body.sees(soul) && around.add(soul.id)) {
+			isAround = true
+			recipe = null
+			body.goInReach(soul)
+			return enter(State.GO)
+		}
+		noWay(soul)
+	}
+
+	private fun noWay(soul: FairySoul) {
 		val failure = NoWay(soul, body.x, body.y, body.z)
 		doubted += soul.id
 		val last = lastNoWay
@@ -451,6 +470,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean, private
 				exits++
 				exitProblem = ""
 				lastNoWay = null
+				around.clear()
 				trapped.forEach { freed += it.soul.id }
 			}
 			SoulBody.Exit.NO_WARP -> trapped.forEach {

@@ -740,6 +740,8 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 	private fun readBody(level: ClientLevel, player: LocalPlayer) =
 		body.read(player, WalkPhysics.read(player), level.getBlockState(player.blockPosBelowThatAffectsMyMovement).block.friction.toDouble(), 0.0, 0.0, Float.NaN)
 
+	override fun goInReach(soul: FairySoul) = traveler.goTo(TravelGoal.Near(soul.at.x + 0.5, soul.at.y.toDouble(), soul.at.z + 0.5, REACH_RADIUS), label(soul))
+
 	override fun sees(soul: FairySoul): Boolean = find(soul) != null
 
 	override fun goToStand(soul: FairySoul, stand: SoulBody.Stand, without: Set<Long>): Boolean {
@@ -985,6 +987,9 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 	private const val COUNT_FRESH_MS = 600_000L
 	private const val PROFILE_TICKS = 160
 	private const val NEAR_RADIUS = 2.5
+
+	/** Blocks from the feet: the reach, and the eyes above them. */
+	private const val REACH_RADIUS = 5.5
 
 	/** The failsafe's own limit for a teleport. */
 	private const val JUMP_BLOCKS = 6.0

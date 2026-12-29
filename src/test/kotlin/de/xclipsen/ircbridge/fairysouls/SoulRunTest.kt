@@ -80,6 +80,10 @@ class SoulRunTest {
 
 		override fun goNear(soul: FairySoul) = go(soul, "near")
 
+		/** Whether a way leads to a place in reach of a soul no way leads next to. */
+		var inReach: (FairySoul) -> Boolean = { false }
+		override fun goInReach(soul: FairySoul) = go(soul, "reach")
+
 		override fun goAlong(soul: FairySoul, at: BlockPos, isExact: Boolean) = go(soul, if (isExact) "cell" else "leg", at.x)
 
 		override fun move(points: List<BodyStep>) = go(goal!!, "move", points.last().x.toInt())
@@ -169,7 +173,7 @@ class SoulRunTest {
 						trip = SoulBody.Trip.FAILED
 						tripProblem = brokenMoves
 					}
-					goal.id in broken || noWay(goal) -> {
+					goal.id in broken || noWay(goal) && !(trips.last().startsWith("reach") && inReach(goal)) -> {
 						trip = SoulBody.Trip.FAILED
 						hasNoWay = goal.id !in broken
 						tripProblem = broken[goal.id].orEmpty()
@@ -287,12 +291,35 @@ class SoulRunTest {
 		game.noWay = { game.x < 40 && it !== game.all[0] }
 		game.run = SoulRun(game, readsCounts = false)
 		while (game.run.state != SoulRun.State.FREE) game.step()
-		assertEquals(listOf("near 30", "stand 30", "near 60", "near 90"), game.trips)
+		assertEquals(listOf("near 30", "stand 30", "near 60", "reach 60", "near 90", "reach 90"), game.trips)
 		assertNull(game.run.current)
 		repeat(5_000) { if (!game.run.isDone) game.step() }
 		assertEquals(9, game.run.foundNow)
 		assertEquals(1, game.exits)
 		assertEquals("", game.run.problem)
+	}
+
+	@Test
+	fun `a soul no way leads next to is taken from a place in reach of it`() {
+		val game = many()
+		game.noWay = { it === game.all[0] && game.x < 25 }
+		game.inReach = { true }
+		val run = game.play()
+		assertEquals(listOf("near 30", "reach 30", "stand 30"), game.trips.take(3))
+		assertEquals(9, run.foundNow)
+		assertEquals(0, game.exits)
+	}
+
+	@Test
+	fun `in reach but nothing to see is no way there, and looked for once only`() {
+		val game = many()
+		game.noWay = { it === game.all[0] }
+		game.inReach = { true }
+		game.gone += game.all[0].id
+		val run = game.play()
+		assertEquals(1, game.trips.count { it == "reach 30" })
+		assertEquals(listOf("no way there"), run.leftOut.map { it.reason })
+		assertEquals(8, run.foundNow)
 	}
 
 	@Test
@@ -327,7 +354,8 @@ class SoulRunTest {
 		assertEquals(1, run.foundNow)
 		assertEquals(setOf("stuck here, no /warp leads out"), run.leftOut.map { it.reason }.toSet())
 		assertEquals(8, run.leftOut.size)
-		assertEquals(10, game.trips.size)
+		// To the first one and its stand, then next to each other one and in reach of it.
+		assertEquals(18, game.trips.size)
 		assertEquals("", run.problem)
 	}
 

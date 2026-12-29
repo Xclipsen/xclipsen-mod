@@ -146,6 +146,7 @@ class IslandRunTest {
 		}
 
 		override fun goNear(soul: FairySoul) = go(soul)
+		override fun goInReach(soul: FairySoul) = go(soul)
 
 		override fun goAlong(soul: FairySoul, at: BlockPos, isExact: Boolean) = error("there is no recipe")
 
