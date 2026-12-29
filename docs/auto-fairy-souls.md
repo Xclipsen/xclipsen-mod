@@ -189,8 +189,8 @@ schwer --einmal --egal ./gradlew jar -PskipUpload
 
 1. Make it compile, then make the tests pass. The tests are as untested as the code: look at which of the two is wrong. The tick numbers
    in `SoulRunTest` and the distances in `SoulBotPartsTest` were worked out by hand.
-2. Souls that can only be clicked from the edge of a cell: 12 of them have no stand yet, because `ReachStands` looks from the
-   middle of a cell. They end as "no place to click it from". Either `ReachStands` gets such stands, or they stay left out.
+2. Souls that can only be clicked from the edge of a cell (offline count: 7 to 12) may still have no stand, because `ReachStands` looks
+   from the middle of a cell. They end as "no place to click it from". Either `ReachStands` gets such stands, or they stay left out.
 3. Run it against the simulation of `feat/fairy-souls-sim` (menus, stands, answers).
 4. Self-review, screenshots of the settings, PR, a private build, and the points under "What only the game can show".
 

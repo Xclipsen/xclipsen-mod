@@ -137,9 +137,17 @@ class SoulBotPartsTest {
 		val stands = SoulStands.find(grid, box)
 		assertTrue(stands.size > 4)
 		assertFalse(stands.contains(BlockPos.asLong(10, 100, 0)))
-		stands.forEach { cell -> assertNotNull(SoulStands.aim(grid, Vec3(BlockPos.getX(cell) + 0.5, 101.62, BlockPos.getZ(cell) + 0.5), box), BlockPos.of(cell).toShortString()) }
+		for (cell in stands) assertNotNull(SoulStands.aim(grid, Vec3(BlockPos.getX(cell) + 0.5, 101.62, BlockPos.getZ(cell) + 0.5), box), BlockPos.of(cell).toShortString())
 		val one = stands.first()
 		assertFalse(SoulStands.find(grid, box, setOf(one)).contains(one))
+	}
+
+	@Test
+	fun `a soul high up is clicked from the middle of the cells below it, one still higher from nowhere`() {
+		val stands = SoulStands.find(WalkGrid.floor(), stand(10, 104, 0))
+		assertTrue(stands.contains(BlockPos.asLong(10, 100, 0)))
+		assertNotNull(SoulStands.aim(WalkGrid.floor(), Vec3(10.5, 101.62, 0.5), stand(10, 104, 0)))
+		assertTrue(SoulStands.find(WalkGrid.floor(), stand(10, 105, 0)).isEmpty())
 	}
 
 	@Test

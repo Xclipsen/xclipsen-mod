@@ -12,10 +12,16 @@ import kotlin.math.abs
 
 /** From where, and where to, a soul's armor stand can be clicked. Pure. */
 internal object SoulStands {
-	/** The feet cells the armor stand [box] can be clicked from, none of them inside it or one of [without]. */
-	fun find(cells: WarpCells, box: AABB, without: Set<Long> = emptySet()): LongOpenHashSet {
+	/**
+	 * The feet cells the armor stand [box] can be clicked from, none of them inside it or one of [without]: those that reach it
+	 * from wherever in the cell the feet come to rest, and only without any, those that do from about their middle.
+	 */
+	fun find(cells: WarpCells, box: AABB, without: Set<Long> = emptySet()): LongOpenHashSet =
+		find(cells, box, without, STAND_REACH).ifEmpty { find(cells, box, without, MIDDLE_REACH) }
+
+	private fun find(cells: WarpCells, box: AABB, without: Set<Long>, reach: Double): LongOpenHashSet {
 		val stands = LongOpenHashSet()
-		for (point in points(box)) stands.addAll(ReachStands.find(cells, point.x, point.y, point.z, STAND_REACH))
+		for (point in points(box)) stands.addAll(ReachStands.find(cells, point.x, point.y, point.z, reach))
 		val all = stands.iterator()
 		while (all.hasNext()) {
 			val cell = all.nextLong()
@@ -51,6 +57,9 @@ internal object SoulStands {
 
 	/** From the eye to the middle axis of the hitbox, which is a quarter of a block behind its face. */
 	private const val STAND_REACH = 3.1
+
+	/** As [ReachStands] takes half a block off for the feet's place in the cell: 3 blocks from its middle to the axis. */
+	private const val MIDDLE_REACH = 3.5
 	private const val BODY = 0.6
 	private const val BODY_HEIGHT = 1.8
 
