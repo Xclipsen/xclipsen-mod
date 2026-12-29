@@ -211,13 +211,13 @@ class GoalFieldTest {
 
 	@Test
 	fun `a long search for a goal that is dearer than it looks comes to an end sooner, with a way little worse`() {
-		val grid = WalkGrid(90).box(-64, 99, -64, 63, 99, 63)
+		val grid = WalkGrid(90).box(-128, 99, -128, 127, 99, 127)
 		val random = SplittableRandom(7)
-		val dear = DoubleArray(128 * 128) { 0.8 + random.nextInt(6) / 12.5 }
-		val map = StandMap(grid, WalkPhysics.VANILLA, -4, -4, 8, Array(64) { ChunkStands.read(grid, it % 8 - 4, it / 8 - 4, 95, 105) })
+		val dear = DoubleArray(256 * 256) { 0.8 + random.nextInt(6) / 12.5 }
+		val map = StandMap(grid, WalkPhysics.VANILLA, -8, -8, 16, Array(256) { ChunkStands.read(grid, it % 16 - 8, it / 16 - 8, 95, 105) })
 		// The guide knows nothing of what these floors cost.
 		fun search(stands: StandSource?) = WalkSearch(
-			grid, cell(-60, 100, -20), cell(60, 100, 20), floorCost = { x, _, z -> dear[(z + 64) * 128 + x + 64] }, leaps = WalkLeap(grid, WalkPhysics.VANILLA), stands = stands, guideFrom = 1,
+			grid, cell(-120, 100, -40), cell(120, 100, 40), floorCost = { x, _, z -> dear[(z + 128) * 256 + x + 128] }, leaps = WalkLeap(grid, WalkPhysics.VANILLA), stands = stands, guideFrom = 1,
 		).also { it.runAll() }
 		val best = search(null)
 		val hurried = search(StandSource { map })

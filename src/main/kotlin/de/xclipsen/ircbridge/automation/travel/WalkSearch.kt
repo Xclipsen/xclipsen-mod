@@ -820,7 +820,7 @@ internal class WalkSearch(
 		/** So many cells later it looks again whether that is done by now. */
 		private const val ASK_AGAIN = 1_000
 		/** After so much [work] by a [GoalGuide] the rest of a way counts so many times over: the way costs at most as many times what the best one does, mostly next to nothing more. */
-		private val HURRY = arrayOf(Hurry(5_000, 1.5), Hurry(30_000, 2.5))
+		private val HURRY = arrayOf(Hurry(10_000, 1.2), Hurry(30_000, 1.5), Hurry(60_000, 2.0))
 		/** So many cells are looked at for the place nearest to a goal once no way leads there. */
 		private const val HOPELESS_NODES = 10_000
 

@@ -93,9 +93,9 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
      `GoalField.into` too (`GoalFieldTest` finds out). Where the field gets nowhere near the feet no way leads to the goal (`isHopeless`),
      and the search goes on without it for 10,000 cells, to come as near as it can.
      What a search takes is counted in cells (`WalkSearch.work`): looking for the leaps off an edge counts for 4, flying one ahead for 20. With Jump Boost VI
-     that is nine tenths of it, and most leaps the field takes for possible do not fly, so a hundred detours look better than the best way is. After 5,000 cells by a guide
-     what is left of a way therefore counts 1.5 times, after 30,000 2.5 times (`HURRY`), and the ways that are nearly there come first. Over 324 ways of 15 to 90 blocks
-     to roofs, towers and ledges on eight islands that made the found ways 0.2 % dearer on average and the longest searches several times shorter.
+     that is nine tenths of it, and most leaps the field takes for possible do not fly, so a hundred detours look better than the best way is. After 10,000 cells by a guide
+     what is left of a way therefore counts 1.2 times, after 30,000 1.5 times and after 60,000 twice (`HURRY`), and the ways that are nearly there come first. Sooner or
+     steeper saves a search little and costs a slow body seconds of walking.
      Every block is looked up once for the steps of a search and once for its leaps (`KeptCells`).
    - **On the run.** A new piece begins on a cell ahead of the feet and takes over at the first cell both ways pass
      (`WalkPath.meeting`, `joined`): that one, one before it when the new way leads back, or one behind it when a warp was quicker
