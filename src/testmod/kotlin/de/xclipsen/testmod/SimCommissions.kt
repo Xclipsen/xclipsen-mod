@@ -1,16 +1,9 @@
 package de.xclipsen.testmod
 
-import com.mojang.authlib.GameProfile
-import de.xclipsen.testmod.mixin.PlayerInfoUpdatePacketAccessor
 import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
-import net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket
-import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket
 import net.minecraft.server.MinecraftServer
-import net.minecraft.world.level.GameType
-import java.util.EnumSet
 import java.util.Locale
-import java.util.UUID
 
 /**
  * Fake Dwarven Mines commissions for the Auto Miner's Commissions preset (`/hlt mining commissions start|clear`): the
@@ -59,7 +52,8 @@ object SimCommissions {
 	)
 
 	private val commissions = ArrayList<Commission>()
-	private var shownLines = 0
+	/** Sorted before the sim's other tab entries ("!xsim-speed") and every real name. */
+	private val tab = SimTabLines("comm")
 	private var dirty = false
 
 	/** Starts [set]: `glacite` for the Glacite Tunnels set, anything else for the Dwarven Mines one. */
@@ -83,7 +77,7 @@ object SimCommissions {
 
 	fun reset() {
 		commissions.clear()
-		shownLines = 0
+		tab.reset()
 		dirty = false
 	}
 
@@ -120,36 +114,13 @@ object SimCommissions {
 			lines += Component.literal(" §r§f${commission.name}: $progress")
 		}
 		lines += Component.literal(" ")
-		val entries = lines.mapIndexed { index, text ->
-			val id = entryId(index)
-			ClientboundPlayerInfoUpdatePacket.Entry(id, GameProfile(id, entryName(index)), true, 0, GameType.SURVIVAL, text, false, 0, null)
-		}
-		val packet = ClientboundPlayerInfoUpdatePacket(
-			EnumSet.of(
-				ClientboundPlayerInfoUpdatePacket.Action.ADD_PLAYER,
-				ClientboundPlayerInfoUpdatePacket.Action.UPDATE_LISTED,
-				ClientboundPlayerInfoUpdatePacket.Action.UPDATE_DISPLAY_NAME,
-			),
-			emptyList(),
-		)
-		(packet as Any as PlayerInfoUpdatePacketAccessor).xclipsenSimSetEntries(entries)
-		server.playerList.broadcastAll(packet)
-		shownLines = maxOf(shownLines, lines.size)
+		tab.show(server, lines)
 		LOGGER.info("[MiningSim] COMMISSIONS {}", commissions.joinToString { "${it.name} ${it.done}/${it.required}" })
 	}
 
-	fun removeTabLines(server: MinecraftServer) {
-		if (shownLines == 0) return
-		server.playerList.broadcastAll(ClientboundPlayerInfoRemovePacket((0 until shownLines).map(::entryId)))
-		shownLines = 0
-	}
+	fun removeTabLines(server: MinecraftServer) = tab.remove(server)
 
 	const val DWARVEN = "dwarven"
 	const val GLACITE = "glacite"
 	const val PERIDOT = "peridot"
-
-	/** Sorted before the sim's other tab entries ("!xsim-speed") and every real name. */
-	private fun entryName(index: Int) = String.format(Locale.ROOT, "!xsim-comm-%02d", index)
-
-	private fun entryId(index: Int): UUID = UUID.nameUUIDFromBytes("xclipsen-testmod-commission-$index".toByteArray())
 }

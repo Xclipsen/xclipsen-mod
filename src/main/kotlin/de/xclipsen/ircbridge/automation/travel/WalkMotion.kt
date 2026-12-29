@@ -42,6 +42,8 @@ internal open class WalkMotion(private val cells: WarpCells) {
 	/** The last move ran into something across. */
 	var collided = false
 		private set
+	/** So it did, and not only along it: the next tick has no sprint, whatever the keys say (vanilla's horizontalCollision without the minor one). */
+	var stopsSprint = false
 	/** Where the last move turned: it goes one axis after the other, and what the body touches there counts too (fire). */
 	var turnX = 0.0
 		private set
@@ -114,6 +116,7 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		jumpStrength = body.physics.jumpStrength
 		speed = body.physics.speed
 		sprinting = false
+		stopsSprint = body.stopsSprint
 		holds = body.sneaks
 	}
 
@@ -163,6 +166,7 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		val hitX = abs(moved[0] - dx) > SAME
 		val hitZ = abs(moved[2] - dz) > SAME
 		collided = hitX || hitZ
+		stopsSprint = collided && !grazes(inputX, inputZ)
 		if (hitX) vx = 0.0
 		if (hitZ) vz = 0.0
 		val hitY = moved[1] != vy
@@ -176,6 +180,12 @@ internal open class WalkMotion(private val cells: WarpCells) {
 		val slows = slows(cells.info(floor(x).toInt(), floor(y).toInt(), floor(z).toInt()), below)
 		vx *= keep * slows
 		vz *= keep * slows
+	}
+
+	/** The last move went on nearly where the keys lead ([inputX], [inputZ]). */
+	private fun grazes(inputX: Double, inputZ: Double): Boolean {
+		val across = hypot(moved[0], moved[2])
+		return across > STILL && inputX * moved[0] + inputZ * moved[2] > GRAZING * hypot(inputX, inputZ) * across
 	}
 
 	/**
@@ -358,6 +368,8 @@ internal open class WalkMotion(private val cells: WarpCells) {
 
 		/** Slower than this vanilla stops the motion. */
 		private const val STILL = 0.003
+		/** Cosine of the 8 degrees between the keys and the move up to which a sprint lives on along a wall. */
+		private const val GRAZING = 0.99027
 		private const val TOUCH = 1.0E-7
 		/** Share of the way along x: the camera is up to six degrees off the one looked ahead with. */
 		private const val DIAGONAL = 0.2

@@ -78,9 +78,9 @@ class SoulRunTest {
 			stops++
 		}
 
-		override fun goNear(soul: FairySoul, at: BlockPos, isExact: Boolean) {
-			if (at == soul.near) go(soul, "near") else go(soul, if (isExact) "cell" else "leg", at.x)
-		}
+		override fun goNear(soul: FairySoul) = go(soul, "near")
+
+		override fun goAlong(soul: FairySoul, at: BlockPos, isExact: Boolean) = go(soul, if (isExact) "cell" else "leg", at.x)
 
 		override fun move(points: List<BodyStep>) = go(goal!!, "move", points.last().x.toInt())
 
@@ -669,6 +669,53 @@ class SoulRunTest {
 		game.x = 0.0
 		game.step()
 		assertEquals(listOf("near 30", "near 30"), game.trips)
+	}
+
+	@Test
+	fun `away for another reason than a death, it goes on with the same soul as often as it takes`() {
+		val game = Game(counted(0))
+		game.run = SoulRun(game, readsCounts = false)
+		repeat(5) {
+			repeat(5) { game.step() }
+			game.isBack = false
+			game.run.onAway()
+			repeat(50) { game.step() }
+			assertEquals(SoulRun.State.RESPAWN, game.run.state)
+			game.isBack = true
+			game.step()
+			assertEquals(souls[0], game.run.current)
+		}
+		repeat(2_000) { if (!game.run.isDone) game.step() }
+		assertTrue(game.run.leftOut.isEmpty())
+		assertEquals(3, game.run.foundNow)
+	}
+
+	@Test
+	fun `a long wait for the way back is not the soul's time`() {
+		val game = Game(counted(0))
+		game.run = SoulRun(game, readsCounts = false)
+		repeat(5) { game.step() }
+		val soul = game.run.current
+		game.isBack = false
+		game.run.onAway()
+		repeat(12_500) { game.step() }
+		game.isBack = true
+		repeat(2) { game.step() }
+		assertEquals(soul, game.run.current)
+		repeat(2_000) { if (!game.run.isDone) game.step() }
+		assertTrue(game.run.leftOut.isEmpty(), "${game.run.leftOut.map { it.reason }}")
+		assertEquals(3, game.run.foundNow)
+	}
+
+	@Test
+	fun `a soul an NPC sells is left out before the first step`() {
+		val sold = FairySoul("safari_9_70_0", IslandType.SAFARI, BlockPos(9, 70, 0), BlockPos(9, 70, 1), setOf("coins"), null)
+		val all = souls + sold
+		val game = Game(FairySoulProfile().also { SoulLedger.count(it, all, 0, all.size, 1) }, all)
+		val run = game.play()
+		assertEquals("an NPC wants coins for it", run.leftOut.single().reason)
+		assertTrue(game.trips.none { it.endsWith(" 9") }, "${game.trips}")
+		assertEquals(3, run.foundNow)
 	}
 
 	@Test

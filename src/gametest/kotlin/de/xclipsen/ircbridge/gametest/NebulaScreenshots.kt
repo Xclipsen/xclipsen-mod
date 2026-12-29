@@ -62,9 +62,12 @@ object NebulaScreenshots : ScreenshotProvider {
 
 		screens.register(
 			name = "nebula-fairysouls",
-			description = "SkyBlock with Auto Fairy Souls selected: its settings, then its card found by the search; in the compact layout also the detail overlay",
+			description = "SkyBlock with Auto Fairy Souls selected: its settings, the Islands tab with All Islands off and on, then its card found by the search; in the compact layout the detail overlay instead of the tab",
 			needsWorld = true,
-			script = { searchedCard("fairy", "AUTO_FAIRY_SOULS") },
+			script = {
+				soulIslands()
+				searchedCard("fairy", "AUTO_FAIRY_SOULS")
+			},
 		) { client -> openNebula(client, "SKYBLOCK", "AUTO_FAIRY_SOULS") }
 
 		screens.register(
@@ -279,6 +282,18 @@ object NebulaScreenshots : ScreenshotProvider {
 		waitTicks(HOVER_TICKS)
 		capture("tooltip")
 		openOverlay("COMMISSIONS")
+	}
+
+	/** The switches of the islands, dimmed and, with All Islands on for a moment, usable. */
+	private fun ScreenshotDriver.soulIslands() {
+		if (nebula { it.field("compact") } == true) return
+		selectTab("Islands")
+		repeat(2) { count ->
+			val box = nebula { it.rowBox("All Islands") }
+			click(box.centerX, box.centerY)
+			waitTicks(3)
+			if (count == 0) parkAndCapture("all-islands")
+		}
 	}
 
 	/** Searches for [text], which must show the card of [section], and opens it where the settings are an overlay. */

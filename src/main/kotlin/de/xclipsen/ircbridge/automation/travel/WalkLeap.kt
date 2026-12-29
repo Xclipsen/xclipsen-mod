@@ -449,10 +449,8 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 	private var turns = TURNS
 	/** The one of the body right now. */
 	var stepHeight = physics.stepHeight
-	/** So did the last one the body really made. */
+	/** The last move the body really made ended its sprint ([WalkMotion.stopsSprint]). */
 	var isBlocked = false
-	/** The last move ended the sprint: it ran into something, and not only along it. */
-	private var stopped = false
 
 	/** Distance across between where the last flight came down and the middle of the cell it was to land on, and its ticks. */
 	var miss = 0.0
@@ -491,7 +489,7 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 			camera = yaw
 			goal = yaw
 			turns = TURNS
-			stopped = false
+			body.stopsSprint = false
 			if (!runs(leap, run, sprint)) break
 			if (lands(leap, sprint)) return true
 		}
@@ -512,7 +510,7 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 		camera = yaw
 		this.goal = goal
 		this.turns = turns
-		stopped = isBlocked
+		body.stopsSprint = isBlocked
 	}
 
 	/** The camera turns on before the body moves in a tick: fast at first, the last degrees slowly. */
@@ -593,17 +591,9 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 	}
 
 	private fun push(yaw: Float, forward: Int, left: Int, sprint: Boolean, jump: Boolean, short: Boolean = false) {
-		body.sprinting = sprint && forward > 0 && !stopped
+		body.sprinting = sprint && forward > 0 && !body.stopsSprint
 		val input = TravelKeys.keyPush(yaw, forward, left, TravelKeys.keyInputScale(forward, left, short, 0.3))
 		body.tick(input[0], input[1], jump, yaw)
-		stopped = body.collided && !grazes(input[0], input[1])
-	}
-
-	/** The last move went on nearly where the keys lead ([inputX], [inputZ]): then a wall along the way does not end the sprint (vanilla). */
-	private fun grazes(inputX: Double, inputZ: Double): Boolean {
-		val movedX = body.x - body.leftX
-		val movedZ = body.z - body.leftZ
-		return inputX * movedX + inputZ * movedZ > GRAZING * hypot(inputX, inputZ) * hypot(movedX, movedZ)
 	}
 
 	companion object {
@@ -611,8 +601,6 @@ internal class LeapFlight(private val cells: WarpCells, private val physics: Wal
 		/** Of what is left of a turn the camera does this much in a tick, and at most so many degrees (measured with the pace of a walk). */
 		const val TURNS = 0.4f
 		private const val MOST_TURN = 24.0f
-		/** Cosine of the 8 degrees between the keys and the move up to which a sprint lives on along a wall. */
-		private const val GRAZING = 0.99027
 		/** Ticks of a run-up looked at. */
 		const val MAX_WAIT = 12
 		const val MAX_TICKS = 60
