@@ -164,7 +164,11 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 
 	// ── For the HUD ───────────────────────────────────────────────────
 
-	val doing: String get() = if (breaks.isOn(tick)) "On a break" else islandTrip.restMinutes?.let { "Next warp in $it min" } ?: run?.label ?: "Off"
+	val doing: String
+		get() = when {
+			breaks.isOn(tick) -> "On a break"
+			else -> islandTrip.restMinutes?.let { "Next warp in $it min" } ?: islandTrip.heldBy?.let { "No warp: $it" } ?: run?.label ?: "Off"
+		}
 	val placeLabel: String? get() = run?.place
 	val soulLabel: String? get() = run?.souls?.current?.at?.let { "${it.x} ${it.y} ${it.z}" }
 
@@ -697,11 +701,11 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		val cells = EtherwarpRays.levelCells(level)
 		val sight = EntityClick.sight(level, player)
 		val found = when (stand) {
-			SoulBody.Stand.MIDDLE -> emptyMap()
-			SoulBody.Stand.SPOT -> SoulSpots(cells, sight, box).find(without + noWay)
-			SoulBody.Stand.HOP -> SoulSpots(cells, sight, box).findHops(WalkPhysics.read(player), without + noWay)
+			SoulBody.Stand.MIDDLE, SoulBody.Stand.PART_MIDDLE -> emptyMap()
+			SoulBody.Stand.SPOT, SoulBody.Stand.PART_SPOT -> SoulSpots(cells, sight, box).find(without + noWay, stand.isClear)
+			SoulBody.Stand.HOP, SoulBody.Stand.PART_HOP -> SoulSpots(cells, sight, box).findHops(WalkPhysics.read(player), without + noWay, stand.isClear)
 		}
-		val stands = if (stand == SoulBody.Stand.MIDDLE) SoulStands.find(cells, sight, box, without) else LongOpenHashSet(found.keys)
+		val stands = if (stand.isExact) LongOpenHashSet(found.keys) else SoulStands.find(cells, sight, box, without, stand.isClear)
 		if (stands.isEmpty()) return false
 		leaveSpot()
 		spots = found
@@ -732,7 +736,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		val places = SoulSpots(cells, sight, box)
 		val physics = WalkPhysics.read(player)
 		body.read(player, physics, level.getBlockState(player.blockPosBelowThatAffectsMyMovement).block.friction.toDouble(), 0.0, 0.0, Float.NaN)
-		val keys = spotSteps.keys(cells, body, spot.x, spot.z) { x, y, z -> if (spot.hops) places.hop(x, y, z, physics) != null else places.sees(x, y, z, spot.sneaks) }
+		val keys = spotSteps.keys(cells, body, spot.x, spot.z) { x, y, z -> if (spot.hops) places.hop(x, y, z, physics, spot.isClear) != null else places.sees(x, y, z, spot.sneaks, spot.isClear) }
 		if (spotSteps.isThere) {
 			isPlaced = true
 			// The click takes its own aim, from where the feet really are.
@@ -789,8 +793,25 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		letGo()
 		val client = Minecraft.getInstance()
 		val entity = find(soul) ?: return SoulBody.Click.NO_STAND
-		return if (spot?.hops == true) hop(client, entity) else EntityClick.tick(client, entity)
+		val click = if (spot?.hops == true) hop(client, entity) else EntityClick.tick(client, entity)
+		if (click == SoulBody.Click.SENT) noteClick(client, soul, entity)
+		return click
 	}
+
+	/** Which clicks Hypixel answers is only known from the game: all there is to tell them apart. */
+	private fun noteClick(client: Minecraft, soul: FairySoul, entity: Entity) {
+		val player = client.player ?: return
+		val level = client.level ?: return
+		val hit = client.hitResult?.location?.subtract(entity.position())
+		LOGGER.info(
+			"Auto Fairy Souls click on {}: feet {} {} {}, crouched {}, ground {}, yaw {} pitch {}, {} from the eyes, on the stand at {}, head in sight {}, item {}",
+			soul.id, format(player.x), format(player.y), format(player.z), player.isCrouching, player.onGround(), format(player.yRot.toDouble()), format(player.xRot.toDouble()),
+			format(sqrt(entity.boundingBox.distanceToSqr(player.eyePosition))), hit?.let { "${format(it.x)} ${format(it.y)} ${format(it.z)}" }.orEmpty(),
+			SoulStands.isClear(EntityClick.sight(level, player), player.eyePosition, entity.boundingBox), BuiltInRegistries.ITEM.getKey(player.mainHandItem.item),
+		)
+	}
+
+	private fun format(value: Double): String = String.format(Locale.ROOT, "%.2f", value)
 
 	/** A jump on the spot, with the camera already where the soul comes under the crosshair on the way, and the click as soon as it does. */
 	private fun hop(client: Minecraft, entity: Entity): SoulBody.Click {
@@ -811,7 +832,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 			press(PadKeys.Keys(0, 0, jump = true))
 			return SoulBody.Click.NOT_YET
 		}
-		val hop = SoulSpots(EtherwarpRays.levelCells(level), EntityClick.sight(level, player), entity.boundingBox).hop(player.x, player.y, player.z, WalkPhysics.read(player)) ?: return SoulBody.Click.NO_SIGHT
+		val hop = SoulSpots(EtherwarpRays.levelCells(level), EntityClick.sight(level, player), entity.boundingBox).hop(player.x, player.y, player.z, WalkPhysics.read(player), spot?.isClear == true) ?: return SoulBody.Click.NO_SIGHT
 		HumanRotation.setTarget(player, hop.yaw, hop.pitch, durationMs = EntityClick.AIM_MS)
 		return SoulBody.Click.NOT_YET
 	}
