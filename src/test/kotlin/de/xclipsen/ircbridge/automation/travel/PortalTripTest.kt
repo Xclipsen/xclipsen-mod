@@ -182,6 +182,21 @@ class PortalTripTest {
 	}
 
 	@Test
+	fun `a world change right after the first step onto the portal is its own already`() {
+		lock("spider", "top", "arachne")
+		portals.start(den, world.now)
+		while (feet.boarded == 0) tick()
+		// Before the next tick.
+		world.now -= FakeWarpWorld.TICK_MS
+		enter(IslandType.NONE)
+		assertTrue(portals.expectsMove)
+		world.island = IslandType.SPIDER_DEN
+		run()
+		assertEquals(State.ARRIVED, portals.state, portals.statusLine())
+		assertTrue(world.commands.isEmpty(), "${world.commands}")
+	}
+
+	@Test
 	fun `from another island it warps to the first portal`() {
 		lock("golem", "deep")
 		world.island = IslandType.GALATEA

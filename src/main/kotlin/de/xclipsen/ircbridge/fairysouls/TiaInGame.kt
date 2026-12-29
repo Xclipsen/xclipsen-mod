@@ -20,9 +20,11 @@ internal class TiaInGame(walk: WalkBody, private val traveler: Traveler, overrid
 	override val seesTia: Boolean get() = find() != null
 
 	override fun goToTiaStand(without: Set<Long>): Boolean {
-		val level = Minecraft.getInstance().level ?: return false
+		val client = Minecraft.getInstance()
+		val level = client.level ?: return false
+		val player = client.player ?: return false
 		val entity = find() ?: return false
-		val stands = SoulStands.find(EtherwarpRays.levelCells(level), entity.boundingBox, without)
+		val stands = SoulStands.find(EtherwarpRays.levelCells(level), EntityClick.sight(level, player), entity.boundingBox, without)
 		if (stands.isEmpty()) return false
 		traveler.goTo(TravelGoal.AnyOf(stands), NAME)
 		return true

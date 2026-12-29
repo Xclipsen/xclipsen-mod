@@ -84,7 +84,8 @@ internal class TiaVisit(private val body: TiaBody) {
 				return enter(State.MENU)
 			}
 			SoulBody.Click.NO_STAND -> if (ticks > SEARCH_TICKS) return end("she is gone")
-			SoulBody.Click.NOT_YET -> Unit
+			// Somebody in front of her moves on.
+			SoulBody.Click.NO_SIGHT, SoulBody.Click.NOT_YET -> Unit
 		}
 		if (ticks <= AIM_TICKS) return
 		body.cell?.let(badStands::add)

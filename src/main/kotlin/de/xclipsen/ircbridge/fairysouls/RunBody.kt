@@ -29,7 +29,7 @@ internal interface WalkBody : RunBody {
 	/** The last click never went out: something came in front at the last moment. */
 	val clickDropped: Boolean
 
-	/** Keys and camera are let go. */
+	/** Keys and camera are let go, and a trip or a [SoulBody.getOut] on the way to a soul is over. */
 	fun hold()
 }
 

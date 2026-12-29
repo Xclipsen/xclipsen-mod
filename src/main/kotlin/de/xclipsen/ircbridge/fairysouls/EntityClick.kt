@@ -6,11 +6,14 @@ import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
 import net.minecraft.client.Minecraft
+import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.component.DataComponents
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.level.ClipContext
 import net.minecraft.world.phys.EntityHitResult
+import net.minecraft.world.phys.HitResult
 
 /**
  * Turns to an entity and right-clicks it with vanilla's own click ([AutomationInput]), only with it under the crosshair and
@@ -46,10 +49,15 @@ internal object EntityClick {
 			return SoulBody.Click.SENT
 		}
 		if (HumanRotation.isPrecise && !HumanRotation.isSettledPrecise(player)) return SoulBody.Click.NOT_YET
-		val at = SoulStands.aim(EtherwarpRays.levelCells(level), player.eyePosition, entity.boundingBox) ?: return SoulBody.Click.NOT_YET
+		val at = SoulStands.aim(sight(level, player), player.eyePosition, entity.boundingBox) ?: return SoulBody.Click.NO_SIGHT
 		val rotation = EtherwarpRays.rotationTo(player.x, player.eyeY, player.z, at.x, at.y, at.z)
 		HumanRotation.setTarget(player, rotation[0], rotation[1], durationMs = AIM_MS)
 		return SoulBody.Click.NOT_YET
+	}
+
+	/** As the game picks the block under the crosshair. */
+	fun sight(level: ClientLevel, player: LocalPlayer) = SoulSight { from, to ->
+		level.clip(ClipContext(from, to, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player)).type == HitResult.Type.MISS
 	}
 
 	private fun isTooFar(hit: EntityHitResult, player: LocalPlayer): Boolean = hit.location.distanceToSqr(player.eyePosition) > SoulStands.REACH * SoulStands.REACH

@@ -30,6 +30,7 @@ import de.xclipsen.ircbridge.automation.travel.StayAfloat
 import de.xclipsen.ircbridge.automation.travel.TravelGoal
 import de.xclipsen.ircbridge.automation.travel.TravelOptions
 import de.xclipsen.ircbridge.automation.travel.Traveler
+import de.xclipsen.ircbridge.automation.travel.WarpPlace
 import de.xclipsen.ircbridge.automation.travel.WarpWatch
 import de.xclipsen.ircbridge.automation.travel.Warps
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
@@ -77,6 +78,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 	private val alert = BotFailsafeAlert {
 		config()?.let { BotFailsafeAlert.Sound(it.autoFairySoulsAlarmSoundId, it.autoFairySoulsAlarmSoundVolume, it.autoFairySoulsAlarmSoundPitch) }
 	}
+	private val wayOut = SoulExit(log = { LOGGER.debug(it) })
 	private val deathWatch = DeathWatch()
 	private val breaks = RandomBreaks()
 
@@ -241,6 +243,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		AutomationInput.activate()
 		if (AutomationDebug.sink == null) AutomationDebug.sink = trace
 		traveler.options = TravelOptions(scrolls = true)
+		wayOut.reset()
 		breaks.start(tick, config.autoFairySoulsBreaksEnabled)
 		val now = System.currentTimeMillis()
 		val old = chosen.filter { FairySoulTracker.souls(it).left == null || now - (FairySoulTracker.countedAt(it) ?: 0L) > COUNT_FRESH_MS }
@@ -262,6 +265,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		exchange?.cancel()
 		islandTrip.stop()
 		traveler.stop()
+		wayOut.cancel()
 		AutomationInput.deactivate()
 		HumanRotation.clear()
 		if (cause != BotStopCause.USER) StayAfloat.begin()
@@ -297,7 +301,11 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 				if (islandTrip.state != IslandTrip.State.GOING) takenAway(if (WarpWatch.restart.movedPlayer) "the server restarted" else "a late warp")
 			}
 			// Its own `/warp`: on another server of the island it goes on.
-			traveler.isScrolling -> failsafe.onWorldChange()?.let { stop(it, BotStopCause.FAILSAFE) }
+			isWarping -> {
+				// The answer to the command may come before the next tick allows it.
+				failsafe.allowTeleports()
+				failsafe.onWorldChange()
+			}
 			else -> stop(failsafe.onWorldChange() ?: "the world changed", BotStopCause.FAILSAFE)
 		}
 	}
@@ -320,6 +328,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		traveler.onMessage(text)
 		if (overlay) return
 		islandTrip.onMessage(text, System.currentTimeMillis())
+		wayOut.onMessage(text, System.currentTimeMillis())
 		onChat(text)
 	}
 
@@ -356,15 +365,18 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 			failsafe.record("island trip", islandTrip.failureText, "stop")
 			return stop(islandTrip.failureText, BotStopCause.FAILSAFE)
 		}
-		// A `/warp` of either trip and the way back from a death or a restart may change the server.
-		val moved = traveler.isScrolling || isComingBack || expected || islandTrip.expectsMove
+		// Every `/warp` and the way back from a death or a restart may change the server.
+		val moved = isWarping || isComingBack || expected || islandTrip.expectsMove
 		if (moved) failsafe.allowTeleports()
 		// On the island of the next portal: right after the world change the tab list may still have named the old one.
 		if (expected && isGoing && !islandTrip.expectsMove) failsafe.adoptLocation()
 		val player = client.player
 		if (player == null || client.level == null) {
 			if (!moved && !islandTrip.skipsGuards) return stop("no player", BotStopCause.FAILSAFE)
-			if (isComingBack) comeBack() else if (!isGoing) traveler.tick(client)
+			if (isComingBack) comeBack() else if (!isGoing) {
+				traveler.tick(client)
+				tickWayOut()
+			}
 			return
 		}
 		if (EtherwarpWaypointAssist.isActive) return stop("the etherwarp waypoint assist took over", BotStopCause.USER)
@@ -401,6 +413,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		if (isGoing && traveler.phase == Traveler.Phase.IDLE) traveler.hold()
 		HumanRotation.onTick(player)
 		traveler.tick(client)
+		tickWayOut()
 		if (traveler.status == Traveler.Status.FAILED && traveler.failure?.isFailsafe == true) {
 			if (islandTrip.expectsMove) return takenAway("a late warp")
 			// Falling to one's death is a bad fall first: the chat may still say so.
@@ -414,6 +427,20 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		if (isGoing || takesBreak(run)) return
 		run.tick()
 		if (run.isDone) stop(run.problem.ifEmpty { "nothing left to go to" }, BotStopCause.END)
+	}
+
+	/** A `/warp` on the way to a soul or out of a dead end has the player: a jump and another server of the island are its own. */
+	private val isWarping: Boolean get() = traveler.isScrolling || wayOut.expectsMove(System.currentTimeMillis())
+
+	private fun tickWayOut() {
+		if (wayOut.isActive && wayOut.tick(System.currentTimeMillis()) == SoulBody.Exit.OUT) landed()
+	}
+
+	/** A `/warp` ended here, maybe on another server of the island: the run goes on from here. */
+	private fun landed() {
+		last = null
+		failsafe.resetPosition()
+		failsafe.adoptLocation()
 	}
 
 	/** The failsafe's own checks; false when one of them has stopped the run. */
@@ -599,6 +626,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		}
 	override val tripProblem: String
 		get() = partProblem.ifEmpty { if (traveler.failure == Traveler.Failure.NO_WAY) "no way there" else traveler.failureText }
+	override val hasNoWay: Boolean get() = partProblem.isEmpty() && traveler.failure == Traveler.Failure.NO_WAY
 
 	/** On foot, or first by a trip to the closed part of the island it is in. */
 	override fun goNear(soul: FairySoul) {
@@ -621,11 +649,13 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 	override fun sees(soul: FairySoul): Boolean = find(soul) != null
 
 	override fun goToStand(soul: FairySoul, without: Set<Long>): Boolean {
-		val level = Minecraft.getInstance().level ?: return false
+		val client = Minecraft.getInstance()
+		val level = client.level ?: return false
+		val player = client.player ?: return false
 		// It may be loaded behind the wall to another part of the island.
 		if (!isInPart(part(soul))) return false
 		val entity = find(soul) ?: return false
-		val stands = SoulStands.find(EtherwarpRays.levelCells(level), entity.boundingBox, without)
+		val stands = SoulStands.find(EtherwarpRays.levelCells(level), EntityClick.sight(level, player), entity.boundingBox, without)
 		if (stands.isEmpty()) return false
 		partProblem = ""
 		traveler.goTo(TravelGoal.AnyOf(stands), label(soul))
@@ -636,6 +666,14 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 
 	override val clickDropped: Boolean get() = EntityClick.isDropped
 
+	override fun getOut(souls: List<FairySoul>) {
+		wayOut.begin(souls.map { WarpPlace(it.near.x + 0.5, it.near.y.toDouble(), it.near.z + 0.5) }, System.currentTimeMillis())
+		LOGGER.info("Auto Fairy Souls: stuck at {} {} {}, way out {}", x.toInt(), y.toInt(), z.toInt(), wayOut.statusLine())
+	}
+
+	override val exit: SoulBody.Exit get() = wayOut.state
+	override val exitProblem: String get() = wayOut.problem
+
 	override fun hold() {
 		stand = null
 		if (partGoal != null) {
@@ -644,6 +682,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		}
 		partGoal = null
 		partProblem = ""
+		wayOut.cancel()
 		traveler.hold()
 		HumanRotation.clear()
 	}
@@ -698,12 +737,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 	}
 
 	private fun onTravelEvent(event: Traveler.Event) {
-		if (event.kind == "SCROLL") {
-			// Here, and maybe on another server of the island, the trip goes on.
-			last = null
-			failsafe.resetPosition()
-			failsafe.adoptLocation()
-		}
+		if (event.kind == "SCROLL") landed()
 		if (event.kind in REPORTED) LOGGER.info("Auto Fairy Souls trip {}: {}", event.kind, event.detail)
 	}
 
@@ -726,7 +760,7 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 		val souls = run?.souls
 		return "running=$isRunning, islands=${run?.statusText() ?: "-"}, state=${souls?.state ?: "-"}, soul=${souls?.current?.id ?: "-"}, now=${run?.foundNow ?: 0}, before=${souls?.foundBefore ?: 0}, " +
 			"leftOut=[${souls?.leftOut?.joinToString { "${it.soul.id}: ${it.reason}" }.orEmpty()}], menu=${countWalk.statusText()}, tia=${exchange?.statusText() ?: "-"}, comingBack=$isComingBack, " +
-			"break=${if (breaks.isOn(tick)) "${breaks.left(tick)}t" else "-"}, blocker=${startBlocker() ?: "-"}, lastStop=$lastStop | island trip: ${islandTrip.statusLine()} | travel: ${traveler.statusLine()} | " +
+			"break=${if (breaks.isOn(tick)) "${breaks.left(tick)}t" else "-"}, blocker=${startBlocker() ?: "-"}, lastStop=$lastStop | island trip: ${islandTrip.statusLine()} | travel: ${traveler.statusLine()} | wayOut: ${wayOut.statusLine()} | " +
 			"failsafe: ${failsafe.statusLine(isRunning, hopping = isComingBack || islandTrip.expectsMove, botGuards = listOf("server screen", "island trip"))}"
 	}
 

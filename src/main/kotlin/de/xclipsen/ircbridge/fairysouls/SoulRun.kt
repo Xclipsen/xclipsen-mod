@@ -6,6 +6,17 @@ import java.util.Locale
 internal interface SoulBody : CountBody, WalkBody {
 	enum class Trip { RUNNING, ARRIVED, FAILED }
 
+	enum class Exit {
+		RUNNING,
+
+		/** At an open place of the island. */
+		OUT,
+
+		/** No usable `/warp` leads anywhere else. */
+		NO_WARP,
+		FAILED,
+	}
+
 	enum class Click {
 		/** Still turning to the soul, or something is in front of it. */
 		NOT_YET,
@@ -15,6 +26,9 @@ internal interface SoulBody : CountBody, WalkBody {
 
 		/** No soul's armor stand is there. */
 		NO_STAND,
+
+		/** It is there, but no look from here meets it. */
+		NO_SIGHT,
 	}
 
 	val x: Double
@@ -35,6 +49,14 @@ internal interface SoulBody : CountBody, WalkBody {
 	/** Turns to [soul] and clicks it as soon as it is under the crosshair. */
 	fun click(soul: FairySoul): Click
 
+	/** [Trip.FAILED] because no way leads there. */
+	val hasNoWay: Boolean
+
+	/** Sets out for an open place of the island by `/warp`, from where the ways to [souls] are looked for anew; [hold] ends it. */
+	fun getOut(souls: List<FairySoul>)
+	val exit: Exit
+	val exitProblem: String
+
 	/** Alive on the island again, and standing. */
 	val isBack: Boolean
 
@@ -45,8 +67,12 @@ internal interface SoulBody : CountBody, WalkBody {
 /**
  * One run of Auto Fairy Souls on one island, soul by soul: the counts from the menu if they are old, then to the next soul
  * ([SoulOrder]), next to it, a click, the answer. A soul that does not work out is left out for this run with the reason and
- * never tried again; after every soul the rest is looked at anew. It ends once nothing is left to find or to try. The rules
- * only: [SoulBody] is the game, and the failsafes are the bot's. Client thread.
+ * never tried again; after every soul the rest is looked at anew. It ends once nothing is left to find or to try.
+ *
+ * That no way leads to a soul is held against the place first: the soul comes up once more, after those not tried yet, from
+ * elsewhere or once nothing else is left. Two of them in a row from the same place mean that the bot is stuck there, and it gets out by `/warp`.
+ *
+ * The rules only: [SoulBody] is the game, and the failsafes are the bot's. Client thread.
  */
 internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 	enum class State(val label: String) {
@@ -56,12 +82,21 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		STAND("Next to a soul"),
 		CLICK("Clicking"),
 		ANSWER("Waiting for the answer"),
+		FREE("Getting out"),
 		RESPAWN("Coming back"),
 		DONE("Done"),
 	}
 
 	/** A soul this run does not try again. */
 	class LeftOut(val soul: FairySoul, val reason: String)
+
+	/** No way led to [soul]; the feet were at ([x], [y], [z]) in the end. */
+	private class NoWay(val soul: FairySoul, val x: Double, val y: Double, val z: Double) {
+		var reason = NO_WAY
+
+		/** The same soul's one before. */
+		var before: NoWay? = null
+	}
 
 	var state = if (readsCounts) State.COUNT else State.PICK
 		private set
@@ -82,6 +117,9 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 	private val badStands = HashSet<Long>()
 	private var tries = 0
 
+	/** For how many ticks in a row it was not to be seen from this one. */
+	private var blind = 0
+
 	/** When the counts are read again because of an answer that belongs to no soul for sure; -1: not. */
 	private var recountTick = -1L
 	private val deaths = HashMap<String, Int>()
@@ -92,6 +130,25 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 	/** The menu was open when the player died: it is read once they are back. */
 	private var readsAgain = false
 	private val order = SoulOrder()
+
+	/** The souls no way led to, the last time each: they come up once more. */
+	private val postponed = HashMap<String, NoWay>()
+
+	/** All souls no way led to before, also where it was the place's fault: to look for one again takes long, so the others come first. */
+	private val doubted = HashSet<String>()
+
+	/** The last trip, if it found no way and the bot has not got anywhere since. */
+	private var lastNoWay: NoWay? = null
+
+	/** The two souls it is getting out for, how often it tried, why it did not work out the last time, and all souls it got out for. */
+	private var trapped: List<NoWay> = emptyList()
+	private var exits = 0
+	private var exitProblem = ""
+	private val freed = HashSet<String>()
+
+	/** Why the run ended although souls are left to try; empty: it did not. */
+	var problem = ""
+		private set
 
 	val leftOut: Collection<LeftOut> get() = out.values
 	val foundNow: Int get() = now.size
@@ -110,6 +167,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 			State.STAND -> stand(current ?: return enter(State.PICK))
 			State.CLICK -> click(current ?: return enter(State.PICK))
 			State.ANSWER -> answer(current ?: return enter(State.PICK))
+			State.FREE -> free()
 			State.RESPAWN -> if (body.isBack) goOn()
 			State.DONE -> Unit
 		}
@@ -132,9 +190,10 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 			recountTick = -1
 			return enter(State.COUNT)
 		}
-		// One that answered in this run is found, whatever an old or wrong count makes of it.
-		val soul = order.plan(body.status(), out.keys + now + before, body.x, body.y, body.z).firstOrNull()
+		val (here, others) = left().partition { soul -> postponed[soul.id]?.let(::isHere) == true }
+		val soul = others.firstOrNull { it.id !in doubted } ?: others.firstOrNull() ?: here.firstOrNull { postponed.getValue(it.id).reason == NO_WAY }
 		if (soul == null) {
+			here.forEach { out[it.id] = LeftOut(it, postponed.getValue(it.id).reason) }
 			// An answer that belongs to no soul for sure may have been the last one: the end waits for the counts.
 			if (recountTick < 0) enter(State.DONE)
 			return
@@ -147,6 +206,9 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		if (soul.isSold) return leaveOut(soul, "an NPC wants coins for it")
 		setOut(soul)
 	}
+
+	/** The souls still to try, the next one first. One that answered in this run is found, whatever an old or wrong count makes of it. */
+	private fun left(): List<FairySoul> = order.plan(body.status(), out.keys + now + before, body.x, body.y, body.z)
 
 	private fun forgetStands() {
 		badStands.clear()
@@ -170,8 +232,9 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		if (ticks % LOOK_TICKS == 0L && goToStand(soul)) return
 		when (body.trip) {
 			SoulBody.Trip.RUNNING -> arrivedTick = -1
-			SoulBody.Trip.FAILED -> leaveOut(soul, body.tripProblem)
+			SoulBody.Trip.FAILED -> failed(soul)
 			SoulBody.Trip.ARRIVED -> {
+				lastNoWay = null
 				if (arrivedTick < 0) arrivedTick = body.tick
 				if (body.tick - arrivedTick > SEARCH_TICKS) leaveOut(soul, if (body.sees(soul)) "no place to click it from" else "nothing hangs there")
 			}
@@ -183,11 +246,85 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		when (body.trip) {
 			SoulBody.Trip.RUNNING -> Unit
 			SoulBody.Trip.ARRIVED -> {
+				lastNoWay = null
 				body.hold()
 				enter(State.CLICK)
 			}
-			SoulBody.Trip.FAILED -> leaveOut(soul, body.tripProblem)
+			SoulBody.Trip.FAILED -> failed(soul)
 		}
+	}
+
+	private fun failed(soul: FairySoul) {
+		if (!body.hasNoWay) return leaveOut(soul, body.tripProblem)
+		val failure = NoWay(soul, body.x, body.y, body.z)
+		doubted += soul.id
+		val last = lastNoWay
+		// For the same two it got out once already, and there is still no way to them: that is not the place's fault.
+		if (last != null && last.soul.id != soul.id && isHere(last) && !(last.soul.id in freed && soul.id in freed)) return getOut(last, failure)
+		count(failure)
+		next()
+	}
+
+	private fun isHere(failure: NoWay): Boolean {
+		val dx = failure.x - body.x
+		val dy = failure.y - body.y
+		val dz = failure.z - body.z
+		return dx * dx + dy * dy + dz * dz <= SAME_PLACE * SAME_PLACE
+	}
+
+	/** The first time the soul only waits, the second time it is left out. */
+	private fun count(failure: NoWay) {
+		lastNoWay = failure
+		val soul = failure.soul
+		failure.before = postponed.put(soul.id, failure)
+		if (failure.before != null) out[soul.id] = LeftOut(soul, failure.reason)
+	}
+
+	/** As if there had been no [count] of [failure]. */
+	private fun forgive(failure: NoWay) {
+		val id = failure.soul.id
+		val before = failure.before
+		if (before == null) postponed.remove(id) else {
+			postponed[id] = before
+			out.remove(id)
+		}
+	}
+
+	/** Stuck: it is the place that has no way out, not the [last] soul nor the one of [failure]. */
+	private fun getOut(last: NoWay, failure: NoWay) {
+		forgive(last)
+		current = null
+		body.hold()
+		if (exits >= MOST_EXITS) {
+			problem = if (exitProblem.isEmpty()) "stuck again after $exits times /warp" else "stuck here, no way out in $exits tries ($exitProblem)"
+			left().forEach { out[it.id] = LeftOut(it, problem) }
+			return enter(State.DONE)
+		}
+		trapped = listOf(last, failure)
+		body.getOut(left())
+		enter(State.FREE)
+	}
+
+	private fun free() {
+		when (body.exit) {
+			SoulBody.Exit.RUNNING -> return
+			SoulBody.Exit.OUT -> {
+				exits++
+				exitProblem = ""
+				lastNoWay = null
+				trapped.forEach { freed += it.soul.id }
+			}
+			SoulBody.Exit.NO_WARP -> trapped.forEach {
+				it.reason = NO_WARP
+				count(it)
+			}
+			SoulBody.Exit.FAILED -> {
+				exits++
+				exitProblem = body.exitProblem.trimEnd('.')
+				trapped.forEach(::count)
+			}
+		}
+		enter(State.PICK)
 	}
 
 	/** Found meanwhile some other way, or it takes too long. */
@@ -211,12 +348,20 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 				return enter(State.ANSWER)
 			}
 			SoulBody.Click.NO_STAND -> if (ticks > SEARCH_TICKS) return leaveOut(soul, "nothing hangs there")
-			SoulBody.Click.NOT_YET -> Unit
+			SoulBody.Click.NO_SIGHT -> {
+				// The feet may still slide to where it is.
+				if (++blind > BLIND_TICKS) tryElsewhere(soul, "something is in front of it from every place tried")
+				return
+			}
+			SoulBody.Click.NOT_YET -> blind = 0
 		}
-		if (ticks <= AIM_TICKS) return
-		// Not from here: something is in front of it that the look at the blocks did not show.
+		if (ticks > AIM_TICKS) tryElsewhere(soul, "it never came under the crosshair")
+	}
+
+	/** Not from here: the next place, up to [MOST_STANDS] of them. */
+	private fun tryElsewhere(soul: FairySoul, reason: String) {
 		body.cell?.let(badStands::add)
-		if (++tries >= MOST_STANDS || !goToStand(soul)) leaveOut(soul, "it never came under the crosshair")
+		if (++tries >= MOST_STANDS || !goToStand(soul)) leaveOut(soul, reason)
 	}
 
 	private fun answer(soul: FairySoul) {
@@ -265,6 +410,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		}
 		forgetStands()
 		clicks = 0
+		lastNoWay = null
 		enter(State.RESPAWN)
 	}
 
@@ -285,6 +431,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		state = next
 		stateTick = body.tick
 		arrivedTick = -1
+		blind = 0
 	}
 
 	/** For the chat at the end: what was found, what not and why. */
@@ -296,7 +443,9 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 			return text.append('.').toString()
 		}
 		text.append(", ${out.size} left out: ")
-		out.values.take(MOST_NAMED).joinTo(text) { String.format(Locale.ROOT, "%d %d %d (%s)", it.soul.at.x, it.soul.at.y, it.soul.at.z, it.reason) }
+		out.values.take(MOST_NAMED).groupBy { it.reason }.entries.joinTo(text) { (reason, souls) ->
+			souls.joinToString { String.format(Locale.ROOT, "%d %d %d", it.soul.at.x, it.soul.at.y, it.soul.at.z) } + " ($reason)"
+		}
 		if (out.size > MOST_NAMED) text.append(" and ${out.size - MOST_NAMED} more")
 		return text.append('.').toString()
 	}
@@ -307,6 +456,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		/** The armor stand may come a moment after the feet. */
 		private const val SEARCH_TICKS = 40L
 		private const val AIM_TICKS = 60L
+		private const val BLIND_TICKS = 5
 		private const val MOST_STANDS = 3
 		private const val ANSWER_TICKS = 20L
 		private const val MOST_CLICKS = 3
@@ -318,5 +468,11 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		/** Ten minutes for one soul at most. */
 		private const val SOUL_TICKS = 12_000
 		private const val MOST_NAMED = 5
+		private const val NO_WAY = "no way there"
+		private const val NO_WARP = "stuck here, no /warp leads out"
+
+		/** Blocks: a bot that is stuck may still get about a little. */
+		private const val SAME_PLACE = 24.0
+		private const val MOST_EXITS = 3
 	}
 }

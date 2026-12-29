@@ -110,6 +110,18 @@ class IslandRunTest {
 		override var trip = SoulBody.Trip.RUNNING
 		override val tripProblem = "no way there"
 		override val clickDropped = false
+
+		/** An island no way leads on from where the bot stands, and how often it got out by `/warp`. */
+		var trap: IslandType? = null
+		var exits = 0
+		override val hasNoWay get() = trip == SoulBody.Trip.FAILED
+		override val exit = SoulBody.Exit.OUT
+		override val exitProblem = ""
+
+		override fun getOut(souls: List<FairySoul>) {
+			exits++
+		}
+
 		private var goal: FairySoul? = null
 		private var arrives = 0L
 		val ways = ArrayList<String>()
@@ -125,7 +137,7 @@ class IslandRunTest {
 			ways += soul.id
 			goal = soul
 			arrives = tick + 5
-			trip = SoulBody.Trip.RUNNING
+			trip = if (soul.island == trap) SoulBody.Trip.FAILED else SoulBody.Trip.RUNNING
 		}
 
 		override fun sees(soul: FairySoul) = at == soul.island && abs(x - soul.place.x) < 3 && abs(z - soul.place.z) < 3
@@ -254,6 +266,17 @@ class IslandRunTest {
 		val game = Game(hub to 5).start(only = hub).play()
 		assertTrue(game.travels.isEmpty())
 		assertEquals("Tia took 5 Fairy Souls, 0 left.", game.said.last())
+	}
+
+	@Test
+	fun `stuck on one island the run ends and says so, in a row it goes on with the next`() {
+		val alone = Game(end to 9).apply { at = end; trap = end }.start(only = end).play()
+		assertEquals(3, alone.exits)
+		assertEquals("stuck again after 3 times /warp", alone.run.problem)
+		val row = Game(end to 9, galatea to 1).apply { trap = end }.start().play()
+		assertEquals(listOf(end, galatea), row.collected)
+		assertEquals("", row.run.problem)
+		assertTrue(row.said.any { "stuck again after 3 times /warp" in it }, "${row.said}")
 	}
 
 	@Test

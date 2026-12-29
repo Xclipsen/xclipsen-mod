@@ -160,6 +160,8 @@ internal class IslandRun(
 			visited[island] = run
 			body.say(run.summary(island.displayName))
 			body.collected(island, run)
+			// In a row the next island's `/warp` leads out.
+			if (only != null) problem = run.problem
 		}
 		souls = null
 		this.island = null
