@@ -40,11 +40,12 @@ internal class BodySteps(private val points: List<BodyStep>) {
 	var pitch = Float.NaN
 		private set
 
-	/** The point it goes to, for how many ticks and from how far away, the height it goes there at, and whether there is water. */
+	/** The point it goes to, for how many ticks and from how far away, all in all and across, the height it goes there at, and whether there is water. */
 	private var at = -1
 	private val to: BodyStep get() = points[at]
 	private var ticks = 0
 	private var distance = 0.0
+	private var across = 0.0
 	private var level = 0.0
 	private var isWet = false
 
@@ -103,7 +104,8 @@ internal class BodySteps(private val points: List<BodyStep>) {
 		at = point
 		isWet = isWater(cells, to.x, to.y, to.z)
 		ticks = 0
-		distance = max(hypot(to.x - body.x, to.z - body.z), abs(to.y - body.y))
+		across = hypot(to.x - body.x, to.z - body.z)
+		distance = max(across, abs(to.y - body.y))
 		isLong = isLong || distance > FAR
 		level = height
 		isAimed = false
@@ -141,7 +143,7 @@ internal class BodySteps(private val points: List<BodyStep>) {
 		cells.flags(floor(body.x).toInt(), floor(body.y).toInt(), floor(body.z).toInt()) and WarpBlocks.HARMFUL != 0 -> "it got into something harmful"
 		body.y < minOf(level, to.y) - TOO_DEEP -> "it fell past the place to land on"
 		body.onGround && !isWet && body.y - to.y > body.physics.maxDrop + WalkCells.STEP_HEIGHT -> "the fall is too deep"
-		hypot(to.x - body.x, to.z - body.z) > distance + ASTRAY -> "it came off the way"
+		hypot(to.x - body.x, to.z - body.z) > across + ASTRAY -> "it came off the way"
 		body.eyesUnder && body.air < RESERVE -> "its breath ran low"
 		ticks > TICKS + TICKS_PER_BLOCK * distance -> "it got no further on the way"
 		else -> ""
@@ -205,13 +207,14 @@ internal class BodySteps(private val points: List<BodyStep>) {
 		val dz = to.z - body.z
 		val off = hypot(dx, dz)
 		val far = hypot(off, to.y - body.y)
-		if (body.eyesUnder && isLong && far > PASSED) return dash(body, water, dx, to.y - body.y, dz, off)
+		// With Depth Strider a tick of a key goes too far. The fast swim then gets into the middle of no shaft.
+		val isCoarse = water.wade > CLOSE
+		if (body.eyesUnder && isLong && far > PASSED && !(isCoarse && off > CLOSE / 2.0 && off <= BESIDE)) return dash(body, water, dx, to.y - body.y, dz, off)
 		val height = if (off > BESIDE) level else to.y
 		val ahead = if (body.onGround) body.y else body.y + body.vy * SINKS_ON
 		// Before a long way under water it breathes in.
 		val breathes = !body.eyesUnder && body.air < RESTED && to.y < body.y - 1.0
-		// With Depth Strider a tick of a key goes too far, so it goes in slow ones: those right after the sneak key, which hold it at no rim. That key pulls it down, so on the way up they are few.
-		val isCoarse = water.wade > CLOSE
+		// The slow swim takes slow ticks for it: those right after the sneak key, which hold it at no rim. That key pulls it down, so on the way up they are few.
 		val step = water.wade * if (isCoarse) body.sneakSpeed else 1.0
 		val axes = TravelKeys.keyAxes(body.yaw, dx - body.vx * water.coast, dz - body.vz * water.coast, max(CENTRED, step / 2.0))
 		val rises = (breathes || ahead < height) && !(body.onGround && body.water <= LiquidCells.JUMP_DEPTH)

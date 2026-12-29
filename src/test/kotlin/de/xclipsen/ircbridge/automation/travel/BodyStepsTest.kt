@@ -158,7 +158,7 @@ class BodyStepsTest {
 	fun `with its breath running low it goes no further`() {
 		val world = world().box(-1, 60, -1, 1, 89, 1, still)
 		val run = run(world, 0.5, 88.0, 0.5, 0.1, BodyStep(0.5, 61.0, 0.5))
-		repeat(60) { run.tick() }
+		repeat(30) { run.tick() }
 		run.body.air = 61
 		assertEquals(BodySteps.State.FAILED, run.toEnd())
 		assertEquals("its breath ran low", run.steps.problem)
