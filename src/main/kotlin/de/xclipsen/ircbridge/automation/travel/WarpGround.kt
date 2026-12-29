@@ -68,6 +68,9 @@ internal class WarpGround(
 	var isWhole = false
 		private set
 
+	/** And every one they get to without a leap. */
+	val isWalked: Boolean get() = parts[0].search.status != WalkSearch.Status.RUNNING
+
 	/** The feet get to no place without a leap that costs less and is not known. */
 	val reached: Double get() = parts[0].search.reached
 
@@ -106,7 +109,8 @@ internal class WarpGround(
 
 	/** Looks for leaps onto new ground from the next cells. */
 	private fun scan(leaps: WalkLeap) {
-		val until = minOf(open.size, scanned + STEP_CELLS)
+		val first = scanned
+		val until = minOf(open.size, first + STEP_CELLS)
 		val physics = parts[0].search.physics
 		while (scanned < until) {
 			if (scanned and 63 == 0) pause()
@@ -124,7 +128,7 @@ internal class WarpGround(
 				}
 			}
 		}
-		took(STEP_CELLS)
+		took(scanned - first)
 	}
 
 	fun has(cell: Long): Boolean = partOf.containsKey(cell)

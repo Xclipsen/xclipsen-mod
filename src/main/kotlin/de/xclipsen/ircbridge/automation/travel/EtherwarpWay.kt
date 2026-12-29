@@ -34,11 +34,11 @@ internal class EtherwarpWay(
 	private val gear: Gear,
 	/** A field over [map] nothing was begun in yet, with leaps or without. */
 	private val field: (leaps: Boolean) -> GoalField,
-	/** A search to a goal. */
-	private val walk: (from: Long, to: TravelGoal) -> WalkSearch,
-	/** And one without, on foot alone, over all the feet get to but for what is [known]. */
+	/** A search to a goal, with leaps or without. */
+	private val walk: (from: Long, to: TravelGoal, leaps: Boolean) -> WalkSearch,
+	/** And one without a goal, on foot alone, over all the feet get to but for what is [known]. */
 	flood: (from: Long, known: (cell: Long) -> Boolean) -> WalkSearch,
-	leaps: WalkLeap?,
+	private val leaps: WalkLeap?,
 	/** Runs a search until it has come far enough, or to its end; it may go on from there. */
 	private val run: (search: WalkSearch, isEnough: (WalkSearch) -> Boolean) -> Unit,
 	/** No warp goes onto this block. */
@@ -62,7 +62,9 @@ internal class EtherwarpWay(
 
 		var spent = 0
 			private set
-		val isSpent: Boolean get() = spent >= limit || System.nanoTime() > until
+		/** The next look may still take so much. */
+		val left: Int get() = limit - spent
+		val isSpent: Boolean get() = left <= 0 || System.nanoTime() > until
 
 		/** What comes next may take this [share] of what is left. */
 		fun begin(share: Double) {
@@ -96,7 +98,12 @@ internal class EtherwarpWay(
 	private class Shot(val from: Long, val landing: Landing, val cost: Double, val extra: Double = 0.0)
 
 	/** What comes after a landing: the goal, or one more of these [shots], by where they begin, and what is [next] then. */
-	private class Step(val shots: Long2ObjectOpenHashMap<Shot>? = null, val next: Step? = null)
+	private class Step(val shots: Long2ObjectOpenHashMap<Shot>? = null, val next: Step? = null) {
+		/** From where nothing leads there on foot alone, as a search found out, and from where not by leaps either. */
+		private val dead = arrayOf(LongOpenHashSet(), LongOpenHashSet())
+
+		fun dead(leaps: Boolean): LongOpenHashSet = dead[if (leaps) 1 else 0]
+	}
 
 	private val rays = LadderRays.of(cells)
 	private val lava = LavaEdges(cells)
@@ -123,19 +130,19 @@ internal class EtherwarpWay(
 		if (!found.isEmpty) steps += sorted(found, costs)
 	}
 
-	/** Everywhere the feet get to so far and a warp may begin. */
-	private fun launches(): Places {
+	/** Everywhere the feet get to so far and a warp may begin, but for the [first] steps. */
+	private fun launches(first: Int = 0): Places {
 		val found = LongArrayList()
 		val costs = DoubleArrayList()
-		for (step in steps) for (index in 0 until step.size) {
-			found.add(step.cells[index])
-			costs.add(step.costs[index])
+		for (at in first until steps.size) steps[at].let { step ->
+			for (index in 0 until step.size) {
+				found.add(step.cells[index])
+				costs.add(step.costs[index])
+			}
 		}
 		return sorted(found, costs)
 	}
 
-	/** From where nothing leads to the goal, as a search found out. */
-	private val dead = LongOpenHashSet()
 	private var walks = 0
 
 	/** How much it looked at, in rays. */
@@ -174,7 +181,6 @@ internal class EtherwarpWay(
 	private fun search(goal: TravelGoal?, share: Double, begin: (GoalField) -> Unit): WalkPath.Raw? {
 		if (gear.most < 1) return null
 		budget.begin(share)
-		walks = 0
 		var ahead = Step()
 		var seeds = begin
 		for (warps in 1..gear.most) {
@@ -182,13 +188,13 @@ internal class EtherwarpWay(
 			// A field takes more leaps for possible than there are: where it needs one from a landing on comes after all that it knows a way on foot from.
 			val onFoot = field(false, seeds)
 			budget.share(if (last) LAST_SHARE else FOOT_SHARE)
-			cast(Landings(onFoot) { !ground.has(it) }, ahead, goal)?.let { return it }
+			cast(Landings(onFoot, ahead.dead(false)) { !ground.has(it) }, ahead, goal, false)?.let { return it }
 			val field = field(true, seeds)
 			budget.share(if (last) 1.0 else LEAPS_SHARE)
-			cast(Landings(field) { onFoot.least(it) == Double.POSITIVE_INFINITY && !ground.has(it) }, ahead, goal)?.let { return it }
+			cast(Landings(field, ahead.dead(true)) { (onFoot.least(it) == Double.POSITIVE_INFINITY || ahead.dead(false).contains(it)) && !ground.has(it) }, ahead, goal, leaps != null)?.let { return it }
 			if (last) break
 			budget.share(LAUNCHES_SHARE)
-			val shots = shotsOnto(Landings(field) { !ground.has(it) }.next(MOST_LANDINGS, SPACED), field, Around(launches().cells))
+			val shots = shotsOnto(Landings(field, ahead.dead(true)) { !ground.has(it) }.next(MOST_LANDINGS, SPACED), field, ahead.dead(true), Around(launches().cells))
 			if (shots.isEmpty()) break
 			ahead = Step(shots, ahead)
 			seeds = { next -> shots.forEach { (cell, shot) -> next.begin(cell, shot.cost) } }
@@ -204,36 +210,42 @@ internal class EtherwarpWay(
 
 	// ── From where the feet get to ──────────────────────────────────────
 
-	/** The cheapest way over one of [landings], and then [ahead]. */
-	private fun cast(landings: Landings, ahead: Step, goal: TravelGoal?): WalkPath.Raw? {
+	/** The cheapest way over one of [landings], and then [ahead], by [leaps] as well or on foot alone. */
+	private fun cast(landings: Landings, ahead: Step, goal: TravelGoal?, leaps: Boolean): WalkPath.Raw? {
+		walks = 0
 		// Right at the goal every place counts.
 		val nearest = landings.next(NEAREST, 1)
 		if (nearest.isEmpty()) return null
-		castInSteps(nearest, nearest + landings.next(MOST_LANDINGS, SPACED), ahead, goal)?.let { return it }
-		if (budget.isSpent) return null
-		// Some goals show from a single cell.
-		val launches = launches()
-		for (points in listOf(1, POINTS)) cast(launches, nearest, points, ahead, goal) { nearest }?.let { return it }
+		castInSteps(nearest, nearest + landings.next(MOST_LANDINGS, SPACED), ahead, goal, leaps)?.let { return it }
 		// What is left of the budget goes into the places that were passed over.
-		val from = thinned(launches)
+		val from = thinned(launches())
 		while (!budget.isSpent) {
 			val more = landings.next(MOST_AT_ONCE, 1)
 			if (more.isEmpty()) return null
-			cast(from, more, 1, ahead, goal) { more }?.let { return it }
+			cast(from, more, 1, ahead, goal, leaps) { more }?.let { return it }
 		}
 		return null
 	}
 
 	/** The cheapest way from the places the feet are first to get to, a step of the [ground] at a time: it may be wide, and the place to warp from near. */
-	private fun castInSteps(nearest: List<Landing>, all: List<Landing>, ahead: Step, goal: TravelGoal?): WalkPath.Raw? {
+	private fun castInSteps(nearest: List<Landing>, all: List<Landing>, ahead: Step, goal: TravelGoal?, leaps: Boolean): WalkPath.Raw? {
 		var best: WalkPath.Raw? = null
 		var at = 0
+		// The steps from which every place was looked from.
+		var closely = 0
 		var seen = 0
 		var enough = Int.MAX_VALUE
 		while (!budget.isSpent && seen < enough) {
 			pause()
 			if (at == steps.size) {
-				if (ground.isWhole || best != null && ground.reached + gear.price + nearest.first().cost >= best.cost) break
+				if (best != null && (ground.isWhole || ground.reached + gear.price + nearest.first().cost >= best.cost)) break
+				// Before any leap is looked for, as long as there is something left for it, and at the end.
+				if (best == null && (ground.isWhole || closely == 0 && (ground.isWalked || budget.left < CLOSE_RAYS))) {
+					best = castClosely(closely, nearest, ahead, goal, leaps)
+					closely = at
+					if (best != null) break
+				}
+				if (ground.isWhole) break
 				grow()
 				continue
 			}
@@ -244,9 +256,9 @@ internal class EtherwarpWay(
 			// What turned out to be ground of the feet leads to no goal, whatever the field says.
 			val close = nearest.filter { !ground.has(it.cell) }
 			val near = NearLandings(all.filter { !ground.has(it.cell) })
-			for (closely in listOf(true, false)) {
+			for (right in listOf(true, false)) {
 				val most = best?.cost ?: Double.POSITIVE_INFINITY
-				val way = if (closely) cast(from, close, if (few) POINTS else 1, ahead, goal, most) { close } else cast(from, all, 1, ahead, goal, most, near::of)
+				val way = if (right) cast(from, close, if (few) POINTS else 1, ahead, goal, leaps, most) { close } else cast(from, all, 1, ahead, goal, leaps, most, onto = near::of)
 				if (way != null && way.cost < most) best = way
 			}
 			// A shorter one farther away is worth about as much time again.
@@ -255,14 +267,24 @@ internal class EtherwarpWay(
 		return best
 	}
 
-	/** The cheapest way by one shot at [all] landings, of which those [onto] a cell are tried from there; none for [most] or more. */
+	/** The cheapest way from any place of the steps from the [first] on to one right at the goal: some show from a single cell. */
+	private fun castClosely(first: Int, nearest: List<Landing>, ahead: Step, goal: TravelGoal?, leaps: Boolean): WalkPath.Raw? {
+		val from = launches(first)
+		val close = nearest.filter { !ground.has(it.cell) }
+		for (points in listOf(1, POINTS)) cast(from, close, points, ahead, goal, leaps, rays = CLOSE_RAYS) { close }?.let { return it }
+		return null
+	}
+
+	/** The cheapest way by one shot at [all] landings, of which those [onto] a cell are tried from there; none for [most] or more, and for no more than so many [rays]. */
 	private inline fun cast(
-		from: Places, all: List<Landing>, points: Int, ahead: Step, goal: TravelGoal?, most: Double = Double.POSITIVE_INFINITY, onto: (cell: Long) -> List<Landing>,
+		from: Places, all: List<Landing>, points: Int, ahead: Step, goal: TravelGoal?, leaps: Boolean, most: Double = Double.POSITIVE_INFINITY, rays: Int = Int.MAX_VALUE,
+		onto: (cell: Long) -> List<Landing>,
 	): WalkPath.Raw? {
 		val least = all.minOfOrNull { it.cost } ?: return null
 		val shots = ArrayList<Shot>()
 		var best = most
-		var until = Int.MAX_VALUE
+		var until = if (rays == Int.MAX_VALUE) rays else budget.spent + rays
+		val dead = ahead.dead(leaps)
 		for (index in 0 until from.size) {
 			val cost = from.costs[index] + gear.price
 			if (budget.isSpent || budget.spent > until || cost + least >= best) break
@@ -283,17 +305,17 @@ internal class EtherwarpWay(
 				shots += Shot(cell, landing, whole, extra)
 				best = minOf(best, whole)
 				// The first one is mostly about as good as any.
-				if (until == Int.MAX_VALUE) until = budget.spent + AFTER_FIRST
+				if (shots.size == 1) until = minOf(until, budget.spent + AFTER_FIRST)
 			}
 		}
-		return taken(shots, ahead, goal)
+		return taken(shots, ahead, goal, leaps)
 	}
 
 	/** The way over the cheapest of [shots] that leads on. */
-	private fun taken(shots: List<Shot>, ahead: Step, goal: TravelGoal?): WalkPath.Raw? {
-		for (shot in shots.sortedBy { it.cost }) {
-			if (walks >= MOST_WALKS) return null
-			val rest = onward(shot.landing.cell, ahead, goal) ?: continue
+	private fun taken(shots: List<Shot>, ahead: Step, goal: TravelGoal?, leaps: Boolean): WalkPath.Raw? {
+		for ((index, shot) in shots.sortedBy { it.cost }.withIndex()) {
+			if (walks >= MOST_WALKS || index > 0 && budget.isSpent) return null
+			val rest = onward(shot.landing.cell, ahead, goal, leaps) ?: continue
 			val first = ground.pathTo(shot.from) ?: continue
 			return joined(first, rest, shot.extra)
 		}
@@ -302,8 +324,8 @@ internal class EtherwarpWay(
 
 	// ── From one landing to the next ────────────────────────────────────
 
-	/** The places that see one of [onto], which the [field] leads on from, while neither it nor the feet get to them: a warp there leads on by another. Those in range of the feet ([from]) first. */
-	private fun shotsOnto(onto: List<Landing>, field: GoalField, from: Around): Long2ObjectOpenHashMap<Shot> {
+	/** The places that see one of [onto], which the [field] leads on from, while neither it (but for the [dead]) nor the feet get to them: a warp there leads on by another. Those in range of the feet ([from]) first. */
+	private fun shotsOnto(onto: List<Landing>, field: GoalField, dead: LongSet, from: Around): Long2ObjectOpenHashMap<Shot> {
 		val shots = Long2ObjectOpenHashMap<Shot>()
 		if (onto.isEmpty()) return shots
 		val around = NearLandings(onto)
@@ -324,36 +346,34 @@ internal class EtherwarpWay(
 		return shots
 	}
 
-	/** The way from the landing [from] over what is [ahead] to the [goal]; without one [from] is where it ends. */
-	private fun onward(from: Long, ahead: Step, goal: TravelGoal?): WalkPath.Raw? {
-		if (dead.contains(from)) return null
+	/** The way from the landing [from] over what is [ahead] to the [goal], on foot alone or by [leaps] as well; without a goal [from] is where it ends. */
+	private fun onward(from: Long, ahead: Step, goal: TravelGoal?, leaps: Boolean): WalkPath.Raw? {
 		val shots = ahead.shots
-		if (shots == null) {
-			if (goal == null) return WalkPath.Raw(longArrayOf(from), byteArrayOf(WalkCells.WALK.toByte()), 0.0, stepHeight)
-			val search = search(from, goal)
-			if (search.found) return search.partialPath()
-			dead.add(from)
-			if (search.status != WalkSearch.Status.RUNNING && !search.isCut) search.forEachSettled { cell, _ -> dead.add(cell) }
-			return null
-		}
+		if (shots == null) return if (goal == null) WalkPath.Raw(longArrayOf(from), byteArrayOf(WalkCells.WALK.toByte()), 0.0, stepHeight) else walkTo(from, goal, ahead.dead(leaps), leaps)
 		while (!shots.isEmpty() && walks < MOST_WALKS) {
-			val search = search(from, TravelGoal.AnyOf(LongOpenHashSet(shots.keys)))
-			if (!search.found) return null
-			val way = search.partialPath() ?: return null
+			val way = walkTo(from, TravelGoal.AnyOf(LongOpenHashSet(shots.keys)), ahead.dead(leaps), leaps) ?: return null
 			val shot = shots.get(way.cells.last()) ?: return null
-			onward(shot.landing.cell, checkNotNull(ahead.next), goal)?.let { return joined(way, it) }
-			shots.values.removeIf { dead.contains(it.landing.cell) || it === shot }
+			val next = checkNotNull(ahead.next)
+			(onward(shot.landing.cell, next, goal, false) ?: if (this.leaps == null) null else onward(shot.landing.cell, next, goal, true))?.let { return joined(way, it) }
+			shots.values.removeIf { it === shot || next.dead(this.leaps != null).contains(it.landing.cell) }
 		}
+		return null
+	}
+
+	/** The way from the landing [from] to [goal]; where there is none all it came to is [dead]. */
+	private fun walkTo(from: Long, goal: TravelGoal, dead: LongOpenHashSet, leaps: Boolean): WalkPath.Raw? {
+		if (dead.contains(from)) return null
+		val search = walk(from, goal, leaps)
+		flooded(search) { it.settled >= MOST_ONWARD || it.took >= MOST_ONWARD_WORK }
+		walks++
+		if (search.found) return search.partialPath()
+		dead.add(from)
+		if (search.status != WalkSearch.Status.RUNNING && !search.isCut) search.forEachSettled { cell, _ -> dead.add(cell) }
 		return null
 	}
 
 	/** What a search took so far, in cells. */
 	private val WalkSearch.took: Int get() = settled
-
-	private fun search(from: Long, to: TravelGoal): WalkSearch = walk(from, to).also {
-		flooded(it) { search -> search.settled >= MOST_ONWARD }
-		walks++
-	}
 
 	private val stepHeight: Double by lazy(LazyThreadSafetyMode.NONE) { ground.pathTo(start)?.stepHeight ?: WalkCells.STEP_HEIGHT }
 
@@ -377,8 +397,8 @@ internal class EtherwarpWay(
 		}
 	}
 
-	/** The places a [field] knows the way on from and [counts], to be taken from the nearest on. */
-	private inner class Landings(field: GoalField, counts: (cell: Long) -> Boolean) {
+	/** The places a [field] knows the way on from and [counts], but for the [dead], to be taken from the nearest on. */
+	private inner class Landings(field: GoalField, private val dead: LongSet, counts: (cell: Long) -> Boolean) {
 		private val places: Places
 		private val taken = LongOpenHashSet()
 		private val spaced = LongOpenHashSet()
@@ -544,20 +564,23 @@ internal class EtherwarpWay(
 		private const val WORK = 2_500_000
 		private const val MILLIS = 3_000L
 		/** So much of it is for the way to the goal. */
-		private const val TO_SHARE = 0.75
+		private const val TO_SHARE = 0.85
 		/** Of what is left of that the look for one warp to where the goal can be walked to from takes this much, that for one to where it takes a leap, and that for where another warp may begin. */
-		private const val FOOT_SHARE = 0.5
-		private const val LEAPS_SHARE = 0.25
+		private const val FOOT_SHARE = 0.65
+		private const val LEAPS_SHARE = 0.35
 		private const val LAUNCHES_SHARE = 0.4
 		private const val LAST_SHARE = 0.75
 		/** So many more once a way was found, for a shorter one. */
 		private const val AFTER_FIRST = 50_000
+		/** From every place there is at the landings right at the goal. */
+		private const val CLOSE_RAYS = 400_000
 		/** What a cell of a search and a place of a field take, in rays (measured on netcup: 0.6 to 0.8 µs a ray, 11 a cell without leaps, 1.5 to 2 a place). */
 		private const val CELL_RAYS = 10
 		private const val PLACE_RAYS = 2
-		/** Searches from a landing to the goal, and cells one of them may look at. */
+		/** Searches from landings to the goal in one look, cells one of them may settle, and what it may take, in cells: with leaps that is a lot more. */
 		private const val MOST_WALKS = 12
 		private const val MOST_ONWARD = 5_000
+		private const val MOST_ONWARD_WORK = 12_000
 
 		/** Fewer places of a step are all looked at, and closely. */
 		private const val FEW = 200

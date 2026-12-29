@@ -41,9 +41,9 @@ class EtherwarpWayTest {
 		val map = StandMap(cells, physics, -CHUNKS, -CHUNKS, 2 * CHUNKS, Array(4 * CHUNKS * CHUNKS) { ChunkStands.read(cells, it % (2 * CHUNKS) - CHUNKS, it / (2 * CHUNKS) - CHUNKS, 90, 150) })
 		return EtherwarpWay(
 			cells, start, map, EtherwarpWay.Gear(range, PRICE, most), { leaps -> GoalField(map, physics, null, climbs = 1.0, leaps = if (leaps) 1.0 else null) },
-			{ from, goal ->
+			{ from, goal, leaps ->
 				WalkSearch(
-					cells, from, maxNodes = 60_000, physics = physics, climbs = WalkClimb(cells, physics), leaps = WalkLeap(cells, physics), goals = goal.cells,
+					cells, from, maxNodes = 60_000, physics = physics, climbs = WalkClimb(cells, physics), leaps = if (leaps) WalkLeap(cells, physics) else null, goals = goal.cells,
 					instead = goal::detour, insteadWithin = goal.reach, stands = StandSource { map },
 				)
 			},
@@ -184,6 +184,17 @@ class EtherwarpWayTest {
 	}
 
 	@Test
+	fun `what shows from a single cell alone is found before any leap is looked for`() {
+		// A pillar in a shaft whose wall has one slit, on ground full of holes that a leap would lead over.
+		val grid = WalkGrid.floor(x0 = -40, x1 = 40, z0 = -40, z1 = 40).box(43, 90, -4, 51, 118, 4).carve(44, 90, -3, 50, 118, 3).box(47, 90, 0, 47, 107, 0).carve(43, 105, 0, 43, 108, 0)
+		for (x in -36..36 step 6) for (z in -36..36 step 6) grid.carve(x, 90, z, x + 1, 99, z + 1)
+		val budget = EtherwarpWay.Budget()
+		val raw = way(grid, cell(-39, 100, -39), most = 1, budget = budget).to(TravelGoal.AnyOf(cell(47, 108, 0)))
+		assertEquals(0, BlockPos.getZ(warps(grid, raw).single().first))
+		assertTrue(budget.spent < 1_000_000, "${budget.spent} rays")
+	}
+
+	@Test
 	fun `not from beside lava`() {
 		// All the ground from which the rim shows has some beside it, but for a strip far off.
 		val grid = tower()
@@ -218,7 +229,7 @@ class EtherwarpWayTest {
 		val grid = WalkGrid(60).box(-30, 79, -30, 60, 79, 30).box(20, 80, -1, 22, 119, 1)
 		val cells: WarpCells = grid
 		val map = StandMap(cells, fragile, -CHUNKS, -CHUNKS, 2 * CHUNKS, Array(4 * CHUNKS * CHUNKS) { ChunkStands.read(cells, it % (2 * CHUNKS) - CHUNKS, it / (2 * CHUNKS) - CHUNKS, 60, 150) })
-		val search = { from: Long, goal: TravelGoal -> WalkSearch(cells, from, maxNodes = 60_000, physics = fragile, goals = goal.cells) }
+		val search = { from: Long, goal: TravelGoal, _: Boolean -> WalkSearch(cells, from, maxNodes = 60_000, physics = fragile, goals = goal.cells) }
 		val raw = EtherwarpWay(cells, cell(21, 120, 0), map, EtherwarpWay.Gear(61.0, PRICE, 1), { GoalField(map, fragile, null, 1.0, null) }, search, { from, known -> flood(cells, from, fragile, known) }, null, ::goOn).to(TravelGoal.AnyOf(cell(-10, 80, 0)))
 		assertEquals(80, BlockPos.getY(warps(cells, raw).single().second))
 	}
