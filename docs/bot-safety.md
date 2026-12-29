@@ -122,7 +122,7 @@ Auto Fairy Souls (`fairysouls/AutoFairySoulsBot`) passes: the held slot, forced 
 mention, and a full inventory as a warning. A death is no guard: it goes on after one, so a jump that is none of the traveler's own warps
 first waits 20 ticks for the death line in chat (`DeathWatch`), with the keys let go, and is a failsafe stop without it. Ticks in which the
 body still falls, or is in lava or on fire, do not count, up to 300 in all. The line counts also when another mod hides it. While a `/warp` of
-the trip is on its way or the player comes back from a death or an announced restart it calls `allowTeleports`, then `resetPosition` and
+the trip or out of a dead end (`SoulExit`) is on its way, or the player comes back from a death or an announced restart it calls `allowTeleports`, then `resetPosition` and
 `adoptLocation`; not back on an island after 30 s is the alarm. To another island it goes by `PortalTrip`, wired as
 `docs/travel-warps.md` says: `expectsMove` opens the window (also for the last steps onto a portal, not for the way there), `skipsGuards` leaves the checks out,
 a failsafe failure stops it. The player's own screens are fine while the trip waits for a warp, and stop the bot while it walks to a portal
