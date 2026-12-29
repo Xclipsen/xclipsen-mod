@@ -1457,10 +1457,11 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		}
 	}
 
-	/** Server lines about the SkyBlock profile and its Fairy Souls, also those another mod hides. */
+	/** Server lines about the SkyBlock profile, its Fairy Souls and the player's death, also those another mod hides. */
 	private fun onProfileMessage(text: String) {
 		SkyBlockProfile.onMessage(text)
 		FairySoulTracker.onMessage(text)
+		AutoFairySoulsBot.onServerLine(text)
 	}
 
 	private fun showExperimentsMacroStatus(context: CommandContext<FabricClientCommandSource>): Int {

@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.fairysouls
 
 import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.automation.travel.LiquidCells
 import de.xclipsen.ircbridge.automation.travel.ReachStands
 import de.xclipsen.ircbridge.automation.travel.TravelRays
 import de.xclipsen.ircbridge.automation.travel.WalkCells
@@ -29,6 +30,9 @@ internal object SoulStands {
 		}
 		return stands
 	}
+
+	/** The cell of a body with its feet at ([x], [y], [z]), as [find] and the way there name it: on a slab the one above. */
+	fun cellOf(cells: WarpCells, x: Double, y: Double, z: Double): Long? = LiquidCells.standingCell(cells, x, y, z)
 
 	/** Where to look from an eye at [eye] to click [box]: the nearest part of it in sight and within the reach, or null. */
 	fun aim(cells: WarpCells, eye: Vec3, box: AABB): Vec3? = points(box)

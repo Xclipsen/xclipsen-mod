@@ -121,13 +121,7 @@ internal object AutoFairySoulsBot : SoulBody {
 	val doing: String get() = if (breaks.isOn(tick)) "On a break" else run?.state?.label ?: "Off"
 	val soulLabel: String? get() = run?.current?.at?.let { "${it.x} ${it.y} ${it.z}" }
 
-	/** "78/81" for the island of the run, "3+/81" while only so many are known for sure. */
-	val countLabel: String
-		get() {
-			val total = FairySouls.on(island).size
-			val status = FairySoulTracker.souls(island)
-			return status.left?.let { "${total - it}/$total" } ?: "${status.found.size}+/$total"
-		}
+	val countLabel: String get() = FairySoulTracker.souls(island).label
 
 	// ── Start and stop ─────────────────────────────────────────────────
 
@@ -214,7 +208,7 @@ internal object AutoFairySoulsBot : SoulBody {
 	fun stop(reason: String, cause: BotStopCause, disconnect: Boolean = false) {
 		val run = run ?: return
 		val summary = run.summary(islandName())
-		SoulMarks.show(island, run.leftOut)
+		if (!disconnect) SoulMarks.show(island, run.leftOut)
 		this.run = null
 		lastStop = reason
 		countWalk.cancel()
@@ -269,8 +263,12 @@ internal object AutoFairySoulsBot : SoulBody {
 		val text = message.string
 		traveler.onMessage(text)
 		if (overlay) return
-		if (deathWatch.onMessage(text, tick)) LOGGER.info("Auto Fairy Souls: {}", BotChat.plain(text))
 		onChat(text)
+	}
+
+	/** A server chat line, also one another mod hides (`GAME_CANCELED`): the player's death. */
+	fun onServerLine(text: String) {
+		if (isRunning && deathWatch.onMessage(text, tick)) LOGGER.info("Auto Fairy Souls: {}", BotChat.plain(text))
 	}
 
 	/** Chat of the server and of players: only the failsafe's checks. */
@@ -305,7 +303,7 @@ internal object AutoFairySoulsBot : SoulBody {
 		if (EtherwarpWaypointAssist.isActive) return stop("the etherwarp waypoint assist took over", BotStopCause.USER)
 		screenStop(client, moved)?.let { (reason, cause) -> return stop(reason, cause) }
 		watchJumps(player, moved)
-		when (deathWatch.check(tick)) {
+		when (deathWatch.check(tick, isDying(player))) {
 			DeathWatch.Verdict.DEATH -> died()
 			DeathWatch.Verdict.FOREIGN -> {
 				failsafe.record("teleport", deathWatch.reason, "stop")
@@ -363,6 +361,10 @@ internal object AutoFairySoulsBot : SoulBody {
 		traveler.hold()
 	}
 
+	/** On the way to a death: falling, or in lava or on fire after it. */
+	private fun isDying(player: LocalPlayer): Boolean =
+		player.isInLava || player.isOnFire || !player.onGround() && !player.isInWater && player.deltaMovement.y < 0.0
+
 	private fun died() {
 		if (isComingBack) return
 		LOGGER.info("Auto Fairy Souls: died at {} on the way to {}", last, run?.current?.id)
@@ -408,7 +410,12 @@ internal object AutoFairySoulsBot : SoulBody {
 	override val x: Double get() = Minecraft.getInstance().player?.x ?: 0.0
 	override val y: Double get() = Minecraft.getInstance().player?.y ?: 0.0
 	override val z: Double get() = Minecraft.getInstance().player?.z ?: 0.0
-	override val cell: Long get() = Minecraft.getInstance().player?.blockPosition()?.asLong() ?: 0L
+	override val cell: Long?
+		get() {
+			val client = Minecraft.getInstance()
+			val player = client.player ?: return null
+			return SoulStands.cellOf(EtherwarpRays.levelCells(client.level ?: return null), player.x, player.y, player.z)
+		}
 
 	override fun status(): IslandSouls = FairySoulTracker.souls(island)
 
@@ -416,6 +423,8 @@ internal object AutoFairySoulsBot : SoulBody {
 		askedAt = System.currentTimeMillis()
 		countWalk.start()
 	}
+
+	override fun stopReading() = countWalk.cancel()
 
 	override val counts: SoulCountWalk.Result get() = countWalk.result
 	override val countsProblem: String get() = countWalk.problem

@@ -23,14 +23,17 @@ internal interface SoulBody {
 	val y: Double
 	val z: Double
 
-	/** The cell the feet are in. */
-	val cell: Long
+	/** The cell the feet are in, as [goToStand] names it; null on none. */
+	val cell: Long?
 
 	/** What is known of the island's souls now. */
 	fun status(): IslandSouls
 
 	/** Opens the game's menu with the counts; [counts] says how that stands. */
 	fun readCounts()
+
+	/** Drops [readCounts], also a menu that is still to come. */
+	fun stopReading()
 	val counts: SoulCountWalk.Result
 	val countsProblem: String
 
@@ -96,8 +99,9 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 	private var asked = false
 	private var arrivedTick = -1L
 
-	/** The feet cells the current soul could not be clicked from. */
+	/** The feet cells the current soul could not be clicked from, and how often that was so. */
 	private val badStands = HashSet<Long>()
+	private var tries = 0
 
 	/** When the counts are read again because of an answer that belongs to no soul for sure; -1: not. */
 	private var recountTick = -1L
@@ -105,6 +109,10 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 	private val out = LinkedHashMap<String, LeftOut>()
 	private val now = LinkedHashSet<String>()
 	private val before = LinkedHashSet<String>()
+
+	/** The menu was open when the player died: it is read once they are back. */
+	private var readsAgain = false
+	private val order = SoulOrder()
 
 	val leftOut: Collection<LeftOut> get() = out.values
 	val foundNow: Int get() = now.size
@@ -122,9 +130,17 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 			State.STAND -> stand(current ?: return enter(State.PICK))
 			State.CLICK -> click(current ?: return enter(State.PICK))
 			State.ANSWER -> answer(current ?: return enter(State.PICK))
-			State.RESPAWN -> if (body.isBack) current?.let(::setOut) ?: enter(State.PICK)
+			State.RESPAWN -> if (body.isBack) goOn()
 			State.DONE -> Unit
 		}
+	}
+
+	private fun goOn() {
+		if (readsAgain) {
+			readsAgain = false
+			return enter(State.COUNT)
+		}
+		current?.let(::setOut) ?: enter(State.PICK)
 	}
 
 	private fun count() {
@@ -146,7 +162,8 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 			asked = false
 			return enter(State.COUNT)
 		}
-		val soul = SoulOrder.plan(body.status(), out.keys, body.x, body.y, body.z).firstOrNull()
+		// One that answered in this run is found, whatever an old or wrong count makes of it.
+		val soul = order.plan(body.status(), out.keys + now + before, body.x, body.y, body.z).firstOrNull()
 		if (soul == null) {
 			// An answer that belongs to no soul for sure may have been the last one: the end waits for the counts.
 			if (recountTick < 0) enter(State.DONE)
@@ -155,8 +172,13 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		current = soul
 		currentTick = body.tick
 		clicks = 0
-		badStands.clear()
+		forgetStands()
 		setOut(soul)
+	}
+
+	private fun forgetStands() {
+		badStands.clear()
+		tries = 0
 	}
 
 	private fun setOut(soul: FairySoul) {
@@ -200,7 +222,7 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 	private fun isOver(soul: FairySoul): Boolean {
 		if (ticks % LOOK_TICKS == 0L) {
 			val status = body.status()
-			if (status.left == 0 || soul !in status.missing && soul !in status.unsure) {
+			if (status.left == 0 || soul.id in now || soul.id in before || soul !in status.missing && soul !in status.unsure) {
 				next()
 				return true
 			}
@@ -221,8 +243,8 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 		}
 		if (ticks <= AIM_TICKS) return
 		// Not from here: something is in front of it that the look at the blocks did not show.
-		badStands += body.cell
-		if (badStands.size >= MOST_STANDS || !goToStand(soul)) leaveOut(soul, "it never came under the crosshair")
+		body.cell?.let(badStands::add)
+		if (++tries >= MOST_STANDS || !goToStand(soul)) leaveOut(soul, "it never came under the crosshair")
 	}
 
 	private fun answer(soul: FairySoul) {
@@ -258,7 +280,13 @@ internal class SoulRun(private val body: SoulBody, readsCounts: Boolean) {
 			val count = deaths.merge(soul.id, 1, Int::plus) ?: 1
 			if (count >= MOST_DEATHS) leaveOut(soul, "you died there $count times")
 		}
-		badStands.clear()
+		if (state == State.COUNT) {
+			// The menu would open on the way.
+			body.stopReading()
+			asked = false
+			readsAgain = true
+		}
+		forgetStands()
 		clicks = 0
 		enter(State.RESPAWN)
 	}

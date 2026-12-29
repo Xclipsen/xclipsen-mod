@@ -7,6 +7,7 @@ import de.xclipsen.ircbridge.automation.travel.WalkGrid
 import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
+import java.io.File
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -108,6 +109,43 @@ class SoulBotPartsTest {
 	}
 
 	@Test
+	fun `a long fall into the void is a death, however late the line comes`() {
+		val watch = DeathWatch()
+		watch.onJump("fell 12.0 blocks while walking", 10)
+		for (tick in 11L..100L) assertEquals(DeathWatch.Verdict.WAITING, watch.check(tick, isDying = true), "tick $tick")
+		// Back at the spawn, the line a moment after it.
+		watch.onJump("unexpected teleport", 101)
+		assertEquals(DeathWatch.Verdict.WAITING, watch.check(101 + DeathWatch.WAIT_TICKS - 1))
+		watch.onMessage("☠ You fell into the void.", 120)
+		assertEquals(DeathWatch.Verdict.DEATH, watch.check(120))
+	}
+
+	@Test
+	fun `a fall that ends on the ground, or never, is no death`() {
+		val watch = DeathWatch()
+		watch.onJump("fell 12.0 blocks while walking", 10)
+		assertEquals(DeathWatch.Verdict.WAITING, watch.check(60, isDying = true))
+		assertEquals(DeathWatch.Verdict.WAITING, watch.check(79))
+		assertEquals(DeathWatch.Verdict.FOREIGN, watch.check(80))
+		assertEquals("fell 12.0 blocks while walking", watch.reason)
+		watch.onJump("in lava with no way out", 100)
+		val end = (101L..1_000L).first { watch.check(it, isDying = true) != DeathWatch.Verdict.WAITING }
+		assertEquals(100 + DeathWatch.MOST_TICKS, end)
+	}
+
+	@Test
+	fun `a death line that another mod hides counts too, and each line once`() {
+		val client = File("src/main/kotlin/de/xclipsen/ircbridge/XclipsenIrcBridgeClient.kt").readText()
+		for (event in listOf("GAME", "GAME_CANCELED")) {
+			val handler = client.substringAfter("ClientReceiveMessageEvents.$event.register {").substringBefore("\n\t\t}")
+			assertTrue("if (!overlay) onProfileMessage(message.string)" in handler, event)
+		}
+		assertTrue("AutoFairySoulsBot.onServerLine(text)" in client.substringAfter("private fun onProfileMessage(").substringBefore("\n\t}"))
+		val bot = File("src/main/kotlin/de/xclipsen/ircbridge/fairysouls/AutoFairySoulsBot.kt").readText()
+		assertEquals(2, bot.split("deathWatch.onMessage(").size)
+	}
+
+	@Test
 	fun `a break comes after 20 to 40 minutes and lasts 1 to 3`() {
 		repeat(50) { seed ->
 			val breaks = RandomBreaks(Random(seed))
@@ -140,6 +178,16 @@ class SoulBotPartsTest {
 		for (cell in stands.toLongArray()) assertNotNull(SoulStands.aim(grid, Vec3(BlockPos.getX(cell) + 0.5, 101.62, BlockPos.getZ(cell) + 0.5), box), BlockPos.of(cell).toShortString())
 		val one = stands.first()
 		assertFalse(SoulStands.find(grid, box, setOf(one)).contains(one))
+	}
+
+	@Test
+	fun `on a slab the cell of the feet is the one the stands name`() {
+		val slabs = WalkGrid.floor().box(0, 100, -10, 20, 100, 10, WalkGrid.SLAB)
+		val box = stand(10, 101, 0)
+		val stands = SoulStands.find(slabs, box)
+		val cell = assertNotNull(SoulStands.cellOf(slabs, 12.5, 100.5, 0.5))
+		assertTrue(stands.contains(cell), "${BlockPos.of(cell)} of ${stands.map(BlockPos::of)}")
+		assertFalse(SoulStands.find(slabs, box, setOf(cell)).contains(cell))
 	}
 
 	@Test

@@ -5,8 +5,6 @@ island the player is on, and right-clicks them. Under it lies a memory: the list
 Recording runs always, also with every module off, and only looks on: no command, no menu click, no packet of its own. Package
 `fairysouls/`, plus `SkyBlockProfile`.
 
-**The bot is unfinished: see "State and how to go on" at the end.**
-
 ## Pieces
 
 | Piece | What it does |
@@ -69,7 +67,7 @@ The tab list does not say which count it shows. Its number is only taken when it
 
 ## A run
 
-Start and stop: Macro Launcher, a key of its own, `/xclipsen fairysouls start|stop`. It starts on the 17 islands of `FairySouls.islands`,
+Start and stop: Macro Launcher, a key of its own, `/xclipsen fairysouls start|stop`. It starts on the 16 islands of `FairySouls.islands`,
 not when all souls there are known to be found, and only with the profile's id: if that is unknown it sends `/profileid` once and waits
 8 s for the answer. The chat then reminds of the one cost: dying takes coins from the purse, the bank is safe.
 
@@ -83,9 +81,9 @@ not when all souls there are known to be found, and only with the profile's id: 
 | `ANSWER` | 1 s, then again, 3 clicks at most | `PICK` |
 | `RESPAWN` | after a death, until the player stands on the island again | `GO` with the same soul |
 
-**The order** (`SoulOrder`): known found ones never. Missing and unsure ones by the shortest round: always the nearest next (`WarpChoice.guess`,
-without `/warp`s; what no way on foot leads to comes last), then 2-opt and moving short stretches. Only when at most half of the unsure ones can be missing do
-those of the newest SkyBlock version (`since`) come first, and among older ones the round. It is planned again after every soul.
+**The order** (`SoulOrder`): known found ones never, and none that answered in this run, whatever a wrong count makes of it. Missing and
+unsure ones by the shortest round: always the nearest next (`WarpChoice.guess`, without `/warp`s; what no way on foot leads to comes
+last), then 2-opt and moving short stretches. Only when at most half of the unsure ones can be missing do those of the newest SkyBlock version (`since`) come first, and among older ones the round. It is planned again after every soul.
 
 **Left out** for this run, with the reason: no way there, stuck, no place to click from, nothing hangs there, 3 clicks without an answer,
 never under the crosshair, 3 deaths, more than 10 minutes, an answer that cannot be told to belong to it (then the menu is read
@@ -98,8 +96,10 @@ with labels until they are found or the island is left (setting Show Left Out So
 Aspect of the Void, whose right click teleports. The eyes are at most 3 blocks from the stand's box, and the feet not inside it.
 
 **A death** is expected: no fighting, no healing. A jump the traveler did not make holds the bot for up to 1 s; the chat line
-"☠ You ..." in that time makes it a death, otherwise it is a foreign teleport and a failsafe stop. After a death it waits up to 30 s to stand
-on the island again. Back on another island it stops with a plain message, without the alarm.
+"☠ You ..." in that time (also one another mod hides) makes it a death, otherwise it is a foreign teleport and a failsafe stop. While the
+body still falls, or is in lava or on fire, the second does not begin, for 15 s at most. After a death it waits up to 30 s to stand on the
+island again. A death while the menu is read drops the menu, and it is read again then. Back on another
+island it stops with a plain message, without the alarm.
 
 **Safety**: `docs/bot-safety.md`. Other players do not stop it.
 
@@ -176,22 +176,5 @@ menu walk, death, break, start blocker, last stop, the traveler and the failsafe
 - whether `/quests` opens the menu directly, and what its items are called
 - whether a soul is a marker armor stand (then nothing is under the crosshair, and `SoulStand` does not take it)
 - whether a click with the held item in hand does anything else
-
-## State and how to go on
-
-As of 2026-12-29, branch `feat/fairy-souls-bot` with `main` up to #192 (3c17c3b3) merged in, no PR yet. **Everything of the bot is written and nothing was ever compiled, tested or
-run**: the server was shut down before the first build. Before anything else:
-
-```
-schwer --einmal --egal ./gradlew test --tests 'de.xclipsen.ircbridge.fairysouls.*' --tests 'de.xclipsen.ircbridge.MacroStartSetupTest' --tests 'de.xclipsen.ircbridge.settings.*' --tests 'de.xclipsen.ircbridge.ReleaseNotesTest' -PskipUpload
-schwer --einmal --egal ./gradlew jar -PskipUpload
-```
-
-1. Make it compile, then make the tests pass. The tests are as untested as the code: look at which of the two is wrong. The tick numbers
-   in `SoulRunTest` and the distances in `SoulBotPartsTest` were worked out by hand.
-2. Souls that can only be clicked from the edge of a cell (offline count: 7 to 12) may still have no stand, because `ReachStands` looks
-   from the middle of a cell. They end as "no place to click it from". Either `ReachStands` gets such stands, or they stay left out.
-3. Run it against the simulation of `feat/fairy-souls-sim` (menus, stands, answers).
-4. Self-review, screenshots of the settings (`scripts/client-screenshots.sh`, target `nebula-fairysouls`), PR, a private build, and the points under "What only the game can show".
-
-Delete this section when that is done.
+- which souls end as "no place to click it from": `ReachStands` looks from the middle of a cell, and 7 to 12 of them can, by an offline count,
+  only be clicked from its edge

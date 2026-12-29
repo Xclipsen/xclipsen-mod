@@ -120,7 +120,8 @@ Time is an `END`: it stops one second before, and a world change in the last 20 
 
 Auto Fairy Souls (`fairysouls/AutoFairySoulsBot`) passes: the held slot, forced rotation, island, server, world change, staff chat, name
 mention, and a full inventory as a warning. A death is no guard: it goes on after one, so a jump that is none of the traveler's own warps
-first waits up to 20 ticks for the death line in chat (`DeathWatch`), with the keys let go, and is a failsafe stop without it. While a `/warp` of
+first waits 20 ticks for the death line in chat (`DeathWatch`), with the keys let go, and is a failsafe stop without it. Ticks in which the
+body still falls, or is in lava or on fire, do not count, up to 300 in all. The line counts also when another mod hides it. While a `/warp` of
 the trip is on its way or the player comes back from a death it calls `allowTeleports`, then `resetPosition` and `adoptLocation`. Damage
 and low health are no guards. Other players do not stop it. Coming back on another island and an announced server restart are an
 `END`; the traveler's failsafe failures stop it with the alarm, any other trip it gives up leaves that soul out (`docs/auto-fairy-souls.md`).

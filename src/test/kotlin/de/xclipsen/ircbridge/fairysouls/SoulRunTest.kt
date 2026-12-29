@@ -16,7 +16,10 @@ class SoulRunTest {
 		override var x = 0.0
 		override val y = 70.0
 		override val z = 0.0
-		override val cell: Long get() = trips.size.toLong()
+
+		/** A new one for every trip, as the bot goes to another stand each time. */
+		var cells: () -> Long? = { trips.size.toLong() }
+		override val cell: Long? get() = cells()
 		override var counts = SoulCountWalk.Result.NONE
 		override var countsProblem = ""
 		override var trip = SoulBody.Trip.RUNNING
@@ -38,6 +41,7 @@ class SoulRunTest {
 		val clicks = ArrayList<String>()
 		val said = ArrayList<String>()
 		var reads = 0
+		var stops = 0
 		private var goal: FairySoul? = null
 		private var arrives = 0L
 		private var next = false
@@ -48,6 +52,11 @@ class SoulRunTest {
 		override fun readCounts() {
 			reads++
 			counts = SoulCountWalk.Result.RUNNING
+		}
+
+		override fun stopReading() {
+			counts = SoulCountWalk.Result.NONE
+			stops++
 		}
 
 		override fun goNear(soul: FairySoul) = go(soul, "near")
@@ -198,6 +207,49 @@ class SoulRunTest {
 		val run = game.play()
 		assertEquals(listOf("nothing hangs there", "it never came under the crosshair"), run.leftOut.map { it.reason })
 		assertEquals(1, run.foundNow)
+	}
+
+	@Test
+	fun `a soul that never comes under the crosshair is given up after three places, whatever cells the feet are in`() {
+		for (cell in listOf<Long?>(7L, null)) {
+			val game = Game(counted(2, 1, 2))
+			game.hidden += souls[0].id
+			game.cells = { cell }
+			val run = game.play(ticks = 600)
+			assertEquals("it never came under the crosshair", run.leftOut.singleOrNull()?.reason, "feet in $cell: ${game.trips}")
+			assertEquals(3, game.trips.count { it == "stand 30" })
+		}
+	}
+
+	@Test
+	fun `a soul that answered is not clicked again, however wrong the count is`() {
+		// The count says one is found, but all three are.
+		val game = Game(counted(1))
+		game.answers = { _, _ -> SoulEvidence.ALREADY_FOUND }
+		val run = game.play()
+		assertEquals(souls.map { it.id }.sorted(), game.clicks.sorted())
+		assertTrue(run.isDone)
+		assertEquals(3, run.foundBefore)
+	}
+
+	@Test
+	fun `a death while the menu is read drops the menu, and it is read again after the way back`() {
+		val game = Game(counted(0))
+		game.run = SoulRun(game, readsCounts = true)
+		repeat(5) { game.step() }
+		game.isBack = false
+		game.run.onDeath()
+		assertEquals(1, game.stops)
+		repeat(50) { game.step() }
+		assertEquals(1, game.reads)
+		game.isBack = true
+		repeat(5) { game.step() }
+		assertEquals(SoulRun.State.COUNT, game.run.state)
+		assertEquals(2, game.reads)
+		assertEquals(emptyList(), game.trips)
+		game.counts = SoulCountWalk.Result.READ
+		repeat(3) { game.step() }
+		assertEquals(listOf("near 30"), game.trips)
 	}
 
 	@Test
