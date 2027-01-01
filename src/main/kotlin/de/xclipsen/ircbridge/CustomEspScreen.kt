@@ -950,7 +950,7 @@ class CustomEspScreen(
 				}
 				else -> {
 					item.title = UNCATEGORIZED_LABEL
-					item.subtitle = "${rules.count { categoryOf(it) == null && it.enabled }}/${rules.count { categoryOf(it) == null }} on"
+					item.subtitle = "${rules.count { categoryOf(it) == null && it.enabled }}/${rules.count { categoryOf(it) == null }}"
 					item.expanded = !uncategorizedCollapsed
 				}
 			}
