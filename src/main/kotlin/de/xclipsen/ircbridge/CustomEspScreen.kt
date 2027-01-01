@@ -35,7 +35,7 @@ class CustomEspScreen(
 	parent: Screen?,
 	mod: XclipsenIrcBridgeClient,
 ) : XclipsenNebulaSubScreen(
-	parent, mod, ConfigSection.CUSTOM_ESP, "Custom ESP", menuTab = XclipsenMenuTab.ESP, topFieldHint = "Add: type a mob, player, block or item",
+	parent, mod, ConfigSection.CUSTOM_ESP, "Custom ESP", menuTab = XclipsenMenuTab.ESP, topFieldHint = "Add: type a mob, player, block or item", singleLineList = true,
 ) {
 	/** The kinds of conditions a rule can wait for; several may be on, and then all of them must hold. */
 	private enum class ConditionKind(val label: String) { ALWAYS("Always"), COMMISSION("Commission"), EVENT("Event"), ZONE("Zone") }
@@ -110,13 +110,6 @@ class CustomEspScreen(
 			action = ::duplicateRule,
 		),
 		FooterAction(
-			"New category",
-			XclipsenIcon.PLUS,
-			tooltip = "Group rules and switch them on or off together.",
-			enabled = { categories.size < EspCategory.MAX_CATEGORIES },
-			action = { createCategory(null) },
-		),
-		FooterAction(
 			"Done",
 			style = XclipsenNebulaChrome.ButtonStyle.PRIMARY,
 			tooltip = "Changes apply on their own. Ctrl+S saves right away.",
@@ -125,6 +118,10 @@ class CustomEspScreen(
 	)
 
 	override fun listTools(): List<ListTool> = listOf(
+		ListTool(
+			XclipsenIcon.PLUS, "Add a category: it groups rules and switches them on or off together.",
+			{ categories.size < EspCategory.MAX_CATEGORIES }, label = "Category",
+		) { createCategory(null) },
 		ListTool(XclipsenIcon.CHEVRON_UP, "Move the selection up. When several rules match, the higher rule wins.", { canMoveUp }) { moveSelected(-1) },
 		ListTool(XclipsenIcon.CHEVRON_DOWN, "Move the selection down. Rows can also be dragged.", { canMoveDown }) { moveSelected(1) },
 	)

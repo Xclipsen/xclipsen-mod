@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.ActivityProfile
 import de.xclipsen.ircbridge.BridgeConfig
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import de.xclipsen.ircbridge.XclipsenNebulaScreen
+import de.xclipsen.ircbridge.settings.ChipRowSetting
 import de.xclipsen.ircbridge.settings.SettingsRow
 import net.minecraft.client.Minecraft
 import java.util.UUID
@@ -385,6 +386,18 @@ internal class PanelProbe(private val panel: Any) {
 	fun revealRow(label: String, occurrence: Int = 0): Box {
 		Reflect.call(panel, "ensureVisible", row(label, occurrence))
 		return rowBox(label, occurrence)
+	}
+
+	/** The box of the chip [chip] in the chip row labelled [label], scrolled into view; "" finds the first unlabelled row with it. */
+	fun chipBox(label: String, chip: String): Box {
+		for (row in rows()) {
+			val setting = row.setting as? ChipRowSetting ?: continue
+			val shown = setting.chips.firstOrNull { setting.label == label && it.label == chip } ?: continue
+			Reflect.call(panel, "ensureVisible", row)
+			val box = boxOf(row)
+			return Box(box.left + shown.left, box.top + shown.top, box.left + shown.left + shown.width, box.top + shown.top + ChipRowSetting.HEIGHT)
+		}
+		throw AssertionError("No chip \"$chip\" in a row \"$label\"")
 	}
 
 	private fun row(label: String, occurrence: Int): SettingsRow {

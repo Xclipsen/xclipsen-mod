@@ -40,7 +40,7 @@ internal class EspFinderCanvas(
 	}
 
 	private class Group(val section: EspFinder.Section, font: Font) {
-		val list = XclipsenNebulaList(font, null)
+		val list = XclipsenNebulaList(font, null, singleLine = true)
 		var entries: List<Entry> = emptyList()
 
 		val height: Int get() = CAPTION_HEIGHT + entries.size * ROW_STEP + SECTION_GAP
@@ -277,7 +277,7 @@ internal class EspFinderCanvas(
 			if (group.entries.isEmpty()) continue
 			val offset = mouseY - top - CAPTION_HEIGHT
 			if (offset >= 0 && offset < group.entries.size * ROW_STEP) {
-				return if (offset % ROW_STEP < XclipsenNebulaList.ROW_HEIGHT) group.entries[offset / ROW_STEP] else null
+				return if (offset % ROW_STEP < XclipsenNebulaList.SINGLE_ROW_HEIGHT) group.entries[offset / ROW_STEP] else null
 			}
 			top += group.height
 		}
@@ -324,7 +324,7 @@ internal class EspFinderCanvas(
 		for (index in group.entries.indices) {
 			val entry = group.entries[index]
 			if (!entry.usable) continue
-			val buttonTop = rowsTop + index * ROW_STEP + (XclipsenNebulaList.ROW_HEIGHT - BUTTON_HEIGHT) / 2
+			val buttonTop = rowsTop + index * ROW_STEP + (XclipsenNebulaList.SINGLE_ROW_HEIGHT - BUTTON_HEIGHT) / 2
 			if (buttonTop + BUTTON_HEIGHT < area.top || buttonTop > area.bottom) continue
 			val item = items[entry.key] ?: continue
 			val style = if (item === list.selected) XclipsenNebulaChrome.ButtonStyle.PRIMARY else XclipsenNebulaChrome.ButtonStyle.SECONDARY
@@ -353,9 +353,9 @@ internal class EspFinderCanvas(
 		const val SECTION_GAP = 7
 		const val NOTE_HEIGHT = 14
 		const val TEXT_INSET = 4
-		const val ROW_STEP = XclipsenNebulaList.ROW_HEIGHT + XclipsenNebulaList.ROW_GAP
+		const val ROW_STEP = XclipsenNebulaList.SINGLE_ROW_HEIGHT + XclipsenNebulaList.ROW_GAP
 		const val BUTTON_WIDTH = 34
-		const val BUTTON_HEIGHT = 16
+		const val BUTTON_HEIGHT = 15
 		const val MAX_AROUND = 24
 		const val MAX_RANKED = 8
 		const val MAX_SKIN_ICONS = 128

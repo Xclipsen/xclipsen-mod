@@ -171,4 +171,85 @@ class SettingsLayoutTest {
 		assertEquals(-1, grid.cellAt(left, CellGridSetting.LABEL_HEIGHT - 1, 200), "on the label line")
 		assertEquals(-1, grid.cellAt(left + 5 * 22, CellGridSetting.LABEL_HEIGHT, 200), "right of the grid")
 	}
+
+	private class Chosen(val values: MutableList<String> = mutableListOf())
+
+	private fun chipForm(chosen: Chosen, label: String = "Islands") = settingsForm {
+		group("Where") {
+			chipList(
+				label, { listOf("Hub", "Garden", "Dwarven Mines", "Crystal Hollows", "The Park") }, { it }, { _, it -> it in chosen.values },
+				{ _, value, on -> if (on) chosen.values += value else chosen.values -= value },
+				noneLabel = "Everywhere", quickLabel = "This island", quickOption = { "The Park" },
+			)
+			toggle("Below", { false }, { _, _ -> })
+		}
+	}
+
+	@Test
+	fun `a chip list wraps its chosen entries and pushes the rows below`() {
+		val config = BridgeConfig()
+		val chosen = Chosen()
+		val form = chipForm(chosen)
+		val setting = form.settings[0] as ChipListSetting<*>
+		val empty = SettingsLayout.build(form, 200, config)
+		assertEquals(listOf("Everywhere", ChipListSetting.ADD_LABEL), setting.chips.map { it.label })
+		assertTrue(setting.chips[0].isOn(config))
+
+		chosen.values += listOf("Hub", "Garden", "Dwarven Mines", "Crystal Hollows")
+		assertFalse(empty.matches(form, 200, false, SettingsLayout.visibilityStamp(form, config)), "other chips need another layout")
+		val full = SettingsLayout.build(form, 200, config)
+		assertFalse(setting.chips[0].isOn(config))
+		assertEquals(6, setting.chips.size)
+		val row = assertNotNull(full.rowOf(setting))
+		assertTrue(row.height > assertNotNull(empty.rowOf(setting)).height)
+		assertTrue(full.rows.last().top >= row.bottom)
+		for (chip in setting.chips) {
+			assertTrue(chip.left + chip.width <= row.width && chip.top + ChipRowSetting.HEIGHT <= row.height, chip.label)
+			assertSame(chip, setting.chips[setting.chipAt(chip.left + 1, chip.top + 1)])
+		}
+		assertEquals(-1, setting.chipAt(0, 0))
+		assertTrue(assertNotNull(SettingsLayout.build(form, 900, config).rowOf(setting)).height < row.height, "a wide row needs fewer lines")
+	}
+
+	@Test
+	fun `pressing a chosen chip removes it and the first chip clears all`() {
+		val config = BridgeConfig()
+		val chosen = Chosen(mutableListOf("Hub", "Garden", "The Park"))
+		val form = chipForm(chosen)
+		val setting = form.settings[0] as ChipListSetting<*>
+		SettingsLayout.build(form, 300, config)
+		setting.chips.single { it.label == "Garden" }.press(config)
+		assertEquals(listOf("Hub", "The Park"), chosen.values)
+		setting.chips[0].press(config)
+		assertEquals(emptyList(), chosen.values)
+	}
+
+	@Test
+	fun `a chip list offers the quick entry first and finds it by its label`() {
+		@Suppress("UNCHECKED_CAST")
+		val setting = chipForm(Chosen()).settings[0] as ChipListSetting<String>
+		val config = BridgeConfig()
+		assertEquals(listOf("The Park", "Hub", "Garden", "Dwarven Mines", "Crystal Hollows"), setting.filter(config, ""))
+		assertEquals(listOf("The Park"), setting.filter(config, "this"))
+		assertEquals(listOf("Dwarven Mines"), setting.filter(config, "mines dwa"))
+		assertEquals("This island: The Park", setting.entryLabel("The Park", "The Park"))
+	}
+
+	@Test
+	fun `in search results a chip list keeps a line for its label and path`() {
+		val form = chipForm(Chosen())
+		val setting = form.settings[0] as ChipListSetting<*>
+		val layout = SettingsLayout.build(form, 500, BridgeConfig(), listRows = true)
+		assertTrue(setting.chips.all { it.top >= SettingsLayout.LIST_ROW_HEIGHT })
+		assertTrue(assertNotNull(layout.rowOf(setting)).height > SettingsLayout.LIST_ROW_HEIGHT)
+	}
+
+	@Test
+	fun `a long chip label stands above the chips`() {
+		val form = chipForm(Chosen(), "The islands this profile works on")
+		val setting = form.settings[0] as ChipListSetting<*>
+		SettingsLayout.build(form, 200, BridgeConfig())
+		assertTrue(setting.labelAbove)
+		assertEquals(ChipRowSetting.PAD, setting.chips[0].left)
+	}
 }

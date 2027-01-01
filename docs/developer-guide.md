@@ -288,6 +288,10 @@ Builders on `SettingGroupBuilder` (all take `description`, `visibleWhen`, `enabl
 | `button` | action or "Open editor" | `danger`; `confirmLabel`/`confirmPrompt` = two-step for irreversible actions |
 | `actionValue` | live value plus click action | `stateKey` must cover everything `valueText` reads |
 | `cellGrid` | grid of toggle cells | plot picker, crosshair |
+| `chipList` | the chosen ones of many options as wrapped chips, "Add" opens a searchable list for several picks | the islands of an ESP rule; use it instead of a switch per option. `noneLabel` is the chip for "nothing chosen" ("Everywhere"), `quickLabel`/`quickOption` the first entry of the list ("This island") |
+| `chips` | two to six choices as chips, each on or off; `toggle` decides what a click means | the alerts and conditions of an ESP rule |
+| `summary` | the head of a sub-screen form: item, title, one line, one button | an ESP rule's target |
+| `expander` | opens the less used rows after it, which ask its state in `visibleWhen` | "More" of an ESP rule |
 
 Rules in practice:
 
@@ -554,6 +558,7 @@ class ExampleScreen(parent: Screen?, mod: XclipsenIrcBridgeClient) :
 | Tree rows | `Item.depth` (0/1), `expanded` (chevron), `check` (`XclipsenNebulaControls.Check` ON/OFF/PARTIAL), `swatch` (RGB), `dimmed`; hooks `onListExpand` (chevron, Left/Right), `onListCheck` (checkbox, Space) |
 | Drag to reorder | rows with the same `Item.dragScope` can be dragged (insertion line, edge scrolling); the drop calls `onListReorder(item, toIndex)`. An `Item.freeDrag` row can be dropped between any two visible rows: `onListMove(item, slot)` gets the slot in `list.visibleItems()` and decides from the rows around it, e.g. which category a rule lands in (`CustomEspScreen`) |
 | Right-click menus | `onListContextMenu(item, x, y)` (the row is selected first) and `openContextMenu(x, y, entries)` with the shared `XclipsenContextMenu` (`Action(label, enabled, danger, checked)`, `Separator`); it takes every click, scroll and key while open and Escape closes it first. `pressFooterAction(action)` arms a two-step footer action from a menu |
+| Field on top | constructor `topFieldHint`: `topField`, a text field across the window above the list and the detail; read it in `tick` and take its keys in `handleKey`. `CustomEspScreen` shows results for it in a `detailCanvas()` (`EspFinderCanvas`) while it is in use |
 | Canvas | `detailCanvas()` returns a `DetailCanvas` (draw with the accent palette, mouse events, `busy()`) shown in the detail pane instead of the form, e.g. the waypoint map; set the form to null meanwhile. `detailArea()` is its rectangle. With the constructor flag `canvasAbove` the canvas stays visible above the form, with the list beside both, or all three stacked in a narrow window (`WaypointScreen`); `isSplit()` tells whether the window has the room, otherwise canvas and form share the pane as before. Call `relayout()` when the canvas appears or goes |
 | Full canvas | `fullCanvas = true` (with `hasList = false`): no window and no list; the canvas covers the whole screen over the faintly dimmed game, and the header and footer float as glass panels centred at the top and bottom that hide while `DetailCanvas.busy()` (e.g. during a drag). `XclipsenHudEditorScreen` is the user |
 | List header tools | `listTools()`: `ListTool(icon, tooltip, enabled) { … }` (move up/down, add) and `listCaption()`. A tool with a `label` is a button in a second header row, `caption = true` makes the caption itself the button (the island choice of `WaypointScreen`). `singleLineList = true` puts title, marker and subtitle of a row on one line |
