@@ -347,7 +347,7 @@ class CustomEspScreen(
 		val key = input.key()
 		if (input.hasControlDown() && key == InputConstants.KEY_S) {
 			clearStatus()
-			if (persist(closing = false) && !statusIsPrompt()) setStatus("Saved.", error = false)
+			if (save(closing = false) && !statusIsPrompt()) setStatus("Saved.", error = false)
 			return true
 		}
 		if (input.hasControlDown() && key == InputConstants.KEY_F) {
@@ -387,7 +387,10 @@ class CustomEspScreen(
 		super.removed()
 	}
 
-	override fun save(closing: Boolean): Boolean = persist(closing).also { recordStep() }
+	override fun save(closing: Boolean): Boolean {
+		recordStep()
+		return persist(closing)
+	}
 
 	override fun onUndo(redo: Boolean): Boolean {
 		commit()
@@ -1228,6 +1231,8 @@ class CustomEspScreen(
 			extraBlocks.forEach { it.enabled = false }
 			notes += "Only ${EspRule.MAX_ACTIVE_BLOCK_RULES} block rules may be on; switched off: ${extraBlocks.joinToString { it.shownName() }}"
 		}
+		// This belongs to the edit that led to it: as a step of its own, undoing would only switch the rules on and off again.
+		if (notes.isNotEmpty()) history.amend(EspEdits.stateOf(rules, categories))
 		val candidate = mod.config().copy()
 		val normalizedRules = EspRule.normalizeRules(rules)
 		candidate.espCategories = EspCategory.normalize(categories, normalizedRules)
