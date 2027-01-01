@@ -46,7 +46,10 @@ internal class MobHealer {
 
 	/** Since when somebody under the crosshair would take the click, or -1. */
 	private var takenSince = -1L
+
+	/** Since when a block under the crosshair would take the click, and the last tick it did. */
 	private var blockedSince = -1L
+	private var blockedTick = -1L
 	var healed = 0
 		private set
 
@@ -63,6 +66,7 @@ internal class MobHealer {
 		emptyUntil = 0L
 		takenSince = -1L
 		blockedSince = -1L
+		blockedTick = -1L
 		healed = 0
 	}
 
@@ -102,7 +106,8 @@ internal class MobHealer {
 		val look = player.lookAngle
 		if (EtherwarpRays.interactableInUseReach(EtherwarpRays.levelCells(level), player.x, player.eyeY, player.z, look.x, look.y, look.z)) {
 			// A chest or door takes the click. Nothing else turns the camera while the bot rests, so it looks elsewhere.
-			if (blockedSince < 0) blockedSince = tick
+			if (blockedSince < 0 || blockedTick < tick - 1) blockedSince = tick
+			blockedTick = tick
 			if (tick - blockedSince > LOOK_AWAY_TICKS && !HumanRotation.isActive) {
 				blockedSince = tick
 				val side = if (Random.nextBoolean()) 1 else -1
