@@ -24,7 +24,7 @@ import kotlin.math.min
 object WaypointsScreenshots : ScreenshotProvider {
 	private const val SETTLE_TICKS = 3
 	/** From the left of a waypoint's row to the middle of its checkbox. */
-	private const val CHECK_LEFT = 20.0
+	private const val CHECK_LEFT = 24.0
 	/** The names of the showcase route in their order. */
 	private const val POINT_ORDER = "Start, Barn, Field edge, Hill, Pond, Back gate"
 	private const val LAYER_TICKS = 8
