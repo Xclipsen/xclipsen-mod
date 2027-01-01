@@ -22,6 +22,16 @@ class UndoHistory<S>(initial: S, private val limit: Int = DEFAULT_LIMIT) {
 		current = state
 	}
 
+	/**
+	 * [state] takes the place of the current one without a step of its own, for what the mod and not the player changed. A
+	 * step that changes nothing that way is dropped.
+	 */
+	fun amend(state: S) {
+		if (state == current) return
+		current = state
+		if (before.lastOrNull() == state) before.removeLast()
+	}
+
 	/** Steps back; the state to restore, or null at the beginning. */
 	fun undo(): S? {
 		val state = before.removeLastOrNull() ?: return null
