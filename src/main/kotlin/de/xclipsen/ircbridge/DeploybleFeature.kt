@@ -17,7 +17,8 @@ object DeploybleFeature {
 
  private const val SECONDS_BEFORE_EXPIRATION = 10
  private const val CHECK_INTERVAL_TICKS = 20
- private const val INTERACTION_WINDOW_MS = 1000L
+ /** How long after the right-click the placed armor stand may still arrive; looked for every tick meanwhile. */
+ private const val INTERACTION_WINDOW_MS = 2500L
  private const val ALERT_DEDUPE_MS = 5000L
  private const val FLARE_CHECK_DELAY_MS = 500L
  private val FLARE_DISAPPEARED_PATTERN = Regex("^Your flare disappeared because you were too far away!$")
@@ -92,6 +93,11 @@ object DeploybleFeature {
   }
 
   handlePendingFlareCheck(client)
+
+  val now = System.currentTimeMillis()
+  if (now - lastUmberellaInteractAt <= INTERACTION_WINDOW_MS || now - lastDwarvenLanternInteractAt <= INTERACTION_WINDOW_MS) {
+   trackRecentlyPlacedEntityDeployables(armorStands(client), client.player ?: return)
+  }
 
   if (++tickCounter < CHECK_INTERVAL_TICKS) {
    return
@@ -195,19 +201,19 @@ object DeploybleFeature {
  }
 
  private fun trackDeployablesStatus(client: Minecraft) {
-   val world = client.level ?: return
   val player = client.player ?: return
-   val armorStands = world.entitiesForRendering().asSequence()
-   .filterIsInstance<ArmorStand>()
-    .filter { it.isAlive() && !it.isRemoved() }
-   .toList()
+  val armorStands = armorStands(client)
 
-  trackRecentlyPlacedEntityDeployables(armorStands, player)
   trackTotemStatus(armorStands, player)
   trackBlackHoleStatus(armorStands, player)
   trackUmberellaStatus(armorStands)
   trackDwarvenLanternStatus(armorStands)
   trackFlareStatus()
+ }
+
+ private fun armorStands(client: Minecraft): List<ArmorStand> {
+  val level = client.level ?: return emptyList()
+  return level.entitiesForRendering().filterIsInstance<ArmorStand>().filter { it.isAlive && !it.isRemoved }
  }
 
  private fun trackRecentlyPlacedEntityDeployables(armorStands: List<ArmorStand>, player: Entity) {
@@ -224,10 +230,12 @@ object DeploybleFeature {
     val name = armorStand.customName?.string?.trim().orEmpty()
     if (canTrackUmberella && (name == "Umberella 300s" || name == "Umberella 600s")) {
      umberellaData.id = armorStand.id
+     lastUmberellaInteractAt = 0L
     }
 
     if (canTrackLantern && isDwarvenLanternArmorStandName(name) && (name.endsWith("300s") || name.endsWith("600s"))) {
      dwarvenLanternData.id = armorStand.id
+     lastDwarvenLanternInteractAt = 0L
      dwarvenLanternData.itemDisplayName = name.substringBeforeLast(' ').ifBlank { DeployableType.DWARVEN_LANTERN.displayName }
     }
    }
@@ -330,7 +338,9 @@ object DeploybleFeature {
 	}
 
  private fun maybeAlert(itemDisplayName: String, data: DeployableData) {
-  if (data.remainingTime != "${SECONDS_BEFORE_EXPIRATION}s") {
+  // Read once a second, so the exact second can slip through.
+  val seconds = data.remainingTime.removeSuffix("s").toIntOrNull() ?: return
+  if (seconds !in SECONDS_BEFORE_EXPIRATION - 2..SECONDS_BEFORE_EXPIRATION) {
    return
   }
 

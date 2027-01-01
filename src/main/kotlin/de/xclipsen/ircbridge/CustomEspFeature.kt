@@ -605,29 +605,34 @@ object CustomEspFeature {
 		}
 		if (center != lastBlockCenter || radiusChunks != lastBlockRadius) rebuildBlockQueue(center, radiusChunks)
 		if (blockScanQueue.isEmpty() && refreshCountdown-- <= 0) {
-			blockScanQueue.addAll(trackedChunks(center, radiusChunks))
+			blockScanQueue.addAll(trackedChunks(center, radiusChunks).sortedBy { chunkDistanceSquared(it, center) })
 			refreshCountdown = BLOCK_REFRESH_TICKS
 		}
 
-		val targetBlocks = blockRules.mapNotNull { rule ->
-			val id = net.minecraft.resources.Identifier.tryParse(rule.filterValue) ?: return@mapNotNull null
-			BuiltInRegistries.BLOCK.getValue(id)
-		}.toSet()
-		activeBlockTargets = targetBlocks
-		val matcher = Predicate<net.minecraft.world.level.block.state.BlockState> { it.block in targetBlocks }
-		val candidateCacheLimit = blockRules.sumOf(EspRule::maxResults).coerceIn(1000, MAX_BLOCK_CANDIDATES)
+		// How many blocks of each kind one chunk contributes at most, the nearest ones.
+		val blockLimits = HashMap<Block, Int>()
+		for (rule in blockRules) {
+			val id = net.minecraft.resources.Identifier.tryParse(rule.filterValue) ?: continue
+			blockLimits.merge(BuiltInRegistries.BLOCK.getValue(id), rule.maxResults.coerceIn(MIN_BLOCK_CANDIDATES_PER_CHUNK, MAX_BLOCK_CANDIDATES_PER_CHUNK), ::maxOf)
+		}
+		activeBlockTargets = blockLimits.keys
+		val candidateCacheLimit = (blockLimits.values.sum() * FULL_CACHE_CHUNKS).coerceIn(1000, MAX_BLOCK_CANDIDATES)
 		blockCandidateLimit = candidateCacheLimit
 		repeat(BLOCK_SCAN_BUDGET_CHUNKS) {
 			val chunkPos = blockScanQueue.pollFirst() ?: return@repeat
 			val chunk = world.chunkSource.getChunk(chunkPos.x, chunkPos.z, ChunkStatus.FULL, false)
-			val cachedWithoutChunk = blockCandidateCount - blockCandidatesByChunk[chunkPos].orEmpty().size
-			val candidates = if (chunk == null || cachedWithoutChunk >= candidateCacheLimit) {
-				linkedMapOf()
-			} else {
-				collectBlockCandidates(chunk, matcher, (candidateCacheLimit - cachedWithoutChunk).coerceAtMost(MAX_BLOCK_CANDIDATES_PER_CHUNK))
+			blockCandidateCount -= blockCandidatesByChunk.remove(chunkPos).orEmpty().size
+			var candidates = if (chunk == null) emptyList() else collectBlockCandidates(chunk, blockLimits, player.blockPosition())
+			// A full cache makes room for a nearer chunk, never for one farther away than all others.
+			while (blockCandidateCount + candidates.size > candidateCacheLimit) {
+				val farthest = blockCandidatesByChunk.entries.filter { it.value.isNotEmpty() }.maxByOrNull { chunkDistanceSquared(it.key, center) } ?: break
+				if (chunkDistanceSquared(farthest.key, center) <= chunkDistanceSquared(chunkPos, center)) break
+				blockCandidateCount -= farthest.value.size
+				farthest.value.clear()
 			}
-			blockCandidatesByChunk[chunkPos] = candidates
-			blockCandidateCount = cachedWithoutChunk + candidates.size
+			candidates = candidates.take((candidateCacheLimit - blockCandidateCount).coerceAtLeast(0))
+			blockCandidatesByChunk[chunkPos] = candidates.associateByTo(linkedMapOf()) { it.pos.asLong() }
+			blockCandidateCount += candidates.size
 			blockCacheVersion++
 		}
 
@@ -675,27 +680,52 @@ object CustomEspFeature {
 		handleNewTargets(seenBlocks, selected.map { it.target to it.pos.asLong() })
 	}
 
-	private fun collectBlockCandidates(
-		chunk: LevelChunk,
-		matcher: Predicate<net.minecraft.world.level.block.state.BlockState>,
-		limit: Int,
-	): MutableMap<Long, BlockCandidate> {
-		val result = linkedMapOf<Long, BlockCandidate>()
-		for (sectionIndex in chunk.sections.indices) {
+	/**
+	 * The blocks of [limits] in [chunk], nearest to [player] first, at most the named number of each. It reads the sections
+	 * from the player's height outward and leaves out those that cannot hold a nearer one, so a block that fills half the
+	 * world costs a section or two and what is found is around the player, not at the bottom of the chunk.
+	 */
+	private fun collectBlockCandidates(chunk: LevelChunk, limits: Map<Block, Int>, player: BlockPos): List<BlockCandidate> {
+		val minX = chunk.pos.minBlockX
+		val minZ = chunk.pos.minBlockZ
+		val gapX = gapTo(minX, player.x).toDouble()
+		val gapZ = gapTo(minZ, player.z).toDouble()
+		val found = limits.mapValues { PriorityQueue<RankedBlockCandidate>(compareByDescending(RankedBlockCandidate::distanceSquared)) }
+		val open = HashSet<Block>()
+		val matcher = Predicate<BlockState> { it.block in open }
+		for (sectionIndex in chunk.sections.indices.sortedBy { gapTo(chunk.getSectionYFromSectionIndex(it) * 16, player.y) }) {
 			val section = chunk.sections[sectionIndex]
-			if (section.hasOnlyAir() || !section.maybeHas(matcher)) continue
+			if (section.hasOnlyAir()) continue
 			val baseY = chunk.getSectionYFromSectionIndex(sectionIndex) * 16
+			val gapY = gapTo(baseY, player.y).toDouble()
+			val nearestPossible = gapX * gapX + gapY * gapY + gapZ * gapZ
+			open.clear()
+			for ((block, nearest) in found) {
+				if (nearest.size < limits.getValue(block) || nearest.peek().distanceSquared > nearestPossible) open += block
+			}
+			if (open.isEmpty()) break
+			if (!section.maybeHas(matcher)) continue
 			for (x in 0 until 16) for (y in 0 until 16) for (z in 0 until 16) {
-				if (result.size >= limit) return result
-				val state = section.getBlockState(x, y, z)
-				if (!matcher.test(state)) continue
-				val pos = BlockPos(chunk.pos.minBlockX + x, baseY + y, chunk.pos.minBlockZ + z)
-				val blockId = BuiltInRegistries.BLOCK.getKey(state.block).toString()
-				result[pos.asLong()] = BlockCandidate(pos, blockId)
+				val block = section.getBlockState(x, y, z).block
+				if (block !in open) continue
+				val dx = (minX + x - player.x).toDouble()
+				val dy = (baseY + y - player.y).toDouble()
+				val dz = (minZ + z - player.z).toDouble()
+				val distanceSquared = dx * dx + dy * dy + dz * dz
+				val nearest = found.getValue(block)
+				if (nearest.size >= limits.getValue(block)) {
+					if (distanceSquared >= nearest.peek().distanceSquared) continue
+					nearest.poll()
+				}
+				val blockId = BuiltInRegistries.BLOCK.getKey(block).toString()
+				nearest += RankedBlockCandidate(BlockCandidate(BlockPos(minX + x, baseY + y, minZ + z), blockId), distanceSquared)
 			}
 		}
-		return result
+		return found.values.flatten().sortedBy(RankedBlockCandidate::distanceSquared).map(RankedBlockCandidate::candidate)
 	}
+
+	/** Blocks between [position] and the 16 blocks from [start] on, 0 inside them. */
+	private fun gapTo(start: Int, position: Int): Int = maxOf(start - position, position - (start + 15), 0)
 
 	private fun readActiveCommissions(client: Minecraft): Set<String> {
 		val tabLines = client.connection?.onlinePlayers.orEmpty().mapNotNull { entry ->
@@ -945,6 +975,9 @@ object CustomEspFeature {
 	private const val BLOCK_SELECTION_MOVE_DISTANCE_SQUARED = 0.25
 	private const val MAX_BLOCK_CANDIDATES = 16_000
 	private const val MAX_BLOCK_CANDIDATES_PER_CHUNK = 4_096
+	private const val MIN_BLOCK_CANDIDATES_PER_CHUNK = 128
+	/** Chunks full of a block that fit into the cache: the own one and its neighbours. */
+	private const val FULL_CACHE_CHUNKS = 5
 	private const val BLOCK_REFRESH_TICKS = 100
 	private const val ALERT_COOLDOWN_TICKS = 40
 	private const val TITLE_FADE_IN_TICKS = 3

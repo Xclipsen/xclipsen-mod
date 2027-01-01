@@ -34,7 +34,12 @@ object MobModelFeature {
 	private val syncExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
 		Thread(runnable, "xclipsen-mob-model-sync").apply { isDaemon = true }
 	}
-	private val renderEntityCache = mutableMapOf<String, LivingEntity>()
+	private class CachedModel(val model: String, val entity: LivingEntity)
+
+	/** The stand-in of each player in view, by lowercase name (render and client thread only). */
+	private val renderEntityCache = HashMap<String, CachedModel>()
+	/** A stand-in is being drawn: one that looks like a player itself (the mannequin) must not be replaced again. */
+	private var drawingReplacement = false
 	private val babySetterCache = ConcurrentHashMap<Class<*>, Method?>()
 	// Fish-like renderers intentionally roll onto their side on land; player replacements should stay upright.
 	private val aquaticModelIds = setOf(
@@ -87,6 +92,15 @@ object MobModelFeature {
 	private var lastUploadAt = 0L
 
 	@Volatile
+	private var lastUploadAttemptAt = 0L
+
+	@Volatile
+	private var lastUploadFailed = false
+
+	/** The own model as of the last [onConfigChanged]; that runs after every saved setting of the mod. */
+	private var configuredSignature = ""
+
+	@Volatile
 	private var lastUploadedSignature = ""
 
 	@Volatile
@@ -94,13 +108,16 @@ object MobModelFeature {
 
 	fun onStartup() {
 		uploadDirty = true
+		configuredSignature = localStateSignature(Minecraft.getInstance())
 		MobModelCatalog.logDiagnostics("startup")
 		requestImmediateSync()
 	}
 
 	fun onConfigChanged() {
+		val signature = localStateSignature(Minecraft.getInstance())
+		if (signature == configuredSignature) return
+		configuredSignature = signature
 		uploadDirty = true
-		clearRenderCache()
 		MobModelCatalog.logDiagnostics("config_changed")
 		requestImmediateSync()
 	}
@@ -110,6 +127,8 @@ object MobModelFeature {
 		syncedStates = emptyMap()
 		lastFetchAt = 0L
 		lastUploadAt = 0L
+		lastUploadAttemptAt = 0L
+		lastUploadFailed = false
 		fetchInFlight = false
 		uploadInFlight = false
 	}
@@ -125,6 +144,7 @@ object MobModelFeature {
 
 		if (!fetchInFlight && now - lastFetchAt >= FETCH_INTERVAL_MS) {
 			fetchInFlight = true
+			pruneRenderCache(client)
 			val generation = ClientSessionLifecycle.snapshot()
 			syncExecutor.execute {
 				try {
@@ -140,10 +160,12 @@ object MobModelFeature {
 			uploadDirty = true
 		}
 
-		if (!uploadInFlight && (uploadDirty || now - lastUploadAt >= UPLOAD_INTERVAL_MS)) {
+		// After a failed upload the next try waits like a regular one, so a backend that is down is not asked every tick.
+		val mayUpload = !lastUploadFailed || now - lastUploadAttemptAt >= UPLOAD_INTERVAL_MS
+		if (!uploadInFlight && mayUpload && (uploadDirty || now - lastUploadAt >= UPLOAD_INTERVAL_MS)) {
+			val configSnapshot = syncSnapshot() ?: return
 			uploadInFlight = true
 			val generation = ClientSessionLifecycle.snapshot()
-			val configSnapshot = syncSnapshot() ?: return
 			syncExecutor.execute {
 				try {
 					uploadLocalState(playerName, configSnapshot, generation)
@@ -188,13 +210,15 @@ object MobModelFeature {
 		queue: SubmitNodeCollector,
 		cameraState: CameraRenderState,
 	): Boolean {
+		if (drawingReplacement) return false
 		val client = Minecraft.getInstance()
 		val world = client.level ?: return false
 		val player = world.getEntity(state.id) as? AbstractClientPlayer ?: return false
 		val selection = selectionForPlayer(player) ?: return false
 		val entityType = resolveEntityType(selection.entityType) ?: return false
 		val renderEntity = prepareRenderEntity(player, selection, entityType) ?: return false
-		return runCatching {
+		drawingReplacement = true
+		val result = runCatching {
 			val tickProgress = client.deltaTracker.getGameTimeDeltaPartialTick(false)
 			val renderState = client.entityRenderDispatcher.extractEntity(renderEntity, tickProgress)
 			val renderer = client.entityRenderDispatcher.getRenderer(renderState)
@@ -214,7 +238,9 @@ object MobModelFeature {
 			(renderer as? EntityRendererInvoker)?.invokeRenderLabelIfPresent(renderState, matrices, queue, cameraState)
 			renderState.nameTagAttachment = nameLabelPos
 			true
-		}.getOrElse { failure ->
+		}
+		drawingReplacement = false
+		return result.getOrElse { failure ->
 			LOGGER.warn("Failed to render mob model replacement for {}", selection.entityType, failure)
 			false
 		}
@@ -228,7 +254,6 @@ object MobModelFeature {
 		syncedStates = response.states
 			.mapNotNull(::normalizeRemoteState)
 			.associateBy { normalizePlayerName(it.minecraftUsername) }
-		clearRenderCache()
 	}
 
 	private fun uploadLocalState(playerName: String, config: SyncSnapshot, generation: Long) {
@@ -245,10 +270,11 @@ object MobModelFeature {
 			updatedAt = System.currentTimeMillis()
 		}
 
-		if (!backend.uploadMobModelState(payload, generation)) {
-			return
-		}
+		lastUploadAttemptAt = payload.updatedAt
+		val uploaded = backend.uploadMobModelState(payload, generation)
 		if (!ClientSessionLifecycle.isCurrent(generation)) return
+		lastUploadFailed = !uploaded
+		if (!uploaded) return
 
 		lastUploadAt = payload.updatedAt
 		lastUploadedSignature = config.signature
@@ -312,15 +338,16 @@ object MobModelFeature {
 		entityType: EntityType<*>,
 	): LivingEntity? {
 		val world = player.level()
-		val cacheKey = "${player.gameProfile.name.lowercase(Locale.ROOT)}|${selection.entityType}|${selection.variant}|${selection.baby}"
-		val existing = renderEntityCache[cacheKey]
-		val renderEntity = if (existing != null && existing.type == entityType && existing.level() == world) {
+		val playerKey = player.gameProfile.name.lowercase(Locale.ROOT)
+		val model = "${selection.entityType}|${selection.variant}|${selection.baby}"
+		val cached = renderEntityCache[playerKey]
+		val existing = cached?.entity
+		val renderEntity = if (existing != null && cached.model == model && existing.type == entityType && existing.level() == world) {
 			existing
 		} else {
 			val created = entityType.create(world, EntitySpawnReason.COMMAND) as? LivingEntity ?: return null
 			created.walkAnimation.stop()
-			renderEntityCache.clear()
-			renderEntityCache[cacheKey] = created
+			renderEntityCache[playerKey] = CachedModel(model, created)
 			created
 		}
 
@@ -540,6 +567,13 @@ object MobModelFeature {
 
 	private fun clearRenderCache() {
 		renderEntityCache.clear()
+	}
+
+	/** Forgets the stand-ins of players who are gone (client thread). */
+	private fun pruneRenderCache(client: Minecraft) {
+		if (renderEntityCache.isEmpty()) return
+		val present = client.level?.players().orEmpty().mapTo(HashSet()) { it.gameProfile.name.lowercase(Locale.ROOT) }
+		renderEntityCache.entries.removeIf { it.key !in present || it.value.entity.level() !== client.level }
 	}
 
 	private fun requestImmediateSync() {
