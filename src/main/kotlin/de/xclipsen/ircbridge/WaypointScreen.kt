@@ -311,7 +311,12 @@ class WaypointScreen(
 	}
 
 	override fun save(closing: Boolean): Boolean {
-		if (commit() || closing && closeFailed) return true
+		if (commit()) return true
+		if (closing && closeFailed) {
+			// Left without saving: the next editor starts from the config, not from these edits.
+			lastEdits = null
+			return true
+		}
 		closeFailed = closing
 		return false
 	}
@@ -837,7 +842,7 @@ class WaypointScreen(
 		if (rows.first().key is XclipsenWaypoint) {
 			items += XclipsenContextMenu.Separator
 			items += XclipsenContextMenu.Action("Duplicate") { owners[points.last()]?.let { movePoints(points, it, after(it, points.last()), copy = true) } }
-			items += XclipsenContextMenu.Action("Move to a new group", enabled = groups.size < WaypointFeature.MAX_GROUPS) { addGroup()?.let { movePoints(points, it, null, copy = false) } }
+			items += XclipsenContextMenu.Action("Move to a new group", enabled = groups.size < WaypointFeature.MAX_GROUPS) { moveToNewGroup(points) }
 			for (group in groups) {
 				if (group.island != selectedIsland.name || points.all { owners[it] === group }) continue
 				items += XclipsenContextMenu.Action("Move to ${group.name}") { movePoints(points, group, null, copy = false) }
@@ -929,6 +934,10 @@ class WaypointScreen(
 
 	/** Adds a waypoint to [target] (or the selected group, or a new one) at [insertAt] (or the end), at [position] or the looked-at block. */
 	private fun createWaypoint(target: XclipsenWaypointGroup? = null, insertAt: Int? = null, position: BlockPos? = null) {
+		if (totalWaypoints() >= WaypointFeature.MAX_WAYPOINTS) {
+			setStatus("Failed: the waypoint limit has been reached.", error = true)
+			return
+		}
 		val group = target?.takeIf { it.island == selectedIsland.name }
 			?: groups.getOrNull(selectedGroupIndex)?.takeIf { it.island == selectedIsland.name }
 			?: addGroup()
@@ -1021,6 +1030,14 @@ class WaypointScreen(
 			copy -> setStatus("Copied $what to ${target.name}.", error = false)
 			fromOutside -> setStatus("Moved $what from ${sources.joinToString(" and ")} to ${target.name}.", error = false)
 		}
+	}
+
+	private fun moveToNewGroup(points: List<XclipsenWaypoint>) {
+		if (points.size > WaypointFeature.MAX_WAYPOINTS_PER_GROUP) {
+			setStatus("Failed: a group holds at most ${WaypointFeature.MAX_WAYPOINTS_PER_GROUP} waypoints.", error = true)
+			return
+		}
+		addGroup()?.let { movePoints(points, it, null, copy = false) }
 	}
 
 	/** Moves (or copies) whole groups before [before] (null: to the end of the island). */

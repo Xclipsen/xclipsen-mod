@@ -758,7 +758,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		if (click.button() < 0) return false
 		if (click.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			val clicked = list.pressedMark()
-			val dropped = list.release()
+			val dropped = list.release(copy = click.hasAltDown())
 			if (dropped != null) {
 				if (dropped.free) onListDrop(dropped.items, dropped.index, click.hasAltDown()) else onListReorder(dropped.items.first(), dropped.index)
 				return true
@@ -1801,9 +1801,9 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?, private va
 
 	/**
 	 * Ends a press: the dragged row and its new index among its siblings, or for a free drag ([Drop.free]) the slot in
-	 * [visibleItems] it was dropped before (0..size); null when nothing moved.
+	 * [visibleItems] it was dropped before (0..size); null when nothing moved (a [copy] may land right beside its original).
 	 */
-	fun release(): Drop? {
+	fun release(copy: Boolean = false): Drop? {
 		val item = pressItem
 		val rows = dragged
 		val wasDragging = dragging
@@ -1811,7 +1811,7 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?, private va
 		if (item == null || !wasDragging || dropSlot < 0) return null
 		if (item.dragScope == null) {
 			val from = visible.indexOfFirst { it === item }
-			return if (from < 0 || rows.size == 1 && (dropSlot == from || dropSlot == from + 1)) null else Drop(rows, dropSlot, free = true)
+			return if (from < 0 || !copy && rows.size == 1 && (dropSlot == from || dropSlot == from + 1)) null else Drop(rows, dropSlot, free = true)
 		}
 		val from = siblingIndex(item)
 		val to = if (dropSlot > from) dropSlot - 1 else dropSlot
