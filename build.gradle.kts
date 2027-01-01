@@ -353,11 +353,11 @@ val uploadPrivateBuild = tasks.register("uploadPrivateBuild") {
 		if (git("merge-base", "--is-ancestor", "origin/main", "HEAD").first != 0) {
 			throw GradleException(
 				"Privat upload aborted: this commit lacks these commits of origin/main, so la would lose them in game:\n" +
-					git("log", "--oneline", "--max-count=10", "HEAD..origin/main").second +
+					git("log", "--oneline", "--no-merges", "--max-count=10", "HEAD..origin/main").second +
 					"\nMerge your branch and upload from main, or bring origin/main into it. To only build: -PskipUpload.",
 			)
 		}
-		val onlyHere = git("log", "--oneline", "--max-count=10", "origin/main..HEAD").second
+		val onlyHere = git("log", "--oneline", "--no-merges", "--max-count=10", "origin/main..HEAD").second
 
 		val jar = jarFile.get().asFile
 		val bytes = jar.readBytes()
