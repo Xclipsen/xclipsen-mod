@@ -120,13 +120,15 @@ object MacroLauncherScreenshots : ScreenshotProvider {
 		Reflect.call(runs, "tick", now, null, "DWARVEN_MINES", true, shown, { _: String -> "a screen opened" })
 	}
 
-	/** Clicks the [part] of the card of [macro]. */
+	/** Clicks the [part] of the card of [macro], scrolled into view first. */
 	private fun ScreenshotDriver.click(macro: String, part: String) {
 		val (x, y) = onClient { client ->
 			val canvas = Reflect.get(client.gui.screen()!!, "canvas")!!
 			val area = Reflect.get(canvas, "area")!!
 			val box = (Reflect.get(canvas, "boxes") as List<*>).filterNotNull().first { Reflect.get(Reflect.get(Reflect.get(it, "entry")!!, "macro")!!, "id") == macro }
 			val zone = (Reflect.get(box, "zones") as List<*>).filterNotNull().first { Reflect.get(it, "part").toString() == part }
+			val lowest = Reflect.int(zone, "bottom") - (Reflect.int(area, "bottom") - Reflect.int(area, "top"))
+			if (Reflect.int(canvas, "scroll") < lowest || Reflect.int(canvas, "scroll") > Reflect.int(zone, "top")) Reflect.set(canvas, "scroll", lowest.coerceAtLeast(0))
 			val x = Reflect.int(area, "left") + (Reflect.int(zone, "left") + Reflect.int(zone, "right")) / 2.0
 			val y = Reflect.int(area, "top") - Reflect.int(canvas, "scroll") + (Reflect.int(zone, "top") + Reflect.int(zone, "bottom")) / 2.0
 			x to y
