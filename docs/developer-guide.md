@@ -77,7 +77,7 @@ Examples in the code: Pickobulus Helper and Block Abilities in Mineshaft are tog
 
 ### b) Which category?
 
-There are exactly ten categories (`ConfigCategory.kt`), in two sidebar groups. A new category needs la's UI decision.
+There are exactly ten categories (`ConfigCategory.kt`), the filter chips above the module list. A new category needs la's UI decision.
 
 | Group | Category | Put it here when… | Current modules |
 |---|---|---|---|
@@ -100,19 +100,18 @@ multi-island feature goes where it is mainly used (Floor Drop ESP: Galatea, Torr
 
 | What | Where | Example |
 |---|---|---|
-| Plain options (toggles, values, colours, sounds) | **Settings in the detail column** (default), see §2.5 | Pickaxe Cooldown |
+| Plain options (toggles, values, colours, sounds) | **Settings below the module's row** (default), see §2.5 | Pickaxe Cooldown |
 | A small editor that fits in a row | A setting kind in the shared model (add one if none fits) | Crosshair grid (`cellGrid`), Auto Set Spawn heights (`actionValue`) |
-| A **collection of records** (add/remove/reorder), or a canvas/editor | A **sub-screen**, opened by a `button` in the detail panel (§6.2) | Waypoints, Custom ESP rules, Profiles, Dailies, Mob Killing's mob list, HUD editor |
+| A **collection of records** (add/remove/reorder), or a canvas/editor | A **sub-screen**, opened by a `button` in the settings (§6.2), and a menu tab if players go there often | Waypoints, Custom ESP rules, Profiles, Dailies, Mob Killing's mob list, HUD editor |
 | Something shown in-game | A **HUD element** (§3) | Pickaxe cooldown HUD |
 | Actions and diagnostics | A **subcommand** of `/xclipsen` (§4), plus `/xclipsen dev <feature> status` | `/xclipsen miningspread stats` |
 
-### d) Tabs or captions?
+### d) Groups
 
-You only declare groups; the layout chooses. `SettingsForm.usesTabs` is true when the module has **more than one group
-and at least 8 settings** (`TAB_THRESHOLD = 8`; a `sound` with its volume and pitch counts once). Otherwise groups are
-shown as captions. An unlabeled `group { }` is only allowed as the module's single group. Tabbed today: Commissions,
-Pest Timer, Mousemat, Hideonleaf Helper, Hideonleaf Macro, Auto Miner, Commission Macro, Dungeon AutoKick, Slayer, Fire Freeze, Dailies,
-Experimentation, Mob Killing.
+You only declare groups; `SettingsLayout` places them. Every group gets its caption and stays whole in one of one to
+three columns, as many as fit at 200 px each, in reading order. A module with a single group of 8 settings or more
+(`SPLIT_THRESHOLD`) has that group divided between the columns. An unlabeled `group { }` is only allowed as the module's
+single group. Nothing hides behind a tab: everything a module has is on one page.
 
 ### e) Shared or account-scoped?
 
@@ -137,8 +136,8 @@ open ClickGUI does not take it back. Mod backend credentials never go into
 | Settings model | `ircbridge/settings/`: `SettingsModel.kt` (kinds + DSL), `SettingsLayout.kt`, `SettingsSearchIndex.kt`, `ModuleSettingsRegistry.kt`, one `<Category>Settings.kt` per category |
 | Config | `BackendModels.kt` (`BridgeConfig` and nested models), `BridgeConfigManager.kt` (load, merge, normalise, migrate, save) |
 | Module list | `ConfigSection.kt` (enum `ConfigSection`) |
-| ClickGUI | `XclipsenNebulaScreen.kt` (opened by `/xclipsen`) |
-| UI building blocks | `XclipsenUiTokens`, `XclipsenShapes`, `XclipsenIcons`, `XclipsenMotion`, `XclipsenWidgets` (`XclipsenNebulaControls`), `XclipsenPickerWidgets` (popups), `XclipsenNebulaBackdrop`, `ClientColor`, `SoundCatalog` |
+| Menu (ClickGUI) | `XclipsenNebulaScreen.kt`, the Modules tab (opened by `/xclipsen`); `XclipsenMenuTabs.kt`, the tabs |
+| UI building blocks | `XclipsenUiTokens`, `XclipsenShapes`, `XclipsenIcons`, `XclipsenMotion`, `XclipsenWidgets` (`XclipsenNebulaControls`), `XclipsenPickerWidgets` (popups), `XclipsenNebulaChrome`, `ClientColor`, `SoundCatalog` |
 | HUD | `XclipsenHudElement.kt`, `XclipsenHudManager.kt`, `XclipsenHudEditorScreen.kt` |
 | World rendering | `XclipsenWorldRenderUtils`, `XclipsenGeometryBuffers` |
 | Network | `ClientBackendBridgeService.kt` (mod backend + IRC bridge), `ModBackendSessionLogin.kt`, `minigame/client/MinigameNetwork.kt` |
@@ -238,13 +237,14 @@ value.uiAccentColor = normalizedHexColor(value.uiAccentColor, XclipsenUiTokens.D
 ### 2.4 `ConfigSection` entry (`ConfigSection.kt`)
 
 ```kotlin
-CORPSE_ESP("Corpse ESP", "Highlights Glacite Mineshaft corpses by armor-stand helmet ID.", ConfigCategory.MINING,
+CORPSE_ESP("Corpse ESP", "Highlights corpses in Glacite Mineshafts", "Highlights Glacite Mineshaft corpses by armor-stand helmet ID.", ConfigCategory.MINING,
 	enabledGetter = { it.corpseEspModuleEnabled }, enabledSetter = { c, v -> c.corpseEspModuleEnabled = v }),
 ```
 
-- `label` must be unique. `description` is searchable and shown as the 2-line card text, so write it for players.
+- `label` must be unique. `summary` is the one short line beside it in the list (at most 60 characters, no full stop);
+  `description` shows in full when the module is open. Both are searchable; write them for players.
 - Without `enabledGetter`/`enabledSetter` the module has no switch (`INTERFACE`, `STATUS`).
-- `hasSettings = false`: no detail panel, and a click on the card toggles it (`ITEM_UPDATE_FIX`, `GUI_SCANNER`).
+- `hasSettings = false`: the row does not open, and a click on it toggles the module (`ITEM_UPDATE_FIX`, `GUI_SCANNER`).
 
 ### 2.5 Declare the settings (`settings/<Category>Settings.kt`)
 
@@ -294,7 +294,7 @@ Rules in practice:
 - Getters and setters work on the screen's **working copy**. Module switches save at once; everything else is saved on
   close, after `normalize`.
 - `visibleWhen` removes the row (relayout). `enabledWhen` dims it and blocks input. Prefer `enabledWhen` for "only
-  with X on". Only the first 64 `visibleWhen` settings per module or tab are tracked.
+  with X on".
 - **Who normalises what:** every invariant a field must always satisfy (ranges, canonical `#RRGGBB`, sound ids,
   non-blank defaults) belongs in `BridgeConfigManager.normalized()`, because only that also runs on load and covers
   hand-edited files. A module's `normalize { }` runs before every UI save and button action and is only for
@@ -302,7 +302,7 @@ Rules in practice:
   the only place an invariant is enforced.
 - Only changeable options. No status, scope or info rows; put status into `/xclipsen dev <feature> status`.
 - If no existing kind fits, add a kind to `SettingsModel.kt` (class + builder), give it a height in
-  `SettingsLayout.heightOf`, and draw, click and keyboard handling in `XclipsenNebulaScreen`. Never write per-module
+  `SettingsLayout.piecesOf`, and draw, click and keyboard handling in `XclipsenSettingsPanel`. Never write per-module
   draw code.
 
 ### 2.6 Register
@@ -444,11 +444,11 @@ executor.execute {
 - Use the Nebula tokens in `XclipsenUiTokens` and derive accent colors through `accentPalette(...)` from the configured `uiAccentColor`; do not hard-code the accent.
 - Do not use emojis or Unicode symbols as icons. Use the pixel icons in `XclipsenIcons` or plain text.
 - Every module requires a unique label and a searchable description. Interactions such as toggling and opening settings must remain visually understandable.
-- Module settings (the ClickGUI detail column) may contain only genuinely changeable options such as toggles, sliders, selection fields, colors, or sounds. Do not display status-only, scope, type, or description cards in settings panels.
-- If a module has no configurable options, it must not have an empty or purely informational settings panel; a click on its card only toggles it.
+- Module settings (below its row in the list) may contain only genuinely changeable options such as toggles, sliders, selection fields, colors, or sounds. Do not display status-only, scope, type, or description cards in settings panels.
+- If a module has no configurable options, it must not have an empty or purely informational settings panel; a click on its row only toggles it.
 - Constrain settings panels, popups, and overlays to the current screen size, keep them within the window, and make larger content scissored and scrollable. All controls must remain accessible even in small windows.
 - Sub-screens receive their parent explicitly and return consistently on Back, Close, or Escape. Purely local screens must not trigger unintended server packets or server-side container actions.
-- Every mod screen except HUD rendering builds on `XclipsenNebulaSubScreen`: shared chrome, `Category › Module` breadcrumb, back arrow, and footer action bar. Back, Done, and Escape return to the ClickGUI with the owning module selected, also when the screen was opened by a command; Escape closes an open popup first. Exception: the Macro Launcher, opened in game by its key, returns to the game.
+- Every mod screen except HUD rendering builds on `XclipsenNebulaSubScreen`: shared chrome, the menu tabs (or, for a screen that is no tab, the `Category › Module` breadcrumb with its back arrow), and footer action bar. Back, Done, and Escape return to the ClickGUI with the owning module selected, also when the screen was opened by a command; Escape closes an open popup first. Exception: the Macro Launcher, opened in game by its key, returns to the game.
 - Sub-screen forms use the declarative settings kinds (`settingsForm { }`, drawn by `XclipsenSettingsPanel`); extend the model generically instead of drawing form rows by hand.
 - Lists use `XclipsenNebulaList` with the shared rows, search, and scrolling.
 - Destructive actions use the two-step confirm (a `DESTRUCTIVE` `FooterAction` or a `ButtonSetting` with a confirm label).
@@ -474,7 +474,7 @@ executor.execute {
   is a named, commented constant.
 - **Sizes:** `SPACING_XS..XL`, `RADIUS_WINDOW/CARD/CONTROL/PILL`.
 - **Shapes:** `XclipsenShapes.roundedRect`, `roundedRectGradient`, `roundedFrame`, `disc`, `ring`, `line`,
-  `radialGlow` (allocation-free). Backdrop: `XclipsenNebulaBackdrop.draw(context, width, height, accent)`.
+  `radialGlow` (allocation-free). Window and dimmed game: `XclipsenNebulaChrome.beginWindow`.
 - **Controls:** `XclipsenNebulaControls.drawSwitch/drawSlider/drawSwatch/drawCell/drawCheckbox/drawFocus`. Popups in
   `XclipsenPickerWidgets` (`XclipsenColorPickerPopup`, `XclipsenSoundPickerPopup`, `XclipsenDropdownPopup`,
   `XclipsenSearchListPopup`) framed by `XclipsenPopupFrame`. Text fitting: `XclipsenNebulaChrome.trim`.
@@ -488,7 +488,7 @@ executor.execute {
 
 ### 6.2 How a screen fits in
 
-1. **Configuration first lives in the detail column.** A sub-screen exists only for a collection of records (add,
+1. **Configuration first lives in the module's settings.** A sub-screen exists only for a collection of records (add,
    remove, reorder) or a canvas/editor (§0c). It belongs to exactly one module.
 2. **Opened from a `button`** in that module's settings, never from a new top-level command. A `/xclipsen <feature>`
    shortcut may exist next to it (`/xclipsen profiles`; see §4 for the pending flag):
@@ -502,7 +502,9 @@ button("Manage Profiles", description = "Create, edit and switch the activity pr
 
 3. **Back always leads to the ClickGUI.** Back, Done and Escape return to the Nebula ClickGUI with the owning module
    selected, also when a command opened the screen without a parent (the base then builds that ClickGUI). Escape
-   closes an open popup first. The breadcrumb is always `Category › Module`, taken from the `ConfigSection`. The one
+   closes an open popup first. A screen that is a menu tab (`menuTab = XclipsenMenuTab.…`) shows the
+   tabs on top, and a click on another one saves and goes there; any other screen shows the breadcrumb
+   `Category › Module`, taken from the `ConfigSection`. The one
    exception is the Macro Launcher (`MacroLauncherScreen`): its key opens it in game, so `backScreen()` returns its
    parent (the game).
 4. **Local only.** No packets, no container clicks, no commands sent from a screen.
@@ -514,8 +516,8 @@ button("Manage Profiles", description = "Create, edit and switch the activity pr
 Every mod screen except HUD rendering extends `XclipsenNebulaSubScreen` (`ircbridge/XclipsenNebulaSubScreen.kt`).
 `ProfilesScreen.kt` is the reference implementation; `WaypointScreen.kt` and `CustomEspScreen.kt` show trees and
 drag, `DailiesScreens.kt` list modes, `XclipsenHudEditorScreen.kt` the full canvas, `minigame/ui/MatchScreen.kt` a
-detail canvas without a list (game board, footer actions that appear by state). The base draws the backdrop,
-window, breadcrumb, back arrow, status line and footer bar, and handles scrolling, Tab/Shift-Tab focus,
+detail canvas without a list (game board, footer actions that appear by state). The base draws the
+window, menu tabs or breadcrumb and back arrow, status line and footer bar, and handles scrolling, Tab/Shift-Tab focus,
 hover/active/disabled states, the compact layout (below 420 px the list fills the window and the detail slides in as
 a layer) and the motion gated by `uiAnimationsEnabled`. You supply data, a form and actions:
 

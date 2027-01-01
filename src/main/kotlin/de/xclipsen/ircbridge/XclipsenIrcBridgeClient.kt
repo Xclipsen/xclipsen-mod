@@ -1803,6 +1803,17 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		}
 	}
 
+	/** The menu on its Modules tab, with [parent] to go back to. */
+	internal fun openMenu(parent: Screen?) {
+		val client = Minecraft.getInstance()
+		client.execute { client.gui.setScreen(XclipsenNebulaScreen(parent, this)) }
+	}
+
+	internal fun openMacroLauncherScreen(parent: Screen?) {
+		val client = Minecraft.getInstance()
+		client.execute { client.gui.setScreen(MacroLauncherScreen(parent, this)) }
+	}
+
 	fun openEspEditorScreen(parent: Screen?) {
 		openEspScreen(Minecraft.getInstance(), parent)
 	}

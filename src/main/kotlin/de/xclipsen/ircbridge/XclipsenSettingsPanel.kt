@@ -30,16 +30,18 @@ import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.Style
 import net.minecraft.util.FormattedCharSequence
 import java.util.IdentityHashMap
-import java.util.Locale
 
 /**
- * The shared renderer and input handler of a declarative [SettingsForm]: the tab strip, the scrolled rows of every
- * setting kind, the shared pickers (colour, sound, searchable list, dropdown), key capture, two-step buttons, text
- * fields and keyboard focus. The Nebula ClickGUI shows a module's settings through it, every Nebula sub-screen its
- * forms, so a form row looks and behaves the same everywhere.
+ * The shared renderer and input handler of a declarative [SettingsForm]: the rows of every setting kind in columns
+ * (the label left, a visible field for the value right), the shared pickers (colour, sound, searchable list, dropdown),
+ * key capture, two-step buttons, text fields and keyboard focus. The menu shows a module's settings through it, every
+ * sub-screen its forms, so a form row looks and behaves the same everywhere.
+ *
+ * The panel scrolls its rows itself, unless it is embedded ([setBounds] with a clip): then the screen scrolls it as a
+ * whole and shows a row on [Host.reveal].
  *
  * The [Host] (the screen) supplies the working copy, registers the text fields as widgets and shows status messages.
- * The layout is cached (see [SettingsLayout]) and rebuilt only when the form, tab, width or visibility mask change.
+ * The layout is cached (see [SettingsLayout]) and rebuilt only when the form, width or visible rows change.
  */
 internal class XclipsenSettingsPanel(private val font: Font, private val host: Host) {
 	/** What the panel needs from its screen. */
@@ -64,25 +66,32 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 
 		/** After every value change, before the panel re-checks which rows are visible (e.g. to refresh derived notes). */
 		fun onFormValueChanged() {}
+
+		/** An embedded panel wants its content from [top] to [bottom] (relative to the panel's top) scrolled into view. */
+		fun reveal(top: Int, bottom: Int) {}
+
+		/** A click on the path of a search result (see [showResults]): open the module of [setting] there. */
+		fun openResult(setting: Setting) {}
 	}
 
 	var form: SettingsForm? = null
 		private set
-	var tab = 0
-		private set
 	var scroll = 0
 		private set
-	val tabs = XclipsenNebulaTabs()
-	/** The keyboard focus inside the panel: tabs first, then the focusable rows; -1 = none. The screen keeps it in sync. */
+	/** The keyboard focus inside the panel: an index into the focusable rows; -1 = none. The screen keeps it in sync. */
 	var focus = -1
 
 	private var layout: SettingsLayout? = null
-	private var layoutMask = 0L
+	private var layoutStamp = 0L
 	private var left = 0
 	private var top = 0
 	private var right = 0
 	private var bottom = 0
 	private var viewport = XclipsenPickerBounds(0, 0, 0, 0)
+	/** The visible area of an embedded panel; null for a panel that scrolls by itself. */
+	private var clip: XclipsenPickerBounds? = null
+	/** For search results: where each setting belongs (`Module › Group`), shown in the row; null for a normal form. */
+	private var resultPaths: Map<Setting, String>? = null
 
 	private val soundPopup = XclipsenSoundPickerPopup(font)
 	private var soundRow: SettingsRow? = null
@@ -105,6 +114,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 	private var pendingTextFocus: TextSetting? = null
 	/** Trimmed row labels per laid-out row, cleared with every new layout. */
 	private val rowLabels = IdentityHashMap<SettingsRow, String>()
+	private val resultPathText = IdentityHashMap<SettingsRow, String>()
 	private val tooltips = IdentityHashMap<Setting, Component>()
 	private val switchMotion = XclipsenMotionSlot(XclipsenMotion.FAST_MILLIS)
 	private var flashSetting: Setting? = null
@@ -118,11 +128,12 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 	// region Form and geometry
 
 	/**
-	 * Shows [next]. A different form closes popups and capture and drops its text fields; [keepState] keeps the tab and
-	 * scroll position (the same object's form rebuilt after a structural change), otherwise both reset.
+	 * Shows [next]. A different form closes popups and capture and drops its text fields; [keepState] keeps the scroll
+	 * position (the same object's form rebuilt after a structural change), otherwise it resets.
 	 */
 	fun setForm(next: SettingsForm?, keepState: Boolean = false) {
 		if (next === form) return
+		resultPaths = null
 		closePopups()
 		cancelCaptureSilently()
 		armedButton = null
@@ -132,14 +143,16 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		pendingTextFocus = null
 		removeTextBoxes()
 		form = next
-		if (keepState && next != null && next.usesTabs) {
-			tab = tab.coerceIn(0, next.groups.lastIndex)
-		} else {
-			tab = 0
-			if (!keepState) scroll = 0
-		}
+		if (!keepState) scroll = 0
 		layout = null
-		refreshMask()
+		refreshStamp()
+	}
+
+	/** Shows [results] (settings of several modules) as a list, each row with its path from [paths] and its value. */
+	fun showResults(results: SettingsForm, paths: Map<Setting, String>) {
+		setForm(results)
+		resultPaths = paths
+		layout = null
 	}
 
 	/** Reads the working copy again (it was replaced): text fields are recreated with the next layout. */
@@ -148,14 +161,17 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		cancelCaptureSilently()
 		removeTextBoxes()
 		layout = null
-		refreshMask()
+		refreshStamp()
 	}
 
 	/**
-	 * The panel's content rectangle: tabs at [top], rows below, a scrollbar inside [right]. Popups stay within [viewport]
-	 * (usually the window). Cheap; call it on every resize and whenever the area changes.
+	 * The panel's content rectangle, with a scrollbar inside [right]. Popups stay within [viewport] (usually the window).
+	 * With a [clip] the panel is embedded in content its screen scrolls: it is as tall as its rows, has no scrollbar and
+	 * only the part inside [clip] shows. Cheap; call it on every resize and whenever the area changes.
 	 */
-	fun setBounds(left: Int, top: Int, right: Int, bottom: Int, viewport: XclipsenPickerBounds) {
+	fun setBounds(left: Int, top: Int, right: Int, bottom: Int, viewport: XclipsenPickerBounds, clip: XclipsenPickerBounds? = null) {
+		this.clip = clip
+		if (clip != null) scroll = 0
 		this.left = left
 		this.top = top
 		this.right = right
@@ -169,30 +185,38 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		closePopups()
 	}
 
-	fun bodyTop(): Int = top + if (tabs.count > 0) XclipsenNebulaTabs.HEIGHT + XclipsenNebulaChrome.PAD else 0
+	private fun visibleTop(): Int = clip?.let { maxOf(it.top, top) } ?: top
 
-	fun bodyBottom(): Int = bottom
+	private fun visibleBottom(): Int = clip?.let { minOf(it.bottom, bottom) } ?: bottom
 
 	fun contentHeight(): Int = layout?.contentHeight ?: 0
 
-	fun maxScroll(): Int = (contentHeight() - (bodyBottom() - bodyTop())).coerceAtLeast(0)
+	fun maxScroll(): Int = if (clip != null) 0 else (contentHeight() - (bottom - top)).coerceAtLeast(0)
 
-	/** The width of a settings row, as the layout was built for. */
-	fun rowWidth(): Int = right - XclipsenNebulaChrome.SCROLLBAR_SPACE - left
+	private fun contentWidth(): Int = right - left - if (clip != null) 0 else XclipsenNebulaChrome.SCROLLBAR_SPACE
+
+	/** The width of a settings row: of one column. */
+	fun rowWidth(): Int {
+		val width = contentWidth()
+		if (resultPaths != null) return width
+		val columns = SettingsLayout.columnsFor(width)
+		return (width - SettingsLayout.COLUMN_GAP * (columns - 1)) / columns
+	}
 
 	fun ensureLayout(): SettingsLayout? {
 		val current = form
 		if (current == null) {
 			layout = null
-			if (tabs.count > 0) tabs.layout(font, emptyList(), 0)
 			return null
 		}
-		val width = rowWidth()
+		val width = contentWidth()
+		val listRows = resultPaths != null
 		val cached = layout
-		if (cached != null && cached.matches(current, tab, width, layoutMask)) return cached
-		val built = SettingsLayout.build(current, tab, width, config)
+		if (cached != null && cached.matches(current, width, listRows, layoutStamp)) return cached
+		val built = SettingsLayout.build(current, width, config, listRows)
 		layout = built
 		rowLabels.clear()
+		resultPathText.clear()
 		for (row in built.rows) {
 			val setting = row.setting as? TextSetting ?: continue
 			textBoxes.getOrPut(setting) { createTextBox(setting) }
@@ -202,7 +226,6 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 			box.visible = false
 			if (box.isFocused && built.rowOf(setting) == null) dropFocus(box)
 		}
-		tabs.layout(font, built.tabs, right - left)
 		scroll = scroll.coerceIn(0, maxScroll())
 		return built
 	}
@@ -213,30 +236,29 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 
 	// region Rendering
 
-	/** Draws the tabs, the visible rows (scissored) and the scrollbar; [hover] is the screen's hover slot. */
+	/** Draws the visible rows (scissored) and the scrollbar; [hover] is the screen's hover slot. */
 	fun draw(context: GuiGraphicsExtractor, accent: XclipsenAccentPalette, mouseX: Int, mouseY: Int, delta: Float, hover: XclipsenMotionSlot) {
 		val currentLayout = ensureLayout() ?: return
 		val keyboard = host.keyboardFocusVisible
-		tabs.draw(context, font, left, top, tab, hover.target as? XclipsenNebulaTabs.Target, if (keyboard && focus in 0 until tabs.count) focus else -1, accent)
-		val bodyTop = bodyTop()
-		val bodyBottom = bodyBottom()
-		val rowLeft = left
-		val rowRight = right - XclipsenNebulaChrome.SCROLLBAR_SPACE
+		val visibleTop = visibleTop()
+		val visibleBottom = visibleBottom()
 		val focusedRow = focusedRow()
-		context.enableScissor(left - 2, bodyTop, right + 2, bodyBottom)
+		if (visibleBottom > visibleTop) context.enableScissor(left - 2, visibleTop, right + 2, visibleBottom)
 		val rows = currentLayout.rows
 		for (rowIndex in rows.indices) {
 			val row = rows[rowIndex]
-			val rowTop = bodyTop + row.top - scroll
-			if (rowTop + row.height < bodyTop || rowTop > bodyBottom) {
+			val rowTop = top + row.top - scroll
+			if (visibleBottom <= visibleTop || rowTop + row.height < visibleTop || rowTop > visibleBottom) {
 				hideTextBox(row)
 				continue
 			}
+			val rowLeft = left + row.left
+			val rowRight = left + row.right
 			drawRow(context, accent, row, rowLeft, rowTop, rowRight, mouseX, mouseY, delta, hover)
 			if (keyboard && row === focusedRow) XclipsenNebulaControls.drawFocus(context, rowLeft, rowTop, rowRight, rowTop + row.height, XclipsenUiTokens.RADIUS_CONTROL, accent)
 		}
-		context.disableScissor()
-		XclipsenNebulaChrome.drawScrollbar(context, right - 2, bodyTop, bodyBottom, scroll, maxScroll(), currentLayout.contentHeight, accent)
+		if (visibleBottom > visibleTop) context.disableScissor()
+		if (clip == null) XclipsenNebulaChrome.drawScrollbar(context, right - 2, top, bottom, scroll, maxScroll(), currentLayout.contentHeight, accent)
 	}
 
 	private fun drawRow(
@@ -253,8 +275,10 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 	) {
 		val caption = row.caption
 		if (caption != null) {
-			context.text(font, captionText(row, caption), left + 2, top + 3, XclipsenUiTokens.NEBULA_TEXT_DISABLED, false)
-			context.fill(left + 2, top + row.height - 2, right, top + row.height - 1, XclipsenUiTokens.NEBULA_DIVIDER)
+			val text = rowLabels.getOrPut(row) { XclipsenNebulaChrome.trim(font, caption, row.width - ROW_PAD) }
+			context.text(font, text, left + ROW_PAD, top + 1, accent.hover, false)
+			val lineLeft = left + ROW_PAD + font.width(text) + 6
+			if (lineLeft < right) context.fill(lineLeft, top + 5, right - ROW_PAD, top + 6, XclipsenUiTokens.NEBULA_DIVIDER)
 			return
 		}
 		val setting = row.setting ?: return
@@ -266,142 +290,200 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		val bottom = top + row.height
 		val hover = if (enabled) hoverSlot.amount(row) else 0f
 		val active = row === colorRow || row === soundRow || row === listRow || row === dropdownRow || row === captureRow
-		if (active) {
-			XclipsenShapes.roundedRect(context, left, top, right, bottom, XclipsenUiTokens.RADIUS_CONTROL, accent.selectedSurface)
-		} else if (hover > 0f) {
-			XclipsenShapes.roundedRect(context, left, top, right, bottom, XclipsenUiTokens.RADIUS_CONTROL, XclipsenMotion.fade(XclipsenUiTokens.NEBULA_CARD_HOVER, hover))
-		}
+		val paths = resultPaths
+		if (paths != null) XclipsenShapes.roundedRect(context, left, top, right, bottom, XclipsenUiTokens.RADIUS_CONTROL, XclipsenUiTokens.NEBULA_CARD)
+		if (hover > 0f) XclipsenShapes.roundedRect(context, left, top, right, bottom, XclipsenUiTokens.RADIUS_CONTROL, XclipsenMotion.fade(XclipsenUiTokens.NEBULA_CARD, hover))
 		if (setting === flashSetting && XclipsenMotion.isRunning(flashStart, FLASH_MILLIS)) {
 			val alpha = 1f - XclipsenMotion.progress(flashStart, FLASH_MILLIS)
 			XclipsenShapes.roundedRect(context, left, top, right, bottom, XclipsenUiTokens.RADIUS_CONTROL, XclipsenMotion.fade(accent.selectedBorder, alpha))
 		}
 		val labelColor = when {
 			!enabled -> XclipsenUiTokens.NEBULA_TEXT_DISABLED
-			hover > 0f || active -> XclipsenUiTokens.NEBULA_TEXT_PRIMARY
+			hover > 0f || active || paths != null -> XclipsenUiTokens.NEBULA_TEXT_PRIMARY
 			else -> XclipsenUiTokens.NEBULA_TEXT_MUTED
 		}
-		val valueColor = if (enabled) XclipsenUiTokens.NEBULA_TEXT_MUTED else XclipsenUiTokens.NEBULA_TEXT_DISABLED
-		val textY = top + (ROW_TEXT_HEIGHT - font.lineHeight) / 2 + 1
-		val labelX = left + ROW_PAD
+		val valueColor = if (enabled) XclipsenUiTokens.NEBULA_TEXT_PRIMARY else XclipsenUiTokens.NEBULA_TEXT_DISABLED
+		if (setting is CellGridSetting) {
+			drawCellGrid(context, accent, row, setting, left, top, right, mouseX, mouseY, enabled, labelColor, valueColor, hoverSlot)
+			return
+		}
+		val textY = top + (row.height - font.lineHeight) / 2 + 1
+		val labelX = left + ROW_PAD + if (paths != null) RESULT_LABEL_INDENT else 0
 		val valueRight = right - ROW_PAD
-		val labelWidth = right - left - ROW_PAD * 2
+		if (setting is ButtonSetting && paths == null) {
+			drawFormButton(context, accent, row, setting, left, top, right, enabled, hover, textY)
+			return
+		}
+		val fieldLeft = fieldLeft(row, setting)
+		val fieldTop = top + (row.height - FIELD_HEIGHT) / 2
+		val fieldBottom = fieldTop + FIELD_HEIGHT
+		val labelRight = when {
+			paths != null && row.width >= RESULT_PATH_MIN_ROW -> pathLeft(row) - 6
+			setting is ToggleSetting -> valueRight - XclipsenNebulaControls.SWITCH_WIDTH - 6
+			setting is ColorSetting -> valueRight - COLOR_FIELD_WIDTH - 6
+			else -> fieldLeft - 6
+		}
+		context.text(font, label(row, setting.label, labelRight - labelX), labelX, textY, labelColor, false)
+		if (paths != null && row.width >= RESULT_PATH_MIN_ROW) {
+			val path = resultPathText.getOrPut(row) { XclipsenNebulaChrome.trim(font, paths[setting].orEmpty(), pathRight(row, setting) - pathLeft(row)) }
+			val pathHovered = hover > 0f && mouseX in pathLeft(row) until pathRight(row, setting)
+			context.text(font, path, pathLeft(row), textY, if (pathHovered) accent.hover else XclipsenUiTokens.NEBULA_TEXT_DISABLED, false)
+		}
 		when (setting) {
-			is ToggleSetting -> {
-				val switchX = valueRight - XclipsenNebulaControls.SWITCH_WIDTH
-				context.text(font, label(row, setting.label, switchX - labelX - 4), labelX, textY, labelColor, false)
-				XclipsenNebulaControls.drawSwitch(context, switchX, top + (row.height - XclipsenNebulaControls.SWITCH_HEIGHT) / 2, switchMotion.knob(setting, setting.get(config)), enabled, hover > 0f, accent)
-			}
+			is ToggleSetting -> XclipsenNebulaControls.drawSwitch(
+				context, valueRight - XclipsenNebulaControls.SWITCH_WIDTH, top + (row.height - XclipsenNebulaControls.SWITCH_HEIGHT) / 2,
+				switchMotion.knob(setting, setting.get(config)), enabled, hover > 0f, accent,
+			)
 			is SliderSetting -> {
 				val value = setting.get(config)
 				if (value != row.cachedValue || row.cachedKey !== setting) {
+					if (row.cachedKey !== setting) row.valueWidth = maxOf(font.width(setting.format(setting.min)), font.width(setting.format(setting.max)))
 					row.cachedValue = value
 					row.cachedKey = setting
-					val valueText = setting.format(value)
-					val labelText = XclipsenNebulaChrome.trim(font, setting.label, labelWidth - font.width(valueText) - 6)
-					row.cachedText = valueText
-					rowLabels[row] = labelText
+					row.cachedText = XclipsenNebulaChrome.trim(font, setting.format(value), (valueRight - fieldLeft) * 2 / 3)
+					row.valueWidth = maxOf(row.valueWidth, font.width(row.cachedText)).coerceAtMost((valueRight - fieldLeft) * 2 / 3)
 				}
-				context.text(font, rowLabels[row] ?: setting.label, labelX, top + 3, labelColor, false)
-				context.text(font, row.cachedText, valueRight - font.width(row.cachedText), top + 3, valueColor, false)
-				XclipsenNebulaControls.drawSlider(context, labelX + 1, valueRight - 1, bottom - 6, setting.progress(config), enabled, hover > 0f || row === dragRow, accent)
+				context.text(font, row.cachedText, valueRight - font.width(row.cachedText), textY, valueColor, false)
+				XclipsenNebulaControls.drawSlider(context, railLeft(row), railRight(row), top + row.height / 2, setting.progress(config), enabled, hover > 0f || row === dragRow, accent)
 			}
 			is ColorSetting -> {
-				val swatchX = valueRight - XclipsenNebulaControls.SWATCH_SIZE
-				context.text(font, label(row, setting.label, swatchX - labelX - 4), labelX, textY, labelColor, false)
-				XclipsenNebulaControls.drawSwatch(context, swatchX, top + (row.height - XclipsenNebulaControls.SWATCH_SIZE) / 2, ClientColor.parseRgb(setting.get(config)) ?: 0, enabled)
+				val value = setting.get(config)
+				if (row.cachedKey != value) {
+					row.cachedKey = value
+					row.cachedText = value
+				}
+				val swatchLeft = valueRight - XclipsenNebulaControls.SWATCH_SIZE - 2
+				XclipsenNebulaControls.drawSwatch(context, swatchLeft, top + (row.height - XclipsenNebulaControls.SWATCH_SIZE) / 2, ClientColor.parseRgb(value) ?: 0, enabled)
+				context.text(font, row.cachedText, swatchLeft - 5 - font.width(row.cachedText), textY, if (enabled) XclipsenUiTokens.NEBULA_TEXT_MUTED else valueColor, false)
 			}
 			is SoundSetting -> {
 				val id = setting.getId(config)
 				val muted = isMuted(setting)
 				val mutedFlag = if (muted) 1.0 else 0.0
+				val playLeft = valueRight - PLAY_WIDTH
 				if (row.cachedKey != id || row.cachedValue != mutedFlag) {
 					row.cachedKey = id
 					row.cachedValue = mutedFlag
-					row.cachedText = if (muted) "Muted: ${SoundCatalog.displayName(id)}" else SoundCatalog.displayName(id)
-					rowLabels[row] = XclipsenNebulaChrome.trim(font, setting.label, labelWidth / 2)
-					row.cachedText = XclipsenNebulaChrome.trim(font, row.cachedText, labelWidth - font.width(rowLabels[row].orEmpty()) - 6)
+					val name = SoundCatalog.displayName(id)
+					row.cachedText = fieldText(if (muted) "Muted: $name" else name, fieldLeft, playLeft - PLAY_GAP)
 				}
-				context.text(font, rowLabels[row] ?: setting.label, labelX, textY, labelColor, false)
-				context.text(font, row.cachedText, valueRight - font.width(row.cachedText), textY, if (muted) XclipsenUiTokens.NEBULA_DANGER else valueColor, false)
+				drawField(context, accent, fieldLeft, fieldTop, playLeft - PLAY_GAP, fieldBottom, enabled, hover, active)
+				context.text(font, row.cachedText, fieldLeft + FIELD_PAD, textY, if (muted) XclipsenUiTokens.NEBULA_DANGER else valueColor, false)
+				drawFieldChevron(context, playLeft - PLAY_GAP, fieldTop, enabled)
+				val playHovered = hover > 0f && mouseX >= playLeft
+				XclipsenNebulaControls.drawPlayButton(context, playLeft, fieldTop, valueRight, fieldBottom, playHovered, enabled, accent)
 			}
-			is DropdownSetting<*> -> {
-				val value = currentOptionLabel(setting)
-				if (row.cachedKey != value) {
-					row.cachedKey = value
-					rowLabels[row] = XclipsenNebulaChrome.trim(font, setting.label, labelWidth / 2)
-					row.cachedText = XclipsenNebulaChrome.trim(font, value, labelWidth - font.width(rowLabels[row].orEmpty()) - 6)
-				}
-				context.text(font, rowLabels[row] ?: setting.label, labelX, textY, labelColor, false)
-				context.text(font, row.cachedText, valueRight - font.width(row.cachedText), textY, valueColor, false)
-			}
+			is DropdownSetting<*> -> drawChoice(context, accent, row, currentOptionLabel(setting), fieldLeft, fieldTop, valueRight, fieldBottom, textY, valueColor, enabled, hover, active)
 			is SearchListSetting<*> -> {
 				val value = setting.get(config)
 				// A null value (e.g. an "add" list without a current pick) still gets its label once.
 				val key = value ?: NO_VALUE
 				if (row.cachedKey != key) {
 					row.cachedKey = key
-					rowLabels[row] = XclipsenNebulaChrome.trim(font, setting.label, labelWidth / 2)
-					row.cachedText = XclipsenNebulaChrome.trim(font, searchListLabel(setting, value), labelWidth - font.width(rowLabels[row].orEmpty()) - 6)
+					row.cachedText = fieldText(searchListLabel(setting, value), fieldLeft, valueRight)
 				}
-				context.text(font, rowLabels[row] ?: setting.label, labelX, textY, labelColor, false)
-				context.text(font, row.cachedText, valueRight - font.width(row.cachedText), textY, valueColor, false)
+				drawField(context, accent, fieldLeft, fieldTop, valueRight, fieldBottom, enabled, hover, active)
+				context.text(font, row.cachedText, fieldLeft + FIELD_PAD, textY, valueColor, false)
+				drawFieldChevron(context, valueRight, fieldTop, enabled)
 			}
 			is KeybindSetting -> {
 				val keyName = if (row === captureRow) CAPTURE_PROMPT else setting.get(config)
 				if (row.cachedKey != keyName) {
 					row.cachedKey = keyName
-					row.cachedText = if (row === captureRow) CAPTURE_PROMPT else setting.displayName(keyName)
+					val text = if (row === captureRow) CAPTURE_PROMPT else setting.displayName(keyName)
+					row.cachedText = XclipsenNebulaChrome.trim(font, text, valueRight - fieldLeft - FIELD_PAD * 2)
 				}
-				context.text(font, label(row, setting.label, labelWidth / 2), labelX, textY, labelColor, false)
-				context.text(font, row.cachedText, valueRight - font.width(row.cachedText), textY, if (row === captureRow) accent.hover else valueColor, false)
+				val keyLeft = valueRight - maxOf(MIN_KEY_WIDTH, font.width(row.cachedText) + FIELD_PAD * 2)
+				drawField(context, accent, keyLeft, fieldTop, valueRight, fieldBottom, enabled, hover, active)
+				context.text(font, row.cachedText, (keyLeft + valueRight - font.width(row.cachedText)) / 2 + 1, textY, if (row === captureRow) accent.hover else valueColor, false)
 			}
 			is TextSetting -> {
-				context.text(font, label(row, setting.label, labelWidth), labelX, top + 3, labelColor, false)
-				val boxTop = top + 14
-				val boxBottom = bottom - 2
 				val box = textBoxes[setting]
-				XclipsenShapes.roundedRect(context, labelX, boxTop, valueRight, boxBottom, XclipsenUiTokens.RADIUS_CONTROL, XclipsenUiTokens.NEBULA_INPUT)
-				val focused = box != null && box.isFocused
-				XclipsenShapes.roundedFrame(context, labelX, boxTop, valueRight, boxBottom, XclipsenUiTokens.RADIUS_CONTROL, if (focused) accent.selectedBorder else XclipsenUiTokens.NEBULA_BORDER)
+				drawField(context, accent, fieldLeft, fieldTop, valueRight, fieldBottom, enabled, hover, box != null && box.isFocused)
 				if (box != null) {
 					box.visible = true
 					box.setEditable(enabled)
 					if (!enabled && box.isFocused) dropFocus(box)
-					box.setRectangle(valueRight - labelX - 8, font.lineHeight + 1, labelX + 4, boxTop + (boxBottom - boxTop - font.lineHeight) / 2 + 1)
+					box.setRectangle(valueRight - fieldLeft - FIELD_PAD * 2 + 2, font.lineHeight + 1, fieldLeft + FIELD_PAD, textY)
 					box.extractRenderState(context, mouseX, mouseY, delta)
 				}
-			}
-			is ButtonSetting -> {
-				XclipsenShapes.roundedFrame(context, left, top, right, bottom, XclipsenUiTokens.RADIUS_CONTROL, if (enabled) XclipsenUiTokens.NEBULA_BORDER_STRONG else XclipsenUiTokens.NEBULA_BORDER)
-				val armed = setting === armedButton
-				val source = if (armed) setting.confirmLabel ?: setting.label else setting.label
-				if (row.cachedKey !== source) {
-					row.cachedKey = source
-					row.cachedText = XclipsenNebulaChrome.trim(font, source, labelWidth)
-				}
-				val text = row.cachedText
-				val color = when {
-					!enabled -> XclipsenUiTokens.NEBULA_TEXT_DISABLED
-					setting.danger || armed -> XclipsenUiTokens.NEBULA_DANGER
-					else -> labelColor
-				}
-				context.text(font, text, (left + right - font.width(text)) / 2, textY, color, false)
 			}
 			is ActionValueSetting -> {
 				val stamp = setting.stateKey(config)
 				if (row.cachedStamp != stamp || row.cachedKey !== setting) {
 					row.cachedStamp = stamp
 					row.cachedKey = setting
-					rowLabels[row] = XclipsenNebulaChrome.trim(font, setting.label, labelWidth / 2)
-					row.cachedText = XclipsenNebulaChrome.trim(font, setting.valueText(config), labelWidth - font.width(rowLabels[row].orEmpty()) - 6)
+					row.cachedText = XclipsenNebulaChrome.trim(font, setting.valueText(config), valueRight - fieldLeft - FIELD_PAD * 2)
 				}
 				val selectedValue = enabled && setting.selected(config)
-				context.text(font, rowLabels[row] ?: setting.label, labelX, textY, labelColor, false)
-				context.text(font, row.cachedText, valueRight - font.width(row.cachedText), textY, if (selectedValue) accent.hover else valueColor, false)
+				drawField(context, accent, fieldLeft, fieldTop, valueRight, fieldBottom, enabled, hover, false)
+				context.text(font, row.cachedText, (fieldLeft + valueRight - font.width(row.cachedText)) / 2 + 1, textY, if (selectedValue) accent.hover else valueColor, false)
 			}
-			is CellGridSetting -> drawCellGrid(context, accent, row, setting, left, top, right, mouseX, mouseY, enabled, labelColor, valueColor, hoverSlot)
-			is NoteSetting, is CaptionSetting -> Unit
+			is ButtonSetting -> {
+				val armed = setting === armedButton
+				val text = if (armed) setting.confirmLabel ?: setting.label else if (setting.label.startsWith("Open")) "Open" else "Run"
+				if (row.cachedKey != text) {
+					row.cachedKey = text
+					row.cachedText = XclipsenNebulaChrome.trim(font, text, valueRight - fieldLeft - FIELD_PAD * 2)
+				}
+				drawField(context, accent, fieldLeft, fieldTop, valueRight, fieldBottom, enabled, hover, false)
+				val color = if (enabled && (setting.danger || armed)) XclipsenUiTokens.NEBULA_DANGER else valueColor
+				context.text(font, row.cachedText, (fieldLeft + valueRight - font.width(row.cachedText)) / 2 + 1, textY, color, false)
+			}
+			is CellGridSetting, is NoteSetting, is CaptionSetting -> Unit
 		}
+	}
+
+	private fun drawChoice(
+		context: GuiGraphicsExtractor, accent: XclipsenAccentPalette, row: SettingsRow, value: String,
+		fieldLeft: Int, fieldTop: Int, fieldRight: Int, fieldBottom: Int, textY: Int, color: Int, enabled: Boolean, hover: Float, active: Boolean,
+	) {
+		if (row.cachedKey != value) {
+			row.cachedKey = value
+			row.cachedText = fieldText(value, fieldLeft, fieldRight)
+		}
+		drawField(context, accent, fieldLeft, fieldTop, fieldRight, fieldBottom, enabled, hover, active)
+		context.text(font, row.cachedText, fieldLeft + FIELD_PAD, textY, color, false)
+		drawFieldChevron(context, fieldRight, fieldTop, enabled)
+	}
+
+	/** The visible box of a changeable value: brighter border while hovered, in the accent while its picker is open. */
+	private fun drawField(context: GuiGraphicsExtractor, accent: XclipsenAccentPalette, left: Int, top: Int, right: Int, bottom: Int, enabled: Boolean, hover: Float, active: Boolean) {
+		XclipsenShapes.roundedRect(context, left, top, right, bottom, FIELD_RADIUS, XclipsenUiTokens.NEBULA_INPUT)
+		val border = when {
+			!enabled -> XclipsenUiTokens.NEBULA_BORDER
+			active -> accent.hover
+			else -> XclipsenMotion.lerpColor(XclipsenUiTokens.NEBULA_BORDER_STRONG, accent.selectedBorder, hover)
+		}
+		XclipsenShapes.roundedFrame(context, left, top, right, bottom, FIELD_RADIUS, border)
+	}
+
+	private fun drawFieldChevron(context: GuiGraphicsExtractor, fieldRight: Int, fieldTop: Int, enabled: Boolean) {
+		XclipsenIcons.draw(context, XclipsenIcon.CHEVRON_DOWN, fieldRight - CHEVRON_WIDTH + 1, fieldTop + 2, if (enabled) XclipsenUiTokens.NEBULA_TEXT_MUTED else XclipsenUiTokens.NEBULA_TEXT_DISABLED)
+	}
+
+	private fun fieldText(text: String, fieldLeft: Int, fieldRight: Int): String =
+		XclipsenNebulaChrome.trim(font, text, fieldRight - fieldLeft - FIELD_PAD - CHEVRON_WIDTH)
+
+	private fun drawFormButton(
+		context: GuiGraphicsExtractor, accent: XclipsenAccentPalette, row: SettingsRow, setting: ButtonSetting,
+		left: Int, top: Int, right: Int, enabled: Boolean, hover: Float, textY: Int,
+	) {
+		val armed = setting === armedButton
+		val source = if (armed) setting.confirmLabel ?: setting.label else setting.label
+		if (row.cachedKey !== source) {
+			row.cachedKey = source
+			row.cachedText = XclipsenNebulaChrome.trim(font, source, row.width - ROW_PAD * 4)
+		}
+		XclipsenShapes.roundedRect(context, left + ROW_PAD, top, right - ROW_PAD, top + row.height, XclipsenUiTokens.RADIUS_CONTROL, XclipsenUiTokens.NEBULA_CARD)
+		val border = if (enabled) XclipsenMotion.lerpColor(XclipsenUiTokens.NEBULA_BORDER_STRONG, accent.selectedBorder, hover) else XclipsenUiTokens.NEBULA_BORDER
+		XclipsenShapes.roundedFrame(context, left + ROW_PAD, top, right - ROW_PAD, top + row.height, XclipsenUiTokens.RADIUS_CONTROL, border)
+		val color = when {
+			!enabled -> XclipsenUiTokens.NEBULA_TEXT_DISABLED
+			setting.danger || armed -> XclipsenUiTokens.NEBULA_DANGER
+			else -> XclipsenUiTokens.NEBULA_TEXT_PRIMARY
+		}
+		context.text(font, row.cachedText, (left + right - font.width(row.cachedText)) / 2, textY, color, false)
 	}
 
 	private fun drawNote(context: GuiGraphicsExtractor, row: SettingsRow, setting: NoteSetting, left: Int, top: Int, right: Int) {
@@ -470,7 +552,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		colorRow?.let { row -> colorPopup?.draw(context, font, popupBounds(row, COLOR_POPUP_WIDTH, COLOR_POPUP_HEIGHT)) }
 		soundRow?.let { row -> soundPopup.draw(context, popupBounds(row, SOUND_POPUP_WIDTH, XclipsenSearchListPopup.PREFERRED_HEIGHT), mouseX, mouseY, delta) }
 		listRow?.let { row -> listPopup.draw(context, popupBounds(row, SOUND_POPUP_WIDTH, XclipsenSearchListPopup.PREFERRED_HEIGHT), mouseX, mouseY, delta) }
-		dropdownRow?.let { row -> dropdownPopup?.draw(context, font, rowBounds(row), viewport, mouseX, mouseY) }
+		dropdownRow?.let { row -> dropdownPopup?.draw(context, font, fieldBounds(row), viewport, mouseX, mouseY) }
 	}
 
 	/** Whether the Sound Manager keeps the chosen sound silent, so the alert would go unheard. */
@@ -482,8 +564,10 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		val row = target as? SettingsRow ?: return null
 		val setting = row.setting ?: return null
 		if (setting is SoundSetting && isMuted(setting)) return MUTED_SOUND_TOOLTIP
-		val description = setting.description ?: return null
-		return tooltips.getOrPut(setting) { Component.literal(description) }
+		// A label that did not fit is shown whole here.
+		val cut = rowLabels[row]?.let { it != setting.label } == true
+		val text = if (cut) listOfNotNull(setting.label, setting.description).joinToString("\n") else setting.description ?: return null
+		return tooltips.getOrPut(setting) { Component.literal(text) }
 	}
 
 	// endregion
@@ -493,14 +577,12 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 	/** True while a popup or a key capture owns the pointer; the screen then has no hover targets. */
 	fun blocksPointer(): Boolean = anyPopupOpen() || captureRow != null
 
-	/** What lies under the pointer inside the panel: a tab ([XclipsenNebulaTabs.Target]) or a focusable row. */
+	/** What lies under the pointer inside the panel: a focusable row, or null. */
 	fun targetAt(mouseX: Int, mouseY: Int): Any? {
 		if (form == null) return null
-		tabs.targetAt(left, top, mouseX, mouseY)?.let { return it }
 		val currentLayout = layout ?: return null
-		if (mouseY < bodyTop() || mouseY >= bodyBottom()) return null
-		if (mouseX < left || mouseX >= right - XclipsenNebulaChrome.SCROLLBAR_SPACE) return null
-		return currentLayout.rowAt(mouseY - bodyTop() + scroll)
+		if (mouseY < visibleTop() || mouseY >= visibleBottom()) return null
+		return currentLayout.rowAt(mouseX - left, mouseY - top + scroll)
 	}
 
 	/**
@@ -533,7 +615,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		dropdownRow?.let { row ->
 			val popup = dropdownPopup
 			if (popup != null && popup.isOpen) {
-				if (!popup.mouseClicked(mouseX, mouseY, rowBounds(row), viewport)) popup.close()
+				if (!popup.mouseClicked(mouseX, mouseY, fieldBounds(row), viewport)) popup.close()
 				if (!popup.isOpen) closePopups()
 				onValueChanged()
 				return true
@@ -547,10 +629,9 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		if (armedButton != null && (target as? SettingsRow)?.setting !== armedButton) armedButton = null
 	}
 
-	/** A click on a [target] from [targetAt]: selects a tab or activates a row; right-click on a key row unbinds it. */
+	/** A click on a [target] from [targetAt] activates the row; right-click on a key row unbinds it. */
 	fun click(target: Any?, click: MouseButtonEvent, doubled: Boolean): Boolean {
 		when (target) {
-			is XclipsenNebulaTabs.Target -> selectTab(target.index)
 			is SettingsRow -> {
 				val setting = target.setting
 				when (click.button()) {
@@ -573,7 +654,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		val row = dragRow
 		val slider = row?.setting as? SliderSetting
 		if (row != null && slider != null) {
-			setSliderFromMouse(slider, click.x().toInt())
+			setSliderFromMouse(row, slider, click.x().toInt())
 			return true
 		}
 		return false
@@ -593,10 +674,10 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 			if (listPopup.mouseScrolled(mouseX, mouseY, verticalAmount, popupBounds(row, SOUND_POPUP_WIDTH, XclipsenSearchListPopup.PREFERRED_HEIGHT))) return true
 		}
 		dropdownRow?.let { row ->
-			if (dropdownPopup?.mouseScrolled(mouseX, mouseY, verticalAmount, rowBounds(row), viewport) == true) return true
+			if (dropdownPopup?.mouseScrolled(mouseX, mouseY, verticalAmount, fieldBounds(row), viewport) == true) return true
 		}
 		if (anyPopupOpen()) return true
-		if (form != null && mouseX >= left && mouseX < right + XclipsenNebulaChrome.PAD && mouseY >= bodyTop() && mouseY < bodyBottom()) {
+		if (form != null && clip == null && mouseX >= left && mouseX < right + XclipsenNebulaChrome.PAD && mouseY >= top && mouseY < bottom) {
 			scroll = (scroll - (verticalAmount * XclipsenNebulaChrome.SCROLL_STEP).toInt()).coerceIn(0, maxScroll())
 			return true
 		}
@@ -662,6 +743,10 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 	private fun activateRow(row: SettingsRow, click: MouseButtonEvent?, doubled: Boolean) {
 		val setting = row.setting ?: return
 		if (setting !== armedButton) armedButton = null
+		if (click != null && resultPaths != null && setting !is CellGridSetting && click.x().toInt() in pathLeft(row) until pathRight(row, setting)) {
+			host.openResult(setting)
+			return
+		}
 		if (!setting.isEnabled(config)) return
 		when (setting) {
 			is ToggleSetting -> {
@@ -669,9 +754,9 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 				switchMotion.start(setting, host.animationsEnabled)
 				onValueChanged()
 			}
-			is SliderSetting -> if (click != null) {
+			is SliderSetting -> if (click != null && click.x().toInt() >= railLeft(row) - SLIDER_GRAB) {
 				dragRow = row
-				setSliderFromMouse(setting, click.x().toInt())
+				setSliderFromMouse(row, setting, click.x().toInt())
 			}
 			is ColorSetting -> {
 				closePopups()
@@ -679,6 +764,10 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 				colorPopup = XclipsenColorPickerPopup(setting.label, { setting.get(config) }, { setting.set(config, it) }).also { it.toggle() }
 			}
 			is SoundSetting -> {
+				if (click != null && click.x().toInt() >= left + row.right - ROW_PAD - PLAY_WIDTH) {
+					XclipsenSoundPickerRenderer.preview(setting.getId(config), setting.volume.get(config).toFloat(), setting.pitch.get(config).toFloat())
+					return
+				}
 				closePopups()
 				soundRow = row
 				soundPopup.open({ setting.getId(config) }) { id ->
@@ -719,7 +808,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 			}
 			is CellGridSetting -> {
 				val cell = if (click != null) {
-					setting.cellAt(click.x().toInt() - left, click.y().toInt() - (bodyTop() + row.top - scroll), rowWidth())
+					setting.cellAt(click.x().toInt() - left - row.left, click.y().toInt() - (top + row.top - scroll), row.width)
 				} else {
 					gridCursor.coerceIn(0, setting.cellCount - 1)
 				}
@@ -763,10 +852,9 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		host.focusedWidget = popup.searchField
 	}
 
-	private fun setSliderFromMouse(setting: SliderSetting, mouseX: Int) {
-		val railLeft = left + ROW_PAD
-		val railRight = right - XclipsenNebulaChrome.SCROLLBAR_SPACE - ROW_PAD
-		setting.setProgress(config, (mouseX - railLeft).toDouble() / (railRight - railLeft).coerceAtLeast(1))
+	private fun setSliderFromMouse(row: SettingsRow, setting: SliderSetting, mouseX: Int) {
+		val railLeft = railLeft(row)
+		setting.setProgress(config, (mouseX - railLeft).toDouble() / (railRight(row) - railLeft).coerceAtLeast(1))
 		onValueChanged()
 	}
 
@@ -823,12 +911,9 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 
 	// region Keyboard focus
 
-	fun focusCount(): Int = tabs.count + (layout?.focusableRows?.size ?: 0)
+	fun focusCount(): Int = layout?.focusableRows?.size ?: 0
 
-	fun focusedRow(): SettingsRow? {
-		if (focus < tabs.count) return null
-		return layout?.focusableRows?.getOrNull(focus - tabs.count)
-	}
+	fun focusedRow(): SettingsRow? = layout?.focusableRows?.getOrNull(focus)
 
 	/** After [focus] moved onto the panel: scrolls the row into view and, like the classic ClickGUI, puts the cursor into a text row's field. */
 	fun onFocusMoved() {
@@ -838,20 +923,15 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		if (text != null && text.isEnabled(config)) textBoxes[text]?.let(::focusBox)
 	}
 
-	/** Enter or Space on the focused tab or row; false without focus. */
+	/** Enter or Space on the focused row; false without focus. */
 	fun activateFocused(): Boolean {
-		if (focus < 0) return false
-		if (focus < tabs.count) {
-			selectTab(focus)
-			return true
-		}
 		val row = focusedRow() ?: return false
 		// Sliders change with the arrow keys; a click at the row centre would jump them to the middle.
 		if (row.setting !is SliderSetting) activateRow(row, null, false)
 		return true
 	}
 
-	/** Left/Right on the focused row: steps a slider, cycles a dropdown, moves the cell cursor. */
+	/** Left/Right on the focused row: steps a slider, cycles a dropdown, plays a sound, moves the cell cursor. */
 	fun adjustFocused(direction: Int) {
 		val row = focusedRow() ?: return
 		val setting = row.setting ?: return
@@ -859,6 +939,10 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		when (setting) {
 			is SliderSetting -> setting.stepBy(config, direction)
 			is DropdownSetting<*> -> cycleDropdown(setting, direction)
+			is SoundSetting -> {
+				XclipsenSoundPickerRenderer.preview(setting.getId(config), setting.volume.get(config).toFloat(), setting.pitch.get(config).toFloat())
+				return
+			}
 			is CellGridSetting -> {
 				gridCursor = Math.floorMod(gridCursor + direction, setting.cellCount)
 				return
@@ -869,7 +953,11 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 	}
 
 	private fun ensureVisible(row: SettingsRow) {
-		val visible = bodyBottom() - bodyTop()
+		if (clip != null) {
+			host.reveal(row.top, row.bottom)
+			return
+		}
+		val visible = bottom - top
 		if (row.top < scroll) scroll = row.top
 		if (row.bottom > scroll + visible) scroll = row.bottom - visible
 		scroll = scroll.coerceIn(0, maxScroll())
@@ -879,26 +967,10 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 
 	// region State changes
 
-	fun selectTab(index: Int) {
-		if (index == tab) return
-		closePopups()
-		cancelCaptureSilently()
-		tab = index
-		scroll = 0
-		gridCursor = 0
-		armedButton = null
-		refreshMask()
-	}
-
-	/** Shows [setting] (its tab, scrolled to a third of the height) and flashes its row briefly, e.g. for a search match. */
+	/** Shows [setting] (scrolled to a third of the height) and flashes its row briefly, e.g. for a search match. */
 	fun jumpTo(setting: Setting) {
-		val current = form ?: return
-		if (current.usesTabs) {
-			val index = current.groupIndexOf(setting).coerceAtLeast(0)
-			if (index != tab) selectTab(index)
-		}
 		val row = rowOf(setting) ?: return
-		scroll = (row.top - (bodyBottom() - bodyTop()) / 3).coerceIn(0, maxScroll())
+		if (clip != null) host.reveal(row.top, row.bottom) else scroll = (row.top - (bottom - top) / 3).coerceIn(0, maxScroll())
 		if (host.animationsEnabled) {
 			flashSetting = setting
 			flashStart = XclipsenMotion.now()
@@ -908,7 +980,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 	/** After every value change: re-lay out when a row appeared or vanished, and close pickers of disabled settings. */
 	fun onValueChanged() {
 		host.onFormValueChanged()
-		refreshMask()
+		refreshStamp()
 		colorRow?.setting?.let { if (!it.isEnabled(config)) closePopups() }
 		soundRow?.setting?.let { if (!it.isEnabled(config)) closePopups() }
 		listRow?.setting?.let { if (!it.isEnabled(config)) closePopups() }
@@ -956,8 +1028,8 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		box.moveCursorToEnd(false)
 	}
 
-	private fun refreshMask() {
-		layoutMask = form?.let { SettingsLayout.visibilityMask(it, config, tab) } ?: 0L
+	private fun refreshStamp() {
+		layoutStamp = form?.let { SettingsLayout.visibilityStamp(it, config) } ?: 0L
 	}
 
 	// endregion
@@ -1020,17 +1092,41 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 
 	// region Geometry helpers
 
-	/** A row's on-screen bounds, clamped into the visible body. */
+	/** A row's on-screen bounds, clamped into the visible area. */
 	fun rowBounds(row: SettingsRow): XclipsenPickerBounds {
-		val rowTop = (bodyTop() + row.top - scroll).coerceIn(bodyTop(), bodyBottom())
-		return XclipsenPickerBounds(left, rowTop, right - XclipsenNebulaChrome.SCROLLBAR_SPACE, rowTop + row.height)
+		val rowTop = (top + row.top - scroll).coerceIn(visibleTop(), visibleBottom().coerceAtLeast(visibleTop()))
+		return XclipsenPickerBounds(left + row.left, rowTop, left + row.right, rowTop + row.height)
 	}
 
+	/** The value field of a row that has one: popups open below it. */
+	private fun fieldBounds(row: SettingsRow): XclipsenPickerBounds {
+		val bounds = rowBounds(row)
+		return XclipsenPickerBounds(fieldLeft(row, row.setting), bounds.top, bounds.right - ROW_PAD, bounds.bottom)
+	}
+
+	/** Where the value field of a row begins: text fields are wider than pickers, both grow with the row. */
+	private fun fieldLeft(row: SettingsRow, setting: Setting?): Int {
+		val fieldWidth = if (setting is TextSetting) {
+			(row.width * TEXT_FIELD_SHARE).toInt().coerceAtMost(TEXT_FIELD_MAX_WIDTH)
+		} else {
+			(row.width * FIELD_SHARE).toInt().coerceAtMost(FIELD_MAX_WIDTH)
+		}
+		return left + row.right - ROW_PAD - fieldWidth
+	}
+
+	private fun railLeft(row: SettingsRow): Int = fieldLeft(row, row.setting) + 1
+
+	private fun railRight(row: SettingsRow): Int = left + row.right - ROW_PAD - row.valueWidth - SLIDER_VALUE_GAP
+
+	/** The path column of a search result; empty in narrow rows, where the label and the field need the room. */
+	private fun pathLeft(row: SettingsRow): Int = left + row.left + if (row.width >= RESULT_PATH_MIN_ROW) RESULT_PATH_LEFT else row.width
+
+	private fun pathRight(row: SettingsRow, setting: Setting): Int = fieldLeft(row, setting) - 6
+
 	private fun popupBounds(row: SettingsRow, preferredWidth: Int, height: Int): XclipsenPickerBounds {
-		val anchor = rowBounds(row)
-		// At least as wide as its row, so no control of the rows below peeks out beside the popup.
+		val anchor = fieldBounds(row)
 		val width = maxOf(preferredWidth, anchor.right - anchor.left).coerceAtMost(viewport.right - viewport.left)
-		val popupLeft = anchor.left.coerceIn(viewport.left, (viewport.right - width).coerceAtLeast(viewport.left))
+		val popupLeft = (anchor.right - width).coerceIn(viewport.left, (viewport.right - width).coerceAtLeast(viewport.left))
 		val below = anchor.bottom + 2
 		val popupTop = if (below + height <= viewport.bottom) below else (anchor.top - 2 - height).coerceAtLeast(viewport.top)
 		return XclipsenPickerBounds(popupLeft, popupTop, popupLeft + width, (popupTop + height).coerceAtMost(viewport.bottom))
@@ -1039,9 +1135,6 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 	/** The row label trimmed to [maxWidth], cached on the row for the first width it is drawn at. */
 	private fun label(row: SettingsRow, text: String, maxWidth: Int): String =
 		rowLabels.getOrPut(row) { XclipsenNebulaChrome.trim(font, text, maxWidth) }
-
-	private fun captionText(row: SettingsRow, caption: String): String =
-		rowLabels.getOrPut(row) { caption.uppercase(Locale.ROOT) }
 
 	@Suppress("UNCHECKED_CAST")
 	private fun currentOptionLabel(setting: DropdownSetting<*>): String {
@@ -1058,8 +1151,25 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		private val NO_VALUE = Any()
 		private val MUTED_SOUND_TOOLTIP: Component =
 			Component.literal("This sound is at 0% in Visuals > Sound Manager, so you will not hear it. Pick another one or raise it there.")
-		const val ROW_PAD = 6
-		const val ROW_TEXT_HEIGHT = SettingsLayout.ROW_HEIGHT
+		const val ROW_PAD = 4
+		const val FIELD_HEIGHT = 13
+		/** The value fields: a share of the row, so labels keep their room, and no wider than needed. */
+		const val FIELD_SHARE = 0.48f
+		const val FIELD_MAX_WIDTH = 130
+		const val TEXT_FIELD_SHARE = 0.62f
+		const val TEXT_FIELD_MAX_WIDTH = 220
+		const val FIELD_PAD = 5
+		const val FIELD_RADIUS = 3
+		const val MIN_KEY_WIDTH = 28
+		const val COLOR_FIELD_WIDTH = 64
+		const val CHEVRON_WIDTH = 13
+		const val PLAY_WIDTH = 15
+		const val PLAY_GAP = 3
+		const val SLIDER_VALUE_GAP = 8
+		const val SLIDER_GRAB = 5
+		const val RESULT_PATH_LEFT = 150
+		const val RESULT_PATH_MIN_ROW = 420
+		const val RESULT_LABEL_INDENT = 14
 		const val COLOR_POPUP_WIDTH = 190
 		const val COLOR_POPUP_HEIGHT = 118
 		const val SOUND_POPUP_WIDTH = 200

@@ -108,7 +108,7 @@ object SubScreenScreenshots : ScreenshotProvider {
 		waitTicks(LAYER_TICKS)
 		val back = onClient { client -> client.gui.screen() }
 		if (back !is XclipsenNebulaScreen) throw AssertionError("Escape went to ${back?.javaClass?.name}, not the ClickGUI")
-		val selected = onClient { (Reflect.get(back, "selected") as Enum<*>?)?.name }
+		val selected = onClient { (Reflect.get(back, "openSection") as Enum<*>?)?.name }
 		if (selected != "PROFILES") throw AssertionError("The ClickGUI opened on $selected, not on Profiles")
 		parkAndCapture("back")
 	}
@@ -122,12 +122,10 @@ object SubScreenScreenshots : ScreenshotProvider {
 		parkAndCapture("detail")
 	}
 
+	/** Scrolls the form to its group [label]. */
 	private fun ScreenshotDriver.clickTab(label: String) {
-		val box = sub { it.panel().tabBox(label) }
-		click(box.centerX, box.centerY)
+		sub { it.panel().revealGroup(label) }
 		waitTicks(2)
-		val active = sub { it.panel().activeTabLabel() }
-		if (active != label) throw AssertionError("Expected the \"$label\" tab, found \"$active\"")
 	}
 
 	private fun ScreenshotDriver.parkAndCapture(label: String) {

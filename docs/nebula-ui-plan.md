@@ -1,5 +1,9 @@
 # Nebula UI Rework
 
+**Superseded in part (la, 2027-01-01):** the three columns, module cards, settings tabs and the Purple Sky backdrop below are
+gone. The menu now has tabs on top, one searchable module list with filter chips, and the settings open below the
+module's row in up to three columns (`developer-guide.md`, chapters 0d and 6). The rest still holds.
+
 The plan for replacing the ClickGUI and restyling every mod screen. The decisions below were agreed with la on 2026-12-08. Keep the status markers current while implementing.
 
 Status markers: `[ ]` pending, `[-]` in progress, `[x]` completed, `[!]` blocked.

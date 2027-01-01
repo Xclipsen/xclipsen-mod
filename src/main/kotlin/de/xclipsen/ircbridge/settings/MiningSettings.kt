@@ -340,7 +340,7 @@ internal object MiningSettings {
 					"the Mithril spots. It always throws Pickobulus at the best Mithril cluster, also with Use Pickaxe Ability off.",
 			)
 			toggle("Gourmand Alert", { it.autoMinerGourmandAlertEnabled }, { config, value -> config.autoMinerGourmandAlertEnabled = value })
-			soundWithPlay(
+			sound(
 				"Gourmand Sound", AutoMinerOptions.gourmandSoundFields,
 				description = "Plays when Don Expresso is about to leave, so you can hand in your Tasty Mithril.",
 				enabledWhen = autoMinerGourmandAlert,
@@ -356,7 +356,7 @@ internal object MiningSettings {
 				description = "Prefers the blocks that make this shaft type more likely.",
 				enabledWhen = autoMinerHunting,
 			)
-			soundWithPlay("Portal Sound", AutoMinerOptions.portalSoundFields, enabledWhen = autoMinerHunting)
+			sound("Portal Sound", AutoMinerOptions.portalSoundFields, enabledWhen = autoMinerHunting)
 		}
 		minerSafetyAndDisplay(AutoMinerOptions.engine.fields)
 		normalize(AutoMinerOptions::normalize)
@@ -380,7 +380,7 @@ internal object MiningSettings {
 				"Stop at Mineshaft", { it.commissionMacroStopAtMineshaft }, { config, value -> config.commissionMacroStopAtMineshaft = value },
 				description = "Stops when a Glacite Mineshaft portal appears. Off, it only tells you in chat and goes on.",
 			)
-			soundWithPlay("Mineshaft Sound", CommissionMacroOptions.mineshaftSoundFields, description = "Plays when a Mineshaft portal appears.")
+			sound("Mineshaft Sound", CommissionMacroOptions.mineshaftSoundFields, description = "Plays when a Mineshaft portal appears.")
 		}
 		group("Mining") {
 			toggle(
@@ -447,7 +447,7 @@ internal object MiningSettings {
 				"Mineshaft Alert", { it.routeMinerMineshaftAlertEnabled }, { config, value -> config.routeMinerMineshaftAlertEnabled = value },
 				description = "Plays a sound when a Glacite Mineshaft portal appears. The chat says so either way, and the macro goes on.",
 			)
-			soundWithPlay("Mineshaft Sound", RouteMinerOptions.mineshaftSoundFields, enabledWhen = { it.routeMinerMineshaftAlertEnabled })
+			sound("Mineshaft Sound", RouteMinerOptions.mineshaftSoundFields, enabledWhen = { it.routeMinerMineshaftAlertEnabled })
 			minerLook(RouteMinerOptions.engine.fields)
 			minerIdleTimeout(
 				RouteMinerOptions.engine.fields,

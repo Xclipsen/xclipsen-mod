@@ -280,8 +280,8 @@ object EditorScreenshots : ScreenshotProvider {
 		waitTicks(SETTLE_TICKS)
 		clickRow(1)
 		parkAndCapture("from-default")
-		val slider = sub { it.panel().rowBox("All Enderman sounds") }
-		click(slider.left + 8.0, slider.centerY)
+		val slider = sub { it.panel().railBox("All Enderman sounds") }
+		click(slider.left.toDouble(), slider.centerY)
 		waitTicks(SETTLE_TICKS)
 		parkAndCapture("muted-in-set")
 		// Escape would only clear the search first.
@@ -329,8 +329,8 @@ object EditorScreenshots : ScreenshotProvider {
 		sub { (Reflect.get(it.screen, "list") as XclipsenNebulaList).searchField!!.value = "campfire cosy" }
 		waitTicks(1)
 		clickRow(0)
-		val slider = sub { it.panel().rowBox("All Fire and smoke particles") }
-		click(slider.left + 8.0, slider.centerY)
+		val slider = sub { it.panel().railBox("All Fire and smoke particles") }
+		click(slider.left.toDouble(), slider.centerY)
 		waitTicks(SETTLE_TICKS)
 		sub { (Reflect.get(it.screen, "list") as XclipsenNebulaList).searchField!!.value = "" }
 		waitTicks(SETTLE_TICKS)
@@ -397,8 +397,8 @@ object EditorScreenshots : ScreenshotProvider {
 		parkAndCapture("pitch")
 
 		// The left end of the group's slider: every Note Block sound is off, the pitch range keeps its own level.
-		val slider = sub { it.panel().rowBox("All Note Block sounds") }
-		click(slider.left + 8.0, slider.centerY)
+		val slider = sub { it.panel().railBox("All Note Block sounds") }
+		click(slider.left.toDouble(), slider.centerY)
 		waitTicks(SETTLE_TICKS)
 		parkAndCapture("group-muted")
 
@@ -675,7 +675,7 @@ object EditorScreenshots : ScreenshotProvider {
 		waitTicks(LAYER_TICKS)
 		val back = onClient { client -> client.gui.screen() }
 		if (back !is XclipsenNebulaScreen) throw AssertionError("Escape went to ${back?.javaClass?.name}, not the ClickGUI")
-		val selected = onClient { (Reflect.get(back, "selected") as Enum<*>?)?.name }
+		val selected = onClient { (Reflect.get(back, "openSection") as Enum<*>?)?.name }
 		if (selected != section) throw AssertionError("The ClickGUI opened on $selected, not on $section")
 		parkAndCapture("back")
 	}
@@ -686,12 +686,10 @@ object EditorScreenshots : ScreenshotProvider {
 		waitTicks(SETTLE_TICKS)
 	}
 
+	/** Scrolls the form to its group [label]. */
 	private fun ScreenshotDriver.clickTab(label: String) {
-		val box = sub { it.panel().tabBox(label) }
-		click(box.centerX, box.centerY)
+		sub { it.panel().revealGroup(label) }
 		waitTicks(2)
-		val active = sub { it.panel().activeTabLabel() }
-		if (active != label) throw AssertionError("Expected the \"$label\" tab, found \"$active\"")
 	}
 
 	private fun ScreenshotDriver.clickFooter(label: String) {

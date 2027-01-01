@@ -7,7 +7,6 @@ import de.xclipsen.ircbridge.EspBoxStyle
 import de.xclipsen.ircbridge.FireFreezeFeature
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.SlayerFeature
-import de.xclipsen.ircbridge.XclipsenSoundPickerRenderer
 import de.xclipsen.ircbridge.fairysouls.AutoFairySoulsBot
 import de.xclipsen.ircbridge.fairysouls.FairySouls
 import de.xclipsen.ircbridge.mobkill.MobKillingBot
@@ -180,10 +179,6 @@ internal object SkyBlockSettings {
 				{ it.dailiesReminderSoundPitch }, { config, value -> config.dailiesReminderSoundPitch = value },
 				enabledWhen = dailiesReminders,
 			)
-			button("Test Sound", enabledWhen = dailiesReminders) { context ->
-				val config = context.config
-				XclipsenSoundPickerRenderer.preview(config.dailiesReminderSoundId, config.dailiesReminderSoundVolume, config.dailiesReminderSoundPitch)
-			}
 		}
 		group("HUD") {
 			toggle("HUD", { it.dailiesHudEnabled }, { config, value -> config.dailiesHudEnabled = value })

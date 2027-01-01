@@ -179,7 +179,6 @@ object PestTimerFeature {
 		lastEvent = "world-change"
 	}
 
-	fun playPreview(config: BridgeConfig) = playSound(config)
 
 	fun statusLine(): String {
 		val config = XclipsenIrcBridgeClient.instance?.config()

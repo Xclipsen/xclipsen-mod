@@ -1,6 +1,5 @@
 package de.xclipsen.ircbridge.settings
 
-import de.xclipsen.ircbridge.XclipsenSoundPickerRenderer
 import de.xclipsen.ircbridge.autominer.AutoMinerOptions
 import de.xclipsen.ircbridge.autominer.MinerFields
 import de.xclipsen.ircbridge.autominer.SoundFields
@@ -52,20 +51,17 @@ internal fun SettingsFormBuilder.minerSafetyAndDisplay(fields: MinerFields) {
 		)
 		toggle("Low Health", fields.failsafeLowHealth::get, fields.failsafeLowHealth::set)
 		toggle("Failsafe Alert", fields.failsafeAlert::get, fields.failsafeAlert::set)
-		soundWithPlay("Alert Sound", fields.failsafeSound, enabledWhen = fields.failsafeAlert::get)
+		sound("Alert Sound", fields.failsafeSound, enabledWhen = fields.failsafeAlert::get)
 	}
 	group("Display") {
 		toggle("Status HUD", fields.statusHud::get, fields.statusHud::set)
 	}
 }
 
-/** A sound and the button that plays it. */
-internal fun SettingGroupBuilder.soundWithPlay(label: String, fields: SoundFields, description: String? = null, enabledWhen: ConfigCondition? = null) {
+/** A sound setting over [fields]. */
+internal fun SettingGroupBuilder.sound(label: String, fields: SoundFields, description: String? = null, enabledWhen: ConfigCondition? = null) {
 	sound(
 		label, fields.id::get, fields.id::set, fields.volume::get, fields.volume::set, fields.pitch::get, fields.pitch::set,
 		description = description, enabledWhen = enabledWhen,
 	)
-	button("Play $label", enabledWhen = enabledWhen) { context ->
-		XclipsenSoundPickerRenderer.preview(fields.id.get(context.config), fields.volume.get(context.config), fields.pitch.get(context.config))
-	}
 }

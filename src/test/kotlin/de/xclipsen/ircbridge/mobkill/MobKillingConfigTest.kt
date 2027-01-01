@@ -149,7 +149,6 @@ class MobKillingConfigTest {
 
 	@Test
 	fun `the settings of the module`() {
-		assertTrue(module.usesTabs)
 		assertEquals(listOf("Mobs", "Slayer", "Healing", "Safety"), module.groups.map { it.label })
 		assertEquals(
 			listOf(

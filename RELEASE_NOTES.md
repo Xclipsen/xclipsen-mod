@@ -17,7 +17,7 @@ The file is bundled into the core JAR and read by `ReleaseNotes.kt`; `ReleaseNot
 
 - New Sven Solver: marks the wolf to hit in your Sven fight, tiers I to V, pups and chiefs
 - New Sound and Particle Manager: 0 to 200%, sets per profile; /xclipsen sounds, particles
-- New ClickGUI: Purple Sky design with search; press B for the new Macro Launcher
+- New Menu: tabs for every editor, one list with search; press B for the Macro Launcher
 - New Spotify Lyrics: the Spotify song and its synced lyrics as a SkyBlock HUD card, via Spotifast
 - New SkyBlock: macros Mob Killing and Auto Fairy Souls, /path <npc> walks you to almost any NPC
 - New Mining Macros: Auto Miner, Commission Macro for Glacite, Route Miner round the ores you tick

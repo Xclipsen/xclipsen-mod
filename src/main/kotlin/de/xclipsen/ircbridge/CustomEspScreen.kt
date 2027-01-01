@@ -37,7 +37,7 @@ import java.util.Locale
 class CustomEspScreen(
 	parent: Screen?,
 	mod: XclipsenIrcBridgeClient,
-) : XclipsenNebulaSubScreen(parent, mod, ConfigSection.CUSTOM_ESP, "Custom ESP", "Search rules (Ctrl+F)") {
+) : XclipsenNebulaSubScreen(parent, mod, ConfigSection.CUSTOM_ESP, "Custom ESP", "Search rules (Ctrl+F)", menuTab = XclipsenMenuTab.ESP) {
 	private enum class View { DETAILS, TEMPLATES, SKINS }
 
 	private val rules = mod.config().espRules.map(EspRule::copy).toMutableList()

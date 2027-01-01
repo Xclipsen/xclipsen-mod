@@ -5,20 +5,17 @@ import de.xclipsen.ircbridge.ActivityProfile
 import de.xclipsen.ircbridge.BridgeConfig
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import de.xclipsen.ircbridge.XclipsenNebulaScreen
-import de.xclipsen.ircbridge.XclipsenNebulaTabs
 import de.xclipsen.ircbridge.settings.SettingsRow
 import net.minecraft.client.Minecraft
-import net.minecraft.client.gui.components.EditBox
 import java.util.UUID
 
 /**
- * The Nebula ClickGUI: every category with an interesting module selected, a second tab, the search with setting
- * matches and the jump to one, the colour and sound pickers, hover and keyboard focus, and the compact layout (run it
- * at a GUI scale where the window is narrower than the compact width, e.g. GUI scale 3 at 1280x720).
+ * The menu's Modules tab: every category with an interesting module open, a second group of its settings, the search with
+ * modules and settings and the jump to one, the colour and sound pickers, hover and keyboard focus.
  *
- * Before a target opens, a few modules are switched on in the local config, so the cards show a mix of switches.
- * Positions for clicks come from the screen's own cached layout (through [Reflect]), so they are right at every GUI
- * scale; every scripted step checks that it reached the expected state instead of capturing the wrong one.
+ * Before a target opens, a few modules are switched on in the local config, so the list shows a mix of switches.
+ * Positions for clicks come from the screen's own cached layout (through [Reflect]), so they are right at every window
+ * size; every scripted step checks that it reached the expected state instead of capturing the wrong one.
  */
 object NebulaScreenshots : ScreenshotProvider {
 	/** Category (enum name) and the module (`ConfigSection` name) selected when the screen opens. */
@@ -40,14 +37,15 @@ object NebulaScreenshots : ScreenshotProvider {
 
 	private const val FLASH_CAPTURE_TICKS = 2
 	private const val HOVER_TICKS = 6
-	private const val OVERLAY_TICKS = 8
+	/** In narrower rows a search result shows no path (see `XclipsenSettingsPanel`). */
+	private const val RESULT_PATH_MIN_ROW = 420
 
 	override fun registerScreenshots(screens: ScreenshotScreens) {
 		for ((category, section) in CATEGORY_TARGETS) {
 			val tab = SECOND_TABS[category]
 			screens.register(
 				name = "nebula-${category.lowercase()}",
-				description = "Nebula ClickGUI, $category with $section selected" + (tab?.let { "; also its \"$it\" tab" } ?: "") +
+				description = "Modules, $category with $section open" + (tab?.let { "; also its \"$it\" group" } ?: "") +
 					(if (section == "INTERFACE") "; also the accent colour picker" else ""),
 				needsWorld = true,
 				script = categoryScript(section, tab),
@@ -56,13 +54,13 @@ object NebulaScreenshots : ScreenshotProvider {
 
 		screens.register(
 			name = "nebula-main",
-			description = "Nebula ClickGUI with its default selection (first category, first module with settings)",
+			description = "Modules, Mining with Commissions open",
 			needsWorld = true,
 		) { client -> openNebula(client, "MINING", "COMMISSIONS") }
 
 		screens.register(
 			name = "nebula-fairysouls",
-			description = "SkyBlock with Auto Fairy Souls selected: its settings, the Islands tab with All Islands off and on, then its card found by the search; in the compact layout the detail overlay instead of the tab",
+			description = "SkyBlock with Auto Fairy Souls selected: its settings, the islands with All Islands off and on, then the module found by the search",
 			needsWorld = true,
 			script = {
 				soulIslands()
@@ -72,14 +70,14 @@ object NebulaScreenshots : ScreenshotProvider {
 
 		screens.register(
 			name = "nebula-search",
-			description = "Nebula search for \"sound\" with setting matches under the cards, then the jump to one (mid-flash)",
+			description = "The search for \"sound\" with modules and settings, then the jump to one in its module (mid-flash)",
 			needsWorld = true,
 			script = { searchAndJump() },
 		) { client -> openNebula(client, "MINING", "COMMISSIONS") }
 
 		screens.register(
 			name = "nebula-pickaxe",
-			description = "Pickaxe Cooldown: a hovered card, a keyboard-focused row and the alert sound picker",
+			description = "Pickaxe Cooldown: a hovered module, a keyboard-focused setting and the alert sound picker",
 			needsWorld = true,
 			script = { hoverFocusAndSound() },
 		) { client -> openNebula(client, "MINING", "PICKAXE_COOLDOWN") }
@@ -92,21 +90,21 @@ object NebulaScreenshots : ScreenshotProvider {
 
 		screens.register(
 			name = "nebula-autominer",
-			description = "Mining with Auto Miner selected: its Start tab, then the Mining tab",
+			description = "Mining with Auto Miner open, down to its Mining group",
 			needsWorld = true,
 			script = { selectTab("Mining") },
 		) { client -> openNebula(client, "MINING", "AUTO_MINER") }
 
 		screens.register(
 			name = "nebula-commissionmacro",
-			description = "Mining with Commission Macro selected: its Start tab, then the Events tab (pigeon, Stop at Mineshaft)",
+			description = "Mining with Commission Macro open, down to its Events group (pigeon, Stop at Mineshaft)",
 			needsWorld = true,
 			script = { selectTab("Events") },
 		) { client -> openNebula(client, "MINING", "COMMISSION_MACRO") }
 
 		screens.register(
 			name = "nebula-routeminer",
-			description = "Mining with Route Miner selected: its Start tab, then the Ores tab (one switch per ore)",
+			description = "Mining with Route Miner open, down to its Ores group (one switch per ore)",
 			needsWorld = true,
 			script = { selectTab("Ores") },
 		) { client -> openNebula(client, "MINING", "ROUTE_MINER") }
@@ -141,13 +139,6 @@ object NebulaScreenshots : ScreenshotProvider {
 			needsWorld = true,
 			script = { restoringConfig { openRowPopup("Profile on Start", "dropdownPopup", "profiles") } },
 		) { client -> openMacroStart(client) }
-
-		screens.register(
-			name = "nebula-compact",
-			description = "Compact Nebula layout (icon sidebar, one card column): an icon tooltip and the detail overlay",
-			needsWorld = true,
-			script = { compactOverlay() },
-		) { client -> openNebula(client, "MINING", "COMMISSIONS") }
 	}
 
 	private fun categoryScript(section: String, tab: String?): (ScreenshotDriver.() -> Unit)? = when {
@@ -224,18 +215,16 @@ object NebulaScreenshots : ScreenshotProvider {
 
 	// ── Scripts ─────────────────────────────────────────────────────────────
 
+	/** Scrolls the open module to its settings group [label]. */
 	private fun ScreenshotDriver.selectTab(label: String) {
-		val box = nebula { it.tabBox(label) }
-		click(box.centerX, box.centerY)
+		nebula { it.revealGroup(label) }
 		waitTicks(2)
-		val active = nebula { it.activeTabLabel() }
-		if (active != label) throw AssertionError("Expected the \"$label\" tab, found \"$active\"")
-		parkAndCapture("tab-${label.lowercase()}")
+		parkAndCapture("group-${label.lowercase()}")
 	}
 
 	/** Clicks the settings row labelled [label] and captures the popup that opens (the screen field [popupField]). */
 	private fun ScreenshotDriver.openRowPopup(label: String, popupField: String, captureLabel: String) {
-		val box = nebula { it.rowBox(label) }
+		val box = nebula { it.revealSetting(label) }
 		click(box.centerX, box.centerY)
 		waitTicks(3)
 		if (nebula { it.panelField(popupField) } == null) throw AssertionError("Clicking \"$label\" opened no popup ($popupField is null)")
@@ -243,31 +232,31 @@ object NebulaScreenshots : ScreenshotProvider {
 	}
 
 	private fun ScreenshotDriver.searchAndJump() {
-		clickWidget { it is EditBox }
+		// Typing starts the search without a click into its field.
 		type("sound")
 		waitTicks(3)
+		if (nebula { it.cardSections() }.isEmpty()) throw AssertionError("Typing started no search")
 		parkAndCapture("results")
+		if (nebula { it.rowWidth() } < RESULT_PATH_MIN_ROW) return
 
-		val line = nebula { probe -> probe.firstVisibleMatchLine() }
-		click(line.centerX, line.centerY)
+		val path = nebula { it.resultPathBox("Alert Sound") }
+		click(path.centerX, path.centerY)
 		waitTicks(FLASH_CAPTURE_TICKS)
 		context.input.setCursorPos(-1.0, -1.0)
-		if (nebula { it.panelField("flashSetting") } == null) throw AssertionError("Clicking a setting match started no flash")
+		if (nebula { it.panelField("flashSetting") } == null) throw AssertionError("Clicking a result's path did not show it in its module")
 		capture("jump")
 	}
 
 	private fun ScreenshotDriver.hoverFocusAndSound() {
-		// Hover the text of a card that is not selected (the switch would only add its own hover).
-		val card = nebula { it.cardBox("COMMISSIONS") }
-		hover(card.left + 12.0, card.centerY + 6.0)
+		val row = nebula { it.revealRow("COMMISSIONS") }
+		hover(row.left + 40.0, row.centerY)
 		waitTicks(HOVER_TICKS)
 		capture("hover")
 
-		// Up from no focus goes to the last focusable row; a second press to the one above it.
 		context.input.setCursorPos(-1.0, -1.0)
 		waitTicks(1)
-		pressKey(InputConstants.KEY_UP)
-		pressKey(InputConstants.KEY_UP)
+		// From the first row down into the settings of the open module.
+		repeat(nebula { it.cardSections().indexOf("PICKAXE_COOLDOWN") } + 3) { pressKey(InputConstants.KEY_DOWN) }
 		waitTicks(3)
 		if (nebula { it.focusedRowLabel() } == null) throw AssertionError("The arrow keys focused no settings row")
 		capture("focus")
@@ -275,18 +264,8 @@ object NebulaScreenshots : ScreenshotProvider {
 		openRowPopup("Alert Sound", "soundRow", "sound")
 	}
 
-	private fun ScreenshotDriver.compactOverlay() {
-		if (nebula { it.field("compact") } != true) throw AssertionError("The window is not compact; run this target at a larger GUI scale")
-		val icon = nebula { it.categoryBox(2) }
-		hover(icon.centerX, icon.centerY)
-		waitTicks(HOVER_TICKS)
-		capture("tooltip")
-		openOverlay("COMMISSIONS")
-	}
-
 	/** The switches of the islands, dimmed and, with All Islands on for a moment, usable. */
 	private fun ScreenshotDriver.soulIslands() {
-		if (nebula { it.field("compact") } == true) return
 		selectTab("Islands")
 		repeat(2) { count ->
 			val box = nebula { it.rowBox("All Islands") }
@@ -296,22 +275,12 @@ object NebulaScreenshots : ScreenshotProvider {
 		}
 	}
 
-	/** Searches for [text], which must show the card of [section], and opens it where the settings are an overlay. */
+	/** Searches for [text], which must show the module [section]. */
 	private fun ScreenshotDriver.searchedCard(text: String, section: String) {
-		clickWidget { it is EditBox }
 		type(text)
 		waitTicks(3)
 		if (section !in nebula { it.cardSections() }) throw AssertionError("Searching \"$text\" does not show $section")
-		parkAndCapture("card")
-		if (nebula { it.field("compact") } == true) openOverlay(section)
-	}
-
-	private fun ScreenshotDriver.openOverlay(section: String) {
-		val card = nebula { it.cardBox(section) }
-		click(card.left + 12.0, card.centerY + 6.0)
-		waitTicks(OVERLAY_TICKS)
-		if (nebula { it.field("overlayOpen") } != true) throw AssertionError("Clicking the card opened no detail overlay")
-		parkAndCapture("overlay")
+		parkAndCapture("search")
 	}
 
 	private fun ScreenshotDriver.parkAndCapture(label: String) {
@@ -333,87 +302,82 @@ object NebulaScreenshots : ScreenshotProvider {
  * missing name.
  */
 internal class NebulaProbe(private val screen: XclipsenNebulaScreen) {
-	private val pad = constant("PAD")
 	private val panel: Any = Reflect.get(screen, "panel")!!
 
 	fun field(name: String): Any? = Reflect.get(screen, name)
 
 	fun panelField(name: String): Any? = Reflect.get(panel, name)
 
-	private fun int(name: String): Int = Reflect.int(screen, name)
-
-	private fun constant(name: String): Int = Reflect.constant(XclipsenNebulaScreen::class.java, name) as Int
-
-	private fun cards(): List<Any> = (field("cards") as List<*>).filterNotNull()
-
-	/** `ConfigSection` names of the module cards shown (e.g. the search results). */
-	fun cardSections(): List<String> = cards().mapNotNull { (Reflect.get(it, "section") as Enum<*>?)?.name }
-
-	/** The on-screen box of the card of the module [section] (a `ConfigSection` name). */
-	fun cardBox(section: String): Box {
-		val card = cards().firstOrNull { (Reflect.get(it, "section") as Enum<*>?)?.name == section }
-			?: throw AssertionError("No card for $section")
-		return boxOf(card)
+	private fun rows(): List<Any> {
+		Reflect.call(screen, "ensureRows")
+		return (field("moduleRows") as List<*>).filterNotNull()
 	}
 
-	private fun boxOf(card: Any): Box {
-		val left = int("midLeft") + pad + Reflect.int(card, "x")
-		val top = cardsTop() + Reflect.int(card, "y") - int("cardScroll")
-		return Box(left, top, left + Reflect.int(card, "width"), top + Reflect.int(card, "height"))
+	private fun sectionOf(row: Any): String? = (Reflect.get(row, "section") as Enum<*>?)?.name
+
+	/** `ConfigSection` names of the modules listed (e.g. the search results). */
+	fun cardSections(): List<String> = rows().mapNotNull(::sectionOf)
+
+	/** Scrolls the row of the module [section] (a `ConfigSection` name) into view and returns the box of its first line. */
+	fun revealRow(section: String): Box {
+		val row = rows().firstOrNull { sectionOf(it) == section } ?: throw AssertionError("No row for $section")
+		val height = Reflect.constant(XclipsenNebulaScreen::class.java, "ROW_HEIGHT") as Int
+		val top = Reflect.int(row, "top")
+		Reflect.call(screen, "reveal", top, top + height)
+		val clipTop = Reflect.int(field("listClip")!!, "top")
+		val y = clipTop + top - Reflect.int(screen, "scroll")
+		return Box(Reflect.int(screen, "contentLeft"), y, Reflect.int(screen, "contentRight"), y + height)
 	}
 
-	private fun cardsTop(): Int = Reflect.call(screen, "cardsTop") as Int
+	fun rowWidth(): Int = Reflect.call(panel, "rowWidth") as Int
 
-	/** The first setting match line (one that jumps) lying fully inside the visible card area. */
-	fun firstVisibleMatchLine(): Box {
-		val areaTop = cardsTop()
-		val areaBottom = int("winBottom") - pad
-		for (card in cards()) {
-			if (Reflect.get(card, "section") == null) continue
-			val box = boxOf(card)
-			for (line in (Reflect.get(card, "matchLines") as List<*>).filterNotNull()) {
-				if (Reflect.get(line, "entry") == null) continue
-				val top = box.top + Reflect.int(line, "offset")
-				if (top < areaTop || top + 9 > areaBottom) continue
-				return Box(box.left + constant("CARD_PAD"), top, box.right - constant("CARD_PAD"), top + 8)
-			}
-		}
-		throw AssertionError("The search shows no visible setting match")
+	/** The path of the search result [label]; a click on it opens the module there. */
+	fun resultPathBox(label: String): Box {
+		val box = revealSetting(label)
+		return Box(box.left + 152, box.top, box.left + 190, box.bottom)
 	}
 
-	fun categoryBox(index: Int): Box {
-		val top = Reflect.call(screen, "categoryTop", index) as Int
-		return Box(int("winLeft") + 4, top, int("sideRight") - 4, top + int("categoryRowHeight"))
-	}
+	fun revealGroup(label: String): Box = PanelProbe(panel).revealGroup(label)
 
-	fun tabBox(label: String): Box = PanelProbe(panel).tabBox(label)
+	fun revealSetting(label: String): Box = PanelProbe(panel).revealRow(label)
 
-	fun activeTabLabel(): String? = PanelProbe(panel).activeTabLabel()
-
-	fun rowBox(label: String): Box = PanelProbe(panel).rowBox(label)
+	fun rowBox(label: String): Box = revealSetting(label)
 
 	fun focusedRowLabel(): String? = PanelProbe(panel).focusedRowLabel()
 }
 
 /** Reads the shared settings panel (`XclipsenSettingsPanel`) of a Nebula screen or sub-screen through [Reflect]. */
 internal class PanelProbe(private val panel: Any) {
-	private fun tabs(): XclipsenNebulaTabs = Reflect.get(panel, "tabs") as XclipsenNebulaTabs
-
-	/** The on-screen box of the tab labelled [label]. */
-	fun tabBox(label: String): Box {
-		val tabs = tabs()
-		val index = tabs.labels.indexOf(label)
-		if (index < 0) throw AssertionError("No tab \"$label\" (tabs: ${tabs.labels.joinToString()})")
-		val left = Reflect.int(panel, "left")
-		val top = Reflect.int(panel, "top")
-		return Box(left + tabs.left(index), top, left + tabs.right(index), top + XclipsenNebulaTabs.HEIGHT)
+	private fun rows(): List<SettingsRow> {
+		val layout = Reflect.call(panel, "ensureLayout") ?: throw AssertionError("No settings layout")
+		return (Reflect.call(layout, "getRows") as List<*>).filterIsInstance<SettingsRow>()
 	}
 
-	fun activeTabLabel(): String? = tabs().labels.getOrNull(Reflect.int(panel, "tab"))
+	/** Scrolls the group captioned [label] into view, its last row first, and returns the caption's box. */
+	fun revealGroup(label: String): Box {
+		val rows = rows()
+		val start = rows.indexOfFirst { it.caption == label }
+		if (start < 0) throw AssertionError("No group \"$label\" (groups: ${rows.mapNotNull { it.caption }.joinToString()})")
+		val end = (start + 1 until rows.size).firstOrNull { rows[it].caption != null } ?: rows.size
+		Reflect.call(panel, "ensureVisible", rows[end - 1])
+		Reflect.call(panel, "ensureVisible", rows[start])
+		return boxOf(rows[start])
+	}
 
 	/** The box of the visible settings row labelled [label] (the [occurrence]-th one, counting from 0). */
 	fun rowBox(label: String, occurrence: Int = 0): Box {
-		val bounds = Reflect.call(panel, "rowBounds", row(label, occurrence))!!
+		return boxOf(row(label, occurrence))
+	}
+
+	/** The rail of the slider [label]; a click on its left edge sets the lowest value. */
+	fun railBox(label: String): Box {
+		val row = row(label, 0)
+		val box = boxOf(row)
+		return Box(Reflect.call(panel, "railLeft", row) as Int, box.top, Reflect.call(panel, "railRight", row) as Int, box.bottom)
+	}
+
+	private fun boxOf(row: SettingsRow): Box {
+		val bounds = Reflect.call(panel, "rowBounds", row)!!
 		return Box(Reflect.int(bounds, "left"), Reflect.int(bounds, "top"), Reflect.int(bounds, "right"), Reflect.int(bounds, "bottom"))
 	}
 
@@ -424,8 +388,7 @@ internal class PanelProbe(private val panel: Any) {
 	}
 
 	private fun row(label: String, occurrence: Int): SettingsRow {
-		val layout = Reflect.call(panel, "ensureLayout") ?: throw AssertionError("No settings layout")
-		return (Reflect.call(layout, "getRows") as List<*>).filterIsInstance<SettingsRow>()
+		return rows()
 			.filter { it.setting?.label == label }
 			.getOrNull(occurrence)
 			?: throw AssertionError("No visible settings row \"$label\" #$occurrence")

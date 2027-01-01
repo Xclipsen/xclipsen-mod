@@ -16,8 +16,9 @@ import net.minecraft.world.item.ItemStack
 import java.util.Locale
 
 /**
- * The base of every Nebula sub-screen (Profiles, Waypoints, Custom ESP, Dailies, ...): the same backdrop and glass
- * window as the ClickGUI, a header with a back arrow, the breadcrumb `<category> › <module>` and the title, an optional
+ * The base of every Nebula sub-screen (Profiles, Waypoints, Custom ESP, Dailies, ...): the same window as
+ * the menu, its tabs on top ([XclipsenMenuBar]) or, for a screen that is no tab ([menuTab] null), a header with a back
+ * arrow, the breadcrumb `<category> › <module>` and the title, an optional
  * list pane ([XclipsenNebulaList]) beside a detail pane that shows a declarative [SettingsForm] through the shared
  * [XclipsenSettingsPanel], and a footer with the status line and right-aligned [FooterAction]s.
  *
@@ -57,10 +58,13 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	private val fullCanvas: Boolean = false,
 	/** False for a list-only screen: no detail pane, a click or Enter on a row activates it (see the class comment). */
 	private val hasDetail: Boolean = true,
+	/** The menu tab this screen is: it shows the menu bar in place of the back arrow, breadcrumb and title. */
+	private val menuTab: XclipsenMenuTab? = null,
 ) : Screen(Component.literal(title)) {
 	init {
 		require(!fullCanvas || !hasList) { "A full-canvas screen has no list" }
 		require(hasDetail || hasList && !fullCanvas) { "A list-only screen needs its list" }
+		require(menuTab == null || hasDetail && !fullCanvas) { "A menu tab needs the full window" }
 	}
 
 	/** A footer button; [enabled], [visible] and the labels are read on layout and per frame (keep them cheap). */
@@ -189,7 +193,11 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	private var headerPanel = XclipsenPickerBounds(0, 0, 0, 0)
 	private var footerPanel = XclipsenPickerBounds(0, 0, 0, 0)
 
-	private val openStart = XclipsenMotion.now()
+	private val menuBar: XclipsenMenuBar? = if (menuTab == null) null else XclipsenMenuBar(font)
+	/** The subtitle has no room beside the tabs, so the status line shows it while it is empty. */
+	private var subtitleInStatus = false
+
+	private val openStart = XclipsenNebulaChrome.openAnimationStart()
 	private var layerStart = 0L
 	private val hover = XclipsenMotionSlot(XclipsenMotion.FAST_MILLIS)
 	private var focusIndex = -1
@@ -472,7 +480,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 			return
 		}
 
-		XclipsenNebulaChrome.beginWindow(context, width, height, window, accent, open)
+		XclipsenNebulaChrome.beginWindow(context, width, height, window, open)
 		drawHeader(context, accent)
 		if (hasList && (!compact || detailOpen && XclipsenMotion.isRunning(layerStart, XclipsenMotion.STANDARD_MILLIS) || !detailOpen)) {
 			drawList(context, accent, mouseX, mouseY, delta)
@@ -503,6 +511,14 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 
 	/** Back arrow, breadcrumb and title at the header origin, the subtitle right-aligned (or after the title on a full canvas). */
 	private fun drawHeader(context: GuiGraphicsExtractor, accent: XclipsenAccentPalette) {
+		if (menuBar != null && menuTab != null) {
+			menuBar.draw(context, accent, menuTab, hover, if (keyboardFocus()) XclipsenMenuTab.entries.getOrNull(focusIndex) else null)
+			if (subtitleShown.isNotEmpty()) {
+				val textTop = window.top + (XclipsenMenuBar.HEIGHT - font.lineHeight) / 2 + 1
+				context.text(font, subtitleShown, window.right - PAD - font.width(subtitleShown), textTop, XclipsenUiTokens.NEBULA_TEXT_MUTED, false)
+			}
+			return
+		}
 		XclipsenNebulaChrome.drawTitleBlock(context, font, headerLeft, headerTop, breadcrumb, titleShown, hover.amount(BACK_TARGET))
 		if (subtitleShown.isNotEmpty()) {
 			val subtitleLeft = if (fullCanvas) headerLeft + font.width(titleShown) + PAD else window.right - PAD - font.width(subtitleShown)
@@ -616,7 +632,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		}
 		if (statusDirty) {
 			statusDirty = false
-			statusShown = XclipsenNebulaChrome.trim(font, status.ifEmpty { idleStatus }, firstLeft - footerLeft - PAD)
+			statusShown = XclipsenNebulaChrome.trim(font, status.ifEmpty { idleStatus }.ifEmpty { if (subtitleInStatus) subtitle else "" }, firstLeft - footerLeft - PAD)
 		}
 		if (statusShown.isNotEmpty()) {
 			val error = if (status.isEmpty()) idleStatusError else statusError
@@ -652,6 +668,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		if (target !== SEARCH_TARGET) setFocused(null)
 		when (target) {
 			BACK_TARGET -> onClose()
+			is XclipsenMenuTab -> if (button == InputConstants.MOUSE_BUTTON_LEFT) openTab(target)
 			LAYER_BACK_TARGET -> closeDetail()
 			SEARCH_TARGET -> list.searchField?.let {
 				setFocused(it)
@@ -800,6 +817,24 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		return false
 	}
 
+	/** Saves like Close, then shows [tab] with the same way back; a screen that cannot save stays and says why. */
+	private fun openTab(tab: XclipsenMenuTab) {
+		if (tab == menuTab) return
+		val blocked = tab.blockedReason(mod)
+		if (blocked != null) {
+			setStatus(blocked, true)
+			return
+		}
+		if (tab == XclipsenMenuTab.MODULES) {
+			onClose()
+			return
+		}
+		if (!save(closing = true)) return
+		closed = true
+		tab.open(mod, parent)
+		if (minecraft.gui.screen() === this) closed = false
+	}
+
 	private fun pressFooter(action: FooterAction) {
 		if (!action.enabled() || !action.shown) return
 		if (action.confirmLabel != null) {
@@ -866,10 +901,13 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 
 	// region Keyboard focus
 
-	/** Focus order: back arrow, the compact layer's back row, list tools, list search, the list, the panel, the footer. */
-	private fun layerBackFocus(): Int = if (compact && detailOpen) BACK_FOCUS + 1 else -1
+	/** The header's focusable parts: the tabs, or the back arrow. */
+	private fun headerFocusCount(): Int = if (menuTab != null) XclipsenMenuTab.entries.size else BACK_FOCUS + 1
 
-	private fun toolFocusStart(): Int = BACK_FOCUS + 1 + if (compact && detailOpen) 1 else 0
+	/** Focus order: the tabs or the back arrow, the compact layer's back row, list tools, list search, the list, the panel, the footer. */
+	private fun layerBackFocus(): Int = if (compact && detailOpen) headerFocusCount() else -1
+
+	private fun toolFocusStart(): Int = headerFocusCount() + if (compact && detailOpen) 1 else 0
 
 	private fun toolFocusCount(): Int = if (listVisible()) tools.size else 0
 
@@ -892,7 +930,9 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 
 	private fun moveFocus(direction: Int) {
 		val count = focusCount()
-		focusIndex = if (focusIndex < 0) (if (direction > 0) 0 else count - 1) else Math.floorMod(focusIndex + direction, count)
+		// The first step skips the tabs; they come after the footer, or with Shift+Tab.
+		val first = if (menuTab != null) headerFocusCount().coerceAtMost(count - 1) else 0
+		focusIndex = if (focusIndex < 0) (if (direction > 0) first else count - 1) else Math.floorMod(focusIndex + direction, count)
 		if (focusIndex == searchFocusIndex()) list.searchField?.let(::setFocused)
 		if (focusIndex == listFocusIndex()) list.ensureSelectedVisible()
 		panel.focus = panelFocus()
@@ -904,6 +944,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		val toolIndex = focusIndex - toolFocusStart()
 		val footerIndex = focusIndex - footerFocusStart()
 		when {
+			menuTab != null && focusIndex < headerFocusCount() -> openTab(XclipsenMenuTab.entries[focusIndex])
 			focusIndex == BACK_FOCUS -> onClose()
 			focusIndex == layerBackFocus() -> closeDetail()
 			toolIndex in 0 until toolFocusCount() -> tools[toolIndex].let { if (it.enabled()) it.action() }
@@ -934,6 +975,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 			XclipsenNebulaChrome.windowBounds(width, height, LIST_ONLY_MAX_WIDTH, listOnlyHeight())
 		}
 		popupViewport = XclipsenPickerBounds(window.left + 4, window.top + 4, window.right - 4, window.bottom - 4)
+		menuBar?.layout(window)
 		headerLeft = window.left + PAD
 		headerTop = window.top + PAD
 		footerLeft = window.left + PAD
@@ -1093,6 +1135,14 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 
 	private fun trimSubtitle() {
 		subtitleDirty = false
+		if (menuBar != null) {
+			val room = window.right - PAD - menuBar.tabsRight - PAD * 2
+			val fits = font.width(subtitle) <= room
+			subtitleShown = if (fits) subtitle else ""
+			subtitleInStatus = !fits
+			statusDirty = true
+			return
+		}
 		if (!fullCanvas) {
 			subtitleShown = XclipsenNebulaChrome.trim(font, subtitle, window.right - PAD - (headerLeft + font.width(titleShown) + PAD * 2))
 			return
@@ -1128,7 +1178,11 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	private fun targetAt(mouseX: Int, mouseY: Int): Any? {
 		if (panel.blocksPointer()) return null
 		if (fullCanvas) return fullCanvasTargetAt(mouseX, mouseY)
-		if (XclipsenNebulaChrome.backHit(headerLeft, headerTop, mouseX, mouseY)) return BACK_TARGET
+		if (menuBar != null) {
+			menuBar.targetAt(mouseX, mouseY)?.let { return it }
+		} else if (XclipsenNebulaChrome.backHit(headerLeft, headerTop, mouseX, mouseY)) {
+			return BACK_TARGET
+		}
 		if (mouseY >= footerTop) {
 			val buttonTop = footerTop + (FOOTER_HEIGHT - XclipsenNebulaChrome.BUTTON_HEIGHT) / 2
 			if (mouseY < buttonTop || mouseY >= buttonTop + XclipsenNebulaChrome.BUTTON_HEIGHT) return null
