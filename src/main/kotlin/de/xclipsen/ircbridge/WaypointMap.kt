@@ -294,8 +294,6 @@ internal class WaypointMapView(private val host: Host) {
 		fun markPoints(points: List<Pair<Int, Int>>)
 		/** Moves the point, or with it all marked ones, by [dx], [dz] blocks; with [copy] copies go there instead. */
 		fun movePoints(groupIndex: Int, waypointIndex: Int, dx: Int, dz: Int, copy: Boolean)
-		/** The dragged point (and the marked ones with it) was released at that place of the screen; true when the list took it. */
-		fun dropOnList(groupIndex: Int, waypointIndex: Int, mouseX: Int, mouseY: Int, copy: Boolean): Boolean
 		/** A new point pulled out of the route before [index] (its size: after the last one). */
 		fun insertPoint(groupIndex: Int, index: Int, blockX: Int, blockZ: Int)
 		/** A new point in the selected group. */
@@ -421,9 +419,16 @@ internal class WaypointMapView(private val host: Host) {
 		return true
 	}
 
-	/** The block column under that place of the screen, or null beside the map. */
-	fun blockAt(mouseX: Double, mouseY: Double): Pair<Int, Int>? =
-		if (!bounds.contains(mouseX.toInt(), mouseY.toInt())) null else floor(screenToBlockX(mouseX)).toInt() to floor(screenToBlockZ(mouseY)).toInt()
+	/** Goes on with a drag that came from the list: the point (with it all marked ones) now follows the pointer here. */
+	fun startPointDrag(groupIndex: Int, waypointIndex: Int, mouseX: Double, mouseY: Double): Boolean {
+		if (isPickingOrder) return false
+		cancelInteraction()
+		pressHit = Hit(groupIndex, waypointIndex)
+		draggingPoint = true
+		dragX = screenToBlockX(mouseX)
+		dragZ = screenToBlockZ(mouseY)
+		return true
+	}
 
 	fun centerOnPlayer(): Boolean {
 		val player = Minecraft.getInstance().player ?: return false
@@ -1087,9 +1092,8 @@ internal class WaypointMapView(private val host: Host) {
 			segment != null -> if (pulled && inside) host.insertPoint(segment.groupIndex, segment.insertAt, floor(dragX).toInt(), floor(dragZ).toInt())
 			hit == null -> Unit
 			!moved -> if (host.isMarked(hit.groupIndex, hit.waypointIndex)) host.select(hit.groupIndex, hit.waypointIndex)
+			// Beside the map the points jump back.
 			inside -> host.movePoints(hit.groupIndex, hit.waypointIndex, deltaX, deltaZ, alt)
-			// Away from the map only the list takes points; anywhere else they jump back.
-			else -> host.dropOnList(hit.groupIndex, hit.waypointIndex, mouseX.toInt(), mouseY.toInt(), alt)
 		}
 		return wasActive
 	}
@@ -1122,23 +1126,27 @@ internal class WaypointMapView(private val host: Host) {
 		val minZ = viewMinZ()
 		var best: RouteSegment? = null
 		var bestDistance = LINE_HIT_RADIUS
-		var previous = -1
+		fun consider(from: XclipsenWaypoint, to: XclipsenWaypoint, insertAt: Int) {
+			val distance = MapSegments.distance(
+				mouseX, mouseY,
+				screenX(from.x + 0.5, minX), screenY(from.z + 0.5, minZ),
+				screenX(to.x + 0.5, minX), screenY(to.z + 0.5, minZ),
+			)
+			if (distance < bestDistance) {
+				bestDistance = distance
+				best = RouteSegment(groupIndex, from, to, insertAt)
+			}
+		}
+		var first: XclipsenWaypoint? = null
+		var previous: XclipsenWaypoint? = null
 		for ((index, waypoint) in group.waypoints.withIndex()) {
 			if (!waypoint.enabled) continue
-			if (previous >= 0) {
-				val from = group.waypoints[previous]
-				val distance = MapSegments.distance(
-					mouseX, mouseY,
-					screenX(from.x + 0.5, minX), screenY(from.z + 0.5, minZ),
-					screenX(waypoint.x + 0.5, minX), screenY(waypoint.z + 0.5, minZ),
-				)
-				if (distance < bestDistance) {
-					bestDistance = distance
-					best = RouteSegment(groupIndex, from, waypoint, index)
-				}
-			}
-			previous = index
+			if (first == null) first = waypoint
+			previous?.let { consider(it, waypoint, index) }
+			previous = waypoint
 		}
+		// The closing step back to the first point takes new points at the end of the route.
+		if (first != null && previous != null && previous !== first) consider(previous, first, group.waypoints.size)
 		return best
 	}
 
@@ -1174,7 +1182,8 @@ internal class WaypointMapView(private val host: Host) {
 
 	private fun dragDeltaZ(): Int = draggedPoint()?.let { floor(dragZ).toInt() - it.z } ?: 0
 
-	private fun draggedPoint(): XclipsenWaypoint? {
+	/** The point under the pointer of a running point drag. */
+	fun draggedPoint(): XclipsenWaypoint? {
 		val hit = pressHit?.takeIf { draggingPoint } ?: return null
 		return host.mapGroups().firstOrNull { it.first == hit.groupIndex }?.second?.waypoints?.getOrNull(hit.waypointIndex)
 	}

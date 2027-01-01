@@ -73,7 +73,16 @@ class WaypointScreen(
 		override fun mouseClicked(click: MouseButtonEvent, doubled: Boolean): Boolean = mapView.mouseClicked(click.x(), click.y(), click.button(), doubled, click.hasControlDown(), click.hasShiftDown())
 
 		override fun mouseDragged(click: MouseButtonEvent, offsetX: Double, offsetY: Double): Boolean =
-			mapView.mouseDragged(click.x(), click.y(), click.button(), offsetX, offsetY)
+			mapView.mouseDragged(click.x(), click.y(), click.button(), offsetX, offsetY).also {
+				val point = mapView.draggedPoint()
+				if (point != null && dragToList(itemFor(point), click)) mapView.cancelInteraction()
+			}
+
+		override fun takeDrag(lead: XclipsenNebulaList.Item, click: MouseButtonEvent): Boolean {
+			val point = lead.key as? XclipsenWaypoint ?: return false
+			val group = owners[point] ?: return false
+			return mapView.startPointDrag(groups.indexOfFirst { it === group }, group.waypoints.indexOfFirst { it === point }, click.x(), click.y())
+		}
 
 		override fun mouseReleased(click: MouseButtonEvent): Boolean = mapView.mouseReleased(click.x(), click.y(), click.button(), click.hasAltDown())
 
@@ -646,15 +655,9 @@ class WaypointScreen(
 		setStatus(if (found.size == 1) "Selected ${found[0].name.ifEmpty { "one waypoint" }}." else "Selected ${found.size} waypoints.", error = false)
 	}
 
-	/** The point, or every marked one when it is one of them. */
-	private fun withMarked(groupIndex: Int, waypointIndex: Int): List<XclipsenWaypoint> =
-		if (isMarked(groupIndex, waypointIndex)) pointsOf(list.marked()) else listOfNotNull(pointAt(groupIndex, waypointIndex))
-
 	override fun movePoints(groupIndex: Int, waypointIndex: Int, dx: Int, dz: Int, copy: Boolean) {
-		shiftPoints(withMarked(groupIndex, waypointIndex), dx, dz, copy)
-	}
-
-	private fun shiftPoints(points: List<XclipsenWaypoint>, dx: Int, dz: Int, copy: Boolean) {
+		// The point, or every marked one when it is one of them.
+		val points = if (isMarked(groupIndex, waypointIndex)) pointsOf(list.marked()) else listOfNotNull(pointAt(groupIndex, waypointIndex))
 		if (points.isEmpty() || dx == 0 && dz == 0) return
 		var moved = points
 		if (copy) {
@@ -671,19 +674,6 @@ class WaypointScreen(
 		}
 		if (copy) structureChanged() else changed()
 		if (copy) markRows(moved) else if (view == View.DETAILS) panel.reload()
-	}
-
-	override fun dropOnList(groupIndex: Int, waypointIndex: Int, mouseX: Int, mouseY: Int, copy: Boolean): Boolean {
-		val point = pointAt(groupIndex, waypointIndex) ?: return false
-		val slot = listSlotAt(mouseX, mouseY) ?: return false
-		onListDrop(withMarked(groupIndex, waypointIndex).map(::itemFor), dropSlot(itemFor(point), slot), copy)
-		return true
-	}
-
-	override fun onListDropOnCanvas(items: List<XclipsenNebulaList.Item>, lead: XclipsenNebulaList.Item, mouseX: Double, mouseY: Double, copy: Boolean) {
-		val point = lead.key as? XclipsenWaypoint ?: return
-		val (x, z) = mapView.blockAt(mouseX, mouseY) ?: return
-		shiftPoints(pointsOf(items), x - point.x, z - point.z, copy)
 	}
 
 	override fun insertPoint(groupIndex: Int, index: Int, blockX: Int, blockZ: Int) {
