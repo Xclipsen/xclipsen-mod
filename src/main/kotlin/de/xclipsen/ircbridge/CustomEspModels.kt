@@ -17,6 +17,7 @@ enum class EspTargetKind(
 	BLOCK("Block", "Placed blocks of one block ID such as minecraft:polished_diorite."),
 	DISPLAY("Display", "Block or item display entities showing one block or item ID."),
 	SKIN("Skin", "NPCs, players and mobs whose skin or worn head has one texture. Pick it from the skins nearby."),
+	LOOKS_LIKE("Looks like", "Everything of one type that shows the same head, items or block, also without a name."),
 
 	// Legacy values from older configs; normalizeRules() migrates them to MOB or DISPLAY.
 	ENTITY_TYPE("Mob", ""),
@@ -31,7 +32,7 @@ enum class EspTargetKind(
 	}
 
 	companion object {
-		val selectable: List<EspTargetKind> = listOf(HYPIXEL_MOB, NAME, MOB, PLAYER, DROPPED_ITEM, BLOCK, DISPLAY, SKIN)
+		val selectable: List<EspTargetKind> = listOf(HYPIXEL_MOB, NAME, MOB, PLAYER, DROPPED_ITEM, BLOCK, DISPLAY, SKIN, LOOKS_LIKE)
 	}
 }
 
@@ -296,8 +297,13 @@ class EspRule {
 	fun validationError(): String? {
 		if (name.isBlank()) return "Rule name is required."
 		if (name.length > MAX_NAME_LENGTH) return "Rule name is too long."
-		if (requiresFilter(kind()) && filterValue.isBlank()) return if (kind() == EspTargetKind.NAME) "Enter a name to match." else "Enter an ID to match."
+		if (requiresFilter(kind()) && filterValue.isBlank()) return when (kind()) {
+			EspTargetKind.NAME -> "Enter a name to match."
+			EspTargetKind.LOOKS_LIKE -> "Pick something nearby to look for."
+			else -> "Enter an ID to match."
+		}
 		if (kind() == EspTargetKind.SKIN && filterValue.isNotBlank() && !EspSkins.isTextureId(filterValue)) return "Pick a skin nearby or paste its texture ID."
+		if (kind() == EspTargetKind.LOOKS_LIKE && !isValidRegistryFilter(kind(), filterValue)) return "Pick something nearby to look for."
 		if (kind() != EspTargetKind.NAME && filterValue.isNotBlank() && !isValidRegistryFilter(kind(), filterValue)) {
 			return "Unknown ID: $filterValue"
 		}
@@ -417,6 +423,7 @@ class EspRule {
 		fun isValidRegistryFilter(kind: EspTargetKind, raw: String): Boolean {
 			if (kind == EspTargetKind.HYPIXEL_MOB) return EspHypixelMobGroup.fromId(raw) != null
 			if (kind == EspTargetKind.SKIN) return EspSkins.isTextureId(raw)
+			if (kind == EspTargetKind.LOOKS_LIKE) return EspLook.parse(raw)?.let(EspLooks::isKnown) == true
 			val id = Identifier.tryParse(normalizeRegistryText(raw)) ?: return false
 			return when (kind.canonical()) {
 				EspTargetKind.MOB -> BuiltInRegistries.ENTITY_TYPE.containsKey(id)
@@ -432,6 +439,8 @@ class EspRule {
 			EspTargetKind.HYPIXEL_MOB -> EspHypixelMobGroup.fromId(cleanText(raw, 128))?.id
 				?: cleanText(raw, 128).lowercase(Locale.ROOT)
 			EspTargetKind.SKIN -> EspSkins.normalizeTexture(cleanText(raw, 128))
+			// One character more than allowed, so that a text that is too long stays invalid instead of losing its end.
+			EspTargetKind.LOOKS_LIKE -> cleanText(raw, EspLook.MAX_TEXT_LENGTH + 1).let { EspLook.parse(it)?.format() ?: it }
 			else -> normalizeRegistryText(cleanText(raw, 128))
 		}
 
