@@ -12,16 +12,16 @@ class HudLayoutTest {
 	@Test
 	fun `a dragged box jumps onto the edge of another and says where`() {
 		val other = HudBox(200f, 50f, 260f, 70f)
-		val near = drag(97f, 40f, listOf(other))
+		val near = drag(97f, 60f, listOf(other))
 		assertEquals(100f, near.x)
 		assertEquals(200f, near.lineX)
-		assertEquals(40f, near.y)
+		assertEquals(60f, near.y)
 		assertNull(near.lineY)
 		// Its right edge, and its middle on the middle of the screen.
 		assertEquals(120f, drag(118f, 30f, listOf(other)).x)
 		assertEquals(40f, drag(0f, 38f, listOf(other)).y)
-		assertNull(drag(97f, 40f, listOf(other), snap = false).lineX)
-		assertEquals(97f, drag(97f, 40f, listOf(other), snap = false).x)
+		assertNull(drag(97f, 60f, listOf(other), snap = false).lineX)
+		assertEquals(97f, drag(97f, 60f, listOf(other), snap = false).x)
 	}
 
 	@Test
