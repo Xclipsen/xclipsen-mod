@@ -183,6 +183,7 @@ class XclipsenNebulaScreen(
 		if (category != hereCategory) {
 			hereCategory = category
 			if (filter === ModuleFilter.HERE && category == null) selectFilter(ModuleFilter.ALL)
+			if (openSection != null && openSection !in filtered()) open(null)
 			layoutChips()
 			rowsValid = false
 		}

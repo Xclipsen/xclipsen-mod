@@ -743,7 +743,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 	private fun activateRow(row: SettingsRow, click: MouseButtonEvent?, doubled: Boolean) {
 		val setting = row.setting ?: return
 		if (setting !== armedButton) armedButton = null
-		if (click != null && resultPaths != null && click.x().toInt() in pathLeft(row) until pathRight(row, setting)) {
+		if (click != null && resultPaths != null && setting !is CellGridSetting && click.x().toInt() in pathLeft(row) until pathRight(row, setting)) {
 			host.openResult(setting)
 			return
 		}
