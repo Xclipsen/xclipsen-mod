@@ -403,8 +403,10 @@ internal object AutoMinerDriver : MinerDriver {
 		}
 	}
 
+	override val isPlayerAway: Boolean get() = portal.phase == PortalTrip.Phase.AWAY
+
 	override fun tickTravel(client: Minecraft) {
-		if (portal.phase == PortalTrip.Phase.AWAY) tickShaft(client) else camp.tickTravel(client)
+		if (isPlayerAway) tickShaft(client) else camp.tickTravel(client)
 	}
 
 	/** The player is in the Mineshaft: hands off until they stand in the tunnels (or at the camp) again; anywhere else the run ends. */

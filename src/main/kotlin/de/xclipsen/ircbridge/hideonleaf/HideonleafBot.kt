@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.automation.AotvItems
 import de.xclipsen.ircbridge.automation.AotvMana
 import de.xclipsen.ircbridge.automation.travel.Autostep
 import de.xclipsen.ircbridge.automation.travel.EtherwarpStep
+import de.xclipsen.ircbridge.automation.travel.StayAfloat
 import de.xclipsen.ircbridge.automation.travel.Transmission
 import de.xclipsen.ircbridge.automation.travel.TravelKeys
 import de.xclipsen.ircbridge.automation.travel.TravelRays
@@ -1095,6 +1096,7 @@ object HideonleafBot {
 		resetRewards("stopped")
 		HideonleafInput.deactivate()
 		HumanRotation.clear()
+		if (cause != BotStopCause.USER) StayAfloat.begin()
 		// The rotation is shared with the etherwarp waypoint assist, which always turns at the normal speed.
 		HumanRotation.speedFactor = 1.0
 		if (AutomationDebug.sink === HideonleafDebug.automationSink) AutomationDebug.sink = null

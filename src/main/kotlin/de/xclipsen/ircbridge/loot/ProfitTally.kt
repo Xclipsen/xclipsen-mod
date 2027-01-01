@@ -1,7 +1,9 @@
 package de.xclipsen.ircbridge.loot
 
-/** A tally: this launch's [Session], one [Place] (an island; persisted per account) or the account's [Lifetime] (persisted). */
+/** A tally: the current or last [Run], this launch's [Session], one [Place] (an island; persisted per account) or the account's [Lifetime] (persisted). */
 sealed interface LootScope {
+	data object Run : LootScope
+
 	data object Session : LootScope
 
 	data object Lifetime : LootScope
@@ -93,14 +95,16 @@ class LootTotals {
 }
 
 /**
- * Tallies of the loot tracker: this launch's session, the places and the lifetime of the account. Everything counted
- * while a run is going (and [ActiveClock.LATE_GRACE_MS] after a stop) lands in the session, the run's place and the
- * lifetime; the time only while the bot runs. Rates are per hour of that time. Pure: times are passed in, epoch ms.
+ * Tallies of the loot tracker: the run, this launch's session, the places and the lifetime of the account. Everything counted
+ * while a run is going (and [ActiveClock.LATE_GRACE_MS] after a stop) lands in the run, the session, the run's place
+ * and the lifetime; the time only while the bot runs. Rates are per hour of that time. Pure: times are passed in, epoch ms.
  */
 internal class ProfitTally(private val maxPlaces: Int = MAX_PLACES) : ItemSink {
 	class Place(val id: String, var name: String, var totals: LootTotals, var lastUsedMs: Long)
 
 	val clock = ActiveClock()
+	/** Of the current or last run alone. */
+	private var run = LootTotals()
 	var session = LootTotals()
 		private set
 	var lifetime = LootTotals()
@@ -121,6 +125,7 @@ internal class ProfitTally(private val maxPlaces: Int = MAX_PLACES) : ItemSink {
 	/** Starts a run at [placeId]; false when one is already running. */
 	fun start(placeId: String, placeName: String, nowMs: Long): Boolean {
 		if (!clock.start(nowMs)) return false
+		run = LootTotals()
 		val place = places.getOrPut(placeId) { Place(placeId, placeName, LootTotals(), nowMs) }
 		place.name = placeName
 		place.lastUsedMs = nowMs
@@ -184,6 +189,7 @@ internal class ProfitTally(private val maxPlaces: Int = MAX_PLACES) : ItemSink {
 	}
 
 	fun totals(scope: LootScope): LootTotals? = when (scope) {
+		LootScope.Run -> run
 		LootScope.Session -> session
 		LootScope.Lifetime -> lifetime
 		is LootScope.Place -> places[scope.id]?.totals
@@ -205,6 +211,7 @@ internal class ProfitTally(private val maxPlaces: Int = MAX_PLACES) : ItemSink {
 				session = fresh
 				clock.restartTally(nowMs)
 			}
+			LootScope.Run -> run = fresh
 			LootScope.Lifetime -> lifetime = fresh
 			is LootScope.Place -> places[scope.id]?.totals = fresh
 		}
@@ -225,8 +232,8 @@ internal class ProfitTally(private val maxPlaces: Int = MAX_PLACES) : ItemSink {
 		this.lifetime = lifetime.sanitized()
 	}
 
-	/** Tallies a running run books into: the session, its place and the lifetime. */
-	private fun targets(): List<LootTotals> = listOfNotNull(session, placeId?.let(places::get)?.totals, lifetime)
+	/** Tallies a running run books into: its own, the session, its place and the lifetime. */
+	private fun targets(): List<LootTotals> = listOfNotNull(run, session, placeId?.let(places::get)?.totals, lifetime)
 
 	private fun book(elapsedMs: Long) {
 		if (elapsedMs <= 0L) return

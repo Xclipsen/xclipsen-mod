@@ -129,6 +129,8 @@ object AutoMinerBot {
 		private set
 	private var runTicks = 0
 	private var runStartMs = 0L
+	/** When a travel last came to another world. */
+	private var travelWorldMs = 0L
 	internal var lastStopReason = ""
 		private set
 	private var pauseScreenOpen = false
@@ -569,6 +571,7 @@ object AutoMinerBot {
 		if (state == State.TRAVEL || expected != null) {
 			// The driver's own server warp: the run goes on once the player stands where it warped to.
 			failsafe.onWorldChange()
+			travelWorldMs = System.currentTimeMillis()
 			expected?.let(::travel)
 			driver.onTravelWorldChange()
 			lastEye = null
@@ -2035,7 +2038,7 @@ object AutoMinerBot {
 	/**
 	 * TRAVEL: the driver's server warp ([MinerDriver.tickTravel]). The failsafes keep off the warp's move and server change;
 	 * the player's own screens and keys are free meanwhile (the camera is not locked), a server menu nobody asked for, a
-	 * failsafe or a Mineshaft still stops.
+	 * failsafe or a Mineshaft still stops, unless the run brought the player there ([MinerDriver.isPlayerAway]).
 	 */
 	private fun tickTravel(client: Minecraft) {
 		failsafe.allowTeleports()
@@ -2043,6 +2046,7 @@ object AutoMinerBot {
 			stop("${settings.label} module disabled", BotStopCause.USER)
 			return
 		}
+		if (driver.isPlayerAway) return driver.tickTravel(client)
 		val screen = client.gui.screen()
 		if (screen != null) {
 			val ownMenu = BotScreenPolicy.isOwnMenu(screen, BotOwnInput.msSincePress())
@@ -2053,9 +2057,12 @@ object AutoMinerBot {
 		}
 		val player = client.player
 		if (player != null && client.level != null) {
-			failsafe.check(player, moveGuards = false)?.let {
-				stop(it, BotStopCause.FAILSAFE)
-				return
+			// A new world's inventory is empty at first, and in a lobby or limbo it is another one: the tool's slot says nothing there.
+			if (LocationTracker.isOnHypixelSkyBlock && System.currentTimeMillis() - travelWorldMs >= CampReturn.WORLD_SETTLE_MS) {
+				failsafe.check(player, moveGuards = false)?.let {
+					stop(it, BotStopCause.FAILSAFE)
+					return
+				}
 			}
 			if (LocationTracker.isInMineshaft) {
 				stop("entered a Glacite Mineshaft", BotStopCause.FAILSAFE)

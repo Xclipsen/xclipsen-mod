@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge.hideonleaf
 import de.xclipsen.ircbridge.BridgeConfig
 import de.xclipsen.ircbridge.HideonleafShardTracker
 import de.xclipsen.ircbridge.LocationTracker
+import de.xclipsen.ircbridge.MacroProgress
 import de.xclipsen.ircbridge.TrackerBackendSync
 import de.xclipsen.ircbridge.TrackerHud
 import de.xclipsen.ircbridge.TrackerHud.Row
@@ -50,6 +51,9 @@ object HideonleafProfitTracker {
 
 	internal val session = HideonleafProfitSession()
 	private var profileId: UUID? = null
+	/** Kills and shards of the session when the run began. */
+	private var killsBefore = 0L
+	private var shardsBefore = 0L
 	private var dirty = false
 	private var lastSaveMs = 0L
 
@@ -61,7 +65,15 @@ object HideonleafProfitTracker {
 	internal fun onBotStart() {
 		ensureProfile()
 		session.start(System.currentTimeMillis())
+		killsBefore = session.session.kills
+		shardsBefore = session.session.shards
 		dirty = true
+	}
+
+	/** What this run brought, or the last one: all its shards at the price of now, without one only the kills. */
+	internal fun runProgress(): MacroProgress {
+		val shards = (session.session.shards - shardsBefore).coerceAtLeast(0L)
+		return MacroProgress((session.session.kills - killsBefore).coerceAtLeast(0L), "kill", price()?.let { it.perUnit * shards })
 	}
 
 	/** Called by [HideonleafBot.stop]. */
@@ -112,6 +124,8 @@ object HideonleafProfitTracker {
 
 	fun resetSession() {
 		session.resetSession(System.currentTimeMillis())
+		killsBefore = 0L
+		shardsBefore = 0L
 		save()
 	}
 

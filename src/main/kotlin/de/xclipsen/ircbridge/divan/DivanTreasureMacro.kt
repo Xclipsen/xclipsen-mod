@@ -189,9 +189,11 @@ internal object DivanTreasureMacro {
 		badStands.clear()
 		logger.info("Divan Treasure Macro started (detector slot {}, AOTV slot {}, end mode {})", detectorSlot + 1, aotvSlot + 1, config.divanMacroEndMode)
 		announce("started (${DivanEndMode.from(config.divanMacroEndMode).displayName} when all tools are found).")
-		// Already holding all four: the end mode right away.
+		// Already holding all four: the end mode right away. The Keepers and what comes after the backpack need the Mines loaded.
+		val inside = DivanTreasureFeature.inMines && DivanTreasureFeature.base != null
+		if (!inside && endMode() != DivanEndMode.STOP) return goIn(player)
 		if (!applyStep(DivanTools.afterFind(endMode(), toolCounts(player), backpackRange()), player)) return
-		if (DivanTreasureFeature.inMines && DivanTreasureFeature.base != null) enter(State.SAMPLE) else goIn(player)
+		if (inside) enter(State.SAMPLE) else goIn(player)
 	}
 
 	/** Stops the run for [reason]; [title] shows a title (failsafes always do). */
@@ -315,11 +317,11 @@ internal object DivanTreasureMacro {
 	}
 
 	private fun tickGoIn(player: LocalPlayer, way: Traveler.Status) {
-		if (DivanTreasureFeature.inMines && DivanTreasureFeature.base != null && player.onGround() && !isCarried) return enter(State.SAMPLE)
+		if (DivanTreasureFeature.inMines && DivanTreasureFeature.base != null && player.onGround() && !isCarried) return begin(player)
 		when (way) {
 			Traveler.Status.ARRIVED -> {
 				travelFails = 0
-				if (DivanTreasureFeature.base != null) return enter(State.SAMPLE)
+				if (DivanTreasureFeature.base != null) return begin(player)
 				// Arrived before the treasure spots were found: wait here for the chunks, at most BASE_WAIT_TICKS.
 				enter(State.GO_IN)
 				traveler.hold()
@@ -329,6 +331,11 @@ internal object DivanTreasureMacro {
 				stop("the treasure spots of the Mines of Divan were not found", BotStopCause.FAILSAFE)
 			}
 		}
+	}
+
+	/** In the Mines: the first sample, or the end mode with all four tools in the bag. */
+	private fun begin(player: LocalPlayer) {
+		if (applyStep(DivanTools.afterFind(endMode(), toolCounts(player), backpackRange()), player)) enter(State.SAMPLE)
 	}
 
 	/** Stand still with the Metal Detector until a reading from here was applied, then solve, separate or move on. */
