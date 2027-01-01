@@ -992,16 +992,29 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		return list.drag(click.x(), click.y(), listRowsTop(), listBottom - LIST_INSET)
 	}
 
-	/** A held press on a checkbox: wiped over others of the same level, they get the same state. */
+	private fun rowAt(mouseY: Int): XclipsenNebulaList.Item? = list.itemAt(listRowsTop(), listBottom - LIST_INSET, mouseY)
+
+	/**
+	 * A held press on a checkbox: wiped over others of the same level, they get the same state. Where a check moves the
+	 * rows (a finished task goes to the end), the wipe ends: the next row would come under the pointer by itself.
+	 */
 	private fun wipeChecks(click: MouseButtonEvent): Boolean {
 		val wipe = checkWipe ?: return false
 		val mouseY = click.y().toInt()
 		val steps = (kotlin.math.abs(mouseY - wipe.y) / CHECK_WIPE_STEP).coerceAtLeast(1)
 		for (step in 1..steps) {
-			val item = list.itemAt(listRowsTop(), listBottom - LIST_INSET, wipe.y + (mouseY - wipe.y) * step / steps) ?: continue
+			val rowY = wipe.y + (mouseY - wipe.y) * step / steps
+			val item = rowAt(rowY) ?: continue
 			if (item.depth != wipe.depth) continue
 			// A partly checked row may need two presses to be off.
-			repeat(2) { if (item.check != null && item.check != wipe.state) onListCheck(item) }
+			repeat(2) {
+				if (item.check == null || item.check == wipe.state) return@repeat
+				onListCheck(item)
+				if (rowAt(rowY) !== item) {
+					checkWipe = null
+					return true
+				}
+			}
 		}
 		wipe.y = mouseY
 		return true
@@ -1028,7 +1041,8 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 			XclipsenNebulaList.Part.CHEVRON -> onListExpand(item)
 			XclipsenNebulaList.Part.CHECK -> {
 				onListCheck(item)
-				checkWipe = item.check?.let { CheckWipe(it, item.depth, click.y().toInt()) }
+				val mouseY = click.y().toInt()
+				checkWipe = item.check?.takeIf { rowAt(mouseY) === item }?.let { CheckWipe(it, item.depth, mouseY) }
 			}
 			XclipsenNebulaList.Part.ROW -> {
 				if (!hasDetail) {
