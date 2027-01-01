@@ -369,9 +369,97 @@ class CellGridSetting(
 }
 
 /**
- * A few choices as chips that wrap into as many lines as they need, each on or off by itself, e.g. the islands a rule is
- * for. [options] may depend on the edited object (only the chosen islands) and is read when the form is laid out after a
- * change; [toggle] decides what a click means, also "only this one". Without a [label] the chips begin at the left edge.
+ * A row of chips that wrap into as many lines as they need. The layout asks [place] for the height at the current width;
+ * a click or Enter on a chip calls its [Chip.press]. The label stands left of the chips, on a line of its own when it is
+ * long, and above them with its path in search results. Shared base of [ChipsSetting] and [ChipListSetting].
+ */
+sealed class ChipRowSetting(
+	label: String,
+	description: String?,
+	visibleWhen: ConfigCondition?,
+	enabledWhen: ConfigCondition?,
+) : Setting(label, description, visibleWhen, enabledWhen) {
+	enum class ChipKind {
+		/** On or off. */
+		SWITCH,
+		/** A chosen entry; pressing it takes it away, shown by a small cross. */
+		CHOSEN,
+		/** Opens the list to choose from. */
+		ADD,
+	}
+
+	/** One chip, placed relative to its row. */
+	class Chip internal constructor(val label: String, val kind: ChipKind, val isOn: (BridgeConfig) -> Boolean, internal val press: (BridgeConfig) -> Unit) {
+		var left = 0
+			internal set
+		var top = 0
+			internal set
+		var width = 0
+			internal set
+	}
+
+	/** The width of a text in pixels; the panel sets the font's. */
+	internal var textWidth: (String) -> Int = { it.length * 6 }
+
+	var chips: List<Chip> = emptyList()
+		private set
+
+	protected abstract fun chipsFor(config: BridgeConfig): List<Chip>
+
+	/** Changes whenever other chips are shown, so the row is laid out again. */
+	internal abstract fun chipStamp(config: BridgeConfig): Long
+
+	/** Whether the label has a line of its own above the chips. */
+	var labelAbove = false
+		private set
+
+	/** Places the chips in a row of [width], below a line of [header] pixels for the label of a search result; the height they need. */
+	internal fun place(config: BridgeConfig, width: Int, header: Int = 0): Int {
+		val labelWidth = if (label.isEmpty()) 0 else textWidth(label) + LABEL_GAP
+		labelAbove = header == 0 && labelWidth > width * MAX_LABEL_SHARE
+		val start = when {
+			header > 0 -> HEADER_INDENT
+			labelAbove -> PAD
+			else -> PAD + labelWidth
+		}
+		val right = width - PAD
+		var x = start
+		var y = if (labelAbove) LABEL_LINE else header
+		chips = chipsFor(config)
+		for (chip in chips) {
+			val icon = if (chip.kind == ChipKind.SWITCH) 0 else ICON_WIDTH
+			chip.width = (textWidth(chip.label) + TEXT_PAD * 2 + icon).coerceAtMost((right - start).coerceAtLeast(TEXT_PAD * 2 + icon))
+			if (x > start && x + chip.width > right) {
+				x = start
+				y += HEIGHT + GAP
+			}
+			chip.left = x
+			chip.top = y
+			x += chip.width + GAP
+		}
+		return y + HEIGHT + GAP
+	}
+
+	/** The index of the chip at ([x], [y]) relative to the row, or -1. */
+	fun chipAt(x: Int, y: Int): Int = chips.indexOfFirst { x >= it.left && x < it.left + it.width && y >= it.top && y < it.top + HEIGHT }
+
+	companion object {
+		const val HEIGHT = 14
+		const val GAP = 3
+		const val TEXT_PAD = 6
+		const val PAD = 4
+		const val LABEL_GAP = 8
+		const val LABEL_LINE = 13
+		const val HEADER_INDENT = 14
+		/** The room of a chip's cross or plus. */
+		const val ICON_WIDTH = 10
+		const val MAX_LABEL_SHARE = 0.36f
+	}
+}
+
+/**
+ * A few choices as chips, each on or off by itself, e.g. the kinds of an alert. [options] may depend on the edited object;
+ * [toggle] decides what a click means, also "only this one". Without a [label] the chips begin at the left edge.
  */
 class ChipsSetting<T>(
 	label: String,
@@ -382,48 +470,65 @@ class ChipsSetting<T>(
 	description: String? = null,
 	visibleWhen: ConfigCondition? = null,
 	enabledWhen: ConfigCondition? = null,
-) : Setting(label, description, visibleWhen, enabledWhen) {
-	/** One chip, placed relative to its row. */
-	inner class Chip internal constructor(private val option: T, val label: String, val left: Int, val top: Int, val width: Int) {
-		fun isOn(config: BridgeConfig): Boolean = isOn(config, option)
+) : ChipRowSetting(label, description, visibleWhen, enabledWhen) {
+	override fun chipsFor(config: BridgeConfig): List<Chip> =
+		options(config).map { option -> Chip(optionLabel(option), ChipKind.SWITCH, { isOn(it, option) }, { toggle(it, option) }) }
 
-		fun toggle(config: BridgeConfig) = toggle(config, option)
+	override fun chipStamp(config: BridgeConfig): Long = options(config).hashCode().toLong()
+}
+
+/**
+ * Any number out of many [options], e.g. the islands something works on, in the room of the chosen ones: these are chips
+ * (pressing one takes it away) and "Add" opens a searchable list that stays open for several picks. [noneLabel] is a first
+ * chip that is on while nothing is chosen and clears the choice, e.g. "Everywhere". [quickOption] is the first entry of the
+ * list under [quickLabel], e.g. the island the player is on. [choose] adds or removes one option.
+ */
+class ChipListSetting<T>(
+	label: String,
+	val options: (BridgeConfig) -> List<T>,
+	val optionLabel: (T) -> String,
+	val isChosen: (BridgeConfig, T) -> Boolean,
+	val choose: (BridgeConfig, T, Boolean) -> Unit,
+	val noneLabel: String? = null,
+	val quickLabel: String = "",
+	val quickOption: (BridgeConfig) -> T? = { null },
+	val searchHint: String = "Search...",
+	description: String? = null,
+	visibleWhen: ConfigCondition? = null,
+	enabledWhen: ConfigCondition? = null,
+) : ChipRowSetting(label, description, visibleWhen, enabledWhen) {
+	fun chosen(config: BridgeConfig): List<T> = options(config).filter { isChosen(config, it) }
+
+	fun toggle(config: BridgeConfig, option: T) = choose(config, option, !isChosen(config, option))
+
+	fun clear(config: BridgeConfig) = chosen(config).forEach { choose(config, it, false) }
+
+	override fun chipsFor(config: BridgeConfig): List<Chip> = buildList {
+		if (noneLabel != null) add(Chip(noneLabel, ChipKind.SWITCH, { working -> options(working).none { isChosen(working, it) } }, ::clear))
+		for (option in chosen(config)) add(Chip(optionLabel(option), ChipKind.CHOSEN, { true }, { choose(it, option, false) }))
+		add(Chip(ADD_LABEL, ChipKind.ADD, { false }, {}))
 	}
 
-	/** The width of a text in pixels; the panel sets the font's. */
-	internal var textWidth: (String) -> Int = { it.length * 6 }
+	override fun chipStamp(config: BridgeConfig): Long = chosen(config).hashCode().toLong()
 
-	var chips: List<Chip> = emptyList()
-		private set
-
-	/** Places the chips in rows of [width]; the height they need. */
-	internal fun place(config: BridgeConfig, width: Int): Int {
-		val start = PAD + if (label.isEmpty()) 0 else textWidth(label) + LABEL_GAP
-		var x = start
-		var y = 0
-		chips = options(config).map { option ->
-			val text = optionLabel(option)
-			val chipWidth = (textWidth(text) + TEXT_PAD * 2).coerceAtMost((width - start - PAD).coerceAtLeast(TEXT_PAD * 2))
-			if (x > start && x + chipWidth > width - PAD) {
-				x = start
-				y += HEIGHT + GAP
-			}
-			Chip(option, text, x, y, chipWidth).also { x += chipWidth + GAP }
+	/** The entries of the list for [query]: the quick option first, then the others in their order. */
+	fun filter(config: BridgeConfig, query: String): List<T> {
+		val words = query.trim().split(' ').filter { it.isNotBlank() }
+		val all = options(config)
+		val quick = quickOption(config)?.takeIf { it in all }
+		val ordered = if (quick == null) all else listOf(quick) + (all - quick)
+		if (words.isEmpty()) return ordered
+		return ordered.filter { option ->
+			val text = entryLabel(option, quick)
+			words.all { text.contains(it, ignoreCase = true) }
 		}
-		return y + HEIGHT + GAP
 	}
 
-	internal fun optionsStamp(config: BridgeConfig): Long = options(config).hashCode().toLong()
-
-	/** The index of the chip at ([x], [y]) relative to the row, or -1. */
-	fun chipAt(x: Int, y: Int): Int = chips.indexOfFirst { x >= it.left && x < it.left + it.width && y >= it.top && y < it.top + HEIGHT }
+	/** The text of [option] in the list. */
+	fun entryLabel(option: T, quick: T?): String = if (quick != null && option == quick) "$quickLabel: ${optionLabel(option)}" else optionLabel(option)
 
 	companion object {
-		const val HEIGHT = 14
-		const val GAP = 4
-		const val TEXT_PAD = 6
-		const val PAD = 4
-		const val LABEL_GAP = 8
+		const val ADD_LABEL = "Add"
 	}
 }
 
@@ -767,6 +872,26 @@ class SettingGroupBuilder internal constructor() {
 		enabledWhen: ConfigCondition? = null,
 	) {
 		settings += ChipsSetting(label, options, optionLabel, isOn, toggle, description, visibleWhen, enabledWhen)
+	}
+
+	/** Many options in the room of the chosen ones (see [ChipListSetting]), instead of a switch for each. */
+	fun <T> chipList(
+		label: String,
+		options: (BridgeConfig) -> List<T>,
+		optionLabel: (T) -> String,
+		isChosen: (BridgeConfig, T) -> Boolean,
+		choose: (BridgeConfig, T, Boolean) -> Unit,
+		noneLabel: String? = null,
+		quickLabel: String = "",
+		quickOption: (BridgeConfig) -> T? = { null },
+		searchHint: String = "Search...",
+		description: String? = null,
+		visibleWhen: ConfigCondition? = null,
+		enabledWhen: ConfigCondition? = null,
+	) {
+		settings += ChipListSetting(
+			label, options, optionLabel, isChosen, choose, noneLabel, quickLabel, quickOption, searchHint, description, visibleWhen, enabledWhen,
+		)
 	}
 
 	/** The head of a sub-screen form (see [SummarySetting]). */

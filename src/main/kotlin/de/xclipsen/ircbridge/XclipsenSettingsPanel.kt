@@ -6,7 +6,8 @@ import de.xclipsen.ircbridge.settings.ActionValueSetting
 import de.xclipsen.ircbridge.settings.ButtonSetting
 import de.xclipsen.ircbridge.settings.CaptionSetting
 import de.xclipsen.ircbridge.settings.CellGridSetting
-import de.xclipsen.ircbridge.settings.ChipsSetting
+import de.xclipsen.ircbridge.settings.ChipListSetting
+import de.xclipsen.ircbridge.settings.ChipRowSetting
 import de.xclipsen.ircbridge.settings.ColorSetting
 import de.xclipsen.ircbridge.settings.DropdownSetting
 import de.xclipsen.ircbridge.settings.ExpanderSetting
@@ -101,6 +102,8 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 	/** The searchable list of a [SearchListSetting]; typed per opened setting. */
 	private val listPopup = XclipsenSearchListPopup<Any?>(font, "Search...", "No matches")
 	private var listRow: SettingsRow? = null
+	/** Where the list of a [ChipListSetting] opened; null for a list that belongs to its row's field. */
+	private var listAnchor: XclipsenPickerBounds? = null
 	private var colorPopup: XclipsenColorPickerPopup? = null
 	private var colorRow: SettingsRow? = null
 	private var dropdownPopup: XclipsenDropdownPopup<*>? = null
@@ -216,7 +219,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		val listRows = resultPaths != null
 		val cached = layout
 		if (cached != null && cached.matches(current, width, listRows, layoutStamp)) return cached
-		for (setting in current.settings) if (setting is ChipsSetting<*>) setting.textWidth = font::width
+		for (setting in current.settings) if (setting is ChipRowSetting) setting.textWidth = font::width
 		val built = SettingsLayout.build(current, width, config, listRows)
 		layout = built
 		rowLabels.clear()
@@ -293,10 +296,6 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		val enabled = setting.isEnabled(config)
 		val bottom = top + row.height
 		val hover = if (enabled) hoverSlot.amount(row) else 0f
-		if (setting is ChipsSetting<*>) {
-			drawChips(context, accent, row, setting, left, top, mouseX, mouseY, enabled, hover)
-			return
-		}
 		if (setting is SummarySetting) {
 			drawSummary(context, accent, row, setting, left, top, right, hover)
 			return
@@ -304,7 +303,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		val active = row === colorRow || row === soundRow || row === listRow || row === dropdownRow || row === captureRow
 		val paths = resultPaths
 		if (paths != null) XclipsenShapes.roundedRect(context, left, top, right, bottom, XclipsenUiTokens.RADIUS_CONTROL, XclipsenUiTokens.NEBULA_CARD)
-		if (hover > 0f) XclipsenShapes.roundedRect(context, left, top, right, bottom, XclipsenUiTokens.RADIUS_CONTROL, XclipsenMotion.fade(XclipsenUiTokens.NEBULA_CARD, hover))
+		if (hover > 0f && setting !is ChipRowSetting) XclipsenShapes.roundedRect(context, left, top, right, bottom, XclipsenUiTokens.RADIUS_CONTROL, XclipsenMotion.fade(XclipsenUiTokens.NEBULA_CARD, hover))
 		if (setting === flashSetting && XclipsenMotion.isRunning(flashStart, FLASH_MILLIS)) {
 			val alpha = 1f - XclipsenMotion.progress(flashStart, FLASH_MILLIS)
 			XclipsenShapes.roundedRect(context, left, top, right, bottom, XclipsenUiTokens.RADIUS_CONTROL, XclipsenMotion.fade(accent.selectedBorder, alpha))
@@ -322,6 +321,10 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		val textY = top + (row.height - font.lineHeight) / 2 + 1
 		val labelX = left + ROW_PAD + if (paths != null) RESULT_LABEL_INDENT else 0
 		val valueRight = right - ROW_PAD
+		if (setting is ChipRowSetting) {
+			drawChips(context, accent, row, setting, left, top, mouseX, mouseY, enabled, hover, labelColor)
+			return
+		}
 		if (setting is ExpanderSetting) {
 			XclipsenShapes.roundedRect(context, left, top, right, bottom, XclipsenUiTokens.RADIUS_CONTROL, XclipsenUiTokens.NEBULA_CARD)
 			XclipsenIcons.draw(context, if (setting.isOpen()) XclipsenIcon.CHEVRON_DOWN else XclipsenIcon.CHEVRON_RIGHT, labelX, top + (row.height - XclipsenIcons.SIZE) / 2, labelColor)
@@ -457,7 +460,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 				val color = if (enabled && (setting.danger || armed)) XclipsenUiTokens.NEBULA_DANGER else valueColor
 				context.text(font, row.cachedText, (fieldLeft + valueRight - font.width(row.cachedText)) / 2 + 1, textY, color, false)
 			}
-			is CellGridSetting, is NoteSetting, is CaptionSetting, is ChipsSetting<*>, is SummarySetting, is ExpanderSetting -> Unit
+			is CellGridSetting, is NoteSetting, is CaptionSetting, is ChipRowSetting, is SummarySetting, is ExpanderSetting -> Unit
 		}
 	}
 
@@ -524,11 +527,19 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 	}
 
 	private fun drawChips(
-		context: GuiGraphicsExtractor, accent: XclipsenAccentPalette, row: SettingsRow, setting: ChipsSetting<*>,
-		left: Int, top: Int, mouseX: Int, mouseY: Int, enabled: Boolean, hover: Float,
+		context: GuiGraphicsExtractor, accent: XclipsenAccentPalette, row: SettingsRow, setting: ChipRowSetting,
+		left: Int, top: Int, mouseX: Int, mouseY: Int, enabled: Boolean, hover: Float, labelColor: Int,
 	) {
-		if (setting.label.isNotEmpty()) {
-			context.text(font, setting.label, left + ROW_PAD, top + 3, if (enabled) XclipsenUiTokens.NEBULA_TEXT_MUTED else XclipsenUiTokens.NEBULA_TEXT_DISABLED, false)
+		val paths = resultPaths
+		if (paths != null) {
+			val textY = top + (SettingsLayout.LIST_ROW_HEIGHT - font.lineHeight) / 2 + 1
+			val pathLeft = resultPathLeft(row, setting)
+			context.text(font, label(row, setting.label, pathLeft - 6 - left - ROW_PAD - RESULT_LABEL_INDENT), left + ROW_PAD + RESULT_LABEL_INDENT, textY, labelColor, false)
+			val path = resultPathText.getOrPut(row) { XclipsenNebulaChrome.trim(font, paths[setting].orEmpty(), pathRight(row, setting) - pathLeft) }
+			val pathHovered = hover > 0f && mouseX in pathLeft until pathRight(row, setting) && mouseY < top + SettingsLayout.LIST_ROW_HEIGHT
+			context.text(font, path, pathLeft, textY, if (pathHovered) accent.hover else XclipsenUiTokens.NEBULA_TEXT_DISABLED, false)
+		} else if (setting.label.isNotEmpty()) {
+			context.text(font, label(row, setting.label, row.width - ROW_PAD * 2), left + ROW_PAD, top + if (setting.labelAbove) 1 else 3, labelColor, false)
 		}
 		val hoveredChip = if (hover > 0f) setting.chipAt(mouseX - left, mouseY - top) else -1
 		val cursor = if (host.keyboardFocusVisible && row === focusedRow()) gridCursor.coerceAtMost(setting.chips.lastIndex) else -1
@@ -539,7 +550,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 			val chipLeft = left + chip.left
 			val chipTop = top + chip.top
 			val chipRight = chipLeft + chip.width
-			val chipBottom = chipTop + ChipsSetting.HEIGHT
+			val chipBottom = chipTop + ChipRowSetting.HEIGHT
 			XclipsenShapes.roundedRect(context, chipLeft, chipTop, chipRight, chipBottom, CHIP_RADIUS, if (on && enabled) accent.selectedSurface else XclipsenUiTokens.NEBULA_INPUT)
 			val border = when {
 				!enabled -> XclipsenUiTokens.NEBULA_BORDER
@@ -553,7 +564,15 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 				on || hovered -> XclipsenUiTokens.NEBULA_TEXT_PRIMARY
 				else -> XclipsenUiTokens.NEBULA_TEXT_MUTED
 			}
-			context.text(font, chip.label, chipLeft + ChipsSetting.TEXT_PAD, chipTop + 3, color, false)
+			val iconTop = chipTop + (ChipRowSetting.HEIGHT - XclipsenIcons.SIZE) / 2
+			var textLeft = chipLeft + ChipRowSetting.TEXT_PAD
+			if (chip.kind == ChipRowSetting.ChipKind.ADD) {
+				XclipsenIcons.draw(context, XclipsenIcon.PLUS, chipLeft + 4, iconTop, color)
+				textLeft += ChipRowSetting.ICON_WIDTH
+			} else if (chip.kind == ChipRowSetting.ChipKind.CHOSEN) {
+				XclipsenIcons.draw(context, XclipsenIcon.CROSS, chipRight - XclipsenIcons.SIZE - 3, iconTop, if (hovered) XclipsenUiTokens.NEBULA_DANGER else XclipsenUiTokens.NEBULA_TEXT_MUTED)
+			}
+			context.text(font, chip.label, textLeft, chipTop + 3, color, false)
 			if (index == cursor) XclipsenNebulaControls.drawFocus(context, chipLeft, chipTop, chipRight, chipBottom, CHIP_RADIUS, accent)
 		}
 	}
@@ -833,7 +852,12 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 	private fun activateRow(row: SettingsRow, click: MouseButtonEvent?, doubled: Boolean) {
 		val setting = row.setting ?: return
 		if (setting !== armedButton) armedButton = null
-		if (click != null && resultPaths != null && setting !is CellGridSetting && click.x().toInt() in pathLeft(row) until pathRight(row, setting)) {
+		val onPath = click != null && resultPaths != null && if (setting is ChipRowSetting) {
+			click.y().toInt() < top + row.top - scroll + SettingsLayout.LIST_ROW_HEIGHT && click.x().toInt() >= resultPathLeft(row, setting)
+		} else {
+			setting !is CellGridSetting && click.x().toInt() in pathLeft(row) until pathRight(row, setting)
+		}
+		if (onPath) {
 			host.openResult(setting)
 			return
 		}
@@ -906,14 +930,19 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 				setting.toggle(config, cell)
 				onValueChanged()
 			}
-			is ChipsSetting<*> -> {
-				val chip = if (click != null) {
+			is ChipRowSetting -> {
+				val index = if (click != null) {
 					setting.chipAt(click.x().toInt() - left - row.left, click.y().toInt() - (top + row.top - scroll))
 				} else {
 					gridCursor.coerceAtMost(setting.chips.lastIndex)
 				}
-				setting.chips.getOrNull(chip)?.toggle(config) ?: return
-				onValueChanged()
+				val chip = setting.chips.getOrNull(index) ?: return
+				if (setting is ChipListSetting<*> && chip.kind == ChipRowSetting.ChipKind.ADD) {
+					openChipList(row, setting, chip)
+				} else {
+					chip.press(config)
+					onValueChanged()
+				}
 			}
 			is SummarySetting -> setting.action(host.actions)
 			is ExpanderSetting -> {
@@ -953,6 +982,30 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 			closePopups()
 			onValueChanged()
 		})
+		host.focusedWidget = popup.searchField
+	}
+
+	private fun <T> openChipList(row: SettingsRow, setting: ChipListSetting<T>, chip: ChipRowSetting.Chip) {
+		closePopups()
+		listRow = row
+		// The row grows while entries are added; the list stays where it opened.
+		val bounds = rowBounds(row)
+		val chipTop = (top + row.top - scroll + chip.top).coerceIn(visibleTop(), visibleBottom().coerceAtLeast(visibleTop()))
+		listAnchor = XclipsenPickerBounds(bounds.left + chip.left, chipTop, bounds.left + chip.left + SOUND_POPUP_WIDTH, chipTop + ChipRowSetting.HEIGHT)
+		@Suppress("UNCHECKED_CAST")
+		val popup = listPopup as XclipsenSearchListPopup<T>
+		popup.searchField.setHint(XclipsenNebulaChrome.hint(setting.searchHint))
+		val quick = setting.quickOption(config)
+		popup.open(
+			{ query -> setting.filter(config, query) }, { setting.entryLabel(it, quick) }, { it }, { null },
+			{ option ->
+				setting.toggle(config, option)
+				onValueChanged()
+				ensureLayout()
+				gridCursor = setting.chips.lastIndex
+			},
+			isTicked = { setting.isChosen(config, it) },
+		)
 		host.focusedWidget = popup.searchField
 	}
 
@@ -1047,8 +1100,9 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 				XclipsenSoundPickerRenderer.preview(setting.getId(config), setting.volume.get(config).toFloat(), setting.pitch.get(config).toFloat())
 				return
 			}
-			is ChipsSetting<*> -> {
-				gridCursor = Math.floorMod(gridCursor + direction, setting.chips.size.coerceAtLeast(1))
+			is ChipRowSetting -> {
+				val count = setting.chips.size.coerceAtLeast(1)
+				gridCursor = Math.floorMod(gridCursor.coerceIn(0, count - 1) + direction, count)
 				return
 			}
 			is CellGridSetting -> {
@@ -1103,6 +1157,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		soundRow = null
 		if (listPopup.close() && host.focusedWidget === listPopup.searchField) host.focusedWidget = null
 		listRow = null
+		listAnchor = null
 		dropdownPopup?.close()
 		dropdownPopup = null
 		dropdownRow = null
@@ -1231,8 +1286,12 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 
 	private fun pathRight(row: SettingsRow, setting: Setting): Int = fieldLeft(row, setting) - 6
 
+	/** The path of a chip row's search result: where the others have it, in narrow rows the right half of the label's line. */
+	private fun resultPathLeft(row: SettingsRow, setting: Setting): Int =
+		if (row.width >= RESULT_PATH_MIN_ROW) pathLeft(row) else minOf(left + row.left + row.width / 2, pathRight(row, setting))
+
 	private fun popupBounds(row: SettingsRow, preferredWidth: Int, height: Int): XclipsenPickerBounds {
-		val anchor = fieldBounds(row)
+		val anchor = listAnchor?.takeIf { row === listRow } ?: fieldBounds(row)
 		val width = maxOf(preferredWidth, anchor.right - anchor.left).coerceAtMost(viewport.right - viewport.left)
 		val popupLeft = (anchor.right - width).coerceIn(viewport.left, (viewport.right - width).coerceAtLeast(viewport.left))
 		val below = anchor.bottom + 2

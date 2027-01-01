@@ -137,7 +137,7 @@ internal class SettingsLayout private constructor(
 				if (!setting.isVisible(config) || setting is NoteSetting || setting is CaptionSetting) continue
 				val height = when (setting) {
 					is CellGridSetting -> setting.height(width)
-					is ChipsSetting<*> -> setting.place(config, width)
+					is ChipRowSetting -> setting.place(config, width, LIST_ROW_HEIGHT)
 					else -> LIST_ROW_HEIGHT
 				}
 				if (rows.isNotEmpty()) y += LIST_ROW_GAP
@@ -151,7 +151,7 @@ internal class SettingsLayout private constructor(
 			is CaptionSetting -> listOf(Piece(null, setting.label, CAPTION_HEIGHT, CAPTION_GAP))
 			is NoteSetting -> listOf(Piece(setting, null, NOTE_HEIGHT, NOTE_GAP))
 			is CellGridSetting -> listOf(Piece(setting, null, setting.height(width), ROW_GAP))
-			is ChipsSetting<*> -> listOf(Piece(setting, null, setting.place(config, width), CHIPS_GAP))
+			is ChipRowSetting -> listOf(Piece(setting, null, setting.place(config, width), CHIPS_GAP))
 			is SummarySetting -> listOf(Piece(setting, null, SummarySetting.HEIGHT, ROW_GAP))
 			is SoundSetting -> listOf(setting, setting.volume, setting.pitch).map { Piece(it, null, ROW_HEIGHT, ROW_GAP) }
 			else -> listOf(Piece(setting, null, ROW_HEIGHT, ROW_GAP))
@@ -209,7 +209,7 @@ internal class SettingsLayout private constructor(
 			val settings = form.settings
 			for (index in settings.indices) {
 				val setting = settings[index]
-				if (setting is ChipsSetting<*> && setting.isVisible(config)) stamp = stamp * STAMP_FACTOR + setting.optionsStamp(config)
+				if (setting is ChipRowSetting && setting.isVisible(config)) stamp = stamp * STAMP_FACTOR + setting.chipStamp(config)
 				if (!setting.hasVisibilityCondition) continue
 				stamp = stamp * STAMP_FACTOR + if (setting.isVisible(config)) 1 else 2
 			}

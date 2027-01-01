@@ -437,6 +437,8 @@ open class XclipsenSearchListPopup<T>(private val font: Font, hint: String, priv
 	private var keyOf: (T) -> Any? = { it }
 	private var selectedKey: () -> Any? = { null }
 	private var onSelect: (T) -> Unit = {}
+	/** Set for a list of several picks: which entries have a tick. */
+	private var isTicked: ((T) -> Boolean)? = null
 	private val trimmedLabels = HashMap<T, String>()
 	private var trimmedWidth = -1
 	var isOpen: Boolean = false
@@ -445,6 +447,7 @@ open class XclipsenSearchListPopup<T>(private val font: Font, hint: String, priv
 	/**
 	 * Opens the list: [filter] returns the entries for a query, [label] names one, and an entry whose [keyOf] equals
 	 * [selectedKey] is marked as chosen; the highlight starts on the entry with [initialKey]. [onSelected] gets the pick.
+	 * With [isTicked] the list is for several picks: it stays open after one and ticks the entries that are chosen.
 	 */
 	fun open(
 		filter: (String) -> List<T>,
@@ -453,7 +456,9 @@ open class XclipsenSearchListPopup<T>(private val font: Font, hint: String, priv
 		selectedKey: () -> Any?,
 		onSelected: (T) -> Unit,
 		initialKey: Any? = selectedKey(),
+		isTicked: ((T) -> Boolean)? = null,
 	) {
+		this.isTicked = isTicked
 		this.filter = filter
 		this.label = label
 		this.keyOf = keyOf
@@ -489,6 +494,8 @@ open class XclipsenSearchListPopup<T>(private val font: Font, hint: String, priv
 
 		val list = listBounds(popup)
 		val rowWidth = list.right - list.left - SCROLLBAR_SPACE
+		val ticks = isTicked
+		val tickSpace = if (ticks != null) XclipsenIcons.SIZE + 2 else 0
 		if (rowWidth != trimmedWidth) {
 			trimmedLabels.clear()
 			trimmedWidth = rowWidth
@@ -502,11 +509,12 @@ open class XclipsenSearchListPopup<T>(private val font: Font, hint: String, priv
 			val entry = filtered[index]
 			val top = list.top + slot * ROW_HEIGHT
 			val hovered = mouseX >= list.left && mouseX < list.left + rowWidth && mouseY >= top && mouseY < top + ROW_HEIGHT
-			val selected = keyOf(entry) == current
+			val selected = if (ticks != null) ticks(entry) else keyOf(entry) == current
 			XclipsenPopupFrame.drawRow(context, list.left, top, list.left + rowWidth, top + ROW_HEIGHT, selected, hovered || (keyboard && index == highlighted))
-			val name = trimmedLabels.getOrPut(entry) { XclipsenNebulaChrome.trim(font, label(entry), rowWidth - 10) }
+			val name = trimmedLabels.getOrPut(entry) { XclipsenNebulaChrome.trim(font, label(entry), rowWidth - 10 - tickSpace) }
 			val color = if (selected || hovered) XclipsenUiTokens.NEBULA_TEXT_PRIMARY else XclipsenUiTokens.NEBULA_TEXT_MUTED
 			context.text(font, name, list.left + 5, top + (ROW_HEIGHT - font.lineHeight) / 2 + 1, color, false)
+			if (ticks != null && selected) XclipsenIcons.draw(context, XclipsenIcon.CHECK, list.left + rowWidth - tickSpace, top + (ROW_HEIGHT - XclipsenIcons.SIZE) / 2, XclipsenUiTokens.NEBULA_TEXT_PRIMARY)
 		}
 		context.disableScissor()
 		XclipsenPopupFrame.drawScrollbar(context, list.right - 2, list.top, list.bottom, scroll, maxScroll(), VISIBLE_ROWS, filtered.size)
@@ -556,7 +564,14 @@ open class XclipsenSearchListPopup<T>(private val font: Font, hint: String, priv
 	}
 
 	private fun choose(entry: T) {
-		close()
+		if (isTicked == null) {
+			close()
+		} else {
+			highlighted = filtered.indexOf(entry).coerceAtLeast(0)
+			// The next word typed replaces this query.
+			searchField.moveCursorToEnd(false)
+			searchField.setHighlightPos(0)
+		}
 		onSelect(entry)
 	}
 

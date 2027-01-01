@@ -126,8 +126,11 @@ object CustomEspFeature {
 		blockSelectionCountdown = 0
 	}
 
-	/** How many targets the rule has around the player now, at most its limit. */
-	fun matchCount(ruleId: String): Int = (entityMatches[ruleId] ?: 0) + (blockMatches[ruleId] ?: 0)
+	/** How many targets the rule has around the player now, at most its limit; null while it is not active here and now. */
+	fun matchCount(ruleId: String): Int? {
+		if (rules.none { it.id == ruleId && isRuleEligible(it) }) return null
+		return (entityMatches[ruleId] ?: 0) + (blockMatches[ruleId] ?: 0)
+	}
 
 	fun onTick(client: Minecraft) {
 		tick++

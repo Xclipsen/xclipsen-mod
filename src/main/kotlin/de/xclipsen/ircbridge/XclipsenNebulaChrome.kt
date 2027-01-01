@@ -114,7 +114,7 @@ object XclipsenNebulaChrome {
 		setMaxLength(SEARCH_MAX_LENGTH)
 		setBordered(false)
 		setTextShadow(false)
-		setHint(Component.literal(hint))
+		setHint(hint(hint))
 		setTextColor(XclipsenUiTokens.NEBULA_TEXT_PRIMARY)
 	}
 

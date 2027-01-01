@@ -138,22 +138,20 @@ enum class EspRuleTemplate(
 	val displayName: String,
 	val description: String,
 ) {
-	GOBLINS("Goblins", "Every Goblin variant in the Dwarven Mines and Crystal Hollows."),
-	PESTS("Pests", "Garden pests, including nametag-less ones, with tracers and labels."),
-	TITANIUM("Titanium", "Titanium ore (polished diorite) in the Dwarven Mines."),
-	PLAYERS("Players", "Make every nearby player entity glow."),
+	GOBLINS("Goblins", "Every kind of goblin, also without a name tag"),
+	PESTS("Pests", "Every kind of garden pest, also without a name tag"),
+	TITANIUM("Titanium", "The ore in the Dwarven Mines"),
+	PLAYERS("Players", "Every player and NPC around you"),
 	;
 
 	fun create(): EspRule = when (this) {
 		GOBLINS -> EspRule.newRule(EspTargetKind.HYPIXEL_MOB).also {
-			it.name = "Goblins"
 			it.filterValue = EspHypixelMobGroup.GOBLIN.id
 			it.islands = mutableListOf(IslandType.DWARVEN_MINES.name, IslandType.CRYSTAL_HOLLOWS.name)
 			it.labelEnabled = true
 			it.colorHex = "#FFAA00"
 		}
 		PESTS -> EspRule.newRule(EspTargetKind.HYPIXEL_MOB).also {
-			it.name = "Pests"
 			it.filterValue = EspHypixelMobGroup.PESTS.id
 			it.islands = mutableListOf(IslandType.GARDEN.name)
 			it.maxDistance = EspRule.ENTITY_MAX_DISTANCE
@@ -162,13 +160,12 @@ enum class EspRuleTemplate(
 			it.colorHex = "#7CFF6B"
 		}
 		TITANIUM -> EspRule.newRule(EspTargetKind.BLOCK).also {
-			it.name = "Titanium"
+			it.name = EspRule.TITANIUM_NAME
 			it.filterValue = "minecraft:polished_diorite"
 			it.islands = mutableListOf(IslandType.DWARVEN_MINES.name)
 			it.colorHex = "#D7E3FF"
 		}
 		PLAYERS -> EspRule.newRule(EspTargetKind.PLAYER).also {
-			it.name = "Players"
 			it.renderMode = EspRenderMode.GLOW
 			it.colorHex = "#FF5555"
 		}
@@ -322,6 +319,23 @@ class EspRule {
 		}
 	}
 
+	/**
+	 * Looks for what [target] looks for from now on, and keeps everything else. The player's own name stays; a name that
+	 * came with the old target goes with it.
+	 */
+	fun retarget(target: EspRule) {
+		if (name.isBlank() || name == TITANIUM_NAME || kind() == EspTargetKind.SKIN || kind() == EspTargetKind.LOOKS_LIKE) name = target.name
+		if ((kind() == EspTargetKind.BLOCK) != (target.kind() == EspTargetKind.BLOCK)) {
+			maxDistance = target.maxDistance
+			maxResults = target.maxResults
+			renderMode = target.mode()
+		}
+		targetKind = target.kind()
+		filterValue = target.filterValue
+		nameMatchMode = target.matchMode()
+		caseSensitive = target.caseSensitive
+	}
+
 	fun validationError(): String? {
 		if (name.length > MAX_NAME_LENGTH) return "Rule name is too long."
 		if (requiresFilter(kind()) && filterValue.isBlank()) return when (kind()) {
@@ -344,6 +358,8 @@ class EspRule {
 	companion object {
 		const val MAX_RULES = 64
 		const val UNNAMED = "New rule"
+		/** The one template whose target has another name than players use: polished diorite. */
+		const val TITANIUM_NAME = "Titanium"
 		const val MAX_CONDITIONS = 32
 		const val MAX_ACTIVE_BLOCK_RULES = 16
 		const val MAX_NAME_LENGTH = 48
