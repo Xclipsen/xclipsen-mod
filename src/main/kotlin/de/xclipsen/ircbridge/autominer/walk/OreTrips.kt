@@ -40,6 +40,8 @@ internal class OreTrips(
 	familyOf: (BlockState) -> String?,
 	/** Whether [tick] steps the camera itself; false when the caller (the mining engine) already does every tick. */
 	stepsRotation: Boolean = true,
+	/** What the answers of [familyOf] depend on besides the block ([OreIndex.place]). */
+	private val placeOf: () -> Any? = { null },
 	private val log: (String) -> Unit = {},
 ) {
 	enum class Phase { IDLE, SEARCHING, TRAVELLING, ARRIVED, NO_SPOT, PAUSED }
@@ -176,6 +178,7 @@ internal class OreTrips(
 		val level = client.level ?: return
 		tick++
 		val searching = phase == Phase.SEARCHING
+		index.place = placeOf()
 		index.tick(level, Mth.floor(player.x), Mth.floor(player.y), Mth.floor(player.z), tick, if (searching) SEARCH_SCAN_BUDGET else SCAN_BUDGET)
 		if (searching && !surveying && indexed(player, level)) survey(client)
 		val status = traveler.tick(client)

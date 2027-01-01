@@ -5,6 +5,9 @@
 - Mob Model: the model "Mannequin" no longer freezes the game of everyone who sees it. Several players with models in view keep their own, so their legs walk instead of twitching, and a saved setting of another module no longer starts them over. While the mod backend is down, the mod asks it every 15 seconds instead of every tick.
 - Custom ESP: a rule for a block that is everywhere, e.g. stone or prismarine, marks the ones around you instead of those at the bottom of the world, also after you walked on.
 - Deployables: an Umberella or lantern whose stand appears late is tracked, too, and the "expires soon" alert no longer gets lost when the exact second is missed.
+- Auto Miner: Walk to Ore looks for the ores of the island you are on. After a change of island it kept those of the island before, and then found none or headed for the wrong blocks until the game was restarted.
+- Commission Macro, Route Miner and Auto Miner: when you move the mouse during the macro's AOTV travel, it takes the tool back in hand once you rest, instead of standing there with the AOTV until it stops by itself.
+- Mob Killing: it no longer stays crouched at an edge when the mob it ran up to is gone, and looks elsewhere when a chest or a door in front of it keeps it from using the heal item.
 - Waypoints: a route no longer jumps between two points when you stand within reach of both. A point counts again only after you left it, so `/xclipsen waypoints ordered next`, "Start route here" and "Reset route" stay where you put them. An etherwarp chain goes on when a walk point lies next to the landing.
 - Waypoints: pressing the etherwarp key twice on a point without a chain no longer cancels the warp. `/xclipsen waypoints shareposition` and positions with decimals in chat name the right block at negative coordinates.
 - Mousemat: with the game's "Attack: Toggle" on, the farming keybinds no longer block the attack key, which then stayed pressed after changing the item.

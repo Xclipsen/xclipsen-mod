@@ -1335,6 +1335,11 @@ internal object MobKillingBot {
 	// ── Nothing to do ─────────────────────────────────────────────────
 
 	private fun idle(player: LocalPlayer) {
+		// The run-up to a mob that is gone may have held an edge.
+		if (sneaks) {
+			AutomationInput.sneak = false
+			sneaks = false
+		}
 		if (emptySince < 0) emptySince = tick
 		if (onBreak || cruxes.isWaiting) {
 			emptySince = tick

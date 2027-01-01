@@ -32,6 +32,17 @@ object HypixelOres {
 
 	/** The ore family of [state] on the current island, or null when it is not a SkyBlock ore there. */
 	fun family(state: BlockState): String? {
+		val context = currentContext()
+		return family(state.block, context.island ?: return null, context.glacite)
+	}
+
+	/** What [family] answers for besides the block: another number on another island or in the Glacite area. */
+	fun place(): Int {
+		val context = currentContext()
+		return ((context.island?.ordinal ?: -1) + 1) * 2 + if (context.glacite) 1 else 0
+	}
+
+	private fun currentContext(): Context {
 		val area = LocationTracker.currentArea
 		val zone = LocationTracker.currentZone
 		val source = LocationTracker.currentIsland
@@ -41,7 +52,7 @@ object HypixelOres {
 			context = Context(area, zone, source, island, island == IslandType.MINESHAFT || isInGlaciteTunnels())
 			this.context = context
 		}
-		return family(state.block, context.island ?: return null, context.glacite)
+		return context
 	}
 
 	/**

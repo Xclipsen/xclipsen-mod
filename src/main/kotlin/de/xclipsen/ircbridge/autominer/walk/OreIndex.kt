@@ -18,7 +18,7 @@ import java.util.IdentityHashMap
  * live block once more, so a block mined since the last scan (bedrock now) never counts.
  *
  * [familyOf] names a block's ore family (e.g. [de.xclipsen.ircbridge.HypixelOres.family] for the Glacite Tunnels), cached
- * per block state.
+ * per block state for one [place]: the same block may be an ore on one island and none on another.
  */
 internal class OreIndex(private val familyOf: (BlockState) -> String?) {
 	private class Section(var scannedAt: Long, var positions: LongArray, var families: ByteArray)
@@ -34,8 +34,17 @@ internal class OreIndex(private val familyOf: (BlockState) -> String?) {
 	var scans = 0L
 		private set
 
+	/** What the answers of [familyOf] depend on besides the block (island, zone); a new one starts the index over. */
+	var place: Any? = null
+		set(value) {
+			if (field == value) return
+			field = value
+			clear()
+		}
+
 	fun clear() {
 		sections.clear()
+		stateFamily.clear()
 		scans = 0
 	}
 
