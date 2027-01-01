@@ -453,9 +453,9 @@ object EditorScreenshots : ScreenshotProvider {
 		checkGains()
 	}
 
-	/** The only pitch range of the open screen as its chip shows it. */
-	private fun ScreenshotDriver.shownRange(): String = sub {
-		val range = (Reflect.call(it.screen, "getLevels") as EffectLevels).soundPitches.single()
+	/** The only pitch range, which was saved right after it was added, as its chip shows it. */
+	private fun ScreenshotDriver.shownRange(): String = onClient {
+		val range = mod().config().effectLevels.soundPitches.single()
 		"%.2f to %.2f".format(Locale.ROOT, range.from, range.to)
 	}
 
@@ -707,8 +707,7 @@ object EditorScreenshots : ScreenshotProvider {
 		clickChip("Comes back", "Cooldown")
 		parkAndCapture("own-task")
 		fun own() = onClient { mod().config().dailiesCustomTasks.map { it.name } }
-		if (own().none { it.endsWith("Feed the cat") }) throw AssertionError("The task was not named: ${own()}")
-		pressKey(InputConstants.KEY_ESCAPE)
+		if (own() != listOf("Feed the cat")) throw AssertionError("The task was not named: ${own()}")
 		clickFooter("Delete")
 		if (own().isNotEmpty()) throw AssertionError("Delete left ${own()}")
 		undo()

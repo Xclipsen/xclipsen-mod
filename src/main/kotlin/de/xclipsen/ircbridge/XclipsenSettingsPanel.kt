@@ -1422,7 +1422,9 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		val box = textBoxes[setting] ?: return
 		ensureVisible(row)
 		focusBox(box)
+		// What is there is selected, so typing a name replaces it.
 		box.moveCursorToEnd(false)
+		box.setHighlightPos(0)
 	}
 
 	private fun refreshStamp() {

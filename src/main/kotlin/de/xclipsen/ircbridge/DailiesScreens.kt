@@ -429,7 +429,7 @@ class DailiesScreen(
 			{ Reset.entries },
 			Reset::shortLabel,
 			{ _, reset -> current(taskId)?.reset == reset },
-			{ _, reset -> if (current(taskId)?.reset != reset) editCustom(taskId) { it.reset = reset.name } },
+			{ _, reset -> setReset(taskId, reset) },
 			label = "Comes back",
 			description = "Changing it clears the current progress.",
 		)
@@ -533,6 +533,13 @@ class DailiesScreen(
 		store(text)
 		panel.reload()
 		focus?.let(panel::focusTextLater)
+	}
+
+	private fun setReset(taskId: String, reset: Reset) {
+		if (current(taskId)?.reset == reset) return
+		editCustom(taskId) { it.reset = reset.name }
+		// The timer's field had no cooldown to show before.
+		current(taskId)?.let { task -> showDraft(DurationText.formatMinutes(DailiesFeature.cooldownMs(task)), null) { cooldownDraft = it } }
 	}
 
 	/** Saves a changed copy of the custom task; the feature normalizes and stores it. */
@@ -861,7 +868,8 @@ class DailiesScreen(
 			DailiesCatalog.PEST_TRAPS -> DailiesPestTraps.loreLines(now)
 			else -> emptyList()
 		}
-		liveNote = lines.map(Component::getString).filter(String::isNotBlank).joinToString("\n")
+		// The chosen goal is the lit chip below.
+		liveNote = lines.map(Component::getString).filter { it.isNotBlank() && !it.startsWith("Goal:") }.joinToString("\n")
 	}
 
 	private fun refreshGroupNotes(group: Group) {
