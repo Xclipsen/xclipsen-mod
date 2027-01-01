@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.SkyBlockItemIds
 import de.xclipsen.ircbridge.automation.AotvMana
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.EtherwarpRays
+import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
@@ -13,6 +14,7 @@ import net.minecraft.core.component.DataComponents
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.phys.EntityHitResult
+import kotlin.random.Random
 
 /**
  * Uses the heal item (a right click on the hotbar slot the player chose) once the health is low, and tells when that cannot be done
@@ -44,6 +46,7 @@ internal class MobHealer {
 
 	/** Since when somebody under the crosshair would take the click, or -1. */
 	private var takenSince = -1L
+	private var blockedSince = -1L
 	var healed = 0
 		private set
 
@@ -59,6 +62,7 @@ internal class MobHealer {
 		uses = 0
 		emptyUntil = 0L
 		takenSince = -1L
+		blockedSince = -1L
 		healed = 0
 	}
 
@@ -96,7 +100,17 @@ internal class MobHealer {
 		if (!AutomationInput.selectHotbar(player, slot) || !AutomationInput.canClickThisTick()) return State.BUSY
 		val level = client.level ?: return State.BUSY
 		val look = player.lookAngle
-		if (EtherwarpRays.interactableInUseReach(EtherwarpRays.levelCells(level), player.x, player.eyeY, player.z, look.x, look.y, look.z)) return State.BUSY
+		if (EtherwarpRays.interactableInUseReach(EtherwarpRays.levelCells(level), player.x, player.eyeY, player.z, look.x, look.y, look.z)) {
+			// A chest or door takes the click. Nothing else turns the camera while the bot rests, so it looks elsewhere.
+			if (blockedSince < 0) blockedSince = tick
+			if (tick - blockedSince > LOOK_AWAY_TICKS && !HumanRotation.isActive) {
+				blockedSince = tick
+				val side = if (Random.nextBoolean()) 1 else -1
+				HumanRotation.setTarget(player, player.yRot + side * Random.nextInt(60, 110), Random.nextInt(-12, 4).toFloat(), slack = HumanRotation.LOOK_SLACK)
+			}
+			return State.BUSY
+		}
+		blockedSince = -1L
 		if ((client.hitResult as? EntityHitResult)?.entity?.let(taker) != null) {
 			if (takenSince < 0) takenSince = tick
 			return if (tick - takenSince > TAKEN_TICKS) State.USELESS else State.BUSY
@@ -116,6 +130,7 @@ internal class MobHealer {
 		private const val MAX_USES = 4
 		private const val ANSWER_TICKS = 25L
 		private const val TAKEN_TICKS = 100L
+		private const val LOOK_AWAY_TICKS = 12L
 		private const val REFILL_TICKS = 100L
 		private val MANA_COST = Regex("Mana Cost: ([\\d,]+)")
 

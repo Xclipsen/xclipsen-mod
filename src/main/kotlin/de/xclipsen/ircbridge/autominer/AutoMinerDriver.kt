@@ -69,7 +69,7 @@ internal object AutoMinerDriver : MinerDriver {
 	private var startX = 0.0
 	private var startY = 0.0
 	private var startZ = 0.0
-	private val walk = MinerWalk(HypixelOres::family, ::walkAllowed, ::walkSettings, ::warpsAllowed)
+	private val walk = MinerWalk(HypixelOres::family, ::walkAllowed, ::walkSettings, ::warpsAllowed, placeOf = HypixelOres::place)
 	/** The vein's blocks mined around the start, until they are due back. */
 	private val regrowth = VeinRegrowth()
 	/** The Mithril vein of this run and its standing line; empty while it mines no Mithril. */

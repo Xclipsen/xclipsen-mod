@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge.autominer.walk
 import de.xclipsen.ircbridge.HotbarSwapGuard
 import de.xclipsen.ircbridge.HypixelOres
 import de.xclipsen.ircbridge.MiningSpreadFeature
+import de.xclipsen.ircbridge.automation.AotvItems
 import de.xclipsen.ircbridge.automation.AutomationDebug
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
@@ -43,8 +44,10 @@ internal class MinerWalk(
 	private val warps: () -> Boolean = { false },
 	/** The walker found no spot for these ore families (at this time, ms). */
 	private val onNoSpot: (Set<String>, Long) -> Unit = { _, _ -> },
+	/** What the answers of [familyOf] depend on besides the block ([OreIndex.place]). */
+	placeOf: () -> Any? = { null },
 ) {
-	val walker = OreTrips(familyOf, stepsRotation = false) { line -> AutoMinerDebug.log { "WALKER $line" } }
+	val walker = OreTrips(familyOf, stepsRotation = false, placeOf = placeOf) { line -> AutoMinerDebug.log { "WALKER $line" } }
 		.also { it.listener = ::onEvent }
 
 	/** Walks given up in a row (an excluded spot); an arrival resets it. */
@@ -75,6 +78,7 @@ internal class MinerWalk(
 	/** A new run: the walker stops and the counts start over. */
 	fun reset() {
 		walker.stop()
+		walker.index.clear()
 		giveUps = 0
 		moveTick = 0L
 		trips = 0
@@ -109,6 +113,12 @@ internal class MinerWalk(
 		}
 		if (!toolInHand(client)) {
 			walker.pause("another item in hand")
+			// The AOTV of the walk's own warp, still in hand since the player took over: they rest now, so the tool comes back.
+			if (toolBack && client.player?.mainHandItem?.let(AotvItems::transmits) == true) {
+				toolBack = false
+				AutoMinerBot.resumeTool("the walk left the AOTV in hand")
+				return true
+			}
 			return false
 		}
 		toolBack = false
