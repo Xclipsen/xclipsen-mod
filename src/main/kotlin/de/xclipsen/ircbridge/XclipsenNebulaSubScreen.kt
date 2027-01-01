@@ -451,10 +451,6 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		contextMenu.open(mouseX, mouseY, entries)
 	}
 
-	protected fun closeContextMenu() {
-		contextMenu.close()
-	}
-
 	protected fun contextMenuOpen(): Boolean = contextMenu.isOpen
 
 	/** Presses [action] as a click would, e.g. from a context menu: a two-step action arms and shows its prompt. */

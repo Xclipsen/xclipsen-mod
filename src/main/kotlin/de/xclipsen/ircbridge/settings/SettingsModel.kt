@@ -733,8 +733,6 @@ open class SettingsForm(
 	/** Every declared setting in order, independent of visibility. */
 	val settings: List<Setting> = groups.flatMap { it.settings }
 
-	val settingCount: Int get() = settings.size
-
 	/** Normalizes the module's values before a save or an action: sound ids, then the module's own rules. */
 	fun normalize(config: BridgeConfig) {
 		for (setting in settings) if (setting is SoundSetting) setting.normalize(config)

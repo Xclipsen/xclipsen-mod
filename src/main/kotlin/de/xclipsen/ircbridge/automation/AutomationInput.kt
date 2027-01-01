@@ -101,10 +101,6 @@ internal object AutomationInput {
 	val hasPendingHotbarSwap: Boolean
 		get() = pendingHotbarSlot >= 0
 
-	/** [HotbarSwapGuard] tick of the last queued attack click ([clickAttack]), or -1. */
-	val lastAttackClickTick: Long
-		get() = attackClickTick
-
 	/** [HotbarSwapGuard] tick the last dropped attack click was queued in ([clickAttack]), or -1. */
 	val lastDroppedAttackClickTick: Long
 		get() = droppedAttackClickTick

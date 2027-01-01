@@ -249,8 +249,6 @@ object HideonleafRunStats {
 	fun summaryLines(total: Boolean): List<String> =
 		if (total) summaryLines(this.total, "total") else summaryLines(snapshotRun(), "run")
 
-	fun hasData(): Boolean = total.runs > 0
-
 	fun reset() {
 		run = Tally()
 		total = Tally()

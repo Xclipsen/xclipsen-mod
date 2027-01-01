@@ -26,8 +26,6 @@ object MatchPresentation {
 		UNAVAILABLE("Rematch", false, false),
 	}
 
-	const val COMPUTER_NAME = "Computer"
-
 	const val UNRATED = "Unrated"
 
 	/** How long an armed Resign ("Confirm?") waits for the confirming press (the footer action's confirm timeout). */

@@ -75,7 +75,6 @@ import net.minecraft.resources.Identifier
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.io.IOException
-import java.nio.file.Path
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ArrayBlockingQueue
@@ -917,8 +916,6 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		modCredentialName = credential?.let { credentialManager.credentialName(origin, profileId) }
 	}
 
-	fun backendStatus(): BackendStatusSnapshot = backendBridge.status()
-
 	fun testBackendConnection(config: BridgeConfig, callback: (BackendStatusSnapshot) -> Unit) {
 		val candidate = configManager.normalize(config.copy())
 		val generation = ClientSessionLifecycle.snapshot()
@@ -929,8 +926,6 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			}
 		}
 	}
-
-	fun configPath(): Path = configManager.path()
 
 	fun activePlayerProfileId(): UUID? = configManager.activeProfileId()
 

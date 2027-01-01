@@ -181,8 +181,6 @@ object DailiesHoneyTrees {
 	/** When each known Honeyhive has refilled, keyed by position. */
 	fun hiveReadyTimes(): Map<String, Long> = hives.mapValues { it.value.readyAt }
 
-	fun knownHives(): Int = hives.size
-
 	/** The remembered contest and spots stay: points only change on Torrhus, where the sidebar is read again. */
 	fun onWorldChange() {
 		learnedAttractMs = null

@@ -23,8 +23,6 @@ object BoardPainter {
 	const val CELL = XclipsenUiTokens.NEBULA_CARD_HOVER
 	/** Grid lines and board frames: the violet hairline of the Nebula window. */
 	const val GRID_LINE = XclipsenUiTokens.NEBULA_BORDER
-	/** A stronger frame, e.g. around an active part of the board. */
-	const val GRID_LINE_STRONG = XclipsenUiTokens.NEBULA_BORDER_STRONG
 	/** Hints on empty cells (key digits, coordinates). */
 	const val HINT_TEXT = XclipsenUiTokens.NEBULA_TEXT_DISABLED
 	/** The veil that dims a finished board behind its result panel: the Purple Sky wash. */

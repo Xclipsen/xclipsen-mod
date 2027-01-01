@@ -87,10 +87,6 @@ object LocationTracker {
 	val isInSafariArea: Boolean
 		get() = isOnHypixelSkyBlock && if (modApiLocationReceived) currentIsland == IslandType.SAFARI else currentArea.equals("Safari", ignoreCase = true)
 
-	/** True while the player is on The End island or one of its sub-areas. */
-	val isOnEndIsland: Boolean
-		get() = isOnHypixelSkyBlock && if (modApiLocationReceived) currentIsland == IslandType.THE_END else normalizedEndArea(currentArea) != null
-
 	/** True while the player is on The Garden or one of its plots. */
 	val isOnGarden: Boolean
 		get() = isOnHypixelSkyBlock && if (modApiLocationReceived) currentIsland in GARDEN_ISLANDS else normalizedGardenArea(currentArea) != null
@@ -357,13 +353,6 @@ object LocationTracker {
 		return address == "hypixel.net" || address.endsWith(".hypixel.net")
 	}
 
-	private fun normalizedEndArea(raw: String): String? {
-		val normalized = raw.trim().lowercase()
-		return END_ISLAND_AREAS.firstOrNull { area ->
-			normalized == area || normalized.contains(area)
-		}
-	}
-
 	private fun normalizedGalateaArea(raw: String): String? {
 		val normalized = raw.trim().lowercase()
 		return GALATEA_AREAS.firstOrNull { area -> normalized == area || normalized.contains(area) }
@@ -470,15 +459,6 @@ object LocationTracker {
 	)
 	private val GALATEA_ISLANDS = setOf(IslandType.GALATEA, IslandType.TORRHUS_CANYON, IslandType.SAFARI)
 	private val GARDEN_ISLANDS = setOf(IslandType.GARDEN, IslandType.GARDEN_GUEST)
-	private val END_ISLAND_AREAS = setOf(
-		"the end",
-		"dragon's nest",
-		"zealot bruiser hideout",
-		"void slate",
-		"void sepulture",
-		"forgotten skull",
-		"dragontail",
-	)
 }
 
 private data class DevLocationOverride(val island: IslandType, val serverName: String, val area: String, val zone: String, val cold: Int = 0)

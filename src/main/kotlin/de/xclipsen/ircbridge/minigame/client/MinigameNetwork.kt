@@ -141,8 +141,6 @@ class MinigameNetwork(
 	fun post(path: String, body: JsonObject, callback: (CallResult<JsonObject>) -> Unit) =
 		enqueue("POST", path, emptyMap(), body, callback)
 
-	fun currentPlayer(): PlayerRef? = session?.takeIf { it.generation == generation.get() }?.player
-
 	fun diagnostics(): String {
 		val active = session?.takeIf { it.generation == generation.get() }
 		return "net=${published.first}, session=${if (active != null) "yes" else "no"}, cursor=${active?.cursor ?: "-"}, " +

@@ -201,8 +201,6 @@ object CustomEspFeature {
 			"blockUpdates=$incrementalBlockUpdates, queuedChunks=${blockScanQueue.size}"
 	}
 
-	fun activeCommissionNames(): Set<String> = activeCommissions
-
 	fun onBlockStateChanged(pos: BlockPos, oldState: BlockState, newState: BlockState) {
 		if (oldState.block === newState.block || activeBlockTargets.isEmpty()) return
 		val oldMatched = oldState.block in activeBlockTargets

@@ -68,10 +68,6 @@ internal class DebugUploadChannel(
 	val capturing: Boolean
 		get() = gate()
 
-	/** Lines waiting for upload (plus the drop marker). */
-	val queuedLines: Int
-		get() = queue.size
-
 	/** Queues one trace line; any thread. */
 	fun capture(tag: String, tick: Long, message: String) {
 		if (capturing) enqueue(tag, tick, message)
