@@ -2,7 +2,6 @@ package de.xclipsen.ircbridge.settings
 
 import de.xclipsen.ircbridge.ConfigSection
 import de.xclipsen.ircbridge.HideonleafShardTracker
-import de.xclipsen.ircbridge.XclipsenSoundPickerRenderer
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import java.util.Locale
@@ -68,14 +67,6 @@ internal object GalateaSettings {
 				{ it.hideonleafMacroFailsafeAlertSoundPitch }, { config, value -> config.hideonleafMacroFailsafeAlertSoundPitch = value },
 				enabledWhen = failsafeAlertEnabled,
 			)
-			button("Play Sound", enabledWhen = failsafeAlertEnabled) { context ->
-				val config = context.config
-				XclipsenSoundPickerRenderer.preview(
-					config.hideonleafMacroFailsafeAlertSoundId,
-					config.hideonleafMacroFailsafeAlertSoundVolume,
-					config.hideonleafMacroFailsafeAlertSoundPitch,
-				)
-			}
 		}
 		group("Display") {
 			toggle("Show Path", { it.hideonleafBotShowPath }, { config, value -> config.hideonleafBotShowPath = value })
@@ -131,7 +122,6 @@ internal object GalateaSettings {
 				{ it.hideonleafLostFightAlertSoundPitch }, { config, value -> config.hideonleafLostFightAlertSoundPitch = value },
 				enabledWhen = lostFightAlertEnabled,
 			)
-			button("Play Sound", enabledWhen = lostFightAlertEnabled) { context -> context.mod.playHideonleafLostFightSound(context.config) }
 		}
 		group("Tracker") {
 			toggle("Share Data", { it.hideonleafShareDataEnabled }, { config, value -> config.hideonleafShareDataEnabled = value })

@@ -52,10 +52,6 @@ internal object GardenSettings {
 				{ it.pestTimerSoundVolume }, { config, value -> config.pestTimerSoundVolume = value },
 				{ it.pestTimerSoundPitch }, { config, value -> config.pestTimerSoundPitch = value },
 			)
-			button("Test Sound") { context ->
-				PestTimerFeature.playPreview(context.config)
-				context.showStatus("Played the pest timer sound.")
-			}
 		}
 	}
 

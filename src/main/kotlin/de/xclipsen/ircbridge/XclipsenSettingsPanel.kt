@@ -310,7 +310,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		val textY = top + (row.height - font.lineHeight) / 2 + 1
 		val labelX = left + ROW_PAD + if (paths != null) RESULT_LABEL_INDENT else 0
 		val valueRight = right - ROW_PAD
-		if (setting is ButtonSetting) {
+		if (setting is ButtonSetting && paths == null) {
 			drawFormButton(context, accent, row, setting, left, top, right, enabled, hover, textY)
 			return
 		}
@@ -419,7 +419,18 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 				drawField(context, accent, fieldLeft, fieldTop, valueRight, fieldBottom, enabled, hover, false)
 				context.text(font, row.cachedText, (fieldLeft + valueRight - font.width(row.cachedText)) / 2 + 1, textY, if (selectedValue) accent.hover else valueColor, false)
 			}
-			is ButtonSetting, is CellGridSetting, is NoteSetting, is CaptionSetting -> Unit
+			is ButtonSetting -> {
+				val armed = setting === armedButton
+				val text = if (armed) setting.confirmLabel ?: setting.label else if (setting.label.startsWith("Open")) "Open" else "Run"
+				if (row.cachedKey != text) {
+					row.cachedKey = text
+					row.cachedText = XclipsenNebulaChrome.trim(font, text, valueRight - fieldLeft - FIELD_PAD * 2)
+				}
+				drawField(context, accent, fieldLeft, fieldTop, valueRight, fieldBottom, enabled, hover, false)
+				val color = if (enabled && (setting.danger || armed)) XclipsenUiTokens.NEBULA_DANGER else valueColor
+				context.text(font, row.cachedText, (fieldLeft + valueRight - font.width(row.cachedText)) / 2 + 1, textY, color, false)
+			}
+			is CellGridSetting, is NoteSetting, is CaptionSetting -> Unit
 		}
 	}
 

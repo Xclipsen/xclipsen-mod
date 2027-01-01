@@ -280,7 +280,7 @@ class XclipsenNebulaScreen(
 			val textY = y + (ROW_HEIGHT - font.lineHeight) / 2 + 1
 			if (row.hasSettings) {
 				val icon = if (open) XclipsenIcon.CHEVRON_DOWN else XclipsenIcon.CHEVRON_RIGHT
-				XclipsenIcons.draw(context, icon, contentLeft + 5, y + (ROW_HEIGHT - XclipsenIcons.SIZE) / 2, if (open || hoverAmount > 0f) XclipsenUiTokens.NEBULA_TEXT_PRIMARY else XclipsenUiTokens.NEBULA_TEXT_MUTED)
+				XclipsenIcons.draw(context, icon, contentLeft + 3, y + (ROW_HEIGHT - XclipsenIcons.SIZE) / 2, if (open || hoverAmount > 0f) XclipsenUiTokens.NEBULA_TEXT_PRIMARY else XclipsenUiTokens.NEBULA_TEXT_MUTED)
 			}
 			context.text(font, row.name, contentLeft + NAME_LEFT, textY, if (enabled || open) XclipsenUiTokens.NEBULA_TEXT_PRIMARY else XclipsenUiTokens.NEBULA_TEXT_MUTED, false)
 			if (!open && row.summary.isNotEmpty()) context.text(font, row.summary, contentLeft + SUMMARY_LEFT, textY, XclipsenUiTokens.NEBULA_TEXT_DISABLED, false)
