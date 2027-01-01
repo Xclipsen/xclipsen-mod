@@ -35,6 +35,14 @@ Chosen direction, built from the "Eine Liste" idea of the six drafts. Pictures: 
 - New rules apply to the current island. Edits apply at once, so the effect shows behind the menu.
 - A rule is one page: colour, box or glow, fill, name, line, distance, sound, islands, with a preview and how many it matches now.
   Commissions, events and zone are under "Only when"; group, exact match, case and the limit under "More". Nothing is dropped.
+- **Finder for things without a name** (the owner's example: the Rockmite mounds in the Critter Safari; no special feature for them).
+  The "around you" results list everything nearby, nearest first, the distance counting live: mobs, NPCs, armour stands, item and block
+  displays, interactions, also unnamed ones. Stand next to it and it is on top. The row under the mouse is highlighted in the world.
+  The pick makes a "Looks like" rule from what identifies it: entity type plus worn head texture, held or worn item, or the shown item
+  with its model data. Today a rule knows the worn head (`SKIN`) and a display's item ID (`DISPLAY`); held items, other armour and model
+  data are missing. `EspSkins.nearbySkins` becomes that general scan. Parts of one thing (stacked stands or displays) are one result.
+  According to the wiki a mound holds a Rockmite in 1 of 4 cases and shows it only after breaking: the rule marks mounds, it cannot know
+  which one is full. What a mound is made of is unknown until someone stands next to one in the game.
 
 ## Macro window
 
@@ -42,6 +50,26 @@ Chosen direction, built from the "Eine Liste" idea of the six drafts. Pictures: 
   A switched-off module is turned on right there, instead of naming the module to enable.
 - Opening any screen stops a running macro (`BotScreenPolicy`). It stays that way; the window offers Continue for the macro it interrupted.
 - Run time is there for every macro; profit and items only where they are measured (`LootTracker`, the Hideonleaf tracker). No invented numbers.
+
+## More in the backend (the owner's wish; two repos, backend PR first)
+
+What is there: `/api/trackers/<kind>` keeps lifetime totals, but only for `experiments` and `hideonleaf-profit`; debug traces have a store of
+their own. The profit of Mob Killing (`LootTracker`) is only on the PC.
+
+1. **Macro runs**: one record per run when it ends: macro, island, start, active time, why it stopped, mod version, and kills, items and
+   profit where they are measured. The Macros tab reads its last runs and a history from it. Sent with a request id from a bounded queue on disk, so
+   nothing is lost offline or counted twice.
+2. **Profit trackers**: the `LootTracker` lifetime totals go through the existing tracker route as new kinds.
+3. **Settings backup**: yes, per player. Uploaded some time after the last change, the newest versions kept; restoring is a button with
+   a preview, never automatic, so a second PC cannot overwrite the first. Never included: tokens, backend addresses, other credentials.
+   Waypoints, ESP rules and profiles are part of it.
+4. **Account progress** (`players/<uuid>.json`): Visitor logbook, NPCs, slayer meter, in the same backup.
+5. Left out: chat, other players' names, positions all the time. Nobody needs them.
+
+- One switch "Backend sync", off by default, because other people use the mod, too; what it sends is listed beside it.
+  Everything belongs to the signed-in Minecraft UUID and can be deleted from the menu.
+- The backend rewrites its one state file on every save: runs and backups get files per account, with limits on size, count and age.
+  Check in the same PR that the server backup covers them.
 
 ## Found on the way
 
@@ -54,5 +82,5 @@ Chosen direction, built from the "Eine Liste" idea of the six drafts. Pictures: 
 ## Order of the PRs
 
 1. Shared pieces: tabs, chips, visible fields, setting columns. 2. Modules tab and search. 3. Waypoints. 4. ESP, Dailies, Profiles, Effects.
-5. Macros, Games and HUD editor in the same frame. 6. Remove what is left of the old screens, docs.
+5. Macros, Games and HUD editor in the same frame. 6. Backend: macro runs, trackers, settings backup. 7. Remove what is left of the old screens, docs.
 Each with screenshot targets at 1920x1080 and half a window.
