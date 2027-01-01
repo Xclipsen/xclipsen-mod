@@ -1,13 +1,14 @@
 package de.xclipsen.ircbridge
 
-import com.google.gson.Gson
 import com.mojang.blaze3d.platform.InputConstants
 import de.xclipsen.ircbridge.settings.SettingsForm
+import de.xclipsen.ircbridge.settings.SettingsFormBuilder
 import de.xclipsen.ircbridge.settings.TextSetting
 import de.xclipsen.ircbridge.settings.settingsForm
 import net.minecraft.ChatFormatting
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.input.KeyEvent
+import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
@@ -22,14 +23,17 @@ import java.util.Locale
  * pane shows what is around the player and everything that matches the text ([EspFinderCanvas]), and one click makes the
  * finished rule. The list shows the rules under their categories (an "Uncategorized" group first while categories exist):
  * a category row has a chevron and a checkbox that pauses all of its rules, a rule row its target item, its colour and a
- * checkbox that switches it. Rules are dragged between rows and into other categories, categories dragged to reorder
- * them; the arrow tools move the selection by one step. The detail pane shows the selected rule on one page, with the less
- * used settings under "More", or a category's form.
+ * checkbox that switches it. Rules are dragged between rows and into other categories (Alt copies them), categories
+ * dragged to reorder them, results of the field dragged to their place in the list, and a colour onto another rule; the
+ * arrow tools move the selection by one step. Several rules can be marked (Ctrl+click, Shift+click, Ctrl+A) and edited
+ * together. The detail pane shows the selected rule on one page, with the less used settings under "More", a category's
+ * form, or what several marked rules have in common.
  *
  * Edits go into working copies of the rules and categories and are saved shortly after the last one, and on Done, Back,
- * Escape, Ctrl+S or when the screen goes away. While a switched-on rule is incomplete nothing is saved in between; leaving
- * switches it off with a note, like block rules past the limit. The module switch lives in the module's ClickGUI row. The
- * screen is local and sends no packets.
+ * Escape, Ctrl+S or when the screen goes away. Each of them can be undone with Ctrl+Z, also after the editor was closed
+ * and opened again. While a switched-on rule is incomplete nothing is saved in between; leaving switches it off with a
+ * note, like block rules past the limit. The module switch lives in the module's ClickGUI row. The screen is local and
+ * sends no packets.
  */
 class CustomEspScreen(
 	parent: Screen?,
@@ -46,12 +50,15 @@ class CustomEspScreen(
 
 	private val rules = mod.config().espRules.map(EspRule::copy).toMutableList()
 	private val categories = mod.config().espCategories.map(EspCategory::copy).toMutableList()
-	private var savedSnapshot = snapshot()
+	/** The undo steps, each what [EspEdits.stateOf] gives; kept after closing while the config still holds the last one. */
+	private val history = lastHistory?.takeIf { it.current == EspEdits.stateOf(rules, categories) }
+		?: UndoHistory(EspEdits.stateOf(rules, categories), UNDO_STEPS).also { lastHistory = it }
+	private var savedState = savedStateOf()
 	private var uncategorizedCollapsed = false
 	private val items = IdentityHashMap<Any, XclipsenNebulaList.Item>()
 	private val icons = EspRuleIcons()
 	private val registryIds = HashMap<EspTargetKind, List<String>>()
-	private val finder = EspFinderCanvas(font, icons, { rules }, { mod.config().uiAnimationsEnabled }, ::pickResult, ::focusTopField)
+	private val finder = EspFinderCanvas(font, icons, { rules }, { mod.config().uiAnimationsEnabled }, ::pickResult, ::dragResult, ::focusTopField)
 	private var finding = false
 	private var finderQuery = ""
 	/** The rule that gets another target; null while the finder adds rules. */
@@ -81,18 +88,10 @@ class CustomEspScreen(
 	/** Ticks until the edits are saved; 0 while there are none. */
 	private var saveCountdown = 0
 
-	private val deleteAction = FooterAction(
-		"Delete",
-		XclipsenIcon.TRASH,
-		XclipsenNebulaChrome.ButtonStyle.DESTRUCTIVE,
-		tooltip = "Delete the selected rule, or the selected category (its rules are kept).",
-		confirmLabel = "Confirm",
-		confirmPrompt = ::deletePrompt,
-		enabled = { selectedRule() != null || selectedCategory() != null },
-		action = ::deleteSelection,
-	)
-
 	init {
+		list.multiSelect = true
+		list.colorDrag = true
+		list.snapSlot = ::dropSlot
 		refreshList()
 		rules.firstOrNull()?.let { selectItem(itemFor(it), open = false) }
 		if (list.selected == null) panel.setForm(selectionForm())
@@ -102,12 +101,25 @@ class CustomEspScreen(
 	// region Base hooks
 
 	override fun footerActions(): List<FooterAction> = listOf(
-		deleteAction,
+		FooterAction(
+			"Undo",
+			tooltip = "Take back the last change (Ctrl+Z). Ctrl+Y brings it back.",
+			enabled = { saveCountdown > 0 || history.canUndo },
+			action = { onUndo(redo = false) },
+		),
+		FooterAction(
+			"Delete",
+			XclipsenIcon.TRASH,
+			XclipsenNebulaChrome.ButtonStyle.DESTRUCTIVE,
+			tooltip = "Delete what is selected (Delete key); a category keeps its rules. Ctrl+Z brings it back.",
+			enabled = { selectedRule() != null || selectedCategory() != null },
+			action = ::deleteSelection,
+		),
 		FooterAction(
 			"Duplicate",
-			tooltip = "Duplicate the selected rule.",
+			tooltip = "Duplicate the selected rules.",
 			enabled = { selectedRule() != null && rules.size < EspRule.MAX_RULES },
-			action = ::duplicateRule,
+			action = ::duplicateRules,
 		),
 		FooterAction(
 			"Done",
@@ -121,7 +133,7 @@ class CustomEspScreen(
 		ListTool(
 			XclipsenIcon.PLUS, "Add a category: it groups rules and switches them on or off together.",
 			{ categories.size < EspCategory.MAX_CATEGORIES }, label = "Category",
-		) { createCategory(null) },
+		) { createCategory(emptyList()) },
 		ListTool(XclipsenIcon.CHEVRON_UP, "Move the selection up. When several rules match, the higher rule wins.", { canMoveUp }) { moveSelected(-1) },
 		ListTool(XclipsenIcon.CHEVRON_DOWN, "Move the selection down. Rows can also be dragged.", { canMoveDown }) { moveSelected(1) },
 	)
@@ -147,13 +159,43 @@ class CustomEspScreen(
 		if (item.key !is EspRule) onListExpand(item)
 	}
 
+	/** A checkbox of one of several marked rows switches all of them the same way. */
 	override fun onListCheck(item: XclipsenNebulaList.Item) {
-		when (val key = item.key) {
-			is EspRule -> key.enabled = !key.enabled
-			is EspCategory -> key.enabled = !key.enabled
+		val on = when (val key = item.key) {
+			is EspRule -> !key.enabled
+			is EspCategory -> !key.enabled
 			else -> return
 		}
+		for (row in if (list.isMarked(item)) list.marked() else listOf(item)) {
+			(row.key as? EspRule)?.enabled = on
+			(row.key as? EspCategory)?.enabled = on
+		}
 		changed()
+	}
+
+	/** A wipe over several checkboxes is one step, made when it ends. */
+	override fun onListChecked() {
+		if (saveCountdown > 0) commit()
+	}
+
+	override fun onListMarksChanged() {
+		panel.setForm(selectionForm())
+		refreshDerived()
+	}
+
+	override fun onListDelete(): Boolean {
+		deleteSelection()
+		return true
+	}
+
+	/** The colour of a rule goes to another one, to every marked one or to a whole category. */
+	override fun onListColor(from: XclipsenNebulaList.Item, to: XclipsenNebulaList.Item) {
+		val color = (from.key as? EspRule)?.colorHex ?: return
+		val targets = rulesOf(if (list.isMarked(to)) list.marked() else listOf(to))
+		if (targets.isEmpty()) return
+		targets.forEach { it.colorHex = color }
+		changed()
+		setStatus("${if (targets.size == 1) "${targets[0].shownName()} has" else "${plural(targets.size, "rule")} have"} the color of ${from.title} now.", error = false)
 	}
 
 	override fun onListExpand(item: XclipsenNebulaList.Item) {
@@ -166,15 +208,19 @@ class CustomEspScreen(
 	}
 
 	override fun onListContextMenu(item: XclipsenNebulaList.Item, mouseX: Int, mouseY: Int) {
+		if (list.marked().size > 1) {
+			openMarkedMenu(mouseX, mouseY)
+			return
+		}
 		val entries = ArrayList<XclipsenContextMenu.Entry>()
 		val canAddRule = rules.size < EspRule.MAX_RULES
 		when (val key = item.key) {
 			is EspRule -> {
 				entries += XclipsenContextMenu.Action("Enabled", checked = key.enabled) { onListCheck(item) }
-				entries += XclipsenContextMenu.Action("Duplicate", enabled = canAddRule, run = ::duplicateRule)
-				entries += XclipsenContextMenu.Action("Move into a new category", enabled = categories.size < EspCategory.MAX_CATEGORIES) { createCategory(key) }
+				entries += XclipsenContextMenu.Action("Duplicate", enabled = canAddRule, run = ::duplicateRules)
+				addMoves(entries, listOf(key))
 				entries += XclipsenContextMenu.Separator
-				entries += XclipsenContextMenu.Action("Delete", danger = true) { pressFooterAction(deleteAction) }
+				entries += XclipsenContextMenu.Action("Delete", danger = true, run = ::deleteSelection)
 			}
 			is EspCategory -> {
 				entries += XclipsenContextMenu.Action("Enabled", checked = key.enabled) { onListCheck(item) }
@@ -185,7 +231,7 @@ class CustomEspScreen(
 				entries += XclipsenContextMenu.Action("New rule here", enabled = canAddRule) { startFinding() }
 				entries += XclipsenContextMenu.Action(if (key.collapsed) "Expand" else "Collapse") { onListExpand(item) }
 				entries += XclipsenContextMenu.Separator
-				entries += XclipsenContextMenu.Action("Delete", danger = true) { pressFooterAction(deleteAction) }
+				entries += XclipsenContextMenu.Action("Delete", danger = true, run = ::deleteSelection)
 			}
 			else -> {
 				entries += XclipsenContextMenu.Action("New rule here", enabled = canAddRule) { startFinding() }
@@ -195,43 +241,93 @@ class CustomEspScreen(
 		openContextMenu(mouseX, mouseY, entries)
 	}
 
-	/**
-	 * A dropped rule joins the group of the row above the drop (a group row: at its start), before the rule below when that
-	 * one is in the same group; a dropped category goes before the category row below, or after the group above.
-	 */
-	override fun onListMove(item: XclipsenNebulaList.Item, slot: Int) {
-		val rows = list.visibleItems()
-		val above = rows.getOrNull(slot - 1)?.key
-		val below = rows.getOrNull(slot)?.key
-		when (val key = item.key) {
-			is EspRule -> {
-				val target = when (above) {
-					is EspRule -> categoryOf(above)
-					is EspCategory -> above
-					else -> null
-				}
-				val before = if (above == null) {
-					rules.firstOrNull { it !== key && categoryOf(it) == null }
-				} else {
-					(below as? EspRule)?.takeIf { it !== key && categoryOf(it) === target }
-				}
-				val from = categoryOf(key)
-				moveRuleTo(key, target, before)
-				if (target == null) uncategorizedCollapsed = false else target.collapsed = false
-				if (from !== target) setStatus("Moved ${key.shownName()} to ${target?.name ?: UNCATEGORIZED_LABEL}.", error = false)
-			}
-			is EspCategory -> {
-				val position = when {
-					below is EspCategory -> categories.indexOf(below)
-					above is EspCategory -> categories.indexOf(above) + 1
-					above is EspRule -> categoryOf(above)?.let { categories.indexOf(it) + 1 } ?: 0
-					else -> 0
-				}
-				moveCategoryTo(key, position)
-			}
-			else -> return
+	/** The menu of several marked rows; every entry acts on all of them. */
+	private fun openMarkedMenu(mouseX: Int, mouseY: Int) {
+		val rows = list.marked()
+		val marked = rows.mapNotNull { it.key as? EspRule }
+		val entries = ArrayList<XclipsenContextMenu.Entry>()
+		val groups = rows.mapNotNull { it.key as? EspCategory }
+		val allOn = if (groups.isEmpty()) marked.all(EspRule::enabled) else groups.all(EspCategory::enabled)
+		entries += XclipsenContextMenu.Action(if (allOn) "Switch off" else "Switch on") {
+			marked.forEach { it.enabled = !allOn }
+			groups.forEach { it.enabled = !allOn }
+			changed()
 		}
+		if (groups.isEmpty()) {
+			entries += XclipsenContextMenu.Action("Duplicate", enabled = rules.size + marked.size <= EspRule.MAX_RULES, run = ::duplicateRules)
+			addMoves(entries, marked)
+		}
+		entries += XclipsenContextMenu.Separator
+		entries += XclipsenContextMenu.Action("Delete ${markedTitle(rows)}", danger = true, run = ::deleteSelection)
+		openContextMenu(mouseX, mouseY, entries)
+	}
+
+	/** The places [moving] can go to, for those who do not want to drag. */
+	private fun addMoves(entries: MutableList<XclipsenContextMenu.Entry>, moving: List<EspRule>) {
+		for (category in listOf<EspCategory?>(null) + categories) {
+			if (categories.isEmpty() || moving.all { categoryOf(it) === category }) continue
+			entries += XclipsenContextMenu.Action(if (category == null) "Move out of the category" else "Move to ${category.name}") { placeRules(moving, category, null) }
+		}
+		entries += XclipsenContextMenu.Action("Move into a new category", enabled = categories.size < EspCategory.MAX_CATEGORIES) { createCategory(moving) }
+	}
+
+	/** Rules and results go below any row, categories only between whole categories. */
+	private fun dropSlot(item: XclipsenNebulaList.Item, slot: Int): Int {
+		val first = list.visibleItems().indexOfFirst { it.key is EspCategory }
+		return if (item.key is EspCategory) list.blockSlot(slot).coerceAtLeast(first) else slot.coerceAtLeast(if (first >= 0) 1 else 0)
+	}
+
+	/**
+	 * Dropped rules join the group of the row above the drop (a group row: at its start), before the rule below when that
+	 * one is in the same group. With [copy] (Alt) copies go there. Dropped categories go before the next category row.
+	 */
+	override fun onListDrop(items: List<XclipsenNebulaList.Item>, slot: Int, copy: Boolean) {
+		val rows = list.visibleItems().map(XclipsenNebulaList.Item::key)
+		if (items.first().key is EspCategory) {
+			val moving = items.mapNotNull { it.key as? EspCategory }
+			EspEdits.moveCategories(rules, categories, moving, rows.drop(slot).firstNotNullOfOrNull { row -> (row as? EspCategory)?.takeIf { moving.none { it === row } } })
+			structureChanged()
+			return
+		}
+		val moving = items.mapNotNull { it.key as? EspRule }
+		val above = rows.getOrNull(slot - 1)
+		val target = above as? EspCategory ?: (above as? EspRule)?.let(::categoryOf)
+		val before = rows.drop(slot).takeWhile { it is EspRule && categoryOf(it) === target }.firstOrNull { row -> copy || moving.none { it === row } } as? EspRule
+		val result = items.first().key as? EspFinderCanvas.Entry
+		if (result != null) {
+			result.create?.invoke()?.let { placeRules(listOf(onThisIsland(it)), target, before, added = true) }
+		} else if (copy) {
+			placeRules(moving.map(EspRule::duplicate), target, before, added = true)
+		} else {
+			placeRules(moving, target, before)
+		}
+	}
+
+	/** Puts [placed], which are new with [added], into [category] before [before] (null: at its end) and marks them. */
+	private fun placeRules(placed: List<EspRule>, category: EspCategory?, before: EspRule?, added: Boolean = false) {
+		if (added && rules.size + placed.size > EspRule.MAX_RULES) {
+			setStatus("Maximum of ${EspRule.MAX_RULES} rules reached.", error = true)
+			return
+		}
+		val outside = placed.any { categoryOf(it) !== category }
+		EspEdits.move(rules, categories, placed, category, before)
+		openGroup(category)
 		structureChanged()
+		// While results are shown the list has no selection; the next one can be dragged right away.
+		if (!finding) markRules(placed)
+		val what = placed.singleOrNull()?.shownName() ?: plural(placed.size, "rule")
+		val where = if (categories.isEmpty()) "" else " to ${category?.name ?: UNCATEGORIZED_LABEL}"
+		if (added || outside) setStatus("${if (added) "Added" else "Moved"} $what$where.", error = false)
+	}
+
+	private fun openGroup(category: EspCategory?) {
+		if (category == null) uncategorizedCollapsed = false else category.collapsed = false
+	}
+
+	private fun markRules(marked: List<EspRule>) {
+		list.mark(marked.map(::itemFor))
+		list.ensureSelectedVisible()
+		onListSelect(list.selected)
 	}
 
 	override fun onFormValueChanged() {
@@ -239,7 +335,7 @@ class CustomEspScreen(
 			reloadFields = false
 			panel.reload()
 		}
-		changed()
+		changed(SAVE_DELAY_TICKS)
 	}
 
 	override fun onDetailClosed() {
@@ -251,7 +347,7 @@ class CustomEspScreen(
 		val key = input.key()
 		if (input.hasControlDown() && key == InputConstants.KEY_S) {
 			clearStatus()
-			if (persist(closing = false) && !statusIsPrompt()) setStatus("Saved.", error = false)
+			if (save(closing = false) && !statusIsPrompt()) setStatus("Saved.", error = false)
 			return true
 		}
 		if (input.hasControlDown() && key == InputConstants.KEY_F) {
@@ -283,7 +379,7 @@ class CustomEspScreen(
 		tickCounter++
 		tickFinder()
 		if (!finding && tickCounter % AROUND_CHECK_TICKS == 0) refreshAroundNote()
-		if (saveCountdown > 0 && --saveCountdown == 0 && rules.none { it.enabled && it.validationError() != null }) persist(closing = false)
+		if (saveCountdown > 0 && --saveCountdown == 0) commit()
 	}
 
 	override fun removed() {
@@ -291,7 +387,46 @@ class CustomEspScreen(
 		super.removed()
 	}
 
-	override fun save(closing: Boolean): Boolean = persist(closing)
+	override fun save(closing: Boolean): Boolean {
+		recordStep()
+		return persist(closing)
+	}
+
+	override fun onUndo(redo: Boolean): Boolean {
+		commit()
+		val state = if (redo) history.redo() else history.undo()
+		if (state == null) {
+			setStatus(if (redo) "Nothing to redo." else "Nothing to undo.", error = false)
+			return true
+		}
+		val open = isDetailOpen()
+		val selected = list.selected?.key
+		val position = categories.indexOf(selected)
+		val wanted = retargeting?.id
+		val back = EspEdits.restore(state, rules, categories)
+		retargeting = rules.firstOrNull { it.id == wanted }
+		if (!finding) list.select(null)
+		refreshList()
+		if (finding) {
+			if (wanted != null && retargeting == null) stopFinding(restore = false)
+		} else if (back.isNotEmpty()) {
+			back.forEach { openGroup(categoryOf(it)) }
+			refreshList()
+			markRules(back)
+		} else {
+			val key = when (selected) {
+				is EspRule -> rules.firstOrNull { it.id == selected.id }?.let { rule -> if (rule in items) rule else categoryOf(rule) ?: UNCATEGORIZED }
+				is EspCategory -> EspCategory.find(categories, selected.name) ?: categories.getOrNull(position)
+				else -> selected?.takeIf(items::containsKey)
+			} ?: rules.firstOrNull()
+			selectItem(key?.let(items::get), open = open)
+		}
+		if (list.selected == null) panel.setForm(selectionForm())
+		changed()
+		if (canSave()) persist(closing = false)
+		setStatus(if (redo) "Redone." else "Undone. Ctrl+Y brings it back.", error = false)
+		return true
+	}
 
 	// endregion
 
@@ -299,6 +434,8 @@ class CustomEspScreen(
 
 	private fun selectionForm(): SettingsForm? {
 		nameSetting = null
+		val marked = list.marked()
+		if (marked.size > 1) return markedForm(marked)
 		return when (val key = list.selected?.key) {
 			is EspRule -> ruleForm(key)
 			is EspCategory -> categoryForm(key)
@@ -315,49 +452,8 @@ class CustomEspScreen(
 			note({ aroundNote })
 			toggle("Enabled", { rule.enabled }, { _, value -> rule.enabled = value })
 		}
-		group("Look") {
-			color("Color", { rule.colorHex }, { _, value -> rule.colorHex = value })
-			dropdown(
-				"Show as",
-				EspRenderMode.entries,
-				::renderModeLabel,
-				{ rule.mode() },
-				{ _, value -> rule.renderMode = value },
-				description = "Box draws a box you see through walls. Glow uses the game's outline and does not work on blocks.",
-				enabledWhen = { rule.kind() != EspTargetKind.BLOCK },
-			)
-			toggle("Fill", { rule.fillEnabled }, { _, value -> rule.fillEnabled = value }, description = "Shade the inside of the box.", enabledWhen = { rule.mode() == EspRenderMode.BOX })
-			toggle("Name above", { rule.labelEnabled }, { _, value -> rule.labelEnabled = value }, description = "Show the name above each target.")
-			toggle(
-				"Distance and health",
-				{ rule.labelDetailsEnabled },
-				{ _, value -> rule.labelDetailsEnabled = value },
-				description = "Add both to the name above. Health only where the game or the name tag shows it.",
-				visibleWhen = { rule.labelEnabled },
-			)
-			toggle("Line to it", { rule.tracerEnabled }, { _, value -> rule.tracerEnabled = value }, description = "Draw a line from your crosshair to each target.")
-			toggle("Nearest only", { rule.nearestOnly }, { _, value -> rule.nearestOnly = value }, description = "Mark only the target that is closest to you.")
-			for (block in listOf(false, true)) {
-				val maxDistance = if (block) EspRule.BLOCK_MAX_DISTANCE else EspRule.ENTITY_MAX_DISTANCE
-				intSlider(
-					"Distance", 1, maxDistance, 1, { rule.maxDistance }, { _, value -> rule.maxDistance = value },
-					format = { "${it}m" }, visibleWhen = { (rule.kind() == EspTargetKind.BLOCK) == block },
-				)
-			}
-		}
-		group("Where") {
-			chipList(
-				"Islands",
-				{ ISLANDS },
-				::islandName,
-				{ _, island -> island.name in rule.islands },
-				{ _, island, chosen -> if (!chosen) rule.islands.remove(island.name) else if (island.name !in rule.islands) rule.islands += island.name },
-				noneLabel = "Everywhere",
-				quickLabel = "This island",
-				quickOption = { LocationTracker.currentIsland },
-				searchHint = "Search islands...",
-			)
-		}
+		lookGroup(listOf(rule))
+		whereGroup(listOf(rule))
 		group("Only when") {
 			chips(
 				{ ConditionKind.entries },
@@ -387,31 +483,7 @@ class CustomEspScreen(
 			)
 			note({ conditionNote(rule) })
 		}
-		group("When a new one appears") {
-			chips(
-				{ Alert.entries },
-				Alert::label,
-				{ _, alert -> alertOn(rule, alert) },
-				{ _, alert ->
-					when (alert) {
-						Alert.SOUND -> rule.soundEnabled = !rule.soundEnabled
-						Alert.TITLE -> rule.titleEnabled = !rule.titleEnabled
-						Alert.ARROW -> rule.arrowEnabled = !rule.arrowEnabled
-					}
-				},
-				description = "The arrow points to the nearest target while you do not see it on your screen.",
-			)
-			sound(
-				"Sound",
-				{ rule.soundId },
-				{ _, value -> rule.soundId = value },
-				{ rule.soundVolume },
-				{ _, value -> rule.soundVolume = value },
-				{ rule.soundPitch },
-				{ _, value -> rule.soundPitch = value },
-				visibleWhen = { rule.soundEnabled },
-			)
-		}
+		alertGroup(listOf(rule))
 		group {
 			expander("More", "own name, category, exact match", { moreOpen }) { moreOpen = !moreOpen }
 			val open: (BridgeConfig) -> Boolean = { moreOpen }
@@ -430,8 +502,8 @@ class CustomEspScreen(
 				{ it?.name ?: "None" },
 				{ categoryOf(rule) },
 				{ _, value ->
-					moveRuleTo(rule, value, null)
-					if (value == null) uncategorizedCollapsed = false else value.collapsed = false
+					EspEdits.move(rules, categories, listOf(rule), value, null)
+					openGroup(value)
 					refreshList()
 				},
 				description = "Put this rule into a category. Dragging it in the list works too.",
@@ -442,7 +514,7 @@ class CustomEspScreen(
 				description = "Create a category and put this rule into it.",
 				visibleWhen = open,
 				enabledWhen = { categories.size < EspCategory.MAX_CATEGORIES },
-			) { createCategory(rule) }
+			) { createCategory(listOf(rule)) }
 			for (block in listOf(false, true)) {
 				intSlider(
 					"Max targets", 1, if (block) EspRule.BLOCK_MAX_RESULTS else EspRule.ENTITY_MAX_RESULTS, 1, { rule.maxResults }, { _, value -> rule.maxResults = value },
@@ -508,6 +580,101 @@ class CustomEspScreen(
 				visibleWhen = openFor(EspTargetKind.NAME),
 			)
 		}
+	}
+
+	/** What several marked rules have in common; a change goes to all of them. */
+	private fun markedForm(rows: List<XclipsenNebulaList.Item>): SettingsForm = settingsForm {
+		val groups = rows.mapNotNull { it.key as? EspCategory }
+		val marked = rulesOf(rows)
+		group(markedTitle(rows)) {
+			if (groups.isNotEmpty()) {
+				toggle("Enabled", { groups.all(EspCategory::enabled) }, { _, value -> groups.forEach { it.enabled = value } }, description = "Off pauses every rule in these categories.")
+			} else {
+				toggle("Enabled", { marked.all(EspRule::enabled) }, { _, value -> marked.forEach { it.enabled = value } })
+			}
+			note({ "A change goes to ${if (groups.isEmpty()) "every marked rule" else "every rule in them"}." })
+		}
+		if (marked.isEmpty()) return@settingsForm
+		lookGroup(marked)
+		whereGroup(marked)
+		alertGroup(marked)
+	}
+
+	/** How [edited] look; the values are those of the first one, a change goes to all. */
+	private fun SettingsFormBuilder.lookGroup(edited: List<EspRule>) = group("Look") {
+		val first = edited.first()
+		fun toggleAll(label: String, get: (EspRule) -> Boolean, set: (EspRule, Boolean) -> Unit, description: String, visibleWhen: ((BridgeConfig) -> Boolean)? = null, enabledWhen: ((BridgeConfig) -> Boolean)? = null) =
+			toggle(label, { edited.all(get) }, { _, value -> edited.forEach { set(it, value) } }, description = description, visibleWhen = visibleWhen, enabledWhen = enabledWhen)
+		color("Color", { first.colorHex }, { _, value -> edited.forEach { it.colorHex = value } })
+		dropdown(
+			"Show as",
+			EspRenderMode.entries,
+			::renderModeLabel,
+			{ (edited.firstOrNull { it.kind() != EspTargetKind.BLOCK } ?: first).mode() },
+			{ _, value -> edited.forEach { it.renderMode = value } },
+			description = "Box draws a box you see through walls. Glow uses the game's outline and does not work on blocks.",
+			enabledWhen = { edited.any { it.kind() != EspTargetKind.BLOCK } },
+		)
+		toggleAll("Fill", EspRule::fillEnabled, { rule, on -> rule.fillEnabled = on }, "Shade the inside of the box.", enabledWhen = { edited.any { it.mode() == EspRenderMode.BOX } })
+		toggleAll("Name above", EspRule::labelEnabled, { rule, on -> rule.labelEnabled = on }, "Show the name above each target.")
+		toggleAll(
+			"Distance and health", EspRule::labelDetailsEnabled, { rule, on -> rule.labelDetailsEnabled = on },
+			"Add both to the name above. Health only where the game or the name tag shows it.", visibleWhen = { edited.any(EspRule::labelEnabled) },
+		)
+		toggleAll("Line to it", EspRule::tracerEnabled, { rule, on -> rule.tracerEnabled = on }, "Draw a line from your crosshair to each target.")
+		toggleAll("Nearest only", EspRule::nearestOnly, { rule, on -> rule.nearestOnly = on }, "Mark only the target that is closest to you.")
+		for (block in listOf(false, true)) {
+			fun some() = edited.filter { (it.kind() == EspTargetKind.BLOCK) == block }
+			intSlider(
+				if (block && edited.size > 1) "Distance of blocks" else "Distance", 1, if (block) EspRule.BLOCK_MAX_DISTANCE else EspRule.ENTITY_MAX_DISTANCE, 1,
+				{ (some().firstOrNull() ?: first).maxDistance }, { _, value -> some().forEach { it.maxDistance = value } },
+				format = { "${it}m" }, visibleWhen = { some().isNotEmpty() },
+			)
+		}
+	}
+
+	private fun SettingsFormBuilder.whereGroup(edited: List<EspRule>) = group("Where") {
+		chipList(
+			"Islands",
+			{ ISLANDS },
+			::islandName,
+			{ _, island -> edited.any { island.name in it.islands } },
+			{ _, island, chosen -> edited.forEach { rule -> if (!chosen) rule.islands.remove(island.name) else if (island.name !in rule.islands) rule.islands += island.name } },
+			noneLabel = "Everywhere",
+			quickLabel = "This island",
+			quickOption = { LocationTracker.currentIsland },
+			searchHint = "Search islands...",
+		)
+	}
+
+	private fun SettingsFormBuilder.alertGroup(edited: List<EspRule>) = group("When a new one appears") {
+		val first = edited.first()
+		chips(
+			{ Alert.entries },
+			Alert::label,
+			{ _, alert -> edited.all { alertOn(it, alert) } },
+			{ _, alert ->
+				val on = !edited.all { alertOn(it, alert) }
+				edited.forEach { rule ->
+					when (alert) {
+						Alert.SOUND -> rule.soundEnabled = on
+						Alert.TITLE -> rule.titleEnabled = on
+						Alert.ARROW -> rule.arrowEnabled = on
+					}
+				}
+			},
+			description = "The arrow points to the nearest target while you do not see it on your screen.",
+		)
+		sound(
+			"Sound",
+			{ first.soundId },
+			{ _, value -> edited.forEach { it.soundId = value } },
+			{ first.soundVolume },
+			{ _, value -> edited.forEach { it.soundVolume = value } },
+			{ first.soundPitch },
+			{ _, value -> edited.forEach { it.soundPitch = value } },
+			visibleWhen = { edited.all(EspRule::soundEnabled) },
+		)
 	}
 
 	private fun hasCondition(rule: EspRule, kind: ConditionKind): Boolean = when (kind) {
@@ -576,7 +743,7 @@ class CustomEspScreen(
 			caption("Organize")
 			note({ "Drag rules onto this category to move them in." })
 			note({ "Drag the category row to reorder it." })
-			note({ "Delete keeps its rules and moves them out." })
+			note({ "Delete keeps its rules and moves them out. Ctrl+Z brings it back." })
 		}
 	}
 
@@ -659,11 +826,25 @@ class CustomEspScreen(
 		finder.refresh(finderQuery)
 	}
 
+	/** A result that leaves its row with the button held may be dropped anywhere in the list ([onListDrop]). */
+	private fun dragResult(entry: EspFinderCanvas.Entry, click: MouseButtonEvent): Boolean {
+		val item = XclipsenNebulaList.Item(entry)
+		item.title = entry.title
+		item.depth = if (categories.isNotEmpty()) 1 else 0
+		item.freeDrag = true
+		return startListDrag(item, click)
+	}
+
+	/** A new rule starts out on the island the player is on, unless it knows better. */
+	private fun onThisIsland(rule: EspRule): EspRule = rule.also {
+		val island = LocationTracker.currentIsland
+		if (it.islands.isEmpty() && island in EspRule.selectableIslands) it.islands += island.name
+	}
+
 	private fun pickResult(entry: EspFinderCanvas.Entry) {
 		entry.rule?.let { existing ->
 			stopFinding(restore = false)
-			val category = categoryOf(existing)
-			if (category == null) uncategorizedCollapsed = false else category.collapsed = false
+			openGroup(categoryOf(existing))
 			refreshList()
 			selectItem(itemFor(existing), open = true)
 			list.ensureSelectedVisible()
@@ -679,9 +860,7 @@ class CustomEspScreen(
 			setStatus("This rule looks for ${entry.title} now.", error = false)
 			return
 		}
-		val island = LocationTracker.currentIsland
-		if (made.islands.isEmpty() && island in EspRule.selectableIslands) made.islands += island.name
-		addRule(made)
+		addRule(onThisIsland(made))
 	}
 
 	// endregion
@@ -721,14 +900,8 @@ class CustomEspScreen(
 			else -> null
 		}
 		stopFinding(restore = false)
-		if (category != null) {
-			rule.category = category.name
-			category.collapsed = false
-		} else {
-			uncategorizedCollapsed = false
-		}
-		rules += rule
-		regroup()
+		EspEdits.move(rules, categories, listOf(rule), category, null)
+		openGroup(category)
 		refreshList()
 		selectItem(itemFor(rule), open = true)
 		list.ensureSelectedVisible()
@@ -737,50 +910,42 @@ class CustomEspScreen(
 		setStatus("Added ${rule.shownName()}$where.", error = false)
 	}
 
-	private fun duplicateRule() {
-		val rule = selectedRule() ?: return
-		if (rules.size >= EspRule.MAX_RULES) return
-		val copy = EspRule.duplicate(rule)
-		rules.add(rules.indexOf(rule) + 1, copy)
-		refreshList()
-		selectItem(itemFor(copy), open = false)
-		list.ensureSelectedVisible()
-		changed()
+	private fun duplicateRules() {
+		val marked = rulesOf(list.marked())
+		val last = marked.lastOrNull() ?: return
+		val following = rules.getOrNull(rules.indexOf(last) + 1)?.takeIf { categoryOf(it) === categoryOf(last) }
+		placeRules(marked.map(EspRule::duplicate), categoryOf(last), following, added = true)
 	}
 
+	/** Deletes what is marked at once; rules of a deleted category stay. */
 	private fun deleteSelection() {
-		val category = selectedCategory()
+		val rows = list.marked().filter { it.key is EspRule || it.key is EspCategory }
+		if (rows.isEmpty()) return
 		stopFinding(restore = false)
-		if (category != null) {
-			val members = rules.filter { categoryOf(it) === category }
-			members.forEach { it.category = "" }
-			categories.remove(category)
-			uncategorizedCollapsed = false
-			regroup()
+		val what = if (rows.size > 1) markedTitle(rows) else rows[0].title
+		val gone = rows.mapNotNull { it.key as? EspCategory }
+		if (gone.isNotEmpty()) {
+			val members = rules.filter { categoryOf(it) in gone }
+			EspEdits.move(rules, categories, members, null, null)
+			categories.removeAll(gone)
+			if (members.isNotEmpty()) uncategorizedCollapsed = false
 			refreshList()
 			selectItem((members.firstOrNull() ?: rules.firstOrNull())?.let(::itemFor), open = false)
 			changed()
-			setStatus("Deleted ${category.name}. Its ${plural(members.size, "rule")} kept.", error = false)
+			setStatus("Deleted $what. ${if (gone.size == 1) "Its" else "Their"} ${plural(members.size, "rule")} stay. Ctrl+Z takes it back.", error = false)
 			return
 		}
-		val rule = selectedRule() ?: return
-		val rows = list.visibleItems()
-		val index = rows.indexOfFirst { it.key === rule }
-		val neighbour = (rows.drop(index + 1) + rows.take(index.coerceAtLeast(0)).asReversed()).firstOrNull { it.key is EspRule }
-		rules.remove(rule)
+		val visible = list.visibleItems()
+		val last = visible.indexOfLast { row -> rows.any { it === row } }
+		val neighbour = (visible.drop(last + 1) + visible.take(last.coerceAtLeast(0)).asReversed()).firstOrNull { row -> row.key is EspRule && rows.none { it === row } }
+		rules.removeAll { rule -> rows.any { it.key === rule } }
 		selectItem(neighbour, open = false)
 		refreshList()
 		changed()
-		setStatus("Deleted ${rule.shownName()}.", error = false)
+		setStatus("Deleted $what. Ctrl+Z takes it back.", error = false)
 	}
 
-	private fun deletePrompt(): String = when (val key = list.selected?.key) {
-		is EspCategory -> "Press Confirm to delete ${key.name}. Its ${plural(rules.count { categoryOf(it) === key }, "rule")} stay."
-		is EspRule -> "Press Confirm to delete ${key.shownName()}."
-		else -> "Press Confirm to delete."
-	}
-
-	private fun createCategory(assign: EspRule?) {
+	private fun createCategory(assign: List<EspRule>) {
 		if (categories.size >= EspCategory.MAX_CATEGORIES) {
 			setStatus("Maximum of ${EspCategory.MAX_CATEGORIES} categories reached.", error = true)
 			return
@@ -788,15 +953,14 @@ class CustomEspScreen(
 		val name = generateSequence(categories.size + 1) { it + 1 }.map { "Category $it" }.first { EspCategory.find(categories, it) == null }
 		val category = EspCategory.named(name)
 		categories += category
-		assign?.let { it.category = name }
-		regroup()
+		EspEdits.move(rules, categories, assign, category, null)
 		stopFinding(restore = false)
 		refreshList()
 		selectItem(itemFor(category), open = true)
 		list.ensureSelectedVisible()
 		nameSetting?.let(panel::focusTextLater)
 		changed()
-		setStatus(if (assign != null) "Moved ${assign.shownName()} into $name. Name the category." else "Added $name. Name it, then drag rules onto it.", error = false)
+		setStatus(if (assign.isNotEmpty()) "Moved ${assign.singleOrNull()?.shownName() ?: plural(assign.size, "rule")} into $name. Name the category." else "Added $name. Name it, then drag rules onto it.", error = false)
 	}
 
 	private fun categoryNameError(category: EspCategory, value: String): String? {
@@ -821,30 +985,7 @@ class CustomEspScreen(
 		panel.onValueChanged()
 	}
 
-	/** Keeps [rules] in list order so the higher rule still wins exactly as the list shows it. */
-	private fun regroup() {
-		val ordered = EspCategory.ordered(rules, categories)
-		rules.clear()
-		rules += ordered
-	}
-
-	/** Moves [rule] into [category] right before [before], or to the end of that category without one. */
-	private fun moveRuleTo(rule: EspRule, category: EspCategory?, before: EspRule?) {
-		if (before === rule) return
-		rules.remove(rule)
-		rule.category = category?.name.orEmpty()
-		rules.add(before?.let(rules::indexOf)?.takeIf { it >= 0 } ?: rules.size, rule)
-		regroup()
-	}
-
-	private fun moveCategoryTo(category: EspCategory, position: Int) {
-		val from = categories.indexOf(category)
-		if (from < 0) return
-		val target = (if (position > from) position - 1 else position).coerceIn(0, categories.lastIndex)
-		if (target == from) return
-		categories.add(target, categories.removeAt(from))
-		regroup()
-	}
+	private fun moveRuleTo(rule: EspRule, category: EspCategory?, before: EspRule?) = EspEdits.move(rules, categories, listOf(rule), category, before)
 
 	/** One step up or down: a rule within its group and across its edge into the neighbouring one; a category among them. */
 	private fun moveSelected(direction: Int) {
@@ -853,7 +994,7 @@ class CustomEspScreen(
 			val index = categories.indexOf(category)
 			if (index < 0 || index + direction !in categories.indices) return
 			categories.add(index + direction, categories.removeAt(index))
-			regroup()
+			EspEdits.sort(rules, categories)
 		} else {
 			val rule = selectedRule() ?: return
 			val sections = listOf<EspCategory?>(null) + categories
@@ -872,8 +1013,7 @@ class CustomEspScreen(
 				}
 				else -> return
 			}
-			val target = categoryOf(rule)
-			if (target == null) uncategorizedCollapsed = false else target.collapsed = false
+			openGroup(categoryOf(rule))
 		}
 		structureChanged()
 		list.ensureSelectedVisible()
@@ -883,9 +1023,12 @@ class CustomEspScreen(
 
 	// region Rows and derived state
 
-	/** After any edit: the row texts, the notes and the caption. */
-	private fun changed() {
-		saveCountdown = SAVE_DELAY_TICKS
+	/**
+	 * After any edit: the row texts, the notes and the caption. It is saved and can be undone after [delay] ticks, later
+	 * for an edit that may still go on (typing, a slider, a wipe over checkboxes).
+	 */
+	private fun changed(delay: Int = if (isChecking()) SAVE_DELAY_TICKS else 1) {
+		saveCountdown = delay
 		refreshItemTexts()
 		refreshDerived()
 	}
@@ -977,6 +1120,7 @@ class CustomEspScreen(
 		detailTitle = when {
 			retargeting != null -> "Change target"
 			finding -> "Add"
+			list.marked().size > 1 -> markedTitle(list.marked())
 			else -> list.selected?.title.orEmpty()
 		}
 		if (rule != null) {
@@ -1012,6 +1156,7 @@ class CustomEspScreen(
 	}
 
 	private fun canMove(direction: Int): Boolean {
+		if (list.marked().size > 1) return false
 		selectedCategory()?.let { return categories.indexOf(it) + direction in categories.indices }
 		val rule = selectedRule() ?: return false
 		val sections = listOf<EspCategory?>(null) + categories
@@ -1030,6 +1175,20 @@ class CustomEspScreen(
 
 	private fun selectedCategory(): EspCategory? = list.selected?.key as? EspCategory
 
+	/** The rules of [rows]: a group row stands for all of its rules. */
+	private fun rulesOf(rows: List<XclipsenNebulaList.Item>): List<EspRule> = rows.flatMap { row ->
+		when (val key = row.key) {
+			is EspRule -> listOf(key)
+			is EspCategory -> rules.filter { categoryOf(it) === key }
+			else -> rules.filter { categoryOf(it) == null }
+		}
+	}
+
+	private fun markedTitle(rows: List<XclipsenNebulaList.Item>): String {
+		val marked = rows.count { it.key is EspRule }
+		return if (marked > 0) plural(marked, "rule") else if (rows.size == 1) "1 category" else "${rows.size} categories"
+	}
+
 	private fun categoryOf(rule: EspRule): EspCategory? = EspCategory.find(categories, rule.category)
 
 	private fun hasEntries(): Boolean = rules.isNotEmpty() || categories.isNotEmpty()
@@ -1038,14 +1197,29 @@ class CustomEspScreen(
 
 	// region Saving
 
-	private fun snapshot(): String = "${SNAPSHOT_GSON.toJson(rules)}|${SNAPSHOT_GSON.toJson(categories)}"
+	/** What the last save wrote: the undo state and which categories are closed. */
+	private fun savedStateOf(): String = EspEdits.stateOf(rules, categories) + categories.map(EspCategory::collapsed)
+
+	private fun canSave(): Boolean = rules.none { it.enabled && it.validationError() != null }
+
+	/** Makes what changed since the last step an undo step and saves it, unless a switched-on rule is still incomplete. */
+	private fun commit() {
+		saveCountdown = 0
+		recordStep()
+		if (canSave()) persist(closing = false)
+	}
+
+	private fun recordStep() {
+		val state = EspEdits.stateOf(rules, categories)
+		if (state != history.current) history.record(state)
+	}
 
 	/**
 	 * Saves the working copy unless it is unchanged. Enabled rules that are still incomplete, and block rules over the
 	 * limit, are switched off rather than blocking the save; the notes go to chat when closing and to the status line otherwise.
 	 */
 	private fun persist(closing: Boolean): Boolean {
-		if (snapshot() == savedSnapshot) return true
+		if (savedStateOf() == savedState) return true
 		val notes = ArrayList<String>()
 		rules.filter { it.enabled && it.validationError() != null }.forEach { rule ->
 			notes += "${rule.shownName()} was switched off: ${rule.validationError()}"
@@ -1057,6 +1231,8 @@ class CustomEspScreen(
 			extraBlocks.forEach { it.enabled = false }
 			notes += "Only ${EspRule.MAX_ACTIVE_BLOCK_RULES} block rules may be on; switched off: ${extraBlocks.joinToString { it.shownName() }}"
 		}
+		// This belongs to the edit that led to it: as a step of its own, undoing would only switch the rules on and off again.
+		if (notes.isNotEmpty()) history.amend(EspEdits.stateOf(rules, categories))
 		val candidate = mod.config().copy()
 		val normalizedRules = EspRule.normalizeRules(rules)
 		candidate.espCategories = EspCategory.normalize(categories, normalizedRules)
@@ -1068,7 +1244,7 @@ class CustomEspScreen(
 			setStatus("Failed to save ESP rules.", error = true)
 			return false
 		}
-		savedSnapshot = snapshot()
+		savedState = savedStateOf()
 		notifyParentConfigChanged()
 		if (notes.isNotEmpty()) {
 			if (closing) {
@@ -1077,7 +1253,10 @@ class CustomEspScreen(
 				setStatus(notes.joinToString(" · "), error = true)
 			}
 		}
-		if (!closing) changed()
+		if (!closing) {
+			refreshItemTexts()
+			refreshDerived()
+		}
 		return true
 	}
 
@@ -1099,7 +1278,7 @@ class CustomEspScreen(
 	/** The line below the target's name on its page. */
 	private fun targetDetail(rule: EspRule): String = when (rule.kind()) {
 		EspTargetKind.HYPIXEL_MOB -> "Group of ${EspHypixelMobGroup.fromId(rule.filterValue)?.mobNames?.size ?: 0} kinds"
-		EspTargetKind.NAME -> "${matchModeLabel(rule.matchMode())} \"${rule.filterValue}\""
+		EspTargetKind.NAME -> if (rule.filterValue.isBlank()) "No name yet" else "${matchModeLabel(rule.matchMode())} \"${rule.filterValue}\""
 		EspTargetKind.PLAYER -> "Every player and NPC around you"
 		EspTargetKind.SKIN -> "Everything with this skin or head"
 		EspTargetKind.LOOKS_LIKE -> "Looks like ${EspLook.parse(rule.filterValue)?.summary() ?: "nothing yet"}"
@@ -1170,7 +1349,9 @@ class CustomEspScreen(
 		val ISLANDS: List<IslandType> = EspRule.selectableIslands.toList()
 		val FILTER_KINDS = listOf(EspTargetKind.NAME, EspTargetKind.MOB, EspTargetKind.DROPPED_ITEM, EspTargetKind.BLOCK, EspTargetKind.DISPLAY, EspTargetKind.SKIN, EspTargetKind.LOOKS_LIKE)
 		val REGISTRY_KINDS = setOf(EspTargetKind.MOB, EspTargetKind.DROPPED_ITEM, EspTargetKind.BLOCK, EspTargetKind.DISPLAY)
-		val SNAPSHOT_GSON = Gson()
+		const val UNDO_STEPS = 50
+		/** The steps of the editor that was open last. */
+		private var lastHistory: UndoHistory<String>? = null
 		val LOGGER: Logger = LoggerFactory.getLogger("XclipsenCustomEsp")
 	}
 }

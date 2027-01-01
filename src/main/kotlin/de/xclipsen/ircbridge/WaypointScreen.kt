@@ -115,6 +115,7 @@ class WaypointScreen(
 
 	init {
 		list.multiSelect = true
+		list.colorDrag = true
 		list.snapSlot = ::dropSlot
 		val first = selectFirstGroup(startGroup)
 		refreshList()
@@ -250,12 +251,20 @@ class WaypointScreen(
 	}
 
 	/** Points go between points and below group headers, groups only between whole groups. */
-	private fun dropSlot(item: XclipsenNebulaList.Item, slot: Int): Int {
-		if (item.key is XclipsenWaypoint) return slot.coerceAtLeast(1)
-		val rows = list.visibleItems()
-		val before = (slot downTo 0).first { it == rows.size || rows[it].key is XclipsenWaypointGroup }
-		val after = (slot..rows.size).first { it == rows.size || rows[it].key is XclipsenWaypointGroup }
-		return if (slot - before <= after - slot) before else after
+	private fun dropSlot(item: XclipsenNebulaList.Item, slot: Int): Int = if (item.key is XclipsenWaypoint) slot.coerceAtLeast(1) else list.blockSlot(slot)
+
+	/** The colour of a point goes to another one, to every marked one or to a whole group. */
+	override fun onListColor(from: XclipsenNebulaList.Item, to: XclipsenNebulaList.Item) {
+		val color = (from.key as? XclipsenWaypoint)?.colorHex ?: return
+		val points = pointsOf(if (list.isMarked(to)) list.marked() else listOf(to))
+		if (points.isEmpty()) return
+		points.forEach { it.colorHex = color }
+		changed()
+		setStatus("${if (points.size == 1) "1 waypoint has" else "${points.size} waypoints have"} the color of ${from.title} now.", error = false)
+	}
+
+	override fun onListChecked() {
+		commit()
 	}
 
 	override fun onListDrop(items: List<XclipsenNebulaList.Item>, slot: Int, copy: Boolean) {
@@ -1242,7 +1251,8 @@ class WaypointScreen(
 	/** After a finished edit that keeps the rows, such as a menu entry: shown and saved at once, as one undo step. */
 	private fun changed() {
 		markChanged()
-		commit()
+		// A wipe over several checkboxes is one step, made when it ends.
+		if (!isChecking()) commit()
 	}
 
 	/** After an edit that may still go on (typing, a slider): shown at once, saved a moment after the last one. */

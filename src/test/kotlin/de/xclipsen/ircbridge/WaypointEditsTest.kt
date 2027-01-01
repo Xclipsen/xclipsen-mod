@@ -32,6 +32,19 @@ class WaypointEditsTest {
 	}
 
 	@Test
+	fun `what the mod changes itself joins the last step and a step without an effect goes`() {
+		val history = UndoHistory("a")
+		history.record("b")
+		history.amend("c")
+		assertEquals("a", history.undo())
+		assertEquals("c", history.redo())
+		history.record("d")
+		history.amend("c")
+		assertEquals("a", history.undo())
+		assertFalse(history.canUndo)
+	}
+
+	@Test
 	fun `restoring brings back values, order and deleted groups in the same objects`() {
 		val first = group("A", "1", "2", "3")
 		val second = group("B", "4")

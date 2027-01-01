@@ -64,14 +64,19 @@ object EditorScreenshots : ScreenshotProvider {
 	/** The incomplete rule, still visible in the compact list. */
 	private const val TREASURE_ROW = 2
 	private const val MINING_ROW = 3
+	private const val PLAYERS_ROW = 1
+	/** The rule in Garden once a third one was added to Mining. */
+	private const val PESTS_ROW = 8
+	/** From the left of a rule's row to the middle of its checkbox. */
+	private const val CHECK_LEFT = 24.0
 	/** The Honey Trees task in the seeded Dailies overview (below Garden, Pest Traps and the Galatea group). */
 	private const val HONEY_TREES_ROW = 3
 
 	override fun registerScreenshots(screens: ScreenshotScreens) {
 		screens.register(
 			name = "esp",
-			description = "Custom ESP: a rule's page with the list of islands, More, the colour picker and an armed Delete, a category, what is " +
-				"around, a search, a rule added with Enter and Escape back to the ClickGUI",
+			description = "Custom ESP: a rule's page with the list of islands, More and the colour picker, a category, what is around, a " +
+				"search, a rule added with Enter, several marked, dragged and undone, and Escape back to the ClickGUI",
 			needsWorld = true,
 			script = { espTour() },
 		) { openEsp() }
@@ -513,11 +518,11 @@ object EditorScreenshots : ScreenshotProvider {
 		if (sub { Reflect.get(it.panelObject, "colorRow") } != null) throw AssertionError("Escape did not close the colour picker")
 
 		clickFooter("Delete")
-		if (field("armedAction") == null) throw AssertionError("Delete did not arm")
-		parkAndCapture("delete-armed")
-		pressKey(InputConstants.KEY_ESCAPE)
-		waitTicks(1)
-		if (field("armedAction") != null) throw AssertionError("Escape did not disarm Delete")
+		waitTicks(SETTLE_TICKS)
+		if (espRules().any { it.shownName() == "Goblins" }) throw AssertionError("Delete did not delete the rule")
+		parkAndCapture("deleted")
+		undo()
+		if (selectedRule().shownName() != "Goblins") throw AssertionError("Undo did not bring the rule back selected")
 
 		clickRow(MINING_ROW)
 		parkAndCapture("category")
@@ -543,8 +548,70 @@ object EditorScreenshots : ScreenshotProvider {
 		waitTicks(SAVE_TICKS)
 		if (onClient { mod().config().espRules.none { it.id == added.id } }) throw AssertionError("The new rule was not saved on its own")
 
+		espGestures()
 		escapeToClickGui("CUSTOM_ESP")
 	}
+
+	/** Several rules marked, switched, moved and undone; a colour and a result dragged to their place. */
+	private fun ScreenshotDriver.espGestures() {
+		fun goblins() = rule("Goblins")
+		clickRow(GOBLINS_ROW)
+		val titanium = sub { it.listItemBox(GOBLINS_ROW + 1) }
+		clickWith(InputConstants.MOD_CONTROL, titanium.centerX, titanium.centerY)
+		waitTicks(SETTLE_TICKS)
+		parkAndCapture("marked")
+		click(titanium.left + CHECK_LEFT, titanium.centerY)
+		waitTicks(SETTLE_TICKS)
+		if (goblins().enabled || rule("Titanium").enabled) throw AssertionError("The checkbox did not switch both marked rules off")
+		undo()
+		if (!goblins().enabled || !rule("Titanium").enabled) throw AssertionError("Undo did not switch both rules on again")
+
+		clickRow(GOBLINS_ROW)
+		clickWith(InputConstants.MOD_CONTROL, titanium.centerX, titanium.centerY)
+		val from = sub { it.listItemBox(GOBLINS_ROW) }
+		val pests = sub { it.listItemBox(PESTS_ROW) }
+		drag(from.centerX to from.centerY, from.centerX to pests.top - 1.0) { capture("drag") }
+		waitTicks(SETTLE_TICKS)
+		if (goblins().category != "Garden" || rule("Titanium").category != "Garden") throw AssertionError("The marked rules did not move to Garden")
+		undo()
+		if (goblins().category != "Mining") throw AssertionError("Undo did not move the rules back")
+
+		val players = sub { it.listItemBox(PLAYERS_ROW) }
+		val swatch = sub { Reflect.int(Reflect.get(it.screen, "list")!!, "swatchLeft") } + 4.0
+		val color = goblins().colorHex
+		drag(swatch to from.centerY, players.centerX to players.centerY) { capture("color-drag") }
+		waitTicks(SETTLE_TICKS)
+		if (rule("Players").colorHex != color || goblins().category != "Mining") throw AssertionError("The colour did not go to the other rule")
+		undo()
+		if (rule("Players").colorHex == color) throw AssertionError("Undo kept the colour")
+
+		clickTopField()
+		type("bat")
+		waitTicks(SETTLE_TICKS)
+		val area = sub { Reflect.get(it.screen, "canvasArea")!! }
+		val resultX = Reflect.int(area, "left") + 40.0
+		drag(resultX to Reflect.int(area, "top") + 20.0, pests.centerX to pests.top - 1.0) { capture("result-drag") }
+		waitTicks(SETTLE_TICKS)
+		if (rule("Bat").category != "Garden") throw AssertionError("The result did not land in Garden: ${rule("Bat").category}")
+		if (field("finding") != true) throw AssertionError("Dropping a result closed the results")
+		undo()
+		if (espRules().any { it.shownName() == "Bat" }) throw AssertionError("Undo kept the dropped rule")
+		click(resultX, Reflect.int(area, "top") + 20.0)
+		waitTicks(SETTLE_TICKS)
+		if (selectedRule().shownName() != "Bat") throw AssertionError("A click on the result added ${selectedRule().shownName()}")
+		undo()
+		waitTicks(SETTLE_TICKS)
+	}
+
+	private fun ScreenshotDriver.undo() {
+		pressKeyWith(InputConstants.MOD_CONTROL, InputConstants.KEY_Z, 'z')
+		waitTicks(SETTLE_TICKS)
+	}
+
+	@Suppress("UNCHECKED_CAST")
+	private fun ScreenshotDriver.espRules(): List<EspRule> = sub { (Reflect.get(it.screen, "rules") as List<EspRule>).toList() }
+
+	private fun ScreenshotDriver.rule(name: String): EspRule = espRules().firstOrNull { it.shownName() == name } ?: throw AssertionError("No rule $name")
 
 	private fun ScreenshotDriver.espCompactTour() {
 		clickTopField()

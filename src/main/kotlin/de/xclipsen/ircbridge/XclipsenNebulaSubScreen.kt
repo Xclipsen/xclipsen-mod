@@ -233,6 +233,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		}
 	})
 	private var checkWipe: CheckWipe? = null
+	private var checking = false
 	// The title block's origin and the footer's status/button row; inside the window, or the floating panels of a full canvas.
 	private var headerLeft = 0
 	private var headerTop = 0
@@ -324,13 +325,17 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	protected open fun onListReorder(item: XclipsenNebulaList.Item, toIndex: Int) {}
 
 	/**
-	 * A [XclipsenNebulaList.Item.freeDrag] row was dropped before the row at [slot] of [XclipsenNebulaList.visibleItems]
-	 * (its size: after the last row); the rows around the slot tell where it landed, e.g. in which category.
+	 * [XclipsenNebulaList.Item.freeDrag] rows (several when they are marked, in list order) were dropped before the row at
+	 * [slot] of [XclipsenNebulaList.visibleItems] (its size: after the last row); the rows around the slot tell where they
+	 * landed, e.g. in which category. With [copy] (Alt) copies go there and the rows stay.
 	 */
-	protected open fun onListMove(item: XclipsenNebulaList.Item, slot: Int) {}
+	protected open fun onListDrop(items: List<XclipsenNebulaList.Item>, slot: Int, copy: Boolean) {}
 
-	/** Like [onListMove] for every dragged row, in list order; with [copy] (Alt) copies go there and the rows stay. */
-	protected open fun onListDrop(items: List<XclipsenNebulaList.Item>, slot: Int, copy: Boolean) = onListMove(items.first(), slot)
+	/** With [XclipsenNebulaList.colorDrag]: the swatch of [from] was dropped on [to], which takes its colour. */
+	protected open fun onListColor(from: XclipsenNebulaList.Item, to: XclipsenNebulaList.Item) {}
+
+	/** The button came up after a press on a checkbox and a wipe over others, e.g. to make one undo step of it; see [isChecking]. */
+	protected open fun onListChecked() {}
 
 	/** With [XclipsenNebulaList.multiSelect]: several rows are marked now, or only one again; show what fits on [panel]. */
 	protected open fun onListMarksChanged() {}
@@ -575,7 +580,14 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		context.nextStratum()
 		panel.drawPopups(context, mouseX, mouseY, delta)
 		contextMenu.draw(context, font, popupViewport, mouseX, mouseY, accent)
-		if (list.dragging) drawDragLabel(context, accent, mouseX, mouseY) else drawTooltip(context, mouseX, mouseY)
+		val color = list.draggedColor()
+		if (color >= 0) {
+			XclipsenNebulaControls.drawSwatch(context, mouseX + 6, mouseY + 6, color, true)
+		} else if (list.dragging) {
+			drawDragLabel(context, accent, mouseX, mouseY)
+		} else {
+			drawTooltip(context, mouseX, mouseY)
+		}
 	}
 
 	/** Back arrow, breadcrumb and title at the header origin, the subtitle right-aligned (or after the title on a full canvas). */
@@ -790,6 +802,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		if (click.button() < 0) return false
 		if (contextMenu.isOpen) return true
 		if (grips.drag(click.x(), click.y()) || panel.mouseDragged(click) || wipeChecks(click)) return true
+		if (click.button() == InputConstants.MOUSE_BUTTON_LEFT && list.dragColor(click.x(), click.y(), listRowsTop(), listBottom - LIST_INSET, overList(click.x().toInt()))) return true
 		if (click.button() == InputConstants.MOUSE_BUTTON_LEFT && list.drag(click.x(), click.y(), listRowsTop(), listBottom - LIST_INSET, overList(click.x().toInt()))) {
 			val lead = list.dragLead()
 			if (lead != null && detailVisible() && canvasArea.contains(click.x().toInt(), click.y().toInt()) && detailCanvas()?.takeDrag(lead, click) == true) list.cancelDrag()
@@ -801,10 +814,15 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 
 	override fun mouseReleased(click: MouseButtonEvent): Boolean {
 		panel.mouseReleased()
-		checkWipe = null
+		endChecks()
 		if (click.button() < 0) return false
 		if (grips.release()) return true
 		if (click.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+			val colorFrom = list.colorSource()
+			if (colorFrom != null) {
+				list.releaseColor()?.let { onListColor(colorFrom, it) }
+				return true
+			}
 			val clicked = list.pressedMark()
 			val dropped = list.release(copy = click.hasAltDown())
 			if (dropped != null) {
@@ -1007,8 +1025,14 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	protected fun dragToList(item: XclipsenNebulaList.Item, click: MouseButtonEvent): Boolean {
 		// In a narrow window the list stands below the canvas, so the height counts too.
 		if (!listVisible() || click.x().toInt() !in listLeft until listRight || click.y().toInt() !in listRowsTop() until listBottom) return false
+		return startListDrag(item, click)
+	}
+
+	/** Starts a drag of [item], a row of the list or something that may become one, from anywhere; false without a list. */
+	protected fun startListDrag(item: XclipsenNebulaList.Item, click: MouseButtonEvent): Boolean {
+		if (!listVisible()) return false
 		list.startDrag(item)
-		return list.drag(click.x(), click.y(), listRowsTop(), listBottom - LIST_INSET)
+		return list.drag(click.x(), click.y(), listRowsTop(), listBottom - LIST_INSET, overList(click.x().toInt()))
 	}
 
 	private fun rowAt(mouseY: Int): XclipsenNebulaList.Item? = list.itemAt(listRowsTop(), listBottom - LIST_INSET, mouseY)
@@ -1041,6 +1065,16 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 
 	private class CheckWipe(val state: XclipsenNebulaControls.Check, val depth: Int, var y: Int)
 
+	/** True from a press on a checkbox until the button comes up, see [onListChecked]. */
+	protected fun isChecking(): Boolean = checking
+
+	private fun endChecks() {
+		checkWipe = null
+		if (!checking) return
+		checking = false
+		onListChecked()
+	}
+
 	/** Whether a dragged row is still over the list; further away it is not dropped there. */
 	private fun overList(mouseX: Int): Boolean = mouseX in listLeft - DRAG_MARGIN until listRight + DRAG_MARGIN
 
@@ -1059,6 +1093,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		when (list.partAt(item, listLeft + LIST_INSET, click.x().toInt())) {
 			XclipsenNebulaList.Part.CHEVRON -> onListExpand(item)
 			XclipsenNebulaList.Part.CHECK -> {
+				checking = true
 				onListCheck(item)
 				val mouseY = click.y().toInt()
 				checkWipe = item.check?.takeIf { rowAt(mouseY) === item }?.let { CheckWipe(it, item.depth, mouseY) }
@@ -1587,7 +1622,7 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?, private va
 		var dragScope: Any? = null
 		/**
 		 * A row without a [dragScope] that can be dragged between any two visible rows (e.g. a rule into another
-		 * category); the screen decides what the drop means (see `onListMove`).
+		 * category); the screen decides what the drop means (see `onListDrop`).
 		 */
 		var freeDrag = false
 		/** A 16px item drawn before the texts, e.g. what a rule targets; null for none. */
@@ -1637,6 +1672,8 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?, private va
 	private var textWidth = -1
 	private var textGeneration = 0
 	private var viewHeight = 0
+	/** Where the swatches were drawn last. */
+	private var swatchLeft = 0
 
 	// A pressed row of a drag scope; it becomes a drag once the pointer moved past DRAG_THRESHOLD.
 	private var pressItem: Item? = null
@@ -1656,6 +1693,13 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?, private va
 	 * groups), or -1. The line is then drawn at the row's own [Item.depth].
 	 */
 	var snapSlot: ((Item, Int) -> Int)? = null
+
+	/** A [Item.swatch] can be dragged onto another row, which takes its colour (the screen's `onListColor`). */
+	var colorDrag = false
+	/** The row whose swatch is pressed; its colour hangs on the pointer once it moved ([colorMoving]). */
+	private var colorFrom: Item? = null
+	private var colorTo: Item? = null
+	private var colorMoving = false
 
 	/** Replaces the rows (keeping the selection when its item is still there) and re-applies the search. */
 	fun setItems(next: List<Item>) {
@@ -1719,6 +1763,13 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?, private va
 
 	/** The rows the search leaves, in list order; a free drop slot (see [Item.freeDrag]) indexes into them. */
 	fun visibleItems(): List<Item> = visible
+
+	/** The slot next to [slot] where a block can go: before a top-level row or at the end (see [snapSlot]). */
+	fun blockSlot(slot: Int): Int {
+		val before = (slot downTo 0).firstOrNull { it == visible.size || visible[it].depth == 0 } ?: 0
+		val after = (slot..visible.size).first { it == visible.size || visible[it].depth == 0 }
+		return if (slot - before <= after - slot) before else after
+	}
 
 	/** The first visible row, e.g. to select it when the search hands focus to the list. */
 	fun firstVisible(): Item? = visible.firstOrNull()
@@ -1837,7 +1888,8 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?, private va
 			val subtitleLeft = if (singleLine) rowRight - 4 - swatchSpace - font.width(item.shownSubtitle) else x
 			context.text(font, item.shownSubtitle, subtitleLeft, if (singleLine) lineTop else rowTop + 14, subtitleColor, false)
 			if (item.swatch >= 0) {
-				XclipsenNebulaControls.drawSwatch(context, rowRight - 4 - XclipsenNebulaControls.SWATCH_SIZE, if (singleLine) rowTop + (rowHeight - XclipsenNebulaControls.SWATCH_SIZE) / 2 else rowTop + 13, item.swatch, !item.dimmed)
+				swatchLeft = rowRight - 4 - XclipsenNebulaControls.SWATCH_SIZE
+				XclipsenNebulaControls.drawSwatch(context, swatchLeft, if (singleLine) rowTop + (rowHeight - XclipsenNebulaControls.SWATCH_SIZE) / 2 else rowTop + 13, item.swatch, !item.dimmed)
 			}
 			if (item.marker.isNotEmpty()) {
 				val markerColor = when {
@@ -1848,7 +1900,7 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?, private va
 				val markerRight = if (!singleLine) rowRight - 4 else if (item.shownSubtitle.isEmpty()) rowRight - 4 - swatchSpace else subtitleLeft - 6
 				context.text(font, item.marker, markerRight - font.width(item.marker), lineTop, markerColor, false)
 			}
-			if (focused && item === selected) XclipsenNebulaControls.drawFocus(context, left, rowTop, rowRight, rowTop + rowHeight, XclipsenUiTokens.RADIUS_CONTROL, accent)
+			if (focused && item === selected || colorMoving && item === colorTo) XclipsenNebulaControls.drawFocus(context, left, rowTop, rowRight, rowTop + rowHeight, XclipsenUiTokens.RADIUS_CONTROL, accent)
 		}
 		if (lead != null && siblingFirst >= 0 && dropSlot >= 0) {
 			val lineY = top + (siblingFirst + dropSlot) * (rowHeight + ROW_GAP) - scroll - ROW_GAP / 2 - 1
@@ -1881,11 +1933,16 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?, private va
 		return Part.ROW
 	}
 
+	private fun onSwatch(item: Item, mouseX: Int): Boolean =
+		item.swatch >= 0 && mouseX >= swatchLeft - 2 && mouseX < swatchLeft + XclipsenNebulaControls.SWATCH_SIZE + 2
+
 	// region Drag to reorder
 
 	/** A left press on [item]: a row with a [Item.dragScope] or [Item.freeDrag] may become a drag (see [drag]). */
 	fun press(item: Item, mouseX: Double, mouseY: Double) {
-		pressItem = item.takeIf { it.dragScope != null || it.freeDrag }
+		cancelDrag()
+		if (colorDrag && onSwatch(item, mouseX.toInt())) colorFrom = item
+		pressItem = item.takeIf { colorFrom == null && (it.dragScope != null || it.freeDrag) }
 		pressX = mouseX
 		pressY = mouseY
 		dragging = false
@@ -1928,6 +1985,26 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?, private va
 		return true
 	}
 
+	/** Like [drag] for a pressed swatch: looks for the row that would take its colour. */
+	fun dragColor(mouseX: Double, mouseY: Double, top: Int, bottom: Int, over: Boolean): Boolean {
+		val from = colorFrom ?: return false
+		if (!colorMoving && kotlin.math.hypot(mouseX - pressX, mouseY - pressY) < DRAG_THRESHOLD) return true
+		colorMoving = true
+		if (over && mouseY < top + rowHeight / 2) scrollBy(-DRAG_SCROLL_STEP)
+		if (over && mouseY > bottom - rowHeight / 2) scrollBy(DRAG_SCROLL_STEP)
+		colorTo = (if (over) itemAt(top, bottom, mouseY.toInt()) else null)?.takeIf { it !== from }
+		return true
+	}
+
+	/** The row whose colour is being dragged, or null. */
+	fun colorSource(): Item? = colorFrom?.takeIf { colorMoving }
+
+	/** The colour at the pointer, or -1. */
+	fun draggedColor(): Int = colorSource()?.swatch ?: -1
+
+	/** Ends the drag of a colour: the row it was dropped on, or null. */
+	fun releaseColor(): Item? = colorTo.also { cancelDrag() }
+
 	/** Starts a free drag of [item] (and the marked rows with it) that began outside the list. */
 	fun startDrag(item: Item) {
 		pressItem = item
@@ -1943,12 +2020,12 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?, private va
 	/** What is being dragged, for the label at the pointer; "" without a drag. */
 	fun dragLabel(): String = when {
 		!dragging -> ""
-		dragged.size == 1 -> dragged[0].shownTitle
+		dragged.size == 1 -> dragged[0].shownTitle.ifEmpty { dragged[0].title }
 		else -> "${dragged.size} selected"
 	}
 
 	/** The pressed row when it is one of several marked ones and is not being dragged. */
-	fun pressedMark(): Item? = pressItem?.takeIf { !dragging && it in marks }
+	fun pressedMark(): Item? = (pressItem ?: colorFrom)?.takeIf { !dragging && it in marks }
 
 	/**
 	 * Ends a press: the dragged row and its new index among its siblings, or for a free drag ([Drop.free]) the slot in
@@ -1974,7 +2051,10 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?, private va
 
 	/** Ends a press without a drop; true when a drag was running. */
 	fun cancelDrag(): Boolean {
-		val wasDragging = dragging
+		val wasDragging = dragging || colorMoving
+		colorFrom = null
+		colorTo = null
+		colorMoving = false
 		pressItem = null
 		dragging = false
 		dragged = emptyList()
