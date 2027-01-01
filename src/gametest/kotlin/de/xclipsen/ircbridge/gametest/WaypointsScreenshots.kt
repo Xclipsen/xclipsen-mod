@@ -180,9 +180,10 @@ object WaypointsScreenshots : ScreenshotProvider {
 
 		markAndDrag()
 
+		// The two points are still marked after the undo, so Delete takes both.
 		clickFooter("Delete")
 		waitTicks(SETTLE_TICKS)
-		if (pointCounts().sum() != 8) throw AssertionError("Delete left ${pointCounts()} points")
+		if (pointCounts().joinToString() != "4, 3") throw AssertionError("Delete left ${pointCounts()} points")
 		parkAndCapture("deleted")
 		undo("6, 3")
 
