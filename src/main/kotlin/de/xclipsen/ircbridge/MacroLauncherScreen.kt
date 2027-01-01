@@ -17,7 +17,7 @@ import java.io.IOException
 class MacroLauncherScreen(
 	parent: Screen?,
 	mod: XclipsenIrcBridgeClient,
-) : XclipsenNebulaSubScreen(parent, mod, ConfigSection.MACRO_LAUNCHER, "Macros", hasList = false) {
+) : XclipsenNebulaSubScreen(parent, mod, ConfigSection.MACRO_LAUNCHER, "Macros", hasList = false, menuTab = XclipsenMenuTab.MACROS) {
 	private val canvas = MacroCanvas(font, ::onPress)
 	private var shown: List<MacroEntry> = emptyList()
 	private var ticks = 0

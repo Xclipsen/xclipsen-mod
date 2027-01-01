@@ -41,7 +41,7 @@ internal data class MacroCard(
 			state == MacroRowState.Running -> MacroCard(MacroGroup.ACTIVE, "Running", MacroAction.STOP, facts(run))
 			state == MacroRowState.Starting -> MacroCard(MacroGroup.ACTIVE, "Getting ready", MacroAction.CANCEL)
 			paused && on -> MacroCard(MacroGroup.ACTIVE, if (state is MacroRowState.Blocked) state.reason else "Stopped for this window", MacroAction.CONTINUE.takeIf { state == MacroRowState.Ready }, facts(run))
-			!on -> MacroCard(if (fits) MacroGroup.HERE else MacroGroup.ELSEWHERE, if (fits) "Switched off" else "$place, switched off", MacroAction.TURN_ON)
+			!on -> MacroCard(if (fits) MacroGroup.HERE else MacroGroup.ELSEWHERE, if (fits) "Switched off" else place, MacroAction.TURN_ON)
 			state == MacroRowState.Ready -> MacroCard(MacroGroup.HERE, lastText(last), MacroAction.START)
 			fits -> MacroCard(MacroGroup.HERE, (state as MacroRowState.Blocked).reason, null)
 			else -> MacroCard(MacroGroup.ELSEWHERE, place, MacroAction.WARP.takeIf { warp })

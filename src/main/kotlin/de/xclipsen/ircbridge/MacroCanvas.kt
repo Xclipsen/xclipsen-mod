@@ -282,11 +282,11 @@ internal class MacroCanvas(
 		const val HEADING_PAD = 4
 		const val ICON = 16
 		const val BUTTON_HEIGHT = 16
-		const val ACTIVE_HEIGHT = 60
+		const val ACTIVE_HEIGHT = 66
 		const val CARD_HEIGHT = 56
 		const val CARD_MIN_WIDTH = 230
 		const val ROW_HEIGHT = 22
-		const val ROW_MIN_WIDTH = 250
+		const val ROW_MIN_WIDTH = 290
 		const val MAX_COLUMNS = 3
 		const val FACT_MIN_WIDTH = 44
 		const val FACT_GAP = 12

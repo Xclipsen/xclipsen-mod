@@ -47,7 +47,7 @@ class MacroCardTest {
 	fun `a switched-off module is turned on right there`() {
 		val off = MacroRowState.Blocked("Enable the module first")
 		assertEquals(MacroCard(MacroGroup.HERE, "Switched off", MacroAction.TURN_ON), card(off, on = false))
-		assertEquals(MacroCard(MacroGroup.ELSEWHERE, "Galatea, switched off", MacroAction.TURN_ON), card(off, on = false, fits = false))
+		assertEquals(MacroCard(MacroGroup.ELSEWHERE, "Galatea", MacroAction.TURN_ON), card(off, on = false, fits = false))
 	}
 
 	@Test
