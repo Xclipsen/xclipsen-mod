@@ -306,6 +306,9 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	/** Like [onListMove] for every dragged row, in list order; with [copy] (Alt) copies go there and the rows stay. */
 	protected open fun onListDrop(items: List<XclipsenNebulaList.Item>, slot: Int, copy: Boolean) = onListMove(items.first(), slot)
 
+	/** Rows were dragged from the list onto the canvas; [lead] is the one under the pointer when the drag began. */
+	protected open fun onListDropOnCanvas(items: List<XclipsenNebulaList.Item>, lead: XclipsenNebulaList.Item, mouseX: Double, mouseY: Double, copy: Boolean) {}
+
 	/** With [XclipsenNebulaList.multiSelect]: several rows are marked now, or only one again; show what fits on [panel]. */
 	protected open fun onListMarksChanged() {}
 
@@ -758,6 +761,13 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		if (click.button() < 0) return false
 		if (click.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			val clicked = list.pressedMark()
+			val lead = list.dragLead()
+			if (lead != null && detailVisible() && detailCanvas() != null && canvasArea.contains(click.x().toInt(), click.y().toInt())) {
+				val rows = list.dragRows()
+				list.cancelDrag()
+				onListDropOnCanvas(rows, lead, click.x(), click.y(), click.hasAltDown())
+				return true
+			}
 			val dropped = list.release(copy = click.hasAltDown())
 			if (dropped != null) {
 				if (dropped.free) onListDrop(dropped.items, dropped.index, click.hasAltDown()) else onListReorder(dropped.items.first(), dropped.index)
@@ -947,13 +957,17 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	}
 
 	/** Ctrl+click ([range]: Shift+click) on a row of a [XclipsenNebulaList.multiSelect] list. */
-	private fun markItem(item: XclipsenNebulaList.Item, range: Boolean) {
+	protected fun markItem(item: XclipsenNebulaList.Item, range: Boolean) {
 		disarm()
 		val before = list.selected
 		if (range) list.markRange(item) else list.toggleMark(item)
 		if (list.selected !== before) onListSelect(list.selected)
 		onListMarksChanged()
 	}
+
+	/** The drop slot of the list at that place of the screen, for something dragged there from the canvas; null beside it. */
+	protected fun listSlotAt(mouseX: Int, mouseY: Int): Int? =
+		if (!listVisible() || mouseX !in listLeft until listRight || mouseY !in listRowsTop() until listBottom) null else list.slotAt(mouseY, listRowsTop())
 
 	/** Whether a dragged row is still over the list; further away it is not dropped there. */
 	private fun overList(mouseX: Int): Boolean = mouseX in listLeft - DRAG_MARGIN until listRight + DRAG_MARGIN
@@ -1788,6 +1802,15 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?, private va
 		if (item.dragScope == null) snapSlot?.let { dropSlot = it(item, dropSlot) }
 		return true
 	}
+
+	/** The slot between the visible rows nearest to [mouseY] in a list drawn from [top]. */
+	fun slotAt(mouseY: Int, top: Int): Int =
+		kotlin.math.floor((mouseY - top + scroll) / (rowHeight + ROW_GAP).toDouble() + 0.5).toInt().coerceIn(0, visible.size)
+
+	/** The row the running drag was started on, and every row it takes along. */
+	fun dragLead(): Item? = pressItem?.takeIf { dragging }
+
+	fun dragRows(): List<Item> = dragged
 
 	/** What is being dragged, for the label at the pointer; "" without a drag. */
 	fun dragLabel(): String = when {

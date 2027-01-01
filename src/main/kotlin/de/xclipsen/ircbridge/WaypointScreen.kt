@@ -70,12 +70,12 @@ class WaypointScreen(
 		override fun draw(context: GuiGraphicsExtractor, area: XclipsenPickerBounds, accent: XclipsenAccentPalette, mouseX: Int, mouseY: Int, delta: Float) =
 			mapView.draw(context, font, area, accent, mouseX, mouseY)
 
-		override fun mouseClicked(click: MouseButtonEvent, doubled: Boolean): Boolean = mapView.mouseClicked(click.x(), click.y(), click.button(), doubled)
+		override fun mouseClicked(click: MouseButtonEvent, doubled: Boolean): Boolean = mapView.mouseClicked(click.x(), click.y(), click.button(), doubled, click.hasControlDown(), click.hasShiftDown())
 
 		override fun mouseDragged(click: MouseButtonEvent, offsetX: Double, offsetY: Double): Boolean =
 			mapView.mouseDragged(click.x(), click.y(), click.button(), offsetX, offsetY)
 
-		override fun mouseReleased(click: MouseButtonEvent): Boolean = mapView.mouseReleased(click.button())
+		override fun mouseReleased(click: MouseButtonEvent): Boolean = mapView.mouseReleased(click.x(), click.y(), click.button(), click.hasAltDown())
 
 		override fun mouseScrolled(mouseX: Double, mouseY: Double, amount: Double): Boolean = mapView.mouseScrolled(mouseX, mouseY, amount)
 	}
@@ -272,6 +272,10 @@ class WaypointScreen(
 
 	override fun handleKey(input: KeyEvent): Boolean {
 		val key = input.key()
+		if (key == InputConstants.KEY_ESCAPE && mapView.isDragging) {
+			mapView.cancelInteraction()
+			return true
+		}
 		if (orderGroup != null) {
 			// The form stays open beside the map: in one of its fields Enter and Backspace edit the text.
 			val typing = (focused as? EditBox)?.canConsumeInput() == true
@@ -623,15 +627,92 @@ class WaypointScreen(
 		openDetail()
 	}
 
-	override fun moveWaypoint(groupIndex: Int, waypointIndex: Int, x: Int, z: Int) {
-		val waypoint = groups.getOrNull(groupIndex)?.waypoints?.getOrNull(waypointIndex) ?: return
-		if (waypoint.x == x && waypoint.z == z) return
-		waypoint.x = x
-		waypoint.z = z
-		positionChanged(waypoint)
+	private fun pointAt(groupIndex: Int, waypointIndex: Int): XclipsenWaypoint? = groups.getOrNull(groupIndex)?.waypoints?.getOrNull(waypointIndex)
+
+	override fun isMarked(groupIndex: Int, waypointIndex: Int): Boolean =
+		list.marked().size > 1 && pointAt(groupIndex, waypointIndex)?.let(items::get)?.let(list::isMarked) == true
+
+	override fun toggleMark(groupIndex: Int, waypointIndex: Int) {
+		val group = groups.getOrNull(groupIndex) ?: return
+		val point = group.waypoints.getOrNull(waypointIndex) ?: return
+		if (expanded.add(group)) refreshList()
+		markItem(itemFor(point), range = false)
+	}
+
+	override fun markPoints(points: List<Pair<Int, Int>>) {
+		val found = points.mapNotNull { (group, index) -> pointAt(group, index)?.also { expanded += groups[group] } }
+		refreshList()
+		markRows(found)
+		setStatus(if (found.size == 1) "Selected ${found[0].name.ifEmpty { "one waypoint" }}." else "Selected ${found.size} waypoints.", error = false)
+	}
+
+	/** The point, or every marked one when it is one of them. */
+	private fun withMarked(groupIndex: Int, waypointIndex: Int): List<XclipsenWaypoint> =
+		if (isMarked(groupIndex, waypointIndex)) pointsOf(list.marked()) else listOfNotNull(pointAt(groupIndex, waypointIndex))
+
+	override fun movePoints(groupIndex: Int, waypointIndex: Int, dx: Int, dz: Int, copy: Boolean) {
+		shiftPoints(withMarked(groupIndex, waypointIndex), dx, dz, copy)
+	}
+
+	private fun shiftPoints(points: List<XclipsenWaypoint>, dx: Int, dz: Int, copy: Boolean) {
+		if (points.isEmpty() || dx == 0 && dz == 0) return
+		var moved = points
+		if (copy) {
+			val target = owners[points.last()] ?: return
+			if (!canAddWaypoints(target, points.size)) {
+				setStatus("Failed: the waypoint limit has been reached.", error = true)
+				return
+			}
+			moved = WaypointMoves.copy(points, target, after(target, points.last()))
+		}
+		for (point in moved) {
+			point.x = (point.x + dx).coerceIn(WaypointFeature.MIN_COORDINATE, WaypointFeature.MAX_COORDINATE)
+			point.z = (point.z + dz).coerceIn(WaypointFeature.MIN_COORDINATE, WaypointFeature.MAX_COORDINATE)
+		}
+		if (copy) structureChanged() else changed()
+		if (copy) markRows(moved) else if (view == View.DETAILS) panel.reload()
+	}
+
+	override fun dropOnList(groupIndex: Int, waypointIndex: Int, mouseX: Int, mouseY: Int, copy: Boolean): Boolean {
+		val point = pointAt(groupIndex, waypointIndex) ?: return false
+		val slot = listSlotAt(mouseX, mouseY) ?: return false
+		onListDrop(withMarked(groupIndex, waypointIndex).map(::itemFor), dropSlot(itemFor(point), slot), copy)
+		return true
+	}
+
+	override fun onListDropOnCanvas(items: List<XclipsenNebulaList.Item>, lead: XclipsenNebulaList.Item, mouseX: Double, mouseY: Double, copy: Boolean) {
+		val point = lead.key as? XclipsenWaypoint ?: return
+		val (x, z) = mapView.blockAt(mouseX, mouseY) ?: return
+		shiftPoints(pointsOf(items), x - point.x, z - point.z, copy)
+	}
+
+	override fun insertPoint(groupIndex: Int, index: Int, blockX: Int, blockZ: Int) {
+		val group = groups.getOrNull(groupIndex) ?: return
+		val height = group.waypoints.getOrNull(index)?.y ?: group.waypoints.lastOrNull()?.y
+		createWaypoint(group, index, BlockPos(blockX, mapHeight(blockX, blockZ) ?: height ?: 0, blockZ))
+	}
+
+	override fun addPoint(blockX: Int, blockZ: Int) {
+		val target = groups.getOrNull(selectedGroupIndex)?.takeIf { it.island == selectedIsland.name }
+		val height = mapHeight(blockX, blockZ) ?: target?.waypoints?.lastOrNull()?.y ?: minecraft.player?.blockPosition()?.y ?: 0
+		createWaypoint(target, null, BlockPos(blockX, height, blockZ))
+	}
+
+	/** The surface there, only on the island you are on and where its chunks are loaded. */
+	private fun mapHeight(blockX: Int, blockZ: Int): Int? = minecraft.level?.takeIf { showsCurrentWorld() }?.let { WaypointMapTerrain.surfaceY(it, blockX, blockZ) }
+
+	/** Marks the rows of [points] and shows their form. */
+	private fun markRows(points: List<XclipsenWaypoint>) {
+		list.mark(points.map(::itemFor))
+		onListSelect(list.selected)
+		list.ensureSelectedVisible()
 	}
 
 	override fun openWaypointMenu(groupIndex: Int, waypointIndex: Int, mouseX: Int, mouseY: Int) {
+		if (isMarked(groupIndex, waypointIndex)) {
+			openMarkedMenu(mouseX, mouseY)
+			return
+		}
 		val group = groups.getOrNull(groupIndex) ?: return
 		val waypoint = group.waypoints.getOrNull(waypointIndex) ?: return
 		commit()
@@ -1023,8 +1104,7 @@ class WaypointScreen(
 		}
 		expanded += target
 		structureChanged()
-		list.mark(placed.map(::itemFor))
-		onListSelect(list.selected)
+		markRows(placed)
 		val what = if (placed.size == 1) placed[0].name.ifEmpty { "the waypoint" } else "${placed.size} waypoints"
 		when {
 			copy -> setStatus("Copied $what to ${target.name}.", error = false)
@@ -1061,8 +1141,7 @@ class WaypointScreen(
 		val group = points.firstOrNull()?.let(owners::get) ?: return
 		if (points.any { owners[it] !== group } || !WaypointMoves.step(group, points, direction)) return
 		structureChanged()
-		list.mark(points.map(::itemFor))
-		onListSelect(list.selected)
+		markRows(points)
 	}
 
 	private fun moveWaypointTo(group: XclipsenWaypointGroup, fromIndex: Int, toIndex: Int) {
@@ -1300,7 +1379,7 @@ class WaypointScreen(
 		val picking = orderGroup
 		val message = when {
 			picking != null -> "Click the points of ${picking.name} in order: ${mapView.pickedOrder.size}/${picking.waypoints.size} · right-click undoes · Enter finishes · Esc cancels"
-			detailCanvas() != null -> "Wheel zooms · drag pans · drag the selected point to move it · right-click for a menu"
+			detailCanvas() != null -> "Drag points, or a line to add one · double-click adds · Shift+drag marks · Alt copies"
 			else -> ""
 		}
 		setIdleStatus(message, error = false)
