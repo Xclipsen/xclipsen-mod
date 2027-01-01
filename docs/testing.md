@@ -38,6 +38,7 @@ PNGs land in `build/client-screenshots/<name>_gui<scale>.png` (scripted extra st
 
 1. Re-runs itself under the machine-wide Gradle lock (`flock`, file from `XCLIPSEN_GRADLE_LOCK`,
    default `$TMPDIR/xclipsen-gradle.lock`), because the client needs as much memory as a build.
+   Inside a build queue that sets `SCHWER_LAUF` the queue watches memory and cores, and the lock covers only this worktree.
    Do not wrap the script in `flock` yourself on the same file: that deadlocks.
 2. Aborts with exit code 3 when less than `XCLIPSEN_MIN_AVAILABLE_MB` (default 3072) MB RAM is available.
 3. Kills leftovers of an earlier run of this worktree only (its own Xvfb and the client whose working
