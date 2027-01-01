@@ -73,6 +73,8 @@ class XclipsenHudEditorScreen(
 
 		override fun mouseClicked(click: MouseButtonEvent, doubled: Boolean): Boolean {
 			val context = lastContext ?: return false
+			// Another button during a drag does nothing.
+			if (action != null) return true
 			val x = click.x()
 			val y = click.y()
 			val corner = selected?.takeIf { marked.size == 1 }?.let { cornerAt(it.box(context), x, y) }
@@ -118,6 +120,7 @@ class XclipsenHudEditorScreen(
 
 		override fun mouseReleased(click: MouseButtonEvent): Boolean {
 			val current = action ?: return false
+			if (click.button() != InputConstants.MOUSE_BUTTON_LEFT) return true
 			action = null
 			for (element in XclipsenHudManager.elements) element.isDragging = false
 			when {
@@ -363,8 +366,8 @@ class XclipsenHudEditorScreen(
 		setIdleStatus(
 			when {
 				element == null || context == null -> HINT
-				marked.size > 1 -> "${marked.size} elements marked · drag or arrow keys move them together"
-				else -> "${element.displayName} · ${formatScale(element.editorPlacement(context).scale)} · drag a corner or use the wheel to scale"
+				marked.size > 1 -> "${marked.size} marked · they move together"
+				else -> "Drag a corner or use the wheel to scale"
 			},
 			error = false,
 		)
@@ -410,7 +413,7 @@ class XclipsenHudEditorScreen(
 		val LOGGER: Logger = LoggerFactory.getLogger("XclipsenHudEditor")
 		val GSON = Gson()
 		val LAYOUT_TYPE: TypeToken<MutableMap<String, HudElementPlacement>> = object : TypeToken<MutableMap<String, HudElementPlacement>>() {}
-		const val HINT = "Drag to move · wheel to scale · Ctrl+click marks several"
+		const val HINT = "Drag to move, Ctrl+click marks several"
 		const val SCALE_STEP = 0.1
 		/** The pointer has to move this far before a press becomes a drag. */
 		const val DRAG_START = 2.0
