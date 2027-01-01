@@ -1,9 +1,11 @@
 # Xclipsen Mod: Developer Guide
 
-How new code plugs into the mod. [`AGENTS.md`](../AGENTS.md) says **what** is required; this guide shows **how** the
-code base does it today, with real files and APIs. If the two ever disagree, `AGENTS.md` wins; fix this guide.
+How new code plugs into the mod. [`AGENTS.md`](../AGENTS.md) says **what** is required everywhere; the **Rules** parts of
+chapters 3, 4 and 6 do the same for HUD, commands and UI, and need la's okay to change (`AGENTS.md` → AGENTS.md Approval).
+Everything else here shows **how** the code base does it today, with real files and APIs. If the two ever disagree, the
+rules win; fix the guide.
 
-Written against branch `feat/nebula-ui` (Nebula ClickGUI and sub-screen base, December 2026). Paths are relative to the
+Paths are relative to the
 repo root; Kotlin sources live in `src/main/kotlin/de/xclipsen/ircbridge/` (shortened to `ircbridge/`).
 
 ---
@@ -311,6 +313,16 @@ Add the module to its category object's `modules` list. `ModuleSettingsRegistry`
 
 ## 3. HUD elements
 
+### Rules
+
+- Implement new movable HUD content through `XclipsenHudElement` and register it in `XclipsenHudManager.elements`.
+- Every HUD element requires a permanently stable, unique ID, separate `isEnabled`/`shouldDraw` logic, and meaningful sample data for the HUD editor.
+- Keep positions within screen bounds and preserve the existing scaling range of `0.5..4.0`. Do not introduce custom placement or hitbox infrastructure when the shared HUD abstraction is sufficient.
+- By default, render new HUD elements exclusively as plain text. Do not add backgrounds, panels, borders, outlines, shadows, or other decoration unless explicitly requested for the specific element.
+- Render all plain-text HUD elements with a Minecraft-style text shadow, equivalent to `drawTextWithShadow`. Intentionally shadowless text outside HUD rendering, such as ClickGUI and other screen text, is exempt.
+
+### How
+
 ```kotlin
 // adapted from PickaxeAbilityReadyAlertHudElement (PickaxeAbilityCooldownFeature.kt)
 object PickaxeAbilityReadyAlertHudElement : XclipsenHudElement(
@@ -343,7 +355,20 @@ object PickaxeAbilityReadyAlertHudElement : XclipsenHudElement(
 
 ## 4. Commands
 
-Everything hangs off the `xclipsen` literal in `ClientCommandRegistrationCallback.EVENT` (`XclipsenIrcBridgeClient`); only `/path` is also there on its own (`AGENTS.md`).
+### Rules
+
+- Implement all command handling for new features exclusively as a subcommand of `/xclipsen`, for example `/xclipsen <feature> ...`. Do not register new top-level commands or top-level aliases. The one exception is `/path`, the short form of `/xclipsen path` (la, 2026-12-29).
+- For every feature with status or detection logic, provide a suitable diagnostic command under `/xclipsen dev <feature> status`, for example `/xclipsen dev pickaxecd status`.
+- Register new subcommands with the Fabric Client Command API and Brigadier on the existing `xclipsen` command tree. Do not manually parse new command namespaces through `ClientSendMessageEvents.ALLOW_COMMAND`.
+- Use appropriate Brigadier argument types with explicit bounds. Offer limited values as literals or with suggestions, and additionally validate player, ID, and code arguments semantically.
+- Do not perform synchronous HTTP calls, long file access, sleeps, or extensive processing on the client thread in command handlers. Perform background work through the feature's executor and return Minecraft, UI, and chat access to the client thread.
+- Validate and length-limit command inputs before file, network, or server use, and encode them when used in URLs. Do not output secrets, sensitive response bodies, or stack traces in chat.
+- Check feature, connection, and dev gates before backend calls, configuration changes, or other side effects. A `dev` namespace alone does not constitute authorization.
+- Clearly name destructive or irreversible subcommands and warn beforehand. Require explicit confirmation or a `confirm` subcommand when substantial data loss is possible.
+
+### How
+
+Everything hangs off the `xclipsen` literal in `ClientCommandRegistrationCallback.EVENT` (`XclipsenIrcBridgeClient`); only `/path` is also there on its own.
 `/irc` and `/i` are legacy roots. Never add a new root.
 
 ```kotlin
@@ -400,6 +425,40 @@ executor.execute {
 ---
 
 ## 6. UI and screens
+
+### 6.0 Rules
+
+- New ClickGUI, screen, and HUD interfaces must use shared semantic UI tokens for the primary accent, neutral colors, text colors, spacing, and standard sizes. Do not duplicate existing neutral values as raw ARGB literals.
+- Feature-specific accent colors may remain local but must be named and justified by their purpose.
+- Implement recurring UI components such as panels, alerts, toggles, sliders, dropdowns, search fields, and text-field borders through shared renderers or widgets. Do not create a copy of an existing renderer; parameterize or extend the shared component.
+- Interactive controls must have consistent normal, hover, active/selected, disabled, and keyboard-focus states. Disabled controls must not accept input and must be visibly dimmed.
+- Prefer native Minecraft widgets or shared focusable widget abstractions. Do not represent focus exclusively through hover.
+- A new configurable module is considered integrated only when all applicable locations have been maintained together: config default, `copy()`, normalization, working copy, `ConfigSection`, category, toggle/enabled mapping, its settings declaration, searchable description, runtime lifecycle, and HUD registration where applicable.
+- Declare module settings only through the declarative settings model, in the module's category file under `settings/` (for example `settings/MiningSettings.kt`). Do not add per-module draw, bounds, or click code to the ClickGUI; add a new setting kind to the shared model when an existing one does not fit.
+- Assign new modules to exactly one existing category. Islands group: `MINING`, `GARDEN`, `GALATEA`, `SAFARI`, `DUNGEON`. General group: `SKYBLOCK`, `VISUALS`, `CONTROLS`, `SOCIAL`, `SYSTEM`. A new category requires a deliberate UI decision beforehand.
+- Use the Nebula tokens in `XclipsenUiTokens` and derive accent colors through `accentPalette(...)` from the configured `uiAccentColor`; do not hard-code the accent.
+- Do not use emojis or Unicode symbols as icons. Use the pixel icons in `XclipsenIcons` or plain text.
+- Every module requires a unique label and a searchable description. Interactions such as toggling and opening settings must remain visually understandable.
+- Module settings (the ClickGUI detail column) may contain only genuinely changeable options such as toggles, sliders, selection fields, colors, or sounds. Do not display status-only, scope, type, or description cards in settings panels.
+- If a module has no configurable options, it must not have an empty or purely informational settings panel; a click on its card only toggles it.
+- Constrain settings panels, popups, and overlays to the current screen size, keep them within the window, and make larger content scissored and scrollable. All controls must remain accessible even in small windows.
+- Sub-screens receive their parent explicitly and return consistently on Back, Close, or Escape. Purely local screens must not trigger unintended server packets or server-side container actions.
+- Every mod screen except HUD rendering builds on `XclipsenNebulaSubScreen`: shared chrome, `Category › Module` breadcrumb, back arrow, and footer action bar. Back, Done, and Escape return to the ClickGUI with the owning module selected, also when the screen was opened by a command; Escape closes an open popup first. Exception: the Macro Launcher, opened in game by its key, returns to the game.
+- Sub-screen forms use the declarative settings kinds (`settingsForm { }`, drawn by `XclipsenSettingsPanel`); extend the model generically instead of drawing form rows by hand.
+- Lists use `XclipsenNebulaList` with the shared rows, search, and scrolling.
+- Destructive actions use the two-step confirm (a `DESTRUCTIVE` `FooterAction` or a `ButtonSetting` with a confirm label).
+- Do not create screen-local copies of chrome, buttons, tabs, list rows, or popups; extend the shared pieces.
+- Do not improvise new animations and timed UI states locally within a feature using custom time- or tick-based interpolation. Either preserve the existing immediate state change or use shared duration, delta, and easing helpers.
+
+**Colors and sounds**
+
+- Store persisted custom colors canonically as uppercase `#RRGGBB`.
+- Implement parsing, normalization, RGB/ARGB conversion, alpha application, HSB conversion, and color mixing through a shared client-side color API. Do not introduce new local copies of `HEX_COLOR_PATTERN` or `parseColor`.
+- Edit every color configurable in the ClickGUI exclusively through the shared global color-picker renderer. Do not implement feature-local color selections or different pickers.
+- Model configurable UI sounds as related values for sound ID, volume, and pitch.
+- Normalize and play sound IDs through `SoundCatalog`. Use the same searchable selection with preview in the ClickGUI for all configurable sounds.
+- Edit every sound option configurable in the ClickGUI exclusively through the shared global sound-picker renderer. Do not implement feature-local sound lists or different selection interfaces.
+- Preserve the existing limits for sound options: volume `0.0..2.0`, pitch `0.1..2.0`. Use hard-coded sounds only for effects that are intentionally not configurable.
 
 ### 6.1 Building blocks
 
@@ -504,7 +563,7 @@ live in the module's ClickGUI settings, not in a separate Options screen. `Custo
 templates and nearby skins (former sheets), `DailiesScreen` (`DailiesScreens.kt`) switches the list between the
 overview and Choose mode.
 
-Rules (from `AGENTS.md`): no screen-local copies of chrome, buttons, tabs, list rows or popups; if something is
+Rules (§6.0): no screen-local copies of chrome, buttons, tabs, list rows or popups; if something is
 missing, extend `XclipsenNebulaChrome`, `XclipsenNebulaList`, `XclipsenSettingsPanel` or the settings model. Add a
 screenshot provider for every new screen (§8) and look at the PNGs before opening the PR.
 
@@ -535,7 +594,7 @@ item copies, world or entity scans.
 | `./gradlew test` (`--tests …` for some) | JUnit tests in `src/test` (benchmarks excluded) | no |
 | `./gradlew jar -PskipUpload` | CI-equivalent build: the check before a merge | no |
 | `./gradlew build -PskipUpload` | all unit tests + jar; runs every night on `main` | no |
-| `./gradlew jar` (or `build`) without the flag | the same build, signed and uploaded (`uploadPrivateBuild`): only when la should try it | **yes** (skipped with `CI` set or without secrets) |
+| `./gradlew jar` (or `build`) without the flag | the same build, signed and uploaded (`uploadPrivateBuild`): only when la should try it, from current `origin/main` | **yes** (skipped with `CI` set or without secrets; aborts when the commit lacks `origin/main`) |
 
 - **Unit tests:** `src/test/kotlin/de/xclipsen/ircbridge/<package>/…Test.kt`, JUnit 5 + `kotlin.test`, pure logic, no
   client. Good models: `settings/SettingsModelTest.kt`, `settings/SettingsLayoutTest.kt`. Put parsing, rules and
@@ -569,9 +628,9 @@ item copies, world or entity scans.
 - [ ] UI: Nebula tokens and `accentPalette`, shared widgets, no raw neutrals, no emoji, English text, `XclipsenMotion` only.
 - [ ] No per-frame allocation; detection cached on tick intervals.
 - [ ] `./gradlew jar -PskipUpload` and the tests that fit the change green, screenshot target added for UI changes, manual checks listed in the PR.
-- [ ] Only if la should try it in game: one `./gradlew jar` at the end (uploads to `privat`), then tell la the version.
-- [ ] README/CHANGELOG updated and one `RELEASE_NOTES.md` line added for player-visible changes; `docs/nebula-ui-plan.md` or `plan.md` markers kept current
-      if you worked on them.
+- [ ] Only if la should try it in game: after the merge one `./gradlew jar` from `origin/main` (uploads to `privat`), then tell la the version.
+- [ ] README/CHANGELOG updated and one `RELEASE_NOTES.md` line added for player-visible changes; `docs/nebula-ui-plan.md` markers kept current
+      if you worked on it.
 
 ---
 

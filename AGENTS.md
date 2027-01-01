@@ -2,15 +2,20 @@
 
 These rules apply to the entire repository.
 
-## Active Compliance Plan
-
-- The active repository compliance plan is `plan.md`.
-- Keep `plan.md` status markers and validation notes current while implementing that plan.
-
 ## AGENTS.md Approval
 
 - Factual updates (paths, commands, machines, tools) may go in through a PR without asking first.
-- New rules or prohibitions, and changing or removing existing ones, need la's explicit okay before the change.
+- New rules or prohibitions, and changing or removing existing ones, need la's explicit okay before the change. That also holds for the "Rules" parts of `docs/developer-guide.md`.
+
+## Chapters to Read First
+
+The rules for these areas stand in `docs/developer-guide.md` and bind like this file. Read the chapter before you change anything there:
+
+- New feature, module, setting or category: chapters 0 to 2, then the checklist in chapter 9
+- HUD elements: chapter 3
+- Commands: chapter 4. Everything is a subcommand of `/xclipsen`, never a new top-level command.
+- ClickGUI, screens, colors, sounds, icons and animations: chapter 6
+- Bots and automation (walking, mining, fighting): `docs/bot-safety.md` and `docs/travel.md`
 
 ## Pull Requests
 
@@ -25,13 +30,14 @@ These rules apply to the entire repository.
 - Use only the Gradle Wrapper (`./gradlew`). The project requires JDK 25.
 - Validate changes with `./gradlew jar -PskipUpload`; `./gradlew build -PskipUpload` additionally runs all unit tests.
 - **Checks never upload.** Without `-PskipUpload`, every successful `jar` or `build` signs the core JAR and uploads it into the `privat` release channel (task `uploadPrivateBuild`), and the backend keeps only the newest 10 builds there. Upload only when la should try something in the game: one `./gradlew jar` at the end, then tell la which version it is and what to try. No need to ask before that upload (la, 2026-12-28). `./gradlew test` never uploads; with `CI` set, without the release secrets or offline, the task skips the upload with a note.
+- **What goes into `privat`** (la, 2027-01-01): every upload replaces the whole build, so whatever its commit lacks is gone in la's game. Merge first, then upload from the current `origin/main`. Only when la should try something before the merge, upload from its branch: bring `origin/main` into it first, and tell la what is only on this branch and that the next build without it takes it away again. `uploadPrivateBuild` fetches `origin/main` and aborts when the commit does not contain it; don't work around that.
 - Maintain target and dependency versions centrally in `gradle.properties` and do not duplicate them unnecessarily in the source code.
 - Unit tests live in `src/test` (pure logic, run by `./gradlew test` and `build`); headless client screenshots of screens run through `scripts/client-screenshots.sh` (`docs/testing.md`). Add tests for new parsing, rules, and state logic, and screenshot targets for new or changed screens. Neither replaces an in-game test: do not present a successful build or screenshot as one; mixins, rendering, Hypixel detection, and runtime behavior must be checked manually as needed.
 - How new features, settings, HUD elements, commands, and screens plug into the mod is described in `docs/developer-guide.md`. Keep it current when you change one of those integration points.
 
 ## Reference Mods
 
-- Local source checkouts of SkyHanni, NoammAddons, and Skyblocker are available on `lab` under `/home/la/workspace/mods` for implementation reference. They do not exist on `ionos` or `netcup`.
+- Local source checkouts of SkyHanni, NoammAddons, and Skyblocker are available on `lab` under `/home/la/workspace/mods` for implementation reference. They do not exist on the servers; read them over `ssh lab` while it is on.
 - Treat these repositories as read-only unless the user explicitly requests changes there. Adapt relevant concepts to this project's architecture and compliance rules instead of copying implementations blindly.
 
 ## Backend
@@ -71,59 +77,6 @@ These rules apply to the entire repository.
 - Load the active account before initializing dependent features. When the active account changes, save and reset the old account's runtime state and account data before loading the new account's data.
 - Do not fall back to usernames when a profile UUID is unavailable.
 - Migrate older configuration formats atomically and keep the previous files under `config/Xclipsen/backups/`. Keep backup copies free of the IRC bearer token where the source JSON is readable.
-
-## ClickGUI and UI
-
-- New ClickGUI, screen, and HUD interfaces must use shared semantic UI tokens for the primary accent, neutral colors, text colors, spacing, and standard sizes. Do not duplicate existing neutral values as raw ARGB literals.
-- Feature-specific accent colors may remain local but must be named and justified by their purpose.
-- Implement recurring UI components such as panels, alerts, toggles, sliders, dropdowns, search fields, and text-field borders through shared renderers or widgets. Do not create a copy of an existing renderer; parameterize or extend the shared component.
-- Interactive controls must have consistent normal, hover, active/selected, disabled, and keyboard-focus states. Disabled controls must not accept input and must be visibly dimmed.
-- Prefer native Minecraft widgets or shared focusable widget abstractions. Do not represent focus exclusively through hover.
-- A new configurable module is considered integrated only when all applicable locations have been maintained together: config default, `copy()`, normalization, working copy, `ConfigSection`, category, toggle/enabled mapping, its settings declaration, searchable description, runtime lifecycle, and HUD registration where applicable.
-- Declare module settings only through the declarative settings model, in the module's category file under `settings/` (for example `settings/MiningSettings.kt`). Do not add per-module draw, bounds, or click code to the ClickGUI; add a new setting kind to the shared model when an existing one does not fit.
-- Assign new modules to exactly one existing category. Islands group: `MINING`, `GARDEN`, `GALATEA`, `SAFARI`, `DUNGEON`. General group: `SKYBLOCK`, `VISUALS`, `CONTROLS`, `SOCIAL`, `SYSTEM`. A new category requires a deliberate UI decision beforehand.
-- Use the Nebula tokens in `XclipsenUiTokens` and derive accent colors through `accentPalette(...)` from the configured `uiAccentColor`; do not hard-code the accent.
-- Do not use emojis or Unicode symbols as icons. Use the pixel icons in `XclipsenIcons` or plain text.
-- Every module requires a unique label and a searchable description. Interactions such as toggling and opening settings must remain visually understandable.
-- Module settings (the ClickGUI detail column) may contain only genuinely changeable options such as toggles, sliders, selection fields, colors, or sounds. Do not display status-only, scope, type, or description cards in settings panels.
-- If a module has no configurable options, it must not have an empty or purely informational settings panel; a click on its card only toggles it.
-- Constrain settings panels, popups, and overlays to the current screen size, keep them within the window, and make larger content scissored and scrollable. All controls must remain accessible even in small windows.
-- Sub-screens receive their parent explicitly and return consistently on Back, Close, or Escape. Purely local screens must not trigger unintended server packets or server-side container actions.
-- Every mod screen except HUD rendering builds on `XclipsenNebulaSubScreen`: shared chrome, `Category › Module` breadcrumb, back arrow, and footer action bar. Back, Done, and Escape return to the ClickGUI with the owning module selected, also when the screen was opened by a command; Escape closes an open popup first. Exception: the Macro Launcher, opened in game by its key, returns to the game.
-- Sub-screen forms use the declarative settings kinds (`settingsForm { }`, drawn by `XclipsenSettingsPanel`); extend the model generically instead of drawing form rows by hand.
-- Lists use `XclipsenNebulaList` with the shared rows, search, and scrolling.
-- Destructive actions use the two-step confirm (a `DESTRUCTIVE` `FooterAction` or a `ButtonSetting` with a confirm label).
-- Do not create screen-local copies of chrome, buttons, tabs, list rows, or popups; extend the shared pieces.
-- Do not improvise new animations and timed UI states locally within a feature using custom time- or tick-based interpolation. Either preserve the existing immediate state change or use shared duration, delta, and easing helpers.
-
-## Colors and Sounds
-
-- Store persisted custom colors canonically as uppercase `#RRGGBB`.
-- Implement parsing, normalization, RGB/ARGB conversion, alpha application, HSB conversion, and color mixing through a shared client-side color API. Do not introduce new local copies of `HEX_COLOR_PATTERN` or `parseColor`.
-- Edit every color configurable in the ClickGUI exclusively through the shared global color-picker renderer. Do not implement feature-local color selections or different pickers.
-- Model configurable UI sounds as related values for sound ID, volume, and pitch.
-- Normalize and play sound IDs through `SoundCatalog`. Use the same searchable selection with preview in the ClickGUI for all configurable sounds.
-- Edit every sound option configurable in the ClickGUI exclusively through the shared global sound-picker renderer. Do not implement feature-local sound lists or different selection interfaces.
-- Preserve the existing limits for sound options: volume `0.0..2.0`, pitch `0.1..2.0`. Use hard-coded sounds only for effects that are intentionally not configurable.
-
-## HUD
-
-- Implement new movable HUD content through `XclipsenHudElement` and register it in `XclipsenHudManager.elements`.
-- Every HUD element requires a permanently stable, unique ID, separate `isEnabled`/`shouldDraw` logic, and meaningful sample data for the HUD editor.
-- Keep positions within screen bounds and preserve the existing scaling range of `0.5..4.0`. Do not introduce custom placement or hitbox infrastructure when the shared HUD abstraction is sufficient.
-- By default, render new HUD elements exclusively as plain text. Do not add backgrounds, panels, borders, outlines, shadows, or other decoration unless explicitly requested for the specific element.
-- Render all plain-text HUD elements with a Minecraft-style text shadow, equivalent to `drawTextWithShadow`. Intentionally shadowless text outside HUD rendering, such as ClickGUI and other screen text, is exempt.
-
-## Commands
-
-- Implement all command handling for new features exclusively as a subcommand of `/xclipsen`, for example `/xclipsen <feature> ...`. Do not register new top-level commands or top-level aliases. The one exception is `/path`, the short form of `/xclipsen path` (la, 2026-12-29).
-- For every feature with status or detection logic, provide a suitable diagnostic command under `/xclipsen dev <feature> status`, for example `/xclipsen dev pickaxecd status`.
-- Register new subcommands with the Fabric Client Command API and Brigadier on the existing `xclipsen` command tree. Do not manually parse new command namespaces through `ClientSendMessageEvents.ALLOW_COMMAND`.
-- Use appropriate Brigadier argument types with explicit bounds. Offer limited values as literals or with suggestions, and additionally validate player, ID, and code arguments semantically.
-- Do not perform synchronous HTTP calls, long file access, sleeps, or extensive processing on the client thread in command handlers. Perform background work through the feature's executor and return Minecraft, UI, and chat access to the client thread.
-- Validate and length-limit command inputs before file, network, or server use, and encode them when used in URLs. Do not output secrets, sensitive response bodies, or stack traces in chat.
-- Check feature, connection, and dev gates before backend calls, configuration changes, or other side effects. A `dev` namespace alone does not constitute authorization.
-- Clearly name destructive or irreversible subcommands and warn beforehand. Require explicit confirmation or a `confirm` subcommand when substantial data loss is possible.
 
 ## Loader and Release Channels
 
