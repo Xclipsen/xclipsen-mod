@@ -257,6 +257,7 @@ class WaypointScreen(
 	override fun onListColor(from: XclipsenNebulaList.Item, to: XclipsenNebulaList.Item) {
 		val color = (from.key as? XclipsenWaypoint)?.colorHex ?: return
 		val points = pointsOf(if (list.isMarked(to)) list.marked() else listOf(to))
+		if (points.isEmpty()) return
 		points.forEach { it.colorHex = color }
 		changed()
 		setStatus("${if (points.size == 1) "1 waypoint has" else "${points.size} waypoints have"} the color of ${from.title} now.", error = false)

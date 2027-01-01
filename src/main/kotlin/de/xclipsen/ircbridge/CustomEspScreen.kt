@@ -1,7 +1,6 @@
 package de.xclipsen.ircbridge
 
 import com.mojang.blaze3d.platform.InputConstants
-import de.xclipsen.ircbridge.settings.SettingGroupBuilder
 import de.xclipsen.ircbridge.settings.SettingsForm
 import de.xclipsen.ircbridge.settings.SettingsFormBuilder
 import de.xclipsen.ircbridge.settings.TextSetting
@@ -193,6 +192,7 @@ class CustomEspScreen(
 	override fun onListColor(from: XclipsenNebulaList.Item, to: XclipsenNebulaList.Item) {
 		val color = (from.key as? EspRule)?.colorHex ?: return
 		val targets = rulesOf(if (list.isMarked(to)) list.marked() else listOf(to))
+		if (targets.isEmpty()) return
 		targets.forEach { it.colorHex = color }
 		changed()
 		setStatus("${if (targets.size == 1) "${targets[0].shownName()} has" else "${plural(targets.size, "rule")} have"} the color of ${from.title} now.", error = false)
@@ -1273,7 +1273,7 @@ class CustomEspScreen(
 	/** The line below the target's name on its page. */
 	private fun targetDetail(rule: EspRule): String = when (rule.kind()) {
 		EspTargetKind.HYPIXEL_MOB -> "Group of ${EspHypixelMobGroup.fromId(rule.filterValue)?.mobNames?.size ?: 0} kinds"
-		EspTargetKind.NAME -> "${matchModeLabel(rule.matchMode())} \"${rule.filterValue}\""
+		EspTargetKind.NAME -> if (rule.filterValue.isBlank()) "No name yet" else "${matchModeLabel(rule.matchMode())} \"${rule.filterValue}\""
 		EspTargetKind.PLAYER -> "Every player and NPC around you"
 		EspTargetKind.SKIN -> "Everything with this skin or head"
 		EspTargetKind.LOOKS_LIKE -> "Looks like ${EspLook.parse(rule.filterValue)?.summary() ?: "nothing yet"}"
