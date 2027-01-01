@@ -1,14 +1,17 @@
 package de.xclipsen.ircbridge
 
+import de.xclipsen.ircbridge.automation.travel.Warps
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class MacroCardTest {
 	private fun card(
-		state: MacroRowState, on: Boolean = true, paused: Boolean = false, fits: Boolean = true,
+		state: MacroRowState, on: Boolean = true, paused: Boolean = false, fits: Boolean = true, warps: Boolean = false,
 		run: MacroRunLog.Open? = null, last: MacroRun? = null,
-	) = MacroCard.of(state, on, paused, fits, "Galatea", run, last)
+	) = MacroCard.of(state, on, paused, fits, "Galatea", warps, run, last)
 
 	private fun openRun(seconds: Int, progress: MacroProgress?): MacroRunLog.Open {
 		val log = MacroRunLog()
@@ -39,6 +42,23 @@ class MacroCardTest {
 	@Test
 	fun `elsewhere it names the place`() {
 		assertEquals(MacroCard(MacroGroup.ELSEWHERE, "Galatea", null), card(MacroRowState.Blocked("Only works on Galatea"), fits = false))
+	}
+
+	@Test
+	fun `elsewhere its button warps to the place, when a warp leads there`() {
+		val elsewhere = MacroRowState.Blocked("Only works on Galatea")
+		assertEquals(MacroCard(MacroGroup.ELSEWHERE, "Galatea", MacroAction.WARP), card(elsewhere, fits = false, warps = true))
+		assertEquals(MacroAction.TURN_ON, card(elsewhere, on = false, fits = false, warps = true).action)
+		assertEquals(MacroAction.START, card(MacroRowState.Ready, fits = false, warps = true).action)
+		assertNull(card(MacroRowState.Blocked("Tick an ore first"), warps = true).action)
+	}
+
+	@Test
+	fun `every warp of a place leads to an island it works on`() {
+		for (place in listOf(MacroPlace.PRIVATE_ISLAND, MacroPlace.GALATEA, MacroPlace.GLACITE_TUNNELS, MacroPlace.CRYSTAL_HOLLOWS)) {
+			val warp = assertNotNull(Warps.byName(assertNotNull(place.warp)), place.name)
+			assertTrue(place.fits(warp.island), place.name)
+		}
 	}
 
 	@Test
