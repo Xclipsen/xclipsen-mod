@@ -1410,7 +1410,7 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?, private va
 			setMaxLength(MAX_QUERY_LENGTH)
 			setBordered(false)
 			setTextShadow(false)
-			setHint(Component.literal(hint))
+			setHint(XclipsenNebulaChrome.hint(hint))
 			setTextColor(XclipsenUiTokens.NEBULA_TEXT_PRIMARY)
 			setResponder {
 				refilter()

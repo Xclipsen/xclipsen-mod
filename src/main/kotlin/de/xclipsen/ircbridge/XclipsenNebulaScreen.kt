@@ -49,7 +49,7 @@ class XclipsenNebulaScreen(
 		setMaxLength(MAX_QUERY_LENGTH)
 		setBordered(false)
 		setTextShadow(false)
-		setHint(Component.literal("Type to search all modules and settings"))
+		setHint(XclipsenNebulaChrome.hint("Type to search all modules and settings"))
 		setTextColor(XclipsenUiTokens.NEBULA_TEXT_PRIMARY)
 		setResponder { onQueryChanged() }
 	}

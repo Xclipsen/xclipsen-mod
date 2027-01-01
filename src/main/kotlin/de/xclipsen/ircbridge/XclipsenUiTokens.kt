@@ -39,7 +39,7 @@ object XclipsenUiTokens {
 	/** The surface of a HUD element in the HUD editor, so an element without content stays visible and grabbable. */
 	const val NEBULA_HUD_ELEMENT = 0x267FE3EF
 	/** The window: glass, dark enough that texts stay readable over a bright game. */
-	const val NEBULA_WINDOW = 0xB3121E2A.toInt()
+	const val NEBULA_WINDOW = 0xC4121E2A.toInt()
 	/** A list pane beside the details. */
 	const val NEBULA_SIDEBAR = 0x12FFFFFF
 	/** A row or card. */
