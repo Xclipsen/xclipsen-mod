@@ -14,14 +14,11 @@ import org.slf4j.LoggerFactory
 import java.lang.invoke.MethodHandle
 import java.lang.invoke.MethodHandles
 import java.lang.invoke.MethodType
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Shared GUI shapes for every screen: rounded rectangles (filled, horizontal gradient, frame), discs, rings, lines and
- * soft radial glows. Shapes take GUI coordinates (floats allowed) but are rasterised in physical pixels, so curves stay
+ * Shared GUI shapes for every screen: rounded rectangles (filled, horizontal gradient, frame), discs, rings and
+ * lines. Shapes take GUI coordinates (floats allowed) but are rasterised in physical pixels, so curves stay
  * smooth at every GUI scale; `fine = false` rasterises in GUI pixels instead, for shapes too small to profit from it.
  * Each shape is submitted as one GUI element however many pixel rows it covers ([XclipsenShapeSpans]).
  *
@@ -61,7 +58,7 @@ object XclipsenShapes {
 		val b = bottom * scale
 		val spans = scratch.reset()
 		spans.roundedRect(l, t, r, b, cornerPixels(radius * scale, l, t, r, b))
-		submit(context, scale, leftColor, rightColor, l, r, spans, copy = true)
+		submit(context, scale, leftColor, rightColor, l, r, spans)
 	}
 
 	fun roundedRectGradient(context: GuiGraphicsExtractor, left: Int, top: Int, right: Int, bottom: Int, radius: Int, leftColor: Int, rightColor: Int, fine: Boolean = true) {
@@ -88,7 +85,7 @@ object XclipsenShapes {
 		val b = bottom * scale
 		val spans = scratch.reset()
 		spans.roundedFrame(l, t, r, b, cornerPixels(radius * scale, l, t, r, b), thickness * scale)
-		submit(context, scale, color, color, l, r, spans, copy = true)
+		submit(context, scale, color, color, l, r, spans)
 	}
 
 	fun roundedFrame(context: GuiGraphicsExtractor, left: Int, top: Int, right: Int, bottom: Int, radius: Int, color: Int, thickness: Int = XclipsenUiTokens.BORDER_WIDTH, fine: Boolean = true) {
@@ -106,7 +103,7 @@ object XclipsenShapes {
 		val scale = pixelScale(fine)
 		val spans = scratch.reset()
 		spans.ring(centerX * scale, centerY * scale, radius * scale, (radius - thickness).coerceAtLeast(0f) * scale)
-		submit(context, scale, color, color, 0f, 0f, spans, copy = true)
+		submit(context, scale, color, color, 0f, 0f, spans)
 	}
 
 	/** A straight stroke of [thickness] GUI pixels with square ends. */
@@ -116,29 +113,7 @@ object XclipsenShapes {
 		val scale = pixelScale(fine)
 		val spans = scratch.reset()
 		spans.line(x0 * scale, y0 * scale, (x1 - x0) / length, (y1 - y0) / length, thickness * scale / 2f, length * scale)
-		submit(context, scale, color, color, 0f, 0f, spans, copy = true)
-	}
-
-	/**
-	 * A soft elliptical glow around ([centerX], [centerY]): [color] in the centre fading to transparent at the radii.
-	 * It is a fixed fan of [GLOW_SEGMENTS] vertex-coloured segments (no per-pixel work), so a large glow costs as much
-	 * as a small one.
-	 */
-	fun radialGlow(context: GuiGraphicsExtractor, centerX: Float, centerY: Float, radiusX: Float, radiusY: Float, color: Int) {
-		if (radiusX <= 0f || radiusY <= 0f || color ushr 24 == 0) return
-		val pose = Matrix3x2f(context.pose())
-		GuiElementAccess.submit(context, pose, centerX - radiusX, centerY - radiusY, centerX + radiusX, centerY + radiusY) { scissor, bounds ->
-			RadialGlowRenderState(pose, centerX, centerY, radiusX, radiusY, color, scissor, bounds)
-		}
-	}
-
-	/**
-	 * Submits spans built once and kept by the caller, e.g. cached star positions, without copying them. [scale] is
-	 * the scale they were built at (the GUI scale for physical pixels). The caller must not change [spans] afterwards;
-	 * it builds a new instance instead.
-	 */
-	internal fun submitCached(context: GuiGraphicsExtractor, spans: XclipsenShapeSpans, scale: Int, color: Int) {
-		submit(context, scale, color, color, 0f, 0f, spans, copy = false)
+		submit(context, scale, color, color, 0f, 0f, spans)
 	}
 
 	/** The GUI scale for physical-pixel shapes, or 1 to rasterise in GUI pixels when not [fine]. */
@@ -163,12 +138,11 @@ object XclipsenShapes {
 		gradientLeft: Float,
 		gradientRight: Float,
 		spans: XclipsenShapeSpans,
-		copy: Boolean,
 	) {
 		if (spans.count == 0) return
 		val pose = Matrix3x2f(context.pose())
 		if (scale != 1) pose.scale(1f / scale, 1f / scale)
-		val data = if (copy) spans.copyData() else spans.data()
+		val data = spans.copyData()
 		val count = spans.count
 		val submitted = GuiElementAccess.submit(context, pose, spans.minLeft.toFloat(), spans.minTop.toFloat(), spans.maxRight.toFloat(), spans.maxBottom.toFloat()) { scissor, bounds ->
 			SpanShapeRenderState(pose, data, count, leftColor, rightColor, gradientLeft, gradientRight, scissor, bounds)
@@ -181,13 +155,6 @@ object XclipsenShapes {
 		for (index in 0 until count) context.fill(spans.left(index), spans.top(index), spans.right(index), spans.bottom(index), leftColor)
 		stack.popMatrix()
 	}
-
-	private const val GLOW_SEGMENTS = 32
-
-	/** Unit circle points for [GLOW_SEGMENTS] segments, computed once. */
-	internal val GLOW_COS = FloatArray(GLOW_SEGMENTS + 1) { cos(it * 2.0 * PI / GLOW_SEGMENTS).toFloat() }
-	internal val GLOW_SIN = FloatArray(GLOW_SEGMENTS + 1) { sin(it * 2.0 * PI / GLOW_SEGMENTS).toFloat() }
-	internal const val GLOW_SEGMENT_COUNT = GLOW_SEGMENTS
 
 	// Shapes are built on the render thread one at a time, so one builder is reused for all of them.
 	private val scratch = XclipsenShapeSpans()
@@ -237,61 +204,6 @@ private class SpanShapeRenderState(
 	override fun scissorArea(): ScreenRectangle? = scissorArea
 
 	override fun bounds(): ScreenRectangle? = bounds
-}
-
-/**
- * A radial glow as a fan of quads: an inner disc from the full colour to [MID_ALPHA] at half the radius, and an outer
- * ring from there to transparent. Each fan segment is a quad whose first two vertices coincide, i.e. one triangle.
- * Vertices follow the winding of `fill`.
- */
-private class RadialGlowRenderState(
-	private val pose: Matrix3x2f,
-	private val centerX: Float,
-	private val centerY: Float,
-	private val radiusX: Float,
-	private val radiusY: Float,
-	private val color: Int,
-	private val scissorArea: ScreenRectangle?,
-	private val bounds: ScreenRectangle?,
-) : GuiElementRenderState {
-	override fun buildVertices(consumer: VertexConsumer) {
-		val mid = XclipsenMotion.fade(color, MID_ALPHA)
-		val clear = color and 0x00FFFFFF
-		val cosines = XclipsenShapes.GLOW_COS
-		val sines = XclipsenShapes.GLOW_SIN
-		for (index in 0 until XclipsenShapes.GLOW_SEGMENT_COUNT) {
-			val x0 = cosines[index]
-			val y0 = sines[index]
-			val x1 = cosines[index + 1]
-			val y1 = sines[index + 1]
-			val innerX0 = centerX + x0 * radiusX * MID_RADIUS
-			val innerY0 = centerY + y0 * radiusY * MID_RADIUS
-			val innerX1 = centerX + x1 * radiusX * MID_RADIUS
-			val innerY1 = centerY + y1 * radiusY * MID_RADIUS
-			consumer.addVertexWith2DPose(pose, centerX, centerY).setColor(color)
-			consumer.addVertexWith2DPose(pose, centerX, centerY).setColor(color)
-			consumer.addVertexWith2DPose(pose, innerX1, innerY1).setColor(mid)
-			consumer.addVertexWith2DPose(pose, innerX0, innerY0).setColor(mid)
-
-			consumer.addVertexWith2DPose(pose, innerX0, innerY0).setColor(mid)
-			consumer.addVertexWith2DPose(pose, innerX1, innerY1).setColor(mid)
-			consumer.addVertexWith2DPose(pose, centerX + x1 * radiusX, centerY + y1 * radiusY).setColor(clear)
-			consumer.addVertexWith2DPose(pose, centerX + x0 * radiusX, centerY + y0 * radiusY).setColor(clear)
-		}
-	}
-
-	override fun pipeline(): RenderPipeline = RenderPipelines.GUI
-
-	override fun textureSetup(): TextureSetup = TextureSetup.noTexture()
-
-	override fun scissorArea(): ScreenRectangle? = scissorArea
-
-	override fun bounds(): ScreenRectangle? = bounds
-
-	private companion object {
-		const val MID_RADIUS = 0.5f
-		const val MID_ALPHA = 0.4f
-	}
 }
 
 /**

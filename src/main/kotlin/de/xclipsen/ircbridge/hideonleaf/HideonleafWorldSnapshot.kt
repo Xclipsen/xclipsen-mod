@@ -40,9 +40,6 @@ internal object HideonleafWorldSnapshot {
 	val sectionCount: Int
 		get() = sections.size
 
-	val columnCount: Int
-		get() = columns.size
-
 	fun newView(): HideonleafSnapshotView = HideonleafSnapshotView(sections, EMPTY_SECTION, minY, maxY)
 
 	/** Client thread: every chunk column within [radius] blocks of ([x], [z]) has been captured. */

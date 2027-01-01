@@ -145,7 +145,6 @@ class XclipsenAccentPalette private constructor(val rgb: Int) {
 	val selectedBorder: Int = XclipsenUiTokens.accentTranslucent(accent, 0x80)
 	/** Backdrop glows: the accent and its gradient end, faint. */
 	val glowPrimary: Int = XclipsenUiTokens.accentTranslucent(accent, 0x3A)
-	val glowSecondary: Int = XclipsenUiTokens.accentTranslucent(gradientEnd, 0x2A)
 
 	companion object {
 		fun of(rgb: Int): XclipsenAccentPalette = XclipsenAccentPalette(rgb and 0xFFFFFF)

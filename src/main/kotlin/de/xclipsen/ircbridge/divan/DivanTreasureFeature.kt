@@ -121,11 +121,6 @@ internal object DivanTreasureFeature {
 		candidates?.reset()
 	}
 
-	/** A new solve from the next readings (the treasure moved). */
-	fun resetCandidates() {
-		candidates?.reset()
-	}
-
 	fun onTick(client: Minecraft) {
 		val config = XclipsenIrcBridgeClient.instance?.config()
 		val currentLevel = client.level
@@ -186,9 +181,6 @@ internal object DivanTreasureFeature {
 		if (index >= 0) ignored[index] = true
 		candidates?.reset()
 	}
-
-	/** The reading at most [maxAgeTicks] old, or NaN. */
-	fun freshReading(maxAgeTicks: Long): Double = if (lastReadingTick >= 0 && tick - lastReadingTick <= maxAgeTicks) lastReading else Double.NaN
 
 	/** The spot nearest the feet (index) or -1. */
 	fun nearestSpot(x: Double, y: Double, z: Double): Int {

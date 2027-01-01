@@ -20,15 +20,6 @@ object ClientTimeChanger {
 		return customTime(config.timeChangerMode)
 	}
 
-	fun shouldTickTimeOfDay(originalShouldTick: Boolean): Boolean {
-		val config = XclipsenIrcBridgeClient.instance?.config() ?: return originalShouldTick
-		if (!config.timeChangerEnabled) {
-			return originalShouldTick
-		}
-
-		return false
-	}
-
 	private fun customTime(mode: Int): Long {
 		return fixedTimes.getOrElse(mode) { realWorldTime() }
 	}

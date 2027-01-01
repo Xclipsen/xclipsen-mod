@@ -252,8 +252,6 @@ class MinigameController(internal val mod: XclipsenIrcBridgeClient) {
 
 	fun inviteToastsEnabled(): Boolean = mod.config().minigameInviteToasts
 
-	fun soundsEnabled(): Boolean = mod.config().minigameSounds
-
 	fun definition(gameId: String): MinigameDefinition? = MinigameCatalog.find(gameId)
 
 	fun ownName(): String = Minecraft.getInstance().user.name
@@ -423,15 +421,6 @@ class MinigameController(internal val mod: XclipsenIrcBridgeClient) {
 			return
 		}
 		network.get("/stats", MinigameRequests.stats(playerName)) { result -> callback(result.map(MinigameProtocol::parseStats)) }
-	}
-
-	fun fetchLeaderboard(gameId: String, callback: (CallResult<Leaderboard>) -> Unit) {
-		val problem = if (!MinigameProtocol.isGameId(gameId)) "Unknown game: $gameId." else onlineProblem()
-		if (problem != null) {
-			callback(CallResult.Failure(problem))
-			return
-		}
-		network.get("/leaderboard", MinigameRequests.leaderboard(gameId)) { result -> callback(result.map(MinigameProtocol::parseLeaderboard)) }
 	}
 
 	/** Retries the connection now instead of waiting for the backoff. */

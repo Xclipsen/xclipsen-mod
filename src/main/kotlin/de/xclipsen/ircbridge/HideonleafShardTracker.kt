@@ -503,8 +503,6 @@ object HideonleafShardTracker {
 		return (baselineRate * (1.0 - sessionWeight)) + (currentRate * sessionWeight)
 	}
 
-	fun totalShardCount(data: TrackerData): Long = data.items.values.sumOf { it.amount }
-
 	// ── Persistence ──────────────────────────────────────────────────────
 
 	private fun ensureActivePlayerLoaded(): Boolean {
@@ -1201,9 +1199,6 @@ object HideonleafShardTrackerHudElement : XclipsenHudElement(
 	private const val MUTED_COLOR   = 0xFFAAAAAA.toInt() // gray
 	private const val ITEM_COLOR    = 0xFFFFFFFF.toInt() // white
 	private const val SEPARATOR_COLOR  = 0x50FFFFFF
-	private const val BACKGROUND_COLOR = 0xC8101010.toInt()
-	private const val BORDER_COLOR     = 0xFF36C5F0.toInt()
-	private const val TOGGLE_HOVER_BG  = 0x30FFFFFF      // subtle highlight when clickable
 
 	// ── MouseButtonEvent detection ───────────────────────────────────────────────
 

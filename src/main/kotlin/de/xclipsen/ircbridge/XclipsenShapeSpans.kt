@@ -55,9 +55,6 @@ internal class XclipsenShapeSpans {
 	/** A copy of the spans, 4 ints each, for a render state that outlives this builder. */
 	fun copyData(): IntArray = data.copyOf(count * 4)
 
-	/** The backing array (4 ints per span, [count] spans) for a builder that is kept and never changed again. */
-	fun data(): IntArray = data
-
 	/** Adds the rectangle between two corners, in either order. */
 	fun add(x0: Int, y0: Int, x1: Int, y1: Int) {
 		rows++
