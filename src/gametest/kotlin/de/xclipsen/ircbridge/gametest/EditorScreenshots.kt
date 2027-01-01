@@ -675,7 +675,7 @@ object EditorScreenshots : ScreenshotProvider {
 		waitTicks(LAYER_TICKS)
 		val back = onClient { client -> client.gui.screen() }
 		if (back !is XclipsenNebulaScreen) throw AssertionError("Escape went to ${back?.javaClass?.name}, not the ClickGUI")
-		val selected = onClient { (Reflect.get(back, "selected") as Enum<*>?)?.name }
+		val selected = onClient { (Reflect.get(back, "openSection") as Enum<*>?)?.name }
 		if (selected != section) throw AssertionError("The ClickGUI opened on $selected, not on $section")
 		parkAndCapture("back")
 	}
