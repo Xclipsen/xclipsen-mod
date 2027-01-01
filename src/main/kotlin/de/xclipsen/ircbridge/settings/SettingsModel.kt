@@ -649,7 +649,7 @@ class KeyChipsSetting<T>(
 
 /**
  * What one chip of an [ActionChipsSetting] does. [label] may change, e.g. from Play to Stop; [adds] draws a plus before
- * it, and while [isOn] it is lit, e.g. when it opened the rows below.
+ * it, and while [isOn] it is lit, e.g. when it opened the rows below. Without [isVisible] the others move up.
  */
 class ChipAction(
 	val label: () -> String,
@@ -657,6 +657,7 @@ class ChipAction(
 	val danger: Boolean = false,
 	val isOn: () -> Boolean = { false },
 	val isEnabled: () -> Boolean = { true },
+	val isVisible: () -> Boolean = { true },
 	val run: () -> Unit,
 )
 
@@ -668,14 +669,14 @@ class ActionChipsSetting(
 	visibleWhen: ConfigCondition? = null,
 	enabledWhen: ConfigCondition? = null,
 ) : ChipRowSetting(label, description, visibleWhen, enabledWhen) {
-	override fun chipsFor(config: BridgeConfig): List<Chip> = actions.map { action ->
+	override fun chipsFor(config: BridgeConfig): List<Chip> = actions.filter { it.isVisible() }.map { action ->
 		Chip(
 			action.label(), if (action.adds) ChipKind.ADD else ChipKind.ACTION, { action.isOn() },
 			danger = action.danger, isEnabled = { action.isEnabled() },
 		) { action.run() }
 	}
 
-	override fun chipStamp(config: BridgeConfig): Long = actions.fold(1L) { stamp, action -> stamp * 31 + action.label().hashCode() }
+	override fun chipStamp(config: BridgeConfig): Long = actions.fold(1L) { stamp, action -> stamp * 31 + if (action.isVisible()) action.label().hashCode() else 0 }
 }
 
 /**

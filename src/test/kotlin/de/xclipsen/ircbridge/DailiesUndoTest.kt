@@ -70,6 +70,13 @@ class DailiesUndoTest {
 	}
 
 	@Test
+	fun `a slider that ends where it began is no step`() {
+		edit(now = 100L, joins = true) { config.dailiesCooldownOverrides["ubik"] = 5 }
+		edit(now = 200L, joins = true) { config.dailiesCooldownOverrides.remove("ubik") }
+		assertFalse(undo.canUndo)
+	}
+
+	@Test
 	fun `an edit that changes nothing is no step and a new one ends redo`() {
 		edit { }
 		assertFalse(undo.canUndo)

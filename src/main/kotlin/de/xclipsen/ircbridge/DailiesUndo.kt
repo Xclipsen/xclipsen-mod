@@ -77,7 +77,9 @@ internal class DailiesUndo {
 		undone.clear()
 		val last = done.lastOrNull()
 		if (joins && last != null && last.keys == step.keys && now - lastAt < JOIN_MILLIS) {
-			done[done.lastIndex] = step.mapValues { (key, change) -> Change(last.getValue(key).before, change.after) }
+			done.removeLast()
+			val joined = step.mapValues { (key, change) -> Change(last.getValue(key).before, change.after) }.filterValues { it.before != it.after }
+			if (joined.isNotEmpty()) done.addLast(joined)
 		} else {
 			done.addLast(step)
 			if (done.size > LIMIT) done.removeFirst()

@@ -130,7 +130,7 @@ class DailiesScreen(
 	)
 
 	override fun listTools(): List<ListTool> = listOf(
-		ListTool(XclipsenIcon.PLUS, "Create your own task, named after the search text if there is one.", label = "Task", action = ::createTask),
+		ListTool(XclipsenIcon.PLUS, "Create your own task, named after the search text if there is one.", action = ::createTask),
 		filterTool,
 		bulkTool,
 	)

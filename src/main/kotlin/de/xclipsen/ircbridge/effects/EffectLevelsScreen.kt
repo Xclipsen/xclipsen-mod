@@ -631,7 +631,9 @@ abstract class EffectLevelsScreen internal constructor(
 
 	private fun restore(json: String) {
 		val state = GSON.fromJson(json, State::class.java)
-		val setId = edited?.id
+		// A deleted set that comes back is what the undo is about.
+		val back = state.sets.firstOrNull { set -> view == View.SETS && sets.none { it.id == set.id } }
+		val setId = (back ?: edited)?.id
 		defaults = state.defaults
 		sets = state.sets.toMutableList()
 		setOfProfile = HashMap(state.profiles)

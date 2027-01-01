@@ -82,14 +82,13 @@ class SoundManagerScreen(
 			)
 			intSlider("Volume", 0, EffectLevels.MAX, EffectLevels.STEP, { range.percent }, { _, value -> range.percent = value }, ::percentText)
 		}
-		val free = heardPitches(id).filter { ownRangeOf(id, it) == null }
-		if (free.isNotEmpty()) {
-			actions(
-				*free.map { pitch -> ChipAction({ pitchText(pitch) }, adds = true) { addRange(id, pitch) } }.toTypedArray(),
-				label = "Own volume at",
-				description = "Gives the sound a volume of its own around this pitch.",
-			)
-		}
+		val isFree = { pitch: Float -> ownRangeOf(id, pitch) == null }
+		actions(
+			*heardPitches(id).map { pitch -> ChipAction({ pitchText(pitch) }, adds = true, isVisible = { isFree(pitch) }) { addRange(id, pitch) } }.toTypedArray(),
+			label = "Own volume at",
+			description = "Gives the sound a volume of its own around this pitch.",
+			visibleWhen = { heardPitches(id).any(isFree) },
+		)
 	}
 
 	private fun addRange(id: String, pitch: Float) = edit {

@@ -424,6 +424,8 @@ object EditorScreenshots : ScreenshotProvider {
 	private fun ScreenshotDriver.soundsTour() {
 		if (view() != "RECENT") throw AssertionError("The sounds just heard did not open first")
 		clickChip("Own volume at", "2.00")
+		// Until it was saved.
+		waitTicks(15)
 		clickChip("Pitch", shownRange())
 		parkAndCapture("pitch")
 
@@ -700,7 +702,7 @@ object EditorScreenshots : ScreenshotProvider {
 		undo()
 		if (cooldown() != null) throw AssertionError("Undo left the cooldown at ${cooldown()}")
 
-		val add = sub { it.toolBox("Task") }
+		val add = sub { it.toolBox("Create your own task") }
 		click(add.centerX, add.centerY)
 		waitTicks(SETTLE_TICKS)
 		type("Feed the cat")
