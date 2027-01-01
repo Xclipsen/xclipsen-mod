@@ -6,6 +6,7 @@ import de.xclipsen.ircbridge.ConfigSection
 import de.xclipsen.ircbridge.SoundCatalog
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import net.minecraft.client.gui.screens.Screen
+import net.minecraft.world.item.ItemStack
 import java.util.Locale
 import kotlin.math.round
 
@@ -367,6 +368,90 @@ class CellGridSetting(
 	}
 }
 
+/**
+ * A few choices as chips that wrap into as many lines as they need, each on or off by itself, e.g. the islands a rule is
+ * for. [options] may depend on the edited object (only the chosen islands) and is read when the form is laid out after a
+ * change; [toggle] decides what a click means, also "only this one". Without a [label] the chips begin at the left edge.
+ */
+class ChipsSetting<T>(
+	label: String,
+	val options: (BridgeConfig) -> List<T>,
+	val optionLabel: (T) -> String,
+	val isOn: (BridgeConfig, T) -> Boolean,
+	val toggle: (BridgeConfig, T) -> Unit,
+	description: String? = null,
+	visibleWhen: ConfigCondition? = null,
+	enabledWhen: ConfigCondition? = null,
+) : Setting(label, description, visibleWhen, enabledWhen) {
+	/** One chip, placed relative to its row. */
+	inner class Chip internal constructor(private val option: T, val label: String, val left: Int, val top: Int, val width: Int) {
+		fun isOn(config: BridgeConfig): Boolean = isOn(config, option)
+
+		fun toggle(config: BridgeConfig) = toggle(config, option)
+	}
+
+	/** The width of a text in pixels; the panel sets the font's. */
+	internal var textWidth: (String) -> Int = { it.length * 6 }
+
+	var chips: List<Chip> = emptyList()
+		private set
+
+	/** Places the chips in rows of [width]; the height they need. */
+	internal fun place(config: BridgeConfig, width: Int): Int {
+		val start = PAD + if (label.isEmpty()) 0 else textWidth(label) + LABEL_GAP
+		var x = start
+		var y = 0
+		chips = options(config).map { option ->
+			val text = optionLabel(option)
+			val chipWidth = (textWidth(text) + TEXT_PAD * 2).coerceAtMost((width - start - PAD).coerceAtLeast(TEXT_PAD * 2))
+			if (x > start && x + chipWidth > width - PAD) {
+				x = start
+				y += HEIGHT + GAP
+			}
+			Chip(option, text, x, y, chipWidth).also { x += chipWidth + GAP }
+		}
+		return y + HEIGHT + GAP
+	}
+
+	internal fun optionsStamp(config: BridgeConfig): Long = options(config).hashCode().toLong()
+
+	/** The index of the chip at ([x], [y]) relative to the row, or -1. */
+	fun chipAt(x: Int, y: Int): Int = chips.indexOfFirst { x >= it.left && x < it.left + it.width && y >= it.top && y < it.top + HEIGHT }
+
+	companion object {
+		const val HEIGHT = 14
+		const val GAP = 4
+		const val TEXT_PAD = 6
+		const val PAD = 4
+		const val LABEL_GAP = 8
+	}
+}
+
+/**
+ * The head of a form: what it is about, with an item, a [title], a line below it and one button ([actionLabel]), e.g.
+ * "Change target". The texts are read every frame, so return cached strings.
+ */
+class SummarySetting(
+	val title: () -> String,
+	val detail: () -> String,
+	val icon: () -> ItemStack?,
+	val actionLabel: String,
+	description: String? = null,
+	val action: (SettingsActionContext) -> Unit,
+) : Setting("", description, null, null) {
+	companion object {
+		const val HEIGHT = 26
+	}
+}
+
+/** A row that opens and closes the less used rows below it; [hint] says what is in there while it is closed. */
+class ExpanderSetting(
+	label: String,
+	val hint: String,
+	val isOpen: () -> Boolean,
+	val toggle: () -> Unit,
+) : Setting(label, null, null, null)
+
 /** What a [ButtonSetting] may do; implemented by the ClickGUI screen and the Nebula sub-screens. */
 interface SettingsActionContext {
 	/** The working copy, already normalized for the module (like the classic screen's field read before an action). */
@@ -668,6 +753,30 @@ class SettingGroupBuilder internal constructor() {
 		action: (SettingsActionContext) -> Unit,
 	) {
 		settings += ActionValueSetting(label, stateKey, valueText, selected, action, description, visibleWhen, enabledWhen)
+	}
+
+	/** Chips (see [ChipsSetting]). */
+	fun <T> chips(
+		options: (BridgeConfig) -> List<T>,
+		optionLabel: (T) -> String,
+		isOn: (BridgeConfig, T) -> Boolean,
+		toggle: (BridgeConfig, T) -> Unit,
+		label: String = "",
+		description: String? = null,
+		visibleWhen: ConfigCondition? = null,
+		enabledWhen: ConfigCondition? = null,
+	) {
+		settings += ChipsSetting(label, options, optionLabel, isOn, toggle, description, visibleWhen, enabledWhen)
+	}
+
+	/** The head of a sub-screen form (see [SummarySetting]). */
+	fun summary(title: () -> String, detail: () -> String, icon: () -> ItemStack?, actionLabel: String, description: String? = null, action: (SettingsActionContext) -> Unit) {
+		settings += SummarySetting(title, detail, icon, actionLabel, description, action)
+	}
+
+	/** Opens and closes the rows after it, which ask [isOpen] in their `visibleWhen` (see [ExpanderSetting]). */
+	fun expander(label: String, hint: String, isOpen: () -> Boolean, toggle: () -> Unit) {
+		settings += ExpanderSetting(label, hint, isOpen, toggle)
 	}
 
 	fun cellGrid(

@@ -39,11 +39,13 @@ enum class EspTargetKind(
 enum class EspHypixelMobGroup(
 	val id: String,
 	val displayName: String,
+	val pluralName: String,
 	val mobNames: List<String>,
 ) {
 	GOBLIN(
 		"goblin",
 		"Goblin",
+		"Goblins",
 		listOf(
 			"Goblin Flamethrower",
 			"Golden Goblin",
@@ -61,6 +63,7 @@ enum class EspHypixelMobGroup(
 	),
 	PESTS(
 		"pests",
+		"Pests",
 		"Pests",
 		listOf(
 			"Praying Mantis",
@@ -135,7 +138,6 @@ enum class EspRuleTemplate(
 	val displayName: String,
 	val description: String,
 ) {
-	BLANK("Blank Rule", "Start from scratch and pick any target."),
 	GOBLINS("Goblins", "Every Goblin variant in the Dwarven Mines and Crystal Hollows."),
 	PESTS("Pests", "Garden pests, including nametag-less ones, with tracers and labels."),
 	TITANIUM("Titanium", "Titanium ore (polished diorite) in the Dwarven Mines."),
@@ -143,7 +145,6 @@ enum class EspRuleTemplate(
 	;
 
 	fun create(): EspRule = when (this) {
-		BLANK -> EspRule.newRule()
 		GOBLINS -> EspRule.newRule(EspTargetKind.HYPIXEL_MOB).also {
 			it.name = "Goblins"
 			it.filterValue = EspHypixelMobGroup.GOBLIN.id
@@ -226,7 +227,8 @@ class EspCategory {
 
 class EspRule {
 	@JvmField var id: String = UUID.randomUUID().toString()
-	@JvmField var name: String = "New ESP Rule"
+	/** The player's own name for the rule; blank while it goes by its target, see [shownName]. */
+	@JvmField var name: String = ""
 	@JvmField var enabled: Boolean = true
 	@JvmField var category: String = ""
 	@JvmField var targetKind: EspTargetKind? = EspTargetKind.MOB
@@ -246,6 +248,11 @@ class EspRule {
 	@JvmField var fillEnabled: Boolean = true
 	@JvmField var tracerEnabled: Boolean = false
 	@JvmField var labelEnabled: Boolean = false
+	/** Adds the distance, and the health where the client knows it, to the label. */
+	@JvmField var labelDetailsEnabled: Boolean = false
+	@JvmField var nearestOnly: Boolean = false
+	@JvmField var arrowEnabled: Boolean = false
+	@JvmField var titleEnabled: Boolean = false
 	@JvmField var colorHex: String = "#36C5F0"
 	@JvmField var soundEnabled: Boolean = false
 	@JvmField var soundId: String = SoundCatalog.defaultSoundId
@@ -282,6 +289,10 @@ class EspRule {
 		it.fillEnabled = fillEnabled
 		it.tracerEnabled = tracerEnabled
 		it.labelEnabled = labelEnabled
+		it.labelDetailsEnabled = labelDetailsEnabled
+		it.nearestOnly = nearestOnly
+		it.arrowEnabled = arrowEnabled
+		it.titleEnabled = titleEnabled
 		it.colorHex = colorHex
 		it.soundEnabled = soundEnabled
 		it.soundId = soundId
@@ -294,8 +305,24 @@ class EspRule {
 		return island.name in islands && island in selectableIslands
 	}
 
+	/** What the rule is called everywhere: its own name, or what it looks for. */
+	fun shownName(): String = name.ifBlank { targetName() }
+
+	/** The target as a name, e.g. "Goblins" or "Polished Diorite"; "New rule" while there is none. Pure: no registry. */
+	fun targetName(): String {
+		val kind = kind()
+		if (requiresFilter(kind) && filterValue.isBlank()) return UNNAMED
+		return when (kind) {
+			EspTargetKind.HYPIXEL_MOB -> EspHypixelMobGroup.fromId(filterValue)?.pluralName ?: UNNAMED
+			EspTargetKind.PLAYER -> "Players"
+			EspTargetKind.NAME -> filterValue
+			EspTargetKind.SKIN -> "Skin ${filterValue.take(SKIN_NAME_CHARS)}"
+			EspTargetKind.LOOKS_LIKE -> EspLook.parse(filterValue)?.summary()?.replaceFirstChar(Char::uppercaseChar) ?: UNNAMED
+			else -> if (filterValue.isBlank()) "Every mob" else readableId(filterValue)
+		}
+	}
+
 	fun validationError(): String? {
-		if (name.isBlank()) return "Rule name is required."
 		if (name.length > MAX_NAME_LENGTH) return "Rule name is too long."
 		if (requiresFilter(kind()) && filterValue.isBlank()) return when (kind()) {
 			EspTargetKind.NAME -> "Enter a name to match."
@@ -316,9 +343,11 @@ class EspRule {
 
 	companion object {
 		const val MAX_RULES = 64
+		const val UNNAMED = "New rule"
 		const val MAX_CONDITIONS = 32
 		const val MAX_ACTIVE_BLOCK_RULES = 16
 		const val MAX_NAME_LENGTH = 48
+		private const val SKIN_NAME_CHARS = 8
 		const val ENTITY_DEFAULT_DISTANCE = 64
 		const val ENTITY_DEFAULT_RESULTS = 50
 		const val ENTITY_MAX_DISTANCE = 256
@@ -330,6 +359,8 @@ class EspRule {
 
 		private val CONDITION_QUOTE_PATTERN = Regex("[\u2018\u2019\u02BC\u00B4`]")
 		private val WHITESPACE_PATTERN = Regex("\\s+")
+		/** The names older versions gave to a new or a broken rule; they said nothing the target does not say. */
+		private val DEFAULT_NAMES: Set<String> = EspTargetKind.entries.mapTo(hashSetOf("New ESP Rule", "Invalid ESP Rule", "New Blank Rule")) { "New ${it.displayName} Rule" }
 		private val FORMATTING_CODE_PATTERN = Regex("§[0-9A-FK-ORa-fk-or]")
 
 		val selectableIslands: Set<IslandType> = IslandType.entries
@@ -359,7 +390,7 @@ class EspRule {
 			return source.orEmpty().take(MAX_RULES).map { sourceRule ->
 				val rule = sourceRule.copy()
 				rule.id = normalizedId(rule.id.orEmpty(), seenIds)
-				rule.name = cleanText(rule.name, MAX_NAME_LENGTH).ifBlank { "Invalid ESP Rule" }
+				rule.name = cleanText(rule.name, MAX_NAME_LENGTH).takeUnless(DEFAULT_NAMES::contains).orEmpty()
 				rule.category = cleanText(rule.category, EspCategory.MAX_NAME_LENGTH)
 				rule.targetKind = rule.kind()
 				rule.nameMatchMode = rule.matchMode()
@@ -402,7 +433,6 @@ class EspRule {
 
 		fun newRule(kind: EspTargetKind = EspTargetKind.MOB): EspRule = EspRule().also {
 			it.targetKind = kind
-			it.name = "New ${kind.displayName} Rule"
 			if (kind == EspTargetKind.BLOCK) {
 				it.maxDistance = BLOCK_DEFAULT_DISTANCE
 				it.maxResults = BLOCK_DEFAULT_RESULTS
@@ -412,7 +442,7 @@ class EspRule {
 
 		fun duplicate(rule: EspRule): EspRule = rule.copy().also {
 			it.id = UUID.randomUUID().toString()
-			it.name = cleanText("${rule.name} Copy", MAX_NAME_LENGTH)
+			if (rule.name.isNotBlank()) it.name = cleanText("${rule.name} Copy", MAX_NAME_LENGTH)
 		}
 
 		/** Target kinds whose filter is mandatory; MOB treats a blank filter as "every mob". */
@@ -449,6 +479,12 @@ class EspRule {
 			if (candidate.isBlank()) return ""
 			return if (':' in candidate) candidate else "minecraft:$candidate"
 		}
+
+		/** An ID as a name: `minecraft:polished_diorite` is "Polished Diorite". */
+		fun readableId(id: String): String = id.substringAfter(':').substringAfterLast('/')
+			.split('_')
+			.filter(String::isNotEmpty)
+			.joinToString(" ") { part -> part.replaceFirstChar(Char::uppercaseChar) }
 
 		fun cleanText(raw: String?, limit: Int): String = raw.orEmpty()
 			.filterNot(Char::isISOControl)

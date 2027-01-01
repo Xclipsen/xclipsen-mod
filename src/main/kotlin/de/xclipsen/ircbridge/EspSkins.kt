@@ -5,7 +5,6 @@ import com.google.gson.JsonParser
 import com.mojang.authlib.GameProfile
 import com.mojang.authlib.properties.Property
 import com.mojang.authlib.properties.PropertyMap
-import net.minecraft.client.Minecraft
 import net.minecraft.core.component.DataComponents
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EquipmentSlot
@@ -64,11 +63,6 @@ object EspSkins {
 		return stack
 	}
 
-	/** Distinct skins around the player, nearest first: NPCs, and mobs or armor stands with a textured head. */
-	fun nearbySkins(radius: Double = EspNearby.SCAN_RADIUS): List<Sample> = EspNearby.parts(Minecraft.getInstance(), radius)
-		.let(EspNearbyGroups::skins)
-		.take(MAX_SAMPLES)
-
 	private fun textureFrom(properties: PropertyMap): String? =
 		properties.get(TEXTURES_PROPERTY).firstOrNull()?.value()?.let(::textureFromProperty)
 
@@ -90,6 +84,5 @@ object EspSkins {
 	private val TEXTURE_ID = Regex("[0-9a-f]{20,80}")
 	private const val MAX_TEXTURE_LENGTH = 80
 	private const val NPC_UUID_VERSION = 2
-	private const val MAX_SAMPLES = 48
 	private const val MAX_DECODED = 512
 }

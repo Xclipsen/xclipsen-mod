@@ -60,6 +60,8 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	private val hasDetail: Boolean = true,
 	/** The menu tab this screen is: it shows the menu bar in place of the back arrow, breadcrumb and title. */
 	private val menuTab: XclipsenMenuTab? = null,
+	/** Adds [topField], a text field across the window above the list and the detail, with this hint. */
+	topFieldHint: String? = null,
 ) : Screen(Component.literal(title)) {
 	init {
 		require(!fullCanvas || !hasList) { "A full-canvas screen has no list" }
@@ -142,6 +144,8 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 
 	/** The list pane; its items come from the subclass. */
 	protected val list = XclipsenNebulaList(font, listSearchHint)
+	/** The field above the list and the detail, e.g. to add something; the screen reads it and handles its keys in [handleKey]. */
+	protected val topField: EditBox? = topFieldHint?.let { XclipsenNebulaChrome.searchField(font, it) }
 	private var footer: List<FooterAction> = emptyList()
 	/** The [footer] actions that are [FooterAction.visible], in order; rebuilt with every footer layout. */
 	private val shownFooter = ArrayList<FooterAction>()
@@ -413,6 +417,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 			tools = listTools()
 			list.onQueryChanged = ::onListSearchChanged
 		}
+		topField?.let { addWidget(it) }
 		list.searchField?.let { addWidget(it) }
 		panel.popupSearchFields.forEach { addWidget(it) }
 		computeGeometry()
@@ -482,6 +487,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 
 		XclipsenNebulaChrome.beginWindow(context, width, height, window, open)
 		drawHeader(context, accent)
+		drawTopField(context, accent, mouseX, mouseY, delta)
 		if (hasList && (!compact || detailOpen && XclipsenMotion.isRunning(layerStart, XclipsenMotion.STANDARD_MILLIS) || !detailOpen)) {
 			drawList(context, accent, mouseX, mouseY, delta)
 		}
@@ -527,6 +533,14 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		if (keyboardFocus() && focusIndex == BACK_FOCUS) {
 			XclipsenNebulaControls.drawFocus(context, headerLeft - 2, headerTop - 3, headerLeft + XclipsenIcons.SIZE + 2, headerTop + XclipsenIcons.SIZE + 1, XclipsenUiTokens.RADIUS_CONTROL, accent)
 		}
+	}
+
+	private fun drawTopField(context: GuiGraphicsExtractor, accent: XclipsenAccentPalette, mouseX: Int, mouseY: Int, delta: Float) {
+		val field = topField ?: return
+		val top = topFieldTop()
+		XclipsenNebulaChrome.drawSearchBox(context, window.left + PAD, top, window.right - PAD, field.isFocused, accent)
+		XclipsenIcons.draw(context, XclipsenIcon.PLUS, window.left + PAD + 5, top + (XclipsenNebulaChrome.SEARCH_HEIGHT - XclipsenIcons.SIZE) / 2, accent.hover)
+		field.extractRenderState(context, mouseX, mouseY, delta)
 	}
 
 	/** A full canvas: the canvas over the whole screen, then the header and footer panels unless the canvas is busy. */
@@ -665,12 +679,16 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		panel.disarmUnless(target)
 		if (target !== armedAction) disarm()
 		if (statusIsPrompt && target !is FooterAction) clearStatus()
-		if (target !== SEARCH_TARGET) setFocused(null)
+		if (target !== SEARCH_TARGET && target !== TOP_FIELD_TARGET) setFocused(null)
 		when (target) {
 			BACK_TARGET -> onClose()
 			is XclipsenMenuTab -> if (button == InputConstants.MOUSE_BUTTON_LEFT) openTab(target)
 			LAYER_BACK_TARGET -> closeDetail()
 			SEARCH_TARGET -> list.searchField?.let {
+				setFocused(it)
+				it.mouseClicked(click, doubled)
+			}
+			TOP_FIELD_TARGET -> topField?.let {
 				setFocused(it)
 				it.mouseClicked(click, doubled)
 			}
@@ -904,10 +922,15 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	/** The header's focusable parts: the tabs, or the back arrow. */
 	private fun headerFocusCount(): Int = if (menuTab != null) XclipsenMenuTab.entries.size else BACK_FOCUS + 1
 
-	/** Focus order: the tabs or the back arrow, the compact layer's back row, list tools, list search, the list, the panel, the footer. */
-	private fun layerBackFocus(): Int = if (compact && detailOpen) headerFocusCount() else -1
+	private fun topFieldFocus(): Int = if (topField != null) headerFocusCount() else -1
 
-	private fun toolFocusStart(): Int = headerFocusCount() + if (compact && detailOpen) 1 else 0
+	/** The first focus index below the header and the top field. */
+	private fun bodyFocusStart(): Int = headerFocusCount() + if (topField != null) 1 else 0
+
+	/** Focus order: the tabs or the back arrow, the top field, the compact layer's back row, list tools, list search, the list, the panel, the footer. */
+	private fun layerBackFocus(): Int = if (compact && detailOpen) bodyFocusStart() else -1
+
+	private fun toolFocusStart(): Int = bodyFocusStart() + if (compact && detailOpen) 1 else 0
 
 	private fun toolFocusCount(): Int = if (listVisible()) tools.size else 0
 
@@ -933,6 +956,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		// The first step skips the tabs; they come after the footer, or with Shift+Tab.
 		val first = if (menuTab != null) headerFocusCount().coerceAtMost(count - 1) else 0
 		focusIndex = if (focusIndex < 0) (if (direction > 0) first else count - 1) else Math.floorMod(focusIndex + direction, count)
+		if (focusIndex == topFieldFocus()) topField?.let(::setFocused)
 		if (focusIndex == searchFocusIndex()) list.searchField?.let(::setFocused)
 		if (focusIndex == listFocusIndex()) list.ensureSelectedVisible()
 		panel.focus = panelFocus()
@@ -984,6 +1008,11 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		compact = hasList && hasDetail && windowWidth < COMPACT_WIDTH
 		if (!compact) detailOpen = false
 		bodyTop = window.top + PAD + XclipsenNebulaChrome.TITLE_BLOCK_HEIGHT
+		topField?.let {
+			val textLeft = window.left + PAD + 5 + XclipsenIcons.SIZE + 5
+			it.setRectangle(window.right - PAD - 5 - textLeft, font.lineHeight + 1, textLeft, bodyTop + (XclipsenNebulaChrome.SEARCH_HEIGHT - font.lineHeight) / 2 + 1)
+			bodyTop += TOP_FIELD_SPACE
+		}
 		footerTop = window.bottom - FOOTER_HEIGHT
 		bodyBottom = footerTop - PAD / 2
 		val inner = windowWidth - PAD * 2
@@ -1155,6 +1184,8 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		headerPanel = XclipsenPickerBounds(headerLeft - PANEL_PAD, headerPanel.top, headerLeft + content + PANEL_PAD, headerPanel.bottom)
 	}
 
+	private fun topFieldTop(): Int = bodyTop - TOP_FIELD_SPACE
+
 	private fun listSearchTop(): Int = bodyTop + LIST_HEADER_HEIGHT
 
 	/** A list-only window's height: header, list header (and search), the current rows and the footer. */
@@ -1182,6 +1213,9 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 			menuBar.targetAt(mouseX, mouseY)?.let { return it }
 		} else if (XclipsenNebulaChrome.backHit(headerLeft, headerTop, mouseX, mouseY)) {
 			return BACK_TARGET
+		}
+		if (topField != null && mouseY >= topFieldTop() && mouseY < topFieldTop() + XclipsenNebulaChrome.SEARCH_HEIGHT && mouseX >= window.left + PAD && mouseX < window.right - PAD) {
+			return TOP_FIELD_TARGET
 		}
 		if (mouseY >= footerTop) {
 			val buttonTop = footerTop + (FOOTER_HEIGHT - XclipsenNebulaChrome.BUTTON_HEIGHT) / 2
@@ -1246,10 +1280,13 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		const val PANEL_PAD = 8
 		/** A full canvas's footer panel keeps this much room for the status line beside its buttons. */
 		const val FULL_CANVAS_STATUS_WIDTH = 240
+		/** The top field and the gap below it. */
+		const val TOP_FIELD_SPACE = XclipsenNebulaChrome.SEARCH_HEIGHT + XclipsenUiTokens.SPACING_SM
 		private const val BACK_FOCUS = 0
 		private val BACK_TARGET = Any()
 		private val LAYER_BACK_TARGET = Any()
 		private val SEARCH_TARGET = Any()
+		private val TOP_FIELD_TARGET = Any()
 		private val CANVAS_TARGET = Any()
 	}
 }

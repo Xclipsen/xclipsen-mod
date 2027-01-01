@@ -6,8 +6,10 @@ import de.xclipsen.ircbridge.settings.ActionValueSetting
 import de.xclipsen.ircbridge.settings.ButtonSetting
 import de.xclipsen.ircbridge.settings.CaptionSetting
 import de.xclipsen.ircbridge.settings.CellGridSetting
+import de.xclipsen.ircbridge.settings.ChipsSetting
 import de.xclipsen.ircbridge.settings.ColorSetting
 import de.xclipsen.ircbridge.settings.DropdownSetting
+import de.xclipsen.ircbridge.settings.ExpanderSetting
 import de.xclipsen.ircbridge.settings.KeybindSetting
 import de.xclipsen.ircbridge.settings.NoteSetting
 import de.xclipsen.ircbridge.settings.SearchListSetting
@@ -18,6 +20,7 @@ import de.xclipsen.ircbridge.settings.SettingsLayout
 import de.xclipsen.ircbridge.settings.SettingsRow
 import de.xclipsen.ircbridge.settings.SliderSetting
 import de.xclipsen.ircbridge.settings.SoundSetting
+import de.xclipsen.ircbridge.settings.SummarySetting
 import de.xclipsen.ircbridge.settings.TextSetting
 import de.xclipsen.ircbridge.settings.ToggleSetting
 import net.minecraft.client.gui.Font
@@ -213,6 +216,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		val listRows = resultPaths != null
 		val cached = layout
 		if (cached != null && cached.matches(current, width, listRows, layoutStamp)) return cached
+		for (setting in current.settings) if (setting is ChipsSetting<*>) setting.textWidth = font::width
 		val built = SettingsLayout.build(current, width, config, listRows)
 		layout = built
 		rowLabels.clear()
@@ -289,6 +293,14 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		val enabled = setting.isEnabled(config)
 		val bottom = top + row.height
 		val hover = if (enabled) hoverSlot.amount(row) else 0f
+		if (setting is ChipsSetting<*>) {
+			drawChips(context, accent, row, setting, left, top, mouseX, mouseY, enabled, hover)
+			return
+		}
+		if (setting is SummarySetting) {
+			drawSummary(context, accent, row, setting, left, top, right, hover)
+			return
+		}
 		val active = row === colorRow || row === soundRow || row === listRow || row === dropdownRow || row === captureRow
 		val paths = resultPaths
 		if (paths != null) XclipsenShapes.roundedRect(context, left, top, right, bottom, XclipsenUiTokens.RADIUS_CONTROL, XclipsenUiTokens.NEBULA_CARD)
@@ -310,6 +322,21 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		val textY = top + (row.height - font.lineHeight) / 2 + 1
 		val labelX = left + ROW_PAD + if (paths != null) RESULT_LABEL_INDENT else 0
 		val valueRight = right - ROW_PAD
+		if (setting is ExpanderSetting) {
+			XclipsenShapes.roundedRect(context, left, top, right, bottom, XclipsenUiTokens.RADIUS_CONTROL, XclipsenUiTokens.NEBULA_CARD)
+			XclipsenIcons.draw(context, if (setting.isOpen()) XclipsenIcon.CHEVRON_DOWN else XclipsenIcon.CHEVRON_RIGHT, labelX, top + (row.height - XclipsenIcons.SIZE) / 2, labelColor)
+			val textLeft = labelX + XclipsenIcons.SIZE + 4
+			context.text(font, setting.label, textLeft, textY, XclipsenUiTokens.NEBULA_TEXT_PRIMARY, false)
+			if (!setting.isOpen()) {
+				val hintLeft = textLeft + font.width(setting.label) + 10
+				if (row.cachedKey !== setting) {
+					row.cachedKey = setting
+					row.cachedText = XclipsenNebulaChrome.trim(font, setting.hint, valueRight - hintLeft)
+				}
+				context.text(font, row.cachedText, hintLeft, textY, XclipsenUiTokens.NEBULA_TEXT_DISABLED, false)
+			}
+			return
+		}
 		if (setting is ButtonSetting && paths == null) {
 			drawFormButton(context, accent, row, setting, left, top, right, enabled, hover, textY)
 			return
@@ -430,7 +457,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 				val color = if (enabled && (setting.danger || armed)) XclipsenUiTokens.NEBULA_DANGER else valueColor
 				context.text(font, row.cachedText, (fieldLeft + valueRight - font.width(row.cachedText)) / 2 + 1, textY, color, false)
 			}
-			is CellGridSetting, is NoteSetting, is CaptionSetting -> Unit
+			is CellGridSetting, is NoteSetting, is CaptionSetting, is ChipsSetting<*>, is SummarySetting, is ExpanderSetting -> Unit
 		}
 	}
 
@@ -494,6 +521,69 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		}
 		val color = if (setting.error(config)) XclipsenUiTokens.NEBULA_DANGER else XclipsenUiTokens.NEBULA_TEXT_MUTED
 		context.text(font, row.cachedText, left + ROW_PAD, top + 1, color, false)
+	}
+
+	private fun drawChips(
+		context: GuiGraphicsExtractor, accent: XclipsenAccentPalette, row: SettingsRow, setting: ChipsSetting<*>,
+		left: Int, top: Int, mouseX: Int, mouseY: Int, enabled: Boolean, hover: Float,
+	) {
+		if (setting.label.isNotEmpty()) {
+			context.text(font, setting.label, left + ROW_PAD, top + 3, if (enabled) XclipsenUiTokens.NEBULA_TEXT_MUTED else XclipsenUiTokens.NEBULA_TEXT_DISABLED, false)
+		}
+		val hoveredChip = if (hover > 0f) setting.chipAt(mouseX - left, mouseY - top) else -1
+		val cursor = if (host.keyboardFocusVisible && row === focusedRow()) gridCursor.coerceAtMost(setting.chips.lastIndex) else -1
+		for (index in setting.chips.indices) {
+			val chip = setting.chips[index]
+			val on = chip.isOn(config)
+			val hovered = index == hoveredChip
+			val chipLeft = left + chip.left
+			val chipTop = top + chip.top
+			val chipRight = chipLeft + chip.width
+			val chipBottom = chipTop + ChipsSetting.HEIGHT
+			XclipsenShapes.roundedRect(context, chipLeft, chipTop, chipRight, chipBottom, CHIP_RADIUS, if (on && enabled) accent.selectedSurface else XclipsenUiTokens.NEBULA_INPUT)
+			val border = when {
+				!enabled -> XclipsenUiTokens.NEBULA_BORDER
+				on -> accent.hover
+				hovered -> accent.selectedBorder
+				else -> XclipsenUiTokens.NEBULA_BORDER_STRONG
+			}
+			XclipsenShapes.roundedFrame(context, chipLeft, chipTop, chipRight, chipBottom, CHIP_RADIUS, border)
+			val color = when {
+				!enabled -> XclipsenUiTokens.NEBULA_TEXT_DISABLED
+				on || hovered -> XclipsenUiTokens.NEBULA_TEXT_PRIMARY
+				else -> XclipsenUiTokens.NEBULA_TEXT_MUTED
+			}
+			context.text(font, chip.label, chipLeft + ChipsSetting.TEXT_PAD, chipTop + 3, color, false)
+			if (index == cursor) XclipsenNebulaControls.drawFocus(context, chipLeft, chipTop, chipRight, chipBottom, CHIP_RADIUS, accent)
+		}
+	}
+
+	private fun drawSummary(
+		context: GuiGraphicsExtractor, accent: XclipsenAccentPalette, row: SettingsRow, setting: SummarySetting, left: Int, top: Int, right: Int, hover: Float,
+	) {
+		val buttonLeft = right - ROW_PAD - XclipsenNebulaChrome.buttonWidth(font, setting.actionLabel, null)
+		var textLeft = left + ROW_PAD
+		setting.icon()?.let {
+			context.item(it, textLeft, top + (row.height - XclipsenNebulaList.ITEM_ICON_SIZE) / 2)
+			textLeft += XclipsenNebulaList.ITEM_ICON_SIZE + 6
+		}
+		val title = setting.title()
+		if (row.cachedKey != title) {
+			row.cachedKey = title
+			row.cachedText = XclipsenNebulaChrome.trim(font, title, buttonLeft - 6 - textLeft)
+		}
+		val detail = setting.detail()
+		if (row.cachedDetailKey != detail) {
+			row.cachedDetailKey = detail
+			row.cachedDetail = XclipsenNebulaChrome.trim(font, detail, buttonLeft - 6 - textLeft)
+		}
+		context.text(font, row.cachedText, textLeft, top + 4, XclipsenUiTokens.NEBULA_TEXT_PRIMARY, false)
+		context.text(font, row.cachedDetail, textLeft, top + 15, XclipsenUiTokens.NEBULA_TEXT_MUTED, false)
+		val buttonTop = top + (row.height - XclipsenNebulaChrome.BUTTON_HEIGHT) / 2
+		XclipsenNebulaChrome.drawButton(
+			context, font, buttonLeft, buttonTop, right - ROW_PAD, buttonTop + XclipsenNebulaChrome.BUTTON_HEIGHT, setting.actionLabel, null,
+			XclipsenNebulaChrome.ButtonStyle.SECONDARY, hover, true, false, accent,
+		)
 	}
 
 	private fun drawCellGrid(
@@ -816,6 +906,20 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 				setting.toggle(config, cell)
 				onValueChanged()
 			}
+			is ChipsSetting<*> -> {
+				val chip = if (click != null) {
+					setting.chipAt(click.x().toInt() - left - row.left, click.y().toInt() - (top + row.top - scroll))
+				} else {
+					gridCursor.coerceAtMost(setting.chips.lastIndex)
+				}
+				setting.chips.getOrNull(chip)?.toggle(config) ?: return
+				onValueChanged()
+			}
+			is SummarySetting -> setting.action(host.actions)
+			is ExpanderSetting -> {
+				setting.toggle()
+				onValueChanged()
+			}
 			is NoteSetting, is CaptionSetting -> Unit
 		}
 	}
@@ -941,6 +1045,10 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 			is DropdownSetting<*> -> cycleDropdown(setting, direction)
 			is SoundSetting -> {
 				XclipsenSoundPickerRenderer.preview(setting.getId(config), setting.volume.get(config).toFloat(), setting.pitch.get(config).toFloat())
+				return
+			}
+			is ChipsSetting<*> -> {
+				gridCursor = Math.floorMod(gridCursor + direction, setting.chips.size.coerceAtLeast(1))
 				return
 			}
 			is CellGridSetting -> {
@@ -1160,6 +1268,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		const val TEXT_FIELD_MAX_WIDTH = 220
 		const val FIELD_PAD = 5
 		const val FIELD_RADIUS = 3
+		const val CHIP_RADIUS = 6
 		const val MIN_KEY_WIDTH = 28
 		const val COLOR_FIELD_WIDTH = 64
 		const val CHEVRON_WIDTH = 13

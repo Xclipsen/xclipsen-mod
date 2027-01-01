@@ -7,11 +7,15 @@ import de.xclipsen.ircbridge.mixin.BossHealthOverlayAccessor
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap
 import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.render.XclipsenRenderLayers
 import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.network.chat.Component
+import net.minecraft.network.chat.TextColor
 import net.minecraft.resources.Identifier
+import net.minecraft.util.Mth
 import net.minecraft.world.entity.Display
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EntityType
@@ -34,6 +38,7 @@ import java.util.Locale
 import java.util.PriorityQueue
 import java.util.function.Predicate
 import kotlin.math.sqrt
+import kotlin.math.tan
 
 object CustomEspFeature {
 	private val geometryBuffers = XclipsenGeometryBuffers()
@@ -48,7 +53,7 @@ object CustomEspFeature {
 	private val blockScanQueue = ArrayDeque<ChunkPos>()
 	private val seenEntities = EspSeenTargets<Int>(SEEN_EXPIRY_TICKS)
 	private val seenBlocks = EspSeenTargets<Long>(SEEN_EXPIRY_TICKS)
-	private val lastSoundTickByRule = mutableMapOf<String, Int>()
+	private val lastAlertTickByRule = mutableMapOf<String, Int>()
 	private var activeCommissions: Set<String> = emptySet()
 	private var goblinRaidSources: Set<String> = emptySet()
 	private var raffleSources: Set<String> = emptySet()
@@ -81,6 +86,21 @@ object CustomEspFeature {
 	private var ruleLooks: Map<String, RuleLook> = emptyMap()
 	// What an entity shows, for the current scan; only filled for entities of a type that a Looks like rule names.
 	private val entityLooks = Int2ObjectOpenHashMap<EspLook>()
+	private var entityMatches: Map<String, Int> = emptyMap()
+	private var blockMatches: Map<String, Int> = emptyMap()
+	/** The nearest marked target of every rule that points to it with an arrow. */
+	private var entityArrows: List<ArrowTarget> = emptyList()
+	private var blockArrows: List<ArrowTarget> = emptyList()
+	private val arrow = EspEdgeArrow()
+	/** The entity the editor's list points at, boxed in the world; null for none. */
+	var highlightedEntity: Int? = null
+	private val highlightTarget = Target(
+		EspRule().also {
+			it.tracerEnabled = true
+			it.colorHex = "#FFFFFF"
+		},
+		"",
+	)
 
 	fun onConfigChanged() {
 		val config = XclipsenIrcBridgeClient.instance?.config()
@@ -98,8 +118,16 @@ object CustomEspFeature {
 			EspLooks.entityType(look)?.let { rule.id to RuleLook(look, it) }
 		}.toMap()
 		nameFilters = rules.filter { it.kind() == EspTargetKind.NAME }.associate { it.id to normalizedNameFilter(it) }
-		clearRuntime(keepRules = true)
+		// Everything is looked up again with the new rules, but what is known stays: no flicker, and no sound for old targets.
+		scanCountdown = 0
+		lastLabelAssociationTick = Int.MIN_VALUE / 2
+		lastBlockSelectionVersion = -1
+		lastBlockSelectionPosition = null
+		blockSelectionCountdown = 0
 	}
+
+	/** How many targets the rule has around the player now, at most its limit. */
+	fun matchCount(ruleId: String): Int = (entityMatches[ruleId] ?: 0) + (blockMatches[ruleId] ?: 0)
 
 	fun onTick(client: Minecraft) {
 		tick++
@@ -125,10 +153,8 @@ object CustomEspFeature {
 		}
 		val active = rules.filter(::isRuleEligible)
 		if (active.isEmpty()) {
-			entityTargets = emptyMap()
-			blockTargets = emptyList()
-			glowColors.clear()
-			collapsedDisplayTargets = 0
+			clearEntityTargets()
+			clearBlockTargets()
 			activeBlockTargets = emptySet()
 			return
 		}
@@ -168,7 +194,7 @@ object CustomEspFeature {
 			"raidSources=${goblinRaidSources.joinToString().ifEmpty { "none" }}, " +
 			"raffleSources=${raffleSources.joinToString().ifEmpty { "none" }}, " +
 			"rendered=$lastRenderedTargets/$MAX_RENDER_TARGETS, tracers=$lastRenderedTracers/$MAX_RENDER_TRACERS, " +
-			"labels=$lastRenderedLabels/$MAX_RENDER_LABELS, collapsedDisplays=$collapsedDisplayTargets, " +
+			"labels=$lastRenderedLabels/$MAX_RENDER_LABELS, arrows=${entityArrows.size + blockArrows.size}, collapsedDisplays=$collapsedDisplayTargets, " +
 			"cachedChunks=${blockCandidatesByChunk.size}, cachedBlocks=$blockCandidateCount, " +
 			"blockUpdates=$incrementalBlockUpdates, queuedChunks=${blockScanQueue.size}"
 	}
@@ -228,7 +254,8 @@ object CustomEspFeature {
 	}
 
 	fun render(context: LevelRenderContext) {
-		if (entityTargets.isEmpty() && blockTargets.isEmpty()) {
+		val highlighted = highlightedEntity
+		if (entityTargets.isEmpty() && blockTargets.isEmpty() && highlighted == null) {
 			resetRenderCounts()
 			return
 		}
@@ -241,8 +268,9 @@ object CustomEspFeature {
 
 		val partialTick = XclipsenWorldRenderUtils.partialTick(client)
 		val frustum = context.gameRenderer().mainCamera().cullFrustum
-		val renderCapacity = (entityTargets.size + blockTargets.size).coerceAtMost(MAX_RENDER_TARGETS)
+		val renderCapacity = (entityTargets.size + blockTargets.size + 1).coerceAtMost(MAX_RENDER_TARGETS)
 		val renderTargets = ArrayList<RenderTarget>(renderCapacity)
+		highlighted?.let { EspNearby.boxOf(it, partialTick) }?.inflate(ENTITY_BOX_EXPANSION)?.let { renderTargets += RenderTarget(highlightTarget, it, frustum.isVisible(it)) }
 		for ((entityId, target) in entityTargets) {
 			if (renderTargets.size >= MAX_RENDER_TARGETS) break
 			val rule = target.rule
@@ -321,11 +349,78 @@ object CustomEspFeature {
 		lastRenderedLabels = renderedLabels
 	}
 
+	/** The arrows at the edge of the screen; the HUD calls it every frame, so it only reads what the last scan found. */
+	fun renderArrows(context: GuiGraphicsExtractor) {
+		if (entityArrows.isEmpty() && blockArrows.isEmpty()) return
+		val client = Minecraft.getInstance()
+		val world = client.level ?: return
+		if (client.gui.hud.isHidden()) return
+		val partialTick = XclipsenWorldRenderUtils.partialTick(client)
+		for (index in entityArrows.indices) {
+			val target = entityArrows[index]
+			val entity = world.getEntity(target.entityId) ?: continue
+			if (!entity.isAlive || entity.isRemoved) continue
+			val x = Mth.lerp(partialTick.toDouble(), entity.xo, entity.x)
+			val y = Mth.lerp(partialTick.toDouble(), entity.yo, entity.y) + entity.bbHeight / 2.0
+			val z = Mth.lerp(partialTick.toDouble(), entity.zo, entity.z)
+			drawArrow(context, client, x, y, z, target.color)
+		}
+		for (index in blockArrows.indices) {
+			val target = blockArrows[index]
+			drawArrow(context, client, target.x, target.y, target.z, target.color)
+		}
+	}
+
+	private fun drawArrow(context: GuiGraphicsExtractor, client: Minecraft, x: Double, y: Double, z: Double, color: Int) {
+		val camera = client.gameRenderer.mainCamera()
+		val origin = camera.position()
+		val dx = x - origin.x
+		val dy = y - origin.y
+		val dz = z - origin.z
+		val left = camera.leftVector()
+		val up = camera.upVector()
+		val forward = camera.forwardVector()
+		val width = context.guiWidth()
+		val height = context.guiHeight()
+		val tanY = tan(Math.toRadians(camera.fov.toDouble()) / 2.0)
+		val outside = arrow.place(
+			right = -(dx * left.x() + dy * left.y() + dz * left.z()),
+			up = dx * up.x() + dy * up.y() + dz * up.z(),
+			forward = dx * forward.x() + dy * forward.y() + dz * forward.z(),
+			tanX = tanY * width / height.coerceAtLeast(1),
+			tanY = tanY,
+			width = width,
+			height = height,
+			margin = ARROW_MARGIN,
+		)
+		if (!outside) return
+		val pose = context.pose()
+		pose.pushMatrix()
+		pose.translate(arrow.x, arrow.y)
+		pose.rotate(arrow.angle)
+		val corner = -XclipsenIcons.SIZE * ARROW_SCALE / 2
+		XclipsenIcons.draw(context, XclipsenIcon.CHEVRON_RIGHT, corner + 1, corner + 1, ARROW_SHADOW, ARROW_SCALE)
+		XclipsenIcons.draw(context, XclipsenIcon.CHEVRON_RIGHT, corner, corner, OPAQUE or color, ARROW_SCALE)
+		pose.popMatrix()
+	}
+
+	private fun clearEntityTargets() {
+		entityTargets = emptyMap()
+		entityArrows = emptyList()
+		entityMatches = emptyMap()
+		glowColors.clear()
+		collapsedDisplayTargets = 0
+	}
+
+	private fun clearBlockTargets() {
+		blockTargets = emptyList()
+		blockArrows = emptyList()
+		blockMatches = emptyMap()
+	}
+
 	private fun scanEntities(client: Minecraft, activeRules: List<EspRule>) {
 		if (activeRules.isEmpty()) {
-			entityTargets = emptyMap()
-			glowColors.clear()
-			collapsedDisplayTargets = 0
+			clearEntityTargets()
 			return
 		}
 		val world = client.level ?: return
@@ -336,7 +431,9 @@ object CustomEspFeature {
 			.sortedBy { it.distanceToSqr(player) }
 			.toList()
 		val labelsRequired = activeRules.any { (it.kind() == EspTargetKind.NAME && it.associateNearbyLabels) || it.kind() == EspTargetKind.HYPIXEL_MOB }
-		if (!labelsRequired) {
+		// The health of most SkyBlock mobs stands only on their nametag.
+		val detailsRequired = activeRules.any { it.labelEnabled && it.labelDetailsEnabled }
+		if (!labelsRequired && !detailsRequired) {
 			clearLabelAssociationCache()
 		} else if (!labelAssociationCacheInitialized || tick - lastLabelAssociationTick >= LABEL_ASSOCIATION_INTERVAL_TICKS) {
 			cachedLabelAssociations = EntityLabels.associate(entities).mapValues { (_, labels) ->
@@ -349,7 +446,7 @@ object CustomEspFeature {
 			lastLabelAssociationTick = tick
 		}
 		val labelAssociations = cachedLabelAssociations
-		val associatedLabels = cachedAssociatedLabelIds
+		val associatedLabels = if (labelsRequired) cachedAssociatedLabelIds else emptySet()
 		val counts = mutableMapOf<String, Int>()
 		val selected = linkedMapOf<Int, Target>()
 		val displayPositionsByRule = mutableMapOf<String, MutableSet<DisplayPositionKey>>()
@@ -374,8 +471,10 @@ object CustomEspFeature {
 				}
 				val count = counts.getOrDefault(rule.id, 0)
 				if (count < rule.maxResults) {
-					val label = resolveLabel(rule, entity, labelAssociations[entity.id].orEmpty())
-					selected[entity.id] = Target(rule, label, if (rule.kind() == EspTargetKind.LOOKS_LIKE) EspLooks.relativeBox(entity).inflate(ENTITY_BOX_EXPANSION) else null)
+					val labels = labelAssociations[entity.id].orEmpty()
+					val name = resolveLabel(rule, entity, labels)
+					val label = if (rule.labelEnabled && rule.labelDetailsEnabled) detailedLabel(name, entity, labels, world, player) else name
+					selected[entity.id] = Target(rule, name, label, if (rule.kind() == EspTargetKind.LOOKS_LIKE) EspLooks.relativeBox(entity).inflate(ENTITY_BOX_EXPANSION) else null)
 					counts[rule.id] = count + 1
 				}
 				break
@@ -383,13 +482,34 @@ object CustomEspFeature {
 		}
 		entityNameCache.reset(null)
 		collapsedDisplayTargets = collapsedDisplays
-		entityTargets = selected
+		entityMatches = counts
+		// The entities are sorted by distance, so the first target of a rule is its nearest one.
+		val marked = EspMarks.marked(selected.entries.toList()) { it.value.rule }
+		entityTargets = marked.associateTo(LinkedHashMap()) { it.key to it.value }
+		entityArrows = marked.filter { it.value.rule.arrowEnabled }
+			.distinctBy { it.value.rule.id }
+			.map { (id, target) -> ArrowTarget(id, 0.0, 0.0, 0.0, target.color) }
 		glowColors.clear()
-		for ((id, target) in selected) {
+		for ((id, target) in entityTargets) {
 			if (target.rule.mode() == EspRenderMode.GLOW) glowColors.put(id, target.color)
 		}
-		handleNewTargets(seenEntities, selected.map { (id, target) -> target.rule to id })
+		handleNewTargets(seenEntities, selected.map { (id, target) -> target to id })
 	}
+
+	/** [name] with the distance and the health: from the nametag as it reads now, else a mob's own. */
+	private fun detailedLabel(name: String, entity: Entity, labels: List<AssociatedLabel>, world: ClientLevel, player: Player): String {
+		val tag = labels.firstNotNullOfOrNull { label -> tagWithHealth(world.getEntity(label.labelId)?.let(EntityLabels::names)?.firstOrNull()) }
+			?: entityNameCache.names().firstNotNullOfOrNull(::tagWithHealth)
+		val mob = (entity as? Mob)?.takeIf { tag == null }
+		return EspMarks.label(
+			name,
+			entity.distanceTo(player).toDouble(),
+			tag?.health ?: mob?.health?.toDouble(),
+			if (tag != null) tag.maxHealth else mob?.maxHealth?.toDouble(),
+		)
+	}
+
+	private fun tagWithHealth(text: String?): MobNametag? = MobNametag.parse(text)?.takeIf { it.health != null }
 
 	private fun matchesEntity(rule: EspRule, entity: Entity, labels: List<AssociatedLabel>, isAssociatedLabel: Boolean): Boolean {
 		return when (rule.kind()) {
@@ -451,7 +571,7 @@ object CustomEspFeature {
 
 	private fun scanBlocks(client: Minecraft, blockRules: List<EspRule>) {
 		if (blockRules.isEmpty()) {
-			blockTargets = emptyList()
+			clearBlockTargets()
 			blockCandidatesByChunk.clear()
 			blockScanQueue.clear()
 			lastBlockCenter = null
@@ -532,14 +652,20 @@ object CustomEspFeature {
 			for (rule in blockRules) {
 				nearestByRule.getValue(rule.id).sortedBy(RankedBlockCandidate::distanceSquared).forEach { ranked ->
 					val candidate = ranked.candidate
-					add(BlockTarget(candidate.pos, blockBox(candidate.pos), Target(rule, rule.name)))
+					val name = rule.shownName()
+					val label = if (rule.labelDetailsEnabled) EspMarks.label(name, sqrt(ranked.distanceSquared), null, null) else name
+					add(BlockTarget(candidate.pos, blockBox(candidate.pos), Target(rule, name, label)))
 				}
 			}
 		}
-		blockTargets = selected
+		blockMatches = selected.groupingBy { it.target.rule.id }.eachCount()
+		blockTargets = EspMarks.marked(selected) { it.target.rule }
+		blockArrows = blockTargets.filter { it.target.rule.arrowEnabled }
+			.distinctBy { it.target.rule.id }
+			.map { ArrowTarget(NO_ENTITY, it.pos.x + 0.5, it.pos.y + 0.5, it.pos.z + 0.5, it.target.color) }
 		lastBlockSelectionPosition = playerPosition
 		lastBlockSelectionVersion = blockCacheVersion
-		handleNewTargets(seenBlocks, selected.map { it.target.rule to it.pos.asLong() })
+		handleNewTargets(seenBlocks, selected.map { it.target to it.pos.asLong() })
 	}
 
 	private fun collectBlockCandidates(
@@ -623,21 +749,32 @@ object CustomEspFeature {
 			labels.firstOrNull { matchesName(rule, it.nameText) }?.let { return it.text }
 			entityNameCache.nameTexts().firstOrNull { matchesName(rule, it) }?.let { return it.text }
 		}
-		if (rule.kind() == EspTargetKind.LOOKS_LIKE && entity.customName == null && rule.name.isNotBlank()) return rule.name
+		if ((rule.kind() == EspTargetKind.LOOKS_LIKE || rule.kind() == EspTargetKind.SKIN) && entity.customName == null) return rule.shownName()
 		val direct = entityNameCache.names().firstOrNull { it.isNotBlank() }
 		return direct ?: entity.type.description.string
 	}
 
-	/** Plays the sound of every rule that has a target it did not have in the scans before. */
-	private fun <K : Any> handleNewTargets(seen: EspSeenTargets<K>, matches: List<Pair<EspRule, K>>) {
+	/** Plays the sound and shows the title of every rule that has a target it did not have in the scans before. */
+	private fun <K : Any> handleNewTargets(seen: EspSeenTargets<K>, matches: List<Pair<Target, K>>) {
 		seen.startScan(tick)
-		for ((rule, key) in matches) {
-			if (!seen.mark(rule.id, key) || !rule.soundEnabled) continue
-			val lastSound = lastSoundTickByRule[rule.id] ?: Int.MIN_VALUE / 2
-			if (tick - lastSound < SOUND_COOLDOWN_TICKS) continue
-			SoundCatalog.playMaster(rule.soundId, rule.soundPitch, rule.soundVolume)
-			lastSoundTickByRule[rule.id] = tick
+		for ((target, key) in matches) {
+			val rule = target.rule
+			if (!seen.mark(rule.id, key) || !rule.soundEnabled && !rule.titleEnabled) continue
+			val lastAlert = lastAlertTickByRule[rule.id] ?: Int.MIN_VALUE / 2
+			if (tick - lastAlert < ALERT_COOLDOWN_TICKS) continue
+			if (rule.soundEnabled) SoundCatalog.playMaster(rule.soundId, rule.soundPitch, rule.soundVolume)
+			if (rule.titleEnabled) showTitle(target)
+			lastAlertTickByRule[rule.id] = tick
 		}
+	}
+
+	private fun showTitle(target: Target) {
+		val hud = Minecraft.getInstance().gui.hud
+		val title = EspMarks.plainName(target.name).take(MAX_TITLE_LENGTH)
+		val ruleName = target.rule.shownName()
+		hud.setTimes(TITLE_FADE_IN_TICKS, TITLE_STAY_TICKS, TITLE_FADE_OUT_TICKS)
+		hud.setSubtitle(if (ruleName.equals(title, ignoreCase = true)) Component.empty() else Component.literal(ruleName))
+		hud.setTitle(Component.literal(title).withStyle { it.withColor(TextColor.fromRgb(target.color)) })
 	}
 
 	private fun rebuildBlockQueue(center: ChunkPos, radius: Int) {
@@ -712,9 +849,8 @@ object CustomEspFeature {
 	}
 
 	private fun clearRuntime(keepRules: Boolean) {
-		entityTargets = emptyMap()
-		blockTargets = emptyList()
-		glowColors.clear()
+		clearEntityTargets()
+		clearBlockTargets()
 		blockCandidatesByChunk.clear()
 		blockScanQueue.clear()
 		blockCandidateCount = 0
@@ -729,14 +865,13 @@ object CustomEspFeature {
 		resetRenderCounts()
 		seenEntities.clear()
 		seenBlocks.clear()
-		lastSoundTickByRule.clear()
+		lastAlertTickByRule.clear()
 		activeCommissions = emptySet()
 		goblinRaidSources = emptySet()
 		raffleSources = emptySet()
 		lastBlockCenter = null
 		lastBlockRadius = -1
 		lastBlockRuleSignature = emptyList()
-		collapsedDisplayTargets = 0
 		scanCountdown = 0
 		commissionScanCountdown = 0
 		refreshCountdown = 0
@@ -745,8 +880,8 @@ object CustomEspFeature {
 
 	private class RuleLook(val look: EspLook, val type: EntityType<*>)
 
-	/** [relativeBox] is the box around the entity's position when its hitbox does not show what one sees. */
-	private data class Target(val rule: EspRule, val label: String, val relativeBox: AABB? = null) {
+	/** [name] says what it is, [label] is the text above it. [relativeBox] is the box around the entity's position when its hitbox does not show what one sees. */
+	private data class Target(val rule: EspRule, val name: String, val label: String = name, val relativeBox: AABB? = null) {
 		val color = ClientColor.parseRgb(rule.colorHex) ?: DEFAULT_COLOR
 		val red = color ushr 16 and 0xFF
 		val green = color ushr 8 and 0xFF
@@ -755,6 +890,10 @@ object CustomEspFeature {
 		val greenFloat = green / 255.0f
 		val blueFloat = blue / 255.0f
 	}
+
+	/** An entity, or without one ([NO_ENTITY]) a fixed place. */
+	private class ArrowTarget(val entityId: Int, val x: Double, val y: Double, val z: Double, val color: Int)
+
 	private data class AssociatedLabel(val labelId: Int, val text: String) {
 		val nameText = NameText(text)
 	}
@@ -800,7 +939,17 @@ object CustomEspFeature {
 	private const val MAX_BLOCK_CANDIDATES = 16_000
 	private const val MAX_BLOCK_CANDIDATES_PER_CHUNK = 4_096
 	private const val BLOCK_REFRESH_TICKS = 100
-	private const val SOUND_COOLDOWN_TICKS = 40
+	private const val ALERT_COOLDOWN_TICKS = 40
+	private const val TITLE_FADE_IN_TICKS = 3
+	private const val TITLE_STAY_TICKS = 30
+	private const val TITLE_FADE_OUT_TICKS = 8
+	private const val MAX_TITLE_LENGTH = 40
+	private const val NO_ENTITY = -1
+	private const val ARROW_MARGIN = 20
+	private const val ARROW_SCALE = 2
+	/** Keeps the arrow readable over bright ground. */
+	private const val ARROW_SHADOW = 0xA0000000.toInt()
+	private const val OPAQUE = 0xFF000000.toInt()
 	private const val SEEN_EXPIRY_TICKS = 100
 	private const val ENTITY_BOX_EXPANSION = 0.04
 	private const val PEST_BOX_EXPANSION_XZ = 0.28

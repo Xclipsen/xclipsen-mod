@@ -13,11 +13,15 @@ enum class EspNearbyWhat(val displayName: String) {
 
 /** The target of a rule that finds a thing and everything like it. */
 data class EspSuggestion(val kind: EspTargetKind, val filter: String) {
-	/** A new rule for it, called [name]; its islands and looks are the defaults of a new rule. */
+	/** A new rule for it; its islands and looks are the defaults of a new rule. */
 	fun toRule(name: String): EspRule = EspRule.newRule(kind).also {
 		it.filterValue = EspRule.normalizeFilter(kind, filter)
-		it.name = EspRule.cleanText(name, EspRule.MAX_NAME_LENGTH).ifBlank { it.name }
+		it.name = ruleName(name)
 	}
+
+	/** [label] for a target that says nothing to a reader (a texture, a look), blank for one that names itself. */
+	fun ruleName(label: String): String =
+		if (kind == EspTargetKind.SKIN || kind == EspTargetKind.LOOKS_LIKE) EspRule.cleanText(label, EspRule.MAX_NAME_LENGTH) else ""
 }
 
 /** One entity as the nearby scan reads it. */
