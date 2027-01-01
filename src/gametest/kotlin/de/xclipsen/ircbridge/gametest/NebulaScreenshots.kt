@@ -3,7 +3,6 @@ package de.xclipsen.ircbridge.gametest
 import com.mojang.blaze3d.platform.InputConstants
 import de.xclipsen.ircbridge.ActivityProfile
 import de.xclipsen.ircbridge.BridgeConfig
-import de.xclipsen.ircbridge.ConfigSection
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import de.xclipsen.ircbridge.XclipsenNebulaScreen
 import de.xclipsen.ircbridge.settings.SettingsRow
@@ -383,7 +382,10 @@ internal class NebulaProbe(private val screen: XclipsenNebulaScreen) {
 		return Box(Reflect.int(screen, "contentLeft"), y, Reflect.int(screen, "contentRight"), y + height)
 	}
 
-	fun moduleOn(section: String): Boolean = ConfigSection.valueOf(section).isEnabled(field("workingCopy") as BridgeConfig)
+	fun moduleOn(section: String): Boolean {
+		val row = rows().first { sectionOf(it) == section }
+		return Reflect.call(Reflect.get(row, "section")!!, "isEnabled", field("workingCopy")) as Boolean
+	}
 
 	fun railBox(label: String): Box = PanelProbe(panel).railBox(label)
 
