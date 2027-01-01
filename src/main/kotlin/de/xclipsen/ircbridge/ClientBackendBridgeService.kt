@@ -599,6 +599,25 @@ class ClientBackendBridgeService(
 		}
 	}
 
+	/** One call of a route for the signed-in account; null without an answer or credential. Blocks. */
+	internal fun callModBackend(method: String, path: String, body: String?, sessionGeneration: Long): ModBackendReply? {
+		if (activeModBackendBaseUrl(config).isBlank()) return null
+		return try {
+			val authenticated = authenticatedModBackendRequest(modBackendUrl(path), sessionGeneration) ?: return null
+			val publisher = body?.let(HttpRequest.BodyPublishers::ofString) ?: HttpRequest.BodyPublishers.noBody()
+			val response = httpClient.send(authenticated.builder.method(method, publisher).build(), HttpResponse.BodyHandlers.ofString())
+			lastHttpStatus = response.statusCode()
+			reportIfCredentialRejected(response.statusCode(), authenticated.credential)
+			ModBackendReply(response.statusCode(), response.body())
+		} catch (exception: IOException) {
+			logger.debug("{} {} failed", method, path, exception)
+			null
+		} catch (exception: InterruptedException) {
+			Thread.currentThread().interrupt()
+			null
+		}
+	}
+
 	/** The lifetime record of profit tracker [kind] of the signed-in account; null without an answer or credential. */
 	fun fetchTracker(kind: String, sessionGeneration: Long = ClientSessionLifecycle.snapshot()): BackendTrackerState? {
 		if (activeModBackendBaseUrl(config).isBlank() || !TRACKER_KIND_PATTERN.matches(kind)) return null
@@ -1258,3 +1277,6 @@ class ClientBackendBridgeService(
 		}
 	}
 }
+
+/** What the mod backend answered to a call of [ClientBackendBridgeService.callModBackend]. */
+internal class ModBackendReply(val status: Int, val body: String)

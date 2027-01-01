@@ -585,6 +585,8 @@ class BridgeConfig {
 	@JvmField var uiLastSection: String = ""
 	/** Sizes the player dragged in the menu, by [MenuDimension.key]; a missing one has its default. */
 	@JvmField var menuLayout: MutableMap<String, Double> = mutableMapOf()
+	/** Macro runs and a backup of the settings go to the mod backend, see [PlayerSync]. */
+	@JvmField var backendSyncEnabled: Boolean = false
 	/** The modules kept on top of the module list, see [ModuleFavorites]. */
 	@JvmField var menuFavorites: MutableList<String> = mutableListOf()
 	@JvmField var hudElements: MutableMap<String, HudElementPlacement> = mutableMapOf()
@@ -1041,6 +1043,7 @@ class BridgeConfig {
 		it.uiLastSection = uiLastSection
 		it.menuLayout = menuLayout.toMutableMap()
 		it.menuFavorites = menuFavorites.toMutableList()
+		it.backendSyncEnabled = backendSyncEnabled
 		it.hudElements = hudElements.mapValues { entry -> entry.value.copy() }.toMutableMap()
 	}
 }
