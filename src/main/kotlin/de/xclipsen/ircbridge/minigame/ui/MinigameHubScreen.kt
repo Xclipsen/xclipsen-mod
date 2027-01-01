@@ -128,6 +128,11 @@ class MinigameHubScreen(
 		if (initialNotice != null) notice(initialNotice, error = false)
 	}
 
+	override fun openEntry(key: String) {
+		select(key)
+		openDetail()
+	}
+
 	/** Selects [gameId] in the list and its form (used when returning from a match). */
 	fun select(gameId: String) {
 		val item = items.firstOrNull { (it.key as MinigameDefinition).id == gameId } ?: return

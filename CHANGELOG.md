@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Modules: favorites stand on top of the list. Click the star in a row, press Ctrl+D, or drag the module up; drag favorites among each other to sort them and down into the list to take one out.
+- Menu search: it also finds your waypoints and groups, ESP rules, dailies, profiles and the games; a click opens the tab with that entry selected.
 - HUD editor: it has the tabs of the menu. Drag a corner of an element to change its size, mark several with Ctrl+click or Shift+drag (Ctrl+A for all) and move them together; a dragged element snaps to the edges and middles of the others and of the screen, with a line that shows it (hold Alt to move freely). Arrow keys move by one pixel, with Shift by ten, and Delete puts an element back to its default place. Every change is saved at once and Ctrl+Z takes it back, also "Reset all".
 - HUD elements you never moved no longer lie on top of each other: one whose default place is taken stands below the other.
 - Minigames: the boards have the blue-grey of the new menu instead of violet.

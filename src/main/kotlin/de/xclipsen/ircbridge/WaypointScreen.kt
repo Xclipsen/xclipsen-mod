@@ -646,6 +646,8 @@ class WaypointScreen(
 		openDetail()
 	}
 
+	override fun openEntry(key: String) = edit(key.substringBefore(':').toInt(), key.substringAfter(':').toInt())
+
 	private fun pointAt(groupIndex: Int, waypointIndex: Int): XclipsenWaypoint? = groups.getOrNull(groupIndex)?.waypoints?.getOrNull(waypointIndex)
 
 	override fun isMarked(groupIndex: Int, waypointIndex: Int): Boolean =

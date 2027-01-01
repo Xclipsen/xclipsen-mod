@@ -359,7 +359,7 @@ internal class NebulaProbe(private val screen: XclipsenNebulaScreen) {
 
 	private fun rows(): List<Any> {
 		Reflect.call(screen, "ensureRows")
-		return (field("moduleRows") as List<*>).filterNotNull()
+		return (field("itemRows") as List<*>).filterNotNull()
 	}
 
 	private fun sectionOf(row: Any): String? = (Reflect.get(row, "section") as Enum<*>?)?.name
@@ -385,6 +385,17 @@ internal class NebulaProbe(private val screen: XclipsenNebulaScreen) {
 		val y = clipTop + top - Reflect.int(screen, "scroll")
 		return Box(Reflect.int(screen, "contentLeft"), y, Reflect.int(screen, "contentRight"), y + height)
 	}
+
+	/** The box of the result of another tab called [name]. */
+	fun entryBox(name: String): Box {
+		val row = rows().firstOrNull { Reflect.get(it, "entry") != null && Reflect.get(it, "name") == name } ?: throw AssertionError("The search shows no entry \"$name\"")
+		val height = Reflect.constant(XclipsenNebulaScreen::class.java, "ROW_HEIGHT") as Int
+		val y = Reflect.int(field("listClip")!!, "top") + Reflect.int(row, "top") - Reflect.int(screen, "scroll")
+		return Box(Reflect.int(screen, "contentLeft"), y, Reflect.int(screen, "contentRight"), y + height)
+	}
+
+	/** The star in the row of [section]. */
+	fun starX(): Double = (Reflect.call(screen, "starLeft") as Int) + 4.0
 
 	fun moduleOn(section: String): Boolean {
 		val row = rows().first { sectionOf(it) == section }

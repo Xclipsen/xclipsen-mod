@@ -36,6 +36,8 @@ enum class XclipsenIcon {
 	FILTER,
 	/** A small cross that takes an entry away, e.g. on a chip. */
 	CROSS,
+	/** A favorite. */
+	STAR,
 }
 
 /**

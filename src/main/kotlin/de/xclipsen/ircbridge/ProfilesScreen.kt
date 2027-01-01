@@ -61,6 +61,11 @@ class ProfilesScreen(
 		refreshDerived()
 	}
 
+	override fun openEntry(key: String) {
+		profiles.firstOrNull { it.id == key }?.let { selectItem(itemFor(it), open = true) }
+		list.ensureSelectedVisible()
+	}
+
 	// region Base hooks
 
 	override fun footerActions(): List<FooterAction> = listOf(

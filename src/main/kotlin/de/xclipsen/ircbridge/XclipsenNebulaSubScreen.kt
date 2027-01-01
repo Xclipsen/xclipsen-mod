@@ -310,6 +310,9 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	/** A click on the chevron of [item] (or Left/Right while the list has focus); expand or collapse it. */
 	protected open fun onListExpand(item: XclipsenNebulaList.Item) {}
 
+	/** Selects the entry [key] names ([MenuEntry.key]) and shows its form; the menu's search opened the screen for it. */
+	internal open fun openEntry(key: String) {}
+
 	/** A right-click on [item] (already selected) at [mouseX], [mouseY]; open a menu with [openContextMenu]. */
 	protected open fun onListContextMenu(item: XclipsenNebulaList.Item, mouseX: Int, mouseY: Int) {}
 

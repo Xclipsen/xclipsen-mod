@@ -491,6 +491,8 @@ executor.execute {
 - **Icons:** `XclipsenIcons.draw(graphics, XclipsenIcon.MINING, x, y, tint)`. These are 9×9 masks in
   `assets/xclipsen/textures/gui/nebula_icons.png`, in enum order. A new icon is a new enum entry plus its mask in the
   atlas. No emojis or Unicode glyphs as icons.
+- **Menu search:** `MenuEntries.all` lists what the search finds on the other tabs. A new page with entries of its own adds
+  them there and selects one in `openEntry(key)`.
 - **Motion:** only `XclipsenMotion` (`progress(start, STANDARD_MILLIS)`, `easeOutCubic`, `fade`, `lerpColor`). A start
   of `0L` means idle. Respect `uiAnimationsEnabled`.
 - **Text:** player-facing strings are English (`EnglishMessagesTest`). MC 26.3 screens render in
