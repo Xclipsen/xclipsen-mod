@@ -36,7 +36,7 @@ import java.util.Locale
 class DailiesScreen(
 	parent: Screen?,
 	mod: XclipsenIrcBridgeClient,
-) : XclipsenNebulaSubScreen(parent, mod, ConfigSection.DAILIES, "Dailies", "Search dailies (Ctrl+F)") {
+) : XclipsenNebulaSubScreen(parent, mod, ConfigSection.DAILIES, "Dailies", "Search dailies (Ctrl+F)", menuTab = XclipsenMenuTab.DAILIES) {
 	private enum class Mode { OVERVIEW, CHOOSE }
 
 	/** What the overview shows; kept for the session so reopening shows the same view. */

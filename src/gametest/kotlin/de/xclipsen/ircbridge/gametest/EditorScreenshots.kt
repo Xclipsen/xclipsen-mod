@@ -686,12 +686,10 @@ object EditorScreenshots : ScreenshotProvider {
 		waitTicks(SETTLE_TICKS)
 	}
 
+	/** Scrolls the form to its group [label]. */
 	private fun ScreenshotDriver.clickTab(label: String) {
-		val box = sub { it.panel().tabBox(label) }
-		click(box.centerX, box.centerY)
+		sub { it.panel().revealGroup(label) }
 		waitTicks(2)
-		val active = sub { it.panel().activeTabLabel() }
-		if (active != label) throw AssertionError("Expected the \"$label\" tab, found \"$active\"")
 	}
 
 	private fun ScreenshotDriver.clickFooter(label: String) {

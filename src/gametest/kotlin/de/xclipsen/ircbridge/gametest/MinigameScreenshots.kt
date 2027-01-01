@@ -235,13 +235,10 @@ object MinigameScreenshots : ScreenshotProvider {
 		waitTicks(2)
 	}
 
+	/** Scrolls the form to its group [label]. */
 	private fun ScreenshotDriver.clickTab(label: String) {
-		val box = hub { it.panel().tabBox(label) }
-		click(box.centerX, box.centerY)
-		parkCursor()
+		hub { it.panel().revealGroup(label) }
 		waitTicks(2)
-		val active = hub { it.panel().activeTabLabel() }
-		if (active != label) throw AssertionError("Expected the \"$label\" tab, found \"$active\"")
 	}
 
 	private fun <T> ScreenshotDriver.hub(block: (SubScreenProbe) -> T): T = subScreen(block)

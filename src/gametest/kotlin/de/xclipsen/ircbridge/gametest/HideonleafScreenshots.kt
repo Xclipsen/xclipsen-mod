@@ -46,6 +46,7 @@ object HideonleafScreenshots : ScreenshotProvider {
 		if (shown.toSet() != setOf(HELPER, MACRO)) throw AssertionError("The search for \"hideonleaf\" shows $shown instead of the two Hideonleaf modules")
 		parkAndCapture("search")
 
+		clearSearch()
 		selectCard(MACRO)
 		parkAndCapture("macro")
 		for (tab in listOf("Behaviour", "Safety", "Display")) {
@@ -63,25 +64,28 @@ object HideonleafScreenshots : ScreenshotProvider {
 		waitTicks(2)
 		if (nebula { it.panelField("soundRow") } != null) throw AssertionError("Escape did not close the sound picker")
 
-		selectCard(HELPER)
+		if (nebula { (it.field("openSection") as Enum<*>?)?.name } != HELPER) selectCard(HELPER)
 		parkAndCapture("helper")
 	}
 
 	/** Clicks the text of the module card [section] (not its switch), which shows the module's settings. */
 	private fun ScreenshotDriver.selectCard(section: String) {
-		val card = nebula { it.cardBox(section) }
-		click(card.left + 12.0, card.centerY + 6.0)
+		val card = nebula { it.revealRow(section) }
+		click(card.left + 40.0, card.centerY)
 		waitTicks(SETTLE_TICKS)
-		val selected = nebula { (it.field("selected") as Enum<*>?)?.name }
-		if (selected != section) throw AssertionError("Clicking the $section card selected $selected")
+		val selected = nebula { (it.field("openSection") as Enum<*>?)?.name }
+		if (selected != section) throw AssertionError("Clicking the row of $section opened $selected")
 	}
 
 	private fun ScreenshotDriver.clickTab(label: String) {
-		val box = nebula { it.tabBox(label) }
-		click(box.centerX, box.centerY)
+		nebula { it.revealGroup(label) }
 		waitTicks(2)
-		val active = nebula { it.activeTabLabel() }
-		if (active != label) throw AssertionError("Expected the \"$label\" tab, found \"$active\"")
+	}
+
+	/** Leaves the search; the list shows the category again. */
+	private fun ScreenshotDriver.clearSearch() {
+		pressKey(InputConstants.KEY_ESCAPE)
+		waitTicks(2)
 	}
 
 	private fun ScreenshotDriver.parkAndCapture(label: String) {

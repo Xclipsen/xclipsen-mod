@@ -26,7 +26,7 @@ import java.util.UUID
 class ProfilesScreen(
 	parent: Screen?,
 	mod: XclipsenIrcBridgeClient,
-) : XclipsenNebulaSubScreen(parent, mod, ConfigSection.PROFILES, "Profiles") {
+) : XclipsenNebulaSubScreen(parent, mod, ConfigSection.PROFILES, "Profiles", menuTab = XclipsenMenuTab.PROFILES) {
 	/** The ids of the sound and particle sets, Default (blank) first, and their names. */
 	private val effectSets: Map<String, String> = linkedMapOf("" to EffectSets.DEFAULT_NAME) + mod.config().effectSets.associate { it.id to it.name }
 	private val profiles = mod.config().activityProfiles.map(ActivityProfile::copy).toMutableList()

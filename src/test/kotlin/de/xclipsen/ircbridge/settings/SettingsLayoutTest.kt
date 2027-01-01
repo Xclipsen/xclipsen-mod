@@ -1,14 +1,12 @@
 package de.xclipsen.ircbridge.settings
 
 import de.xclipsen.ircbridge.BridgeConfig
-import de.xclipsen.ircbridge.ConfigCategory
 import de.xclipsen.ircbridge.ConfigSection
 import net.minecraft.SharedConstants
 import net.minecraft.server.Bootstrap
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -26,24 +24,7 @@ class SettingsLayoutTest {
 	}
 
 	@Test
-	fun `groups become tabs from eight settings on`() {
-		val small = moduleSettings(ConfigSection.CHAT) {
-			group("A", toggles(4, "a"))
-			group("B", toggles(3, "b"))
-		}
-		val large = moduleSettings(ConfigSection.CHAT) {
-			group("A", toggles(4, "a"))
-			group("B", toggles(4, "b"))
-		}
-		val oneGroup = moduleSettings(ConfigSection.CHAT) { group("A", toggles(12, "a")) }
-		assertFalse(small.usesTabs)
-		assertTrue(large.usesTabs)
-		assertFalse(oneGroup.usesTabs, "a single group never becomes a tab strip")
-		assertEquals(8, large.settingCount)
-	}
-
-	@Test
-	fun `caption layout stacks captions and rows with gaps`() {
+	fun `a narrow form is one column with captions and even gaps`() {
 		val module = moduleSettings(ConfigSection.CHAT) {
 			group("General", toggles(2, "t"))
 			group("Alert") {
@@ -52,37 +33,69 @@ class SettingsLayoutTest {
 				text("Text", { "" }, { _, _ -> })
 			}
 		}
-		val layout = SettingsLayout.build(module, 0, 200, BridgeConfig())
+		val layout = SettingsLayout.build(module, 200, BridgeConfig())
 		assertEquals(listOf("General", null, null, "Alert", null, null, null, null, null), layout.rows.map { it.caption })
 		val sound = module.settings[3] as SoundSetting
 		assertSame(sound.volume, layout.rows[6].setting)
 		assertSame(sound.pitch, layout.rows[7].setting)
-		assertEquals(SettingsLayout.TEXT_HEIGHT, layout.rows.last().height)
 		assertEquals(7, layout.focusableRows.size)
 		for (index in 1 until layout.rows.size) {
 			val gap = layout.rows[index].top - layout.rows[index - 1].bottom
 			assertEquals(if (layout.rows[index].caption != null) SettingsLayout.CAPTION_GAP else SettingsLayout.ROW_GAP, gap)
 		}
 		assertEquals(layout.rows.last().bottom, layout.contentHeight)
-		assertSame(layout.rows[1], layout.rowAt(layout.rows[1].top + 1))
-		assertNull(layout.rowAt(layout.rows[0].top + 1), "captions are not hit targets")
+		assertSame(layout.rows[1], layout.rowAt(5, layout.rows[1].top + 1))
+		assertNull(layout.rowAt(5, layout.rows[0].top + 1), "captions are not hit targets")
 	}
 
 	@Test
-	fun `tab layout shows only the selected group without captions`() {
+	fun `a wide form keeps its groups whole and in reading order`() {
 		val module = moduleSettings(ConfigSection.CHAT) {
-			group("A", toggles(4, "a"))
-			group("B", toggles(5, "b"))
+			for (name in listOf("A", "B", "C", "D")) group(name, toggles(4, name))
 		}
-		val layout = SettingsLayout.build(module, 1, 200, BridgeConfig())
-		assertEquals(listOf("B", "A"), layout.tabs.reversed())
-		assertEquals(5, layout.rows.size)
-		assertTrue(layout.rows.all { it.caption == null && it.setting?.label?.startsWith("b") == true })
-		assertEquals(1, module.groupIndexOf(module.settings[6]))
+		val width = SettingsLayout.MIN_COLUMN_WIDTH * 2 + SettingsLayout.COLUMN_GAP
+		assertEquals(2, SettingsLayout.columnsFor(width))
+		assertEquals(1, SettingsLayout.columnsFor(width - 1))
+		assertEquals(SettingsLayout.MAX_COLUMNS, SettingsLayout.columnsFor(5000))
+		val layout = SettingsLayout.build(module, width, BridgeConfig())
+		assertEquals(listOf("A", "B", "C", "D"), layout.rows.mapNotNull { it.caption })
+		val columnOf = HashMap<String, Int>()
+		for (row in layout.rows) {
+			val group = (row.caption ?: row.setting!!.label).take(1)
+			assertEquals(columnOf.getOrPut(group) { row.left }, row.left, "group $group stays in one column")
+			assertTrue(row.right <= width)
+		}
+		assertEquals(listOf(0, 0), listOf("A", "B").map { columnOf[it] })
+		assertEquals(columnOf["C"], columnOf["D"])
+		assertTrue(columnOf.getValue("C") > 0)
+		assertEquals(0, layout.rows.first { it.caption == "C" }.top, "the second column starts at the top")
+		val right = layout.rows.last()
+		assertSame(right, layout.rowAt(right.left + 1, right.top + 1))
+		assertNull(layout.rowAt(SettingsLayout.MIN_COLUMN_WIDTH + 2, right.top + 1), "the gap between the columns")
 	}
 
 	@Test
-	fun `hidden settings take no space and change the visibility mask`() {
+	fun `only a long single group is divided`() {
+		val width = SettingsLayout.MIN_COLUMN_WIDTH * 2 + SettingsLayout.COLUMN_GAP
+		val long = moduleSettings(ConfigSection.CHAT) { group("A", toggles(SettingsLayout.SPLIT_THRESHOLD, "a")) }
+		val short = moduleSettings(ConfigSection.CHAT) { group("A", toggles(SettingsLayout.SPLIT_THRESHOLD - 1, "a")) }
+		assertEquals(2, SettingsLayout.build(long, width, BridgeConfig()).rows.map { it.left }.distinct().size)
+		assertEquals(1, SettingsLayout.build(short, width, BridgeConfig()).rows.map { it.left }.distinct().size)
+	}
+
+	@Test
+	fun `search results are one list without notes and sound sliders`() {
+		val module = moduleSettings(ConfigSection.CHAT) {
+			group("A", toggles(2, "a"))
+			group("B") { sound("Sound", { "" }, { _, _ -> }, { 1f }, { _, _ -> }, { 1f }, { _, _ -> }) }
+		}
+		val layout = SettingsLayout.build(module, 700, BridgeConfig(), listRows = true)
+		assertEquals(module.settings, layout.rows.map { it.setting })
+		assertTrue(layout.rows.all { it.left == 0 && it.width == 700 && it.height == SettingsLayout.LIST_ROW_HEIGHT })
+	}
+
+	@Test
+	fun `hidden settings take no space and change the visibility stamp`() {
 		val module = moduleSettings(ConfigSection.CHAT) {
 			group {
 				toggle("Alert", { it.chatModuleEnabled }, { config, value -> config.chatModuleEnabled = value })
@@ -90,14 +103,12 @@ class SettingsLayoutTest {
 			}
 		}
 		val config = BridgeConfig().also { it.chatModuleEnabled = false }
-		val hidden = SettingsLayout.build(module, 0, 200, config)
+		val hidden = SettingsLayout.build(module, 200, config)
 		assertEquals(1, hidden.rows.size)
-		val maskBefore = SettingsLayout.visibilityMask(module, config)
+		assertTrue(hidden.matches(module, 200, false, SettingsLayout.visibilityStamp(module, config)))
 		config.chatModuleEnabled = true
-		val maskAfter = SettingsLayout.visibilityMask(module, config)
-		assertNotEquals(maskBefore, maskAfter)
-		assertFalse(hidden.matches(module, 0, 200, maskAfter))
-		assertEquals(2, SettingsLayout.build(module, 0, 200, config).rows.size)
+		assertFalse(hidden.matches(module, 200, false, SettingsLayout.visibilityStamp(module, config)))
+		assertEquals(2, SettingsLayout.build(module, 200, config).rows.size)
 	}
 
 	@Test
@@ -116,11 +127,9 @@ class SettingsLayoutTest {
 	}
 
 	@Test
-	fun `declared modules follow the tab rule`() {
+	fun `declared modules name their groups`() {
 		val macro = assertNotNull(ModuleSettingsRegistry.of(ConfigSection.HIDEONLEAF_MACRO))
-		assertTrue(macro.usesTabs)
 		assertEquals(listOf("Start", "Behaviour", "Safety", "Display"), macro.groups.map { it.label })
-		assertFalse(assertNotNull(ModuleSettingsRegistry.of(ConfigSection.PICKAXE_COOLDOWN)).usesTabs)
 		assertNull(ModuleSettingsRegistry.of(ConfigSection.GUI_SCANNER), "modules without settings get no detail panel")
 	}
 
@@ -132,20 +141,10 @@ class SettingsLayoutTest {
 		}
 		val autoKick = assertNotNull(ModuleSettingsRegistry.of(ConfigSection.DUNGEON_AUTOKICK))
 		assertEquals(listOf("Kick", "Limits", "Party Finder"), autoKick.groups.map { it.label })
-		assertTrue(autoKick.usesTabs)
-		assertTrue(assertNotNull(ModuleSettingsRegistry.of(ConfigSection.HIDEONLEAF_HELPER)).usesTabs)
-		assertFalse(assertNotNull(ModuleSettingsRegistry.of(ConfigSection.MINING_SPREAD)).usesTabs)
 		val slayer = assertNotNull(ModuleSettingsRegistry.of(ConfigSection.SLAYER))
 		assertEquals(listOf("Blaze", "RNG Meter", "Announcer"), slayer.groups.map { it.label })
-		assertTrue(slayer.usesTabs)
 		val experiments = assertNotNull(ModuleSettingsRegistry.of(ConfigSection.EXPERIMENTS))
 		assertEquals(listOf("Solvers", "Macro", "Timing"), experiments.groups.map { it.label })
-		assertTrue(experiments.usesTabs)
-		assertTrue(assertNotNull(ModuleSettingsRegistry.of(ConfigSection.MOB_KILLING)).usesTabs)
-		assertTrue(assertNotNull(ModuleSettingsRegistry.of(ConfigSection.FIRE_FREEZE)).usesTabs)
-		assertTrue(assertNotNull(ModuleSettingsRegistry.of(ConfigSection.DAILIES)).usesTabs)
-		assertFalse(assertNotNull(ModuleSettingsRegistry.of(ConfigSection.MOB_MODEL)).usesTabs)
-		assertFalse(assertNotNull(ModuleSettingsRegistry.of(ConfigSection.IRC_BRIDGE)).usesTabs)
 	}
 
 	@Test
@@ -160,7 +159,7 @@ class SettingsLayoutTest {
 	fun `cell grids size their row from the cell size that fits`() {
 		val grid = CellGridSetting("Plots", 5, 22, { it.toString() }, { _, _ -> false }, { _, _ -> })
 		val module = moduleSettings(ConfigSection.CHAT) { group { cellGrid("Plots", 5, 22, { it.toString() }, { _, _ -> false }, { _, _ -> }) } }
-		assertEquals(CellGridSetting.LABEL_HEIGHT + 5 * 22 + CellGridSetting.GRID_PAD, SettingsLayout.build(module, 0, 200, BridgeConfig()).rows.single().height)
+		assertEquals(CellGridSetting.LABEL_HEIGHT + 5 * 22 + CellGridSetting.GRID_PAD, SettingsLayout.build(module, 200, BridgeConfig()).rows.single().height)
 		assertEquals(18, grid.cellSize(102), "narrow rows shrink the cells to fit")
 		assertEquals(CellGridSetting.MIN_CELL_SIZE, grid.cellSize(10))
 		assertEquals("24", grid.cellLabels[24])

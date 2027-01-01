@@ -3,7 +3,6 @@ package de.xclipsen.ircbridge.gametest
 import com.mojang.blaze3d.platform.InputConstants
 import de.xclipsen.ircbridge.BridgeConfig
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
-import de.xclipsen.ircbridge.XclipsenNebulaChrome
 import de.xclipsen.ircbridge.XclipsenNebulaScreen
 import de.xclipsen.ircbridge.XclipsenNebulaSubScreen
 import de.xclipsen.ircbridge.mobkill.MobKillingRule
@@ -80,14 +79,6 @@ object MobKillingScreenshots : ScreenshotProvider {
 	// ── Scripts ─────────────────────────────────────────────────────────────
 
 	private fun ScreenshotDriver.settingsTour() = restoring {
-		if (nebula { it.field("compact") } == true) {
-			// The compact ClickGUI shows the selected module's settings in an overlay once its card is clicked.
-			val card = revealCard()
-			click(card.left + 12.0, card.centerY + 6.0)
-			waitTicks(LAYER_TICKS)
-			if (nebula { it.field("overlayOpen") } != true) throw AssertionError("Clicking the Mob Killing card opened no detail overlay")
-			parkAndCapture("overlay")
-		}
 		expectModule()
 		for (tab in listOf("Slayer", "Healing", "Safety")) {
 			clickModuleTab(tab)
@@ -230,30 +221,14 @@ object MobKillingScreenshots : ScreenshotProvider {
 		return form.settings.first { it.label.startsWith("$name ") }.label
 	}
 
-	/** Turns the wheel over the ClickGUI's cards until the module's is there in full. */
-	private fun ScreenshotDriver.revealCard(): Box {
-		repeat(40) {
-			val card = nebula { it.cardBox(SECTION) }
-			val bottom = nebula { it.field("winBottom") as Int } - XclipsenNebulaChrome.PAD
-			if (card.bottom <= bottom) return card
-			hover(card.centerX, bottom - XclipsenNebulaChrome.PAD.toDouble())
-			context.input.scroll(-1.0)
-			waitTicks(1)
-		}
-		throw AssertionError("The Mob Killing card does not scroll into view")
-	}
-
 	private fun ScreenshotDriver.expectModule() {
-		val selected = nebula { (it.field("selected") as Enum<*>?)?.name }
+		val selected = nebula { (it.field("openSection") as Enum<*>?)?.name }
 		if (selected != SECTION) throw AssertionError("The ClickGUI shows $selected, not Mob Killing")
 	}
 
 	private fun ScreenshotDriver.clickModuleTab(label: String) {
-		val box = nebula { it.tabBox(label) }
-		click(box.centerX, box.centerY)
+		nebula { it.revealGroup(label) }
 		waitTicks(2)
-		val active = nebula { it.activeTabLabel() }
-		if (active != label) throw AssertionError("Expected the \"$label\" tab, found \"$active\"")
 	}
 
 	/** Clicks the [index]-th row of the list; the compact layout then shows its form as a layer. */

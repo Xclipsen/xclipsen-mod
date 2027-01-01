@@ -30,7 +30,6 @@ import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.Style
 import net.minecraft.util.FormattedCharSequence
 import java.util.IdentityHashMap
-import java.util.Locale
 
 /**
  * The shared renderer and input handler of a declarative [SettingsForm]: the rows of every setting kind in columns

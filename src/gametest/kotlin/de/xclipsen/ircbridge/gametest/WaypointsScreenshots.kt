@@ -38,7 +38,7 @@ object WaypointsScreenshots : ScreenshotProvider {
 
 		screens.register(
 			name = "waypoints-options",
-			description = "The Waypoints module's options in the Nebula ClickGUI: the General and Etherwarp tabs",
+			description = "The Waypoints module's options in the Nebula ClickGUI: its General and Etherwarp groups",
 			needsWorld = true,
 			script = { optionsTour() },
 		) { client -> openOptions(client) }
@@ -209,25 +209,21 @@ object WaypointsScreenshots : ScreenshotProvider {
 
 	private fun ScreenshotDriver.optionsTour() {
 		val screen = onClient { it.gui.screen() } as? XclipsenNebulaScreen ?: throw AssertionError("Expected the Nebula ClickGUI")
-		val selected = onClient { (Reflect.get(screen, "selected") as Enum<*>?)?.name }
+		val selected = onClient { (Reflect.get(screen, "openSection") as Enum<*>?)?.name }
 		if (selected != "WAYPOINTS") throw AssertionError("The ClickGUI opened on $selected, not on Waypoints")
 		parkAndCapture("general")
 		val panel = onClient { PanelProbe(Reflect.get(screen, "panel")!!) }
-		val tab = onClient { panel.tabBox("Etherwarp") }
-		click(tab.centerX, tab.centerY)
+		onClient { panel.revealGroup("Etherwarp") }
 		waitTicks(2)
-		if (onClient { panel.activeTabLabel() } != "Etherwarp") throw AssertionError("The Etherwarp tab did not open")
 		parkAndCapture("etherwarp")
 	}
 
 	// ── Helpers ─────────────────────────────────────────────────────────────
 
+	/** Scrolls the form to its group [label]. */
 	private fun ScreenshotDriver.clickTab(label: String) {
-		val box = sub { it.panel().tabBox(label) }
-		click(box.centerX, box.centerY)
+		sub { it.panel().revealGroup(label) }
 		waitTicks(2)
-		val active = sub { it.panel().activeTabLabel() }
-		if (active != label) throw AssertionError("Expected the \"$label\" tab, found \"$active\"")
 	}
 
 	private fun ScreenshotDriver.clickFooter(label: String) {

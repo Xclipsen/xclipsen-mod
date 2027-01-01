@@ -153,7 +153,7 @@ internal class SettingsLayout private constructor(
 			for (pieces in settings) {
 				val previous = result.lastOrNull()
 				val joins = previous != null && (pieces.first().setting is NoteSetting || previous.last().caption != null)
-				if (joins) previous!!.addAll(pieces) else result += pieces.toMutableList()
+				if (joins) previous.addAll(pieces) else result += pieces.toMutableList()
 			}
 			return result
 		}

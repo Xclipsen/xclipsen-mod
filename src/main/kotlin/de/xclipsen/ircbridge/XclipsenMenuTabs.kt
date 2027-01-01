@@ -1,6 +1,5 @@
 package de.xclipsen.ircbridge
 
-import de.xclipsen.ircbridge.minigame.client.MinigameController
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
@@ -32,21 +31,8 @@ enum class XclipsenMenuTab(val label: String) {
 			PROFILES -> mod.openProfilesEditorScreen(parent)
 			EFFECTS -> mod.openSoundManagerScreen(parent)
 			MACROS -> mod.openMacroLauncherScreen(parent)
-			GAMES -> MinigameController.openHub(parent)
+			GAMES -> mod.minigames().openHub(parent)
 			HUD -> mod.openHudEditorScreen(parent)
-		}
-	}
-
-	companion object {
-		/** The tab that edits what [section] is about; null for a module without an editor of its own. */
-		internal fun of(section: ConfigSection?): XclipsenMenuTab? = when (section) {
-			ConfigSection.WAYPOINTS -> WAYPOINTS
-			ConfigSection.CUSTOM_ESP -> ESP
-			ConfigSection.DAILIES -> DAILIES
-			ConfigSection.PROFILES -> PROFILES
-			ConfigSection.SOUND_MANAGER, ConfigSection.PARTICLE_MANAGER -> EFFECTS
-			ConfigSection.MINIGAMES -> GAMES
-			else -> null
 		}
 	}
 }

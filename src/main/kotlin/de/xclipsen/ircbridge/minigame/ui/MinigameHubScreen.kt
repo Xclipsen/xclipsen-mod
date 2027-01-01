@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge.minigame.ui
 import com.google.gson.JsonObject
 import de.xclipsen.ircbridge.ConfigSection
 import de.xclipsen.ircbridge.XclipsenIcon
+import de.xclipsen.ircbridge.XclipsenMenuTab
 import de.xclipsen.ircbridge.XclipsenMotion
 import de.xclipsen.ircbridge.XclipsenNebulaChrome
 import de.xclipsen.ircbridge.XclipsenNebulaList
@@ -51,7 +52,7 @@ class MinigameHubScreen(
 	private val controller: MinigameController,
 	initialGameId: String?,
 	initialNotice: String? = null,
-) : XclipsenNebulaSubScreen(parent, controller.mod, ConfigSection.MINIGAMES, "Minigame Hub"), MinigameUiScreen {
+) : XclipsenNebulaSubScreen(parent, controller.mod, ConfigSection.MINIGAMES, "Minigame Hub", menuTab = XclipsenMenuTab.GAMES), MinigameUiScreen {
 	private val listener = MinigameController.Listener(::onEvent)
 	private val items: List<XclipsenNebulaList.Item> = MinigameCatalog.all.map { game ->
 		XclipsenNebulaList.Item(game).apply {

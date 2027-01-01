@@ -580,13 +580,12 @@ private class OnlineScenario(private val driver: ScreenshotDriver, private val s
 		driver.waitTicks(2)
 	}
 
-	/** Shows the hub form's Online tab (invites by name, lobby codes). */
+	/** Shows the hub form's Online group (invites by name, lobby codes). */
 	private fun openOnlineTab() {
-		val box = subScreen { probe ->
+		subScreen { probe ->
 			if (probe.screen !is MinigameHubScreen) throw AssertionError("The hub is not open")
-			probe.panel().tabBox("Online")
+			probe.panel().revealGroup("Online")
 		}
-		driver.click(box.centerX, box.centerY)
 		driver.parkCursor()
 		driver.waitTicks(2)
 	}

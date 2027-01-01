@@ -8,6 +8,7 @@ import de.xclipsen.ircbridge.ProfilesFeature
 import de.xclipsen.ircbridge.XclipsenContextMenu
 import de.xclipsen.ircbridge.XclipsenIcon
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
+import de.xclipsen.ircbridge.XclipsenMenuTab
 import de.xclipsen.ircbridge.XclipsenNebulaChrome
 import de.xclipsen.ircbridge.XclipsenNebulaList
 import de.xclipsen.ircbridge.XclipsenNebulaSubScreen
@@ -67,7 +68,7 @@ abstract class EffectLevelsScreen internal constructor(
 	mod: XclipsenIrcBridgeClient,
 	section: ConfigSection,
 	private val index: EffectIndex,
-) : XclipsenNebulaSubScreen(parent, mod, section, section.label, "Search ${index.noun} (Ctrl+F)") {
+) : XclipsenNebulaSubScreen(parent, mod, section, section.label, "Search ${index.noun} (Ctrl+F)", menuTab = XclipsenMenuTab.EFFECTS) {
 	protected enum class View { ALL, RECENT, CHANGED, SETS }
 
 	private data class GroupKey(val group: String)

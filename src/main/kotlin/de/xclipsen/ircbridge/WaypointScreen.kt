@@ -38,7 +38,7 @@ class WaypointScreen(
 	mod: XclipsenIrcBridgeClient,
 	/** The group of the config it opens on; without one the first group of the island. */
 	startGroup: Int = -1,
-) : XclipsenNebulaSubScreen(parent, mod, ConfigSection.WAYPOINTS, "Waypoints"), WaypointMapView.Host {
+) : XclipsenNebulaSubScreen(parent, mod, ConfigSection.WAYPOINTS, "Waypoints", menuTab = XclipsenMenuTab.WAYPOINTS), WaypointMapView.Host {
 	private enum class View { DETAILS, MAP, SHARE }
 
 	private val profileId: UUID = Minecraft.getInstance().user.profileId
