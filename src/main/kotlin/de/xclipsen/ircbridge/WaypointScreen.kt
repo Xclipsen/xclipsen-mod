@@ -6,6 +6,7 @@ import de.xclipsen.ircbridge.settings.TextSetting
 import de.xclipsen.ircbridge.settings.settingsForm
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
@@ -18,14 +19,14 @@ import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.util.Collections
 import java.util.IdentityHashMap
-import java.util.Locale
 import java.util.UUID
 
 /**
  * The Waypoints editor on the Nebula sub-screen base. The list shows the groups of one island as a tree: a group row
  * (chevron, checkbox for all of its waypoints, summary) and, while expanded, its waypoints (checkbox, route number,
- * coordinates, etherwarp marker, colour swatch; drag to reorder). The detail pane shows one of three views:
- * the selection's form (group or waypoint settings), the map canvas ([WaypointMapView]) or the import/export form. The
+ * coordinates, etherwarp marker, colour swatch; drag to reorder). Beside it the map ([WaypointMapView]) is always
+ * there, with the selection's form (group or waypoint settings) below; the import/export form takes the place of both.
+ * A window too low for map and form at once shows one of them, switched with the footer's Map button. The
  * former Edit, Group, Share and Options screens are gone: editing happens in the detail forms, sharing in the share view
  * and the module-wide options live in the module's ClickGUI settings.
  *
@@ -38,7 +39,7 @@ class WaypointScreen(
 	mod: XclipsenIrcBridgeClient,
 	/** The group of the config it opens on; without one the first group of the island. */
 	startGroup: Int = -1,
-) : XclipsenNebulaSubScreen(parent, mod, ConfigSection.WAYPOINTS, "Waypoints", menuTab = XclipsenMenuTab.WAYPOINTS), WaypointMapView.Host {
+) : XclipsenNebulaSubScreen(parent, mod, ConfigSection.WAYPOINTS, "Waypoints", menuTab = XclipsenMenuTab.WAYPOINTS, canvasAbove = true, singleLineList = true), WaypointMapView.Host {
 	private enum class View { DETAILS, MAP, SHARE }
 
 	private val profileId: UUID = Minecraft.getInstance().user.profileId
@@ -95,7 +96,7 @@ class WaypointScreen(
 	private var tickCounter = 0
 	private var nameSetting: TextSetting? = null
 
-	private val islandTool = ListTool(XclipsenIcon.PIN, "Choose the island whose waypoints are shown.") { openIslandMenu() }
+	private val islandTool = ListTool(XclipsenIcon.PIN, "Choose the island whose waypoints are shown.", caption = true) { openIslandMenu() }
 
 	private val deleteAction = FooterAction(
 		"Delete",
@@ -126,28 +127,16 @@ class WaypointScreen(
 			confirmLabel = "Confirm",
 			confirmPrompt = { "Press Confirm to close without saving your waypoint changes." },
 			enabled = { dirty },
+			visible = { dirty },
 			action = ::discardAndClose,
-		),
-		FooterAction(
-			"Share",
-			XclipsenIcon.SHARE,
-			tooltip = "Import waypoints from the clipboard or copy them in Skyblocker format.",
-			selected = { view == View.SHARE },
-			action = { showView(if (view == View.SHARE) View.DETAILS else View.SHARE) },
 		),
 		FooterAction(
 			"Map",
 			XclipsenIcon.MAP,
 			tooltip = "Show the top-down map of this island.",
 			selected = { view == View.MAP },
+			visible = { !isSplit() },
 			action = { showView(if (view == View.MAP) View.DETAILS else View.MAP) },
-		),
-		FooterAction(
-			"Waypoint",
-			XclipsenIcon.PLUS,
-			tooltip = "Add a waypoint at the block you are looking at (or where you stand).",
-			enabled = { groups.sumOf { it.waypoints.size } < WaypointFeature.MAX_WAYPOINTS },
-			action = { createWaypoint() },
 		),
 		FooterAction(
 			"Done",
@@ -159,7 +148,15 @@ class WaypointScreen(
 
 	override fun listTools(): List<ListTool> = listOf(
 		islandTool,
-		ListTool(XclipsenIcon.PLUS, "Add a waypoint group on this island.", { groups.size < WaypointFeature.MAX_GROUPS }) { createGroup() },
+		ListTool(
+			XclipsenIcon.PLUS, "Add a waypoint at the block you are looking at (or where you stand).", { totalWaypoints() < WaypointFeature.MAX_WAYPOINTS },
+			label = "Point here", style = XclipsenNebulaChrome.ButtonStyle.PRIMARY,
+		) { createWaypoint() },
+		ListTool(XclipsenIcon.PLUS, "Add a waypoint group on this island.", { groups.size < WaypointFeature.MAX_GROUPS }, label = "Group") { createGroup() },
+		ListTool(
+			XclipsenIcon.SHARE, "Import waypoints from the clipboard or copy them in Skyblocker format.",
+			label = "Share", selected = { view == View.SHARE },
+		) { showView(if (view == View.SHARE) View.DETAILS else View.SHARE) },
 		ListTool(XclipsenIcon.CHEVRON_UP, "Move the selected waypoint up (Up arrow). Rows can also be dragged.", { selectedWaypointIndex > 0 }) { moveSelectedWaypoint(-1) },
 		ListTool(
 			XclipsenIcon.CHEVRON_DOWN,
@@ -172,9 +169,22 @@ class WaypointScreen(
 
 	override fun emptyListText(): String = "No groups on this island"
 
-	override fun emptyDetailText(): String = if (list.items.isEmpty()) "Press + above the list to add a group." else "Select a group or waypoint."
+	override fun emptyDetailText(): String = if (list.items.isEmpty()) "Add a point or a group above the list." else "Select a group or waypoint."
 
-	override fun detailCanvas(): DetailCanvas? = if (view == View.MAP) mapCanvas else null
+	override fun detailCanvas(): DetailCanvas? = if (view == View.MAP || isSplit() && view != View.SHARE) mapCanvas else null
+
+	override fun init() {
+		super.init()
+		refreshIdleStatus()
+	}
+
+	/** A resize can switch between map and form at once and only one of them. */
+	override fun repositionElements() {
+		super.repositionElements()
+		if (isSplit() && view == View.MAP) showView(View.DETAILS)
+		if (detailCanvas() == null) cancelOrderPick("Order picking cancelled: the map was hidden.")
+		refreshIdleStatus()
+	}
 
 	override fun detailTitle(): String = detailTitle
 
@@ -242,16 +252,18 @@ class WaypointScreen(
 			return true
 		}
 		if (orderGroup != null) {
+			// The form stays open beside the map: in one of its fields Enter and Backspace edit the text.
+			val typing = (focused as? EditBox)?.canConsumeInput() == true
 			when (key) {
 				InputConstants.KEY_ESCAPE -> {
 					cancelOrderPick("Order picking cancelled.")
 					return true
 				}
-				InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER -> {
+				InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER -> if (!typing) {
 					finishOrderPick()
 					return true
 				}
-				InputConstants.KEY_BACKSPACE -> {
+				InputConstants.KEY_BACKSPACE -> if (!typing) {
 					mapView.undoOrderPick()
 					return true
 				}
@@ -340,11 +352,6 @@ class WaypointScreen(
 				description = "Click to mark every waypoint of this group as an etherwarp target, or to clear all marks when all are set.",
 				enabledWhen = { group.waypoints.isNotEmpty() },
 			) { toggleAllEtherwarp(group) }
-			button(
-				"Set order on the map",
-				description = "Click the points on the map in their new order; the group becomes an ordered route.",
-				enabledWhen = { group.waypoints.size >= 2 },
-			) { startOrderPick(group) }
 		}
 	}
 
@@ -453,11 +460,13 @@ class WaypointScreen(
 	// region Views
 
 	/** Switches the detail pane; the map and the share form also open the compact layer. */
-	private fun showView(next: View) {
+	private fun showView(wanted: View) {
+		val next = if (wanted == View.MAP && isSplit()) View.DETAILS else wanted
 		// A message of the previous view does not carry over.
 		clearStatus()
-		if (next != View.MAP) cancelOrderPick("Order picking cancelled: the map was hidden.")
 		view = next
+		if (detailCanvas() == null) cancelOrderPick("Order picking cancelled: the map was hidden.")
+		if (isSplit()) relayout()
 		when (next) {
 			View.DETAILS -> panel.setForm(selectionForm())
 			View.MAP -> panel.setForm(null)
@@ -475,7 +484,7 @@ class WaypointScreen(
 		for (island in islands) {
 			entries += XclipsenContextMenu.Action(WaypointFeature.islandDisplayName(island), checked = island == selectedIsland) { selectIsland(island) }
 		}
-		openContextMenu(islandTool.left, islandTool.top + XclipsenNebulaSubScreen.TOOL_SIZE + 2, entries)
+		openContextMenu(islandTool.left, islandTool.top + TOOL_SIZE + 2, entries)
 	}
 
 	private fun selectIsland(island: IslandType) {
@@ -635,6 +644,12 @@ class WaypointScreen(
 		cancelOrderPick("Order picking cancelled.")
 	}
 
+	override fun startOrderPick() {
+		groups.getOrNull(selectedGroupIndex)?.let(::startOrderPick)
+	}
+
+	override fun canPickOrder(): Boolean = (groups.getOrNull(selectedGroupIndex)?.waypoints?.size ?: 0) >= 2
+
 	override fun onOrderPickChanged() {
 		refreshIdleStatus()
 	}
@@ -734,8 +749,9 @@ class WaypointScreen(
 		val groupIndex = groupIndexOf(group)
 		if (groupIndex < 0) return
 		selectItem(itemFor(group), open = false)
-		if (view != View.MAP) showView(View.MAP)
+		if (detailCanvas() == null) showView(View.MAP)
 		orderGroup = group
+		clearKeyboardFocus()
 		mapView.startOrderPick(groupIndex)
 		mapView.centerOnSelection()
 		clearStatus()
@@ -1036,19 +1052,18 @@ class WaypointScreen(
 				val item = items[waypoint] ?: continue
 				item.depth = 1
 				item.title = waypointLabel(group, index, waypoint)
-				item.subtitle = buildString {
-					append(waypoint.x).append(", ").append(waypoint.y).append(", ").append(waypoint.z)
-					if (progress == index) append(" · route is here") else if (nextEtherwarp == index) append(" · next etherwarp")
-				}
+				item.subtitle = "${waypoint.x} ${waypoint.y} ${waypoint.z}"
 				item.check = if (waypoint.enabled) XclipsenNebulaControls.Check.ON else XclipsenNebulaControls.Check.OFF
 				item.dimmed = !waypoint.enabled
 				item.swatch = ClientColor.parseRgb(waypoint.colorHex) ?: WAYPOINT_FALLBACK_RGB
 				item.marker = when {
+					progress == index -> HERE_MARKER
+					nextEtherwarp == index -> NEXT_MARKER
 					waypoint.etherwarpChain -> CHAIN_MARKER
 					waypoint.etherwarp -> ETHERWARP_MARKER
 					else -> ""
 				}
-				item.markerColor = etherwarpColor
+				item.markerColor = if (progress == index) 0 else etherwarpColor
 				item.dragScope = group
 				item.tooltip = WAYPOINT_TOOLTIP
 			}
@@ -1066,7 +1081,7 @@ class WaypointScreen(
 			groupCount++
 			waypointCount += group.waypoints.size
 		}
-		caption = WaypointFeature.islandDisplayName(selectedIsland).uppercase(Locale.ROOT)
+		caption = WaypointFeature.islandDisplayName(selectedIsland)
 		setSubtitle(
 			buildString {
 				append(groupCount).append(if (groupCount == 1) " group · " else " groups · ")
@@ -1088,7 +1103,8 @@ class WaypointScreen(
 		val picking = orderGroup
 		val message = when {
 			picking != null -> "Click the points of ${picking.name} in order: ${mapView.pickedOrder.size}/${picking.waypoints.size} · right-click undoes · Enter finishes · Esc cancels"
-			view == View.MAP -> "Wheel zooms · drag pans · drag the selected point to move it · right-click for a menu"
+			dirty && isSplit() -> "Unsaved changes; Done saves them."
+			detailCanvas() != null -> "Wheel zooms · drag pans · drag the selected point to move it · right-click for a menu"
 			dirty -> "Unsaved changes; Done saves them."
 			else -> ""
 		}
@@ -1096,12 +1112,8 @@ class WaypointScreen(
 	}
 
 	private fun groupSummary(group: XclipsenWaypointGroup, enabledCount: Int, progress: Int?): String = buildString {
-		append(if (group.ordered) "Ordered" else "Normal")
-		append(" · ").append(XclipsenWaypointType.from(group.waypointType).displayName)
-		append(" · ").append(enabledCount).append('/').append(group.waypoints.size)
-		if (progress != null) append(" · at #").append(progress + 1)
-		if (!group.showNames) append(" · names hidden")
-		if (group.requireBlock) append(" · needs block")
+		if (group.ordered) append(if (progress == null) "Route · " else "Route at #${progress + 1} · ")
+		append(enabledCount).append('/').append(group.waypoints.size)
 	}
 
 	private fun waypointLabel(group: XclipsenWaypointGroup, index: Int, waypoint: XclipsenWaypoint): String {
@@ -1277,9 +1289,13 @@ class WaypointScreen(
 		/** Refresh the live route numbers in the rows about once a second. */
 		const val PROGRESS_CHECK_TICKS = 20
 		const val OPACITY_STEP = 0.05
-		const val ETHERWARP_MARKER = "EW"
+		const val ETHERWARP_MARKER = "Warp"
 		/** Etherwarp chain point: the keybind warps on from here. */
-		const val CHAIN_MARKER = "CHAIN"
+		const val CHAIN_MARKER = "Chain"
+		/** The live route continues at this point. */
+		const val HERE_MARKER = "Here"
+		/** The etherwarp keybind warps here next. */
+		const val NEXT_MARKER = "Next"
 		/** The waypoint model's default green, for a colour that does not parse. */
 		const val WAYPOINT_FALLBACK_RGB = 0x00FF00
 		const val COORDINATE_MESSAGE = "Coordinates are outside world bounds."

@@ -163,12 +163,20 @@ internal class SubScreenProbe(val screen: XclipsenNebulaSubScreen) {
 			.firstOrNull { Reflect.get(it, "shown") == true && matches(Reflect.get(it, "label") as String) }
 			?: throw AssertionError("No shown footer button \"$label\" on ${screen.javaClass.simpleName}")
 
+	/** The on-screen box of the list tool labelled [label]. */
+	fun toolBox(label: String): Box {
+		val tool = (Reflect.get(screen, "tools") as List<*>).filterNotNull().firstOrNull { Reflect.get(it, "label") == label }
+			?: throw AssertionError("No list tool \"$label\" on ${screen.javaClass.simpleName}")
+		val top = Reflect.int(tool, "top")
+		return Box(Reflect.int(tool, "left"), top, Reflect.int(tool, "right"), top + XclipsenNebulaSubScreen.LABEL_TOOL_HEIGHT)
+	}
+
 	/** The on-screen box of the [index]-th visible list row. */
 	fun listItemBox(index: Int): Box {
 		val list = Reflect.get(screen, "list") as XclipsenNebulaList
-		val top = Reflect.call(screen, "listRowsTop") as Int + index * (XclipsenNebulaList.ROW_HEIGHT + XclipsenNebulaList.ROW_GAP) - Reflect.int(list, "scroll")
+		val top = Reflect.call(screen, "listRowsTop") as Int + index * (list.rowHeight + XclipsenNebulaList.ROW_GAP) - Reflect.int(list, "scroll")
 		val left = Reflect.int(screen, "listLeft")
 		val right = Reflect.int(screen, "listRight")
-		return Box(left + 4, top, right - 10, top + XclipsenNebulaList.ROW_HEIGHT)
+		return Box(left + 4, top, right - 10, top + list.rowHeight)
 	}
 }
