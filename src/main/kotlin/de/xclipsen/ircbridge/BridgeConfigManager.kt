@@ -714,6 +714,7 @@ class BridgeConfigManager(
 		value.uiAnimationsEnabled = normalizedBoolean(value.uiAnimationsEnabled)
 		value.uiLastCategory = ModuleFilter.normalizedId(value.uiLastCategory)
 		value.uiLastSection = ConfigSection.normalizedId(value.uiLastSection)
+		value.menuLayout = MenuDimension.normalize(value.menuLayout)
 		return value
 	}
 

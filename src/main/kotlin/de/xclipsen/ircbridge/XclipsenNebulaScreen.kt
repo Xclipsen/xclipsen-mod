@@ -95,6 +95,16 @@ class XclipsenNebulaScreen(
 	private val hover = XclipsenMotionSlot(XclipsenMotion.FAST_MILLIS)
 	private val switchMotion = XclipsenMotionSlot(XclipsenMotion.FAST_MILLIS)
 
+	private val grips = XclipsenMenuGrips(object : XclipsenMenuGrips.Host {
+		override val layout: MutableMap<String, Double> get() = workingCopy.menuLayout
+
+		override fun relayout() = computeGeometry()
+
+		override fun saveLayout() {
+			saveWorkingCopy("Failed to save the window size.")
+		}
+	})
+
 	/** A held press on a module's switch, see [wipeTo]. */
 	private var wipe: Wipe? = null
 
@@ -215,6 +225,7 @@ class XclipsenNebulaScreen(
 			val color = if (statusError) XclipsenUiTokens.NEBULA_DANGER else XclipsenUiTokens.NEBULA_TEXT_MUTED
 			context.text(font, statusText, contentLeft, window.bottom - EDGE - font.lineHeight + 2, color, false)
 		}
+		grips.draw(context, accent, mouseX, mouseY, enabled = !panel.blocksPointer())
 		XclipsenNebulaChrome.endWindow(context)
 
 		context.nextStratum()
@@ -315,6 +326,7 @@ class XclipsenNebulaScreen(
 		// Mouse use hides the keyboard focus ring.
 		focusIndex = -1
 		if (panel.clickFirst(click)) return true
+		if (button == InputConstants.MOUSE_BUTTON_LEFT && grips.press(click.x(), click.y(), doubled)) return true
 		val mouseX = click.x().toInt()
 		val target = targetAt(mouseX, click.y().toInt())
 		panel.disarmUnless(target)
@@ -336,7 +348,7 @@ class XclipsenNebulaScreen(
 
 	override fun mouseDragged(click: MouseButtonEvent, offsetX: Double, offsetY: Double): Boolean {
 		if (click.button() < 0) return false
-		if (panel.mouseDragged(click)) return true
+		if (grips.drag(click.x(), click.y()) || panel.mouseDragged(click)) return true
 		wipe?.let {
 			wipeTo(it, click.x().toInt(), click.y().toInt())
 			return true
@@ -347,6 +359,7 @@ class XclipsenNebulaScreen(
 	override fun mouseReleased(click: MouseButtonEvent): Boolean {
 		panel.mouseReleased()
 		wipe = null
+		if (grips.release()) return true
 		if (click.button() < 0) return false
 		return super.mouseReleased(click)
 	}
@@ -679,7 +692,8 @@ class XclipsenNebulaScreen(
 	// region Layout and caches
 
 	private fun computeGeometry() {
-		window = XclipsenNebulaChrome.windowBounds(width, height)
+		window = XclipsenNebulaChrome.windowBounds(width, height, workingCopy.menuLayout)
+		grips.layoutWindow(width, height, window)
 		popupViewport = XclipsenPickerBounds(window.left + 4, window.top + 4, window.right - 4, window.bottom - 4)
 		menuBar.layout(window)
 		contentLeft = window.left + EDGE
@@ -826,7 +840,7 @@ class XclipsenNebulaScreen(
 
 	/** What lies under the pointer: a tab, the search, a chip, a module's row or a row of the panel. */
 	private fun targetAt(mouseX: Int, mouseY: Int): Any? {
-		if (panel.blocksPointer() || !window.contains(mouseX, mouseY)) return null
+		if (panel.blocksPointer() || !window.contains(mouseX, mouseY) || grips.hits(mouseX.toDouble(), mouseY.toDouble())) return null
 		menuBar.targetAt(mouseX, mouseY)?.let { return it }
 		if (mouseX < contentLeft || mouseX >= contentRight) return null
 		if (mouseY >= searchTop && mouseY < searchTop + XclipsenNebulaChrome.SEARCH_HEIGHT) return SEARCH_TARGET

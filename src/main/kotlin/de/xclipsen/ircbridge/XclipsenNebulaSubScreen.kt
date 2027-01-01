@@ -13,6 +13,7 @@ import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.network.chat.Component
 import net.minecraft.world.item.ItemStack
+import java.io.IOException
 import java.util.Locale
 
 /**
@@ -210,6 +211,23 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	private var layerTitle: String? = null
 	private var layerTitleSource = ""
 	private var canvasArea = XclipsenPickerBounds(0, 0, 0, 0)
+	private val grips = XclipsenMenuGrips(object : XclipsenMenuGrips.Host {
+		override val layout: MutableMap<String, Double> get() = mod.config().menuLayout
+
+		override fun relayout() = computeGeometry()
+
+		override fun saveLayout() {
+			// The page may hold unsaved edits of its own: only the sizes go into its copy and the live config.
+			workingCopy.menuLayout = layout.toMutableMap()
+			try {
+				mod.saveAndApplyConfig(mod.config())
+				(parent as? XclipsenConfigRefreshable)?.refreshAfterExternalConfigChange()
+			} catch (_: IOException) {
+				setStatus("Failed to save the window size.", error = true)
+			}
+		}
+	})
+	private var checkWipe: CheckWipe? = null
 	// The title block's origin and the footer's status/button row; inside the window, or the floating panels of a full canvas.
 	private var headerLeft = 0
 	private var headerTop = 0
@@ -544,6 +562,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 			context.disableScissor()
 		}
 		drawFooter(context, accent)
+		grips.draw(context, accent, mouseX, mouseY, enabled = !panel.blocksPointer() && !contextMenu.isOpen && !list.dragging)
 		XclipsenNebulaChrome.endWindow(context)
 
 		context.nextStratum()
@@ -725,6 +744,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		if (contextMenu.isOpen) return contextMenu.mouseClicked(click.x().toInt(), click.y().toInt())
 		focusIndex = -1
 		if (panel.clickFirst(click)) return true
+		if (button == InputConstants.MOUSE_BUTTON_LEFT && grips.press(click.x(), click.y(), doubled)) return true
 		val target = targetAt(click.x().toInt(), click.y().toInt())
 		panel.disarmUnless(target)
 		if (target !== armedAction) disarm()
@@ -750,7 +770,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	override fun mouseDragged(click: MouseButtonEvent, offsetX: Double, offsetY: Double): Boolean {
 		if (click.button() < 0) return false
 		if (contextMenu.isOpen) return true
-		if (panel.mouseDragged(click)) return true
+		if (grips.drag(click.x(), click.y()) || panel.mouseDragged(click) || wipeChecks(click)) return true
 		if (click.button() == InputConstants.MOUSE_BUTTON_LEFT && list.drag(click.x(), click.y(), listRowsTop(), listBottom - LIST_INSET, overList(click.x().toInt()))) {
 			val lead = list.dragLead()
 			if (lead != null && detailVisible() && canvasArea.contains(click.x().toInt(), click.y().toInt()) && detailCanvas()?.takeDrag(lead, click) == true) list.cancelDrag()
@@ -762,7 +782,9 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 
 	override fun mouseReleased(click: MouseButtonEvent): Boolean {
 		panel.mouseReleased()
+		checkWipe = null
 		if (click.button() < 0) return false
+		if (grips.release()) return true
 		if (click.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			val clicked = list.pressedMark()
 			val dropped = list.release(copy = click.hasAltDown())
@@ -970,6 +992,23 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		return list.drag(click.x(), click.y(), listRowsTop(), listBottom - LIST_INSET)
 	}
 
+	/** A held press on a checkbox: wiped over others of the same level, they get the same state. */
+	private fun wipeChecks(click: MouseButtonEvent): Boolean {
+		val wipe = checkWipe ?: return false
+		val mouseY = click.y().toInt()
+		val steps = (kotlin.math.abs(mouseY - wipe.y) / CHECK_WIPE_STEP).coerceAtLeast(1)
+		for (step in 1..steps) {
+			val item = list.itemAt(listRowsTop(), listBottom - LIST_INSET, wipe.y + (mouseY - wipe.y) * step / steps) ?: continue
+			if (item.depth != wipe.depth) continue
+			// A partly checked row may need two presses to be off.
+			repeat(2) { if (item.check != null && item.check != wipe.state) onListCheck(item) }
+		}
+		wipe.y = mouseY
+		return true
+	}
+
+	private class CheckWipe(val state: XclipsenNebulaControls.Check, val depth: Int, var y: Int)
+
 	/** Whether a dragged row is still over the list; further away it is not dropped there. */
 	private fun overList(mouseX: Int): Boolean = mouseX in listLeft - DRAG_MARGIN until listRight + DRAG_MARGIN
 
@@ -987,7 +1026,10 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		lastClickedItem = item
 		when (list.partAt(item, listLeft + LIST_INSET, click.x().toInt())) {
 			XclipsenNebulaList.Part.CHEVRON -> onListExpand(item)
-			XclipsenNebulaList.Part.CHECK -> onListCheck(item)
+			XclipsenNebulaList.Part.CHECK -> {
+				onListCheck(item)
+				checkWipe = item.check?.let { CheckWipe(it, item.depth, click.y().toInt()) }
+			}
 			XclipsenNebulaList.Part.ROW -> {
 				if (!hasDetail) {
 					selectItem(item, open = false)
@@ -1078,10 +1120,11 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 			return
 		}
 		window = if (hasDetail) {
-			XclipsenNebulaChrome.windowBounds(width, height)
+			XclipsenNebulaChrome.windowBounds(width, height, mod.config().menuLayout)
 		} else {
 			XclipsenNebulaChrome.windowBounds(width, height, LIST_ONLY_MAX_WIDTH, listOnlyHeight())
 		}
+		if (hasDetail) grips.layoutWindow(width, height, window) else grips.clear()
 		popupViewport = XclipsenPickerBounds(window.left + 4, window.top + 4, window.right - 4, window.bottom - 4)
 		menuBar?.layout(window)
 		headerLeft = window.left + PAD
@@ -1097,14 +1140,15 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		if (!split) stacked = false
 		compact = hasList && hasDetail && !split && windowWidth < COMPACT_WIDTH
 		if (!compact) detailOpen = false
-		listTop = if (stacked) bodyBottom - ((bodyBottom - bodyTop) * STACKED_LIST_SHARE).toInt() else bodyTop
+		val sizes = mod.config().menuLayout
+		listTop = if (stacked) bodyBottom - ((bodyBottom - bodyTop) * (MenuDimension.STACKED_LIST.of(sizes) ?: STACKED_LIST_SHARE)).toInt() else bodyTop
 		listBottom = bodyBottom
 		val inner = windowWidth - PAD * 2
 		listLeft = window.left + PAD
 		listRight = when {
 			!hasList -> listLeft
 			compact || stacked || !hasDetail -> window.right - PAD
-			else -> listLeft + (inner * 0.3).toInt().coerceIn(LIST_MIN_WIDTH, LIST_MAX_WIDTH)
+			else -> listLeft + (MenuDimension.LIST.of(sizes)?.let { (inner * it).toInt().coerceAtLeast(LIST_MIN_WIDTH) } ?: (inner * 0.3).toInt().coerceIn(LIST_MIN_WIDTH, LIST_MAX_WIDTH))
 		}
 		detailLeft = if (!hasList || compact || stacked || !hasDetail) window.left + PAD else listRight + PAD + 1
 		detailRight = window.right - PAD
@@ -1130,7 +1174,12 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		val detailBottom = if (stacked) listTop - PAD / 2 else bodyBottom
 		if (split && detailCanvas() != null) {
 			val height = detailBottom - detailTop
-			val formHeight = if (stacked) (height * STACKED_FORM_SHARE).toInt() else (height * SPLIT_FORM_SHARE).toInt().coerceIn(SPLIT_FORM_MIN, SPLIT_FORM_MAX)
+			val dragged = (if (stacked) MenuDimension.STACKED_FORM else MenuDimension.FORM).of(sizes)
+			val formHeight = when {
+				dragged != null -> (height * dragged).toInt().coerceIn(FORM_MIN, (height - CANVAS_MIN).coerceAtLeast(FORM_MIN))
+				stacked -> (height * STACKED_FORM_SHARE).toInt()
+				else -> (height * SPLIT_FORM_SHARE).toInt().coerceIn(SPLIT_FORM_MIN, SPLIT_FORM_MAX)
+			}
 			formCard = XclipsenPickerBounds(detailLeft, detailBottom - formHeight, detailRight, detailBottom)
 			canvasArea = XclipsenPickerBounds(detailLeft, detailTop, detailRight, formCard.top - PAD / 2)
 			panel.setBounds(formCard.left + FORM_CARD_PAD, formCard.top + FORM_CARD_PAD, formCard.right - FORM_CARD_PAD, formCard.bottom - FORM_CARD_PAD, popupViewport)
@@ -1139,6 +1188,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 			canvasArea = formCard
 			panel.setBounds(detailLeft, detailTop, detailRight, detailBottom, popupViewport)
 		}
+		layoutDividers(detailBottom)
 		panel.invalidateLayout()
 		list.invalidateText()
 		captionDirty = true
@@ -1146,6 +1196,20 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		statusDirty = true
 		breadcrumb = ""
 		layerTitle = null
+	}
+
+	/** The handles between list, canvas and form, wherever two of them meet. */
+	private fun layoutDividers(detailBottom: Int) {
+		if (!hasDetail || compact) return
+		if (hasList && stacked) {
+			grips.addDivider(XclipsenPickerBounds(listLeft, detailBottom, listRight, listTop), vertical = false, XclipsenMenuGrips.Axis(MenuDimension.STACKED_LIST) { (bodyBottom - it) / (bodyBottom - bodyTop) })
+		} else if (hasList) {
+			grips.addDivider(XclipsenPickerBounds(listRight, bodyTop, detailLeft, bodyBottom), vertical = true, XclipsenMenuGrips.Axis(MenuDimension.LIST) { (it - listLeft) / (window.right - window.left - PAD * 2) })
+		}
+		if (formCard.top > canvasArea.bottom) {
+			val dimension = if (stacked) MenuDimension.STACKED_FORM else MenuDimension.FORM
+			grips.addDivider(XclipsenPickerBounds(canvasArea.left, canvasArea.bottom, canvasArea.right, formCard.top), vertical = false, XclipsenMenuGrips.Axis(dimension) { (detailBottom - it) / (detailBottom - bodyTop) })
+		}
 	}
 
 	/** The labelled list tools in their own header row; when they do not fit, those with an icon show only that. */
@@ -1331,6 +1395,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	private fun targetAt(mouseX: Int, mouseY: Int): Any? {
 		if (panel.blocksPointer()) return null
 		if (fullCanvas) return fullCanvasTargetAt(mouseX, mouseY)
+		if (grips.hits(mouseX.toDouble(), mouseY.toDouble())) return null
 		if (menuBar != null) {
 			menuBar.targetAt(mouseX, mouseY)?.let { return it }
 		} else if (XclipsenNebulaChrome.backHit(headerLeft, headerTop, mouseX, mouseY)) {
@@ -1397,6 +1462,11 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		const val SPLIT_FORM_SHARE = 0.36
 		const val SPLIT_FORM_MIN = 92
 		const val SPLIT_FORM_MAX = 146
+		/** The least height of the form and the canvas when the divider between them is dragged. */
+		const val FORM_MIN = 60
+		const val CANVAS_MIN = 80
+		/** How far apart the places are that a wipe over checkboxes looks at, in pixels; less than a row. */
+		const val CHECK_WIPE_STEP = 6
 		const val FORM_CARD_PAD = 5
 		const val LABEL_TOOL_HEIGHT = 16
 		const val LABEL_TOOL_GAP = 4
