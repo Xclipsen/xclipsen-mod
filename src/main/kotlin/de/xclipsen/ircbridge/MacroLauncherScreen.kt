@@ -88,11 +88,12 @@ class MacroLauncherScreen(
 		)
 	}
 
-	/** What can start comes first, switched-off modules last; otherwise the order of [MacroLauncher.macros]. */
-	private fun rank(card: MacroCard): Int = when (card.action) {
-		MacroAction.TURN_ON -> 2
-		null -> 1
-		else -> 0
+	/** What runs comes first, then what can start, switched-off modules last; otherwise the order of [MacroLauncher.macros]. */
+	private fun rank(card: MacroCard): Int = when {
+		card.group == MacroGroup.ACTIVE -> 0
+		card.action == MacroAction.TURN_ON -> 3
+		card.action == null -> 2
+		else -> 1
 	}
 
 	private fun onPress(entry: MacroEntry, part: MacroPart, x: Int, y: Int) {

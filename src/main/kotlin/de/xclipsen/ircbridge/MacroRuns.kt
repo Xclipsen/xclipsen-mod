@@ -16,11 +16,9 @@ internal data class MacroProgress(val count: Long, val unit: String, val profit:
 		else -> copy(count = count + other.count, profit = (profit ?: 0.0) + (other.profit ?: 0.0))
 	}
 
-	/** What came on top of [base]; a count below it was set back to zero meanwhile. */
-	operator fun minus(base: MacroProgress?): MacroProgress = when {
-		base == null || count < base.count -> this
-		else -> copy(count = count - base.count, profit = profit?.minus(base.profit ?: 0.0))
-	}
+	/** What came on top of [base]. */
+	operator fun minus(base: MacroProgress?): MacroProgress =
+		if (base == null) this else copy(count = count - base.count, profit = profit?.minus(base.profit ?: 0.0))
 
 	/** "9 commissions", "1 kill". */
 	fun countText(): String = "${TrackerFormat.count(count)} ${if (count == 1L) unit else "${unit}s"}"
@@ -64,12 +62,29 @@ internal class MacroRunLog(private val limit: Int = 200, private val newId: () -
 		internal var readMs = startedAt
 		internal var endedAt = startedAt
 		/** What the macro's counters showed when it started or went on: some count for the whole session. */
-		internal var base: MacroProgress? = null
-		/** What the run had before it was interrupted. */
-		internal var before: MacroProgress? = null
-		internal var since: MacroProgress? = null
+		private var base: MacroProgress? = null
+		private var shown: MacroProgress? = null
+		/** What the run had before it was interrupted or the counters were set back. */
+		private var before: MacroProgress? = null
+		private var since: MacroProgress? = null
 
 		val progress: MacroProgress? get() = since?.plus(before) ?: before
+
+		/** The macro starts or goes on with its counters at [now]. */
+		internal fun count(now: MacroProgress?) {
+			before = progress
+			since = null
+			base = now
+			shown = now
+		}
+
+		/** The counters show [now]; a lower count was set back to zero meanwhile, e.g. by a new tracker session. */
+		internal fun read(now: MacroProgress?) {
+			now ?: return
+			if (now.count < (shown?.count ?: 0L)) count(null)
+			shown = now
+			since = now - base
+		}
 	}
 
 	var open: Open? = null
@@ -87,24 +102,22 @@ internal class MacroRunLog(private val limit: Int = 200, private val newId: () -
 
 	/**
 	 * One tick at [now] with the macro [running] on [island] (null: none). [hold] keeps a stopped run open, [progress] and
-	 * [stopReason] ask [running], or else the open run's macro. Returns the run that ended with this tick, if it was long enough to keep.
+	 * [stopReason] ask a macro by its id. Returns the run that ended with this tick, if it was long enough to keep.
 	 */
-	fun tick(now: Long, running: String?, island: String, hold: Boolean, progress: () -> MacroProgress?, stopReason: () -> String): MacroRun? {
+	fun tick(now: Long, running: String?, island: String, hold: Boolean, progress: (String) -> MacroProgress?, stopReason: (String) -> String): MacroRun? {
 		val current = open
 		if (current != null && running == current.macro) {
 			if (current.running) {
 				current.activeMs += (now - current.lastMs).coerceIn(0L, MAX_STEP_MS)
 			} else {
 				current.running = true
-				current.before = current.progress
-				current.since = null
-				current.base = progress()
+				current.count(progress(running))
 				current.readMs = now
 			}
 			current.lastMs = now
 			if (now - current.readMs >= READ_EVERY_MS) {
 				current.readMs = now
-				current.since = progress()?.minus(current.base)
+				current.read(progress(running))
 			}
 			return null
 		}
@@ -113,13 +126,13 @@ internal class MacroRunLog(private val limit: Int = 200, private val newId: () -
 			if (current.running) {
 				current.running = false
 				current.endedAt = now
-				current.stopReason = stopReason()
-				current.since = progress()?.minus(current.base) ?: current.since
+				current.stopReason = stopReason(current.macro)
+				current.read(progress(current.macro))
 			}
 			if (running == null && hold) return null
 			ended = finish()
 		}
-		if (running != null) open = Open(running, island, now).also { it.base = progress() }
+		if (running != null) open = Open(running, island, now).also { it.count(progress(running)) }
 		return ended
 	}
 
@@ -175,21 +188,20 @@ internal object MacroRuns {
 
 	/** The macro an opened screen has stopped and that may go on, until the player is back in the game. */
 	fun interrupted(): LauncherMacro? =
-		log.open?.takeIf { !it.running && it.stopReason == BotScreenPolicy.OWN_SCREEN }?.let { run -> MacroLauncher.macros.firstOrNull { it.id == run.macro } }
+		log.open?.takeIf { !it.running && it.stopReason == BotScreenPolicy.OWN_SCREEN }?.let { macro(it.macro) }
 
 	/** [pending]: the macro that is about to start, so its interrupted run goes on. */
 	fun onTick(client: Minecraft, pending: LauncherMacro?) {
 		ensureProfile(client)
-		val current = log.open?.let { run -> MacroLauncher.macros.firstOrNull { it.id == run.macro } }
+		val current = log.open?.let { macro(it.macro) }
 		val running = current?.takeIf { it.isRunning() } ?: MacroLauncher.macros.firstOrNull { it.isRunning() }
 		if (running == null && current == null) return
 		val island = LocationTracker.currentIsland.takeUnless { it == IslandType.NONE }?.name.orEmpty()
-		val macro = running ?: current
 		val hold = current != null && (pending === current || client.gui.screen() != null && wasInterrupted(current))
 		val ended = log.tick(
 			System.currentTimeMillis(), running?.id, island, hold,
-			progress = { macro?.progress?.invoke() },
-			stopReason = { current?.stopReason?.invoke().orEmpty() },
+			progress = { macro(it)?.progress?.invoke() },
+			stopReason = { macro(it)?.stopReason?.invoke().orEmpty() },
 		)
 		if (ended != null) save(ended)
 	}
@@ -203,6 +215,8 @@ internal object MacroRuns {
 		log.finish()?.let { save(it, sync = true) }
 		store.shutdown()
 	}
+
+	private fun macro(id: String): LauncherMacro? = MacroLauncher.macros.firstOrNull { it.id == id }
 
 	private fun wasInterrupted(macro: LauncherMacro): Boolean =
 		(log.open?.takeIf { !it.running }?.stopReason ?: macro.stopReason()) == BotScreenPolicy.OWN_SCREEN

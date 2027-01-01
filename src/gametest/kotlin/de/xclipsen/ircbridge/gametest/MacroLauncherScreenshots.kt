@@ -111,13 +111,13 @@ object MacroLauncherScreenshots : ScreenshotProvider {
 	private fun interrupt() {
 		val progress = Class.forName("de.xclipsen.ircbridge.MacroProgress").declaredConstructors.first { it.parameterCount == 3 }
 		var blocks = 0L
-		val shown = { progress.newInstance(blocks, "block", null) }
+		val shown = { _: String -> progress.newInstance(blocks, "block", null) }
 		val now = System.currentTimeMillis()
 		for (second in RUN_SECONDS downTo 1) {
-			Reflect.call(runs, "tick", now - second * 1_000L, "autominer", "DWARVEN_MINES", false, shown, { "" })
+			Reflect.call(runs, "tick", now - second * 1_000L, "autominer", "DWARVEN_MINES", false, shown, { _: String -> "" })
 			blocks = (RUN_SECONDS - second) / 2L
 		}
-		Reflect.call(runs, "tick", now, null, "DWARVEN_MINES", true, shown, { "a screen opened" })
+		Reflect.call(runs, "tick", now, null, "DWARVEN_MINES", true, shown, { _: String -> "a screen opened" })
 	}
 
 	/** Clicks the [part] of the card of [macro]. */

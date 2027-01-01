@@ -222,7 +222,7 @@ object MacroLauncher {
 		stop = { MobKillingBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
 		place = MacroPlace("Most islands", MobKillingBot::isOpenIsland),
 		stopReason = { MobKillingBot.lastStop },
-		progress = { MacroProgress(MobKillingBot.kills.toLong(), "kill", LootTracker.snapshot(LootScope.Session, sellOffer = false, maxDrops = 0).profit) },
+		progress = { LootTracker.snapshot(LootScope.Session, sellOffer = false, maxDrops = 0).let { MacroProgress(it.kills, "kill", it.profit) } },
 	)
 
 	internal val fairySouls = LauncherMacro(

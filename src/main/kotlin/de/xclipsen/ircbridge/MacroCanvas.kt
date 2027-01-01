@@ -77,13 +77,18 @@ internal class MacroCanvas(
 				headings += Heading(group.title, y)
 				y += font.lineHeight + HEADING_PAD
 			}
-			val (minWidth, height) = when (group) {
-				MacroGroup.ACTIVE -> width to ACTIVE_HEIGHT
-				MacroGroup.HERE -> CARD_MIN_WIDTH to CARD_HEIGHT
-				MacroGroup.ELSEWHERE -> ROW_MIN_WIDTH to ROW_HEIGHT
+			val minWidth = when (group) {
+				MacroGroup.ACTIVE -> width
+				MacroGroup.HERE -> CARD_MIN_WIDTH
+				MacroGroup.ELSEWHERE -> ROW_MIN_WIDTH
 			}
 			val columns = ((width + GAP) / (minWidth + GAP)).coerceIn(1, MAX_COLUMNS)
 			val cardWidth = (width - GAP * (columns - 1)) / columns
+			val height = when (group) {
+				MacroGroup.ACTIVE -> ACTIVE_HEIGHT
+				MacroGroup.HERE -> if (cardWidth < CARD_WIDE) CARD_TALL_HEIGHT else CARD_HEIGHT
+				MacroGroup.ELSEWHERE -> ROW_HEIGHT
+			}
 			members.forEachIndexed { index, entry ->
 				val left = index % columns * (cardWidth + GAP)
 				val top = y + index / columns * (height + GAP)
@@ -118,16 +123,21 @@ internal class MacroCanvas(
 		}
 	}
 
+	/** A narrow card has the profile and the loadout on a row of their own, above the settings and the button. */
 	private fun fillCard(box: Box) {
+		val tall = box.right - box.left < CARD_WIDE
+		val right = box.right - PAD
 		val bottomRow = box.bottom - PAD - BUTTON_HEIGHT
-		val buttonLeft = button(box, MacroPart.MAIN, box.entry.card.action?.label, box.right - PAD, bottomRow)
+		val textRow = bottomRow + (BUTTON_HEIGHT - font.lineHeight) / 2 + 1
+		val buttonLeft = button(box, MacroPart.MAIN, box.entry.card.action?.label, right, bottomRow)
 		val settings = font.width(SETTINGS)
-		link(box, MacroPart.SETTINGS, SETTINGS, box.right - PAD - settings, box.top + PAD, XclipsenUiTokens.NEBULA_TEXT_DISABLED)
-		head(box, box.right - PAD - settings - PAD, box.entry.card.line, lineRight = box.right - PAD)
-		val y = bottomRow + (BUTTON_HEIGHT - font.lineHeight) / 2 + 1
+		if (tall) link(box, MacroPart.SETTINGS, SETTINGS, box.left + PAD, textRow, XclipsenUiTokens.NEBULA_TEXT_DISABLED)
+		else link(box, MacroPart.SETTINGS, SETTINGS, right - settings, box.top + PAD, XclipsenUiTokens.NEBULA_TEXT_DISABLED)
+		head(box, if (tall) right else right - settings - PAD, box.entry.card.line, lineRight = right)
+		val y = if (tall) box.top + PAD + font.lineHeight * 2 + 8 else textRow
 		val loadout = font.width("Loadout ") + font.width(box.entry.loadout)
 		var x = box.left + PAD
-		val room = buttonLeft - PAD - x - loadout - FACT_GAP
+		val room = (if (tall) right else buttonLeft - PAD) - x - loadout - FACT_GAP
 		x = choice(box, MacroPart.PROFILE, "Profile ", box.entry.profile, x, y, room)
 		choice(box, MacroPart.LOADOUT, "Loadout ", box.entry.loadout, x + FACT_GAP, y, loadout)
 	}
@@ -284,7 +294,10 @@ internal class MacroCanvas(
 		const val BUTTON_HEIGHT = 16
 		const val ACTIVE_HEIGHT = 66
 		const val CARD_HEIGHT = 56
-		const val CARD_MIN_WIDTH = 230
+		const val CARD_TALL_HEIGHT = 72
+		/** From this width on a card has room for its button beside the profile and the loadout. */
+		const val CARD_WIDE = 230
+		const val CARD_MIN_WIDTH = 200
 		const val ROW_HEIGHT = 22
 		const val ROW_MIN_WIDTH = 290
 		const val MAX_COLUMNS = 3

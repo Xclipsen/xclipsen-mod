@@ -10,11 +10,12 @@ class MacroRunLogTest {
 	private val log = MacroRunLog(limit = 3) { "id" }
 	private var now = 1_000L
 	private var shown: MacroProgress? = null
+	private val others = HashMap<String, MacroProgress>()
 
 	/** Ticks for [seconds], one every half second. */
 	private fun run(macro: String?, seconds: Int, hold: Boolean = false, reason: String = "stopped"): List<MacroRun> = (1..seconds * 2).mapNotNull {
 		now += 500L
-		log.tick(now, macro, "HUB", hold, { shown }, { reason })
+		log.tick(now, macro, "HUB", hold, { others[it] ?: shown }, { reason })
 	}
 
 	@Test
@@ -72,8 +73,31 @@ class MacroRunLogTest {
 	}
 
 	@Test
-	fun `a counter that was set back counts from zero`() {
-		assertEquals(MacroProgress(3L, "kill", 10.0), MacroProgress(3L, "kill", 10.0) - MacroProgress(50L, "kill", 900.0))
+	fun `counters that were set back meanwhile go on from zero`() {
+		shown = MacroProgress(50L, "kill", 900.0)
+		run("a", 1)
+		shown = MacroProgress(60L, "kill", 1_000.0)
+		run("a", 10)
+		shown = MacroProgress(0L, "kill", 0.0)
+		run("a", 2)
+		shown = MacroProgress(70L, "kill", 800.0)
+		run("a", 2)
+		assertEquals(MacroProgress(80L, "kill", 900.0), run(null, 1).single().progress())
+	}
+
+	@Test
+	fun `the next macro's counters do not count for the one before`() {
+		shown = MacroProgress(0L, "kill", 0.0)
+		others["b"] = MacroProgress(7L, "block")
+		run("a", 1)
+		shown = MacroProgress(5L, "kill", 100.0)
+		run("a", 20)
+		assertEquals(MacroProgress(5L, "kill", 100.0), run("b", 1).single().progress())
+		assertEquals(0L, log.open?.progress?.count ?: 0L)
+	}
+
+	@Test
+	fun `the numbers as text`() {
 		assertEquals("1 kill", MacroProgress(1L, "kill").countText())
 		assertEquals("1,200 kills", MacroProgress(1_200L, "kill").countText())
 	}
