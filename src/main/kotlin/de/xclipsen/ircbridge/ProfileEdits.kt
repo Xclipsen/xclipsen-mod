@@ -30,6 +30,11 @@ internal class ProfileEdits(config: BridgeConfig) {
 		MacroStart.entries.forEach { macros[it] = content.macros[it].orEmpty() }
 	}
 
+	/** An island or a macro made the profile [id] the active one. */
+	fun follow(id: String) {
+		activeId = id.takeIf { profiles.any { it.id == id } }.orEmpty()
+	}
+
 	/** Writes copies into [config]. What is not finished, e.g. a key without a command, is left to its normalization. */
 	fun writeTo(config: BridgeConfig) {
 		config.activityProfiles = profiles.mapTo(ArrayList(), ActivityProfile::copy)
@@ -143,6 +148,12 @@ internal class ProfileEdits(config: BridgeConfig) {
 
 	companion object {
 		private val GSON = Gson()
+
+		/** [state] with the profile [id] as the active one, or none if it does not have that profile. */
+		fun withActive(state: String, id: String): String {
+			val content = GSON.fromJson(state, Content::class.java)
+			return GSON.toJson(Content(content.profiles, id.takeIf { content.profiles.any { it.id == id } }.orEmpty(), content.macros))
+		}
 
 		fun loadoutKey(profile: ActivityProfile, slot: Int): String = profile.loadoutBindings.firstOrNull { it.loadoutSlot == slot }?.key.orEmpty()
 

@@ -107,6 +107,25 @@ class ProfileEditsTest {
 	}
 
 	@Test
+	fun `a profile that became active by itself stays active in every step`() {
+		val edits = edits("A", "B") { activeActivityProfileId = "A" }
+		val history = UndoHistory(edits.state())
+		edits.setIsland(edits.profiles[0], "HUB", true, order)
+		history.record(edits.state())
+		edits.profiles[0].name = "still typing"
+		edits.follow("B")
+		history.rewrite { ProfileEdits.withActive(it, "B") }
+		assertEquals("B", edits.activeId)
+		assertNotEquals(edits.state(), history.current)
+		edits.restore(history.undo()!!)
+		assertEquals("B", edits.activeId)
+		assertTrue(edits.profiles[0].autoIslands.isEmpty())
+		edits.restore(history.redo()!!)
+		assertEquals(edits.state(), history.current)
+		assertEquals("", ProfileEdits(BridgeConfig()).apply { restore(ProfileEdits.withActive(state(), "B")) }.activeId)
+	}
+
+	@Test
 	fun `a config with one island on two profiles keeps it on the first`() {
 		val config = BridgeConfig().apply {
 			activityProfiles = listOf("A", "B").mapTo(mutableListOf()) { name ->

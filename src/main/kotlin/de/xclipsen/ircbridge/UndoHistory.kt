@@ -32,6 +32,24 @@ class UndoHistory<S>(initial: S, private val limit: Int = DEFAULT_LIMIT) {
 		if (before.lastOrNull() == state) before.removeLast()
 	}
 
+	/** [change]s every kept state, for what the mod and not the player switched; steps that then change nothing are dropped. */
+	fun rewrite(change: (S) -> S) {
+		current = change(current)
+		rewrite(before, change)
+		rewrite(after, change)
+	}
+
+	/** The last one of [states] is the one next to [current]. */
+	private fun rewrite(states: ArrayDeque<S>, change: (S) -> S) {
+		val kept = ArrayDeque<S>()
+		states.asReversed().forEach { state ->
+			val changed = change(state)
+			if (changed != (kept.firstOrNull() ?: current)) kept.addFirst(changed)
+		}
+		states.clear()
+		states.addAll(kept)
+	}
+
 	/** Steps back; the state to restore, or null at the beginning. */
 	fun undo(): S? {
 		val state = before.removeLastOrNull() ?: return null

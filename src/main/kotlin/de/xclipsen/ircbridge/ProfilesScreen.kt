@@ -539,10 +539,11 @@ class ProfilesScreen(
 		if (id == configActiveId) return
 		val untouched = edits.activeId == configActiveId
 		configActiveId = id
-		if (!untouched || steps.hasEdits()) return
-		edits.activeId = id
-		steps.amend()
-		savedState = edits.state()
+		if (!untouched) return
+		edits.follow(id)
+		// Undo must not switch back what the player did not do, so every step has it.
+		steps.history.rewrite { ProfileEdits.withActive(it, id) }
+		savedState = ProfileEdits.withActive(savedState, id)
 		refreshDerived()
 	}
 
@@ -603,6 +604,7 @@ class ProfilesScreen(
 
 	/** Saves the working copy unless it is unchanged; parts that are not finished are left out until they are. */
 	private fun persist(closing: Boolean): Boolean {
+		followActive()
 		val state = edits.state()
 		if (state != savedState) {
 			val config = mod.config().copy()
