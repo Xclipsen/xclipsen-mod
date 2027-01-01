@@ -583,6 +583,8 @@ class BridgeConfig {
 	/** The ClickGUI category ([ConfigCategory] name) and module the screen reopens at; empty for the default. */
 	@JvmField var uiLastCategory: String = ""
 	@JvmField var uiLastSection: String = ""
+	/** Sizes the player dragged in the menu, by [MenuDimension.key]; a missing one has its default. */
+	@JvmField var menuLayout: MutableMap<String, Double> = mutableMapOf()
 	@JvmField var hudElements: MutableMap<String, HudElementPlacement> = mutableMapOf()
 
 	fun copy(): BridgeConfig = BridgeConfig().also {
@@ -1035,6 +1037,7 @@ class BridgeConfig {
 		it.uiAnimationsEnabled = uiAnimationsEnabled
 		it.uiLastCategory = uiLastCategory
 		it.uiLastSection = uiLastSection
+		it.menuLayout = menuLayout.toMutableMap()
 		it.hudElements = hudElements.mapValues { entry -> entry.value.copy() }.toMutableMap()
 	}
 }
