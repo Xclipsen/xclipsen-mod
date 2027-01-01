@@ -10,8 +10,6 @@ import net.minecraft.core.component.DataComponents
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.entity.LivingEntity
-import net.minecraft.world.entity.decoration.ArmorStand
-import net.minecraft.world.entity.Display
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
@@ -34,15 +32,17 @@ object EspSkins {
 	private val decodedTextures = LinkedHashMap<String, String>()
 
 	/** The skin or head texture hash of [entity], or null when it has none. */
-	fun textureOf(entity: Entity): String? {
-		val properties = when (entity) {
-			is Player -> entity.gameProfile.properties()
-			is LivingEntity -> entity.getItemBySlot(EquipmentSlot.HEAD).get(DataComponents.PROFILE)?.partialProfile()?.properties()
-			else -> null
-		} ?: return null
-		val encoded = properties.get(TEXTURES_PROPERTY).firstOrNull()?.value() ?: return null
-		return textureFromProperty(encoded)
+	fun textureOf(entity: Entity): String? = when (entity) {
+		is Player -> textureFrom(entity.gameProfile.properties())
+		is LivingEntity -> textureOf(entity.getItemBySlot(EquipmentSlot.HEAD))
+		else -> null
 	}
+
+	/** The texture hash of a player head [stack], or null when it has none. */
+	fun textureOf(stack: ItemStack): String? = stack.get(DataComponents.PROFILE)?.partialProfile()?.properties()?.let(::textureFrom)
+
+	/** A player entity that is no real player: Hypixel gives its NPCs version-2 UUIDs. */
+	fun isNpc(entity: Entity): Boolean = entity is Player && entity.uuid.version() == NPC_UUID_VERSION
 
 	fun isTextureId(raw: String): Boolean = TEXTURE_ID.matches(raw)
 
@@ -64,43 +64,13 @@ object EspSkins {
 		return stack
 	}
 
-	/**
-	 * Distinct skins around the player, nearest first: NPCs are player entities that are not real players (Hypixel gives
-	 * them version-2 UUIDs), mobs are other entities wearing a textured head. Labels come from the nametag above them.
-	 */
-	fun nearbySkins(radius: Double = SCAN_RADIUS): List<Sample> {
-		val client = Minecraft.getInstance()
-		val level = client.level ?: return emptyList()
-		val self = client.player ?: return emptyList()
-		val entities = level.entitiesForRendering().filter { it !== self && it.distanceToSqr(self) <= radius * radius }
-		val labels = entities.filter { (it is ArmorStand || it is Display.TextDisplay) && it.hasCustomName() }
-		val samples = LinkedHashMap<String, Sample>()
-		for (entity in entities.sortedBy { it.distanceToSqr(self) }) {
-			val group = when {
-				entity is Player && entity.uuid.version() == NPC_UUID_VERSION -> Group.NPC
-				entity is Player -> continue
-				else -> Group.MOB
-			}
-			val texture = textureOf(entity) ?: continue
-			if (texture in samples) continue
-			samples[texture] = Sample(texture, labelFor(entity, labels), group, entity.distanceTo(self).toDouble())
-			if (samples.size >= MAX_SAMPLES) break
-		}
-		return samples.values.toList()
-	}
+	/** Distinct skins around the player, nearest first: NPCs, and mobs or armor stands with a textured head. */
+	fun nearbySkins(radius: Double = EspNearby.SCAN_RADIUS): List<Sample> = EspNearby.parts(Minecraft.getInstance(), radius)
+		.let(EspNearbyGroups::skins)
+		.take(MAX_SAMPLES)
 
-	private fun labelFor(entity: Entity, labels: List<Entity>): String {
-		val nearby = labels.asSequence()
-			.filter { it !== entity && kotlin.math.abs(it.x - entity.x) <= LABEL_RADIUS && kotlin.math.abs(it.z - entity.z) <= LABEL_RADIUS }
-			.filter { it.y >= entity.y - 0.5 && it.y <= entity.y + entity.bbHeight + LABEL_HEIGHT }
-			.mapNotNull { it.customName?.string?.let(::cleanLabel)?.takeIf(String::isNotBlank) }
-			.firstOrNull()
-		val own = entity.customName?.string?.let(::cleanLabel)?.takeIf(String::isNotBlank)
-			?: (entity as? Player)?.gameProfile?.name()?.takeIf { it.isNotBlank() && !it.startsWith("!") }
-		return (nearby ?: own ?: entity.type.description.string).take(MAX_LABEL_LENGTH)
-	}
-
-	private fun cleanLabel(raw: String): String = EspRule.cleanText(raw, MAX_LABEL_LENGTH)
+	private fun textureFrom(properties: PropertyMap): String? =
+		properties.get(TEXTURES_PROPERTY).firstOrNull()?.value()?.let(::textureFromProperty)
 
 	private fun textureFromProperty(encoded: String): String? {
 		decodedTextures[encoded]?.let { return it.ifEmpty { null } }
@@ -120,10 +90,6 @@ object EspSkins {
 	private val TEXTURE_ID = Regex("[0-9a-f]{20,80}")
 	private const val MAX_TEXTURE_LENGTH = 80
 	private const val NPC_UUID_VERSION = 2
-	private const val SCAN_RADIUS = 48.0
 	private const val MAX_SAMPLES = 48
 	private const val MAX_DECODED = 512
-	private const val LABEL_RADIUS = 1.0
-	private const val LABEL_HEIGHT = 2.5
-	private const val MAX_LABEL_LENGTH = 40
 }

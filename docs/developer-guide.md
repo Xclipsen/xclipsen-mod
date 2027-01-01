@@ -28,6 +28,7 @@ Create a new module only when its purpose is clearly distinct. Before writing a 
 | Commissions, mining speed | `CommissionTracker`, `MiningSpeedTracker` |
 | Glacite corpses | `FrozenCorpseDetector`; the whole shaft at once: `MineshaftCorpseWidget` (tab list "Frozen Corpses:") |
 | The labels above mobs (Hypixel's armor stands and text displays): which one belongs to which mob, and its name, level and health | `EntityLabels.associate(entities)` / `names(entity)` on a bounded tick interval, `MobNametag.parse(text)` (Custom ESP, Mob Killing). `names` always holds the type's name, too (`Zombie`), also for a mob without a label |
+| What is around the player, also without a name, and the Custom ESP rule that finds it | `EspNearby.scan()`: things nearest first with label, icon, count and `EspSuggestion`; `boxOf(id, partialTick)` for a highlight. What an entity looks like (type, worn head, held and worn items, shown item or block) as text and matcher: `EspLook` (pure), read by `EspLooks.of(entity)` |
 | Tab list widgets ("Commissions:", "Powders:", …) | `TabListLines.read(client)`: plain lines in display order |
 | Hypixel party (members, leader, joins, their own mineshafts) from chat | `MineshaftPartyTracker`, `MineshaftChat.partyEvent` / `shaftReport` (`MineshaftAutoWarpLogic.kt`) |
 | World/session changed, stale async results | `ClientSessionLifecycle` |

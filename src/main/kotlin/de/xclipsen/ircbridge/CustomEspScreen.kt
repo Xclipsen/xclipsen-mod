@@ -334,7 +334,7 @@ class CustomEspScreen(
 					{ rule.filterValue },
 					{ _, value -> rule.filterValue = EspRule.normalizeFilter(rule.kind(), value) },
 					placeholder = filterHint(kind),
-					maxLength = MAX_FILTER_LENGTH,
+					maxLength = if (kind == EspTargetKind.LOOKS_LIKE) EspLook.MAX_TEXT_LENGTH else MAX_FILTER_LENGTH,
 					visibleWhen = { rule.kind() == kind },
 				)
 			}
@@ -970,6 +970,7 @@ class CustomEspScreen(
 			EspTargetKind.NAME -> "\"${rule.filterValue}\""
 			EspTargetKind.PLAYER -> "all"
 			EspTargetKind.SKIN -> rule.filterValue.take(SKIN_SUBTITLE_CHARS).ifBlank { "?" }
+			EspTargetKind.LOOKS_LIKE -> EspLook.parse(rule.filterValue)?.summary() ?: "?"
 			EspTargetKind.MOB -> rule.filterValue.removePrefix("minecraft:").ifBlank { "all" }
 			else -> rule.filterValue.removePrefix("minecraft:").ifBlank { "?" }
 		}
@@ -991,6 +992,7 @@ class CustomEspScreen(
 	private fun filterLabel(kind: EspTargetKind): String = when (kind) {
 		EspTargetKind.NAME -> "Name text"
 		EspTargetKind.SKIN -> "Texture"
+		EspTargetKind.LOOKS_LIKE -> "Look"
 		else -> "ID"
 	}
 
@@ -1001,6 +1003,7 @@ class CustomEspScreen(
 		EspTargetKind.BLOCK -> "Block ID, e.g. polished_diorite"
 		EspTargetKind.DISPLAY -> "Block or item ID, e.g. player_head"
 		EspTargetKind.SKIN -> "Texture ID or textures.minecraft.net URL"
+		EspTargetKind.LOOKS_LIKE -> "e.g. armor_stand;hand=stick"
 		else -> ""
 	}
 
@@ -1041,6 +1044,7 @@ class CustomEspScreen(
 
 	private fun resolveIcon(kind: EspTargetKind, filter: String): ItemStack {
 		if (kind == EspTargetKind.SKIN) return if (EspSkins.isTextureId(filter)) EspSkins.headStack(filter) else ItemStack(kindItem(kind))
+		if (kind == EspTargetKind.LOOKS_LIKE) return EspLook.parse(filter)?.let { EspLooks.icon(it) } ?: ItemStack(kindItem(kind))
 		val id = Identifier.tryParse(filter)
 		val item: Item? = when (kind) {
 			EspTargetKind.HYPIXEL_MOB -> EspHypixelMobGroup.fromId(filter)?.let(::groupItem)
@@ -1068,6 +1072,7 @@ class CustomEspScreen(
 		EspTargetKind.DROPPED_ITEM -> Items.DIAMOND
 		EspTargetKind.BLOCK -> Items.GRASS_BLOCK
 		EspTargetKind.SKIN -> Items.PAINTING
+		EspTargetKind.LOOKS_LIKE -> Items.SPYGLASS
 		else -> Items.ITEM_FRAME
 	}
 
@@ -1096,7 +1101,7 @@ class CustomEspScreen(
 		const val COMMISSIONS_NOTE = "Active while a selected commission is unfinished."
 		const val COMMISSIONS_NONE_NOTE = "Nothing selected = always."
 		val ISLANDS: List<IslandType> = EspRule.selectableIslands.toList()
-		val FILTER_KINDS = listOf(EspTargetKind.NAME, EspTargetKind.MOB, EspTargetKind.DROPPED_ITEM, EspTargetKind.BLOCK, EspTargetKind.DISPLAY, EspTargetKind.SKIN)
+		val FILTER_KINDS = listOf(EspTargetKind.NAME, EspTargetKind.MOB, EspTargetKind.DROPPED_ITEM, EspTargetKind.BLOCK, EspTargetKind.DISPLAY, EspTargetKind.SKIN, EspTargetKind.LOOKS_LIKE)
 		val REGISTRY_KINDS = setOf(EspTargetKind.MOB, EspTargetKind.DROPPED_ITEM, EspTargetKind.BLOCK, EspTargetKind.DISPLAY)
 		val SNAPSHOT_GSON = Gson()
 		val LOGGER: Logger = LoggerFactory.getLogger("XclipsenCustomEsp")
