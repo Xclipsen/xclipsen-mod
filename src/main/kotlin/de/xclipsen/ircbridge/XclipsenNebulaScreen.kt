@@ -406,7 +406,8 @@ class XclipsenNebulaScreen(
 		if (click.button() < 0) return false
 		if (grips.drag(click.x(), click.y()) || panel.mouseDragged(click)) return true
 		press?.let {
-			if (!searching() && (abs(click.x() - it.x) >= DRAG_START || abs(click.y() - it.y) >= DRAG_START)) it.dragging = true
+			// Within its row a press stays a click, so a hand that slips moves nothing.
+			if (!searching() && (targetAt(contentLeft, click.y().toInt()) as? Row)?.section != it.section) it.dragging = true
 			return true
 		}
 		wipe?.let {
@@ -527,7 +528,7 @@ class XclipsenNebulaScreen(
 				toggleModule(section)
 				if (section.toggleable) wipe = Wipe(section.isEnabled(workingCopy), mouseX, mouseY)
 			}
-			else -> press = Press(section, mouseX, mouseY)
+			else -> press = Press(section)
 		}
 	}
 
@@ -560,15 +561,17 @@ class XclipsenNebulaScreen(
 
 	private fun toggleFavorite(section: ConfigSection) = changeFavorites { ModuleFavorites.toggle(workingCopy, section) }
 
+	private fun othersTop(): Int = itemRows.firstOrNull { !it.favorite }?.top ?: contentHeight
+
 	/** The rows below the favorites stay where they are on screen, unless the list stands at its top. */
 	private fun changeFavorites(change: () -> Unit) {
 		ensureRows()
-		val before = favoritesBottom
+		val before = othersTop()
 		change()
 		saveWorkingCopy("Failed to save the favorites.")
 		rowsValid = false
 		ensureRows()
-		if (scroll > 0) scroll = (scroll + favoritesBottom - before).coerceIn(0, maxScroll())
+		if (scroll > 0) scroll = (scroll + othersTop() - before).coerceIn(0, maxScroll())
 		focusIndex = -1
 	}
 
@@ -1040,7 +1043,7 @@ class XclipsenNebulaScreen(
 
 	private class Wipe(val on: Boolean, var x: Int, var y: Int)
 
-	private class Press(val section: ConfigSection, val x: Int, val y: Int) {
+	private class Press(val section: ConfigSection) {
 		var dragging = false
 	}
 
@@ -1076,8 +1079,6 @@ class XclipsenNebulaScreen(
 		const val SWITCH_RIGHT = 8
 		const val STAR_GAP = 7
 		const val DROP_FIELD_HEIGHT = 22
-		/** The pointer has to move this far before a press becomes a drag. */
-		const val DRAG_START = 4.0
 		const val LINE_HEIGHT = 10
 		const val PANEL_GAP = 5
 		const val PANEL_BOTTOM = 9
