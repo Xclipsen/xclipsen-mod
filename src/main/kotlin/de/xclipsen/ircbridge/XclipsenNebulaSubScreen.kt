@@ -752,7 +752,11 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 			statusShown = XclipsenNebulaChrome.trim(font, status.ifEmpty { idleStatus }.ifEmpty { if (subtitleInStatus) subtitle else "" }, firstLeft - footerLeft - PAD)
 		}
 		if (statusShown.isNotEmpty()) {
-			val error = if (status.isEmpty()) idleStatusError else statusError
+			val error = when {
+				status.isNotEmpty() -> statusError
+				idleStatus.isNotEmpty() -> idleStatusError
+				else -> false
+			}
 			val color = if (error) XclipsenUiTokens.NEBULA_DANGER else XclipsenUiTokens.NEBULA_TEXT_MUTED
 			context.text(font, statusShown, footerLeft, buttonTop + (XclipsenNebulaChrome.BUTTON_HEIGHT - font.lineHeight) / 2 + 1, color, false)
 		}
