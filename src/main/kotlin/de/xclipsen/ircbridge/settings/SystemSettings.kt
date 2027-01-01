@@ -64,7 +64,7 @@ internal object SystemSettings {
 			)
 			paragraph {
 				"Sent: finished macro runs (macro, island, times, result) and a backup of your settings, with waypoints, ESP rules and " +
-					"profiles, and of your progress. Never sent: chat, names of other players, your position, tokens and server addresses."
+					"profiles, and of your progress, and the lifetime totals of Mob Killing. Never sent: chat, names of other players, your position, tokens and server addresses."
 			}
 			paragraph { PlayerSync.statusText(it.backendSyncEnabled) }
 			actions(
@@ -85,7 +85,7 @@ internal object SystemSettings {
 			button(
 				"Delete my data in the backend",
 				danger = true,
-				description = "Removes all macro runs and backups of your account from the mod backend.",
+				description = "Removes all macro runs and backups of your account from the mod backend. The lifetime totals of the profit trackers stay.",
 				visibleWhen = { !it.backendSyncEnabled },
 				confirmLabel = "Delete all of it",
 				confirmPrompt = "The backups cannot be brought back.",

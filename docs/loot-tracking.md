@@ -186,7 +186,15 @@ Each tally holds bot time, runs, coins, costs, Motes, kills by label and items b
 kinds, then the least counted kind makes room). Rates are per hour of bot time only and null during the first minute. A
 run books into the session, its place and the lifetime at once.
 
-File: `config/Xclipsen/loot/<profile-uuid>.<source>.json`, e.g. `…/loot/0f1e…-….mobkilling.json`:
+The lifetime of `mobkilling` is kept by `TrackerBackendSync` (kind `loot-mobkilling`, `LootCounts` maps the totals) in
+`config/Xclipsen/trackers/loot-mobkilling/<profile-uuid>.json`. With **Backend Sync** on (Status, off by default) it is the
+one of all devices of the account; with it off nothing is sent and the growth waits in that file. Drops are
+`movable`: they can be taken back or filed under another id, so an increment may hold negative amounts, and after a reset
+on another device pending moves are cut to what is left. Kills only grow. A lifetime from before goes over once; the loot file then
+keeps only the display `names` of its items, because the backend knows just the ids.
+
+File: `config/Xclipsen/loot/<profile-uuid>.<source>.json`, e.g. `…/loot/0f1e…-….mobkilling.json` (`lifetime` only for other
+sources and before the first start with the sync, `names` instead of it after that):
 
 ```json
 {
@@ -239,7 +247,6 @@ File: `config/Xclipsen/loot/<profile-uuid>.<source>.json`, e.g. `…/loot/0f1e�
 
 ## Open points
 
-- The lifetime exists only in the local file. The backend's tracker sync (`TrackerBackendSync`) knows the kinds
-  `experiments` and `hideonleaf-profit`; a third one needs a backend change first.
+- Only the lifetime goes to the backend; the tallies per place stay on this computer.
 - The account file is read on the client thread when the account changes (a small file, like the other trackers').
 - A `[Sacks]` summary right after a start can include items from just before it (the summary covers 10 s).

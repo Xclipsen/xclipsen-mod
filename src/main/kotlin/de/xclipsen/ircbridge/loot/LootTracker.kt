@@ -3,8 +3,10 @@ package de.xclipsen.ircbridge.loot
 import de.xclipsen.ircbridge.ChatHover
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
+import de.xclipsen.ircbridge.TrackerBackendSync
 import de.xclipsen.ircbridge.TrackerFileStore
 import de.xclipsen.ircbridge.TrackerFormat
+import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
@@ -79,7 +81,8 @@ data class LootSnapshot(
  * Loot and profit tracking for the bots that kill mobs: kills (counted by the bot), coins and Motes (sidebar gains) and
  * drops ("… DROP!" chat lines, "[Sacks]" summaries and inventory gains, each counted once, see [DropLedger]) valued with
  * [ItemPrices]. Tallies: this launch's session, every place (island) and the lifetime, the latter two kept per Minecraft
- * account in `config/Xclipsen/loot/<uuid>.<source>.json`. Everything runs on the client thread; prices and files have
+ * account in `config/Xclipsen/loot/<uuid>.<source>.json`; the lifetime of Mob Killing is the one of all devices with Backend
+ * Sync on ([TrackerBackendSync]). Everything runs on the client thread; prices and files have
  * their own threads. Details: `docs/loot-tracking.md`.
  */
 object LootTracker {
@@ -100,6 +103,23 @@ object LootTracker {
 
 	private val store = TrackerFileStore(LootFile::class.java, LOGGER, "xclipsen-loot-save", "loot tallies")
 	private val tally = ProfitTally()
+	/** Display names of the lifetime's items; the backend knows only their ids. */
+	private val names = HashMap<String, String>()
+	/** The lifetime lives here; it goes to the backend only with Backend Sync on, and until then waits in its file. */
+	private val sync = TrackerBackendSync(
+		kind = "loot-$DEFAULT_SOURCE",
+		label = "Mob Killing lifetime",
+		logger = LOGGER,
+		legacyType = LootTotals::class.java,
+		toCounts = LootCounts::of,
+		fromCounts = { LootCounts.totals(it, names) },
+		current = {
+			tally.checkpoint(System.currentTimeMillis())
+			tally.lifetime
+		},
+		apply = { tally.adoptLifetime(it, System.currentTimeMillis()) },
+		movable = LootCounts::isDrop,
+	)
 	private val ledger = DropLedger(tally)
 	private val inventory = InventoryDiff()
 	private val purse = BalanceWatcher(BalanceWatcher.MAX_COINS_GAIN)
@@ -165,6 +185,7 @@ object LootTracker {
 
 	/** Clears one tally. Place and lifetime resets cannot be undone: commands must ask for a confirmation first. */
 	fun reset(scope: LootScope) {
+		if (scope == LootScope.Lifetime && source == DEFAULT_SOURCE) sync.resetLifetime()
 		tally.reset(scope, System.currentTimeMillis())
 		if (scope != LootScope.Session) save()
 	}
@@ -204,6 +225,7 @@ object LootTracker {
 		val serverScreen = containerOpen && screen !is InventoryScreen && screen !is CreativeModeInventoryScreen
 		if (serverScreen) lastServerScreenMs = now
 		if ((dirty || tally.running) && now - lastSaveMs >= SAVE_INTERVAL_MS) save()
+		if (source == DEFAULT_SOURCE && XclipsenIrcBridgeClient.instance?.config()?.backendSyncEnabled == true) sync.tick(hudVisible())
 		tally.inRift = LocationTracker.isOnHypixelSkyBlock && LocationTracker.currentIsland == IslandType.THE_RIFT
 		if (!tally.acceptsEvents(now)) {
 			forgetBaselines()
@@ -233,6 +255,7 @@ object LootTracker {
 		ItemPrices.shutdown()
 		store.shutdown()
 		endRunAndSave(sync = true)
+		sync.shutdown()
 	}
 
 	// ── Snapshots ──────────────────────────────────────────────────────
@@ -308,7 +331,7 @@ object LootTracker {
 			"${line("session", LootScope.Session)}, ${line("lifetime", LootScope.Lifetime)}, " +
 			"purse=${purse.baseline?.let(TrackerFormat::compact) ?: "none"}, motes=${motes.baseline?.let(TrackerFormat::compact) ?: "none"}, " +
 			"inventory=${if (inventory.hasBaseline) "tracking" else "waiting"}, credits=${ledger.openCredits}, lastDrop=$lastDrop, " +
-			"prices[${ItemPrices.statusLine()}]"
+			"prices[${ItemPrices.statusLine()}], ${sync.statusLine()}"
 	}
 
 	// ── Internals ──────────────────────────────────────────────────────
@@ -354,7 +377,13 @@ object LootTracker {
 			.resolve("${id.toString().lowercase(Locale.ROOT)}.$wanted.json")
 		dataPath = path
 		val now = System.currentTimeMillis()
-		LootFiles.adopt(store.load(path), tally, now)
+		val file = store.load(path)
+		LootFiles.adopt(file, tally, now)
+		names.clear()
+		if (wanted == DEFAULT_SOURCE) {
+			names += LootFiles.names(file, tally)
+			tally.adoptLifetime(sync.load(id, first = tally.lifetime.takeIf { file?.lifetime != null }), now)
+		}
 		tally.reset(LootScope.Session, now)
 		ledger.clear()
 		forgetBaselines()
@@ -375,7 +404,15 @@ object LootTracker {
 		tally.checkpoint(now)
 		dirty = false
 		lastSaveMs = now
-		store.save(path, LootFiles.toFile(tally), sync)
+		val file = LootFiles.toFile(tally)
+		if (source == DEFAULT_SOURCE) {
+			for ((itemId, item) in tally.lifetime.items) names[itemId] = item.name
+			this.sync.commit(tally.lifetime, sync)
+			// The lifetime is in the sync's own file; a second copy here could be booked twice.
+			file.lifetime = null
+			file.names = HashMap(names)
+		}
+		store.save(path, file, sync)
 	}
 }
 
@@ -383,6 +420,8 @@ object LootTracker {
 class LootFile {
 	@JvmField var version: Int = 1
 	@JvmField var lifetime: LootTotals? = null
+	/** Display names of the lifetime's items by id, where the lifetime is kept by [TrackerBackendSync]. */
+	@JvmField var names: MutableMap<String, String>? = null
 	/** Place id → its tally. */
 	@JvmField var places: MutableMap<String, LootPlaceFile>? = null
 }
@@ -404,6 +443,13 @@ internal object LootFiles {
 				it.totals = place.totals
 			}
 		}
+	}
+
+	/** The display names [file] and the adopted places know, by item id. */
+	fun names(file: LootFile?, tally: ProfitTally): Map<String, String> {
+		val saved: Map<*, *>? = file?.names
+		return saved.orEmpty().entries.mapNotNull { (id, name) -> if (id is String && name is String) id to name else null }.toMap() +
+			(tally.placeList().map { it.totals } + tally.lifetime).flatMap { totals -> totals.items.map { (id, item) -> id to item.name } }
 	}
 
 	/** Adopts a loaded file (null or unknown parts become empty tallies; bad place ids are dropped). */
