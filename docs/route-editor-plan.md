@@ -1,6 +1,6 @@
 # Route editor and route runner: plan
 
-Decided with la on 2027-01-01. Nothing is built yet. Building starts on 2027-01-03 14:00 at the earliest, after
+Decided with la on 2027-01-01, who confirmed this plan the same day. Nothing is built yet. Building starts on 2027-01-03 14:00 at the earliest, after
 `feat/menu-waypoints` is merged (it rebuilds `WaypointScreen.kt`, `WaypointMap.kt` and `XclipsenNebulaSubScreen.kt`).
 
 A route is an ordered waypoint group whose points have an action. It is made in an editor in the game and a bot walks it in
