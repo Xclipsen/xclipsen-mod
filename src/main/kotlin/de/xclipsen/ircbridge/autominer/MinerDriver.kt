@@ -54,6 +54,12 @@ internal interface MinerDriver {
 	/** Per tick before the mining; false when the run stopped or the driver keeps the tick. */
 	fun beforeMining(client: Minecraft, player: LocalPlayer): Boolean = true
 
+	/**
+	 * In a travel: the player has the game to themselves, e.g. in the Mineshaft the run brought them to. Their screens, slots,
+	 * health and moves are then no reason to stop; the chat checks go on.
+	 */
+	val isPlayerAway: Boolean get() = false
+
 	/** [AutoMinerBot.State.TRAVEL]: the whole tick, before the engine's own checks (the player may be between worlds). */
 	fun tickTravel(client: Minecraft) = Unit
 

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Auto Miner: Mineshaft Hunting no longer stops with an alarm when you go into the Mineshaft. It leaves you alone there and walks back to the vein once you stand in the tunnels again.
+- Commission Macro, Route Miner and Auto Miner: a server change on their way no longer ends the run because the tool is not in its slot for a moment, e.g. in a lobby after a restart, and a restart that began counting down before the run is expected, too.
+- Macros window: the last run of the Hideonleaf Macro shows its kills and its profit without the Shard Tracker being on, and a Mob Killing run only counts its own drops, not those of earlier runs in the same session.
+- Divan Treasure Macro: started outside the Mines with all four tools in the bag, it first walks in and then goes to the Keepers or the backpack, instead of giving up or standing still.
+- Hideonleaf Macro: when it ends by itself in the water, it keeps you at the surface like the other macros.
 - Fire Freeze works again: the circle, the timer, the boxes and the refreeze alert did nothing, because the sound of the staff was never recognised.
 - Slayer RNG meter: the line that says when to remove the drop is worked out once per change instead of several times a frame, which could stop the game for cheap bosses against a large goal. Without an answer from the backend the mod asks again after 15 minutes, not at once, and a meter value that came right after another one is saved, too.
 - IRC bridge: saving a setting no longer reconnects, which swallowed the messages of the last seconds. A message with an unusual link such as `<https://...>` is shown instead of getting lost.

@@ -9,6 +9,7 @@ import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.divan.DivanTreasureMacro
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafJumpBoostOff
+import de.xclipsen.ircbridge.hideonleaf.HideonleafProfitTracker
 import de.xclipsen.ircbridge.fairysouls.AutoFairySoulsBot
 import de.xclipsen.ircbridge.fairysouls.FairySouls
 import de.xclipsen.ircbridge.loot.LootScope
@@ -139,7 +140,7 @@ object MacroLauncher {
 		stop = { HideonleafBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
 		place = MacroPlace("Galatea") { it == IslandType.GALATEA },
 		stopReason = { HideonleafBot.lastStopReason },
-		progress = HideonleafShardTracker::sessionProgress,
+		progress = HideonleafProfitTracker::runProgress,
 		preflight = HideonleafBot::loadoutProofStartProblem,
 		prepare = HideonleafJumpBoostOff::startIfNeeded,
 		cancelPrepare = HideonleafJumpBoostOff::cancel,
@@ -222,7 +223,7 @@ object MacroLauncher {
 		stop = { MobKillingBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
 		place = MacroPlace("Most islands", MobKillingBot::isOpenIsland),
 		stopReason = { MobKillingBot.lastStop },
-		progress = { LootTracker.snapshot(LootScope.Session, sellOffer = false, maxDrops = 0).let { MacroProgress(it.kills, "kill", it.profit) } },
+		progress = { LootTracker.snapshot(LootScope.Run, sellOffer = false, maxDrops = 0).let { MacroProgress(it.kills, "kill", it.profit) } },
 	)
 
 	internal val fairySouls = LauncherMacro(

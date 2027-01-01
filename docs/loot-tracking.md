@@ -184,7 +184,7 @@ Chat drops without a known id use the id learned from the inventory or a guess f
 
 Each tally holds bot time, runs, coins, costs, Motes, kills by label and items by id (name, count, Rift mark; at most 512
 kinds, then the least counted kind makes room). Rates are per hour of bot time only and null during the first minute. A
-run books into the session, its place and the lifetime at once.
+run books into itself (`LootScope.Run`, what the run records take), the session, its place and the lifetime at once.
 
 The lifetime of `mobkilling` is kept by `TrackerBackendSync` (kind `loot-mobkilling`, `LootCounts` maps the totals) in
 `config/Xclipsen/trackers/loot-mobkilling/<profile-uuid>.json`. With **Backend Sync** on (Status, off by default) it is the

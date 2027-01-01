@@ -51,6 +51,22 @@ class ProfitTallyTest {
 	}
 
 	@Test
+	fun `the next run starts with nothing, the session goes on`() {
+		val tally = ProfitTally()
+		tally.start("hub", "Hub", 0L)
+		tally.countKill("Golden Ghoul", minute)
+		tally.addItem("GOLDEN_POWDER", "Golden Powder", 2, minute)
+		tally.stop(5 * minute)
+		assertEquals(2L, tally.totals(LootScope.Run)?.items?.get("GOLDEN_POWDER")?.count)
+
+		tally.start("hub", "Hub", 90 * minute)
+		tally.addCoins(100.0, 91 * minute)
+		val run = assertNotNull(tally.totals(LootScope.Run))
+		assertEquals(listOf(0L, 0, 100.0, 1L), listOf(run.totalKills, run.items.size, run.coins, run.runs))
+		assertEquals(1L, tally.session.totalKills)
+	}
+
+	@Test
 	fun `stopped time does not count and rates use running time only`() {
 		val tally = ProfitTally()
 		tally.start("a", "A", 0L)

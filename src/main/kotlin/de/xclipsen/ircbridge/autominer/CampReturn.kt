@@ -94,9 +94,11 @@ internal class CampReturn(private val onBegin: () -> Unit, private val onArrived
 	/**
 	 * The Cold at [COLD_RETURN_AT] or more in the tunnels (la 2026-12-20: travel back after the cold): before it reaches
 	 * 100 and Hypixel takes the player away, the run warps to the Base Camp, whose campfire warms them up. Not while a
-	 * Pickobulus throw is in flight; once per cold spell ([coldArmed]). True when the return began.
+	 * Pickobulus throw is in flight; once per cold spell ([coldArmed]). True when the return began. Every tick of a run in the tunnels.
 	 */
 	fun checkCold(): Boolean {
+		// The sidebar's countdown is gone by the time the restart takes the player off the server.
+		restart.tick(System.currentTimeMillis())
 		val cold = LocationTracker.currentCold
 		if (cold >= COLD_NEAR_FROZEN) nearFrozenMs = System.currentTimeMillis()
 		if (cold <= COLD_REARM) coldArmed = true
@@ -215,7 +217,7 @@ internal class CampReturn(private val onBegin: () -> Unit, private val onArrived
 		private const val CAMP_NAME = "Dwarven Base Camp"
 		private const val FROZE_TO_DEATH = "You froze to death"
 		/** After a world change in a travel, the sidebar and the location settle this long before a warp. */
-		private const val WORLD_SETTLE_MS = 3_000L
+		const val WORLD_SETTLE_MS = 3_000L
 		/** Limbo or a lobby this long after a restart: the run stops (with a chat line) instead of waiting on. */
 		private const val OFF_SKYBLOCK_TIMEOUT_MS = 90_000L
 	}

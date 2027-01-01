@@ -477,9 +477,6 @@ object HideonleafShardTracker {
 	 */
 	val afkPauseActive: Boolean get() = isTimerPaused && LocationTracker.isOnGalatea
 
-	/** This session's kills and profit, for the runs of the Hideonleaf Macro. */
-	internal fun sessionProgress(): MacroProgress = MacroProgress(sessionData.kills, "kill", totalProfit(sessionData))
-
 	fun totalProfit(data: TrackerData): Double {
 		return data.items.values.sumOf { it.amount * it.pricePerUnit }
 	}
