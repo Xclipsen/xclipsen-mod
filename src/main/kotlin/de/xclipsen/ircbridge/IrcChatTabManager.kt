@@ -82,16 +82,8 @@ object IrcChatTabHudElement : XclipsenHudElement(
 		(context.guiHeight() - 27f).coerceAtLeast(6f)
 
 	fun handleClick(mouseX: Int, mouseY: Int): Boolean {
-		val client = Minecraft.getInstance()
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return false
-		if (!shouldDraw(config)) {
-			return false
-		}
-
-		val placement = placement(client)
-		val scaledWidth = width * placement.scale
-		val scaledHeight = height * placement.scale
-		if (mouseX < placement.x || mouseX > placement.x + scaledWidth || mouseY < placement.y || mouseY > placement.y + scaledHeight) {
+		if (!shouldDraw(config) || !isShownAt(mouseX, mouseY)) {
 			return false
 		}
 
@@ -118,22 +110,6 @@ object IrcChatTabHudElement : XclipsenHudElement(
 		val labelY = (BUTTON_HEIGHT - textRenderer.lineHeight) / 2
 
 		context.text(textRenderer, label, labelX, labelY, textColor, true)
-	}
-
-	private fun placement(client: Minecraft): HudElementPlacement {
-		val window = client.window
-		val config = XclipsenIrcBridgeClient.instance?.config()
-		val current = config?.hudElements?.get(id)
-		if (current != null && current.x.isFinite() && current.y.isFinite() && current.x >= 0f && current.y >= 0f) {
-			current.scale = current.scale.takeIf { it.isFinite() }?.coerceIn(0.5f, 4f) ?: 1f
-			current.x = current.x.coerceAtMost((window.guiScaledWidth - BUTTON_WIDTH * current.scale).coerceAtLeast(0f))
-			current.y = current.y.coerceAtMost((window.guiScaledHeight - BUTTON_HEIGHT * current.scale).coerceAtLeast(0f))
-			return current
-		}
-
-		val fallback = HudElementPlacement(6f, (window.guiScaledHeight - 27f).coerceAtLeast(6f), 1f)
-		config?.hudElements?.set(id, fallback)
-		return fallback
 	}
 
 	private const val BUTTON_WIDTH = 24

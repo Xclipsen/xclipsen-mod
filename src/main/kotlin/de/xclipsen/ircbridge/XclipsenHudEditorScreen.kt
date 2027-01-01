@@ -145,7 +145,7 @@ class XclipsenHudEditorScreen(
 			mouseY,
 			listOf(
 				XclipsenContextMenu.Action("Reset position and size") {
-					element.reset(context)
+					element.reset()
 					refreshStatus()
 				},
 				XclipsenContextMenu.Action("Scale 100%", enabled = element.editorPlacement(context).scale != 1f) {
@@ -157,8 +157,7 @@ class XclipsenHudEditorScreen(
 	}
 
 	private fun resetAll() {
-		val context = lastContext ?: return
-		XclipsenHudManager.elements.forEach { it.reset(context) }
+		XclipsenHudManager.elements.forEach(XclipsenHudElement::reset)
 		setStatus("Every HUD element is back at its default place.", error = false)
 		refreshStatus()
 	}
