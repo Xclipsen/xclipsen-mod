@@ -755,10 +755,20 @@ object HideonleafShardTracker {
 			}.take(MAX_TRACKED_ITEMS).toMap().toMutableMap(),
 		)
 		if (mutation.kills == 0L && mutation.totalDurationMs == 0L && mutation.items.isEmpty()) return
-		pendingMutations.add(mutation)
+		if (pendingMutations.lastOrNull()?.takeIn(mutation) != true) pendingMutations.add(mutation)
 		rebuildProjectedTotal()
 		saveData()
 		nextSyncAttemptAt = 0L
+	}
+
+	/** Adds [next] to this increment while it was never sent, so what waits for the backend stays small. */
+	private fun PendingMutation.takeIn(next: PendingMutation): Boolean {
+		if (type != "increment" || expectedRevision >= 0L || (items.keys + next.items.keys).size > MAX_TRACKED_ITEMS) return false
+		val sum = TrackerData().also { it.items = items; it.kills = kills; it.totalDurationMs = totalDurationMs }
+		applyMutation(sum, next)
+		kills = sum.kills
+		totalDurationMs = sum.totalDurationMs
+		return true
 	}
 
 	private fun enqueueReset() {

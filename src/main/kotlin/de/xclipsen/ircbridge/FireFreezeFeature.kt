@@ -14,7 +14,6 @@ import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.entity.player.Player
 import net.minecraft.core.particles.DustParticleOptions
 import net.minecraft.core.particles.ParticleOptions
-import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.core.Holder
 import net.minecraft.sounds.SoundSource
 import net.minecraft.sounds.SoundEvent
@@ -86,7 +85,7 @@ object FireFreezeFeature {
 			return
 		}
 
-		val soundId = BuiltInRegistries.SOUND_EVENT.getId(sound.value()).toString()
+		val soundId = sound.value().location().toString()
 		val pos = Vec3(x, y, z)
 		when (soundId) {
 			"minecraft:entity.elder_guardian.ambient" -> handleActiveSound(pos, volume, pitch)

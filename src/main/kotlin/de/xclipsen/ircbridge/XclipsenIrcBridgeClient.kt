@@ -1785,7 +1785,6 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		DeploybleFeature.onWorldChange()
 		SlayerFeature.onWorldChange()
 		AuctionHouseUnderbidFeature.onWorldChange()
-		HighClassDiceTrackerFeature.onWorldChange()
 		AutoSprintFeature.onWorldChange()
 		ExperimentationTableFeature.onWorldChange()
 		HideonleafJumpBoostOff.onWorldChange()
