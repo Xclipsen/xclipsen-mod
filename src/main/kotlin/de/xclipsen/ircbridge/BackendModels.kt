@@ -1104,20 +1104,6 @@ class SlayerRngMeterDropCache() {
 	}
 }
 
-class HudElementPlacement() {
-	@JvmField var x: Float = -1f
-	@JvmField var y: Float = -1f
-	@JvmField var scale: Float = 1f
-
-	constructor(x: Float, y: Float, scale: Float) : this() {
-		this.x = x
-		this.y = y
-		this.scale = scale
-	}
-
-	fun copy(): HudElementPlacement = HudElementPlacement(x, y, scale)
-}
-
 class HealthResponse {
 	@JvmField var status: String = ""
 }

@@ -1,10 +1,16 @@
 package de.xclipsen.ircbridge
 
+import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import kotlin.math.max
 
 typealias Tuple<A, B> = Pair<A, B>
 
+/**
+ * A movable HUD element. Its saved place ([HudElementPlacement]) changes only when it is edited in the HUD editor, and an
+ * element that was never moved has none: it follows [defaultX] and [defaultY]. Where it is drawn ([position]) follows from
+ * that for the current window, so a window that is small for a while moves nothing for good.
+ */
 abstract class XclipsenHudElement(
 	val id: String,
 	val displayName: String,
@@ -18,6 +24,12 @@ abstract class XclipsenHudElement(
 
 	private var dragOffsetX = 0f
 	private var dragOffsetY = 0f
+	private var dragStartX = 0
+	private var dragStartY = 0
+	private var dragMoved = false
+
+	/** Where the element was drawn last, for clicks outside the HUD editor and for hit boxes set while drawing. */
+	protected val shownPosition = HudPosition()
 
 	open fun isEnabled(config: BridgeConfig): Boolean = true
 
@@ -33,16 +45,16 @@ abstract class XclipsenHudElement(
 			return
 		}
 
-		val placement = placement(context)
+		val position = position(context)
 		val matrices = context.pose()
 		matrices.pushMatrix()
-		matrices.translate(placement.x, placement.y)
-		matrices.scale(placement.scale)
+		matrices.translate(position.x, position.y)
+		matrices.scale(position.scale)
 		val size = draw(context, example)
 		width = max(1f, size.first)
 		height = max(1f, size.second)
 		matrices.popMatrix()
-		clampPlacement(context, placement)
+		anchorOldPlacement(context)
 	}
 
 	/** Draws the element with its sample data in the HUD editor, framed so it can be grabbed; [selected] frames it in the accent. */
@@ -52,12 +64,9 @@ abstract class XclipsenHudElement(
 			return
 		}
 
-		val placement = placement(context)
-		if (isDragging) {
-			val maxX = (context.guiWidth() - width * placement.scale).coerceAtLeast(0f)
-			val maxY = (context.guiHeight() - height * placement.scale).coerceAtLeast(0f)
-			placement.x = (mouseX - dragOffsetX).coerceIn(0f, maxX)
-			placement.y = (mouseY - dragOffsetY).coerceIn(0f, maxY)
+		if (isDragging && (dragMoved || mouseX != dragStartX || mouseY != dragStartY)) {
+			dragMoved = true
+			moveTo(context, mouseX - dragOffsetX, mouseY - dragOffsetY)
 		}
 
 		drawEditorBackground(context, mouseX, mouseY, selected, accent)
@@ -65,14 +74,16 @@ abstract class XclipsenHudElement(
 	}
 
 	fun startDragging(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int): Boolean {
-		val placement = placement(context)
 		if (!isHovered(context, mouseX, mouseY)) {
 			return false
 		}
 
 		isDragging = true
-		dragOffsetX = mouseX - placement.x
-		dragOffsetY = mouseY - placement.y
+		dragMoved = false
+		dragStartX = mouseX
+		dragStartY = mouseY
+		dragOffsetX = mouseX - shownPosition.x
+		dragOffsetY = mouseY - shownPosition.y
 		return true
 	}
 
@@ -80,41 +91,30 @@ abstract class XclipsenHudElement(
 		isDragging = false
 	}
 
-	fun scaleBy(context: GuiGraphicsExtractor, delta: Float) {
-		val placement = placement(context)
-		placement.scale = (placement.scale + delta).coerceIn(MIN_SCALE, MAX_SCALE)
-		clampPlacement(context, placement)
+	fun scaleBy(context: GuiGraphicsExtractor, delta: Float) = setScale(context, position(context).scale + delta)
+
+	/** Back to the default place and size, which follow the window again. */
+	fun reset() {
+		savedPlacements()?.remove(id)
 	}
 
-	fun reset(context: GuiGraphicsExtractor) {
-		val placement = placement(context)
-		placement.x = defaultX(context)
-		placement.y = defaultY(context)
-		placement.scale = 1f
-		clampPlacement(context, placement)
-	}
-
-	protected fun currentPlacement(context: GuiGraphicsExtractor): HudElementPlacement = placement(context)
-
-	/** The stored placement (position and scale), for the HUD editor's labels. */
-	fun editorPlacement(context: GuiGraphicsExtractor): HudElementPlacement = placement(context)
+	/** Where the element is on the screen (position and scale), for the HUD editor's labels. */
+	fun editorPlacement(context: GuiGraphicsExtractor): HudPosition = position(context)
 
 	/** Sets the scale (clamped to 0.5..4.0), e.g. back to 1.0 from the HUD editor. */
 	fun setScale(context: GuiGraphicsExtractor, scale: Float) {
-		val placement = placement(context)
-		placement.scale = scale.coerceIn(MIN_SCALE, MAX_SCALE)
-		clampPlacement(context, placement)
+		editablePlacement(context).scale = HudElementPlacement.safeScale(scale)
 	}
 
 	protected abstract fun draw(context: GuiGraphicsExtractor, example: Boolean): Tuple<Float, Float>
 
 	/** A faint Nebula surface with a frame: accent while selected or dragged, the selection border while hovered. */
 	private fun drawEditorBackground(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, selected: Boolean, accent: XclipsenAccentPalette) {
-		val placement = placement(context)
-		val left = placement.x.toInt() - EDITOR_FRAME_INSET
-		val top = placement.y.toInt() - EDITOR_FRAME_INSET
-		val right = (placement.x + width * placement.scale).toInt() + EDITOR_FRAME_INSET
-		val bottom = (placement.y + height * placement.scale).toInt() + EDITOR_FRAME_INSET
+		val position = position(context)
+		val left = position.x.toInt() - EDITOR_FRAME_INSET
+		val top = position.y.toInt() - EDITOR_FRAME_INSET
+		val right = (position.x + width * position.scale).toInt() + EDITOR_FRAME_INSET
+		val bottom = (position.y + height * position.scale).toInt() + EDITOR_FRAME_INSET
 		val borderColor = when {
 			isDragging || selected -> accent.accent
 			isHovered(context, mouseX, mouseY) -> accent.selectedBorder
@@ -125,44 +125,91 @@ abstract class XclipsenHudElement(
 	}
 
 	fun isHovered(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int): Boolean {
-		val placement = placement(context)
-		val scaledWidth = width * placement.scale
-		val scaledHeight = height * placement.scale
-		return mouseX >= placement.x &&
-			mouseX <= placement.x + scaledWidth &&
-			mouseY >= placement.y &&
-			mouseY <= placement.y + scaledHeight
+		position(context)
+		return isShownAt(mouseX, mouseY)
 	}
 
-	private fun placement(context: GuiGraphicsExtractor): HudElementPlacement {
-		val config = XclipsenIrcBridgeClient.instance?.config()
-		val map = config?.hudElements
-		val current = map?.get(id)
-		if (current != null && current.x.isFinite() && current.y.isFinite() && current.x >= 0f && current.y >= 0f) {
-			current.scale = current.scale.takeIf { it.isFinite() }?.coerceIn(0.5f, 4f) ?: 1f
-			clampPlacement(context, current)
-			return current
+	/** Whether the pointer is over the element where it was drawn last. */
+	protected fun isShownAt(mouseX: Int, mouseY: Int): Boolean =
+		mouseX >= shownPosition.x &&
+			mouseX <= shownPosition.x + width * shownPosition.scale &&
+			mouseY >= shownPosition.y &&
+			mouseY <= shownPosition.y + height * shownPosition.scale
+
+	private fun savedPlacements(): MutableMap<String, HudElementPlacement>? = XclipsenIrcBridgeClient.instance?.config()?.hudElements
+
+	private fun savedPlacement(): HudElementPlacement? = savedPlacements()?.get(id)?.takeIf(HudElementPlacement::isValid)
+
+	/** The place on the current window, updated in [shownPosition]. */
+	private fun position(context: GuiGraphicsExtractor): HudPosition {
+		val saved = savedPlacement()
+		if (saved != null) {
+			saved.showOn(context.guiWidth(), context.guiHeight(), shownPosition)
+		} else {
+			shownPosition.x = defaultX(context)
+			shownPosition.y = defaultY(context)
+			shownPosition.scale = 1f
 		}
-
-		val fallback = HudElementPlacement(defaultX(context), defaultY(context), 1f)
-		clampPlacement(context, fallback)
-		map?.set(id, fallback)
-		return fallback
+		shownPosition.keepOn(context.guiWidth(), context.guiHeight(), width, height)
+		return shownPosition
 	}
 
-	private fun clampPlacement(context: GuiGraphicsExtractor, placement: HudElementPlacement) {
-		placement.scale = placement.scale.takeIf { it.isFinite() }?.coerceIn(0.5f, 4f) ?: 1f
-		val maxX = (context.guiWidth() - width * placement.scale).coerceAtLeast(0f)
-		val maxY = (context.guiHeight() - height * placement.scale).coerceAtLeast(0f)
-		placement.x = placement.x.takeIf { it.isFinite() }?.coerceIn(0f, maxX) ?: 0f
-		placement.y = placement.y.takeIf { it.isFinite() }?.coerceIn(0f, maxY) ?: 0f
+	/** The saved placement to edit; an element that was never moved gets one where it is shown. */
+	private fun editablePlacement(context: GuiGraphicsExtractor): HudElementPlacement {
+		savedPlacement()?.let { return it }
+		val shown = position(context)
+		val placement = HudElementPlacement(shown.x, shown.y, 1f)
+		placement.anchorTo(context.guiWidth(), context.guiHeight(), width, height)
+		savedPlacements()?.set(id, placement)
+		return placement
+	}
+
+	private fun moveTo(context: GuiGraphicsExtractor, x: Float, y: Float) {
+		val placement = editablePlacement(context)
+		shownPosition.x = x
+		shownPosition.y = y
+		shownPosition.scale = HudElementPlacement.safeScale(placement.scale)
+		shownPosition.keepOn(context.guiWidth(), context.guiHeight(), width, height)
+		placement.x = shownPosition.x
+		placement.y = shownPosition.y
+		placement.anchorTo(context.guiWidth(), context.guiHeight(), width, height)
+	}
+
+	/**
+	 * A placement from before the anchors does not say which window it was set in. It counts as set in the first window
+	 * about as large as the monitor it is drawn in, and is shown as it was until then.
+	 */
+	private fun anchorOldPlacement(context: GuiGraphicsExtractor) {
+		val saved = savedPlacement() ?: return
+		if (!saved.isAnchored() && MonitorSizedWindow.check()) {
+			saved.anchorTo(context.guiWidth(), context.guiHeight(), width, height)
+		}
 	}
 
 	companion object {
-		const val MIN_SCALE = 0.5f
-		const val MAX_SCALE = 4f
 		/** The editor frame sits this far outside the element, so it does not cover the element's own pixels. */
 		private const val EDITOR_FRAME_INSET = 1
 		private const val EDITOR_RADIUS = 3
+	}
+}
+
+/** Whether the window fills its monitor, apart from a bar, gaps or a title; asked again only when its size changes. */
+private object MonitorSizedWindow {
+	private const val MIN_WIDTH_SHARE = 0.9f
+	private const val MIN_HEIGHT_SHARE = 0.85f
+
+	private var width = -1
+	private var height = -1
+	private var fills = false
+
+	fun check(): Boolean {
+		val window = Minecraft.getInstance().window
+		if (window.screenWidth != width || window.screenHeight != height) {
+			width = window.screenWidth
+			height = window.screenHeight
+			val monitor = window.findBestMonitor()
+			fills = monitor != null && width >= monitor.w() * MIN_WIDTH_SHARE && height >= monitor.h() * MIN_HEIGHT_SHARE
+		}
+		return fills
 	}
 }
