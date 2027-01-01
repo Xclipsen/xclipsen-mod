@@ -13,15 +13,23 @@
 #   XCLIPSEN_CLIENT_XMX        client heap (default: 2G)
 #   XCLIPSEN_TIMEOUT           seconds before the run is aborted (default: 600)
 #   XCLIPSEN_GRADLE_LOCK       flock file shared by every Gradle run on this machine
-#                              (default: $TMPDIR/xclipsen-gradle.lock); never wrap this script in flock on it yourself
+#                              (default: $TMPDIR/xclipsen-gradle.lock; inside a build queue that sets SCHWER_LAUF a
+#                              file of this worktree); never wrap this script in flock on it yourself
 #   XCLIPSEN_LOCK_WAIT         seconds to wait for that lock (default: 3600)
 #   XCLIPSEN_MIN_AVAILABLE_MB  abort below this much available RAM, checked after the lock (default: 3072)
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-lock="${XCLIPSEN_GRADLE_LOCK:-${TMPDIR:-/tmp}/xclipsen-gradle.lock}"
+lock="${TMPDIR:-/tmp}/xclipsen-gradle.lock"
+# A build queue (it sets SCHWER_LAUF) already starts a run only when memory and cores allow it. Only runs of the same
+# worktree still exclude each other there, because they share build/.
+if [[ -n "${SCHWER_LAUF:-}" ]]; then
+	mkdir -p "$root/.gradle"
+	lock="$root/.gradle/client-screenshots.lock"
+fi
+lock="${XCLIPSEN_GRADLE_LOCK:-$lock}"
 
-# Re-enter this script under the global Gradle lock: the client is as heavy as a build, so they must not overlap.
+# Re-enter this script under the Gradle lock: the client is as heavy as a build, so they must not overlap.
 if [[ "${_XCLIPSEN_SCREENSHOTS_LOCK:-}" != "$lock" ]]; then
 	echo "Waiting for the Gradle lock $lock ..."
 	exec env _XCLIPSEN_SCREENSHOTS_LOCK="$lock" flock -w "${XCLIPSEN_LOCK_WAIT:-3600}" "$lock" "$0" "$@"
