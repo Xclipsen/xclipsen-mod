@@ -84,3 +84,40 @@ their own. The profit of Mob Killing (`LootTracker`) is only on the PC.
 1. Shared pieces: tabs, chips, visible fields, setting columns. 2. Modules tab and search. 3. Waypoints. 4. ESP, Dailies, Profiles, Effects.
 5. Macros, Games and HUD editor in the same frame. 6. Backend: macro runs, trackers, settings backup. 7. Remove what is left of the old screens, docs.
 Each with screenshot targets at 1920x1080 and half a window.
+
+## State and decisions of 2027-01-01, evening (building paused until 2027-01-03 14:00)
+
+**Decided since the draft**
+
+- Style: glass instead of violet (see-through window, rounder, turquoise `#35C2D6`), merged with #222.
+- ESP "Only when": first the kind (commission, event, zone), only then its choice opens. Extras per rule: title on
+  screen, arrow at the screen edge, distance and health in the name, only the nearest.
+- Space: no long switch lists. Chosen entries are small chips, a search adds more (`chipList`); also for the islands and
+  loadouts in Profiles.
+- Routes with actions (Move, Walk, Etherwarp, Mine, Place, Use item, Wait, Click) and their in-game editor are planned in
+  a thread of their own.
+
+**Gestures: a lot by dragging, so the menu never feels limiting.** All four groups, in this order, each its own PR:
+
+1. *Selection and undo.* Ctrl-click, Shift-click or a frame selects several entries; they are dragged, coloured, switched
+   off or deleted together. Ctrl+Z and Ctrl+Y everywhere. Changes are saved at once, so "Discard" goes and "Done" only
+   closes; undo takes their place. Undo therefore comes before or together with saving at once.
+2. *Dragging between lists.* Waypoints: into another group, from the list onto the map and back, pull a new point out of
+   a route line, Alt+drag copies. ESP: something nearby into the list, rules between categories, the colour of one rule
+   onto another. Profiles: islands, macros and loadouts as chips onto a profile. Modules: up into "Favorites". Holding
+   something over a tab opens that tab.
+3. *Wheel and wipe.* The wheel over a slider or number changes it (only while the pointer rests on the control, so that
+   scrolling the page never changes a value), a double click resets it, holding and wiping over switches flips several.
+4. *Window.* Its size by dragging the edge, the divider between list and map; HUD elements by their corner, several at once.
+
+Dropped outside the window an entry jumps back; deleting stays Delete or the right-click menu. Everything also works by
+click or key, nothing only by dragging. The dragging itself is one shared piece in the sub-screen base, not one per page.
+
+**Order after the pause**
+
+1. Waypoints page (#223, draft): code done, tests green; look at the last screenshots, then merge.
+2. ESP page (#224, draft): does not compile yet (duplicate `Component` import in `XclipsenNebulaChrome.kt`), then tests,
+   screenshots, docs. It touches the sub-screen base as #223 does, so it goes second.
+3. Gestures 1 and 2, then `chipList` in Profiles and other long lists, then gestures 3 and 4.
+4. Dailies, Effects, Macros, Games (boards still violet), HUD editor; backend sync in the mod; cleanup and docs.
+5. Review of the whole mod for bugs and old code, by area, each fix a small PR.
