@@ -1,7 +1,12 @@
 # Partikel-Kosmetik: Plan
 
 Stand 2027-01-01, aus der Grilling-Session mit la. Gebaut wird ab 2027-01-03, 14:30. Der erste bewegte Entwurf liegt in
-`docs/drafts/particle-wings-2027-01-01.html` (im Browser öffnen).
+`docs/drafts/particle-wings-2027-01-01.html`, der bessere zweite in `docs/drafts/particle-wings-seraph.html` (beide im
+Browser öffnen).
+
+**Maßstab ist der zweite Entwurf** (Seraph, Phönix, Abgrund, Frost: Gelenke, einzelne Federn in Lagen, fließende Energie).
+la dazu: Die Richtung ist „not bad", aber es sieht nach viel FPS-Last aus. Er hat 3334 Partikel; im Spiel muss dieselbe
+Wirkung mit rund 1000 entstehen (Schritt 1).
 
 ## Ziel
 
@@ -89,7 +94,10 @@ Shader auf der Grafikkarte die Bewegung.
 Jeder Schritt ist ein eigener PR, der nächste beginnt nach dem Merge.
 
 1. **Schöne Flügel entwerfen.** Neue bewegte Entwürfe im Chat, la wählt und verbessert in Runden. Kein Mod-Code. Fertig,
-   wenn la die Formen freigibt.
+   wenn la die Formen freigibt. Ausgangspunkt ist der zweite Entwurf. Zuerst eine sparsame Fassung mit rund 1000
+   Partikeln neben der vollen zeigen: weniger, dafür größere Partikel in der Flügelfläche, volle Dichte nur an Vorderkante
+   und Federspitzen. Danach Drache, Fee und Energie in derselben Qualität. Das weiche Leuchten des Entwurfs ist ein
+   Nachbearbeiten des ganzen Bildes; im Spiel kommt es aus einer weichen Partikel-Textur, ohne zusätzlichen Bilddurchlauf.
 2. **Flügel im Spiel, nur bei la.** Render-Typ, Formen, Bewegung, verlorene Partikel, Ich-Sicht, Messbefehle, einfacher
    Schalter. Danach ein Build in `privat` und eine Messung auf la's PC.
 3. **Menü.** Eigene Seite mit Vorschau, Farben und Reglern, dazu Screenshot-Tests.
