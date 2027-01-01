@@ -262,7 +262,11 @@ object WaypointsScreenshots : ScreenshotProvider {
 		if (pointCounts().joinToString() != "5, 4") throw AssertionError("Dragging a map point into the next group left ${pointCounts()} points")
 		undo("6, 3")
 
-		val row = sub { it.listItemBox(4) }
+		// In a narrow window the last drag scrolled the list.
+		val row = sub {
+			Reflect.call(Reflect.get(it.screen, "list")!!, "scrollBy", -1_000)
+			it.listItemBox(4)
+		}
 		val target = mapPlace(0, 2).let { Pair(it.first + 60, it.second) }
 		drag(Pair(row.centerX, row.centerY), target) { capture("list-to-map") }
 		waitTicks(SETTLE_TICKS)
