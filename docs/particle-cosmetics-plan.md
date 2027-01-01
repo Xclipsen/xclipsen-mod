@@ -21,6 +21,7 @@ Optik: nichts geht an Hypixel, kein Einfluss auf Bewegung, Trefferbox oder Einga
 | Entwurf | Der Agent entwirft die Flügel. Kein Editor für Formen |
 | Formen | Engel, Phönix, Drache, Fee, Energie. Galaxie wurde nicht gewählt |
 | Aussehen | Die ersten Formen sind **noch nicht schön genug**. Neue Entwürfe: groß und mächtig, viel Leben, fein und edel, düster. la sieht sie bewegt, bevor sie in die Mod kommen |
+| Look | Beides wählbar je Flügel: **Minecraft-Partikel** (Flamme, Seelenfeuer, Endstab, Kirschblüte, Zauber) und **weich leuchtend** (Glut, Ender, Aurora, Monarch) |
 | Bewegung | Kräftiger als im ersten Entwurf, auch im Stehen und Laufen große Schläge (Werte im zweiten Entwurf, von la noch nicht eigens bestätigt) |
 | Ich-Sicht | Die Flügel selbst sind unsichtbar. Sie verlieren kleine Partikel, die in der Welt bleiben und die man beim schnellen Umdrehen sieht. Nah an der Kamera und am Fadenkreuz blenden sie aus, ein Regler geht bis ganz aus |
 | Wo | Wirklich überall, auch in Dungeons, Kuudra und im Kampf |
@@ -43,6 +44,11 @@ Festgelegt vom Agenten, nicht von la.
 - **Neuer Render-Typ:** leuchtende (additive) Quadrate **mit** Tiefentest, ohne in den Tiefenpuffer zu schreiben. Die
   vorhandenen Typen in `XclipsenRenderLayers` zeichnen durch Wände und passen nicht. Düstere Flügel brauchen zusätzlich
   einen normal deckenden Typ, weil additives Zeichnen nicht abdunkeln kann.
+- **Zwei Looks, ein System:** Form, Bewegung und Zeichnen sind gleich, nur das Partikelbild wechselt. Der Minecraft-Look
+  nutzt die Texturen aus dem Partikel-Atlas des laufenden Spiels (`flame`, `soul_fire_flame`, `glitter_*`, `generic_*`,
+  `cherry_*`, `sga_*`), ohne Glättung und normal deckend. Ressourcenpakete wirken dadurch mit. Die Bilder gehören Mojang und
+  dieses Repo ist öffentlich: nie einchecken oder mit ausliefern. Die Vorschau mit den Bildern liegt deshalb nur in
+  `data/drafts/particle-wings-minecraft.html` (gitignored) im Worktree dieses Branches.
 - **Form:** Jede Form wird einmal als Punktliste erzeugt (Ort, Farbwert, Größe, Gelenk) und liegt in flachen Arrays.
   Je Bild bewegen sich nur wenige Gelenke, die Punkte folgen ihnen. Im Zeichnen keine Allokationen.
 - **Bewegung:** Zustand aus Geschwindigkeit, Bodenkontakt, Schleichen und Drehung des Körpers, weich überblendet. Die
