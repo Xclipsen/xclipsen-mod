@@ -1220,9 +1220,8 @@ object HideonleafShardTrackerHudElement : XclipsenHudElement(
 
 	/** Recomputes the absolute screen position of the toggle row after each render. */
 	private fun refreshToggleBounds(totalWidth: Int) {
-		val pl = XclipsenIrcBridgeClient.instance?.config()?.hudElements?.get(id) ?: return
-		if (!pl.x.isFinite() || !pl.y.isFinite()) return
-		val scale = pl.scale.coerceIn(0.5f, 4f)
+		val pl = shownPosition
+		val scale = pl.scale
 		val localY = (PADDING + TOGGLE_LINE_INDEX * LINE_HEIGHT).toFloat()
 		toggleClickBounds = ClickArea(
 			x1 = pl.x,

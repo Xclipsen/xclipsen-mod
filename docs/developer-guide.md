@@ -344,7 +344,11 @@ object PickaxeAbilityReadyAlertHudElement : XclipsenHudElement(
 - Register it in `XclipsenHudManager.elements`. Placement, scale (`0.5..4.0`), clamping and dragging come from the base
   class; do not add your own. The HUD editor (`XclipsenHudEditorScreen`, owner System › Interface, a full-canvas
   sub-screen) draws every enabled element with `drawEditor(…, selected, accent)` and edits it through `startDragging`,
-  `scaleBy`, `setScale`, `reset` and `editorPlacement`.
+  `scaleBy`, `setScale`, `reset()` and `editorPlacement`.
+- Saved and shown place are two things. `HudElementPlacement` (in `config.hudElements`) is where the player put the element,
+  with the GUI size it was set on and the edge or middle it belongs to per axis; only the HUD editor writes it, and an
+  element that was never moved has none. `HudPosition` (`editorPlacement`, `shownPosition`) is where it is in the current
+  window, worked out per frame. Use that for hit boxes, and never write it back: a small window would move the element for good.
 - `isEnabled` decides whether the editor lists it. `shouldDraw` decides whether it renders now. Both run every frame,
   so keep them to field reads.
 - `example = true` is the HUD editor: always draw meaningful sample data.
