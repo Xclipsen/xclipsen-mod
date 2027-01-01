@@ -1061,7 +1061,7 @@ class WaypointScreen(
 		for (group in groups) group.waypoints.removeAll { point -> gone.any { it === point } }
 		structureChanged()
 		selectItem(next?.let(::itemFor), open = false)
-		setStatus("Deleted $what. Ctrl+Z brings it back.", error = false)
+		setStatus("Deleted $what. Ctrl+Z takes it back.", error = false)
 	}
 
 	/** The points of [rows]: a marked group stands for all of its points. */

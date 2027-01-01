@@ -180,8 +180,8 @@ object WaypointsScreenshots : ScreenshotProvider {
 		parkAndCapture("share-export")
 		clickTool("Share")
 
-		markAndDrag()
 		mapGestures()
+		markAndDrag()
 
 		// The two points are still marked after the undo, so Delete takes both.
 		clickFooter("Delete")
