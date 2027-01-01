@@ -18,7 +18,7 @@ object Game2048Game : SoloGameDefinition {
 	const val GOAL_COLOR = 0xFFEDC22E.toInt()
 
 	/** A dusky violet ink for the digits on the pearl 2 and 4 tiles; every bigger tile uses light digits. */
-	const val DARK_DIGIT_COLOR = 0xFF4A4166.toInt()
+	const val DARK_DIGIT_COLOR = 0xFF455662.toInt()
 
 	/**
 	 * Tile colours by exponent (2 = 2¹ … 131072 = 2¹⁷, the largest tile a 4×4 board can hold): pearl and lavender
@@ -28,8 +28,8 @@ object Game2048Game : SoloGameDefinition {
 	 */
 	private val TILE_COLORS = intArrayOf(
 		BoardPainter.CELL,
-		0xFFEDE8F7.toInt(),
-		0xFFE2D8F5.toInt(),
+		0xFFEAF1F5.toInt(),
+		0xFFDBE9F2.toInt(),
 		0xFFF2B179.toInt(),
 		0xFFF59563.toInt(),
 		0xFFF67C5F.toInt(),

@@ -67,7 +67,6 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 ) : Screen(Component.literal(title)) {
 	init {
 		require(!fullCanvas || !hasList) { "A full-canvas screen has no list" }
-		require(menuTab == null || !fullCanvas) { "A menu tab needs the full window" }
 	}
 
 	/** A footer button; [enabled], [visible] and the labels are read on layout and per frame (keep them cheap). */
@@ -594,7 +593,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	/** Back arrow, breadcrumb and title at the header origin, the subtitle right-aligned (or after the title on a full canvas). */
 	private fun drawHeader(context: GuiGraphicsExtractor, accent: XclipsenAccentPalette) {
 		if (menuBar != null && menuTab != null) {
-			menuBar.draw(context, accent, menuTab, hover, if (keyboardFocus()) XclipsenMenuTab.entries.getOrNull(focusIndex) else null)
+			menuBar.draw(context, accent, menuTab, hover, if (keyboardFocus()) XclipsenMenuTab.entries.getOrNull(focusIndex) else null, divider = !fullCanvas)
 			if (subtitleShown.isNotEmpty()) {
 				val textTop = window.top + (XclipsenMenuBar.HEIGHT - font.lineHeight) / 2 + 1
 				context.text(font, subtitleShown, window.right - PAD - font.width(subtitleShown), textTop, XclipsenUiTokens.NEBULA_TEXT_MUTED, false)
@@ -1328,7 +1327,11 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		detailOpen = false
 		headerLeft = PAD + PANEL_PAD
 		headerTop = PAD + PANEL_PAD - 1
-		headerPanel = XclipsenPickerBounds(PAD, PAD, PAD, PAD + XclipsenNebulaChrome.TITLE_BLOCK_HEIGHT + PANEL_PAD - 4)
+		headerPanel = menuBar?.let { bar ->
+			val barWidth = bar.preferredWidth().coerceAtMost(width - PAD * 2)
+			val left = (width - barWidth) / 2
+			XclipsenPickerBounds(left, PAD, left + barWidth, PAD + XclipsenMenuBar.HEIGHT).also(bar::layout)
+		} ?: XclipsenPickerBounds(PAD, PAD, PAD, PAD + XclipsenNebulaChrome.TITLE_BLOCK_HEIGHT + PANEL_PAD - 4)
 		refreshShownFooter()
 		val gaps = XclipsenNebulaChrome.BUTTON_GAP * (shownFooter.size - 1).coerceAtLeast(0)
 		val buttons = shownFooter.sumOf { footerWidth(it, iconOnly = false) } + gaps
@@ -1437,7 +1440,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	private fun trimSubtitle() {
 		subtitleDirty = false
 		if (menuBar != null) {
-			val room = window.right - PAD - menuBar.tabsRight - PAD * 2
+			val room = if (fullCanvas) 0 else window.right - PAD - menuBar.tabsRight - PAD * 2
 			val fits = font.width(subtitle) <= room
 			subtitleShown = if (fits) subtitle else ""
 			subtitleInStatus = !fits
@@ -1503,10 +1506,10 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		return null
 	}
 
-	/** A full canvas: the back arrow and the footer buttons; the rest of the panels absorbs the pointer, the canvas takes the rest. */
+	/** A full canvas: the tabs or the back arrow and the footer buttons; the rest of the panels absorbs the pointer, the canvas takes the rest. */
 	private fun fullCanvasTargetAt(mouseX: Int, mouseY: Int): Any? {
 		if (detailCanvas()?.busy() == true) return CANVAS_TARGET
-		if (headerPanel.contains(mouseX, mouseY)) return if (XclipsenNebulaChrome.backHit(headerLeft, headerTop, mouseX, mouseY)) BACK_TARGET else null
+		if (headerPanel.contains(mouseX, mouseY)) return if (menuBar != null) menuBar.targetAt(mouseX, mouseY) else if (XclipsenNebulaChrome.backHit(headerLeft, headerTop, mouseX, mouseY)) BACK_TARGET else null
 		if (footerPanel.contains(mouseX, mouseY)) {
 			val buttonTop = footerTop + (FOOTER_HEIGHT - XclipsenNebulaChrome.BUTTON_HEIGHT) / 2
 			if (mouseY < buttonTop || mouseY >= buttonTop + XclipsenNebulaChrome.BUTTON_HEIGHT) return null

@@ -14,14 +14,14 @@ import kotlin.math.floor
  */
 internal object CheckersPainter {
 	/** The two-tone board in Purple Sky indigo: light enough apart to read the pattern, dark enough for ruby and ivory pieces. */
-	const val LIGHT_SQUARE = 0xFF3A3160.toInt()
-	const val DARK_SQUARE = 0xFF1B1533.toInt()
+	const val LIGHT_SQUARE = 0xFF364C5B.toInt()
+	const val DARK_SQUARE = 0xFF182630.toInt()
 
 	/** Shadow under a lifted piece. */
 	private const val LIFT_SHADOW = 0x70000000
 
 	/** Marks a piece that the previewed move would capture: a night-violet ink, dark so it reads on ruby and on ivory pieces. */
-	private const val CAPTURE_MARK = 0xFF16112A.toInt()
+	private const val CAPTURE_MARK = 0xFF141F28.toInt()
 
 	private const val DEPTH_SHARE = 0.2f
 	private const val GROOVE_SHARE = 0.64f

@@ -55,6 +55,9 @@ internal class XclipsenMenuBar(private val font: Font) {
 	/** The end of the last tab; the space up to the window's edge is free, e.g. for a short note. */
 	val tabsRight: Int get() = rights.last()
 
+	/** The width of a bar of its own, without a window: everything at its full size. */
+	fun preferredWidth(): Int = EDGE * 2 + BRAND_TEXT + font.width(BRAND) + BRAND_GAP + tabs.sumOf { font.width(it.label) + TEXT_PAD * 2 }
+
 	fun layout(window: XclipsenPickerBounds) {
 		left = window.left
 		top = window.top
@@ -77,7 +80,7 @@ internal class XclipsenMenuBar(private val font: Font) {
 		}
 	}
 
-	fun draw(context: GuiGraphicsExtractor, accent: XclipsenAccentPalette, active: XclipsenMenuTab, hover: XclipsenMotionSlot, focused: XclipsenMenuTab?) {
+	fun draw(context: GuiGraphicsExtractor, accent: XclipsenAccentPalette, active: XclipsenMenuTab, hover: XclipsenMotionSlot, focused: XclipsenMenuTab?, divider: Boolean = true) {
 		val textY = top + (HEIGHT - font.lineHeight) / 2 + 1
 		if (showBrand) {
 			XclipsenShapes.disc(context, left + EDGE + 6f, top + HEIGHT / 2f, 3f, accent.accent)
@@ -96,7 +99,7 @@ internal class XclipsenMenuBar(private val font: Font) {
 			context.text(font, labels[index], (lefts[index] + rights[index] - font.width(labels[index])) / 2 + 1, textY, color, false)
 			if (tab == focused) XclipsenNebulaControls.drawFocus(context, lefts[index], top + TAB_INSET, rights[index], top + HEIGHT - TAB_INSET, XclipsenUiTokens.RADIUS_CONTROL, accent)
 		}
-		context.fill(left, top + HEIGHT, right, top + HEIGHT + 1, XclipsenUiTokens.NEBULA_DIVIDER)
+		if (divider) context.fill(left, top + HEIGHT, right, top + HEIGHT + 1, XclipsenUiTokens.NEBULA_DIVIDER)
 	}
 
 	fun targetAt(mouseX: Int, mouseY: Int): XclipsenMenuTab? {

@@ -16,11 +16,11 @@ object CheckersGame : VersusGameDefinition<CheckersState, CheckersAction> {
 	const val RED = 0xFFE04A5A.toInt()
 
 	/** Ivory with a violet tint rather than pure white, so White's pieces sit in the Purple Sky light without glaring. */
-	const val WHITE = 0xFFF1EAF8.toInt()
+	const val WHITE = 0xFFEBF2F7.toInt()
 
 	/** Darker sides of the pieces that give them visible thickness on the board. */
 	const val RED_EDGE = 0xFF8A2433.toInt()
-	const val WHITE_EDGE = 0xFF9A90B4.toInt()
+	const val WHITE_EDGE = 0xFF94A5B0.toInt()
 
 	/** Crowns in bright gold on Red and in deeper gold on White, so a king stands out on both. */
 	const val CROWN_ON_RED = 0xFFF6C945.toInt()

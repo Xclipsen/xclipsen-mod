@@ -39,6 +39,11 @@ internal class EditSteps(private val state: () -> String, kept: UndoHistory<Stri
 	/** What was just changed is not the player's edit and joins the last step, see [UndoHistory.amend]. */
 	fun amend() = history.amend(state())
 
+	/** Before an edit: what the mod changed since the last step is not part of it, unless an edit is still going on. */
+	fun begin() {
+		if (countdown == 0) amend()
+	}
+
 	/** Finishes what is being edited, then steps back or forward: the state to restore, or null when there is none. */
 	fun step(redo: Boolean): String? {
 		commit()

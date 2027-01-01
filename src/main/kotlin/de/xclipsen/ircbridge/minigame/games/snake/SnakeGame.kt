@@ -23,7 +23,7 @@ object SnakeGame : SoloGameDefinition {
 	const val CRASH_COLOR = 0xFFFF5A4E.toInt()
 
 	/** A crashed snake fades to this dusky grey-violet, the Nebula disabled tone, so it reads as switched off. */
-	const val DEAD_COLOR = 0xFF5E5878.toInt()
+	const val DEAD_COLOR = 0xFF5B6B75.toInt()
 
 	/** A snake that fills the whole field shimmers in gold. */
 	const val GOLD_COLOR = 0xFFF2C94C.toInt()

@@ -333,6 +333,6 @@ internal class SnakePainter {
 		private const val EYE_WHITE = XclipsenUiTokens.NEBULA_TEXT_PRIMARY
 
 		/** Pupils and lids: a Purple Sky night ink, dark on the light eye and on the green head. */
-		private const val PUPIL = 0xFF16112A.toInt()
+		private const val PUPIL = 0xFF141F28.toInt()
 	}
 }

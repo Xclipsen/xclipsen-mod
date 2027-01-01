@@ -8,8 +8,9 @@ typealias Tuple<A, B> = Pair<A, B>
 
 /**
  * A movable HUD element. Its saved place ([HudElementPlacement]) changes only when it is edited in the HUD editor, and an
- * element that was never moved has none: it follows [defaultX] and [defaultY]. Where it is drawn ([position]) follows from
- * that for the current window, so a window that is small for a while moves nothing for good.
+ * element that was never moved has none: it follows [defaultX] and [defaultY], below whatever else stands there
+ * ([makeRoom]). Where it is drawn ([position]) follows from that for the current window, so a window that is small for a
+ * while moves nothing for good.
  */
 abstract class XclipsenHudElement(
 	val id: String,
@@ -19,14 +20,12 @@ abstract class XclipsenHudElement(
 		private set
 	var height: Float = 20f
 		private set
+	/** While the HUD editor moves or scales it. */
 	var isDragging: Boolean = false
-		private set
+		internal set
 
-	private var dragOffsetX = 0f
-	private var dragOffsetY = 0f
-	private var dragStartX = 0
-	private var dragStartY = 0
-	private var dragMoved = false
+	/** How far below its default place an element that was never moved stands, see [makeRoom]. */
+	private var stackShift = 0f
 
 	/** Where the element was drawn last, for clicks outside the HUD editor and for hit boxes set while drawing. */
 	protected val shownPosition = HudPosition()
@@ -59,36 +58,23 @@ abstract class XclipsenHudElement(
 
 	/** Draws the element with its sample data in the HUD editor, framed so it can be grabbed; [selected] frames it in the accent. */
 	fun drawEditor(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, selected: Boolean, accent: XclipsenAccentPalette) {
-		val config = XclipsenIrcBridgeClient.instance?.config() ?: return
-		if (!isEnabled(config)) {
-			return
-		}
-
-		if (isDragging && (dragMoved || mouseX != dragStartX || mouseY != dragStartY)) {
-			dragMoved = true
-			moveTo(context, mouseX - dragOffsetX, mouseY - dragOffsetY)
-		}
-
 		drawEditorBackground(context, mouseX, mouseY, selected, accent)
 		renderElement(context, example = true)
 	}
 
-	fun startDragging(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int): Boolean {
-		if (!isHovered(context, mouseX, mouseY)) {
-			return false
-		}
+	/** Whether the player put the element somewhere; without that it may make room for others. */
+	internal fun isPlaced(): Boolean = savedPlacement() != null
 
-		isDragging = true
-		dragMoved = false
-		dragStartX = mouseX
-		dragStartY = mouseY
-		dragOffsetX = mouseX - shownPosition.x
-		dragOffsetY = mouseY - shownPosition.y
-		return true
+	/** Where the element stands on this window, with the size it was drawn in last. */
+	internal fun box(context: GuiGraphicsExtractor): HudBox {
+		val position = position(context)
+		return HudBox(position.x, position.y, position.x + width * position.scale, position.y + height * position.scale)
 	}
 
-	fun stopDragging() {
-		isDragging = false
+	/** An element that was never moved goes below those of [taken] that stand at its default place. */
+	internal fun makeRoom(context: GuiGraphicsExtractor, taken: List<HudBox>) {
+		stackShift = 0f
+		if (taken.isNotEmpty() && !isPlaced()) stackShift = HudLayout.stackBelow(box(context), taken, context.guiHeight())
 	}
 
 	fun scaleBy(context: GuiGraphicsExtractor, delta: Float) = setScale(context, position(context).scale + delta)
@@ -147,7 +133,7 @@ abstract class XclipsenHudElement(
 			saved.showOn(context.guiWidth(), context.guiHeight(), shownPosition)
 		} else {
 			shownPosition.x = defaultX(context)
-			shownPosition.y = defaultY(context)
+			shownPosition.y = defaultY(context) + stackShift
 			shownPosition.scale = 1f
 		}
 		shownPosition.keepOn(context.guiWidth(), context.guiHeight(), width, height)
@@ -164,7 +150,8 @@ abstract class XclipsenHudElement(
 		return placement
 	}
 
-	private fun moveTo(context: GuiGraphicsExtractor, x: Float, y: Float) {
+	/** Puts the element there (the HUD editor), kept on the screen. */
+	internal fun moveTo(context: GuiGraphicsExtractor, x: Float, y: Float) {
 		val placement = editablePlacement(context)
 		shownPosition.x = x
 		shownPosition.y = y
