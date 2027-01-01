@@ -197,6 +197,9 @@ object WaypointFeature {
 	) {
 		val center = Vec3(x + 0.5, y + 0.5, z + 0.5)
 		val box = AABB(x.toDouble(), y.toDouble(), z.toDouble(), x + 1.0, y + 1.0, z + 1.0)
+
+		/** The block and its label above it, which stays when the block leaves the picture at the bottom. */
+		val cullBox: AABB = box.expandTowards(0.0, 1.0, 0.0)
 	}
 
 	private data class RuntimeGroup(
@@ -500,7 +503,7 @@ object WaypointFeature {
 			val waypoint = candidate.waypoint
 			// The selection is cached per chunk, so the group's hide range is checked against the live camera position every frame.
 			if (candidate.hideWithinSquared > 0.0 && waypoint.center.distanceToSqr(cameraPos) < candidate.hideWithinSquared) continue
-			if (!frustum.isVisible(candidate.waypoint.box)) continue
+			if (!frustum.isVisible(waypoint.cullBox)) continue
 			if (candidate.type.hasFill) {
 				val consumer = fillConsumer(candidate.throughWalls)
 				XclipsenWorldRenderUtils.drawFilledBox(
