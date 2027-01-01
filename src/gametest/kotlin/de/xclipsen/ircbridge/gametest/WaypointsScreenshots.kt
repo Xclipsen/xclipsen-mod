@@ -126,10 +126,14 @@ object WaypointsScreenshots : ScreenshotProvider {
 		clickTab("Route")
 		parkAndCapture("group-route")
 
-		val setOrder = sub { it.panel().rowBox("Set order on the map") }
-		click(setOrder.centerX, setOrder.centerY)
+		val canvas = sub { it.canvasBox() }
+		val setOrderX = sub {
+			val button = (Reflect.get(Reflect.get(it.screen, "mapView")!!, "viewButtons") as List<*>).last()!!
+			((Reflect.get(button, "left") as Int) + (Reflect.get(button, "right") as Int)) / 2.0
+		}
+		click(setOrderX, canvas.top + 12.0)
 		waitTicks(SETTLE_TICKS)
-		if (field("orderGroup") == null) throw AssertionError("Set order on the map started no order pick")
+		if (field("orderGroup") == null) throw AssertionError("Set order started no order pick")
 		onClient { client ->
 			val screen = client.gui.screen()!!
 			val mapView = Reflect.get(screen, "mapView")!!

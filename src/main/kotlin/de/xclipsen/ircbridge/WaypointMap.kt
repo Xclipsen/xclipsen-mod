@@ -417,8 +417,11 @@ internal class WaypointMapView(private val host: Host) {
 		centerZ = (minZ + maxZ) / 2.0 + 0.5
 		val width = (bounds.right - bounds.left).coerceAtLeast(MIN_FIT_SIZE)
 		val height = (bounds.bottom - bounds.top).coerceAtLeast(MIN_FIT_SIZE)
-		val span = max(maxX - minX + FIT_PADDING_BLOCKS, maxZ - minZ + FIT_PADDING_BLOCKS).toDouble()
-		scale = (min(width, height) / span).coerceIn(MIN_SCALE, MAX_SCALE)
+		// The points fit below the strip of view buttons.
+		val strip = if (height > MIN_FIT_SIZE + BUTTON_STRIP) BUTTON_STRIP else 0
+		scale = min(width / (maxX - minX + FIT_PADDING_BLOCKS).toDouble(), (height - strip) / (maxZ - minZ + FIT_PADDING_BLOCKS).toDouble())
+			.coerceIn(MIN_SCALE, MAX_SCALE)
+		centerZ -= strip / 2.0 / scale
 	}
 
 	fun draw(context: GuiGraphicsExtractor, font: Font, area: XclipsenPickerBounds, accent: XclipsenAccentPalette, mouseX: Int, mouseY: Int) {
@@ -1165,6 +1168,9 @@ internal class WaypointMapView(private val host: Host) {
 		return (last - first + 1).coerceAtLeast(0)
 	}
 
+	private fun underButtons(font: Font, x: Int, label: String): Boolean =
+		if (isPickingOrder) x + font.width(label) >= finishLeft - 2 else x <= viewButtons.last().right + 2
+
 	private fun drawGrid(
 		context: GuiGraphicsExtractor,
 		font: Font,
@@ -1185,7 +1191,8 @@ internal class WaypointMapView(private val host: Host) {
 		while (gx <= maxX) {
 			val x = screenX(gx.toDouble(), minX).roundToInt()
 			context.fill(x, top, x + 1, bottom, color)
-			if (!faint) context.text(font, gridLabel(gx), x + 2, top + 2, XclipsenUiTokens.NEBULA_TEXT_DISABLED, false)
+			// Labels give way to the buttons in the corners.
+			if (!faint && !underButtons(font, x + 2, gridLabel(gx))) context.text(font, gridLabel(gx), x + 2, top + 2, XclipsenUiTokens.NEBULA_TEXT_DISABLED, false)
 			gx += spacing
 		}
 		var gz = ceil(minZ / spacing).toInt() * spacing
@@ -1193,7 +1200,7 @@ internal class WaypointMapView(private val host: Host) {
 			val y = screenY(gz.toDouble(), minZ).roundToInt()
 			context.fill(left, y, right, y + 1, color)
 			// A label that would be cut by the bottom edge is left out.
-			if (!faint && y + 2 + font.lineHeight < bottom) context.text(font, gridLabel(gz), left + 2, y + 2, XclipsenUiTokens.NEBULA_TEXT_DISABLED, false)
+			if (!faint && y + 2 + font.lineHeight < bottom && y > top + BUTTON_STRIP) context.text(font, gridLabel(gz), left + 2, y + 2, XclipsenUiTokens.NEBULA_TEXT_DISABLED, false)
 			gz += spacing
 		}
 	}
@@ -1293,6 +1300,8 @@ internal class WaypointMapView(private val host: Host) {
 		private const val GRID_MIN_PIXELS = 48.0
 		private const val MIN_FIT_SIZE = 64
 		private const val FIT_PADDING_BLOCKS = 24
+		/** Height of the map's top edge that the buttons cover. */
+		private const val BUTTON_STRIP = OVERLAY_INSET * 2 + VIEW_BUTTON_HEIGHT
 		/** The selected route takes the accent at these alphas; other routes are the muted text colour. */
 		private const val ROUTE_ACTIVE_ALPHA = 0xE6
 		private const val ROUTE_LOOP_ACTIVE_ALPHA = 0x80

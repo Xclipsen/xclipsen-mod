@@ -349,11 +349,6 @@ class WaypointScreen(
 				description = "Click to mark every waypoint of this group as an etherwarp target, or to clear all marks when all are set.",
 				enabledWhen = { group.waypoints.isNotEmpty() },
 			) { toggleAllEtherwarp(group) }
-			button(
-				"Set order on the map",
-				description = "Click the points on the map in their new order; the group becomes an ordered route.",
-				enabledWhen = { group.waypoints.size >= 2 },
-			) { startOrderPick(group) }
 		}
 	}
 
