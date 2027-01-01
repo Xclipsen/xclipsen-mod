@@ -54,7 +54,7 @@ object CoreScreenshots : ScreenshotProvider {
 
 	private fun ScreenshotDriver.configTour() {
 		val sections = nebula { it.cardSections() }
-		val (first, second, third) = listOf(sections[2], sections[5], sections[8])
+		val (first, second, third) = listOf(sections[2], sections[0], sections[1])
 
 		val star = nebula { it.revealRow(first) }
 		click(nebula { it.starX() }, star.centerY)
@@ -68,14 +68,13 @@ object CoreScreenshots : ScreenshotProvider {
 		waitTicks(2)
 		capture("favorites")
 
+		val out = nebula { it.rowBoxOf(first) }
+		drag(out.left + 60.0 to out.centerY, out.left + 60.0 to nebula { it.rowBoxOf(third) }.centerY)
+		expectFavorites(second)
+
 		// With the favorites scrolled away a field above the list takes it.
 		val last = nebula { it.revealRow(sections.last()) }
 		drag(last.left + 60.0 to last.centerY, last.left + 60.0 to nebula { Reflect.int(it.field("listClip")!!, "top") } + 6.0) { capture("drop-field") }
-		expectFavorites(second, first, sections.last())
-
-		nebula { it.revealRow(second) }
-		val out = nebula { it.rowBoxOf(first) }
-		drag(out.left + 60.0 to out.centerY, out.left + 60.0 to nebula { it.rowBoxOf(third) }.centerY)
 		expectFavorites(second, sections.last())
 
 		// The search box is the first visible text field of the ClickGUI.
