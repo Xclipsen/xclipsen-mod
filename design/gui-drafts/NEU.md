@@ -85,7 +85,7 @@ their own. The profit of Mob Killing (`LootTracker`) is only on the PC.
 5. Macros, Games and HUD editor in the same frame. 6. Backend: macro runs, trackers, settings backup. 7. Remove what is left of the old screens, docs.
 Each with screenshot targets at 1920x1080 and half a window.
 
-## State and decisions of 2027-01-01, evening (building paused until 2027-01-03 14:00)
+## State and decisions of 2027-01-01, evening
 
 **Decided since the draft**
 
@@ -113,11 +113,18 @@ Each with screenshot targets at 1920x1080 and half a window.
 Dropped outside the window an entry jumps back; deleting stays Delete or the right-click menu. Everything also works by
 click or key, nothing only by dragging. The dragging itself is one shared piece in the sub-screen base, not one per page.
 
-**Order after the pause**
+**Done (20:25, all merged):** glass style, Waypoints (#223), ESP (#224), all four gesture groups (#226 to #230), Profiles
+(#231), Macros (#232), Dailies and Effects (#233), HUD editor and Games colours (#234), Favorites and search over all tabs
+(#236), Backend Sync (#237, backend #17), Mob Killing lifetime in the backend (#239), bug fixes (#240, #241), unused code
+(#242), slayer odds from the new wiki (backend #18). Nothing of it is tested in the game yet.
 
-1. Waypoints page (#223, draft): code done, tests green; look at the last screenshots, then merge.
-2. ESP page (#224, draft): does not compile yet (duplicate `Component` import in `XclipsenNebulaChrome.kt`), then tests,
-   screenshots, docs. It touches the sub-screen base as #223 does, so it goes second.
-3. Gestures 1 and 2, then `chipList` in Profiles and other long lists, then gestures 3 and 4.
-4. Dailies, Effects, Macros, Games (boards still violet), HUD editor; backend sync in the mod; cleanup and docs.
-5. Review of the whole mod for bugs and old code, by area, each fix a small PR.
+**Left out on purpose:** holding something over a tab to open it (no page takes things from another one), "Warp there" on
+the Macros page (screens send no commands; only the owner can change that rule).
+
+**Open**
+
+1. What the owner finds in the game.
+2. The bug review has not reached: Waypoint helpers, Etherwarp, Mousemat, most Mining helpers and Pickobulus, Mineshaft
+   helpers and Corpse ESP, Sven, Safari ESP, updater and loader bridge, mob models, GUI recorder, sounds; inside the
+   macros the planning and fight parts of Hideonleaf, crux, `autominer/vein`, `autominer/walk` and `travel/`.
+3. Shared line cleaner and shared macro start setup ("Found on the way").
