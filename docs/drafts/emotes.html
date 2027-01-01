@@ -1,0 +1,56 @@
+<!doctype html><meta charset="utf-8">
+<style>
+.bar{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+button{font:inherit;font-size:13px;padding:5px 11px;border-radius:var(--radius);border:1px solid var(--border);background:var(--secondary);color:var(--secondary-foreground);cursor:pointer}
+button[aria-pressed=true]{background:var(--primary);color:var(--primary-foreground)}
+canvas{width:100%;height:430px;display:block;border-radius:var(--radius);touch-action:pan-y;cursor:grab}
+</style>
+<div class="bar" id="b1"></div><div class="bar" id="b2"></div><canvas id="cv"></canvas>
+<script>
+const PI=Math.PI,{sin,cos,abs,max,min,floor}=Math,sm=(a,b,x)=>{x=max(0,min(1,(x-a)/(b-a)));return x*x*(3-2*x)},mx=(a,b,t)=>a+(b-a)*t;
+// Arm: f vor, o nach aussen, b Ellbogen. Bein: f vor, o nach aussen, b Knie. [rechts, links]; x = +1/-1
+const base=()=>({hop:0,x:0,lean:0,roll:0,yaw:0,hp:0,hy:0,hr:0,A:[{f:0,o:.08,b:.1},{f:0,o:.08,b:.1}],L:[{f:0,o:.03,b:0},{f:0,o:.03,b:0}]});
+const mixArm=(a,f,o,b,w)=>{a.f=mx(a.f,f,w);a.o=mx(a.o,o,w);a.b=mx(a.b,b,w)};
+const EM={
+ Griddy(t){const p=base(),b=t*2.7,c=b%8,u=b%1,k=floor(b)%2,tap=sin(PI*min(1,u*1.15)),g=sm(4.7,5.2,c)*(1-sm(7.6,8,c));
+  p.L[k].f=.82*max(0,tap);p.L[k].b=.55*max(0,1-u*3.2);p.L[1-k].f=-.12;p.L[1-k].b=.3+.25*sin(PI*u);p.hop=.09*abs(sin(PI*u));
+  const s=cos(PI*b);for(const a of p.A){a.f=.75*s+.1;a.b=.65+.25*s;a.o=.16}
+  p.lean=-.1-.13*g;p.roll=(k?1:-1)*.06*sin(PI*u);p.yaw=.1*s;p.hp=.1*sin(2*PI*b);p.A.forEach(a=>mixArm(a,1.35,.72,1.95,g));p.hy=.28*sin(PI*b)*g;return p},
+ Floss(t){const p=base(),b=t*3.4,s=sin(PI*b),q=max(-1,min(1,s*1.7)),d=floor((b+.5)/2)%2?1:-1;p.A[0].o=.72*q;p.A[1].o=-.72*q;p.A[0].f=.38*d;p.A[1].f=-.38*d;p.A[0].b=p.A[1].b=0;
+  p.x=-.1*q;p.roll=.13*q;p.L[0].o=.1-.13*q;p.L[1].o=.1+.13*q;p.L[0].b=p.L[1].b=.12;p.hr=-.1*q;return p},
+ Dab(t){const p=base(),c=t%2.6,w=sm(.35,.55,c)*(1-sm(1.9,2.3,c)),side=floor(t/2.6)%2,A=p.A[side],B=p.A[1-side],s=side?-1:1;mixArm(A,.25,2.15,0,w);mixArm(B,1.75,.55,1.75,w);B.o=mx(.08,-.35,w);
+  p.hp=.55*w;p.hy=-s*.55*w;p.roll=s*.1*w;p.yaw=s*.25*w;p.L[0].b=p.L[1].b=.3*w+.12*sm(.1,.3,c)*(1-w);p.L[0].o=p.L[1].o=.03+.14*w;return p},
+ Salto(t){const p=base(),c=t%2.4,a=sm(0,.4,c)*(1-sm(.4,.55,c)),f=max(0,min(1,(c-.5)/.9)),air=sin(PI*f),l=sm(1.38,1.45,c)*(1-sm(1.5,1.9,c)),k=a+l;p.L.forEach(e=>{e.b=1.2*k+1.5*air;e.f=.6*k+1.25*air});
+  p.A.forEach(e=>{e.f=-.9*a+2.6*sm(.45,.6,c)*(1-f)+1.1*air+.9*l;e.o=.15+.3*l;e.b=.6*air});p.hop=.7*air;p.flip=-2*PI*sm(0,1,f);p.lean=.35*k;return p},
+ Winken(t){const p=base(),w=sin(t*9);p.A[0].o=2.45+.12*w;p.A[0].b=0;p.A[0].side=.45*w;p.hr=-.1;p.roll=.03*sin(t*2);p.A[1].f=.05*sin(t*2);return p}};
+let em="Griddy",jo=true,yaw=-.55,drag=null;
+const btn=(el,ks,c,f)=>ks.forEach(k=>{const b=document.createElement("button");b.textContent=k;b.setAttribute("aria-pressed",k==c);b.onclick=()=>{f(k);[...el.children].forEach(e=>e.setAttribute("aria-pressed",e==b))};el.append(b)});
+btn(b1,Object.keys(EM),em,k=>{em=k;t0=null});btn(b2,["Mit Ellbogen und Knien","Steif wie in Minecraft"],"Mit Ellbogen und Knien",k=>jo=k[0]=="M");
+cv.onpointerdown=e=>{drag=e.clientX;cv.setPointerCapture(e.pointerId)};cv.onpointermove=e=>{if(drag!=null){yaw+=(e.clientX-drag)*.01;drag=e.clientX}};cv.onpointerup=cv.onpointercancel=()=>drag=null;
+// 3x4-Matrizen: [9 Drehung, 3 Ort]
+const I=[1,0,0,0,1,0,0,0,1,0,0,0],mul=(a,b)=>{const r=[];for(let i=0;i<3;i++)for(let j=0;j<3;j++)r[i*3+j]=a[i*3]*b[j]+a[i*3+1]*b[3+j]+a[i*3+2]*b[6+j];for(let i=0;i<3;i++)r[9+i]=a[i*3]*b[9]+a[i*3+1]*b[10]+a[i*3+2]*b[11]+a[9+i];return r},
+T=(x,y,z)=>[1,0,0,0,1,0,0,0,1,x,y,z],RX=a=>[1,0,0,0,cos(a),-sin(a),0,sin(a),cos(a),0,0,0],RY=a=>[cos(a),0,sin(a),0,1,0,-sin(a),0,cos(a),0,0,0],RZ=a=>[cos(a),-sin(a),0,sin(a),cos(a),0,0,0,1,0,0,0],
+ap=(m,x,y,z)=>[m[0]*x+m[1]*y+m[2]*z+m[9],m[3]*x+m[4]*y+m[5]*z+m[10],m[6]*x+m[7]*y+m[8]*z+m[11]],ch=(...a)=>a.reduce(mul);
+const SK=[224,172,132],HA=[74,48,32],SH=[58,150,160],PA=[62,70,120],BO=[70,70,78];
+function build(p){const B=[],add=(m,x0,y0,z0,x1,y1,z1,c,tag)=>B.push({m,a:[x0,y0,z0],b:[x1,y1,z1],c,tag}),j=jo?1:0;
+ const root=ch(T(p.x,.75,0),p.flip?ch(T(0,.3,0),RX(-p.flip),T(0,-.3,0)):I,RY(p.yaw)),up=ch(root,RZ(-p.roll),RX(p.lean));
+ add(up,-.25,0,-.125,.25,.75,.125,SH,"b");const hd=ch(up,T(0,.75,0),RY(p.hy),RX(p.hp),RZ(p.hr));add(hd,-.25,0,-.25,.25,.5,.25,SK,"h");
+ [1,-1].forEach((s,i)=>{const a=p.A[i],sh=ch(up,T(s*.375,.65,0),RZ(s*a.o+(a.side&&!j?s*a.side*.5:0)),RX(-a.f));add(sh,-.125,-.275,-.125,.125,.1,.125,SH);
+  const el=ch(sh,T(0,-.275,0),RX(-a.b*j),RZ((a.side||0)*j));add(el,-.124,-.2,-.124,.124,.01,.124,SH);add(el,-.125,-.375,-.125,.125,-.2,.125,SK);
+  const l=p.L[i],hi=ch(root,T(s*.125,0,0),RZ(s*l.o),RX(-l.f));add(hi,-.124,-.375,-.124,.124,0,.124,PA);const kn=ch(hi,T(0,-.375,0),RX(l.b*j));add(kn,-.123,-.22,-.123,.123,.01,.123,PA);add(kn,-.125,-.375,-.125,.125,-.22,.125,BO,"f")});
+ let lo=9;for(const q of B)if(q.tag=="f")for(const x of[-.125,.125])for(const z of[-.125,.125])lo=min(lo,ap(q.m,x,-.375,z)[1]);const d=p.flip&&p.hop>.02?p.hop-.0:p.hop-lo;for(const q of B)q.m=mul(T(0,d,0),q.m);return B}
+const FC=[[[1,0,0],[[1,0,0],[1,1,0],[1,1,1],[1,0,1]]],[[-1,0,0],[[0,0,0],[0,1,0],[0,1,1],[0,0,1]]],[[0,1,0],[[0,1,0],[1,1,0],[1,1,1],[0,1,1]]],[[0,-1,0],[[0,0,0],[1,0,0],[1,0,1],[0,0,1]]],[[0,0,1],[[0,0,1],[1,0,1],[1,1,1],[0,1,1]]],[[0,0,-1],[[0,0,0],[1,0,0],[1,1,0],[0,1,0]]]];
+const X=cv.getContext("2d");let t0=null;
+function frame(now){t0??=now;const t=(now-t0)/1000,r=min(2,devicePixelRatio||1),W=cv.clientWidth,H=430;if(cv.width!=(W*r|0)){cv.width=W*r;cv.height=H*r}X.setTransform(r,0,0,r,0,0);
+ const g=X.createLinearGradient(0,0,0,H);g.addColorStop(0,"#1a2033");g.addColorStop(1,"#0b0d15");X.fillStyle=g;X.fillRect(0,0,W,H);
+ const cy=cos(yaw),sy=sin(yaw),cp=cos(.16),sp=sin(.16),pj=v=>{const x=v[0]*cy+v[2]*sy,z=-v[0]*sy+v[2]*cy,y=v[1]-1.05,Y=y*cp-z*sp,Z=y*sp+z*cp,k=610/(5.6-Z);return[W/2+x*k,H*.6-Y*k,Z]};
+ const path=P=>{X.beginPath();P.forEach((v,i)=>i?X.lineTo(v[0],v[1]):X.moveTo(v[0],v[1]));X.closePath()};
+ for(let x=-3;x<3;x++)for(let z=-3;z<3;z++){path([[x,0,z],[x+1,0,z],[x+1,0,z+1],[x,0,z+1]].map(pj));X.fillStyle=(x+z)&1?"#222a40":"#1c2336";X.fill()}
+ const B=build(EM[em](t));X.fillStyle="rgba(0,0,0,.35)";path([...Array(20)].map((_,i)=>pj([.42*cos(i*PI/10),.002,.34*sin(i*PI/10)])));X.fill();
+ for(const q of B)q.d=pj(ap(q.m,...q.a.map((v,i)=>(v+q.b[i])/2)))[2];B.sort((a,b)=>a.d-b.d);
+ const cam=[-sy*5.5,1.95,cy*5.5];
+ for(const q of B)for(const[n,co]of FC){const N=[0,1,2].map(i=>q.m[i*3]*n[0]+q.m[i*3+1]*n[1]+q.m[i*3+2]*n[2]),W3=co.map(c=>ap(q.m,...c.map((v,i)=>v?q.b[i]:q.a[i])));if(N[0]*(cam[0]-W3[0][0])+N[1]*(cam[1]-W3[0][1])+N[2]*(cam[2]-W3[0][2])<=0)continue;
+  const l=.72+.2*N[1]+.14*abs(N[2]),col=(c,m=1)=>`rgb(${c.map(v=>min(255,v*l*m)|0)})`,hair=q.tag=="h"&&(n[1]>0||n[2]<0);path(W3.map(pj));X.fillStyle=X.strokeStyle=col(hair?HA:q.c);X.lineWidth=.7;X.fill();X.stroke();
+  if(q.tag=="h"&&!hair&&n[1]==0){const re=(x0,y0,x1,y1,c)=>{const pl=(x,y)=>pj(ap(q.m,...(n[2]?[x,y,.251]:[n[0]*.251,y,x])));path([pl(x0,y0),pl(x1,y0),pl(x1,y1),pl(x0,y1)]);X.fillStyle=col(c);X.fill()};re(-.25,.375,.25,.5,HA);if(n[2]){for(const s of[-1,1]){re(s*.0625,.22,s*.1875,.285,[250,250,250]);re(s*.0625,.22,s*.125,.285,[60,90,190])}re(-.0625,.09,.0625,.13,[150,90,75])}else re(-.25,.25,-.06,.5,HA)}}
+ requestAnimationFrame(frame)}requestAnimationFrame(frame);
+</script>
