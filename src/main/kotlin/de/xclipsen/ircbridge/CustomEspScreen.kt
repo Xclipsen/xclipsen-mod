@@ -745,6 +745,7 @@ class CustomEspScreen(
 
 	private fun deleteSelection() {
 		val category = selectedCategory()
+		stopFinding(restore = false)
 		if (category != null) {
 			val members = rules.filter { categoryOf(it) === category }
 			members.forEach { it.category = "" }
