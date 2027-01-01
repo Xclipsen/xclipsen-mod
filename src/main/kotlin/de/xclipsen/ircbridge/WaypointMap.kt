@@ -270,8 +270,10 @@ internal object WaypointMapTerrain {
 
 /**
  * Interactive top-down map of the waypoint groups of one island: terrain (when the island is the one you are on),
- * route lines, numbered points, your position and heading. Click selects, double-click edits, dragging the selected
- * point moves it on X/Z, any other drag pans, the wheel zooms around the cursor and right-click opens the host's menus.
+ * route lines, numbered points, your position and heading. Click selects, double-click edits or adds a point, dragging a
+ * point of the selected group (or the marked ones together) moves it on X/Z, or into another group when it is dropped on
+ * the list; Alt drags a copy. Dragging the selected route's line pulls a new point out of it, Shift+drag marks the points
+ * in a frame, any other drag pans, the wheel zooms around the cursor and right-click opens the host's menus.
  * In order-pick mode, clicking the points of one group in turn numbers them; right-click takes the last one back, and
  * Finish and Cancel buttons sit in the map's top-right corner. It is drawn as the Waypoints screen's detail canvas in
  * the Nebula tokens: the accent colours the active route, the rest stays neutral.
@@ -284,7 +286,18 @@ internal class WaypointMapView(private val host: Host) {
 		fun selectedWaypointIndex(): Int
 		fun select(groupIndex: Int, waypointIndex: Int)
 		fun edit(groupIndex: Int, waypointIndex: Int)
-		fun moveWaypoint(groupIndex: Int, waypointIndex: Int, x: Int, z: Int)
+		/** True while that point is one of several marked ones. */
+		fun isMarked(groupIndex: Int, waypointIndex: Int): Boolean
+		/** Ctrl+click: the point joins or leaves the marked ones. */
+		fun toggleMark(groupIndex: Int, waypointIndex: Int)
+		/** Marks exactly these points (group and waypoint indices). */
+		fun markPoints(points: List<Pair<Int, Int>>)
+		/** Moves the point, or with it all marked ones, by [dx], [dz] blocks; with [copy] copies go there instead. */
+		fun movePoints(groupIndex: Int, waypointIndex: Int, dx: Int, dz: Int, copy: Boolean)
+		/** A new point pulled out of the route before [index] (its size: after the last one). */
+		fun insertPoint(groupIndex: Int, index: Int, blockX: Int, blockZ: Int)
+		/** A new point in the selected group. */
+		fun addPoint(blockX: Int, blockZ: Int)
 		fun openWaypointMenu(groupIndex: Int, waypointIndex: Int, mouseX: Int, mouseY: Int)
 		fun openMapMenu(blockX: Int, blockZ: Int, surfaceY: Int?, mouseX: Int, mouseY: Int)
 		/** True when the shown island is the one the player is on, so client terrain and position apply. */
@@ -316,6 +329,9 @@ internal class WaypointMapView(private val host: Host) {
 
 	private data class Hit(val groupIndex: Int, val waypointIndex: Int)
 
+	/** A piece of the selected route between two of its points; a point pulled out of it goes before [insertAt]. */
+	private class RouteSegment(val groupIndex: Int, val from: XclipsenWaypoint, val to: XclipsenWaypoint, val insertAt: Int)
+
 	private var centerX = 0.0
 	private var centerZ = 0.0
 	private var scale = 1.0
@@ -328,6 +344,15 @@ internal class WaypointMapView(private val host: Host) {
 	private var draggingPoint = false
 	private var dragX = 0.0
 	private var dragZ = 0.0
+	/** The route piece under the pressed button; it becomes a new point once the pointer moved. */
+	private var pressSegment: RouteSegment? = null
+	private var pullingPoint = false
+	/** A frame is being drawn from the press to ([frameX], [frameY]). */
+	private var framing = false
+	private var frameX = 0.0
+	private var frameY = 0.0
+	private var lastEmptyClickX = 0.0
+	private var lastEmptyClickY = 0.0
 	private var lastWheelZoomMs = 0L
 	private var lastClickHit: Hit? = null
 	private val rgbCache = HashMap<String, Int>()
@@ -367,6 +392,9 @@ internal class WaypointMapView(private val host: Host) {
 	/** Column whose stack is fanned out around its position, or [NO_COLUMN]. */
 	private var expandedColumn = NO_COLUMN
 
+	/** True while a point, a route line or a frame is being dragged. */
+	val isDragging: Boolean get() = draggingPoint || pullingPoint || framing
+
 	val isPickingOrder: Boolean get() = orderGroupIndex >= 0
 	val pickedOrder: List<XclipsenWaypoint> get() = orderPicked
 
@@ -388,6 +416,17 @@ internal class WaypointMapView(private val host: Host) {
 		if (orderPicked.isEmpty()) return false
 		orderPosition.remove(orderPicked.removeAt(orderPicked.lastIndex))
 		host.onOrderPickChanged()
+		return true
+	}
+
+	/** Goes on with a drag that came from the list: the point (with it all marked ones) now follows the pointer here. */
+	fun startPointDrag(groupIndex: Int, waypointIndex: Int, mouseX: Double, mouseY: Double): Boolean {
+		if (isPickingOrder) return false
+		cancelInteraction()
+		pressHit = Hit(groupIndex, waypointIndex)
+		draggingPoint = true
+		dragX = screenToBlockX(mouseX)
+		dragZ = screenToBlockZ(mouseY)
 		return true
 	}
 
@@ -541,7 +580,7 @@ internal class WaypointMapView(private val host: Host) {
 					active -> 0xFF
 					else -> 0x99
 				}
-				val selected = !isPickingOrder && active && index == selectedWaypoint
+				val selected = !isPickingOrder && (active && index == selectedWaypoint || host.isMarked(groupIndex, index))
 				val size = if (group.ordered && active && !isPickingOrder) BADGE_HALF else if (selected) 4 else if (active) 3 else 2
 				val x = sx.roundToInt()
 				val y = sy.roundToInt()
@@ -590,6 +629,15 @@ internal class WaypointMapView(private val host: Host) {
 			}
 		}
 		drawStackBadges(context, font, minX, minZ)
+		if (hovered == null && !isPickingOrder) drawPull(context, mouseX, mouseY, minX, minZ, routeActive)
+		if (framing) {
+			val frameLeft = min(pressX, frameX).roundToInt()
+			val frameTop = min(pressY, frameY).roundToInt()
+			val frameRight = max(pressX, frameX).roundToInt()
+			val frameBottom = max(pressY, frameY).roundToInt()
+			context.fill(frameLeft, frameTop, frameRight, frameBottom, (FRAME_FILL_ALPHA shl 24) or (accent.accent and RGB_MASK))
+			context.outline(frameLeft, frameTop, frameRight - frameLeft, frameBottom - frameTop, accent.hover)
+		}
 		if (terrain) drawPlayer(context, minX, minZ)
 		context.disableScissor()
 		XclipsenShapes.roundedFrame(context, left, top, right, bottom, XclipsenUiTokens.RADIUS_CARD, XclipsenUiTokens.NEBULA_BORDER)
@@ -740,9 +788,12 @@ internal class WaypointMapView(private val host: Host) {
 		panning = false
 		pressHit = null
 		draggingPoint = false
+		pressSegment = null
+		pullingPoint = false
+		framing = false
 	}
 
-	fun mouseClicked(mouseX: Double, mouseY: Double, button: Int, doubled: Boolean): Boolean {
+	fun mouseClicked(mouseX: Double, mouseY: Double, button: Int, doubled: Boolean, control: Boolean = false, shift: Boolean = false): Boolean {
 		if (!bounds.contains(mouseX.toInt(), mouseY.toInt())) return false
 		if (button == LEFT_BUTTON && (clickViewButtons(mouseX.toInt(), mouseY.toInt()) || clickOrderButtons(mouseX.toInt(), mouseY.toInt()))) return true
 		if (isPickingOrder) return pickClick(mouseX, mouseY, button)
@@ -761,7 +812,7 @@ internal class WaypointMapView(private val host: Host) {
 		}
 		if (button == RIGHT_BUTTON) {
 			if (hit != null) {
-				host.select(hit.groupIndex, hit.waypointIndex)
+				if (!host.isMarked(hit.groupIndex, hit.waypointIndex)) host.select(hit.groupIndex, hit.waypointIndex)
 				host.openWaypointMenu(hit.groupIndex, hit.waypointIndex, mouseX.toInt(), mouseY.toInt())
 			} else {
 				val blockX = floor(screenToBlockX(mouseX)).toInt()
@@ -773,21 +824,40 @@ internal class WaypointMapView(private val host: Host) {
 			return true
 		}
 		if (button != LEFT_BUTTON) return true
+		cancelInteraction()
 		pressX = mouseX
 		pressY = mouseY
-		draggingPoint = false
-		// Only a point that was already selected can be dragged; pressing anywhere else pans, so a crowded map never moves
-		// a point by accident.
-		val wasSelected = hit != null && hit.groupIndex == host.selectedGroupIndex() && hit.waypointIndex == host.selectedWaypointIndex()
-		pressHit = if (wasSelected) hit else null
-		panning = pressHit == null
-		if (hit != null) {
-			host.select(hit.groupIndex, hit.waypointIndex)
-			if (repeated) {
-				pressHit = null
-				panning = false
-				host.edit(hit.groupIndex, hit.waypointIndex)
+		if (shift) {
+			framing = true
+			frameX = mouseX
+			frameY = mouseY
+			return true
+		}
+		if (control && hit != null) {
+			host.toggleMark(hit.groupIndex, hit.waypointIndex)
+			return true
+		}
+		if (hit == null) {
+			// A second click on the same free spot adds a point there.
+			if (doubled && hypot(mouseX - lastEmptyClickX, mouseY - lastEmptyClickY) < DRAG_THRESHOLD) {
+				host.addPoint(floor(screenToBlockX(mouseX)).toInt(), floor(screenToBlockZ(mouseY)).toInt())
+				return true
 			}
+			lastEmptyClickX = mouseX
+			lastEmptyClickY = mouseY
+			pressSegment = segmentAt(mouseX, mouseY)
+			panning = pressSegment == null
+			return true
+		}
+		// Points of the selected group and marked ones can be dragged; pressing one of another group only selects it and
+		// pans, so a crowded map does not move a point by accident.
+		val marked = host.isMarked(hit.groupIndex, hit.waypointIndex)
+		pressHit = if (marked || hit.groupIndex == host.selectedGroupIndex()) hit else null
+		panning = pressHit == null
+		if (!marked) host.select(hit.groupIndex, hit.waypointIndex)
+		if (repeated) {
+			cancelInteraction()
+			host.edit(hit.groupIndex, hit.waypointIndex)
 		}
 		return true
 	}
@@ -938,8 +1008,7 @@ internal class WaypointMapView(private val host: Host) {
 	/** True while [waypoint] sits in the fanned-out stack and is not being dragged. */
 	private fun isFanned(groupIndex: Int, index: Int, waypoint: XclipsenWaypoint): Boolean {
 		if (expandedColumn == NO_COLUMN || column(waypoint.x, waypoint.z) != expandedColumn) return false
-		val hit = pressHit
-		return !(draggingPoint && hit != null && hit.groupIndex == groupIndex && hit.waypointIndex == index)
+		return !followsDrag(groupIndex, index)
 	}
 
 	private fun fanAngle(groupIndex: Int, index: Int, count: Int): Double =
@@ -986,6 +1055,17 @@ internal class WaypointMapView(private val host: Host) {
 			centerZ -= deltaY / scale
 			return true
 		}
+		if (framing) {
+			frameX = mouseX.coerceIn(bounds.left.toDouble(), bounds.right.toDouble())
+			frameY = mouseY.coerceIn(bounds.top.toDouble(), bounds.bottom.toDouble())
+			return true
+		}
+		if (pressSegment != null) {
+			if (pullingPoint || hypot(mouseX - pressX, mouseY - pressY) >= DRAG_THRESHOLD) pullingPoint = true
+			dragX = screenToBlockX(mouseX)
+			dragZ = screenToBlockZ(mouseY)
+			return true
+		}
 		if (pressHit == null) return false
 		if (!draggingPoint && hypot(mouseX - pressX, mouseY - pressY) < DRAG_THRESHOLD) return true
 		draggingPoint = true
@@ -994,16 +1074,125 @@ internal class WaypointMapView(private val host: Host) {
 		return true
 	}
 
-	fun mouseReleased(button: Int): Boolean {
+	/** [alt]: what was dragged stays, and a copy goes to the new place. */
+	fun mouseReleased(mouseX: Double, mouseY: Double, button: Int, alt: Boolean): Boolean {
 		if (button != LEFT_BUTTON) return false
 		val hit = pressHit
+		val segment = pressSegment
 		val moved = draggingPoint
-		val wasActive = panning || hit != null
-		panning = false
-		pressHit = null
-		draggingPoint = false
-		if (hit != null && moved) host.moveWaypoint(hit.groupIndex, hit.waypointIndex, floor(dragX).toInt(), floor(dragZ).toInt())
+		val pulled = pullingPoint
+		val framed = framing
+		val wasActive = panning || hit != null || segment != null || framed
+		val deltaX = dragDeltaX()
+		val deltaZ = dragDeltaZ()
+		cancelInteraction()
+		val inside = bounds.contains(mouseX.toInt(), mouseY.toInt())
+		when {
+			framed -> markFrame(mouseX, mouseY)
+			segment != null -> if (pulled && inside) host.insertPoint(segment.groupIndex, segment.insertAt, floor(dragX).toInt(), floor(dragZ).toInt())
+			hit == null -> Unit
+			!moved -> if (host.isMarked(hit.groupIndex, hit.waypointIndex)) host.select(hit.groupIndex, hit.waypointIndex)
+			// Beside the map the points jump back.
+			inside -> host.movePoints(hit.groupIndex, hit.waypointIndex, deltaX, deltaZ, alt)
+		}
 		return wasActive
+	}
+
+	/** Marks the points inside the frame; a Shift+click without a frame adds or removes the point under it. */
+	private fun markFrame(mouseX: Double, mouseY: Double) {
+		if (hypot(frameX - pressX, frameY - pressY) < DRAG_THRESHOLD) {
+			hitAt(mouseX, mouseY)?.let { host.toggleMark(it.groupIndex, it.waypointIndex) }
+			return
+		}
+		val minX = viewMinX()
+		val minZ = viewMinZ()
+		val xs = min(pressX, frameX)..max(pressX, frameX)
+		val ys = min(pressY, frameY)..max(pressY, frameY)
+		val inside = ArrayList<Pair<Int, Int>>()
+		for ((groupIndex, group) in host.mapGroups()) {
+			group.waypoints.forEachIndexed { index, waypoint ->
+				if (screenX(waypoint.x + 0.5, minX) in xs && screenY(waypoint.z + 0.5, minZ) in ys) inside += groupIndex to index
+			}
+		}
+		if (inside.isNotEmpty()) host.markPoints(inside)
+	}
+
+	/** The piece of the selected route under the pointer, away from every point; null for groups that are no route. */
+	private fun segmentAt(mouseX: Double, mouseY: Double): RouteSegment? {
+		val groupIndex = host.selectedGroupIndex()
+		val group = host.mapGroups().firstOrNull { it.first == groupIndex }?.second ?: return null
+		if (!group.ordered) return null
+		val minX = viewMinX()
+		val minZ = viewMinZ()
+		var best: RouteSegment? = null
+		var bestDistance = LINE_HIT_RADIUS
+		fun consider(from: XclipsenWaypoint, to: XclipsenWaypoint, insertAt: Int) {
+			val distance = MapSegments.distance(
+				mouseX, mouseY,
+				screenX(from.x + 0.5, minX), screenY(from.z + 0.5, minZ),
+				screenX(to.x + 0.5, minX), screenY(to.z + 0.5, minZ),
+			)
+			if (distance < bestDistance) {
+				bestDistance = distance
+				best = RouteSegment(groupIndex, from, to, insertAt)
+			}
+		}
+		var first: XclipsenWaypoint? = null
+		var previous: XclipsenWaypoint? = null
+		for ((index, waypoint) in group.waypoints.withIndex()) {
+			if (!waypoint.enabled) continue
+			if (first == null) first = waypoint
+			previous?.let { consider(it, waypoint, index) }
+			previous = waypoint
+		}
+		// The closing step back to the first point takes new points at the end of the route.
+		if (first != null && previous != null && previous !== first) consider(previous, first, group.waypoints.size)
+		return best
+	}
+
+	/** A plus on the route line under the pointer, and the new point with its two lines while it is being pulled out. */
+	private fun drawPull(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, minX: Double, minZ: Double, color: Int) {
+		val segment = pressSegment ?: (if (panning || draggingPoint || framing || !bounds.contains(mouseX, mouseY)) null else segmentAt(mouseX.toDouble(), mouseY.toDouble())) ?: return
+		val fromX = screenX(segment.from.x + 0.5, minX)
+		val fromY = screenY(segment.from.z + 0.5, minZ)
+		val toX = screenX(segment.to.x + 0.5, minX)
+		val toY = screenY(segment.to.z + 0.5, minZ)
+		val x: Double
+		val y: Double
+		if (pullingPoint) {
+			x = screenX(floor(dragX) + 0.5, minX)
+			y = screenY(floor(dragZ) + 0.5, minZ)
+			dottedLine(context, fromX, fromY, x, y, color, MAX_LINE_DOTS)
+			dottedLine(context, x, y, toX, toY, color, MAX_LINE_DOTS)
+		} else {
+			val along = MapSegments.along(mouseX.toDouble(), mouseY.toDouble(), fromX, fromY, toX, toY)
+			x = fromX + (toX - fromX) * along
+			y = fromY + (toY - fromY) * along
+		}
+		val px = x.roundToInt()
+		val py = y.roundToInt()
+		XclipsenShapes.roundedRect(context, px - 6, py - 6, px + 6, py + 6, 6, (0xFF shl 24) or MARKER_OUTLINE_RGB)
+		XclipsenShapes.roundedRect(context, px - 5, py - 5, px + 5, py + 5, 5, color)
+		context.fill(px - 3, py - 1, px + 3, py + 1, (0xFF shl 24) or MARKER_OUTLINE_RGB)
+		context.fill(px - 1, py - 3, px + 1, py + 3, (0xFF shl 24) or MARKER_OUTLINE_RGB)
+	}
+
+	/** How many blocks the running point drag moves what it takes along. */
+	private fun dragDeltaX(): Int = draggedPoint()?.let { floor(dragX).toInt() - it.x } ?: 0
+
+	private fun dragDeltaZ(): Int = draggedPoint()?.let { floor(dragZ).toInt() - it.z } ?: 0
+
+	/** The point under the pointer of a running point drag. */
+	fun draggedPoint(): XclipsenWaypoint? {
+		val hit = pressHit?.takeIf { draggingPoint } ?: return null
+		return host.mapGroups().firstOrNull { it.first == hit.groupIndex }?.second?.waypoints?.getOrNull(hit.waypointIndex)
+	}
+
+	/** Whether that point follows the pointer: the pressed one, or with a marked one all marked ones. */
+	private fun followsDrag(groupIndex: Int, index: Int): Boolean {
+		val hit = pressHit
+		if (!draggingPoint || hit == null) return false
+		return hit.groupIndex == groupIndex && hit.waypointIndex == index || host.isMarked(hit.groupIndex, hit.waypointIndex) && host.isMarked(groupIndex, index)
 	}
 
 	fun mouseScrolled(mouseX: Double, mouseY: Double, amount: Double): Boolean {
@@ -1048,15 +1237,11 @@ internal class WaypointMapView(private val host: Host) {
 	}
 
 	/** Block x of a point, following the cursor while it is dragged. */
-	private fun pointX(groupIndex: Int, index: Int, waypoint: XclipsenWaypoint): Double {
-		val hit = pressHit
-		return if (draggingPoint && hit != null && hit.groupIndex == groupIndex && hit.waypointIndex == index) floor(dragX) + 0.5 else waypoint.x + 0.5
-	}
+	private fun pointX(groupIndex: Int, index: Int, waypoint: XclipsenWaypoint): Double =
+		waypoint.x + 0.5 + if (followsDrag(groupIndex, index)) dragDeltaX() else 0
 
-	private fun pointZ(groupIndex: Int, index: Int, waypoint: XclipsenWaypoint): Double {
-		val hit = pressHit
-		return if (draggingPoint && hit != null && hit.groupIndex == groupIndex && hit.waypointIndex == index) floor(dragZ) + 0.5 else waypoint.z + 0.5
-	}
+	private fun pointZ(groupIndex: Int, index: Int, waypoint: XclipsenWaypoint): Double =
+		waypoint.z + 0.5 + if (followsDrag(groupIndex, index)) dragDeltaZ() else 0
 
 	private fun screenX(blockX: Double, minX: Double): Double = bounds.left + (blockX - minX) * scale
 
@@ -1297,6 +1482,9 @@ internal class WaypointMapView(private val host: Host) {
 		/** Dark ring around points and the player marker so they stay readable on bright terrain. */
 		private const val MARKER_OUTLINE_RGB = XclipsenUiTokens.NEBULA_POPUP and RGB_MASK
 		private const val LABEL_SCALE = 1.5
+		/** How near the pointer has to be to a route line to pull a point out of it. */
+		private const val LINE_HIT_RADIUS = 4.0
+		private const val FRAME_FILL_ALPHA = 0x33
 		private const val GRID_MIN_PIXELS = 48.0
 		private const val MIN_FIT_SIZE = 64
 		private const val FIT_PADDING_BLOCKS = 24

@@ -11,6 +11,8 @@ import de.xclipsen.ircbridge.XclipsenWaypoint
 import de.xclipsen.ircbridge.XclipsenWaypointGroup
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.Screen
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * The Waypoints editor on the Nebula sub-screen base: the group tree with a group form, the Route tab, order picking
@@ -178,6 +180,7 @@ object WaypointsScreenshots : ScreenshotProvider {
 		parkAndCapture("share-export")
 		clickTool("Share")
 
+		mapGestures()
 		markAndDrag()
 
 		// The two points are still marked after the undo, so Delete takes both.
@@ -220,6 +223,66 @@ object WaypointsScreenshots : ScreenshotProvider {
 		val restored = onClient { XclipsenIrcBridgeClient.instance!!.config().waypointGroups[0].waypoints.joinToString { it.name } }
 		if (restored != POINT_ORDER) throw AssertionError("Undo left the order $restored")
 	}
+
+	/** A frame, a drag of several points, a point pulled out of a line and drags between the map and the list, each taken back. */
+	private fun ScreenshotDriver.mapGestures() {
+		val start = points(0)
+		val first = mapPlace(0, 0)
+		val second = mapPlace(0, 1)
+		val box = Pair(min(first.first, second.first) - 12, min(first.second, second.second) - 12)
+		val boxEnd = Pair(max(first.first, second.first) + 12, max(first.second, second.second) + 12)
+		drag(box, boxEnd, InputConstants.MOD_SHIFT) { capture("map-frame") }
+		waitTicks(SETTLE_TICKS)
+		val marked = sub { (Reflect.call(Reflect.get(it.screen, "list")!!, "marked") as List<*>).size }
+		if (marked != 2) throw AssertionError("The frame marked $marked points, not 2")
+		drag(first, Pair(first.first + 40, first.second + 10)) { capture("map-drag") }
+		waitTicks(SETTLE_TICKS)
+		val moved = points(0)
+		if (moved[0] == start[0] || moved[1] == start[1] || moved.drop(2) != start.drop(2)) throw AssertionError("Dragging two marked points left $moved")
+		undo("6, 3")
+		if (points(0) != start) throw AssertionError("Undo left ${points(0)}")
+
+		val from = mapPlace(0, 2)
+		val to = mapPlace(0, 3)
+		val middle = Pair((from.first + to.first) / 2, (from.second + to.second) / 2)
+		drag(middle, Pair(middle.first + 50, middle.second)) { capture("map-pull") }
+		waitTicks(SETTLE_TICKS)
+		val longer = points(0)
+		if (longer.size != 7 || longer.filterIndexed { index, _ -> index != 3 } != start) throw AssertionError("Pulling a point out of the line left $longer")
+		undo("6, 3")
+
+		val shops = sub { it.listItemBox(7) }
+		drag(mapPlace(0, 3), Pair(shops.centerX, shops.bottom + 1.0)) { capture("map-to-list") }
+		waitTicks(SETTLE_TICKS)
+		if (pointCounts().joinToString() != "5, 4") throw AssertionError("Dragging a map point into the next group left ${pointCounts()} points")
+		undo("6, 3")
+
+		// In a narrow window the last drag scrolled the list.
+		val row = sub {
+			Reflect.call(Reflect.get(it.screen, "list")!!, "scrollBy", -1_000)
+			it.listItemBox(4)
+		}
+		val target = mapPlace(0, 2).let { Pair(it.first + 60, it.second) }
+		drag(Pair(row.centerX, row.centerY), target) { capture("list-to-map") }
+		waitTicks(SETTLE_TICKS)
+		if (points(0)[3] == start[3]) throw AssertionError("Dragging a row onto the map did not move its point")
+		undo("6, 3")
+		if (points(0) != start) throw AssertionError("The last undo left ${points(0)}")
+	}
+
+	/** Where the map draws that saved point, in GUI pixels. */
+	private fun ScreenshotDriver.mapPlace(group: Int, index: Int): Pair<Double, Double> = sub { probe ->
+		val map = Reflect.get(probe.screen, "mapView")!!
+		val point = XclipsenIrcBridgeClient.instance!!.config().waypointGroups[group].waypoints[index]
+		Pair(
+			Reflect.call(map, "screenX", point.x + 0.5, Reflect.call(map, "viewMinX")) as Double,
+			Reflect.call(map, "screenY", point.z + 0.5, Reflect.call(map, "viewMinZ")) as Double,
+		)
+	}
+
+	/** The saved points of that group as "name x z". */
+	private fun ScreenshotDriver.points(group: Int): List<String> =
+		onClient { XclipsenIrcBridgeClient.instance!!.config().waypointGroups[group].waypoints.map { "${it.name} ${it.x} ${it.z}" } }
 
 	private fun ScreenshotDriver.undo(wanted: String) {
 		pressKeyWith(InputConstants.MOD_CONTROL, InputConstants.KEY_Z, 'z')
