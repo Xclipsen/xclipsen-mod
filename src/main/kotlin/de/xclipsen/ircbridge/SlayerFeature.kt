@@ -15,7 +15,6 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.ceil
-import kotlin.math.min
 
 object SlayerFeature {
 	const val DEFAULT_ANNOUNCER_TEXT = "Slayer boss spawned!"
@@ -23,10 +22,15 @@ object SlayerFeature {
 	private const val DEDUPE_MS = 2500L
 	private const val ALERT_VISIBLE_MS = 2800L
 	private const val BACKEND_CACHE_TTL_MS = 24L * 60L * 60L * 1000L
+	/** The backend may answer without a single drop, so every try waits this long for the next one. */
+	private const val WIKI_RETRY_MS = 15L * 60L * 1000L
 	private const val STATE_SAVE_INTERVAL_MS = 3000L
 	private const val SCREEN_SCAN_INTERVAL_TICKS = 10
 	private var lastAnnounceAt = 0L
 	private var lastStateSaveAt = 0L
+	/** A save came too soon after the last one and is still to be done. */
+	private var stateSaveWaits = false
+	private var nextWikiFetchAt = 0L
 	private var screenScanTickCounter = 0
 	private var lastSlayerFromChat = ""
 	private var currentAlertText = ""
@@ -82,9 +86,12 @@ object SlayerFeature {
 		if (!config.slayerModuleEnabled || !config.slayerRngMeterDisplayEnabled || !LocationTracker.isOnHypixelSkyBlock) {
 			return
 		}
-		if (System.currentTimeMillis() - config.slayerRngMeterWikiCacheUpdatedAtMs > BACKEND_CACHE_TTL_MS) {
+		val now = System.currentTimeMillis()
+		if (now - config.slayerRngMeterWikiCacheUpdatedAtMs > BACKEND_CACHE_TTL_MS && now >= nextWikiFetchAt) {
+			nextWikiFetchAt = now + WIKI_RETRY_MS
 			refreshBackendCacheAsync(config)
 		}
+		if (stateSaveWaits) saveCurrentConfigThrottled()
 		if (++screenScanTickCounter >= SCREEN_SCAN_INTERVAL_TICKS) {
 			screenScanTickCounter = 0
 			(client.gui.screen() as? ContainerScreen)?.let { screen ->
@@ -503,7 +510,7 @@ object SlayerFeature {
 			state.lastSelectedOddsPercent > 0.0 -> state.lastSelectedOddsPercent
 			else -> return "§cOpen RNG Meter Container for odds"
 		}
-		val threshold = optimalRemovalThreshold(
+		val threshold = SlayerRngMath.removalThreshold(
 			goalNeeded = state.goalNeeded,
 			gainPerBoss = state.gainPerBoss,
 			baseChance = oddsPercent / 100.0,
@@ -532,7 +539,7 @@ object SlayerFeature {
 			state.lastSelectedOddsPercent > 0.0 -> state.lastSelectedOddsPercent
 			else -> return "§copen odds"
 		}
-		val threshold = optimalRemovalThreshold(
+		val threshold = SlayerRngMath.removalThreshold(
 			goalNeeded = state.goalNeeded,
 			gainPerBoss = state.gainPerBoss,
 			baseChance = oddsPercent / 100.0,
@@ -561,79 +568,6 @@ object SlayerFeature {
 			.replace("Enchanted Book (", "Book: ")
 			.removeSuffix(")")
 		return if (compact.length <= 28) compact else compact.take(25).trimEnd() + "..."
-	}
-
-	private fun optimalRemovalThreshold(
-		goalNeeded: Long,
-		gainPerBoss: Long,
-		baseChance: Double,
-		useMagicFind: Boolean,
-		magicFind: Int,
-	): Long {
-		if (goalNeeded <= 0L || gainPerBoss <= 0L || baseChance <= 0.0) {
-			return goalNeeded
-		}
-		val steps = ceil(goalNeeded.toDouble() / gainPerBoss.toDouble()).toInt().coerceAtLeast(1)
-		var bestThreshold = 0L
-		var bestValue = Double.NEGATIVE_INFINITY
-		for (thresholdStep in 0..steps) {
-			val threshold = min(goalNeeded, thresholdStep.toLong() * gainPerBoss)
-			val value = expectedDropsPerBoss(goalNeeded, gainPerBoss, baseChance, threshold, steps, useMagicFind, magicFind)
-			if (value > bestValue * (1.0 + 0.0005)) {
-				bestValue = value
-				bestThreshold = threshold
-			}
-		}
-		return bestThreshold
-	}
-
-	private fun expectedDropsPerBoss(
-		goalNeeded: Long,
-		gainPerBoss: Long,
-		baseChance: Double,
-		threshold: Long,
-		steps: Int,
-		useMagicFind: Boolean,
-		magicFind: Int,
-	): Double {
-		val expectedDrops = DoubleArray(steps + 1)
-		val expectedBosses = DoubleArray(steps + 1)
-		expectedDrops[steps] = 1.0
-		expectedBosses[steps] = 1.0
-		for (step in steps - 1 downTo 0) {
-			val currentXp = min(goalNeeded, step.toLong() * gainPerBoss)
-			val nextStep = (step + 1).coerceAtMost(steps)
-			val selected = currentXp < threshold
-			val chance = effectiveDropChance(baseChance, currentXp, goalNeeded, selected, useMagicFind, magicFind)
-			if (selected) {
-				expectedDrops[step] = chance + ((1.0 - chance) * expectedDrops[nextStep])
-				expectedBosses[step] = 1.0 + ((1.0 - chance) * expectedBosses[nextStep])
-			} else {
-				expectedDrops[step] = chance + expectedDrops[nextStep]
-				expectedBosses[step] = 1.0 + expectedBosses[nextStep]
-			}
-		}
-		return expectedDrops[0] / expectedBosses[0].coerceAtLeast(1.0)
-	}
-
-	private fun effectiveDropChance(
-		baseChance: Double,
-		currentXp: Long,
-		goalNeeded: Long,
-		selected: Boolean,
-		useMagicFind: Boolean,
-		magicFind: Int,
-	): Double {
-		val meterMultiplier = if (selected) {
-			1.0 + (2.0 * min(currentXp, goalNeeded).toDouble() / goalNeeded.toDouble())
-		} else {
-			1.0
-		}
-		var chance = (baseChance * meterMultiplier).coerceIn(0.0, 1.0)
-		if (useMagicFind && chance < 0.05) {
-			chance *= 1.0 + (magicFind.coerceIn(0, 900).toDouble() / 100.0)
-		}
-		return chance.coerceIn(0.0, 1.0)
 	}
 
 	private fun bossesUntilFull(state: SlayerRngMeterState): Long {
@@ -685,9 +619,8 @@ object SlayerFeature {
 
 	private fun saveCurrentConfigThrottled() {
 		val now = System.currentTimeMillis()
-		if (now - lastStateSaveAt < STATE_SAVE_INTERVAL_MS) {
-			return
-		}
+		stateSaveWaits = now - lastStateSaveAt < STATE_SAVE_INTERVAL_MS
+		if (stateSaveWaits) return
 		lastStateSaveAt = now
 		saveCurrentConfig()
 	}

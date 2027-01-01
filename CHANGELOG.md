@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fire Freeze works again: the circle, the timer, the boxes and the refreeze alert did nothing, because the sound of the staff was never recognised.
+- Slayer RNG meter: the line that says when to remove the drop is worked out once per change instead of several times a frame, which could stop the game for cheap bosses against a large goal. Without an answer from the backend the mod asks again after 15 minutes, not at once, and a meter value that came right after another one is saved, too.
+- IRC bridge: saving a setting no longer reconnects, which swallowed the messages of the last seconds. A message with an unusual link such as `<https://...>` is shown instead of getting lost.
+- Party Finder: the member count on the heads is visible again. Auto Kick no longer forgets the third kick within a second. The High Class Dice alert keeps its 30 minutes of quiet over a change of island.
+- Hideonleaf tracker: what waits for the backend, e.g. with Share Data off, is kept as one entry instead of a list that grows with every kill.
 - Mob Killing: with Backend Sync on, its lifetime (kills per mob, drops, coins, costs, Motes and time) is kept in the mod backend like that of the other profit trackers, so every computer of your account shows the same totals. What it counted so far goes along; with the switch off it stays on this computer.
 - Status: new switch "Backend Sync", off by default. With it on, finished macro runs and a backup of your settings and of your progress go to the mod backend, for your Minecraft account only. "Show backups" lists the last ones, a click says what one would change, and "Restore at the next start" takes it over; your files as they were go to `config/Xclipsen/backups` first. Never sent: chat, names of other players, your position, tokens and server addresses. With the switch off, a button deletes everything of yours in the backend.
 - Modules: favorites stand on top of the list. Click the star in a row, press Ctrl+D, or drag the module up; drag favorites among each other to sort them and down into the list to take one out.

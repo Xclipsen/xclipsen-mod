@@ -352,7 +352,8 @@ object DungeonAutoKickFeature {
 			executor.execute {
 				Thread.sleep(delay)
 				client.execute {
-					sendCommand(client, command, forceDelay = false)
+					// Another command may have gone out meanwhile: this one waits its turn again instead of getting lost.
+					sendCommand(client, command, forceDelay = true)
 				}
 			}
 			return true

@@ -40,11 +40,6 @@ object HighClassDiceTrackerFeature {
 		scheduler = null
 	}
 
-	fun onWorldChange() {
-		lastAlertAt = 0L
-		currentlyGood = false
-	}
-
 	fun requestStatus(onMessage: (Component) -> Unit) {
 		ensureScheduler()
 		val generation = ClientSessionLifecycle.snapshot()

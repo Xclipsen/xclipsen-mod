@@ -127,7 +127,7 @@ object PartyFinderFeature {
 		for (slot in screen.menu.slots) {
 			if (slot.container == Minecraft.getInstance().player?.inventory) continue
 			val data = parties[slot.index] ?: continue
-			context.centeredText(textRenderer, data.members.size.toString(), slot.x + 14, slot.y + 8, 0xFFFFFF)
+			context.centeredText(textRenderer, data.members.size.toString(), slot.x + 14, slot.y + 8, 0xFFFFFFFF.toInt())
 		}
 	}
 

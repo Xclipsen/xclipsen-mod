@@ -73,6 +73,9 @@ class ClientBackendBridgeService(
 	@Volatile
 	private var backlogInitialized = false
 
+	/** Server, token and poll interval of the running poller. */
+	private var startedWith: Triple<String, String, Long>? = null
+
 	private val pendingLocalEchoes: Deque<PendingLocalEcho> = ArrayDeque()
 	private val pausedIncomingMessages: Deque<PausedIncomingMessage> = ArrayDeque()
 
@@ -125,9 +128,16 @@ class ClientBackendBridgeService(
 		}
 	}
 
+	/** Starts polling. While it runs with the same server, token and interval it goes on, so a saved setting loses no message. */
 	@Synchronized
 	fun start(config: BridgeConfig) {
+		val wanted = Triple(config.ircServerBaseUrl, config.backendAuthToken, config.backendPollIntervalMs)
+		if (scheduler != null && wanted == startedWith) {
+			this.config = config.copy()
+			return
+		}
 		stop()
+		startedWith = wanted
 		this.config = config.copy()
 		lastSeenMessageId = 0L
 		lastHttpStatus = -1
@@ -818,12 +828,12 @@ class ClientBackendBridgeService(
 				val formatted = when (message.source) {
 					"status" -> safeContent
 					"event" -> TextFormatter.apply(
-						configSnapshot.ircCommandFormat,
+						config.ircCommandFormat,
 						"%player%", safeTitle.ifBlank { safeUser },
 						"%message%", safeContent,
 					)
 					else -> TextFormatter.apply(
-						configSnapshot.ircCommandFormat,
+						config.ircCommandFormat,
 						"%player%", safeUser,
 						"%message%", safeContent,
 					)
@@ -1167,12 +1177,14 @@ class ClientBackendBridgeService(
 			val trailing = rawUrl.substring(normalizedUrl.length)
 
 			if (normalizedUrl.isNotBlank()) {
+				// Someone else's text: what is no valid address stays plain text instead of losing the message.
+				val uri = runCatching { URI(normalizedUrl) }.getOrNull()
 				target.append(
 					Component.literal(normalizedUrl).setStyle(
-						defaultStyle
+						if (uri == null) defaultStyle else defaultStyle
 							.withUnderlined(true)
 							.withColor(ChatFormatting.AQUA)
-							.withClickEvent(ClickEvent.OpenUrl(URI.create(normalizedUrl))),
+							.withClickEvent(ClickEvent.OpenUrl(uri)),
 					),
 				)
 			}
@@ -1215,7 +1227,7 @@ class ClientBackendBridgeService(
 		private val GSON = Gson()
 		private val URL_PATTERN = Regex("""https?://\S+""")
 		private val MOD_LINK_CODE_PATTERN = Regex("[A-Za-z0-9_-]{22}")
-		private const val TRAILING_URL_PUNCTUATION = ".,!?;:)]}"
+		private const val TRAILING_URL_PUNCTUATION = ".,!?;:)]}>"
 		private const val MAX_OUTGOING_MESSAGE_LENGTH = 280
 		private const val MAX_INCOMING_MESSAGE_LENGTH = 2048
 		private const val MAX_NAME_LENGTH = 32
