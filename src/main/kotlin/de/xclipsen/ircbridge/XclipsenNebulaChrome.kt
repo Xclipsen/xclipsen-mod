@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge
 
+import net.minecraft.network.chat.Component
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -194,6 +195,9 @@ object XclipsenNebulaChrome {
 		if (icon != null) XclipsenIcons.draw(context, icon, contentLeft, top + (bottom - top - XclipsenIcons.SIZE) / 2, textColor)
 		if (label.isNotEmpty()) context.text(font, label, contentLeft + iconWidth, top + (bottom - top - font.lineHeight) / 2 + 1, textColor, false)
 	}
+
+	/** The hint of an empty text field, in the readable muted tone (Minecraft's own is too dark for the glass). */
+	fun hint(text: String): Component = Component.literal(text).withColor(XclipsenUiTokens.NEBULA_TEXT_DISABLED and 0xFFFFFF)
 
 	/** [text] trimmed with an ellipsis to [maxWidth]; call on layout changes only, never per frame. */
 	fun trim(font: Font, text: String, maxWidth: Int): String {

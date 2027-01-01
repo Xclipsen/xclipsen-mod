@@ -424,7 +424,7 @@ open class XclipsenSearchListPopup<T>(private val font: Font, hint: String, priv
 		setMaxLength(MAX_QUERY_LENGTH)
 		setBordered(false)
 		setTextShadow(false)
-		setHint(Component.literal(hint))
+		setHint(XclipsenNebulaChrome.hint(hint))
 		setTextColor(XclipsenUiTokens.NEBULA_TEXT_PRIMARY)
 		visible = false
 		setResponder { refilter(it) }
