@@ -710,6 +710,7 @@ class BridgeConfigManager(
 		value.travelWarpsLocked = WarpMemory.normalizeLocked(value.travelWarpsLocked)
 		value.travelWarpsLearned = WarpMemory.normalizeLearned(value.travelWarpsLearned)
 		value.uiAccentColor = normalizedHexColor(value.uiAccentColor, XclipsenUiTokens.DEFAULT_ACCENT_HEX)
+		migrateAccent(value)
 		value.uiAnimationsEnabled = normalizedBoolean(value.uiAnimationsEnabled)
 		value.uiLastCategory = ModuleFilter.normalizedId(value.uiLastCategory)
 		value.uiLastSection = ConfigSection.normalizedId(value.uiLastSection)
@@ -1027,6 +1028,15 @@ internal fun campfireSmokeFromLegacy(settings: JsonObject, config: BridgeConfig)
 	}
 	if (hidden) CAMPFIRE_SMOKES.forEach { config.effectLevels.particles.entries.putIfAbsent(it, 0) }
 	return true
+}
+
+private const val UI_STYLE_VERSION = 1
+
+/** Gives a config from before the glass menu the new default accent, unless the player chose a colour; runs once. */
+internal fun migrateAccent(config: BridgeConfig) {
+	if (config.uiStyleVersion >= UI_STYLE_VERSION) return
+	if (config.uiAccentColor == XclipsenUiTokens.FORMER_ACCENT_HEX) config.uiAccentColor = XclipsenUiTokens.DEFAULT_ACCENT_HEX
+	config.uiStyleVersion = UI_STYLE_VERSION
 }
 
 private const val LEGACY_HIDE_CAMPFIRE_SMOKE = "foragingHideCampfireSmoke"

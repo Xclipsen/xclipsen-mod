@@ -947,7 +947,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		listRow = row
 		@Suppress("UNCHECKED_CAST")
 		val popup = listPopup as XclipsenSearchListPopup<T>
-		popup.searchField.setHint(Component.literal(setting.searchHint))
+		popup.searchField.setHint(XclipsenNebulaChrome.hint(setting.searchHint))
 		popup.open({ query -> setting.filter(config, query) }, setting.optionLabel, { it }, { setting.get(config) }, { value ->
 			setting.set(config, value)
 			closePopups()
@@ -1151,7 +1151,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		box.setTextShadow(false)
 		box.setTextColor(XclipsenUiTokens.NEBULA_TEXT_PRIMARY)
 		box.setTextColorUneditable(XclipsenUiTokens.NEBULA_TEXT_DISABLED)
-		if (setting.placeholder.isNotEmpty()) box.setHint(Component.literal(setting.placeholder))
+		if (setting.placeholder.isNotEmpty()) box.setHint(XclipsenNebulaChrome.hint(setting.placeholder))
 		if (setting.masked) box.addFormatter(MASKED_TEXT)
 		box.value = setting.get(config)
 		// setValue leaves the cursor at the end and scrolls for the 100px start width; show the beginning instead.
