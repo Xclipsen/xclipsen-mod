@@ -45,7 +45,8 @@ object CustomEspFeature {
 	private val entityNameCache = EntityNameCache()
 	private val blockCandidatesByChunk = linkedMapOf<ChunkPos, MutableMap<Long, BlockCandidate>>()
 	private val blockScanQueue = ArrayDeque<ChunkPos>()
-	private val seenTargetsByRule = mutableMapOf<String, MutableMap<String, Int>>()
+	private val seenEntities = EspSeenTargets<Int>(SEEN_EXPIRY_TICKS)
+	private val seenBlocks = EspSeenTargets<Long>(SEEN_EXPIRY_TICKS)
 	private val lastSoundTickByRule = mutableMapOf<String, Int>()
 	private var activeCommissions: Set<String> = emptySet()
 	private var goblinRaidSources: Set<String> = emptySet()
@@ -129,7 +130,6 @@ object CustomEspFeature {
 			scanEntities(client, active.filter { it.kind() != EspTargetKind.BLOCK })
 		}
 		scanBlocks(client, active.filter { it.kind() == EspTargetKind.BLOCK }.take(EspRule.MAX_ACTIVE_BLOCK_RULES))
-		purgeSeenTargets()
 	}
 
 	fun onWorldChange() {
@@ -379,7 +379,7 @@ object CustomEspFeature {
 		for ((id, target) in selected) {
 			if (target.rule.mode() == EspRenderMode.GLOW) glowColors.put(id, target.color)
 		}
-		handleNewTargets(client, selected.map { (id, target) -> target.rule to "e:$id" })
+		handleNewTargets(seenEntities, selected.map { (id, target) -> target.rule to id })
 	}
 
 	private fun matchesEntity(rule: EspRule, entity: Entity, labels: List<AssociatedLabel>, isAssociatedLabel: Boolean): Boolean {
@@ -443,6 +443,7 @@ object CustomEspFeature {
 			lastBlockSelectionVersion = -1
 			activeBlockTargets = emptySet()
 			blockCandidateLimit = 0
+			seenBlocks.clear()
 			return
 		}
 		val world = client.level ?: return
@@ -514,14 +515,14 @@ object CustomEspFeature {
 			for (rule in blockRules) {
 				nearestByRule.getValue(rule.id).sortedBy(RankedBlockCandidate::distanceSquared).forEach { ranked ->
 					val candidate = ranked.candidate
-					add(BlockTarget(candidate.pos, blockBox(candidate.pos), Target(rule, candidate.blockId)))
+					add(BlockTarget(candidate.pos, blockBox(candidate.pos), Target(rule, rule.name)))
 				}
 			}
 		}
 		blockTargets = selected
 		lastBlockSelectionPosition = playerPosition
 		lastBlockSelectionVersion = blockCacheVersion
-		handleNewTargets(client, selected.map { it.target.rule to "b:${it.pos.asLong()}" })
+		handleNewTargets(seenBlocks, selected.map { it.target.rule to it.pos.asLong() })
 	}
 
 	private fun collectBlockCandidates(
@@ -606,26 +607,19 @@ object CustomEspFeature {
 			entityNameCache.nameTexts().firstOrNull { matchesName(rule, it) }?.let { return it.text }
 		}
 		val direct = entityNameCache.names().firstOrNull { it.isNotBlank() }
-		return direct ?: BuiltInRegistries.ENTITY_TYPE.getKey(entity.type).toString()
+		return direct ?: entity.type.description.string
 	}
 
-	private fun handleNewTargets(client: Minecraft, matches: List<Pair<EspRule, String>>) {
+	/** Plays the sound of every rule that has a target it did not have in the scans before. */
+	private fun <K : Any> handleNewTargets(seen: EspSeenTargets<K>, matches: List<Pair<EspRule, K>>) {
 		for ((rule, key) in matches) {
-			val seen = seenTargetsByRule.getOrPut(rule.id) { mutableMapOf() }
-			val isNew = key !in seen
-			seen[key] = tick
-			if (!isNew || !rule.soundEnabled) continue
+			if (!seen.mark(rule.id, key, tick) || !rule.soundEnabled) continue
 			val lastSound = lastSoundTickByRule[rule.id] ?: Int.MIN_VALUE / 2
 			if (tick - lastSound < SOUND_COOLDOWN_TICKS) continue
 			SoundCatalog.playMaster(rule.soundId, rule.soundPitch, rule.soundVolume)
 			lastSoundTickByRule[rule.id] = tick
 		}
-	}
-
-	private fun purgeSeenTargets() {
-		val cutoff = tick - SEEN_EXPIRY_TICKS
-		seenTargetsByRule.values.forEach { seen -> seen.entries.removeIf { it.value < cutoff } }
-		seenTargetsByRule.entries.removeIf { it.value.isEmpty() }
+		seen.forgetOld(tick)
 	}
 
 	private fun rebuildBlockQueue(center: ChunkPos, radius: Int) {
@@ -715,7 +709,8 @@ object CustomEspFeature {
 		incrementalBlockUpdates = 0
 		clearLabelAssociationCache()
 		resetRenderCounts()
-		seenTargetsByRule.clear()
+		seenEntities.clear()
+		seenBlocks.clear()
 		lastSoundTickByRule.clear()
 		activeCommissions = emptySet()
 		goblinRaidSources = emptySet()
