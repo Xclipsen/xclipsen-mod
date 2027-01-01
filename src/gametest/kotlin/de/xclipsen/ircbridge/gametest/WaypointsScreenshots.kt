@@ -20,8 +20,8 @@ import net.minecraft.client.gui.screens.Screen
  */
 object WaypointsScreenshots : ScreenshotProvider {
 	private const val SETTLE_TICKS = 3
-		/** The names of the showcase route in their order. */
-		const val POINT_ORDER = "Start, Barn, Field edge, Hill, Pond, Back gate"
+	/** The names of the showcase route in their order. */
+	private const val POINT_ORDER = "Start, Barn, Field edge, Hill, Pond, Back gate"
 	private const val LAYER_TICKS = 8
 
 	override fun registerScreenshots(screens: ScreenshotScreens) {
