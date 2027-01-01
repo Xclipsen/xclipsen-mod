@@ -146,8 +146,6 @@ object DailiesFeature {
 		return override?.let { it.toLong() * MINUTE_MS } ?: task.defaultCooldownMs
 	}
 
-	fun hasCooldownOverride(id: String): Boolean = config()?.dailiesCooldownOverrides?.containsKey(id) == true
-
 	/** Stores a cooldown in whole minutes; the task's default removes the override. */
 	fun setCooldown(task: Task, durationMs: Long?) {
 		val config = config() ?: return
@@ -586,6 +584,12 @@ object DailiesFeature {
 		!config.dailiesModuleEnabled -> "Enable the Dailies module in SkyBlock first."
 		Minecraft.getInstance().player == null -> "Join a world before opening the Dailies."
 		else -> null
+	}
+
+	/** An undo put settings or progress back in the config. */
+	internal fun onRestored() {
+		settingsChanged()
+		progressChanged()
 	}
 
 	private fun settingsChanged() {

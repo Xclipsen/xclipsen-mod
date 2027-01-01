@@ -2,9 +2,10 @@ package de.xclipsen.ircbridge.effects
 
 import com.google.gson.Gson
 import com.mojang.blaze3d.platform.InputConstants
-import de.xclipsen.ircbridge.ActivityProfile
 import de.xclipsen.ircbridge.ConfigSection
+import de.xclipsen.ircbridge.EditSteps
 import de.xclipsen.ircbridge.ProfilesFeature
+import de.xclipsen.ircbridge.UndoHistory
 import de.xclipsen.ircbridge.XclipsenContextMenu
 import de.xclipsen.ircbridge.XclipsenIcon
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
@@ -13,8 +14,10 @@ import de.xclipsen.ircbridge.XclipsenNebulaChrome
 import de.xclipsen.ircbridge.XclipsenNebulaList
 import de.xclipsen.ircbridge.XclipsenNebulaSubScreen
 import de.xclipsen.ircbridge.XclipsenUiTokens
+import de.xclipsen.ircbridge.settings.ChipAction
 import de.xclipsen.ircbridge.settings.SettingGroupBuilder
 import de.xclipsen.ircbridge.settings.SettingsForm
+import de.xclipsen.ircbridge.settings.SettingsFormBuilder
 import de.xclipsen.ircbridge.settings.TextSetting
 import de.xclipsen.ircbridge.settings.settingsForm
 import net.minecraft.client.gui.screens.Screen
@@ -60,8 +63,8 @@ internal interface EffectIndex {
  * The levels edited are Default or a named set ([EffectSet]), picked in the list's Sets view behind the footer's first
  * button; the screen opens on the ones that apply right now. In a set, a slider shows Default's level until it is moved.
  *
- * Edits go into a working copy of the levels, saved on Done, Back, Escape, Ctrl+S or when the screen goes away.
- * Subclasses call [start] once they are initialised.
+ * Edits go into a working copy of the levels, which is saved shortly after each and can be undone ([EditSteps]); sounds
+ * and particles share the steps. Subclasses call [start] once they are initialised.
  */
 abstract class EffectLevelsScreen internal constructor(
 	parent: Screen?,
@@ -79,20 +82,22 @@ abstract class EffectLevelsScreen internal constructor(
 	private data class SetKey(val id: String)
 
 	/** The working copies: Default, the named sets, and which of them is edited (null: Default). */
-	internal val defaults = mod.config().effectLevels.copy()
-	private val sets = mod.config().effectSets.map(EffectSet::copy).toMutableList()
+	internal var defaults = mod.config().effectLevels.copy()
+		private set
+	private var sets = mod.config().effectSets.map(EffectSet::copy).toMutableList()
 	private var edited: EffectSet? = EffectSets.active(mod.config())?.let { active -> sets.firstOrNull { it.id == active.id } }
+	private val profiles = mod.config().activityProfiles.map { it.id to it.name }
+	/** The id of the set each profile uses, by the profile's id; profiles with Default are left out. */
+	private var setOfProfile = mod.config().activityProfiles.filter { it.effectSetId.isNotEmpty() }.associateTo(HashMap()) { it.id to it.effectSetId }
+	private val steps = EditSteps(::snapshot, lastHistory) { persist() }.also { lastHistory = it.history }
 	private var savedSnapshot = snapshot()
 
 	/** The levels being edited. */
 	internal val levels: EffectLevels get() = edited?.levels ?: defaults
 	internal val editsSet: Boolean get() = edited != null
 
-	/** The profiles that use a set, by its id. */
-	private val usedBy: Map<String, String> = mod.config().activityProfiles
-		.filter { it.effectSetId.isNotEmpty() }
-		.groupBy(ActivityProfile::effectSetId) { it.name }
-		.mapValues { (_, names) -> names.joinToString() }
+	/** The names of the profiles that use the set, or null. */
+	private fun usersOf(setId: String): String? = profiles.filter { setOfProfile[it.first] == setId }.joinToString { it.second }.ifEmpty { null }
 
 	/** Entry ids per group, both sorted by title. */
 	private var groups: Map<String, List<String>> = emptyMap()
@@ -136,11 +141,11 @@ abstract class EffectLevelsScreen internal constructor(
 	/** Clears what belongs to one entry besides its level in [map]. */
 	internal open fun clearOther(id: String) {}
 
-	/** Rows right below the entry's slider, e.g. a Play button. */
-	internal open fun SettingGroupBuilder.entryActions(id: String) {}
+	/** Buttons for the entry, before Mute and Reset, e.g. Play. */
+	internal open fun entryActions(id: String): List<ChipAction> = emptyList()
 
-	/** Rows below the group's slider. */
-	internal open fun SettingGroupBuilder.entryDetails(id: String) {}
+	/** More groups of rows for the entry, below its level. */
+	internal open fun SettingsFormBuilder.entryDetails(id: String) {}
 
 	/** Refreshes the texts the subclass's rows show. */
 	internal open fun refreshEntryTexts(id: String?) {}
@@ -196,19 +201,21 @@ abstract class EffectLevelsScreen internal constructor(
 
 	override fun footerActions(): List<FooterAction> = listOf(
 		FooterAction(
+			"Undo",
+			tooltip = "Take back the last change (Ctrl+Z). Ctrl+Y brings it back.",
+			enabled = { steps.canUndo },
+			action = { onUndo(redo = false) },
+		),
+		FooterAction(
 			"Reset all",
 			style = XclipsenNebulaChrome.ButtonStyle.DESTRUCTIVE,
-			tooltip = "Remove every level of these ${index.noun}: in Default they go back to 100%, in a set to Default.",
-			confirmLabel = "Confirm",
-			confirmPrompt = { "Press Confirm to set all ${index.noun} back to ${resetTarget()}." },
+			tooltip = "Remove every level of these ${index.noun}: in Default they go back to 100%, in a set to Default. Ctrl+Z brings them back.",
 			visible = { view != View.SETS },
 			enabled = { !map().isEmpty() || otherChanged.isNotEmpty() },
 			action = {
-				clearLevels()
-				rebuildForm()
-				changed()
+				edit { clearLevels() }
 				if (view == View.CHANGED) showView(View.CHANGED)
-				setStatus("All ${index.noun} are back at ${resetTarget()}.", error = false)
+				setStatus("All ${index.noun} are back at ${resetTarget()}. Ctrl+Z undoes it.", error = false)
 			},
 		),
 		setsAction,
@@ -227,7 +234,7 @@ abstract class EffectLevelsScreen internal constructor(
 		FooterAction(
 			"Done",
 			style = XclipsenNebulaChrome.ButtonStyle.PRIMARY,
-			tooltip = "Changes save automatically when you close. Ctrl+S saves right away.",
+			tooltip = "Changes apply on their own. Ctrl+S saves right away.",
 			action = ::onClose,
 		),
 	)
@@ -270,7 +277,7 @@ abstract class EffectLevelsScreen internal constructor(
 		val entries = ArrayList<XclipsenContextMenu.Entry>()
 		when (val key = item.key) {
 			is GroupKey -> {
-				entries += XclipsenContextMenu.Action("Set to 0%", enabled = map().groups[key.group] != 0) { edit { setGroup(key.group, 0) } }
+				entries += XclipsenContextMenu.Action("Mute", enabled = map().groups[key.group] != 0) { edit { setGroup(key.group, 0) } }
 				entries += XclipsenContextMenu.Action("Reset", enabled = key.group in map().groups) { edit { map().groups.remove(key.group) } }
 				if (item.expanded != null) {
 					entries += XclipsenContextMenu.Action(if (item.expanded == true) "Collapse" else "Expand") { onListExpand(item) }
@@ -278,7 +285,7 @@ abstract class EffectLevelsScreen internal constructor(
 			}
 			is EntryKey -> {
 				entries += entryMenu(key.id)
-				entries += XclipsenContextMenu.Action("Set to 0%", enabled = entryPercent(key.id) != 0) { edit { setEntry(key.id, 0) } }
+				entries += XclipsenContextMenu.Action("Mute", enabled = entryPercent(key.id) != 0) { edit { setEntry(key.id, 0) } }
 				entries += XclipsenContextMenu.Action("Reset", enabled = isChanged(key.id)) { edit { resetEntry(key.id) } }
 			}
 			else -> return
@@ -292,16 +299,36 @@ abstract class EffectLevelsScreen internal constructor(
 		refreshList()
 	}
 
-	override fun onFormValueChanged() = changed()
+	override fun onFormValueChanged() = changed(EditSteps.LONG_DELAY_TICKS)
+
+	override fun tick() {
+		super.tick()
+		steps.tick()
+	}
+
+	override fun onUndo(redo: Boolean): Boolean {
+		val state = steps.step(redo)
+		if (state == null) {
+			setStatus(if (redo) "Nothing to redo." else "Nothing to undo.", error = false)
+			return true
+		}
+		restore(state)
+		persist()
+		setStatus(if (redo) "Redone." else "Undone. Ctrl+Y brings it back.", error = false)
+		return true
+	}
 
 	override fun handleKey(input: KeyEvent): Boolean {
 		if (input.key() != InputConstants.KEY_S || !input.hasControlDown()) return false
 		clearStatus()
-		if (persist()) setStatus("Saved.", error = false)
+		if (save(closing = false)) setStatus("Saved.", error = false)
 		return true
 	}
 
-	override fun save(closing: Boolean): Boolean = persist()
+	override fun save(closing: Boolean): Boolean {
+		steps.record()
+		return persist()
+	}
 
 	// endregion
 
@@ -312,9 +339,11 @@ abstract class EffectLevelsScreen internal constructor(
 			group {
 				groupSlider(key.group)
 				note({ groupNote })
-				button("Reset", description = "Back to ${resetTarget()} for the group.", enabledWhen = { key.group in map().groups }) {
-					edit { map().groups.remove(key.group) }
-				}
+				actions(
+					ChipAction({ "Mute" }, isEnabled = { groupPercent(key.group) != 0 }) { edit { setGroup(key.group, 0) } },
+					ChipAction({ "Reset" }, isEnabled = { key.group in map().groups }) { edit { map().groups.remove(key.group) } },
+					description = "Mute sets the group to 0%, Reset back to ${resetTarget()}.",
+				)
 			}
 		}
 		is EntryKey -> settingsForm {
@@ -326,14 +355,15 @@ abstract class EffectLevelsScreen internal constructor(
 					::percentText,
 				)
 				note({ levelNote })
-				entryActions(key.id)
-				button("Reset", description = "Remove everything set for this entry, so it follows its group.", enabledWhen = { isChanged(key.id) }) {
-					edit { resetEntry(key.id) }
-				}
-				caption("Group")
 				groupSlider(group)
-				entryDetails(key.id)
+				actions(
+					*entryActions(key.id).toTypedArray(),
+					ChipAction({ "Mute" }, isEnabled = { entryPercent(key.id, group) != 0 }) { edit { setEntry(key.id, 0) } },
+					ChipAction({ "Reset" }, isEnabled = { isChanged(key.id) }) { edit { resetEntry(key.id) } },
+					description = "Mute sets this entry to 0%. Reset removes everything set for it, so it follows its group.",
+				)
 			}
+			entryDetails(key.id)
 		}
 		is SetKey -> setForm()
 		else -> null
@@ -344,7 +374,7 @@ abstract class EffectLevelsScreen internal constructor(
 		val set = edited
 		group {
 			if (set == null) {
-				note({ "What applies without a set, and for everything a set leaves alone." })
+				paragraph { "What applies without a set, and for everything a set leaves alone." }
 			} else {
 				nameSetting = text(
 					"Name",
@@ -353,24 +383,27 @@ abstract class EffectLevelsScreen internal constructor(
 					placeholder = "Set name",
 					maxLength = ProfilesFeature.MAX_PROFILE_NAME_LENGTH * 2,
 				)
-				note({ usedBy[set.id]?.let { "Used by $it." } ?: "No profile uses this set yet. Choose it in Profiles." })
+				chipList(
+					"Profiles",
+					{ profiles },
+					{ it.second },
+					{ _, profile -> setOfProfile[profile.first] == set.id },
+					{ _, profile, on -> if (on) setOfProfile[profile.first] = set.id else setOfProfile.remove(profile.first, set.id) },
+					noneLabel = "None",
+					searchHint = "Search profiles...",
+					entryNote = { profile -> sets.firstOrNull { it.id != set.id && it.id == setOfProfile[profile.first] }?.name },
+					description = "The set applies while one of these profiles is active.",
+				)
 			}
-			button("Edit its ${index.noun}", description = "Shows every one of the ${index.noun} with its level here.") {
-				closeDetail()
-				showView(View.ALL)
-			}
-			button("New set", description = "A set starts empty: everything follows Default until you move a slider.", enabledWhen = { sets.size < EffectSets.MAX_SETS }) {
-				createSet()
-			}
-			if (set != null) {
-				button(
-					"Delete set",
-					danger = true,
-					description = "Profiles that use it go back to Default.",
-					confirmLabel = "Confirm",
-					confirmPrompt = "Press Confirm to delete this set with its sounds and particles.",
-				) { deleteSet(set) }
-			}
+			actions(
+				ChipAction({ "Edit its ${index.noun}" }) {
+					closeDetail()
+					showView(View.ALL)
+				},
+				ChipAction({ "New set" }, adds = true, isEnabled = { sets.size < EffectSets.MAX_SETS }, run = ::createSet),
+				*listOfNotNull(set?.let { ChipAction({ "Delete" }, danger = true) { deleteSet(it) } }).toTypedArray(),
+				description = "A new set starts empty: everything follows Default until you move a slider. Ctrl+Z brings a deleted one back.",
+			)
 		}
 	}
 
@@ -390,7 +423,7 @@ abstract class EffectLevelsScreen internal constructor(
 	internal fun edit(change: () -> Unit) {
 		change()
 		rebuildForm()
-		changed()
+		changed(1)
 	}
 
 	private fun resetEntry(id: String) {
@@ -422,18 +455,21 @@ abstract class EffectLevelsScreen internal constructor(
 			it.name = EffectSets.freeName("Set ${sets.size + 1}", sets)
 		}
 		sets += set
+		steps.changed()
 		refreshList()
 		selectItem(itemFor(SetKey(set.id)))
 		nameSetting?.let(panel::focusTextLater)
-		setStatus("Created ${set.name}. Type a name, then choose it in Profiles.", error = false)
+		setStatus("Created ${set.name}. Type a name, then add the profiles it is for.", error = false)
 	}
 
 	private fun deleteSet(set: EffectSet) {
 		sets.remove(set)
+		setOfProfile.values.removeIf { it == set.id }
+		steps.changed()
 		editSet(null)
 		refreshList()
 		selectItem(itemFor(SetKey("")), open = false)
-		setStatus("Deleted ${set.name.ifBlank { UNNAMED }}.", error = false)
+		setStatus("Deleted ${set.name.ifBlank { UNNAMED }}. Ctrl+Z brings it back.", error = false)
 	}
 
 	// endregion
@@ -505,7 +541,7 @@ abstract class EffectLevelsScreen internal constructor(
 			is SetKey -> {
 				val set = sets.firstOrNull { it.id == key.id }
 				item.title = if (set == null) EffectSets.DEFAULT_NAME else set.name.ifBlank { UNNAMED }
-				item.subtitle = if (set == null) "applies without a set" else usedBy[set.id]?.let { "used by $it" } ?: "not used by a profile"
+				item.subtitle = if (set == null) "applies without a set" else usersOf(set.id)?.let { "used by $it" } ?: "not used by a profile"
 				return
 			}
 			is GroupKey -> {
@@ -528,7 +564,8 @@ abstract class EffectLevelsScreen internal constructor(
 		item.markerColor = if (own) 0 else XclipsenUiTokens.NEBULA_TEXT_MUTED
 	}
 
-	private fun changed() {
+	private fun changed(delay: Int) {
+		steps.changed(delay)
 		otherChanged = otherChangedIds().toSet()
 		refreshSetLabel()
 		list.items.forEach(::describe)
@@ -574,6 +611,7 @@ abstract class EffectLevelsScreen internal constructor(
 		val config = mod.config().copy()
 		config.effectLevels = defaults.copy()
 		config.effectSets = sets.map(EffectSet::copy).toMutableList()
+		for (profile in config.activityProfiles) profile.effectSetId = setOfProfile[profile.id].orEmpty()
 		try {
 			mod.saveAndApplyConfig(config)
 		} catch (exception: IOException) {
@@ -586,13 +624,35 @@ abstract class EffectLevelsScreen internal constructor(
 		return true
 	}
 
-	private fun snapshot(): String = GSON.toJson(listOf(defaults, sets))
+	/** Everything this screen edits; the state of an undo step. */
+	private class State(val defaults: EffectLevels, val sets: List<EffectSet>, val profiles: Map<String, String>)
+
+	private fun snapshot(): String = GSON.toJson(State(defaults, sets, setOfProfile.toSortedMap()))
+
+	private fun restore(json: String) {
+		val state = GSON.fromJson(json, State::class.java)
+		val setId = edited?.id
+		defaults = state.defaults
+		sets = state.sets.toMutableList()
+		setOfProfile = HashMap(state.profiles)
+		edited = sets.firstOrNull { it.id == setId }
+		maps = layers()
+		refreshSetLabel()
+		refreshList()
+		if (view == View.SETS) selectItem(itemFor(SetKey(edited?.id.orEmpty())), open = false)
+		rebuildForm()
+		list.items.forEach(::describe)
+		list.invalidateText()
+		refreshNotes()
+	}
 
 	// endregion
 
 	internal companion object {
 		private val LOGGER: Logger = LoggerFactory.getLogger("XclipsenEffectLevels")
 		private val GSON = Gson()
+		/** The undo steps go on when the sounds or the particles open again. */
+		private var lastHistory: UndoHistory<String>? = null
 		private const val UNNAMED = "Unnamed set"
 		private const val FROM_DEFAULT = "From Default."
 		private const val SET_LABEL_LENGTH = 14

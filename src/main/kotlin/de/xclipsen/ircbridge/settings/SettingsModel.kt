@@ -300,6 +300,41 @@ class NoteSetting internal constructor(
 ) : Setting("", null, { text(it) != null }, null)
 
 /**
+ * A text of any length, wrapped to the width of its column, e.g. what a daily is about; `\n` starts a new line. Only for
+ * sub-screen forms, like [NoteSetting], whose one line it replaces where a text may be longer. [text] is read every tick
+ * and must return a cached string; null or an empty one hides the row.
+ */
+class ParagraphSetting internal constructor(val text: (BridgeConfig) -> String?) : Setting("", null, { !text(it).isNullOrEmpty() }, null) {
+	/** The width of a text in pixels; the panel sets the font's. */
+	internal var textWidth: (String) -> Int = { it.length * 6 }
+
+	var lines: List<String> = emptyList()
+		private set
+
+	/** Wraps the text to [width]; the number of lines. */
+	internal fun wrap(config: BridgeConfig, width: Int): Int {
+		lines = text(config).orEmpty().split('\n').flatMap { wrapLine(it, width) }
+		return lines.size
+	}
+
+	private fun wrapLine(text: String, width: Int): List<String> {
+		val result = ArrayList<String>()
+		var line = ""
+		for (word in text.split(' ')) {
+			val longer = if (line.isEmpty()) word else "$line $word"
+			if (line.isNotEmpty() && textWidth(longer) > width) {
+				result += line
+				line = word
+			} else {
+				line = longer
+			}
+		}
+		if (line.isNotEmpty()) result += line
+		return result
+	}
+}
+
+/**
  * A caption inside a group, e.g. "Keybind 2" above the rows of one entry of a list in a form; laid out like a group
  * caption. Only for sub-screen forms (a module's groups already have captions).
  */
@@ -391,7 +426,7 @@ class CellGridSetting(
  * A row of chips that wrap into as many lines as they need. The layout asks [place] for the height at the current width;
  * a click or Enter on a chip calls its [Chip.press]. The label stands left of the chips, on a line of its own when it is
  * long, and above them with its path in search results. Shared base of [ChipsSetting], [ChipListSetting],
- * [KeyChipsSetting] and [AddChipSetting].
+ * [KeyChipsSetting] and [ActionChipsSetting].
  *
  * With [draggable] the chips that stand for something ([Chip.option]) can be dragged out of the form; the screen decides
  * where they may go (see `XclipsenNebulaSubScreen.onChipDrop`).
@@ -408,8 +443,10 @@ sealed class ChipRowSetting(
 		SWITCH,
 		/** A chosen entry; pressing it takes it away, shown by a small cross. */
 		CHOSEN,
-		/** Opens the list to choose from. */
+		/** Adds something, e.g. from a list; shown by a plus. */
 		ADD,
+		/** Does something, e.g. plays a sound. */
+		ACTION,
 	}
 
 	/**
@@ -423,6 +460,8 @@ sealed class ChipRowSetting(
 		val value: String = "",
 		val key: KeybindSetting? = null,
 		val option: Any? = null,
+		val danger: Boolean = false,
+		val isEnabled: (BridgeConfig) -> Boolean = { true },
 		internal val press: (BridgeConfig) -> Unit = {},
 	) {
 		var left = 0
@@ -462,7 +501,7 @@ sealed class ChipRowSetting(
 		var y = if (labelAbove) LABEL_LINE else header
 		chips = chipsFor(config)
 		for (chip in chips) {
-			val icon = if (chip.kind == ChipKind.SWITCH) 0 else ICON_WIDTH
+			val icon = if (chip.kind == ChipKind.CHOSEN || chip.kind == ChipKind.ADD) ICON_WIDTH else 0
 			val value = if (chip.value.isEmpty()) 0 else VALUE_GAP + textWidth(chip.value)
 			chip.width = (textWidth(chip.label) + value + TEXT_PAD * 2 + icon).coerceAtMost((right - start).coerceAtLeast(TEXT_PAD * 2 + icon))
 			if (x > start && x + chip.width > right) {
@@ -608,23 +647,46 @@ class KeyChipsSetting<T>(
 	override fun chipStamp(config: BridgeConfig): Long = entries.fold(1L) { stamp, entry -> stamp * 31 + entry.key.get(config).hashCode() }
 }
 
-/** One chip with a plus that adds something, e.g. another row above it. Sub-screen forms only. */
-class AddChipSetting(private val text: String, description: String? = null, enabledWhen: ConfigCondition? = null, val add: () -> Unit) :
-	ChipRowSetting("", description, null, enabledWhen) {
-	override fun chipsFor(config: BridgeConfig): List<Chip> = listOf(Chip(text, ChipKind.ADD, { false }) { add() })
+/**
+ * What one chip of an [ActionChipsSetting] does. [label] may change, e.g. from Play to Stop; [adds] draws a plus before
+ * it, and while [isOn] it is lit, e.g. when it opened the rows below.
+ */
+class ChipAction(
+	val label: () -> String,
+	val adds: Boolean = false,
+	val danger: Boolean = false,
+	val isOn: () -> Boolean = { false },
+	val isEnabled: () -> Boolean = { true },
+	val run: () -> Unit,
+)
 
-	override fun chipStamp(config: BridgeConfig): Long = 0L
+/** Small buttons side by side in one line, e.g. Play and Remove. Sub-screen forms only. */
+class ActionChipsSetting(
+	label: String,
+	val actions: List<ChipAction>,
+	description: String? = null,
+	visibleWhen: ConfigCondition? = null,
+	enabledWhen: ConfigCondition? = null,
+) : ChipRowSetting(label, description, visibleWhen, enabledWhen) {
+	override fun chipsFor(config: BridgeConfig): List<Chip> = actions.map { action ->
+		Chip(
+			action.label(), if (action.adds) ChipKind.ADD else ChipKind.ACTION, { action.isOn() },
+			danger = action.danger, isEnabled = { action.isEnabled() },
+		) { action.run() }
+	}
+
+	override fun chipStamp(config: BridgeConfig): Long = actions.fold(1L) { stamp, action -> stamp * 31 + action.label().hashCode() }
 }
 
 /**
  * The head of a form: what it is about, with an item, a [title], a line below it and one button ([actionLabel]), e.g.
- * "Change target". The texts are read every frame, so return cached strings.
+ * "Change target" or "Mark done". The texts are read every frame, so return cached strings.
  */
 class SummarySetting(
 	val title: () -> String,
 	val detail: () -> String,
 	val icon: () -> ItemStack?,
-	val actionLabel: String,
+	val actionLabel: () -> String,
 	description: String? = null,
 	val action: (SettingsActionContext) -> Unit,
 ) : Setting("", description, null, null) {
@@ -890,6 +952,11 @@ class SettingGroupBuilder internal constructor() {
 		settings += NoteSetting(text, error)
 	}
 
+	/** A text of several lines (sub-screen forms only, see [ParagraphSetting]). */
+	fun paragraph(text: (BridgeConfig) -> String?) {
+		settings += ParagraphSetting(text)
+	}
+
 	/** A caption between rows of one group (sub-screen forms only, see [CaptionSetting]). */
 	fun caption(label: String) {
 		settings += CaptionSetting(label)
@@ -1005,13 +1072,23 @@ class SettingGroupBuilder internal constructor() {
 		onRemove: () -> Unit,
 	): KeyTextSetting = KeyTextSetting(key, get, set, placeholder, maxLength, onRemove, dragOption).also { settings += it }
 
-	/** A chip with a plus (see [AddChipSetting]). */
-	fun addChip(text: String, description: String? = null, enabledWhen: ConfigCondition? = null, add: () -> Unit) {
-		settings += AddChipSetting(text, description, enabledWhen, add)
+	/** Small buttons in one line (see [ActionChipsSetting]), instead of a wide [button] for each. */
+	fun actions(
+		vararg actions: ChipAction,
+		label: String = "",
+		description: String? = null,
+		visibleWhen: ConfigCondition? = null,
+		enabledWhen: ConfigCondition? = null,
+	) {
+		settings += ActionChipsSetting(label, actions.toList(), description, visibleWhen, enabledWhen)
 	}
 
+	/** A chip with a plus that adds something, e.g. another row above it. */
+	fun addChip(text: String, description: String? = null, enabledWhen: ConfigCondition? = null, add: () -> Unit) =
+		actions(ChipAction({ text }, adds = true, run = add), description = description, enabledWhen = enabledWhen)
+
 	/** The head of a sub-screen form (see [SummarySetting]). */
-	fun summary(title: () -> String, detail: () -> String, icon: () -> ItemStack?, actionLabel: String, description: String? = null, action: (SettingsActionContext) -> Unit) {
+	fun summary(title: () -> String, detail: () -> String, icon: () -> ItemStack?, actionLabel: () -> String, description: String? = null, action: (SettingsActionContext) -> Unit) {
 		settings += SummarySetting(title, detail, icon, actionLabel, description, action)
 	}
 

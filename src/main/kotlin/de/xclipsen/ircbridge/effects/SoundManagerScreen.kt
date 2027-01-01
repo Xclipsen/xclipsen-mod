@@ -1,9 +1,11 @@
 package de.xclipsen.ircbridge.effects
 
+import de.xclipsen.ircbridge.BridgeConfig
 import de.xclipsen.ircbridge.ConfigSection
 import de.xclipsen.ircbridge.XclipsenContextMenu
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
-import de.xclipsen.ircbridge.settings.SettingGroupBuilder
+import de.xclipsen.ircbridge.settings.ChipAction
+import de.xclipsen.ircbridge.settings.SettingsFormBuilder
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.Screen
 import java.util.Locale
@@ -21,6 +23,8 @@ class SoundManagerScreen(
 	/** The sounds heard before the Recent list was read last, by id. */
 	private val heard = HashMap<String, RecentSound>()
 	private var pitchNote: String? = null
+	/** The pitch range whose ends are being edited. */
+	private var openRange: SoundPitchLevel? = null
 
 	init {
 		start(recentFirst)
@@ -53,42 +57,47 @@ class SoundManagerScreen(
 		levels.soundPitches.removeIf { it.sound == id }
 	}
 
-	override fun SettingGroupBuilder.entryActions(id: String) {
-		button("Play", description = "Plays the sound at this volume.") { play(id) }
-	}
+	override fun entryActions(id: String): List<ChipAction> = listOf(ChipAction({ "Play" }) { play(id) })
 
-	override fun SettingGroupBuilder.entryDetails(id: String) {
-		caption("Pitch")
-		note({ pitchNote })
-		levels.soundPitches.filter { it.sound == id }.forEachIndexed { number, range ->
-			caption("Pitch range ${number + 1}")
+	override fun SettingsFormBuilder.entryDetails(id: String) = group("Pitch") {
+		paragraph { pitchNote }
+		for (range in levels.soundPitches.filter { it.sound == id }) {
+			val open: (BridgeConfig) -> Boolean = { range === openRange }
+			actions(
+				ChipAction({ "${pitchText(range.from)} to ${pitchText(range.to)}" }, isOn = { range === openRange }) { openRange = range.takeIf { it !== openRange } },
+				ChipAction({ "Play" }) { playRange(id, range) },
+				ChipAction({ "Remove" }, danger = true) { edit { levels.soundPitches.remove(range) } },
+				label = "Pitch",
+				description = "This range of pitches has a volume of its own, which beats the sound's. Click the range to change where it begins and ends.",
+			)
 			slider(
 				"From", SoundPitchLevel.MIN_PITCH.toDouble(), SoundPitchLevel.MAX_PITCH.toDouble(), SoundPitchLevel.PITCH_STEP,
 				{ range.from.toDouble() }, { _, value -> range.from = SoundPitchLevel.roundPitch(value.toFloat()).coerceAtMost(range.to) },
+				visibleWhen = open,
 			)
 			slider(
 				"To", SoundPitchLevel.MIN_PITCH.toDouble(), SoundPitchLevel.MAX_PITCH.toDouble(), SoundPitchLevel.PITCH_STEP,
 				{ range.to.toDouble() }, { _, value -> range.to = SoundPitchLevel.roundPitch(value.toFloat()).coerceAtLeast(range.from) },
+				visibleWhen = open,
 			)
-			intSlider(
-				"Volume", 0, EffectLevels.MAX, EffectLevels.STEP,
-				{ range.percent }, { _, value -> range.percent = value },
-				::percentText,
-				description = "The volume of this sound at a pitch in the range; it beats the sound's own.",
-			)
-			button("Play range ${number + 1}", description = "Plays the sound at a pitch of this range.") {
-				SoundManagerFeature.preview(id, range.percent, heardPitches(id).firstOrNull { it in range } ?: ((range.from + range.to) / 2f), heard[id])
-			}
-			button("Remove range ${number + 1}", danger = true, description = "Remove this pitch range.") { edit { levels.soundPitches.remove(range) } }
+			intSlider("Volume", 0, EffectLevels.MAX, EffectLevels.STEP, { range.percent }, { _, value -> range.percent = value }, ::percentText)
 		}
-		for (pitch in heardPitches(id)) {
-			button(
-				"Own volume for pitch ${pitchText(pitch)}",
-				description = "Adds a range around this pitch with a volume of its own.",
-				visibleWhen = { ownRangeOf(id, pitch) == null },
-			) { edit { levels.soundPitches += SoundPitchLevel.around(id, pitch, rangeOf(id, pitch)?.percent ?: entryPercent(id)) } }
+		val free = heardPitches(id).filter { ownRangeOf(id, it) == null }
+		if (free.isNotEmpty()) {
+			actions(
+				*free.map { pitch -> ChipAction({ pitchText(pitch) }, adds = true) { addRange(id, pitch) } }.toTypedArray(),
+				label = "Own volume at",
+				description = "Gives the sound a volume of its own around this pitch.",
+			)
 		}
 	}
+
+	private fun addRange(id: String, pitch: Float) = edit {
+		levels.soundPitches += SoundPitchLevel.around(id, pitch, rangeOf(id, pitch)?.percent ?: entryPercent(id))
+	}
+
+	private fun playRange(id: String, range: SoundPitchLevel) =
+		SoundManagerFeature.preview(id, range.percent, heardPitches(id).firstOrNull { it in range } ?: ((range.from + range.to) / 2f), heard[id])
 
 	override fun refreshEntryTexts(id: String?) {
 		if (id == null) return

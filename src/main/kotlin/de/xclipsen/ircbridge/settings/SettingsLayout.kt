@@ -19,7 +19,7 @@ class SettingsRow internal constructor(
 ) {
 	val right: Int get() = left + width
 	val bottom: Int get() = top + height
-	val focusable: Boolean get() = setting != null && setting !is NoteSetting
+	val focusable: Boolean get() = setting != null && setting !is NoteSetting && setting !is ParagraphSetting
 
 	var cachedValue: Double = Double.NaN
 	var cachedKey: Any? = null
@@ -75,6 +75,9 @@ internal class SettingsLayout private constructor(
 		/** A note sits closer to the row it belongs to. */
 		const val NOTE_GAP = 0
 		const val CHIPS_GAP = 3
+		/** One line of a [ParagraphSetting], and the room left and right of it. */
+		const val PARAGRAPH_LINE = 10
+		const val PARAGRAPH_PAD = 4
 		const val LIST_ROW_HEIGHT = 19
 		const val LIST_ROW_GAP = 2
 
@@ -134,7 +137,7 @@ internal class SettingsLayout private constructor(
 			val rows = ArrayList<SettingsRow>()
 			var y = 0
 			for (setting in form.settings) {
-				if (!setting.isVisible(config) || setting is NoteSetting || setting is CaptionSetting) continue
+				if (!setting.isVisible(config) || setting is NoteSetting || setting is ParagraphSetting || setting is CaptionSetting) continue
 				val height = when (setting) {
 					is CellGridSetting -> setting.height(width)
 					is ChipRowSetting -> setting.place(config, width, LIST_ROW_HEIGHT)
@@ -150,6 +153,7 @@ internal class SettingsLayout private constructor(
 		private fun piecesOf(setting: Setting, width: Int, config: BridgeConfig): List<Piece> = when (setting) {
 			is CaptionSetting -> listOf(Piece(null, setting.label, CAPTION_HEIGHT, CAPTION_GAP))
 			is NoteSetting -> listOf(Piece(setting, null, NOTE_HEIGHT, NOTE_GAP))
+			is ParagraphSetting -> listOf(Piece(setting, null, setting.wrap(config, width - PARAGRAPH_PAD * 2) * PARAGRAPH_LINE + 2, ROW_GAP))
 			is CellGridSetting -> listOf(Piece(setting, null, setting.height(width), ROW_GAP))
 			is ChipRowSetting -> listOf(Piece(setting, null, setting.place(config, width), CHIPS_GAP))
 			is SummarySetting -> listOf(Piece(setting, null, SummarySetting.HEIGHT, ROW_GAP))
@@ -202,7 +206,7 @@ internal class SettingsLayout private constructor(
 
 		/**
 		 * A stamp of which settings with a visibility condition are visible now. Comparing stamps after a value change tells
-		 * whether the layout must be rebuilt; any single change gives another stamp, also one of the chips shown.
+		 * whether the layout must be rebuilt; any single change gives another stamp, also one of the chips or of a paragraph's text.
 		 */
 		fun visibilityStamp(form: SettingsForm, config: BridgeConfig): Long {
 			var stamp = 1L
@@ -210,6 +214,7 @@ internal class SettingsLayout private constructor(
 			for (index in settings.indices) {
 				val setting = settings[index]
 				if (setting is ChipRowSetting && setting.isVisible(config)) stamp = stamp * STAMP_FACTOR + setting.chipStamp(config)
+				if (setting is ParagraphSetting) stamp = stamp * STAMP_FACTOR + setting.text(config).hashCode()
 				if (!setting.hasVisibilityCondition) continue
 				stamp = stamp * STAMP_FACTOR + if (setting.isVisible(config)) 1 else 2
 			}
