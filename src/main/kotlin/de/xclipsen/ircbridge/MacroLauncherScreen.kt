@@ -1,47 +1,37 @@
 package de.xclipsen.ircbridge
 
+import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.client.gui.screens.Screen
-import net.minecraft.world.item.ItemStack
+import net.minecraft.client.input.KeyEvent
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
+import java.io.IOException
 
 /**
- * The Macro Launcher on the Nebula sub-screen base, as a list-only screen: one row per [MacroLauncher.macros] entry
- * with its state. A click or Enter starts a ready macro (it starts once the launcher has closed, after its profile and
- * loadout), stops the running one or cancels a start that waits for its loadout, and closes the launcher; a macro that
- * cannot start is dimmed, names the reason and takes no input. Right-click
- * opens the macro's module in the ClickGUI. Like any open screen, the launcher stops the Hideonleaf Macro except on its
- * trip to Galatea (`BotScreenPolicy`), so the bot shows as running here only during that trip. The launcher is opened by a key in game, so Back, Close and
- * Escape return to the game ([parent], usually null) instead of the ClickGUI. The screen itself sends nothing; only the
- * started macro acts, after the screen has closed.
+ * The Macros tab, also opened by the launcher's key: a card per entry of [MacroLauncher.macros] with its last run, its
+ * profile and loadout and one button ([MacroCanvas], [MacroCard]). Like any open screen it stops a running macro
+ * (`BotScreenPolicy`, except the Hideonleaf Macro's trip to Galatea), so the macro it stopped stands on top with its
+ * numbers and "Continue". A start closes every screen first: the macro starts on the next tick through
+ * [MacroLauncher.start]. The screen itself sends nothing.
  */
 class MacroLauncherScreen(
 	parent: Screen?,
 	mod: XclipsenIrcBridgeClient,
-) : XclipsenNebulaSubScreen(parent, mod, ConfigSection.MACRO_LAUNCHER, "Macros", hasDetail = false) {
-	private class Row(val macro: LauncherMacro, val item: XclipsenNebulaList.Item) {
-		/** The state the row's texts were built for; null until the first refresh. */
-		var shown: MacroRowState? = null
-	}
-
-	private val rows = MacroLauncher.macros.map { macro ->
-		Row(macro, XclipsenNebulaList.Item(macro).apply {
-			title = macro.label
-			itemIcon = ItemStack(macro.icon)
-		})
-	}
+) : XclipsenNebulaSubScreen(parent, mod, ConfigSection.MACRO_LAUNCHER, "Macros", hasList = false, menuTab = XclipsenMenuTab.MACROS) {
+	private val canvas = MacroCanvas(font, ::onPress)
+	private var shown: List<MacroEntry> = emptyList()
+	private var ticks = 0
 
 	init {
-		list.setItems(rows.map(Row::item))
 		setSubtitle("Key: ${MacroLauncher.keyName()}")
-		refreshRows()
+		refresh()
 	}
 
 	override fun footerActions(): List<FooterAction> = listOf(
 		FooterAction("Close", style = XclipsenNebulaChrome.ButtonStyle.PRIMARY, tooltip = "Back to the game.") { onClose() },
 	)
 
-	override fun listCaption(): String = "Click to start or stop"
-
-	override fun emptyListText(): String = "No macros yet"
+	override fun detailCanvas(): DetailCanvas = canvas
 
 	override fun save(closing: Boolean): Boolean = true
 
@@ -50,82 +40,143 @@ class MacroLauncherScreen(
 
 	override fun tick() {
 		super.tick()
-		refreshRows()
+		if (++ticks % REFRESH_TICKS == 0) refresh()
 	}
 
-	override fun onListActivate(item: XclipsenNebulaList.Item) {
-		val macro = item.key as? LauncherMacro ?: return
-		when (val state = MacroLauncher.state(macro)) {
-			MacroRowState.Running -> {
-				macro.stop()
-				onClose()
-			}
-			MacroRowState.Ready -> {
-				MacroLauncher.requestStart(macro)
-				onClose()
-			}
-			MacroRowState.Starting -> {
-				MacroLauncher.cancel(macro)
-				onClose()
-			}
-			// A dimmed row is disabled: its subtitle already names the reason.
-			is MacroRowState.Blocked -> Unit
+	override fun handleKey(input: KeyEvent): Boolean {
+		if (hasKeyboardFocus() || contextMenuOpen()) return false
+		when (input.key()) {
+			InputConstants.KEY_UP -> canvas.move(0, -1)
+			InputConstants.KEY_DOWN -> canvas.move(0, 1)
+			InputConstants.KEY_LEFT -> canvas.move(-1, 0)
+			InputConstants.KEY_RIGHT -> canvas.move(1, 0)
+			InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER, InputConstants.KEY_SPACE -> return canvas.pressSelected()
+			else -> return false
 		}
+		return true
 	}
 
-	override fun onListContextMenu(item: XclipsenNebulaList.Item, mouseX: Int, mouseY: Int) {
-		val macro = item.key as? LauncherMacro ?: return
-		val state = MacroLauncher.state(macro)
-		openContextMenu(
-			mouseX, mouseY,
-			listOf(
-				XclipsenContextMenu.Action(
-					when (state) {
-						MacroRowState.Running -> "Stop"
-						MacroRowState.Starting -> "Cancel start"
-						else -> "Start"
-					},
-					enabled = state !is MacroRowState.Blocked,
-				) {
-					onListActivate(item)
-				},
-				XclipsenContextMenu.Action("Open ${macro.section.label} settings") {
-					minecraft.gui.setScreen(XclipsenNebulaScreen(parent, mod, macro.section))
-				},
-			),
+	/** What every card shows now; the canvas lays out again only when something differs. */
+	private fun refresh() {
+		val config = mod.config()
+		val onSkyBlock = LocationTracker.isOnHypixelSkyBlock
+		val island = LocationTracker.currentIsland
+		val interrupted = MacroRuns.interrupted()
+		val open = MacroRuns.open
+		val next = MacroLauncher.macros.map { macro ->
+			val setup = macro.setup.of(config)
+			val card = MacroCard.of(
+				MacroLauncher.state(macro), on = macro.section.isEnabled(config), paused = macro === interrupted, fits = macro.place.fits(island),
+				place = macro.place.name, run = open?.takeIf { it.macro == macro.id }, last = MacroRuns.last(macro),
+			)
+			MacroEntry(
+				macro, card,
+				profile = config.activityProfiles.firstOrNull { it.id == setup.profileId }?.let { it.name.ifBlank { "Unnamed profile" } } ?: KEEP,
+				loadout = if (setup.loadoutSlot == 0) KEEP else setup.loadoutSlot.toString(),
+			)
+		}.sortedBy { rank(it.card) }
+		if (next == shown) return
+		shown = next
+		canvas.show(next)
+		setIdleStatus(
+			when {
+				!onSkyBlock -> "Join SkyBlock to start a macro."
+				next.first().card.group == MacroGroup.ACTIVE -> ""
+				else -> "Click a card to start its macro."
+			},
+			error = false,
 		)
 	}
 
-	/** Rebuilds a row's texts only when its state changed; runs every tick, never per frame. */
-	private fun refreshRows() {
-		var changed = false
-		var running: LauncherMacro? = null
-		var starting: LauncherMacro? = null
-		for (row in rows) {
-			val state = MacroLauncher.state(row.macro)
-			if (state == MacroRowState.Running) running = row.macro
-			if (state == MacroRowState.Starting) starting = row.macro
-			if (state == row.shown) continue
-			row.shown = state
-			changed = true
-			val item = row.item
-			item.subtitle = when (state) {
-				MacroRowState.Running -> "Running, click to stop"
-				MacroRowState.Ready -> "Ready, click to start"
-				MacroRowState.Starting -> "Equipping loadout, click to cancel"
-				is MacroRowState.Blocked -> state.reason
-			}
-			item.marker = when (state) {
-				MacroRowState.Running -> "Running"
-				MacroRowState.Starting -> "Starting"
-				else -> ""
-			}
-			item.dimmed = state is MacroRowState.Blocked
+	/** What runs comes first, then what can start, switched-off modules last; otherwise the order of [MacroLauncher.macros]. */
+	private fun rank(card: MacroCard): Int = when {
+		card.group == MacroGroup.ACTIVE -> 0
+		card.action == MacroAction.TURN_ON -> 3
+		card.action == null -> 2
+		else -> 1
+	}
+
+	private fun onPress(entry: MacroEntry, part: MacroPart, x: Int, y: Int) {
+		clearStatus()
+		clearKeyboardFocus()
+		when (part) {
+			MacroPart.MAIN -> entry.card.action?.let { run(entry.macro, it) }
+			MacroPart.FINISH -> MacroRuns.finish()
+			MacroPart.PROFILE -> openContextMenu(x, y, profileMenu(entry.macro))
+			MacroPart.LOADOUT -> openContextMenu(x, y, loadoutMenu(entry.macro))
+			MacroPart.SETTINGS -> openSettings(entry.macro)
+			MacroPart.MENU -> openContextMenu(x, y, macroMenu(entry))
 		}
-		if (changed) {
-			list.invalidateText()
-			val status = running?.let { "${it.label} is running." } ?: starting?.let { "${it.label} is starting." } ?: "Nothing is running."
-			setIdleStatus(status, error = false)
+		refresh()
+	}
+
+	private fun run(macro: LauncherMacro, action: MacroAction) {
+		// The card may be a moment old: a start that no longer fits is refused by the launcher, in chat.
+		when (action) {
+			MacroAction.START, MacroAction.CONTINUE -> {
+				MacroLauncher.requestStart(macro)
+				minecraft.gui.setScreen(null)
+			}
+			MacroAction.STOP -> macro.stop()
+			MacroAction.CANCEL -> MacroLauncher.cancel(macro)
+			MacroAction.TURN_ON -> toggleModule(macro)
 		}
+	}
+
+	private fun toggleModule(macro: LauncherMacro) = edit { macro.section.toggle(it) }
+
+	private fun openSettings(macro: LauncherMacro) {
+		minecraft.gui.setScreen(XclipsenNebulaScreen(parent, mod, macro.section))
+	}
+
+	private fun macroMenu(entry: MacroEntry): List<XclipsenContextMenu.Entry> {
+		val macro = entry.macro
+		val on = macro.section.isEnabled(mod.config())
+		val action = entry.card.action
+		return buildList {
+			if (action != null && action != MacroAction.TURN_ON) add(XclipsenContextMenu.Action(action.label) { run(macro, action) })
+			add(XclipsenContextMenu.Action("Open settings") { openSettings(macro) })
+			add(XclipsenContextMenu.Separator)
+			add(XclipsenContextMenu.Action(if (on) "Turn off" else "Turn on", enabled = action != MacroAction.STOP && action != MacroAction.CANCEL) { toggleModule(macro) })
+		}
+	}
+
+	private fun profileMenu(macro: LauncherMacro): List<XclipsenContextMenu.Entry> {
+		val config = mod.config()
+		val current = macro.setup.profileId(config)
+		return buildList {
+			add(XclipsenContextMenu.Action("Keep the active one", checked = config.activityProfiles.none { it.id == current }) { edit { macro.setup.setProfileId(it, "") } })
+			for (profile in config.activityProfiles) {
+				add(XclipsenContextMenu.Action(profile.name.ifBlank { "Unnamed profile" }, checked = profile.id == current) { edit { macro.setup.setProfileId(it, profile.id) } })
+			}
+		}
+	}
+
+	private fun loadoutMenu(macro: LauncherMacro): List<XclipsenContextMenu.Entry> {
+		val current = macro.setup.loadoutSlot(mod.config())
+		return (0..ProfilesFeature.LOADOUT_SLOT_COUNT).map { slot ->
+			XclipsenContextMenu.Action(if (slot == 0) "Keep the worn one" else "Loadout $slot", checked = slot == current) { edit { macro.setup.setLoadoutSlot(it, slot) } }
+		}
+	}
+
+	/** Every choice here is saved at once. */
+	private fun edit(change: (BridgeConfig) -> Unit) {
+		val config = mod.config().copy()
+		change(config)
+		try {
+			mod.saveAndApplyConfig(config)
+		} catch (exception: IOException) {
+			LOGGER.warn("Failed to save a macro's start settings", exception)
+			setStatus("Failed to save the change.", error = true)
+			return
+		}
+		notifyParentConfigChanged()
+		refresh()
+	}
+
+	private companion object {
+		val LOGGER: Logger = LoggerFactory.getLogger("xclipsen_mod/macros")
+		const val KEEP = "Keep"
+		const val REFRESH_TICKS = 5
 	}
 }

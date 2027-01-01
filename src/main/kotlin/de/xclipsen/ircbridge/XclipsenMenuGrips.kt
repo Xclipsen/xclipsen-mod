@@ -75,8 +75,6 @@ internal class XclipsenMenuGrips(private val host: Host) {
 
 	val isHeld: Boolean get() = held != null
 
-	fun clear() = grips.clear()
-
 	/** Starts the handles of a new geometry with those of the window itself: its corners, sides, top and bottom. */
 	fun layoutWindow(screenWidth: Int, screenHeight: Int, window: XclipsenPickerBounds) {
 		grips.clear()

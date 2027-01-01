@@ -92,8 +92,10 @@ internal object DivanTreasureMacro {
 	private var detectorSlot = -1
 	private var aotvSlot = -1
 	private var travelFails = 0
-	private var lastStopReason = "-"
-	private var finds = 0
+	internal var lastStopReason = "-"
+		private set
+	internal var finds = 0
+		private set
 
 	// SAMPLE / MOVE.
 	private var samplesAtSample = 0

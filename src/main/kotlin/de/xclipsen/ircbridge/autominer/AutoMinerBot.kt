@@ -129,7 +129,8 @@ object AutoMinerBot {
 		private set
 	private var runTicks = 0
 	private var runStartMs = 0L
-	private var lastStopReason = ""
+	internal var lastStopReason = ""
+		private set
 	private var pauseScreenOpen = false
 	private var screenGraceTicks = 0
 	internal var toolSlot = -1
@@ -334,7 +335,8 @@ object AutoMinerBot {
 
 	// ── Statistics ───────────────────────────────────────────────────
 
-	private var blocksMined = 0
+	internal var blocksMined = 0
+		private set
 	private var takenByOthers = 0
 	private var stuckTargets = 0
 	private var missedAims = 0

@@ -222,6 +222,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			AutoFairySoulsBot.shutdown()
 			HideonleafProfitTracker.shutdown()
 			ExperimentsProfitTracker.shutdown()
+			MacroRuns.shutdown()
 			LootTracker.shutdown()
 			HideonleafTelemetry.shutdown()
 			HideonleafDebugUpload.shutdown()
