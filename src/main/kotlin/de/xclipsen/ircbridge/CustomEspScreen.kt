@@ -439,7 +439,7 @@ class CustomEspScreen(
 
 	private fun ruleForm(rule: EspRule): SettingsForm = settingsForm {
 		group {
-			summary({ summaryTitle }, { summaryDetail }, { icons.of(rule) }, "Change target", "Look for something else with the same settings.") { startFinding(rule) }
+			summary({ summaryTitle }, { summaryDetail }, { icons.of(rule) }, { "Change target" }, "Look for something else with the same settings.") { startFinding(rule) }
 			note({ validationNote }, { true })
 			note({ pausedNote }, { true })
 			note({ aroundNote })

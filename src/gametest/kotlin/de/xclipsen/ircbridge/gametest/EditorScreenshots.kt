@@ -41,6 +41,7 @@ import net.minecraft.world.entity.EntitySpawnReason
 import net.minecraft.world.entity.EntityTypes
 import net.minecraft.world.item.component.FireworkExplosion
 import net.minecraft.world.level.block.Blocks
+import java.util.Locale
 import org.lwjgl.openal.AL10
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
@@ -282,9 +283,7 @@ object EditorScreenshots : ScreenshotProvider {
 	private fun ScreenshotDriver.effectSetsTour() {
 		clickFooter("Set: Default")
 		if (view() != "SETS") throw AssertionError("The set button did not show the sets")
-		val create = sub { it.panel().rowBox("New set") }
-		click(create.centerX, create.centerY)
-		waitTicks(SETTLE_TICKS)
+		clickChip("", "New set")
 		parkAndCapture("set")
 
 		// In the set only: every Enderman sound off, over Default's 50%.
@@ -303,6 +302,26 @@ object EditorScreenshots : ScreenshotProvider {
 		waitTicks(1)
 		escapeToClickGui("SOUND_MANAGER")
 		expectEndermanLevel("a set no profile uses", 50)
+
+		// The set's own page chooses its profiles; Ctrl+Z takes that back.
+		onClient { client -> client.gui.setScreen(SoundManagerScreen(null, mod())) }
+		waitTicks(SETTLE_TICKS)
+		clickFooter("Set: Default")
+		clickRow(1)
+		clickChip("Profiles", "Add")
+		pressKey(InputConstants.KEY_DOWN)
+		pressKey(InputConstants.KEY_RETURN)
+		waitTicks(SETTLE_TICKS)
+		parkAndCapture("set-profiles")
+		pressKey(InputConstants.KEY_ESCAPE)
+		waitTicks(SETTLE_TICKS)
+		expectEndermanLevel("the set chosen for the active profile", 0)
+		undo()
+		expectEndermanLevel("that choice undone", 50)
+		clickChip("", "Delete")
+		undo()
+		if (sub { it.panel().chipBox("", "Delete") }.right <= 0) throw AssertionError("Undo did not bring the set back")
+		escapeToClickGui("SOUND_MANAGER")
 
 		// The profile's screen, then the choice as its dropdown stores it.
 		onClient { client ->
@@ -405,9 +424,10 @@ object EditorScreenshots : ScreenshotProvider {
 
 	private fun ScreenshotDriver.soundsTour() {
 		if (view() != "RECENT") throw AssertionError("The sounds just heard did not open first")
-		val pitch = sub { it.panel().rowBox("Own volume for pitch 2.00") }
-		click(pitch.centerX, pitch.centerY)
-		waitTicks(SETTLE_TICKS)
+		clickChip("Own volume at", "2.00")
+		// Until it was saved.
+		waitTicks(15)
+		clickChip("Pitch", shownRange())
 		parkAndCapture("pitch")
 
 		// The left end of the group's slider: every Note Block sound is off, the pitch range keeps its own level.
@@ -434,6 +454,12 @@ object EditorScreenshots : ScreenshotProvider {
 		if (saved.sounds.groups["minecraft:block.note_block"] != 0) throw AssertionError("The group's level was not saved: ${saved.sounds.groups}")
 		if (saved.soundPitches.single().percent != 100) throw AssertionError("The pitch range did not keep its level")
 		checkGains()
+	}
+
+	/** The only pitch range, which was saved right after it was added, as its chip shows it. */
+	private fun ScreenshotDriver.shownRange(): String = onClient {
+		val range = mod().config().effectLevels.soundPitches.single()
+		"%.2f to %.2f".format(Locale.ROOT, range.from, range.to)
 	}
 
 	/** Plays a sound through the real engine and reads the gain OpenAL got; 200 % must also raise the source's cap. */
@@ -669,10 +695,33 @@ object EditorScreenshots : ScreenshotProvider {
 		clickRow(HONEY_TREES_ROW)
 		parkAndCapture("task")
 		clickTab("Timer")
+		clickChip("", "30m")
+		val honey = DailiesCatalog.HONEY_TREES
+		fun cooldown() = onClient { mod().config().dailiesCooldownOverrides[honey] }
+		if (cooldown() != 30) throw AssertionError("The chip set the cooldown to ${cooldown()}")
 		parkAndCapture("task-timer")
+		undo()
+		if (cooldown() != null) throw AssertionError("Undo left the cooldown at ${cooldown()}")
+
+		val add = sub { it.toolBox("Create your own task") }
+		click(add.centerX, add.centerY)
+		waitTicks(SETTLE_TICKS)
+		type("Feed the cat")
+		clickChip("Comes back", "Cooldown")
+		parkAndCapture("own-task")
+		fun own() = onClient { mod().config().dailiesCustomTasks.map { it.name } }
+		if (own() != listOf("Feed the cat")) throw AssertionError("The task was not named: ${own()}")
+		clickFooter("Delete")
+		if (own().isNotEmpty()) throw AssertionError("Delete left ${own()}")
+		undo()
+		if (own().size != 1) throw AssertionError("Undo did not bring the task back")
+		clickFooter("Delete")
+
 		clickFooter("Choose")
 		if ((field("mode") as Enum<*>).name != "CHOOSE") throw AssertionError("Choose did not switch the mode")
 		parkAndCapture("choose")
+		clickRow(0)
+		parkAndCapture("group")
 		escapeToClickGui("DAILIES")
 	}
 

@@ -26,7 +26,6 @@ import de.xclipsen.ircbridge.minigame.core.Difficulty
 import de.xclipsen.ircbridge.settings.SettingGroupBuilder
 import de.xclipsen.ircbridge.settings.SettingsForm
 import de.xclipsen.ircbridge.settings.settingsForm
-import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
 import java.util.Locale
 
@@ -68,9 +67,7 @@ class MinigameHubScreen(
 	private var formKey = ""
 
 	// Derived texts; a note returns the same instance until its text changes.
-	private val rules = WrappedNotes(RULE_SLOTS)
-	private val onlineHint = WrappedNotes(HINT_SLOTS)
-	private var onlineHintSource: List<String> = emptyList()
+	private var onlineHint: String? = null
 	private var recordText = ""
 	private var bestText = ""
 	private var connectionText = ""
@@ -189,16 +186,6 @@ class MinigameHubScreen(
 		if (XclipsenMotion.now() / 1000L != lastRefreshSecond) refresh()
 	}
 
-	override fun extractRenderState(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
-		// Rules and hints wrap to the form's width; this only allocates when the text or the width changed.
-		val width = panel.rowWidth() - NOTE_INSET
-		val current = game
-		var changed = current != null && rules.update(font, current.ruleLines, width)
-		changed = onlineHint.update(font, onlineHintSource, width) || changed
-		if (changed) panel.onValueChanged()
-		super.extractRenderState(context, mouseX, mouseY, delta)
-	}
-
 	// endregion
 
 	// region State
@@ -270,7 +257,7 @@ class MinigameHubScreen(
 			ConnectionState.ONLINE -> null
 			else -> controller.connectionSummary(now)
 		}
-		if (hint != onlineHintSource.firstOrNull()) onlineHintSource = hint?.let(::listOf) ?: emptyList()
+		onlineHint = hint
 
 		val current = game
 		if (current is VersusGameDefinition<*, *>) {
@@ -390,7 +377,7 @@ class MinigameHubScreen(
 		}
 		group("Online") {
 			note({ connectionText }, { connection == ConnectionState.OFFLINE })
-			hintNotes()
+			paragraph { onlineHint }
 			button("Retry now", description = "Reconnect to the minigame server now.", visibleWhen = { canGoOnline && !online }, enabledWhen = { connection == ConnectionState.OFFLINE }) {
 				controller.reconnect()
 			}
@@ -433,11 +420,8 @@ class MinigameHubScreen(
 	}
 
 	private fun SettingGroupBuilder.ruleNotes() {
-		for (index in 0 until RULE_SLOTS) note({ rules.line(index) })
-	}
-
-	private fun SettingGroupBuilder.hintNotes() {
-		for (index in 0 until HINT_SLOTS) note({ onlineHint.line(index) })
+		val rules = game?.ruleLines?.joinToString("\n")
+		paragraph { rules }
 	}
 
 	private fun setInviteName(value: String) {
@@ -603,10 +587,6 @@ class MinigameHubScreen(
 
 	private companion object {
 		const val STATUS_MILLIS = 6_000L
-		const val RULE_SLOTS = 8
-		const val HINT_SLOTS = 3
-		/** A note's text starts this far inside the row on both sides (the settings panel's row padding). */
-		const val NOTE_INSET = 16
 		const val PLAYER_NAME_LENGTH = 16
 		const val LOBBY_CODE_LENGTH = 6
 		const val RUNNING_MARKER = "Running"
