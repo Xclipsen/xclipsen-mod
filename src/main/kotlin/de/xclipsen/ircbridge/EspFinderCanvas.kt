@@ -99,9 +99,9 @@ internal class EspFinderCanvas(
 			val entries = when (group.section) {
 				EspFinder.Section.AROUND -> around(scan.things, words, if (hovered == null || changed) null else group.entries.map(Entry::key))
 				EspFinder.Section.SKYBLOCK -> templates(words)
-				EspFinder.Section.MOBS -> registry(mobs, EspTargetKind.MOB, "Mob")
-				EspFinder.Section.BLOCKS -> registry(blocks, EspTargetKind.BLOCK, "Block")
-				EspFinder.Section.ITEMS -> registry(itemNames, EspTargetKind.DROPPED_ITEM, "Item on the ground")
+				EspFinder.Section.MOBS -> registry(mobs, EspTargetKind.MOB)
+				EspFinder.Section.BLOCKS -> registry(blocks, EspTargetKind.BLOCK)
+				EspFinder.Section.ITEMS -> registry(itemNames, EspTargetKind.DROPPED_ITEM)
 				EspFinder.Section.SKINS -> skins(scan, words)
 				EspFinder.Section.ANY -> any(words)
 				EspFinder.Section.RULES -> ownRules(words)
@@ -150,10 +150,10 @@ internal class EspFinderCanvas(
 		Entry("template|$template", template.displayName, template.description, icons.of(template.create()), template::create)
 	}
 
-	private fun registry(names: List<EspFinder.Named>, kind: EspTargetKind, what: String): List<Entry> {
+	private fun registry(names: List<EspFinder.Named>, kind: EspTargetKind): List<Entry> {
 		if (query.isBlank()) return emptyList()
 		return EspFinder.rank(names, query, MAX_RANKED).map { named ->
-			Entry("${kind.name}|${named.id}", named.name, "$what · ${named.id.removePrefix("minecraft:")}", icons.of(kind, named.id), { EspSuggestion(kind, named.id).toRule("") })
+			Entry("${kind.name}|${named.id}", named.name, named.id.removePrefix("minecraft:"), icons.of(kind, named.id), { EspSuggestion(kind, named.id).toRule("") })
 		}
 	}
 
@@ -163,7 +163,7 @@ internal class EspFinderCanvas(
 		return scan.skins.filter { it.texture !in suggested && EspFinder.matches(words, it.label, "skin") }.take(MAX_RANKED).map { skin ->
 			if (skinIcons.size >= MAX_SKIN_ICONS) skinIcons.clear()
 			val icon = skinIcons.getOrPut(skin.texture) { EspSkins.headStack(skin.texture) }
-			val detail = "Skin · ${skin.distance.roundToInt()}m away"
+			val detail = "${skin.distance.roundToInt()}m"
 			Entry("skin|${skin.texture}", skin.label, detail, icon, { EspSuggestion(EspTargetKind.SKIN, skin.texture).toRule(skin.label) })
 		}
 	}
@@ -172,11 +172,11 @@ internal class EspFinderCanvas(
 		val text = EspRule.cleanText(query, EspRule.MAX_NAME_LENGTH)
 		if (text.isNotEmpty()) {
 			add(
-				Entry("any|name", "Every name with \"$text\"", "Mobs, NPCs and name tags", icons.of(EspTargetKind.NAME, ""), { EspSuggestion(EspTargetKind.NAME, text).toRule("") }),
+				Entry("any|name", "Every name with \"$text\"", "Any name tag", icons.of(EspTargetKind.NAME, ""), { EspSuggestion(EspTargetKind.NAME, text).toRule("") }),
 			)
 		}
 		if (EspFinder.matches(words, "every mob")) {
-			add(Entry("any|mob", "Every mob", "All mobs around you, whatever they are", icons.of(EspTargetKind.MOB, ""), { EspRule.newRule(EspTargetKind.MOB) }))
+			add(Entry("any|mob", "Every mob", "Whatever it is", icons.of(EspTargetKind.MOB, ""), { EspRule.newRule(EspTargetKind.MOB) }))
 		}
 	}
 

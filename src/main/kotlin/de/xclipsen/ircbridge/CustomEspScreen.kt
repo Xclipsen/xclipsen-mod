@@ -929,7 +929,7 @@ class CustomEspScreen(
 					val invalid = key.validationError()
 					item.depth = if (headers) 1 else 0
 					item.title = key.shownName()
-					item.subtitle = if (invalid != null) "Incomplete" else ""
+					item.subtitle = if (invalid != null) "!" else ""
 					item.tooltip = Component.literal(invalid ?: "${kindText(key)} · ${islandsText(key)}")
 					item.subtitleError = invalid != null
 					item.itemIcon = icons.of(key)
@@ -942,7 +942,7 @@ class CustomEspScreen(
 					val members = rules.count { categoryOf(it) === key }
 					val on = rules.count { categoryOf(it) === key && it.enabled }
 					item.title = key.name
-					item.subtitle = if (key.enabled) "${plural(members, "rule")} · $on on" else "Paused · ${plural(members, "rule")}"
+					item.subtitle = if (key.enabled) "$on/$members" else "Paused"
 					item.expanded = !key.collapsed
 					item.check = check(key.enabled)
 					item.dimmed = !key.enabled
@@ -950,7 +950,7 @@ class CustomEspScreen(
 				}
 				else -> {
 					item.title = UNCATEGORIZED_LABEL
-					item.subtitle = plural(rules.count { categoryOf(it) == null }, "rule")
+					item.subtitle = "${rules.count { categoryOf(it) == null && it.enabled }}/${rules.count { categoryOf(it) == null }} on"
 					item.expanded = !uncategorizedCollapsed
 				}
 			}

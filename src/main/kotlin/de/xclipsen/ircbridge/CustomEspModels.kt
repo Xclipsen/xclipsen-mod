@@ -138,10 +138,10 @@ enum class EspRuleTemplate(
 	val displayName: String,
 	val description: String,
 ) {
-	GOBLINS("Goblins", "Every kind of goblin, also without a name tag"),
-	PESTS("Pests", "Every kind of garden pest, also without a name tag"),
-	TITANIUM("Titanium", "The ore in the Dwarven Mines"),
-	PLAYERS("Players", "Every player and NPC around you"),
+	GOBLINS("Goblins", "Every kind"),
+	PESTS("Pests", "Every kind"),
+	TITANIUM("Titanium", "Dwarven Mines ore"),
+	PLAYERS("Players", "Players and NPCs"),
 	;
 
 	fun create(): EspRule = when (this) {
