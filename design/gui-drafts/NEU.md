@@ -116,7 +116,8 @@ click or key, nothing only by dragging. The dragging itself is one shared piece 
 **Done (20:25, all merged):** glass style, Waypoints (#223), ESP (#224), all four gesture groups (#226 to #230), Profiles
 (#231), Macros (#232), Dailies and Effects (#233), HUD editor and Games colours (#234), Favorites and search over all tabs
 (#236), Backend Sync (#237, backend #17), Mob Killing lifetime in the backend (#239), bug fixes (#240, #241), unused code
-(#242), slayer odds from the new wiki (backend #18). Nothing of it is tested in the game yet.
+(#242), slayer odds from the new wiki (backend #18), a third round of
+bug fixes (#243). Nothing of it is tested in the game yet.
 
 **Left out on purpose:** holding something over a tab to open it (no page takes things from another one), "Warp there" on
 the Macros page (screens send no commands; only the owner can change that rule).
@@ -124,7 +125,22 @@ the Macros page (screens send no commands; only the owner can change that rule).
 **Open**
 
 1. What the owner finds in the game.
-2. The bug review has not reached: Waypoint helpers, Etherwarp, Mousemat, most Mining helpers and Pickobulus, Mineshaft
-   helpers and Corpse ESP, Sven, Safari ESP, updater and loader bridge, mob models, GUI recorder, sounds; inside the
-   macros the planning and fight parts of Hideonleaf, crux, `autominer/vein`, `autominer/walk` and `travel/`.
+2. Found by the bug review, traced in the code, **not fixed yet** (one or two small PRs):
+   - `MobModelFeature.renderReplacement`: the mob model "Mannequin" renders through the same mixin with the player's id
+     and recurses until a `StackOverflowError`, every frame, for everyone who sees that player. Needs a re-entrancy guard.
+   - `MobModelFeature.onTick`: after a failed upload `uploadDirty`/`lastUploadAt` stay, so it posts again every tick while
+     the backend is down. Count the attempt, with a minimum gap.
+   - `MobModelFeature.prepareRenderEntity`: the cache holds one player, two models in view evict each other every frame;
+     every remote fetch (from the sync thread) and every saved setting clears it. Key it per player.
+   - `CustomEspFeature.collectBlockCandidates`: the candidate cap fills from the lowest section up, so a rule for a
+     common block marks nothing near the player. Collect within the rule's distance, from the player's height outward.
+   - `autominer/walk/OreIndex.stateFamily` caches an answer that depends on island and zone (`HypixelOres::family`), so
+     Walk to Ore looks for the wrong ores after a change of island. Clear it at run start and on island or zone change.
+   - `MinerWalk.tickWaiting`: a mouse nudge during AOTV travel leaves the AOTV in hand until the idle timeout; `toolBack`
+     is ignored there.
+   - `DeploybleFeature`: one check per 1,000 ms in a 1,000 ms window misses some Umberella and lantern placements, and the
+     alert needs exactly "10s".
+   - `MobKillingBot.idle()` does not release the sneak of `keepRunningUp`; `MobHealer.tick` stays BUSY without a limit
+     while a chest or door is in view.
+   - Waypoint types "Waypoint"/"Highlight" and their outlined versions look the same since the beam went: owner decides.
 3. Shared line cleaner and shared macro start setup ("Found on the way").
