@@ -54,6 +54,17 @@ class MacroStartSetupTest {
 	}
 
 	@Test
+	fun `every macro has fields of its own, which a copy keeps`() {
+		val config = config("a")
+		MacroStart.entries.forEach {
+			it.setProfileId(config, "profile ${it.name}")
+			it.setLoadoutSlot(config, it.ordinal + 1)
+		}
+		val copy = config.copy()
+		MacroStart.entries.forEach { assertEquals(MacroStartSetup("profile ${it.name}", it.ordinal + 1), it.of(copy)) }
+	}
+
+	@Test
 	fun `copy keeps the start setup`() {
 		val config = config("a").apply {
 			hideonleafMacroStartProfileId = "a"

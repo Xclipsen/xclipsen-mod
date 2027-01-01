@@ -198,7 +198,10 @@ class ProfilesScreen(
 		if (++tickCounter % ACTIVE_CHECK_TICKS == 0) followActive()
 	}
 
-	override fun save(closing: Boolean): Boolean = persist(closing).also { steps.record() }
+	override fun save(closing: Boolean): Boolean {
+		steps.record()
+		return persist(closing)
+	}
 
 	override fun onUndo(redo: Boolean): Boolean {
 		val state = steps.step(redo)
@@ -536,9 +539,9 @@ class ProfilesScreen(
 		if (id == configActiveId) return
 		val untouched = edits.activeId == configActiveId
 		configActiveId = id
-		if (!untouched || edits.state() != steps.history.current) return
+		if (!untouched || steps.hasEdits()) return
 		edits.activeId = id
-		steps.history.amend(edits.state())
+		steps.amend()
 		savedState = edits.state()
 		refreshDerived()
 	}

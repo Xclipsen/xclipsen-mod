@@ -7,6 +7,7 @@ package de.xclipsen.ircbridge
  * and [tick] every tick. Client thread only.
  */
 internal class EditSteps(private val state: () -> String, kept: UndoHistory<String>?, private val save: () -> Unit) {
+	/** For the screen to hand back as [kept] the next time. */
 	val history: UndoHistory<String> = state().let { now -> kept?.takeIf { it.current == now } ?: UndoHistory(now, LIMIT) }
 
 	/** Ticks until the edits are saved; 0 while there are none. */
@@ -19,6 +20,9 @@ internal class EditSteps(private val state: () -> String, kept: UndoHistory<Stri
 		countdown = delay
 	}
 
+	/** Whether the player has changed something since the last step. */
+	fun hasEdits(): Boolean = state() != history.current
+
 	fun tick() {
 		if (countdown > 0 && --countdown == 0) commit()
 	}
@@ -29,9 +33,11 @@ internal class EditSteps(private val state: () -> String, kept: UndoHistory<Stri
 
 	/** Makes what changed since the last step an undo step, without saving it. */
 	fun record() {
-		val now = state()
-		if (now != history.current) history.record(now)
+		if (hasEdits()) history.record(state())
 	}
+
+	/** What was just changed is not the player's edit and joins the last step, see [UndoHistory.amend]. */
+	fun amend() = history.amend(state())
 
 	/** Finishes what is being edited, then steps back or forward: the state to restore, or null when there is none. */
 	fun step(redo: Boolean): String? {
