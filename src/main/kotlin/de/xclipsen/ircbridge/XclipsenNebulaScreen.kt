@@ -366,8 +366,8 @@ class XclipsenNebulaScreen(
 			val line = listClip.top - scroll + (favorites.getOrNull(slot)?.let { it.top - 2 } ?: (favorites.last().top + favorites.last().height + 1))
 			context.fill(contentLeft, line, right, line + 1, accent.accent)
 		}
-		val left = mouseX + 6
-		val top = mouseY - ROW_HEIGHT / 2
+		val left = mouseX + 8
+		val top = mouseY + 8
 		XclipsenShapes.roundedRect(context, left, top, left + font.width(drag.section.label) + CHIP_PAD * 2, top + ROW_HEIGHT - 3, XclipsenUiTokens.RADIUS_CONTROL, XclipsenUiTokens.NEBULA_POPUP)
 		context.text(font, drag.section.label, left + CHIP_PAD, top + (ROW_HEIGHT - 3 - font.lineHeight) / 2 + 1, XclipsenUiTokens.NEBULA_TEXT_PRIMARY, false)
 	}
