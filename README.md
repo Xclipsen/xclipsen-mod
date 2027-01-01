@@ -110,7 +110,8 @@ Umstellung auf geteilte Einstellungen (`pre-shared-config`) und unlesbare Dateie
 (`loader/build/libs/xclipsen-mod-X.Y.Z.jar`) und laedt die Core-Mod danach signiert in den Kanal
 `privat` hoch, sofern auf dem Rechner Signaturschluessel und Upload-Token liegen
 (`~/.config/xclipsen-release/`, nur lab, ionos und netcup). Der Upload geht direkt an das Backend auf ionos
-(dort lokal, sonst per SSH-Tunnel). `-PskipUpload` ueberspringt den Upload.
+(dort lokal, sonst per SSH-Tunnel). `-PskipUpload` ueberspringt den Upload. Fehlt dem ausgecheckten Commit
+etwas aus dem aktuellen `origin/main`, bricht der Upload ab.
 
 ## Visitor Helper
 

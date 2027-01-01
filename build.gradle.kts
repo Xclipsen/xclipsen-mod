@@ -298,8 +298,9 @@ java {
 }
 
 // Every `./gradlew jar` uploads the core JAR, signed, into the `privat` release channel of the mod backend
-// (docs/loader-plan.md). The signing key and upload token live only on lab and ionos in ~/.config/xclipsen-release/
-// (signing-key.pem, upload-token); without them, or offline, the upload is skipped with a note.
+// (docs/loader-plan.md). The signing key and upload token live only on lab, ionos and netcup in
+// ~/.config/xclipsen-release/ (signing-key.pem, upload-token); without them, or offline, the upload is skipped with a
+// note. An upload replaces the whole build in `privat`, so it aborts when HEAD lacks something from origin/main.
 val releaseSecretsDir: File = File(System.getProperty("user.home"), ".config/xclipsen-release")
 
 val uploadPrivateBuild = tasks.register("uploadPrivateBuild") {
@@ -321,6 +322,7 @@ val uploadPrivateBuild = tasks.register("uploadPrivateBuild") {
 		commandLine("git", "status", "--porcelain", "--untracked-files=no")
 		isIgnoreExitValue = true
 	}.standardOutput.asText.map { it.isNotBlank() }
+	val repository = rootDir
 	onlyIf { !skip }
 
 	doLast {
@@ -330,6 +332,33 @@ val uploadPrivateBuild = tasks.register("uploadPrivateBuild") {
 			logger.lifecycle("Skipping privat upload: ${releaseSecretsDir.path}/signing-key.pem or upload-token is missing.")
 			return@doLast
 		}
+
+		fun git(vararg arguments: String): Pair<Int, String> {
+			val process = ProcessBuilder(
+				"git", "-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=20", *arguments,
+			).directory(repository).redirectErrorStream(true).apply { environment()["GIT_TERMINAL_PROMPT"] = "0" }.start()
+			process.outputStream.close()
+			val output = process.inputStream.bufferedReader().use { it.readText().trim() }
+			return process.waitFor() to output
+		}
+		// Twice: a fetch in another worktree can hold the lock on origin/main for a moment.
+		if (git("fetch", "--quiet", "origin", "main").first != 0) {
+			Thread.sleep(2000)
+			val (code, output) = git("fetch", "--quiet", "origin", "main")
+			if (code != 0) {
+				logger.warn("Privat upload skipped: origin/main could not be fetched: ${output.take(200)}")
+				return@doLast
+			}
+		}
+		if (git("merge-base", "--is-ancestor", "origin/main", "HEAD").first != 0) {
+			throw GradleException(
+				"Privat upload aborted: this commit lacks these commits of origin/main, so la would lose them in game:\n" +
+					git("log", "--oneline", "--no-merges", "--max-count=10", "HEAD..origin/main").second +
+					"\nMerge your branch and upload from main, or bring origin/main into it. To only build: -PskipUpload.",
+			)
+		}
+		val onlyHere = git("log", "--oneline", "--no-merges", "--max-count=10", "origin/main..HEAD").second
+
 		val jar = jarFile.get().asFile
 		val bytes = jar.readBytes()
 		// The version inside the JAR, not project.version: a later standalone run computes a new dev version.
@@ -384,6 +413,7 @@ val uploadPrivateBuild = tasks.register("uploadPrivateBuild") {
 			val response = client.send(request, HttpResponse.BodyHandlers.ofString())
 			if (response.statusCode() == 200) {
 				logger.lifecycle("Uploaded ${jar.name} ($coreVersion) into the privat channel.")
+				if (onlyHere.isNotEmpty()) logger.lifecycle("Not in main yet, tell la that the next build may lack it:\n$onlyHere")
 			} else {
 				logger.warn("Privat upload of $coreVersion failed: HTTP ${response.statusCode()} ${response.body().take(200)}")
 			}
