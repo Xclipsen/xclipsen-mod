@@ -39,7 +39,7 @@ internal class LauncherMacro(
 	val isRunning: () -> Boolean,
 	val blocker: () -> String?,
 	/** The module's "Profile on Start" and "Loadout on Start". */
-	val setup: (BridgeConfig) -> MacroStartSetup,
+	val setup: MacroStart,
 	val start: (Minecraft) -> Unit,
 	val stop: () -> Unit,
 	/** Why [start] will refuse whatever loadout is worn (e.g. a potion effect), checked once before the swap; null if none. */
@@ -52,31 +52,6 @@ internal class LauncherMacro(
 	/** Drops a running [prepare] without its callback. */
 	val cancelPrepare: () -> Unit = {},
 )
-
-/** What a macro sets up before every start: the Profiles profile to activate (blank: keep) and the loadout to equip (0: none). */
-internal data class MacroStartSetup(val profileId: String, val loadoutSlot: Int)
-
-/** A deleted profile or an impossible slot in a macro's start setup falls back to "Keep current"; pure, run on every load. */
-internal fun normalizeMacroStartSetup(config: BridgeConfig) {
-	fun profile(id: String?): String = id.orEmpty().takeIf { value -> config.activityProfiles.any { it.id == value } }.orEmpty()
-	fun slot(value: Int): Int = value.takeIf { it in 0..ProfilesFeature.LOADOUT_SLOT_COUNT } ?: 0
-	config.autoExperimentsStartProfileId = profile(config.autoExperimentsStartProfileId)
-	config.autoExperimentsStartLoadoutSlot = slot(config.autoExperimentsStartLoadoutSlot)
-	config.hideonleafMacroStartProfileId = profile(config.hideonleafMacroStartProfileId)
-	config.hideonleafMacroStartLoadoutSlot = slot(config.hideonleafMacroStartLoadoutSlot)
-	config.autoMinerStartProfileId = profile(config.autoMinerStartProfileId)
-	config.autoMinerStartLoadoutSlot = slot(config.autoMinerStartLoadoutSlot)
-	config.commissionMacroStartProfileId = profile(config.commissionMacroStartProfileId)
-	config.commissionMacroStartLoadoutSlot = slot(config.commissionMacroStartLoadoutSlot)
-	config.routeMinerStartProfileId = profile(config.routeMinerStartProfileId)
-	config.routeMinerStartLoadoutSlot = slot(config.routeMinerStartLoadoutSlot)
-	config.divanMacroStartProfileId = profile(config.divanMacroStartProfileId)
-	config.divanMacroStartLoadoutSlot = slot(config.divanMacroStartLoadoutSlot)
-	config.mobKillingStartProfileId = profile(config.mobKillingStartProfileId)
-	config.mobKillingStartLoadoutSlot = slot(config.mobKillingStartLoadoutSlot)
-	config.autoFairySoulsStartProfileId = profile(config.autoFairySoulsStartProfileId)
-	config.autoFairySoulsStartLoadoutSlot = slot(config.autoFairySoulsStartLoadoutSlot)
-}
 
 /** What a launcher row shows and what a click on it does; [of] is pure, so it is testable without a client. */
 internal sealed interface MacroRowState {
@@ -131,7 +106,7 @@ object MacroLauncher {
 		icon = Items.ENCHANTING_TABLE,
 		isRunning = ExperimentationTableFeature::isMacroRunning,
 		blocker = ExperimentationTableFeature::macroStartBlocker,
-		setup = { MacroStartSetup(it.autoExperimentsStartProfileId, it.autoExperimentsStartLoadoutSlot) },
+		setup = MacroStart.EXPERIMENTS,
 		start = { _ -> ExperimentationTableFeature.startMacro()?.let { chat("Auto Experiments can't start: ${MacroRowState.sentence(it)}.") } },
 		stop = { ExperimentationTableFeature.stopMacro("Stopped from the Macro Launcher") },
 	)
@@ -143,7 +118,7 @@ object MacroLauncher {
 		icon = Items.SHULKER_SHELL,
 		isRunning = { HideonleafBot.isRunning },
 		blocker = HideonleafBot::startBlocker,
-		setup = { MacroStartSetup(it.hideonleafMacroStartProfileId, it.hideonleafMacroStartLoadoutSlot) },
+		setup = MacroStart.HIDEONLEAF,
 		// The bot announces why it did not start itself.
 		start = { client -> HideonleafBot.start(client) },
 		stop = { HideonleafBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
@@ -159,7 +134,7 @@ object MacroLauncher {
 		icon = Items.DIAMOND_PICKAXE,
 		isRunning = { AutoMinerBot.isRunning(AutoMinerDriver) },
 		blocker = { AutoMinerBot.startBlocker(AutoMinerDriver) },
-		setup = { MacroStartSetup(it.autoMinerStartProfileId, it.autoMinerStartLoadoutSlot) },
+		setup = MacroStart.AUTO_MINER,
 		// The bot announces why it did not start itself.
 		start = { client -> AutoMinerBot.start(client, AutoMinerDriver) },
 		stop = { if (AutoMinerBot.isRunning(AutoMinerDriver)) AutoMinerBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
@@ -172,7 +147,7 @@ object MacroLauncher {
 		icon = Items.PACKED_ICE,
 		isRunning = { AutoMinerBot.isRunning(CommissionMacro) },
 		blocker = { AutoMinerBot.startBlocker(CommissionMacro) },
-		setup = { MacroStartSetup(it.commissionMacroStartProfileId, it.commissionMacroStartLoadoutSlot) },
+		setup = MacroStart.COMMISSIONS,
 		// The engine announces why it did not start itself.
 		start = { client -> AutoMinerBot.start(client, CommissionMacro) },
 		stop = { if (AutoMinerBot.isRunning(CommissionMacro)) AutoMinerBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
@@ -185,7 +160,7 @@ object MacroLauncher {
 		icon = Items.COMPASS,
 		isRunning = { AutoMinerBot.isRunning(RouteMiner) },
 		blocker = { AutoMinerBot.startBlocker(RouteMiner) },
-		setup = { MacroStartSetup(it.routeMinerStartProfileId, it.routeMinerStartLoadoutSlot) },
+		setup = MacroStart.ROUTE_MINER,
 		// The engine announces why it did not start itself.
 		start = { client -> AutoMinerBot.start(client, RouteMiner) },
 		stop = { if (AutoMinerBot.isRunning(RouteMiner)) AutoMinerBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
@@ -198,7 +173,7 @@ object MacroLauncher {
 		icon = Items.CHEST,
 		isRunning = { DivanTreasureMacro.isRunning },
 		blocker = DivanTreasureMacro::startBlocker,
-		setup = { MacroStartSetup(it.divanMacroStartProfileId, it.divanMacroStartLoadoutSlot) },
+		setup = MacroStart.DIVAN,
 		// The macro announces why it did not start itself.
 		start = { client -> DivanTreasureMacro.start(client) },
 		stop = { DivanTreasureMacro.stop("stopped from the Macro Launcher", BotStopCause.USER) },
@@ -211,7 +186,7 @@ object MacroLauncher {
 		icon = Items.IRON_SWORD,
 		isRunning = { MobKillingBot.isRunning },
 		blocker = MobKillingBot::startBlocker,
-		setup = { MacroStartSetup(it.mobKillingStartProfileId, it.mobKillingStartLoadoutSlot) },
+		setup = MacroStart.MOB_KILLING,
 		// The bot announces why it did not start itself.
 		start = { client -> MobKillingBot.start(client) },
 		stop = { MobKillingBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
@@ -224,7 +199,7 @@ object MacroLauncher {
 		icon = Items.GHAST_TEAR,
 		isRunning = { AutoFairySoulsBot.isRunning },
 		blocker = AutoFairySoulsBot::startBlocker,
-		setup = { MacroStartSetup(it.autoFairySoulsStartProfileId, it.autoFairySoulsStartLoadoutSlot) },
+		setup = MacroStart.FAIRY_SOULS,
 		// The bot announces why it did not start itself.
 		start = { client -> AutoFairySoulsBot.start(client) },
 		stop = { AutoFairySoulsBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
@@ -313,7 +288,7 @@ object MacroLauncher {
 
 	/** After the prepare step: equips the macro's "Loadout on Start", then [launch]es it. */
 	private fun equipAndLaunch(client: Minecraft, macro: LauncherMacro, config: BridgeConfig): Boolean {
-		val setup = macro.setup(config)
+		val setup = macro.setup.of(config)
 		if (setup.loadoutSlot == 0) return launch(client, macro)
 		// No swap when the macro will refuse anyway.
 		macro.preflight(client)?.let { problem ->
@@ -352,7 +327,7 @@ object MacroLauncher {
 		macro.start(client)
 		if (!macro.isRunning()) return false
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return true
-		val activated = ProfilesFeature.activateProfileForMacro(config, macro.setup(config).profileId)
+		val activated = ProfilesFeature.activateProfileForMacro(config, macro.setup.profileId(config))
 		profileHolder = if (activated != null) macro else null
 		return true
 	}

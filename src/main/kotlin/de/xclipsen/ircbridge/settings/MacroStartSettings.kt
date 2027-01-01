@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge.settings
 
 import com.mojang.blaze3d.platform.InputConstants
 import de.xclipsen.ircbridge.BridgeConfig
+import de.xclipsen.ircbridge.MacroStart
 import de.xclipsen.ircbridge.MousematFarmingKeybinds
 import de.xclipsen.ircbridge.ProfilesFeature
 import net.minecraft.client.KeyMapping
@@ -22,12 +23,7 @@ private val loadoutChoices: List<Int> = (0..ProfilesFeature.LOADOUT_SLOT_COUNT).
  * A macro module's "Profile on Start" and "Loadout on Start". Every start of the macro (Macro Launcher, its key or its
  * command) activates the profile and equips the loadout through /loadouts first; the profile stays after the stop.
  */
-internal fun SettingGroupBuilder.macroStartSetup(
-	getProfile: (BridgeConfig) -> String,
-	setProfile: (BridgeConfig, String) -> Unit,
-	getLoadout: (BridgeConfig) -> Int,
-	setLoadout: (BridgeConfig, Int) -> Unit,
-) {
+internal fun SettingGroupBuilder.macroStartSetup(start: MacroStart) {
 	// The panel reads the value every frame: reuse the last choice while its profile is unchanged.
 	var current = ProfileChoice.KEEP
 	dropdown(
@@ -35,7 +31,7 @@ internal fun SettingGroupBuilder.macroStartSetup(
 		{ config -> listOf(ProfileChoice.KEEP) + config.activityProfiles.map { ProfileChoice(it.id, it.name) } },
 		ProfileChoice::name,
 		{ config ->
-			val id = getProfile(config)
+			val id = start.profileId(config)
 			val profile = config.activityProfiles.firstOrNull { it.id == id }
 			when {
 				profile == null -> ProfileChoice.KEEP
@@ -43,15 +39,15 @@ internal fun SettingGroupBuilder.macroStartSetup(
 				else -> ProfileChoice(profile.id, profile.name).also { current = it }
 			}
 		},
-		{ config, choice -> setProfile(config, choice.id) },
+		{ config, choice -> start.setProfileId(config, choice.id) },
 		description = "Makes this Profiles profile active once the macro has started (Profiles module on); it stays active after the stop.",
 	)
 	dropdown(
 		"Loadout on Start",
 		loadoutChoices,
 		{ slot -> if (slot == 0) KEEP_CURRENT else "Loadout $slot" },
-		getLoadout,
-		setLoadout,
+		start::loadoutSlot,
+		start::setLoadoutSlot,
 		description = "Equips this loadout (Loadouts page 1) through /loadouts before every start; if that fails, the macro does not start.",
 	)
 }

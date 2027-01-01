@@ -571,6 +571,8 @@ open class XclipsenSearchListPopup<T>(private val font: Font, hint: String, priv
 			// The next word typed replaces this query.
 			searchField.moveCursorToEnd(false)
 			searchField.setHighlightPos(0)
+			// A label may say who has the entry, which the pick changes.
+			trimmedLabels.clear()
 		}
 		onSelect(entry)
 	}

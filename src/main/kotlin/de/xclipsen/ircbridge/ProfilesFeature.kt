@@ -85,6 +85,7 @@ object ProfilesFeature {
 	fun normalizeConfig(config: BridgeConfig) {
 		val seenIds = hashSetOf<String>()
 		val seenNames = hashSetOf<String>()
+		val claimedIslands = hashSetOf<String>()
 		val normalizedProfiles = mutableListOf<ActivityProfile>()
 		for (rawProfile in (config.activityProfiles ?: mutableListOf()).take(MAX_PROFILES)) {
 			val profile = rawProfile ?: continue
@@ -140,6 +141,7 @@ object ProfilesFeature {
 				}
 			}
 
+			// An island belongs to one profile; the first one in the list always won it.
 			val autoIslands = (profile.autoIslands ?: mutableListOf()).filterNotNull().toSet()
 			// A profile whose sound and particle set was deleted goes back to Default.
 			val effectSetId = profile.effectSetId.orEmpty().takeIf { set -> config.effectSets.any { it.id == set } }.orEmpty()
@@ -150,7 +152,7 @@ object ProfilesFeature {
 				it.commandBindings = normalizedCommands
 				it.loadoutBindings = normalizedLoadouts.sortedBy(ProfileLoadoutBinding::loadoutSlot).toMutableList()
 				it.actionBindings = normalizedActions.sortedBy { binding -> ProfileAction.from(binding.action)?.ordinal ?: 0 }.toMutableList()
-				it.autoIslands = selectableIslands().map(IslandType::name).filterTo(mutableListOf()) { island -> island in autoIslands }
+				it.autoIslands = selectableIslands().map(IslandType::name).filterTo(mutableListOf()) { island -> island in autoIslands && claimedIslands.add(island) }
 			}
 		}
 		config.activityProfiles = normalizedProfiles
@@ -322,7 +324,7 @@ object ProfilesFeature {
 
 	fun selectableIslands(): List<IslandType> = WaypointFeature.selectableIslands()
 
-	/** The profile that claims [island]; when several do, the first one in the list wins. */
+	/** The profile that becomes active on [island]. */
 	fun autoProfileFor(config: BridgeConfig, island: IslandType): ActivityProfile? =
 		config.activityProfiles.firstOrNull { island.name in it.autoIslands }
 
@@ -963,7 +965,7 @@ object ProfilesFeature {
 		.replace(whitespacePattern, " ")
 		.trim()
 
-	private fun takeCodePoints(value: String, maximum: Int): String {
+	internal fun takeCodePoints(value: String, maximum: Int): String {
 		if (value.codePointCount(0, value.length) <= maximum) return value
 		return value.substring(0, value.offsetByCodePoints(0, maximum.coerceAtLeast(0)))
 	}

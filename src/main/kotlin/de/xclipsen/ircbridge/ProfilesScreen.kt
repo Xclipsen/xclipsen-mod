@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge
 import com.mojang.blaze3d.platform.InputConstants
 import de.xclipsen.ircbridge.effects.EffectSets
 import de.xclipsen.ircbridge.settings.KeybindSetting
+import de.xclipsen.ircbridge.settings.KeyTextSetting
 import de.xclipsen.ircbridge.settings.SettingsForm
 import de.xclipsen.ircbridge.settings.TextSetting
 import de.xclipsen.ircbridge.settings.settingsForm
@@ -14,14 +15,13 @@ import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.util.IdentityHashMap
-import java.util.Locale
-import java.util.UUID
 
 /**
- * The Profiles screen on the Nebula sub-screen base: the profile list on the left, the selected profile's form on the
- * right with the tabs General (name, active), Commands (command keybinds), Loadouts, Actions and Islands (auto-activation).
- * Every edit goes into a working copy of the profiles that is persisted on Done, Back, Escape, Ctrl+S or when the screen
- * goes away. The screen is purely local; only the runtime [ProfilesFeature] sends commands or clicks slots during gameplay.
+ * The Profiles screen: the profile list on the left and everything about the selected one on one page: what makes it
+ * active (islands, macros), the loadout keys as chips and its other keys as rows. Chips and command keys can be dragged
+ * onto another profile. Every edit is saved shortly after it was made and can be undone ([EditSteps]); what is not
+ * finished, e.g. a key without a command, stays in the screen and is left out of the config. The screen is purely local;
+ * only the runtime [ProfilesFeature] sends commands or clicks slots during gameplay.
  */
 class ProfilesScreen(
 	parent: Screen?,
@@ -29,9 +29,13 @@ class ProfilesScreen(
 ) : XclipsenNebulaSubScreen(parent, mod, ConfigSection.PROFILES, "Profiles", menuTab = XclipsenMenuTab.PROFILES) {
 	/** The ids of the sound and particle sets, Default (blank) first, and their names. */
 	private val effectSets: Map<String, String> = linkedMapOf("" to EffectSets.DEFAULT_NAME) + mod.config().effectSets.associate { it.id to it.name }
-	private val profiles = mod.config().activityProfiles.map(ActivityProfile::copy).toMutableList()
-	private var activeId = mod.config().activeActivityProfileId.takeIf { id -> profiles.any { it.id == id } }.orEmpty()
-	private var savedSnapshot = snapshot()
+	private val edits = ProfileEdits(mod.config())
+	private val profiles: List<ActivityProfile> get() = edits.profiles
+	private val steps = EditSteps(edits::state, lastHistory) { persist(closing = false) }.also { lastHistory = it.history }
+	private var savedState = edits.state()
+	/** The active profile in the config when it was last read or written; an island or a macro may change it meanwhile. */
+	private var configActiveId = mod.config().activeActivityProfileId
+	private var tickCounter = 0
 
 	private val items = IdentityHashMap<ActivityProfile, XclipsenNebulaList.Item>()
 	private var caption = ""
@@ -41,22 +45,18 @@ class ProfilesScreen(
 	private val nameIssues = IdentityHashMap<ActivityProfile, String>()
 	private val commandNotes = IdentityHashMap<ProfileCommandBinding, String>()
 	private val commandErrors = IdentityHashMap<ProfileCommandBinding, Boolean>()
-	private val loadoutNotes = arrayOfNulls<String>(ProfilesFeature.LOADOUT_SLOT_COUNT + 1)
+	private var loadoutNote: String? = null
 	private val actionNotes = arrayOfNulls<String>(ProfileAction.entries.size)
-	private var commandsSummary = ""
-	private var islandHere = ""
-	private var islandConflict: String? = null
 	private val keyLabelCache = HashMap<String, String>()
 	private val conflictCache = HashMap<String, List<String>>()
 
 	// Settings of the current form that the screen addresses directly.
 	private var nameSetting: TextSetting? = null
-	private val commandKeys = IdentityHashMap<ProfileCommandBinding, KeybindSetting>()
-	private val commandTexts = IdentityHashMap<ProfileCommandBinding, TextSetting>()
+	private val commandRows = IdentityHashMap<ProfileCommandBinding, KeyTextSetting>()
 
 	init {
 		refreshList()
-		val initial = profiles.firstOrNull { it.id == activeId } ?: profiles.firstOrNull()
+		val initial = profiles.firstOrNull { it.id == edits.activeId } ?: profiles.firstOrNull()
 		selectItem(initial?.let(::itemFor), open = false)
 		refreshDerived()
 	}
@@ -65,50 +65,49 @@ class ProfilesScreen(
 
 	override fun footerActions(): List<FooterAction> = listOf(
 		FooterAction(
+			"Undo",
+			tooltip = "Take back the last change (Ctrl+Z). Ctrl+Y brings it back.",
+			enabled = { steps.canUndo },
+			action = { onUndo(redo = false) },
+		),
+		FooterAction(
 			"Delete",
 			XclipsenIcon.TRASH,
 			XclipsenNebulaChrome.ButtonStyle.DESTRUCTIVE,
-			tooltip = "Delete the selected profile and all of its keybinds.",
-			confirmLabel = "Confirm",
-			confirmPrompt = { "Press Confirm to delete ${selectedProfile()?.let(::displayName).orEmpty()} and all of its keybinds." },
+			tooltip = "Delete the selected profile with its keys (Delete key). Ctrl+Z brings it back.",
 			enabled = { selectedProfile() != null },
 			action = ::deleteProfile,
 		),
 		FooterAction(
 			"Duplicate",
-			tooltip = "Duplicate the selected profile with all of its keybinds.",
-			enabled = { selectedProfile() != null && profiles.size < ProfilesFeature.MAX_PROFILES },
-			action = ::copyProfile,
-		),
-		FooterAction(
-			"New",
-			XclipsenIcon.PLUS,
-			tooltip = "Create a new profile.",
-			enabled = { profiles.size < ProfilesFeature.MAX_PROFILES },
-			action = ::createProfile,
+			tooltip = "Duplicate the selected profile with its keys. Islands and macros stay with the original.",
+			enabled = { selectedProfile() != null && canAdd() },
+			action = ::duplicateProfile,
 		),
 		FooterAction(
 			"Done",
 			style = XclipsenNebulaChrome.ButtonStyle.PRIMARY,
-			tooltip = "Changes save automatically when you close. Ctrl+S saves right away.",
+			tooltip = "Changes apply on their own. Ctrl+S saves right away.",
 			action = ::onClose,
 		),
 	)
 
 	override fun listTools(): List<ListTool> = listOf(
-		ListTool(XclipsenIcon.CHEVRON_UP, "Move the selected profile up. Higher profiles win shared islands.", { selectedIndex() > 0 }) { moveProfile(-1) },
-		ListTool(XclipsenIcon.CHEVRON_DOWN, "Move the selected profile down.", { selectedIndex() in 0 until profiles.lastIndex }) { moveProfile(1) },
+		ListTool(XclipsenIcon.PLUS, "Create a new profile.", ::canAdd, label = "Profile", action = ::createProfile),
+		ListTool(XclipsenIcon.CHEVRON_UP, "Move the selected profile up. Rows can also be dragged.", { edits.indexOf(selectedProfile()) > 0 }) { moveProfile(-1) },
+		ListTool(XclipsenIcon.CHEVRON_DOWN, "Move the selected profile down. Rows can also be dragged.", { edits.indexOf(selectedProfile()) in 0 until profiles.lastIndex }) {
+			moveProfile(1)
+		},
 	)
 
 	override fun listCaption(): String = caption
 
 	override fun emptyListText(): String = "No profiles yet"
 
-	override fun emptyDetailText(): String = "No profiles yet. Press New to create one."
+	override fun emptyDetailText(): String = "No profiles yet. Press Profile above the list to create one."
 
 	override fun onListSelect(item: XclipsenNebulaList.Item?) {
-		val profile = item?.key as? ActivityProfile
-		panel.setForm(profile?.let(::buildForm))
+		panel.setForm((item?.key as? ActivityProfile)?.let(::buildForm))
 		refreshDerived()
 	}
 
@@ -116,32 +115,121 @@ class ProfilesScreen(
 	override fun onListActivate(item: XclipsenNebulaList.Item) {
 		val profile = item.key as? ActivityProfile ?: return
 		setActive(profile, true)
-		refreshDerived()
+		changed()
+	}
+
+	override fun onListReorder(item: XclipsenNebulaList.Item, toIndex: Int) {
+		edits.move(item.key as? ActivityProfile ?: return, toIndex)
+		structureChanged()
+	}
+
+	override fun onListDelete(): Boolean {
+		deleteProfile()
+		return true
+	}
+
+	override fun onListContextMenu(item: XclipsenNebulaList.Item, mouseX: Int, mouseY: Int) {
+		val profile = item.key as? ActivityProfile ?: return
+		openContextMenu(
+			mouseX, mouseY,
+			listOf(
+				XclipsenContextMenu.Action("Active", checked = profile.id == edits.activeId) {
+					setActive(profile, profile.id != edits.activeId)
+					changed()
+				},
+				XclipsenContextMenu.Action("Rename") {
+					openDetail()
+					nameSetting?.let(panel::focusTextLater)
+				},
+				XclipsenContextMenu.Action("Duplicate", enabled = canAdd(), run = ::duplicateProfile),
+				XclipsenContextMenu.Separator,
+				XclipsenContextMenu.Action("Delete", danger = true, run = ::deleteProfile),
+			),
+		)
+	}
+
+	/** An island, macro or key of the selected profile was dragged onto another one. */
+	override fun onChipDrop(option: Any, to: XclipsenNebulaList.Item, copy: Boolean) {
+		val from = selectedProfile() ?: return
+		val target = to.key as? ActivityProfile ?: return
+		if (from === target) return
+		val verb = if (copy) "Copied" else "Moved"
+		val message = when (option) {
+			is IslandType -> {
+				setIsland(target, option, true)
+				"${displayName(target)} becomes active on ${WaypointFeature.islandDisplayName(option)} now."
+			}
+			is LauncherMacro -> {
+				edits.setMacro(target, option.setup, true)
+				"${option.label} starts with ${displayName(target)} now."
+			}
+			is LoadoutSlot -> {
+				edits.giveLoadoutKey(option.number, from, target, copy)
+				"$verb the key of loadout ${option.number} to ${displayName(target)}."
+			}
+			is ProfileCommandBinding -> {
+				if (!edits.giveCommand(option, from, target, copy)) {
+					setStatus("${displayName(target)} has no room for another command.", error = true)
+					return
+				}
+				"$verb the command to ${displayName(target)}."
+			}
+			else -> return
+		}
+		rebuildForm()
+		changed()
+		setStatus(message, error = false)
 	}
 
 	override fun onFormValueChanged() {
-		refreshDerived()
+		changed(EditSteps.LONG_DELAY_TICKS)
 	}
 
 	override fun handleKey(input: KeyEvent): Boolean {
 		if (input.key() != InputConstants.KEY_S || !input.hasControlDown()) return false
 		clearStatus()
-		if (persist(closing = false)) setStatus("Saved.", error = false)
+		if (save(closing = false)) setStatus("Saved.", error = false)
 		return true
 	}
 
-	override fun save(closing: Boolean): Boolean = persist(closing)
+	override fun tick() {
+		super.tick()
+		steps.tick()
+		if (++tickCounter % ACTIVE_CHECK_TICKS == 0) followActive()
+	}
+
+	override fun save(closing: Boolean): Boolean = persist(closing).also { steps.record() }
+
+	override fun onUndo(redo: Boolean): Boolean {
+		val state = steps.step(redo)
+		if (state == null) {
+			setStatus(if (redo) "Nothing to redo." else "Nothing to undo.", error = false)
+			return true
+		}
+		val open = isDetailOpen()
+		val before = profiles.map(ActivityProfile::id)
+		val selected = selectedProfile()?.id
+		edits.restore(state)
+		refreshList()
+		// A profile that came back is what the undo is about; otherwise the selection stays.
+		val next = profiles.firstOrNull { it.id !in before } ?: profiles.firstOrNull { it.id == selected } ?: profiles.firstOrNull()
+		list.select(null)
+		selectItem(next?.let(::itemFor), open = open)
+		refreshDerived()
+		persist(closing = false)
+		setStatus(if (redo) "Redone." else "Undone. Ctrl+Y brings it back.", error = false)
+		return true
+	}
 
 	// endregion
 
 	// region Form
 
-	/** The form of [profile]; built again when a command keybind is added or removed. */
+	/** The form of [profile]; built again when a command key is added, removed or dragged away. */
 	private fun buildForm(profile: ActivityProfile): SettingsForm {
-		commandKeys.clear()
-		commandTexts.clear()
+		commandRows.clear()
 		return settingsForm {
-			group("General") {
+			group("") {
 				nameSetting = text(
 					"Name",
 					{ profile.name },
@@ -150,73 +238,63 @@ class ProfilesScreen(
 					maxLength = ProfilesFeature.MAX_PROFILE_NAME_LENGTH * 2,
 				)
 				note({ nameIssues[profile] }, { true })
-				toggle("Active", { profile.id == activeId }, { _, on -> setActive(profile, on) }, description = ACTIVE_DESCRIPTION)
+				toggle("Active", { profile.id == edits.activeId }, { _, on -> setActive(profile, on) }, description = ACTIVE_DESCRIPTION)
 				dropdown(
 					"Sounds and particles",
 					effectSets.keys.toList(),
 					{ id -> effectSets[id] ?: EffectSets.DEFAULT_NAME },
 					{ profile.effectSetId },
 					{ _, id -> profile.effectSetId = id },
-					description = "The set of levels while this profile is active. Make sets in the Sound Manager or the Particle Manager.",
+					description = "The set of levels while this profile is active. Make sets on the Effects tab.",
 				)
 			}
-			group("Commands") {
-				note({ commandsSummary })
-				note({ COMMANDS_NOTE })
-				profile.commandBindings.forEachIndexed { index, binding ->
-					caption("Keybind ${index + 1}")
-					commandKeys[binding] = keybind(
-						"Key",
-						{ binding.key },
-						{ _, value -> binding.key = value },
-						::keyLabel,
-						::keyFromInput,
-						unboundValue = "",
-						description = KEY_TOOLTIP,
-						acceptsMouse = false,
-						rejectMessage = KEY_REJECTED,
-						onAssigned = { _, keyName -> afterCommandKey(binding, keyName) },
-					)
-					commandTexts[binding] = text(
-						"Command",
-						{ binding.command },
-						{ _, value -> binding.command = value },
-						placeholder = "/warp hub",
-						maxLength = ProfilesFeature.MAX_COMMAND_LENGTH + 1,
-					)
-					note({ commandNotes[binding] }, { commandErrors[binding] == true })
-					button("Remove keybind ${index + 1}", danger = true, description = "Remove this command keybind.") { removeCommandBinding(binding) }
-				}
-				button(
-					"Add command keybind",
-					description = "Add a command keybind, then press the key you want to use.",
-					enabledWhen = { profile.commandBindings.size < ProfilesFeature.MAX_COMMAND_BINDINGS },
-				) { addCommandBinding() }
+			group("Becomes active by itself") {
+				chipList(
+					"Islands",
+					{ ISLANDS },
+					WaypointFeature::islandDisplayName,
+					{ _, island -> island.name in profile.autoIslands },
+					{ _, island, on -> setIsland(profile, island, on) },
+					noneLabel = NONE,
+					quickLabel = "This island",
+					quickOption = { LocationTracker.currentIsland },
+					searchHint = "Search islands...",
+					entryNote = { island -> edits.islandOwner(island.name)?.takeIf { it !== profile }?.let(::displayName) },
+					draggable = true,
+					description = "Arriving there makes this profile active. On an island without a profile, the one you had before comes back.",
+				)
+				chipList(
+					"Macros",
+					{ MacroLauncher.macros },
+					LauncherMacro::label,
+					{ _, macro -> edits.macroOwner(macro.setup) === profile },
+					{ _, macro, on -> edits.setMacro(profile, macro.setup, on) },
+					noneLabel = NONE,
+					searchHint = "Search macros...",
+					entryNote = { macro -> edits.macroOwner(macro.setup)?.takeIf { it !== profile }?.let(::displayName) },
+					draggable = true,
+					description = "Starting one of them makes this profile active; it stays active after the stop.",
+				)
 			}
-			group("Loadouts") {
-				note({ LOADOUTS_NOTE })
-				for (slot in 1..ProfilesFeature.LOADOUT_SLOT_COUNT) {
-					keybind(
-						"Loadout $slot",
-						{ loadoutKey(profile, slot) },
-						{ _, value -> assignLoadoutKey(profile, slot, value) },
-						::keyLabel,
-						::keyFromInput,
-						unboundValue = "",
-						description = KEY_TOOLTIP,
-						acceptsMouse = false,
-						rejectMessage = KEY_REJECTED,
+			group("Loadout keys") {
+				keyChips(
+					LOADOUTS,
+					{ it.number.toString() },
+					draggable = true,
+					description = "Equips the loadout while page 1 of the Loadouts menu is open. Click a number, then press the key. Right-click clears it.",
+				) { slot ->
+					keySetting(
+						"Loadout ${slot.number}", { ProfileEdits.loadoutKey(profile, slot.number) }, { edits.setLoadoutKey(profile, slot.number, it) },
 					)
-					note({ loadoutNotes[slot] })
 				}
+				note({ loadoutNote })
 			}
-			group("Actions") {
-				note({ ACTIONS_NOTE })
+			group("Keys with no menu open") {
 				for (action in ProfileAction.entries) {
 					keybind(
 						action.displayName,
-						{ actionKey(profile, action) },
-						{ _, value -> assignActionKey(profile, action, value) },
+						{ ProfileEdits.actionKey(profile, action) },
+						{ _, value -> edits.setActionKey(profile, action, value) },
 						::keyLabel,
 						::keyFromInput,
 						unboundValue = "",
@@ -226,19 +304,39 @@ class ProfilesScreen(
 					)
 					note({ actionNotes[action.ordinal] })
 				}
-			}
-			group("Islands") {
-				note({ islandHere })
-				note({ ISLANDS_RETURN_NOTE })
-				note({ islandConflict })
-				for (island in ProfilesFeature.selectableIslands()) {
-					toggle(WaypointFeature.islandDisplayName(island), { island.name in profile.autoIslands }, { _, _ -> toggleAutoIsland(profile, island) })
+				for (binding in profile.commandBindings) {
+					commandRows[binding] = keyText(
+						keySetting("Command key", { binding.key }, { binding.key = it }) { afterCommandKey(binding, it) },
+						{ binding.command },
+						{ _, value -> binding.command = value },
+						placeholder = "/warp hub",
+						maxLength = ProfilesFeature.MAX_COMMAND_LENGTH + 1,
+						dragOption = binding,
+					) { removeCommand(profile, binding) }
+					note({ commandNotes[binding] }, { commandErrors[binding] == true })
 				}
+				addChip(
+					"Command",
+					description = "A key that sends a command, such as /warp hub. Press the key first, then type the command.",
+					enabledWhen = { profile.commandBindings.size < ProfilesFeature.MAX_COMMAND_BINDINGS },
+				) { addCommand(profile) }
 			}
 		}
 	}
 
-	/** Builds the form of the selection again, keeping the tab and scroll position. */
+	private fun keySetting(label: String, get: () -> String, set: (String) -> Unit, onAssigned: ((String) -> Unit)? = null) = KeybindSetting(
+		label,
+		{ get() },
+		{ _, value -> set(value) },
+		{ if (it.isBlank()) "Set key" else keyLabel(it) },
+		::keyFromInput,
+		unboundValue = "",
+		acceptsMouse = false,
+		rejectMessage = KEY_REJECTED,
+		onAssigned = onAssigned?.let { assigned -> { _, key -> assigned(key) } },
+	)
+
+	/** Builds the form of the selection again, keeping the scroll position. */
 	private fun rebuildForm() {
 		val profile = selectedProfile() ?: return
 		panel.setForm(buildForm(profile), keepState = true)
@@ -255,54 +353,47 @@ class ProfilesScreen(
 	private fun afterCommandKey(binding: ProfileCommandBinding, keyName: String) {
 		if (binding.command.isNotBlank()) return
 		setStatus("Bound ${keyLabel(keyName)}. Now type the command to send.", error = false)
-		commandTexts[binding]?.let(panel::focusTextLater)
+		commandRows[binding]?.let(panel::focusTextLater)
 	}
 
 	// endregion
 
 	// region Derived state
 
-	/** Recomputes list rows, notes, subtitle and the skipped-on-save note after any change. */
+	/** Recomputes list rows, notes, subtitle and what is not saved yet, after any change. */
 	private fun refreshDerived() {
 		blockingError = null
 		nameIssues.clear()
 		for (profile in profiles) {
 			val nameIssue = nameIssue(profile)
 			if (nameIssue != null) nameIssues[profile] = nameIssue
-			val issue = nameIssue ?: profile.commandBindings.withIndex().firstNotNullOfOrNull { (bindingIndex, binding) ->
-				commandIssue(binding)?.let { "Command keybind ${bindingIndex + 1}: $it" }
-			}
+			val issue = nameIssue ?: profile.commandBindings.firstNotNullOfOrNull(::commandIssue)
 			if (issue != null && blockingError == null) blockingError = "${displayName(profile)} · $issue"
 			val item = itemFor(profile)
 			item.title = displayName(profile)
-			item.marker = if (profile.id == activeId) ACTIVE_MARKER else ""
+			item.marker = if (profile.id == edits.activeId) ACTIVE_MARKER else ""
 			item.subtitleError = issue != null
-			item.subtitle = if (issue != null) "Needs attention" else keySummary(profile)
+			item.subtitle = if (issue != null) "Needs attention" else summary(profile)
 		}
 		list.invalidateText()
 		caption = "PROFILES  ${profiles.size}/${ProfilesFeature.MAX_PROFILES}"
-		val active = profiles.firstOrNull { it.id == activeId }
+		val active = profiles.firstOrNull { it.id == edits.activeId }
 		setSubtitle(
 			buildString {
 				append(if (active != null) "Active: ${displayName(active)}" else "No active profile")
 				if (!mod.config().profilesModuleEnabled) append(" · Profiles module is off")
 			},
 		)
-		setIdleStatus(blockingError?.let { "Skipped when saving: $it" }.orEmpty(), error = true)
+		setIdleStatus(blockingError?.let { "Not saved yet: $it" }.orEmpty(), error = true)
 		refreshNotes()
 	}
 
 	private fun refreshNotes() {
 		commandNotes.clear()
 		commandErrors.clear()
-		loadoutNotes.fill(null)
+		loadoutNote = null
 		actionNotes.fill(null)
 		val profile = selectedProfile() ?: return
-		val count = profile.commandBindings.size
-		commandsSummary = when (count) {
-			0 -> "No command keybinds yet."
-			else -> "$count/${ProfilesFeature.MAX_COMMAND_BINDINGS} keybinds."
-		}
 		for (binding in profile.commandBindings) {
 			val issue = commandIssue(binding)
 			if (issue != null) {
@@ -312,26 +403,29 @@ class ProfilesScreen(
 				commandHint(profile, binding)?.let { commandNotes[binding] = it }
 			}
 		}
-		for (slot in 1..ProfilesFeature.LOADOUT_SLOT_COUNT) loadoutNotes[slot] = loadoutHint(profile, slot)
+		val loadoutHints = profile.loadoutBindings.mapNotNull { binding -> loadoutHint(profile, binding.loadoutSlot)?.let { "${binding.loadoutSlot}: $it" } }
+		loadoutNote = loadoutHints.firstOrNull()?.let { if (loadoutHints.size > 1) "$it · and ${loadoutHints.size - 1} more" else it }
 		for (action in ProfileAction.entries) actionNotes[action.ordinal] = actionHint(profile, action)
-		islandHere = "Becomes active when you arrive on a selected island. You are on: ${currentIslandName()}"
-		islandConflict = islandConflictHint(profile)
 	}
 
-	private fun keySummary(profile: ActivityProfile): String {
+	/** The list row's second line: where the profile becomes active and how many keys it has. */
+	private fun summary(profile: ActivityProfile): String {
 		val keys = profile.commandBindings.count { it.key.isNotBlank() } + profile.loadoutBindings.size + profile.actionBindings.size
-		return when (keys) {
+		val keyText = when (keys) {
 			0 -> "No keys"
 			1 -> "1 key"
 			else -> "$keys keys"
 		}
+		val islands = profile.autoIslands
+		if (islands.isEmpty()) return keyText
+		val first = ISLANDS.firstOrNull { it.name == islands.first() }?.let(WaypointFeature::islandDisplayName) ?: islands.first()
+		return "$keyText · $first${if (islands.size > 1) " +${islands.size - 1}" else ""}"
 	}
 
-	private fun nameIssue(profile: ActivityProfile): String? {
-		if (profile.name.isBlank()) return "Enter a profile name."
-		val lower = profile.name.lowercase(Locale.ROOT)
-		if (profiles.any { it !== profile && it.name.lowercase(Locale.ROOT) == lower }) return "Another profile already uses this name."
-		return null
+	private fun nameIssue(profile: ActivityProfile): String? = when {
+		profile.name.isBlank() -> "Enter a profile name."
+		edits.nameTaken(profile.name, except = profile) -> "Another profile already uses this name."
+		else -> null
 	}
 
 	/** Blocking problems of one command row; rows with neither key nor command are ignored and dropped on save. */
@@ -363,7 +457,7 @@ class ProfilesScreen(
 	}
 
 	private fun loadoutHint(profile: ActivityProfile, slot: Int): String? {
-		val key = loadoutKey(profile, slot)
+		val key = ProfileEdits.loadoutKey(profile, slot)
 		if (key.isBlank()) return null
 		val hints = ArrayList<String>(3)
 		val others = profile.loadoutBindings.filter { it.loadoutSlot != slot && it.key == key }.map(ProfileLoadoutBinding::loadoutSlot)
@@ -379,7 +473,7 @@ class ProfilesScreen(
 	}
 
 	private fun actionHint(profile: ActivityProfile, action: ProfileAction): String? {
-		val key = actionKey(profile, action)
+		val key = ProfileEdits.actionKey(profile, action)
 		if (key.isBlank()) return null
 		val hints = ArrayList<String>(3)
 		if (profile.commandBindings.any { it.key == key }) hints += "Also a command key (both run)"
@@ -398,29 +492,23 @@ class ProfilesScreen(
 		return "Also bound to ${conflicts.take(2).joinToString()}$extra"
 	}
 
-	/** Names the islands of [profile] that an earlier profile already claims; the earlier one wins there. */
-	private fun islandConflictHint(profile: ActivityProfile): String? {
-		val index = profiles.indexOf(profile)
-		val conflicts = profile.autoIslands.mapNotNull { island ->
-			profiles.take(index).firstOrNull { island in it.autoIslands }?.let { owner -> islandName(island) to displayName(owner) }
-		}
-		if (conflicts.isEmpty()) return null
-		val (island, owner) = conflicts.first()
-		val extra = if (conflicts.size > 1) " +${conflicts.size - 1}" else ""
-		return "$island$extra is also on $owner, which is higher in the list and wins"
-	}
-
-	private fun currentIslandName(): String = LocationTracker.currentIsland
-		.takeUnless { it == IslandType.NONE || it == IslandType.UNKNOWN }
-		?.let(WaypointFeature::islandDisplayName)
-		?: "unknown"
-
-	private fun islandName(raw: String): String =
-		IslandType.entries.firstOrNull { it.name == raw }?.let(WaypointFeature::islandDisplayName) ?: raw
-
 	// endregion
 
 	// region Edits
+
+	/** After any edit: the texts first; it is saved and can be undone after [delay] ticks. */
+	private fun changed(delay: Int = 1) {
+		steps.changed(delay)
+		refreshDerived()
+	}
+
+	/** After profiles were added, removed or moved: the rows first. */
+	private fun structureChanged() {
+		refreshList()
+		list.ensureSelectedVisible()
+		clearStatus()
+		changed()
+	}
 
 	private fun refreshList() {
 		items.keys.retainAll(profiles.toSet())
@@ -428,263 +516,138 @@ class ProfilesScreen(
 	}
 
 	private fun itemFor(profile: ActivityProfile): XclipsenNebulaList.Item = items.getOrPut(profile) {
-		XclipsenNebulaList.Item(profile).also { it.tooltip = ROW_TOOLTIP }
+		XclipsenNebulaList.Item(profile).also {
+			it.tooltip = ROW_TOOLTIP
+			it.dragScope = ROW_SCOPE
+		}
 	}
 
 	private fun setActive(profile: ActivityProfile, on: Boolean) {
-		activeId = when {
-			on -> profile.id
-			activeId == profile.id -> ""
-			else -> activeId
-		}
-		setStatus(if (on) "${displayName(profile)} will be the active profile." else "No profile will be active.", error = false)
+		edits.setActive(profile, on)
+		setStatus(if (on) "${displayName(profile)} is the active profile now." else "No profile is active now.", error = false)
 	}
 
-	private fun toggleAutoIsland(profile: ActivityProfile, island: IslandType) {
-		if (!profile.autoIslands.remove(island.name)) {
-			profile.autoIslands += island.name
-			val order = ProfilesFeature.selectableIslands().map(IslandType::name)
-			profile.autoIslands.sortBy(order::indexOf)
-		}
-		clearStatus()
+	private fun setIsland(profile: ActivityProfile, island: IslandType, on: Boolean) =
+		edits.setIsland(profile, island.name, on, ISLANDS.map(IslandType::name))
+
+	/** Takes over an active profile that an island or a macro has changed while the screen is open. */
+	private fun followActive() {
+		val id = mod.config().activeActivityProfileId
+		if (id == configActiveId) return
+		val untouched = edits.activeId == configActiveId
+		configActiveId = id
+		if (!untouched || edits.state() != steps.history.current) return
+		edits.activeId = id
+		steps.history.amend(edits.state())
+		savedState = edits.state()
+		refreshDerived()
 	}
+
+	private fun canAdd(): Boolean = profiles.size < ProfilesFeature.MAX_PROFILES
 
 	private fun createProfile() {
-		if (profiles.size >= ProfilesFeature.MAX_PROFILES) {
-			setStatus("The maximum of ${ProfilesFeature.MAX_PROFILES} profiles has been reached.", error = true)
-			return
-		}
-		val profile = ActivityProfile().also {
-			it.id = UUID.randomUUID().toString()
-			it.name = nextProfileName()
-		}
-		profiles += profile
-		if (activeId.isEmpty()) activeId = profile.id
+		val profile = edits.create()
 		refreshList()
 		selectItem(itemFor(profile))
+		structureChanged()
 		nameSetting?.let(panel::focusTextLater)
-		setStatus("Created ${profile.name}. Type a name, then add keybinds.", error = false)
-		refreshDerived()
+		setStatus("Created ${profile.name}. Type a name, then add keys.", error = false)
 	}
 
-	private fun copyProfile() {
-		val source = selectedProfile() ?: return
-		if (profiles.size >= ProfilesFeature.MAX_PROFILES) {
-			setStatus("The maximum of ${ProfilesFeature.MAX_PROFILES} profiles has been reached.", error = true)
-			return
-		}
-		// Islands stay with the original; a copy claiming the same islands would never win them.
-		val copy = source.copy().also {
-			it.id = UUID.randomUUID().toString()
-			it.name = copyName(source.name)
-			it.autoIslands = mutableListOf()
-		}
-		profiles.add(selectedIndex() + 1, copy)
+	private fun duplicateProfile() {
+		val source = selectedProfile()?.takeIf { canAdd() } ?: return
+		val copy = edits.duplicate(source)
 		refreshList()
 		selectItem(itemFor(copy))
-		setStatus("Copied ${displayName(source)} as ${copy.name}${if (source.autoIslands.isEmpty()) "" else " without its islands"}.", error = false)
-		refreshDerived()
+		structureChanged()
+		setStatus("Copied ${displayName(source)} as ${copy.name}.", error = false)
 	}
 
 	private fun deleteProfile() {
 		val profile = selectedProfile() ?: return
-		val index = selectedIndex()
-		profiles.removeAt(index)
-		if (activeId == profile.id) activeId = ""
+		val index = edits.indexOf(profile)
+		edits.delete(profile)
 		refreshList()
-		val next = profiles.getOrNull(index.coerceAtMost(profiles.lastIndex))
-		selectItem(next?.let(::itemFor), open = false)
-		setStatus("Deleted ${displayName(profile)}.", error = false)
-		refreshDerived()
+		selectItem(profiles.getOrNull(index.coerceAtMost(profiles.lastIndex))?.let(::itemFor), open = false)
+		structureChanged()
+		setStatus("Deleted ${displayName(profile)}. Ctrl+Z brings it back.", error = false)
 	}
 
 	private fun moveProfile(offset: Int) {
-		val index = selectedIndex()
-		val target = index + offset
-		if (index !in profiles.indices || target !in profiles.indices) return
-		profiles.add(target, profiles.removeAt(index))
-		refreshList()
-		list.ensureSelectedVisible()
-		clearStatus()
-		refreshDerived()
+		val profile = selectedProfile() ?: return
+		edits.move(profile, edits.indexOf(profile) + offset)
+		structureChanged()
 	}
 
-	private fun addCommandBinding() {
-		val profile = selectedProfile() ?: return
-		if (profile.commandBindings.size >= ProfilesFeature.MAX_COMMAND_BINDINGS) {
-			setStatus("The maximum of ${ProfilesFeature.MAX_COMMAND_BINDINGS} command keybinds has been reached.", error = true)
-			return
-		}
+	private fun addCommand(profile: ActivityProfile) {
 		val binding = ProfileCommandBinding()
 		profile.commandBindings += binding
 		rebuildForm()
-		refreshDerived()
-		commandKeys[binding]?.let(panel::startCapture)
+		changed()
+		commandRows[binding]?.let { panel.startCapture(it.key) }
 	}
 
-	private fun removeCommandBinding(binding: ProfileCommandBinding) {
-		val profile = selectedProfile() ?: return
+	private fun removeCommand(profile: ActivityProfile, binding: ProfileCommandBinding) {
 		profile.commandBindings.removeIf { it === binding }
 		rebuildForm()
-		setStatus("Keybind removed.", error = false)
-		refreshDerived()
-	}
-
-	private fun assignLoadoutKey(profile: ActivityProfile, slot: Int, key: String) {
-		profile.loadoutBindings.removeIf { it.loadoutSlot == slot }
-		if (key.isBlank()) return
-		profile.loadoutBindings += ProfileLoadoutBinding().also {
-			it.loadoutSlot = slot
-			it.key = key
-		}
-		profile.loadoutBindings.sortBy(ProfileLoadoutBinding::loadoutSlot)
-	}
-
-	private fun assignActionKey(profile: ActivityProfile, action: ProfileAction, key: String) {
-		profile.actionBindings.removeIf { it.action == action.name }
-		if (key.isBlank()) return
-		profile.actionBindings += ProfileActionBinding().also {
-			it.action = action.name
-			it.key = key
-		}
-		profile.actionBindings.sortBy { ProfileAction.from(it.action)?.ordinal ?: 0 }
+		changed()
+		setStatus("Removed the command key. Ctrl+Z brings it back.", error = false)
 	}
 
 	// endregion
 
 	// region Persistence
 
-	/**
-	 * Saves the working copy unless it is unchanged. Incomplete parts (blank or duplicate names, half-filled or invalid
-	 * command rows) do not block the save; normalization fixes or drops them, and the note goes to chat when closing.
-	 */
+	/** Saves the working copy unless it is unchanged; parts that are not finished are left out until they are. */
 	private fun persist(closing: Boolean): Boolean {
-		if (snapshot() == savedSnapshot) return true
-		refreshDerived()
-		val skipped = blockingError
-		val config = mod.config().copy()
-		config.activityProfiles = profiles.map(::toSavedProfile).toMutableList()
-		config.activeActivityProfileId = activeId
-		ProfilesFeature.normalizeConfig(config)
-		try {
-			mod.saveAndApplyConfig(config)
-		} catch (exception: IOException) {
-			LOGGER.warn("Failed to save profiles", exception)
-			setStatus("Failed to save profiles.", error = true)
-			return false
+		val state = edits.state()
+		if (state != savedState) {
+			val config = mod.config().copy()
+			edits.writeTo(config)
+			try {
+				mod.saveAndApplyConfig(config)
+			} catch (exception: IOException) {
+				LOGGER.warn("Failed to save profiles", exception)
+				setStatus("Failed to save profiles.", error = true)
+				return false
+			}
+			savedState = state
+			configActiveId = config.activeActivityProfileId
+			notifyParentConfigChanged()
 		}
-		savedSnapshot = snapshot()
-		notifyParentConfigChanged()
-		if (skipped != null) {
-			if (closing) {
-				minecraft.player?.sendSystemMessage(Component.literal("Profiles: saved, but skipped $skipped").withStyle(ChatFormatting.YELLOW))
-			} else {
-				setStatus("Saved, but skipped $skipped", error = true)
+		if (closing) {
+			blockingError?.let {
+				minecraft.player?.sendSystemMessage(Component.literal("Profiles: saved, but left out $it").withStyle(ChatFormatting.YELLOW))
 			}
 		}
 		return true
 	}
 
-	private fun toSavedProfile(profile: ActivityProfile): ActivityProfile = ActivityProfile().also { saved ->
-		saved.id = profile.id
-		saved.name = ProfilesFeature.normalizeProfileName(profile.name)
-		saved.commandBindings = profile.commandBindings
-			.filterNot(::isEmptyBinding)
-			.map { binding ->
-				ProfileCommandBinding().also {
-					it.key = binding.key
-					it.command = ProfilesFeature.normalizeCommand(binding.command).orEmpty()
-				}
-			}
-			.toMutableList()
-		saved.loadoutBindings = profile.loadoutBindings.map(ProfileLoadoutBinding::copy).toMutableList()
-		saved.actionBindings = profile.actionBindings.map(ProfileActionBinding::copy).toMutableList()
-		saved.autoIslands = profile.autoIslands.toMutableList()
-		saved.effectSetId = profile.effectSetId
-	}
-
-	private fun snapshot(): String = buildString {
-		append(activeId.takeIf { id -> profiles.any { it.id == id } }.orEmpty()).append('\n')
-		for (profile in profiles) {
-			append(profile.id).append(SEPARATOR).append(profile.name).append(SEPARATOR).append(profile.effectSetId).append(SEPARATOR)
-			for (binding in profile.commandBindings) {
-				if (isEmptyBinding(binding)) continue
-				append(binding.key).append('=').append(ProfilesFeature.normalizeCommand(binding.command) ?: binding.command.trim()).append(SEPARATOR)
-			}
-			append('\n')
-			for (binding in profile.loadoutBindings.sortedBy(ProfileLoadoutBinding::loadoutSlot)) {
-				append(binding.loadoutSlot).append('=').append(binding.key).append(SEPARATOR)
-			}
-			append('\n')
-			for (binding in profile.actionBindings) {
-				append(binding.action).append('=').append(binding.key).append(SEPARATOR)
-			}
-			append('\n')
-			profile.autoIslands.forEach { append(it).append(SEPARATOR) }
-			append('\n')
-		}
-	}
-
-	private fun isEmptyBinding(binding: ProfileCommandBinding): Boolean = binding.key.isBlank() && binding.command.isBlank()
-
 	// endregion
-
-	// region Small helpers
 
 	private fun selectedProfile(): ActivityProfile? = list.selected?.key as? ActivityProfile
 
-	private fun selectedIndex(): Int = selectedProfile()?.let { selected -> profiles.indexOfFirst { it === selected } } ?: -1
-
-	private fun loadoutKey(profile: ActivityProfile, slot: Int): String =
-		profile.loadoutBindings.firstOrNull { it.loadoutSlot == slot }?.key.orEmpty()
-
-	private fun actionKey(profile: ActivityProfile, action: ProfileAction): String =
-		profile.actionBindings.firstOrNull { it.action == action.name }?.key.orEmpty()
-
 	private fun displayName(profile: ActivityProfile): String = profile.name.ifBlank { "Unnamed profile" }
 
-	private fun nameTaken(name: String): Boolean {
-		val lower = name.lowercase(Locale.ROOT)
-		return profiles.any { it.name.lowercase(Locale.ROOT) == lower }
-	}
-
-	private fun nextProfileName(): String {
-		var number = profiles.size + 1
-		while (nameTaken("Profile $number")) number++
-		return "Profile $number"
-	}
-
-	private fun copyName(source: String): String {
-		val base = source.ifBlank { "Profile" }
-		var number = 1
-		while (true) {
-			val suffix = if (number == 1) " Copy" else " Copy $number"
-			val candidate = ProfilesFeature.normalizeProfileName(takeCodePoints(base, ProfilesFeature.MAX_PROFILE_NAME_LENGTH - suffix.length).trimEnd() + suffix)
-			if (!nameTaken(candidate)) return candidate
-			number++
-		}
-	}
-
-	private fun takeCodePoints(value: String, maximum: Int): String {
-		if (value.codePointCount(0, value.length) <= maximum) return value
-		return value.substring(0, value.offsetByCodePoints(0, maximum.coerceAtLeast(0)))
-	}
-
-	// endregion
+	/** A loadout of page 1, as what a dragged chip carries. */
+	private class LoadoutSlot(val number: Int)
 
 	private companion object {
 		val LOGGER: Logger = LoggerFactory.getLogger("XclipsenProfilesScreen")
 		val ROW_TOOLTIP: Component = Component.literal("Double-click to make this profile active.")
-		const val SEPARATOR = '\u0000'
+		val ROW_SCOPE = Any()
+		val ISLANDS: List<IslandType> = ProfilesFeature.selectableIslands()
+		val LOADOUTS: List<LoadoutSlot> = (1..ProfilesFeature.LOADOUT_SLOT_COUNT).map(::LoadoutSlot)
+		const val ACTIVE_CHECK_TICKS = 20
 		const val ACTIVE_MARKER = "ACTIVE"
+		const val NONE = "None"
 		const val UNBOUND_LABEL = "Click to bind"
-		const val ACTIVE_DESCRIPTION = "Only one profile is active at a time. Its keybinds work on Hypixel SkyBlock while the Profiles module is " +
-			"enabled. Double-click a profile in the list to activate it."
+		const val ACTIVE_DESCRIPTION = "Only one profile is active at a time. Its keys work on Hypixel SkyBlock while the Profiles module is on. " +
+			"A double-click in the list activates a profile, too."
 		const val KEY_TOOLTIP = "Click, then press a key. Right-click or Backspace clears it."
 		const val KEY_REJECTED = "Use a regular keyboard key. Enter and Tab are reserved; Esc cancels."
-		const val COMMANDS_NOTE = "Sends the command when you press the key with no menu open."
-		const val LOADOUTS_NOTE = "Equips the loadout while page 1 of the Loadouts menu is open."
-		const val ACTIONS_NOTE = "Runs the mod action when you press the key with no menu open."
-		const val ISLANDS_RETURN_NOTE = "On an island without a profile, the one you had before comes back."
+
+		/** The undo steps of this session, kept after closing the screen. */
+		var lastHistory: UndoHistory<String>? = null
 	}
 }

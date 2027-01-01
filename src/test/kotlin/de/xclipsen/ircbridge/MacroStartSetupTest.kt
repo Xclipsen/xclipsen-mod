@@ -20,7 +20,7 @@ class MacroStartSetupTest {
 			autoFairySoulsStartProfileId = "a"
 			autoFairySoulsStartLoadoutSlot = 2
 		}
-		normalizeMacroStartSetup(config)
+		MacroStart.normalize(config)
 		assertEquals("b", config.hideonleafMacroStartProfileId)
 		assertEquals(ProfilesFeature.LOADOUT_SLOT_COUNT, config.hideonleafMacroStartLoadoutSlot)
 		assertEquals("a", config.autoExperimentsStartProfileId)
@@ -42,7 +42,7 @@ class MacroStartSetupTest {
 			autoFairySoulsStartProfileId = "deleted"
 			autoFairySoulsStartLoadoutSlot = -1
 		}
-		normalizeMacroStartSetup(config)
+		MacroStart.normalize(config)
 		assertEquals("", config.hideonleafMacroStartProfileId)
 		assertEquals(0, config.hideonleafMacroStartLoadoutSlot)
 		assertEquals("", config.autoExperimentsStartProfileId)

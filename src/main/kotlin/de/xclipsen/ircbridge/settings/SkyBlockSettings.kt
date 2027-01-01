@@ -6,6 +6,7 @@ import de.xclipsen.ircbridge.DailiesCatalog
 import de.xclipsen.ircbridge.EspBoxStyle
 import de.xclipsen.ircbridge.FireFreezeFeature
 import de.xclipsen.ircbridge.IslandType
+import de.xclipsen.ircbridge.MacroStart
 import de.xclipsen.ircbridge.SlayerFeature
 import de.xclipsen.ircbridge.fairysouls.AutoFairySoulsBot
 import de.xclipsen.ircbridge.fairysouls.FairySouls
@@ -227,10 +228,7 @@ internal object SkyBlockSettings {
 				parse = ::parseTrimmedInt,
 				enabledWhen = { it.autoExperimentsBuyRenewals },
 			)
-			macroStartSetup(
-				{ it.autoExperimentsStartProfileId }, { config, value -> config.autoExperimentsStartProfileId = value },
-				{ it.autoExperimentsStartLoadoutSlot }, { config, value -> config.autoExperimentsStartLoadoutSlot = value },
-			)
+			macroStartSetup(MacroStart.EXPERIMENTS)
 		}
 		group("Timing") {
 			number(
@@ -312,10 +310,7 @@ internal object SkyBlockSettings {
 				enabledWhen = { config -> config.mobKillingRules.any { it.enabled && it.isPuffs() } },
 			)
 			macroToggleKey { MobKillingBot.toggleKey }
-			macroStartSetup(
-				{ it.mobKillingStartProfileId }, { config, value -> config.mobKillingStartProfileId = value },
-				{ it.mobKillingStartLoadoutSlot }, { config, value -> config.mobKillingStartLoadoutSlot = value },
-			)
+			macroStartSetup(MacroStart.MOB_KILLING)
 			toggle(
 				"HUD",
 				{ it.mobKillingHudEnabled }, { config, value -> config.mobKillingHudEnabled = value },
@@ -408,10 +403,7 @@ internal object SkyBlockSettings {
 	private val autoFairySouls = moduleSettings(ConfigSection.AUTO_FAIRY_SOULS) {
 		group("Macro") {
 			macroToggleKey { AutoFairySoulsBot.toggleKey }
-			macroStartSetup(
-				{ it.autoFairySoulsStartProfileId }, { config, value -> config.autoFairySoulsStartProfileId = value },
-				{ it.autoFairySoulsStartLoadoutSlot }, { config, value -> config.autoFairySoulsStartLoadoutSlot = value },
-			)
+			macroStartSetup(MacroStart.FAIRY_SOULS)
 			toggle(
 				"Show Left Out Souls",
 				{ it.autoFairySoulsShowLeftOut }, { config, value -> config.autoFairySoulsShowLeftOut = value },
