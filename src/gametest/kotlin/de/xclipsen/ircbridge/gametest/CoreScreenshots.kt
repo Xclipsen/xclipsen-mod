@@ -40,7 +40,13 @@ object CoreScreenshots : ScreenshotProvider {
 			name = "config-status",
 			description = "SYSTEM > Status settings: updates, update channel of the loader, versions",
 			needsWorld = true,
-		) { client -> openOn(client, "SYSTEM", "STATUS") }
+		) { client -> openStatus(client, backendSync = false) }
+
+		screens.register(
+			name = "config-backend-sync",
+			description = "SYSTEM > Status with Backend Sync on, without a sign-in",
+			needsWorld = true,
+		) { client -> openStatus(client, backendSync = true) }
 
 		screens.register(
 			name = "release-notes",
@@ -50,6 +56,11 @@ object CoreScreenshots : ScreenshotProvider {
 			ReleaseNotesFeature.chatMessage(mod().config().uiAccentColor)?.let(client.gui.hud.chat::addClientSystemMessage)
 			ChatScreen("", false)
 		}
+	}
+
+	private fun openStatus(client: Minecraft, backendSync: Boolean): XclipsenNebulaScreen {
+		mod().saveAndApplyConfig(mod().config().copy().also { it.backendSyncEnabled = backendSync })
+		return openOn(client, "SYSTEM", "STATUS")
 	}
 
 	private fun ScreenshotDriver.configTour() {

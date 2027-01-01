@@ -223,6 +223,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			HideonleafProfitTracker.shutdown()
 			ExperimentsProfitTracker.shutdown()
 			MacroRuns.shutdown()
+			PlayerSync.shutdown()
 			LootTracker.shutdown()
 			HideonleafTelemetry.shutdown()
 			HideonleafDebugUpload.shutdown()
@@ -688,6 +689,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	fun minigames(): MinigameController = minigameController
 
 	fun backendBridge(): ClientBackendBridgeService = backendBridge
+
+	internal fun configManager(): BridgeConfigManager = configManager
 
 	fun modBackendCredential(): String? =
 		credentialManager.credential(activeModBackendBaseUrl(config), Minecraft.getInstance().user.profileId)
@@ -1587,6 +1590,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		WarpWatch.onTick(client)
 		HideonleafJumpBoostOff.onTick(client)
 		MacroLauncher.onTick(client)
+		PlayerSync.onTick(client)
 		HideonleafBot.onTick(client)
 		AutoMinerBot.onTick(client)
 		VeinLineOverlay.onTick(config.devModeEnabled)

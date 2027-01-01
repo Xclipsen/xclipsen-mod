@@ -599,6 +599,25 @@ class ClientBackendBridgeService(
 		}
 	}
 
+	/** One call of a route for the signed-in account; null without an answer or credential. Blocks. */
+	internal fun callModBackend(method: String, path: String, body: String?, sessionGeneration: Long): ModBackendReply? {
+		if (activeModBackendBaseUrl(config).isBlank()) return null
+		return try {
+			val authenticated = authenticatedModBackendRequest(modBackendUrl(path), sessionGeneration) ?: return null
+			val publisher = body?.let(HttpRequest.BodyPublishers::ofString) ?: HttpRequest.BodyPublishers.noBody()
+			val response = httpClient.send(authenticated.builder.method(method, publisher).build(), HttpResponse.BodyHandlers.ofInputStream())
+			lastHttpStatus = response.statusCode()
+			reportIfCredentialRejected(response.statusCode(), authenticated.credential)
+			ModBackendReply(response.statusCode(), response.body().use { readBounded(it, MAX_MOD_BACKEND_REPLY_BYTES) }.toString(Charsets.UTF_8))
+		} catch (exception: IOException) {
+			logger.debug("{} {} failed", method, path, exception)
+			null
+		} catch (exception: InterruptedException) {
+			Thread.currentThread().interrupt()
+			null
+		}
+	}
+
 	/** The lifetime record of profit tracker [kind] of the signed-in account; null without an answer or credential. */
 	fun fetchTracker(kind: String, sessionGeneration: Long = ClientSessionLifecycle.snapshot()): BackendTrackerState? {
 		if (activeModBackendBaseUrl(config).isBlank() || !TRACKER_KIND_PATTERN.matches(kind)) return null
@@ -1208,6 +1227,7 @@ class ClientBackendBridgeService(
 		private const val MAX_BAZAAR_IDS = 100
 		private val BAZAAR_ID = Regex("[A-Z0-9_:;-]{1,80}")
 		private const val MAX_AUCTION_PRICE_RESPONSE_BYTES = 256 * 1024
+		private const val MAX_MOD_BACKEND_REPLY_BYTES = 2 * 1024 * 1024
 		private const val MAX_AUCTION_UNIT_PRICE = 1_000_000_000_000_000.0
 		private const val MAX_CLOCK_SKEW_MS = 5 * 60 * 1000L
 		private val AUCTION_ITEM_ID_PATTERN = Regex("^[A-Z0-9_:-]+(?:;[0-9]{1,2})?(?:\\+[A-Z0-9_:-]+)?$")
@@ -1258,3 +1278,6 @@ class ClientBackendBridgeService(
 		}
 	}
 }
+
+/** What the mod backend answered to a call of [ClientBackendBridgeService.callModBackend]. */
+internal class ModBackendReply(val status: Int, val body: String)

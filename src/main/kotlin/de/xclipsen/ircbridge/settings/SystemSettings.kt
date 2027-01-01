@@ -1,9 +1,12 @@
 package de.xclipsen.ircbridge.settings
 
+import de.xclipsen.ircbridge.BackupVersion
 import de.xclipsen.ircbridge.ClientColor
 import de.xclipsen.ircbridge.ConfigSection
 import de.xclipsen.ircbridge.LoaderBridge
 import de.xclipsen.ircbridge.ModUpdateChecker
+import de.xclipsen.ircbridge.PlayerSync
+import de.xclipsen.ircbridge.SettingsSnapshot
 import de.xclipsen.ircbridge.XclipsenUiTokens
 
 /**
@@ -52,6 +55,68 @@ internal object SystemSettings {
 				}
 			}
 		}
+		group("Mod backend") {
+			toggle(
+				"Backend Sync",
+				{ it.backendSyncEnabled },
+				{ config, value -> config.backendSyncEnabled = value },
+				description = "Keeps your macro runs and a backup of your settings in the mod backend, for your Minecraft account only.",
+			)
+			paragraph {
+				"Sent: finished macro runs (macro, island, times, result) and a backup of your settings, with waypoints, ESP rules and " +
+					"profiles, and of your progress. Never sent: chat, names of other players, your position, tokens and server addresses."
+			}
+			paragraph { PlayerSync.statusText(it.backendSyncEnabled) }
+			actions(
+				ChipAction({ "Back up now" }, run = PlayerSync::requestBackup),
+				ChipAction({ "Show backups" }, run = PlayerSync::loadVersions),
+				visibleWhen = { it.backendSyncEnabled },
+			)
+			backups(SettingsSnapshot.Kind.SETTINGS, "Settings")
+			backups(SettingsSnapshot.Kind.ACCOUNT, "Progress")
+			paragraph { PlayerSync.picked?.let { version -> "Backup of ${PlayerSync.timeText(version.createdAt)}, version ${version.modVersion}. ${PlayerSync.preview ?: "Loading..."}" } }
+			button(
+				"Restore at the next start",
+				visibleWhen = { PlayerSync.canRestore() },
+				confirmLabel = "Restore it",
+				confirmPrompt = "The next start of the game replaces these values.",
+				confirmTimeoutMillis = CONFIRM_MS,
+			) { context -> context.showStatus(PlayerSync.restorePicked()) }
+			button(
+				"Delete my data in the backend",
+				danger = true,
+				description = "Removes all macro runs and backups of your account from the mod backend.",
+				visibleWhen = { !it.backendSyncEnabled },
+				confirmLabel = "Delete all of it",
+				confirmPrompt = "The backups cannot be brought back.",
+				confirmTimeoutMillis = CONFIRM_MS,
+			) { context ->
+				if (context.save()) {
+					PlayerSync.deleteAll()
+					context.showStatus("Asked the backend to delete your runs and backups.")
+				}
+			}
+		}
+	}
+
+	private const val CONFIRM_MS = 5_000L
+
+	/** The backups of one kind the settings offer at once. */
+	private const val OFFERED = 5
+
+	private fun SettingGroupBuilder.backups(kind: SettingsSnapshot.Kind, label: String) {
+		fun version(index: Int): BackupVersion? = PlayerSync.versions?.filter { it.kind == kind }?.getOrNull(index)
+		actions(
+			*Array(OFFERED) { index ->
+				ChipAction(
+					{ version(index)?.let { PlayerSync.timeText(it.createdAt) }.orEmpty() },
+					isOn = { PlayerSync.picked != null && PlayerSync.picked === version(index) },
+					isVisible = { version(index) != null },
+				) { version(index)?.let(PlayerSync::pick) }
+			},
+			label = label,
+			visibleWhen = { PlayerSync.versions?.any { it.kind == kind } == true },
+		)
 	}
 
 	val modules: List<ModuleSettings> = listOf(interfaceModule, status)

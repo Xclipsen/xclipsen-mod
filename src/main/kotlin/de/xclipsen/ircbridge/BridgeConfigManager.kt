@@ -80,6 +80,8 @@ class BridgeConfigManager(
 					migrateToSharedConfig(profileId, sharedJson)
 				}
 
+				applyStagedRestores(profileId)
+
 				val settingsJson = readJsonObject(sharedPath)
 				val playerPath = playerPath(profileId)
 				val accountJson = if (Files.exists(playerPath)) readJsonObject(playerPath) else JsonObject()
@@ -137,6 +139,49 @@ class BridgeConfigManager(
 		val value = normalized(config)
 		writePlayerConfig(profileId, value)
 		writeSharedConfig(value)
+	}
+
+	/** What the backup in the mod backend holds of the files as they are on disk, or null without the file. */
+	internal fun snapshot(kind: SettingsSnapshot.Kind, profileId: UUID): JsonObject? {
+		val path = snapshotSource(kind, profileId)
+		val source = synchronized(this) { if (Files.exists(path)) readJsonObject(path) else null }
+		return source?.let { SettingsSnapshot.of(kind, it) }
+	}
+
+	/** The file [snapshot] reads, e.g. to see by its time whether anything changed. */
+	internal fun snapshotSource(kind: SettingsSnapshot.Kind, profileId: UUID): Path =
+		if (kind == SettingsSnapshot.Kind.SETTINGS) sharedPath else playerPath(profileId)
+
+	/**
+	 * Lays [data], a backup from the mod backend, beside the config. The next start takes it over ([load]), because the
+	 * running game holds the settings and the progress in memory and would write them over it.
+	 */
+	@Throws(IOException::class)
+	@Synchronized
+	internal fun stageRestore(kind: SettingsSnapshot.Kind, profileId: UUID, data: JsonObject) =
+		writeJsonAtomically(stagedRestore(kind, profileId), SettingsSnapshot.of(kind, data))
+
+	internal fun stagedRestore(kind: SettingsSnapshot.Kind, profileId: UUID): Path =
+		baseDir.resolve("restore").resolve(if (kind == SettingsSnapshot.Kind.SETTINGS) "settings.json" else "account-${profileId.toString().lowercase(Locale.ROOT)}.json")
+
+	/** Puts a staged backup into the files before they are read; the files as they were go to `backups/`. */
+	private fun applyStagedRestores(profileId: UUID) {
+		for (kind in SettingsSnapshot.Kind.entries) {
+			val staged = stagedRestore(kind, profileId)
+			if (!Files.exists(staged)) continue
+			try {
+				val path = snapshotSource(kind, profileId)
+				val data = readJsonObject(staged)
+				if (!backupBeforeMigration("$RESTORE_BACKUP-${LocalDateTime.now().format(BACKUP_TIMESTAMP_FORMAT)}", profileId)) throw IOException("No backup of the files as they are")
+				val current = if (Files.exists(path)) readJsonObject(path) else JsonObject().apply { addProperty(SCHEMA_VERSION_FIELD, CONFIG_SCHEMA_VERSION) }
+				writeJsonAtomically(path, SettingsSnapshot.restore(kind, current, data))
+				Files.delete(staged)
+				logger.info("Took over the {} backup from the mod backend", kind.id)
+			} catch (exception: Exception) {
+				logger.warn("Could not take over the {} backup; the files stay as they are", kind.id, exception)
+				runCatching { Files.move(staged, staged.resolveSibling("${staged.fileName}.failed"), StandardCopyOption.REPLACE_EXISTING) }
+			}
+		}
 	}
 
 	fun path(): Path = sharedPath
@@ -716,6 +761,7 @@ class BridgeConfigManager(
 		value.uiLastSection = ConfigSection.normalizedId(value.uiLastSection)
 		value.menuLayout = MenuDimension.normalize(value.menuLayout)
 		value.menuFavorites = ModuleFavorites.normalize(value.menuFavorites)
+		value.backendSyncEnabled = normalizedBoolean(value.backendSyncEnabled)
 		return value
 	}
 
@@ -904,6 +950,7 @@ class BridgeConfigManager(
 		internal const val AUTO_MINER_VEIN_BACKUP = "pre-auto-miner-vein"
 		/** Backup folder of the files as they were before Hide Campfire Smoke went to the Particle Manager. */
 		internal const val CAMPFIRE_SMOKE_BACKUP = "pre-particle-manager"
+		private const val RESTORE_BACKUP = "pre-restore"
 		const val WAYPOINT_FORMAT_VERSION = 1
 		const val ETHERWARP_LOOK_MIN_MS = 40
 		const val ETHERWARP_CLICK_DELAY_MAX_TICKS = 5
@@ -911,7 +958,7 @@ class BridgeConfigManager(
 		const val ETHERWARP_LOOK_MAX_MS = 1500
 		private val GSON: Gson = GsonBuilder().setPrettyPrinting().create()
 		/** Progress that belongs to one Minecraft account and stays in `players/<uuid>.json`. */
-		private val ACCOUNT_FIELDS = setOf(
+		internal val ACCOUNT_FIELDS = setOf(
 			"visitorLogbookProgress",
 			"visitorSpokenTo",
 			"slayerRngMeterState",
@@ -924,7 +971,7 @@ class BridgeConfigManager(
 			MINIGAME_PROGRESS_FIELD,
 		)
 		/** Installation settings that already lived in the shared file before settings were shared. */
-		private val INFRASTRUCTURE_FIELDS = setOf(
+		internal val INFRASTRUCTURE_FIELDS = setOf(
 			"backendBaseUrl",
 			"minigameBackendBaseUrl",
 			"devModeEnabled",

@@ -37,6 +37,8 @@ class MacroRun {
 	@JvmField var count: Long? = null
 	@JvmField var unit: String? = null
 	@JvmField var profit: Double? = null
+	/** The mod backend has it, see [PlayerSync]. */
+	@JvmField var sent: Boolean = false
 
 	internal fun progress(): MacroProgress? = unit?.let { MacroProgress(count ?: 0L, it, profit) }
 }
@@ -186,6 +188,16 @@ internal object MacroRuns {
 
 	fun last(macro: LauncherMacro): MacroRun? = log.last(macro.id)
 
+	/** The oldest runs the mod backend does not have, at most [limit]. */
+	fun unsent(limit: Int): List<MacroRun> = log.runs.asSequence().filter { !it.sent }.take(limit).toList()
+
+	fun unsentCount(): Int = log.runs.count { !it.sent }
+
+	fun markSent(ids: Collection<String>) {
+		log.runs.forEach { if (it.id in ids) it.sent = true }
+		saveAll()
+	}
+
 	/** The macro an opened screen has stopped and that may go on, until the player is back in the game. */
 	fun interrupted(): LauncherMacro? =
 		log.open?.takeIf { !it.running && it.stopReason == BotScreenPolicy.OWN_SCREEN }?.let { macro(it.macro) }
@@ -223,6 +235,10 @@ internal object MacroRuns {
 
 	private fun save(run: MacroRun, sync: Boolean = false) {
 		run.modVersion = DebugUploadChannel.modVersion
+		saveAll(sync)
+	}
+
+	private fun saveAll(sync: Boolean = false) {
 		val path = path(profileId ?: return)
 		store.save(path, MacroRunFile().also { it.runs = ArrayList(log.runs) }, sync)
 	}
