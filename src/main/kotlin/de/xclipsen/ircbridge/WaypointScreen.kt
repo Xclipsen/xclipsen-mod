@@ -30,9 +30,10 @@ import java.util.UUID
  * former Edit, Group, Share and Options screens are gone: editing happens in the detail forms, sharing in the share view
  * and the module-wide options live in the module's ClickGUI settings.
  *
- * Every edit goes into a working copy of the groups that is saved on Done, Back, Escape, Ctrl+S or when the screen goes
- * away; Discard closes without saving. The screen is local: clipboard work runs on the mod's executor and nothing here
- * sends packets.
+ * Every edit is saved and live at once (values of a field or slider a moment after the last change) and can be undone with
+ * Ctrl+Z, also after the editor was closed and opened again. Several points or groups can be marked (Ctrl+click,
+ * Shift+click, Ctrl+A) and dragged, edited or deleted together. The screen is local: clipboard work runs on the mod's
+ * executor and nothing here sends packets.
  */
 class WaypointScreen(
 	parent: Screen?,
@@ -43,10 +44,15 @@ class WaypointScreen(
 	private enum class View { DETAILS, MAP, SHARE }
 
 	private val profileId: UUID = Minecraft.getInstance().user.profileId
-	private val groups: MutableList<XclipsenWaypointGroup> = mod.config().waypointGroups.map(XclipsenWaypointGroup::copy).toMutableList()
-	private var savedGroups: List<XclipsenWaypointGroup> = groups.map(XclipsenWaypointGroup::copy)
+	private val edits: Edits = lastEdits?.takeIf { it.profileId == profileId && it.history.current.state.matches(mod.config().waypointGroups) }
+		?: Edits(profileId, mod.config().waypointGroups.map(XclipsenWaypointGroup::copy).toMutableList()).also { lastEdits = it }
+	private val groups: MutableList<XclipsenWaypointGroup> = edits.groups
+	/** The working groups differ from the last recorded (and saved) step. */
 	private var dirty = false
-	private var discarding = false
+	/** Ticks until a change of a field or slider is saved; 0 when nothing waits. */
+	private var saveDelay = 0
+	/** Saving failed while closing; the next try to close leaves without it. */
+	private var closeFailed = false
 	private val islands = WaypointFeature.selectableIslands()
 	private var selectedIsland = groups.getOrNull(startGroup)?.let { WaypointFeature.parseIsland(it.island) }?.takeIf(islands::contains) ?: preferredIsland()
 	private var view = View.DETAILS
@@ -98,18 +104,9 @@ class WaypointScreen(
 
 	private val islandTool = ListTool(XclipsenIcon.PIN, "Choose the island whose waypoints are shown.", caption = true) { openIslandMenu() }
 
-	private val deleteAction = FooterAction(
-		"Delete",
-		XclipsenIcon.TRASH,
-		XclipsenNebulaChrome.ButtonStyle.DESTRUCTIVE,
-		tooltip = "Delete the selected group or waypoint.",
-		confirmLabel = "Confirm",
-		confirmPrompt = ::deletePrompt,
-		enabled = { list.selected != null },
-		action = ::deleteSelection,
-	)
-
 	init {
+		list.multiSelect = true
+		list.snapSlot = ::dropSlot
 		val first = selectFirstGroup(startGroup)
 		refreshList()
 		selectItem(first?.let(::itemFor), open = false)
@@ -119,16 +116,19 @@ class WaypointScreen(
 	// region Base hooks
 
 	override fun footerActions(): List<FooterAction> = listOf(
-		deleteAction,
 		FooterAction(
-			"Discard",
-			style = XclipsenNebulaChrome.ButtonStyle.DESTRUCTIVE,
-			tooltip = "Close without saving the waypoint changes.",
-			confirmLabel = "Confirm",
-			confirmPrompt = { "Press Confirm to close without saving your waypoint changes." },
-			enabled = { dirty },
-			visible = { dirty },
-			action = ::discardAndClose,
+			"Undo",
+			tooltip = "Take back the last change (Ctrl+Z). Ctrl+Y brings it back.",
+			enabled = { dirty || edits.history.canUndo },
+			action = { onUndo(redo = false) },
+		),
+		FooterAction(
+			"Delete",
+			XclipsenIcon.TRASH,
+			XclipsenNebulaChrome.ButtonStyle.DESTRUCTIVE,
+			tooltip = "Delete what is selected (Delete key). Ctrl+Z brings it back.",
+			enabled = { list.selected != null },
+			action = ::deleteSelection,
 		),
 		FooterAction(
 			"Map",
@@ -141,7 +141,7 @@ class WaypointScreen(
 		FooterAction(
 			"Done",
 			style = XclipsenNebulaChrome.ButtonStyle.PRIMARY,
-			tooltip = "Changes save when you close. Ctrl+S saves right away.",
+			tooltip = "Close the editor. Every change is saved already.",
 			action = ::onClose,
 		),
 	)
@@ -157,12 +157,12 @@ class WaypointScreen(
 			XclipsenIcon.SHARE, "Import waypoints from the clipboard or copy them in Skyblocker format.",
 			label = "Share", selected = { view == View.SHARE },
 		) { showView(if (view == View.SHARE) View.DETAILS else View.SHARE) },
-		ListTool(XclipsenIcon.CHEVRON_UP, "Move the selected waypoint up (Up arrow). Rows can also be dragged.", { selectedWaypointIndex > 0 }) { moveSelectedWaypoint(-1) },
+		ListTool(XclipsenIcon.CHEVRON_UP, "Move the selected waypoint up (Up arrow). Rows can also be dragged.", { selectedWaypointIndex > 0 }) { stepSelection(-1) },
 		ListTool(
 			XclipsenIcon.CHEVRON_DOWN,
 			"Move the selected waypoint down (Down arrow).",
 			{ selectedWaypointIndex >= 0 && selectedWaypointIndex < (groups.getOrNull(selectedGroupIndex)?.waypoints?.lastIndex ?: -1) },
-		) { moveSelectedWaypoint(1) },
+		) { stepSelection(1) },
 	)
 
 	override fun listCaption(): String = caption
@@ -202,15 +202,21 @@ class WaypointScreen(
 		}
 	}
 
+	/** A checkbox of one of several marked rows switches all of them the same way. */
 	override fun onListCheck(item: XclipsenNebulaList.Item) {
-		when (val key = item.key) {
-			is XclipsenWaypointGroup -> {
-				val enable = key.waypoints.isEmpty() || !key.waypoints.all(XclipsenWaypoint::enabled)
-				key.waypoints.forEach { it.enabled = enable }
-			}
-			is XclipsenWaypoint -> key.enabled = !key.enabled
-		}
-		markChanged()
+		val enable = pointsOf(listOf(item)).let { points -> points.isEmpty() || !points.all(XclipsenWaypoint::enabled) }
+		pointsOf(if (list.isMarked(item)) list.marked() else listOf(item)).forEach { it.enabled = enable }
+		changed()
+	}
+
+	override fun onListMarksChanged() {
+		if (view == View.DETAILS) panel.setForm(selectionForm())
+		refreshDerived()
+	}
+
+	override fun onListDelete(): Boolean {
+		deleteSelection()
+		return true
 	}
 
 	override fun onListExpand(item: XclipsenNebulaList.Item) {
@@ -221,6 +227,10 @@ class WaypointScreen(
 	}
 
 	override fun onListContextMenu(item: XclipsenNebulaList.Item, mouseX: Int, mouseY: Int) {
+		if (list.marked().size > 1) {
+			openMarkedMenu(mouseX, mouseY)
+			return
+		}
 		when (val key = item.key) {
 			is XclipsenWaypointGroup -> openGroupMenu(key, mouseX, mouseY)
 			is XclipsenWaypoint -> {
@@ -230,10 +240,26 @@ class WaypointScreen(
 		}
 	}
 
-	override fun onListReorder(item: XclipsenNebulaList.Item, toIndex: Int) {
-		val waypoint = item.key as? XclipsenWaypoint ?: return
-		val group = owners[waypoint] ?: return
-		moveWaypointTo(group, group.waypoints.indexOfFirst { it === waypoint }, toIndex)
+	/** Points go between points and below group headers, groups only between whole groups. */
+	private fun dropSlot(item: XclipsenNebulaList.Item, slot: Int): Int {
+		if (item.key is XclipsenWaypoint) return slot.coerceAtLeast(1)
+		val rows = list.visibleItems()
+		val before = (slot downTo 0).first { it == rows.size || rows[it].key is XclipsenWaypointGroup }
+		val after = (slot..rows.size).first { it == rows.size || rows[it].key is XclipsenWaypointGroup }
+		return if (slot - before <= after - slot) before else after
+	}
+
+	override fun onListDrop(items: List<XclipsenNebulaList.Item>, slot: Int, copy: Boolean) {
+		val rows = list.visibleItems()
+		if (items.first().key is XclipsenWaypointGroup) {
+			dropGroups(items.mapNotNull { it.key as? XclipsenWaypointGroup }, rows.getOrNull(slot)?.key as? XclipsenWaypointGroup, copy)
+			return
+		}
+		val above = rows.getOrNull(slot - 1)?.key
+		val target = above as? XclipsenWaypointGroup ?: (above as? XclipsenWaypoint)?.let(owners::get) ?: return
+		// Below a closed group's header means into it, at its end.
+		val before = if (above === target && target in expanded) target.waypoints.firstOrNull() else (rows.getOrNull(slot)?.key as? XclipsenWaypoint)?.takeIf { owners[it] === target }
+		movePoints(pointsOf(items), target, before, copy)
 	}
 
 	override fun onFormValueChanged() {
@@ -246,11 +272,6 @@ class WaypointScreen(
 
 	override fun handleKey(input: KeyEvent): Boolean {
 		val key = input.key()
-		if (key == InputConstants.KEY_S && input.hasControlDown()) {
-			clearStatus()
-			if (persist()) setStatus("Saved.", error = false)
-			return true
-		}
 		if (orderGroup != null) {
 			// The form stays open beside the map: in one of its fields Enter and Backspace edit the text.
 			val typing = (focused as? EditBox)?.canConsumeInput() == true
@@ -271,7 +292,7 @@ class WaypointScreen(
 		}
 		// Up and Down move the selected waypoint after a mouse selection (Ctrl always); with keyboard focus they navigate.
 		if ((key == InputConstants.KEY_UP || key == InputConstants.KEY_DOWN) && selectedWaypointIndex >= 0 && (input.hasControlDown() || !hasKeyboardFocus())) {
-			moveSelectedWaypoint(if (key == InputConstants.KEY_UP) -1 else 1)
+			stepSelection(if (key == InputConstants.KEY_UP) -1 else 1)
 			return true
 		}
 		return false
@@ -279,6 +300,7 @@ class WaypointScreen(
 
 	override fun tick() {
 		super.tick()
+		if (saveDelay > 0 && --saveDelay == 0) commit()
 		// The live route position moves while the editor is open; refresh the rows when it changed.
 		if (++tickCounter % PROGRESS_CHECK_TICKS != 0 || dirty) return
 		val signature = routeSignature()
@@ -288,7 +310,36 @@ class WaypointScreen(
 		}
 	}
 
-	override fun save(closing: Boolean): Boolean = persist()
+	override fun save(closing: Boolean): Boolean {
+		if (commit() || closing && closeFailed) return true
+		closeFailed = closing
+		return false
+	}
+
+	override fun onUndo(redo: Boolean): Boolean {
+		cancelOrderPick("")
+		if (!commit()) return true
+		val history = edits.history
+		// The step that is undone was made on the island it leaves from, a redone one on its own.
+		val left = history.current
+		val step = if (redo) history.redo() else history.undo()
+		if (step == null) {
+			setStatus(if (redo) "Nothing to redo." else "Nothing to undo.", error = false)
+			return true
+		}
+		step.state.restore(groups)
+		val island = if (redo) step.island else left.island
+		if (island != null && island != selectedIsland) selectIsland(island)
+		dirty = true
+		if (write()) dirty = false
+		refreshList()
+		list.selected?.let { onListSelect(it) } ?: panel.setForm(selectionForm())
+		if (view == View.SHARE) panel.setForm(shareForm(), keepState = true)
+		refreshItemTexts()
+		refreshDerived()
+		if (!dirty) setStatus(if (redo) "Redone." else "Undone. Ctrl+Y brings it back.", error = false)
+		return true
+	}
 
 	// endregion
 
@@ -296,12 +347,37 @@ class WaypointScreen(
 
 	private fun selectionForm(): SettingsForm? {
 		nameSetting = null
+		val marked = list.marked()
+		if (marked.size > 1) return markedForm(marked)
 		return when (val key = list.selected?.key) {
 			is XclipsenWaypointGroup -> groupForm(key)
 			is XclipsenWaypoint -> waypointForm(key)
 			else -> null
 		}
 	}
+
+	/** One form for several marked rows: a change goes to every point (of the marked groups, too). */
+	private fun markedForm(rows: List<XclipsenNebulaList.Item>): SettingsForm = settingsForm {
+		val points = pointsOf(rows)
+		group(markedTitle(rows)) {
+			if (points.isEmpty()) return@group
+			val first = points.first()
+			toggle("Enabled", { points.all(XclipsenWaypoint::enabled) }, { _, value -> points.forEach { it.enabled = value } })
+			dropdown(
+				"Etherwarp",
+				XclipsenWaypoint.EtherwarpKind.entries,
+				XclipsenWaypoint.EtherwarpKind::label,
+				{ first.etherwarpKind },
+				{ _, value -> points.forEach { it.etherwarpKind = value } },
+				description = ETHERWARP_DESCRIPTION,
+			)
+			color("Color", { first.colorHex }, { _, value -> points.forEach { it.colorHex = value } })
+			slider("Opacity", 0.0, 1.0, OPACITY_STEP, { first.alpha.toDouble() }, { _, value -> points.forEach { it.alpha = value.toFloat().coerceIn(0f, 1f) } })
+		}
+	}
+
+	private fun markedTitle(rows: List<XclipsenNebulaList.Item>): String =
+		if (rows.first().key is XclipsenWaypointGroup) "${rows.size} groups" else "${rows.size} waypoints"
 
 	private fun groupForm(group: XclipsenWaypointGroup): SettingsForm = settingsForm {
 		group("Group") {
@@ -452,7 +528,7 @@ class WaypointScreen(
 		val mark = group.waypoints.any { !it.etherwarp }
 		// Marking keeps existing chain points; clearing removes chains too.
 		group.waypoints.forEach { if (mark) it.etherwarp = true else it.etherwarpKind = XclipsenWaypoint.EtherwarpKind.NONE }
-		markChanged()
+		changed()
 	}
 
 	// endregion
@@ -553,6 +629,7 @@ class WaypointScreen(
 	override fun openWaypointMenu(groupIndex: Int, waypointIndex: Int, mouseX: Int, mouseY: Int) {
 		val group = groups.getOrNull(groupIndex) ?: return
 		val waypoint = group.waypoints.getOrNull(waypointIndex) ?: return
+		commit()
 		val last = group.waypoints.lastIndex
 		val items = ArrayList<XclipsenContextMenu.Entry>()
 		items += XclipsenContextMenu.Action("Edit") { edit(groupIndex, waypointIndex) }
@@ -563,23 +640,18 @@ class WaypointScreen(
 		}
 		items += XclipsenContextMenu.Separator
 		for (kind in XclipsenWaypoint.EtherwarpKind.entries) {
-			val label = when (kind) {
-				XclipsenWaypoint.EtherwarpKind.NONE -> "No etherwarp"
-				XclipsenWaypoint.EtherwarpKind.TARGET -> "Etherwarp target"
-				XclipsenWaypoint.EtherwarpKind.CHAIN -> "Etherwarp chain (warps on)"
-			}
-			items += XclipsenContextMenu.Action(label, checked = kind == waypoint.etherwarpKind) {
+			items += XclipsenContextMenu.Action(etherwarpLabel(kind), checked = kind == waypoint.etherwarpKind) {
 				waypoint.etherwarpKind = kind
-				markChanged()
+				changed()
 			}
 		}
 		items += XclipsenContextMenu.Action("Names in world (group)", checked = group.showNames) {
 			group.showNames = !group.showNames
-			markChanged()
+			changed()
 		}
 		items += XclipsenContextMenu.Separator
 		if (group.ordered) {
-			items += XclipsenContextMenu.Action(if (dirty) "Start route here (save first)" else "Start route here", enabled = !dirty && waypoint.enabled) {
+			items += XclipsenContextMenu.Action("Start route here", enabled = !dirty && waypoint.enabled) {
 				val moved = WaypointFeature.setOrderedProgress(selectedIsland, islandGroupIndex(groupIndex), group.name, waypointIndex)
 				if (moved) setStatus("Route '${group.name}' now continues at #${waypointIndex + 1}.", error = false) else setStatus(ROUTE_NOT_LOADED, error = true)
 				refreshItemTexts()
@@ -596,7 +668,7 @@ class WaypointScreen(
 		items += XclipsenContextMenu.Separator
 		items += XclipsenContextMenu.Action("Delete", danger = true) {
 			select(groupIndex, waypointIndex)
-			pressFooterAction(deleteAction)
+			deleteSelection()
 		}
 		openContextMenu(mouseX, mouseY, items)
 	}
@@ -663,6 +735,7 @@ class WaypointScreen(
 	// region Group menu and order picking
 
 	private fun openGroupMenu(group: XclipsenWaypointGroup, mouseX: Int, mouseY: Int) {
+		commit()
 		val groupIndex = groupIndexOf(group)
 		val allEtherwarp = group.waypoints.isNotEmpty() && group.waypoints.all(XclipsenWaypoint::etherwarp)
 		val anyEtherwarp = group.waypoints.any(XclipsenWaypoint::etherwarp)
@@ -687,7 +760,7 @@ class WaypointScreen(
 		items += XclipsenContextMenu.Separator
 		items += XclipsenContextMenu.Action("Ordered route", checked = group.ordered) {
 			group.ordered = !group.ordered
-			markChanged()
+			changed()
 		}
 		items += XclipsenContextMenu.Action("Set order on the map", enabled = group.waypoints.size >= 2) { startOrderPick(group) }
 		if (group.ordered) {
@@ -695,7 +768,7 @@ class WaypointScreen(
 				group.waypoints.reverse()
 				structureChanged()
 			}
-			items += XclipsenContextMenu.Action(if (dirty) "Reset route (save first)" else "Reset route", enabled = !dirty && group.waypoints.any(XclipsenWaypoint::enabled)) {
+			items += XclipsenContextMenu.Action("Reset route", enabled = !dirty && group.waypoints.any(XclipsenWaypoint::enabled)) {
 				val first = group.waypoints.indexOfFirst(XclipsenWaypoint::enabled)
 				val reset = WaypointFeature.setOrderedProgress(selectedIsland, islandGroupIndex(groupIndex), group.name, first)
 				if (reset) setStatus("Route '${group.name}' restarted at #${first + 1}.", error = false) else setStatus(ROUTE_NOT_LOADED, error = true)
@@ -703,35 +776,35 @@ class WaypointScreen(
 			}
 			items += XclipsenContextMenu.Action("Whole route in world", checked = group.showFullRoute) {
 				group.showFullRoute = !group.showFullRoute
-				markChanged()
+				changed()
 			}
 			items += XclipsenContextMenu.Action("Line through all points", checked = group.routeLineThroughAll) {
 				group.routeLineThroughAll = !group.routeLineThroughAll
-				markChanged()
+				changed()
 			}
 		}
 		items += XclipsenContextMenu.Separator
 		items += XclipsenContextMenu.Action(if (allEtherwarp) "Unmark all etherwarp" else "Mark all etherwarp", enabled = group.waypoints.isNotEmpty()) {
 			group.waypoints.forEach { if (allEtherwarp) it.etherwarpKind = XclipsenWaypoint.EtherwarpKind.NONE else it.etherwarp = true }
-			markChanged()
+			changed()
 		}
 		items += XclipsenContextMenu.Action(if (allChained) "Unchain all etherwarps" else "Chain all etherwarps", enabled = anyEtherwarp) {
 			group.waypoints.forEach { if (it.etherwarp) it.etherwarpChain = !allChained }
-			markChanged()
+			changed()
 		}
 		items += XclipsenContextMenu.Action("Names in world", checked = group.showNames) {
 			group.showNames = !group.showNames
-			markChanged()
+			changed()
 		}
 		items += XclipsenContextMenu.Action("Only waypoints with a block", checked = group.requireBlock) {
 			group.requireBlock = !group.requireBlock
-			markChanged()
+			changed()
 		}
 		items += XclipsenContextMenu.Action("Use numbers as names", enabled = group.waypoints.isNotEmpty()) {
 			group.waypoints.forEachIndexed { index, waypoint -> waypoint.name = (index + 1).toString() }
-			markChanged()
+			changed()
 			panel.reload()
-			setStatus("Renamed ${group.waypoints.size} waypoints to their numbers; Discard drops it.", error = false)
+			setStatus("Renamed ${group.waypoints.size} waypoints to their numbers; Ctrl+Z brings the names back.", error = false)
 		}
 		items += XclipsenContextMenu.Separator
 		items += XclipsenContextMenu.Action("Export group to clipboard", enabled = group.waypoints.isNotEmpty() && !busy) {
@@ -739,9 +812,46 @@ class WaypointScreen(
 		}
 		items += XclipsenContextMenu.Action("Delete group", danger = true) {
 			selectItem(itemFor(group), open = false)
-			pressFooterAction(deleteAction)
+			deleteSelection()
 		}
 		openContextMenu(mouseX, mouseY, items)
+	}
+
+	/** The menu of several marked rows; every entry acts on all of them. */
+	private fun openMarkedMenu(mouseX: Int, mouseY: Int) {
+		commit()
+		val rows = list.marked()
+		val points = pointsOf(rows)
+		val items = ArrayList<XclipsenContextMenu.Entry>()
+		val allEnabled = points.all(XclipsenWaypoint::enabled)
+		items += XclipsenContextMenu.Action(if (allEnabled) "Switch off" else "Switch on", enabled = points.isNotEmpty()) {
+			points.forEach { it.enabled = !allEnabled }
+			changed()
+		}
+		for (kind in XclipsenWaypoint.EtherwarpKind.entries) {
+			items += XclipsenContextMenu.Action(etherwarpLabel(kind), enabled = points.isNotEmpty(), checked = points.isNotEmpty() && points.all { it.etherwarpKind == kind }) {
+				points.forEach { it.etherwarpKind = kind }
+				changed()
+			}
+		}
+		if (rows.first().key is XclipsenWaypoint) {
+			items += XclipsenContextMenu.Separator
+			items += XclipsenContextMenu.Action("Duplicate") { owners[points.last()]?.let { movePoints(points, it, after(it, points.last()), copy = true) } }
+			items += XclipsenContextMenu.Action("Move to a new group", enabled = groups.size < WaypointFeature.MAX_GROUPS) { addGroup()?.let { movePoints(points, it, null, copy = false) } }
+			for (group in groups) {
+				if (group.island != selectedIsland.name || points.all { owners[it] === group }) continue
+				items += XclipsenContextMenu.Action("Move to ${group.name}") { movePoints(points, group, null, copy = false) }
+			}
+		}
+		items += XclipsenContextMenu.Separator
+		items += XclipsenContextMenu.Action("Delete ${markedTitle(rows)}", danger = true) { deleteSelection() }
+		openContextMenu(mouseX, mouseY, items)
+	}
+
+	private fun etherwarpLabel(kind: XclipsenWaypoint.EtherwarpKind): String = when (kind) {
+		XclipsenWaypoint.EtherwarpKind.NONE -> "No etherwarp"
+		XclipsenWaypoint.EtherwarpKind.TARGET -> "Etherwarp target"
+		XclipsenWaypoint.EtherwarpKind.CHAIN -> "Etherwarp chain (warps on)"
 	}
 
 	/** Shows the map and lets the points of [group] be clicked in their new order. */
@@ -794,6 +904,14 @@ class WaypointScreen(
 	// region Edits
 
 	private fun createGroup(): XclipsenWaypointGroup? {
+		val group = addGroup() ?: return null
+		structureChanged()
+		selectNew(group)
+		return group
+	}
+
+	/** A new group after the selected one; the caller reports the change. */
+	private fun addGroup(): XclipsenWaypointGroup? {
 		if (groups.size >= WaypointFeature.MAX_GROUPS) {
 			setStatus("Failed: the waypoint group limit has been reached.", error = true)
 			return null
@@ -806,8 +924,6 @@ class WaypointScreen(
 		val insertAfter = selectedGroupIndex.takeIf { it in groups.indices && groups[it].island == selectedIsland.name }
 		groups.add(if (insertAfter == null) groups.size else insertAfter + 1, group)
 		expanded += group
-		structureChanged()
-		selectNew(group)
 		return group
 	}
 
@@ -815,7 +931,7 @@ class WaypointScreen(
 	private fun createWaypoint(target: XclipsenWaypointGroup? = null, insertAt: Int? = null, position: BlockPos? = null) {
 		val group = target?.takeIf { it.island == selectedIsland.name }
 			?: groups.getOrNull(selectedGroupIndex)?.takeIf { it.island == selectedIsland.name }
-			?: createGroup()
+			?: addGroup()
 			?: return
 		if (!canAddWaypoints(group, 1)) {
 			setStatus("Failed: the waypoint limit has been reached.", error = true)
@@ -844,36 +960,92 @@ class WaypointScreen(
 		if (inForm) nameSetting?.let(panel::focusTextLater)
 	}
 
+	/** Deletes every marked row at once; the next row that is left is selected. */
 	private fun deleteSelection() {
-		when (val key = list.selected?.key) {
-			is XclipsenWaypointGroup -> {
-				val index = groupIndexOf(key)
-				if (index < 0) return
-				groups.removeAt(index)
-				expanded.remove(key)
-				structureChanged()
-				val next = groups.drop(index).firstOrNull { it.island == selectedIsland.name } ?: groups.take(index).lastOrNull { it.island == selectedIsland.name }
-				selectItem(next?.let(::itemFor), open = false)
-				setStatus("Deleted the group ${key.name}.", error = false)
-			}
-			is XclipsenWaypoint -> {
-				val group = owners[key] ?: return
-				val index = group.waypoints.indexOfFirst { it === key }
-				if (index < 0) return
-				group.waypoints.removeAt(index)
-				structureChanged()
-				val next: Any = group.waypoints.getOrNull(index.coerceAtMost(group.waypoints.lastIndex)) ?: group
-				selectItem(itemFor(next), open = false)
-				setStatus("Deleted ${key.name.ifEmpty { "the waypoint" }}.", error = false)
-			}
+		val rows = list.marked()
+		if (rows.isEmpty()) return
+		cancelOrderPick("")
+		val what = if (rows.size > 1) markedTitle(rows) else rows.first().key.let { if (it is XclipsenWaypointGroup) "the group ${it.name}" else (it as XclipsenWaypoint).name.ifEmpty { "the waypoint" } }
+		val visible = list.visibleItems()
+		val last = visible.indexOfLast { row -> rows.any { it === row } }
+		val gone = rows.map { it.key }
+		fun stays(row: XclipsenNebulaList.Item): Boolean = gone.none { it === row.key || it === (row.key as? XclipsenWaypoint)?.let(owners::get) }
+		val level = rows.first().depth
+		val block = owners[rows.last().key]
+		// The next one of the same group or level, then the one before, then the group itself.
+		val next = (visible.drop(last + 1).firstOrNull { stays(it) && it.depth == level && owners[it.key] === block }
+			?: visible.take(last.coerceAtLeast(0)).lastOrNull { stays(it) && it.depth == level && owners[it.key] === block }
+			?: block?.let(::itemFor)?.takeIf(::stays)
+			?: visible.firstOrNull(::stays))?.key
+		groups.removeAll { group -> gone.any { it === group } }
+		for (group in groups) group.waypoints.removeAll { point -> gone.any { it === point } }
+		structureChanged()
+		selectItem(next?.let(::itemFor), open = false)
+		setStatus("Deleted $what. Ctrl+Z brings it back.", error = false)
+	}
+
+	/** The points of [rows]: a marked group stands for all of its points. */
+	private fun pointsOf(rows: List<XclipsenNebulaList.Item>): List<XclipsenWaypoint> = rows.flatMap { row ->
+		when (val key = row.key) {
+			is XclipsenWaypointGroup -> key.waypoints.toList()
+			is XclipsenWaypoint -> listOf(key)
+			else -> emptyList()
 		}
 	}
 
-	private fun moveSelectedWaypoint(direction: Int) {
-		val waypoint = list.selected?.key as? XclipsenWaypoint ?: return
-		val group = owners[waypoint] ?: return
-		val index = group.waypoints.indexOfFirst { it === waypoint }
-		moveWaypointTo(group, index, index + direction)
+	/** The point of [group] after [point], or null at the end. */
+	private fun after(group: XclipsenWaypointGroup, point: XclipsenWaypoint): XclipsenWaypoint? =
+		group.waypoints.getOrNull(group.waypoints.indexOfFirst { it === point } + 1)
+
+	/** Moves (or with [copy] copies) [points] into [target] before [before] (null: at its end) and keeps them marked. */
+	private fun movePoints(points: List<XclipsenWaypoint>, target: XclipsenWaypointGroup, before: XclipsenWaypoint?, copy: Boolean) {
+		if (points.isEmpty()) return
+		val sources = points.mapNotNull { owners[it]?.name }.distinct()
+		val fromOutside = points.any { owners[it] !== target }
+		val placed = when {
+			!copy -> if (WaypointMoves.move(groups, points, target, before)) points else null
+			canAddWaypoints(target, points.size) -> WaypointMoves.copy(points, target, before)
+			else -> null
+		}
+		if (placed == null) {
+			refreshList()
+			setStatus("Failed: ${target.name} has no room for ${points.size} more waypoints.", error = true)
+			return
+		}
+		expanded += target
+		structureChanged()
+		list.mark(placed.map(::itemFor))
+		onListSelect(list.selected)
+		val what = if (placed.size == 1) placed[0].name.ifEmpty { "the waypoint" } else "${placed.size} waypoints"
+		when {
+			copy -> setStatus("Copied $what to ${target.name}.", error = false)
+			fromOutside -> setStatus("Moved $what from ${sources.joinToString(" and ")} to ${target.name}.", error = false)
+		}
+	}
+
+	/** Moves (or copies) whole groups before [before] (null: to the end of the island). */
+	private fun dropGroups(moved: List<XclipsenWaypointGroup>, before: XclipsenWaypointGroup?, copy: Boolean) {
+		if (copy && (groups.size + moved.size > WaypointFeature.MAX_GROUPS || totalWaypoints() + moved.sumOf { it.waypoints.size } > WaypointFeature.MAX_WAYPOINTS)) {
+			setStatus("Failed: the waypoint limit has been reached.", error = true)
+			return
+		}
+		val anchor = if (before == null || copy) before else groups.drop(groupIndexOf(before)).firstOrNull { group -> group.island == selectedIsland.name && moved.none { it === group } }
+		val placed = if (copy) moved.map { group -> group.copy().also { it.name = uniqueGroupName("${group.name} copy") } } else moved
+		if (!copy) groups.removeAll { group -> moved.any { it === group } }
+		groups.addAll(anchor?.let(::groupIndexOf)?.takeIf { it >= 0 } ?: groups.size, placed)
+		structureChanged()
+		list.mark(placed.map(::itemFor))
+		onListSelect(list.selected)
+	}
+
+	/** Moves the marked points of one group one place up or down. */
+	private fun stepSelection(direction: Int) {
+		val points = list.marked().mapNotNull { it.key as? XclipsenWaypoint }
+		val group = points.firstOrNull()?.let(owners::get) ?: return
+		if (points.any { owners[it] !== group } || !WaypointMoves.step(group, points, direction)) return
+		structureChanged()
+		list.mark(points.map(::itemFor))
+		onListSelect(list.selected)
 	}
 
 	private fun moveWaypointTo(group: XclipsenWaypointGroup, fromIndex: Int, toIndex: Int) {
@@ -898,7 +1070,7 @@ class WaypointScreen(
 	/** After a waypoint moved outside its form: the form's coordinate fields read the model again. */
 	private fun positionChanged(waypoint: XclipsenWaypoint) {
 		if (view == View.DETAILS && list.selected?.key === waypoint) panel.reload()
-		markChanged()
+		changed()
 	}
 
 	private fun copyCoordinates(waypoint: XclipsenWaypoint) {
@@ -980,7 +1152,13 @@ class WaypointScreen(
 
 	// region Derived state
 
-	/** After an edit that keeps the rows: dirty flag, row texts, notes and status. */
+	/** After a finished edit that keeps the rows, such as a menu entry: shown and saved at once, as one undo step. */
+	private fun changed() {
+		markChanged()
+		commit()
+	}
+
+	/** After an edit that may still go on (typing, a slider): shown at once, saved a moment after the last one. */
 	private fun markChanged() {
 		orderGroup?.let { group ->
 			if (groups.getOrNull(mapView.orderGroupIndex) !== group) {
@@ -988,7 +1166,8 @@ class WaypointScreen(
 				mapView.stopOrderPick()
 			}
 		}
-		dirty = !sameGroups(groups, savedGroups)
+		dirty = !edits.history.current.state.matches(groups)
+		saveDelay = if (dirty) SAVE_DELAY_TICKS else 0
 		refreshItemTexts()
 		refreshDerived()
 	}
@@ -996,7 +1175,7 @@ class WaypointScreen(
 	/** After groups or waypoints were added, removed or reordered: the rows are rebuilt first. */
 	private fun structureChanged() {
 		refreshList()
-		markChanged()
+		changed()
 	}
 
 	/** Rebuilds the rows of the shown island; a selection that vanished (e.g. a collapsed waypoint) moves to its group. */
@@ -1045,6 +1224,7 @@ class WaypointScreen(
 				else -> XclipsenNebulaControls.Check.OFF
 			}
 			groupItem.tooltip = GROUP_TOOLTIP
+			groupItem.freeDrag = true
 			if (group !in expanded) continue
 			val nextEtherwarp = if (progress != null) nextEtherwarpIndex(groupIndex) else null
 			for (index in group.waypoints.indices) {
@@ -1064,7 +1244,7 @@ class WaypointScreen(
 					else -> ""
 				}
 				item.markerColor = if (progress == index) 0 else etherwarpColor
-				item.dragScope = group
+				item.freeDrag = true
 				item.tooltip = WAYPOINT_TOOLTIP
 			}
 		}
@@ -1103,9 +1283,7 @@ class WaypointScreen(
 		val picking = orderGroup
 		val message = when {
 			picking != null -> "Click the points of ${picking.name} in order: ${mapView.pickedOrder.size}/${picking.waypoints.size} · right-click undoes · Enter finishes · Esc cancels"
-			dirty && isSplit() -> "Unsaved changes; Done saves them."
 			detailCanvas() != null -> "Wheel zooms · drag pans · drag the selected point to move it · right-click for a menu"
-			dirty -> "Unsaved changes; Done saves them."
 			else -> ""
 		}
 		setIdleStatus(message, error = false)
@@ -1150,24 +1328,24 @@ class WaypointScreen(
 		}
 	}
 
-	private fun deletePrompt(): String = when (val key = list.selected?.key) {
-		is XclipsenWaypointGroup -> "Press Confirm to delete the group ${key.name} and its ${key.waypoints.size} waypoints."
-		is XclipsenWaypoint -> "Press Confirm to delete ${key.name.ifEmpty { "this waypoint" }}."
-		else -> "Press Confirm to delete."
-	}
-
 	// endregion
 
 	// region Persistence
 
-	private fun discardAndClose() {
-		discarding = true
-		onClose()
+	/** Saves what changed since the last step and makes it an undo step; true when nothing is left to save. */
+	private fun commit(): Boolean {
+		saveDelay = 0
+		if (!dirty) return true
+		if (!write()) return false
+		edits.history.record(Step(WaypointState.of(groups, edits.history.current.state), selectedIsland))
+		dirty = false
+		refreshItemTexts()
+		refreshDerived()
+		return true
 	}
 
-	/** Saves the groups unless nothing changed; the other waypoint options belong to the ClickGUI and stay as they are. */
-	private fun persist(): Boolean {
-		if (discarding || !dirty) return true
+	/** Writes the groups into the config; the other waypoint options belong to the ClickGUI and stay as they are. */
+	private fun write(): Boolean {
 		if (Minecraft.getInstance().user.profileId != profileId) {
 			setStatus("Profile changed; reopen Waypoints before saving.", error = true)
 			return false
@@ -1179,47 +1357,20 @@ class WaypointScreen(
 			mod.saveAndApplyConfig(config)
 		} catch (exception: IOException) {
 			LOGGER.warn("Failed to save waypoint settings", exception)
-			setStatus("Failed to save waypoint settings.", error = true)
+			setStatus("Failed to save waypoint settings. Close again to leave without them.", error = true)
 			return false
 		}
-		savedGroups = groups.map(XclipsenWaypointGroup::copy)
-		dirty = false
+		closeFailed = false
 		notifyParentConfigChanged()
-		refreshItemTexts()
-		refreshDerived()
 		return true
 	}
 
-	private fun sameGroups(first: List<XclipsenWaypointGroup>, second: List<XclipsenWaypointGroup>): Boolean {
-		if (first.size != second.size) return false
-		return first.indices.all { index ->
-			val left = first[index]
-			val right = second[index]
-			left.name == right.name &&
-				left.island == right.island &&
-				left.ordered == right.ordered &&
-				left.renderThroughWalls == right.renderThroughWalls &&
-				left.waypointType == right.waypointType &&
-				left.hideWithinBlocks == right.hideWithinBlocks &&
-				left.showNames == right.showNames &&
-				left.showFullRoute == right.showFullRoute &&
-				left.routeLineThroughAll == right.routeLineThroughAll &&
-				left.requireBlock == right.requireBlock &&
-				left.waypoints.size == right.waypoints.size &&
-				left.waypoints.indices.all { waypointIndex ->
-					val leftWaypoint = left.waypoints[waypointIndex]
-					val rightWaypoint = right.waypoints[waypointIndex]
-					leftWaypoint.x == rightWaypoint.x &&
-						leftWaypoint.y == rightWaypoint.y &&
-						leftWaypoint.z == rightWaypoint.z &&
-						leftWaypoint.name == rightWaypoint.name &&
-						leftWaypoint.colorHex == rightWaypoint.colorHex &&
-						leftWaypoint.alpha == rightWaypoint.alpha &&
-						leftWaypoint.enabled == rightWaypoint.enabled &&
-						leftWaypoint.etherwarp == rightWaypoint.etherwarp &&
-						leftWaypoint.etherwarpChain == rightWaypoint.etherwarpChain
-				}
-		}
+	/** One undo step: the groups after a change and the island it was made on. */
+	private class Step(val state: WaypointState, val island: IslandType?)
+
+	/** The working groups and their undo steps; kept after closing, so reopening the editor can still undo. */
+	private class Edits(val profileId: UUID, val groups: MutableList<XclipsenWaypointGroup>) {
+		val history = UndoHistory(Step(WaypointState.of(groups), null))
 	}
 
 	// endregion
@@ -1284,8 +1435,12 @@ class WaypointScreen(
 	private companion object {
 		val LOGGER: Logger = LoggerFactory.getLogger("XclipsenWaypointScreen")
 		val WHITESPACE = Regex("\\s+")
-		val GROUP_TOOLTIP: Component = Component.literal("Double-click to expand or collapse. Right-click for more actions.")
-		val WAYPOINT_TOOLTIP: Component = Component.literal("Drag to reorder. Double-click to edit, right-click for more actions.")
+		val GROUP_TOOLTIP: Component = Component.literal("Drag to reorder. Double-click to expand or collapse, right-click for more actions.")
+		val WAYPOINT_TOOLTIP: Component = Component.literal("Drag to reorder or into another group (Alt copies). Ctrl or Shift marks several, right-click for more.")
+		/** The editor's last working state (client thread only). */
+		private var lastEdits: Edits? = null
+		/** A field or slider saves this long after its last change. */
+		const val SAVE_DELAY_TICKS = 10
 		/** Refresh the live route numbers in the rows about once a second. */
 		const val PROGRESS_CHECK_TICKS = 20
 		const val OPACITY_STEP = 0.05

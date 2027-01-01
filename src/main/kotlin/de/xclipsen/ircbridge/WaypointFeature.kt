@@ -93,16 +93,19 @@ class XclipsenWaypoint {
 		fun next(): EtherwarpKind = entries[(ordinal + 1) % entries.size]
 	}
 
-	fun copy(): XclipsenWaypoint = XclipsenWaypoint().also {
-		it.x = x
-		it.y = y
-		it.z = z
-		it.name = name
-		it.colorHex = colorHex
-		it.alpha = alpha
-		it.enabled = enabled
-		it.etherwarp = etherwarp
-		it.etherwarpChain = etherwarpChain
+	fun copy(): XclipsenWaypoint = XclipsenWaypoint().also { it.assign(this) }
+
+	/** Takes over every value of [from]. */
+	fun assign(from: XclipsenWaypoint) {
+		x = from.x
+		y = from.y
+		z = from.z
+		name = from.name
+		colorHex = from.colorHex
+		alpha = from.alpha
+		enabled = from.enabled
+		etherwarp = from.etherwarp
+		etherwarpChain = from.etherwarpChain
 	}
 
 	companion object {
@@ -130,17 +133,22 @@ class XclipsenWaypointGroup {
 	@JvmField var waypoints: MutableList<XclipsenWaypoint> = mutableListOf()
 
 	fun copy(): XclipsenWaypointGroup = XclipsenWaypointGroup().also {
-		it.name = name
-		it.island = island
-		it.ordered = ordered
-		it.renderThroughWalls = renderThroughWalls
-		it.waypointType = waypointType
-		it.hideWithinBlocks = hideWithinBlocks
-		it.showNames = showNames
-		it.showFullRoute = showFullRoute
-		it.routeLineThroughAll = routeLineThroughAll
-		it.requireBlock = requireBlock
+		it.assign(this)
 		it.waypoints = waypoints.map(XclipsenWaypoint::copy).toMutableList()
+	}
+
+	/** Takes over every setting of [from], not its waypoints. */
+	fun assign(from: XclipsenWaypointGroup) {
+		name = from.name
+		island = from.island
+		ordered = from.ordered
+		renderThroughWalls = from.renderThroughWalls
+		waypointType = from.waypointType
+		hideWithinBlocks = from.hideWithinBlocks
+		showNames = from.showNames
+		showFullRoute = from.showFullRoute
+		routeLineThroughAll = from.routeLineThroughAll
+		requireBlock = from.requireBlock
 	}
 }
 
