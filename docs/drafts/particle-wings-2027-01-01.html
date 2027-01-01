@@ -1,0 +1,56 @@
+<!doctype html><meta charset="utf-8">
+<style>
+.bar{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+button{font:inherit;font-size:13px;padding:5px 11px;border-radius:var(--radius);border:1px solid var(--border);background:var(--secondary);color:var(--secondary-foreground);cursor:pointer}
+button[aria-pressed=true]{background:var(--primary);color:var(--primary-foreground)}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+canvas{width:100%;height:210px;display:block;border-radius:var(--radius);background:#10131c}
+.n{font-size:13px;margin-top:4px}.n b{font-weight:600}.n span{color:var(--muted-foreground)}
+</style>
+<div class="bar" id="bar"></div><div class="bar" id="col"></div><div class="bar" id="den"></div><div class="g" id="g"></div>
+<script>
+const TAU=Math.PI*2;let seed=7;const R=()=>(seed=(seed*16807)%2147483647)/2147483647;
+const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
+const grad=(s,t)=>{t=Math.max(0,Math.min(.9999,t))*(s.length-1);const i=t|0;return mix(s[i],s[i+1],t-i)};
+const P=[];const pt=(x,y,c,s=1,o={})=>({x,y,c,s,p:R()*TAU,...o});
+const bez=(a,b,c,t)=>[0,1].map(i=>(1-t)*(1-t)*a[i]+2*t*(1-t)*b[i]+t*t*c[i]);
+// x = nach aussen, y = nach oben, Ursprung am Ruecken; Einheit = Bloecke
+function feathers(cols,o){const r=[];for(let l=0;l<3;l++){const n=13-l*2;for(let i=0;i<n;i++){const t=(i+.6)/n,b=bez([0,0],[.55,.95],[1.25,.75],t);
+ const ang=-1.75+t*1.35,len=(o.len||1)*(.5+.75*t)*(1-l*.27);for(let k=0;k<15;k++){const q=k/14,w=Math.sin(q*Math.PI)*.045;
+ const a=ang-q*.28;r.push(pt(b[0]+Math.cos(a)*len*q+(R()-.5)*w*2,b[1]+Math.sin(a)*len*q+(R()-.5)*w*2,grad(cols,Math.min(1,q*.75+l*.1+R()*.1)),1,{w:q,f:o.fire?q:0}))}}}
+ for(let i=0;i<45;i++){const b=bez([0,0],[.55,.95],[1.25,.75],i/44);r.push(pt(b[0],b[1],cols[0],1.3))}return r}
+function dragon(){const c=[[255,120,90],[170,25,45],[60,10,35]],r=[],el=[.55,.8],tips=[[1.75,.75],[1.6,-.05],[1.15,-.6],[.55,-.75]];
+ const line=(a,b,n,s)=>{for(let i=0;i<n;i++){const t=i/(n-1);r.push(pt(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t+Math.sin(t*Math.PI)*.07,c[0],s,{w:t}))}};
+ line([0,0],el,26,1.5);tips.forEach(t=>line(el,t,40,1.2));const all=[...tips,[0,-.35]];
+ for(let i=0;i<4;i++)for(let k=0;k<110;k++){const t=R(),a=all[i],b=all[i+1],e=[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t],q=Math.sqrt(R())*(1-.22*Math.sin(t*Math.PI));
+ r.push(pt(el[0]+(e[0]-el[0])*q,el[1]+(e[1]-el[1])*q,grad(c,.35+q*.6),.9,{w:q}))}return r}
+function fly(){const c=[[255,190,250],[190,110,255],[80,200,255]],r=[];[[.95,.62,.9,.5,.55],[.68,-.42,.62,.36,-.6]].forEach(([cx,cy,a,b,rot])=>{const add=(rr,th,s,col)=>{const x=Math.cos(th)*a*rr*(1+.12*Math.cos(3*th)),y=Math.sin(th)*b*rr;
+ r.push(pt(cx*.9+x*Math.cos(rot)-y*Math.sin(rot),cy+x*Math.sin(rot)+y*Math.cos(rot),col,s,{w:rr*.7}))};
+ for(let i=0;i<95;i++)add(1,i/95*TAU,1.25,c[0]);for(let i=0;i<70;i++)add(.62,i/70*TAU,1,c[2]);for(let i=0;i<130;i++)add(Math.sqrt(R())*.95,R()*TAU,.75,grad(c,R()))});return r}
+function blades(){const c=[[235,255,255],[70,220,255],[40,90,255]],r=[];for(let i=0;i<6;i++){const a=1.05-i*.37,len=1.55-i*.16,o=.28;
+ for(let k=0;k<62;k++){const q=k/61,w=.085*(q<.2?q/.2:(1-q)/.8);for(const s of [-1,1]){const d=o+len*q;r.push(pt(Math.cos(a)*d-Math.sin(a)*w*s,Math.sin(a)*d+Math.cos(a)*w*s,grad(c,q*.9),1,{w:q*.4,b:i}))}}}return r}
+function galaxy(){const c=[[255,235,200],[200,90,255],[60,50,200]],r=[];for(let i=0;i<620;i++){const t=Math.pow(R(),.7),h=R(),top=bez([0,.1],[.6,1.15],[1.7,.95],t),bot=bez([0,-.3],[.5,-.9],[1.7,.95],t);
+ r.push(pt(top[0],top[1]+(bot[1]-top[1])*h,R()<.07?[255,255,255]:grad(c,h*.7+R()*.3),R()<.07?1.7:.8,{w:t*.8,d:1}))}return r}
+const D=[["Engel","weiche Federn",feathers([[255,255,255],[225,235,255],[150,185,255]],{})],["Drache","Knochen und Flughaut",dragon()],["Fee","Schmetterling, leuchtender Rand",fly()],
+["Phönix","Feuerfedern, Funken fallen",feathers([[255,245,170],[255,160,40],[215,40,20]],{len:1.1,fire:1})],["Energie","schwebende Klingen",blades()],["Galaxie","Sternenstaub in Flügelform",galaxy()]];
+// Tempo, Ausschlag, Grundspreizung (Winkel nach hinten), Senkung
+const M={Stehen:[2,.34,.45,0],Laufen:[3.6,.45,.55,0],Sprinten:[5,.38,.85,-.08],Fliegen:[7,.85,.3,.12],Schleichen:[1.3,.12,1.15,-.25]};
+let cur=[...M.Stehen],goal="Stehen",ph=0;
+for(const k in M){const b=document.createElement("button");b.textContent=k;b.setAttribute("aria-pressed",k==goal);b.onclick=()=>{goal=k;[...bar.children].forEach(e=>e.setAttribute("aria-pressed",e==b))};bar.append(b)}
+const C={"Eigene Farben":null,Eis:[[240,255,255],[90,200,255],[30,70,220]],Gift:[[240,255,160],[90,230,60],[10,110,60]],Rosé:[[255,240,245],[255,130,180],[190,40,120]],Regenbogen:"r"};let col0="Eigene Farben",den0=1;
+const btns=(el,o,cur,f)=>{for(const k in o){const b=document.createElement("button");b.textContent=k;b.setAttribute("aria-pressed",k==cur);b.onclick=()=>{f(k);[...el.children].forEach(e=>e.setAttribute("aria-pressed",e==b))};el.append(b)}};
+btns(col,C,col0,k=>col0=k);const Q={"Wenig (500)":.5,"Normal (1000)":1,"Dicht (2000)":2};btns(den,Q,"Normal (1000)",k=>den0=Q[k]);
+const hue=h=>[0,8,4].map(n=>{const k=(n+h*12)%12;return 255*(.55-.45*Math.max(-1,Math.min(k-3,9-k,1)))});
+const V=D.map(([n,s,p])=>{const d=document.createElement("div");d.innerHTML=`<canvas></canvas><div class="n"><b>${n}</b> <span>${s}</span></div>`;g.append(d);p.forEach(q=>{q.u=R();q.r=Math.min(1,Math.hypot(q.x,q.y)/1.7)});return{c:d.firstChild,p,e:[]}});
+let last=0;function frame(now){const dt=Math.min(.05,(now-last)/1000||0);last=now;const T=now/1000;cur=cur.map((v,i)=>v+(M[goal][i]-v)*Math.min(1,dt*5));ph+=dt*cur[0];
+ const yaw=.32*Math.sin(T*.4),cy=Math.cos(yaw),sy=Math.sin(yaw);
+ for(const{c,p,e}of V){const r=Math.min(2,devicePixelRatio||1),W=c.clientWidth,H=210;if(c.width!=(W*r|0)){c.width=W*r;c.height=H*r}const x=c.getContext("2d");x.setTransform(r,0,0,r,0,0);x.clearRect(0,0,W,H);
+ const S=Math.min(W/4.5,50),ox=W/2,oy=H*.56;const proj=(X,Y,Z)=>[ox+(X*cy+Z*sy)*S,oy-Y*S];
+ x.globalCompositeOperation="source-over";const box=(X,Y,w,h,f)=>{const a=proj(X,Y,0);x.fillStyle=f;x.fillRect(a[0]-w*S*(.8+.2*cy)/2,a[1],w*S*(.8+.2*cy),h*S)};
+ box(0,.95,.5,.5,"#4b3a2c");box(0,.43,.5,.75,"#2f6f78");box(-.37,.43,.23,.75,"#2a636b");box(.37,.43,.23,.75,"#2a636b");box(-.13,-.33,.24,.75,"#343a63");box(.13,-.33,.24,.75,"#2f3459");
+ x.globalCompositeOperation="lighter";const cs=C[col0];for(const sd of[-1,1])for(let rep=0;rep<(den0>1?2:1);rep++)for(const q of p){if(den0<1&&q.u>.5)continue;const qc=!cs?q.c:cs=="r"?hue((q.r*.7+T*.12)%1):grad(cs,q.r);let X=q.x+(rep?Math.sin(q.p*9)*.035:0),Y=q.y+(rep?Math.cos(q.p*7)*.035:0);if(q.b!=null){Y+=Math.sin(T*1.6+q.b)*.03}if(q.d){X+=Math.sin(T*.7+q.p)*.05;Y+=Math.cos(T*.6+q.p*2)*.05}
+  let al=.55+.35*Math.sin(T*2.4+q.p);if(q.f>.55){const k=(T*.5+q.p)%1;if(q.p%1<.35){Y-=k*.7;X+=Math.sin(k*6+q.p)*.06;al*=1-k}}
+  const an=cur[2]+Math.sin(ph-(q.w||0)*.9)*cur[1];const X2=X*Math.cos(an),Z=X*Math.sin(an);Y+=cur[3]*X+Math.sin(ph-(q.w||0)*.9)*cur[1]*.35*X;
+  const a=proj(sd*(.06+X2),Y+.22,.14+Z),s=2.1*q.s;x.globalAlpha=al*.28;x.fillStyle=`rgb(${qc[0]|0},${qc[1]|0},${qc[2]|0})`;x.fillRect(a[0]-s,a[1]-s,s*2,s*2);x.globalAlpha=Math.min(1,al+.1);x.fillRect(a[0]-s/2,a[1]-s/2,s,s);if(e.length<70&&Math.random()<dt*.022*(1+cur[0]*.3))e.push({x:a[0],y:a[1],vx:sd*(4+Math.random()*12),vy:6+Math.random()*10,t:0,l:1.2+Math.random()*1.3,c:qc})}for(let i=e.length;i--;){const k=e[i];k.t+=dt;if(k.t>k.l){e.splice(i,1);continue}k.x+=(k.vx+Math.sin(k.t*5+k.l*9)*9)*dt;k.y+=k.vy*dt;x.globalAlpha=(1-k.t/k.l)*.9;x.fillStyle=`rgb(${k.c.map(v=>v|0)})`;x.fillRect(k.x-1.1,k.y-1.1,2.2,2.2)}x.globalAlpha=1}
+ requestAnimationFrame(frame)}requestAnimationFrame(frame);
+</script>
