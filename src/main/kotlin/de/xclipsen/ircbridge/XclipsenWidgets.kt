@@ -45,7 +45,7 @@ object XclipsenNebulaControls {
 	}
 
 	/** A slider rail from [left] to [right] centred on [centerY], filled to [progress] (0..1) with a round knob. */
-	fun drawSlider(context: GuiGraphicsExtractor, left: Int, right: Int, centerY: Int, progress: Float, enabled: Boolean, hovered: Boolean, accent: XclipsenAccentPalette) {
+	fun drawSlider(context: GuiGraphicsExtractor, left: Int, right: Int, centerY: Int, progress: Float, enabled: Boolean, hovered: Boolean, accent: XclipsenAccentPalette, mark: Float = -1f) {
 		if (right <= left) return
 		val top = centerY - SLIDER_RAIL_HEIGHT / 2
 		val bottom = top + SLIDER_RAIL_HEIGHT
@@ -58,6 +58,10 @@ object XclipsenNebulaControls {
 			} else {
 				XclipsenShapes.roundedRect(context, left, top, fillRight, bottom, XclipsenUiTokens.RADIUS_PILL, XclipsenUiTokens.NEBULA_BORDER_STRONG)
 			}
+		}
+		if (mark >= 0f) {
+			val markX = left + ((right - left) * mark.coerceIn(0f, 1f)).toInt()
+			context.fill(markX, top - 2, markX + 1, bottom + 2, XclipsenUiTokens.NEBULA_TEXT_DISABLED)
 		}
 		XclipsenShapes.disc(
 			context,

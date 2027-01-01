@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.settings
 
 import de.xclipsen.ircbridge.BridgeConfig
+import de.xclipsen.ircbridge.ConfigSection
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -33,6 +34,38 @@ class SettingsModelTest {
 		assertEquals(330L, stored)
 		assertEquals("PB must be a number.", setting.validate?.invoke("5:75"))
 		assertEquals("PB must be between 60 and 900.", setting.validate?.invoke("20:00"))
+	}
+
+	@Test
+	fun `number settings step within their range`() {
+		var stored = 398L
+		val setting = NumberSetting("PB", 60L, 400L, { stored }, { _, value -> stored = value })
+		assertEquals("399", setting.stepped(BridgeConfig(), 1))
+		assertEquals("400", setting.stepped(BridgeConfig(), 10))
+		assertEquals("60", setting.stepped(BridgeConfig(), -1_000))
+		assertEquals(398L, stored)
+	}
+
+	@Test
+	fun `sliders take several steps at once`() {
+		var stored = 0.5
+		val setting = SliderSetting("Opacity", 0.0, 1.0, 0.05, { stored }, { _, value -> stored = value })
+		setting.stepBy(BridgeConfig(), -3)
+		assertEquals(0.35, stored, 1e-9)
+		setting.stepBy(BridgeConfig(), 100)
+		assertEquals(1.0, stored, 1e-9)
+		assertEquals(0.25f, setting.progressOf(0.25), 1e-6f)
+		assertEquals(1f, setting.progressOf(7.0), 1e-6f)
+	}
+
+	@Test
+	fun `every slider of a module has its default in a fresh config`() {
+		val defaults = BridgeConfig()
+		for (section in ConfigSection.entries) for (setting in ModuleSettingsRegistry.of(section)?.settings.orEmpty()) {
+			if (setting !is SliderSetting) continue
+			val value = setting.get(defaults)
+			assertEquals(value, value.coerceIn(setting.min, setting.max), 1e-9, "$section: ${setting.label}")
+		}
 	}
 
 	@Test
