@@ -296,7 +296,7 @@ object WaypointsScreenshots : ScreenshotProvider {
 			drag(Pair(before + 3.0, canvas.centerY), Pair(before + 63.0, canvas.centerY)) { capture("divider") }
 			waitTicks(SETTLE_TICKS)
 			if (abs(edge("listRight") - before - 60) > 4) throw AssertionError("The divider went from $before to ${edge("listRight")}, not 60 further")
-			repeat(2) { click(edge("listRight") + 3.0, canvas.centerY) }
+			doubleClick(edge("listRight") + 3.0, canvas.centerY)
 			waitTicks(SETTLE_TICKS)
 			if (edge("listRight") != before) throw AssertionError("The double-click left the divider at ${edge("listRight")}, not $before")
 		}
@@ -305,7 +305,7 @@ object WaypointsScreenshots : ScreenshotProvider {
 		drag(Pair(before - 1.0, canvas.centerY), Pair(before - 31.0, canvas.centerY)) { capture("resize") }
 		waitTicks(SETTLE_TICKS)
 		if (abs(edge("window") - before + 30) > 2) throw AssertionError("The window's edge went from $before to ${edge("window")}, not 30 in")
-		repeat(2) { click(edge("window") - 1.0, canvas.centerY) }
+		doubleClick(edge("window") - 1.0, canvas.centerY)
 		waitTicks(SETTLE_TICKS)
 		if (edge("window") != before) throw AssertionError("The double-click left the window's edge at ${edge("window")}, not $before")
 		if (onClient { XclipsenIrcBridgeClient.instance!!.config().menuLayout.isNotEmpty() }) throw AssertionError("The default sizes are still stored as dragged ones")

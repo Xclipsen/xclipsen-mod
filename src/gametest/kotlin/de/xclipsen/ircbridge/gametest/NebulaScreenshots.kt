@@ -40,6 +40,8 @@ object NebulaScreenshots : ScreenshotProvider {
 	private const val HOVER_TICKS = 6
 	/** Longer than the pointer has to rest on a slider before the wheel changes it. */
 	private const val REST_TICKS = 8
+	/** So a click before does not count towards a double-click. */
+	private const val CLICK_PAUSE_TICKS = 8
 	/** In narrower rows a search result shows no path (see `XclipsenSettingsPanel`). */
 	private const val RESULT_PATH_MIN_ROW = 420
 
@@ -276,7 +278,8 @@ object NebulaScreenshots : ScreenshotProvider {
 		capture("wheel")
 		click(rail.left + 1.0, rail.centerY)
 		val low = offset()
-		click(rail.left + 1.0, rail.centerY)
+		waitTicks(CLICK_PAUSE_TICKS)
+		doubleClick(rail.left + 1.0, rail.centerY)
 		waitTicks(2)
 		if (low == initial || offset() != initial) throw AssertionError("The double-click went from $low to ${offset()}, not to the default $initial")
 		parkAndCapture("reset")
