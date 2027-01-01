@@ -369,6 +369,13 @@ internal class PanelProbe(private val panel: Any) {
 		return boxOf(row(label, occurrence))
 	}
 
+	/** The rail of the slider [label]; a click on its left edge sets the lowest value. */
+	fun railBox(label: String): Box {
+		val row = row(label, 0)
+		val box = boxOf(row)
+		return Box(Reflect.call(panel, "railLeft", row) as Int, box.top, Reflect.call(panel, "railRight", row) as Int, box.bottom)
+	}
+
 	private fun boxOf(row: SettingsRow): Box {
 		val bounds = Reflect.call(panel, "rowBounds", row)!!
 		return Box(Reflect.int(bounds, "left"), Reflect.int(bounds, "top"), Reflect.int(bounds, "right"), Reflect.int(bounds, "bottom"))

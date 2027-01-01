@@ -280,8 +280,8 @@ object EditorScreenshots : ScreenshotProvider {
 		waitTicks(SETTLE_TICKS)
 		clickRow(1)
 		parkAndCapture("from-default")
-		val slider = sub { it.panel().rowBox("All Enderman sounds") }
-		click(slider.left + 8.0, slider.centerY)
+		val slider = sub { it.panel().railBox("All Enderman sounds") }
+		click(slider.left.toDouble(), slider.centerY)
 		waitTicks(SETTLE_TICKS)
 		parkAndCapture("muted-in-set")
 		// Escape would only clear the search first.
@@ -329,8 +329,8 @@ object EditorScreenshots : ScreenshotProvider {
 		sub { (Reflect.get(it.screen, "list") as XclipsenNebulaList).searchField!!.value = "campfire cosy" }
 		waitTicks(1)
 		clickRow(0)
-		val slider = sub { it.panel().rowBox("All Fire and smoke particles") }
-		click(slider.left + 8.0, slider.centerY)
+		val slider = sub { it.panel().railBox("All Fire and smoke particles") }
+		click(slider.left.toDouble(), slider.centerY)
 		waitTicks(SETTLE_TICKS)
 		sub { (Reflect.get(it.screen, "list") as XclipsenNebulaList).searchField!!.value = "" }
 		waitTicks(SETTLE_TICKS)
@@ -397,8 +397,8 @@ object EditorScreenshots : ScreenshotProvider {
 		parkAndCapture("pitch")
 
 		// The left end of the group's slider: every Note Block sound is off, the pitch range keeps its own level.
-		val slider = sub { it.panel().rowBox("All Note Block sounds") }
-		click(slider.left + 8.0, slider.centerY)
+		val slider = sub { it.panel().railBox("All Note Block sounds") }
+		click(slider.left.toDouble(), slider.centerY)
 		waitTicks(SETTLE_TICKS)
 		parkAndCapture("group-muted")
 
