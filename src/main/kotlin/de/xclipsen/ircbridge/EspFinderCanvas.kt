@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge
 
+import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -342,7 +343,7 @@ internal class EspFinderCanvas(
 	}
 
 	override fun mouseClicked(click: MouseButtonEvent, doubled: Boolean): Boolean {
-		pressed = entryAt(click.x().toInt(), click.y().toInt())?.takeIf { it.usable && click.button() == 0 }
+		pressed = entryAt(click.x().toInt(), click.y().toInt())?.takeIf { it.usable && click.button() == InputConstants.MOUSE_BUTTON_LEFT }
 		pressX = click.x()
 		pressY = click.y()
 		// The field keeps its cursor: leaving it would close the results.

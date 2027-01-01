@@ -596,7 +596,10 @@ object EditorScreenshots : ScreenshotProvider {
 		if (field("finding") != true) throw AssertionError("Dropping a result closed the results")
 		undo()
 		if (espRules().any { it.shownName() == "Bat" }) throw AssertionError("Undo kept the dropped rule")
-		pressKey(InputConstants.KEY_ESCAPE)
+		click(resultX, Reflect.int(area, "top") + 20.0)
+		waitTicks(SETTLE_TICKS)
+		if (selectedRule().shownName() != "Bat") throw AssertionError("A click on the result added ${selectedRule().shownName()}")
+		undo()
 		waitTicks(SETTLE_TICKS)
 	}
 
