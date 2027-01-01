@@ -1,6 +1,6 @@
 # The new menu: draft of 2027-01-01
 
-Chosen direction, built from the "Eine Liste" idea of the six drafts. Pictures: `node neu-shot.mjs <ascii.png of the client jar> <folder>`.
+Chosen direction, built from the "Eine Liste" idea of the six drafts. Pictures: `node neu-shot.mjs <ascii.png of the client jar> <folder> [<folder with item textures>]`.
 
 ## What is wrong today
 
@@ -25,6 +25,31 @@ Chosen direction, built from the "Eine Liste" idea of the six drafts. Pictures: 
 7. Changes apply at once. "Undo changes" appears in the header only when there are some and replaces Discard. Delete keeps its two steps.
 8. Colours: a nearly neutral dark window, the accent only for what is on or selected. The accent stays configurable; pixel icons only.
 9. Half a window: chips wrap, one settings column, the waypoint map on top of the list.
+
+## ESP, decided anew (the owner: the old one is exhausting, above all typing the name twice)
+
+- One field "Add: type a mob, player, block or item". Results: around you now (nearest first, the one you look at when opening on top),
+  SkyBlock groups, mobs, blocks, items, skins nearby, and "every name with ...". One click or Enter creates the finished rule.
+- The pick sets kind, filter, name and icon. `EspRule.name` may be blank: the shown name then comes from the target. An own name is optional,
+  under "More". Names in old configs stay, except the default "New ... Rule" ones, which become blank.
+- New rules apply to the current island. Edits apply at once, so the effect shows behind the menu.
+- A rule is one page: colour, box or glow, fill, name, line, distance, sound, islands, with a preview and how many it matches now.
+  Commissions, events and zone are under "Only when"; group, exact match, case and the limit under "More". Nothing is dropped.
+
+## Macro window
+
+- Larger, grouped into "works here" and "somewhere else". Each macro shows its last run, profile, loadout, settings and a start button.
+  A switched-off module is turned on right there, instead of naming the module to enable.
+- Opening any screen stops a running macro (`BotScreenPolicy`). It stays that way; the window offers Continue for the macro it interrupted.
+- Run time is there for every macro; profit and items only where they are measured (`LootTracker`, the Hideonleaf tracker). No invented numbers.
+
+## Found on the way
+
+- HUD defaults overlap: Auto Fairy Souls and Mob Killing (4, 120), Dailies and M5 (20, 120), Fire Freeze (20, 112), Commissions (20, 140).
+- Every macro repeats its start profile and loadout fields by hand (`normalizeMacroStartSetup`, `LauncherMacro.setup`): one shared model.
+- The same line cleaner exists in `XclipsenIrcBridgeClient`, `HideonleafShardTracker` and `DeploybleFeature`, each compiling its regex per call.
+- `XclipsenIrcBridgeClient` (2,500 lines) and `HideonleafBot` (7,400 lines) hold too much; split only along parts that have tests.
+- A review of the whole mod for bugs, by area with subagents, runs next to the rebuild. Each fix is its own small PR.
 
 ## Order of the PRs
 
