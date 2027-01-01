@@ -68,6 +68,18 @@ object XclipsenNebulaControls {
 		)
 	}
 
+	/** The play button beside a sound field: a small box with a triangle. */
+	fun drawPlayButton(context: GuiGraphicsExtractor, left: Int, top: Int, right: Int, bottom: Int, hovered: Boolean, enabled: Boolean, accent: XclipsenAccentPalette) {
+		XclipsenShapes.roundedRect(context, left, top, right, bottom, 3, if (hovered) accent.selectedSurface else XclipsenUiTokens.NEBULA_CARD)
+		XclipsenShapes.roundedFrame(context, left, top, right, bottom, 3, if (hovered) accent.hover else XclipsenUiTokens.NEBULA_BORDER_STRONG)
+		val color = if (enabled) accent.hover else XclipsenUiTokens.NEBULA_TEXT_DISABLED
+		val centerY = (top + bottom) / 2
+		for (step in 0 until 4) {
+			val x = (left + right) / 2 - 2 + step
+			context.fill(x, centerY - 3 + step, x + 1, centerY + 4 - step, color)
+		}
+	}
+
 	/** A rounded colour swatch of [rgb] with a subtle border. */
 	fun drawSwatch(context: GuiGraphicsExtractor, x: Int, y: Int, rgb: Int, enabled: Boolean) {
 		val color = ClientColor.argb(rgb, if (enabled) 255 else 0x60)

@@ -281,7 +281,7 @@ class NoteSetting internal constructor(
 
 /**
  * A caption inside a group, e.g. "Keybind 2" above the rows of one entry of a list in a form; laid out like a group
- * caption. Only for sub-screen forms (a module's groups already have captions or tabs).
+ * caption. Only for sub-screen forms (a module's groups already have captions).
  */
 class CaptionSetting internal constructor(label: String) : Setting(label, null, null, null)
 
@@ -382,7 +382,7 @@ interface SettingsActionContext {
 	fun showStatus(message: String, error: Boolean = false)
 }
 
-/** A named group of settings: a caption in small modules, a tab in large ones ([SettingsForm.usesTabs]). */
+/** A named group of settings, shown under its [label] as a caption; [SettingsLayout] keeps a group in one column. */
 class SettingGroup(val label: String, val settings: List<Setting>)
 
 /**
@@ -398,22 +398,10 @@ open class SettingsForm(
 
 	val settingCount: Int get() = settings.size
 
-	/** Groups become tabs once a form has [TAB_THRESHOLD] or more settings; otherwise they are captions. */
-	val usesTabs: Boolean = usesTabs(groups.size, settings.count { it !is NoteSetting && it !is CaptionSetting })
-
 	/** Normalizes the module's values before a save or an action: sound ids, then the module's own rules. */
 	fun normalize(config: BridgeConfig) {
 		for (setting in settings) if (setting is SoundSetting) setting.normalize(config)
 		normalizer?.invoke(config)
-	}
-
-	/** The group (and so the tab) that holds [setting], or -1. */
-	fun groupIndexOf(setting: Setting): Int = groups.indexOfFirst { group -> group.settings.any { it === setting || (it is SoundSetting && (it.volume === setting || it.pitch === setting)) } }
-
-	companion object {
-		const val TAB_THRESHOLD = 8
-
-		fun usesTabs(groupCount: Int, settingCount: Int): Boolean = groupCount > 1 && settingCount >= TAB_THRESHOLD
 	}
 }
 

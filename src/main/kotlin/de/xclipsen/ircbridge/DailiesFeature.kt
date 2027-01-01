@@ -575,11 +575,17 @@ object DailiesFeature {
 
 	fun openScreen(client: Minecraft, parent: Screen?): String? {
 		val config = config() ?: return "Xclipsen is not ready yet."
-		if (!config.dailiesModuleEnabled) return "Enable the Dailies module in SkyBlock first."
-		if (client.player == null) return "Join a world before opening the Dailies."
+		openBlockedReason(config)?.let { return it }
 		val bridge = XclipsenIrcBridgeClient.instance ?: return "Xclipsen is not ready yet."
 		client.gui.setScreen(DailiesScreen(parent, bridge))
 		return null
+	}
+
+	/** Why the Dailies cannot open now, or null. */
+	internal fun openBlockedReason(config: BridgeConfig): String? = when {
+		!config.dailiesModuleEnabled -> "Enable the Dailies module in SkyBlock first."
+		Minecraft.getInstance().player == null -> "Join a world before opening the Dailies."
+		else -> null
 	}
 
 	private fun settingsChanged() {

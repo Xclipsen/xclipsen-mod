@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge
 
+import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
 
@@ -13,8 +14,8 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
  */
 object XclipsenNebulaChrome {
 	const val PAD = XclipsenUiTokens.SPACING_MD
-	const val WINDOW_MAX_WIDTH = 760
-	const val WINDOW_MAX_HEIGHT = 440
+	const val WINDOW_MAX_WIDTH = 868
+	const val WINDOW_MAX_HEIGHT = 496
 	const val MARGIN = 16
 	const val SMALL_MARGIN = 6
 	const val SMALL_SCREEN_WIDTH = 480
@@ -61,13 +62,19 @@ object XclipsenNebulaChrome {
 	 * Draws the backdrop and the glass window, then pushes the pose that slides the window in while [open] (0..1, eased)
 	 * runs; the caller draws the window content and then calls [endWindow].
 	 */
-	fun beginWindow(context: GuiGraphicsExtractor, screenWidth: Int, screenHeight: Int, window: XclipsenPickerBounds, accent: XclipsenAccentPalette, open: Float) {
-		XclipsenNebulaBackdrop.draw(context, screenWidth, screenHeight, accent)
+	fun beginWindow(context: GuiGraphicsExtractor, screenWidth: Int, screenHeight: Int, window: XclipsenPickerBounds, open: Float) {
+		context.fill(0, 0, screenWidth, screenHeight, XclipsenUiTokens.NEBULA_BACKDROP)
 		val pose = context.pose()
 		pose.pushMatrix()
 		pose.translate(0f, (1f - open) * OPEN_SLIDE)
 		XclipsenShapes.roundedRect(context, window.left, window.top, window.right, window.bottom, XclipsenUiTokens.RADIUS_WINDOW, XclipsenMotion.fade(XclipsenUiTokens.NEBULA_WINDOW, open))
-		XclipsenShapes.roundedFrame(context, window.left, window.top, window.right, window.bottom, XclipsenUiTokens.RADIUS_WINDOW, XclipsenUiTokens.NEBULA_BORDER)
+		XclipsenShapes.roundedFrame(context, window.left, window.top, window.right, window.bottom, XclipsenUiTokens.RADIUS_WINDOW, XclipsenUiTokens.NEBULA_BORDER_STRONG)
+	}
+
+	/** The start of a menu window's open animation; 0 (none) when another menu window is already on screen, as on a tab change. */
+	fun openAnimationStart(): Long {
+		val current = Minecraft.getInstance().gui.screen()
+		return if (current is XclipsenNebulaScreen || current is XclipsenNebulaSubScreen) 0L else XclipsenMotion.now()
 	}
 
 	fun endWindow(context: GuiGraphicsExtractor) {
@@ -193,92 +200,5 @@ object XclipsenNebulaChrome {
 		if (maxWidth <= 0) return ""
 		if (font.width(text) <= maxWidth) return text
 		return font.plainSubstrByWidth(text, (maxWidth - font.width(ELLIPSIS)).coerceAtLeast(0)) + ELLIPSIS
-	}
-}
-
-/**
- * A row of pill tabs (the groups of a settings form): laid out once per label set and width, then drawn and hit-tested
- * from cached positions. [targets] are stable per-index hover and click targets.
- */
-class XclipsenNebulaTabs {
-	var labels: Array<String> = emptyArray()
-		private set
-	private var lefts = IntArray(0)
-	private var rights = IntArray(0)
-	var targets: Array<Target> = emptyArray()
-		private set
-
-	val count: Int get() = labels.size
-
-	/** One tab as a hover/click target. */
-	class Target(val index: Int)
-
-	/** Lays [source] out in [available] width: narrows the padding first so every label stays whole; trims only below that. */
-	fun layout(font: Font, source: List<String>, available: Int) {
-		if (source.isEmpty()) {
-			labels = emptyArray()
-			lefts = IntArray(0)
-			rights = IntArray(0)
-			targets = emptyArray()
-			return
-		}
-		val gaps = GAP * (source.size - 1)
-		val textWidth = source.sumOf { font.width(it) }
-		val textPad = ((available - gaps - textWidth) / (source.size * 2)).coerceAtMost(TEXT_PAD)
-		val fits = textPad >= MIN_TEXT_PAD
-		val equalWidth = (available - gaps) / source.size
-		lefts = IntArray(source.size)
-		rights = IntArray(source.size)
-		labels = Array(source.size) { "" }
-		if (targets.size != source.size) targets = Array(source.size) { Target(it) }
-		var x = 0
-		for ((index, label) in source.withIndex()) {
-			val tabWidth = if (fits) font.width(label) + textPad * 2 else equalWidth
-			lefts[index] = x
-			rights[index] = x + tabWidth
-			labels[index] = XclipsenNebulaChrome.trim(font, label, tabWidth - 4)
-			x += tabWidth + GAP
-		}
-	}
-
-	fun left(index: Int): Int = lefts[index]
-
-	fun right(index: Int): Int = rights[index]
-
-	/** The tab under [mouseX] in a strip drawn at [left], [top]; null outside. */
-	fun targetAt(left: Int, top: Int, mouseX: Int, mouseY: Int): Target? {
-		if (mouseY < top || mouseY >= top + HEIGHT) return null
-		for (index in labels.indices) if (mouseX >= left + lefts[index] && mouseX < left + rights[index]) return targets[index]
-		return null
-	}
-
-	/** Draws the strip at ([left], [top]): [active] in the accent gradient, [hovered] with the hover surface, [focused] ringed. */
-	fun draw(context: GuiGraphicsExtractor, font: Font, left: Int, top: Int, active: Int, hovered: Target?, focused: Int, accent: XclipsenAccentPalette) {
-		for (index in labels.indices) {
-			val tabLeft = left + lefts[index]
-			val tabRight = left + rights[index]
-			val isActive = index == active
-			val isHovered = hovered === targets[index]
-			if (isActive) {
-				XclipsenShapes.roundedRectGradient(context, tabLeft, top, tabRight, top + HEIGHT, XclipsenUiTokens.RADIUS_PILL, accent.accent, accent.gradientEnd)
-			} else if (isHovered) {
-				XclipsenShapes.roundedRect(context, tabLeft, top, tabRight, top + HEIGHT, XclipsenUiTokens.RADIUS_PILL, XclipsenUiTokens.NEBULA_CARD_HOVER)
-			}
-			val color = when {
-				isActive -> XclipsenUiTokens.NEBULA_TEXT_ON_ACCENT
-				isHovered -> XclipsenUiTokens.NEBULA_TEXT_PRIMARY
-				else -> XclipsenUiTokens.NEBULA_TEXT_MUTED
-			}
-			val label = labels[index]
-			context.text(font, label, (tabLeft + tabRight - font.width(label)) / 2, top + (HEIGHT - font.lineHeight) / 2 + 1, color, false)
-			if (index == focused) XclipsenNebulaControls.drawFocus(context, tabLeft, top, tabRight, top + HEIGHT, XclipsenUiTokens.RADIUS_CONTROL, accent)
-		}
-	}
-
-	companion object {
-		const val HEIGHT = 16
-		const val GAP = 4
-		const val TEXT_PAD = 8
-		const val MIN_TEXT_PAD = 3
 	}
 }

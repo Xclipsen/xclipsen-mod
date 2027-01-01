@@ -3,7 +3,7 @@ package de.xclipsen.ircbridge
 /**
  * Shared UI tokens. The first block holds the spacing and standard sizes of every screen and the neutral colours
  * outside the Nebula windows (HUD elements, container and in-world overlays, the colour picker's bevels and
- * cursor); the `NEBULA_*` block is the Purple Sky palette of the Nebula UI, whose accent variants derive from the
+ * cursor); the `NEBULA_*` block is the menu's nearly neutral dark palette, whose accent variants derive from the
  * configurable `uiAccentColor` through [accentPalette].
  */
 object XclipsenUiTokens {
@@ -30,37 +30,37 @@ object XclipsenUiTokens {
 
 	const val BUTTON_WIDTH = 100
 
-	// Nebula ("Purple Sky"). Surfaces keep the violet hue whatever the accent is; only accent-derived values follow it.
+	// The menu. Surfaces are neutral; the accent marks only what is on or selected.
 
-	/** Translucent dark-violet wash over the vanilla menu blur, below the glows and stars. */
-	const val NEBULA_BACKDROP = 0x8C0E081E.toInt()
+	/** The dim wash over the vanilla menu blur. */
+	const val NEBULA_BACKDROP = 0x66000000
 	/** The faint wash of a full-canvas screen (e.g. the HUD editor), which keeps the game readable below it. */
-	const val NEBULA_CANVAS_DIM = 0x380E081E
+	const val NEBULA_CANVAS_DIM = 0x38000000
 	/** The surface of a HUD element in the HUD editor, so an element without content stays visible and grabbable. */
 	const val NEBULA_HUD_ELEMENT = 0x26A78BFA
-	/** The glass window, rgba(20, 12, 40, 0.78). */
-	const val NEBULA_WINDOW = 0xC7140C28.toInt()
-	/** The category sidebar, darker than the window. */
-	const val NEBULA_SIDEBAR = 0xD90C071A.toInt()
-	/** A module card, rgba(255, 255, 255, 0.045). */
-	const val NEBULA_CARD = 0x0BFFFFFF
-	const val NEBULA_CARD_HOVER = 0x14FFFFFF
+	/** The window, almost opaque so the game never makes texts hard to read. */
+	const val NEBULA_WINDOW = 0xF2100D19.toInt()
+	/** A list pane beside the details. */
+	const val NEBULA_SIDEBAR = 0x0AFFFFFF
+	/** A row or card. */
+	const val NEBULA_CARD = 0x0CFFFFFF
+	const val NEBULA_CARD_HOVER = 0x18FFFFFF
 	/** Text fields, dropdown lists and other inset surfaces. */
-	const val NEBULA_INPUT = 0xB30A0616.toInt()
+	const val NEBULA_INPUT = 0x66000000
 	/** Popups and the detail layer over the cards in small windows; opaque, so rows below never show through a list. */
-	const val NEBULA_POPUP = 0xFF120A24.toInt()
+	const val NEBULA_POPUP = 0xFF17141F.toInt()
 	/** Switch track and slider rail when off or empty. */
-	const val NEBULA_TRACK = 0x33A78BFA
-	const val NEBULA_KNOB = 0xFFECE9F5.toInt()
+	const val NEBULA_TRACK = 0x26FFFFFF
+	const val NEBULA_KNOB = 0xFFFFFFFF.toInt()
 	const val NEBULA_KNOB_DISABLED = 0xFF6E6690.toInt()
 
-	const val NEBULA_BORDER = 0x29A78BFA
-	const val NEBULA_BORDER_STRONG = 0x52A78BFA
-	const val NEBULA_DIVIDER = 0x1AA78BFA
+	const val NEBULA_BORDER = 0x14FFFFFF
+	const val NEBULA_BORDER_STRONG = 0x30FFFFFF
+	const val NEBULA_DIVIDER = 0x16FFFFFF
 
-	const val NEBULA_TEXT_PRIMARY = 0xFFECE9F5.toInt()
-	const val NEBULA_TEXT_MUTED = 0xFF9D94BD.toInt()
-	const val NEBULA_TEXT_DISABLED = 0xFF5E5878.toInt()
+	const val NEBULA_TEXT_PRIMARY = 0xFFF2F0F8.toInt()
+	const val NEBULA_TEXT_MUTED = 0xFFABA6BF.toInt()
+	const val NEBULA_TEXT_DISABLED = 0xFF77728A.toInt()
 	const val NEBULA_TEXT_ON_ACCENT = 0xFFFFFFFF.toInt()
 	/** Destructive actions and errors: the shared error red. */
 	const val NEBULA_DANGER = TEXT_ERROR
@@ -68,11 +68,6 @@ object XclipsenUiTokens {
 	const val NEBULA_SUCCESS = 0xFF86E3B0.toInt()
 	/** A destructive button armed for its confirming click. */
 	const val NEBULA_DANGER_SURFACE = 0x59E07A7A
-
-	/** The third backdrop glow keeps the Purple Sky hue; the other two follow the accent ([XclipsenAccentPalette]). */
-	const val NEBULA_GLOW_DEEP = 0x2E4C1D95
-	const val NEBULA_STAR = 0xB4FFFFFF.toInt()
-	const val NEBULA_STAR_DIM = 0x5AE9E0FF
 
 	const val RADIUS_WINDOW = 8
 	const val RADIUS_CARD = 6
