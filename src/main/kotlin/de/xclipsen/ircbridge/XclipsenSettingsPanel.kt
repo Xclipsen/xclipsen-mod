@@ -585,6 +585,8 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 	fun tooltipFor(target: Any?): Component? {
 		val row = target as? SettingsRow ?: return null
 		val setting = row.setting ?: return null
+		// On the control itself the tooltip would cover the value that the wheel or the drag is changing.
+		if (row === restRow || row === dragRow) return null
 		if (setting is SoundSetting && isMuted(setting)) return MUTED_SOUND_TOOLTIP
 		// A label that did not fit is shown whole here.
 		val cut = rowLabels[row]?.let { it != setting.label } == true
