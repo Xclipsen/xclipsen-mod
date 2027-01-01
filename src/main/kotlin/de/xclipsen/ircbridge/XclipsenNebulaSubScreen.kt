@@ -964,7 +964,8 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 
 	/** Goes on with a drag from the canvas as one of [item]'s row once the pointer is over the list; true when it took over. */
 	protected fun dragToList(item: XclipsenNebulaList.Item, click: MouseButtonEvent): Boolean {
-		if (!listVisible() || click.x().toInt() !in listLeft until listRight) return false
+		// In a narrow window the list stands below the canvas, so the height counts too.
+		if (!listVisible() || click.x().toInt() !in listLeft until listRight || click.y().toInt() !in listRowsTop() until listBottom) return false
 		list.startDrag(item)
 		return list.drag(click.x(), click.y(), listRowsTop(), listBottom - LIST_INSET)
 	}
