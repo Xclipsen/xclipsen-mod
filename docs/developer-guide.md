@@ -525,7 +525,8 @@ button("Manage Profiles", description = "Create, edit and switch the activity pr
    `Category › Module`, taken from the `ConfigSection`. The one
    exception is the Macro Launcher (`MacroLauncherScreen`): its key opens it in game, so `backScreen()` returns its
    parent (the game).
-4. **Local only.** No packets, no container clicks, no commands sent from a screen.
+4. **Local only.** No packets, no container clicks, no commands sent from a screen. The one exception (la, 2027-01-01) is
+   "Warp there" in the Macros window: a click closes the window, and `MacroLauncher` then sends exactly one `/warp`.
 5. **Save, then refresh the parent.** Edit your own copy, persist with `mod.saveAndApplyConfig(config)` inside
    `save(closing)`, and call `notifyParentConfigChanged()` so the ClickGUI reloads its working copy.
 

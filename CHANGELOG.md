@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Macros window: "Warp there" on macros that work somewhere else, e.g. the Divan Treasure Macro in the Crystal Hollows. A click closes the window and sends one `/warp`; the macro does not start by itself.
+- Waypoints: the type only offers what differs: "Filled", "Filled and outlined" and "Outline only". "Highlight" looked like "Waypoint" and "Outlined Highlight" like "Outlined Waypoint"; saved and imported groups look as before.
 - Mob Model: the model "Mannequin" no longer freezes the game of everyone who sees it. Several players with models in view keep their own, so their legs walk instead of twitching, and a saved setting of another module no longer starts them over. While the mod backend is down, the mod asks it every 15 seconds instead of every tick.
 - Custom ESP: a rule for a block that is everywhere, e.g. stone or prismarine, marks the ones around you instead of those at the bottom of the world, also after you walked on.
 - Deployables: an Umberella or lantern whose stand appears late is tracked, too, and the "expires soon" alert no longer gets lost when the exact second is missed.

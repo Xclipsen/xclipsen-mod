@@ -18,6 +18,13 @@ class WaypointEditsTest {
 	private fun XclipsenWaypointGroup.points(names: String) = waypoints.filter { it.name in names }
 
 	@Test
+	fun `a waypoint type that looked like another one is read as that one`() {
+		val read = listOf("waypoint", "highlight", "outlined_waypoint", "OUTLINED_HIGHLIGHT", "Outline", "", null, "beam").map(XclipsenWaypointType::from)
+		val (filled, outlined, outline) = XclipsenWaypointType.entries
+		assertEquals(listOf(filled, filled, outlined, outlined, outline, filled, filled, filled), read)
+	}
+
+	@Test
 	fun `undo and redo step through the states and a new change drops the redo`() {
 		val history = UndoHistory(0, limit = 2)
 		assertNull(history.undo())

@@ -36,23 +36,19 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-enum class XclipsenWaypointType(val serializedName: String, val displayName: String) {
-	WAYPOINT("waypoint", "Waypoint"),
-	OUTLINED_WAYPOINT("outlined_waypoint", "Outlined Waypoint"),
-	HIGHLIGHT("highlight", "Highlight"),
-	OUTLINED_HIGHLIGHT("outlined_highlight", "Outlined Highlight"),
-	OUTLINE("outline", "Outline"),
+/** How a waypoint's block is drawn. [oldName]: a second type that looked the same, still read from configs and imports. */
+enum class XclipsenWaypointType(val serializedName: String, val displayName: String, private val oldName: String = serializedName) {
+	WAYPOINT("waypoint", "Filled", "highlight"),
+	OUTLINED_WAYPOINT("outlined_waypoint", "Filled and outlined", "outlined_highlight"),
+	OUTLINE("outline", "Outline only"),
 	;
 
 	val hasFill: Boolean get() = this != OUTLINE
-	val hasOutline: Boolean get() = this == OUTLINED_WAYPOINT || this == OUTLINED_HIGHLIGHT || this == OUTLINE
-	val hasBeacon: Boolean get() = this == WAYPOINT || this == OUTLINED_WAYPOINT
-
-	fun next(): XclipsenWaypointType = entries[(ordinal + 1) % entries.size]
+	val hasOutline: Boolean get() = this != WAYPOINT
 
 	companion object {
 		fun from(value: String?): XclipsenWaypointType = entries.firstOrNull {
-			it.serializedName.equals(value, ignoreCase = true) || it.name.equals(value, ignoreCase = true)
+			it.serializedName.equals(value, ignoreCase = true) || it.oldName.equals(value, ignoreCase = true)
 		} ?: WAYPOINT
 	}
 }
@@ -201,6 +197,9 @@ object WaypointFeature {
 	) {
 		val center = Vec3(x + 0.5, y + 0.5, z + 0.5)
 		val box = AABB(x.toDouble(), y.toDouble(), z.toDouble(), x + 1.0, y + 1.0, z + 1.0)
+
+		/** The block and its label above it, which stays when the block leaves the picture at the bottom. */
+		val cullBox: AABB = box.expandTowards(0.0, 1.0, 0.0)
 	}
 
 	private data class RuntimeGroup(
@@ -272,13 +271,7 @@ object WaypointFeature {
 		val temporary: Boolean = false,
 		val hideWithinSquared: Double = 0.0,
 		val showName: Boolean = true,
-	) {
-		val cullBox: AABB = if (type.hasBeacon) {
-			AABB(waypoint.x.toDouble(), waypoint.y.toDouble(), waypoint.z.toDouble(), waypoint.x + 1.0, max(BEACON_MAX_Y, waypoint.y + 1.0), waypoint.z + 1.0)
-		} else {
-			waypoint.box
-		}
-	}
+	)
 
 	private data class DistanceCandidate(val candidate: RenderCandidate, val distance: Double)
 
@@ -510,7 +503,7 @@ object WaypointFeature {
 			val waypoint = candidate.waypoint
 			// The selection is cached per chunk, so the group's hide range is checked against the live camera position every frame.
 			if (candidate.hideWithinSquared > 0.0 && waypoint.center.distanceToSqr(cameraPos) < candidate.hideWithinSquared) continue
-			if (!frustum.isVisible(candidate.cullBox)) continue
+			if (!frustum.isVisible(waypoint.cullBox)) continue
 			if (candidate.type.hasFill) {
 				val consumer = fillConsumer(candidate.throughWalls)
 				XclipsenWorldRenderUtils.drawFilledBox(
@@ -1509,7 +1502,6 @@ object WaypointFeature {
 	/** How often the "needs a block" groups re-check their blocks (4 times a second). */
 	private const val BLOCK_CHECK_INTERVAL_TICKS = 5
 	private const val DEFAULT_OUTLINE_WIDTH = 5.0f
-	private const val BEACON_MAX_Y = 320.0
 	private const val ROUTE_LINE_START_OFFSET = 0.2
 	private const val BASE_LABEL_SCALE = 0.025f
 	private const val LABEL_SCALE_DISTANCE = 10.0

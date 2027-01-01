@@ -12,7 +12,8 @@ import java.io.IOException
  * profile and loadout and one button ([MacroCanvas], [MacroCard]). Like any open screen it stops a running macro
  * (`BotScreenPolicy`, except the Hideonleaf Macro's trip to Galatea), so the macro it stopped stands on top with its
  * numbers and "Continue". A start closes every screen first: the macro starts on the next tick through
- * [MacroLauncher.start]. The screen itself sends nothing.
+ * [MacroLauncher.start]. The screen itself sends nothing; "Warp there" closes it as well, and [MacroLauncher] then sends that one
+ * `/warp`.
  */
 class MacroLauncherScreen(
 	parent: Screen?,
@@ -67,7 +68,7 @@ class MacroLauncherScreen(
 			val setup = macro.setup.of(config)
 			val card = MacroCard.of(
 				MacroLauncher.state(macro), on = macro.section.isEnabled(config), paused = macro === interrupted, fits = macro.place.fits(island),
-				place = macro.place.name, run = open?.takeIf { it.macro == macro.id }, last = MacroRuns.last(macro),
+				place = macro.place.name, warps = onSkyBlock && macro.place.warp != null, run = open?.takeIf { it.macro == macro.id }, last = MacroRuns.last(macro),
 			)
 			MacroEntry(
 				macro, card,
@@ -120,6 +121,10 @@ class MacroLauncherScreen(
 			MacroAction.STOP -> macro.stop()
 			MacroAction.CANCEL -> MacroLauncher.cancel(macro)
 			MacroAction.TURN_ON -> toggleModule(macro)
+			MacroAction.WARP -> {
+				MacroLauncher.requestWarp(macro)
+				minecraft.gui.setScreen(null)
+			}
 		}
 	}
 

@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.autominer.AutoMinerBot
 import de.xclipsen.ircbridge.autominer.AutoMinerDriver
 import de.xclipsen.ircbridge.autominer.CommissionMacro
 import de.xclipsen.ircbridge.autominer.RouteMiner
+import de.xclipsen.ircbridge.automation.SentCommands
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.divan.DivanTreasureMacro
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
@@ -28,7 +29,19 @@ import org.slf4j.LoggerFactory
 import java.util.Locale
 
 /** Where a macro works, as the Macros window names it; [fits] tells it from the island the player is on. */
-internal class MacroPlace(val name: String, val fits: (IslandType) -> Boolean)
+internal class MacroPlace(
+	val name: String,
+	/** The `/warp` that leads there ("Warp there"); null when the place is one of several. */
+	val warp: String? = null,
+	val fits: (IslandType) -> Boolean,
+) {
+	companion object {
+		val PRIVATE_ISLAND = MacroPlace("Private Island", "home") { it == IslandType.PRIVATE_ISLAND }
+		val GALATEA = MacroPlace("Galatea", "galatea") { it == IslandType.GALATEA }
+		val GLACITE_TUNNELS = MacroPlace("Glacite Tunnels", "camp") { it == IslandType.DWARVEN_MINES }
+		val CRYSTAL_HOLLOWS = MacroPlace("Crystal Hollows", "nucleus") { it == IslandType.CRYSTAL_HOLLOWS }
+	}
+}
 
 /**
  * One macro of the Macro Launcher. [isRunning] and [blocker] are cheap reads: the open launcher asks them every tick.
@@ -107,7 +120,6 @@ internal sealed interface MacroRowState {
 object MacroLauncher {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/macros")
 	private val MINING_ISLANDS = setOf(IslandType.GOLD_MINES, IslandType.DEEP_CAVERNS, IslandType.DWARVEN_MINES, IslandType.CRYSTAL_HOLLOWS)
-	private val GLACITE_TUNNELS = MacroPlace("Glacite Tunnels") { it == IslandType.DWARVEN_MINES }
 
 	private val openKey: KeyMapping = KeyMappingHelper.registerKeyMapping(
 		KeyMapping("key.xclipsen.macro_launcher", InputConstants.Type.KEYBOARD, InputConstants.KEY_B, XclipsenKeys.CATEGORY),
@@ -123,7 +135,7 @@ object MacroLauncher {
 		setup = MacroStart.EXPERIMENTS,
 		start = { _ -> ExperimentationTableFeature.startMacro()?.let { chat("Auto Experiments can't start: ${MacroRowState.sentence(it)}.") } },
 		stop = { ExperimentationTableFeature.stopMacro("Stopped from the Macro Launcher") },
-		place = MacroPlace("Private Island") { it == IslandType.PRIVATE_ISLAND },
+		place = MacroPlace.PRIVATE_ISLAND,
 		stopReason = { "" },
 	)
 
@@ -138,7 +150,7 @@ object MacroLauncher {
 		// The bot announces why it did not start itself.
 		start = { client -> HideonleafBot.start(client) },
 		stop = { HideonleafBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
-		place = MacroPlace("Galatea") { it == IslandType.GALATEA },
+		place = MacroPlace.GALATEA,
 		stopReason = { HideonleafBot.lastStopReason },
 		progress = HideonleafProfitTracker::runProgress,
 		preflight = HideonleafBot::loadoutProofStartProblem,
@@ -173,7 +185,7 @@ object MacroLauncher {
 		// The engine announces why it did not start itself.
 		start = { client -> AutoMinerBot.start(client, CommissionMacro) },
 		stop = { if (AutoMinerBot.isRunning(CommissionMacro)) AutoMinerBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
-		place = GLACITE_TUNNELS,
+		place = MacroPlace.GLACITE_TUNNELS,
 		stopReason = { AutoMinerBot.lastStopReason },
 		progress = { MacroProgress(CommissionMacro.claimed.toLong(), "commission") },
 	)
@@ -189,7 +201,7 @@ object MacroLauncher {
 		// The engine announces why it did not start itself.
 		start = { client -> AutoMinerBot.start(client, RouteMiner) },
 		stop = { if (AutoMinerBot.isRunning(RouteMiner)) AutoMinerBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
-		place = GLACITE_TUNNELS,
+		place = MacroPlace.GLACITE_TUNNELS,
 		stopReason = { AutoMinerBot.lastStopReason },
 		progress = { MacroProgress(AutoMinerBot.blocksMined.toLong(), "block") },
 	)
@@ -205,7 +217,7 @@ object MacroLauncher {
 		// The macro announces why it did not start itself.
 		start = { client -> DivanTreasureMacro.start(client) },
 		stop = { DivanTreasureMacro.stop("stopped from the Macro Launcher", BotStopCause.USER) },
-		place = MacroPlace("Crystal Hollows") { it == IslandType.CRYSTAL_HOLLOWS },
+		place = MacroPlace.CRYSTAL_HOLLOWS,
 		stopReason = { DivanTreasureMacro.lastStopReason },
 		progress = { MacroProgress(DivanTreasureMacro.finds.toLong(), "treasure") },
 	)
@@ -221,7 +233,7 @@ object MacroLauncher {
 		// The bot announces why it did not start itself.
 		start = { client -> MobKillingBot.start(client) },
 		stop = { MobKillingBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
-		place = MacroPlace("Most islands", MobKillingBot::isOpenIsland),
+		place = MacroPlace("Most islands", fits = MobKillingBot::isOpenIsland),
 		stopReason = { MobKillingBot.lastStop },
 		progress = { LootTracker.snapshot(LootScope.Run, sellOffer = false, maxDrops = 0).let { MacroProgress(it.kills, "kill", it.profit) } },
 	)
@@ -249,6 +261,8 @@ object MacroLauncher {
 
 	/** The macro a launcher click asked to start; it starts on the next tick, once the launcher has closed. */
 	private var pendingStart: LauncherMacro? = null
+	/** The `/warp` a launcher click asked for; it goes out once the launcher has closed. */
+	private var pendingWarp: String? = null
 	/** `/xclipsen macros` ran: open the launcher on the next tick, after the chat screen closed. */
 	private var pendingOpen = false
 	/** The macro whose start waits for its [LauncherMacro.prepare] step or its loadout swap. */
@@ -266,6 +280,7 @@ object MacroLauncher {
 			pendingStart = null
 			startNow(client, macro)
 		}
+		pendingWarp?.let { warpNow(client, it) }
 		var pressed = false
 		while (openKey.consumeClick()) pressed = true
 		if (pendingOpen) {
@@ -282,6 +297,7 @@ object MacroLauncher {
 	 */
 	fun onWorldChange() {
 		pendingStart = null
+		pendingWarp = null
 		pendingOpen = false
 	}
 
@@ -438,6 +454,11 @@ object MacroLauncher {
 		pendingStart = macro
 	}
 
+	/** "Warp there": one `/warp` to where [macro] works, nothing more; the player starts it there. */
+	internal fun requestWarp(macro: LauncherMacro) {
+		pendingWarp = macro.place.warp
+	}
+
 	/** The key's current binding for the launcher's header, e.g. "B". */
 	fun keyName(): String = if (openKey.isUnbound) "unbound" else openKey.translatedKeyMessage.string
 
@@ -489,6 +510,24 @@ object MacroLauncher {
 		val state = state(macro)
 		if (state == MacroRowState.Running || state == MacroRowState.Starting) return
 		start(client, macro)
+	}
+
+	/** Sends the one `/warp` of a click, with the usual distance to the command before it. */
+	private fun warpNow(client: Minecraft, destination: String) {
+		val player = client.player
+		if (player == null || client.gui.screen() != null || !LocationTracker.isOnHypixelSkyBlock) {
+			pendingWarp = null
+			return
+		}
+		val busy = macros.firstOrNull { it === preparing || it.isRunning() }
+		if (busy != null) {
+			pendingWarp = null
+			return chat("no warp while ${busy.label} ${if (busy === preparing) "gets ready" else "runs"}.")
+		}
+		if (!SentCommands.maySend(System.currentTimeMillis())) return
+		pendingWarp = null
+		PathBot.stop("you warp", BotStopCause.USER)
+		player.connection.sendCommand("warp $destination")
 	}
 
 	private fun chat(message: String) {
