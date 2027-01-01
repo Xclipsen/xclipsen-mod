@@ -55,7 +55,7 @@ internal object SystemSettings {
 				}
 			}
 		}
-		group("Backend sync") {
+		group("Mod backend") {
 			toggle(
 				"Backend Sync",
 				{ it.backendSyncEnabled },
@@ -63,9 +63,8 @@ internal object SystemSettings {
 				description = "Keeps your macro runs and a backup of your settings in the mod backend, for your Minecraft account only.",
 			)
 			paragraph {
-				"Sent: finished macro runs (macro, island, times, why it stopped, kills and profit where measured) and a backup of your settings " +
-					"with waypoints, ESP rules, profiles and HUD places, and of your progress (visitors, dailies, slayer meter, Fairy Souls, games). " +
-					"Never sent: chat, names of other players, where you are, tokens and server addresses."
+				"Sent: finished macro runs (macro, island, times, result) and a backup of your settings, with waypoints, ESP rules and " +
+					"profiles, and of your progress. Never sent: chat, names of other players, your position, tokens and server addresses."
 			}
 			paragraph { PlayerSync.statusText(it.backendSyncEnabled) }
 			actions(

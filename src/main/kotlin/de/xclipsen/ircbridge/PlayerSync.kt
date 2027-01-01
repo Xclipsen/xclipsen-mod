@@ -109,6 +109,11 @@ internal object PlayerSync {
 	/** Why the last request failed, for the settings; null while all is well. */
 	private var problem: String? = null
 
+	/** Counts the deletes, so that a backup read before one is not sent after it. */
+	private var deletes = 0
+	/** How the last delete went, shown while the switch is off. */
+	private var deleted: String? = null
+
 	/** The backups the settings offer, newest first; null until they were asked for. */
 	var versions: List<BackupVersion>? = null
 		private set
@@ -147,7 +152,7 @@ internal object PlayerSync {
 
 	fun statusText(enabled: Boolean): String {
 		val mod = XclipsenIrcBridgeClient.instance
-		if (!enabled) return "Off. Nothing is sent."
+		if (!enabled) return listOfNotNull("Off. Nothing is sent.", deleted).joinToString(" ")
 		if (mod == null || mod.backendBridge().modCredential() == null) return "Waiting for the sign-in. ${mod?.modBackendLoginHint().orEmpty()}"
 		val waiting = MacroRuns.unsentCount()
 		val stored = file.storedAt?.get(SettingsSnapshot.Kind.SETTINGS.id)
@@ -209,12 +214,17 @@ internal object PlayerSync {
 	}
 
 	/** Deletes all runs and backups of the account in the backend. The switch is off by then, so nothing goes up again. */
-	fun deleteAll() = call("DELETE", "/api/sync", null) {
-		versions = null
-		unpick()
-		file = PlayerSyncFile()
-		saveFile()
-		problem = null
+	fun deleteAll() {
+		deletes++
+		backUpNow = false
+		deleted = "Deleting your runs and backups..."
+		call("DELETE", "/api/sync", null, { it }, { deleted = "Your data in the backend is NOT deleted: $problem. Try again later." }) {
+			versions = null
+			unpick()
+			file = PlayerSyncFile()
+			saveFile()
+			deleted = "Your runs and backups in the backend are deleted."
+		}
 	}
 
 	// endregion
@@ -245,6 +255,12 @@ internal object PlayerSync {
 		val known = file.hashes.orEmpty().toMap()
 		val skipped = refused.toSet()
 		val version = DebugUploadChannel.modVersion
+		val deletesBefore = deletes
+		// A backup the player asked for is tried again with the next round.
+		fun failedBackup(reply: ModBackendReply?) {
+			failed(reply)
+			if (!rested && deletes == deletesBefore) backUpNow = true
+		}
 		work({
 			kinds.firstNotNullOfOrNull { kind ->
 				val source = manager.snapshotSource(kind, id)
@@ -253,8 +269,10 @@ internal object PlayerSync {
 				val hash = SettingsSnapshot.hash(data)
 				if (hash == known[kind.id] || hash in skipped) null else Triple(kind, hash, SyncJson.backup(kind, hash, version, System.currentTimeMillis(), data).toString())
 			}
-		}) { backup ->
+		}, { failedBackup(null) }) { backup ->
 			val (kind, hash, body) = backup ?: return@work
+			// Switched off or deleted while the files were read: nothing goes up any more.
+			if (deletes != deletesBefore || XclipsenIrcBridgeClient.instance?.config()?.backendSyncEnabled != true) return@work
 			// The other kind follows right away.
 			fun goOn() {
 				if (!rested) backUpNow = kinds.last() != kind
@@ -276,34 +294,42 @@ internal object PlayerSync {
 						problem = if (reply.status == 413) "The ${kind.id} are too large for a backup" else "The backend refused the ${kind.id} backup"
 						goOn()
 					}
-					else -> failed(reply)
+					else -> failedBackup(reply)
 				}
 			}
 		}
 	}
 
-	/** A request of the settings page: [prepare] reads the answer off the client thread, [done] gets it there. */
-	private fun <T> call(method: String, path: String, body: String?, prepare: (String) -> T, done: (T) -> Unit) {
-		request(method, path, body, { reply -> if (reply?.status == 200) runCatching { prepare(reply.body) }.getOrNull() else null }) { reply, prepared ->
-			if (prepared == null) failed(reply) else {
-				done(prepared)
+	/** A request of the settings page: [prepare] reads the answer off the client thread, [done] gets it there, or [onFailure] runs with [problem] set. */
+	private fun <T> call(method: String, path: String, body: String?, prepare: (String) -> T, onFailure: () -> Unit = {}, done: (T) -> Unit) {
+		val read = { reply: ModBackendReply? -> if (reply?.status == 200) runCatching { prepare(reply.body) }.getOrNull() else null }
+		request(method, path, body, read, onFailure) { reply, prepared ->
+			if (prepared == null) {
+				failed(reply)
+				onFailure()
+			} else {
 				succeeded()
+				done(prepared)
 			}
 		}
 	}
 
-	private fun call(method: String, path: String, body: String?, done: (String) -> Unit) = call(method, path, body, { it }, done)
+	private fun call(method: String, path: String, body: String?, done: (String) -> Unit) = call(method, path, body, { it }, done = done)
 
-	private fun request(method: String, path: String, body: String?, done: (ModBackendReply?) -> Unit) = request(method, path, body, {}) { reply, _ -> done(reply) }
+	private fun request(method: String, path: String, body: String?, done: (ModBackendReply?) -> Unit) = request(method, path, body, {}, {}) { reply, _ -> done(reply) }
 
-	private fun <T> request(method: String, path: String, body: String?, prepare: (ModBackendReply?) -> T, done: (ModBackendReply?, T) -> Unit) {
+	/** [done] gets the answer, or null without one; [onFailure] runs when the request could not even start. */
+	private fun <T> request(method: String, path: String, body: String?, prepare: (ModBackendReply?) -> T, onFailure: () -> Unit, done: (ModBackendReply?, T) -> Unit) {
 		val bridge = XclipsenIrcBridgeClient.instance?.backendBridge() ?: return
 		val generation = ClientSessionLifecycle.snapshot()
-		work({ bridge.callModBackend(method, path, body, generation).let { it to prepare(it) } }) { (reply, prepared) -> done(reply, prepared) }
+		work({ bridge.callModBackend(method, path, body, generation).let { it to prepare(it) } }, {
+			failed(null)
+			onFailure()
+		}) { (reply, prepared) -> done(reply, prepared) }
 	}
 
-	/** Runs [task] on the worker and [done] with its result on the client thread, unless the account changed meanwhile. */
-	private fun <T> work(task: () -> T, done: (T) -> Unit) {
+	/** Runs [task] on the worker and [done] with its result, or [onFailure], on the client thread, unless the account changed meanwhile. */
+	private fun <T> work(task: () -> T, onFailure: () -> Unit, done: (T) -> Unit) {
 		val id = profileId
 		busy = true
 		try {
@@ -312,11 +338,11 @@ internal object PlayerSync {
 				Minecraft.getInstance().execute {
 					busy = false
 					if (id != profileId) return@execute
-					result.fold(done) { failed(null) }
+					result.fold(done) { onFailure() }
 				}
 			}
 		} catch (_: RejectedExecutionException) {
-			busy = false
+			onFailure()
 		}
 	}
 
@@ -337,6 +363,7 @@ internal object PlayerSync {
 		profileId = id
 		file = store.load(path(id)) ?: PlayerSyncFile()
 		versions = null
+		deleted = null
 		unpick()
 		nextAt = 0L
 		nextCheckAt = System.currentTimeMillis() + CHECK_MS
