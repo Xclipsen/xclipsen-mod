@@ -463,7 +463,9 @@ class EspRule {
 
 		fun duplicate(rule: EspRule): EspRule = rule.copy().also {
 			it.id = UUID.randomUUID().toString()
-			if (rule.name.isNotBlank()) it.name = cleanText("${rule.name} Copy", MAX_NAME_LENGTH)
+			if (rule.name.isBlank()) return@also
+			it.name = cleanText("${rule.name} Copy", MAX_NAME_LENGTH)
+			if (rule.name == rule.targetLabel) it.targetLabel = it.name
 		}
 
 		/** Target kinds whose filter is mandatory; MOB treats a blank filter as "every mob". */

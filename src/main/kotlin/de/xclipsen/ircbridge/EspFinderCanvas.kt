@@ -9,6 +9,7 @@ import net.minecraft.network.chat.Component
 import net.minecraft.world.entity.EntityTypes
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /**
@@ -22,8 +23,10 @@ internal class EspFinderCanvas(
 	private val rules: () -> List<EspRule>,
 	private val animationsEnabled: () -> Boolean,
 	private val onPick: (Entry) -> Unit,
-	/** A click that hit no result, so the screen can give the field its cursor back. */
-	private val onMiss: () -> Unit,
+	/** A result is dragged away with the button held; true when the screen goes on with the drag. */
+	private val onDrag: (Entry, MouseButtonEvent) -> Boolean,
+	/** A press anywhere in here, so the screen can give the field its cursor back. */
+	private val onPress: () -> Unit,
 ) : XclipsenNebulaSubScreen.DetailCanvas {
 	/** One result; [create] makes its rule, [rule] is an existing one to open. Without both it only informs. */
 	class Entry(
@@ -60,6 +63,10 @@ internal class EspFinderCanvas(
 	private var noteWidth = -1
 	private var scroll = 0
 	private var area = XclipsenPickerBounds(0, 0, 0, 0)
+	/** The result under a held left button; picked when the button comes up on it. */
+	private var pressed: Entry? = null
+	private var pressX = 0.0
+	private var pressY = 0.0
 
 	private val mobs: List<EspFinder.Named> by lazy {
 		BuiltInRegistries.ENTITY_TYPE.filter { it !== EntityTypes.PLAYER }
@@ -80,6 +87,7 @@ internal class EspFinderCanvas(
 		this.retargeting = retargeting
 		choice = null
 		hovered = null
+		pressed = null
 		scroll = 0
 		refresh("")
 	}
@@ -334,14 +342,27 @@ internal class EspFinderCanvas(
 	}
 
 	override fun mouseClicked(click: MouseButtonEvent, doubled: Boolean): Boolean {
-		val entry = entryAt(click.x().toInt(), click.y().toInt())?.takeIf(Entry::usable)
-		if (entry == null || click.button() != 0) onMiss() else onPick(entry)
+		pressed = entryAt(click.x().toInt(), click.y().toInt())?.takeIf { it.usable && click.button() == 0 }
+		pressX = click.x()
+		pressY = click.y()
+		// The field keeps its cursor: leaving it would close the results.
+		onPress()
 		return true
 	}
 
-	override fun mouseDragged(click: MouseButtonEvent, offsetX: Double, offsetY: Double): Boolean = false
+	override fun mouseDragged(click: MouseButtonEvent, offsetX: Double, offsetY: Double): Boolean {
+		val entry = pressed ?: return false
+		if (entry.create == null || retargeting || hypot(click.x() - pressX, click.y() - pressY) < DRAG_THRESHOLD) return true
+		if (onDrag(entry, click)) pressed = null
+		return true
+	}
 
-	override fun mouseReleased(click: MouseButtonEvent): Boolean = false
+	override fun mouseReleased(click: MouseButtonEvent): Boolean {
+		val entry = pressed ?: return false
+		pressed = null
+		entryAt(click.x().toInt(), click.y().toInt())?.takeIf { it.key == entry.key }?.let(onPick)
+		return true
+	}
 
 	override fun mouseScrolled(mouseX: Double, mouseY: Double, amount: Double): Boolean {
 		scroll = (scroll - (amount * XclipsenNebulaChrome.SCROLL_STEP).toInt()).coerceIn(0, maxScroll())
@@ -359,5 +380,6 @@ internal class EspFinderCanvas(
 		const val MAX_AROUND = 24
 		const val MAX_RANKED = 8
 		const val MAX_SKIN_ICONS = 128
+		const val DRAG_THRESHOLD = 4.0
 	}
 }
