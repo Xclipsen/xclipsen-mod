@@ -834,13 +834,21 @@ class CustomEspScreen(
 		if (it.islands.isEmpty() && island in EspRule.selectableIslands) it.islands += island.name
 	}
 
+	override fun openEntry(key: String) {
+		rules.firstOrNull { it.id == key }?.let(::showRule)
+	}
+
+	private fun showRule(rule: EspRule) {
+		openGroup(categoryOf(rule))
+		refreshList()
+		selectItem(itemFor(rule), open = true)
+		list.ensureSelectedVisible()
+	}
+
 	private fun pickResult(entry: EspFinderCanvas.Entry) {
 		entry.rule?.let { existing ->
 			stopFinding(restore = false)
-			openGroup(categoryOf(existing))
-			refreshList()
-			selectItem(itemFor(existing), open = true)
-			list.ensureSelectedVisible()
+			showRule(existing)
 			return
 		}
 		val made = entry.create?.invoke() ?: return

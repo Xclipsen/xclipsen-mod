@@ -23,7 +23,8 @@ import kotlin.math.abs
 /**
  * The Modules tab of the Xclipsen menu: the menu bar, the search, the filter chips and one list of modules. A click on a
  * module opens its settings right below its row; only one module is open at a time. Typing anywhere searches: the list
- * then shows the modules that match and every matching setting with its value, ready to change.
+ * then shows the modules that match, what other tabs have under that name ([MenuEntries]) and every matching setting
+ * with its value, ready to change. Modules with a star, or dragged to the top, stand above the others ([ModuleFavorites]).
  *
  * The window comes from [XclipsenNebulaChrome], the tabs from [XclipsenMenuBar] and the settings from the shared
  * [XclipsenSettingsPanel], embedded in the list and scrolled with it. Rows and chips are laid out when the size, filter,
@@ -62,7 +63,11 @@ class XclipsenNebulaScreen(
 		},
 	)
 	private var matches: List<SettingsSearchIndex.Match<ConfigSection>> = emptyList()
+	private var matchedQuery = ""
 	private val resultSections = IdentityHashMap<Setting, ConfigSection>()
+	/** Everything of the other tabs, read when a search starts, and what matches now. */
+	private var entries: List<MenuEntry> = emptyList()
+	private var entryMatches: List<MenuEntry> = emptyList()
 
 	// Window geometry, recomputed on init and resize.
 	private var window = XclipsenPickerBounds(0, 0, 0, 0)
@@ -81,8 +86,8 @@ class XclipsenNebulaScreen(
 	/** What was switched on when the On filter was chosen, so a module does not vanish while it is switched off. */
 	private var switchedOn: Set<ConfigSection> = emptySet()
 	private val rows = ArrayList<Row>()
-	/** The [rows] with a module, in order; keyboard focus counts them. */
-	private val moduleRows = ArrayList<Row>()
+	/** The [rows] without the captions, in order; keyboard focus counts them. */
+	private val itemRows = ArrayList<Row>()
 	private var rowsValid = false
 	private var scroll = 0
 	private var contentHeight = 0
@@ -107,6 +112,11 @@ class XclipsenNebulaScreen(
 
 	/** A held press on a module's switch, see [wipeTo]. */
 	private var wipe: Wipe? = null
+
+	/** A held press on a module's row: it opens the module when released, or drags it to the favorites. */
+	private var press: Press? = null
+	/** Where the favorites end in the scrolled content; 0 without any. */
+	private var favoritesBottom = 0
 
 	/** Keyboard focus: an index over the tabs, the chips, and the rows with the panel's rows after the open one. */
 	private var focusIndex = -1
@@ -221,6 +231,7 @@ class XclipsenNebulaScreen(
 		drawSearch(context, accent, mouseX, mouseY, delta)
 		drawChips(context, accent)
 		drawRows(context, accent, mouseX, mouseY, delta)
+		press?.takeIf { it.dragging }?.let { drawDrag(context, accent, it, mouseX, mouseY) }
 		if (statusText.isNotEmpty()) {
 			val color = if (statusError) XclipsenUiTokens.NEBULA_DANGER else XclipsenUiTokens.NEBULA_TEXT_MUTED
 			context.text(font, statusText, contentLeft, window.bottom - EDGE - font.lineHeight + 2, color, false)
@@ -232,7 +243,12 @@ class XclipsenNebulaScreen(
 		panel.drawPopups(context, mouseX, mouseY, delta)
 		if (!panel.anyPopupOpen()) {
 			val target = hover.target
-			val tooltip = if (target is Row) target.tooltip else panel.tooltipFor(target)
+			val tooltip = when {
+				press?.dragging == true -> null
+				target is Row && onStar(target, mouseX) -> STAR_TOOLTIP
+				target is Row -> target.tooltip
+				else -> panel.tooltipFor(target)
+			}
 			if (tooltip != null) context.setTooltipForNextFrame(font, tooltip, mouseX, mouseY)
 		}
 	}
@@ -277,13 +293,18 @@ class XclipsenNebulaScreen(
 			return
 		}
 		val right = rowRight()
-		val focused = if (keyboardFocus()) focusedModuleRow() else null
+		val focused = if (keyboardFocus()) focusedRow() else null
 		context.enableScissor(contentLeft - 1, top, contentRight, bottom)
 		for (index in rows.indices) {
 			val row = rows[index]
 			val y = top + row.top - scroll
 			if (y + row.height < top || y > bottom) continue
 			val section = row.section
+			if (row.entry != null) {
+				drawEntryRow(context, row, y, right, hover.amount(row))
+				if (row === focused) XclipsenNebulaControls.drawFocus(context, contentLeft, y, right, y + ROW_HEIGHT, XclipsenUiTokens.RADIUS_CONTROL, accent)
+				continue
+			}
 			if (section == null) {
 				context.text(font, row.name, contentLeft + 2, y + 4, XclipsenUiTokens.NEBULA_TEXT_DISABLED, false)
 				continue
@@ -306,6 +327,10 @@ class XclipsenNebulaScreen(
 					switchMotion.knob(section, enabled), true, hoverAmount > 0f, accent,
 				)
 			}
+			if (row.favorite || hoverAmount > 0f) {
+				val color = if (row.favorite) accent.accent else XclipsenMotion.lerpColor(XclipsenUiTokens.NEBULA_TEXT_MUTED and 0xFFFFFF, XclipsenUiTokens.NEBULA_TEXT_MUTED, hoverAmount)
+				XclipsenIcons.draw(context, XclipsenIcon.STAR, starLeft(), y + (ROW_HEIGHT - XclipsenIcons.SIZE) / 2, color)
+			}
 			for (line in row.description.indices) {
 				context.text(font, row.description[line], contentLeft + NAME_LEFT, y + ROW_HEIGHT + line * LINE_HEIGHT, XclipsenUiTokens.NEBULA_TEXT_MUTED, false)
 			}
@@ -314,6 +339,37 @@ class XclipsenNebulaScreen(
 		panel.draw(context, accent, mouseX, mouseY, delta, hover)
 		context.disableScissor()
 		XclipsenNebulaChrome.drawScrollbar(context, contentRight - 2, top, bottom, scroll, maxScroll(), contentHeight, accent)
+	}
+
+	/** Something of another tab: its name, what it is, and an arrow that says that it leads there. */
+	private fun drawEntryRow(context: GuiGraphicsExtractor, row: Row, y: Int, right: Int, hoverAmount: Float) {
+		XclipsenShapes.roundedRect(context, contentLeft, y, right, y + row.height, XclipsenUiTokens.RADIUS_CONTROL, XclipsenMotion.lerpColor(XclipsenUiTokens.NEBULA_CARD, XclipsenUiTokens.NEBULA_CARD_HOVER, hoverAmount))
+		val textY = y + (ROW_HEIGHT - font.lineHeight) / 2 + 1
+		context.text(font, row.name, contentLeft + NAME_LEFT, textY, XclipsenUiTokens.NEBULA_TEXT_PRIMARY, false)
+		if (row.summary.isNotEmpty()) context.text(font, row.summary, contentLeft + SUMMARY_LEFT, textY, XclipsenUiTokens.NEBULA_TEXT_DISABLED, false)
+		XclipsenIcons.draw(context, XclipsenIcon.CHEVRON_RIGHT, right - SWITCH_RIGHT - XclipsenIcons.SIZE, y + (ROW_HEIGHT - XclipsenIcons.SIZE) / 2, XclipsenUiTokens.NEBULA_TEXT_MUTED)
+	}
+
+	/** The dragged module at the pointer, and where it lands: between two favorites, or in the field above the list. */
+	private fun drawDrag(context: GuiGraphicsExtractor, accent: XclipsenAccentPalette, drag: Press, mouseX: Int, mouseY: Int) {
+		val slot = dropSlot(mouseX, mouseY)
+		val right = rowRight()
+		if (dropFieldShown()) {
+			val bottom = listClip.top + DROP_FIELD_HEIGHT
+			XclipsenShapes.roundedRect(context, contentLeft, listClip.top, right, bottom, XclipsenUiTokens.RADIUS_CONTROL, XclipsenUiTokens.NEBULA_POPUP)
+			if (slot >= 0) XclipsenShapes.roundedRect(context, contentLeft, listClip.top, right, bottom, XclipsenUiTokens.RADIUS_CONTROL, accent.selectedSurface)
+			XclipsenShapes.roundedFrame(context, contentLeft, listClip.top, right, bottom, XclipsenUiTokens.RADIUS_CONTROL, if (slot >= 0) accent.accent else accent.translucent)
+			XclipsenIcons.draw(context, XclipsenIcon.STAR, contentLeft + 4, listClip.top + (DROP_FIELD_HEIGHT - XclipsenIcons.SIZE) / 2, accent.accent)
+			context.text(font, DROP_FIELD_TEXT, contentLeft + NAME_LEFT, listClip.top + (DROP_FIELD_HEIGHT - font.lineHeight) / 2 + 1, XclipsenUiTokens.NEBULA_TEXT_PRIMARY, false)
+		} else if (slot >= 0) {
+			val favorites = rows.filter { it.favorite }
+			val line = listClip.top - scroll + (favorites.getOrNull(slot)?.let { it.top - 2 } ?: (favorites.last().top + favorites.last().height + 1))
+			context.fill(contentLeft, line, right, line + 1, accent.accent)
+		}
+		val left = mouseX + 6
+		val top = mouseY - ROW_HEIGHT / 2
+		XclipsenShapes.roundedRect(context, left, top, left + font.width(drag.section.label) + CHIP_PAD * 2, top + ROW_HEIGHT - 3, XclipsenUiTokens.RADIUS_CONTROL, XclipsenUiTokens.NEBULA_POPUP)
+		context.text(font, drag.section.label, left + CHIP_PAD, top + (ROW_HEIGHT - 3 - font.lineHeight) / 2 + 1, XclipsenUiTokens.NEBULA_TEXT_PRIMARY, false)
 	}
 
 	// endregion
@@ -349,6 +405,10 @@ class XclipsenNebulaScreen(
 	override fun mouseDragged(click: MouseButtonEvent, offsetX: Double, offsetY: Double): Boolean {
 		if (click.button() < 0) return false
 		if (grips.drag(click.x(), click.y()) || panel.mouseDragged(click)) return true
+		press?.let {
+			if (!searching() && (abs(click.x() - it.x) >= DRAG_START || abs(click.y() - it.y) >= DRAG_START)) it.dragging = true
+			return true
+		}
 		wipe?.let {
 			wipeTo(it, click.x().toInt(), click.y().toInt())
 			return true
@@ -359,6 +419,12 @@ class XclipsenNebulaScreen(
 	override fun mouseReleased(click: MouseButtonEvent): Boolean {
 		panel.mouseReleased()
 		wipe = null
+		press?.let {
+			press = null
+			if (it.dragging) drop(it.section, click.x().toInt(), click.y().toInt())
+			else itemRows.firstOrNull { row -> row.section == it.section }?.let(::toggleOpen)
+			return true
+		}
 		if (grips.release()) return true
 		if (click.button() < 0) return false
 		return super.mouseReleased(click)
@@ -393,6 +459,10 @@ class XclipsenNebulaScreen(
 		}
 		if (key == InputConstants.KEY_F && input.hasControlDown()) {
 			focusSearch()
+			return true
+		}
+		if (key == InputConstants.KEY_D && input.hasControlDown()) {
+			(focusedRow() ?: hover.target as? Row)?.section?.let(::toggleFavorite)
 			return true
 		}
 		if (searchField.isFocused && (key == InputConstants.KEY_DOWN || key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER)) {
@@ -443,17 +513,63 @@ class XclipsenNebulaScreen(
 	}
 
 	private fun clickRow(row: Row, mouseX: Int, mouseY: Int, button: Int) {
+		row.entry?.let {
+			if (button == InputConstants.MOUSE_BUTTON_LEFT) openEntry(it)
+			return
+		}
 		val section = row.section ?: return
 		val onSwitch = section.toggleable && mouseX >= rowRight() - SWITCH_RIGHT - XclipsenNebulaControls.SWITCH_WIDTH - 4
 		when {
 			button == InputConstants.MOUSE_BUTTON_RIGHT -> toggleModule(section)
 			button != InputConstants.MOUSE_BUTTON_LEFT -> Unit
+			onStar(row, mouseX) -> toggleFavorite(section)
 			onSwitch || !row.hasSettings -> {
 				toggleModule(section)
 				if (section.toggleable) wipe = Wipe(section.isEnabled(workingCopy), mouseX, mouseY)
 			}
-			else -> toggleOpen(row)
+			else -> press = Press(section, mouseX, mouseY)
 		}
+	}
+
+	private fun starLeft(): Int = rowRight() - SWITCH_RIGHT - XclipsenNebulaControls.SWITCH_WIDTH - STAR_GAP - XclipsenIcons.SIZE
+
+	private fun onStar(row: Row, mouseX: Int): Boolean = row.section != null && mouseX >= starLeft() - 3 && mouseX < starLeft() + XclipsenIcons.SIZE + 3
+
+	/** While a module is dragged and the favorites are scrolled away or there are none, a field above the list takes it. */
+	private fun dropFieldShown(): Boolean = favoritesBottom - scroll < ROW_HEIGHT
+
+	/** Where among the shown favorites a dragged module would land, or -1 where it would not become one. */
+	private fun dropSlot(mouseX: Int, mouseY: Int): Int {
+		if (mouseX < contentLeft || mouseX >= contentRight || mouseY < listClip.top - ROW_GAP) return -1
+		val favorites = rows.filter { it.favorite }
+		if (dropFieldShown()) return if (mouseY < listClip.top + DROP_FIELD_HEIGHT) favorites.size else -1
+		val y = mouseY - listClip.top + scroll
+		return if (y < favoritesBottom) favorites.count { y >= it.top + it.height / 2 } else -1
+	}
+
+	/** Drops a dragged module: among the favorites it becomes one, in the list below it is none any more. */
+	private fun drop(section: ConfigSection, mouseX: Int, mouseY: Int) {
+		ensureRows()
+		val slot = dropSlot(mouseX, mouseY)
+		if (slot >= 0) {
+			changeFavorites { ModuleFavorites.place(workingCopy, section, rows.filter { it.favorite }.getOrNull(slot)?.section) }
+		} else if (section.name in workingCopy.menuFavorites && listClip.contains(mouseX, mouseY)) {
+			toggleFavorite(section)
+		}
+	}
+
+	private fun toggleFavorite(section: ConfigSection) = changeFavorites { ModuleFavorites.toggle(workingCopy, section) }
+
+	/** The rows below the favorites stay where they are on screen, unless the list stands at its top. */
+	private fun changeFavorites(change: () -> Unit) {
+		ensureRows()
+		val before = favoritesBottom
+		change()
+		saveWorkingCopy("Failed to save the favorites.")
+		rowsValid = false
+		ensureRows()
+		if (scroll > 0) scroll = (scroll + favoritesBottom - before).coerceIn(0, maxScroll())
+		focusIndex = -1
 	}
 
 	/** A held press on a module's switch gives every module it is wiped over the same state; all of them are saved at once. */
@@ -482,14 +598,14 @@ class XclipsenNebulaScreen(
 
 	/** How many module rows come before the panel's rows: up to the open one, or all of them above search results. */
 	private fun rowsBeforePanel(): Int {
-		if (searching()) return moduleRows.size
-		val open = moduleRows.indexOfFirst { it.open }
-		return if (open < 0) moduleRows.size else open + 1
+		if (searching()) return itemRows.size
+		val open = itemRows.indexOfFirst { it.open }
+		return if (open < 0) itemRows.size else open + 1
 	}
 
 	private fun panelFocusStart(): Int = rowFocusStart() + rowsBeforePanel()
 
-	private fun focusCount(): Int = rowFocusStart() + moduleRows.size + panel.focusCount()
+	private fun focusCount(): Int = rowFocusStart() + itemRows.size + panel.focusCount()
 
 	/** [focusIndex] as the panel's own index, or -1 outside the panel. */
 	private fun panelFocus(): Int {
@@ -498,10 +614,10 @@ class XclipsenNebulaScreen(
 		return if (local >= 0 && local < panel.focusCount()) local else -1
 	}
 
-	private fun focusedModuleRow(): Row? {
+	private fun focusedRow(): Row? {
 		if (focusIndex < rowFocusStart() || panelFocus() >= 0) return null
 		val index = focusIndex - rowFocusStart()
-		return moduleRows.getOrNull(if (index >= rowsBeforePanel()) index - panel.focusCount() else index)
+		return itemRows.getOrNull(if (index >= rowsBeforePanel()) index - panel.focusCount() else index)
 	}
 
 	private fun moveFocus(direction: Int) {
@@ -513,7 +629,7 @@ class XclipsenNebulaScreen(
 
 	private fun setFocus(index: Int) {
 		focusIndex = index
-		focusedModuleRow()?.let { reveal(it.top, it.top + ROW_HEIGHT) }
+		focusedRow()?.let { reveal(it.top, it.top + ROW_HEIGHT) }
 		panel.focus = panelFocus()
 		panel.onFocusMoved()
 	}
@@ -522,10 +638,11 @@ class XclipsenNebulaScreen(
 		if (focusIndex < 0) return false
 		val tab = XclipsenMenuTab.entries.getOrNull(focusIndex)
 		val chip = chips.getOrNull(focusIndex - chipFocusStart())
-		val row = focusedModuleRow()
+		val row = focusedRow()
 		when {
 			tab != null -> openTab(tab)
 			chip != null -> chooseFilter(chip.filter)
+			row?.entry != null -> openEntry(row.entry)
 			row != null -> if (row.hasSettings) toggleOpen(row) else row.section?.let(::toggleModule)
 			else -> {
 				panel.focus = panelFocus()
@@ -542,7 +659,7 @@ class XclipsenNebulaScreen(
 			setFocus((focusIndex + direction).coerceIn(0, rowFocusStart() - 1))
 			return
 		}
-		val row = focusedModuleRow()
+		val row = focusedRow()
 		if (row != null) {
 			if (row.hasSettings && row.open != (direction > 0)) toggleOpen(row)
 			return
@@ -562,6 +679,11 @@ class XclipsenNebulaScreen(
 		}
 		val blocked = tab.blockedReason(mod)
 		if (blocked != null) setStatus(blocked, true) else actions.saveAndOpen { parent -> tab.open(mod, parent) }
+	}
+
+	private fun openEntry(entry: MenuEntry) {
+		val blocked = entry.tab.blockedReason(mod)
+		if (blocked != null) setStatus(blocked, true) else actions.saveAndOpen { parent -> entry.open(mod, parent) }
 	}
 
 	private fun chooseFilter(next: ModuleFilter) {
@@ -605,10 +727,10 @@ class XclipsenNebulaScreen(
 		val offset = row.top - scroll
 		open(if (row.open) null else section)
 		ensureRows()
-		val placed = moduleRows.firstOrNull { it.section == section } ?: return
+		val placed = itemRows.firstOrNull { it.section == section } ?: return
 		scroll = (placed.top - offset).coerceIn(0, maxScroll())
 		if (placed.open) reveal(placed.top, placed.top + placed.height)
-		focusIndex = if (focusIndex < 0) -1 else rowFocusStart() + moduleRows.indexOf(placed)
+		focusIndex = if (focusIndex < 0) -1 else rowFocusStart() + itemRows.indexOf(placed)
 	}
 
 	/** Shows [setting], a search result, among the other settings of its module. */
@@ -627,8 +749,11 @@ class XclipsenNebulaScreen(
 	}
 
 	private fun onQueryChanged() {
-		val wasSearching = searching()
+		val wasSearching = matchedQuery.isNotBlank()
+		matchedQuery = searchField.value
 		matches = searchIndex.filter(searchField.value)
+		if (!wasSearching && searching()) entries = MenuEntries.all(workingCopy, DailiesFeature.selectedTasks())
+		entryMatches = MenuEntries.find(entries, searchField.value)
 		resultSections.clear()
 		if (searchField.value.isBlank()) {
 			if (wasSearching || panel.form == null) panel.setForm(moduleOf(openSection))
@@ -772,24 +897,46 @@ class XclipsenNebulaScreen(
 	private fun buildRows() {
 		rowsValid = true
 		rows.clear()
-		moduleRows.clear()
+		itemRows.clear()
 		if (searching()) {
 			val modules = matches.filter { it.moduleMatches }
 			if (modules.isNotEmpty()) rows += Row(null, MODULES_CAPTION)
 			for (match in modules) addModuleRow(match.key, open = false)
+			if (entryMatches.isNotEmpty()) {
+				val shown = entryMatches.take(MenuEntries.LIMIT)
+				rows += Row(null, if (entryMatches.size > shown.size) "$ENTRIES_CAPTION · ${shown.size} of ${entryMatches.size}" else ENTRIES_CAPTION)
+				for (entry in shown) addEntryRow(entry)
+			}
 			if (resultSections.isNotEmpty()) rows += Row(null, SETTINGS_CAPTION)
 			return
 		}
-		for (section in filtered()) addModuleRow(section, section == openSection)
+		val sections = filtered()
+		val favorites = ModuleFavorites.of(workingCopy).filter { it in sections }
+		if (favorites.isNotEmpty()) {
+			rows += Row(null, FAVORITES_CAPTION)
+			for (section in favorites) addModuleRow(section, section == openSection)
+			if (favorites.size < sections.size) rows += Row(null, OTHERS_CAPTION)
+		}
+		for (section in sections) if (section !in favorites) addModuleRow(section, section == openSection)
+	}
+
+	private fun addEntryRow(entry: MenuEntry) {
+		val room = rowRight() - SWITCH_RIGHT - XclipsenIcons.SIZE - 6 - contentLeft
+		val showDetail = room - SUMMARY_LEFT >= SUMMARY_MIN_WIDTH
+		val row = Row(null, XclipsenNebulaChrome.trim(font, entry.name, (if (showDetail) SUMMARY_LEFT - 8 else room) - NAME_LEFT), entry)
+		if (showDetail) row.summary = XclipsenNebulaChrome.trim(font, entry.detail, room - SUMMARY_LEFT) else row.tooltip = Component.literal(entry.detail)
+		rows += row
+		itemRows += row
 	}
 
 	private fun addModuleRow(section: ConfigSection, open: Boolean) {
-		val switchLeft = rowRight() - SWITCH_RIGHT - if (section.toggleable) XclipsenNebulaControls.SWITCH_WIDTH + 8 else 0
-		val summaryRoom = switchLeft - contentLeft - SUMMARY_LEFT
+		val textRight = starLeft() - 6
+		val summaryRoom = textRight - contentLeft - SUMMARY_LEFT
 		val showSummary = summaryRoom >= SUMMARY_MIN_WIDTH
-		val nameRight = if (showSummary) contentLeft + SUMMARY_LEFT - 8 else switchLeft
+		val nameRight = if (showSummary) contentLeft + SUMMARY_LEFT - 8 else textRight
 		val row = Row(section, XclipsenNebulaChrome.trim(font, section.label, nameRight - contentLeft - NAME_LEFT))
 		row.open = open
+		row.favorite = section.name in workingCopy.menuFavorites
 		row.hasSettings = ModuleSettingsRegistry.of(section) != null
 		if (showSummary) row.summary = XclipsenNebulaChrome.trim(font, section.summary, summaryRoom)
 		if (open) {
@@ -799,21 +946,23 @@ class XclipsenNebulaScreen(
 			row.tooltip = Component.literal(section.description)
 		}
 		rows += row
-		moduleRows += row
+		itemRows += row
 	}
 
 	private fun placeRows() {
 		var y = 0
 		panelTop = 0
+		favoritesBottom = 0
 		for (row in rows) {
 			row.top = y
 			row.height = when {
-				row.section == null -> CAPTION_HEIGHT
+				row.isCaption -> CAPTION_HEIGHT
 				row.open -> ROW_HEIGHT + row.description.size * LINE_HEIGHT + PANEL_GAP + panelHeight + PANEL_BOTTOM
 				else -> ROW_HEIGHT
 			}
 			if (row.open) panelTop = y + row.height - PANEL_BOTTOM - panelHeight
-			y += row.height + if (row.section == null) 0 else ROW_GAP
+			y += row.height + if (row.isCaption) 0 else ROW_GAP
+			if (row.favorite && !searching()) favoritesBottom = y
 		}
 		if (searching() && resultSections.isNotEmpty()) {
 			panelTop = y
@@ -835,7 +984,7 @@ class XclipsenNebulaScreen(
 
 	private fun revealOpenModule() {
 		ensureRows()
-		moduleRows.firstOrNull { it.open }?.let { reveal(it.top, it.top + it.height) }
+		itemRows.firstOrNull { it.open }?.let { reveal(it.top, it.top + it.height) }
 	}
 
 	/** What lies under the pointer: a tab, the search, a chip, a module's row or a row of the panel. */
@@ -851,8 +1000,8 @@ class XclipsenNebulaScreen(
 		if (!listClip.contains(mouseX, mouseY) || mouseX >= rowRight()) return null
 		panel.targetAt(mouseX, mouseY)?.let { return it }
 		val contentY = mouseY - listClip.top + scroll
-		for (index in moduleRows.indices) {
-			val row = moduleRows[index]
+		for (index in itemRows.indices) {
+			val row = itemRows[index]
 			if (contentY >= row.top && contentY < row.top + ROW_HEIGHT) return row
 		}
 		return null
@@ -876,8 +1025,10 @@ class XclipsenNebulaScreen(
 	/** One filter chip with its place on screen. */
 	private class Chip(val filter: ModuleFilter, val count: String, val left: Int, val top: Int, val right: Int)
 
-	/** One row of the list, a module or (without [section]) a caption; [top] is relative to the scrolled content. */
-	private class Row(val section: ConfigSection?, val name: String) {
+	/** One row of the list: a module, an [entry] of another tab, or a caption; [top] is relative to the scrolled content. */
+	private class Row(val section: ConfigSection?, val name: String, val entry: MenuEntry? = null) {
+		val isCaption: Boolean get() = section == null && entry == null
+		var favorite = false
 		var summary = ""
 		var description: List<String> = emptyList()
 		var tooltip: Component? = null
@@ -889,6 +1040,10 @@ class XclipsenNebulaScreen(
 
 	private class Wipe(val on: Boolean, var x: Int, var y: Int)
 
+	private class Press(val section: ConfigSection, val x: Int, val y: Int) {
+		var dragging = false
+	}
+
 	private companion object {
 		val SEARCH_TARGET = Any()
 		/** How far apart the places are that a wipe looks at, in pixels; less than a row. */
@@ -897,6 +1052,11 @@ class XclipsenNebulaScreen(
 		const val NO_MATCHES = "No module or setting matches"
 		const val NO_MODULES = "No modules are on"
 		const val MODULES_CAPTION = "Modules"
+		const val ENTRIES_CAPTION = "On other tabs"
+		const val FAVORITES_CAPTION = "Favorites"
+		const val OTHERS_CAPTION = "Other modules"
+		const val DROP_FIELD_TEXT = "Drop it here to keep it on top"
+		val STAR_TOOLTIP: Component = Component.literal("Favorites stay on top of the list. Ctrl+D or dragging the module up does the same.")
 		const val SETTINGS_CAPTION = "Settings"
 
 		const val MAX_QUERY_LENGTH = 64
@@ -914,6 +1074,10 @@ class XclipsenNebulaScreen(
 		/** With less room the one-line summary is left out. */
 		const val SUMMARY_MIN_WIDTH = 120
 		const val SWITCH_RIGHT = 8
+		const val STAR_GAP = 7
+		const val DROP_FIELD_HEIGHT = 22
+		/** The pointer has to move this far before a press becomes a drag. */
+		const val DRAG_START = 4.0
 		const val LINE_HEIGHT = 10
 		const val PANEL_GAP = 5
 		const val PANEL_BOTTOM = 9

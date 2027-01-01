@@ -236,6 +236,15 @@ class DailiesScreen(
 		refreshList()
 	}
 
+	override fun openEntry(key: String) {
+		val task = DailiesFeature.task(key) ?: return
+		filter = Filter.ALL
+		collapsed.remove(task.group)
+		refreshList()
+		items[TASK_PREFIX + key]?.let { selectItem(it, open = true) }
+		list.ensureSelectedVisible()
+	}
+
 	override fun onListContextMenu(item: XclipsenNebulaList.Item, mouseX: Int, mouseY: Int) {
 		val key = item.key as String
 		val entries = ArrayList<XclipsenContextMenu.Entry>()
