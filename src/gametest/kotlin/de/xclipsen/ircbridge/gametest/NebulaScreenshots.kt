@@ -6,6 +6,7 @@ import de.xclipsen.ircbridge.BridgeConfig
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import de.xclipsen.ircbridge.XclipsenNebulaScreen
 import de.xclipsen.ircbridge.settings.SettingsRow
+import de.xclipsen.ircbridge.settings.SliderSetting
 import net.minecraft.client.Minecraft
 import java.util.UUID
 
@@ -37,6 +38,10 @@ object NebulaScreenshots : ScreenshotProvider {
 
 	private const val FLASH_CAPTURE_TICKS = 2
 	private const val HOVER_TICKS = 6
+	/** Longer than the pointer has to rest on a slider before the wheel changes it. */
+	private const val REST_TICKS = 8
+	/** So a click before does not count towards a double-click. */
+	private const val CLICK_PAUSE_TICKS = 8
 	/** In narrower rows a search result shows no path (see `XclipsenSettingsPanel`). */
 	private const val RESULT_PATH_MIN_ROW = 420
 
@@ -131,6 +136,13 @@ object NebulaScreenshots : ScreenshotProvider {
 			name = "nebula-spotify",
 			description = "Visuals with Spotify Lyrics selected: Lyrics Offset, Visible Lines and Show Cover",
 			needsWorld = true,
+		) { client -> openNebula(client, "VISUALS", "SPOTIFY_LYRICS") }
+
+		screens.register(
+			name = "nebula-gestures",
+			description = "The wheel over a slider, a double-click back to its default, and a wipe over several modules' switches",
+			needsWorld = true,
+			script = { restoringConfig { wheelAndWipe() } },
 		) { client -> openNebula(client, "VISUALS", "SPOTIFY_LYRICS") }
 
 		screens.register(
@@ -247,6 +259,42 @@ object NebulaScreenshots : ScreenshotProvider {
 		capture("jump")
 	}
 
+	private fun ScreenshotDriver.wheelAndWipe() {
+		fun offset(): String = nebula { it.sliderValue("Lyrics Offset") }
+		val row = nebula { it.revealSetting("Lyrics Offset") }
+		val initial = offset()
+		hover(row.left + 10.0, row.centerY)
+		waitTicks(REST_TICKS)
+		context.input.scroll(1.0)
+		waitTicks(2)
+		if (offset() != initial) throw AssertionError("The wheel over the label changed the slider to ${offset()}")
+		nebula { it.revealSetting("Lyrics Offset") }
+		val rail = nebula { it.railBox("Lyrics Offset") }
+		hover(rail.centerX + 1, rail.centerY)
+		waitTicks(REST_TICKS)
+		context.input.scroll(1.0)
+		waitTicks(2)
+		if (offset() == initial) throw AssertionError("The wheel over the rail did not change the slider")
+		capture("wheel")
+		click(rail.left + 1.0, rail.centerY)
+		val low = offset()
+		waitTicks(CLICK_PAUSE_TICKS)
+		doubleClick(rail.left + 1.0, rail.centerY)
+		waitTicks(2)
+		if (low == initial || offset() != initial) throw AssertionError("The double-click went from $low to ${offset()}, not to the default $initial")
+		parkAndCapture("reset")
+
+		val sections = nebula { it.cardSections() }
+		val open = sections.indexOf("SPOTIFY_LYRICS")
+		val wiped = if (open + 3 < sections.size) sections.subList(open + 1, open + 4) else sections.subList(open - 3, open)
+		val from = nebula { it.revealRow(wiped.last()); it.revealRow(wiped.first()) }
+		val to = nebula { it.rowBoxOf(wiped.last()) }
+		val wanted = !nebula { it.moduleOn(wiped.first()) }
+		drag(Pair(from.right - 24.0, from.centerY), Pair(to.right - 24.0, to.centerY)) { capture("wipe") }
+		waitTicks(2)
+		for (section in wiped) if (nebula { it.moduleOn(section) } != wanted) throw AssertionError("The wipe left $section at ${!wanted}")
+	}
+
 	private fun ScreenshotDriver.hoverFocusAndSound() {
 		val row = nebula { it.revealRow("COMMISSIONS") }
 		hover(row.left + 40.0, row.centerY)
@@ -324,10 +372,27 @@ internal class NebulaProbe(private val screen: XclipsenNebulaScreen) {
 		val height = Reflect.constant(XclipsenNebulaScreen::class.java, "ROW_HEIGHT") as Int
 		val top = Reflect.int(row, "top")
 		Reflect.call(screen, "reveal", top, top + height)
+		return rowBoxOf(section)
+	}
+
+	/** The box of that module's first line where it is now, without scrolling. */
+	fun rowBoxOf(section: String): Box {
+		val row = rows().firstOrNull { sectionOf(it) == section } ?: throw AssertionError("No row for $section")
+		val height = Reflect.constant(XclipsenNebulaScreen::class.java, "ROW_HEIGHT") as Int
+		val top = Reflect.int(row, "top")
 		val clipTop = Reflect.int(field("listClip")!!, "top")
 		val y = clipTop + top - Reflect.int(screen, "scroll")
 		return Box(Reflect.int(screen, "contentLeft"), y, Reflect.int(screen, "contentRight"), y + height)
 	}
+
+	fun moduleOn(section: String): Boolean {
+		val row = rows().first { sectionOf(it) == section }
+		return Reflect.call(Reflect.get(row, "section")!!, "isEnabled", field("workingCopy")) as Boolean
+	}
+
+	fun railBox(label: String): Box = PanelProbe(panel).railBox(label)
+
+	fun sliderValue(label: String): String = PanelProbe(panel).sliderValue(label, field("workingCopy") as BridgeConfig)
 
 	fun rowWidth(): Int = Reflect.call(panel, "rowWidth") as Int
 
@@ -374,6 +439,11 @@ internal class PanelProbe(private val panel: Any) {
 		val row = row(label, 0)
 		val box = boxOf(row)
 		return Box(Reflect.call(panel, "railLeft", row) as Int, box.top, Reflect.call(panel, "railRight", row) as Int, box.bottom)
+	}
+
+	fun sliderValue(label: String, config: BridgeConfig): String {
+		val setting = row(label, 0).setting as SliderSetting
+		return setting.format(setting.get(config))
 	}
 
 	private fun boxOf(row: SettingsRow): Box {

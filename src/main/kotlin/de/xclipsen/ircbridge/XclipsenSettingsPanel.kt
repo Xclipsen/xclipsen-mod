@@ -9,7 +9,9 @@ import de.xclipsen.ircbridge.settings.CellGridSetting
 import de.xclipsen.ircbridge.settings.ColorSetting
 import de.xclipsen.ircbridge.settings.DropdownSetting
 import de.xclipsen.ircbridge.settings.KeybindSetting
+import de.xclipsen.ircbridge.settings.ModuleSettings
 import de.xclipsen.ircbridge.settings.NoteSetting
+import de.xclipsen.ircbridge.settings.NumberSetting
 import de.xclipsen.ircbridge.settings.SearchListSetting
 import de.xclipsen.ircbridge.settings.Setting
 import de.xclipsen.ircbridge.settings.SettingsActionContext
@@ -20,6 +22,7 @@ import de.xclipsen.ircbridge.settings.SliderSetting
 import de.xclipsen.ircbridge.settings.SoundSetting
 import de.xclipsen.ircbridge.settings.TextSetting
 import de.xclipsen.ircbridge.settings.ToggleSetting
+import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.EditBox
@@ -30,6 +33,7 @@ import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.Style
 import net.minecraft.util.FormattedCharSequence
 import java.util.IdentityHashMap
+import kotlin.math.abs
 
 /**
  * The shared renderer and input handler of a declarative [SettingsForm]: the rows of every setting kind in columns
@@ -120,7 +124,24 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 	private var flashSetting: Setting? = null
 	private var flashStart = 0L
 
+	/** The slider row pressed last, so only two quick clicks on the same one reset it. */
+	private var pressedSlider: SettingsRow? = null
+	private val sliderDefaults = IdentityHashMap<SliderSetting, Double>()
+	/** A held press on a switch: every other switch it is wiped over gets the same state. */
+	private var wipe: Wipe? = null
+	/** The slider or number under the resting pointer, and since when; only then the wheel changes it. */
+	private var restRow: SettingsRow? = null
+	private var restSince = 0L
+	/** Where the pointer was when the wheel last scrolled the page: what scrolls under it there stays unchanged. */
+	private var scrolledX = Int.MIN_VALUE
+	private var scrolledY = Int.MIN_VALUE
+	/** Wheel turns smaller than a full step, from touchpads. */
+	private var wheelRemainder = 0.0
+
 	private val config: BridgeConfig get() = host.config
+
+	/** [settings]: the switches that were there at the press; ones that appear while wiping stay as they are. */
+	private class Wipe(val on: Boolean, val settings: Set<Setting>, var x: Int, var y: Int)
 
 	/** The popup search fields; the screen registers them as widgets once. */
 	val popupSearchFields: List<EditBox> = listOf(soundPopup.searchField, listPopup.searchField)
@@ -239,6 +260,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 	/** Draws the visible rows (scissored) and the scrollbar; [hover] is the screen's hover slot. */
 	fun draw(context: GuiGraphicsExtractor, accent: XclipsenAccentPalette, mouseX: Int, mouseY: Int, delta: Float, hover: XclipsenMotionSlot) {
 		val currentLayout = ensureLayout() ?: return
+		trackRest(mouseX, mouseY)
 		val keyboard = host.keyboardFocusVisible
 		val visibleTop = visibleTop()
 		val visibleBottom = visibleBottom()
@@ -344,7 +366,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 					row.valueWidth = maxOf(row.valueWidth, font.width(row.cachedText)).coerceAtMost((valueRight - fieldLeft) * 2 / 3)
 				}
 				context.text(font, row.cachedText, valueRight - font.width(row.cachedText), textY, valueColor, false)
-				XclipsenNebulaControls.drawSlider(context, railLeft(row), railRight(row), top + row.height / 2, setting.progress(config), enabled, hover > 0f || row === dragRow, accent)
+				XclipsenNebulaControls.drawSlider(context, railLeft(row), railRight(row), top + row.height / 2, setting.progress(config), enabled, hover > 0f || row === dragRow, accent, defaultOf(setting)?.let(setting::progressOf) ?: -1f)
 			}
 			is ColorSetting -> {
 				val value = setting.get(config)
@@ -563,6 +585,8 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 	fun tooltipFor(target: Any?): Component? {
 		val row = target as? SettingsRow ?: return null
 		val setting = row.setting ?: return null
+		// On the control itself the tooltip would cover the value that the wheel or the drag is changing.
+		if (row === restRow || row === dragRow) return null
 		if (setting is SoundSetting && isMuted(setting)) return MUTED_SOUND_TOOLTIP
 		// A label that did not fit is shown whole here.
 		val cut = rowLabels[row]?.let { it != setting.label } == true
@@ -651,6 +675,10 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 				return true
 			}
 		}
+		wipe?.let {
+			wipeTo(it, click.x().toInt(), click.y().toInt())
+			return true
+		}
 		val row = dragRow
 		val slider = row?.setting as? SliderSetting
 		if (row != null && slider != null) {
@@ -660,12 +688,88 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		return false
 	}
 
+	/** Gives every switch between the last place of the pointer and this one the state of the first; quick moves skip none. */
+	private fun wipeTo(wipe: Wipe, mouseX: Int, mouseY: Int) {
+		val steps = (maxOf(abs(mouseX - wipe.x), abs(mouseY - wipe.y)) / WIPE_STEP).coerceAtLeast(1)
+		var changed = false
+		for (step in 1..steps) {
+			val row = targetAt(wipe.x + (mouseX - wipe.x) * step / steps, wipe.y + (mouseY - wipe.y) * step / steps) as? SettingsRow ?: continue
+			val setting = row.setting as? ToggleSetting ?: continue
+			if (setting !in wipe.settings || !setting.isEnabled(config) || setting.get(config) == wipe.on) continue
+			setting.set(config, wipe.on)
+			switchMotion.start(setting, host.animationsEnabled)
+			changed = true
+		}
+		wipe.x = mouseX
+		wipe.y = mouseY
+		if (changed) onValueChanged()
+	}
+
 	fun mouseReleased() {
 		dragRow = null
+		wipe = null
 		colorPopup?.mouseReleased()
 	}
 
-	/** Scrolls an open popup (any open popup swallows the wheel) or the rows under the pointer. */
+	/**
+	 * What the wheel would change at this place: a slider on its rail or value, or a number field. Labels never, so most
+	 * of the page is free for scrolling.
+	 */
+	private fun wheelRowAt(mouseX: Int, mouseY: Int): SettingsRow? {
+		if (blocksPointer()) return null
+		val row = targetAt(mouseX, mouseY) as? SettingsRow ?: return null
+		val setting = row.setting ?: return null
+		val from = when (setting) {
+			is SliderSetting -> railLeft(row) - SLIDER_GRAB
+			is NumberSetting -> fieldLeft(row, setting)
+			else -> return null
+		}
+		return row.takeIf { mouseX >= from && setting.isEnabled(config) }
+	}
+
+	private fun trackRest(mouseX: Int, mouseY: Int) {
+		val scrolledHere = scrolledX != Int.MIN_VALUE && abs(mouseX - scrolledX) <= REST_RADIUS && abs(mouseY - scrolledY) <= REST_RADIUS
+		if (!scrolledHere) scrolledX = Int.MIN_VALUE
+		val row = if (scrolledHere) null else wheelRowAt(mouseX, mouseY)
+		if (row === restRow) return
+		restRow = row
+		restSince = XclipsenMotion.now()
+		wheelRemainder = 0.0
+	}
+
+	/** The wheel scrolled the page with the pointer there: until the pointer moves on, what comes under it is not changed. */
+	fun onPageScrolled(mouseX: Int, mouseY: Int) {
+		scrolledX = mouseX
+		scrolledY = mouseY
+		restRow = null
+	}
+
+	/** Steps the slider or number the pointer rests on, ten steps at once with Shift; false when the wheel is for the page. */
+	private fun wheelValue(mouseX: Int, mouseY: Int, amount: Double): Boolean {
+		val row = restRow ?: return false
+		if (row !== wheelRowAt(mouseX, mouseY) || XclipsenMotion.now() - restSince < REST_MILLIS) return false
+		wheelRemainder += amount
+		val turns = wheelRemainder.toInt()
+		if (turns == 0) return true
+		wheelRemainder -= turns
+		val steps = if (Minecraft.getInstance().hasShiftDown()) turns * SHIFT_STEPS else turns
+		when (val setting = row.setting) {
+			is SliderSetting -> {
+				setting.stepBy(config, steps)
+				onValueChanged()
+			}
+			is NumberSetting -> {
+				val box = textBoxes[setting] ?: return true
+				// The field's own responder stores the value.
+				box.value = setting.stepped(config, steps.toLong())
+				if (!box.isFocused) box.moveCursorToStart(false)
+			}
+			else -> Unit
+		}
+		return true
+	}
+
+	/** Scrolls an open popup (any open popup swallows the wheel), changes the value under the resting pointer or scrolls the rows. */
 	fun mouseScrolled(mouseX: Int, mouseY: Int, verticalAmount: Double): Boolean {
 		soundRow?.let { row ->
 			if (soundPopup.mouseScrolled(mouseX, mouseY, verticalAmount, popupBounds(row, SOUND_POPUP_WIDTH, XclipsenSearchListPopup.PREFERRED_HEIGHT))) return true
@@ -676,9 +780,10 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		dropdownRow?.let { row ->
 			if (dropdownPopup?.mouseScrolled(mouseX, mouseY, verticalAmount, fieldBounds(row), viewport) == true) return true
 		}
-		if (anyPopupOpen()) return true
+		if (anyPopupOpen() || wheelValue(mouseX, mouseY, verticalAmount)) return true
 		if (form != null && clip == null && mouseX >= left && mouseX < right + XclipsenNebulaChrome.PAD && mouseY >= top && mouseY < bottom) {
 			scroll = (scroll - (verticalAmount * XclipsenNebulaChrome.SCROLL_STEP).toInt()).coerceIn(0, maxScroll())
+			onPageScrolled(mouseX, mouseY)
 			return true
 		}
 		return false
@@ -714,6 +819,10 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 			closePopups()
 			return true
 		}
+		if (input.key() == InputConstants.KEY_DELETE) {
+			val slider = focusedRow()?.setting as? SliderSetting
+			if (slider != null && host.keyboardFocusVisible && slider.isEnabled(config) && resetSlider(slider)) return true
+		}
 		if (input.key() == InputConstants.KEY_RETURN || input.key() == InputConstants.KEY_NUMPADENTER) {
 			for ((setting, box) in textBoxes) {
 				val submit = setting.onSubmit ?: continue
@@ -742,6 +851,8 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 
 	private fun activateRow(row: SettingsRow, click: MouseButtonEvent?, doubled: Boolean) {
 		val setting = row.setting ?: return
+		val again = doubled && row === pressedSlider
+		pressedSlider = null
 		if (setting !== armedButton) armedButton = null
 		if (click != null && resultPaths != null && setting !is CellGridSetting && click.x().toInt() in pathLeft(row) until pathRight(row, setting)) {
 			host.openResult(setting)
@@ -752,9 +863,15 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 			is ToggleSetting -> {
 				setting.set(config, !setting.get(config))
 				switchMotion.start(setting, host.animationsEnabled)
+				if (click != null) {
+					val switches = layout?.rows.orEmpty().mapNotNullTo(HashSet<Setting>()) { it.setting as? ToggleSetting }
+					wipe = Wipe(setting.get(config), switches, click.x().toInt(), click.y().toInt())
+				}
 				onValueChanged()
 			}
 			is SliderSetting -> if (click != null && click.x().toInt() >= railLeft(row) - SLIDER_GRAB) {
+				if (again && resetSlider(setting)) return
+				pressedSlider = row
 				dragRow = row
 				setSliderFromMouse(row, setting, click.x().toInt())
 			}
@@ -850,6 +967,24 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 			onValueChanged()
 		})
 		host.focusedWidget = popup.searchField
+	}
+
+	/**
+	 * What a fresh config holds for [setting]; null in the forms of the sub-screens, which edit an object of their own
+	 * instead of the config.
+	 */
+	private fun defaultOf(setting: SliderSetting): Double? {
+		if (resultPaths == null && form !is ModuleSettings) return null
+		return sliderDefaults.getOrPut(setting) { setting.get(DEFAULTS).coerceIn(setting.min, setting.max) }
+	}
+
+	/** Back to the default; false when there is none. */
+	private fun resetSlider(setting: SliderSetting): Boolean {
+		val value = defaultOf(setting) ?: return false
+		setting.set(config, value)
+		onValueChanged()
+		host.showStatus("${setting.label} is back at ${setting.format(value)}.", false)
+		return true
 	}
 
 	private fun setSliderFromMouse(row: SettingsRow, setting: SliderSetting, mouseX: Int) {
@@ -1149,6 +1284,14 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 
 	companion object {
 		private val NO_VALUE = Any()
+		/** Read only, for the default of each slider. */
+		private val DEFAULTS by lazy { BridgeConfig() }
+		/** How long the pointer has to rest on a slider or number before the wheel changes it. */
+		const val REST_MILLIS = 200L
+		const val REST_RADIUS = 3
+		const val SHIFT_STEPS = 10
+		/** How far apart the places are that a wipe looks at, in pixels; less than a row. */
+		const val WIPE_STEP = 6
 		private val MUTED_SOUND_TOOLTIP: Component =
 			Component.literal("This sound is at 0% in Visuals > Sound Manager, so you will not hear it. Pick another one or raise it there.")
 		const val ROW_PAD = 4
