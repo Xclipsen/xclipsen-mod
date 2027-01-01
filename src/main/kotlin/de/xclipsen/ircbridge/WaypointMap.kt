@@ -301,8 +301,17 @@ internal class WaypointMapView(private val host: Host) {
 		fun onOrderPickCancel()
 		/** Order-pick mode: a point was picked or taken back. */
 		fun onOrderPickChanged()
+		/** Starts picking the order of the selected group on the map. */
+		fun startOrderPick()
+		/** Whether the selected group has points to put in order. */
+		fun canPickOrder(): Boolean
 		/** Opens a list to choose one of several stacked points. */
 		fun openChooser(items: List<XclipsenContextMenu.Entry>, mouseX: Int, mouseY: Int)
+	}
+
+	private class ViewButton(val label: String, val enabled: () -> Boolean, val action: () -> Unit) {
+		var left = 0
+		var right = 0
 	}
 
 	private data class Hit(val groupIndex: Int, val waypointIndex: Int)
@@ -329,6 +338,12 @@ internal class WaypointMapView(private val host: Host) {
 	private var cursorBlockX = Int.MIN_VALUE
 	private var cursorBlockZ = Int.MIN_VALUE
 	private var cursorText = ""
+	/** The view buttons in the top-left corner: your position, the whole group, its order. */
+	private val viewButtons = listOf(
+		ViewButton("Me", { host.showsCurrentWorld() }) { centerOnPlayer() },
+		ViewButton("Fit group", { true }) { centerOnSelection() },
+		ViewButton("Set order", { host.canPickOrder() }) { host.startOrderPick() },
+	)
 	// Order-pick overlay buttons (top-right of the map), laid out per draw.
 	private var finishLeft = 0
 	private var cancelLeft = 0
@@ -402,8 +417,11 @@ internal class WaypointMapView(private val host: Host) {
 		centerZ = (minZ + maxZ) / 2.0 + 0.5
 		val width = (bounds.right - bounds.left).coerceAtLeast(MIN_FIT_SIZE)
 		val height = (bounds.bottom - bounds.top).coerceAtLeast(MIN_FIT_SIZE)
-		val span = max(maxX - minX + FIT_PADDING_BLOCKS, maxZ - minZ + FIT_PADDING_BLOCKS).toDouble()
-		scale = (min(width, height) / span).coerceIn(MIN_SCALE, MAX_SCALE)
+		// The points fit below the strip of view buttons.
+		val strip = if (height > MIN_FIT_SIZE + BUTTON_STRIP) BUTTON_STRIP else 0
+		scale = min(width / (maxX - minX + FIT_PADDING_BLOCKS).toDouble(), (height - strip) / (maxZ - minZ + FIT_PADDING_BLOCKS).toDouble())
+			.coerceIn(MIN_SCALE, MAX_SCALE)
+		centerZ -= strip / 2.0 / scale
 	}
 
 	fun draw(context: GuiGraphicsExtractor, font: Font, area: XclipsenPickerBounds, accent: XclipsenAccentPalette, mouseX: Int, mouseY: Int) {
@@ -524,10 +542,20 @@ internal class WaypointMapView(private val host: Host) {
 					else -> 0x99
 				}
 				val selected = !isPickingOrder && active && index == selectedWaypoint
-				val size = if (selected) 4 else if (active) 3 else 2
+				val size = if (group.ordered && active && !isPickingOrder) BADGE_HALF else if (selected) 4 else if (active) 3 else 2
 				val x = sx.roundToInt()
 				val y = sy.roundToInt()
-				if (waypoint.etherwarp) {
+				// The selected route shows its numbers in the points, as its list does; an etherwarp point is ringed.
+				val numbered = group.ordered && active && !isPickingOrder
+				if (numbered) {
+					val number = (index + 1).toString()
+					val half = maxOf(BADGE_HALF, font.width(number) / 2 + 2)
+					val fill = rgbOf(waypoint.colorHex) and RGB_MASK
+					val ring = if (waypoint.etherwarp) etherwarpRgb and RGB_MASK else MARKER_OUTLINE_RGB
+					XclipsenShapes.roundedRect(context, x - half - 1, y - BADGE_HALF - 1, x + half + 1, y + BADGE_HALF + 1, BADGE_HALF + 1, (alpha shl 24) or ring)
+					XclipsenShapes.roundedRect(context, x - half, y - BADGE_HALF, x + half, y + BADGE_HALF, BADGE_HALF, (alpha shl 24) or fill)
+					context.text(font, number, x - font.width(number) / 2, y - font.lineHeight / 2 + 1, (alpha shl 24) or MARKER_OUTLINE_RGB, false)
+				} else if (waypoint.etherwarp) {
 					// Etherwarp targets are diamonds, so a chain reads at a glance even where colors are close.
 					drawDiamond(context, x, y, size + 2, (alpha shl 24) or MARKER_OUTLINE_RGB)
 					drawDiamond(context, x, y, size + 1, (alpha shl 24) or (rgb and 0xFFFFFF))
@@ -545,7 +573,9 @@ internal class WaypointMapView(private val host: Host) {
 				if (group.ordered && progress == index) context.outline(x - size - 3, y - size - 3, size * 2 + 6, size * 2 + 6, CURRENT_MARKER)
 				if (picking) {
 					if (pickedAt != null) context.text(font, (pickedAt + 1).toString(), x + size + 2, y - font.lineHeight / 2, CURRENT_MARKER, true)
-				} else if (group.ordered && !isPickingOrder && (active || scale >= LABEL_SCALE)) {
+				} else if (active && (selected || group.waypoints.size <= MAX_NAMED_POINTS || scale >= LABEL_SCALE)) {
+					context.text(font, waypoint.name, x + size + 4, y - font.lineHeight / 2 + 1, (alpha shl 24) or (XclipsenUiTokens.NEBULA_TEXT_PRIMARY and RGB_MASK), true)
+				} else if (group.ordered && !isPickingOrder && scale >= LABEL_SCALE) {
 					context.text(font, (index + 1).toString(), x + size + 2, y - font.lineHeight / 2, (alpha shl 24) or (XclipsenUiTokens.NEBULA_TEXT_PRIMARY and RGB_MASK), true)
 				}
 				if (isPickingOrder && (!picking || pickedAt != null)) continue
@@ -580,7 +610,7 @@ internal class WaypointMapView(private val host: Host) {
 			val note = if (level == null) NO_WORLD_NOTE else OTHER_ISLAND_NOTE
 			context.text(font, note, right - 5 - font.width(note), bottom - font.lineHeight - 4, XclipsenUiTokens.NEBULA_TEXT_DISABLED, false)
 		}
-		val overlayHovered = drawOrderButtons(context, font, accent, area, mouseX, mouseY)
+		val overlayHovered = drawViewButtons(context, font, accent, area, mouseX, mouseY) || drawOrderButtons(context, font, accent, area, mouseX, mouseY)
 		val hit = hovered
 		val hoveredStack = if (hit == null && !draggingPoint && inside && !overlayHovered) stackAt(mouseX.toDouble(), mouseY.toDouble()) else null
 		if (hoveredStack != null) {
@@ -641,6 +671,35 @@ internal class WaypointMapView(private val host: Host) {
 		return true
 	}
 
+	/** The view buttons while no order is picked; true when the pointer is on one of them. */
+	private fun drawViewButtons(context: GuiGraphicsExtractor, font: Font, accent: XclipsenAccentPalette, area: XclipsenPickerBounds, mouseX: Int, mouseY: Int): Boolean {
+		if (isPickingOrder) return false
+		var x = area.left + OVERLAY_INSET
+		val top = area.top + OVERLAY_INSET
+		var onButton = false
+		for (button in viewButtons) {
+			button.left = x
+			button.right = x + font.width(button.label) + VIEW_BUTTON_PAD * 2
+			x = button.right + VIEW_BUTTON_GAP
+			val hovered = mouseY in top until top + VIEW_BUTTON_HEIGHT && mouseX in button.left until button.right
+			onButton = onButton || hovered
+			// Opaque below, so the terrain never shows through the label.
+			XclipsenShapes.roundedRect(context, button.left, top, button.right, top + VIEW_BUTTON_HEIGHT, XclipsenUiTokens.RADIUS_CONTROL, XclipsenUiTokens.NEBULA_POPUP)
+			XclipsenNebulaChrome.drawButton(
+				context, font, button.left, top, button.right, top + VIEW_BUTTON_HEIGHT, button.label, null, XclipsenNebulaChrome.ButtonStyle.SECONDARY,
+				if (hovered) 1f else 0f, button.enabled(), false, accent,
+			)
+		}
+		return onButton
+	}
+
+	private fun clickViewButtons(mouseX: Int, mouseY: Int): Boolean {
+		if (isPickingOrder || mouseY !in bounds.top + OVERLAY_INSET until bounds.top + OVERLAY_INSET + VIEW_BUTTON_HEIGHT) return false
+		val button = viewButtons.firstOrNull { mouseX in it.left until it.right } ?: return false
+		if (button.enabled()) button.action()
+		return true
+	}
+
 	/** Finish and Cancel in the top-right corner while an order is picked; true when the pointer is on one of them. */
 	private fun drawOrderButtons(context: GuiGraphicsExtractor, font: Font, accent: XclipsenAccentPalette, area: XclipsenPickerBounds, mouseX: Int, mouseY: Int): Boolean {
 		if (!isPickingOrder) return false
@@ -685,7 +744,7 @@ internal class WaypointMapView(private val host: Host) {
 
 	fun mouseClicked(mouseX: Double, mouseY: Double, button: Int, doubled: Boolean): Boolean {
 		if (!bounds.contains(mouseX.toInt(), mouseY.toInt())) return false
-		if (button == LEFT_BUTTON && clickOrderButtons(mouseX.toInt(), mouseY.toInt())) return true
+		if (button == LEFT_BUTTON && (clickViewButtons(mouseX.toInt(), mouseY.toInt()) || clickOrderButtons(mouseX.toInt(), mouseY.toInt()))) return true
 		if (isPickingOrder) return pickClick(mouseX, mouseY, button)
 		val hit = hitAt(mouseX, mouseY)
 		// Minecraft's double-click flag ignores where the first click landed; require the same point.
@@ -1109,6 +1168,9 @@ internal class WaypointMapView(private val host: Host) {
 		return (last - first + 1).coerceAtLeast(0)
 	}
 
+	private fun underButtons(font: Font, x: Int, label: String): Boolean =
+		if (isPickingOrder) x + font.width(label) >= finishLeft - 2 else x <= viewButtons.last().right + 2
+
 	private fun drawGrid(
 		context: GuiGraphicsExtractor,
 		font: Font,
@@ -1129,7 +1191,8 @@ internal class WaypointMapView(private val host: Host) {
 		while (gx <= maxX) {
 			val x = screenX(gx.toDouble(), minX).roundToInt()
 			context.fill(x, top, x + 1, bottom, color)
-			if (!faint) context.text(font, gridLabel(gx), x + 2, top + 2, XclipsenUiTokens.NEBULA_TEXT_DISABLED, false)
+			// Labels give way to the buttons in the corners.
+			if (!faint && !underButtons(font, x + 2, gridLabel(gx))) context.text(font, gridLabel(gx), x + 2, top + 2, XclipsenUiTokens.NEBULA_TEXT_DISABLED, false)
 			gx += spacing
 		}
 		var gz = ceil(minZ / spacing).toInt() * spacing
@@ -1137,7 +1200,7 @@ internal class WaypointMapView(private val host: Host) {
 			val y = screenY(gz.toDouble(), minZ).roundToInt()
 			context.fill(left, y, right, y + 1, color)
 			// A label that would be cut by the bottom edge is left out.
-			if (!faint && y + 2 + font.lineHeight < bottom) context.text(font, gridLabel(gz), left + 2, y + 2, XclipsenUiTokens.NEBULA_TEXT_DISABLED, false)
+			if (!faint && y + 2 + font.lineHeight < bottom && y > top + BUTTON_STRIP) context.text(font, gridLabel(gz), left + 2, y + 2, XclipsenUiTokens.NEBULA_TEXT_DISABLED, false)
 			gz += spacing
 		}
 	}
@@ -1247,6 +1310,14 @@ internal class WaypointMapView(private val host: Host) {
 		/** The player marker: a light blue that reads on terrain and differs from every route colour. */
 		private const val PLAYER_COLOR = 0xFF4AD0FF.toInt()
 		private const val OVERLAY_INSET = 6
+		private const val VIEW_BUTTON_HEIGHT = 15
+		/** Height of the map's top edge that the buttons cover. */
+		private const val BUTTON_STRIP = OVERLAY_INSET * 2 + VIEW_BUTTON_HEIGHT
+		private const val VIEW_BUTTON_PAD = 6
+		private const val VIEW_BUTTON_GAP = 4
+		private const val BADGE_HALF = 6
+		/** Larger groups name only the selected point until the map is zoomed in. */
+		private const val MAX_NAMED_POINTS = 24
 		private const val FINISH_LABEL = "Finish"
 		private const val CANCEL_LABEL = "Cancel"
 		private const val NO_WORLD_NOTE = "No world loaded"
