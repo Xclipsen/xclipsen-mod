@@ -349,14 +349,14 @@ class ConnectFourBoard : BoardView {
 
 	private companion object {
 		/** The classic rack in Purple Sky indigo, so the red and yellow discs glow on it; its edge is a shade lighter. */
-		const val RACK = 0xFF2A2060.toInt()
-		const val RACK_EDGE = 0xFF4A3B94.toInt()
+		const val RACK = 0xFF26455A.toInt()
+		const val RACK_EDGE = 0xFF446F8B.toInt()
 
 		/** Empty holes are night-black with a hint of the rack's indigo, as if looking through the board. */
-		const val HOLE = 0xFF0C0818.toInt()
+		const val HOLE = 0xFF0F2230.toInt()
 
 		/** Holes of the aimed column, a little lighter so the landing path reads at a glance. */
-		const val HOLE_LIT = 0xFF1F1747.toInt()
+		const val HOLE_LIT = 0xFF1C3342.toInt()
 
 		/** The aimed column's glow on the rack: the accent's selected surface (follows the configured accent). */
 		val COLUMN_LIGHT: Int get() = BoardPainter.CELL_HOVER

@@ -16,7 +16,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
  */
 internal object BattleshipPainter {
 	/** A night-blue sea tint for grid cells: the grids read as water within the Purple Sky frame. */
-	const val WATER = 0xD0141A3A.toInt()
+	const val WATER = 0xD0182A36.toInt()
 
 	/** Hit markers: a red-orange fire with a hot core, the classic red peg. */
 	const val HIT = 0xFFE5533D.toInt()
@@ -32,7 +32,7 @@ internal object BattleshipPainter {
 	const val EMBER = 0xFFB8432F.toInt()
 
 	/** The burnt-out tone a sunk hull is mixed towards: a dark violet-grey that sits on the night water. */
-	private const val WRECK = 0xFF241D38.toInt()
+	private const val WRECK = 0xFF202D35.toInt()
 	private const val HULL_SHADE = 0.82f
 	private const val TURRET_SHADE = 0.55f
 	private const val WRECK_MIX = 0.68f

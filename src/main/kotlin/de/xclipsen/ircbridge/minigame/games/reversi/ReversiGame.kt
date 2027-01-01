@@ -16,11 +16,11 @@ import net.minecraft.world.item.Items
  */
 object ReversiGame : VersusGameDefinition<ReversiState, ReversiAction> {
 	/** Night and pearl discs, the Purple Sky take on black and white; both keep their full contrast on the teal felt. */
-	const val BLACK_DISC = 0xFF16112A.toInt()
-	const val WHITE_DISC = 0xFFF2EEFA.toInt()
+	const val BLACK_DISC = 0xFF141F28.toInt()
+	const val WHITE_DISC = 0xFFEFF5F9.toInt()
 
 	/** Black's player-bar swatch is lifted to a dusky violet: a night-black square would vanish on the dark card. */
-	const val BLACK_SWATCH = 0xFF4D4670.toInt()
+	const val BLACK_SWATCH = 0xFF4A5E6C.toInt()
 
 	/** A deep teal felt, so the board is not yet another violet surface; lines are the same teal, darker. */
 	const val FELT = 0xFF1C4E4B.toInt()

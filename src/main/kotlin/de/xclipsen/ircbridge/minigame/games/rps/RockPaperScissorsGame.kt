@@ -26,14 +26,14 @@ object RockPaperScissorsGame : VersusGameDefinition<RockPaperScissorsState, Rock
 	const val RIVAL_COLOR = 0xFFFF8A65.toInt()
 
 	/** Face-up cards are pearl, so the item icons read clearly on the dark violet window. */
-	const val CARD_FACE = 0xFFEDE8F7.toInt()
+	const val CARD_FACE = 0xFFEAF1F5.toInt()
 
 	/** The choice's name printed on a face-up card: a dark violet-grey ink on the pearl face. */
-	const val CARD_INK = 0xFF3A3354.toInt()
+	const val CARD_INK = 0xFF364651.toInt()
 
 	/** Face-down cards are deep indigo with a lighter violet trim, clearly apart from the empty slot of your own card. */
-	const val CARD_BACK = 0xFF2A2350.toInt()
-	const val CARD_BACK_TRIM = 0xFF5A4C9A.toInt()
+	const val CARD_BACK = 0xFF283D4C.toInt()
+	const val CARD_BACK_TRIM = 0xFF547992.toInt()
 
 	/** Trophy gold: a match is a short best-of race; it also keeps the hub accent apart from the other games. */
 	private const val ACCENT = 0xFFE2B44F.toInt()

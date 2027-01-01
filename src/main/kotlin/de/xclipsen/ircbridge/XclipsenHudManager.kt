@@ -48,8 +48,25 @@ object XclipsenHudManager {
 			return
 		}
 
+		val config = XclipsenIrcBridgeClient.instance?.config() ?: return
+		makeRoom(context) { it.shouldDraw(config) }
 		elements.forEach { element ->
 			element.renderElement(context, example = false)
+		}
+	}
+
+	/** The boxes of this frame's elements; kept to spare a list per frame. */
+	private val taken = ArrayList<HudBox>()
+
+	/** Elements the player never moved give way to the others: first come those with a place of their own, then the rest in order. */
+	internal fun makeRoom(context: GuiGraphicsExtractor, isShown: (XclipsenHudElement) -> Boolean) {
+		taken.clear()
+		for (placed in listOf(true, false)) {
+			for (element in elements) {
+				if (element.isPlaced() != placed || !isShown(element)) continue
+				element.makeRoom(context, taken)
+				taken += element.box(context)
+			}
 		}
 	}
 

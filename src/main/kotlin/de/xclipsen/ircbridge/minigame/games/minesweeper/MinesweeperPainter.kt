@@ -174,7 +174,7 @@ internal class MinesweeperPainter {
 		val DIGITS = Array(9) { it.toString() }
 
 		/** Closed cells are a raised Purple Sky violet tile, clearly lighter than the faint open cells on the dark well. */
-		const val COVER = 0xFF342A5C.toInt()
+		const val COVER = 0xFF2F4757.toInt()
 		val BEVEL_LIGHT = XclipsenMotion.fade(XclipsenUiTokens.NEBULA_TEXT_PRIMARY, 0.12f)
 		val BEVEL_SHADE = XclipsenMotion.fade(BoardPainter.VEIL, 0.65f)
 

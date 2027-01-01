@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants
 import de.xclipsen.ircbridge.ActivityProfile
 import de.xclipsen.ircbridge.PestTimerHudElement
 import de.xclipsen.ircbridge.ProfilesScreen
+import de.xclipsen.ircbridge.CommissionsHudElement
 import de.xclipsen.ircbridge.CustomEspScreen
 import de.xclipsen.ircbridge.DailiesCatalog
 import de.xclipsen.ircbridge.DailiesFeature
@@ -147,8 +148,8 @@ object EditorScreenshots : ScreenshotProvider {
 
 		screens.register(
 			name = "hud-editor",
-			description = "HUD editor over a world: the enabled elements, one selected, scaled with the wheel, dragged (chrome hidden), " +
-				"its menu, and Escape back to the ClickGUI on Interface",
+			description = "HUD editor over a world: the enabled elements, one selected, scaled with the wheel, dragged (tabs hidden), " +
+				"its menu, scaled at a corner, two moved together, both undone, and Escape back to the ClickGUI on Interface",
 			needsWorld = true,
 			script = { hudEditorTour() },
 		) { openHudEditor() }
@@ -808,10 +809,47 @@ object EditorScreenshots : ScreenshotProvider {
 		pressKey(InputConstants.KEY_ESCAPE)
 		waitTicks(1)
 
+		resizeAtCorner(element)
+		moveSeveral(element, CommissionsHudElement)
+
+		pressKey(InputConstants.KEY_ESCAPE)
+		waitTicks(1)
 		escapeToClickGui("INTERFACE")
 	}
 
 	/** A window that is small for a while must move no element, neither on the screen nor in the config. */
+	/** The bottom right corner makes [element] smaller, its top left corner stays, and Ctrl+Z takes it back. */
+	private fun ScreenshotDriver.resizeAtCorner(element: XclipsenHudElement) {
+		val before = elementBox(element)
+		drag(before.right.toDouble() to before.bottom.toDouble(), before.right - 40.0 to before.bottom - 20.0) { capture("corner") }
+		waitTicks(SETTLE_TICKS)
+		val after = elementBox(element)
+		if (after.right - after.left >= before.right - before.left) throw AssertionError("The corner did not scale ${element.displayName}: $before became $after")
+		if (abs(after.left - before.left) > 1 || abs(after.top - before.top) > 1) throw AssertionError("Scaling at the corner moved ${element.displayName}: $before became $after")
+		undo()
+		if (elementBox(element) != before) throw AssertionError("Ctrl+Z did not take the scaling back: $before became ${elementBox(element)}")
+	}
+
+	/** Two marked elements move together, and one Ctrl+Z brings both back. */
+	private fun ScreenshotDriver.moveSeveral(first: XclipsenHudElement, second: XclipsenHudElement) {
+		val before = elementBoxes()
+		val start = elementBox(first)
+		val other = elementBox(second)
+		click(start.centerX, start.centerY)
+		clickWith(InputConstants.MOD_CONTROL, other.centerX, other.centerY)
+		waitTicks(SETTLE_TICKS)
+		parkAndCapture("marked")
+		drag(start.centerX to start.centerY, start.centerX + 30 to start.centerY + 12) { capture("marked-drag") }
+		waitTicks(SETTLE_TICKS)
+		val after = elementBoxes()
+		val moved = after.filter { (id, box) -> box != before.getValue(id) }.keys
+		if (!moved.containsAll(listOf(first.id, second.id))) throw AssertionError("Two elements were marked, but only these moved: $moved")
+		val way = after.getValue(first.id).left - start.left
+		if (abs(after.getValue(second.id).left - other.left - way) > 1) throw AssertionError("The marked elements moved apart: $before became $after")
+		undo()
+		if (elementBoxes() != before) throw AssertionError("Ctrl+Z did not bring the elements back: $before became ${elementBoxes()}")
+	}
+
 	private fun ScreenshotDriver.hudResizeTour() {
 		val dragged = PestTimerHudElement
 		val start = elementBox(dragged)
