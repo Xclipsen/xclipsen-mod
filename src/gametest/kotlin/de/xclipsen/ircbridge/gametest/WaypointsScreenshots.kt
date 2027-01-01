@@ -20,6 +20,8 @@ import net.minecraft.client.gui.screens.Screen
  */
 object WaypointsScreenshots : ScreenshotProvider {
 	private const val SETTLE_TICKS = 3
+		/** The names of the showcase route in their order. */
+		const val POINT_ORDER = "Start, Barn, Field edge, Hill, Pond, Back gate"
 	private const val LAYER_TICKS = 8
 
 	override fun registerScreenshots(screens: ScreenshotScreens) {
@@ -176,12 +178,13 @@ object WaypointsScreenshots : ScreenshotProvider {
 		parkAndCapture("share-export")
 		clickTool("Share")
 
+		markAndDrag()
+
 		clickFooter("Delete")
-		if (field("armedAction") == null) throw AssertionError("Delete did not arm")
-		parkAndCapture("delete-armed")
-		pressKey(InputConstants.KEY_ESCAPE)
-		waitTicks(1)
-		if (field("armedAction") != null) throw AssertionError("Escape did not disarm Delete")
+		waitTicks(SETTLE_TICKS)
+		if (pointCounts().sum() != 8) throw AssertionError("Delete left ${pointCounts()} points")
+		parkAndCapture("deleted")
+		undo("6, 3")
 
 		pressKey(InputConstants.KEY_ESCAPE)
 		waitTicks(LAYER_TICKS)
@@ -191,6 +194,38 @@ object WaypointsScreenshots : ScreenshotProvider {
 		if (selected != "WAYPOINTS") throw AssertionError("The ClickGUI opened on $selected, not on Waypoints")
 		parkAndCapture("back")
 	}
+
+	/** Marks two points, drags both to another place (into the next group where the list shows it) and takes it back. */
+	private fun ScreenshotDriver.markAndDrag() {
+		val second = sub { it.listItemBox(3) }
+		withControl { click(second.centerX, second.centerY) }
+		waitTicks(SETTLE_TICKS)
+		parkAndCapture("marked")
+		val listBottom = sub { Reflect.int(it.screen, "listBottom") }
+		val nextGroup = sub { it.listItemBox(7) }
+		val intoGroup = nextGroup.bottom + 1 < listBottom
+		val target = if (intoGroup) nextGroup else sub { it.listItemBox(5) }
+		drag(Pair(second.centerX, second.centerY), Pair(second.centerX + 30, target.bottom + 1.0)) { capture("drag") }
+		waitTicks(SETTLE_TICKS)
+		parkAndCapture("dropped")
+		val wanted = if (intoGroup) "4, 5" else "6, 3"
+		if (pointCounts().joinToString() != wanted) throw AssertionError("The drop left ${pointCounts()} points, not $wanted")
+		val order = onClient { XclipsenIrcBridgeClient.instance!!.config().waypointGroups[0].waypoints.joinToString { it.name } }
+		if (order == POINT_ORDER) throw AssertionError("The drop was not saved")
+		undo("6, 3")
+		val restored = onClient { XclipsenIrcBridgeClient.instance!!.config().waypointGroups[0].waypoints.joinToString { it.name } }
+		if (restored != POINT_ORDER) throw AssertionError("Undo left the order $restored")
+	}
+
+	private fun ScreenshotDriver.undo(wanted: String) {
+		withControl { pressKey(InputConstants.KEY_Z) }
+		waitTicks(SETTLE_TICKS)
+		if (pointCounts().joinToString() != wanted) throw AssertionError("Undo left ${pointCounts()} points, not $wanted")
+	}
+
+	/** The saved number of points of the two groups on the Hub. */
+	private fun ScreenshotDriver.pointCounts(): List<Int> =
+		onClient { XclipsenIrcBridgeClient.instance!!.config().waypointGroups.take(2).map { it.waypoints.size } }
 
 	private fun ScreenshotDriver.compactTour() {
 		if (sub { Reflect.get(it.screen, "compact") } != true) throw AssertionError("The window is not compact; run this target at a larger GUI scale")

@@ -34,6 +34,26 @@ class ScreenshotDriver internal constructor(
 		context.input.pressMouse(button)
 	}
 
+	/** Runs [block] with Ctrl held. */
+	fun withControl(block: () -> Unit) {
+		context.input.holdControl()
+		block()
+		context.input.releaseControl()
+	}
+
+	/** Presses at [from], moves to [to] in a few steps, runs [midway] with the button still down and releases. */
+	fun drag(from: Pair<Double, Double>, to: Pair<Double, Double>, midway: () -> Unit = {}) {
+		hover(from.first, from.second)
+		context.input.holdMouse(InputConstants.MOUSE_BUTTON_LEFT)
+		for (step in 1..DRAG_STEPS) {
+			val part = step / DRAG_STEPS.toDouble()
+			hover(from.first + (to.first - from.first) * part, from.second + (to.second - from.second) * part)
+			context.waitTick()
+		}
+		midway()
+		context.input.releaseMouse(InputConstants.MOUSE_BUTTON_LEFT)
+	}
+
 	/** Clicks the centre of the first visible top-level widget of the current screen matching [predicate]. */
 	fun clickWidget(predicate: (AbstractWidget) -> Boolean) {
 		val center = onClient { client ->
@@ -57,4 +77,8 @@ class ScreenshotDriver internal constructor(
 
 	/** Saves the current frame as `<target>-<label>_gui<scale>.png`. */
 	fun capture(label: String): Path = captureLabel(label)
+
+	private companion object {
+		const val DRAG_STEPS = 6
+	}
 }
