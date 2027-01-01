@@ -197,8 +197,11 @@ object WaypointsScreenshots : ScreenshotProvider {
 
 	/** Marks two points, drags both to another place (into the next group where the list shows it) and takes it back. */
 	private fun ScreenshotDriver.markAndDrag() {
+		val first = sub { it.listItemBox(2) }
 		val second = sub { it.listItemBox(3) }
-		withControl { click(second.centerX, second.centerY) }
+		click(first.centerX, first.centerY)
+		waitTicks(SETTLE_TICKS)
+		clickWith(InputConstants.MOD_CONTROL, second.centerX, second.centerY)
 		waitTicks(SETTLE_TICKS)
 		parkAndCapture("marked")
 		val listBottom = sub { Reflect.int(it.screen, "listBottom") }
@@ -218,7 +221,7 @@ object WaypointsScreenshots : ScreenshotProvider {
 	}
 
 	private fun ScreenshotDriver.undo(wanted: String) {
-		withControl { pressKey(InputConstants.KEY_Z) }
+		pressKeyWith(InputConstants.MOD_CONTROL, InputConstants.KEY_Z, 'z')
 		waitTicks(SETTLE_TICKS)
 		if (pointCounts().joinToString() != wanted) throw AssertionError("Undo left ${pointCounts()} points, not $wanted")
 	}
