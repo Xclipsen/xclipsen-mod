@@ -359,7 +359,7 @@ class CustomEspScreen(
 			chips(
 				{ ConditionKind.entries },
 				ConditionKind::label,
-				{ _, kind -> hasCondition(rule, kind) || (kind != ConditionKind.ALWAYS && kind in openedConditions[rule].orEmpty()) },
+				{ _, kind -> if (kind == ConditionKind.ALWAYS) hasCondition(rule, kind) && openedConditions[rule].isNullOrEmpty() else hasCondition(rule, kind) || kind in openedConditions[rule].orEmpty() },
 				{ _, kind -> toggleCondition(rule, kind) },
 				description = "With several of them on, all must be true.",
 			)
@@ -929,7 +929,8 @@ class CustomEspScreen(
 					val invalid = key.validationError()
 					item.depth = if (headers) 1 else 0
 					item.title = key.shownName()
-					item.subtitle = invalid ?: ruleSubtitle(key)
+					item.subtitle = if (invalid != null) "Incomplete" else ""
+					item.tooltip = Component.literal(invalid ?: "${kindText(key)} · ${islandsText(key)}")
 					item.subtitleError = invalid != null
 					item.itemIcon = icons.of(key)
 					item.check = check(key.enabled)
@@ -1079,11 +1080,8 @@ class CustomEspScreen(
 
 	// region Texts and icons
 
-	/** The second line of a rule in the list: what kind of target, and where. */
-	private fun ruleSubtitle(rule: EspRule): String {
-		val first = ISLANDS.firstOrNull { it.name in rule.islands } ?: return kindText(rule)
-		return "${kindText(rule)} · ${islandName(first)}${if (rule.islands.size > 1) " +${rule.islands.size - 1}" else ""}"
-	}
+	private fun islandsText(rule: EspRule): String =
+		ISLANDS.filter { it.name in rule.islands }.joinToString(transform = ::islandName).ifEmpty { "Everywhere" }
 
 	private fun kindText(rule: EspRule): String = when (rule.kind()) {
 		EspTargetKind.HYPIXEL_MOB -> "Group"

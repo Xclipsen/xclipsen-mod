@@ -58,6 +58,7 @@ object EditorScreenshots : ScreenshotProvider {
 	private const val LAYER_TICKS = 8
 	/** Longer than the ESP editor waits after an edit before it saves. */
 	private const val SAVE_TICKS = 15
+	private const val FIRST_MOB_ID = 1_900_000_000
 	/** The rows of the seeded ESP list: the Uncategorized group, two rules, Mining with two rules, Garden with one. */
 	private const val GOBLINS_ROW = 4
 	/** The incomplete rule, still visible in the compact list. */
@@ -580,14 +581,16 @@ object EditorScreenshots : ScreenshotProvider {
 		val client = Minecraft.getInstance()
 		val level = client.level ?: return
 		val player = client.player ?: return
-		if (level.entitiesForRendering().any { it.customName?.string == "[Lv30] Crypt Ghoul 2,000/2,000" }) return
+		if (level.entitiesForRendering().any { it.customName?.string == "[Lv30] Crypt Ghoul 2,000/2,000❤" }) return
 		for ((type, name, distance) in listOf(
-			Triple(EntityTypes.ZOMBIE, "[Lv30] Crypt Ghoul 2,000/2,000", 4.0),
-			Triple(EntityTypes.ZOMBIE, "[Lv30] Crypt Ghoul 2,000/2,000", 9.0),
+			Triple(EntityTypes.ZOMBIE, "[Lv30] Crypt Ghoul 2,000/2,000❤", 4.0),
+			Triple(EntityTypes.ZOMBIE, "[Lv30] Crypt Ghoul 2,000/2,000❤", 9.0),
 			Triple(EntityTypes.PIG, null, 6.0),
-			Triple(EntityTypes.SPIDER, "[Lv5] Splitter Spider 180/180", 12.0),
+			Triple(EntityTypes.SPIDER, "[Lv5] Splitter Spider 180/180❤", 12.0),
 		)) {
 			val mob = type.create(level, EntitySpawnReason.COMMAND) ?: continue
+			// Far from the ids the server gives out.
+			mob.setId(FIRST_MOB_ID + distance.toInt())
 			mob.setPos(player.x + distance, player.y, player.z)
 			name?.let { mob.customName = Component.literal(it) }
 			level.addEntity(mob)
