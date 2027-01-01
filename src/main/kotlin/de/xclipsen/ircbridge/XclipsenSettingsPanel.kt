@@ -726,7 +726,8 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 	}
 
 	private fun trackRest(mouseX: Int, mouseY: Int) {
-		val scrolledHere = abs(mouseX - scrolledX) <= REST_RADIUS && abs(mouseY - scrolledY) <= REST_RADIUS
+		val scrolledHere = scrolledX != Int.MIN_VALUE && abs(mouseX - scrolledX) <= REST_RADIUS && abs(mouseY - scrolledY) <= REST_RADIUS
+		if (!scrolledHere) scrolledX = Int.MIN_VALUE
 		val row = if (scrolledHere) null else wheelRowAt(mouseX, mouseY)
 		if (row === restRow) return
 		restRow = row
@@ -816,7 +817,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 			closePopups()
 			return true
 		}
-		if (input.key() == InputConstants.KEY_DELETE || input.key() == InputConstants.KEY_BACKSPACE) {
+		if (input.key() == InputConstants.KEY_DELETE) {
 			val slider = focusedRow()?.setting as? SliderSetting
 			if (slider != null && host.keyboardFocusVisible && slider.isEnabled(config) && resetSlider(slider)) return true
 		}
