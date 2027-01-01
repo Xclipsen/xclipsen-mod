@@ -129,7 +129,7 @@ object WaypointsScreenshots : ScreenshotProvider {
 		val setOrder = sub { it.panel().rowBox("Set order on the map") }
 		click(setOrder.centerX, setOrder.centerY)
 		waitTicks(SETTLE_TICKS)
-		if (field("orderGroup") == null || view() != "MAP") throw AssertionError("Set order on the map started no order pick")
+		if (field("orderGroup") == null) throw AssertionError("Set order on the map started no order pick")
 		onClient { client ->
 			val screen = client.gui.screen()!!
 			val mapView = Reflect.get(screen, "mapView")!!
@@ -140,7 +140,7 @@ object WaypointsScreenshots : ScreenshotProvider {
 		parkAndCapture("order-pick")
 		pressKey(InputConstants.KEY_ESCAPE)
 		waitTicks(1)
-		if (field("orderGroup") != null || view() != "MAP") throw AssertionError("Escape did not cancel the order pick (or left the map)")
+		if (field("orderGroup") != null) throw AssertionError("Escape did not cancel the order pick")
 		parkAndCapture("map")
 
 		val area = sub { it.canvasBox() }
@@ -155,8 +155,6 @@ object WaypointsScreenshots : ScreenshotProvider {
 		val row = sub { it.listItemBox(2) }
 		click(row.centerX, row.centerY)
 		waitTicks(SETTLE_TICKS)
-		clickFooter("Map")
-		if (view() != "DETAILS") throw AssertionError("Map did not switch back to the form")
 		parkAndCapture("waypoint-form")
 
 		click(row.centerX, row.centerY, InputConstants.MOUSE_BUTTON_RIGHT)
@@ -167,12 +165,12 @@ object WaypointsScreenshots : ScreenshotProvider {
 		waitTicks(1)
 		if (menuOpen()) throw AssertionError("Escape did not close the waypoint menu")
 
-		clickFooter("Share")
+		clickTool("Share")
 		if (view() != "SHARE") throw AssertionError("Share did not open the share view")
 		parkAndCapture("share")
 		clickTab("Export")
 		parkAndCapture("share-export")
-		clickFooter("Share")
+		clickTool("Share")
 
 		clickFooter("Delete")
 		if (field("armedAction") == null) throw AssertionError("Delete did not arm")
@@ -226,6 +224,12 @@ object WaypointsScreenshots : ScreenshotProvider {
 		waitTicks(2)
 	}
 
+	private fun ScreenshotDriver.clickTool(label: String) {
+		val box = sub { it.toolBox(label) }
+		click(box.centerX, box.centerY)
+		waitTicks(SETTLE_TICKS)
+	}
+
 	private fun ScreenshotDriver.clickFooter(label: String) {
 		val box = sub { it.footerBox(label) }
 		click(box.centerX, box.centerY)
@@ -258,6 +262,8 @@ private class WaypointsProbe(val screen: XclipsenNebulaSubScreen) {
 	fun panel(): PanelProbe = base.panel()
 
 	fun footerBox(label: String): Box = base.footerBox(label)
+
+	fun toolBox(label: String): Box = base.toolBox(label)
 
 	fun listItemBox(index: Int): Box = base.listItemBox(index)
 
