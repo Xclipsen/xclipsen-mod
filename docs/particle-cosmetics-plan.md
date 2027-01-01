@@ -65,6 +65,29 @@ Vorlage ist Mob Model (`POST /api/mob-model`, `GET /api/mob-models`, Anmeldung m
   übertragen wird. Alles außerhalb des Client-Threads.
 - Backend zuerst ausliefern, dann die Mod.
 
+## Emotes
+
+Am 2027-01-01 von la ergänzt, Entwurf in `docs/drafts/emotes.html`: Griddy, Floss, Dab, Salto, Winken.
+
+**Entscheidungen von la**
+- Mit Ellbogen und Knien, nicht steif wie in Minecraft.
+- Start über ein Auswahlrad: Taste halten, mit der Maus wählen, loslassen. Die Kamera wechselt in die Außenansicht und
+  danach zurück.
+- Griddy, Floss und Winken laufen beim Gehen weiter, Dab und Salto enden dann. Angriff oder Treffer beenden jedes Emote.
+- Alle Mod-Nutzer sehen sie. Gebaut werden sie nach den Flügeln im Spiel.
+
+**Technik (vom Agenten)**
+- Nur die gezeichnete Figur ändert sich. Position, Blickrichtung, Trefferbox und Eingaben bleiben unberührt, an Hypixel
+  geht nichts. Auch der Salto hebt nur das Bild an.
+- Die Posen sind reine Funktionen der Zeit mit weichem Ein- und Ausblenden, ohne Minecraft und mit Unit-Tests.
+- Minecrafts Arme und Beine bestehen aus einem Stück. Während eines Emotes zeichnet die Mod sie geteilt, mit dem echten
+  Skin samt zweiter Schicht. Rüstung, Gegenstände in der Hand und Umhang müssen folgen. Das ist der aufwendigste Teil und
+  wird zuerst ausprobiert. Ohne Emote bleibt das normale Modell.
+- Flügel und andere Kosmetik hängen am bewegten Körper und machen mit.
+- Mit Mob Model als Mob gibt es keine Emotes.
+- Emotes brauchen einen schnelleren Weg als die Kosmetik: Abholen alle 30 s ist zu langsam. Vor dem Backend-PR wird
+  geklärt, ob die vorhandene Verbindung der Minigames taugt. Übertragen werden nur Emote, Start und Ende.
+
 ## FPS-Budget
 
 Zielwerte, noch nicht gemessen:
@@ -100,13 +123,15 @@ Jeder Schritt ist ein eigener PR, der nächste beginnt nach dem Merge.
    Nachbearbeiten des ganzen Bildes; im Spiel kommt es aus einer weichen Partikel-Textur, ohne zusätzlichen Bilddurchlauf.
 2. **Flügel im Spiel, nur bei la.** Render-Typ, Formen, Bewegung, verlorene Partikel, Ich-Sicht, Messbefehle, einfacher
    Schalter. Danach ein Build in `privat` und eine Messung auf la's PC.
-3. **Menü.** Eigene Seite mit Vorschau, Farben und Reglern, dazu Screenshot-Tests.
-4. **Andere Nutzer.** Erst Backend-PR und Auslieferung, dann Mod-PR mit Ausdünnen und Schalter für fremde Kosmetik.
-5. **Halo**, **Aura**, **Spur**, je ein PR, vorher je ein bewegter Entwurf für la.
+3. **Emotes, nur bei la.** Geteiltes Modell, fünf Emotes, Auswahlrad, Kamerawechsel. Danach ein Build in `privat`.
+4. **Menü.** Eigene Seite mit Vorschau, Farben und Reglern, dazu Screenshot-Tests.
+5. **Andere Nutzer**, für Flügel und Emotes. Erst Backend-PR und Auslieferung, dann Mod-PR mit Ausdünnen und Schalter für fremde Kosmetik.
+6. **Halo**, **Aura**, **Spur**, je ein PR, vorher je ein bewegter Entwurf für la.
 
 ## Im Spiel zu prüfen
 
 - Sitz bei Schleichen, Schwimmen, Gleiten, Reiten, mit Umhang, Elytra und Rüstung
 - Zusammen mit Sodium und, falls la einen nutzt, einem Shader-Paket
 - Ich-Sicht beim schnellen Drehen: schön, ohne zu stören
+- Emotes mit Rüstung, zweiter Skin-Schicht, schlanken Armen und Gegenstand in der Hand
 - Zwei Mod-Nutzer nebeneinander, Lobbywechsel, unsichtbare Spieler
