@@ -18,6 +18,7 @@ import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.network.chat.Component
 import java.io.IOException
 import java.util.IdentityHashMap
+import kotlin.math.abs
 
 /**
  * The Modules tab of the Xclipsen menu: the menu bar, the search, the filter chips and one list of modules. A click on a
@@ -93,6 +94,19 @@ class XclipsenNebulaScreen(
 	private val openStart = XclipsenNebulaChrome.openAnimationStart()
 	private val hover = XclipsenMotionSlot(XclipsenMotion.FAST_MILLIS)
 	private val switchMotion = XclipsenMotionSlot(XclipsenMotion.FAST_MILLIS)
+
+	private val grips = XclipsenMenuGrips(object : XclipsenMenuGrips.Host {
+		override val layout: MutableMap<String, Double> get() = workingCopy.menuLayout
+
+		override fun relayout() = computeGeometry()
+
+		override fun saveLayout() {
+			saveWorkingCopy("Failed to save the window size.")
+		}
+	})
+
+	/** A held press on a module's switch, see [wipeTo]. */
+	private var wipe: Wipe? = null
 
 	/** Keyboard focus: an index over the tabs, the chips, and the rows with the panel's rows after the open one. */
 	private var focusIndex = -1
@@ -211,6 +225,7 @@ class XclipsenNebulaScreen(
 			val color = if (statusError) XclipsenUiTokens.NEBULA_DANGER else XclipsenUiTokens.NEBULA_TEXT_MUTED
 			context.text(font, statusText, contentLeft, window.bottom - EDGE - font.lineHeight + 2, color, false)
 		}
+		grips.draw(context, accent, mouseX, mouseY, enabled = !panel.blocksPointer())
 		XclipsenNebulaChrome.endWindow(context)
 
 		context.nextStratum()
@@ -311,6 +326,7 @@ class XclipsenNebulaScreen(
 		// Mouse use hides the keyboard focus ring.
 		focusIndex = -1
 		if (panel.clickFirst(click)) return true
+		if (button == InputConstants.MOUSE_BUTTON_LEFT && grips.press(click.x(), click.y(), doubled)) return true
 		val mouseX = click.x().toInt()
 		val target = targetAt(mouseX, click.y().toInt())
 		panel.disarmUnless(target)
@@ -324,7 +340,7 @@ class XclipsenNebulaScreen(
 				setFocused(searchField)
 				searchField.mouseClicked(click, doubled)
 			}
-			is Row -> clickRow(target, mouseX, button)
+			is Row -> clickRow(target, mouseX, click.y().toInt(), button)
 			else -> if (!panel.click(target, click, doubled)) return super.mouseClicked(click, doubled)
 		}
 		return true
@@ -332,20 +348,27 @@ class XclipsenNebulaScreen(
 
 	override fun mouseDragged(click: MouseButtonEvent, offsetX: Double, offsetY: Double): Boolean {
 		if (click.button() < 0) return false
-		if (panel.mouseDragged(click)) return true
+		if (grips.drag(click.x(), click.y()) || panel.mouseDragged(click)) return true
+		wipe?.let {
+			wipeTo(it, click.x().toInt(), click.y().toInt())
+			return true
+		}
 		return super.mouseDragged(click, offsetX, offsetY)
 	}
 
 	override fun mouseReleased(click: MouseButtonEvent): Boolean {
 		panel.mouseReleased()
+		wipe = null
+		if (grips.release()) return true
 		if (click.button() < 0) return false
 		return super.mouseReleased(click)
 	}
 
 	override fun mouseScrolled(mouseX: Double, mouseY: Double, horizontalAmount: Double, verticalAmount: Double): Boolean {
-		if (panel.anyPopupOpen()) return panel.mouseScrolled(mouseX.toInt(), mouseY.toInt(), verticalAmount)
+		if (panel.mouseScrolled(mouseX.toInt(), mouseY.toInt(), verticalAmount)) return true
 		if (!window.contains(mouseX.toInt(), mouseY.toInt())) return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount)
 		scroll = (scroll - (verticalAmount * SCROLL_STEP).toInt()).coerceIn(0, maxScroll())
+		panel.onPageScrolled(mouseX.toInt(), mouseY.toInt())
 		return true
 	}
 
@@ -419,15 +442,34 @@ class XclipsenNebulaScreen(
 		searchField.moveCursorToEnd(false)
 	}
 
-	private fun clickRow(row: Row, mouseX: Int, button: Int) {
+	private fun clickRow(row: Row, mouseX: Int, mouseY: Int, button: Int) {
 		val section = row.section ?: return
 		val onSwitch = section.toggleable && mouseX >= rowRight() - SWITCH_RIGHT - XclipsenNebulaControls.SWITCH_WIDTH - 4
 		when {
 			button == InputConstants.MOUSE_BUTTON_RIGHT -> toggleModule(section)
 			button != InputConstants.MOUSE_BUTTON_LEFT -> Unit
-			onSwitch || !row.hasSettings -> toggleModule(section)
+			onSwitch || !row.hasSettings -> {
+				toggleModule(section)
+				if (section.toggleable) wipe = Wipe(section.isEnabled(workingCopy), mouseX, mouseY)
+			}
 			else -> toggleOpen(row)
 		}
+	}
+
+	/** A held press on a module's switch gives every module it is wiped over the same state; all of them are saved at once. */
+	private fun wipeTo(wipe: Wipe, mouseX: Int, mouseY: Int) {
+		val steps = (abs(mouseY - wipe.y) / WIPE_STEP).coerceAtLeast(1)
+		var changed = false
+		for (step in 1..steps) {
+			val section = (targetAt(wipe.x + (mouseX - wipe.x) * step / steps, wipe.y + (mouseY - wipe.y) * step / steps) as? Row)?.section ?: continue
+			if (!section.toggleable || section.isEnabled(workingCopy) == wipe.on) continue
+			section.toggle(workingCopy)
+			switchMotion.start(section, animationsEnabled())
+			changed = true
+		}
+		wipe.x = mouseX
+		wipe.y = mouseY
+		if (changed && saveWorkingCopy("Failed to save module state.")) layoutChips()
 	}
 
 	// endregion
@@ -650,7 +692,8 @@ class XclipsenNebulaScreen(
 	// region Layout and caches
 
 	private fun computeGeometry() {
-		window = XclipsenNebulaChrome.windowBounds(width, height)
+		window = XclipsenNebulaChrome.windowBounds(width, height, workingCopy.menuLayout)
+		grips.layoutWindow(width, height, window)
 		popupViewport = XclipsenPickerBounds(window.left + 4, window.top + 4, window.right - 4, window.bottom - 4)
 		menuBar.layout(window)
 		contentLeft = window.left + EDGE
@@ -797,7 +840,7 @@ class XclipsenNebulaScreen(
 
 	/** What lies under the pointer: a tab, the search, a chip, a module's row or a row of the panel. */
 	private fun targetAt(mouseX: Int, mouseY: Int): Any? {
-		if (panel.blocksPointer() || !window.contains(mouseX, mouseY)) return null
+		if (panel.blocksPointer() || !window.contains(mouseX, mouseY) || grips.hits(mouseX.toDouble(), mouseY.toDouble())) return null
 		menuBar.targetAt(mouseX, mouseY)?.let { return it }
 		if (mouseX < contentLeft || mouseX >= contentRight) return null
 		if (mouseY >= searchTop && mouseY < searchTop + XclipsenNebulaChrome.SEARCH_HEIGHT) return SEARCH_TARGET
@@ -844,8 +887,12 @@ class XclipsenNebulaScreen(
 		var height = 0
 	}
 
+	private class Wipe(val on: Boolean, var x: Int, var y: Int)
+
 	private companion object {
 		val SEARCH_TARGET = Any()
+		/** How far apart the places are that a wipe looks at, in pixels; less than a row. */
+		const val WIPE_STEP = 6
 
 		const val NO_MATCHES = "No module or setting matches"
 		const val NO_MODULES = "No modules are on"

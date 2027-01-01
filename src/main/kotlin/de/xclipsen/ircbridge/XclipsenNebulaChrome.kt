@@ -48,12 +48,19 @@ object XclipsenNebulaChrome {
 		DESTRUCTIVE,
 	}
 
+	/** The window at the size the player dragged it to ([BridgeConfig.menuLayout]), or the default one. */
+	fun windowBounds(width: Int, height: Int, layout: Map<String, Double>): XclipsenPickerBounds =
+		windowBounds(width, height, (MenuDimension.WIDTH.of(layout) ?: WINDOW_MAX_WIDTH).toInt(), (MenuDimension.HEIGHT.of(layout) ?: WINDOW_MAX_HEIGHT).toInt())
+
+	/** The room a window leaves at the edges of the screen. */
+	fun margin(width: Int, height: Int): Int = if (width < SMALL_SCREEN_WIDTH || height < SMALL_SCREEN_HEIGHT) SMALL_MARGIN else MARGIN
+
 	/**
 	 * The window rectangle for a screen of [width] x [height]: centred, at most [maxWidth] x [maxHeight] (by default
 	 * [WINDOW_MAX_WIDTH] x [WINDOW_MAX_HEIGHT]).
 	 */
 	fun windowBounds(width: Int, height: Int, maxWidth: Int = WINDOW_MAX_WIDTH, maxHeight: Int = WINDOW_MAX_HEIGHT): XclipsenPickerBounds {
-		val margin = if (width < SMALL_SCREEN_WIDTH || height < SMALL_SCREEN_HEIGHT) SMALL_MARGIN else MARGIN
+		val margin = margin(width, height)
 		val windowWidth = (width - margin * 2).coerceIn(1, maxWidth)
 		val windowHeight = (height - margin * 2).coerceIn(1, maxHeight)
 		val left = (width - windowWidth) / 2

@@ -49,6 +49,14 @@ class ScreenshotDriver internal constructor(
 		toScreen { it.mouseReleased(event) }
 	}
 
+	/** Two quick clicks; the second one is passed on as a double-click, whatever time a tick takes here. */
+	fun doubleClick(x: Double, y: Double) {
+		click(x, y)
+		val event = mouseEvent(x, y, 0)
+		toScreen { it.mouseClicked(event, true) }
+		toScreen { it.mouseReleased(event) }
+	}
+
 	/** Presses at [from], moves to [to] in a few steps, runs [midway] with the button still down and releases. */
 	fun drag(from: Pair<Double, Double>, to: Pair<Double, Double>, modifiers: Int = 0, midway: () -> Unit = {}) {
 		hover(from.first, from.second)

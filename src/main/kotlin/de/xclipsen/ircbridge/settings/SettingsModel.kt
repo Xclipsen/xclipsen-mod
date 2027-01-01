@@ -58,8 +58,9 @@ class SliderSetting(
 	enabledWhen: ConfigCondition? = null,
 ) : Setting(label, description, visibleWhen, enabledWhen) {
 	/** The current value as 0..1 along the rail. */
-	fun progress(config: BridgeConfig): Float =
-		if (max <= min) 0f else ((get(config).coerceIn(min, max) - min) / (max - min)).toFloat()
+	fun progress(config: BridgeConfig): Float = progressOf(get(config))
+
+	fun progressOf(value: Double): Float = if (max <= min) 0f else ((value.coerceIn(min, max) - min) / (max - min)).toFloat()
 
 	/** Rounds [raw] to a multiple of [step] (like the classic ClickGUI) and clamps it into the range. */
 	fun snap(raw: Double): Double = (if (step > 0.0) round(raw / step) * step else raw).coerceIn(min, max)
@@ -69,8 +70,8 @@ class SliderSetting(
 	/** Sets the value at [progress] (0..1) along the rail. */
 	fun setProgress(config: BridgeConfig, progress: Double) = set(config, valueAt(progress))
 
-	/** Moves the value one [step] in [direction] (-1 or 1), as the arrow keys do. */
-	fun stepBy(config: BridgeConfig, direction: Int) = set(config, snap(get(config) + direction * step))
+	/** Moves the value by [steps] times [step] (negative: down), as the arrow keys and the wheel do. */
+	fun stepBy(config: BridgeConfig, steps: Int) = set(config, snap(get(config) + steps * step))
 }
 
 /** A colour stored canonically as uppercase `#RRGGBB`, edited only through the shared colour picker. */
@@ -242,7 +243,10 @@ class NumberSetting(
 	description,
 	visibleWhen,
 	enabledWhen,
-)
+) {
+	/** The field's text for the value [steps] away, kept within [min]..[max]. */
+	fun stepped(config: BridgeConfig, steps: Long): String = format((getValue(config) + steps).coerceIn(min, max))
+}
 
 /**
  * A key binding captured from the next key or mouse button. [fromKey] turns the pressed key into the stored name (null
