@@ -86,7 +86,8 @@ internal object CommissionMacro : MinerDriver {
 	private val pace = CommissionPace()
 	private val throws = OreThrows()
 	private var claimTrips = 0
-	private var claimed = 0
+	internal var claimed = 0
+		private set
 
 	// ── Start / stop ─────────────────────────────────────────────────
 

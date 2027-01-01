@@ -110,7 +110,11 @@ internal object AutoFairySoulsBot : SoulBody, IslandBody {
 	private var chosen: Set<IslandType> = emptySet()
 	private var profile: String? = null
 	private var startTick = 0L
-	private var lastStop = "-"
+	internal var lastStop = "-"
+		private set
+
+	/** Found in the running run; null while none runs. */
+	internal val foundNow: Int? get() = run?.foundNow
 
 	/** When the counts were last asked for and of which islands, and the way through the menus; it stays after the end, to close a menu that comes late. */
 	private var askedAt = 0L

@@ -134,7 +134,8 @@ object HideonleafBot {
 	/** The failsafe alert ([HideonleafMacroOptions.failsafeAlertSound]): requested by [stop], played once the client settled. */
 	private val failsafeAlert = BotFailsafeAlert(HideonleafMacroOptions::failsafeAlertSound)
 	private var offIslandTicks = 0
-	private var lastStopReason = ""
+	internal var lastStopReason = ""
+		private set
 
 	// Target and plan.
 	private var target: Target? = null

@@ -29,6 +29,9 @@ internal object BotScreenPolicy {
 		SERVER,
 	}
 
+	/** The stop reason of a screen the player opened; the Macros window offers to go on after it. */
+	const val OWN_SCREEN = "a screen opened"
+
 	/**
 	 * The stop an open screen of [kind] causes, or null while the bot keeps running. [travelling]: a trip to another
 	 * island that only waits for warps and steers nothing, so the player may use their own screens meanwhile; [hopping]:
@@ -53,7 +56,7 @@ internal object BotScreenPolicy {
 
 	/** The stop reason for an open [screen] that [stopCause] turned into a stop of [cause]: names a server screen. */
 	fun stopReason(screen: Screen, cause: BotStopCause): String =
-		if (cause == BotStopCause.FAILSAFE) "${serverScreen(screen) ?: "a screen"} opened" else "a screen opened"
+		if (cause == BotStopCause.FAILSAFE) "${serverScreen(screen) ?: "a screen"} opened" else OWN_SCREEN
 
 	/**
 	 * A server menu (a container, not the player's inventory) that opened at most [OWN_MENU_MS] after the player's own

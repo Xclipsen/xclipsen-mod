@@ -10,6 +10,9 @@ import de.xclipsen.ircbridge.divan.DivanTreasureMacro
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafJumpBoostOff
 import de.xclipsen.ircbridge.fairysouls.AutoFairySoulsBot
+import de.xclipsen.ircbridge.fairysouls.FairySouls
+import de.xclipsen.ircbridge.loot.LootScope
+import de.xclipsen.ircbridge.loot.LootTracker
 import de.xclipsen.ircbridge.mobkill.MobKillingBot
 import de.xclipsen.ircbridge.path.PathBot
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
@@ -22,6 +25,9 @@ import net.minecraft.world.item.Item
 import net.minecraft.world.item.Items
 import org.slf4j.LoggerFactory
 import java.util.Locale
+
+/** Where a macro works: [fits] tells it from the island the player is on; [warp] is the command that leads to it, if it is one place. */
+internal class MacroPlace(val name: String, val warp: String? = null, val fits: (IslandType) -> Boolean)
 
 /**
  * One macro of the Macro Launcher. [isRunning] and [blocker] are cheap reads: the open launcher asks them every tick.
@@ -42,6 +48,11 @@ internal class LauncherMacro(
 	val setup: MacroStart,
 	val start: (Minecraft) -> Unit,
 	val stop: () -> Unit,
+	val place: MacroPlace,
+	/** Why it stopped the last time, as its chat line says. */
+	val stopReason: () -> String,
+	/** What its counters show now, for the run's numbers ([MacroRuns]); null when it counts nothing. */
+	val progress: () -> MacroProgress? = { null },
 	/** Why [start] will refuse whatever loadout is worn (e.g. a potion effect), checked once before the swap; null if none. */
 	val preflight: (Minecraft) -> String? = { null },
 	/**
@@ -94,6 +105,8 @@ internal sealed interface MacroRowState {
  */
 object MacroLauncher {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/macros")
+	private val MINING_ISLANDS = setOf(IslandType.GOLD_MINES, IslandType.DEEP_CAVERNS, IslandType.DWARVEN_MINES, IslandType.CRYSTAL_HOLLOWS)
+	private val GLACITE_TUNNELS = MacroPlace("Glacite Tunnels", "warp camp") { it == IslandType.DWARVEN_MINES }
 
 	private val openKey: KeyMapping = KeyMappingHelper.registerKeyMapping(
 		KeyMapping("key.xclipsen.macro_launcher", InputConstants.Type.KEYBOARD, InputConstants.KEY_B, XclipsenKeys.CATEGORY),
@@ -109,6 +122,8 @@ object MacroLauncher {
 		setup = MacroStart.EXPERIMENTS,
 		start = { _ -> ExperimentationTableFeature.startMacro()?.let { chat("Auto Experiments can't start: ${MacroRowState.sentence(it)}.") } },
 		stop = { ExperimentationTableFeature.stopMacro("Stopped from the Macro Launcher") },
+		place = MacroPlace("Private Island", "is") { it == IslandType.PRIVATE_ISLAND },
+		stopReason = { "" },
 	)
 
 	internal val hideonleaf = LauncherMacro(
@@ -122,6 +137,9 @@ object MacroLauncher {
 		// The bot announces why it did not start itself.
 		start = { client -> HideonleafBot.start(client) },
 		stop = { HideonleafBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
+		place = MacroPlace("Galatea", "warp galatea") { it == IslandType.GALATEA },
+		stopReason = { HideonleafBot.lastStopReason },
+		progress = HideonleafShardTracker::sessionProgress,
 		preflight = HideonleafBot::loadoutProofStartProblem,
 		prepare = HideonleafJumpBoostOff::startIfNeeded,
 		cancelPrepare = HideonleafJumpBoostOff::cancel,
@@ -138,6 +156,9 @@ object MacroLauncher {
 		// The bot announces why it did not start itself.
 		start = { client -> AutoMinerBot.start(client, AutoMinerDriver) },
 		stop = { if (AutoMinerBot.isRunning(AutoMinerDriver)) AutoMinerBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
+		place = MacroPlace("Mining islands") { it in MINING_ISLANDS },
+		stopReason = { AutoMinerBot.lastStopReason },
+		progress = { MacroProgress(AutoMinerBot.blocksMined.toLong(), "block") },
 	)
 
 	internal val commissionMacro = LauncherMacro(
@@ -151,6 +172,9 @@ object MacroLauncher {
 		// The engine announces why it did not start itself.
 		start = { client -> AutoMinerBot.start(client, CommissionMacro) },
 		stop = { if (AutoMinerBot.isRunning(CommissionMacro)) AutoMinerBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
+		place = GLACITE_TUNNELS,
+		stopReason = { AutoMinerBot.lastStopReason },
+		progress = { MacroProgress(CommissionMacro.claimed.toLong(), "commission") },
 	)
 
 	internal val routeMiner = LauncherMacro(
@@ -164,6 +188,9 @@ object MacroLauncher {
 		// The engine announces why it did not start itself.
 		start = { client -> AutoMinerBot.start(client, RouteMiner) },
 		stop = { if (AutoMinerBot.isRunning(RouteMiner)) AutoMinerBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
+		place = GLACITE_TUNNELS,
+		stopReason = { AutoMinerBot.lastStopReason },
+		progress = { MacroProgress(AutoMinerBot.blocksMined.toLong(), "block") },
 	)
 
 	internal val divan = LauncherMacro(
@@ -177,6 +204,9 @@ object MacroLauncher {
 		// The macro announces why it did not start itself.
 		start = { client -> DivanTreasureMacro.start(client) },
 		stop = { DivanTreasureMacro.stop("stopped from the Macro Launcher", BotStopCause.USER) },
+		place = MacroPlace("Crystal Hollows", "warp crystals") { it == IslandType.CRYSTAL_HOLLOWS },
+		stopReason = { DivanTreasureMacro.lastStopReason },
+		progress = { MacroProgress(DivanTreasureMacro.finds.toLong(), "treasure") },
 	)
 
 	internal val mobKilling = LauncherMacro(
@@ -190,6 +220,9 @@ object MacroLauncher {
 		// The bot announces why it did not start itself.
 		start = { client -> MobKillingBot.start(client) },
 		stop = { MobKillingBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
+		place = MacroPlace("Most islands", fits = MobKillingBot::isOpenIsland),
+		stopReason = { MobKillingBot.lastStop },
+		progress = { MacroProgress(MobKillingBot.kills.toLong(), "kill", LootTracker.snapshot(LootScope.Session, sellOffer = false, maxDrops = 0).profit) },
 	)
 
 	internal val fairySouls = LauncherMacro(
@@ -203,6 +236,9 @@ object MacroLauncher {
 		// The bot announces why it did not start itself.
 		start = { client -> AutoFairySoulsBot.start(client) },
 		stop = { AutoFairySoulsBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
+		place = MacroPlace("Islands with Fairy Souls") { it in FairySouls.islands },
+		stopReason = { AutoFairySoulsBot.lastStop },
+		progress = { AutoFairySoulsBot.foundNow?.let { MacroProgress(it.toLong(), "soul") } },
 		// Which souls are found hangs on the SkyBlock profile.
 		prepare = { _, onDone -> AutoFairySoulsBot.askProfile(onDone) },
 		cancelPrepare = AutoFairySoulsBot::cancelAsking,
@@ -236,6 +272,7 @@ object MacroLauncher {
 			pressed = true
 		}
 		if (pressed) openFromKey(client)
+		MacroRuns.onTick(client, pendingStart ?: preparing)
 	}
 
 	/**

@@ -198,7 +198,8 @@ internal object MobKillingBot {
 	/** The Rift Time left by the action bar, or -1. */
 	var riftSeconds = -1
 		private set
-	private var lastStop = "-"
+	internal var lastStop = "-"
+		private set
 	var kills = 0
 		private set
 
@@ -237,7 +238,7 @@ internal object MobKillingBot {
 		}
 	}
 
-	private fun isOpenIsland(island: IslandType): Boolean = when (island) {
+	internal fun isOpenIsland(island: IslandType): Boolean = when (island) {
 		IslandType.NONE, IslandType.PRIVATE_ISLAND, IslandType.PRIVATE_ISLAND_GUEST, IslandType.GARDEN, IslandType.GARDEN_GUEST, IslandType.CATACOMBS,
 		IslandType.KUUDRA_ARENA, IslandType.DARK_AUCTION, IslandType.MINESHAFT,
 		-> false
