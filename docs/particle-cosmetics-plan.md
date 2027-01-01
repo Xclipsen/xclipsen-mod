@@ -2,7 +2,8 @@
 
 Stand 2027-01-01, aus der Grilling-Session mit la. Gebaut wird ab 2027-01-03, 14:30. Der erste bewegte Entwurf liegt in
 `docs/drafts/particle-wings-2027-01-01.html`, der bessere zweite in `docs/drafts/particle-wings-seraph.html` (beide im
-Browser öffnen).
+Browser öffnen). Dazu Drache und Fee in `docs/drafts/particle-wings-dragon-fairy.html`: 934 und 1056 Partikel, weiches
+Leuchten nur aus der Partikel-Textur. Diese sparsame Bauweise gilt auch für die Federflügel.
 
 **Maßstab ist der zweite Entwurf** (Seraph, Phönix, Abgrund, Frost: Gelenke, einzelne Federn in Lagen, fließende Energie).
 la dazu: Die Richtung ist „not bad", aber es sieht nach viel FPS-Last aus. Er hat 3334 Partikel; im Spiel muss dieselbe
@@ -80,6 +81,20 @@ Zielwerte, noch nicht gemessen:
   Obergrenze erreicht, werden die entferntesten zuerst dünner.
 - Außerhalb des Blickfelds wird nichts berechnet. Ist alles aus, kostet das Modul nichts.
 - Ein Schalter blendet fremde Kosmetik ganz aus.
+
+### Pflicht: selbst messen und herunterkürzen
+
+Vorgabe von la (2027-01-01): Der Agent testet **selbst**, wie viel die Kosmetik kostet, und kürzt sie so weit wie möglich
+herunter. Sie muss wirklich performant gebaut sein. Das gilt für jeden Schritt, der etwas zeichnet.
+
+1. Erst messen, dann la einen Build geben: eigene Zeit je Bild, Speicher-Allokationen je Bild (Ziel: null), Zahl der
+   Quadrate und Zeichenaufrufe, und die Bildzeit mit und ohne Kosmetik in der Simulation an derselben Stelle.
+2. Nach jeder Messung das Teuerste kürzen und neu messen. Aufgehört wird nicht beim Zielwert, sondern wenn weiteres
+   Kürzen sichtbar schlechter aussieht oder nichts mehr bringt.
+3. Immer prüfen: weniger und größere Partikel, Gelenke nur einmal je Bild, Punkte aus fertigen Arrays, entfernte Träger
+   seltener berechnen, große halbdurchsichtige Flächen klein halten (sie kosten die Grafikkarte am meisten).
+4. Die Zahlen vorher und nachher stehen im PR. Wird ein Zielwert verfehlt, geht kein Build an la.
+5. Was der Server nicht messen kann (echte Grafikkarte), steht offen im PR, und la misst es mit dem Testbefehl nach.
 
 **Messweg**
 1. Zeitmesser im Modul, abrufbar über `/xclipsen dev cosmetics status`: Mittel und 99. Perzentil, Zahl der Partikel und Träger.

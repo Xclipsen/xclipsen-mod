@@ -1,0 +1,78 @@
+<!doctype html><meta charset="utf-8">
+<style>
+.bar{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+button{font:inherit;font-size:13px;padding:5px 11px;border-radius:var(--radius);border:1px solid var(--border);background:var(--secondary);color:var(--secondary-foreground);cursor:pointer}
+button[aria-pressed=true]{background:var(--primary);color:var(--primary-foreground)}
+canvas{width:100%;height:470px;display:block;border-radius:var(--radius);touch-action:pan-y;cursor:grab}
+p{font-size:13px;color:var(--muted-foreground);margin:8px 0 0}
+</style>
+<div class="bar" id="b1"></div><div class="bar" id="b2"></div><canvas id="cv"></canvas><p id="inf"></p>
+<script>
+const TAU=Math.PI*2,D2=Math.PI/180;let seed=5;const R=()=>(seed=(seed*16807)%2147483647)/2147483647;
+const mx=(a,b,t)=>a+(b-a)*t,m2=(a,b,t)=>[mx(a[0],b[0],t),mx(a[1],b[1],t)];
+const ST={"Drache: Glut":{k:"d",fill:[[120,26,12],[74,10,14],[150,34,10]],line:[[255,236,170],[255,150,40],[255,70,20]],em:[[255,190,80],[255,80,20]]},
+"Drache: Ender":{k:"d",fill:[[44,16,84],[20,10,46],[70,18,120]],line:[[225,255,250],[70,240,210],[150,70,255]],em:[[90,255,220],[170,80,255]]},
+"Fee: Aurora":{k:"f",fill:[[30,120,190],[70,60,200],[190,50,170]],line:[[225,255,255],[90,240,255],[255,130,235]],em:[[150,255,250],[255,150,240]]},
+"Fee: Monarch":{k:"f",fill:[[255,170,40],[235,90,15],[120,30,10]],line:[[255,250,215],[255,205,90],[255,120,40]],em:[[255,225,120],[255,140,40]]}};
+// weiche Partikel-Textur, je Farbe einmal erzeugt: das Leuchten kommt aus der Textur, nicht aus einem Bildfilter
+const spr=(c,hard)=>{const e=document.createElement("canvas");e.width=e.height=32;const g=e.getContext("2d"),d=g.createRadialGradient(16,16,0,16,16,16),s=a=>`rgba(${c.map(v=>v|0)},${a})`;
+ if(hard){const w=c.map(v=>v+(255-v)*.55);d.addColorStop(0,`rgba(${w.map(v=>v|0)},1)`);d.addColorStop(.2,s(.95));d.addColorStop(.42,s(.25));d.addColorStop(1,s(0))}else{d.addColorStop(0,s(.9));d.addColorStop(.55,s(.55));d.addColorStop(1,s(0))}g.fillStyle=d;g.fillRect(0,0,32,32);return e};
+const ramp=(a,n,h)=>[...Array(n)].map((_,i)=>{const t=i/(n-1)*(a.length-1.001),j=t|0;return spr(a[j].map((v,k)=>mx(v,a[j+1][k],t-j)),h)});
+for(const k in ST){const s=ST[k];s.F=ramp(s.fill,16,0);s.L=ramp(s.line,24,1);s.E=s.em.map(c=>spr(c,1))}
+// ---- Drache: Punkte haengen an Knochen (arm), Fingern (fin) oder zwischen zwei Fingern (haut)
+const DR=[];for(let i=0;i<30;i++)DR.push({t:"arm",q:i/29,s:.15-.03*i/29,c:.05});
+for(let f=0;f<4;f++)for(let i=0;i<25;i++)DR.push({t:"fin",f,q:(i+1)/25,s:.125-.065*i/24,c:.08+.75*i/24});
+for(let i=0;i<7;i++)DR.push({t:"claw",q:i/6,s:.1-.06*i/6,c:0});
+for(let f=0;f<5;f++){for(let a=0;a<6;a++)for(let b=0;b<6;b++)DR.push({t:"skin",f,v:(b+.5+(a%2?.25:-.25))/6,q:Math.pow((a+.9)/6.3,.8),s:.40*(.5+.5*(a+1)/6),c:R()*.45+a/6*.5,fill:1});
+ for(let i=1;i<15;i++)DR.push({t:"skin",f,v:i/15,q:1,s:.075,c:.6+.3*Math.sin(i/15*Math.PI)});
+ for(const v0 of[.34,.68])for(let i=0;i<8;i++)DR.push({t:"skin",f,v:v0+.05*Math.sin(i*1.3+f),q:.28+i*.085,s:.055,c:.7,vein:1})}
+// ---- Fee: geschlossene Kurven um die Wurzel, darin Adern, Schuppen und Augenflecke
+const cat=(P,u)=>{const n=P.length,i=Math.floor(u*n)%n,t=u*n-Math.floor(u*n),g=k=>P[(i+k+n)%n],[a,b,c,d]=[g(-1),g(0),g(1),g(2)];return[0,1].map(k=>.5*(2*b[k]+(c[k]-a[k])*t+(2*a[k]-5*b[k]+4*c[k]-d[k])*t*t+(3*b[k]-a[k]-3*c[k]+d[k])*t*t*t))};
+const UP=[[.03,.12],[.28,.72],[.8,1.28],[1.5,1.62],[1.98,1.5],[1.95,1.08],[1.62,.72],[1.5,.3],[1.05,.06],[.45,.02]],LO=[[.03,.02],[.5,.0],[1.05,-.08],[1.38,-.38],[1.3,-.78],[1.0,-.98],[.95,-1.35],[1.08,-1.78],[.8,-1.5],[.62,-1.02],[.25,-.5]];
+const FE=[];[UP,LO].forEach((P,w)=>{const add=(p,s,c,o={})=>FE.push({x:p[0],y:p[1],w,s,c,...o}),n=w?84:100;
+ for(let i=0;i<n;i++)add(cat(P,i/n),.085,.1+.25*Math.sin(i/n*Math.PI),{e:1});
+ for(let i=0;i<n*.42;i++){const p=cat(P,(i+.5)/(n*.42));add([p[0]*.9,p[1]*.9],.06,.55)}
+ for(let v=0;v<5;v++){const e=cat(P,w?.2+v*.125:.16+v*.125);for(let i=1;i<10;i++){const q=i/10.5;add([e[0]*q,e[1]*q+.05*Math.sin(q*Math.PI)*(w?-1:1)],.07-.02*q,.35+.4*q,{vein:1})}}
+ for(let r=0;r<5;r++){const s=.24+r*.15,m=7+r*4;for(let i=0;i<m;i++){const p=cat(P,.05+.9*(i+.5*(r%2))/m);add([p[0]*s,p[1]*s],.24+.05*r,Math.min(1,r/5+R()*.2),{fill:1})}}
+ const c=w?[1.02,-.5]:[1.5,1.16];for(let i=0;i<12;i++)add([c[0]+.15*Math.cos(i/12*TAU),c[1]+.15*Math.sin(i/12*TAU)],.065,0);add(c,.2,.02)});
+for(const a of[DR,FE])for(const p of a)p.r=R()*TAU;
+const M={Schweben:[2.1,.32,.24,.34,0],Laufen:[3.4,.34,.26,.5,.12],Sprinten:[4.8,.34,.24,.78,.25],Fliegen:[6.2,.62,.42,.22,0],Schleichen:[1.2,.07,.06,.95,.75]};
+let st="Drache: Glut",mo="Schweben",cur=[...M[mo]],ph=0;
+const btn=(el,o,c,f)=>{for(const k in o){const b=document.createElement("button");b.textContent=k;b.setAttribute("aria-pressed",k==c);b.onclick=()=>{f(k);[...el.children].forEach(e=>e.setAttribute("aria-pressed",e==b))};el.append(b)}};
+const info=()=>inf.textContent=`Ziehen dreht die Figur. ${2*(ST[st].k=="d"?DR:FE).length} Partikel in beiden Flügeln, dazu bis 150 verlorene.`;
+btn(b1,ST,st,k=>{st=k;info()});btn(b2,M,mo,k=>mo=k);info();
+let yaw=.35,drag=null,idle=9;cv.onpointerdown=e=>{drag=e.clientX;cv.setPointerCapture(e.pointerId)};cv.onpointermove=e=>{if(drag!=null){yaw+=(e.clientX-drag)*.01;drag=e.clientX;idle=0}};cv.onpointerup=cv.onpointercancel=()=>drag=null;
+const X=cv.getContext("2d"),E=[];let last=0;
+const BX=[[0,1.62,0,.25,.25,.25,[92,68,50]],[0,1.05,0,.25,.37,.125,[52,74,112]],[-.375,1.05,0,.12,.37,.125,[46,66,100]],[.375,1.05,0,.12,.37,.125,[46,66,100]],[-.125,.34,0,.12,.34,.125,[46,53,84]],[.125,.34,0,.12,.34,.125,[42,48,76]]];
+function frame(now){const dt=Math.min(.05,(now-last)/1000||0);last=now;const T=now/1000,s=ST[st],dr=s.k=="d";idle+=dt;if(idle>3)yaw+=(.42*Math.sin(T*.35)-Math.atan2(Math.sin(yaw),Math.cos(yaw)))*Math.min(1,dt*.9);
+ cur=cur.map((v,i)=>v+(M[mo][i]-v)*Math.min(1,dt*4));ph+=dt*cur[0];const[,A,B,SW,FO]=cur;
+ const r=Math.min(2,devicePixelRatio||1),W=cv.clientWidth,H=470;if(cv.width!=(W*r|0)){cv.width=W*r;cv.height=H*r}X.setTransform(r,0,0,r,0,0);
+ const cy=Math.cos(yaw),sy=Math.sin(yaw),pt=.13,cp=Math.cos(pt),sp=Math.sin(pt),fl=Math.min(W*1.12,690),bob=Math.sin(ph-1.2)*A*.1+(mo=="Fliegen"?.12:0);
+ const pj=(x,y,z)=>{const X1=x*cy+z*sy,Z1=-x*sy+z*cy,y1=y-1.18,Y2=y1*cp-Z1*sp,Z2=y1*sp+Z1*cp,k=fl/(6.6-Z2);return[W/2+X1*k,H*.57-Y2*k,k]};
+ const gr=X.createRadialGradient(W/2,H*.45,20,W/2,H*.5,W*.7);gr.addColorStop(0,"#1b2032");gr.addColorStop(1,"#07080e");X.globalAlpha=1;X.globalCompositeOperation="source-over";X.fillStyle=gr;X.fillRect(0,0,W,H);
+ const man=()=>{const fs=[];for(const[x,y,z,a,b,c,col]of BX){for(const[n,q,l]of[[[1,0,0],[[1,-1,-1],[1,1,-1],[1,1,1],[1,-1,1]],.75],[[-1,0,0],[[-1,-1,-1],[-1,1,-1],[-1,1,1],[-1,-1,1]],.75],[[0,0,1],[[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]],1],[[0,0,-1],[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1]],1],[[0,1,0],[[-1,1,-1],[1,1,-1],[1,1,1],[-1,1,1]],1.25]]){
+   const d=(-n[0]*sy+n[2]*cy)*cp+n[1]*.35;if(d<=.02)continue;const P=q.map(v=>pj(x+v[0]*a,y+v[1]*b+bob,z+v[2]*c));fs.push([P.reduce((m,v)=>m+v[2],0),P,col.map(v=>v*l|0)])}}
+  fs.sort((a,b)=>a[0]-b[0]);X.globalCompositeOperation="source-over";X.globalAlpha=1;for(const[,P,c]of fs){X.fillStyle=X.strokeStyle=`rgb(${c})`;X.beginPath();P.forEach((v,i)=>i?X.lineTo(v[0],v[1]):X.moveTo(v[0],v[1]));X.closePath();X.fill();X.lineWidth=.6;X.stroke()}};
+ const back=cy>0;if(back)man();
+ const sw=v=>{const q=Math.sin(v);return A*(q>0?q*.45:q)},down=Math.max(0,-Math.cos(ph)),vel=Math.cos(ph)*A;let at;
+ if(dr){const e1=sw(ph),e2=.5*sw(ph-.7),e3=.7*sw(ph-1.3),a1=(64+FO*10)*D2+e1,a2=(36-FO*55)*D2+e1+e2,S=[.04,.1],J=[S,[S[0]+Math.cos(a1)*.58,S[1]+Math.sin(a1)*.58]];J.push([J[1][0]+Math.cos(a2)*.82,J[1][1]+Math.sin(a2)*.82]);const wr=J[2],hipP=[.06,-.62];
+  const AN=[30,-6,-42,-76].map((a,i)=>(mx(a,-82-i*3,FO*.75))*D2+e1+e2+e3*(1-i*.16)),LN=[1.3,1.5,1.32,1.08];
+  const fin=(f,q)=>{if(f<0)return m2(wr,J[1],q*.9);if(f>3)return q<.5?m2(wr,m2(J[1],S,.5),q*2):m2(m2(J[1],S,.5),hipP,q*2-1);const a=AN[f]+.28-q*.62+vel*.45*q*q,l=LN[f]*q;return[wr[0]+Math.cos(a)*l,wr[1]+Math.sin(a)*l]};
+  at=p=>{if(p.t=="arm"){const q=p.q*1.4,c=q<.58?m2(S,J[1],q/.58):m2(J[1],wr,(q-.58)/.82);return[...c,.05]}
+   if(p.t=="claw"){const a=a2+1.25-p.q*.9;return[wr[0]+Math.cos(a)*.26*p.q,wr[1]+Math.sin(a)*.26*p.q,.06]}
+   if(p.t=="fin")return[...fin(p.f,p.q),.05+.1*p.q*p.q];
+   if(p.f==4)p.v=Math.min(p.v,.97);const a=p.f==4?fin(3,1e-6):0,h=Math.sin(p.v*Math.PI),q=p.q*(1-.2*h);const u=p.f==0?null:0;
+   const c=p.f==0?m2(fin(0,q),fin(1,q),p.v):p.f<3?m2(fin(p.f,q),fin(p.f+1,q),p.v):p.f==3?m2(fin(3,q),fin(4,q),p.v*.5):m2(fin(3,q),fin(4,q),.5+p.v*.5);
+   return[c[0],c[1],-.02+h*Math.sin(q*2.6)*(.1-vel*.35)]}}
+ else{at=p=>{const d=Math.hypot(p.x,p.y),l=p.w*.55,e=sw(ph-l-d*.5)*(p.w?.55:.8)-FO*(p.w?-.05:.5),c=Math.cos(e),q=Math.sin(e),f=.86*(1-FO*.25);return[(p.x*c-p.y*q)*f,(p.x*q+p.y*c)*f+.05,(p.w?-.05:.03)+.07*Math.sin(d*2.2-ph)*A*2]}}
+ const place=(sd,x,y,z)=>{const w=SW+(dr?B:B*1.9)*Math.sin(ph-.9-x*.5),c=Math.cos(w),q=Math.sin(w);return[sd*(.05+x*c-z*q*.4),1.18+y+bob,.15+x*q+z]};
+ const list=dr?DR:FE;for(const pass of[1,0]){X.globalCompositeOperation=pass?"source-over":"lighter";for(const sd of[-1,1])for(const p of list){if(!!p.fill!=!!pass)continue;const c=at(p),w=place(sd,...c),P=pj(...w),d=Math.hypot(c[0],c[1]);
+   let g=(T*.5-d*.55)%1;g=g<0?g+1:g;const pu=Math.exp(-Math.pow((g-.5)*7,2));let z,al,im;
+   if(pass){z=P[2]*p.s;const sh=dr?.3*pu:.25*Math.sin(T*1.3+d*3+p.w*2);im=s.F[Math.max(0,Math.min(15,(p.c+sh)*15|0))];al=dr?.62+.2*pu:.42+.12*Math.sin(T*2+p.r)}
+   else{z=P[2]*p.s*(1+pu*.5);im=s.L[Math.max(0,Math.min(23,(p.c-pu*.3)*23|0))];al=p.vein?.25+.75*pu:.72+.28*pu;if(p.e)al*=.75+.25*Math.sin(T*4+p.r)}
+   X.globalAlpha=Math.min(1,al);X.drawImage(im,P[0]-z/2,P[1]-z/2,z,z);
+   if(!pass&&(dr?(p.q>.95&&p.t!="arm"):p.e)&&E.length<150&&Math.random()<dt*(.12+down*A*2)*(dr?1.5:.6))E.push({p:w,v:[sd*(.05+Math.random()*.25),-.1-Math.random()*.2-down*A*.4,.1+Math.random()*.35],t:0,l:1.3+Math.random()*1.7,r:Math.random()*TAU,c:Math.random()<.5?0:1})}}
+ for(let i=E.length;i--;){const k=E[i];k.t+=dt;if(k.t>k.l){E.splice(i,1);continue}const w=k.t*2.2+k.r;k.p[0]+=(k.v[0]+Math.sin(w)*.22)*dt;k.p[1]+=(k.v[1]+(st=="Drache: Glut"?.5:0)+Math.cos(w*.8)*.12)*dt;k.p[2]+=(k.v[2]+Math.cos(w)*.2)*dt;const P=pj(...k.p),f=1-k.t/k.l,z=P[2]*(.03+.05*f);X.globalAlpha=f*(.75+.25*Math.sin(T*9+k.r));X.drawImage(s.E[k.c],P[0]-z/2,P[1]-z/2,z,z)}
+ if(!back)man();requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+</script>
