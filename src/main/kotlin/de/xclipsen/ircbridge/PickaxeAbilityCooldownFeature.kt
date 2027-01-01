@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge
 
+import de.xclipsen.ircbridge.autominer.AutoMinerAbilityTiming
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -286,6 +287,8 @@ object PickaxeAbilityCooldownFeature {
 			!nextStatus.ready -> {
 				pendingReadyAlertAbility = nextStatus.name
 			}
+			// The countdown ends up to a second early; the alert waits for Hypixel's word or until it must be true.
+			!AutoMinerAbilityTiming.mayUse(nextStatus.ready, nextStatus.confirmed, nextStatus.readySinceMs, System.currentTimeMillis()) -> return
 			pendingReadyAlertAbility.equals(nextStatus.name, ignoreCase = true) -> {
 				pendingReadyAlertAbility = null
 				if (config.pickaxeAbilityCooldownAlertEnabled) {
@@ -513,6 +516,8 @@ object PickaxeAbilityCooldownFeature {
 		"Maniac Miner",
 		"Front Loaded",
 		"Gemstone Infusion",
+		"Tunnel Vision",
+		"Sheer Force",
 		"Tactical Destruction",
 	)
 
@@ -521,7 +526,7 @@ object PickaxeAbilityCooldownFeature {
 
 object PickaxeAbilityCooldownHudElement : XclipsenHudElement(
 	id = "pickaxe_ability_cooldown",
-	displayName = "Pickaxe TickThrottler",
+	displayName = "Pickaxe Ability Cooldown",
 ) {
 	override fun isEnabled(config: BridgeConfig): Boolean = config.pickaxeAbilityCooldownModuleEnabled
 

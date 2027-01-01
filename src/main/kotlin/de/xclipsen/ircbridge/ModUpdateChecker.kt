@@ -72,11 +72,21 @@ object ModUpdateChecker {
 	@Volatile
 	private var lastError: String = ""
 
+	/** Whether checks and the auto-update were on when a check was last started or stopped for them. */
+	private var checkedSettings: Pair<Boolean, Boolean>? = null
+
 	fun onStartup() {
+		checkedSettings = isEnabled() to isAutoUpdateEnabled()
 		requestCheckNow(force = false)
 	}
 
+	/** Every saved setting of the mod comes through here; only the two of the updater are a reason to check again. */
 	fun onConfigChanged() {
+		val settings = isEnabled() to isAutoUpdateEnabled()
+		if (settings == checkedSettings) return
+		checkedSettings = settings
+		// The new version is in place and starts with the game; there is nothing left to check or to switch off.
+		if (state == UpdateState.INSTALLED) return
 		if (!isEnabled()) {
 			requestGeneration.incrementAndGet()
 			checkStarted = false
@@ -95,7 +105,7 @@ object ModUpdateChecker {
 		}
 
 		synchronized(this) {
-			if (checkInProgress) {
+			if (checkInProgress || state == UpdateState.INSTALLED) {
 				return false
 			}
 			if (!force && checkStarted) {
@@ -127,7 +137,8 @@ object ModUpdateChecker {
 	}
 
 	fun onTick(client: Minecraft) {
-		if (announcementShown) {
+		// On the title screen the chat lines would have faded before anyone could read them.
+		if (announcementShown || client.player == null) {
 			return
 		}
 		when (state) {

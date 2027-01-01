@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Waypoints: a route no longer jumps between two points when you stand within reach of both. A point counts again only after you left it, so `/xclipsen waypoints ordered next`, "Start route here" and "Reset route" stay where you put them. An etherwarp chain goes on when a walk point lies next to the landing.
+- Waypoints: pressing the etherwarp key twice on a point without a chain no longer cancels the warp. `/xclipsen waypoints shareposition` and positions with decimals in chat name the right block at negative coordinates.
+- Mousemat: with the game's "Attack: Toggle" on, the farming keybinds no longer block the attack key, which then stayed pressed after changing the item.
+- Pickaxe Ability Cooldown: knows Tunnel Vision and Sheer Force, also for the Auto Miner. The ready alert comes when the ability really is ready, up to a second later than before, and only once.
+- Commissions: after a lobby change the HUD no longer asks you to show the widget while the tab list is still loading. Auto Claim waits for the server's answer before the next click.
+- Update check: it runs at the start and when you change its settings, not after every saved setting, so its message comes once, and only when you are in a world. "Check Now" says what it found or why it does not check.
 - Auto Miner: Mineshaft Hunting no longer stops with an alarm when you go into the Mineshaft. It leaves you alone there and walks back to the vein once you stand in the tunnels again.
 - Commission Macro, Route Miner and Auto Miner: a server change on their way no longer ends the run because the tool is not in its slot for a moment, e.g. in a lobby after a restart, and a restart that began counting down before the run is expected, too.
 - Macros window: the last run of the Hideonleaf Macro shows its kills and its profit without the Shard Tracker being on, and a Mob Killing run only counts its own drops, not those of earlier runs in the same session.

@@ -158,6 +158,12 @@ enum class WaypointImportFormat(val displayName: String) {
 	SNOOPY("Snoopy"),
 }
 
+/** The block a coordinate from chat lies in: -10.4 is in block -11, not -10. Null for no number or one off the map. */
+internal fun chatCoordinateBlock(text: String?): Int? =
+	text?.toDoubleOrNull()?.takeIf { it in -MAX_CHAT_COORDINATE..MAX_CHAT_COORDINATE }?.let { floor(it).toInt() }
+
+private const val MAX_CHAT_COORDINATE = 30_000_000.0
+
 object WaypointFeature {
 	private val geometryBuffers = XclipsenGeometryBuffers()
 	sealed interface ImportResult {
@@ -210,6 +216,7 @@ object WaypointFeature {
 		val showFullRoute: Boolean = false,
 		val routeLineThroughAll: Boolean = false,
 		val requireBlock: Boolean = false,
+		val progress: RouteProgress = RouteProgress(waypoints.size),
 	) {
 		val enabledIndices: IntArray = waypoints.indices.filter { waypoints[it].enabled }.toIntArray()
 		/** With [requireBlock]: waypoints whose block is currently air (refreshed every few ticks). */
@@ -337,12 +344,16 @@ object WaypointFeature {
 		// Keyed by island, name and how many same-named groups come before it, so adding, removing or duplicating other
 		// groups keeps every route's progress.
 		val previousProgress = HashMap<Triple<IslandType, String, Int>, Pair<Int, Long>>()
+		val previousGroups = HashMap<Triple<IslandType, String, Int>, RuntimeGroup>()
 		for ((island, groups) in runtimeByIsland) {
 			val seen = HashMap<String, Int>()
 			for (group in groups) {
 				val occurrence = seen.merge(group.name, 1, Int::plus)!! - 1
 				val current = group.waypoints.getOrNull(group.currentIndex) ?: continue
-				if (group.ordered) previousProgress[Triple(island, group.name, occurrence)] = group.currentIndex to BlockPos.asLong(current.x, current.y, current.z)
+				if (!group.ordered) continue
+				val key = Triple(island, group.name, occurrence)
+				previousProgress[key] = group.currentIndex to BlockPos.asLong(current.x, current.y, current.z)
+				previousGroups[key] = group
 			}
 		}
 		val seenNames = EnumMap<IslandType, HashMap<String, Int>>(IslandType::class.java)
@@ -371,6 +382,7 @@ object WaypointFeature {
 				)
 			}
 			val islandGroups = runtimeByIsland.getOrPut(island) { arrayListOf() }
+			val key = Triple(island, group.name, seenNames.getOrPut(island) { HashMap() }.merge(group.name, 1, Int::plus)!! - 1)
 			islandGroups += RuntimeGroup(
 				group.name,
 				island,
@@ -379,14 +391,12 @@ object WaypointFeature {
 				XclipsenWaypointType.from(group.waypointType),
 				group.hideWithinBlocks.coerceIn(0, MAX_HIDE_WITHIN_BLOCKS).let { (it * it).toDouble() },
 				runtimeWaypoints,
-				currentIndex = restoredIndex(
-					previousProgress[Triple(island, group.name, seenNames.getOrPut(island) { HashMap() }.merge(group.name, 1, Int::plus)!! - 1)],
-					runtimeWaypoints,
-				),
+				currentIndex = restoredIndex(previousProgress[key], runtimeWaypoints),
 				showNames = group.showNames,
 				showFullRoute = group.showFullRoute,
 				routeLineThroughAll = group.routeLineThroughAll,
 				requireBlock = group.requireBlock,
+				progress = restoredProgress(previousGroups[key], runtimeWaypoints),
 			)
 		}
 		blockCheckDue = true
@@ -702,6 +712,7 @@ object WaypointFeature {
 			OrderedAction.PREVIOUS -> enabledIndices[(currentPosition - 1 + enabledIndices.size) % enabledIndices.size]
 			OrderedAction.FIRST, OrderedAction.RESET -> enabledIndices.first()
 		}
+		group.progress.hold()
 		invalidateSelection()
 		return CommandResult(true, "Ordered group '${group.name}' is now at waypoint ${group.currentIndex + 1}/${group.waypoints.size}.")
 	}
@@ -724,6 +735,7 @@ object WaypointFeature {
 		val group = runtimeGroup(island, islandGroupIndex, groupName) ?: return false
 		if (waypointIndex !in group.enabledIndices) return false
 		group.currentIndex = waypointIndex
+		group.progress.hold()
 		invalidateSelection()
 		return true
 	}
@@ -769,9 +781,9 @@ object WaypointFeature {
 		if (chatLine.sender.equals(ownName, ignoreCase = true)) return
 		for (pattern in CHAT_COORDINATE_PATTERNS) {
 			val match = (if (pattern.wholeBody) pattern.regex.matchEntire(chatLine.body.trim()) else pattern.regex.find(chatLine.body)) ?: continue
-			val x = match.groups["x"]?.value?.toIntOrNull() ?: continue
-			val y = match.groups["y"]?.value?.toIntOrNull() ?: continue
-			val z = match.groups["z"]?.value?.toIntOrNull() ?: continue
+			val x = chatCoordinateBlock(match.groups["x"]?.value) ?: continue
+			val y = chatCoordinateBlock(match.groups["y"]?.value) ?: continue
+			val z = chatCoordinateBlock(match.groups["z"]?.value) ?: continue
 			if (!validCoordinates(x, y, z)) continue
 			val area = cleanText(pattern.areaGroup?.let { match.groups[it]?.value }, MAX_WAYPOINT_NAME_LENGTH, "", allowEmpty = true)
 			val dedupeKey = "$x:$y:$z:$area"
@@ -816,6 +828,8 @@ object WaypointFeature {
 			val x: Int,
 			val y: Int,
 			val z: Int,
+			/** An etherwarp chain point: the warp after it may start from there. */
+			val chain: Boolean,
 		) : EtherwarpLookup
 
 		data class Unavailable(val message: String) : EtherwarpLookup
@@ -848,7 +862,7 @@ object WaypointFeature {
 			val distance = next.center.distanceToSqr(playerPosition)
 			if (distance < bestDistance) {
 				bestDistance = distance
-				best = EtherwarpLookup.Target(island, groupIndex, group.name, nextIndex, group.currentIndex, next.x, next.y, next.z)
+				best = EtherwarpLookup.Target(island, groupIndex, group.name, nextIndex, group.currentIndex, next.x, next.y, next.z, next.etherwarpChain)
 			}
 		}
 		best?.let { return it }
@@ -874,15 +888,19 @@ object WaypointFeature {
 		// Only a chain point warps on, and only onto an etherwarp waypoint.
 		if (!group.waypoints[group.currentIndex].etherwarpChain) return null
 		if (!next.etherwarp || !group.isPresent(nextIndex) || nextIndex == chainStart) return null
-		return EtherwarpLookup.Target(previous.island, previous.groupIndex, group.name, nextIndex, group.currentIndex, next.x, next.y, next.z)
+		return EtherwarpLookup.Target(previous.island, previous.groupIndex, group.name, nextIndex, group.currentIndex, next.x, next.y, next.z, next.etherwarpChain)
 	}
 
 	/** Moves the route of [target] onto its waypoint after a confirmed etherwarp landing there. */
 	fun markEtherwarpReached(target: EtherwarpLookup.Target) {
 		val group = runtimeByIsland[target.island]?.getOrNull(target.groupIndex) ?: return
 		if (group.name != target.groupName || target.waypointIndex !in group.enabledIndices) return
-		// The auto-advance may already have moved on (skipping past the target); never move the route back.
-		if (group.currentIndex != target.fromIndex) return
+		// The auto-advance may already have moved on: to a walk point before the target, which the warp passed, or past the
+		// target; never move the route back.
+		val current = group.currentIndex
+		val route = group.routeIndices
+		if (current != target.fromIndex && !RouteProgress.isBetween(route, target.fromIndex, current, target.waypointIndex)) return
+		group.progress.pass(route, target.fromIndex, target.waypointIndex)
 		group.currentIndex = target.waypointIndex
 		invalidateSelection()
 	}
@@ -918,49 +936,40 @@ object WaypointFeature {
 		if (route.isEmpty()) return false
 		if (group.currentIndex !in route) group.currentIndex = route.first()
 		if (route.size == 1) return false
-		val count = route.size
-		val currentPosition = route.indexOf(group.currentIndex)
 		val radiusSquared = config.waypointActivationRadius * config.waypointActivationRadius
-		val nextEtherwarp = group.nextEtherwarpIndex(route) ?: -1
 		val etherwarpRadiusSquared = config.waypointEtherwarpReachRadius * config.waypointEtherwarpReachRadius
-		var selected = -1
-		var selectedDistance = Double.MAX_VALUE
-		for (position in 0 until count) {
-			if (position == currentPosition) continue
-			val index = route[position]
-			if (!group.isPresent(index)) continue
-			// The next waypoint (after the last one: the first again) always counts. Skipping allows later waypoints,
-			// going backwards the previous one, and both together any earlier one.
-			val isNext = position == (currentPosition + 1) % count
-			val isPrevious = position == (currentPosition - 1 + count) % count
-			val allowed = when {
-				isNext -> true
-				// Etherwarps form their own order: the next etherwarp waypoint counts even with walk points before it.
-				index == nextEtherwarp -> true
-				isPrevious -> config.waypointAllowGoingBackwards
-				position > currentPosition -> config.waypointAllowSkipping
-				else -> config.waypointAllowGoingBackwards && config.waypointAllowSkipping
-			}
-			if (!allowed) continue
+		val progress = group.progress
+		for (index in group.waypoints.indices) {
 			val waypoint = group.waypoints[index]
+			progress.available[index] = group.isPresent(index)
+			val distance = waypoint.center.distanceToSqr(playerPosition)
 			// An etherwarp waypoint is the block you warp onto: it counts from where you stand on it, with its own radius,
 			// so a manual warp close to it also ticks it off.
 			val reached = if (waypoint.etherwarp) {
 				distanceSquared(playerPosition, waypoint.x + 0.5, waypoint.y + 1.0, waypoint.z + 0.5) < etherwarpRadiusSquared
 			} else {
-				waypoint.center.distanceToSqr(playerPosition) < radiusSquared
+				distance < radiusSquared
 			}
-			if (!reached) continue
-			// Within reach of several: the next waypoint wins, otherwise the closest one.
-			val distance = if (isNext) -1.0 else waypoint.center.distanceToSqr(playerPosition)
-			if (distance < selectedDistance) {
-				selected = index
-				selectedDistance = distance
-			}
+			progress.distances[index] = if (reached) distance else RouteProgress.OUT_OF_REACH
 		}
-		if (selected < 0 || selected == group.currentIndex) return false
+		val selected = progress.advance(
+			route,
+			group.currentIndex,
+			nextEtherwarp = group.nextEtherwarpIndex(route) ?: -1,
+			allowSkipping = config.waypointAllowSkipping,
+			allowBackwards = config.waypointAllowGoingBackwards,
+		)
+		if (selected < 0) return false
 		group.currentIndex = selected
 		return true
+	}
+
+	/** What the player already visited, kept over a save; after an edit of the points, what is in reach counts as visited. */
+	private fun restoredProgress(previous: RuntimeGroup?, waypoints: List<RuntimeWaypoint>): RouteProgress {
+		if (previous == null) return RouteProgress(waypoints.size)
+		val old = previous.waypoints
+		if (old.size == waypoints.size && old.indices.all { old[it].x == waypoints[it].x && old[it].y == waypoints[it].y && old[it].z == waypoints[it].z }) return previous.progress
+		return RouteProgress(waypoints.size).also { it.hold() }
 	}
 
 	/** Index of the remembered current waypoint in the rebuilt list: same index if it is still there, else by block, else 0. */
@@ -1531,12 +1540,12 @@ object WaypointFeature {
 		}
 	}
 	private val CHAT_COORDINATE_PATTERNS = listOf(
-		ChatCoordinatePattern(Regex("x: (?<x>-?\\d+)(?:\\.\\d*)?, y: (?<y>\\d+)(?:\\.\\d*)?, z: (?<z>-?\\d+)(?:\\.\\d*)?(?: \\| (?<area>[^|]+))"), "area"),
-		ChatCoordinatePattern(Regex("A MINOS INQUISITOR has spawned near \\[(?<area>[^]]*)] at Coords (?<x>-?\\d+)(?:\\.\\d*)? (?<y>\\d+)(?:\\.\\d*)? (?<z>-?\\d+)(?:\\.\\d*)?"), "area"),
-		ChatCoordinatePattern(Regex("x: (?<x>-?\\d+)(?:\\.\\d*)?, y: (?<y>\\d+)(?:\\.\\d*)?, z: (?<z>-?\\d+)(?:\\.\\d*)?")),
+		ChatCoordinatePattern(Regex("x: (?<x>-?\\d+(?:\\.\\d*)?), y: (?<y>\\d+(?:\\.\\d*)?), z: (?<z>-?\\d+(?:\\.\\d*)?)(?: \\| (?<area>[^|]+))"), "area"),
+		ChatCoordinatePattern(Regex("A MINOS INQUISITOR has spawned near \\[(?<area>[^]]*)] at Coords (?<x>-?\\d+(?:\\.\\d*)?) (?<y>\\d+(?:\\.\\d*)?) (?<z>-?\\d+(?:\\.\\d*)?)"), "area"),
+		ChatCoordinatePattern(Regex("x: (?<x>-?\\d+(?:\\.\\d*)?), y: (?<y>\\d+(?:\\.\\d*)?), z: (?<z>-?\\d+(?:\\.\\d*)?)")),
 		// Bare numbers only count when they are the whole message, so ordinary chat containing three numbers stays quiet.
-		ChatCoordinatePattern(Regex("(?<x>-?\\d+)(?:\\.\\d*)?, (?<y>\\d+)(?:\\.\\d*)?, (?<z>-?\\d+)(?:\\.\\d*)?"), wholeBody = true),
-		ChatCoordinatePattern(Regex("(?<x>-?\\d+)(?:\\.\\d*)? (?<y>\\d+)(?:\\.\\d*)? (?<z>-?\\d+)(?:\\.\\d*)?"), wholeBody = true),
+		ChatCoordinatePattern(Regex("(?<x>-?\\d+(?:\\.\\d*)?), (?<y>\\d+(?:\\.\\d*)?), (?<z>-?\\d+(?:\\.\\d*)?)"), wholeBody = true),
+		ChatCoordinatePattern(Regex("(?<x>-?\\d+(?:\\.\\d*)?) (?<y>\\d+(?:\\.\\d*)?) (?<z>-?\\d+(?:\\.\\d*)?)"), wholeBody = true),
 	)
 	private const val MAX_CHAT_PREFIX_LENGTH = 96
 	// The sender is the last name before the colon, optionally followed by a guild rank tag such as "[Officer]".

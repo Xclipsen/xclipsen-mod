@@ -1124,8 +1124,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			.trim()
 			.take(64)
 			.ifEmpty { WaypointFeature.islandDisplayName(LocationTracker.currentIsland) }
-		val position = player.position()
-		connection.sendChat("x: ${position.x.toInt()}, y: ${position.y.toInt()}, z: ${position.z.toInt()} | $area")
+		val position = player.blockPosition()
+		connection.sendChat("x: ${position.x}, y: ${position.y}, z: ${position.z} | $area")
 		return 1
 	}
 

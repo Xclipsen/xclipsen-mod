@@ -51,6 +51,7 @@ object CommissionsFeature {
 	private var menuContainerId = -1
 	/** The last clicked slot and its item; no further click until the server has changed that slot. */
 	private var claimedSlot = -1
+	private var claimClickTick = 0L
 	private var claimedItem: ItemStack = ItemStack.EMPTY
 	private var claims = 0
 	/** Claim clicks so far (the Auto Miner counts a trip's claims from it). */
@@ -184,7 +185,7 @@ object CommissionsFeature {
 
 	/** Name, progress, and the blocks still missing when the amount is known. */
 	private fun buildHudLines(): List<List<Pair<String, Int>>> {
-		if (!CommissionTracker.widgetSeen) return listOf(HEADER_LINE, listOf("Show the Commissions widget in /tab" to MUTED_COLOR))
+		if (CommissionTracker.widgetMissing) return listOf(HEADER_LINE, listOf("Show the Commissions widget in /tab" to MUTED_COLOR))
 		val config = XclipsenIrcBridgeClient.instance?.config()
 		val showLeft = config?.commissionsHudShowLeft != false
 		val shown = CommissionTracker.commissions.filter { !(it.done && config?.commissionsHudHideDone == true) }
@@ -287,6 +288,7 @@ object CommissionsFeature {
 		claimedSlot = slot.index
 		claimedItem = slot.item.copy()
 		gameMode.handleContainerInput(menu.containerId, slot.index, 0, ContainerInput.PICKUP, player)
+		claimClickTick = tick
 		claims++
 		lastClaimTick = tick + Random.nextLong(CLAIM_GAP_MIN_TICKS, CLAIM_GAP_MAX_TICKS)
 	}
@@ -307,9 +309,16 @@ object CommissionsFeature {
 	private fun commissionsMenu(client: Minecraft): AbstractContainerScreen<*>? =
 		client.gui.screen()?.takeIf(::isCommissionsMenu) as AbstractContainerScreen<*>?
 
-	/** The last click's commission still shows unchanged: the server has not answered it yet. */
-	private fun claimPending(menu: AbstractContainerMenu): Boolean =
-		claimedSlot in menu.slots.indices && ItemStack.matches(menu.slots[claimedSlot].item, claimedItem)
+	/**
+	 * The server has not answered the last click yet: its commission still shows unchanged, or the client, which moves
+	 * the item at once, still shows an empty slot or holds the item (at most [CLAIM_ANSWER_TICKS]).
+	 */
+	private fun claimPending(menu: AbstractContainerMenu): Boolean {
+		if (claimedSlot !in menu.slots.indices) return false
+		val item = menu.slots[claimedSlot].item
+		return ItemStack.matches(item, claimedItem) ||
+			((item.isEmpty || !menu.carried.isEmpty) && tick - claimClickTick < CLAIM_ANSWER_TICKS)
+	}
 
 	private fun claimableSlot(menu: AbstractContainerMenu): Slot? = menu.slots.firstOrNull { slot ->
 		slot.container !is Inventory && slot.item.get(DataComponents.LORE)?.lines()?.any {
@@ -332,6 +341,7 @@ object CommissionsFeature {
 	// never before the server has answered the last one.
 	private const val FIRST_CLAIM_MIN_TICKS = 2L
 	private const val FIRST_CLAIM_MAX_TICKS = 5L
+	private const val CLAIM_ANSWER_TICKS = 40L
 	private const val CLAIM_GAP_MIN_TICKS = 3L
 	private const val CLAIM_GAP_MAX_TICKS = 6L
 	private const val SCAN_INTERVAL_TICKS = 5L
