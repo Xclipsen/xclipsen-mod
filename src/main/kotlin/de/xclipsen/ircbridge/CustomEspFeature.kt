@@ -612,14 +612,14 @@ object CustomEspFeature {
 
 	/** Plays the sound of every rule that has a target it did not have in the scans before. */
 	private fun <K : Any> handleNewTargets(seen: EspSeenTargets<K>, matches: List<Pair<EspRule, K>>) {
+		seen.startScan(tick)
 		for ((rule, key) in matches) {
-			if (!seen.mark(rule.id, key, tick) || !rule.soundEnabled) continue
+			if (!seen.mark(rule.id, key) || !rule.soundEnabled) continue
 			val lastSound = lastSoundTickByRule[rule.id] ?: Int.MIN_VALUE / 2
 			if (tick - lastSound < SOUND_COOLDOWN_TICKS) continue
 			SoundCatalog.playMaster(rule.soundId, rule.soundPitch, rule.soundVolume)
 			lastSoundTickByRule[rule.id] = tick
 		}
-		seen.forgetOld(tick)
 	}
 
 	private fun rebuildBlockQueue(center: ChunkPos, radius: Int) {
