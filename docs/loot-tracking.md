@@ -188,9 +188,9 @@ run books into the session, its place and the lifetime at once.
 
 The lifetime of `mobkilling` is kept by `TrackerBackendSync` (kind `loot-mobkilling`, `LootCounts` maps the totals) in
 `config/Xclipsen/trackers/loot-mobkilling/<profile-uuid>.json`. With **Backend Sync** on (Status, off by default) it is the
-one of all devices of the account; with it off nothing is sent and the growth waits in that file. The kind is one with
-`signedItems`: drops can be taken back or filed under another id, so an increment may hold negative amounts, and after a
-reset on another device pending moves are cut to what is left. A lifetime from before goes over once; the loot file then
+one of all devices of the account; with it off nothing is sent and the growth waits in that file. Drops are
+`movable`: they can be taken back or filed under another id, so an increment may hold negative amounts, and after a reset
+on another device pending moves are cut to what is left. Kills only grow. A lifetime from before goes over once; the loot file then
 keeps only the display `names` of its items, because the backend knows just the ids.
 
 File: `config/Xclipsen/loot/<profile-uuid>.<source>.json`, e.g. `…/loot/0f1e…-….mobkilling.json` (`lifetime` only for other

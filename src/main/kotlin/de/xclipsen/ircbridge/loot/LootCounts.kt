@@ -12,6 +12,9 @@ internal object LootCounts {
 	private const val RIFT = "rift:"
 	private const val KILL = "kill:"
 
+	/** A drop can be taken back or get another id; kills only grow. */
+	fun isDrop(key: String): Boolean = !key.startsWith(KILL)
+
 	fun of(totals: LootTotals): TrackerCounts = TrackerCounts().also { counts ->
 		counts.counters["activeMs"] = totals.activeMs.toDouble()
 		counts.counters["runs"] = totals.runs.toDouble()
@@ -23,7 +26,10 @@ internal object LootCounts {
 		for ((id, item) in totals.items) counts.items[if (item.rift) RIFT + id else id] = item.count
 	}
 
-	/** An id without an entry in [names] is shown as its words. An item under both keys was gained outside the Rift, too. */
+	/**
+	 * Within the bounds of a tally, which holds fewer kinds than a record. An id without an entry in [names] is shown as its
+	 * words. An item under both keys was gained outside the Rift, too.
+	 */
 	fun totals(counts: TrackerCounts, names: Map<String, String>): LootTotals = LootTotals().also { totals ->
 		totals.activeMs = counts.count("activeMs")
 		totals.runs = counts.count("runs")
@@ -40,7 +46,7 @@ internal object LootCounts {
 			item.count += count
 			item.rift = item.rift && key.startsWith(RIFT)
 		}
-	}
+	}.sanitized()
 
 	private fun words(id: String): String =
 		id.split('_').filter(String::isNotEmpty).joinToString(" ") { it.lowercase(Locale.ROOT).replaceFirstChar(Char::uppercaseChar) }.ifEmpty { id }

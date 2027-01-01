@@ -118,7 +118,7 @@ object LootTracker {
 			tally.lifetime
 		},
 		apply = { tally.adoptLifetime(it, System.currentTimeMillis()) },
-		signedItems = true,
+		movable = LootCounts::isDrop,
 	)
 	private val ledger = DropLedger(tally)
 	private val inventory = InventoryDiff()

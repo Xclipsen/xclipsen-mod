@@ -1,5 +1,7 @@
 package de.xclipsen.ircbridge.loot
 
+import de.xclipsen.ircbridge.TrackerCounts
+import de.xclipsen.ircbridge.TrackerSyncState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -24,10 +26,21 @@ class LootCountsTest {
 		assertEquals(34.0, counts.counter("kills"))
 
 		val back = LootCounts.totals(counts, mapOf("GOLDEN_POWDER" to "Golden Powder")).sanitized()
-		assertTrue(LootCounts.of(back).growthSince(counts, signedItems = true).isEmpty())
+		assertTrue(LootCounts.of(back).growthSince(counts, LootCounts::isDrop).isEmpty())
 		assertEquals("Golden Powder", back.items["GOLDEN_POWDER"]?.name)
 		assertEquals("Hemovibe", back.items["HEMOVIBE"]?.name, "the words of the id without a known name")
 		assertTrue(back.items.getValue("HEMOVIBE").rift)
+	}
+
+	@Test
+	fun `a tally holds fewer kinds than a record, what it leaves out is not taken back`() {
+		val record = TrackerCounts().also { for (index in 1..LootTotals.MAX_ITEMS + 10) it.items["ITEM_$index"] = index.toLong() }
+		val sync = TrackerSyncState(movable = LootCounts::isDrop) { "request-1" }
+		val shown = LootCounts.of(LootCounts.totals(sync.adopt(3L, record), emptyMap()))
+		sync.onShown(shown)
+		assertEquals(LootTotals.MAX_ITEMS, shown.items.size)
+		assertTrue(!sync.commit(shown))
+		assertEquals(record.items, sync.projected().items)
 	}
 
 	@Test

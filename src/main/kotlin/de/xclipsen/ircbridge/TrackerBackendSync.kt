@@ -46,22 +46,22 @@ class TrackerCounts {
 
 	/**
 	 * What this has on top of [base], key by key. A key that shrank contributes nothing (totals only grow), except for
-	 * items with [signedItems]: there an item can be taken back or filed under another id.
+	 * [movable] items: those can be taken back or filed under another id.
 	 */
-	fun growthSince(base: TrackerCounts, signedItems: Boolean = false): TrackerCounts = TrackerCounts().also { delta ->
+	fun growthSince(base: TrackerCounts, movable: (String) -> Boolean = { false }): TrackerCounts = TrackerCounts().also { delta ->
 		for ((key, value) in counters) {
 			val growth = value - base.counter(key)
 			if (growth > 0.0) delta.counters[key] = growth
 		}
 		for ((name, amount) in items) {
 			val growth = amount - base.item(name)
-			if (growth > 0L || signedItems && growth < 0L) delta.items[name] = growth
+			if (growth > 0L || growth < 0L && movable(name)) delta.items[name] = growth
 		}
-		if (signedItems) for ((name, amount) in base.items) if (name !in items && amount > 0L) delta.items[name] = -amount
+		for ((name, amount) in base.items) if (amount > 0L && name !in items && movable(name)) delta.items[name] = -amount
 	}
 
-	/** The backend's bounds: valid keys and names, finite non-negative values (items below zero only with [signedItems]), at most the record limits. */
-	fun sanitized(signedItems: Boolean = false): TrackerCounts = TrackerCounts().also { clean ->
+	/** The backend's bounds: valid keys and names, finite non-negative values (below zero only [movable] items), at most the record limits. */
+	fun sanitized(movable: (String) -> Boolean = { false }): TrackerCounts = TrackerCounts().also { clean ->
 		for ((key, value) in counters) {
 			if (clean.counters.size >= MAX_COUNTERS) break
 			if (COUNTER_KEY.matches(key) && value.isFinite() && value in 0.0..MAX_VALUE) clean.counters[key] = value
@@ -69,7 +69,7 @@ class TrackerCounts {
 		for ((rawName, amount) in items) {
 			if (clean.items.size >= MAX_ITEMS) break
 			val name = cleanItemName(rawName) ?: continue
-			if (amount in (if (signedItems) -MAX_SAFE_INTEGER else 0L)..MAX_SAFE_INTEGER) clean.items[name] = clean.item(name) + amount
+			if (amount in (if (movable(name)) -MAX_SAFE_INTEGER else 0L)..MAX_SAFE_INTEGER) clean.items[name] = clean.item(name) + amount
 		}
 	}
 
@@ -109,20 +109,22 @@ class TrackerSyncFile {
  * The sync bookkeeping of one tracker and account, free of IO so it is unit tested. The lifetime the tracker shows is
  * the backend's [canonical] record with the [pending] mutations applied on top; [commit] books what the tracker counted
  * since then as a new increment. Increments commute, so a revision mismatch only re-bases the head onto the newer
- * record and sends it again. With [signedItems] (a kind the backend lists as such) items may also shrink.
+ * record and sends it again. Items for which [movable] holds may also shrink; the
+ * backend must list the kind as one with signed items.
  */
 internal class TrackerSyncState(
 	file: TrackerSyncFile? = null,
-	private val signedItems: Boolean = false,
+	private val movable: ((String) -> Boolean)? = null,
 	private val newRequestId: () -> String = ::randomRequestId,
 ) {
+	private val shrinks: (String) -> Boolean = movable ?: { false }
 	var revision: Long = file?.revision?.coerceIn(0L, TrackerCounts.MAX_SAFE_INTEGER) ?: 0L
 		private set
 	var canonical: TrackerCounts = file?.canonical?.sanitized() ?: TrackerCounts()
 		private set
 	val pending: MutableList<TrackerPendingMutation> = file?.pending.orEmpty()
 		.filter { REQUEST_ID.matches(it.requestId) }
-		.onEach { it.counts = if (it.reset) TrackerCounts() else it.counts.sanitized(signedItems) }
+		.onEach { it.counts = if (it.reset) TrackerCounts() else it.counts.sanitized(shrinks) }
 		.toMutableList()
 	/** The backend answered once since the load: only then are mutations sent (their expected revision is known). */
 	var fetched = false
@@ -145,14 +147,14 @@ internal class TrackerSyncState(
 	}
 
 	private fun applied(totals: TrackerCounts, increment: TrackerCounts): TrackerCounts =
-		totals.add(increment).let { if (signedItems) it.withoutEmptyItems() else it }
+		totals.add(increment).let { if (movable != null) it.withoutEmptyItems() else it }
 
 	/**
 	 * Books the growth of [lifetime] since the last commit as an increment: merged into the last pending one while
 	 * that was never sent, otherwise a new one. Returns whether anything new was booked.
 	 */
 	fun commit(lifetime: TrackerCounts): Boolean {
-		val growth = lifetime.sanitized().growthSince(baseline, signedItems)
+		val growth = lifetime.sanitized().growthSince(baseline, shrinks)
 		if (growth.isEmpty()) return false
 		val last = pending.lastOrNull()
 		if (last != null && !last.reset && !last.attempted && last.counts.items.size + growth.items.size <= TrackerCounts.MAX_ITEMS_PER_MUTATION) {
@@ -182,47 +184,62 @@ internal class TrackerSyncState(
 		revision = remoteRevision
 		canonical = remote.sanitized()
 		fetched = true
+		limitMoves(headToo = false)
 		baseline = projected()
 		return baseline.copy()
 	}
 
-	/**
-	 * The backend has a newer record and did not apply the head. Where that record shrank (a reset on another device),
-	 * pending moves from one item to another would bring back what the reset cleared, so they are cut to what is there.
-	 */
+	/** The tracker kept only the items of [lifetime], e.g. because it holds fewer kinds: what it left out was not taken back. */
+	fun onShown(lifetime: TrackerCounts) {
+		if (movable != null) baseline.items = LinkedHashMap(lifetime.items)
+	}
+
+	/** The backend has a newer record and did not apply the head, which may therefore still change. */
 	fun onConflict(remoteRevision: Long, remote: TrackerCounts): TrackerCounts {
 		onRetry()
-		if (signedItems) {
-			var totals = remote.sanitized()
-			for (mutation in pending) {
-				if (mutation.reset) totals = TrackerCounts() else {
-					if (limitRemovals(mutation.counts, totals)) mutation.requestId = newRequestId()
-					totals = applied(totals, mutation.counts)
-				}
-			}
-			pending.removeAll { !it.reset && it.counts.isEmpty() }
-		}
+		canonical = remote.sanitized()
+		limitMoves(headToo = true)
 		return adopt(remoteRevision, remote)
 	}
 
-	/** Takes back no more than [totals] holds; as many items are not added either. Returns whether [increment] changed. */
-	private fun limitRemovals(increment: TrackerCounts, totals: TrackerCounts): Boolean {
-		var missing = 0L
-		for (entry in increment.items.entries) {
-			val short = -entry.value - totals.item(entry.key)
-			if (entry.value >= 0L || short <= 0L) continue
-			missing += short
-			entry.setValue(entry.value + short)
+	/**
+	 * Where the record shrank (a reset on another device), pending moves from one item to another would bring back what
+	 * the reset cleared, so they are cut to what is there. A mutation that was sent stays as it is unless [headToo]: the
+	 * backend may have applied it.
+	 */
+	private fun limitMoves(headToo: Boolean) {
+		if (movable == null) return
+		var totals = canonical.copy()
+		for (mutation in pending) {
+			if (mutation.reset) totals = TrackerCounts() else {
+				if ((headToo || !mutation.attempted) && limitMoves(mutation.counts, totals)) mutation.requestId = newRequestId()
+				totals = applied(totals, mutation.counts)
+			}
 		}
-		if (missing == 0L) return false
-		for (entry in increment.items.entries) {
-			if (entry.value <= 0L) continue
-			val cut = minOf(missing, entry.value)
-			entry.setValue(entry.value - cut)
-			missing -= cut
+		pending.removeAll { !it.reset && it.counts.isEmpty() }
+	}
+
+	/**
+	 * Takes back no more than [totals] holds and adds as much less: to the same id under another prefix first, then to
+	 * the other items that can move. Returns whether [increment] changed.
+	 */
+	private fun limitMoves(increment: TrackerCounts, totals: TrackerCounts): Boolean {
+		val items = increment.items
+		var changed = false
+		for (name in items.keys.toList()) {
+			var missing = -items.getValue(name) - totals.item(name)
+			if (items.getValue(name) >= 0L || missing <= 0L) continue
+			changed = true
+			items[name] = items.getValue(name) + missing
+			val id = name.substringAfter(':')
+			for (target in items.keys.filter(shrinks).sortedByDescending { it.substringAfter(':') == id }) {
+				val cut = minOf(missing, items.getValue(target)).coerceAtLeast(0L)
+				items[target] = items.getValue(target) - cut
+				missing -= cut
+			}
 		}
-		increment.items.values.removeAll { it == 0L }
-		return true
+		if (changed) items.values.removeAll { it == 0L }
+		return changed
 	}
 
 	/**
@@ -301,8 +318,8 @@ internal class TrackerSyncState(
  * record plus the unsent mutations, then the backend's record once it answers. What the tracker counts is booked with
  * [commit] and sent one mutation at a time from [tick], at most one per [TrackerSyncState.SEND_INTERVAL_MS]; offline it
  * waits in the cache file (`config/Xclipsen/trackers/<kind>/<uuid>.json`). The old local-only lifetime file is uploaded
- * once as an increment and then renamed to `.migrated`. With [signedItems] items can be taken back; the backend must
- * know the kind as one of those. Everything runs on the client thread; HTTP runs on a daemon thread.
+ * once as an increment and then renamed to `.migrated`. Items for which [movable] holds can be taken back; the
+ * backend must know the kind as one with signed items. Everything runs on the client thread; HTTP runs on a daemon thread.
  *
  * [current] returns the tracker's lifetime now (booking any running time first); [apply] replaces it.
  */
@@ -315,7 +332,7 @@ class TrackerBackendSync<T : Any>(
 	private val fromCounts: (TrackerCounts) -> T,
 	private val current: () -> T,
 	private val apply: (T) -> Unit,
-	private val signedItems: Boolean = false,
+	private val movable: ((String) -> Boolean)? = null,
 ) {
 	private val store = TrackerFileStore(TrackerSyncFile::class.java, logger, "xclipsen-tracker-$kind-save", "$label sync state")
 	private val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
@@ -324,7 +341,7 @@ class TrackerBackendSync<T : Any>(
 
 	private var profileId: UUID? = null
 	private var path: Path? = null
-	private var state = TrackerSyncState(signedItems = signedItems)
+	private var state = TrackerSyncState(movable = movable)
 	/** Bumped on every load, so an answer for an earlier account or load is ignored. */
 	private var epoch = 0L
 	private var fetchInFlight = false
@@ -350,18 +367,21 @@ class TrackerBackendSync<T : Any>(
 		path = cachePath
 		val cached = store.load(cachePath)
 		state = try {
-			TrackerSyncState(cached, signedItems)
+			TrackerSyncState(cached, movable)
 		} catch (exception: RuntimeException) {
 			logger.warn("{} cache {} is malformed; starting from the backend record", label, cachePath, exception)
-			TrackerSyncState(signedItems = signedItems)
+			TrackerSyncState(movable = movable)
 		}
 		if (cached == null) startWithoutCache()
 		fetchInFlight = false
 		nextAttemptAt = 0L
 		nextRefreshAt = 0L
 		failures = 0
-		return fromCounts(state.projected())
+		return shown(state.projected())
 	}
+
+	/** [totals] as the tracker holds them from now on. */
+	private fun shown(totals: TrackerCounts): T = fromCounts(totals).also { state.onShown(toCounts(it)) }
 
 	/** Books what [lifetime] gained since the last commit and writes the cache (off the client thread unless [sync]). */
 	fun commit(lifetime: T, sync: Boolean = false) {
@@ -448,20 +468,20 @@ class TrackerBackendSync<T : Any>(
 		when {
 			status == 200 && remote != null && counts != null -> {
 				commitCurrent()
-				apply(fromCounts(state.onApplied(requestId, remote.revision, counts, System.currentTimeMillis())))
+				apply(shown(state.onApplied(requestId, remote.revision, counts, System.currentTimeMillis())))
 				save()
 				succeeded()
 			}
 			// The id is already taken: requestIds are random, so the backend applied this mutation in an earlier attempt.
 			status == 409 && result?.response?.error == "requestId already used for a different mutation" && remote != null && counts != null -> {
 				commitCurrent()
-				apply(fromCounts(state.onApplied(requestId, remote.revision, counts, System.currentTimeMillis())))
+				apply(shown(state.onApplied(requestId, remote.revision, counts, System.currentTimeMillis())))
 				save()
 				succeeded()
 			}
 			status == 409 && remote != null && counts != null -> {
 				commitCurrent()
-				apply(fromCounts(state.onConflict(remote.revision, counts)))
+				apply(shown(state.onConflict(remote.revision, counts)))
 				save()
 				nextAttemptAt = System.currentTimeMillis() + CONFLICT_RETRY_MS
 			}
@@ -469,7 +489,7 @@ class TrackerBackendSync<T : Any>(
 				logger.warn("Dropping a {} mutation the backend refused (HTTP 400)", label)
 				commitCurrent()
 				state.onRejected(requestId, System.currentTimeMillis())
-				apply(fromCounts(state.projected()))
+				apply(shown(state.projected()))
 				save()
 				lastProblem = "HTTP 400"
 			}
@@ -483,7 +503,7 @@ class TrackerBackendSync<T : Any>(
 	/** Books the tracker's unsaved counts first, so taking the backend's record never loses them. */
 	private fun adopt(remoteRevision: Long, counts: TrackerCounts) {
 		commitCurrent()
-		apply(fromCounts(state.adopt(remoteRevision, counts)))
+		apply(shown(state.adopt(remoteRevision, counts)))
 		save()
 	}
 

@@ -14,7 +14,7 @@ class TrackerSyncStateTest {
 
 	private fun state(file: TrackerSyncFile? = null) = TrackerSyncState(file) { "request-${nextId++}" }
 
-	private fun signedState(file: TrackerSyncFile? = null) = TrackerSyncState(file, signedItems = true) { "request-${nextId++}" }
+	private fun signedState(file: TrackerSyncFile? = null) = TrackerSyncState(file, movable = { !it.startsWith("kill:") }) { "request-${nextId++}" }
 
 	private fun counts(vararg counters: Pair<String, Double>, items: Map<String, Long> = emptyMap()) = TrackerCounts().also {
 		it.counters.putAll(counters)
@@ -67,6 +67,16 @@ class TrackerSyncStateTest {
 		assertEquals(3L, lifetime.items.values.sum(), "two moved, one new")
 		assertEquals(0L, lifetime.item("OLD_ID"))
 		assertTrue(sync.nextToSend(0L)!!.requestId != sent, "another payload needs another id")
+	}
+
+	@Test
+	fun `a move waiting over a restart is cut, too, and kills never are`() {
+		val before = signedState()
+		before.adopt(4L, counts(items = mapOf("rift:VIBE" to 3L)))
+		before.commit(counts(items = mapOf("kill:Ghoul" to 50L, "BONE" to 2L, "VIBE" to 3L)))
+
+		val after = signedState(before.toFile())
+		assertEquals(mapOf("kill:Ghoul" to 50L, "BONE" to 2L), after.adopt(6L, TrackerCounts()).items)
 	}
 
 	@Test
