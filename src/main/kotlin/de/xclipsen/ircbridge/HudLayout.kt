@@ -34,11 +34,16 @@ internal enum class HudCorner(val isRight: Boolean, val isBottom: Boolean) {
 
 	private val opposite: HudCorner get() = entries.first { it.isRight != isRight && it.isBottom != isBottom }
 
-	/** The scale of an element at [start], [width] x [height] pixels before scaling, when this corner is dragged to ([x], [y]). */
-	fun scaleFor(start: HudBox, width: Float, height: Float, x: Float, y: Float): Float {
+	/**
+	 * The scale of an element at [start], [width] x [height] pixels before scaling, when this corner is dragged to
+	 * ([x], [y]). It grows no further than to the edge of the screen, which would push the opposite corner away.
+	 */
+	fun scaleFor(start: HudBox, width: Float, height: Float, x: Float, y: Float, screenWidth: Int, screenHeight: Int): Float {
 		val awayX = (x - opposite.x(start)) * if (isRight) 1f else -1f
 		val awayY = (y - opposite.y(start)) * if (isBottom) 1f else -1f
-		return HudElementPlacement.safeScale(max(awayX / width, awayY / height))
+		val roomX = if (isRight) screenWidth - start.left else start.right
+		val roomY = if (isBottom) screenHeight - start.top else start.bottom
+		return HudElementPlacement.safeScale(minOf(max(awayX / width, awayY / height), roomX / width, roomY / height))
 	}
 
 	/** Where the top left corner goes with [scale], so that the opposite corner of [start] stays. */

@@ -282,7 +282,7 @@ class XclipsenHudEditorScreen(
 	private fun resize(context: GuiGraphicsExtractor, resize: Resize, x: Float, y: Float) {
 		val element = resize.element
 		val from = resize.from
-		val scale = resize.corner.scaleFor(from, element.width, element.height, resize.corner.x(from) + x, resize.corner.y(from) + y)
+		val scale = resize.corner.scaleFor(from, element.width, element.height, resize.corner.x(from) + x, resize.corner.y(from) + y, this.width, this.height)
 		val (left, top) = resize.corner.originFor(from, element.width, element.height, scale)
 		element.setScale(context, scale)
 		element.moveTo(context, left, top)

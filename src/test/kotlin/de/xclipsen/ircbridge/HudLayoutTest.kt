@@ -37,13 +37,15 @@ class HudLayoutTest {
 	@Test
 	fun `a corner scales the element and the opposite one stays`() {
 		val corner = HudCorner.TOP_LEFT
-		val scale = corner.scaleFor(box, 40f, 20f, 60f, 95f)
+		val scale = corner.scaleFor(box, 40f, 20f, 60f, 95f, 400, 300)
 		assertEquals(2f, scale)
 		assertEquals(60f to 80f, corner.originFor(box, 40f, 20f, scale))
-		assertEquals(1.5f, HudCorner.BOTTOM_RIGHT.scaleFor(box, 40f, 20f, 150f, 130f))
+		assertEquals(1.5f, HudCorner.BOTTOM_RIGHT.scaleFor(box, 40f, 20f, 150f, 130f, 400, 300))
 		assertEquals(100f to 100f, HudCorner.BOTTOM_RIGHT.originFor(box, 40f, 20f, 1.5f))
+		// At the edge of the screen it stops.
+		assertEquals(2.5f, HudCorner.BOTTOM_RIGHT.scaleFor(box, 40f, 20f, 900f, 130f, 200, 300))
 		// Past the opposite corner it stays at the smallest size.
-		assertEquals(HudElementPlacement.MIN_SCALE, HudCorner.BOTTOM_RIGHT.scaleFor(box, 40f, 20f, 0f, 0f))
+		assertEquals(HudElementPlacement.MIN_SCALE, HudCorner.BOTTOM_RIGHT.scaleFor(box, 40f, 20f, 0f, 0f, 400, 300))
 	}
 
 	@Test

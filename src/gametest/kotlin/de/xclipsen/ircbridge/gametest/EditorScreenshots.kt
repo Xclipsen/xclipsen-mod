@@ -818,13 +818,13 @@ object EditorScreenshots : ScreenshotProvider {
 	}
 
 	/** A window that is small for a while must move no element, neither on the screen nor in the config. */
-	/** The bottom right corner makes [element] larger, its top left corner stays, and Ctrl+Z takes it back. */
+	/** The bottom right corner makes [element] smaller, its top left corner stays, and Ctrl+Z takes it back. */
 	private fun ScreenshotDriver.resizeAtCorner(element: XclipsenHudElement) {
 		val before = elementBox(element)
-		drag(before.right.toDouble() to before.bottom.toDouble(), before.right + 40.0 to before.bottom + 20.0) { capture("corner") }
+		drag(before.right.toDouble() to before.bottom.toDouble(), before.right - 40.0 to before.bottom - 20.0) { capture("corner") }
 		waitTicks(SETTLE_TICKS)
 		val after = elementBox(element)
-		if (after.right - after.left <= before.right - before.left) throw AssertionError("The corner did not scale ${element.displayName}: $before became $after")
+		if (after.right - after.left >= before.right - before.left) throw AssertionError("The corner did not scale ${element.displayName}: $before became $after")
 		if (abs(after.left - before.left) > 1 || abs(after.top - before.top) > 1) throw AssertionError("Scaling at the corner moved ${element.displayName}: $before became $after")
 		undo()
 		if (elementBox(element) != before) throw AssertionError("Ctrl+Z did not take the scaling back: $before became ${elementBox(element)}")
