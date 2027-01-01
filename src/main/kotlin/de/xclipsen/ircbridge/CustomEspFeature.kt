@@ -14,6 +14,7 @@ import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.resources.Identifier
 import net.minecraft.world.entity.Display
 import net.minecraft.world.entity.Entity
+import net.minecraft.world.entity.EntityType
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.Mob
 import net.minecraft.world.entity.ambient.Bat
@@ -77,6 +78,9 @@ object CustomEspFeature {
 	private var incrementalBlockUpdates = 0
 	// Skin texture per entity for the current scan, so several Skin rules decode each profile once.
 	private val skinTextures = Int2ObjectOpenHashMap<String>()
+	private var ruleLooks: Map<String, RuleLook> = emptyMap()
+	// What an entity shows, for the current scan; only filled for entities of a type that a Looks like rule names.
+	private val entityLooks = Int2ObjectOpenHashMap<EspLook>()
 
 	fun onConfigChanged() {
 		val config = XclipsenIrcBridgeClient.instance?.config()
@@ -86,8 +90,12 @@ object CustomEspFeature {
 			emptyList()
 		}
 		ruleIdentifiers = rules.mapNotNull { rule ->
-			if (rule.kind() == EspTargetKind.NAME || rule.kind() == EspTargetKind.HYPIXEL_MOB || rule.kind() == EspTargetKind.SKIN) return@mapNotNull null
+			if (rule.kind() == EspTargetKind.NAME || rule.kind() == EspTargetKind.HYPIXEL_MOB || rule.kind() == EspTargetKind.SKIN || rule.kind() == EspTargetKind.LOOKS_LIKE) return@mapNotNull null
 			Identifier.tryParse(rule.filterValue)?.let { rule.id to it }
+		}.toMap()
+		ruleLooks = rules.filter { it.kind() == EspTargetKind.LOOKS_LIKE }.mapNotNull { rule ->
+			val look = EspLook.parse(rule.filterValue) ?: return@mapNotNull null
+			EspLooks.entityType(look)?.let { rule.id to RuleLook(look, it) }
 		}.toMap()
 		nameFilters = rules.filter { it.kind() == EspTargetKind.NAME }.associate { it.id to normalizedNameFilter(it) }
 		clearRuntime(keepRules = true)
@@ -242,7 +250,7 @@ object CustomEspFeature {
 			if (rule.mode() != EspRenderMode.BOX && !rule.tracerEnabled && !rule.labelEnabled) continue
 			val entity = world.getEntity(entityId) ?: continue
 			if (!entity.isAlive || entity.isRemoved) continue
-			val box = renderBox(entity, rule, partialTick)
+			val box = target.relativeBox?.move(XclipsenWorldRenderUtils.interpolatedPosition(entity, partialTick)) ?: renderBox(entity, rule, partialTick)
 			val visible = frustum.isVisible(box)
 			if (visible || rule.tracerEnabled) renderTargets += RenderTarget(target, box, visible)
 		}
@@ -348,6 +356,7 @@ object CustomEspFeature {
 		var collapsedDisplays = 0
 
 		skinTextures.clear()
+		entityLooks.clear()
 		for (entity in entities) {
 			if (entity === player) {
 				continue
@@ -366,7 +375,7 @@ object CustomEspFeature {
 				val count = counts.getOrDefault(rule.id, 0)
 				if (count < rule.maxResults) {
 					val label = resolveLabel(rule, entity, labelAssociations[entity.id].orEmpty())
-					selected[entity.id] = Target(rule, label)
+					selected[entity.id] = Target(rule, label, if (rule.kind() == EspTargetKind.LOOKS_LIKE) EspLooks.relativeBox(entity).inflate(ENTITY_BOX_EXPANSION) else null)
 					counts[rule.id] = count + 1
 				}
 				break
@@ -391,6 +400,7 @@ object CustomEspFeature {
 			EspTargetKind.HYPIXEL_MOB -> matchesHypixelMob(rule, entity, labels, isAssociatedLabel)
 			EspTargetKind.PLAYER -> entity is Player
 			EspTargetKind.SKIN -> skinTextures.getOrPut(entity.id) { EspSkins.textureOf(entity).orEmpty() } == rule.filterValue
+			EspTargetKind.LOOKS_LIKE -> matchesLook(rule, entity)
 			EspTargetKind.DROPPED_ITEM -> entity is ItemEntity && BuiltInRegistries.ITEM.getKey(entity.item.item) == ruleIdentifiers[rule.id]
 			EspTargetKind.DISPLAY -> when (entity) {
 				is Display.BlockDisplay -> entity.blockRenderState()?.blockState()?.block
@@ -406,6 +416,13 @@ object CustomEspFeature {
 			// Legacy kinds are canonicalized by EspRule.kind(); blocks are matched by the chunk scanner.
 			EspTargetKind.BLOCK, EspTargetKind.ENTITY_TYPE, EspTargetKind.BLOCK_DISPLAY, EspTargetKind.ITEM_DISPLAY -> false
 		}
+	}
+
+	private fun matchesLook(rule: EspRule, entity: Entity): Boolean {
+		val wanted = ruleLooks[rule.id] ?: return false
+		if (entity.type !== wanted.type) return false
+		val seen = entityLooks.get(entity.id) ?: EspLooks.of(entity)?.also { entityLooks.put(entity.id, it) } ?: return false
+		return wanted.look.matches(seen)
 	}
 
 	private fun matchesHypixelMob(
@@ -606,6 +623,7 @@ object CustomEspFeature {
 			labels.firstOrNull { matchesName(rule, it.nameText) }?.let { return it.text }
 			entityNameCache.nameTexts().firstOrNull { matchesName(rule, it) }?.let { return it.text }
 		}
+		if (rule.kind() == EspTargetKind.LOOKS_LIKE && entity.customName == null && rule.name.isNotBlank()) return rule.name
 		val direct = entityNameCache.names().firstOrNull { it.isNotBlank() }
 		return direct ?: entity.type.description.string
 	}
@@ -725,7 +743,10 @@ object CustomEspFeature {
 		if (!keepRules) rules = emptyList()
 	}
 
-	private data class Target(val rule: EspRule, val label: String) {
+	private class RuleLook(val look: EspLook, val type: EntityType<*>)
+
+	/** [relativeBox] is the box around the entity's position when its hitbox does not show what one sees. */
+	private data class Target(val rule: EspRule, val label: String, val relativeBox: AABB? = null) {
 		val color = ClientColor.parseRgb(rule.colorHex) ?: DEFAULT_COLOR
 		val red = color ushr 16 and 0xFF
 		val green = color ushr 8 and 0xFF
