@@ -40,7 +40,7 @@ object XclipsenNebulaControls {
 			x + KNOB_INSET + radius + travel * amount,
 			y + SWITCH_HEIGHT / 2f,
 			radius,
-			if (enabled) XclipsenUiTokens.NEBULA_KNOB else XclipsenUiTokens.NEBULA_KNOB_DISABLED,
+			if (enabled) XclipsenMotion.lerpColor(XclipsenUiTokens.NEBULA_KNOB, accent.onAccent, amount) else XclipsenUiTokens.NEBULA_KNOB_DISABLED,
 		)
 	}
 
@@ -131,7 +131,7 @@ object XclipsenNebulaControls {
 			hovered -> XclipsenShapes.roundedRectGradient(context, x, y, right, bottom, radius, accent.hover, accent.hoverGradientEnd)
 			else -> XclipsenShapes.roundedRectGradient(context, x, y, right, bottom, radius, accent.accent, accent.gradientEnd)
 		}
-		val mark = if (enabled) XclipsenUiTokens.NEBULA_TEXT_ON_ACCENT else XclipsenUiTokens.NEBULA_TEXT_DISABLED
+		val mark = if (enabled) accent.onAccent else XclipsenUiTokens.NEBULA_TEXT_DISABLED
 		if (state == Check.ON) {
 			XclipsenIcons.draw(context, XclipsenIcon.CHECK, x + (CHECKBOX_SIZE - XclipsenIcons.SIZE) / 2, y + (CHECKBOX_SIZE - XclipsenIcons.SIZE) / 2, mark)
 		} else {
