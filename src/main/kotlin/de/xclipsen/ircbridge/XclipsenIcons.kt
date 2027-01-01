@@ -34,6 +34,8 @@ enum class XclipsenIcon {
 	PIN,
 	/** A funnel: what a list shows, e.g. the Dailies filter. */
 	FILTER,
+	/** A small cross that takes an entry away, e.g. on a chip. */
+	CROSS,
 }
 
 /**

@@ -26,14 +26,18 @@ import de.xclipsen.ircbridge.effects.SoundManagerScreen
 import it.unimi.dsi.fastutil.ints.IntList
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.client.resources.sounds.SoundInstance
 import net.minecraft.client.sounds.ChannelAccess
 import net.minecraft.client.sounds.SoundEngine
 import net.minecraft.core.particles.ParticleTypes
+import net.minecraft.network.chat.Component
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.sounds.SoundSource
+import net.minecraft.world.entity.EntitySpawnReason
+import net.minecraft.world.entity.EntityTypes
 import net.minecraft.world.item.component.FireworkExplosion
 import net.minecraft.world.level.block.Blocks
 import org.lwjgl.openal.AL10
@@ -42,8 +46,8 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
 /**
- * The editors moved onto the Nebula sub-screen base: Custom ESP (the rule tree and a rule's tabs, the colour picker, a
- * category, the templates, an armed Delete, a rule's menu and Escape back to the ClickGUI), the Dailies (the overview,
+ * The editors moved onto the Nebula sub-screen base: Custom ESP (a rule's page, the colour picker, a
+ * category, the field that adds rules, an armed Delete and Escape back to the ClickGUI), the Dailies (the overview,
  * a task's form and Timer tab, Choose mode) and the full-canvas HUD editor (elements, a selection, scaling with the wheel,
  * a drag with the chrome hidden, an element's menu), the Sound Manager and the Particle Manager; the ESP, Dailies and sounds also in the compact layout (GUI scale 3 at
  * 1280x720). Everything is seeded into the local config only; nothing is sent.
@@ -52,6 +56,9 @@ object EditorScreenshots : ScreenshotProvider {
 	private const val SETTLE_TICKS = 3
 	private const val ENDERMAN = "minecraft:entity.enderman"
 	private const val LAYER_TICKS = 8
+	/** Longer than the ESP editor waits after an edit before it saves. */
+	private const val SAVE_TICKS = 15
+	private const val FIRST_MOB_ID = 1_900_000_000
 	/** The rows of the seeded ESP list: the Uncategorized group, two rules, Mining with two rules, Garden with one. */
 	private const val GOBLINS_ROW = 4
 	/** The incomplete rule, still visible in the compact list. */
@@ -63,17 +70,17 @@ object EditorScreenshots : ScreenshotProvider {
 	override fun registerScreenshots(screens: ScreenshotScreens) {
 		screens.register(
 			name = "esp",
-			description = "Custom ESP: the rule tree with a rule's Rule tab; Target, Islands, Look with the colour picker, an armed Delete, " +
-				"a rule's menu, a category, the templates and Escape back to the ClickGUI",
+			description = "Custom ESP: a rule's page with the list of islands, More, the colour picker and an armed Delete, a category, what is " +
+				"around, a search, a rule added with Enter and Escape back to the ClickGUI",
 			needsWorld = true,
 			script = { espTour() },
 		) { openEsp() }
 
 		screens.register(
 			name = "esp-compact",
-			description = "Custom ESP in the compact layout (run at GUI scale 3 at 1280x720): the list, then a rule's detail layer",
+			description = "Custom ESP in the compact layout (run at GUI scale 3 at 1280x720): the list, what is around, a rule's detail layer",
 			needsWorld = true,
-			script = { compactDetail(TREASURE_ROW) },
+			script = { espCompactTour() },
 		) { openEsp() }
 
 		screens.register(
@@ -161,6 +168,7 @@ object EditorScreenshots : ScreenshotProvider {
 
 	/** Two categories (Garden switched off), rules in and outside them, one incomplete; opened without a parent, as the command does. */
 	private fun openEsp(): Screen {
+		addMobs()
 		val mod = mod()
 		val config = mod.config().copy()
 		config.espModuleEnabled = true
@@ -466,13 +474,36 @@ object EditorScreenshots : ScreenshotProvider {
 
 	private fun ScreenshotDriver.espTour() {
 		clickRow(GOBLINS_ROW)
-		clickTab("Target")
-		parkAndCapture("target")
-		clickTab("Islands")
-		parkAndCapture("islands")
+		parkAndCapture("rule")
 
-		clickTab("Look")
-		val color = sub { it.panel().rowBox("Color") }
+		clickChip("Islands", "Add")
+		if (sub { Reflect.get(it.panelObject, "listRow") } == null) throw AssertionError("Add opened no list of islands")
+		type("park")
+		waitTicks(1)
+		pressKey(InputConstants.KEY_RETURN)
+		type("gar")
+		waitTicks(1)
+		pressKey(InputConstants.KEY_RETURN)
+		waitTicks(1)
+		if (sub { Reflect.get(it.panelObject, "listRow") } == null) throw AssertionError("The list of islands closed after a pick")
+		parkAndCapture("islands")
+		pressKey(InputConstants.KEY_ESCAPE)
+		waitTicks(1)
+		val islands = selectedRule().islands
+		if (!islands.containsAll(listOf("THE_PARK", "GARDEN"))) throw AssertionError("The islands were not added: $islands")
+		clickChip("Islands", "Garden")
+		if ("GARDEN" in selectedRule().islands) throw AssertionError("Pressing a chosen island did not remove it")
+
+		clickChip("", "Commission")
+		clickChip("", "Event")
+		clickChip("", "Sound")
+		clickChip("", "Title")
+		val more = sub { it.panel().revealRow("More") }
+		click(more.centerX, more.centerY)
+		waitTicks(SETTLE_TICKS)
+		parkAndCapture("more")
+
+		val color = sub { it.panel().revealRow("Color") }
 		click(color.centerX, color.centerY)
 		waitTicks(SETTLE_TICKS)
 		if (sub { Reflect.get(it.panelObject, "colorRow") } == null) throw AssertionError("Clicking Color opened no colour picker")
@@ -488,25 +519,82 @@ object EditorScreenshots : ScreenshotProvider {
 		waitTicks(1)
 		if (field("armedAction") != null) throw AssertionError("Escape did not disarm Delete")
 
-		val row = sub { it.listItemBox(GOBLINS_ROW) }
-		click(row.centerX, row.centerY, InputConstants.MOUSE_BUTTON_RIGHT)
-		waitTicks(SETTLE_TICKS)
-		if (!menuOpen()) throw AssertionError("Right-clicking a rule opened no menu")
-		capture("menu")
-		pressKey(InputConstants.KEY_ESCAPE)
-		waitTicks(1)
-
 		clickRow(MINING_ROW)
 		parkAndCapture("category")
 
-		clickFooter("New")
-		if (view() != "TEMPLATES") throw AssertionError("New did not show the templates")
-		parkAndCapture("templates")
+		clickRow(GOBLINS_ROW)
+		clickTopField()
+		parkAndCapture("around")
+		type("stone")
+		waitTicks(SETTLE_TICKS)
+		parkAndCapture("search")
 		pressKey(InputConstants.KEY_ESCAPE)
-		waitTicks(1)
-		if (view() != "DETAILS") throw AssertionError("Escape did not leave the templates")
+		waitTicks(SETTLE_TICKS)
+		if (field("finding") != false || selectedRule().shownName() != "Goblins") throw AssertionError("Escape did not lead back to the rule")
+
+		clickTopField()
+		type("crypt")
+		waitTicks(SETTLE_TICKS)
+		pressKey(InputConstants.KEY_RETURN)
+		waitTicks(SETTLE_TICKS)
+		val added = selectedRule()
+		if (added.shownName() != "Crypt Ghoul" || added.name.isNotEmpty() || added.category != "Mining") throw AssertionError("Enter added ${added.shownName()} in ${added.category}")
+		parkAndCapture("added")
+		waitTicks(SAVE_TICKS)
+		if (onClient { mod().config().espRules.none { it.id == added.id } }) throw AssertionError("The new rule was not saved on its own")
 
 		escapeToClickGui("CUSTOM_ESP")
+	}
+
+	private fun ScreenshotDriver.espCompactTour() {
+		clickTopField()
+		waitTicks(LAYER_TICKS)
+		parkAndCapture("around")
+		pressKey(InputConstants.KEY_ESCAPE)
+		waitTicks(LAYER_TICKS)
+		if (field("detailOpen") == true) throw AssertionError("Escape did not close the results")
+		compactDetail(TREASURE_ROW)
+	}
+
+	private fun ScreenshotDriver.selectedRule(): EspRule =
+		sub { (Reflect.get(it.screen, "list") as XclipsenNebulaList).selected?.key as? EspRule } ?: throw AssertionError("No rule is selected")
+
+	private fun ScreenshotDriver.clickTopField() {
+		val box = sub {
+			val field = Reflect.get(it.screen, "topField") as EditBox
+			Box(field.x, field.y, field.x + field.width, field.y + field.height)
+		}
+		click(box.centerX, box.centerY)
+		waitTicks(SETTLE_TICKS)
+		if (field("finding") != true) throw AssertionError("The field on top opened no results")
+	}
+
+	/** Clicks the chip [chip] in the row labelled [row]; an empty label means the first row without one that has the chip. */
+	private fun ScreenshotDriver.clickChip(row: String, chip: String) {
+		val box = sub { it.panel().chipBox(row, chip) }
+		click(box.centerX, box.centerY)
+		waitTicks(SETTLE_TICKS)
+	}
+
+	/** Mobs that exist only in the client, so the scan around the player finds something. */
+	private fun addMobs() {
+		val client = Minecraft.getInstance()
+		val level = client.level ?: return
+		val player = client.player ?: return
+		if (level.entitiesForRendering().any { it.customName?.string == "[Lv30] Crypt Ghoul 2,000/2,000❤" }) return
+		for ((type, name, distance) in listOf(
+			Triple(EntityTypes.ZOMBIE, "[Lv30] Crypt Ghoul 2,000/2,000❤", 4.0),
+			Triple(EntityTypes.ZOMBIE, "[Lv30] Crypt Ghoul 2,000/2,000❤", 9.0),
+			Triple(EntityTypes.PIG, null, 6.0),
+			Triple(EntityTypes.SPIDER, "[Lv5] Splitter Spider 180/180❤", 12.0),
+		)) {
+			val mob = type.create(level, EntitySpawnReason.COMMAND) ?: continue
+			// Far from the ids the server gives out.
+			mob.setId(FIRST_MOB_ID + distance.toInt())
+			mob.setPos(player.x + distance, player.y, player.z)
+			name?.let { mob.customName = Component.literal(it) }
+			level.addEntity(mob)
+		}
 	}
 
 	private fun ScreenshotDriver.dailiesTour() {

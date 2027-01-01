@@ -323,6 +323,9 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HudElementRegistry.attachElementAfter(VanillaHudElements.CROSSHAIR, Identifier.fromNamespaceAndPath("xclipsen", "custom_crosshair")) { context, _ ->
 			CustomCrosshairFeature.render(context)
 		}
+		HudElementRegistry.attachElementAfter(VanillaHudElements.CROSSHAIR, Identifier.fromNamespaceAndPath("xclipsen", "esp_arrows")) { context, _ ->
+			CustomEspFeature.renderArrows(context)
+		}
 		XclipsenGeometryBuffers.registerFrameCounter()
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> ShulkerTracerRenderer.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> HideonleafBot.render(context) }

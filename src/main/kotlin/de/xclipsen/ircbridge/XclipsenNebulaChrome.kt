@@ -4,6 +4,7 @@ import net.minecraft.network.chat.Component
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.client.gui.components.EditBox
 
 /**
  * The shared chrome of every Nebula screen (the ClickGUI and its sub-screens): window geometry, the backdrop and glass
@@ -28,6 +29,7 @@ object XclipsenNebulaChrome {
 	/** Width of the back arrow before a breadcrumb. */
 	const val BACK_WIDTH = 12
 	const val SEARCH_HEIGHT = 18
+	const val SEARCH_MAX_LENGTH = 64
 	const val SCROLLBAR_SPACE = 6
 	const val SCROLL_STEP = 18
 	const val MIN_THUMB = 8
@@ -112,6 +114,15 @@ object XclipsenNebulaChrome {
 	/** Whether ([mouseX], [mouseY]) hits a back arrow drawn at ([x], [y]). */
 	fun backHit(x: Int, y: Int, mouseX: Int, mouseY: Int): Boolean =
 		mouseX >= x - 2 && mouseX < x + BACK_WIDTH && mouseY >= y - 3 && mouseY < y + XclipsenIcons.SIZE + 2
+
+	/** A borderless one-line field with [hint] in it, for [drawSearchBox]. */
+	fun searchField(font: Font, hint: String): EditBox = EditBox(font, 0, 0, 100, font.lineHeight + 1, Component.empty()).apply {
+		setMaxLength(SEARCH_MAX_LENGTH)
+		setBordered(false)
+		setTextShadow(false)
+		setHint(hint(hint))
+		setTextColor(XclipsenUiTokens.NEBULA_TEXT_PRIMARY)
+	}
 
 	/** The rounded field behind a borderless search [net.minecraft.client.gui.components.EditBox]. */
 	fun drawSearchBox(context: GuiGraphicsExtractor, left: Int, top: Int, right: Int, focused: Boolean, accent: XclipsenAccentPalette) {

@@ -145,7 +145,8 @@ class EspNearbyGroupsTest {
 	@Test
 	fun `a suggestion becomes a rule`() {
 		val rule = EspSuggestion(EspTargetKind.NAME, "Crypt Ghoul").toRule("Crypt Ghoul")
-		assertEquals("Crypt Ghoul", rule.name)
+		assertEquals("", rule.name)
+		assertEquals("Crypt Ghoul", rule.shownName())
 		assertEquals("Crypt Ghoul", rule.filterValue)
 		assertNull(rule.validationError())
 	}

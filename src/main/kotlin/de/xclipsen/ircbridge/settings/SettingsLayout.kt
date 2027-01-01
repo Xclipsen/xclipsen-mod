@@ -25,6 +25,9 @@ class SettingsRow internal constructor(
 	var cachedKey: Any? = null
 	var cachedStamp: Long = Long.MIN_VALUE
 	var cachedText: String = ""
+	/** A second text beside [cachedText], e.g. the line below the title of a [SummarySetting]. */
+	var cachedDetailKey: Any? = null
+	var cachedDetail: String = ""
 	/** The widest value label of a slider so far, so its rail does not move while the value changes. */
 	var valueWidth: Int = 0
 }
@@ -71,6 +74,7 @@ internal class SettingsLayout private constructor(
 		const val NOTE_HEIGHT = 11
 		/** A note sits closer to the row it belongs to. */
 		const val NOTE_GAP = 0
+		const val CHIPS_GAP = 3
 		const val LIST_ROW_HEIGHT = 19
 		const val LIST_ROW_GAP = 2
 
@@ -89,7 +93,7 @@ internal class SettingsLayout private constructor(
 			val columnWidth = ((width - COLUMN_GAP * (columns - 1)) / columns).coerceAtLeast(1)
 			val groups = form.groups.mapNotNull { group ->
 				val visible = group.settings.filter { it.isVisible(config) }
-				if (visible.isEmpty()) null else group.label to visible.map { piecesOf(it, columnWidth) }
+				if (visible.isEmpty()) null else group.label to visible.map { piecesOf(it, columnWidth, config) }
 			}
 			val rows = ArrayList<SettingsRow>()
 			var top = 0
@@ -131,7 +135,11 @@ internal class SettingsLayout private constructor(
 			var y = 0
 			for (setting in form.settings) {
 				if (!setting.isVisible(config) || setting is NoteSetting || setting is CaptionSetting) continue
-				val height = if (setting is CellGridSetting) setting.height(width) else LIST_ROW_HEIGHT
+				val height = when (setting) {
+					is CellGridSetting -> setting.height(width)
+					is ChipRowSetting -> setting.place(config, width, LIST_ROW_HEIGHT)
+					else -> LIST_ROW_HEIGHT
+				}
 				if (rows.isNotEmpty()) y += LIST_ROW_GAP
 				rows += SettingsRow(setting, null, 0, y, width, height)
 				y += height
@@ -139,10 +147,12 @@ internal class SettingsLayout private constructor(
 			return SettingsLayout(form, width, true, stamp, rows, y)
 		}
 
-		private fun piecesOf(setting: Setting, width: Int): List<Piece> = when (setting) {
+		private fun piecesOf(setting: Setting, width: Int, config: BridgeConfig): List<Piece> = when (setting) {
 			is CaptionSetting -> listOf(Piece(null, setting.label, CAPTION_HEIGHT, CAPTION_GAP))
 			is NoteSetting -> listOf(Piece(setting, null, NOTE_HEIGHT, NOTE_GAP))
 			is CellGridSetting -> listOf(Piece(setting, null, setting.height(width), ROW_GAP))
+			is ChipRowSetting -> listOf(Piece(setting, null, setting.place(config, width), CHIPS_GAP))
+			is SummarySetting -> listOf(Piece(setting, null, SummarySetting.HEIGHT, ROW_GAP))
 			is SoundSetting -> listOf(setting, setting.volume, setting.pitch).map { Piece(it, null, ROW_HEIGHT, ROW_GAP) }
 			else -> listOf(Piece(setting, null, ROW_HEIGHT, ROW_GAP))
 		}
@@ -192,13 +202,14 @@ internal class SettingsLayout private constructor(
 
 		/**
 		 * A stamp of which settings with a visibility condition are visible now. Comparing stamps after a value change tells
-		 * whether the layout must be rebuilt, without allocating; any single change gives another stamp.
+		 * whether the layout must be rebuilt; any single change gives another stamp, also one of the chips shown.
 		 */
 		fun visibilityStamp(form: SettingsForm, config: BridgeConfig): Long {
 			var stamp = 1L
 			val settings = form.settings
 			for (index in settings.indices) {
 				val setting = settings[index]
+				if (setting is ChipRowSetting && setting.isVisible(config)) stamp = stamp * STAMP_FACTOR + setting.chipStamp(config)
 				if (!setting.hasVisibilityCondition) continue
 				stamp = stamp * STAMP_FACTOR + if (setting.isVisible(config)) 1 else 2
 			}
