@@ -11,8 +11,8 @@ import java.io.IOException
  * The Macros tab, also opened by the launcher's key: a card per entry of [MacroLauncher.macros] with its last run, its
  * profile and loadout and one button ([MacroCanvas], [MacroCard]). Like any open screen it stops a running macro
  * (`BotScreenPolicy`, except the Hideonleaf Macro's trip to Galatea), so the macro it stopped stands on top with its
- * numbers and "Continue". A start, like "Warp there", closes every screen first: the macro starts on the next tick
- * through [MacroLauncher.start]. The screen itself sends nothing but the one `/warp` of a click on "Warp there".
+ * numbers and "Continue". A start closes every screen first: the macro starts on the next tick through
+ * [MacroLauncher.start]. The screen itself sends nothing.
  */
 class MacroLauncherScreen(
 	parent: Screen?,
@@ -67,7 +67,7 @@ class MacroLauncherScreen(
 			val setup = macro.setup.of(config)
 			val card = MacroCard.of(
 				MacroLauncher.state(macro), on = macro.section.isEnabled(config), paused = macro === interrupted, fits = macro.place.fits(island),
-				place = macro.place.name, warp = macro.place.warp != null && onSkyBlock, run = open?.takeIf { it.macro == macro.id }, last = MacroRuns.last(macro),
+				place = macro.place.name, run = open?.takeIf { it.macro == macro.id }, last = MacroRuns.last(macro),
 			)
 			MacroEntry(
 				macro, card,
@@ -119,14 +119,7 @@ class MacroLauncherScreen(
 			MacroAction.STOP -> macro.stop()
 			MacroAction.CANCEL -> MacroLauncher.cancel(macro)
 			MacroAction.TURN_ON -> toggleModule(macro)
-			MacroAction.WARP -> warp(macro)
 		}
-	}
-
-	private fun warp(macro: LauncherMacro) {
-		val command = macro.place.warp ?: return
-		minecraft.gui.setScreen(null)
-		minecraft.player?.connection?.sendCommand(command)
 	}
 
 	private fun toggleModule(macro: LauncherMacro) = edit { macro.section.toggle(it) }

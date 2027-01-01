@@ -7,7 +7,6 @@ internal enum class MacroAction(val label: String) {
 	CANCEL("Cancel"),
 	CONTINUE("Continue"),
 	TURN_ON("Turn on"),
-	WARP("Warp there"),
 }
 
 /** The sections of the Macros window, from top to bottom. */
@@ -31,11 +30,10 @@ internal data class MacroCard(
 	companion object {
 		/**
 		 * The card of a macro in [state] whose module is [on] or off. [paused]: an opened screen stopped its run, which can
-		 * go on. [fits]: it works on the island the player is on; otherwise it works at [place], and [warp] tells whether a
-		 * command leads there. [run] is the run that is still open, [last] the one before. Pure.
+		 * go on. [fits]: it works on the island the player is on; otherwise it works at [place]. [run] is the run that is still open, [last] the one before. Pure.
 		 */
 		fun of(
-			state: MacroRowState, on: Boolean, paused: Boolean, fits: Boolean, place: String, warp: Boolean,
+			state: MacroRowState, on: Boolean, paused: Boolean, fits: Boolean, place: String,
 			run: MacroRunLog.Open? = null, last: MacroRun? = null,
 		): MacroCard = when {
 			state == MacroRowState.Running -> MacroCard(MacroGroup.ACTIVE, "Running", MacroAction.STOP, facts(run))
@@ -44,7 +42,7 @@ internal data class MacroCard(
 			!on -> MacroCard(if (fits) MacroGroup.HERE else MacroGroup.ELSEWHERE, if (fits) "Switched off" else place, MacroAction.TURN_ON)
 			state == MacroRowState.Ready -> MacroCard(MacroGroup.HERE, lastText(last), MacroAction.START)
 			fits -> MacroCard(MacroGroup.HERE, (state as MacroRowState.Blocked).reason, null)
-			else -> MacroCard(MacroGroup.ELSEWHERE, place, MacroAction.WARP.takeIf { warp })
+			else -> MacroCard(MacroGroup.ELSEWHERE, place, null)
 		}
 
 		/** "Last: 1h 12m, 9 commissions, 2.10M". */

@@ -6,9 +6,9 @@ import kotlin.test.assertNull
 
 class MacroCardTest {
 	private fun card(
-		state: MacroRowState, on: Boolean = true, paused: Boolean = false, fits: Boolean = true, warp: Boolean = true,
+		state: MacroRowState, on: Boolean = true, paused: Boolean = false, fits: Boolean = true,
 		run: MacroRunLog.Open? = null, last: MacroRun? = null,
-	) = MacroCard.of(state, on, paused, fits, "Galatea", warp, run, last)
+	) = MacroCard.of(state, on, paused, fits, "Galatea", run, last)
 
 	private fun openRun(seconds: Int, progress: MacroProgress?): MacroRunLog.Open {
 		val log = MacroRunLog()
@@ -37,10 +37,8 @@ class MacroCardTest {
 	}
 
 	@Test
-	fun `elsewhere it names the place and the way there`() {
-		val blocked = MacroRowState.Blocked("Only works on Galatea")
-		assertEquals(MacroCard(MacroGroup.ELSEWHERE, "Galatea", MacroAction.WARP), card(blocked, fits = false))
-		assertNull(card(blocked, fits = false, warp = false).action)
+	fun `elsewhere it names the place`() {
+		assertEquals(MacroCard(MacroGroup.ELSEWHERE, "Galatea", null), card(MacroRowState.Blocked("Only works on Galatea"), fits = false))
 	}
 
 	@Test

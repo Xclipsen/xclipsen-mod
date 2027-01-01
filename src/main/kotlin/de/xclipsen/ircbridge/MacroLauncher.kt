@@ -26,8 +26,8 @@ import net.minecraft.world.item.Items
 import org.slf4j.LoggerFactory
 import java.util.Locale
 
-/** Where a macro works: [fits] tells it from the island the player is on; [warp] is the command that leads to it, if it is one place. */
-internal class MacroPlace(val name: String, val warp: String? = null, val fits: (IslandType) -> Boolean)
+/** Where a macro works, as the Macros window names it; [fits] tells it from the island the player is on. */
+internal class MacroPlace(val name: String, val fits: (IslandType) -> Boolean)
 
 /**
  * One macro of the Macro Launcher. [isRunning] and [blocker] are cheap reads: the open launcher asks them every tick.
@@ -106,7 +106,7 @@ internal sealed interface MacroRowState {
 object MacroLauncher {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/macros")
 	private val MINING_ISLANDS = setOf(IslandType.GOLD_MINES, IslandType.DEEP_CAVERNS, IslandType.DWARVEN_MINES, IslandType.CRYSTAL_HOLLOWS)
-	private val GLACITE_TUNNELS = MacroPlace("Glacite Tunnels", "warp camp") { it == IslandType.DWARVEN_MINES }
+	private val GLACITE_TUNNELS = MacroPlace("Glacite Tunnels") { it == IslandType.DWARVEN_MINES }
 
 	private val openKey: KeyMapping = KeyMappingHelper.registerKeyMapping(
 		KeyMapping("key.xclipsen.macro_launcher", InputConstants.Type.KEYBOARD, InputConstants.KEY_B, XclipsenKeys.CATEGORY),
@@ -122,7 +122,7 @@ object MacroLauncher {
 		setup = MacroStart.EXPERIMENTS,
 		start = { _ -> ExperimentationTableFeature.startMacro()?.let { chat("Auto Experiments can't start: ${MacroRowState.sentence(it)}.") } },
 		stop = { ExperimentationTableFeature.stopMacro("Stopped from the Macro Launcher") },
-		place = MacroPlace("Private Island", "is") { it == IslandType.PRIVATE_ISLAND },
+		place = MacroPlace("Private Island") { it == IslandType.PRIVATE_ISLAND },
 		stopReason = { "" },
 	)
 
@@ -137,7 +137,7 @@ object MacroLauncher {
 		// The bot announces why it did not start itself.
 		start = { client -> HideonleafBot.start(client) },
 		stop = { HideonleafBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
-		place = MacroPlace("Galatea", "warp galatea") { it == IslandType.GALATEA },
+		place = MacroPlace("Galatea") { it == IslandType.GALATEA },
 		stopReason = { HideonleafBot.lastStopReason },
 		progress = HideonleafShardTracker::sessionProgress,
 		preflight = HideonleafBot::loadoutProofStartProblem,
@@ -204,7 +204,7 @@ object MacroLauncher {
 		// The macro announces why it did not start itself.
 		start = { client -> DivanTreasureMacro.start(client) },
 		stop = { DivanTreasureMacro.stop("stopped from the Macro Launcher", BotStopCause.USER) },
-		place = MacroPlace("Crystal Hollows", "warp crystals") { it == IslandType.CRYSTAL_HOLLOWS },
+		place = MacroPlace("Crystal Hollows") { it == IslandType.CRYSTAL_HOLLOWS },
 		stopReason = { DivanTreasureMacro.lastStopReason },
 		progress = { MacroProgress(DivanTreasureMacro.finds.toLong(), "treasure") },
 	)
@@ -220,7 +220,7 @@ object MacroLauncher {
 		// The bot announces why it did not start itself.
 		start = { client -> MobKillingBot.start(client) },
 		stop = { MobKillingBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
-		place = MacroPlace("Most islands", fits = MobKillingBot::isOpenIsland),
+		place = MacroPlace("Most islands", MobKillingBot::isOpenIsland),
 		stopReason = { MobKillingBot.lastStop },
 		progress = { MacroProgress(MobKillingBot.kills.toLong(), "kill", LootTracker.snapshot(LootScope.Session, sellOffer = false, maxDrops = 0).profit) },
 	)
