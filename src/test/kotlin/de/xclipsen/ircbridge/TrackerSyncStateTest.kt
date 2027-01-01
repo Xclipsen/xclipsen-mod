@@ -14,6 +14,8 @@ class TrackerSyncStateTest {
 
 	private fun state(file: TrackerSyncFile? = null) = TrackerSyncState(file) { "request-${nextId++}" }
 
+	private fun signedState(file: TrackerSyncFile? = null) = TrackerSyncState(file, signedItems = true) { "request-${nextId++}" }
+
 	private fun counts(vararg counters: Pair<String, Double>, items: Map<String, Long> = emptyMap()) = TrackerCounts().also {
 		it.counters.putAll(counters)
 		it.items.putAll(items)
@@ -30,6 +32,51 @@ class TrackerSyncStateTest {
 		assertEquals(1, sync.pending.size)
 		assertEquals(5.0, sync.pending[0].counts.counter("kills"))
 		assertEquals(mapOf("Book" to 1L, "Bottle" to 3L), sync.pending[0].counts.items)
+	}
+
+	@Test
+	fun `an item taken back or filed under another id shrinks only where the kind allows it`() {
+		val moved = counts("coins" to 5.0, items = mapOf("NEW_ID" to 3L))
+		val plain = state()
+		plain.commit(counts("coins" to 5.0, items = mapOf("OLD_ID" to 3L)))
+		plain.commit(moved)
+		assertEquals(mapOf("OLD_ID" to 3L, "NEW_ID" to 3L), plain.projected().items)
+
+		val signed = signedState()
+		signed.adopt(4L, counts("coins" to 5.0, items = mapOf("OLD_ID" to 3L)))
+		assertTrue(signed.commit(moved))
+		assertEquals(mapOf("NEW_ID" to 3L, "OLD_ID" to -3L), signed.pending.single().counts.items)
+		assertEquals(mapOf("NEW_ID" to 3L), signed.projected().items)
+		assertFalse(signed.commit(moved))
+
+		// The cache file keeps the negative amount.
+		val file = Gson().fromJson(Gson().toJson(signed.toFile()), TrackerSyncFile::class.java)
+		assertEquals(mapOf("NEW_ID" to 3L), signedState(file).projected().items)
+	}
+
+	@Test
+	fun `after a reset elsewhere a pending move brings nothing back`() {
+		val sync = signedState()
+		sync.adopt(4L, counts("coins" to 5.0, items = mapOf("OLD_ID" to 5L)))
+		sync.commit(counts("coins" to 7.0, items = mapOf("NEW_ID" to 5L, "BONE" to 1L)))
+		val sent = sync.nextToSend(0L)!!.requestId
+
+		// Reset there, then two of the old item dropped again.
+		val lifetime = sync.onConflict(6L, counts("coins" to 1.0, items = mapOf("OLD_ID" to 2L)))
+		assertEquals(3.0, lifetime.counter("coins"))
+		assertEquals(3L, lifetime.items.values.sum(), "two moved, one new")
+		assertEquals(0L, lifetime.item("OLD_ID"))
+		assertTrue(sync.nextToSend(0L)!!.requestId != sent, "another payload needs another id")
+	}
+
+	@Test
+	fun `a conflict without a reset sends the same mutation again`() {
+		val sync = signedState()
+		sync.adopt(4L, counts(items = mapOf("OLD_ID" to 5L)))
+		sync.commit(counts(items = mapOf("NEW_ID" to 5L)))
+		val sent = sync.nextToSend(0L)!!.requestId
+		assertEquals(mapOf("OLD_ID" to 1L, "NEW_ID" to 5L), sync.onConflict(5L, counts(items = mapOf("OLD_ID" to 6L))).items)
+		assertEquals(sent, sync.nextToSend(0L)?.requestId)
 	}
 
 	@Test

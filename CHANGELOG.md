@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Mob Killing: with Backend Sync on, its lifetime (kills per mob, drops, coins, costs, Motes and time) is kept in the mod backend like that of the other profit trackers, so every computer of your account shows the same totals. What it counted so far goes along; with the switch off it stays on this computer.
 - Status: new switch "Backend Sync", off by default. With it on, finished macro runs and a backup of your settings and of your progress go to the mod backend, for your Minecraft account only. "Show backups" lists the last ones, a click says what one would change, and "Restore at the next start" takes it over; your files as they were go to `config/Xclipsen/backups` first. Never sent: chat, names of other players, your position, tokens and server addresses. With the switch off, a button deletes everything of yours in the backend.
 - Modules: favorites stand on top of the list. Click the star in a row, press Ctrl+D, or drag the module up; drag favorites among each other to sort them and down into the list to take one out.
 - Menu search: it also finds your waypoints and groups, ESP rules, dailies, profiles and the games; a click opens the tab with that entry selected.

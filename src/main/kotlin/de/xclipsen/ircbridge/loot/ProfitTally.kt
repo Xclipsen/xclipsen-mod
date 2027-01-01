@@ -219,6 +219,12 @@ internal class ProfitTally(private val maxPlaces: Int = MAX_PLACES) : ItemSink {
 		trimPlaces()
 	}
 
+	/** Replaces the lifetime alone, e.g. by the one of all devices; running time so far is booked into the old one first. */
+	fun adoptLifetime(lifetime: LootTotals, nowMs: Long) {
+		checkpoint(nowMs)
+		this.lifetime = lifetime.sanitized()
+	}
+
 	/** Tallies a running run books into: the session, its place and the lifetime. */
 	private fun targets(): List<LootTotals> = listOfNotNull(session, placeId?.let(places::get)?.totals, lifetime)
 
