@@ -210,11 +210,13 @@ internal class SubScreenProbe(val screen: XclipsenNebulaSubScreen) {
 			.firstOrNull { Reflect.get(it, "shown") == true && matches(Reflect.get(it, "label") as String) }
 			?: throw AssertionError("No shown footer button \"$label\" on ${screen.javaClass.simpleName}")
 
-	/** The on-screen box of the list tool labelled [label]. */
+	/** The on-screen box of the list tool labelled [label], or of the icon whose tooltip begins with it. */
 	fun toolBox(label: String): Box {
-		val tool = (Reflect.get(screen, "tools") as List<*>).filterNotNull().firstOrNull { Reflect.get(it, "label") == label }
+		val tools = (Reflect.get(screen, "tools") as List<*>).filterNotNull()
+		val tool = tools.firstOrNull { Reflect.get(it, "label") == label } ?: tools.firstOrNull { (Reflect.get(it, "tooltip") as String).startsWith(label) }
 			?: throw AssertionError("No list tool \"$label\" on ${screen.javaClass.simpleName}")
 		val top = Reflect.int(tool, "top")
+		if (Reflect.get(tool, "label") == null) return Box(Reflect.int(tool, "left"), top, Reflect.int(tool, "left") + XclipsenNebulaSubScreen.TOOL_SIZE, top + XclipsenNebulaSubScreen.TOOL_SIZE)
 		return Box(Reflect.int(tool, "left"), top, Reflect.int(tool, "right"), top + XclipsenNebulaSubScreen.LABEL_TOOL_HEIGHT)
 	}
 
