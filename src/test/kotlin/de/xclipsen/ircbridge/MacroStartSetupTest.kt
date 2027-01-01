@@ -20,7 +20,7 @@ class MacroStartSetupTest {
 			autoFairySoulsStartProfileId = "a"
 			autoFairySoulsStartLoadoutSlot = 2
 		}
-		normalizeMacroStartSetup(config)
+		MacroStart.normalize(config)
 		assertEquals("b", config.hideonleafMacroStartProfileId)
 		assertEquals(ProfilesFeature.LOADOUT_SLOT_COUNT, config.hideonleafMacroStartLoadoutSlot)
 		assertEquals("a", config.autoExperimentsStartProfileId)
@@ -42,7 +42,7 @@ class MacroStartSetupTest {
 			autoFairySoulsStartProfileId = "deleted"
 			autoFairySoulsStartLoadoutSlot = -1
 		}
-		normalizeMacroStartSetup(config)
+		MacroStart.normalize(config)
 		assertEquals("", config.hideonleafMacroStartProfileId)
 		assertEquals(0, config.hideonleafMacroStartLoadoutSlot)
 		assertEquals("", config.autoExperimentsStartProfileId)
@@ -51,6 +51,17 @@ class MacroStartSetupTest {
 		assertEquals(0, config.mobKillingStartLoadoutSlot)
 		assertEquals("", config.autoFairySoulsStartProfileId)
 		assertEquals(0, config.autoFairySoulsStartLoadoutSlot)
+	}
+
+	@Test
+	fun `every macro has fields of its own, which a copy keeps`() {
+		val config = config("a")
+		MacroStart.entries.forEach {
+			it.setProfileId(config, "profile ${it.name}")
+			it.setLoadoutSlot(config, it.ordinal + 1)
+		}
+		val copy = config.copy()
+		MacroStart.entries.forEach { assertEquals(MacroStartSetup("profile ${it.name}", it.ordinal + 1), it.of(copy)) }
 	}
 
 	@Test

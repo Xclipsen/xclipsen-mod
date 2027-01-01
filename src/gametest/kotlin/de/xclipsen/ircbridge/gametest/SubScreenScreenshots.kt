@@ -13,20 +13,21 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.Screen
 
 /**
- * The Nebula sub-screens (`XclipsenNebulaSubScreen`). Profiles: the list with a selected profile and its form, the
- * Commands tab with a key capture, the Islands tab, an armed two-step Delete, keyboard focus on the list, Escape back
- * to the ClickGUI on the Profiles module, the compact layout (GUI scale 3 at 1280x720) with the detail layer, and the
+ * The Nebula sub-screens (`XclipsenNebulaSubScreen`). Profiles: the list with a selected profile and its form, a loadout
+ * key being captured, a new command, the list of islands, chips dragged onto another profile, Undo, keyboard focus on the
+ * list, Escape back to the ClickGUI on the Profiles module, the compact layout (GUI scale 3 at 1280x720) with the detail layer, and the
  * empty state. Profiles are seeded into the local config only; nothing is sent.
  */
 object SubScreenScreenshots : ScreenshotProvider {
 	private const val SETTLE_TICKS = 3
 	private const val LAYER_TICKS = 8
+	private const val SAVE_TICKS = 15
 	private const val MINING_ID = "00000000-0000-4000-8000-000000000001"
 
 	override fun registerScreenshots(screens: ScreenshotScreens) {
 		screens.register(
 			name = "profiles",
-			description = "Profiles: list and General form; then Commands with a key capture, Islands, an armed Delete, list focus and Escape back to the ClickGUI",
+			description = "Profiles: list and form; then a loadout key, a new command, the list of islands, chips dragged onto another profile, Undo, list focus and Escape back to the ClickGUI",
 			script = { profilesTour() },
 		) { client -> openProfiles(client, seeded = true) }
 
@@ -76,30 +77,54 @@ object SubScreenScreenshots : ScreenshotProvider {
 	// ── Scripts ─────────────────────────────────────────────────────────────
 
 	private fun ScreenshotDriver.profilesTour() {
-		clickTab("Commands")
-		parkAndCapture("commands")
-
-		val key = sub { it.panel().rowBox("Key") }
-		click(key.centerX, key.centerY)
-		waitTicks(SETTLE_TICKS)
-		if (sub { Reflect.call(it.panelObject, "isCapturing") } != true) throw AssertionError("Clicking a key row started no capture")
+		clickChip("", "2")
+		if (sub { Reflect.call(it.panelObject, "isCapturing") } != true) throw AssertionError("Clicking a loadout started no capture")
 		parkAndCapture("capture")
-		pressKey(InputConstants.KEY_ESCAPE)
-		waitTicks(1)
+		pressKey(InputConstants.KEY_T)
+		waitTicks(SETTLE_TICKS)
+		if (profile("Mining").loadoutBindings.map { it.loadoutSlot } != listOf(1, 2)) throw AssertionError("The key did not go to loadout 2")
 
-		clickTab("Islands")
+		clickChip("", "Command")
+		pressKey(InputConstants.KEY_K)
+		waitTicks(SETTLE_TICKS)
+		type("warp hub")
+		waitTicks(SAVE_TICKS)
+		parkAndCapture("command")
+		if (saved("Mining").commandBindings.none { it.command == "warp hub" && it.key == "key.keyboard.k" }) throw AssertionError("The command was not saved on its own")
+
+		clickChip("Islands", "Add")
+		type("gar")
+		waitTicks(1)
 		parkAndCapture("islands")
+		pressKey(InputConstants.KEY_RETURN)
+		pressKey(InputConstants.KEY_ESCAPE)
+		waitTicks(SETTLE_TICKS)
+		if ("GARDEN" !in profile("Mining").autoIslands || "GARDEN" in profile("Garden").autoIslands) throw AssertionError("The island did not move to the profile")
+		undo()
+		if ("GARDEN" !in profile("Garden").autoIslands) throw AssertionError("Undo did not give the island back")
+
+		val dungeons = sub { it.listItemBox(2) }
+		dragChip("Islands", "Crystal Hollows", dungeons) { capture("chip-drag") }
+		if (profile("Dungeons").autoIslands != listOf("CRYSTAL_HOLLOWS") || "CRYSTAL_HOLLOWS" in profile("Mining").autoIslands) {
+			throw AssertionError("The dragged island did not move")
+		}
+		dragChip("", "1", dungeons, InputConstants.MOD_ALT)
+		if (listOf("Mining", "Dungeons").any { name -> profile(name).loadoutBindings.none { it.loadoutSlot == 1 } }) throw AssertionError("Alt did not copy the loadout key")
+		parkAndCapture("dropped")
+
+		val mining = sub { it.listItemBox(0) }
+		drag(mining.centerX to mining.centerY, mining.centerX to dungeons.bottom - 1.0)
+		waitTicks(SETTLE_TICKS)
+		if (names() != listOf("Garden", "Dungeons", "Mining")) throw AssertionError("The row was not moved: ${names()}")
+		undo()
 
 		val delete = sub { it.footerBox("Delete") }
 		click(delete.centerX, delete.centerY)
 		waitTicks(SETTLE_TICKS)
-		if (sub { Reflect.get(it.screen, "armedAction") } == null) throw AssertionError("Delete did not arm")
-		parkAndCapture("delete-armed")
-		pressKey(InputConstants.KEY_ESCAPE)
-		waitTicks(1)
-		if (sub { Reflect.get(it.screen, "armedAction") } != null) throw AssertionError("Escape did not disarm Delete")
+		if ("Mining" in names()) throw AssertionError("Delete did not delete the profile")
+		undo()
+		if (names() != listOf("Mining", "Garden", "Dungeons")) throw AssertionError("Undo did not bring the profile back: ${names()}")
 
-		// Back arrow, the two list tools, then the list.
 		repeat(4) { pressKey(InputConstants.KEY_TAB) }
 		waitTicks(SETTLE_TICKS)
 		capture("focus")
@@ -113,6 +138,34 @@ object SubScreenScreenshots : ScreenshotProvider {
 		parkAndCapture("back")
 	}
 
+	private fun ScreenshotDriver.clickChip(label: String, chip: String) {
+		val box = sub { it.panel().chipBox(label, chip) }
+		click(box.centerX, box.centerY)
+		waitTicks(1)
+	}
+
+	private fun ScreenshotDriver.dragChip(label: String, chip: String, to: Box, modifiers: Int = 0, midway: () -> Unit = {}) {
+		val from = sub { it.panel().chipBox(label, chip) }
+		drag(from.left + 8.0 to from.centerY, to.centerX to to.centerY, modifiers, midway)
+		waitTicks(SETTLE_TICKS)
+	}
+
+	private fun ScreenshotDriver.undo() {
+		pressKeyWith(InputConstants.MOD_CONTROL, InputConstants.KEY_Z, 'z')
+		waitTicks(SETTLE_TICKS)
+	}
+
+	/** The profiles as the open screen has them. */
+	@Suppress("UNCHECKED_CAST")
+	private fun ScreenshotDriver.shown(): List<ActivityProfile> = sub { (Reflect.call(it.screen, "getProfiles") as List<ActivityProfile>).toList() }
+
+	private fun ScreenshotDriver.names(): List<String> = shown().map { it.name }
+
+	private fun ScreenshotDriver.profile(name: String): ActivityProfile = shown().firstOrNull { it.name == name } ?: throw AssertionError("No profile $name")
+
+	private fun ScreenshotDriver.saved(name: String): ActivityProfile =
+		onClient { XclipsenIrcBridgeClient.instance!!.config().activityProfiles.single { it.name == name } }
+
 	private fun ScreenshotDriver.compactDetail() {
 		if (sub { Reflect.get(it.screen, "compact") } != true) throw AssertionError("The window is not compact; run this target at a larger GUI scale")
 		val item = sub { it.listItemBox(1) }
@@ -120,12 +173,6 @@ object SubScreenScreenshots : ScreenshotProvider {
 		waitTicks(LAYER_TICKS)
 		if (sub { Reflect.get(it.screen, "detailOpen") } != true) throw AssertionError("Clicking a profile opened no detail layer")
 		parkAndCapture("detail")
-	}
-
-	/** Scrolls the form to its group [label]. */
-	private fun ScreenshotDriver.clickTab(label: String) {
-		sub { it.panel().revealGroup(label) }
-		waitTicks(2)
 	}
 
 	private fun ScreenshotDriver.parkAndCapture(label: String) {

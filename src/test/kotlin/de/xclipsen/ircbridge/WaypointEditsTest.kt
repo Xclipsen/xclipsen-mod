@@ -45,6 +45,19 @@ class WaypointEditsTest {
 	}
 
 	@Test
+	fun `a change to every step keeps undo and redo and drops steps without an effect`() {
+		val history = UndoHistory("a1")
+		listOf("a2", "b2", "b3").forEach(history::record)
+		assertEquals("b2", history.undo())
+		history.rewrite { "x" + it[1] }
+		assertEquals("x2", history.current)
+		assertEquals("x3", history.redo())
+		assertEquals("x2", history.undo())
+		assertEquals("x1", history.undo())
+		assertFalse(history.canUndo)
+	}
+
+	@Test
 	fun `restoring brings back values, order and deleted groups in the same objects`() {
 		val first = group("A", "1", "2", "3")
 		val second = group("B", "4")

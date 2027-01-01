@@ -254,4 +254,32 @@ class SettingsLayoutTest {
 		assertTrue(setting.labelAbove)
 		assertEquals(ChipRowSetting.PAD, setting.chips[0].left)
 	}
+
+	@Test
+	fun `key chips grow with the key they get and only bound ones can be dragged`() {
+		val keys = mutableMapOf(1 to "", 2 to "")
+		val form = settingsForm {
+			group("Keys") {
+				keyChips(listOf(1, 2), Int::toString, draggable = true) { slot ->
+					KeybindSetting("Loadout $slot", { keys.getValue(slot) }, { _, key -> keys[slot] = key }, { it.uppercase() }, { null }, unboundValue = "")
+				}
+			}
+		}
+		val config = BridgeConfig()
+		val setting = form.settings[0] as KeyChipsSetting<*>
+		val before = SettingsLayout.build(form, 300, config)
+		val width = setting.chips[1].width
+		assertFalse(setting.chips[1].isOn(config))
+		assertNull(setting.chips[1].option)
+
+		keys[2] = "space"
+		assertFalse(before.matches(form, 300, false, SettingsLayout.visibilityStamp(form, config)))
+		SettingsLayout.build(form, 300, config)
+		val chip = setting.chips[1]
+		assertTrue(chip.isOn(config))
+		assertEquals("SPACE", chip.value)
+		assertEquals(2, chip.option)
+		assertTrue(chip.width > width)
+		assertNull(setting.chips[0].option)
+	}
 }

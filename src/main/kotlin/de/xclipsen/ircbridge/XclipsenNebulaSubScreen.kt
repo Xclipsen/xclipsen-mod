@@ -334,6 +334,12 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	/** With [XclipsenNebulaList.colorDrag]: the swatch of [from] was dropped on [to], which takes its colour. */
 	protected open fun onListColor(from: XclipsenNebulaList.Item, to: XclipsenNebulaList.Item) {}
 
+	/**
+	 * A chip or key of the form was dragged onto [to] (see [de.xclipsen.ircbridge.settings.ChipRowSetting.draggable]);
+	 * [option] is what it stands for. With [copy] (Alt) the form keeps it, too.
+	 */
+	protected open fun onChipDrop(option: Any, to: XclipsenNebulaList.Item, copy: Boolean) {}
+
 	/** The button came up after a press on a checkbox and a wipe over others, e.g. to make one undo step of it; see [isChecking]. */
 	protected open fun onListChecked() {}
 
@@ -584,7 +590,9 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		if (color >= 0) {
 			XclipsenNebulaControls.drawSwatch(context, mouseX + 6, mouseY + 6, color, true)
 		} else if (list.dragging) {
-			drawDragLabel(context, accent, mouseX, mouseY)
+			drawDragLabel(context, accent, list.dragLabel(), mouseX, mouseY)
+		} else if (panel.draggedOption() != null) {
+			drawDragLabel(context, accent, panel.dragLabel(), mouseX, mouseY)
 		} else {
 			drawTooltip(context, mouseX, mouseY)
 		}
@@ -636,8 +644,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	}
 
 	/** What a list drag carries, beside the pointer. */
-	private fun drawDragLabel(context: GuiGraphicsExtractor, accent: XclipsenAccentPalette, mouseX: Int, mouseY: Int) {
-		val text = list.dragLabel()
+	private fun drawDragLabel(context: GuiGraphicsExtractor, accent: XclipsenAccentPalette, text: String, mouseX: Int, mouseY: Int) {
 		if (text.isEmpty()) return
 		val left = mouseX + 8
 		val top = mouseY + 4
@@ -745,7 +752,11 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 			statusShown = XclipsenNebulaChrome.trim(font, status.ifEmpty { idleStatus }.ifEmpty { if (subtitleInStatus) subtitle else "" }, firstLeft - footerLeft - PAD)
 		}
 		if (statusShown.isNotEmpty()) {
-			val error = if (status.isEmpty()) idleStatusError else statusError
+			val error = when {
+				status.isNotEmpty() -> statusError
+				idleStatus.isNotEmpty() -> idleStatusError
+				else -> false
+			}
 			val color = if (error) XclipsenUiTokens.NEBULA_DANGER else XclipsenUiTokens.NEBULA_TEXT_MUTED
 			context.text(font, statusShown, footerLeft, buttonTop + (XclipsenNebulaChrome.BUTTON_HEIGHT - font.lineHeight) / 2 + 1, color, false)
 		}
@@ -801,7 +812,12 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	override fun mouseDragged(click: MouseButtonEvent, offsetX: Double, offsetY: Double): Boolean {
 		if (click.button() < 0) return false
 		if (contextMenu.isOpen) return true
-		if (grips.drag(click.x(), click.y()) || panel.mouseDragged(click) || wipeChecks(click)) return true
+		if (grips.drag(click.x(), click.y())) return true
+		if (panel.mouseDragged(click)) {
+			if (panel.draggedOption() != null) list.aim(click.y(), listRowsTop(), listBottom - LIST_INSET, listVisible() && overList(click.x().toInt()))
+			return true
+		}
+		if (wipeChecks(click)) return true
 		if (click.button() == InputConstants.MOUSE_BUTTON_LEFT && list.dragColor(click.x(), click.y(), listRowsTop(), listBottom - LIST_INSET, overList(click.x().toInt()))) return true
 		if (click.button() == InputConstants.MOUSE_BUTTON_LEFT && list.drag(click.x(), click.y(), listRowsTop(), listBottom - LIST_INSET, overList(click.x().toInt()))) {
 			val lead = list.dragLead()
@@ -813,14 +829,19 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	}
 
 	override fun mouseReleased(click: MouseButtonEvent): Boolean {
+		val option = panel.draggedOption()
 		panel.mouseReleased()
 		endChecks()
+		if (option != null) {
+			list.takeAim()?.let { onChipDrop(option, it, click.hasAltDown()) }
+			return true
+		}
 		if (click.button() < 0) return false
 		if (grips.release()) return true
 		if (click.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			val colorFrom = list.colorSource()
 			if (colorFrom != null) {
-				list.releaseColor()?.let { onListColor(colorFrom, it) }
+				list.takeAim()?.let { onListColor(colorFrom, it) }
 				return true
 			}
 			val clicked = list.pressedMark()
@@ -861,7 +882,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		if (key == InputConstants.KEY_ESCAPE) {
 			when {
 				armedAction != null -> disarm()
-				list.cancelDrag() -> Unit
+				panel.cancelDrag() or list.cancelDrag() -> Unit
 				compact && detailOpen -> closeDetail()
 				list.marked().size > 1 -> list.selected?.let { selectItem(it, open = false) }
 				listVisible() && list.searchField?.value?.isNotEmpty() == true -> list.searchField?.value = ""
@@ -1698,7 +1719,8 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?, private va
 	var colorDrag = false
 	/** The row whose swatch is pressed; its colour hangs on the pointer once it moved ([colorMoving]). */
 	private var colorFrom: Item? = null
-	private var colorTo: Item? = null
+	/** The row that takes what is dragged onto it: a colour, or a chip of the form (see [aim]). */
+	private var aimed: Item? = null
 	private var colorMoving = false
 
 	/** Replaces the rows (keeping the selection when its item is still there) and re-applies the search. */
@@ -1900,7 +1922,7 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?, private va
 				val markerRight = if (!singleLine) rowRight - 4 else if (item.shownSubtitle.isEmpty()) rowRight - 4 - swatchSpace else subtitleLeft - 6
 				context.text(font, item.marker, markerRight - font.width(item.marker), lineTop, markerColor, false)
 			}
-			if (focused && item === selected || colorMoving && item === colorTo) XclipsenNebulaControls.drawFocus(context, left, rowTop, rowRight, rowTop + rowHeight, XclipsenUiTokens.RADIUS_CONTROL, accent)
+			if (focused && item === selected || item === aimed) XclipsenNebulaControls.drawFocus(context, left, rowTop, rowRight, rowTop + rowHeight, XclipsenUiTokens.RADIUS_CONTROL, accent)
 		}
 		if (lead != null && siblingFirst >= 0 && dropSlot >= 0) {
 			val lineY = top + (siblingFirst + dropSlot) * (rowHeight + ROW_GAP) - scroll - ROW_GAP / 2 - 1
@@ -1990,20 +2012,25 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?, private va
 		val from = colorFrom ?: return false
 		if (!colorMoving && kotlin.math.hypot(mouseX - pressX, mouseY - pressY) < DRAG_THRESHOLD) return true
 		colorMoving = true
-		if (over && mouseY < top + rowHeight / 2) scrollBy(-DRAG_SCROLL_STEP)
-		if (over && mouseY > bottom - rowHeight / 2) scrollBy(DRAG_SCROLL_STEP)
-		colorTo = (if (over) itemAt(top, bottom, mouseY.toInt()) else null)?.takeIf { it !== from }
+		aim(mouseY, top, bottom, over, except = from)
 		return true
 	}
+
+	/** Something is dragged onto a row: marks the one under the pointer and scrolls at the edges ([top], [bottom]). */
+	fun aim(mouseY: Double, top: Int, bottom: Int, over: Boolean, except: Item? = null) {
+		if (over && mouseY < top + rowHeight / 2) scrollBy(-DRAG_SCROLL_STEP)
+		if (over && mouseY > bottom - rowHeight / 2) scrollBy(DRAG_SCROLL_STEP)
+		aimed = (if (over) itemAt(top, bottom, mouseY.toInt()) else null)?.takeIf { it !== except }
+	}
+
+	/** The row [aim] marked last, or null; ends the drag. */
+	fun takeAim(): Item? = aimed.also { cancelDrag() }
 
 	/** The row whose colour is being dragged, or null. */
 	fun colorSource(): Item? = colorFrom?.takeIf { colorMoving }
 
 	/** The colour at the pointer, or -1. */
 	fun draggedColor(): Int = colorSource()?.swatch ?: -1
-
-	/** Ends the drag of a colour: the row it was dropped on, or null. */
-	fun releaseColor(): Item? = colorTo.also { cancelDrag() }
 
 	/** Starts a free drag of [item] (and the marked rows with it) that began outside the list. */
 	fun startDrag(item: Item) {
@@ -2053,7 +2080,7 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?, private va
 	fun cancelDrag(): Boolean {
 		val wasDragging = dragging || colorMoving
 		colorFrom = null
-		colorTo = null
+		aimed = null
 		colorMoving = false
 		pressItem = null
 		dragging = false
@@ -2126,7 +2153,7 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?, private va
 		const val ITEM_ICON_SPACE = ITEM_ICON_SIZE + 3
 		const val MAX_QUERY_LENGTH = 64
 		const val NO_MATCHES = "No matches"
-		private const val DRAG_THRESHOLD = 4.0
+		const val DRAG_THRESHOLD = 4.0
 		private const val DRAG_SCROLL_STEP = 6
 	}
 }

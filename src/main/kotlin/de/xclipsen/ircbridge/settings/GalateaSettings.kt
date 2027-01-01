@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge.settings
 
 import de.xclipsen.ircbridge.ConfigSection
 import de.xclipsen.ircbridge.HideonleafShardTracker
+import de.xclipsen.ircbridge.MacroStart
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import java.util.Locale
@@ -21,10 +22,7 @@ internal object GalateaSettings {
 		group("Start") {
 			toggle("Auto Warp to Galatea", { it.hideonleafMacroAutoWarpToGalatea }, { config, value -> config.hideonleafMacroAutoWarpToGalatea = value })
 			toggle("Lobby Hopping", { it.hideonleafMacroLobbyHopping }, { config, value -> config.hideonleafMacroLobbyHopping = value })
-			macroStartSetup(
-				{ it.hideonleafMacroStartProfileId }, { config, value -> config.hideonleafMacroStartProfileId = value },
-				{ it.hideonleafMacroStartLoadoutSlot }, { config, value -> config.hideonleafMacroStartLoadoutSlot = value },
-			)
+			macroStartSetup(MacroStart.HIDEONLEAF)
 			macroToggleKey { HideonleafBot.toggleKey }
 			toggle(
 				"Disable Jump Boost", { it.hideonleafMacroDisableJumpBoost }, { config, value -> config.hideonleafMacroDisableJumpBoost = value },

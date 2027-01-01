@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge.settings
 
 import de.xclipsen.ircbridge.ConfigSection
 import de.xclipsen.ircbridge.EspBoxStyle
+import de.xclipsen.ircbridge.MacroStart
 import de.xclipsen.ircbridge.MineshaftAutoWarpFeature
 import de.xclipsen.ircbridge.PickaxeAbilityCooldownFeature
 import de.xclipsen.ircbridge.autominer.AutoMinerBot
@@ -179,10 +180,7 @@ internal object MiningSettings {
 
 	private val divanTreasureMacro = moduleSettings(ConfigSection.DIVAN_TREASURE_MACRO) {
 		group("Start") {
-			macroStartSetup(
-				{ it.divanMacroStartProfileId }, { config, value -> config.divanMacroStartProfileId = value },
-				{ it.divanMacroStartLoadoutSlot }, { config, value -> config.divanMacroStartLoadoutSlot = value },
-			)
+			macroStartSetup(MacroStart.DIVAN)
 		}
 		group("All Tools") {
 			dropdown(
@@ -303,10 +301,7 @@ internal object MiningSettings {
 
 	private val autoMiner = moduleSettings(ConfigSection.AUTO_MINER) {
 		group("Start") {
-			macroStartSetup(
-				{ it.autoMinerStartProfileId }, { config, value -> config.autoMinerStartProfileId = value },
-				{ it.autoMinerStartLoadoutSlot }, { config, value -> config.autoMinerStartLoadoutSlot = value },
-			)
+			macroStartSetup(MacroStart.AUTO_MINER)
 			macroToggleKey { AutoMinerBot.toggleKey }
 		}
 		group("Mining") {
@@ -364,10 +359,7 @@ internal object MiningSettings {
 
 	private val commissionMacro = moduleSettings(ConfigSection.COMMISSION_MACRO) {
 		group("Start") {
-			macroStartSetup(
-				{ it.commissionMacroStartProfileId }, { config, value -> config.commissionMacroStartProfileId = value },
-				{ it.commissionMacroStartLoadoutSlot }, { config, value -> config.commissionMacroStartLoadoutSlot = value },
-			)
+			macroStartSetup(MacroStart.COMMISSIONS)
 			macroToggleKey { CommissionMacro.toggleKey }
 		}
 		group("Events") {
@@ -411,10 +403,7 @@ internal object MiningSettings {
 
 	private val routeMiner = moduleSettings(ConfigSection.ROUTE_MINER) {
 		group("Start") {
-			macroStartSetup(
-				{ it.routeMinerStartProfileId }, { config, value -> config.routeMinerStartProfileId = value },
-				{ it.routeMinerStartLoadoutSlot }, { config, value -> config.routeMinerStartLoadoutSlot = value },
-			)
+			macroStartSetup(MacroStart.ROUTE_MINER)
 			macroToggleKey { RouteMiner.toggleKey }
 		}
 		// Every ticked ore gets about the same time of a round; other ores than before give a new route at the next start.

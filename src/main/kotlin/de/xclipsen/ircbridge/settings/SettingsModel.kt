@@ -207,6 +207,21 @@ open class TextSetting(
 }
 
 /**
+ * One line that binds a [key] to a text, e.g. a command: the key field stands where others have their label, the text
+ * beside it, and a cross at the end calls [onRemove]. With a [dragOption] the key field can be dragged out of the form,
+ * see [ChipRowSetting.draggable]. Sub-screen forms only.
+ */
+class KeyTextSetting(
+	val key: KeybindSetting,
+	get: (BridgeConfig) -> String,
+	set: (BridgeConfig, String) -> Unit,
+	placeholder: String,
+	maxLength: Int,
+	val onRemove: () -> Unit,
+	val dragOption: Any? = null,
+) : TextSetting(key.label, get, set, placeholder, maxLength)
+
+/**
  * A whole number typed into a text field, e.g. a delay in milliseconds. The field shows [format] of the stored value;
  * an edit that [parse]s to a value in [min]..[max] is stored, anything else is shown as [invalidMessage] (not a
  * number) or [rangeMessage] (out of range) and keeps the last valid value.
@@ -375,13 +390,18 @@ class CellGridSetting(
 /**
  * A row of chips that wrap into as many lines as they need. The layout asks [place] for the height at the current width;
  * a click or Enter on a chip calls its [Chip.press]. The label stands left of the chips, on a line of its own when it is
- * long, and above them with its path in search results. Shared base of [ChipsSetting] and [ChipListSetting].
+ * long, and above them with its path in search results. Shared base of [ChipsSetting], [ChipListSetting],
+ * [KeyChipsSetting] and [AddChipSetting].
+ *
+ * With [draggable] the chips that stand for something ([Chip.option]) can be dragged out of the form; the screen decides
+ * where they may go (see `XclipsenNebulaSubScreen.onChipDrop`).
  */
 sealed class ChipRowSetting(
 	label: String,
 	description: String?,
 	visibleWhen: ConfigCondition?,
 	enabledWhen: ConfigCondition?,
+	val draggable: Boolean = false,
 ) : Setting(label, description, visibleWhen, enabledWhen) {
 	enum class ChipKind {
 		/** On or off. */
@@ -392,8 +412,19 @@ sealed class ChipRowSetting(
 		ADD,
 	}
 
-	/** One chip, placed relative to its row. */
-	class Chip internal constructor(val label: String, val kind: ChipKind, val isOn: (BridgeConfig) -> Boolean, internal val press: (BridgeConfig) -> Unit) {
+	/**
+	 * One chip, placed relative to its row. [value] stands behind the label, e.g. the key bound to it, and [key] is what a
+	 * click binds. [option] is what a drag of the chip carries; null for one that stays.
+	 */
+	class Chip internal constructor(
+		val label: String,
+		val kind: ChipKind,
+		val isOn: (BridgeConfig) -> Boolean,
+		val value: String = "",
+		val key: KeybindSetting? = null,
+		val option: Any? = null,
+		internal val press: (BridgeConfig) -> Unit = {},
+	) {
 		var left = 0
 			internal set
 		var top = 0
@@ -432,7 +463,8 @@ sealed class ChipRowSetting(
 		chips = chipsFor(config)
 		for (chip in chips) {
 			val icon = if (chip.kind == ChipKind.SWITCH) 0 else ICON_WIDTH
-			chip.width = (textWidth(chip.label) + TEXT_PAD * 2 + icon).coerceAtMost((right - start).coerceAtLeast(TEXT_PAD * 2 + icon))
+			val value = if (chip.value.isEmpty()) 0 else VALUE_GAP + textWidth(chip.value)
+			chip.width = (textWidth(chip.label) + value + TEXT_PAD * 2 + icon).coerceAtMost((right - start).coerceAtLeast(TEXT_PAD * 2 + icon))
 			if (x > start && x + chip.width > right) {
 				x = start
 				y += HEIGHT + GAP
@@ -453,6 +485,7 @@ sealed class ChipRowSetting(
 		const val TEXT_PAD = 6
 		const val PAD = 4
 		const val LABEL_GAP = 8
+		const val VALUE_GAP = 5
 		const val LABEL_LINE = 13
 		const val HEADER_INDENT = 14
 		/** The room of a chip's cross or plus. */
@@ -476,7 +509,7 @@ class ChipsSetting<T>(
 	enabledWhen: ConfigCondition? = null,
 ) : ChipRowSetting(label, description, visibleWhen, enabledWhen) {
 	override fun chipsFor(config: BridgeConfig): List<Chip> =
-		options(config).map { option -> Chip(optionLabel(option), ChipKind.SWITCH, { isOn(it, option) }, { toggle(it, option) }) }
+		options(config).map { option -> Chip(optionLabel(option), ChipKind.SWITCH, { isOn(it, option) }) { toggle(it, option) } }
 
 	override fun chipStamp(config: BridgeConfig): Long = options(config).hashCode().toLong()
 }
@@ -497,10 +530,13 @@ class ChipListSetting<T>(
 	val quickLabel: String = "",
 	val quickOption: (BridgeConfig) -> T? = { null },
 	val searchHint: String = "Search...",
+	/** What the list says behind an entry, e.g. who else has it. */
+	val entryNote: (T) -> String? = { null },
+	draggable: Boolean = false,
 	description: String? = null,
 	visibleWhen: ConfigCondition? = null,
 	enabledWhen: ConfigCondition? = null,
-) : ChipRowSetting(label, description, visibleWhen, enabledWhen) {
+) : ChipRowSetting(label, description, visibleWhen, enabledWhen, draggable) {
 	fun chosen(config: BridgeConfig): List<T> = options(config).filter { isChosen(config, it) }
 
 	fun toggle(config: BridgeConfig, option: T) = choose(config, option, !isChosen(config, option))
@@ -508,9 +544,9 @@ class ChipListSetting<T>(
 	fun clear(config: BridgeConfig) = chosen(config).forEach { choose(config, it, false) }
 
 	override fun chipsFor(config: BridgeConfig): List<Chip> = buildList {
-		if (noneLabel != null) add(Chip(noneLabel, ChipKind.SWITCH, { working -> options(working).none { isChosen(working, it) } }, ::clear))
-		for (option in chosen(config)) add(Chip(optionLabel(option), ChipKind.CHOSEN, { true }, { choose(it, option, false) }))
-		add(Chip(ADD_LABEL, ChipKind.ADD, { false }, {}))
+		if (noneLabel != null) add(Chip(noneLabel, ChipKind.SWITCH, { working -> options(working).none { isChosen(working, it) } }, press = ::clear))
+		for (option in chosen(config)) add(Chip(optionLabel(option), ChipKind.CHOSEN, { true }, option = option.takeIf { draggable }) { choose(it, option, false) })
+		add(Chip(ADD_LABEL, ChipKind.ADD, { false }))
 	}
 
 	override fun chipStamp(config: BridgeConfig): Long = chosen(config).hashCode().toLong()
@@ -532,11 +568,52 @@ class ChipListSetting<T>(
 	private fun initialsOf(text: String): String = text.split(' ').joinToString("") { it.take(1) }
 
 	/** The text of [option] in the list. */
-	fun entryLabel(option: T, quick: T?): String = if (quick != null && option == quick) "$quickLabel: ${optionLabel(option)}" else optionLabel(option)
+	fun entryLabel(option: T, quick: T?): String {
+		val name = if (quick != null && option == quick) "$quickLabel: ${optionLabel(option)}" else optionLabel(option)
+		return entryNote(option)?.let { "$name ($it)" } ?: name
+	}
 
 	companion object {
 		const val ADD_LABEL = "Add"
 	}
+}
+
+/**
+ * Many keys in the room of a few chips, e.g. one per loadout: each chip shows its option and, once bound, the key. A click
+ * captures a key for it, a right-click or Backspace while capturing unbinds it.
+ */
+class KeyChipsSetting<T>(
+	label: String,
+	val options: List<T>,
+	optionLabel: (T) -> String,
+	keyOf: (T) -> KeybindSetting,
+	draggable: Boolean = false,
+	description: String? = null,
+	visibleWhen: ConfigCondition? = null,
+	enabledWhen: ConfigCondition? = null,
+) : ChipRowSetting(label, description, visibleWhen, enabledWhen, draggable) {
+	private class Entry(val option: Any?, val label: String, val key: KeybindSetting)
+
+	private val entries = options.map { Entry(it, optionLabel(it), keyOf(it)) }
+
+	override fun chipsFor(config: BridgeConfig): List<Chip> = entries.map { entry ->
+		val key = entry.key.get(config)
+		val bound = key != entry.key.unboundValue
+		Chip(
+			entry.label, ChipKind.SWITCH, { entry.key.get(it) != entry.key.unboundValue },
+			value = if (bound) entry.key.displayName(key) else "", key = entry.key, option = entry.option.takeIf { draggable && bound },
+		)
+	}
+
+	override fun chipStamp(config: BridgeConfig): Long = entries.fold(1L) { stamp, entry -> stamp * 31 + entry.key.get(config).hashCode() }
+}
+
+/** One chip with a plus that adds something, e.g. another row above it. Sub-screen forms only. */
+class AddChipSetting(private val text: String, description: String? = null, enabledWhen: ConfigCondition? = null, val add: () -> Unit) :
+	ChipRowSetting("", description, null, enabledWhen) {
+	override fun chipsFor(config: BridgeConfig): List<Chip> = listOf(Chip(text, ChipKind.ADD, { false }) { add() })
+
+	override fun chipStamp(config: BridgeConfig): Long = 0L
 }
 
 /**
@@ -892,13 +969,45 @@ class SettingGroupBuilder internal constructor() {
 		quickLabel: String = "",
 		quickOption: (BridgeConfig) -> T? = { null },
 		searchHint: String = "Search...",
+		entryNote: (T) -> String? = { null },
+		draggable: Boolean = false,
 		description: String? = null,
 		visibleWhen: ConfigCondition? = null,
 		enabledWhen: ConfigCondition? = null,
 	) {
 		settings += ChipListSetting(
-			label, options, optionLabel, isChosen, choose, noneLabel, quickLabel, quickOption, searchHint, description, visibleWhen, enabledWhen,
+			label, options, optionLabel, isChosen, choose, noneLabel, quickLabel, quickOption, searchHint, entryNote, draggable, description, visibleWhen, enabledWhen,
 		)
+	}
+
+	/** Many keys as chips (see [KeyChipsSetting]); [keyOf] makes the key of an option. */
+	fun <T> keyChips(
+		options: List<T>,
+		optionLabel: (T) -> String,
+		label: String = "",
+		draggable: Boolean = false,
+		description: String? = null,
+		visibleWhen: ConfigCondition? = null,
+		enabledWhen: ConfigCondition? = null,
+		keyOf: (T) -> KeybindSetting,
+	) {
+		settings += KeyChipsSetting(label, options, optionLabel, keyOf, draggable, description, visibleWhen, enabledWhen)
+	}
+
+	/** A key and what it stands for in one line (see [KeyTextSetting]). */
+	fun keyText(
+		key: KeybindSetting,
+		get: (BridgeConfig) -> String,
+		set: (BridgeConfig, String) -> Unit,
+		placeholder: String = "",
+		maxLength: Int = TextSetting.DEFAULT_MAX_LENGTH,
+		dragOption: Any? = null,
+		onRemove: () -> Unit,
+	): KeyTextSetting = KeyTextSetting(key, get, set, placeholder, maxLength, onRemove, dragOption).also { settings += it }
+
+	/** A chip with a plus (see [AddChipSetting]). */
+	fun addChip(text: String, description: String? = null, enabledWhen: ConfigCondition? = null, add: () -> Unit) {
+		settings += AddChipSetting(text, description, enabledWhen, add)
 	}
 
 	/** The head of a sub-screen form (see [SummarySetting]). */

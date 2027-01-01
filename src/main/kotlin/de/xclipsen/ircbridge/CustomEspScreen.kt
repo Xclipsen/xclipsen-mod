@@ -50,9 +50,7 @@ class CustomEspScreen(
 
 	private val rules = mod.config().espRules.map(EspRule::copy).toMutableList()
 	private val categories = mod.config().espCategories.map(EspCategory::copy).toMutableList()
-	/** The undo steps, each what [EspEdits.stateOf] gives; kept after closing while the config still holds the last one. */
-	private val history = lastHistory?.takeIf { it.current == EspEdits.stateOf(rules, categories) }
-		?: UndoHistory(EspEdits.stateOf(rules, categories), UNDO_STEPS).also { lastHistory = it }
+	private val steps = EditSteps({ EspEdits.stateOf(rules, categories) }, lastHistory) { if (canSave()) persist(closing = false) }.also { lastHistory = it.history }
 	private var savedState = savedStateOf()
 	private var uncategorizedCollapsed = false
 	private val items = IdentityHashMap<Any, XclipsenNebulaList.Item>()
@@ -85,8 +83,6 @@ class CustomEspScreen(
 	private var countNote = ""
 	private var nameSetting: TextSetting? = null
 	private var tickCounter = 0
-	/** Ticks until the edits are saved; 0 while there are none. */
-	private var saveCountdown = 0
 
 	init {
 		list.multiSelect = true
@@ -104,7 +100,7 @@ class CustomEspScreen(
 		FooterAction(
 			"Undo",
 			tooltip = "Take back the last change (Ctrl+Z). Ctrl+Y brings it back.",
-			enabled = { saveCountdown > 0 || history.canUndo },
+			enabled = { steps.canUndo },
 			action = { onUndo(redo = false) },
 		),
 		FooterAction(
@@ -174,9 +170,7 @@ class CustomEspScreen(
 	}
 
 	/** A wipe over several checkboxes is one step, made when it ends. */
-	override fun onListChecked() {
-		if (saveCountdown > 0) commit()
-	}
+	override fun onListChecked() = steps.flush()
 
 	override fun onListMarksChanged() {
 		panel.setForm(selectionForm())
@@ -335,7 +329,7 @@ class CustomEspScreen(
 			reloadFields = false
 			panel.reload()
 		}
-		changed(SAVE_DELAY_TICKS)
+		changed(EditSteps.LONG_DELAY_TICKS)
 	}
 
 	override fun onDetailClosed() {
@@ -379,7 +373,7 @@ class CustomEspScreen(
 		tickCounter++
 		tickFinder()
 		if (!finding && tickCounter % AROUND_CHECK_TICKS == 0) refreshAroundNote()
-		if (saveCountdown > 0 && --saveCountdown == 0) commit()
+		steps.tick()
 	}
 
 	override fun removed() {
@@ -388,13 +382,12 @@ class CustomEspScreen(
 	}
 
 	override fun save(closing: Boolean): Boolean {
-		recordStep()
+		steps.record()
 		return persist(closing)
 	}
 
 	override fun onUndo(redo: Boolean): Boolean {
-		commit()
-		val state = if (redo) history.redo() else history.undo()
+		val state = steps.step(redo)
 		if (state == null) {
 			setStatus(if (redo) "Nothing to redo." else "Nothing to undo.", error = false)
 			return true
@@ -1027,8 +1020,8 @@ class CustomEspScreen(
 	 * After any edit: the row texts, the notes and the caption. It is saved and can be undone after [delay] ticks, later
 	 * for an edit that may still go on (typing, a slider, a wipe over checkboxes).
 	 */
-	private fun changed(delay: Int = if (isChecking()) SAVE_DELAY_TICKS else 1) {
-		saveCountdown = delay
+	private fun changed(delay: Int = if (isChecking()) EditSteps.LONG_DELAY_TICKS else 1) {
+		steps.changed(delay)
 		refreshItemTexts()
 		refreshDerived()
 	}
@@ -1200,19 +1193,8 @@ class CustomEspScreen(
 	/** What the last save wrote: the undo state and which categories are closed. */
 	private fun savedStateOf(): String = EspEdits.stateOf(rules, categories) + categories.map(EspCategory::collapsed)
 
+	/** Nothing is saved on the way while a switched-on rule is still incomplete. */
 	private fun canSave(): Boolean = rules.none { it.enabled && it.validationError() != null }
-
-	/** Makes what changed since the last step an undo step and saves it, unless a switched-on rule is still incomplete. */
-	private fun commit() {
-		saveCountdown = 0
-		recordStep()
-		if (canSave()) persist(closing = false)
-	}
-
-	private fun recordStep() {
-		val state = EspEdits.stateOf(rules, categories)
-		if (state != history.current) history.record(state)
-	}
 
 	/**
 	 * Saves the working copy unless it is unchanged. Enabled rules that are still incomplete, and block rules over the
@@ -1232,7 +1214,7 @@ class CustomEspScreen(
 			notes += "Only ${EspRule.MAX_ACTIVE_BLOCK_RULES} block rules may be on; switched off: ${extraBlocks.joinToString { it.shownName() }}"
 		}
 		// This belongs to the edit that led to it: as a step of its own, undoing would only switch the rules on and off again.
-		if (notes.isNotEmpty()) history.amend(EspEdits.stateOf(rules, categories))
+		if (notes.isNotEmpty()) steps.amend()
 		val candidate = mod.config().copy()
 		val normalizedRules = EspRule.normalizeRules(rules)
 		candidate.espCategories = EspCategory.normalize(categories, normalizedRules)
@@ -1342,14 +1324,12 @@ class CustomEspScreen(
 		const val MAX_FILTER_LENGTH = 128
 		const val AROUND_CHECK_TICKS = 10
 		const val FINDER_SCAN_TICKS = 10
-		const val SAVE_DELAY_TICKS = 10
 		/** No real count, so the next check writes the note again. */
 		const val NOT_COUNTED = -1
 		const val PAUSED_NOTE = "This category is off, so the rule is paused."
 		val ISLANDS: List<IslandType> = EspRule.selectableIslands.toList()
 		val FILTER_KINDS = listOf(EspTargetKind.NAME, EspTargetKind.MOB, EspTargetKind.DROPPED_ITEM, EspTargetKind.BLOCK, EspTargetKind.DISPLAY, EspTargetKind.SKIN, EspTargetKind.LOOKS_LIKE)
 		val REGISTRY_KINDS = setOf(EspTargetKind.MOB, EspTargetKind.DROPPED_ITEM, EspTargetKind.BLOCK, EspTargetKind.DISPLAY)
-		const val UNDO_STEPS = 50
 		/** The steps of the editor that was open last. */
 		private var lastHistory: UndoHistory<String>? = null
 		val LOGGER: Logger = LoggerFactory.getLogger("XclipsenCustomEsp")

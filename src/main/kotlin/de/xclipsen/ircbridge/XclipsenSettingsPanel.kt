@@ -11,6 +11,7 @@ import de.xclipsen.ircbridge.settings.ChipRowSetting
 import de.xclipsen.ircbridge.settings.ColorSetting
 import de.xclipsen.ircbridge.settings.DropdownSetting
 import de.xclipsen.ircbridge.settings.ExpanderSetting
+import de.xclipsen.ircbridge.settings.KeyTextSetting
 import de.xclipsen.ircbridge.settings.KeybindSetting
 import de.xclipsen.ircbridge.settings.ModuleSettings
 import de.xclipsen.ircbridge.settings.NoteSetting
@@ -38,6 +39,7 @@ import net.minecraft.network.chat.Style
 import net.minecraft.util.FormattedCharSequence
 import java.util.IdentityHashMap
 import kotlin.math.abs
+import kotlin.math.hypot
 
 /**
  * The shared renderer and input handler of a declarative [SettingsForm]: the rows of every setting kind in columns
@@ -113,7 +115,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 	private var dropdownPopup: XclipsenDropdownPopup<*>? = null
 	private var dropdownRow: SettingsRow? = null
 	private var dragRow: SettingsRow? = null
-	private var captureRow: SettingsRow? = null
+	private var capture: Capture? = null
 	/** The two-step button waiting for its confirming click; any other click disarms it. */
 	private var armedButton: ButtonSetting? = null
 	private var armedAt = 0L
@@ -133,6 +135,8 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 	/** The slider row pressed last, so only two quick clicks on the same one reset it. */
 	private var pressedSlider: SettingsRow? = null
 	private val sliderDefaults = IdentityHashMap<SliderSetting, Double>()
+	/** A pressed chip or key that could be dragged out of the form. */
+	private var held: Held? = null
 	/** A held press on a switch: every other switch it is wiped over gets the same state. */
 	private var wipe: Wipe? = null
 	/** The slider or number under the resting pointer, and since when; only then the wheel changes it. */
@@ -149,6 +153,14 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 	/** [settings]: the switches that were there at the press; ones that appear while wiping stay as they are. */
 	private class Wipe(val on: Boolean, val settings: Set<Setting>, var x: Int, var y: Int)
 
+	/** The key being bound and the row it stands in. */
+	private class Capture(val row: SettingsRow, val key: KeybindSetting)
+
+	/** A press that becomes a drag of [option] once the pointer moves, or else [click] with the release. */
+	private class Held(val option: Any, val label: String, val x: Double, val y: Double, val click: () -> Unit) {
+		var moving = false
+	}
+
 	/** The popup search fields; the screen registers them as widgets once. */
 	val popupSearchFields: List<EditBox> = listOf(soundPopup.searchField, listPopup.searchField)
 
@@ -164,6 +176,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		closePopups()
 		cancelCaptureSilently()
 		armedButton = null
+		held = null
 		gridCursor = 0
 		focus = -1
 		flashSetting = null
@@ -322,7 +335,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 			drawSummary(context, accent, row, setting, left, top, right, hover)
 			return
 		}
-		val active = row === colorRow || row === soundRow || row === listRow || row === dropdownRow || row === captureRow
+		val active = row === colorRow || row === soundRow || row === listRow || row === dropdownRow || row === capture?.row
 		val paths = resultPaths
 		if (paths != null) XclipsenShapes.roundedRect(context, left, top, right, bottom, XclipsenUiTokens.RADIUS_CONTROL, XclipsenUiTokens.NEBULA_CARD)
 		if (hover > 0f && setting !is ChipRowSetting) XclipsenShapes.roundedRect(context, left, top, right, bottom, XclipsenUiTokens.RADIUS_CONTROL, XclipsenMotion.fade(XclipsenUiTokens.NEBULA_CARD, hover))
@@ -375,7 +388,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 			setting is ColorSetting -> valueRight - COLOR_FIELD_WIDTH - 6
 			else -> fieldLeft - 6
 		}
-		context.text(font, label(row, setting.label, labelRight - labelX), labelX, textY, labelColor, false)
+		if (setting !is KeyTextSetting) context.text(font, label(row, setting.label, labelRight - labelX), labelX, textY, labelColor, false)
 		if (paths != null && row.width >= RESULT_PATH_MIN_ROW) {
 			val path = resultPathText.getOrPut(row) { XclipsenNebulaChrome.trim(font, paths[setting].orEmpty(), pathRight(row, setting) - pathLeft(row)) }
 			val pathHovered = hover > 0f && mouseX in pathLeft(row) until pathRight(row, setting)
@@ -439,24 +452,28 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 				drawFieldChevron(context, valueRight, fieldTop, enabled)
 			}
 			is KeybindSetting -> {
-				val keyName = if (row === captureRow) CAPTURE_PROMPT else setting.get(config)
-				if (row.cachedKey != keyName) {
-					row.cachedKey = keyName
-					val text = if (row === captureRow) CAPTURE_PROMPT else setting.displayName(keyName)
-					row.cachedText = XclipsenNebulaChrome.trim(font, text, valueRight - fieldLeft - FIELD_PAD * 2)
-				}
+				cacheKeyText(row, setting, valueRight - fieldLeft - FIELD_PAD * 2)
 				val keyLeft = valueRight - maxOf(MIN_KEY_WIDTH, font.width(row.cachedText) + FIELD_PAD * 2)
 				drawField(context, accent, keyLeft, fieldTop, valueRight, fieldBottom, enabled, hover, active)
-				context.text(font, row.cachedText, (keyLeft + valueRight - font.width(row.cachedText)) / 2 + 1, textY, if (row === captureRow) accent.hover else valueColor, false)
+				context.text(font, row.cachedText, (keyLeft + valueRight - font.width(row.cachedText)) / 2 + 1, textY, if (active) accent.hover else valueColor, false)
 			}
 			is TextSetting -> {
 				val box = textBoxes[setting]
-				drawField(context, accent, fieldLeft, fieldTop, valueRight, fieldBottom, enabled, hover, box != null && box.isFocused)
+				val fieldRight = valueRight - if (setting is KeyTextSetting) REMOVE_WIDTH else 0
+				if (setting is KeyTextSetting) {
+					val part = if (hover > 0f) keyTextPart(row, mouseX) else null
+					cacheKeyText(row, setting.key, KEY_TEXT_KEY_WIDTH - FIELD_PAD * 2)
+					drawField(context, accent, labelX, fieldTop, labelX + KEY_TEXT_KEY_WIDTH, fieldBottom, enabled, if (part == KeyTextPart.KEY) hover else 0f, active)
+					context.text(font, row.cachedText, labelX + (KEY_TEXT_KEY_WIDTH - font.width(row.cachedText)) / 2 + 1, textY, if (active) accent.hover else valueColor, false)
+					val removeColor = if (part == KeyTextPart.REMOVE) XclipsenUiTokens.NEBULA_DANGER else XclipsenUiTokens.NEBULA_TEXT_MUTED
+					XclipsenIcons.draw(context, XclipsenIcon.CROSS, valueRight - XclipsenIcons.SIZE, top + (row.height - XclipsenIcons.SIZE) / 2, removeColor)
+				}
+				drawField(context, accent, fieldLeft, fieldTop, fieldRight, fieldBottom, enabled, hover, box != null && box.isFocused)
 				if (box != null) {
 					box.visible = true
 					box.setEditable(enabled)
 					if (!enabled && box.isFocused) dropFocus(box)
-					box.setRectangle(valueRight - fieldLeft - FIELD_PAD * 2 + 2, font.lineHeight + 1, fieldLeft + FIELD_PAD, textY)
+					box.setRectangle(fieldRight - fieldLeft - FIELD_PAD * 2 + 2, font.lineHeight + 1, fieldLeft + FIELD_PAD, textY)
 					box.extractRenderState(context, mouseX, mouseY, delta)
 				}
 			}
@@ -567,7 +584,8 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		val cursor = if (host.keyboardFocusVisible && row === focusedRow()) gridCursor.coerceAtMost(setting.chips.lastIndex) else -1
 		for (index in setting.chips.indices) {
 			val chip = setting.chips[index]
-			val on = chip.isOn(config)
+			val capturing = chip.key != null && chip.key === capture?.key
+			val on = capturing || chip.isOn(config)
 			val hovered = index == hoveredChip
 			val chipLeft = left + chip.left
 			val chipTop = top + chip.top
@@ -594,7 +612,12 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 			} else if (chip.kind == ChipRowSetting.ChipKind.CHOSEN) {
 				XclipsenIcons.draw(context, XclipsenIcon.CROSS, chipRight - XclipsenIcons.SIZE - 3, iconTop, if (hovered) XclipsenUiTokens.NEBULA_DANGER else XclipsenUiTokens.NEBULA_TEXT_MUTED)
 			}
-			context.text(font, chip.label, textLeft, chipTop + 3, color, false)
+			if (chip.value.isNotEmpty() && !capturing) {
+				context.text(font, chip.value, textLeft + font.width(chip.label) + ChipRowSetting.VALUE_GAP, chipTop + 3, color, false)
+				context.text(font, chip.label, textLeft, chipTop + 3, if (enabled) XclipsenUiTokens.NEBULA_TEXT_MUTED else color, false)
+			} else {
+				context.text(font, chip.label, textLeft, chipTop + 3, if (capturing) accent.hover else color, false)
+			}
 			if (index == cursor) XclipsenNebulaControls.drawFocus(context, chipLeft, chipTop, chipRight, chipBottom, CHIP_RADIUS, accent)
 		}
 	}
@@ -708,7 +731,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 	// region Input
 
 	/** True while a popup or a key capture owns the pointer; the screen then has no hover targets. */
-	fun blocksPointer(): Boolean = anyPopupOpen() || captureRow != null
+	fun blocksPointer(): Boolean = anyPopupOpen() || capture != null
 
 	/** What lies under the pointer inside the panel: a focusable row, or null. */
 	fun targetAt(mouseX: Int, mouseY: Int): Any? {
@@ -720,20 +743,19 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 
 	/**
 	 * Clicks that belong to the panel before anything else: a running key capture and open popups. True when the click
-	 * was used up; a capture that takes no mouse button is cancelled and the click goes on (unless it hit the same row).
+	 * was used up; a capture that takes no mouse button is cancelled and the click goes on (unless it hit the same key).
 	 */
 	fun clickFirst(click: MouseButtonEvent): Boolean {
 		val mouseX = click.x().toInt()
 		val mouseY = click.y().toInt()
-		captureRow?.let { row ->
-			val setting = row.setting as KeybindSetting
-			if (setting.acceptsMouse) {
+		capture?.let { capture ->
+			if (capture.key.acceptsMouse) {
 				// While capturing, the next mouse button anywhere becomes the binding, like a key press.
-				finishCapture(row, InputConstants.Type.MOUSE.getOrCreate(click.button()))
+				finishCapture(capture, InputConstants.Type.MOUSE.getOrCreate(click.button()))
 				return true
 			}
 			cancelCapture(CAPTURE_CANCELED)
-			return targetAt(mouseX, mouseY) === row
+			return (targetAt(mouseX, mouseY) as? SettingsRow)?.let { keyAt(it, mouseX, mouseY) } === capture.key
 		}
 		colorRow?.let { row ->
 			val popup = colorPopup
@@ -765,12 +787,10 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 	/** A click on a [target] from [targetAt] activates the row; right-click on a key row unbinds it. */
 	fun click(target: Any?, click: MouseButtonEvent, doubled: Boolean): Boolean {
 		when (target) {
-			is SettingsRow -> {
-				val setting = target.setting
-				when (click.button()) {
-					InputConstants.MOUSE_BUTTON_LEFT -> activateRow(target, click, doubled)
-					InputConstants.MOUSE_BUTTON_RIGHT -> if (setting is KeybindSetting && setting.isEnabled(config)) assignKey(target, setting, setting.unboundValue)
-				}
+			is SettingsRow -> when (click.button()) {
+				InputConstants.MOUSE_BUTTON_LEFT -> activateRow(target, click, doubled)
+				InputConstants.MOUSE_BUTTON_RIGHT -> keyAt(target, click.x().toInt(), click.y().toInt())
+					?.takeIf { target.setting?.isEnabled(config) == true }?.let { assignKey(target, it, it.unboundValue) }
 			}
 			else -> return false
 		}
@@ -786,6 +806,10 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		}
 		wipe?.let {
 			wipeTo(it, click.x().toInt(), click.y().toInt())
+			return true
+		}
+		held?.let {
+			if (hypot(click.x() - it.x, click.y() - it.y) >= XclipsenNebulaList.DRAG_THRESHOLD) it.moving = true
 			return true
 		}
 		val row = dragRow
@@ -818,6 +842,50 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		dragRow = null
 		wipe = null
 		colorPopup?.mouseReleased()
+		val pressed = held ?: return
+		held = null
+		if (!pressed.moving) pressed.click()
+	}
+
+	/** What is being dragged out of the form ([ChipRowSetting.Chip.option], [KeyTextSetting.dragOption]), or null. */
+	fun draggedOption(): Any? = held?.takeIf { it.moving }?.option
+
+	/** The dragged chip's text, for the label at the pointer; "" without a drag. */
+	fun dragLabel(): String = held?.takeIf { it.moving }?.label.orEmpty()
+
+	/** Ends a drag without a drop; true when one was running. */
+	fun cancelDrag(): Boolean = (draggedOption() != null).also { held = null }
+
+	/** Runs [click] now, or with the release when [option] can be dragged away. */
+	private fun pressOrHold(option: Any?, label: String, click: MouseButtonEvent?, action: () -> Unit) {
+		if (option == null || click == null) action() else held = Held(option, label, click.x(), click.y(), action)
+	}
+
+	/** The key under the pointer in [row]: of a keybind row, a chip or a [KeyTextSetting]. */
+	private fun keyAt(row: SettingsRow, mouseX: Int, mouseY: Int): KeybindSetting? = when (val setting = row.setting) {
+		is KeybindSetting -> setting
+		is KeyTextSetting -> setting.key.takeIf { keyTextPart(row, mouseX) == KeyTextPart.KEY }
+		is ChipRowSetting -> setting.chips.getOrNull(setting.chipAt(mouseX - left - row.left, mouseY - (top + row.top - scroll)))?.key
+		else -> null
+	}
+
+	private enum class KeyTextPart { KEY, TEXT, REMOVE }
+
+	private fun keyTextPart(row: SettingsRow, mouseX: Int): KeyTextPart {
+		val x = mouseX - left - row.left
+		return when {
+			x < ROW_PAD + KEY_TEXT_KEY_WIDTH -> KeyTextPart.KEY
+			x >= row.width - ROW_PAD - REMOVE_WIDTH -> KeyTextPart.REMOVE
+			else -> KeyTextPart.TEXT
+		}
+	}
+
+	/** Formats the key's name into [row] when it changed. */
+	private fun cacheKeyText(row: SettingsRow, key: KeybindSetting, maxWidth: Int) {
+		val name = if (key === capture?.key) CAPTURE_PROMPT else key.get(config)
+		if (row.cachedKey == name) return
+		row.cachedKey = name
+		row.cachedText = XclipsenNebulaChrome.trim(font, if (key === capture?.key) CAPTURE_PROMPT else key.displayName(name), maxWidth)
 	}
 
 	/**
@@ -903,12 +971,11 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 	 * open popup's keys, and Escape closing a popup. False when the screen should handle the key.
 	 */
 	fun keyPressed(input: KeyEvent): Boolean {
-		captureRow?.let { row ->
-			val setting = row.setting as KeybindSetting
+		capture?.let { capture ->
 			when (input.key()) {
 				InputConstants.KEY_ESCAPE -> cancelCapture(CAPTURE_CANCELED)
-				InputConstants.KEY_BACKSPACE, InputConstants.KEY_DELETE -> assignKey(row, setting, setting.unboundValue)
-				else -> finishCapture(row, InputConstants.getKey(input))
+				InputConstants.KEY_BACKSPACE, InputConstants.KEY_DELETE -> assignKey(capture.row, capture.key, capture.key.unboundValue)
+				else -> finishCapture(capture, InputConstants.getKey(input))
 			}
 			return true
 		}
@@ -1012,11 +1079,24 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 			is DropdownSetting<*> -> openDropdown(row, setting)
 			is SearchListSetting<*> -> openSearchList(row, setting)
 			is TextSetting -> {
+				if (setting is KeyTextSetting && click != null) {
+					when (keyTextPart(row, click.x().toInt())) {
+						KeyTextPart.KEY -> {
+							pressOrHold(setting.dragOption, setting.get(config).ifBlank { setting.key.label }, click) { startCapture(row, setting.key) }
+							return
+						}
+						KeyTextPart.REMOVE -> {
+							setting.onRemove()
+							return
+						}
+						KeyTextPart.TEXT -> Unit
+					}
+				}
 				val box = textBoxes[setting] ?: return
 				focusBox(box)
 				if (click != null) box.mouseClicked(click, doubled)
 			}
-			is KeybindSetting -> startCapture(row)
+			is KeybindSetting -> startCapture(row, setting)
 			is ButtonSetting -> {
 				if (setting.confirmLabel != null) {
 					val now = XclipsenMotion.now()
@@ -1054,11 +1134,16 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 					gridCursor.coerceAtMost(setting.chips.lastIndex)
 				}
 				val chip = setting.chips.getOrNull(index) ?: return
-				if (setting is ChipListSetting<*> && chip.kind == ChipRowSetting.ChipKind.ADD) {
-					openChipList(row, setting, chip)
-				} else {
-					chip.press(config)
-					onValueChanged()
+				val key = chip.key
+				pressOrHold(chip.option, chip.label, click) {
+					if (key != null) {
+						startCapture(row, key)
+					} else if (setting is ChipListSetting<*> && chip.kind == ChipRowSetting.ChipKind.ADD) {
+						openChipList(row, setting, chip)
+					} else {
+						chip.press(config)
+						onValueChanged()
+					}
 				}
 			}
 			is SummarySetting -> setting.action(host.actions)
@@ -1152,33 +1237,33 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 
 	/** Starts capturing a key for [setting] (e.g. right after a sub-screen added a keybind row); false when not laid out. */
 	fun startCapture(setting: KeybindSetting): Boolean {
-		val row = rowOf(setting) ?: return false
-		startCapture(row)
+		val row = ensureLayout()?.rows?.firstOrNull { it.setting === setting || (it.setting as? KeyTextSetting)?.key === setting } ?: return false
+		startCapture(row, setting)
 		ensureVisible(row)
 		return true
 	}
 
-	private fun startCapture(row: SettingsRow) {
+	private fun startCapture(row: SettingsRow, key: KeybindSetting) {
 		closePopups()
 		host.focusedWidget = null
 		pendingTextFocus = null
-		captureRow = row
-		host.showStatus(if ((row.setting as? KeybindSetting)?.acceptsMouse == false) CAPTURE_KEY_HINT else CAPTURE_HINT, false)
+		capture = Capture(row, key)
+		host.showStatus(if (key.acceptsMouse) CAPTURE_HINT else CAPTURE_KEY_HINT, false)
 	}
 
-	private fun finishCapture(row: SettingsRow, key: InputConstants.Key) {
-		val setting = row.setting as? KeybindSetting ?: return
+	private fun finishCapture(capture: Capture, key: InputConstants.Key) {
+		val setting = capture.key
 		val keyName = setting.fromKey(key)
 		if (keyName == null) {
 			host.showStatus(setting.rejectMessage, true)
 			return
 		}
-		assignKey(row, setting, keyName)
+		assignKey(capture.row, setting, keyName)
 		setting.onAssigned?.invoke(host.actions, keyName)
 	}
 
 	private fun assignKey(row: SettingsRow, setting: KeybindSetting, keyName: String) {
-		captureRow = null
+		capture = null
 		row.cachedKey = null
 		setting.set(config, keyName)
 		val label = setting.displayName(keyName)
@@ -1187,16 +1272,15 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 	}
 
 	private fun cancelCapture(message: String) {
-		captureRow?.cachedKey = null
-		captureRow = null
+		cancelCaptureSilently()
 		host.showStatus(message, false)
 	}
 
-	fun isCapturing(): Boolean = captureRow != null
+	fun isCapturing(): Boolean = capture != null
 
 	fun cancelCaptureSilently() {
-		captureRow?.cachedKey = null
-		captureRow = null
+		capture?.row?.cachedKey = null
+		capture = null
 	}
 
 	// endregion
@@ -1318,7 +1402,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		if (armed != null && armed.confirmTimeoutMillis > 0L && XclipsenMotion.now() - armedAt >= armed.confirmTimeoutMillis) armedButton = null
 		val setting = pendingTextFocus ?: return
 		pendingTextFocus = null
-		if (captureRow != null) return
+		if (capture != null) return
 		val row = rowOf(setting) ?: return
 		val box = textBoxes[setting] ?: return
 		ensureVisible(row)
@@ -1404,6 +1488,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 
 	/** Where the value field of a row begins: text fields are wider than pickers, both grow with the row. */
 	private fun fieldLeft(row: SettingsRow, setting: Setting?): Int {
+		if (setting is KeyTextSetting) return left + row.left + ROW_PAD + KEY_TEXT_KEY_WIDTH + KEY_TEXT_GAP
 		val fieldWidth = if (setting is TextSetting) {
 			(row.width * TEXT_FIELD_SHARE).toInt().coerceAtMost(TEXT_FIELD_MAX_WIDTH)
 		} else {
@@ -1472,6 +1557,10 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		const val FIELD_RADIUS = 3
 		const val CHIP_RADIUS = 6
 		const val MIN_KEY_WIDTH = 28
+		const val KEY_TEXT_KEY_WIDTH = 64
+		const val KEY_TEXT_GAP = 4
+		/** The cross at the end of a [KeyTextSetting] with the gap before it. */
+		const val REMOVE_WIDTH = 13
 		const val COLOR_FIELD_WIDTH = 64
 		const val CHEVRON_WIDTH = 13
 		const val PLAY_WIDTH = 15
