@@ -154,10 +154,11 @@ abstract class XclipsenHudElement(
 		return shownPosition
 	}
 
-	/** The saved placement to edit; an element that was never moved gets one at its default place. */
+	/** The saved placement to edit; an element that was never moved gets one where it is shown. */
 	private fun editablePlacement(context: GuiGraphicsExtractor): HudElementPlacement {
 		savedPlacement()?.let { return it }
-		val placement = HudElementPlacement(defaultX(context), defaultY(context), 1f)
+		val shown = position(context)
+		val placement = HudElementPlacement(shown.x, shown.y, 1f)
 		placement.anchorTo(context.guiWidth(), context.guiHeight(), width, height)
 		savedPlacements()?.set(id, placement)
 		return placement
