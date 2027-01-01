@@ -1,8 +1,12 @@
 package de.xclipsen.ircbridge.gametest
 
 import de.xclipsen.ircbridge.ReleaseNotesFeature
+import de.xclipsen.ircbridge.WaypointScreen
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
+import de.xclipsen.ircbridge.XclipsenNebulaList
 import de.xclipsen.ircbridge.XclipsenNebulaScreen
+import de.xclipsen.ircbridge.XclipsenWaypoint
+import de.xclipsen.ircbridge.XclipsenWaypointGroup
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.screens.ChatScreen
@@ -15,16 +19,22 @@ object CoreScreenshots : ScreenshotProvider {
 
 		screens.register(
 			name = "config",
-			description = "The ClickGUI as opened by /xclipsen, over a world; also captures a search",
+			description = "The ClickGUI as opened by /xclipsen, over a world; a favorite by its star, one dragged up, one put in front and one " +
+				"taken out again, then a search that finds a waypoint and opens it on its tab",
 			needsWorld = true,
-			script = {
-				// The search box is the first visible text field of the ClickGUI.
-				clickWidget { it is EditBox }
-				type("waypoint")
-				waitTicks(2)
-				capture("search")
-			},
-		) { client -> XclipsenNebulaScreen(client.gui.screen(), mod()) }
+			script = { configTour() },
+		) { client ->
+			val mod = mod()
+			val config = mod.config().copy()
+			config.uiLastCategory = "ALL"
+			config.uiLastSection = ""
+			config.menuFavorites = mutableListOf()
+			config.waypointGroups = mutableListOf(
+				XclipsenWaypointGroup().also { it.name = "Gold route"; it.waypoints = mutableListOf(XclipsenWaypoint().also { point -> point.name = "Waypoint by the gold" }) },
+			)
+			mod.saveAndApplyConfig(config)
+			XclipsenNebulaScreen(client.gui.screen(), mod)
+		}
 
 		screens.register(
 			name = "config-status",
@@ -40,6 +50,55 @@ object CoreScreenshots : ScreenshotProvider {
 			ReleaseNotesFeature.chatMessage(mod().config().uiAccentColor)?.let(client.gui.hud.chat::addClientSystemMessage)
 			ChatScreen("", false)
 		}
+	}
+
+	private fun ScreenshotDriver.configTour() {
+		val sections = nebula { it.cardSections() }
+		val (first, second, third) = listOf(sections[2], sections[5], sections[8])
+
+		val star = nebula { it.revealRow(first) }
+		click(nebula { it.starX() }, star.centerY)
+		expectFavorites(first)
+
+		// Dragged onto the upper half of the first favorite it goes in front of it.
+		val from = nebula { it.revealRow(second) }
+		drag(from.left + 60.0 to from.centerY, from.left + 60.0 to nebula { it.rowBoxOf(first) }.top + 3.0) { capture("drag") }
+		expectFavorites(second, first)
+		context.input.setCursorPos(-1.0, -1.0)
+		waitTicks(2)
+		capture("favorites")
+
+		// With the favorites scrolled away a field above the list takes it.
+		val last = nebula { it.revealRow(sections.last()) }
+		drag(last.left + 60.0 to last.centerY, last.left + 60.0 to nebula { Reflect.int(it.field("listClip")!!, "top") } + 6.0) { capture("drop-field") }
+		expectFavorites(second, first, sections.last())
+
+		nebula { it.revealRow(second) }
+		val out = nebula { it.rowBoxOf(first) }
+		drag(out.left + 60.0 to out.centerY, out.left + 60.0 to nebula { it.rowBoxOf(third) }.centerY)
+		expectFavorites(second, sections.last())
+
+		// The search box is the first visible text field of the ClickGUI.
+		clickWidget { it is EditBox }
+		type("waypoint")
+		waitTicks(2)
+		capture("search")
+		val entry = nebula { it.entryBox("Waypoint by the gold") }
+		click(entry.left + 60.0, entry.centerY)
+		waitTicks(5)
+		val title = onClient { client -> (client.gui.screen() as? WaypointScreen)?.let { (Reflect.get(it, "list") as XclipsenNebulaList).selected?.key as? XclipsenWaypoint }?.name }
+		if (title != "Waypoint by the gold") throw AssertionError("The result opened ${onClient { it.gui.screen() }} on $title")
+		capture("entry")
+	}
+
+	private fun ScreenshotDriver.expectFavorites(vararg sections: String) {
+		waitTicks(2)
+		val favorites = onClient { mod().config().menuFavorites.toList() }
+		if (favorites != sections.toList()) throw AssertionError("The favorites are $favorites instead of ${sections.toList()}")
+	}
+
+	private fun <T> ScreenshotDriver.nebula(read: (NebulaProbe) -> T): T = onClient { client ->
+		read(NebulaProbe(client.gui.screen() as? XclipsenNebulaScreen ?: throw AssertionError("Expected the ClickGUI, found ${client.gui.screen()}")))
 	}
 
 	/** Opens the ClickGUI on [category] with the module [section] (a `ConfigSection` name) selected, as it reopens. */
