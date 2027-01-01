@@ -6,6 +6,7 @@ import de.xclipsen.ircbridge.settings.TextSetting
 import de.xclipsen.ircbridge.settings.settingsForm
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
@@ -251,16 +252,18 @@ class WaypointScreen(
 			return true
 		}
 		if (orderGroup != null) {
+			// The form stays open beside the map: in one of its fields Enter and Backspace edit the text.
+			val typing = (focused as? EditBox)?.canConsumeInput() == true
 			when (key) {
 				InputConstants.KEY_ESCAPE -> {
 					cancelOrderPick("Order picking cancelled.")
 					return true
 				}
-				InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER -> {
+				InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER -> if (!typing) {
 					finishOrderPick()
 					return true
 				}
-				InputConstants.KEY_BACKSPACE -> {
+				InputConstants.KEY_BACKSPACE -> if (!typing) {
 					mapView.undoOrderPick()
 					return true
 				}
@@ -748,6 +751,7 @@ class WaypointScreen(
 		selectItem(itemFor(group), open = false)
 		if (detailCanvas() == null) showView(View.MAP)
 		orderGroup = group
+		clearKeyboardFocus()
 		mapView.startOrderPick(groupIndex)
 		mapView.centerOnSelection()
 		clearStatus()

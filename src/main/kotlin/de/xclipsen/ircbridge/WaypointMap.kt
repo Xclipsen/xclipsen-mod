@@ -1300,8 +1300,6 @@ internal class WaypointMapView(private val host: Host) {
 		private const val GRID_MIN_PIXELS = 48.0
 		private const val MIN_FIT_SIZE = 64
 		private const val FIT_PADDING_BLOCKS = 24
-		/** Height of the map's top edge that the buttons cover. */
-		private const val BUTTON_STRIP = OVERLAY_INSET * 2 + VIEW_BUTTON_HEIGHT
 		/** The selected route takes the accent at these alphas; other routes are the muted text colour. */
 		private const val ROUTE_ACTIVE_ALPHA = 0xE6
 		private const val ROUTE_LOOP_ACTIVE_ALPHA = 0x80
@@ -1313,6 +1311,8 @@ internal class WaypointMapView(private val host: Host) {
 		private const val PLAYER_COLOR = 0xFF4AD0FF.toInt()
 		private const val OVERLAY_INSET = 6
 		private const val VIEW_BUTTON_HEIGHT = 15
+		/** Height of the map's top edge that the buttons cover. */
+		private const val BUTTON_STRIP = OVERLAY_INSET * 2 + VIEW_BUTTON_HEIGHT
 		private const val VIEW_BUTTON_PAD = 6
 		private const val VIEW_BUTTON_GAP = 4
 		private const val BADGE_HALF = 6
