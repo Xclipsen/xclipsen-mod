@@ -24,4 +24,4 @@ The file is bundled into the core JAR and read by `ReleaseNotes.kt`; `ReleaseNot
 - Change Minigames: new look, a Minigame Hub with an Online tab and an Invites screen
 - Change Galatea: Hideonleaf left clicks, Follow Bullet, own key, less stuck; Honey Tree advice
 - New Mining: CH Scanner, Divan Macro, ores, Golemforge, shaft warp, Portal ESP, claims, ability block
-- Removed: the broken Wormhole Finder and the outdated Purple Terracotta highlight
+- Fix HUD: a smaller game window no longer moves your HUD elements for good

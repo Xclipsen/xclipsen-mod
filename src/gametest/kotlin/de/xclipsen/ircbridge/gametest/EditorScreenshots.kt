@@ -14,6 +14,7 @@ import de.xclipsen.ircbridge.EspRuleTemplate
 import de.xclipsen.ircbridge.EspTargetKind
 import de.xclipsen.ircbridge.XclipsenHudEditorScreen
 import de.xclipsen.ircbridge.XclipsenHudElement
+import de.xclipsen.ircbridge.XclipsenHudManager
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import de.xclipsen.ircbridge.XclipsenNebulaList
 import de.xclipsen.ircbridge.XclipsenNebulaScreen
@@ -137,6 +138,13 @@ object EditorScreenshots : ScreenshotProvider {
 				"its menu, and Escape back to the ClickGUI on Interface",
 			needsWorld = true,
 			script = { hudEditorTour() },
+		) { openHudEditor() }
+
+		screens.register(
+			name = "hud-resize",
+			description = "HUD editor: an element dragged to the bottom right stays there in a smaller window, and is back in its place in the old one",
+			needsWorld = true,
+			script = { hudResizeTour() },
 		) { openHudEditor() }
 
 		screens.register(
@@ -597,6 +605,51 @@ object EditorScreenshots : ScreenshotProvider {
 		waitTicks(1)
 
 		escapeToClickGui("INTERFACE")
+	}
+
+	/** A window that is small for a while must move no element, neither on the screen nor in the config. */
+	private fun ScreenshotDriver.hudResizeTour() {
+		val dragged = PestTimerHudElement
+		val start = elementBox(dragged)
+		hover(start.centerX, start.centerY)
+		context.input.holdMouse(InputConstants.MOUSE_BUTTON_LEFT)
+		waitTicks(1)
+		val (guiWidth, guiHeight) = onClient { it.window.guiScaledWidth to it.window.guiScaledHeight }
+		hover(guiWidth - 60.0, guiHeight - 50.0)
+		waitTicks(2)
+		context.input.releaseMouse(InputConstants.MOUSE_BUTTON_LEFT)
+		parkAndCapture("placed")
+
+		val (windowWidth, windowHeight) = onClient { it.window.screenWidth to it.window.screenHeight }
+		val shown = elementBoxes()
+		val saved = savedHudPlaces()
+		if (saved.keys != setOf(dragged.id)) throw AssertionError("Only ${dragged.id} was moved, but these are saved: ${saved.keys}")
+		try {
+			context.input.resizeWindow(windowWidth * 5 / 8, windowHeight * 3 / 4)
+			waitTicks(SETTLE_TICKS)
+			parkAndCapture("small")
+			val small = elementBoxes().getValue(dragged.id)
+			val (smallWidth, smallHeight) = onClient { it.window.guiScaledWidth to it.window.guiScaledHeight }
+			val box = shown.getValue(dragged.id)
+			if (abs((smallWidth - small.right) - (guiWidth - box.right)) > 1 || abs((smallHeight - small.bottom) - (guiHeight - box.bottom)) > 1) {
+				throw AssertionError("${dragged.id} left the bottom right corner: $box on ${guiWidth}x$guiHeight, $small on ${smallWidth}x$smallHeight")
+			}
+		} finally {
+			context.input.resizeWindow(windowWidth, windowHeight)
+			waitTicks(SETTLE_TICKS)
+		}
+		parkAndCapture("restored")
+		if (elementBoxes() != shown) throw AssertionError("The smaller window moved elements: $shown became ${elementBoxes()}")
+		if (savedHudPlaces() != saved) throw AssertionError("The smaller window changed the config: $saved became ${savedHudPlaces()}")
+	}
+
+	private fun ScreenshotDriver.elementBoxes(): Map<String, Box> {
+		val config = onClient { mod().config() }
+		return XclipsenHudManager.elements.filter { it.isEnabled(config) }.associate { it.id to elementBox(it) }
+	}
+
+	private fun ScreenshotDriver.savedHudPlaces(): Map<String, List<Any?>> = onClient {
+		mod().config().hudElements.mapValues { (_, place) -> listOf(place.x, place.y, place.scale, place.anchorX, place.anchorY) }
 	}
 
 	// ── Helpers ─────────────────────────────────────────────────────────────

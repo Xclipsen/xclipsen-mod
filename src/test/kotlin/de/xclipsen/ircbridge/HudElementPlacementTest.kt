@@ -98,7 +98,7 @@ class HudElementPlacementTest {
 
 	private companion object {
 		val GSON = Gson()
-		/** 1920x1080, a full tile and half a screen on la's desktop, all at GUI scale 2. */
+		/** A full-screen window, one beside a bar and half a screen, all at GUI scale 2. */
 		val FULL = 960 to 540
 		val TILE = 948 to 515
 		val HALF = 471 to 515
