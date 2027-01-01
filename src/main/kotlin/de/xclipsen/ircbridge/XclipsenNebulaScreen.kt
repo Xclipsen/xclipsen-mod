@@ -241,7 +241,7 @@ class XclipsenNebulaScreen(
 			val surface = if (active) accent.accent else XclipsenMotion.lerpColor(XclipsenUiTokens.NEBULA_CARD, XclipsenUiTokens.NEBULA_CARD_HOVER, hoverAmount)
 			XclipsenShapes.roundedRect(context, chip.left, chip.top, chip.right, chip.top + CHIP_HEIGHT, XclipsenUiTokens.RADIUS_CONTROL, surface)
 			val textColor = when {
-				active -> XclipsenUiTokens.NEBULA_TEXT_ON_ACCENT
+				active -> accent.onAccent
 				hoverAmount > 0f -> XclipsenUiTokens.NEBULA_TEXT_PRIMARY
 				else -> XclipsenUiTokens.NEBULA_TEXT_MUTED
 			}

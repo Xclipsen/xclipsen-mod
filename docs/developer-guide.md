@@ -470,7 +470,7 @@ executor.execute {
 - **Colours:** `XclipsenUiTokens.NEBULA_*` for surfaces, borders and text (`NEBULA_WINDOW`, `NEBULA_CARD`, `NEBULA_INPUT`,
   `NEBULA_POPUP`, `NEBULA_TEXT_PRIMARY/MUTED/DISABLED`, `NEBULA_DANGER`). The accent comes from
   `XclipsenUiTokens.accentPalette(config.uiAccentColor)` (cached, safe per frame): `.accent`, `.gradientEnd`, `.hover`,
-  `.focus`, `.selectedSurface`, `.selectedBorder`. Never hard-code `#8B5CF6`. No raw ARGB neutrals; a feature accent
+  `.focus`, `.selectedSurface`, `.selectedBorder`. `.onAccent` (texts on it). Never hard-code the accent. No raw ARGB neutrals; a feature accent
   is a named, commented constant.
 - **Sizes:** `SPACING_XS..XL`, `RADIUS_WINDOW/CARD/CONTROL/PILL`.
 - **Shapes:** `XclipsenShapes.roundedRect`, `roundedRectGradient`, `roundedFrame`, `disc`, `ring`, `line`,

@@ -171,7 +171,7 @@ object XclipsenNebulaChrome {
 				val start = XclipsenMotion.lerpColor(accent.accent, accent.hover, hover)
 				val end = XclipsenMotion.lerpColor(accent.gradientEnd, accent.hoverGradientEnd, hover)
 				XclipsenShapes.roundedRectGradient(context, left, top, right, bottom, radius, start, end)
-				textColor = XclipsenUiTokens.NEBULA_TEXT_ON_ACCENT
+				textColor = accent.onAccent
 			}
 			style == ButtonStyle.DESTRUCTIVE && armed -> {
 				XclipsenShapes.roundedRect(context, left, top, right, bottom, radius, XclipsenUiTokens.NEBULA_DANGER_SURFACE)

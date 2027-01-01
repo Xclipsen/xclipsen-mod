@@ -577,6 +577,8 @@ class BridgeConfig {
 	@JvmField var travelWarpsLearned: MutableMap<String, LearnedWarp> = mutableMapOf()
 	/** Interface module: the Nebula UI accent, canonical uppercase `#RRGGBB`. */
 	@JvmField var uiAccentColor: String = XclipsenUiTokens.DEFAULT_ACCENT_HEX
+	/** 1 since the glass menu: a config from before it takes the new default accent when it still has the former one. */
+	@JvmField var uiStyleVersion: Int = 0
 	@JvmField var uiAnimationsEnabled: Boolean = true
 	/** The ClickGUI category ([ConfigCategory] name) and module the screen reopens at; empty for the default. */
 	@JvmField var uiLastCategory: String = ""
@@ -1029,6 +1031,7 @@ class BridgeConfig {
 		it.fairySoulProgress = FairySoulProfile.copyAll(fairySoulProgress)
 		it.travelWarpsLearned = travelWarpsLearned.mapValues { entry -> entry.value.copy() }.toMutableMap()
 		it.uiAccentColor = uiAccentColor
+		it.uiStyleVersion = uiStyleVersion
 		it.uiAnimationsEnabled = uiAnimationsEnabled
 		it.uiLastCategory = uiLastCategory
 		it.uiLastSection = uiLastSection
