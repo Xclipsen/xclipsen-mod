@@ -414,6 +414,12 @@ Everything hangs off the `xclipsen` literal in `ClientCommandRegistrationCallbac
   Add new endpoints as methods on `ClientBackendBridgeService` (`fetchDungeonStats` is the template), not as a new
   `HttpClient`.
 - **Contract changes** (paths, JSON fields, events) are made in the backend repo too (`~/workspace/xclipsen-mod-backend`).
+- **Backend sync** (`PlayerSync`, switch `backendSyncEnabled` in Status, off by default): finished macro runs and backups of
+  the settings and of the account's progress. Contract: README "Backend sync" in the backend repo. `SettingsSnapshot` says
+  what a backup holds: a new **shared** field goes along by itself, so add it to `LEFT_OUT` when it holds names of other
+  players, a place the player was at, or what changes without the player; a new **account** field goes along only when it is
+  in `PROGRESS`. A backup is laid into `config/Xclipsen/restore/` and taken over by the next `load()`, because the running
+  game would write its own values over it. New routes for the account use `callModBackend`.
 - **Inputs:** `sanitizeInline(value, maxLength)`, `URLEncoder.encode(…, StandardCharsets.UTF_8)`, `readBounded(input, max)`,
   10 s timeouts, catch `IOException` / `RuntimeException` / `InterruptedException`, map them to a short player message.
   Never log or show tokens or response bodies.

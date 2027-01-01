@@ -661,7 +661,7 @@ class ChipAction(
 	val run: () -> Unit,
 )
 
-/** Small buttons side by side in one line, e.g. Play and Remove. Sub-screen forms only. */
+/** Small buttons side by side in one line, e.g. Play and Remove. */
 class ActionChipsSetting(
 	label: String,
 	val actions: List<ChipAction>,
@@ -953,7 +953,7 @@ class SettingGroupBuilder internal constructor() {
 		settings += NoteSetting(text, error)
 	}
 
-	/** A text of several lines (sub-screen forms only, see [ParagraphSetting]). */
+	/** A text of several lines (see [ParagraphSetting]). */
 	fun paragraph(text: (BridgeConfig) -> String?) {
 		settings += ParagraphSetting(text)
 	}

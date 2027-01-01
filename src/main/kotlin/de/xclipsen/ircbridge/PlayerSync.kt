@@ -95,8 +95,6 @@ internal object PlayerSync {
 	private const val BACKUP_GAP_MS = 3 * 3_600_000L
 	private const val RETRY_MS = 60_000L
 	private const val MAX_RETRY_MS = 1_800_000L
-	/** The backend takes 1 MiB for the whole request. */
-	private const val MAX_BACKUP_CHARS = 1_000_000
 
 	private var ticks = 0
 	private var busy = false
@@ -106,6 +104,8 @@ internal object PlayerSync {
 	private var backUpNow = false
 	private var profileId: UUID? = null
 	private var file = PlayerSyncFile()
+	/** Backups the backend will not take as they are; they wait until something in them changes. */
+	private val refused = mutableSetOf<String>()
 	/** Why the last request failed, for the settings; null while all is well. */
 	private var problem: String? = null
 
@@ -243,6 +243,7 @@ internal object PlayerSync {
 		val id = profileId ?: return
 		val manager = manager() ?: return
 		val known = file.hashes.orEmpty().toMap()
+		val skipped = refused.toSet()
 		val version = DebugUploadChannel.modVersion
 		work({
 			kinds.firstNotNullOfOrNull { kind ->
@@ -250,26 +251,32 @@ internal object PlayerSync {
 				if (!Files.exists(source) || rested && System.currentTimeMillis() - Files.getLastModifiedTime(source).toMillis() < QUIET_MS) return@firstNotNullOfOrNull null
 				val data = manager.snapshot(kind, id) ?: return@firstNotNullOfOrNull null
 				val hash = SettingsSnapshot.hash(data)
-				if (hash == known[kind.id]) null else Triple(kind, hash, SyncJson.backup(kind, hash, version, System.currentTimeMillis(), data).toString())
+				if (hash == known[kind.id] || hash in skipped) null else Triple(kind, hash, SyncJson.backup(kind, hash, version, System.currentTimeMillis(), data).toString())
 			}
 		}) { backup ->
 			val (kind, hash, body) = backup ?: return@work
-			if (body.length > MAX_BACKUP_CHARS) {
-				problem = "The settings are too large for a backup"
-				return@work
+			// The other kind follows right away.
+			fun goOn() {
+				if (!rested) backUpNow = kinds.last() != kind
+				nextCheckAt = 0L
 			}
 			request("POST", "/api/backup", body) { reply ->
-				if (reply?.status == 200) {
-					file.hashes = file.hashes.orEmpty().toMutableMap().also { it[kind.id] = hash }
-					file.storedAt = file.storedAt.orEmpty().toMutableMap().also { it[kind.id] = System.currentTimeMillis() }
-					saveFile()
-					versions = null
-					succeeded()
-					// The other kind follows right away.
-					if (!rested) backUpNow = kinds.last() != kind
-					nextCheckAt = 0L
-				} else {
-					failed(reply)
+				when (reply?.status) {
+					200 -> {
+						file.hashes = file.hashes.orEmpty().toMutableMap().also { it[kind.id] = hash }
+						file.storedAt = file.storedAt.orEmpty().toMutableMap().also { it[kind.id] = System.currentTimeMillis() }
+						saveFile()
+						versions = null
+						succeeded()
+						goOn()
+					}
+					400, 413 -> {
+						LOGGER.warn("The mod backend refused the {} backup (HTTP {})", kind.id, reply.status)
+						refused += hash
+						problem = if (reply.status == 413) "The ${kind.id} are too large for a backup" else "The backend refused the ${kind.id} backup"
+						goOn()
+					}
+					else -> failed(reply)
 				}
 			}
 		}
