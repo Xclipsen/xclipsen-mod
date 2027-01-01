@@ -351,6 +351,7 @@ class WaypointScreen(
 		dirty = true
 		if (write()) dirty = false
 		refreshList()
+		list.ensureSelectedVisible()
 		list.selected?.let { onListSelect(it) } ?: panel.setForm(selectionForm())
 		if (view == View.SHARE) panel.setForm(shareForm(), keepState = true)
 		refreshItemTexts()
