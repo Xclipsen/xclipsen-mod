@@ -232,6 +232,8 @@ class SettingsLayoutTest {
 		assertEquals(listOf("The Park", "Hub", "Garden", "Dwarven Mines", "Crystal Hollows"), setting.filter(config, ""))
 		assertEquals(listOf("The Park"), setting.filter(config, "this"))
 		assertEquals(listOf("Dwarven Mines"), setting.filter(config, "mines dwa"))
+		assertEquals(listOf("Dwarven Mines"), setting.filter(config, "dm"))
+		assertEquals(listOf("Crystal Hollows"), setting.filter(config, "C H"))
 		assertEquals("This island: The Park", setting.entryLabel("The Park", "The Park"))
 	}
 

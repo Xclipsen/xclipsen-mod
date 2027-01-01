@@ -17,6 +17,7 @@ data class EspSuggestion(val kind: EspTargetKind, val filter: String) {
 	fun toRule(name: String): EspRule = EspRule.newRule(kind).also {
 		it.filterValue = EspRule.normalizeFilter(kind, filter)
 		it.name = ruleName(name)
+		it.targetLabel = it.name
 	}
 
 	/** [label] for a target that says nothing to a reader (a texture, a look), blank for one that names itself. */

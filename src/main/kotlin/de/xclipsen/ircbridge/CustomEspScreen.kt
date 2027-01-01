@@ -243,7 +243,8 @@ class CustomEspScreen(
 	}
 
 	override fun onDetailClosed() {
-		if (finding) stopFinding(restore = true)
+		if (!finding) return
+		if (hasEntries()) stopFinding(restore = true) else onClose()
 	}
 
 	override fun handleKey(input: KeyEvent): Boolean {
@@ -262,13 +263,15 @@ class CustomEspScreen(
 			InputConstants.KEY_UP -> finder.moveChoice(-1)
 			InputConstants.KEY_DOWN -> finder.moveChoice(1)
 			InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER -> {
-				refreshFinder()
+				// Only for text typed since the last look around: a fresh look could put another entry under the choice.
+				if (topField.value != finderQuery) refreshFinder()
 				finder.pickChosen()
 			}
 			InputConstants.KEY_ESCAPE -> when {
 				hasEntries() -> stopFinding(restore = true)
 				topField.value.isNotEmpty() -> topField.value = ""
-				else -> return false
+				// Without a rule the results are all there is; closing them would only open them again.
+				else -> onClose()
 			}
 			else -> return false
 		}
@@ -593,6 +596,7 @@ class CustomEspScreen(
 	// region Finder
 
 	private fun focusTopField() {
+		if (topField?.isFocused == true) return
 		clearKeyboardFocus()
 		setFocused(topField)
 	}
@@ -658,7 +662,8 @@ class CustomEspScreen(
 	private fun pickResult(entry: EspFinderCanvas.Entry) {
 		entry.rule?.let { existing ->
 			stopFinding(restore = false)
-			categoryOf(existing)?.collapsed = false
+			val category = categoryOf(existing)
+			if (category == null) uncategorizedCollapsed = false else category.collapsed = false
 			refreshList()
 			selectItem(itemFor(existing), open = true)
 			list.ensureSelectedVisible()

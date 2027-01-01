@@ -511,18 +511,21 @@ class ChipListSetting<T>(
 
 	override fun chipStamp(config: BridgeConfig): Long = chosen(config).hashCode().toLong()
 
-	/** The entries of the list for [query]: the quick option first, then the others in their order. */
+	/** The entries of the list for [query], words or initials ("dm"): the quick option first, then the others in their order. */
 	fun filter(config: BridgeConfig, query: String): List<T> {
 		val words = query.trim().split(' ').filter { it.isNotBlank() }
 		val all = options(config)
 		val quick = quickOption(config)?.takeIf { it in all }
 		val ordered = if (quick == null) all else listOf(quick) + (all - quick)
 		if (words.isEmpty()) return ordered
+		val initials = words.joinToString("")
 		return ordered.filter { option ->
 			val text = entryLabel(option, quick)
-			words.all { text.contains(it, ignoreCase = true) }
+			words.all { text.contains(it, ignoreCase = true) } || initialsOf(optionLabel(option)).startsWith(initials, ignoreCase = true)
 		}
 	}
+
+	private fun initialsOf(text: String): String = text.split(' ').joinToString("") { it.take(1) }
 
 	/** The text of [option] in the list. */
 	fun entryLabel(option: T, quick: T?): String = if (quick != null && option == quick) "$quickLabel: ${optionLabel(option)}" else optionLabel(option)

@@ -76,6 +76,19 @@ class EspRuleTest {
 	}
 
 	@Test
+	fun `an own name for a skin stays with another target, also after loading`() {
+		val rule = EspSuggestion(EspTargetKind.SKIN, texture).toRule("Bartender")
+		rule.name = "My NPC"
+		val loaded = EspRule.normalizeRules(listOf(rule)).single()
+		loaded.retarget(EspSuggestion(EspTargetKind.SKIN, "cd".repeat(32)).toRule("Guard"))
+		assertEquals("My NPC", loaded.shownName())
+		loaded.name = ""
+		loaded.retarget(EspSuggestion(EspTargetKind.SKIN, texture).toRule("Bartender"))
+		loaded.retarget(EspSuggestion(EspTargetKind.SKIN, "cd".repeat(32)).toRule("Guard"))
+		assertEquals("Guard", loaded.shownName())
+	}
+
+	@Test
 	fun `nearest only marks one target per rule`() {
 		val near = EspRule().also { it.nearestOnly = true }
 		val all = EspRule()

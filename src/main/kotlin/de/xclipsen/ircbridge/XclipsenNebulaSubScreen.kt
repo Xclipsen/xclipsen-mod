@@ -161,9 +161,10 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	/** The edited working copy the form's conditions read; forms bound to another object ignore it. */
 	protected var workingCopy: BridgeConfig = mod.config().copy()
 
-	/** The list pane; its items come from the subclass. */
 	/** The field above the list and the detail, e.g. to add something; the screen reads it and handles its keys in [handleKey]. */
 	protected val topField: EditBox? = topFieldHint?.let { XclipsenNebulaChrome.searchField(font, it) }
+
+	/** The list pane; its items come from the subclass. */
 	protected val list = XclipsenNebulaList(font, listSearchHint, singleLineList)
 	private var footer: List<FooterAction> = emptyList()
 	/** The [footer] actions that are [FooterAction.visible], in order; rebuilt with every footer layout. */

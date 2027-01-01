@@ -157,8 +157,7 @@ object CustomEspFeature {
 		val active = rules.filter(::isRuleEligible)
 		if (active.isEmpty()) {
 			clearEntityTargets()
-			clearBlockTargets()
-			activeBlockTargets = emptySet()
+			clearBlockScan()
 			return
 		}
 
@@ -421,6 +420,19 @@ object CustomEspFeature {
 		blockMatches = emptyMap()
 	}
 
+	/** Forgets the scanned blocks too: nothing keeps them up to date while no block rule is active. */
+	private fun clearBlockScan() {
+		clearBlockTargets()
+		blockCandidatesByChunk.clear()
+		blockScanQueue.clear()
+		lastBlockCenter = null
+		blockCandidateCount = 0
+		lastBlockSelectionPosition = null
+		lastBlockSelectionVersion = -1
+		activeBlockTargets = emptySet()
+		blockCandidateLimit = 0
+	}
+
 	private fun scanEntities(client: Minecraft, activeRules: List<EspRule>) {
 		if (activeRules.isEmpty()) {
 			clearEntityTargets()
@@ -464,7 +476,10 @@ object CustomEspFeature {
 			entityNameCache.reset(entity)
 			for (rule in activeRules) {
 				if (entity.distanceToSqr(player) > rule.maxDistance.toDouble() * rule.maxDistance) continue
-				if (!matchesEntity(rule, entity, labelAssociations[entity.id].orEmpty(), entity.id in associatedLabels)) continue
+				// A name rule without nearby labels takes no part in them, also when other rules or the details need them.
+				val usesLabels = rule.kind() != EspTargetKind.NAME || rule.associateNearbyLabels
+				val ruleLabels = if (usesLabels) labelAssociations[entity.id].orEmpty() else emptyList()
+				if (!matchesEntity(rule, entity, ruleLabels, usesLabels && entity.id in associatedLabels)) continue
 				if (entity is Display) {
 					val positions = displayPositionsByRule.getOrPut(rule.id) { hashSetOf() }
 					if (!positions.add(DisplayPositionKey(entity.x.toBits(), entity.y.toBits(), entity.z.toBits()))) {
@@ -474,9 +489,8 @@ object CustomEspFeature {
 				}
 				val count = counts.getOrDefault(rule.id, 0)
 				if (count < rule.maxResults) {
-					val labels = labelAssociations[entity.id].orEmpty()
-					val name = resolveLabel(rule, entity, labels)
-					val label = if (rule.labelEnabled && rule.labelDetailsEnabled) detailedLabel(name, entity, labels, world, player) else name
+					val name = resolveLabel(rule, entity, ruleLabels)
+					val label = if (rule.labelEnabled && rule.labelDetailsEnabled) detailedLabel(name, entity, labelAssociations[entity.id].orEmpty(), world, player) else name
 					selected[entity.id] = Target(rule, name, label, if (rule.kind() == EspTargetKind.LOOKS_LIKE) EspLooks.relativeBox(entity).inflate(ENTITY_BOX_EXPANSION) else null)
 					counts[rule.id] = count + 1
 				}
@@ -574,15 +588,7 @@ object CustomEspFeature {
 
 	private fun scanBlocks(client: Minecraft, blockRules: List<EspRule>) {
 		if (blockRules.isEmpty()) {
-			clearBlockTargets()
-			blockCandidatesByChunk.clear()
-			blockScanQueue.clear()
-			lastBlockCenter = null
-			blockCandidateCount = 0
-			lastBlockSelectionPosition = null
-			lastBlockSelectionVersion = -1
-			activeBlockTargets = emptySet()
-			blockCandidateLimit = 0
+			clearBlockScan()
 			seenBlocks.clear()
 			return
 		}

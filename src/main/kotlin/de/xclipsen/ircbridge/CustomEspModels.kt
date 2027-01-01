@@ -226,6 +226,8 @@ class EspRule {
 	@JvmField var id: String = UUID.randomUUID().toString()
 	/** The player's own name for the rule; blank while it goes by its target, see [shownName]. */
 	@JvmField var name: String = ""
+	/** The name that came with the target; while [name] is still this one, another target replaces it, see [retarget]. */
+	@JvmField var targetLabel: String = ""
 	@JvmField var enabled: Boolean = true
 	@JvmField var category: String = ""
 	@JvmField var targetKind: EspTargetKind? = EspTargetKind.MOB
@@ -267,6 +269,7 @@ class EspRule {
 	fun copy(): EspRule = EspRule().also {
 		it.id = id
 		it.name = name
+		it.targetLabel = targetLabel.orEmpty()
 		it.enabled = enabled
 		it.category = category
 		it.targetKind = kind()
@@ -324,7 +327,8 @@ class EspRule {
 	 * came with the old target goes with it.
 	 */
 	fun retarget(target: EspRule) {
-		if (name.isBlank() || name == TITANIUM_NAME || kind() == EspTargetKind.SKIN || kind() == EspTargetKind.LOOKS_LIKE) name = target.name
+		if (name.isBlank() || name == TITANIUM_NAME || name == targetLabel) name = target.name
+		targetLabel = target.targetLabel
 		if ((kind() == EspTargetKind.BLOCK) != (target.kind() == EspTargetKind.BLOCK)) {
 			maxDistance = target.maxDistance
 			maxResults = target.maxResults
@@ -407,6 +411,7 @@ class EspRule {
 				val rule = sourceRule.copy()
 				rule.id = normalizedId(rule.id.orEmpty(), seenIds)
 				rule.name = cleanText(rule.name, MAX_NAME_LENGTH).takeUnless(DEFAULT_NAMES::contains).orEmpty()
+				rule.targetLabel = cleanText(rule.targetLabel, MAX_NAME_LENGTH)
 				rule.category = cleanText(rule.category, EspCategory.MAX_NAME_LENGTH)
 				rule.targetKind = rule.kind()
 				rule.nameMatchMode = rule.matchMode()
