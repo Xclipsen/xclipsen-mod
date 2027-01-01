@@ -402,7 +402,7 @@ object SlayerFeature {
 					continue
 				}
 				if (candidate.startsWith("Progress:", ignoreCase = true) ||
-					candidate.startsWith("MouseButtonEvent to", ignoreCase = true) ||
+					candidate.startsWith("Click to", ignoreCase = true) ||
 					candidate.startsWith("minecraft:", ignoreCase = true)
 				) {
 					return ""

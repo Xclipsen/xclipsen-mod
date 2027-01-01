@@ -300,9 +300,11 @@ object MousematFarmingKeybinds {
 			slotOverrides[index] = key
 			if (key != null) overrideNames += key.name
 		}
-		// Like SkyHanni: a vanilla mapping bound to an input that now overrides another action must not fire, e.g. Jump on Space.
+		// Like SkyHanni: a vanilla mapping bound to an input that now overrides another action must not fire, e.g. Jump on
+		// Space. Not the eight themselves: one in toggle mode stays vanilla, and a suppressed toggle would latch on.
+		val slotOwned = slots.map { it.mapping(options) }
 		suppressedMappings = options.keyMappings
-			.filter { mapping -> slotMappings.none { it === mapping } && mapping.saveString() in overrideNames }
+			.filter { mapping -> slotOwned.none { it === mapping } && mapping.saveString() in overrideNames }
 			.toTypedArray()
 		pendingClicks.fill(0)
 		active = true

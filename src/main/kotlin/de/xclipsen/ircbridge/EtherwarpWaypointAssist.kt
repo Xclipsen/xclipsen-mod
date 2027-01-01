@@ -142,8 +142,8 @@ object EtherwarpWaypointAssist {
 		// Clicks on the first tick the aim is settled, plus the configured extra wait.
 		settleTarget = 1 + clickDelay
 		val config = XclipsenIrcBridgeClient.instance?.config()
-		// Whether it warps on is decided per landing by the waypoint's chain type.
-		chaining = true
+		// Only a chain point can warp on, decided per landing; on a plain one a second press has nothing to stop.
+		chaining = next.chain
 		chainStart = next.waypointIndex
 		chainWarps = 0
 		AutomationInput.activate()

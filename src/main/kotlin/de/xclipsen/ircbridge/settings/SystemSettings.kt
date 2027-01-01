@@ -51,7 +51,7 @@ internal object SystemSettings {
 			)
 			button("Check Now") { context ->
 				if (context.save()) {
-					context.showStatus(if (ModUpdateChecker.requestCheckNow()) "Started update check." else "Update check already running or disabled.")
+					context.showStatus(if (ModUpdateChecker.requestCheckNow()) "Started update check." else "No check now: ${ModUpdateChecker.statusLine()}")
 				}
 			}
 		}

@@ -46,6 +46,10 @@ object CommissionTracker {
 		private set
 	var widgetSeen = false
 		private set
+	/** Tab reads in a row without the widget; the tab list is rebuilt after a lobby change. */
+	private var readsWithoutWidget = 0
+	/** The widget is not just late but off. */
+	val widgetMissing: Boolean get() = readsWithoutWidget >= WIDGET_MISSING_READS
 	private val learnedRequired = HashMap<String, Int>()
 	/** Chat completions by lowercase name: when, and the percentage the tab showed then (a lower one is a new roll). */
 	private val completedByChat = HashMap<String, Pair<Long, Double>>()
@@ -63,6 +67,7 @@ object CommissionTracker {
 		if (PickobulusHelperFeature.resolveMiningIsland() == null) {
 			commissions = emptyList()
 			widgetSeen = false
+			readsWithoutWidget = 0
 			return
 		}
 		readTab(client)
@@ -127,6 +132,7 @@ object CommissionTracker {
 	fun reset() {
 		commissions = emptyList()
 		widgetSeen = false
+		readsWithoutWidget = 0
 		completedByChat.clear()
 		menuView = null
 		powder.clear()
@@ -142,6 +148,7 @@ object CommissionTracker {
 		readPowder(lines)
 		val header = lines.indexOfFirst { it.trim().equals(HEADER, ignoreCase = true) }
 		widgetSeen = header >= 0
+		readsWithoutWidget = if (widgetSeen) 0 else readsWithoutWidget + 1
 		if (header < 0) {
 			commissions = emptyList()
 			return
@@ -307,6 +314,7 @@ object CommissionTracker {
 	private val COMMISSION_ITEM_PATTERN = Regex("""^Commission #\d{1,2}(?: NEW)?$""")
 	private val MENU_PERCENT_PATTERN = Regex("""^(\d{1,3}(?:[.,]\d{1,2})?)%$""")
 	private const val TAB_SCAN_INTERVAL_TICKS = 20L
+	private const val WIDGET_MISSING_READS = 4
 	private const val CHAT_DONE_MS = 5_000L
 	private const val PERCENT_TOLERANCE = 0.051
 	private val LINE_PATTERN = Regex("""^([^:]{1,64}?):\s*(?:(DONE|COMPLETED)|(\d{1,3}(?:[.,]\d{1,2})?)%)$""", RegexOption.IGNORE_CASE)
