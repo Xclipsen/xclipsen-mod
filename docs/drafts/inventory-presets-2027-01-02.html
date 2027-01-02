@@ -1,0 +1,48 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Inventory Presets, Entwurf</title><style>:root{--foreground:#e8eef3}html{background:#0c1116;padding:16px;max-width:900px;margin:auto}
+*{box-sizing:border-box}body{margin:0;font-family:var(--font-sans,sans-serif)}
+h3{font-size:14px;margin:20px 0 8px;font-weight:600;color:var(--foreground)}h3:first-child{margin-top:0}
+.game{padding:16px;border-radius:10px;background:linear-gradient(#5b8fb8 0 40%,#4d7a45 40% 62%,#3d6236);color:#fff;font-size:12px}
+.win{background:#121e2af0;border:1px solid #ffffff1f;border-radius:12px;overflow:hidden}
+.tabs{display:flex;gap:14px;padding:10px 14px;border-bottom:1px solid #ffffff1f;color:#c3d2de;flex-wrap:wrap}.tabs b{color:#35c2d6}
+.main{display:grid;grid-template-columns:170px 1fr}
+.list{padding:10px;border-right:1px solid #ffffff1f;background:#ffffff0a}
+.row{padding:7px 9px;border-radius:8px;margin-bottom:5px;background:#ffffff12}.row.on{background:#35c2d638;outline:1px solid #35c2d6}
+.row small,.mut{display:block;color:#c3d2de;font-size:11px;margin-top:2px}
+.det{padding:12px 14px;min-width:0}
+.grid{display:grid;grid-template-columns:repeat(9,minmax(0,36px));gap:3px;position:relative}
+.s{aspect-ratio:1;background:#060e1699;border:1px solid #ffffff1f;border-radius:5px;display:grid;place-items:center;position:relative}
+.s svg{width:70%;height:70%}.s.any{border-style:dashed;border-color:#ffffff3d;color:#8fa3b3;font-size:10px}
+.s.st{border-color:#e6b95c}.s.lock{opacity:.5}.s.sel{border-color:#35c2d6;box-shadow:0 0 0 1px #35c2d6}
+.hot{margin-top:8px}.opts{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;margin-top:12px}
+.o{display:flex;justify-content:space-between;gap:8px;padding:6px 9px;background:#ffffff12;border-radius:8px}.o span:last-child{color:#35c2d6;text-align:right}
+.foot{display:flex;gap:6px;padding:10px 14px;border-top:1px solid #ffffff1f;flex-wrap:wrap}
+.b{padding:6px 11px;border-radius:6px;background:#ffffff1f}.b.p{background:#35c2d6;color:#08262b;font-weight:600}.sp{flex:1}
+.key{display:flex;gap:14px;flex-wrap:wrap;margin-top:8px;color:#c3d2de;font-size:11px}.key i{display:inline-block;width:10px;height:10px;border-radius:3px;border:1px solid;margin-right:5px;vertical-align:-1px}
+.inv{width:fit-content;max-width:100%;margin:0 auto;padding:12px;background:#121e2af0;border:1px solid #ffffff1f;border-radius:12px;min-width:min(100%,375px)}
+.prog{margin:0 auto 10px;max-width:375px;padding:9px 12px;background:#121e2af0;border:1px solid #ffffff1f;border-radius:10px}.bar{height:4px;border-radius:4px;background:#ffffff2e;margin-top:7px}.bar div{height:4px;border-radius:4px;background:#35c2d6;width:60%}
+.line{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+@media(max-width:560px){.main{grid-template-columns:1fr}.list{border-right:0;border-bottom:1px solid #ffffff1f}.opts{grid-template-columns:1fr}.game{padding:8px}}
+</style></head><body>
+<h3>1. Das Preset-Fenster (eigene Taste oder über das Menü)</h3>
+<div class="game"><div class="win"><div class="tabs"><span>Controls › <b>Inventory Presets</b></span></div>
+<div class="main"><div class="list"><div class="row on">Dungeon<small>Profile: Dungeons</small></div><div class="row">Mining<small>Profile: Mining</small></div><div class="row">Farming<small>Profile: Garden</small></div><div class="row">Slayer<small>Hotbar only, no profile</small></div><div class="b" style="text-align:center">New from inventory</div></div>
+<div class="det"><div class="grid" id="a"></div><div class="grid hot" id="b"></div>
+<div class="key"><span><i style="border-color:#e6b95c"></i>In storage</span><span><i style="border-style:dashed"></i>Any item</span><span><i style="border-color:#35c2d6"></i>Selected</span></div>
+<div class="mut" style="margin-top:8px">Selected: Spirit Sceptre, last seen in Backpack 3</div>
+<div class="opts"><div class="o"><span>Profile</span><span>Dungeons</span></div><div class="o"><span>Saves</span><span>Whole inventory</span></div><div class="o"><span>Loadout</span><span>2</span></div><div class="o"><span>Load on switch</span><span>On</span></div></div></div></div>
+<div class="foot"><span class="b p">Load now</span><span class="b">Update from inventory</span><span class="b">Slot Binds</span><span class="sp"></span><span class="b" style="color:#e07a7a">Delete</span><span class="b">Done</span></div></div></div>
+<h3>2. Beim Umräumen, und die Linie eines Slot Binds</h3>
+<div class="game"><div class="prog">Loading Dungeon, 12 of 20<small class="mut">Taking Spirit Sceptre from Backpack 3. Close the window to stop.</small><div class="bar"><div></div></div></div>
+<div class="inv"><div style="position:relative"><div class="grid" id="c"></div><div class="grid hot" id="d"></div><svg class="line" id="l"><line stroke="#35c2d6" stroke-width="2"/></svg></div><div class="mut" style="margin-top:8px">Shift-click swaps the two linked slots.</div></div></div>
+<script>
+
+const M={sword:['#cfe3ee',['......XX','.....XXX','....XXX.','X..XXX..','XXXXX...','.XXX....','XXXX....','XX..X...']],bow:['#c98d52',['..XXXX..','.X...XX.','....X.XX','...X...X','..X....X','.X....X.','X....X..','XXXXX...']],pick:['#6fd6e0',['.XXXXX..','....XXX.','....XXXX','...X.XXX','..X...XX','.X....XX','X......X','........']],rod:['#a77bea',['.....XXX','....X.XX','....XXXX','...X.X..','..X.....','.X......','X.......','........']],orb:['#3fa58d',['..XXXX..','.XXXXXX.','XXX..XXX','XX....XX','XX....XX','XXX..XXX','.XXXXXX.','..XXXX..']],tnt:['#e06a5a',['XXXXXXXX','XXXXXXXX','X.X..X.X','X.X..X.X','X.X..X.X','XXXXXXXX','XXXXXXXX','XXXXXXXX']],pot:['#e58ac0',['..XXXX..','...XX...','...XX...','..XXXX..','.XXXXXX.','XXXXXXXX','XXXXXXXX','.XXXXXX.']],menu:['#e8e8e8',['...XX...','..XXXX..','.XXXXXX.','XXXXXXXX','...XX...','...XX...','...XX...','........']]};
+const ic=k=>{const[c,r]=M[k];let o='';r.forEach((l,y)=>[...l].forEach((p,x)=>{if(p=='X')o+=`<rect x="${x}" y="${y}" width="1.03" height="1.03" fill="${c}"/>`}));return`<svg viewBox="0 0 8 8">${o}</svg>`};
+function f(id,t){document.getElementById(id).innerHTML=t.split(' ').map(x=>{const[k,c]=x.split(':');return`<div class="s ${c||''} ${k=='any'?'any':''}">${k=='any'?'any':k=='-'?'':ic(k)}</div>`}).join('')}
+f('a','pot pot tnt orb any any any any any bow:st rod any any any any any any any any any any any any any any any any');
+f('b','sword bow rod:st sel orb tnt pot pick menu:lock'.replace('rod:st sel','rod:sel sword'));
+f('c','pick pick pot - - tnt - - - bow rod:sel - - pot - - - - - - - - orb - - - -');
+f('d','sword bow pick:sel orb tnt pot - - menu:lock');
+function ln(){const l=document.querySelector('#l line'),p=document.getElementById('l').getBoundingClientRect(),c=(g,i)=>{const r=document.getElementById(g).children[i].getBoundingClientRect();return[r.x+r.width/2-p.x,r.y+r.height/2-p.y]};const a=c('c',10),b=c('d',2);l.setAttribute('x1',a[0]);l.setAttribute('y1',a[1]);l.setAttribute('x2',b[0]);l.setAttribute('y2',b[1])}
+ln();addEventListener('resize',ln);
+</script></body></html>
